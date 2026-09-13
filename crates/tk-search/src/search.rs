@@ -37,12 +37,6 @@ pub struct Options {
     pub algo: Algo,
     /// Try the transposition-table move first.
     pub tt_move: bool,
-    /// Order by static gain (stones captured + tuzdik created).
-    pub static_order: bool,
-    /// Remaining depth from which the static gain is computed (it costs one
-    /// `make_move` per child). At depth 1 the children are leaves, so the
-    /// minimum meaningful value is 2.
-    pub static_order_min_depth: u8,
     /// History heuristic.
     pub history: bool,
     /// Aspiration windows around the previous iteration's score (PVS only).
@@ -65,8 +59,6 @@ impl Default for Options {
             hash_mb: 64,
             algo: Algo::Pvs,
             tt_move: true,
-            static_order: true,
-            static_order_min_depth: 2,
             history: true,
             aspiration: true,
             aspiration_window: 50,
@@ -489,8 +481,7 @@ impl Searcher {
         let me = pos.side();
         let kazan_before = pos.kazan(me);
         let had_tuzdik = pos.tuzdik(me).is_some();
-        let static_gain = depth >= i32::from(self.opts.static_order_min_depth.max(2));
-        let ordered = self.order_moves(pos, rs, &moves, tt_move, static_gain);
+        let ordered = self.order_moves(pos, &moves, tt_move);
 
         let evals_before = self.stats.evals;
         let mut best = -INF;
@@ -622,34 +613,16 @@ impl Searcher {
 
     // -------------------------------------------------------------- ordering
 
-    /// Orders `moves` best-first: TT move, then static gain and history (each
-    /// component optional, ADR 0011).
-    fn order_moves(
-        &self,
-        pos: &mut Position,
-        rs: &Ruleset,
-        moves: &MoveList,
-        tt_move: Move,
-        static_gain: bool,
-    ) -> MoveList {
+    /// Orders `moves` best-first: TT move, then history (each component
+    /// optional, ADR 0011).
+    fn order_moves(&self, pos: &Position, moves: &MoveList, tt_move: Move) -> MoveList {
         let n = moves.len();
         let mut keys = [0i32; MoveList::CAPACITY];
         let me = pos.side();
-        let kazan_before = i32::from(pos.kazan(me));
-        let had_tuzdik = pos.tuzdik(me).is_some();
         for (i, &m) in moves.iter().enumerate() {
             let mut k = 0i32;
             if m == tt_move {
                 k += 1 << 24;
-            }
-            // Below `static_order_min_depth` (never at depth 1, where the
-            // children are leaves) the preview is not worth its make.
-            if self.opts.static_order && static_gain {
-                let undo = pos.make_move(rs, m);
-                let gain = i32::from(pos.kazan(me)) - kazan_before;
-                let tuzdik = !had_tuzdik && pos.tuzdik(me).is_some();
-                pos.unmake_move(undo);
-                k += gain * 4096 + if tuzdik { 12 * 4096 } else { 0 };
             }
             if self.opts.history {
                 k += self.history[me.index()][usize::from(m.raw() & 0x1F)].min(2047);

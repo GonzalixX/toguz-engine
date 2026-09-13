@@ -10,8 +10,7 @@
 //!   tree (ordering, pruning) is visible next to one that only makes the
 //!   same tree faster.
 //! - `search_components`: the initial position searched one ply deeper with
-//!   every ordering component switched off in turn (plus the static-gain
-//!   preview restricted to deeper nodes). What matters here is the
+//!   every ordering component switched off in turn. What matters here is the
 //!   wall-clock time at fixed depth, not nodes per second: a heuristic that
 //!   halves the nodes but costs more than it saves is a net loss.
 //!
@@ -137,29 +136,8 @@ fn bench_components(c: &mut Criterion) {
     let rs = Ruleset::kazakh();
     let pos = Position::initial(&rs);
     let base = options(HASH_MB);
-    let variants: [(&str, Options); 6] = [
+    let variants: [(&str, Options); 3] = [
         ("all", base),
-        (
-            "static_min_depth_3",
-            Options {
-                static_order_min_depth: 3,
-                ..base
-            },
-        ),
-        (
-            "static_min_depth_4",
-            Options {
-                static_order_min_depth: 4,
-                ..base
-            },
-        ),
-        (
-            "no_static_order",
-            Options {
-                static_order: false,
-                ..base
-            },
-        ),
         (
             "no_history",
             Options {
