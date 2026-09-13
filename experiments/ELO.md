@@ -165,6 +165,76 @@ cargo build --release -p tk-arena-cli
   --out fase2-sprt-no-history
 ```
 
+### Paso 5 — componentes de ordenación (SPRT a tiempo fijo)
+
+Windows 11, 16 hilos lógicos (`--threads 14`; en paralelo corría una
+búsqueda monohilo de `tk-tools solve`, de ahí 14 y no 15), `--release`,
+reglamento kazakh, aperturas aleatorias de 4 semijugadas, semilla 6, commit
+`cbb1006`. `--tc movetime=5+100` (5 ms por jugada + 100 ms de gracia;
+control por reloj, no por nodos). SPRT con `elo0=0, elo1=5, α=β=0,05`; tope
+de 15000 pares por match, agente A la variante con el componente activo (o
+la más cara) y agente B la base `ab:hash=16` según la fila. Antes del
+primero, match de prueba de 30 pares (sin `--sprt` ni `--out`) confirmó 0
+faltas por `Timeout`/`Crash`/`IllegalMove` con `movetime=5+100`; no hizo
+falta ampliar la gracia a +250.
+
+Motivo: a nodos fijos la previsualización estática no se cuenta como nodos
+(su coste es de tiempo), y la tanda anterior (`killers=0`/`history=0` vs
+base, H0, más arriba) solo mostró que quitarlos no mejora ≥5 Elo, no que
+aporten. Aquí la pregunta es "¿el componente aporta ≥5 Elo?" (agente A =
+con el componente) o, para la previsualización estática, "¿la variante más
+barata mejora?".
+
+| Variante | Spec A vs B | Pares jugados | Elo relativo | IC 95 % | LLR | Veredicto SPRT | Fichero |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `killers` | `ab:hash=16` vs `ab:hash=16,killers=0` | 4239 | −3,4 | [−9,5, +2,8] | −2,95 | H0 | `experiments/results/fase2-sprt-t-killers.json` |
+| `history` | `ab:hash=16` vs `ab:hash=16,history=0` | 4363 | +8,1 | [+2,1, +14,2] | +2,97 | H1 | `experiments/results/fase2-sprt-t-history.json` |
+| `static_order` (desactivada) | `ab:hash=16,static_order=0` vs `ab:hash=16` | 8469 | +5,4 | [+1,1, +9,8] | +2,96 | H1 | `experiments/results/fase2-sprt-t-no-static.json` |
+| `static_min_depth=4` | `ab:hash=16,static_min_depth=4` vs `ab:hash=16` | 8515 | +5,3 | [+1,0, +9,7] | +2,95 | H1 | `experiments/results/fase2-sprt-t-static-min4.json` |
+
+Pregunta que responde cada fila: `killers` — ¿tener killers aporta ≥5 Elo
+sobre no tenerlos, a tiempo fijo? (A = con killers). `history` — la misma
+pregunta para el historial (A = con historial). `static_order`
+(desactivada) — ¿desactivar la previsualización estática (más barata por
+jugada) mejora ≥5 Elo sobre tenerla siempre activa? (A = sin
+previsualización). `static_min_depth=4` — ¿restringir la previsualización
+estática a profundidad restante ≥4 (más barata, se activa en menos nodos)
+mejora ≥5 Elo sobre aplicarla siempre? (A = con el umbral).
+
+`killers` cerró en H0 (sin evidencia de que aporte ≥5 Elo a tiempo fijo).
+`history`, `static_order` (desactivada) y `static_min_depth=4` cerraron en
+H1: la fila de `history` mide "con historial" (A) contra "sin" (B), así
+que el +8,1 favorece tenerlo; las dos filas de previsualización estática
+miden la variante más barata (A) contra tenerla siempre activa (B), y
+ambas ganan Elo. Ningún match llegó al tope de 15000 pares. Sin faltas
+(`IllegalMove`/`Timeout`/`Crash`) ni partidas adjudicadas en ningún match
+de esta sección; tiempo total de los cuatro matches ≈ 2097 s (~35 min).
+
+Comandos de reproducción:
+
+```sh
+cargo build --release -p tk-arena-cli
+
+./target/release/tk-arena-cli match --agent ab:hash=16 --agent ab:hash=16,killers=0 \
+  --tc movetime=5+100 --pairs 30 --seed 6 --threads 14 --quiet
+
+./target/release/tk-arena-cli match --agent ab:hash=16 --agent ab:hash=16,killers=0 \
+  --tc movetime=5+100 --sprt --elo0 0 --elo1 5 --pairs 15000 --seed 6 --threads 14 --quiet \
+  --out fase2-sprt-t-killers
+
+./target/release/tk-arena-cli match --agent ab:hash=16 --agent ab:hash=16,history=0 \
+  --tc movetime=5+100 --sprt --elo0 0 --elo1 5 --pairs 15000 --seed 6 --threads 14 --quiet \
+  --out fase2-sprt-t-history
+
+./target/release/tk-arena-cli match --agent ab:hash=16,static_order=0 --agent ab:hash=16 \
+  --tc movetime=5+100 --sprt --elo0 0 --elo1 5 --pairs 15000 --seed 6 --threads 14 --quiet \
+  --out fase2-sprt-t-no-static
+
+./target/release/tk-arena-cli match --agent ab:hash=16,static_min_depth=4 --agent ab:hash=16 \
+  --tc movetime=5+100 --sprt --elo0 0 --elo1 5 --pairs 15000 --seed 6 --threads 14 --quiet \
+  --out fase2-sprt-t-static-min4
+```
+
 ## Resultados negativos / notas
 
 - **`greedy-eval` (pesos por defecto) es ligeramente peor que
