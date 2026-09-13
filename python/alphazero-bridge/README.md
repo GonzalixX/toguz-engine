@@ -66,7 +66,9 @@ por jugada); sin él, stdout solo lleva líneas del protocolo y stderr queda en 
 
 ### `go`
 
-- `nodes n` → n simulaciones; `depth d`, `infinite` o nada → `Simulations`.
+- `nodes n` → gasta `n` (o `n + ParallelLeaves` con `ParallelLeaves > 1`, por cómo itera
+  `parallel_uct_search`) visitas de la raíz; `depth d`, `infinite` o nada → `Simulations`. Con
+  `ParallelLeaves = 1` se exige un mínimo de 2 simulaciones reales (ver «Desviaciones»).
 - `movetime T` → `clamp(floor((0,85·T − overhead) / ms_por_sim), 1, Simulations·50)` simulaciones,
   con `ms_por_sim` como EMA de la sesión (sembrada con una calibración de 32/192 simulaciones al
   arrancar). Además, la búsqueda se ejecuta en tramos de 16 simulaciones y se corta si el siguiente
@@ -127,6 +129,14 @@ siguiente jugador no tiene jugadas cada uno se lleva su fila (en vez de nuestro 
   `movetime` se ejecuta en tramos sobre una raíz que conservamos (`parallel_uct_search` del autor con
   `root_node`; su bucle solo depende del árbol, así que el árbol es el mismo que en una llamada única)
   y se corta si el siguiente tramo no cabe. Con `nodes`/`depth` es una única llamada.
+- **Mínimo de simulaciones con `ParallelLeaves = 1`.** `_search` hace un `expand`+`backup` inicial en
+  la raíz antes de llamar a la búsqueda del autor, así que `root.N == 1` ya al entrar. Con
+  `ParallelLeaves = 1` se usa `mcts.uct_search`, cuyo bucle es `while root.N < sims`: con `sims == 1`
+  eso es `1 < 1` (falso), no corre ninguna simulación real y `np.argmax(root.child_N)` elige la
+  acción 0 sobre un vector de ceros, sin mirar legalidad (con `ParallelLeaves > 1`,
+  `mcts.parallel_uct_search` compara contra `sims + ParallelLeaves`, que con `ParallelLeaves >= 2`
+  siempre supera 1, así que no hace falta el mínimo ahí). Por eso, con `ParallelLeaves = 1`, `_search`
+  eleva `sims` a un mínimo de 2 antes de buscar.
 - La función de evaluación es exactamente el `eval_position` de `create_mcts_player` del autor
   (se extrae de su closure); el `device` se pasa como `torch.device('cpu')`.
 - La búsqueda es síncrona: `stop` se ignora e `isready` durante un `go` se responde al terminar.

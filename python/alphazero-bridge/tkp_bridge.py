@@ -296,6 +296,7 @@ class Bridge:
         self.ms_per_sim = 1.0
         self.overhead_ms = 10.0
         self.startup_s = 0.0
+        self.go_responded = False
 
     # ------------------------------------------------------------ output
 
@@ -309,6 +310,14 @@ class Bridge:
 
     def error(self, text: str) -> None:
         self.send(f"info string error: {text}")
+
+    def send_bestmove(self, text: str) -> None:
+        """Sends ``bestmove`` and remembers that this ``go`` already answered,
+        so the top-level exception handler in ``main`` does not send a second,
+        stale ``bestmove none`` if something raises afterwards (e.g. while
+        recording history for the next ``go``)."""
+        self.send(f"bestmove {text}")
+        self.go_responded = True
 
     # ----------------------------------------------------------- startup
 
@@ -404,6 +413,22 @@ class Bridge:
         prior_prob, value = eval_func(env.observation(), False)
         mcts.expand(root, prior_prob)
         mcts.backup(root, value)
+
+        # The backup above already counts as root.N == 1 before either search
+        # function has run a single real simulation. With `parallel_leaves >
+        # 1`, `mcts.parallel_uct_search` loops while
+        # `root.N < sims + parallel_leaves`; since `parallel_leaves >= 2`
+        # there, `1 < sims + parallel_leaves` holds for any `sims >= 1`, so a
+        # batch always runs. But with `parallel_leaves <= 1` (single-threaded
+        # `mcts.uct_search`), the loop condition is plain `root.N < sims`, so
+        # `sims == 1` reads as `1 < 1` (false): the loop body never runs, no
+        # child ever gets visited, and `np.argmax(root.child_N)` then picks
+        # action 0 out of an all-zero vector regardless of whether it is
+        # legal (third-party `mcts_v2.py` asserts it is, and crashes when
+        # it isn't). Forcing `sims >= 2` here guarantees at least one real
+        # simulation, hence at least one legal child with N > 0.
+        if self.parallel_leaves <= 1:
+            sims = max(sims, 2)
 
         chunk = sims if deadline_ms is None else max(MOVETIME_CHUNK, self.parallel_leaves)
         target = 0
@@ -584,6 +609,7 @@ class Bridge:
         self.pos = pos
 
     def cmd_go(self, args: list[str]) -> None:
+        self.go_responded = False
         params: dict[str, int] = {}
         i = 0
         while i < len(args):
@@ -593,7 +619,7 @@ class Bridge:
                     params[tok] = int(args[i + 1])
                 except ValueError:
                     self.error(f"go: bad value for {tok}")
-                    self.send("bestmove none")
+                    self.send_bestmove("none")
                     return
                 i += 2
             else:
@@ -603,7 +629,7 @@ class Bridge:
         pos = self.pos
         legal = pos.legal_moves()
         if pos.is_terminal() is not None or not legal:
-            self.send("bestmove none")
+            self.send_bestmove("none")
             return
 
         movetime = params.get("movetime")
@@ -641,7 +667,7 @@ class Bridge:
         self.send(
             f"info depth 1 nodes {visits} time {int(round(elapsed_ms))} nps {nps} score {score} pv {notation}"
         )
-        self.send(f"bestmove {notation}")
+        self.send_bestmove(notation)
         self.log(
             f"ply {pos.ply} sims {sims} visits {visits} search {elapsed_ms:.0f} ms go {total_ms:.0f} ms "
             f"(budget {movetime}, {elapsed_ms / sims:.2f} ms/sim, "
@@ -686,8 +712,8 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:  # never die mid-session on a single command
             traceback.print_exc(file=sys.stderr)
             bridge.error(f"internal: {exc!r}")
-            if line.split() and line.split()[0] == "go":
-                bridge.send("bestmove none")
+            if line.split() and line.split()[0] == "go" and not bridge.go_responded:
+                bridge.send_bestmove("none")
     return 0
 
 
