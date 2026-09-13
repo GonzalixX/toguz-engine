@@ -1,0 +1,23 @@
+[package]
+name = "tk-benches"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+autobenches = false
+
+# Cargo requires at least one build target for a package to build; a package
+# with only [[bench]] targets and no lib/bin fails. The empty `lib.rs` below
+# exists solely to satisfy that requirement.
+[lib]
+path = "lib.rs"
+
+[[bench]]
+name = "movegen"
+path = "movegen.rs"
+harness = false
+
+[dev-dependencies]
+criterion = { workspace = true }
+tk-core = { path = "../crates/tk-core" }

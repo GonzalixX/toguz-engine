@@ -1,0 +1,11 @@
+[package]
+name = "tk-tools"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+tk-core = { path = "../../crates/tk-core" }
+clap = { workspace = true }
+rayon = { workspace = true }

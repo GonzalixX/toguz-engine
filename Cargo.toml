@@ -1,0 +1,23 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "bins/*", "tests", "benches"]
+
+[workspace.package]
+edition = "2021"
+version = "0.0.1"
+license = "MIT OR Apache-2.0"
+repository = ""
+
+[workspace.dependencies]
+rand = "0.9"
+criterion = "0.5"
+rayon = "1"
+clap = { version = "4", features = ["derive"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+debug = 1
+
+[profile.bench]
+inherits = "release"

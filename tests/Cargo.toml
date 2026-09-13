@@ -1,0 +1,23 @@
+[package]
+name = "tk-tests"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+autotests = false
+autobins = false
+
+# Cargo requires at least one build target for a package to build; a package
+# with only [[test]] targets and no lib/bin fails. The empty `lib.rs` below
+# exists solely to satisfy that requirement.
+[lib]
+path = "lib.rs"
+
+[[test]]
+name = "smoke"
+path = "smoke.rs"
+
+[dev-dependencies]
+tk-core = { path = "../crates/tk-core" }
+rand = { workspace = true }
