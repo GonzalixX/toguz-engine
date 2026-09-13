@@ -626,6 +626,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "tk-agents"
+version = "0.0.1"
+dependencies = [
+ "tk-core",
+ "tk-eval",
+]
+
+[[package]]
 name = "tk-benches"
 version = "0.0.1"
 dependencies = [
@@ -639,6 +647,13 @@ name = "tk-core"
 version = "0.0.1"
 dependencies = [
  "rand",
+]
+
+[[package]]
+name = "tk-eval"
+version = "0.0.1"
+dependencies = [
+ "tk-core",
 ]
 
 [[package]]
