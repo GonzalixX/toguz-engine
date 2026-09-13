@@ -89,7 +89,11 @@ pub struct Iteration {
     pub pv: Vec<Move>,
     /// Transposition-table fill, permille.
     pub hashfull: u32,
-    /// Static evaluations at non-terminal leaves so far (see [`Stats::evals`]).
+    /// Static evaluations at non-terminal leaves during this iteration alone
+    /// (not cumulative; see [`Stats::evals`] for the running total). Zero
+    /// means every line searched this iteration ended in a terminal
+    /// position, so the root score just reported is game-theoretically
+    /// exact (used by `tk-tools solve`).
     pub evals: u64,
 }
 
@@ -110,9 +114,9 @@ pub struct Stats {
     pub aspiration_fails: u32,
     /// Plies added by the domain extension.
     pub extensions: u64,
-    /// Static evaluations at non-terminal leaves. Zero after a completed
-    /// iteration means every line reached a terminal position: the root
-    /// score is exact (used by `tk-tools solve`).
+    /// Static evaluations at non-terminal leaves, accumulated over every
+    /// iteration of the current search. See [`Iteration::evals`] for the
+    /// per-iteration count `tk-tools solve` actually checks.
     pub evals: u64,
 }
 
@@ -248,6 +252,7 @@ impl Searcher {
         while depth <= max_depth {
             self.root_depth = depth;
             self.partial_root_best = None;
+            let evals_before_iteration = self.stats.evals;
             let prev = best_score;
             let result = match self.opts.algo {
                 Algo::Pvs => self.root_pvs(&mut root, rs, depth, prev, depth > 1),
@@ -282,9 +287,11 @@ impl Searcher {
                 elapsed: self.start.elapsed(),
                 pv: best_pv.clone(),
                 hashfull: self.tt.hashfull(),
-                evals: self.stats.evals,
+                evals: self.stats.evals - evals_before_iteration,
             });
-            if self.out_of_budget_for_next_iteration() || root_moves.len() == 1 {
+            if self.out_of_budget_for_next_iteration()
+                || (root_moves.len() == 1 && !self.opts.prove)
+            {
                 break;
             }
             depth += 1;
@@ -459,8 +466,11 @@ impl Searcher {
             if self.opts.tt_move {
                 tt_move = e.best_move();
             }
-            if !is_pv && i32::from(e.depth) >= depth && ply > 0 && (!self.opts.prove || e.proven())
-            {
+            // A proven entry is exact at any depth (its whole subtree ended
+            // in terminal positions); an unproven one still needs to have
+            // been searched at least as deep as the current call.
+            let depth_ok = e.proven() || i32::from(e.depth) >= depth;
+            if !is_pv && depth_ok && ply > 0 && (!self.opts.prove || e.proven()) {
                 let s = i32::from(e.score);
                 let cut = match e.bound() {
                     Bound::Exact => true,

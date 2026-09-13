@@ -199,6 +199,14 @@ impl TransTable {
         let mut victim_rank = i32::MAX;
         for (i, e) in bucket.iter().enumerate() {
             if e.key == key && !e.is_empty() {
+                // A proven entry is a game-theoretically exact value at any
+                // depth; an unproven store for the same key must never
+                // discard it (`tk-tools solve` relies on proven entries
+                // surviving later, shallower re-stores of the same
+                // position).
+                if e.proven() && !proven {
+                    return;
+                }
                 victim = i;
                 break;
             }
@@ -299,12 +307,31 @@ mod tests {
     #[test]
     fn proven_flag_round_trips_with_the_bound() {
         let mut tt = TransTable::new(1);
-        tt.store(9, 5, 0, 3, Bound::Upper, true, Move::new(1));
+        tt.store(9, 5, 0, 3, Bound::Upper, false, Move::new(1));
         let e = tt.probe(9).unwrap();
         assert_eq!(e.bound(), Bound::Upper);
+        assert!(!e.proven());
+        tt.store(9, 5, 0, 3, Bound::Upper, true, Move::new(1));
+        assert!(tt.probe(9).unwrap().proven());
+    }
+
+    #[test]
+    fn a_proven_entry_survives_a_later_unproven_store_of_the_same_key() {
+        let mut tt = TransTable::new(1);
+        tt.store(9, 42, 0, 3, Bound::Exact, true, Move::new(1));
+        // A shallower, unproven re-store of the same position (e.g. a later
+        // search that did not manage to prove it) must not overwrite the
+        // proven value.
+        tt.store(9, -7, 0, 1, Bound::Upper, false, Move::new(2));
+        let e = tt.probe(9).unwrap();
         assert!(e.proven());
-        tt.store(9, 5, 0, 3, Bound::Upper, false, Move::new(1));
-        assert!(!tt.probe(9).unwrap().proven());
+        assert_eq!(e.score, 42);
+        assert_eq!(e.best_move(), Move::new(1));
+        // A proven re-store of the same key is still allowed to update it.
+        tt.store(9, 99, 0, 5, Bound::Exact, true, Move::new(3));
+        let e = tt.probe(9).unwrap();
+        assert!(e.proven());
+        assert_eq!(e.score, 99);
     }
 
     #[test]

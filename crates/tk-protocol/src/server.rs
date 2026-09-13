@@ -196,6 +196,13 @@ pub fn serve<R: BufRead, W: Write + Send + 'static>(
                         Some(new_rs) => {
                             rs = new_rs;
                             pos = Position::initial(&rs);
+                            // The engine's transposition table and any other
+                            // per-game state were built under the previous
+                            // rule set: `new_game` clears them so a search
+                            // never reuses scores computed for a different
+                            // board shape or win threshold.
+                            let eng = engine.as_mut().expect("engine present when not busy");
+                            eng.new_game(&rs);
                         }
                         None => {
                             writer
@@ -261,11 +268,23 @@ pub fn serve<R: BufRead, W: Write + Send + 'static>(
                         },
                     );
                     let text = search_pos.move_to_notation(&search_rs, report.best_move);
-                    let _ = search_writer.line(&Response::BestMove(text).to_string());
+                    // The engine must be back in the main loop's hands before
+                    // `bestmove` is written: otherwise a `position`/`go` that
+                    // the arbiter sends the instant it sees `bestmove` can
+                    // race the main loop's `try_recv` and be rejected as
+                    // `busy`.
                     let _ = tx.send(eng);
+                    let _ = search_writer.line(&Response::BestMove(text).to_string());
                 });
             }
         }
+    }
+    // EOF on the reader with a search in flight is treated like `quit`: ask
+    // the search to stop and wait for the engine to come back on the
+    // channel before returning, so the worker thread never outlives `serve`.
+    if let (Some(flag), Some(rx)) = (&stop, &pending) {
+        flag.store(true, Ordering::SeqCst);
+        let _ = rx.recv();
     }
     Ok(())
 }

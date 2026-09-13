@@ -94,6 +94,32 @@ fn manual_protocol_session_produces_a_bestmove() {
 }
 
 #[test]
+fn three_hundred_consecutive_choices_never_panic() {
+    let mut agent = ProcessAgent::spawn(
+        &engine_cmd(),
+        &[],
+        &[("Hash".to_string(), "16".to_string())],
+        Some(Duration::from_secs(30)),
+    )
+    .expect("spawn tk-engine");
+
+    let rs = Ruleset::kazakh();
+    agent.new_game(&rs);
+    let mut pos = Position::initial(&rs);
+
+    for _ in 0..300 {
+        if pos.is_terminal(&rs).is_some() {
+            agent.new_game(&rs);
+            pos = Position::initial(&rs);
+            continue;
+        }
+        let report = agent.choose(&pos, Budget::depth(1));
+        assert!(pos.legal_move_list(&rs).contains(report.best_move));
+        pos.make_move(&rs, report.best_move);
+    }
+}
+
+#[test]
 fn stop_aborts_an_infinite_search_quickly() {
     let mut child = Command::new(engine_cmd())
         .stdin(Stdio::piped())

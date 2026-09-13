@@ -24,6 +24,12 @@ const NO_TIMEOUT: Duration = Duration::from_secs(365 * 24 * 3600);
 /// and protocol overhead.
 const TIME_BUDGET_GRACE: Duration = Duration::from_secs(5);
 
+/// Default wait for the handshake (`tkp` → `tkpok`, `isready` → `readyok`)
+/// when no `timeout` was configured. A silent engine at startup or between
+/// games is almost certainly stuck, and `go` is unaffected: it keeps its own
+/// (potentially unlimited) wait.
+const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// An [`Agent`] that drives an external process speaking TKP.
 pub struct ProcessAgent {
     name: String,
@@ -94,7 +100,7 @@ impl ProcessAgent {
         };
 
         agent.send("tkp")?;
-        let wait = agent.timeout.unwrap_or(NO_TIMEOUT);
+        let wait = agent.timeout.unwrap_or(DEFAULT_HANDSHAKE_TIMEOUT);
         let mut found_name: Option<String> = None;
         agent.wait_for(wait, |resp| match resp {
             Response::Id { key, value } if key == "name" => {
@@ -217,7 +223,7 @@ impl Agent for ProcessAgent {
             .unwrap_or_else(|e| panic!("tkp engine {name}: {e}"));
         self.send("isready")
             .unwrap_or_else(|e| panic!("tkp engine {name}: {e}"));
-        let wait = self.timeout.unwrap_or(NO_TIMEOUT);
+        let wait = self.timeout.unwrap_or(DEFAULT_HANDSHAKE_TIMEOUT);
         self.wait_for(wait, |resp| matches!(resp, Response::ReadyOk))
             .unwrap_or_else(|e| panic!("tkp engine {name}: {e}"));
         self.rs = Some(*rs);
@@ -257,7 +263,11 @@ impl Agent for ProcessAgent {
         let mut best_text: Option<String> = None;
         self.wait_for(wait, |resp| match resp {
             Response::Info(info) => {
-                last_info = Some(info);
+                // `info string ...` diagnostics carry no `depth`; they must
+                // not overwrite the last real progress report.
+                if info.depth.is_some() {
+                    last_info = Some(info);
+                }
                 false
             }
             Response::BestMove(text) => {

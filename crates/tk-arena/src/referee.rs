@@ -661,6 +661,42 @@ mod tests {
     }
 
     #[test]
+    fn clock_budget_agrees_with_tk_protocol() {
+        let pairs_ms: [(u64, u64); 12] = [
+            (60_000, 1_000),
+            (20, 0),
+            (1, 0),
+            (100_000, 0),
+            (100_000, 5_000),
+            (500, 50),
+            (10_000, 10_000),
+            (30_000, 200),
+            (2_000, 1_000),
+            (45_000, 500),
+            (1_200, 40),
+            (1_000_000, 60_000),
+        ];
+        // Every pair above is chosen so `remaining_ms` is a multiple of 20
+        // and `inc_ms` is even: both formulas then divide exactly, with no
+        // sub-millisecond rounding for `clock_budget`'s `Duration` arithmetic
+        // to disagree with `tk_protocol::clock_budget`'s integer arithmetic
+        // on (e.g. `999 / 20` truncates in one and keeps 49.95 ms of
+        // precision in the other, rounding down to a different millisecond).
+        for (remaining_ms, inc_ms) in pairs_ms {
+            let ours = clock_budget(
+                Duration::from_millis(remaining_ms),
+                Duration::from_millis(inc_ms),
+            );
+            let theirs = tk_protocol::clock_budget(remaining_ms, inc_ms);
+            assert_eq!(
+                ours.as_millis() as u64,
+                theirs,
+                "mismatch for remaining={remaining_ms}ms inc={inc_ms}ms"
+            );
+        }
+    }
+
+    #[test]
     fn clock_budget_matches_the_spec() {
         assert_eq!(
             clock_budget(Duration::from_secs(60), Duration::from_secs(1)),

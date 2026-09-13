@@ -43,10 +43,12 @@ espacio; el servidor los reúne para pasarlos a `Position::from_tkfen`.
 
 El servidor mismo interpreta `setoption name Ruleset value <nombre>`, no el
 motor: si `<nombre>` es uno de `Ruleset::by_name` (`kazakh`, `kyrgyz`,
-`kozdatu`, `bestemshi`), cambia el reglamento en curso y la posición vuelve a
-la inicial de ese reglamento; si no lo reconoce, responde `info string
-error: unknown ruleset "..."` y no cambia nada. `tkp` siempre anuncia esta
-opción antes de las propias del motor:
+`kozdatu`, `bestemshi`), cambia el reglamento en curso, la posición vuelve a
+la inicial de ese reglamento y el servidor llama a `Engine::new_game` con el
+nuevo reglamento (la tabla de transposición y cualquier otro estado del
+motor arrastraban valores del reglamento anterior); si no lo reconoce,
+responde `info string error: unknown ruleset "..."` y no cambia nada. `tkp`
+siempre anuncia esta opción antes de las propias del motor:
 
 ```
 option name Ruleset type combo default kazakh var kazakh var kyrgyz var kozdatu var bestemshi
@@ -127,6 +129,44 @@ espacio en vez de una sola cadena citada.
   fallo de E/S, un `bestmove` ilegal o un tiempo de espera agotado son un
   `panic!`; el árbitro de la arena lo recoge como `Forfeit::Crash` (ADR
   0010).
+
+### El saludo tiene un tiempo de espera por defecto
+
+`ProcessAgent::spawn` y `Agent::new_game` esperan `tkpok` e `readyok`
+respectivamente con el `timeout` que se les pasó; si no se dio ninguno,
+esperan **10 s** en vez de indefinidamente (un motor mudo al arrancar o entre
+partidas casi seguro está colgado). `go`, en cambio, conserva el
+comportamiento anterior: si el presupuesto no es de tiempo y tampoco hay
+`timeout`, espera sin límite (para no cortar una búsqueda `depth`/`nodes`
+larga).
+
+## 5b. `tk-arena` como cliente TKP (agente `tkp:...`)
+
+El nombre de agente `tkp` (`AgentSpec::parse("tkp:cmd=...;args=...;...")`,
+ver `crates/tk-arena/src/agents.rs`) construye un `ProcessAgent` con
+`ProcessAgent::from_params`, que interpreta los parámetros así:
+
+| Clave | Significado |
+| ----- | ----------- |
+| `cmd` | Ruta del ejecutable (obligatoria). |
+| `args` | Argumentos de línea de comandos, separados por `;` (p. ej. `args=--foo;bar`). |
+| `timeout` | Tiempo de espera por defecto (saludo y `go` sin reloj), en **milisegundos**. |
+| cualquier otra clave | Se envía como `setoption name <clave> value <valor>` tras el saludo. |
+
+Ejemplo: `tkp:cmd=./tk-engine;timeout=30000;Hash=128` lanza `./tk-engine`,
+espera hasta 30 s el saludo, aplica `setoption name Hash value 128` y espera
+`isready`/`readyok`.
+
+Para cada jugada, si el control de tiempo es `TimeControl::Clock`, la arena
+calcula ella misma el presupuesto (con su propio `clock_budget` de
+`tk-arena::referee`, matemáticamente idéntico al de `tk_protocol::clock_budget`
+-- ver el test `clock_budget_agrees_with_tk_protocol` en
+`crates/tk-arena/src/referee.rs`) y envía `go movetime <ms>`, nunca
+`go wtime/btime`: el motor externo no necesita llevar su propio reloj de
+partida, solo responder a `movetime`. Con `TimeControl::MoveTime` la arena
+envía igualmente `movetime`; con `Nodes`/`Depth`/`Unlimited` envía
+`nodes`/`depth`/`infinite` en su lugar (`ProcessAgent::choose`,
+`crates/tk-protocol/src/client.rs`).
 
 ## 6. `bins/tk-engine`
 

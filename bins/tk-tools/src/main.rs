@@ -70,7 +70,10 @@ enum Command {
         /// Deepest ply the search may reach.
         #[arg(long, default_value_t = 126)]
         max_depth: u8,
-        /// Wall-clock budget, in seconds. Unlimited if omitted.
+        /// Wall-clock budget, in seconds. Unlimited if omitted. The search
+        /// never starts a new iteration once it has already spent more than
+        /// half of this budget, since the next iteration typically costs
+        /// several times as much as the last one.
         #[arg(long)]
         time_limit_secs: Option<u64>,
         /// Write a JSON report to this path.
@@ -362,6 +365,10 @@ fn run_solve(
         hash_mb: hash,
         prove: true,
         extend_capture: 0,
+        // Proof mode wants an exact score, not a fast approximate one: a
+        // full window never re-searches because of a failed aspiration
+        // guess (plan D9).
+        aspiration: false,
         ..SearchOptions::default()
     };
     let mut searcher = Searcher::new(Weights::default(), opts);
@@ -534,9 +541,26 @@ fn write_json_report(
         out.push_str("  ]");
     }
     out.push_str(",\n");
-    out.push_str("  \"commit\": \"\"\n");
+    out.push_str(&format!(
+        "  \"commit\": \"{}\"\n",
+        json_escape(&git_commit())
+    ));
     out.push_str("}\n");
     std::fs::write(path, out)
+}
+
+/// The short hash of the current commit (`git rev-parse --short HEAD`), or
+/// an empty string if `git` is not available or the working directory is
+/// not a repository.
+fn git_commit() -> String {
+    std::process::Command::new("git")
+        .args(["rev-parse", "--short", "HEAD"])
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .and_then(|out| String::from_utf8(out.stdout).ok())
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default()
 }
 
 /// Every position two plies below `root`.

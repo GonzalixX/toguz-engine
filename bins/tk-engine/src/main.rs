@@ -145,6 +145,16 @@ impl Engine for TkEngine {
 
         done.store(true, Ordering::Relaxed);
         let _ = watcher.join();
+        // The watcher checks the server's `stop` flag and, if raised, sets
+        // the searcher's own flag before this search notices `done`. In
+        // that narrow window a `stop` meant for the search that just ended
+        // can otherwise still be pending when the next `go` starts, and
+        // `Searcher::search` would abort it instantly. `Searcher::search`
+        // already clears its own flag once it honours a stop, but the
+        // watcher can still race past that point and store `true` again
+        // after the search returned; clear it once more here so a late
+        // `stop` never leaks into the following search.
+        self.searcher.stop_flag().store(false, Ordering::Relaxed);
         report
     }
 }
