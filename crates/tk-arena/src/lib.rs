@@ -4,12 +4,14 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod agents;
 pub mod openings;
 pub mod referee;
 pub mod report;
 pub mod stats;
 pub mod tournament;
 
+pub use agents::build_agent;
 pub use openings::{opening_notation, random_openings};
 pub use referee::{play_game, Forfeit, GameRecord, GameSetup, TimeControl};
 pub use report::{summary_table, to_json, to_tkn, ReportConfig};

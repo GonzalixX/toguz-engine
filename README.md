@@ -166,13 +166,18 @@ cargo build --release -p tk-arena-cli
 # Un agente (el retador, primero) contra un panel
 ./target/release/tk-arena-cli gauntlet --agent greedy-capture \
   --agent random --agent greedy-eval --pairs 500 --seed 1
+
+# Un motor externo TKP contra el buscador interno (ADR 0013)
+./target/release/tk-arena-cli match \
+  --agent "tkp:cmd=target/release/tk-engine.exe,Hash=16" --agent ab:depth=6 \
+  --pairs 200 --seed 1 --tc movetime=100
 ```
 
 Opciones principales:
 
 | Opción | Significado | Por defecto |
 | --- | --- | --- |
-| `--agent NAME[:k=v,...]` (repetible) | Especificación de agente (`random`, `greedy-capture`, `greedy-eval`); admite `seed=`, y `greedy-eval` además `kazan=`, `row=`, `tuzdik=` | — |
+| `--agent NAME[:k=v,...]` (repetible) | Especificación de agente (`random`, `greedy-capture`, `greedy-eval`, `ab`); admite `seed=`, y `greedy-eval`/`ab` además los pesos de evaluación. También `tkp:cmd=<ruta>[,...]`: un motor externo que habla TKP (`crates/tk-protocol`, ADR 0013) por su entrada/salida estándar. Para `tkp`, `cmd` es obligatorio; `args=a;b` pasa argumentos al binario (separados por `;`); `timeout=<ms>` acota cuánto puede tardar cada respuesta; cualquier otra clave (`Hash=16`, `EvalFile=...`) se envía al motor como `setoption name <clave> value <valor>` | — |
 | `--ruleset` | `kazakh`, `kyrgyz`, `kozdatu`, `bestemshi` | `kazakh` |
 | `--pairs` | Número de pares por emparejamiento (cada apertura se juega dos veces, colores intercambiados) | 100 |
 | `--opening-plies` | Semijugadas de la apertura aleatoria | 4 |

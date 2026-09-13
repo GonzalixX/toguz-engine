@@ -36,7 +36,10 @@ enum Command {
 /// Options shared by every subcommand (ADR 0010).
 #[derive(Args)]
 struct CommonArgs {
-    /// An agent specification, e.g. `random:seed=7` or `greedy-capture`.
+    /// An agent specification, e.g. `random:seed=7`, `greedy-capture`, or an
+    /// external TKP engine: `tkp:cmd=path/to/engine,Hash=16` (`args=a;b` for
+    /// command-line arguments, `timeout=ms` for the per-response deadline;
+    /// any other key is sent to the engine as a `setoption`, ADR 0013).
     /// Repeatable.
     #[arg(long = "agent", required = true)]
     agent: Vec<String>,

@@ -14,3 +14,7 @@ tk-core = { path = "../../crates/tk-core" }
 tk-protocol = { path = "../../crates/tk-protocol" }
 tk-search = { path = "../../crates/tk-search" }
 tk-eval = { path = "../../crates/tk-eval" }
+
+[dev-dependencies]
+tk-arena = { path = "../../crates/tk-arena" }
+tk-agents = { path = "../../crates/tk-agents" }

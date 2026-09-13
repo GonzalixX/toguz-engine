@@ -640,6 +640,7 @@ version = "0.0.1"
 dependencies = [
  "tk-agents",
  "tk-core",
+ "tk-protocol",
 ]
 
 [[package]]
@@ -673,6 +674,8 @@ dependencies = [
 name = "tk-engine"
 version = "0.0.1"
 dependencies = [
+ "tk-agents",
+ "tk-arena",
  "tk-core",
  "tk-eval",
  "tk-protocol",

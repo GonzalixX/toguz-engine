@@ -8,9 +8,10 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use tk_agents::rng::mix;
-use tk_agents::{build, AgentSpec, BuildError};
+use tk_agents::{AgentSpec, BuildError};
 use tk_core::{Color, IllegalMoveError, Move, Ruleset};
 
+use crate::agents::build_agent;
 use crate::referee::{play_game, GameRecord, GameSetup, TimeControl};
 use crate::stats::{Pentanomial, Sprt, SprtStatus};
 
@@ -150,6 +151,11 @@ pub type ProgressFn<'a> = &'a (dyn Fn(&Progress<'_>) + Sync);
 pub enum ArenaError {
     /// Building an agent from its [`AgentSpec`] failed.
     Build(BuildError),
+    /// Spawning or negotiating with an external agent (e.g. a `tkp:cmd=…`
+    /// process, ADR 0013) failed. Carries the underlying error's `Display`
+    /// text, since `tk-arena` does not depend on `tk-protocol`'s error type
+    /// beyond formatting it.
+    External(String),
     /// Applying a pair's opening failed (the opening itself was not a legal
     /// move sequence).
     Opening {
@@ -164,6 +170,7 @@ impl fmt::Display for ArenaError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ArenaError::Build(e) => write!(f, "failed to build agent: {e}"),
+            ArenaError::External(e) => write!(f, "failed to build external agent: {e}"),
             ArenaError::Opening { pair, source } => {
                 write!(f, "pair {pair}: illegal opening move: {source}")
             }
@@ -175,6 +182,7 @@ impl Error for ArenaError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             ArenaError::Build(e) => Some(e),
+            ArenaError::External(_) => None,
             ArenaError::Opening { source, .. } => Some(source),
         }
     }
@@ -198,8 +206,8 @@ fn run_pair(
     let seed_w1 = mix(pair_seed ^ 2); // game 1, white seat (B)
     let seed_b1 = mix(pair_seed ^ 3); // game 1, black seat (A)
 
-    let mut agent_a0 = build(a, seed_w0).map_err(ArenaError::Build)?;
-    let mut agent_b0 = build(b, seed_b0).map_err(ArenaError::Build)?;
+    let mut agent_a0 = build_agent(a, seed_w0)?;
+    let mut agent_b0 = build_agent(b, seed_b0)?;
     let setup0 = GameSetup {
         rs: cfg.rs,
         opening,
@@ -222,8 +230,8 @@ fn run_pair(
         }
     })?;
 
-    let mut agent_b1 = build(b, seed_w1).map_err(ArenaError::Build)?;
-    let mut agent_a1 = build(a, seed_b1).map_err(ArenaError::Build)?;
+    let mut agent_b1 = build_agent(b, seed_w1)?;
+    let mut agent_a1 = build_agent(a, seed_b1)?;
     let setup1 = GameSetup {
         rs: cfg.rs,
         opening,
@@ -446,6 +454,7 @@ mod tests {
     use crate::openings::random_openings;
     use crate::referee::Forfeit;
     use crate::stats::{GamePoints, SprtDecision};
+    use tk_agents::build;
     use tk_core::{Agent, AgentReport, Position, Score};
 
     fn spec(name: &str) -> AgentSpec {
