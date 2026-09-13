@@ -1,0 +1,11 @@
+# Tuzdik por hoyo: jerarquía de los maestros (brief §5 Fase 2): 5-6-7 > 3-4 > 2-8 > 1.
+# Idéntico a eval-default.yaml en los pesos de tuzdik; existe para nombrar la hipótesis A del Paso 9.
+tuzdik_pit_1: 150
+tuzdik_pit_2: 250
+tuzdik_pit_3: 300
+tuzdik_pit_4: 300
+tuzdik_pit_5: 350
+tuzdik_pit_6: 350
+tuzdik_pit_7: 350
+tuzdik_pit_8: 250
+tuzdik_pit_9: 200
