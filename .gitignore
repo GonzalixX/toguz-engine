@@ -5,3 +5,6 @@ data/**
 *.log
 .DS_Store
 experiments/results/*.tkn
+
+# Código de terceros clonado a mano (rivales externos), no versionado
+third_party/
