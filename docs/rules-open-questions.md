@@ -1,0 +1,69 @@
+# Dudas abiertas sobre las reglas
+
+Cada entrada: qué no está claro, qué fuente lo motiva, cómo está implementado ahora (opción de configuración y valor por defecto) y qué hace falta para cerrarla. Cuando se cierre, se deja la entrada con estado **Cerrada** y la resolución; no se borra.
+
+| Id | Estado | Tema | Opción de configuración | Valor por defecto |
+| --- | --- | --- | --- | --- |
+| Q1 | Abierta | ¿La conversión en tuzdik es obligatoria u opcional? | `Ruleset::tuzdik_mandatory` | `true` |
+| Q2 | Abierta | ¿Las 3 piedras que provocan el tuzdik pasan al kazan en ese momento? | `Ruleset::tuzdik_captures_on_creation` | `true` |
+| Q3 | Abierta | Marcador al alcanzar el umbral: ¿se reparten las piedras del tablero? | (ninguna en el núcleo; afecta a la evaluación) | kazanes tal cual |
+| Q4 | Abierta | Orden entre umbral de victoria y atsyrau en la misma jugada | (ninguna) | umbral primero |
+| Q5 | Abierta | Repeticiones y ciclos: ¿hay regla de tablas? ¿límite de jugadas? | `Ruleset::max_plies` | `500`, sin regla de repetición |
+| Q6 | Abierta | Diferencia kirguisa "al capturar, una piedra permanece" | `Ruleset::capture_leaves_one` | `false` |
+| Q7 | Abierta | ¿Puede crearse tuzdik si el hoyo tenía 2 y la última piedra lo deja en 3 tras una vuelta completa (≥ 18 piedras)? | (ninguna; se trata igual) | sí, cuenta el estado final |
+| Q8 | Abierta | Restricción "noveno hoyo" en variantes reducidas: ¿es "último hoyo" (7 en kozdatu)? | `Ruleset::forbid_last_pit_tuzdik` | `true`, aplicado al último hoyo de la fila |
+| Q9 | Abierta | Pérdida por tiempo: "las piedras aún no capturadas se adjudican al rival" — ¿todas las del tablero o solo las propias? | (arena, Fase 1) | todas las del tablero al rival |
+
+## Q1 — Tuzdik obligatorio u opcional
+
+- **Fuente:** brief §2.1 (`[VERIFICAR]`). Las fuentes secundarias no lo aclaran.
+- **Implementación:** `tuzdik_mandatory = true`. Con `false`, `legal_moves` genera dos jugadas (con y sin tuzdik) cuando se cumple la condición (ADR 0006).
+- **Para cerrarla:** reglamento oficial de la federación kazaja o kirguisa.
+
+## Q2 — Captura de las 3 piedras al crear el tuzdik
+
+- **Fuente:** el brief dice "todas las piedras que caigan en un tuzdik pasan al kazan de su propietario" pero no dice qué pasa con las 3 que ya están en el hoyo en el momento de la conversión. La descripción habitual del juego (Wikipedia en inglés, mancala.fandom) indica que esas 3 piedras van al kazan del nuevo propietario inmediatamente.
+- **Implementación:** `tuzdik_captures_on_creation = true` (las 3 piedras se capturan al crearlo). Es un campo adicional al contrato del brief; añadido porque afecta a la contabilidad de piedras y, por tanto, a los perft profundos.
+- **Para cerrarla:** los recuentos de perft 5–11 de Shambayev son sensibles a esto y darán la respuesta empírica; después confirmar con reglamento oficial.
+
+## Q3 — Marcador al alcanzar el umbral
+
+- **Fuente:** el test "4 partidas acaban 88:10" (88 + 10 = 98 ≠ 162) implica que el marcador registrado son los kazanes en el momento de alcanzar 82, sin adjudicar las piedras restantes.
+- **Implementación:** el núcleo registra kazanes tal cual (ADR 0005). Sin opción.
+- **Qué falta:** decidir, en la Fase 2, cómo valora la evaluación las piedras que quedan en el tablero al terminar por umbral (margen esperado de piedras). Propuesta: cada fila a su dueño, coherente con la adjudicación de `max_plies`. Se decide con ADR propio en Fase 2.
+
+## Q4 — Orden umbral / atsyrau
+
+- **Fuente:** no descrito. Solo importa si una jugada alcanza el umbral y a la vez deja al rival sin piedras.
+- **Implementación:** se comprueba primero el umbral; si la partida ha terminado no se recogen las piedras restantes (ADR 0005).
+- **Para cerrarla:** perft/estadísticas de Shambayev (los marcadores de las 1.391 partidas cortas) y reglamento oficial.
+
+## Q5 — Repeticiones, ciclos y límite de jugadas
+
+- **Fuente:** brief §2.1 (`[VERIFICAR]`). Se conocen ciclos teóricos; en Awari hubo que tratarlos explícitamente en el análisis retrógrado.
+- **Implementación:** `max_plies = 500`; al alcanzarlo cada jugador recibe las piedras de su fila y se compara. `Game::repetition_count()` existe para diagnóstico, sin efecto en el resultado.
+- **Para cerrarla:** reglamento oficial. Candidatos: tablas por triple repetición (como ajedrez) o adjudicación por el árbitro.
+
+## Q6 — Regla kirguisa "una piedra permanece"
+
+- **Fuente:** Wikipedia en inglés, artículo *Toguz korgool*. El brief sospecha una mala traducción de la regla de siembra.
+- **Implementación:** `Ruleset::kyrgyz()` es idéntico a `kazakh()` con `capture_leaves_one = false`. Si se pone a `true`, una captura deja una piedra en el hoyo y se lleva el resto.
+- **Para cerrarla:** reglamento oficial de la Federación de Toguz Korgool de Kirguistán (worldnomadgames.org, toguzkorgool.com).
+
+## Q7 — Tuzdik con vuelta completa
+
+- **Fuente:** no descrito. Con ≥ 18 piedras la siembra vuelve a pasar por el mismo hoyo rival.
+- **Implementación:** se mira únicamente el número de piedras del hoyo donde cae la última piedra, tras terminar la siembra. Si es exactamente 3 y el hoyo es elegible, hay tuzdik.
+- **Para cerrarla:** reglamento oficial. Probablemente irrelevante en la práctica (raras veces hay 18+ piedras en un hoyo con hoyos rivales tan vacíos).
+
+## Q8 — "Noveno hoyo" en variantes reducidas
+
+- **Fuente:** la regla habla del noveno hoyo porque el tablero tiene nueve. En kozdatu (7) y bestemshi (5, sin tuzdik) no hay fuente.
+- **Implementación:** `forbid_last_pit_tuzdik` se aplica al último hoyo de la fila (`P`), sea cual sea `P`.
+- **Para cerrarla:** reglamento de las variantes, si existe. Kozdatu se usa como banco de pruebas interno, así que la convención basta mientras sea consistente.
+
+## Q9 — Adjudicación por tiempo
+
+- **Fuente:** brief §2.1: "las piedras aún no capturadas se adjudican al rival".
+- **Implementación:** pendiente (arena, Fase 1). Lectura literal: todas las piedras del tablero al rival del que agotó el tiempo.
+- **Para cerrarla:** reglamento oficial de competición.
