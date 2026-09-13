@@ -17,3 +17,4 @@ Una decisión por fichero, numeradas `NNNN-titulo.md`. Formato: contexto, opcion
 | [0011](0011-busqueda-pvs-tt-ordenacion.md) | Búsqueda clásica: PVS con profundización iterativa, tabla de transposición, ordenación y extensión de dominio | Aceptado | 2 |
 | [0012](0012-evaluacion-por-rasgos-y-pesos.md) | Evaluación por rasgos lineales, pesos en fichero y valor de las posiciones terminales | Aceptado | 2 |
 | [0013](0013-protocolo-tkp-y-motores-externos.md) | Protocolo TKP, binario `tk-engine` y motores externos en la arena | Aceptado | 2 |
+| [0014](0014-tablas-de-finales-por-analisis-retrogrado.md) | Tablas de finales por análisis retrógrado: índice, algoritmo y formato | Aceptado | 3 |

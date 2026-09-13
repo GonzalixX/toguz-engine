@@ -1,0 +1,83 @@
+# Plan de la Fase 3 — Tablas de finales por análisis retrógrado
+
+Referencia: `PROJECT_BRIEF.md` §5 Fase 3, §6 (entorno de máquina: intensivo en disco/memoria, no en GPU). ADR que la justifica: 0014 (índice, algoritmo, formato). Fase 2 cerrada en `docs/plans/fase-2.md`.
+
+## Objetivo
+
+Bestemshi resuelto capa a capa por análisis retrógrado hasta donde quepa en la máquina (con la estimación de cada capa documentada antes de generarla, ADR 0014 D6), contrastado contra `tk-tools solve`; una sonda de tabla de finales integrada en `tk-search` con ganancia de Elo medida por SPRT; formato de fichero documentado y con suma de verificación. Kozdatu y el juego completo quedan diseñados (ADR 0014 ya cubre su índice con tuzdik) pero su generación real solo se acomete si el presupuesto de máquina lo permite; si no, quedan como trabajo futuro explícito con su estimación.
+
+## Alcance
+
+**Entra:**
+
+- `crates/tk-tablebase`: índice canónico (composición de piedras en hoyos × estado de tuzdik × turno, ADR 0014 D2), generador por capas con barrido de punto fijo (D4), lectura/escritura del formato binario por capa (D5).
+- `bins/tk-tools tablebase-stats`: estimación de tamaño de capa sin generar nada (D6), primer paso obligatorio antes de generar cualquier capa.
+- `bins/tk-tbgen`: generación offline de una capa o un rango de capas, con progreso y opción de reanudar tras interrupción (una capa puede tardar horas).
+- `tk-search::Searcher::probe_tablebase`: deja de ser un stub; carga capas resueltas por ruta (opción `TbPath` del agente `ab`, como `EvalFile`) y las consulta en la búsqueda cuando el número de piedras en juego de la posición cae dentro de lo cargado.
+- `docs/tablebase-format.md`: formato de fichero, función de índice y su inversa, checksum.
+- `experiments/tablebases/` (no versionado, como `experiments/corpus/`) y una entrada en `docs/plans/fase-3.md` §Cierre con la tabla de capas resueltas y su tamaño real.
+
+**No entra:** NNUE (Fase 4), autojuego neuronal (Fase 5), inversión de jugadas en `tk-core` (solo si D4 de la ADR 0014 resulta impracticable y se abre un addendum), generación completa del juego 9×9 si D6 determina que no cabe (se documenta y se para, tal como exige el brief).
+
+## Prerrequisitos
+
+Ninguna dependencia nueva en producción (formato binario propio, sin `serde`; mismo criterio que D6/D12 de fases previas). `tk-tablebase` no depende de `tk-eval` ni de `tk-search` (evita ciclos, ADR 0014 D1); `tk-search` sí depende de `tk-tablebase`.
+
+## Decisiones ya tomadas (ADR 0014, aceptada 2026-09-14, sin discusión previa con Gonza por instrucción expresa de la sesión — revisar si algo no cuadra)
+
+Ver `docs/adr/0014-tablas-de-finales-por-analisis-retrogrado.md` para el detalle. Resumen: capas por piedras en juego, clave sin kazanes (D2), barrido con punto fijo dentro de una capa en vez de listas de predecesores (D4, porque `tk-core` no expone inversión de jugadas), fichero binario indexado (no `HashMap`) con checksum (D5), medición obligatoria antes de generar cada capa (D6), verificación cruzada contra `tk-tools solve` (D7).
+
+## Pasos
+
+Cada paso termina con fmt, clippy `-D warnings`, tests verdes y un commit convencional.
+
+### Paso 0 — Plan y ADR (`docs:`)
+
+Este plan y `docs/adr/0014-...md` (hecho). Actualizar `docs/adr/README.md`.
+
+### Paso 1 — Índice y formato de fichero (`feat(tablebase):`)
+
+- `crates/tk-tablebase`: función de índice canónica para Bestemshi primero (sin tuzdik, D2), con su inversa; tests de biyección (todo índice decodifica a una composición válida de `s` piedras en 10 hoyos y vuelve al mismo índice) sobre capas pequeñas exhaustivas y capas grandes por muestreo aleatorio con semilla fija.
+- Lectura/escritura del formato de capa (D5): cabecera, checksum CRC32 (o similar, sin dependencia pesada — mirar si `crc32fast` ya está en el árbol de dependencias por otro crate antes de añadirlo; si no, un CRC32 de tabla escrito a mano son ~20 líneas, igual que el parser de pesos de ADR 0012 D6). Tests de ida y vuelta y de detección de corrupción (bit flippeado → checksum falla).
+- `docs/tablebase-format.md`.
+
+### Paso 2 — `tablebase-stats`: medir antes de generar (`feat(tools):`)
+
+- Cota combinatoria cerrada por capa (fórmula, sin generar nada) para cualquier `ruleset`/`s`.
+- Estimación de posiciones realmente alcanzables: BFS/DFS acotado por presupuesto de tiempo/memoria desde la posición inicial hacia adelante, agrupando por capa a medida que se visita (una posición alcanzable en la capa `s` se descubre sembrando desde una posición de una capa `≥ s`); documentar en el propio informe que es una cota inferior (no toda posición alcanzable se visita si el BFS se corta).
+- Salida: tabla por capa con cota combinatoria, estimación alcanzable, bytes estimados (`2 · entradas` para `i16`), y un veredicto "cabe" / "no cabe" contra `--budget-mb`/`--budget-disk-mb` (por defecto 8192/51200, ADR 0014 D6).
+- Ejecutar para Bestemshi entero y registrar el resultado real en este fichero, §Cierre, antes de generar ninguna capa.
+
+### Paso 3 — Generador de capas: barrido de punto fijo (`feat(tablebase):`, `feat(tools):`)
+
+- `tk-tablebase`: resolución de una capa dados los valores ya fijos de todas las capas inferiores (D3/D4): terminales directas vía `Position::is_terminal`, iteración de punto fijo sobre las no resueltas, ciclos sin progreso → valor `0`. `bins/tk-tbgen` expone esto capa a capa con progreso y checkpoint (poder parar y reanudar).
+- Tests: en un `Ruleset` de juguete (no Bestemshi, algo mucho más pequeño construido a mano, p. ej. 2 hoyos con pocas piedras, con `Position::is_terminal` y captura ya cubiertos por el núcleo) el resultado del análisis retrógrado coincide exactamente con una enumeración exhaustiva por fuerza bruta escrita en el propio test (minimax completo sin poda, referencia independiente). Determinismo: misma capa generada dos veces da el mismo fichero (mismo checksum).
+- Generar y verificar (D7, contraste con `tk-tools solve`) tantas capas de Bestemshi como el Paso 2 haya determinado que caben, de menos a más piedras en juego. Documentar en §Cierre hasta qué `s` queda resuelto.
+
+### Paso 4 — Sonda en la búsqueda (`feat(search):`)
+
+- `Searcher::probe_tablebase` deja de ser `None` fijo: cargas de capas por ruta (opción del agente `ab`, p. ej. `ab:tb=experiments/tablebases/bestemshi/`), consulta cuando la posición cae dentro de las capas cargadas, valor exacto tratado como `Score` (conversión de ADR 0014 D2).
+- Criterio de aceptación del brief: SPRT a nodos fijos con la sonda activada contra desactivada, en Bestemshi, con Elo positivo y significativo antes de activarla por defecto en ese reglamento.
+
+### Paso 5 — Kozdatu y juego completo (condicional a recursos, `feat(tablebase):` + `experiments/ELO.md` si se llega)
+
+- Repetir el Paso 2 (medir primero) para Kozdatu (con tuzdik, `TuzdikKey` no trivial de ADR 0014 D2) y para el juego completo 9×9. Si alguna capa no cabe en el presupuesto configurado, **no se genera**: se documenta la estimación y el paso se cierra como trabajo futuro explícito, tal como exige el brief. No se baja el presupuesto de la máquina ni se reinterpreta el criterio para forzar un "sí cabe".
+
+### Paso 6 — Documentación y cierre (`docs:`)
+
+- `README.md`, `CLAUDE.md` (estado, `tk-tablebase`, `tk-tbgen`, `tablebase-stats`), `docs/architecture.md`, `docs/adr/README.md`, `docs/tablebase-format.md` si necesita ajustes tras la implementación real, `docs/plans/fase-3.md` §Cierre con la tabla de capas resueltas/verificadas por reglamento y los commits.
+
+## Criterios de aceptación (mapa, brief §5 Fase 3)
+
+| # | Criterio del brief | Dónde se comprueba |
+| --- | --- | --- |
+| 1 | Bestemshi resuelto y contrastado con búsqueda exhaustiva independiente | Paso 3 (hasta la capa que quepa, D7 de ADR 0014), Paso 6 §Cierre documenta el alcance real |
+| 2 | Sonda integrada en la búsqueda con ganancia de Elo demostrada por SPRT | Paso 4, `experiments/ELO.md` |
+| 3 | Formato de fichero documentado y con suma de verificación | Paso 1, `docs/tablebase-format.md` |
+
+## Riesgos
+
+- **Las capas grandes de Bestemshi no caben en una máquina normal** (ADR 0014 §Contexto: cota de orden 10¹⁰ en la capa inicial). Mitigación: Paso 2 mide antes de generar; el criterio 1 se cumple parcialmente y se documenta con números reales, como permite explícitamente el brief.
+- **El barrido de punto fijo (D4) puede ser lento** frente a listas de predecesores explícitas. Mitigación: medir con `criterion` en el Paso 3 sobre las primeras capas generadas; si es impracticable, addendum a ADR 0014 evaluando inversión de jugadas o predecesores reindexados.
+- **Ciclos mal contados como empate cuando en realidad uno de los lados sí puede forzar progreso** por un error del barrido de punto fijo. Mitigación: el test de fuerza bruta del Paso 3 sobre un reglamento de juguete cubre exactamente este caso antes de confiar el resultado en Bestemshi.
+- **Presupuesto de disco/memoria del portátil de Gonza no confirmado con precisión.** Se usa 8 GB RAM / 50 GB disco como valor por defecto conservador (ADR 0014 D6, configurable); si Gonza indica otros números en cualquier momento, se actualizan sin reabrir el resto de la ADR.
