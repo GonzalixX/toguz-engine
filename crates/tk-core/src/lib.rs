@@ -19,11 +19,15 @@
 #![warn(missing_docs)]
 
 pub mod moves;
+pub mod notation;
 pub mod position;
+pub mod rules;
 pub mod ruleset;
 pub mod zobrist;
 
 pub use moves::{Move, MoveList};
+pub use notation::ParseMoveError;
 pub use position::{BoardDisplay, Color, Outcome, Position, Termination, Undo, Winner};
+pub use rules::PositionOps;
 pub use ruleset::{Ruleset, MAX_PITS, MAX_PITS_PER_SIDE, RULESET_NAMES};
 pub use zobrist::ZOBRIST;
