@@ -58,12 +58,12 @@
         "upper": 2.9444389791664403,
         "decision": "H1"
       },
-      "nodes": 635,
-      "elapsed_s": 0.0008933,
-      "games_per_s": 4477.779021605284
+      "nodes": 769,
+      "elapsed_s": 0.0010198,
+      "games_per_s": 3922.3377132771134
     }
   ],
   "games_file": "fase1-sprt-greedy-capture-vs-random.tkn",
-  "elapsed_s": 0.0010473,
-  "games_per_s": 3819.34498233553
+  "elapsed_s": 0.0011002,
+  "games_per_s": 3635.702599527359
 }
