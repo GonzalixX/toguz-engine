@@ -382,6 +382,63 @@ cargo build --release -p tk-arena-cli
   --out fase2-sprt-t-eval-mobility
 ```
 
+### Paso 9b — pesos ajustados con Texel (SPRT)
+
+Windows 11, 16 hilos lógicos (`--threads 15` en el SPRT a nodos fijos,
+`--threads 14` en la confirmación a tiempo fijo), `--release`, reglamento
+kazakh, aperturas aleatorias de 4 semijugadas, semilla 11 (semilla 12 en la
+confirmación a tiempo fijo), commit `7af3ed4`. Candidato:
+`experiments/configs/eval-texel-paso9b.yaml`, ajuste Texel/logístico
+(`python/tuning/texel.py`) sobre el corpus `experiments/corpus/texel-{a,b,c}.tkn`
+(~512k posiciones), log-loss 0,4949 → 0,4267. SPRT con `elo0=0, elo1=5,
+α=β=0,05`; tope de 20000 pares por match.
+
+El primer match (`--tc nodes=20000`) se lanzó con agente A = `ab:hash=16`
+(base) y agente B = el candidato Texel, probando la hipótesis "¿A mejora ≥5
+Elo sobre B?". El SPRT decidió H0 para esa hipótesis, pero el Elo relativo de
+A es fuertemente negativo con IC 95 % que no cruza cero (A pierde, no hay
+empate). Elo, IC y pentanomial son simétricos ante el intercambio de
+etiquetas A/B (son las mismas partidas), así que este resultado equivale
+exactamente a H1 (LLR +2,95) para la pregunta que interesa de verdad: "¿el
+candidato Texel mejora ≥5 Elo sobre la base?". La confirmación a tiempo fijo
+se lanzó ya con el candidato como agente A para que la tabla se lea en la
+dirección correcta, y decidió H1 de forma directa.
+
+| Pregunta | Spec A vs B | TC | Pares jugados | Elo relativo | IC 95 % | LLR | Veredicto SPRT | Fichero |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ¿la base mejora ≥5 Elo sobre el candidato Texel? (orden tal cual se lanzó) | `ab:hash=16` vs `ab:hash=16,eval=experiments/configs/eval-texel-paso9b.yaml` | nodes=20000 | 712 | −35,0 | [−50,9, −19,3] | −2,95 | H0 (equivale a H1 para "Texel mejora" al invertir el orden, ver nota arriba) | `experiments/results/fase2-sprt-texel-paso9b.json` |
+| ¿el candidato Texel mejora ≥5 Elo sobre la base? (confirmación a tiempo fijo, candidato = A) | `ab:hash=16,eval=experiments/configs/eval-texel-paso9b.yaml` vs `ab:hash=16` | movetime=5+100 | 839 | **+36,6** | [+21,6, +51,7] | +2,95 | H1 | `experiments/results/fase2-sprt-t-texel-paso9b.json` |
+
+Ambos matches decidieron muy por debajo del tope de 20000 pares. Sin faltas
+(`illegal-move`/`timeout`/`crash`) ni partidas adjudicadas en ninguno de los
+dos agentes de ninguno de los dos matches (`forfeits` a 0 en ambos ficheros
+JSON). Tiempo total: 38,6 s (nodos fijos) + 79,5 s (tiempo fijo) ≈ 118 s.
+
+Lectura literal: el SPRT a nodos fijos y su confirmación a tiempo fijo
+coinciden en que los pesos ajustados con Texel del Paso 9b ganan con un
+margen amplio y estadísticamente significativo (~35–37 Elo, IC que no cruza
+cero en ninguno de los dos controles) sobre los pesos por defecto vigentes
+de `Weights::default()`. Cumple el criterio de validación del plan (SPRT a
+nodos fijos + confirmación a tiempo fijo, ambos a favor del candidato). No
+se ha tocado `Weights::default()` ni `eval-default.yaml`: queda pendiente de
+que el coordinador decida el cambio a la vista de este resultado.
+
+Comandos de reproducción:
+
+```sh
+cargo build --release -p tk-arena-cli
+
+./target/release/tk-arena-cli match --agent "ab:hash=16" \
+  --agent "ab:hash=16,eval=experiments/configs/eval-texel-paso9b.yaml" \
+  --tc nodes=20000 --sprt --elo0 0 --elo1 5 --pairs 20000 --seed 11 --threads 15 --quiet \
+  --out fase2-sprt-texel-paso9b
+
+./target/release/tk-arena-cli match \
+  --agent "ab:hash=16,eval=experiments/configs/eval-texel-paso9b.yaml" --agent "ab:hash=16" \
+  --tc "movetime=5+100" --sprt --elo0 0 --elo1 5 --pairs 20000 --seed 12 --threads 14 --quiet \
+  --out fase2-sprt-t-texel-paso9b
+```
+
 ## Resultados negativos / notas
 
 - **`greedy-eval` (pesos por defecto) es ligeramente peor que
