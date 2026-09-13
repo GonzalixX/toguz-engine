@@ -631,6 +631,7 @@ version = "0.0.1"
 dependencies = [
  "tk-core",
  "tk-eval",
+ "tk-search",
 ]
 
 [[package]]
@@ -676,12 +677,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "tk-search"
+version = "0.0.1"
+dependencies = [
+ "tk-core",
+ "tk-eval",
+]
+
+[[package]]
 name = "tk-tests"
 version = "0.0.1"
 dependencies = [
  "rand",
  "tk-core",
  "tk-eval",
+ "tk-search",
 ]
 
 [[package]]

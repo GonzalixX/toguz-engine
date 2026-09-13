@@ -227,7 +227,7 @@ impl Weights {
         for key in KEYS {
             out.push_str(key);
             out.push_str(": ");
-            out.push_str(&self.get(key).expect("KEYS are all known").to_string());
+            out.push_str(&self.get(key).unwrap_or_default().to_string());
             out.push('\n');
         }
         out

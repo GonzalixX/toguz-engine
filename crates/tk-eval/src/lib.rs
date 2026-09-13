@@ -13,7 +13,7 @@ mod weights;
 
 pub use weights::{Weights, WeightsError, KEYS};
 
-use tk_core::{Color, Outcome, Position, Ruleset, Score};
+use tk_core::{Color, Outcome, Position, Ruleset, Score, MAX_PITS_PER_SIDE};
 
 /// Per-side feature counts, gathered in one pass over that side's row.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -33,8 +33,9 @@ fn side_features(pos: &Position, rs: &Ruleset, w: &Weights, color: Color) -> Sid
     let base = Position::row_base(rs, color);
     // The rival's tuzdik sits in our row and can never be sown from.
     let forbidden = pos.tuzdik_index(rs, color.opponent());
-    let transit_from = n.saturating_sub(w.transit_pits as usize);
-    let big = w.big_pit_threshold as u8;
+    // Public fields bypass `Weights::set` validation: saturate rather than wrap.
+    let transit_from = n.saturating_sub(w.transit_pits.clamp(0, MAX_PITS_PER_SIDE as i16) as usize);
+    let big = w.big_pit_threshold.clamp(0, i16::from(u8::MAX)) as u8;
 
     let mut f = SideFeatures::default();
     for rel in 0..n {

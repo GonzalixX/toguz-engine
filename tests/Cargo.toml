@@ -38,7 +38,12 @@ path = "notation.rs"
 name = "eval"
 path = "eval.rs"
 
+[[test]]
+name = "search"
+path = "search.rs"
+
 [dev-dependencies]
 tk-core = { path = "../crates/tk-core" }
 tk-eval = { path = "../crates/tk-eval" }
+tk-search = { path = "../crates/tk-search" }
 rand = { workspace = true }
