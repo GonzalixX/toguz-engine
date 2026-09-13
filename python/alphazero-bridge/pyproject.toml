@@ -1,0 +1,37 @@
+[project]
+name = "tk-alphazero-bridge"
+version = "0.1.0"
+description = "Puente TKP para enfrentar el motor AlphaZero de alpha_zero_toguz_Qumalaq en tk-arena"
+requires-python = ">=3.14"
+dependencies = [
+    "torch",
+    "torchvision",
+    "numpy",
+    "gym==0.25.2",
+    "absl-py",
+    "six",
+    "python-snappy",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.pytest.ini_options]
+pythonpath = [".", "tests"]
+testpaths = ["tests"]
+markers = [
+    "local_tkn: replays every local experiments/results/*.tkn (skipped when absent)",
+    "torch: needs torch and the third-party AlphaZero code",
+]
