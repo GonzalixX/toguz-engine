@@ -642,6 +642,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tk-arena-cli"
+version = "0.0.1"
+dependencies = [
+ "clap",
+ "tk-agents",
+ "tk-arena",
+ "tk-core",
+]
+
+[[package]]
 name = "tk-benches"
 version = "0.0.1"
 dependencies = [

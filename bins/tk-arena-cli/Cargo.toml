@@ -1,0 +1,16 @@
+[package]
+name = "tk-arena-cli"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "tk-arena-cli"
+path = "src/main.rs"
+
+[dependencies]
+tk-core = { path = "../../crates/tk-core" }
+tk-agents = { path = "../../crates/tk-agents" }
+tk-arena = { path = "../../crates/tk-arena" }
+clap = { workspace = true }

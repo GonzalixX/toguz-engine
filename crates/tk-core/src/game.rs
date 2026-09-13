@@ -736,6 +736,47 @@ impl Game {
     }
 }
 
+impl Game {
+    /// Reads every game out of a multi-game TKN text (ADR 0010, Fase 1
+    /// arena output).
+    ///
+    /// A new game starts on any line beginning with `[`, once movetext
+    /// (a non-empty line that does not start with `[`) has already been
+    /// seen for the game in progress; this lets consecutive games be
+    /// separated by a blank line, but does not require it. Each chunk is
+    /// parsed with [`Game::from_tkn`]. An empty (or all-whitespace) `text`
+    /// returns an empty vector.
+    ///
+    /// # Errors
+    ///
+    /// The first game that fails to parse aborts the whole read; see
+    /// [`NotationError`].
+    pub fn from_tkn_all(text: &str) -> Result<Vec<Game>, NotationError> {
+        let mut games = Vec::new();
+        let mut current = String::new();
+        let mut seen_movetext = false;
+
+        for line in text.lines() {
+            let trimmed = line.trim();
+            let starts_new_game = trimmed.starts_with('[') && seen_movetext;
+            if starts_new_game {
+                games.push(Game::from_tkn(&current)?);
+                current.clear();
+                seen_movetext = false;
+            }
+            if !trimmed.is_empty() && !trimmed.starts_with('[') {
+                seen_movetext = true;
+            }
+            current.push_str(line);
+            current.push('\n');
+        }
+        if !current.trim().is_empty() {
+            games.push(Game::from_tkn(&current)?);
+        }
+        Ok(games)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -808,6 +849,41 @@ mod tests {
             Game::from_tkn(text),
             Err(NotationError::MissingHeader("Event"))
         );
+    }
+
+    #[test]
+    fn from_tkn_all_reads_two_concatenated_games() {
+        let game_a = sample_game();
+        let game_b = sample_game();
+        let text_a = game_a.to_tkn(&TknWriteOptions::default()).unwrap();
+        let text_b = game_b.to_tkn(&TknWriteOptions::default()).unwrap();
+        let combined = format!("{text_a}\n\n{text_b}");
+
+        let games = Game::from_tkn_all(&combined).unwrap();
+        assert_eq!(games.len(), 2);
+        assert_eq!(
+            games[0].to_tkn(&TknWriteOptions::default()).unwrap(),
+            text_a
+        );
+        assert_eq!(
+            games[1].to_tkn(&TknWriteOptions::default()).unwrap(),
+            text_b
+        );
+    }
+
+    #[test]
+    fn from_tkn_all_reads_a_single_game_as_a_vec_of_one() {
+        let game = sample_game();
+        let text = game.to_tkn(&TknWriteOptions::default()).unwrap();
+        let games = Game::from_tkn_all(&text).unwrap();
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].moves(), game.moves());
+    }
+
+    #[test]
+    fn from_tkn_all_of_empty_text_is_empty() {
+        assert_eq!(Game::from_tkn_all("").unwrap(), Vec::new());
+        assert_eq!(Game::from_tkn_all("   \n  \n").unwrap(), Vec::new());
     }
 
     #[test]

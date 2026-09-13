@@ -148,6 +148,16 @@ cualquiera de esas cuatro claves no tiene efecto alguno al escribir.
 `Event`, `White`, `Black`, `Date`, `Round`, `TimeControl` y cualquier otra
 clave sí son metadatos libres (`Game::header` / `Game::set_header`).
 
+### 3.1.1 Ficheros multipartida
+
+Un fichero puede contener varias partidas seguidas (la arena de la Fase 1
+escribe así sus `.tkn`, ADR 0010): cada partida separada de la siguiente
+por una línea en blanco. `Game::from_tkn_all` las divide y lee cada una
+con `Game::from_tkn`; el separador exacto no importa (basta con que una
+nueva partida empiece con una cabecera `[...]` tras haber visto ya jugadas
+de la partida en curso), pero el escritor siempre deja la línea en blanco.
+`tk-tools tkn check` acepta estos ficheros multipartida.
+
 ### 3.2 Jugadas
 
 Una línea por par de jugadas:

@@ -6,11 +6,13 @@
 
 pub mod openings;
 pub mod referee;
+pub mod report;
 pub mod stats;
 pub mod tournament;
 
 pub use openings::{opening_notation, random_openings};
 pub use referee::{play_game, Forfeit, GameRecord, GameSetup, TimeControl};
+pub use report::{summary_table, to_json, to_tkn, ReportConfig};
 pub use tournament::{
     run, run_match, ArenaError, MatchConfig, MatchResult, PairResult, Progress, ProgressFn,
     Tournament, TournamentResult,
