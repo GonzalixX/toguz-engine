@@ -214,3 +214,34 @@ def test_tkp_session_native_and_kazakh():
     infos = [line for line in lines if line.startswith("info depth")]
     assert len(infos) == 4
     assert int(infos[0].split()[4]) >= 24 and int(infos[1].split()[4]) >= 16
+
+
+def test_go_nodes_1_with_parallel_leaves_1_does_not_crash():
+    """Regression for a reviewer-found crash: with `ParallelLeaves value 1`
+    (single-threaded `mcts.uct_search`) and `sims == 1`, `_search` used to run
+    zero real simulations (root.N was already 1 from the pre-search
+    backup), so `np.argmax(root.child_N)` picked action 0 over an all-zero
+    vector. From the exact reproduction below, pit 0 (hoyo 1) is empty and
+    therefore illegal, which used to trip the third-party
+    `assert root_legal_actions[move] == 1` in `mcts_v2.py` and crash the
+    bridge (`bestmove none` and a nonzero/aborted session instead of a legal
+    move)."""
+    fen = "0,9,9,9,9,9,9,9,9/9,9,9,9,9,9,9,9,9 9 0 - - w 1"
+    pos = kr.Position.from_tkfen(fen)
+    legal_notations = {pos.move_to_notation(m) for m in pos.legal_moves()}
+    assert 0 not in pos.legal_moves()
+
+    lines = run_session(
+        [
+            "tkp",
+            "setoption name ParallelLeaves value 1",
+            f"position tkfen {fen}",
+            "go nodes 1",
+            f"position tkfen {fen}",
+            "go movetime 15",
+        ]
+    )
+    moves = bestmoves(lines)
+    assert len(moves) == 2
+    assert moves[0] != "none" and moves[0] in legal_notations
+    assert moves[1] != "none" and moves[1] in legal_notations
