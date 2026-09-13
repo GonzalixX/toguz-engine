@@ -42,3 +42,30 @@ Por emparejamiento A–B, con A blanco en la primera partida del par:
 - Toda comparación de fuerza del proyecto usa pares con colores intercambiados y se informa en pentanomial; una tabla de partidas sueltas no es un resultado válido.
 - La reproducibilidad por semilla queda garantizada para agentes deterministas; los controles por tiempo solo sirven para confirmar que una mejora "sobrevive al coste real" (brief §7.2).
 - Añadir un control de tiempo con reloj, un formato de apertura desde libro, o cambiar la fórmula de LLR se registra como addendum aquí o en un ADR nuevo.
+
+## Addendum (2026-09-13) — `--sprt-min-pairs`: el LLR explotaba con muestras de 2 pares
+
+- **Bug.** La regularización de `Pentanomial::score_and_variance` descrita
+  más arriba (sumar `10⁻³` a cada cubo cuando alguno está vacío) deja la
+  varianza casi a cero cuando la muestra es diminuta y muy unilateral. Con
+  solo 2 pares (4 partidas, doble derrota en ambos, cubo `[2,0,0,0,0]`) el
+  LLR se disparaba a valores como −7,7, muy por debajo de la cota inferior,
+  y `Sprt::status` decidía `AcceptH0` con evidencia insuficiente. Se
+  observó en el SPRT de la hipótesis "hoyo 3" del Paso 9
+  (`fase2-sprt-eval-tuzdik-arena.json`, ver `experiments/ELO.md`).
+- **Corrección** (commit `ea450f7`). `Sprt` gana un campo `min_pairs`
+  (`u64`, por defecto `200`, expuesto como `--sprt-min-pairs` en
+  `tk-arena-cli` y como `min_pairs` en el JSON de configuración de
+  `report.rs`). `Sprt::status` sigue calculando el LLR con la fórmula del
+  §Estadística sin cambios, pero la decisión se fuerza a
+  `SprtDecision::Continue` mientras `p.pairs() < min_pairs`, por extremo
+  que sea el LLR calculado; con `min_pairs = 0` se recupera el
+  comportamiento anterior (usado en los tests de regresión de
+  `crates/tk-arena/src/stats.rs`).
+- **Repetición del SPRT afectado.** El match de la hipótesis "hoyo 3"
+  (`ab:hash=16,eval=eval-tuzdik-arena.yaml` vs `ab:hash=16`, `nodes=20000`)
+  se repitió sin SPRT a 1000 pares fijos (2000 partidas): **+28,6 Elo**
+  [+15,7, +41,5], IC 95 % que no cruza cero — resultado opuesto al `H0`
+  original y consistente con la lectura final del Paso 9. Cifra y fichero
+  (`experiments/results/fase2-eval-tuzdik-arena-1000.json`) verificados en
+  `experiments/ELO.md` (sección "Paso 9 — ajuste de la evaluación").
