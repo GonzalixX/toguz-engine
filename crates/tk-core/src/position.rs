@@ -177,7 +177,7 @@ impl Position {
             ply: 0,
             key: 0,
         };
-        pos.key = 0; // replaced by the real Zobrist key in the hashing step
+        pos.key = pos.compute_key();
         pos
     }
 
@@ -225,7 +225,7 @@ impl Position {
             ply,
             key: 0,
         };
-        pos.key = 0; // replaced by the real Zobrist key in the hashing step
+        pos.key = pos.compute_key();
         pos
     }
 

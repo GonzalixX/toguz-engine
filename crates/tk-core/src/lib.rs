@@ -21,7 +21,9 @@
 pub mod moves;
 pub mod position;
 pub mod ruleset;
+pub mod zobrist;
 
 pub use moves::{Move, MoveList};
 pub use position::{BoardDisplay, Color, Outcome, Position, Termination, Undo, Winner};
 pub use ruleset::{Ruleset, MAX_PITS, MAX_PITS_PER_SIDE, RULESET_NAMES};
+pub use zobrist::ZOBRIST;
