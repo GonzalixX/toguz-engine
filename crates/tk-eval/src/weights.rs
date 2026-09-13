@@ -47,10 +47,14 @@ impl Default for Weights {
         Weights {
             kazan: 100,
             row_stones: 10,
-            // Masters' hierarchy (brief §5 Fase 2): 5-6-7 > 3-4 > 2-8 > 1.
-            // Pit 9 can never host a tuzdik under the default rule sets.
-            tuzdik_pit: [150, 250, 300, 300, 350, 350, 350, 250, 200],
-            parity: 15,
+            // Uniform tuzdik weight (Paso 9, experiments/ELO.md): SPRT showed
+            // the uniform weight beats the masters' per-pit hierarchy
+            // (5-6-7 > 3-4 > 2-8 > 1) by +46.9 Elo (H1, elo0=0, elo1=5).
+            tuzdik_pit: [280; MAX_PITS_PER_SIDE],
+            // Disabled (Paso 9): SPRT found no evidence of a >=5 Elo gain
+            // from parity, and the sample with it enabled scored -18.8 Elo
+            // (H0). Kept as a feature, weight zeroed by measurement.
+            parity: 0,
             mobility: 20,
             atsyrau: 30,
             atsyrau_threshold: 12,

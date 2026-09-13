@@ -1,18 +1,21 @@
 # Default evaluation weights (ADR 0012, docs/evaluation-features.md).
 # Hundredths of a stone per unit unless the key is a threshold or a pit count.
 # Must equal Weights::default(): tests/eval.rs checks it.
+# tuzdik uniform (280) and parity=0 since the Paso 9 SPRT adjustment
+# (experiments/ELO.md §Paso 9); see experiments/configs/eval-pre-paso9.yaml
+# for the values used before that step.
 kazan: 100
 row_stones: 10
-tuzdik_pit_1: 150
-tuzdik_pit_2: 250
-tuzdik_pit_3: 300
-tuzdik_pit_4: 300
-tuzdik_pit_5: 350
-tuzdik_pit_6: 350
-tuzdik_pit_7: 350
-tuzdik_pit_8: 250
-tuzdik_pit_9: 200
-parity: 15
+tuzdik_pit_1: 280
+tuzdik_pit_2: 280
+tuzdik_pit_3: 280
+tuzdik_pit_4: 280
+tuzdik_pit_5: 280
+tuzdik_pit_6: 280
+tuzdik_pit_7: 280
+tuzdik_pit_8: 280
+tuzdik_pit_9: 280
+parity: 0
 mobility: 20
 atsyrau: 30
 atsyrau_threshold: 12
