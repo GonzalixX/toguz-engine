@@ -8,3 +8,5 @@ experiments/results/*.tkn
 
 # Código de terceros clonado a mano (rivales externos), no versionado
 third_party/
+# Corpus de partidas para el ajuste de pesos (Paso 9b), regenerable con tk-arena-cli
+experiments/corpus/
