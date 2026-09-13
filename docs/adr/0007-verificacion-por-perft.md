@@ -31,3 +31,70 @@ Los únicos números de verificación externos que tenemos son los de Yernar Sha
 
 - El generador de movimientos queda validado hasta 14,8 · 10⁹ hojas contra una implementación independiente (la de Shambayev). No cubre posiciones con tuzdik en hoyos raros ni finales largos; para eso están los tests de invariantes y el fuzzing.
 - Los números de las variantes reducidas son solo regresión; el análisis retrógrado de bestemshi (Fase 3) será la primera validación externa real de esas variantes.
+
+## Addendum (2026-09-13) — Resultado: cuadra todo con la configuración por defecto
+
+Ejecutado con `tk-tools perft --ruleset kazakh --depth 11` en modo release
+(16 hilos, Windows 11 / MSVC, Rust 1.98.1) sobre la configuración por defecto
+del `Ruleset::kazakh()`: `tuzdik_mandatory = true`,
+`tuzdik_captures_on_creation = true` (Q2), umbral antes de atsyrau (Q4),
+`forbid_last_pit_tuzdik = true`, `forbid_symmetric_tuzdik = true`.
+
+| Semijugadas | Hojas obtenidas | Shambayev | |
+| ---: | ---: | ---: | :--- |
+| 1 | 9 | 9 | ✔ |
+| 2 | 73 | 73 | ✔ |
+| 3 | 613 | 613 | ✔ |
+| 4 | 5.199 | 5.199 | ✔ |
+| 5 | 43.184 | 43.184 | ✔ |
+| 6 | 360.035 | 360.035 | ✔ |
+| 7 | 3.003.052 | 3.003.052 | ✔ |
+| 8 | 25.166.174 | 25.166.174 | ✔ |
+| 9 | 210.521.787 | 210.521.787 | ✔ |
+| 10 | 1.766.804.407 | 1.766.804.407 | ✔ |
+| 11 | 14.811.651.049 | 14.811.651.049 | ✔ |
+
+Profundidad 11 completa en 10,1 s (≈ 1,47 · 10⁹ hojas/s con 16 hilos); con
+histogramas, 66,7 s y 16.817.555.583 posiciones visitadas.
+
+**Partidas cortas.** Ninguna partida acaba antes de la semijugada 11; en la 11
+acaban **1.391**, todas por umbral. Reparto de marcadores:
+
+| Marcador | Partidas | | Marcador | Partidas |
+| --- | ---: | --- | --- | ---: |
+| 82:10 | 690 | | 82:24 | 4 |
+| 82:12 | 61 | | 84:10 | 153 |
+| 82:13 | 5 | | 84:20 | 44 |
+| 82:14 | 14 | | 86:10 | 30 |
+| 82:15 | 6 | | 86:20 | 4 |
+| 82:16 | 18 | | **88:10** | **4** |
+| 82:17 | 1 | | | |
+| 82:20 | 273 | | | |
+| 82:22 | 67 | | | |
+| 82:23 | 17 | | | |
+
+Coincide con los dos criterios del brief (1.391 y 4 con 88:10). No hizo falta
+probar configuraciones alternativas: **Q2 queda respaldada empíricamente**
+(`tuzdik_captures_on_creation = true`) y **Q4 no se ejerce** en estas 11
+semijugadas (ninguna partida termina por atsyrau), así que el orden
+umbral/atsyrau sigue sin verificación externa. Los marcadores confirman la
+lectura de Q3: el marcador registrado son los kazanes tal cual y no suma 162.
+
+**Variantes reducidas** (autogeneradas, sin verificación externa):
+
+| Semijugadas | Kozdatu (7×7) | Bestemshi (5×5) |
+| ---: | ---: | ---: |
+| 1 | 7 | 5 |
+| 2 | 43 | 21 |
+| 3 | 274 | 91 |
+| 4 | 1.775 | 407 |
+| 5 | 11.158 | 1.761 |
+| 6 | 70.797 | 7.782 |
+| 7 | 447.649 | 34.285 |
+| 8 | 2.857.234 | 153.588 |
+| 9 | 18.157.320 | 685.630 |
+| 10 | 116.107.644 | 3.084.201 |
+| 11 | 740.155.204 | 13.861.250 |
+| 12 | 4.737.283.466 | 62.304.736 |
+| 13 | — | 279.934.773 |
+| 14 | — | 1.252.958.921 |

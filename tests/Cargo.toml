@@ -18,6 +18,14 @@ path = "lib.rs"
 name = "smoke"
 path = "smoke.rs"
 
+[[test]]
+name = "opening"
+path = "opening.rs"
+
+[[test]]
+name = "perft"
+path = "perft.rs"
+
 [dev-dependencies]
 tk-core = { path = "../crates/tk-core" }
 rand = { workspace = true }

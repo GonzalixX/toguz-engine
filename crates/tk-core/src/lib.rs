@@ -20,6 +20,7 @@
 
 pub mod moves;
 pub mod notation;
+pub mod perft;
 pub mod position;
 pub mod rules;
 pub mod ruleset;

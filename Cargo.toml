@@ -21,3 +21,10 @@ debug = 1
 
 [profile.bench]
 inherits = "release"
+
+# The perft suite enumerates tens of millions of positions; an unoptimised
+# test build would turn a two-second CI step into minutes. Debug assertions
+# stay on, so the stone-conservation invariant is still checked after every
+# move.
+[profile.test]
+opt-level = 3
