@@ -29,6 +29,33 @@ pub enum TimeControl {
     Depth(u8),
     /// No limit at all; the agent must terminate on its own.
     Unlimited,
+    /// A Fischer-style clock: each player starts with `base` for the whole
+    /// game and gains `inc` after each of their own moves (ADR 0013). The
+    /// grace period tolerated before a [`Forfeit::Timeout`] uses
+    /// [`TimeControl::DEFAULT_GRACE`]; it is not part of the CLI syntax.
+    Clock {
+        /// Time each player starts the game with.
+        base: Duration,
+        /// Time added to a player's clock after each of their moves.
+        inc: Duration,
+        /// Extra time tolerated before a move counts as a timeout.
+        grace: Duration,
+    },
+}
+
+/// The trivial time manager shared with `tk-protocol` (ADR 0013): given the
+/// time left on a player's clock and their increment, returns how long they
+/// get to think about their next move.
+///
+/// `remaining / 20 + inc / 2`, capped so at least [`TimeControl::DEFAULT_GRACE`]
+/// worth of margin (here hard-coded as 30 ms, per ADR 0013) is left on the
+/// clock, and never less than 1 ms.
+#[must_use]
+pub fn clock_budget(remaining: Duration, inc: Duration) -> Duration {
+    const MARGIN: Duration = Duration::from_millis(30);
+    let share = remaining / 20 + inc / 2;
+    let cap = remaining.saturating_sub(MARGIN);
+    share.min(cap).max(Duration::from_millis(1))
 }
 
 impl TimeControl {
@@ -37,6 +64,11 @@ impl TimeControl {
     pub const DEFAULT_GRACE: Duration = Duration::from_millis(50);
 
     /// The [`Budget`] this time control hands to [`Agent::choose`].
+    ///
+    /// For [`TimeControl::Clock`] this is only a reference value computed as
+    /// if the player still had their full `base` on the clock; [`play_game`]
+    /// does not use it and instead tracks each player's actual remaining
+    /// time, calling [`clock_budget`] on every move.
     #[must_use]
     pub fn budget(&self) -> Budget {
         match self {
@@ -44,6 +76,7 @@ impl TimeControl {
             TimeControl::Nodes(n) => Budget::nodes(*n),
             TimeControl::Depth(d) => Budget::depth(*d),
             TimeControl::Unlimited => Budget::UNLIMITED,
+            TimeControl::Clock { base, inc, .. } => Budget::time(clock_budget(*base, *inc)),
         }
     }
 
@@ -62,6 +95,13 @@ impl TimeControl {
             TimeControl::Nodes(n) => format!("nodes={n}"),
             TimeControl::Depth(d) => format!("depth={d}"),
             TimeControl::Unlimited => "unlimited".to_string(),
+            TimeControl::Clock { base, inc, .. } => {
+                if inc.is_zero() {
+                    format!("clock={}", base.as_millis())
+                } else {
+                    format!("clock={}+{}", base.as_millis(), inc.as_millis())
+                }
+            }
         }
     }
 }
@@ -76,8 +116,9 @@ impl FromStr for TimeControl {
     type Err = String;
 
     /// Parses `"movetime=100"` (milliseconds, default grace), `"movetime=100+20"`
-    /// (milliseconds plus grace in milliseconds), `"nodes=N"`, `"depth=D"` or
-    /// `"unlimited"`.
+    /// (milliseconds plus grace in milliseconds), `"nodes=N"`, `"depth=D"`,
+    /// `"unlimited"`, or `"clock=60000+1000"` (milliseconds of base time plus
+    /// milliseconds of increment; `"clock=60000"` means no increment).
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         if s == "unlimited" {
             return Ok(TimeControl::Unlimited);
@@ -121,6 +162,30 @@ impl FromStr for TimeControl {
                     .map_err(|_| format!("invalid depth {value:?}"))?;
                 Ok(TimeControl::Depth(d))
             }
+            "clock" => {
+                let (base_ms, inc_ms) = match value.split_once('+') {
+                    Some((base_ms, inc_ms)) => {
+                        let base_ms: u64 = base_ms
+                            .parse()
+                            .map_err(|_| format!("invalid clock base {value:?}"))?;
+                        let inc_ms: u64 = inc_ms
+                            .parse()
+                            .map_err(|_| format!("invalid clock increment {value:?}"))?;
+                        (base_ms, inc_ms)
+                    }
+                    None => {
+                        let base_ms: u64 = value
+                            .parse()
+                            .map_err(|_| format!("invalid clock base {value:?}"))?;
+                        (base_ms, 0)
+                    }
+                };
+                Ok(TimeControl::Clock {
+                    base: Duration::from_millis(base_ms),
+                    inc: Duration::from_millis(inc_ms),
+                    grace: Self::DEFAULT_GRACE,
+                })
+            }
             other => Err(format!("unknown time control kind {other:?}")),
         }
     }
@@ -133,8 +198,9 @@ pub enum Forfeit {
     /// The agent returned a move that is not legal in the position it was
     /// given.
     IllegalMove,
-    /// The agent took longer than `per_move + grace` to answer (only
-    /// possible under [`TimeControl::MoveTime`]).
+    /// The agent took longer than `per_move + grace` to answer under
+    /// [`TimeControl::MoveTime`], or longer than its remaining clock time
+    /// plus `grace` under [`TimeControl::Clock`].
     Timeout,
     /// The agent panicked while choosing a move.
     Crash,
@@ -270,6 +336,10 @@ pub fn play_game(
     let mut elapsed = Duration::ZERO;
     let mut nodes: u64 = 0;
     let mut forfeit: Option<(Color, Forfeit)> = None;
+    let mut remaining: [Duration; 2] = match setup.tc {
+        TimeControl::Clock { base, .. } => [base, base],
+        _ => [Duration::ZERO; 2],
+    };
 
     let winner = loop {
         if let Some(outcome) = game.outcome() {
@@ -277,7 +347,14 @@ pub fn play_game(
         }
         let pos = *game.position();
         let mover = pos.side();
-        let budget = setup.tc.budget();
+        let mover_idx = match mover {
+            Color::White => 0,
+            Color::Black => 1,
+        };
+        let budget = match setup.tc {
+            TimeControl::Clock { inc, .. } => Budget::time(clock_budget(remaining[mover_idx], inc)),
+            _ => setup.tc.budget(),
+        };
         let agent: &mut dyn Agent = match mover {
             Color::White => white,
             Color::Black => black,
@@ -302,6 +379,15 @@ pub fn play_game(
                 forfeit = Some((mover, Forfeit::Timeout));
                 break winner_of(mover.opponent());
             }
+        }
+
+        if let TimeControl::Clock { inc, grace, .. } = setup.tc {
+            let remaining_before = remaining[mover_idx];
+            if move_elapsed > remaining_before + grace {
+                forfeit = Some((mover, Forfeit::Timeout));
+                break winner_of(mover.opponent());
+            }
+            remaining[mover_idx] = remaining_before.saturating_sub(move_elapsed) + inc;
         }
 
         match game.play(report.best_move) {
@@ -378,6 +464,19 @@ mod tests {
         fn choose(&mut self, _pos: &Position, _budget: Budget) -> AgentReport {
             std::thread::sleep(Duration::from_millis(80));
             panic!("boom after sleeping");
+        }
+    }
+
+    struct Sleepy100Agent;
+    impl Agent for Sleepy100Agent {
+        fn name(&self) -> &str {
+            "sleepy-100"
+        }
+        fn new_game(&mut self, _rs: &Ruleset) {}
+        fn choose(&mut self, pos: &Position, _budget: Budget) -> AgentReport {
+            std::thread::sleep(Duration::from_millis(100));
+            let moves = pos.legal_move_list(&Ruleset::kazakh());
+            AgentReport::trivial(moves.as_slice()[0], Score::ZERO)
         }
     }
 
@@ -550,6 +649,8 @@ mod tests {
             "nodes=1000",
             "depth=1",
             "unlimited",
+            "clock=60000+1000",
+            "clock=5000",
         ];
         for text in cases {
             let tc: TimeControl = text.parse().unwrap();
@@ -557,5 +658,55 @@ mod tests {
             assert_eq!(tc.to_string(), text);
         }
         assert!("foo".parse::<TimeControl>().is_err());
+    }
+
+    #[test]
+    fn clock_budget_matches_the_spec() {
+        assert_eq!(
+            clock_budget(Duration::from_secs(60), Duration::from_secs(1)),
+            Duration::from_millis(3500)
+        );
+        assert_eq!(
+            clock_budget(Duration::from_millis(20), Duration::ZERO),
+            Duration::from_millis(1)
+        );
+    }
+
+    #[test]
+    fn random_vs_random_survives_a_tight_clock() {
+        let rs = Ruleset::kazakh();
+        let mut white = random_agent(1);
+        let mut black = random_agent(2);
+        let setup = GameSetup {
+            rs,
+            opening: &[],
+            tc: TimeControl::Clock {
+                base: Duration::from_millis(200),
+                inc: Duration::ZERO,
+                grace: TimeControl::DEFAULT_GRACE,
+            },
+            headers: Vec::new(),
+        };
+        let record = play_game(&setup, white.as_mut(), black.as_mut()).unwrap();
+        assert_eq!(record.forfeit, None);
+    }
+
+    #[test]
+    fn sleepy_agent_times_out_under_clock() {
+        let rs = Ruleset::kazakh();
+        let mut white = Sleepy100Agent;
+        let mut black = random_agent(2);
+        let setup = GameSetup {
+            rs,
+            opening: &[],
+            tc: TimeControl::Clock {
+                base: Duration::from_millis(150),
+                inc: Duration::ZERO,
+                grace: TimeControl::DEFAULT_GRACE,
+            },
+            headers: Vec::new(),
+        };
+        let record = play_game(&setup, &mut white, black.as_mut()).unwrap();
+        assert_eq!(record.forfeit, Some((Color::White, Forfeit::Timeout)));
     }
 }

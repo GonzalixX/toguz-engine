@@ -178,7 +178,7 @@ Opciones principales:
 | `--opening-plies` | Semijugadas de la apertura aleatoria | 4 |
 | `--seed` | Semilla base; la de cada par se deriva determinista de `(seed, índice)` | 1 |
 | `--threads` | Hilos trabajadores; el resultado es idéntico con cualquier número | núcleos disponibles |
-| `--tc` | `movetime=<ms>[+<gracia_ms>]`, `nodes=<n>`, `depth=<d>` o `unlimited` | `depth=1` |
+| `--tc` | `movetime=<ms>[+<gracia_ms>]`, `nodes=<n>`, `depth=<d>`, `unlimited` o `clock=<base_ms>[+<inc_ms>]` (reloj Fischer: cada jugador empieza la partida con `base_ms` y gana `inc_ms` tras cada jugada propia) | `depth=1` |
 | `--sprt` (+ `--elo0`, `--elo1`, `--alpha`, `--beta`) | Para el emparejamiento en cuanto el SPRT decide | apagado; `elo0=0, elo1=5, α=β=0,05` |
 | `--out NOMBRE` | Escribe `<NOMBRE>.json` y `<NOMBRE>.tkn` en `--results-dir` | no escribe fichero |
 | `--results-dir` | Carpeta de salida | `experiments/results` |
