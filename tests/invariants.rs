@@ -81,6 +81,34 @@ fn assert_outcome_is_consistent(pos: &Position, rs: &Ruleset, outcome: &Outcome)
                 "score does not match the row adjudication for a max_plies ending: {pos:?}"
             );
         }
+        Termination::Atsyrau => {
+            // Not reachable by `play_random_game` below: it only ever calls
+            // `is_terminal` right after `make_move`, whose own atsyrau sweep
+            // (ADR 0005 step 2) already empties the board, so that path
+            // reports `BoardEmpty` instead (see the ADR 0005 addendum). Kept
+            // here, computed independently from public accessors, so the
+            // match stays exhaustive and correct if a caller ever runs
+            // `is_terminal` on a position built some other way.
+            let stuck = pos.side();
+            let rival = stuck.opponent();
+            let mut white = u16::from(pos.kazan(Color::White));
+            let mut black = u16::from(pos.kazan(Color::Black));
+            for idx in 0..rs.total_pits() {
+                let stones = u16::from(pos.pit(idx));
+                if stones == 0 {
+                    continue;
+                }
+                match pos.tuzdik_owner_at(rs, idx).unwrap_or(rival) {
+                    Color::White => white += stones,
+                    Color::Black => black += stones,
+                }
+            }
+            assert_eq!(
+                outcome.score,
+                (white as u8, black as u8),
+                "score does not match the atsyrau virtual adjudication: {pos:?}"
+            );
+        }
     }
     let (white, black) = outcome.score;
     let expected_winner = match white.cmp(&black) {

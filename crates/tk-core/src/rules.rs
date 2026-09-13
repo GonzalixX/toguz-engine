@@ -49,6 +49,59 @@ impl Position {
         self.key ^= crate::zobrist::ZOBRIST.side;
     }
 
+    /// Distributes every stone still on the board between the two kazans,
+    /// mutating the position: each pit is emptied and its stones credited to
+    /// its tuzdik's owner when it sits inside one, or to `default` otherwise.
+    ///
+    /// Used by the atsyrau sweep inside [`Position::make_move`] (ADR 0005
+    /// step 2): `default` is the player who just moved, who collects both
+    /// rows except for stones parked in a tuzdik, which always go to that
+    /// tuzdik's owner instead (`docs/rules-open-questions.md` Q2 addendum).
+    fn sweep_board_into_kazans(&mut self, rs: &Ruleset, default: Color) {
+        let mut white_gain = 0u8;
+        let mut black_gain = 0u8;
+        for idx in 0..rs.total_pits() {
+            let stones = self.pits[idx];
+            if stones == 0 {
+                continue;
+            }
+            match self.tuzdik_owner_at(rs, idx).unwrap_or(default) {
+                Color::White => white_gain += stones,
+                Color::Black => black_gain += stones,
+            }
+            self.set_pit(idx, 0);
+        }
+        self.add_to_kazan(Color::White, white_gain);
+        self.add_to_kazan(Color::Black, black_gain);
+    }
+
+    /// Read-only counterpart of [`Position::sweep_board_into_kazans`]: how the
+    /// stones still on the board would split between the two kazans without
+    /// mutating anything. `default(abs)` decides the owner of a pit that is
+    /// not inside a tuzdik.
+    ///
+    /// Used by [`Position::is_terminal`] for the two adjudications that must
+    /// not mutate: the virtual atsyrau adjudication of a position that was
+    /// never played through `make_move`, and the `max_plies` row hand-out.
+    fn split_board_stones(&self, rs: &Ruleset, default: impl Fn(usize) -> Color) -> (u16, u16) {
+        let mut white = 0u16;
+        let mut black = 0u16;
+        for idx in 0..rs.total_pits() {
+            let stones = u16::from(self.pits[idx]);
+            if stones == 0 {
+                continue;
+            }
+            match self
+                .tuzdik_owner_at(rs, idx)
+                .unwrap_or_else(|| default(idx))
+            {
+                Color::White => white += stones,
+                Color::Black => black += stones,
+            }
+        }
+        (white, black)
+    }
+
     // ----------------------------------------------------------- generation
 
     /// Appends every legal move to `out`, which is cleared first.
@@ -189,6 +242,10 @@ impl Position {
             self.tuzdik_index(rs, mover.opponent()) != Some(src_abs),
             "a tuzdik cannot be a source pit"
         );
+        debug_assert!(
+            !m.declines_tuzdik() || (rs.tuzdik_enabled && !rs.tuzdik_mandatory),
+            "DECLINE_TUZDIK is only legal when tuzdik is enabled and optional"
+        );
 
         let n = self.pits[src_abs] as usize;
         let start = if n == 1 {
@@ -236,13 +293,16 @@ impl Position {
         let in_rival_row = last >= rival_base && last < rival_base + rs.pits_per_side as usize;
         if in_rival_row && white_tuzdik != Some(last) && black_tuzdik != Some(last) {
             let stones = self.pits[last];
-            if self.tuzdik_created_by(rs, last, stones) {
-                if !m.declines_tuzdik() {
-                    self.set_tuzdik(mover, (last - rival_base + 1) as u8);
-                    if rs.tuzdik_captures_on_creation {
-                        self.set_pit(last, 0);
-                        self.add_to_kazan(mover, stones);
-                    }
+            // Declining an available tuzdik must fall through to the
+            // capture check below instead of skipping it (Q2): otherwise a
+            // decline would silently "swallow" a capture that would
+            // otherwise apply.
+            let creates_tuzdik = !m.declines_tuzdik() && self.tuzdik_created_by(rs, last, stones);
+            if creates_tuzdik {
+                self.set_tuzdik(mover, (last - rival_base + 1) as u8);
+                if rs.tuzdik_captures_on_creation {
+                    self.set_pit(last, 0);
+                    self.add_to_kazan(mover, stones);
                 }
             } else if stones >= 2 && stones.is_multiple_of(2) {
                 if rs.capture_leaves_one {
@@ -263,15 +323,7 @@ impl Position {
         let threshold = rs.win_threshold();
         let won = u16::from(self.kazan[0]) >= threshold || u16::from(self.kazan[1]) >= threshold;
         if !won && !self.has_legal_move(rs) {
-            let mut swept = 0u8;
-            for idx in 0..ring {
-                let stones = self.pits[idx];
-                if stones != 0 {
-                    swept += stones;
-                    self.set_pit(idx, 0);
-                }
-            }
-            self.add_to_kazan(mover, swept);
+            self.sweep_board_into_kazans(rs, mover);
         }
 
         debug_assert!(
@@ -291,8 +343,9 @@ impl Position {
     // ------------------------------------------------------------ game over
 
     /// The outcome if the game is over, in the order fixed by ADR 0005:
-    /// win threshold, empty board, ply limit. Read-only: the atsyrau sweep
-    /// happens inside [`Position::make_move`].
+    /// win threshold, atsyrau, empty board, ply limit. Read-only: it never
+    /// mutates, even for the two adjudications that hand out stones still on
+    /// the board (atsyrau and `max_plies`).
     #[must_use]
     pub fn is_terminal(&self, rs: &Ruleset) -> Option<Outcome> {
         let white = u16::from(self.kazan[0]);
@@ -304,6 +357,23 @@ impl Position {
                 Termination::Threshold,
             ));
         }
+        // Atsyrau, adjudicated virtually: only when stones remain on the
+        // board. A position reached through `make_move`'s own atsyrau sweep
+        // (ADR 0005 step 2) has already had its board emptied there, so it
+        // falls through to the `BoardEmpty` branch below instead --
+        // `Position` keeps no record of *why* the board is empty, so the two
+        // situations are not distinguishable from state alone once the sweep
+        // has happened (see the ADR 0005 addendum and the Q2 addendum in
+        // `docs/rules-open-questions.md`).
+        if white + black < rs.total_stones() && !self.has_legal_move(rs) {
+            let (w_extra, b_extra) = self.split_board_stones(rs, |_| self.side.opponent());
+            let w = white + w_extra;
+            let b = black + b_extra;
+            return Some(Outcome::from_score(
+                (w as u8, b as u8),
+                Termination::Atsyrau,
+            ));
+        }
         if white + black == rs.total_stones() {
             return Some(Outcome::from_score(
                 (self.kazan[0], self.kazan[1]),
@@ -311,10 +381,18 @@ impl Position {
             ));
         }
         if self.ply >= rs.max_plies {
-            // Virtual adjudication: each row goes to its owner, nothing is
-            // mutated.
-            let w = white + self.row_stones(rs, Color::White);
-            let b = black + self.row_stones(rs, Color::Black);
+            // Virtual adjudication: each pit goes to its row's owner, except
+            // a pit sitting inside a tuzdik, which goes to that tuzdik's
+            // owner instead (Q2 addendum). Nothing is mutated.
+            let (w_extra, b_extra) = self.split_board_stones(rs, |idx| {
+                if idx < Self::row_base(rs, Color::Black) {
+                    Color::White
+                } else {
+                    Color::Black
+                }
+            });
+            let w = white + w_extra;
+            let b = black + b_extra;
             return Some(Outcome::from_score(
                 (w as u8, b as u8),
                 Termination::MaxPlies,
@@ -873,9 +951,282 @@ mod tests {
                 .wrapping_mul(6_364_136_223_846_793_005)
                 .wrapping_add(1_442_695_040_888_963_407);
             let m = moves[(state >> 33) as usize % moves.len()];
-            pos.make_move(&rs, m);
+            let before = pos;
+            let undo = pos.make_move(&rs, m);
             assert!(pos.conserves_stones(&rs));
             assert_eq!(pos.zobrist(), pos.compute_key());
+            // `unmake_move` must restore the pre-move position bit for bit,
+            // not just conserve the stone count (code review fix A5).
+            pos.unmake_move(undo);
+            assert_eq!(pos, before, "unmake_move did not restore the position");
+            assert_eq!(pos.zobrist(), before.zobrist());
+            // Advance for the next iteration exactly as before this fix.
+            pos.make_move(&rs, m);
+        }
+    }
+
+    // ------------------------------------------------- code review fixes (A)
+
+    /// A1: a position built directly (not through `make_move`), where the
+    /// side to move has no legal move, must be reported as terminal by
+    /// `is_terminal` with a virtual atsyrau adjudication -- so that a
+    /// position coming from a future `from_tkfen` in that state is not stuck
+    /// "neither terminal nor playable".
+    #[test]
+    fn is_terminal_adjudicates_atsyrau_for_a_position_built_from_outside() {
+        let rs = Ruleset::kazakh();
+        let mut pits = [0u8; 18];
+        pits[9] = 20; // Black's own first pit; White's row is empty.
+        let pos = Position::from_parts(&rs, &pits, [71, 71], [0, 0], Color::White, 0);
+        assert!(
+            pos.legal_move_list(&rs).is_empty(),
+            "White has no stones to sow"
+        );
+        let outcome = pos
+            .is_terminal(&rs)
+            .expect("a position stuck without a legal move is terminal");
+        assert_eq!(outcome.termination, Termination::Atsyrau);
+        assert_eq!(outcome.score, (71, 91));
+        assert_eq!(outcome.winner, Winner::Black);
+    }
+
+    /// A2: `DECLINE_TUZDIK` is only meaningful when the rule set allows
+    /// declining a tuzdik at all. Playing it under the default (mandatory)
+    /// rules must panic in debug builds.
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "DECLINE_TUZDIK")]
+    fn decline_tuzdik_panics_when_tuzdik_is_mandatory() {
+        let rs = Ruleset::kazakh();
+        let mut pos = tuzdik_setup(&rs, [0, 0]);
+        pos.make_move(&rs, Move::declining(2));
+    }
+
+    /// A3: declining an available tuzdik must not swallow the capture check.
+    /// With `tuzdik_target_count = 4`, the landing pit ends up with 4 stones
+    /// (even), so declining the tuzdik still captures them.
+    #[test]
+    fn declining_a_tuzdik_still_captures_when_the_pit_is_even() {
+        let rs = Ruleset {
+            tuzdik_mandatory: false,
+            tuzdik_target_count: 4,
+            ..Ruleset::kazakh()
+        };
+        // Black keeps an untouched stone at pit 9 (absolute 17) so losing
+        // pit 1 to the capture does not also leave it without a legal move,
+        // which would otherwise trigger atsyrau and confuse the count.
+        let mut pos = board(
+            &rs,
+            &[0, 0, 8, 0, 0, 0, 0, 0, 0],
+            &[3, 0, 0, 0, 0, 0, 0, 0, 1],
+            [0, 0],
+            Color::White,
+        );
+        let before = pos.kazan(Color::White);
+        pos.make_move(&rs, Move::declining(2));
+        assert_eq!(pos.tuzdik(Color::White), None, "the tuzdik was declined");
+        assert_eq!(pos.pit(9), 0, "the 4 stones were captured instead");
+        assert_eq!(pos.kazan(Color::White), before + 4);
+    }
+
+    /// A4: stones stuck inside a tuzdik (only possible with
+    /// `tuzdik_captures_on_creation = false`) go to that tuzdik's owner when
+    /// the board is swept, not to whoever is sweeping. Black's tuzdik sits on
+    /// White's pit 3 and already holds its 3 stones; White's row is
+    /// otherwise empty, so sowing pit 1 leaves White without a next move and
+    /// triggers atsyrau inside `make_move`.
+    #[test]
+    fn atsyrau_credits_stuck_tuzdik_stones_to_their_owner() {
+        let rs = Ruleset {
+            tuzdik_captures_on_creation: false,
+            ..Ruleset::kazakh()
+        };
+        let mut pits = [0u8; 18];
+        pits[0] = 1;
+        pits[2] = 3;
+        let mut pos = Position::from_parts(&rs, &pits, [79, 79], [0, 3], Color::White, 0);
+        play(&mut pos, &rs, 1);
+        assert_eq!(pos.stones_on_board(&rs), 0, "the board was swept");
+        assert_eq!(pos.kazan(Color::White), 80, "White swept its own stone");
+        assert_eq!(
+            pos.kazan(Color::Black),
+            82,
+            "the 3 stones parked in Black's tuzdik went to Black, not to White"
+        );
+    }
+
+    // -------------------------------------------------- blackboard tests (6)
+
+    /// 6a: the last stone of a sowing can land in the mover's own tuzdik. It
+    /// is diverted straight to the mover's kazan during the sowing itself
+    /// (never held in the pit), so the capture/tuzdik-creation check that
+    /// looks at the landing pit's final count never runs for it.
+    #[test]
+    fn last_stone_landing_in_own_tuzdik_goes_straight_to_the_kazan() {
+        let rs = Ruleset::kazakh();
+        // White's tuzdik (index 2) sits on Black's pit 2, absolute 10, which
+        // already holds a stray stone (only possible with
+        // `tuzdik_captures_on_creation = false` in a real game, but the raw
+        // state is legal to construct for this test).
+        let mut pos = board(
+            &rs,
+            &[0, 0, 0, 0, 0, 0, 0, 0, 3],
+            &[0, 1, 0, 0, 0, 0, 0, 0, 0],
+            [2, 0],
+            Color::White,
+        );
+        let before = pos.kazan(Color::White);
+        assert_eq!(pos.move_to_notation(&rs, Move::new(8)), "92");
+        play(&mut pos, &rs, 9);
+        assert_eq!(pos.pit(10), 1, "the tuzdik pit itself is left untouched");
+        assert_eq!(pos.kazan(Color::White), before + 1);
+    }
+
+    /// 6b: a sowing of more than one full lap (40 stones over 18 pits: two
+    /// full laps plus 4) with two live tuzdiks. Every pit gets the base 2
+    /// stones (`laps`); the first 4 pits from the source additionally get a
+    /// third stone, except that Black's tuzdik (absolute 4) and White's
+    /// tuzdik (absolute 11) never accumulate a pit count at all -- their
+    /// share is diverted straight to their owner's kazan on every lap that
+    /// touches them, here exactly once each.
+    #[test]
+    fn a_sowing_of_more_than_one_lap_still_feeds_two_live_tuzdiks() {
+        let rs = Ruleset::kazakh();
+        let mut pos = board(
+            &rs,
+            &[40, 0, 0, 0, 0, 0, 0, 0, 0],
+            &[0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [3, 5],
+            Color::White,
+        );
+        let white_before = pos.kazan(Color::White);
+        let black_before = pos.kazan(Color::Black);
+        play(&mut pos, &rs, 1);
+        for abs in [0usize, 1, 2, 3] {
+            assert_eq!(pos.pit(abs), 3, "pit {abs} got the extra lap stone");
+        }
+        for abs in [5usize, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17] {
+            assert_eq!(pos.pit(abs), 2, "pit {abs} got only the base two laps");
+        }
+        assert_eq!(pos.pit(4), 0, "Black's tuzdik never holds a stone");
+        assert_eq!(pos.pit(11), 0, "White's tuzdik never holds a stone");
+        assert_eq!(
+            pos.kazan(Color::Black),
+            black_before + 2,
+            "Black's tuzdik at absolute 4 received one lap's worth"
+        );
+        assert_eq!(
+            pos.kazan(Color::White),
+            white_before + 2,
+            "White's tuzdik at absolute 11 received one lap's worth"
+        );
+    }
+
+    /// 6c (Q7): the landing pit can receive more than one stone within the
+    /// same sowing when the sowing wraps a full lap, and still count as
+    /// "exactly 3" for tuzdik purposes. 20 stones from White's pit 9 (a full
+    /// lap of 18 plus 2) land their last stone back on Black's pit 1, which
+    /// receives 2 stones in that single lap (1 from the lap itself, 1 more
+    /// from the two-pit remainder) on top of the 1 it already held.
+    #[test]
+    fn a_landing_pit_can_gain_two_stones_in_one_sowing_and_still_tuzdik() {
+        let rs = Ruleset::kazakh();
+        let mut pos = board(
+            &rs,
+            &[0, 0, 0, 0, 0, 0, 0, 0, 20],
+            &[1, 0, 0, 0, 0, 0, 0, 0, 0],
+            [0, 0],
+            Color::White,
+        );
+        assert_eq!(pos.move_to_notation(&rs, Move::new(8)), "91x");
+        play(&mut pos, &rs, 9);
+        assert_eq!(pos.tuzdik(Color::White), Some(1));
+        assert_eq!(pos.pit(9), 0, "captured on creation, the default");
+    }
+
+    /// 6d: when the only stones left for the side to move sit inside the
+    /// rival's tuzdik, that side has no legal move at all (a tuzdik pit can
+    /// never be a source), so the position is terminal by atsyrau -- even
+    /// though there are stones on the board that are not swept to the
+    /// stuck side's rival, because they belong to a tuzdik.
+    #[test]
+    fn atsyrau_when_the_only_remaining_pit_is_the_rivals_tuzdik() {
+        let rs = Ruleset {
+            tuzdik_captures_on_creation: false,
+            ..Ruleset::kazakh()
+        };
+        // Black's tuzdik sits on White's pit 3 (absolute 2) and holds 5
+        // stones; the rest of White's row is empty, so White has no legal
+        // move. Black still holds stones elsewhere.
+        let mut pits = [0u8; 18];
+        pits[2] = 5;
+        pits[9] = 4;
+        let on_board: u16 = 9;
+        let slack = rs.total_stones() - on_board;
+        let kazan = [(slack / 2) as u8, (slack - slack / 2) as u8];
+        let pos = Position::from_parts(&rs, &pits, kazan, [0, 3], Color::White, 0);
+        assert!(
+            pos.legal_move_list(&rs).is_empty(),
+            "the only nonzero pit is the rival's tuzdik"
+        );
+        let outcome = pos.is_terminal(&rs).expect("White is stuck: atsyrau");
+        assert_eq!(outcome.termination, Termination::Atsyrau);
+        assert_eq!(
+            outcome.score,
+            (kazan[0], kazan[1] + 9),
+            "everything, tuzdik included, ends up owned by Black here"
+        );
+    }
+
+    // ---------------------------------------- 6e: parametrized over rulesets
+
+    /// 6e: the basic sowing/capture/atsyrau shapes, replayed against every
+    /// rule set they apply to (kazakh, kozdatu and, where tuzdik is not
+    /// involved, bestemshi).
+    #[test]
+    fn simple_sowing_capture_and_atsyrau_hold_for_every_ruleset() {
+        for rs in [Ruleset::kazakh(), Ruleset::kozdatu(), Ruleset::bestemshi()] {
+            let p = rs.pits_per_side as usize;
+
+            // Simple sowing: a single stone in the last pit moves to the
+            // rival's first pit.
+            let mut white = vec![0u8; p];
+            white[p - 1] = 1;
+            let mut pos = board(&rs, &white, &vec![0u8; p], [0, 0], Color::White);
+            play(&mut pos, &rs, p as u8);
+            assert_eq!(pos.pit(p - 1), 0, "{p}-pit: source left empty");
+            assert_eq!(pos.pit(p), 1, "{p}-pit: stone moved to rival's first pit");
+
+            // Capture: the last stone lands on a rival pit that ends up even.
+            // Black keeps an untouched stone in its last pit so losing the
+            // captured pit does not also leave it without a legal move
+            // (which would trigger atsyrau and confuse the count).
+            let mut white = vec![0u8; p];
+            white[p - 1] = 2;
+            let mut black = vec![0u8; p];
+            black[0] = 1;
+            black[p - 1] = 1;
+            let mut pos = board(&rs, &white, &black, [0, 0], Color::White);
+            let before = pos.kazan(Color::White);
+            play(&mut pos, &rs, p as u8);
+            assert_eq!(pos.pit(p), 0, "{p}-pit: the rival pit was captured");
+            assert_eq!(pos.kazan(Color::White), before + 2);
+
+            // Atsyrau: White's row is a single pit, Black's is empty; once
+            // White sows it, Black has no legal move and the sweep runs.
+            let mut white = vec![0u8; p];
+            white[0] = 1;
+            let mut pos = board(&rs, &white, &vec![0u8; p], [0, 0], Color::White);
+            play(&mut pos, &rs, 1);
+            assert_eq!(
+                pos.stones_on_board(&rs),
+                0,
+                "{p}-pit: atsyrau swept the board"
+            );
+            let outcome = pos
+                .is_terminal(&rs)
+                .unwrap_or_else(|| panic!("{p}-pit: game must be over"));
+            assert_eq!(outcome.termination, Termination::BoardEmpty);
         }
     }
 }

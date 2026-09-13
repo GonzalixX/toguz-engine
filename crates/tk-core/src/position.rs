@@ -65,12 +65,19 @@ pub enum Winner {
 pub enum Termination {
     /// One kazan reached [`Ruleset::win_threshold`].
     Threshold,
-    /// No stones are left on the board. Reached either naturally or through
-    /// the atsyrau sweep applied inside
-    /// [`make_move`](Position::make_move).
+    /// No stones are left on the board. Reached either naturally, or through
+    /// the atsyrau sweep applied inside [`make_move`](Position::make_move);
+    /// the two are not distinguishable from the position alone once the
+    /// sweep has happened, so both report `BoardEmpty` (ADR 0005 addendum).
     BoardEmpty,
-    /// [`Ruleset::max_plies`] was reached; each row was adjudicated to its
-    /// owner.
+    /// The side to move had no legal move while stones remained on the
+    /// board, adjudicated virtually by [`Position::is_terminal`] (it does not
+    /// mutate): every stone goes to the rival of the side stuck without a
+    /// move, except stones sitting inside a tuzdik, which go to that
+    /// tuzdik's owner instead (`docs/rules-open-questions.md` Q2 addendum).
+    Atsyrau,
+    /// [`Ruleset::max_plies`] was reached; each pit was adjudicated to its
+    /// row's owner, or to its tuzdik's owner when it sits inside one.
     MaxPlies,
 }
 
