@@ -7,5 +7,7 @@ repository.workspace = true
 
 [dependencies]
 tk-core = { path = "../../crates/tk-core" }
+tk-eval = { path = "../../crates/tk-eval" }
+tk-search = { path = "../../crates/tk-search" }
 clap = { workspace = true }
 rayon = { workspace = true }
