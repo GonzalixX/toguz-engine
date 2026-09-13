@@ -1,0 +1,33 @@
+# ADR 0013 — Protocolo TKP, binario `tk-engine` y motores externos en la arena
+
+- **Estado:** Aceptado
+- **Fecha:** 2026-09-13
+- **Fase:** 2
+
+## Contexto
+
+El brief §4.3 define el protocolo TKP (inspirado en UCI) con `tkp`/`tkpok`, `id`, `option`, `newgame`, `position startpos|tkfen … moves …`, `go movetime|nodes|depth|wtime btime`, `info`, `bestmove`, `quit`, y pide un adaptador para Fairy-Stockfish (fork de Mind-Sports-Games, variante `togyzkumalak`) como primer rival externo y ancla de fuerza (§7.5). La arena de la Fase 1 solo conoce agentes en proceso (`Agent`, ADR 0009) con `TimeControl::{MoveTime, Nodes, Depth, Unlimited}`.
+
+## Opciones
+
+1. Implementar el protocolo tal cual lo dibuja el brief. Le faltan tres cosas que UCI demostró imprescindibles para un árbitro externo: sincronización (`isready`), aborto de búsqueda (`stop`) y opciones (`setoption`).
+2. Adoptar UCI directamente. Descartado: el brief define TKP y la notación de jugada y posición son propias.
+3. TKP = brief + `isready`/`readyok`, `stop`, `setoption`. Elegida.
+
+Para la arena: (a) que el árbitro hable el protocolo directamente, (b) un `ProcessAgent` que implementa `Agent` y encapsula el proceso, de modo que el árbitro no cambia. Elegida (b).
+
+## Decisión
+
+- **Protocolo**: el del brief §4.3 más `isready` → `readyok`, `stop` (aborta la búsqueda en curso; el motor responde `bestmove` con la mejor jugada de la última iteración completa) y `setoption name <N> value <V>`. Las jugadas usan la notación de `tk-core` (`docs/notation.md` §1; sufijo `x` para tuzdik). `position tkfen <7 campos>`. `info` lleva `depth`, `nodes`, `time` (ms), `nps`, `score` (centésimas de piedra desde el punto de vista del que mueve) y `pv`. Documentado en `docs/tkp-protocol.md`; es la especificación, el código la sigue.
+- **Reloj**: `go wtime W btime B [winc WI binc BI]` lo convierte el motor en un `Budget::time` con un gestor trivial: `restante / 20 + incremento / 2`, acotado a `restante − margen` (margen 30 ms). `Budget` de `tk-core` no cambia. La arena añade `TimeControl::Clock { base, inc }` que lleva el reloj de cada jugador, envía `wtime/btime` a los motores externos y aplica el mismo gestor trivial para los agentes internos.
+- **`crates/tk-protocol`**: `Command`/`Response` (parse y `Display`, sin E/S), `server::serve(reader, writer, engine)` (bucle del motor: la búsqueda corre en un hilo aparte con bandera atómica de parada para atender `stop`/`isready`/`quit` mientras piensa) y `client::ProcessAgent` (lanza el binario, negocia `tkp`/`tkpok`, aplica opciones, implementa `Agent`; `quit` y `kill` en `Drop`; si el proceso muere o no responde, `choose` entra en pánico con un mensaje descriptivo y el árbitro lo registra como `Forfeit::Crash`, ADR 0010). Depende solo de `tk-core`.
+- **`bins/tk-engine`**: `tk-protocol::server` + `tk-agents`. Opciones: `Ruleset` (combo), `Hash` (MB, defecto 256 como en el brief), `EvalFile` (ruta), `Threads` (reservada, solo 1).
+- **Adaptador de Fairy-Stockfish** (`tk-protocol::fairy`): cliente UCI (`uci`, `setoption name UCI_Variant value togyzkumalak`, `ucinewgame`, `position fen … moves …`, `go movetime|wtime…`) con traducción de jugadas y de posición entre su formato y el nuestro, fijada tras la investigación del plan §Paso 7. Toda discrepancia de **reglas** entre su variante y `Ruleset::kazakh()` va a `docs/rules-open-questions.md`; el adaptador no la parchea. El binario es de terceros: lo descarga Gonza, la ruta se pasa por opción y el repo no lo incluye ni lo descarga.
+- **Especificación en la arena**: `tkp:cmd=<ruta>,args=<a b c>,<opción>=<valor>` y `fairy:cmd=<ruta>,...` en `AgentSpec`; la fábrica `build` sigue siendo la única forma de construir un agente desde texto.
+
+## Consecuencias
+
+- La arena puede enfrentar cualquier binario que hable TKP, incluido `tk-engine` contra su propia versión anterior (regresión de fuerza entre commits, brief §7.1).
+- Un test de integración comprueba que `tk-engine` a profundidad fija produce exactamente las mismas jugadas que el agente `ab` en proceso: el protocolo no añade ni quita nada a la búsqueda.
+- Los motores externos rompen la reproducibilidad exacta por nodos (no controlamos su recuento); los emparejamientos contra ellos son siempre por tiempo, y se anotan así en `experiments/ELO.md`.
+- `ProcessAgent` bloquea un hilo de la arena por proceso; con `--threads N` corren `N` procesos externos a la vez, lo que hay que tener en cuenta al medir a tiempo fijo (un núcleo libre por proceso).

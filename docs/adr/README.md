@@ -14,3 +14,6 @@ Una decisión por fichero, numeradas `NNNN-titulo.md`. Formato: contexto, opcion
 | [0008](0008-notacion-tkn-y-tkfen.md) | Decisiones concretas de TK-FEN y TKN | Aceptado | 0 |
 | [0009](0009-contrato-de-agente-y-score.md) | Contrato de agente (`Agent`, `Budget`, `AgentReport`) y `Score` en centésimas de piedra | Aceptado | 1 |
 | [0010](0010-arena-emparejamiento-y-estadistica.md) | Arena: árbitro, emparejamiento por pares, pentanomial, SPRT y formato de resultados | Aceptado | 1 |
+| [0011](0011-busqueda-pvs-tt-ordenacion.md) | Búsqueda clásica: PVS con profundización iterativa, tabla de transposición, ordenación y extensión de dominio | Aceptado | 2 |
+| [0012](0012-evaluacion-por-rasgos-y-pesos.md) | Evaluación por rasgos lineales, pesos en fichero y valor de las posiciones terminales | Aceptado | 2 |
+| [0013](0013-protocolo-tkp-y-motores-externos.md) | Protocolo TKP, binario `tk-engine` y motores externos en la arena | Aceptado | 2 |

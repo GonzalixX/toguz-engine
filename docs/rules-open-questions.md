@@ -6,7 +6,7 @@ Cada entrada: qué no está claro, qué fuente lo motiva, cómo está implementa
 | --- | --- | --- | --- | --- |
 | Q1 | Abierta | ¿La conversión en tuzdik es obligatoria u opcional? | `Ruleset::tuzdik_mandatory` | `true` |
 | Q2 | Abierta, respaldada empíricamente por perft 1–11 | ¿Las 3 piedras que provocan el tuzdik pasan al kazan en ese momento? | `Ruleset::tuzdik_captures_on_creation` | `true` |
-| Q3 | Abierta, respaldada empíricamente (marcadores 82:10…88:10) | Marcador al alcanzar el umbral: ¿se reparten las piedras del tablero? | (ninguna en el núcleo; afecta a la evaluación) | kazanes tal cual |
+| Q3 | Cerrada para la Fase 2 (ADR 0012) | Marcador al alcanzar el umbral: ¿se reparten las piedras del tablero? | (ninguna en el núcleo; afecta a la evaluación) | kazanes tal cual |
 | Q4 | Abierta | Orden entre umbral de victoria y atsyrau en la misma jugada | (ninguna) | umbral primero |
 | Q5 | Abierta | Repeticiones y ciclos: ¿hay regla de tablas? ¿límite de jugadas? | `Ruleset::max_plies` | `500`, sin regla de repetición |
 | Q6 | Abierta | Diferencia kirguisa "al capturar, una piedra permanece" | `Ruleset::capture_leaves_one` | `false` |
@@ -31,7 +31,7 @@ Cada entrada: qué no está claro, qué fuente lo motiva, cómo está implementa
 
 - **Fuente:** el test "4 partidas acaban 88:10" (88 + 10 = 98 ≠ 162) implica que el marcador registrado son los kazanes en el momento de alcanzar 82, sin adjudicar las piedras restantes.
 - **Implementación:** el núcleo registra kazanes tal cual (ADR 0005). Sin opción.
-- **Qué falta:** decidir, en la Fase 2, cómo valora la evaluación las piedras que quedan en el tablero al terminar por umbral (margen esperado de piedras). Propuesta: cada fila a su dueño, coherente con la adjudicación de `max_plies`. Se decide con ADR propio en Fase 2.
+- **Resolución (2026-09-13, ADR 0012):** la búsqueda valora una posición terminal por umbral con `Outcome::margin` del núcleo, es decir, kazanes tal cual, **sin** repartir las piedras que quedan en el tablero. Es el marcador que registra la arena y sobre el que se mide el Elo. La Fase 3 puede reabrirla si las tablas de finales necesitan separar marcador y posición.
 
 ## Q4 — Orden umbral / atsyrau
 
