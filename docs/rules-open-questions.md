@@ -5,8 +5,8 @@ Cada entrada: qué no está claro, qué fuente lo motiva, cómo está implementa
 | Id | Estado | Tema | Opción de configuración | Valor por defecto |
 | --- | --- | --- | --- | --- |
 | Q1 | Abierta | ¿La conversión en tuzdik es obligatoria u opcional? | `Ruleset::tuzdik_mandatory` | `true` |
-| Q2 | Abierta | ¿Las 3 piedras que provocan el tuzdik pasan al kazan en ese momento? | `Ruleset::tuzdik_captures_on_creation` | `true` |
-| Q3 | Abierta | Marcador al alcanzar el umbral: ¿se reparten las piedras del tablero? | (ninguna en el núcleo; afecta a la evaluación) | kazanes tal cual |
+| Q2 | Abierta, respaldada empíricamente por perft 1–11 | ¿Las 3 piedras que provocan el tuzdik pasan al kazan en ese momento? | `Ruleset::tuzdik_captures_on_creation` | `true` |
+| Q3 | Abierta, respaldada empíricamente (marcadores 82:10…88:10) | Marcador al alcanzar el umbral: ¿se reparten las piedras del tablero? | (ninguna en el núcleo; afecta a la evaluación) | kazanes tal cual |
 | Q4 | Abierta | Orden entre umbral de victoria y atsyrau en la misma jugada | (ninguna) | umbral primero |
 | Q5 | Abierta | Repeticiones y ciclos: ¿hay regla de tablas? ¿límite de jugadas? | `Ruleset::max_plies` | `500`, sin regla de repetición |
 | Q6 | Abierta | Diferencia kirguisa "al capturar, una piedra permanece" | `Ruleset::capture_leaves_one` | `false` |
@@ -38,6 +38,7 @@ Cada entrada: qué no está claro, qué fuente lo motiva, cómo está implementa
 - **Fuente:** no descrito. Solo importa si una jugada alcanza el umbral y a la vez deja al rival sin piedras.
 - **Implementación:** se comprueba primero el umbral; si la partida ha terminado no se recogen las piedras restantes (ADR 0005).
 - **Para cerrarla:** perft/estadísticas de Shambayev (los marcadores de las 1.391 partidas cortas) y reglamento oficial.
+- **Addendum (2026-09-13):** ninguna de las 1.391 partidas cortas (perft con histogramas hasta la semijugada 11, ADR 0007) termina por atsyrau; las 1.391 acaban por umbral. La duda sigue abierta y sin ejercer: no hay, de momento, ningún caso real en el que umbral y atsyrau compitan en la misma jugada.
 
 ## Q5 — Repeticiones, ciclos y límite de jugadas
 

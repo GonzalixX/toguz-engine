@@ -104,3 +104,43 @@ Cada paso termina con tests verdes y un commit convencional.
 - **Los perft no cuadran** por un matiz de reglas (Q2, Q4 son los candidatos más probables). Mitigación: opciones de configuración desde el principio y protocolo del ADR 0007.
 - **Rendimiento** por debajo del objetivo en Windows/MSVC. Mitigación: benchmark antes de optimizar; las tres optimizaciones candidatas están identificadas.
 - **Ambigüedad en la notación** de las fuentes kazajas (anotaciones de kazan, símbolos). Mitigación: el parser es tolerante, el escritor es determinista, y la especificación está en `docs/notation.md`.
+
+## Cierre (2026-09-13)
+
+Los siete criterios de aceptación del brief §5 (Fase 0) están cumplidos:
+
+| # | Criterio | Estado | Evidencia |
+| --- | --- | --- | --- |
+| 1 | Perft 1–11 exacto (kazakh) | Cumplido | `docs/adr/0007-verificacion-por-perft.md` addendum; coincide hoja a hoja hasta profundidad 11 con Yernar Shambayev |
+| 2 | 1.391 partidas en la semijugada 11, 4 con 88:10 | Cumplido | Mismo addendum, histogramas de `tk-tools perft --stats` |
+| 3 | 9 jugadas de apertura, ocho capturan 10, `19` no captura | Cumplido | `opening_move_count_and_captures` (`crates/tk-core/src/rules.rs`), verificación aritmética en `docs/rules-kazakh.md` |
+| 4 | Conservación en 10.000 partidas aleatorias | Cumplido | `tests/invariants.rs` |
+| 5 | make/unmake bit a bit en 10⁶ posiciones | Cumplido | `tests/invariants.rs`, clave Zobrist comprobada contra `compute_key()` |
+| 6 | TK-FEN y TKN ida y vuelta | Cumplido | `tests/notation.rs` |
+| 7 | > 20 M make/unmake por segundo y núcleo | Cumplido | 45,4 M en el peor caso medido, hasta 68,6 M en el final (`benches/RESULTS.md`) |
+
+### Commits por paso
+
+| Paso | Commit | Resumen |
+| --- | --- | --- |
+| Prerrequisito (brief, plan, ADR) | `498e473` | docs: project brief, phase 0 plan, ADRs 0001-0008 and rules open questions |
+| 1 — Andamiaje | `f872223` | chore: cargo workspace scaffolding, tk-core/tk-tools/tests/benches packages and CI |
+| 2 — Tipos base | `6e4db84` | feat(core): ruleset, position, move and outcome types |
+| 3 — Zobrist | `5c46bf0` | feat(core): zobrist hashing with compile-time tables |
+| 4 — Siembra, captura, tuzdik, atsyrau | `1d2bfd9` | feat(core): move generation, sowing, captures, tuzdik and game end |
+| 5 — Perft y partidas cortas | `3937081` | test: perft against Shambayev counts and short-game histograms |
+| (infraestructura de sesión, fuera del plan) | `90ce1a7` | chore: sistema de subagentes en .claude/agents y CLAUDE.md operativo |
+| 6 — Fuzzing e invariantes | `818924e` | test: conservation, make/unmake round-trip and rare-rule fuzzing |
+| (corrección de reglas, ver desviaciones) | `27fa69d` | fix(core): atsyrau adjudication outside make_move, tuzdik-stuck stones and decline-then-capture |
+| 8 — Rendimiento | `52d4f37` | perf: criterion benchmarks for movegen, make/unmake, zobrist and perft; record baseline |
+| 7 — Notación | `20e5b65` | feat(core): TK-FEN, TKN and Game history |
+| 9 — Documentación y cierre | (este commit) | docs: phase 0 closure, rules as implemented, README and CLAUDE.md refresh |
+
+### Desviaciones respecto al plan
+
+- **`tests/` y `benches/` son paquetes del workspace** (`tk-tests`, `tk-benches`), no las carpetas sueltas que dibuja el brief §3: Cargo no compila código en `tests/*.rs`/`benches/*.rs` de la raíz si no pertenecen a un paquete propio. Documentado en ADR 0001 y en `README.md`.
+- **Campo adicional `tuzdik_captures_on_creation`** en `Ruleset`, no listado en el contrato del brief §4.1: hacía falta para responder si las 3 piedras que crean el tuzdik se capturan en el acto (Q2). Ver ADR 0002 y la entrada Q2 de `docs/rules-open-questions.md`.
+- **`Termination` como campo explícito de `Outcome`**, no solo winner/score: el brief no detallaba cómo distinguir las cuatro formas de terminar (umbral, tablero vacío, atsyrau, límite de jugadas) en el tipo de resultado. Ver ADR 0005 y `crates/tk-core/src/position.rs`.
+- **Adjudicación virtual de atsyrau dentro de `is_terminal`**, además del barrido que ya ocurre dentro de `make_move`: hacía falta para que una posición construida desde fuera del motor (por ejemplo, una futura `from_tkfen`) atascada sin jugadas legales se reconozca como terminal sin tener que jugarla primero. Addendum de ADR 0005 (revisión de código) y `docs/rules-open-questions.md` Q2.
+- **Paso 8 (rendimiento) se ejecutó antes de que el paso 7 (notación) terminara de commitearse**: el commit de `tk-core` que miden `benches/RESULTS.md` es `27fa69d`, anterior a `20e5b65` (notación); el propio `RESULTS.md` deja constancia de que `crates/tk-core/src/notation.rs` estaba "en curso de otro agente, fuera del camino caliente" en el momento de medir. No afecta a las cifras (la notación no toca `make_move`/`legal_moves`), pero el orden real de commits difiere del orden 1→9 del plan.
+- **Ninguna optimización de rendimiento se aplicó**: el criterio 7 se superó por 2,3× en el peor caso medido sin tocar el camino caliente. Las cinco candidatas identificadas (buffer de `MoveList` reutilizado, `assert!` vs `debug_assert!` en `MoveList::push`, recálculo vs actualización incremental de Zobrist, tamaño de las tablas Zobrist frente a la caché L1, contador de piedras por fila para `has_legal_move`) quedan documentadas con su evidencia en `benches/RESULTS.md` y pospuestas a la Fase 2, cuando la tabla de transposición dé una razón real para volver a medir la caché.
