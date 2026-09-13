@@ -412,9 +412,9 @@ fn mtdf_agrees_with_pvs_on_the_root_score() {
 
 // --------------------------------------------------------------------- 11
 
-/// `new_game` forgets the transposition table (and killers/history): a
-/// second, identical search from a clean table visits exactly as many nodes
-/// as the first one did.
+/// `new_game` forgets the transposition table (and history): a second,
+/// identical search from a clean table visits exactly as many nodes as the
+/// first one did.
 #[test]
 fn new_game_clears_learnt_state() {
     let rs = Ruleset::kazakh();

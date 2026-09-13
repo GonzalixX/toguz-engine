@@ -16,8 +16,8 @@
 //!   halves the nodes but costs more than it saves is a net loss.
 //!
 //! Every measurement starts from a fresh searcher state (`new_game`, which
-//! clears the table, killers and history) so that consecutive iterations
-//! search exactly the same tree.
+//! clears the table and history) so that consecutive iterations search
+//! exactly the same tree.
 
 use std::time::{Duration, Instant};
 
@@ -137,7 +137,7 @@ fn bench_components(c: &mut Criterion) {
     let rs = Ruleset::kazakh();
     let pos = Position::initial(&rs);
     let base = options(HASH_MB);
-    let variants: [(&str, Options); 7] = [
+    let variants: [(&str, Options); 6] = [
         ("all", base),
         (
             "static_min_depth_3",
@@ -157,13 +157,6 @@ fn bench_components(c: &mut Criterion) {
             "no_static_order",
             Options {
                 static_order: false,
-                ..base
-            },
-        ),
-        (
-            "no_killers",
-            Options {
-                killers: false,
                 ..base
             },
         ),

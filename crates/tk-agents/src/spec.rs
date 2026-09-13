@@ -166,7 +166,7 @@ impl std::error::Error for BuildError {}
 /// ceiling combined with the caller's [`tk_core::Budget`], see
 /// [`crate::ab::AbAgent::new`]), `hash` (transposition-table size in MB),
 /// `algo` (`pvs` or `mtdf`), the boolean heuristics `tt_move`,
-/// `static_order`, `killers`, `history`, `aspiration` (`0`/`1`/`true`/
+/// `static_order`, `history`, `aspiration` (`0`/`1`/`true`/
 /// `false`), `static_min_depth` (remaining depth from which the static
 /// gain is previewed, default 2), `window` (aspiration half-width) and
 /// `extend` (capture extension threshold) — see [`tk_search::Options`].
@@ -235,7 +235,6 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
             }
             "tt_move" if is_ab => opts.tt_move = parse_bool(key, value)?,
             "static_order" if is_ab => opts.static_order = parse_bool(key, value)?,
-            "killers" if is_ab => opts.killers = parse_bool(key, value)?,
             "history" if is_ab => opts.history = parse_bool(key, value)?,
             "aspiration" if is_ab => opts.aspiration = parse_bool(key, value)?,
             "window" if is_ab => {

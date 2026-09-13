@@ -43,8 +43,6 @@ pub struct Options {
     /// `make_move` per child). At depth 1 the children are leaves, so the
     /// minimum meaningful value is 2.
     pub static_order_min_depth: u8,
-    /// Two killer moves per ply.
-    pub killers: bool,
     /// History heuristic.
     pub history: bool,
     /// Aspiration windows around the previous iteration's score (PVS only).
@@ -69,7 +67,6 @@ impl Default for Options {
             tt_move: true,
             static_order: true,
             static_order_min_depth: 2,
-            killers: true,
             history: true,
             aspiration: true,
             aspiration_window: 50,
@@ -125,13 +122,12 @@ pub struct Stats {
     pub evals: u64,
 }
 
-/// A reusable searcher: holds the transposition table, killers, history and
-/// the evaluation weights across the moves of a game.
+/// A reusable searcher: holds the transposition table, history and the
+/// evaluation weights across the moves of a game.
 pub struct Searcher {
     weights: Weights,
     opts: Options,
     tt: TransTable,
-    killers: [[Move; 2]; MAX_PLY],
     history: [[i32; 32]; 2],
     pv_table: [[Move; MAX_PLY]; MAX_PLY],
     pv_len: [usize; MAX_PLY],
@@ -156,7 +152,6 @@ impl Searcher {
             weights,
             opts,
             tt: TransTable::new(opts.hash_mb),
-            killers: [[Move::NONE; 2]; MAX_PLY],
             history: [[0; 32]; 2],
             pv_table: [[Move::NONE; MAX_PLY]; MAX_PLY],
             pv_len: [0; MAX_PLY],
@@ -203,11 +198,10 @@ impl Searcher {
         Arc::clone(&self.stop)
     }
 
-    /// Forgets everything learnt in the previous game (table, killers,
-    /// history). Call it from `Agent::new_game`.
+    /// Forgets everything learnt in the previous game (table, history). Call
+    /// it from `Agent::new_game`.
     pub fn new_game(&mut self) {
         self.tt.clear();
-        self.killers = [[Move::NONE; 2]; MAX_PLY];
         self.history = [[0; 32]; 2];
     }
 
@@ -496,7 +490,7 @@ impl Searcher {
         let kazan_before = pos.kazan(me);
         let had_tuzdik = pos.tuzdik(me).is_some();
         let static_gain = depth >= i32::from(self.opts.static_order_min_depth.max(2));
-        let ordered = self.order_moves(pos, rs, &moves, tt_move, ply, static_gain);
+        let ordered = self.order_moves(pos, rs, &moves, tt_move, static_gain);
 
         let evals_before = self.stats.evals;
         let mut best = -INF;
@@ -532,7 +526,7 @@ impl Searcher {
                         if i == 0 {
                             self.stats.first_move_cutoffs += 1;
                         }
-                        self.record_cutoff(me, m, ply, depth);
+                        self.record_cutoff(me, m, depth);
                         break;
                     }
                 }
@@ -611,11 +605,7 @@ impl Searcher {
     }
 
     #[inline]
-    fn record_cutoff(&mut self, me: tk_core::Color, m: Move, ply: usize, depth: i32) {
-        if self.opts.killers && self.killers[ply][0] != m {
-            self.killers[ply][1] = self.killers[ply][0];
-            self.killers[ply][0] = m;
-        }
+    fn record_cutoff(&mut self, me: tk_core::Color, m: Move, depth: i32) {
         if self.opts.history {
             let h = &mut self.history[me.index()][usize::from(m.raw() & 0x1F)];
             *h = (*h + depth * depth).min(1 << 20);
@@ -632,15 +622,14 @@ impl Searcher {
 
     // -------------------------------------------------------------- ordering
 
-    /// Orders `moves` best-first: TT move, then static gain, killers and
-    /// history (each component optional, ADR 0011).
+    /// Orders `moves` best-first: TT move, then static gain and history (each
+    /// component optional, ADR 0011).
     fn order_moves(
         &self,
         pos: &mut Position,
         rs: &Ruleset,
         moves: &MoveList,
         tt_move: Move,
-        ply: usize,
         static_gain: bool,
     ) -> MoveList {
         let n = moves.len();
@@ -661,9 +650,6 @@ impl Searcher {
                 let tuzdik = !had_tuzdik && pos.tuzdik(me).is_some();
                 pos.unmake_move(undo);
                 k += gain * 4096 + if tuzdik { 12 * 4096 } else { 0 };
-            }
-            if self.opts.killers && (self.killers[ply][0] == m || self.killers[ply][1] == m) {
-                k += 2048;
             }
             if self.opts.history {
                 k += self.history[me.index()][usize::from(m.raw() & 0x1F)].min(2047);
