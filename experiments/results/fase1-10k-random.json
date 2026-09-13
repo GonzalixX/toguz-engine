@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "random",
+      "random"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "depth=1",
+    "pairs": 5000,
+    "opening_plies": 4,
+    "seed": 3,
+    "threads": 8,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "random",
+      "b": "random",
+      "pairs": 5000,
+      "games": 10000,
+      "pentanomial": [
+        1123,
+        114,
+        2517,
+        100,
+        1146
+      ],
+      "wins": 4906,
+      "draws": 220,
+      "losses": 4874,
+      "score": 0.5016,
+      "elo": 1.1117976686187614,
+      "elo_ci95": [
+        -5.452122634983122,
+        7.676511818605173
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 1203828,
+      "elapsed_s": 0.0545116,
+      "games_per_s": 183447.19289105438
+    }
+  ],
+  "games_file": "fase1-10k-random.tkn",
+  "elapsed_s": 0.0546936,
+  "games_per_s": 182836.74872379948
+}

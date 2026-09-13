@@ -1,0 +1,141 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "round-robin",
+    "agents": [
+      "random",
+      "greedy-capture",
+      "greedy-eval"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "depth=1",
+    "pairs": 1000,
+    "opening_plies": 4,
+    "seed": 1,
+    "threads": 16,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "random",
+      "b": "greedy-capture",
+      "pairs": 1000,
+      "games": 2000,
+      "pentanomial": [
+        965,
+        4,
+        31,
+        0,
+        0
+      ],
+      "wins": 31,
+      "draws": 4,
+      "losses": 1965,
+      "score": 0.016502417487912563,
+      "elo": -710.090290712693,
+      "elo_ci95": [
+        -780.673517139478,
+        -659.5576093256188
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 377272,
+      "elapsed_s": 0.0095966,
+      "games_per_s": 208407.14419690307
+    },
+    {
+      "a": "random",
+      "b": "greedy-eval",
+      "pairs": 1000,
+      "games": 2000,
+      "pentanomial": [
+        913,
+        3,
+        83,
+        0,
+        1
+      ],
+      "wins": 85,
+      "draws": 3,
+      "losses": 1912,
+      "score": 0.04325228373858131,
+      "elo": -537.9153563637994,
+      "elo_ci95": [
+        -578.9198878489732,
+        -504.20690606755994
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 566406,
+      "elapsed_s": 0.0091125,
+      "games_per_s": 219478.7379972565
+    },
+    {
+      "a": "greedy-capture",
+      "b": "greedy-eval",
+      "pairs": 1000,
+      "games": 2000,
+      "pentanomial": [
+        172,
+        24,
+        646,
+        19,
+        139
+      ],
+      "wins": 942,
+      "draws": 45,
+      "losses": 1013,
+      "score": 0.48225,
+      "elo": -12.339148499827255,
+      "elo_ci95": [
+        -24.56576602691354,
+        -0.14301633239523706
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 927239,
+      "elapsed_s": 0.0099401,
+      "games_per_s": 201205.2192633877
+    }
+  ],
+  "games_file": "fase1-round-robin.tkn",
+  "elapsed_s": 0.0286683,
+  "games_per_s": 209290.4008957629
+}

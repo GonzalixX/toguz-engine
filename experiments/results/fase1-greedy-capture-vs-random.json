@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "greedy-capture",
+      "random"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "depth=1",
+    "pairs": 2000,
+    "opening_plies": 4,
+    "seed": 1,
+    "threads": 16,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "greedy-capture",
+      "b": "random",
+      "pairs": 2000,
+      "games": 4000,
+      "pentanomial": [
+        1,
+        0,
+        64,
+        10,
+        1925
+      ],
+      "wins": 3924,
+      "draws": 10,
+      "losses": 66,
+      "score": 0.9822487943780142,
+      "elo": 697.1974598915729,
+      "elo_ci95": [
+        660.8581507779483,
+        742.7744887884433
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 764346,
+      "elapsed_s": 0.0134232,
+      "games_per_s": 297991.53704034805
+    }
+  ],
+  "games_file": "fase1-greedy-capture-vs-random.tkn",
+  "elapsed_s": 0.0134874,
+  "games_per_s": 296573.09785429365
+}
