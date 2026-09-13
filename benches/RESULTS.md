@@ -483,3 +483,19 @@ los 8,6 ms, inherente al número de hojas).
    contra `make_move` en todas las posiciones del corpus). Solo tiene
    sentido si el SPRT del Paso 5 confirma que la ordenación estática aporta
    fuerza; si `static_order=0` gana, sobra.
+
+**Nota (2026-09-14):** el SPRT del Paso 5 (`docs/adr/0011-busqueda-pvs-tt-ordenacion.md`,
+addendum 2026-09-14; cifras en `experiments/ELO.md`) cerró en contra de la
+ordenación estática por ganancia (`static_order=0` y `static_min_depth=4`
+ganan Elo frente a tenerla siempre activa) y sin evidencia a favor de los
+killers; ambos mecanismos se eliminaron del código (commits `384276f` y
+`a3e662f`). La propuesta 2 de más arriba (`capture_preview` en `tk-core`
+para acelerar la previsualización estática) ya no aplica: no queda
+previsualización estática que acelerar. La propuesta 1 (`_mm_prefetch` del
+cubo de la TT del hijo "desde `order_moves`, donde ya se tiene la clave del
+hijo") también queda obsoleta en ese punto de apoyo: `order_moves` ya no
+calcula la clave del hijo (no hay previsualización), así que el prefetch
+tendría que buscar otro sitio desde el que anticipar la clave. Las medidas
+de esta sección (tablas de nodos/tiempo por componente) siguen siendo
+datos históricos válidos de por qué se llegó a esa decisión; no se
+reescriben.
