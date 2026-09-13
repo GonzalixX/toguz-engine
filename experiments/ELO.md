@@ -111,6 +111,60 @@ cargo build --release -p tk-arena-cli
 Sin faltas (`IllegalMove`/`Timeout`/`Crash`) ni partidas adjudicadas en
 ningún match de esta sección.
 
+### Paso 5 — componentes de búsqueda (SPRT a nodos fijos)
+
+Windows 11, 16 hilos lógicos (`--threads 15`), `--release`, reglamento
+kazakh, aperturas aleatorias de 4 semijugadas, semilla 5, commit `70e8065`.
+`--tc nodes=20000` (control por nodos, no por reloj); SPRT con `elo0=0,
+elo1=5, α=β=0,05`; tope de 20000 pares por match, agente A la variante,
+agente B la base `ab:hash=16`.
+
+| Variante | Spec A vs B | Pares jugados | Elo relativo | IC 95 % | LLR | Veredicto SPRT | Fichero |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `extend=2` | `ab:hash=16,extend=2` vs `ab:hash=16` | 346 | −67,6 | [−90,0, −45,8] | −2,95 | H0 | `experiments/results/fase2-sprt-extend2.json` |
+| `extend=10` | `ab:hash=16,extend=10` vs `ab:hash=16` | 1242 | −18,2 | [−29,9, −6,6] | −2,95 | H0 | `experiments/results/fase2-sprt-extend10.json` |
+| `algo=mtdf` | `ab:hash=16,algo=mtdf` vs `ab:hash=16` | 377 | −56,2 | [−76,4, −36,4] | −2,96 | H0 | `experiments/results/fase2-sprt-mtdf.json` |
+| `killers=0` | `ab:hash=16,killers=0` vs `ab:hash=16` | 5662 | −1,9 | [−7,2, +3,5] | −2,95 | H0 | `experiments/results/fase2-sprt-no-killers.json` |
+| `history=0` | `ab:hash=16,history=0` vs `ab:hash=16` | 5599 | −1,8 | [−7,0, +3,5] | −2,94 | H0 | `experiments/results/fase2-sprt-no-history.json` |
+
+Los cinco matches cerraron con veredicto H0 (rechaza la hipótesis de mejora
+de +5 Elo) antes de llegar a los 20000 pares tope. Nota de metodología (ver
+más arriba, sección Fase 1): con diferencias de Elo grandes el SPRT decide
+con pocos pares; aquí `extend=2`, `extend=10` y `algo=mtdf` decidieron con
+muestras pequeñas (346, 1242 y 377 pares) porque la diferencia real es
+grande y unilateral. `killers=0` y `history=0`, con Elo relativo cercano a
+cero, necesitaron una muestra mucho mayor (5662 y 5599 pares) antes de que
+el LLR cruzara la cota inferior; siguen siendo H0 (no hay evidencia de
+mejora de +5 Elo), no una prueba de equivalencia total. Sin faltas
+(`IllegalMove`/`Timeout`/`Crash`) ni partidas adjudicadas en ningún match de
+esta sección.
+
+Comandos de reproducción:
+
+```sh
+cargo build --release -p tk-arena-cli
+
+./target/release/tk-arena-cli match --agent ab:hash=16,extend=2 --agent ab:hash=16 \
+  --tc nodes=20000 --sprt --elo0 0 --elo1 5 --pairs 20000 --seed 5 --threads 15 \
+  --out fase2-sprt-extend2
+
+./target/release/tk-arena-cli match --agent ab:hash=16,extend=10 --agent ab:hash=16 \
+  --tc nodes=20000 --sprt --elo0 0 --elo1 5 --pairs 20000 --seed 5 --threads 15 \
+  --out fase2-sprt-extend10
+
+./target/release/tk-arena-cli match --agent ab:hash=16,algo=mtdf --agent ab:hash=16 \
+  --tc nodes=20000 --sprt --elo0 0 --elo1 5 --pairs 20000 --seed 5 --threads 15 \
+  --out fase2-sprt-mtdf
+
+./target/release/tk-arena-cli match --agent ab:hash=16,killers=0 --agent ab:hash=16 \
+  --tc nodes=20000 --sprt --elo0 0 --elo1 5 --pairs 20000 --seed 5 --threads 15 \
+  --out fase2-sprt-no-killers
+
+./target/release/tk-arena-cli match --agent ab:hash=16,history=0 --agent ab:hash=16 \
+  --tc nodes=20000 --sprt --elo0 0 --elo1 5 --pairs 20000 --seed 5 --threads 15 \
+  --out fase2-sprt-no-history
+```
+
 ## Resultados negativos / notas
 
 - **`greedy-eval` (pesos por defecto) es ligeramente peor que
