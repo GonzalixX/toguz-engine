@@ -1,11 +1,27 @@
-//! Core rules engine for Toguz Korgooly: position representation, move
-//! generation, sowing/capture/tuzdik logic, Zobrist hashing, and TK-FEN/TKN
-//! notation. Currently a placeholder; the real implementation lands in the
-//! following steps of Phase 0.
+//! Core rules engine for Toguz Korgooly (Kazakh *togyzqumalaq*, Kyrgyz *toguz
+//! korgool*) and its reduced variants.
+//!
+//! The crate knows about boards, moves and rules and nothing else: no search,
+//! no evaluation, no I/O. Everything is parameterised by a [`Ruleset`] value
+//! (ADR 0002) rather than by types or constants, so the same code path serves
+//! the 9x9 game, kozdatu (7x7) and bestemshi (5x5).
+//!
+//! ```
+//! use tk_core::{MoveList, Position, Ruleset};
+//!
+//! let rs = Ruleset::kazakh();
+//! let pos = Position::initial(&rs);
+//! assert_eq!(pos.stones_on_board(&rs), 162);
+//! let mut moves = MoveList::new();
+//! ```
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
-/// Name of this crate, used by smoke tests to verify the build graph is wired
-/// up correctly.
-pub const CRATE_NAME: &str = "tk-core";
+pub mod moves;
+pub mod position;
+pub mod ruleset;
+
+pub use moves::{Move, MoveList};
+pub use position::{BoardDisplay, Color, Outcome, Position, Termination, Undo, Winner};
+pub use ruleset::{Ruleset, MAX_PITS, MAX_PITS_PER_SIDE, RULESET_NAMES};
