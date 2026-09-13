@@ -31,3 +31,22 @@ El número de hoyos por lado se deduce de la cadena; el reglamento no viaja en e
 
 - Una partida con `tuzdik_mandatory = false` es reproducible desde TKN porque el sufijo `x` desambigua (ADR 0006).
 - `Ruleset` se serializa por nombre en la cabecera; un reglamento personalizado (opciones cambiadas) necesitará una cabecera adicional cuando exista (`RulesetOptions`), aún no definida.
+
+## Addendum (2026-09-13)
+
+La arena de la Fase 1 produce partidas que terminan por falta (jugada
+ilegal, tiempo, caída del agente): la posición no es terminal para el
+motor pero hay un ganador. `Game` gana `set_adjudication(winner,
+termination)` / `adjudication()` / `clear_adjudication()` / `winner()`
+(`termination` es texto libre en minúsculas kebab-case, p. ej.
+`illegal-move`, `timeout`, `crash`, `adjudication`); se ignora por
+completo, incluido al escribir, en cuanto la posición se vuelve terminal
+para el motor. `to_tkn` escribe `Result`/`Termination` derivados de la
+adjudicación cuando no hay `Outcome`, sin `Score` (no hay marcador que
+derivar de una adjudicación); `from_tkn` reconstruye la adjudicación
+cuando el token final no es `*` y la posición final no es terminal. La
+arena también necesita cabeceras libres (`Seed`, `Opening`, `Pair`, ...)
+que el lector ya conservaba; el escritor ahora las emite también, tras las
+opcionales conocidas, en orden alfabético por clave. Escribir → leer →
+escribir sigue siendo idéntico byte a byte, adjudicación y cabeceras
+libres incluidas (`tests/notation.rs`).

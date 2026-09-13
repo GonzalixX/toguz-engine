@@ -12,7 +12,7 @@
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 
-use tk_core::{Game, Move, NotationError, Position, Ruleset, TknWriteOptions};
+use tk_core::{Game, Move, NotationError, Position, Ruleset, TknWriteOptions, Winner};
 
 // -------------------------------------------------------------- generators
 
@@ -157,6 +157,111 @@ fn tkn_round_trips_a_game_starting_from_a_non_initial_tkfen() {
     assert_eq!(*parsed.start(), midgame);
     assert_eq!(parsed.moves(), game.moves());
     assert_eq!(text, parsed.to_tkn(&TknWriteOptions::default()).unwrap());
+}
+
+// --------------------------------------------------------- adjudication
+
+/// A non-terminal game adjudicated by the arena (e.g. a timeout) writes its
+/// adjudicated winner and termination token instead of `*`, carries no
+/// `Score` header, and round-trips through `from_tkn` back to the same
+/// adjudication.
+#[test]
+fn to_tkn_writes_an_adjudicated_result_for_a_non_terminal_game() {
+    let rs = Ruleset::kazakh();
+    let mut game = Game::new(rs);
+    game.set_header("Event", "Adjudication test");
+    game.set_header("White", "Alice");
+    game.set_header("Black", "Bob");
+    for _ in 0..3 {
+        let m = game.position().legal_move_list(game.ruleset())[0];
+        game.play(m).unwrap();
+    }
+    assert!(game.outcome().is_none(), "the game must not be terminal");
+    game.set_adjudication(Winner::Black, "timeout");
+
+    let text = game.to_tkn(&TknWriteOptions::default()).unwrap();
+    assert!(text.contains("[Result \"0-1\"]"), "{text}");
+    assert!(text.contains("[Termination \"timeout\"]"), "{text}");
+    assert!(!text.contains("[Score "), "{text}");
+
+    let parsed = Game::from_tkn(&text).unwrap();
+    assert_eq!(parsed.adjudication(), Some((Winner::Black, "timeout")));
+    assert_eq!(parsed.winner(), Some(Winner::Black));
+    assert_eq!(parsed.outcome(), None);
+
+    let text2 = parsed.to_tkn(&TknWriteOptions::default()).unwrap();
+    assert_eq!(text, text2, "write -> read -> write must be identical");
+}
+
+/// Free headers set with `set_header` (e.g. what the arena records: `Seed`,
+/// `Opening`, `Pair`) are written after the known optional headers, in
+/// alphabetical order, and survive a round trip.
+#[test]
+fn to_tkn_writes_free_headers_after_the_known_ones_in_alphabetical_order() {
+    let rs = Ruleset::kazakh();
+    let mut game = Game::new(rs);
+    game.set_header("Event", "Free headers test");
+    game.set_header("White", "Alice");
+    game.set_header("Black", "Bob");
+    game.set_header("Seed", "42");
+    game.set_header("Opening", "76 43");
+    game.set_header("Pair", "3");
+
+    let text = game.to_tkn(&TknWriteOptions::default()).unwrap();
+    let opening_pos = text.find("[Opening ").unwrap();
+    let pair_pos = text.find("[Pair ").unwrap();
+    let seed_pos = text.find("[Seed ").unwrap();
+    assert!(
+        opening_pos < pair_pos && pair_pos < seed_pos,
+        "expected Opening < Pair < Seed order:\n{text}"
+    );
+
+    let parsed = Game::from_tkn(&text).unwrap();
+    assert_eq!(parsed.header("Opening"), Some("76 43"));
+    let text2 = parsed.to_tkn(&TknWriteOptions::default()).unwrap();
+    assert_eq!(text, text2, "write -> read -> write must be identical");
+}
+
+/// A hand-written TKN whose final `[Result "1-0"]` and trailing token agree,
+/// but whose final position is not terminal and carries no `Termination`
+/// header, is accepted as an adjudication with the default termination
+/// token `"adjudication"`.
+#[test]
+fn from_tkn_treats_a_non_terminal_result_as_an_adjudication() {
+    let rs = Ruleset::kazakh();
+    let start = Position::initial(&rs);
+    let n1 = start.move_to_notation(&rs, Move::new(6));
+
+    let text = format!(
+        "[Event \"e\"]\n[White \"w\"]\n[Black \"b\"]\n[Ruleset \"kazakh\"]\n\
+         [Result \"1-0\"]\n\n1. {n1}\n1-0\n"
+    );
+    let game = Game::from_tkn(&text).unwrap();
+    assert_eq!(game.outcome(), None);
+    assert_eq!(game.adjudication(), Some((Winner::White, "adjudication")));
+    assert_eq!(game.winner(), Some(Winner::White));
+}
+
+/// A terminal game with an adjudication also set writes the engine's own
+/// outcome, ignoring the adjudication entirely.
+#[test]
+fn to_tkn_prefers_the_engine_outcome_over_an_adjudication() {
+    let rs = Ruleset::kazakh();
+    let tkfen = "0,0,0,0,0,0,0,0,2/1,0,0,0,0,0,0,0,0 80 79 - - w 1";
+    let start = Position::from_tkfen(&rs, tkfen).unwrap();
+    let mut game = Game::from_position(rs, start);
+    game.set_header("Event", "e");
+    game.set_header("White", "w");
+    game.set_header("Black", "b");
+    let m = game.position().legal_move_list(game.ruleset())[0];
+    game.play(m).unwrap();
+    assert!(game.outcome().is_some());
+    game.set_adjudication(Winner::Black, "timeout");
+
+    let text = game.to_tkn(&TknWriteOptions::default()).unwrap();
+    assert!(text.contains("[Result \"1-0\"]"), "{text}");
+    assert!(!text.contains("timeout"), "{text}");
+    assert_eq!(game.winner(), Some(Winner::White));
 }
 
 // ------------------------------------------------------------- hand-written

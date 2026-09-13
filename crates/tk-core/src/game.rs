@@ -60,6 +60,7 @@ pub struct Game {
     undo_stack: Vec<Undo>,
     comments: Vec<Option<String>>,
     headers: Vec<(String, String)>,
+    adjudication: Option<(Winner, String)>,
 }
 
 impl Game {
@@ -81,6 +82,7 @@ impl Game {
             undo_stack: Vec::new(),
             comments: Vec::new(),
             headers: Vec::new(),
+            adjudication: None,
         }
     }
 
@@ -127,6 +129,49 @@ impl Game {
     #[must_use]
     pub fn outcome(&self) -> Option<Outcome> {
         self.current.is_terminal(&self.rs)
+    }
+
+    /// Records a result decided outside the rules engine: forfeit,
+    /// adjudication, a crash, a timeout -- anything the arena (Fase 1) needs
+    /// to record for a game whose position is not terminal.
+    ///
+    /// `termination` is a free-text token, by convention lowercase
+    /// kebab-case (`"illegal-move"`, `"timeout"`, `"crash"`,
+    /// `"adjudication"`); it must not contain `"`, a newline or a space.
+    ///
+    /// This has no effect on [`Game::outcome`], and is ignored entirely
+    /// (including by [`Game::to_tkn`]) once the position becomes terminal:
+    /// the engine's own outcome always takes precedence. [`Game::play`] and
+    /// [`Game::undo`] do not touch it; clearing it is the caller's
+    /// responsibility.
+    pub fn set_adjudication(&mut self, winner: Winner, termination: impl Into<String>) {
+        let termination = termination.into();
+        debug_assert!(
+            !termination.contains('"') && !termination.contains('\n') && !termination.contains(' '),
+            "adjudication termination token must not contain quotes, newlines or spaces"
+        );
+        self.adjudication = Some((winner, termination));
+    }
+
+    /// Clears a result set by [`Game::set_adjudication`], if any.
+    pub fn clear_adjudication(&mut self) {
+        self.adjudication = None;
+    }
+
+    /// The result set by [`Game::set_adjudication`], if any and if it has
+    /// not been superseded by an [`Game::outcome`].
+    #[must_use]
+    pub fn adjudication(&self) -> Option<(Winner, &str)> {
+        self.adjudication.as_ref().map(|(w, t)| (*w, t.as_str()))
+    }
+
+    /// The winner of this game: from [`Game::outcome`] if the position is
+    /// terminal, otherwise from [`Game::adjudication`], otherwise `None`.
+    #[must_use]
+    pub fn winner(&self) -> Option<Winner> {
+        self.outcome()
+            .map(|o| o.winner)
+            .or_else(|| self.adjudication.as_ref().map(|(w, _)| *w))
     }
 
     /// The moves played so far, in order.
@@ -213,13 +258,45 @@ fn ruleset_name(rs: &Ruleset) -> Option<&'static str> {
         .find(|&name| Ruleset::by_name(name).as_ref() == Some(rs))
 }
 
-fn result_token(outcome: &Outcome) -> &'static str {
-    match outcome.winner {
+fn winner_token(winner: Winner) -> &'static str {
+    match winner {
         Winner::White => "1-0",
         Winner::Black => "0-1",
         Winner::Draw => "1/2-1/2",
     }
 }
+
+fn result_token(outcome: &Outcome) -> &'static str {
+    winner_token(outcome.winner)
+}
+
+/// The inverse of [`winner_token`]: `None` for `"*"`, which is not a winner.
+fn winner_from_token(token: &str) -> Option<Winner> {
+    match token {
+        "1-0" => Some(Winner::White),
+        "0-1" => Some(Winner::Black),
+        "1/2-1/2" => Some(Winner::Draw),
+        _ => None,
+    }
+}
+
+/// Header keys [`Game::to_tkn`] always derives itself, and therefore never
+/// takes from [`Game::headers`] (either because they are mandatory and
+/// written first, or because [`Game::set_header`] ignores them, ADR 0008
+/// addendum 2026-09-13).
+const RESERVED_HEADER_KEYS: [&str; 11] = [
+    "Event",
+    "White",
+    "Black",
+    "Ruleset",
+    "Result",
+    "Date",
+    "Round",
+    "Score",
+    "Termination",
+    "TimeControl",
+    "TKFEN",
+];
 
 fn termination_token(t: Termination) -> &'static str {
     match t {
@@ -242,9 +319,17 @@ impl Game {
     /// is byte-identical: the five mandatory ones (`Event`, `White`,
     /// `Black`, `Ruleset`, `Result`), then the applicable optional ones in
     /// alphabetical order (`Date`, `Round`, `Score`, `Termination`,
-    /// `TimeControl`, `TKFEN`). `Ruleset`, `Result`, `Score` and
-    /// `Termination` are always derived from the game itself, never from a
-    /// header set with [`Game::set_header`].
+    /// `TimeControl`, `TKFEN`), then any other header set with
+    /// [`Game::set_header`] (free headers such as `Opening` or `Seed`,
+    /// alphabetical by key). `Ruleset`, `Result`, `Score` and `Termination`
+    /// are always derived from the game itself, never from a header set
+    /// with [`Game::set_header`].
+    ///
+    /// `Result` and `Termination` come from [`Game::outcome`] when the
+    /// position is terminal; otherwise, from [`Game::adjudication`] if one
+    /// was set (`Result` becomes the adjudicated winner's token,
+    /// `Termination` its termination token), or `Result "*"` and no
+    /// `Termination` header at all if neither applies.
     ///
     /// # Errors
     ///
@@ -263,9 +348,10 @@ impl Game {
         })?;
         write_header(&mut out, "Ruleset", ruleset);
         let outcome = self.outcome();
-        let result = match &outcome {
-            Some(o) => result_token(o),
-            None => "*",
+        let result = match (&outcome, &self.adjudication) {
+            (Some(o), _) => result_token(o),
+            (None, Some((winner, _))) => winner_token(*winner),
+            (None, None) => "*",
         };
         write_header(&mut out, "Result", result);
 
@@ -278,14 +364,26 @@ impl Game {
         if let Some(o) = &outcome {
             write_header(&mut out, "Score", &format!("{}:{}", o.score.0, o.score.1));
         }
-        if let Some(o) = &outcome {
-            write_header(&mut out, "Termination", termination_token(o.termination));
+        match (&outcome, &self.adjudication) {
+            (Some(o), _) => write_header(&mut out, "Termination", termination_token(o.termination)),
+            (None, Some((_, termination))) => write_header(&mut out, "Termination", termination),
+            (None, None) => {}
         }
         if let Some(v) = self.header("TimeControl") {
             write_header(&mut out, "TimeControl", v);
         }
         if self.start != Position::initial(&self.rs) {
             write_header(&mut out, "TKFEN", &self.start.to_tkfen(&self.rs));
+        }
+
+        let mut free_headers: Vec<&(String, String)> = self
+            .headers
+            .iter()
+            .filter(|(k, _)| !RESERVED_HEADER_KEYS.contains(&k.as_str()))
+            .collect();
+        free_headers.sort_by(|a, b| a.0.cmp(&b.0));
+        for (key, value) in free_headers {
+            write_header(&mut out, key, value);
         }
 
         out.push('\n');
@@ -439,6 +537,13 @@ impl Game {
     /// the trailing result token, and (when the final position is terminal)
     /// the engine's own [`Outcome`] must all agree; `Score` and
     /// `Termination`, when present, are checked the same way.
+    ///
+    /// If the final position is *not* terminal and the trailing token is not
+    /// `*`, the game is not rejected: the result is recorded as an
+    /// adjudication ([`Game::set_adjudication`]), with `Termination`
+    /// (defaulting to `"adjudication"`) as its token. A `Termination`
+    /// header alongside a `*` result is ignored, since there is nothing to
+    /// adjudicate.
     ///
     /// # Errors
     ///
@@ -622,6 +727,9 @@ impl Game {
                     });
                 }
             }
+        } else if let Some(winner) = winner_from_token(&trailing) {
+            let termination = termination_header.unwrap_or_else(|| "adjudication".to_string());
+            game.set_adjudication(winner, termination);
         }
 
         Ok(game)

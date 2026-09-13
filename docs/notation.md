@@ -113,25 +113,40 @@ byte:
    escribir falla con `NotationError::UnknownRuleset` (ADR 0008: "un
    `Ruleset` sin nombre conocido devuelve error al escribir por ahora").
 5. `Result` — `1-0` / `0-1` / `1/2-1/2` / `*`, **derivado** de
-   `Game::outcome()` (`*` si la partida sigue abierta).
+   `Game::outcome()` si la posición final es terminal para el motor; si no
+   lo es pero la partida tiene una adjudicación (`Game::set_adjudication`,
+   Fase 1: derrota por jugada ilegal, tiempo, caída del agente...), el
+   token del ganador adjudicado; `*` en cualquier otro caso.
 
 **Opcionales**, si proceden, en orden alfabético:
 
 - `Date`, `Round` — texto libre, se fijan con `Game::set_header`.
 - `Score` — marcador final `"blanco:negro"` (p. ej. `"88:10"`), derivado del
-  `Outcome`; solo se escribe si la partida ha terminado.
+  `Outcome`; solo se escribe si la partida ha terminado para el motor (una
+  adjudicación no tiene marcador que escribir).
 - `Termination` — una de `threshold`, `atsyrau`, `board-empty`,
-  `max-plies`, derivada de `Outcome::termination`; solo si la partida ha
-  terminado.
+  `max-plies`, derivada de `Outcome::termination` si la partida ha
+  terminado para el motor; si no, pero hay adjudicación, el token de
+  terminación que se le dio a `Game::set_adjudication` (texto libre por
+  convención en minúsculas y kebab-case: `illegal-move`, `timeout`,
+  `crash`, `adjudication`); si no hay ni una cosa ni la otra, no se escribe
+  esta cabecera.
 - `TimeControl` — texto libre.
 - `TKFEN` — la posición inicial en TK-FEN; solo se escribe si la partida
   **no** empieza en la posición inicial estándar del reglamento.
 
+Tras estas, cualquier otra cabecera fijada con `Game::set_header` que no
+sea una de las anteriores (por ejemplo `Seed`, `Opening`, `Pair`, que usa
+la arena de la Fase 1) se escribe también, en orden alfabético por clave.
+
 `Ruleset`, `Result`, `Score` y `Termination` nunca se guardan como
 metadatos libres: siempre se recalculan a partir del estado real de
-`Game`, para que no puedan quedar desincronizados del resultado que el
-propio motor calcula. `Event`, `White`, `Black`, `Date`, `Round` y
-`TimeControl` sí son metadatos libres (`Game::header` / `Game::set_header`).
+`Game` (`Outcome` o, en su ausencia, `Game::adjudication()`), para que no
+puedan quedar desincronizados del resultado que el propio motor calcula o
+de lo que decidió la adjudicación explícita; `Game::set_header` con
+cualquiera de esas cuatro claves no tiene efecto alguno al escribir.
+`Event`, `White`, `Black`, `Date`, `Round`, `TimeControl` y cualquier otra
+clave sí son metadatos libres (`Game::header` / `Game::set_header`).
 
 ### 3.2 Jugadas
 
@@ -303,7 +318,11 @@ partida detenida por tiempo o abandono, terminaciones que
 `crate::position::Termination` todavía no modela — ver ADR 0008,
 "time / illegal-move / crash / adjudication" son conceptos de la Fase 1,
 la arena), el resultado escrito se acepta tal cual: el núcleo no tiene
-manera de verificar una terminación que no conoce.
+manera de verificar una terminación que no conoce. Si además el token
+final no es `*`, `Game::from_tkn` lo registra como una adjudicación
+(`Game::adjudication`, `Game::winner`) con el token de `Termination` si lo
+hay, o `"adjudication"` por defecto; una cabecera `Termination` junto a un
+token `*` se ignora, porque no hay nada que adjudicar.
 
 ## 5. Herramientas
 
