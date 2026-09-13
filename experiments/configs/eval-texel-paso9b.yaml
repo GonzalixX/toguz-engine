@@ -1,0 +1,24 @@
+# Texel-tuned weights (Fase 2, Paso 9b, python/tuning/texel.py).
+# csv=texel.csv n=512543 K=0.000951006
+# log-loss antes=0.494874 despues=0.426667
+# base_weights=eval-default.yaml (umbrales sin optimizar, D5)
+# kazan fijo a 100 (escala de la evaluacion, D5); no revisado por SPRT todavia.
+kazan: 100
+row_stones: 33
+tuzdik_pit_1: 1088
+tuzdik_pit_2: 1359
+tuzdik_pit_3: 518
+tuzdik_pit_4: 189
+tuzdik_pit_5: 22
+tuzdik_pit_6: 276
+tuzdik_pit_7: 412
+tuzdik_pit_8: 32
+tuzdik_pit_9: 280
+parity: 65
+mobility: 380
+atsyrau: 91
+atsyrau_threshold: 12
+transit: -11
+transit_pits: 3
+big_pit: -335
+big_pit_threshold: 12
