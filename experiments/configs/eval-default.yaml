@@ -1,0 +1,22 @@
+# Default evaluation weights (ADR 0012, docs/evaluation-features.md).
+# Hundredths of a stone per unit unless the key is a threshold or a pit count.
+# Must equal Weights::default(): tests/eval.rs checks it.
+kazan: 100
+row_stones: 10
+tuzdik_pit_1: 150
+tuzdik_pit_2: 250
+tuzdik_pit_3: 300
+tuzdik_pit_4: 300
+tuzdik_pit_5: 350
+tuzdik_pit_6: 350
+tuzdik_pit_7: 350
+tuzdik_pit_8: 250
+tuzdik_pit_9: 200
+parity: 15
+mobility: 20
+atsyrau: 30
+atsyrau_threshold: 12
+transit: 5
+transit_pits: 3
+big_pit: 10
+big_pit_threshold: 12

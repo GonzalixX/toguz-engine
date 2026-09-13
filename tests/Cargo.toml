@@ -34,6 +34,11 @@ path = "invariants.rs"
 name = "notation"
 path = "notation.rs"
 
+[[test]]
+name = "eval"
+path = "eval.rs"
+
 [dev-dependencies]
 tk-core = { path = "../crates/tk-core" }
+tk-eval = { path = "../crates/tk-eval" }
 rand = { workspace = true }

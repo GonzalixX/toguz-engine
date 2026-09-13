@@ -143,8 +143,9 @@ impl std::error::Error for BuildError {}
 /// Builds an agent from `spec`, combining its `seed` parameter (default `0`)
 /// with the arena-provided `seed` via [`mix`].
 ///
-/// `greedy-eval` additionally accepts `kazan`, `row` and `tuzdik` (all
-/// `i16`), overriding the matching field of [`Weights::default`].
+/// `greedy-eval` additionally accepts every evaluation weight of
+/// [`tk_eval::KEYS`] (plus the aliases `row` and `tuzdik`, see
+/// [`Weights::set`]), overriding the matching field of [`Weights::default`].
 ///
 /// # Errors
 ///
@@ -162,21 +163,11 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
                     value: value.clone(),
                 })?;
             }
-            "kazan" if is_greedy_eval => {
-                weights.kazan = value.parse::<i16>().map_err(|_| BuildError::BadValue {
-                    param: key.clone(),
-                    value: value.clone(),
-                })?;
-            }
-            "row" if is_greedy_eval => {
-                weights.row_stones = value.parse::<i16>().map_err(|_| BuildError::BadValue {
-                    param: key.clone(),
-                    value: value.clone(),
-                })?;
-            }
-            "tuzdik" if is_greedy_eval => {
-                weights.tuzdik = value.parse::<i16>().map_err(|_| BuildError::BadValue {
-                    param: key.clone(),
+            key if is_greedy_eval
+                && (weights.get(key).is_some() || key == "row" || key == "tuzdik") =>
+            {
+                weights.set(key, value).map_err(|_| BuildError::BadValue {
+                    param: key.to_string(),
                     value: value.clone(),
                 })?;
             }
