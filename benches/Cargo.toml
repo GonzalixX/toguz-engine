@@ -20,4 +20,5 @@ harness = false
 
 [dev-dependencies]
 criterion = { workspace = true }
+rand = { workspace = true }
 tk-core = { path = "../crates/tk-core" }

@@ -630,6 +630,7 @@ name = "tk-benches"
 version = "0.0.1"
 dependencies = [
  "criterion",
+ "rand",
  "tk-core",
 ]
 
