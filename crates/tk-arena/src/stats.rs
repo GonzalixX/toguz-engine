@@ -197,7 +197,13 @@ pub fn elo_estimate(s: f64, var: f64, pairs: u64) -> EloEstimate {
 }
 
 /// SPRT parameters (defaults: `elo0 = 0`, `elo1 = 5`, `alpha = beta = 0.05`,
-/// ADR 0010 §Estadística).
+/// `min_pairs = 200`, ADR 0010 §Estadística).
+///
+/// `min_pairs` guards against the GSPRT approximation's LLR exploding on
+/// tiny samples: [`Pentanomial::score_and_variance`]'s regularisation (a
+/// small additive term on every bin when any bin is empty) can leave the
+/// variance close to zero after just a couple of pairs, producing an LLR
+/// far outside the decision bounds well before there is enough evidence.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sprt {
     /// Elo of the null hypothesis.
@@ -208,6 +214,9 @@ pub struct Sprt {
     pub alpha: f64,
     /// Type II error rate.
     pub beta: f64,
+    /// Minimum number of pairs before a decision (other than `Continue`)
+    /// can be reached, regardless of the computed LLR.
+    pub min_pairs: u64,
 }
 
 impl Default for Sprt {
@@ -217,6 +226,7 @@ impl Default for Sprt {
             elo1: 5.0,
             alpha: 0.05,
             beta: 0.05,
+            min_pairs: 200,
         }
     }
 }
@@ -278,6 +288,12 @@ impl Sprt {
     /// var)`, with `s0 = score_from_elo(elo0)`, `s1 = score_from_elo(elo1)`
     /// and `(s, var)` from [`Pentanomial::score_and_variance`]. With zero
     /// pairs the LLR is `0` and the decision is [`SprtDecision::Continue`].
+    ///
+    /// The `llr` field always reflects the formula above, but the decision
+    /// stays [`SprtDecision::Continue`] while `p.pairs() < self.min_pairs`,
+    /// however extreme the LLR: [`Pentanomial`]'s regularisation of empty
+    /// bins can produce a near-zero variance (and hence a runaway LLR) on
+    /// samples of just a few pairs.
     pub fn status(&self, p: &Pentanomial) -> SprtStatus {
         let lower = self.lower_bound();
         let upper = self.upper_bound();
@@ -295,7 +311,9 @@ impl Sprt {
                 }
             }
         };
-        let decision = if llr <= lower {
+        let decision = if pairs < self.min_pairs {
+            SprtDecision::Continue
+        } else if llr <= lower {
             SprtDecision::AcceptH0
         } else if llr >= upper {
             SprtDecision::AcceptH1
@@ -402,7 +420,18 @@ mod tests {
             draws: 0,
             losses: 0,
         };
-        assert_eq!(sprt.status(&favourable).decision, SprtDecision::AcceptH1);
+        // Only 100 pairs, below the default `min_pairs` (200): disable the
+        // gate here since this test is about the LLR formula and bound
+        // crossing, not about `min_pairs` itself (see the dedicated
+        // `min_pairs_*` tests below).
+        let sprt_no_min = Sprt {
+            min_pairs: 0,
+            ..sprt
+        };
+        assert_eq!(
+            sprt_no_min.status(&favourable).decision,
+            SprtDecision::AcceptH1
+        );
 
         // Neutral sample repeated to a large number of pairs: must cross
         // the lower bound. NOTE: the task spec's [100, 200, 400, 200, 100]
@@ -419,6 +448,81 @@ mod tests {
             losses: 0,
         };
         assert_eq!(sprt.status(&neutral_large).decision, SprtDecision::AcceptH0);
+    }
+
+    #[test]
+    fn min_pairs_blocks_decision_on_tiny_sample_with_exploding_llr() {
+        // Regression test for the bug observed in a real run: 2 pairs with
+        // pentanomial [2, 0, 0, 0, 0] made `score_and_variance`'s
+        // regularisation collapse the variance almost to zero, sending the
+        // LLR to about -7.7 (well past the lower bound) after essentially
+        // no evidence. With the default `min_pairs` (200) the decision must
+        // stay `Continue`, even though the raw LLR already crosses the
+        // bound.
+        let tiny = Pentanomial {
+            counts: [2, 0, 0, 0, 0],
+            wins: 0,
+            draws: 0,
+            losses: 2,
+        };
+        let sprt = Sprt::default();
+        assert_eq!(sprt.min_pairs, 200);
+        let status = sprt.status(&tiny);
+        assert_eq!(status.decision, SprtDecision::Continue);
+        // The reported LLR is still the one from the formula (not clamped),
+        // and it is indeed far past the lower bound, which is exactly why
+        // the gate is needed.
+        assert!(status.llr < status.lower);
+    }
+
+    #[test]
+    fn min_pairs_does_not_change_decisions_on_large_samples() {
+        // Large samples that already crossed a bound before `min_pairs` was
+        // introduced must keep deciding the same way once past the
+        // threshold.
+        let sprt = Sprt::default();
+        assert_eq!(sprt.min_pairs, 200);
+
+        let neutral_large = Pentanomial {
+            counts: [900, 1800, 3600, 1800, 900],
+            wins: 0,
+            draws: 0,
+            losses: 0,
+        };
+        assert_eq!(neutral_large.pairs(), 9000);
+        assert_eq!(sprt.status(&neutral_large).decision, SprtDecision::AcceptH0);
+
+        let favourable_large = Pentanomial {
+            counts: [0, 0, 60, 120, 120],
+            wins: 0,
+            draws: 0,
+            losses: 0,
+        };
+        assert_eq!(favourable_large.pairs(), 300);
+        assert_eq!(
+            sprt.status(&favourable_large).decision,
+            SprtDecision::AcceptH1
+        );
+    }
+
+    #[test]
+    fn min_pairs_zero_restores_previous_behaviour() {
+        // With `min_pairs = 0` the gate is off and the tiny sample from
+        // `min_pairs_blocks_decision_on_tiny_sample_with_exploding_llr`
+        // decides immediately, exactly as it did before this field existed.
+        let tiny = Pentanomial {
+            counts: [2, 0, 0, 0, 0],
+            wins: 0,
+            draws: 0,
+            losses: 2,
+        };
+        let sprt = Sprt {
+            min_pairs: 0,
+            ..Sprt::default()
+        };
+        let status = sprt.status(&tiny);
+        assert_eq!(status.decision, SprtDecision::AcceptH0);
+        assert!(status.llr <= status.lower);
     }
 
     #[test]

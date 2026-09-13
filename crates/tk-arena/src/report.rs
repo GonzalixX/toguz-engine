@@ -156,6 +156,7 @@ fn sprt_config_json(sprt: &Sprt) -> Json {
         ("elo1", Json::Float(sprt.elo1)),
         ("alpha", Json::Float(sprt.alpha)),
         ("beta", Json::Float(sprt.beta)),
+        ("min_pairs", Json::uint(sprt.min_pairs)),
     ])
 }
 

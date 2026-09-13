@@ -80,6 +80,10 @@ struct CommonArgs {
     /// SPRT type II error rate.
     #[arg(long, default_value_t = 0.05)]
     beta: f64,
+    /// Minimum number of pairs before the SPRT can decide H0 or H1 (guards
+    /// against the LLR approximation exploding on tiny samples).
+    #[arg(long = "sprt-min-pairs", default_value_t = 200)]
+    sprt_min_pairs: u64,
     /// The `Event` header written on every game.
     #[arg(long, default_value = "tk-arena")]
     event: String,
@@ -230,6 +234,7 @@ fn run() -> Result<(), String> {
         elo1: common.elo1,
         alpha: common.alpha,
         beta: common.beta,
+        min_pairs: common.sprt_min_pairs,
     });
 
     let cfg = MatchConfig {
