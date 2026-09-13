@@ -1,18 +1,22 @@
-//! Baseline agents for the Toguz Korgool engine (`PROJECT_BRIEF.md` §5,
-//! Phase 1): `random`, `greedy-capture` and `greedy-eval`.
+//! Agents for the Toguz Korgool engine (`PROJECT_BRIEF.md` §5): the Phase 1
+//! baselines `random`, `greedy-capture` and `greedy-eval`, plus the Phase 2
+//! classical search agent `ab`.
 //!
 //! Every agent here implements [`tk_core::Agent`] and is reproducible: the
 //! same seed always plays the same game against the same opponents, because
-//! [`tk_core::Agent::new_game`] resets the internal generator.
+//! [`tk_core::Agent::new_game`] resets the internal generator (or, for `ab`,
+//! the transposition table and heuristics).
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod ab;
 pub mod greedy;
 pub mod random;
 pub mod rng;
 pub mod spec;
 
+pub use ab::AbAgent;
 pub use greedy::{GreedyCapture, GreedyEval};
 pub use random::RandomAgent;
 pub use rng::{mix, Rng};

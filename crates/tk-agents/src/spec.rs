@@ -9,13 +9,27 @@ use std::str::FromStr;
 
 use tk_core::Agent;
 use tk_eval::Weights;
+use tk_search::{Algo, Options};
 
+use crate::ab::AbAgent;
 use crate::greedy::{GreedyCapture, GreedyEval};
 use crate::random::RandomAgent;
 use crate::rng::mix;
 
 /// The names accepted by [`build`], in the order offered on the command line.
-pub const AGENT_NAMES: &[&str] = &["random", "greedy-capture", "greedy-eval"];
+pub const AGENT_NAMES: &[&str] = &["random", "greedy-capture", "greedy-eval", "ab"];
+
+/// Parses a boolean parameter value (`"0"`, `"1"`, `"true"` or `"false"`).
+fn parse_bool(param: &str, value: &str) -> Result<bool, BuildError> {
+    match value {
+        "0" | "false" => Ok(false),
+        "1" | "true" => Ok(true),
+        _ => Err(BuildError::BadValue {
+            param: param.to_string(),
+            value: value.to_string(),
+        }),
+    }
+}
 
 /// A parsed agent specification: a name and an ordered list of `key=value`
 /// parameters.
@@ -143,9 +157,18 @@ impl std::error::Error for BuildError {}
 /// Builds an agent from `spec`, combining its `seed` parameter (default `0`)
 /// with the arena-provided `seed` via [`mix`].
 ///
-/// `greedy-eval` additionally accepts every evaluation weight of
-/// [`tk_eval::KEYS`] (plus the aliases `row` and `tuzdik`, see
-/// [`Weights::set`]), overriding the matching field of [`Weights::default`].
+/// `greedy-eval` and `ab` (alias `ab-classic`) additionally accept every
+/// evaluation weight of [`tk_eval::KEYS`] (plus the aliases `row` and
+/// `tuzdik`, see [`Weights::set`]), overriding the matching field of
+/// [`Weights::default`]. `ab` also accepts `eval=<path>` to load
+/// [`Weights::load`] as the base (loose weight parameters override it
+/// regardless of their position in the text), `depth` (a search-depth
+/// ceiling combined with the caller's [`tk_core::Budget`], see
+/// [`crate::ab::AbAgent::new`]), `hash` (transposition-table size in MB),
+/// `algo` (`pvs` or `mtdf`), the boolean heuristics `tt_move`,
+/// `static_order`, `killers`, `history`, `aspiration` (`0`/`1`/`true`/
+/// `false`), `window` (aspiration half-width) and `extend` (capture
+/// extension threshold) — see [`tk_search::Options`].
 ///
 /// # Errors
 ///
@@ -155,6 +178,25 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
     let mut weights = Weights::default();
 
     let is_greedy_eval = spec.name == "greedy-eval";
+    let is_ab = spec.name == "ab" || spec.name == "ab-classic";
+    let accepts_weights = is_greedy_eval || is_ab;
+
+    // `eval=` loads a weights file into the default weights; it is applied
+    // first, so that any loose weight parameter given alongside it (in
+    // either order in the text) overrides the file, not the other way
+    // around.
+    if is_ab {
+        if let Some((_, path)) = spec.params.iter().find(|(k, _)| k == "eval") {
+            weights = Weights::load(path).map_err(|_| BuildError::BadValue {
+                param: "eval".to_string(),
+                value: path.clone(),
+            })?;
+        }
+    }
+
+    let mut opts = Options::default();
+    let mut depth_cap: Option<u8> = None;
+
     for (key, value) in &spec.params {
         match key.as_str() {
             "seed" => {
@@ -163,7 +205,52 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
                     value: value.clone(),
                 })?;
             }
-            key if is_greedy_eval
+            "eval" if is_ab => {
+                // Already handled above.
+            }
+            "depth" if is_ab => {
+                depth_cap = Some(value.parse::<u8>().map_err(|_| BuildError::BadValue {
+                    param: key.clone(),
+                    value: value.clone(),
+                })?);
+            }
+            "hash" if is_ab => {
+                opts.hash_mb = value.parse::<usize>().map_err(|_| BuildError::BadValue {
+                    param: key.clone(),
+                    value: value.clone(),
+                })?;
+            }
+            "algo" if is_ab => {
+                opts.algo = match value.as_str() {
+                    "pvs" => Algo::Pvs,
+                    "mtdf" => Algo::Mtdf,
+                    _ => {
+                        return Err(BuildError::BadValue {
+                            param: key.clone(),
+                            value: value.clone(),
+                        })
+                    }
+                };
+            }
+            "tt_move" if is_ab => opts.tt_move = parse_bool(key, value)?,
+            "static_order" if is_ab => opts.static_order = parse_bool(key, value)?,
+            "killers" if is_ab => opts.killers = parse_bool(key, value)?,
+            "history" if is_ab => opts.history = parse_bool(key, value)?,
+            "aspiration" if is_ab => opts.aspiration = parse_bool(key, value)?,
+            "window" if is_ab => {
+                opts.aspiration_window =
+                    value.parse::<i32>().map_err(|_| BuildError::BadValue {
+                        param: key.clone(),
+                        value: value.clone(),
+                    })?;
+            }
+            "extend" if is_ab => {
+                opts.extend_capture = value.parse::<u8>().map_err(|_| BuildError::BadValue {
+                    param: key.clone(),
+                    value: value.clone(),
+                })?;
+            }
+            key if accepts_weights
                 && (weights.get(key).is_some() || key == "row" || key == "tuzdik") =>
             {
                 weights.set(key, value).map_err(|_| BuildError::BadValue {
@@ -185,6 +272,7 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
         "random" => Ok(Box::new(RandomAgent::new(effective_seed))),
         "greedy-capture" => Ok(Box::new(GreedyCapture::new(effective_seed))),
         "greedy-eval" => Ok(Box::new(GreedyEval::new(effective_seed, weights))),
+        "ab" | "ab-classic" => Ok(Box::new(AbAgent::new(weights, opts, depth_cap))),
         other => Err(BuildError::UnknownAgent(other.to_string())),
     }
 }
@@ -262,5 +350,72 @@ mod tests {
             let agent = build(&spec, 0).unwrap();
             assert_eq!(agent.name(), *name);
         }
+    }
+
+    #[test]
+    fn ab_spec_builds_with_search_and_weight_params() {
+        let spec = AgentSpec::parse("ab:depth=3,hash=8,mobility=0,algo=mtdf").unwrap();
+        let agent = build(&spec, 0).unwrap();
+        assert_eq!(agent.name(), "ab");
+    }
+
+    #[test]
+    fn ab_classic_is_an_alias_for_ab() {
+        let spec = AgentSpec::parse("ab-classic:depth=2").unwrap();
+        let agent = build(&spec, 0).unwrap();
+        assert_eq!(agent.name(), "ab");
+    }
+
+    #[test]
+    fn ab_rejects_unknown_params() {
+        let spec = AgentSpec::parse("ab:foo=1").unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::UnknownParam {
+                agent: "ab".to_string(),
+                param: "foo".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn ab_rejects_a_missing_weights_file() {
+        let spec = AgentSpec::parse("ab:eval=/no/existe.yaml").unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::BadValue {
+                param: "eval".to_string(),
+                value: "/no/existe.yaml".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn ab_spec_depth_limits_a_larger_budget() {
+        use tk_core::{Agent, Budget, Position, Ruleset};
+
+        let rs = Ruleset::kazakh();
+        let spec = AgentSpec::parse("ab:depth=2").unwrap();
+        let mut agent = build(&spec, 0).unwrap();
+        agent.new_game(&rs);
+        let pos = Position::initial(&rs);
+        let report = agent.choose(&pos, Budget::depth(5));
+        assert_eq!(report.depth, 2);
+    }
+
+    #[test]
+    fn two_ab_agents_agree_on_the_same_position() {
+        use tk_core::{Agent, Budget, Position, Ruleset};
+
+        let rs = Ruleset::kazakh();
+        let spec = AgentSpec::parse("ab:depth=4").unwrap();
+        let mut agent_a = build(&spec, 0).unwrap();
+        let mut agent_b = build(&spec, 0).unwrap();
+        agent_a.new_game(&rs);
+        agent_b.new_game(&rs);
+        let pos = Position::initial(&rs);
+        let report_a = agent_a.choose(&pos, Budget::UNLIMITED);
+        let report_b = agent_b.choose(&pos, Budget::UNLIMITED);
+        assert_eq!(report_a, report_b);
     }
 }
