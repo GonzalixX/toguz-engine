@@ -18,6 +18,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod game;
 pub mod moves;
 pub mod notation;
 pub mod perft;
@@ -26,8 +27,9 @@ pub mod rules;
 pub mod ruleset;
 pub mod zobrist;
 
+pub use game::{Game, IllegalMoveError, TknWriteOptions};
 pub use moves::{Move, MoveList};
-pub use notation::ParseMoveError;
+pub use notation::{NotationError, ParseMoveError};
 pub use position::{BoardDisplay, Color, Outcome, Position, Termination, Undo, Winner};
 pub use rules::PositionOps;
 pub use ruleset::{Ruleset, MAX_PITS, MAX_PITS_PER_SIDE, RULESET_NAMES};

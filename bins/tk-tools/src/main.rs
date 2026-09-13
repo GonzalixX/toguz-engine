@@ -3,9 +3,10 @@
 
 use clap::{Parser, Subcommand};
 use rayon::prelude::*;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tk_core::perft::{perft, perft_stats, PerftStats};
-use tk_core::{Position, Ruleset, RULESET_NAMES};
+use tk_core::{Game, Position, Ruleset, TknWriteOptions, RULESET_NAMES};
 
 #[derive(Parser)]
 #[command(name = "tk-tools", version)]
@@ -34,6 +35,29 @@ enum Command {
         #[arg(long)]
         final_only: bool,
     },
+    /// Read a TK-FEN string, print the board and its legal moves.
+    Tkfen {
+        /// The TK-FEN string (quote it: it contains spaces).
+        tkfen: String,
+        /// Rule set to interpret it under.
+        #[arg(long, default_value = "kazakh")]
+        ruleset: String,
+    },
+    /// TKN (whole-game notation) utilities.
+    Tkn {
+        #[command(subcommand)]
+        action: TknCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum TknCommand {
+    /// Parse a TKN file, validate every move against the rule engine, and
+    /// reprint it. Exits with status 1 if it does not parse or validate.
+    Check {
+        /// Path to the `.tkn` file.
+        file: PathBuf,
+    },
 }
 
 fn main() {
@@ -54,6 +78,70 @@ fn main() {
                 std::process::exit(2);
             };
             run_perft(&rs, &ruleset, depth, stats, final_only);
+        }
+        Command::Tkfen { tkfen, ruleset } => {
+            let Some(rs) = Ruleset::by_name(&ruleset) else {
+                eprintln!(
+                    "unknown ruleset {ruleset:?}; try one of {}",
+                    RULESET_NAMES.join(", ")
+                );
+                std::process::exit(2);
+            };
+            run_tkfen(&rs, &tkfen);
+        }
+        Command::Tkn {
+            action: TknCommand::Check { file },
+        } => run_tkn_check(&file),
+    }
+}
+
+/// Prints the board a TK-FEN string describes, then every legal move in it
+/// with its two-digit notation.
+fn run_tkfen(rs: &Ruleset, tkfen: &str) {
+    let pos = match Position::from_tkfen(rs, tkfen) {
+        Ok(pos) => pos,
+        Err(err) => {
+            eprintln!("invalid TK-FEN: {err}");
+            std::process::exit(1);
+        }
+    };
+    println!("{}", pos.display(rs));
+    println!();
+    let moves = pos.legal_move_list(rs);
+    println!("{} legal move(s):", moves.len());
+    for m in moves.iter() {
+        println!("  {}", pos.move_to_notation(rs, *m));
+    }
+}
+
+/// Parses `file` as TKN, validating every move against the rule engine, and
+/// reprints it canonically. Exits with status 1 on any parse error.
+fn run_tkn_check(file: &PathBuf) {
+    let text = match std::fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(err) => {
+            eprintln!("cannot read {}: {err}", file.display());
+            std::process::exit(1);
+        }
+    };
+    let game = match Game::from_tkn(&text) {
+        Ok(game) => game,
+        Err(err) => {
+            eprintln!("invalid TKN: {err}");
+            std::process::exit(1);
+        }
+    };
+    eprintln!(
+        "OK: {} ply, ruleset {:?}, outcome {:?}",
+        game.moves().len(),
+        game.ruleset(),
+        game.outcome()
+    );
+    match game.to_tkn(&TknWriteOptions::default()) {
+        Ok(reprinted) => print!("{reprinted}"),
+        Err(err) => {
+            eprintln!("parsed correctly but could not reprint it: {err}");
+            std::process::exit(1);
         }
     }
 }
