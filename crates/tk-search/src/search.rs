@@ -50,6 +50,11 @@ pub struct Options {
     /// Extend by one ply after a move that captures at least this many stones
     /// or creates a tuzdik; `0` disables the extension.
     pub extend_capture: u8,
+    /// Proof mode (`tk-tools solve`): transposition-table cut-offs are taken
+    /// only from entries whose whole subtree ended in terminal positions, so
+    /// an iteration that reports `evals == 0` has a game-theoretically exact
+    /// root score.
+    pub prove: bool,
 }
 
 impl Default for Options {
@@ -64,6 +69,7 @@ impl Default for Options {
             aspiration: true,
             aspiration_window: 50,
             extend_capture: 0,
+            prove: false,
         }
     }
 }
@@ -83,6 +89,8 @@ pub struct Iteration {
     pub pv: Vec<Move>,
     /// Transposition-table fill, permille.
     pub hashfull: u32,
+    /// Static evaluations at non-terminal leaves so far (see [`Stats::evals`]).
+    pub evals: u64,
 }
 
 /// Cumulative statistics of the last search.
@@ -102,6 +110,10 @@ pub struct Stats {
     pub aspiration_fails: u32,
     /// Plies added by the domain extension.
     pub extensions: u64,
+    /// Static evaluations at non-terminal leaves. Zero after a completed
+    /// iteration means every line reached a terminal position: the root
+    /// score is exact (used by `tk-tools solve`).
+    pub evals: u64,
 }
 
 /// A reusable searcher: holds the transposition table, killers, history and
@@ -215,7 +227,7 @@ impl Searcher {
         self.tt.new_search();
         self.age_history();
 
-        let max_depth = i32::from(budget.depth.unwrap_or(u8::MAX).min((MAX_PLY / 2) as u8));
+        let max_depth = i32::from(budget.depth.unwrap_or(u8::MAX).min((MAX_PLY - 2) as u8));
         let mut root = *pos;
         debug_assert!(
             root.is_terminal(rs).is_none(),
@@ -270,6 +282,7 @@ impl Searcher {
                 elapsed: self.start.elapsed(),
                 pv: best_pv.clone(),
                 hashfull: self.tt.hashfull(),
+                evals: self.stats.evals,
             });
             if self.out_of_budget_for_next_iteration() || root_moves.len() == 1 {
                 break;
@@ -431,6 +444,7 @@ impl Searcher {
             return i32::from(tb.raw());
         }
         if depth <= 0 || ply >= MAX_PLY - 1 {
+            self.stats.evals += 1;
             return i32::from(evaluate(pos, rs, &self.weights).raw());
         }
 
@@ -445,7 +459,8 @@ impl Searcher {
             if self.opts.tt_move {
                 tt_move = e.best_move();
             }
-            if !is_pv && i32::from(e.depth) >= depth && ply > 0 {
+            if !is_pv && i32::from(e.depth) >= depth && ply > 0 && (!self.opts.prove || e.proven())
+            {
                 let s = i32::from(e.score);
                 let cut = match e.bound() {
                     Bound::Exact => true,
@@ -467,6 +482,7 @@ impl Searcher {
         let had_tuzdik = pos.tuzdik(me).is_some();
         let ordered = self.order_moves(pos, rs, &moves, tt_move, ply, depth > 1);
 
+        let evals_before = self.stats.evals;
         let mut best = -INF;
         let mut best_move = Move::NONE;
         for (i, &m) in ordered.iter().enumerate() {
@@ -522,6 +538,7 @@ impl Searcher {
             0,
             depth.clamp(0, 255) as u8,
             bound,
+            self.stats.evals == evals_before,
             best_move,
         );
         best

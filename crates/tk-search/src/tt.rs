@@ -58,11 +58,28 @@ impl Entry {
         age: 0,
     };
 
+    /// Flag bit: every leaf under this entry was a terminal position, so
+    /// the score is exact game-theoretic value (used by `tk-tools solve`).
+    pub const PROVEN: u8 = 0x80;
+
     /// The bound type of the stored score.
     #[inline]
     #[must_use]
     pub fn bound(&self) -> Bound {
-        Bound::from_u8(self.bound)
+        Bound::from_u8(self.bound & 0x03)
+    }
+
+    /// Whether the whole subtree behind this score ended in terminal
+    /// positions (no static evaluation was involved).
+    #[inline]
+    #[must_use]
+    pub fn proven(&self) -> bool {
+        self.bound & Self::PROVEN != 0
+    }
+
+    #[inline]
+    fn is_empty(&self) -> bool {
+        self.bound & 0x03 == Bound::None as u8
     }
 
     /// The stored best move.
@@ -135,7 +152,7 @@ impl TransTable {
         let mut used = 0;
         for i in 0..sample {
             let e = &self.buckets[i / BUCKET_WAYS].0[i % BUCKET_WAYS];
-            if e.bound != Bound::None as u8 && e.age == self.age {
+            if !e.is_empty() && e.age == self.age {
                 used += 1;
             }
         }
@@ -156,7 +173,7 @@ impl TransTable {
         bucket
             .0
             .iter()
-            .find(|e| e.key == key && e.bound != Bound::None as u8)
+            .find(|e| e.key == key && !e.is_empty())
             .copied()
     }
 
@@ -164,18 +181,28 @@ impl TransTable {
     /// shallowest entry is replaced, entries from older generations counting
     /// as shallower (ADR 0011).
     #[inline]
-    pub fn store(&mut self, key: u64, score: i16, eval: i16, depth: u8, bound: Bound, mv: Move) {
+    #[allow(clippy::too_many_arguments)]
+    pub fn store(
+        &mut self,
+        key: u64,
+        score: i16,
+        eval: i16,
+        depth: u8,
+        bound: Bound,
+        proven: bool,
+        mv: Move,
+    ) {
         let age = self.age;
         let idx = self.index(key);
         let bucket = &mut self.buckets[idx].0;
         let mut victim = 0;
         let mut victim_rank = i32::MAX;
         for (i, e) in bucket.iter().enumerate() {
-            if e.key == key && e.bound != Bound::None as u8 {
+            if e.key == key && !e.is_empty() {
                 victim = i;
                 break;
             }
-            let rank = if e.bound == Bound::None as u8 {
+            let rank = if e.is_empty() {
                 i32::MIN
             } else {
                 i32::from(e.depth) - if e.age == age { 0 } else { 64 }
@@ -190,7 +217,7 @@ impl TransTable {
             score,
             eval,
             depth,
-            bound: bound as u8,
+            bound: bound as u8 | if proven { Entry::PROVEN } else { 0 },
             mv: mv.raw(),
             age,
         };
@@ -220,7 +247,7 @@ mod tests {
     fn store_then_probe_round_trips() {
         let mut tt = TransTable::new(1);
         assert!(tt.probe(42).is_none());
-        tt.store(42, -300, 12, 5, Bound::Lower, Move::new(3));
+        tt.store(42, -300, 12, 5, Bound::Lower, false, Move::new(3));
         let e = tt.probe(42).unwrap();
         assert_eq!(e.score, -300);
         assert_eq!(e.eval, 12);
@@ -237,12 +264,12 @@ mod tests {
         // Five keys colliding in the same bucket (same low bits).
         let keys: Vec<u64> = (0..5).map(|i| base | (i << 40)).collect();
         for (i, &k) in keys.iter().take(4).enumerate() {
-            tt.store(k, 0, 0, 10 + i as u8, Bound::Exact, Move::NONE);
+            tt.store(k, 0, 0, 10 + i as u8, Bound::Exact, false, Move::NONE);
         }
-        tt.store(keys[0], 7, 0, 1, Bound::Exact, Move::NONE);
+        tt.store(keys[0], 7, 0, 1, Bound::Exact, false, Move::NONE);
         assert_eq!(tt.probe(keys[0]).unwrap().score, 7);
         // Fifth key evicts the shallowest (keys[0], now depth 1).
-        tt.store(keys[4], 0, 0, 2, Bound::Exact, Move::NONE);
+        tt.store(keys[4], 0, 0, 2, Bound::Exact, false, Move::NONE);
         assert!(tt.probe(keys[0]).is_none());
         for &k in &keys[1..] {
             assert!(tt.probe(k).is_some());
@@ -255,11 +282,11 @@ mod tests {
         let base = 0x77u64;
         let keys: Vec<u64> = (0..5).map(|i| base | (i << 40)).collect();
         for &k in &keys[..3] {
-            tt.store(k, 0, 0, 20, Bound::Exact, Move::NONE);
+            tt.store(k, 0, 0, 20, Bound::Exact, false, Move::NONE);
         }
         tt.new_search();
-        tt.store(keys[3], 0, 0, 1, Bound::Exact, Move::NONE);
-        tt.store(keys[4], 0, 0, 1, Bound::Exact, Move::NONE);
+        tt.store(keys[3], 0, 0, 1, Bound::Exact, false, Move::NONE);
+        tt.store(keys[4], 0, 0, 1, Bound::Exact, false, Move::NONE);
         // keys[4] must have replaced one of the old deep entries, not keys[3].
         assert!(tt.probe(keys[3]).is_some());
         assert!(tt.probe(keys[4]).is_some());
@@ -270,9 +297,20 @@ mod tests {
     }
 
     #[test]
+    fn proven_flag_round_trips_with_the_bound() {
+        let mut tt = TransTable::new(1);
+        tt.store(9, 5, 0, 3, Bound::Upper, true, Move::new(1));
+        let e = tt.probe(9).unwrap();
+        assert_eq!(e.bound(), Bound::Upper);
+        assert!(e.proven());
+        tt.store(9, 5, 0, 3, Bound::Upper, false, Move::new(1));
+        assert!(!tt.probe(9).unwrap().proven());
+    }
+
+    #[test]
     fn clear_forgets_everything() {
         let mut tt = TransTable::new(1);
-        tt.store(1, 1, 1, 1, Bound::Exact, Move::NONE);
+        tt.store(1, 1, 1, 1, Bound::Exact, false, Move::NONE);
         tt.clear();
         assert!(tt.probe(1).is_none());
         assert_eq!(tt.stores(), 0);
