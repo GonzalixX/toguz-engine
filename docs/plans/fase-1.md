@@ -96,3 +96,40 @@ Cada paso termina con fmt, clippy `-D warnings`, tests verdes y un commit conven
 - **`catch_unwind` con `panic = "abort"`** no captura nada. Mitigación: el workspace no cambia el perfil de pánico; se documenta.
 - **Pentanomial con cubos vacíos** (varianza cero al principio de un SPRT). Mitigación: regularización de ADR 0010.
 - **Ficheros TKN multipartida**: el parser de Fase 0 se escribió para una partida. Mitigación: comprobar en el Paso 6 y añadir un separador claro.
+
+## Cierre (2026-09-13)
+
+Los seis criterios de aceptación del mapa §Criterios de aceptación están cumplidos:
+
+| # | Criterio | Estado | Evidencia |
+| --- | --- | --- | --- |
+| 1 | `greedy-capture` > `random` con Elo significativo e IC | Cumplido | `experiments/results/fase1-greedy-capture-vs-random.json` (Elo +647,4 [+615,7, +685,8], 2000 pares), `experiments/ELO.md` |
+| 2 | 10.000 partidas sin fugas ni bloqueos | Cumplido | `experiments/results/fase1-10k-random.json`, `benches/RESULTS.md` §Arena (Fase 1): 212.000 partidas/s, 168 MB de pico en 10.000 partidas, sin bloqueos |
+| 3 | Aperturas jugadas dos veces con colores intercambiados | Cumplido | `Pairing` en `crates/tk-arena/src/tournament.rs`, tests de `tests/arena.rs` |
+| 4 | Pentanomial, Elo con IC, SPRT (`elo0=0, elo1=5, α=β=0,05`) | Cumplido | `crates/tk-arena/src/stats.rs` (unit tests), `experiments/results/fase1-sprt-greedy-capture-vs-random.json` |
+| 5 | Concurrencia configurable, semillas deterministas, JSON en `experiments/results/` | Cumplido | `crates/tk-arena/src/tournament.rs` (1 hilo ≡ N hilos), `experiments/results/*.json` |
+| 6 | Árbitro: reloj, ilegales, caídas, TKN | Cumplido | `crates/tk-arena/src/referee.rs` (`Forfeit::{IllegalMove, Timeout, Crash}`), `experiments/results/*.tkn` |
+
+### Commits por paso
+
+| Paso | Commit | Resumen |
+| --- | --- | --- |
+| Prerrequisito (plan, ADR 0009-0010) | `3b5c9a1` | docs: plan de la fase 1 y ADR 0009 (contrato de agente, Score) y 0010 (arena y estadística) |
+| 1 — Contrato de agente | `49340d8` | feat(core): contrato de agente (Agent, Budget, AgentReport, Score) según ADR 0009 |
+| 2 — Evaluación mínima y agentes | `e98bc37` | feat(agents): tk-eval (evaluación material mínima) y tk-agents (random, greedy-capture, greedy-eval, fábrica por nombre) |
+| (ampliación de TKN necesaria para el paso 3, ver desviaciones) | `8fedd1e` | feat(core): adjudicación de partidas y cabeceras libres en TKN (addendum ADR 0008) |
+| 5 — Estadística | `5a9a05e` | feat(arena): estadística pentanomial, Elo con IC y SPRT (ADR 0010) |
+| 3 y 4 — Árbitro, aperturas, emparejamiento y torneos | `9c9a7b2` | feat(arena): árbitro con faltas, aperturas aleatorias, pares con colores intercambiados y torneos concurrentes |
+| 6 — Informe y CLI | `508f277` | feat(arena): informe JSON, TKN multipartida y tk-arena-cli (match, round-robin, gauntlet, SPRT) |
+| 7 — Criterio de aceptación y rendimiento | `c0dcfa8` | test: resultados de la fase 1 (greedy-capture vs random, SPRT, round-robin, 10.000 partidas) |
+| (corrección de bug encontrado al revisar el TKN, ver desviaciones) | `673622a` | fix(agents): mix() aplicaba el finalizador sin el incremento (mix(0) == 0, semillas de pares colisionaban); tkn check --quiet |
+| 7 — Resultados regenerados tras la corrección | `4e5d65f` | test: resultados de la fase 1 regenerados con el RNG corregido |
+| 8 — Documentación y cierre | (este commit) | docs: cierre de la fase 1, escalera de Elo, arena en RESULTS.md, README y CLAUDE.md actualizados |
+
+### Desviaciones respecto al plan
+
+- **Hubo que ampliar el TKN de `tk-core`** (`8fedd1e`): la Fase 0 escribió TKN para una sola partida con cabeceras fijas; la arena necesita adjudicación explícita de faltas (`Termination::{IllegalMove, Timeout, Crash}` u homólogo) y cabeceras libres (`White`, `Black`, `Seed`, `Pair`, etc., ADR 0010) que la Fase 0 no prevía. Se añadió como addendum al ADR 0008, no como ADR nuevo. También se añadió `Game::from_tkn_all` para leer ficheros multipartida (el riesgo previsto en este mismo plan), donde `Game::from_tkn` seguía siendo válido para un fichero de una sola partida.
+- **Bug de semillas en `tk-agents::rng::mix`** (`673622a`): `mix(0) == 0` porque el finalizador de SplitMix64 se aplicaba sin haber sumado antes el incremento, así que dos pares con semilla base distinta pero `spec_seed = 0` (el valor por defecto de todo `AgentSpec` sin `seed=`) colisionaban en la misma secuencia de jugadas. Se detectó revisando a mano el TKN de un resultado ya generado (varias partidas idénticas entre pares que deberían ser distintas), no por un test que fallara. Corregido y **todos los resultados de la Fase 1 se regeneraron** (`4e5d65f`) tras el arreglo; las cifras citadas en `experiments/ELO.md` y en `benches/RESULTS.md` son las regeneradas.
+- **La revisión añadió semillas por asiento** (`SeedWhite`/`SeedBlack` en las cabeceras TKN, en vez de una sola `Seed` por partida) y las cabeceras `White`/`Black` con el spec completo del agente (no solo el nombre), para que un TKN de la arena sea autocontenido y reproducible sin el JSON que lo acompaña.
+- **`experiments/ELO.md` ya existía** (fichero vacío con una nota) desde antes de este plan; este cierre es su primera entrada real.
+- **No hay subcomando `sprt` separado en `tk-arena-cli`**: el plan (Paso 6) lo dibuja como cuarto subcomando (`match|round-robin|gauntlet|sprt`); la implementación real es una opción `--sprt` (más `--elo0/--elo1/--alpha/--beta`) sobre `match`, `round-robin` y `gauntlet`, de modo que cualquier torneo puede pararse por SPRT y no solo un emparejamiento suelto. Se documenta así en `README.md` porque es lo que el binario acepta hoy; no se ha abierto ADR para este detalle de CLI.

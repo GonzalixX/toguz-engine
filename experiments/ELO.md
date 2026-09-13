@@ -1,3 +1,75 @@
 # Escalera de Elo
 
-Todavía no hay ninguna entrada: la escalera se rellenará a mano tras cada test de la arena, a partir de la Fase 1.
+Referencia = `random`, fijado en Elo 0. Se elige `random` como referencia, y
+no `greedy-capture`, porque es el único agente sin parámetros ajustables ni
+evaluación: cualquier agente futuro (incluidos los de la Fase 2) se puede
+anclar contra él sin depender de que `greedy-capture`/`greedy-eval` no
+cambien. El Elo de cada agente es relativo al emparejamiento indicado, no una
+escala absoluta común (no hay un único torneo que los una a todos todavía).
+
+Metodología en todos los resultados: `tk-arena-cli`, pares con colores
+intercambiados (ADR 0010), pentanomial, IC 95 % por aproximación normal.
+Reproducción exacta en cada fila con el comando de la columna correspondiente.
+
+## Primera escalera (Fase 1, 2026-09-13)
+
+Windows 11, 16 hilos lógicos, `--release`, reglamento kazakh, aperturas
+aleatorias de 4 semijugadas, `tc=depth=1`.
+
+| Agente | Versión / spec | Config (pares, seed) | Elo relativo | IC 95 % | Contra | Fichero |
+| --- | --- | --- | --- | --- | --- | --- |
+| `random` | `random:seed=…` | — | 0 (referencia) | — | — | — |
+| `greedy-capture` | `greedy-capture:seed=…` | 2000 pares, seed 1 | **+647,4** | [+615,7, +685,8] | `random` | `experiments/results/fase1-greedy-capture-vs-random.json` |
+| `greedy-capture` | `greedy-capture:seed=…` | 1000 pares, seed 1 | +692,3 | [+644,0, +758,4] | `random` (round-robin) | `experiments/results/fase1-round-robin.json` |
+| `greedy-eval` | `greedy-eval:seed=…` (pesos por defecto `kazan=100,row=10,tuzdik=300`) | 1000 pares, seed 1 | +520,9 | [+489,0, +559,0] | `random` (round-robin) | `experiments/results/fase1-round-robin.json` |
+| `greedy-eval` | ídem | 1000 pares, seed 1 | −18,8 | [−31,0, −6,6] | `greedy-capture` (round-robin) | `experiments/results/fase1-round-robin.json` |
+
+Comandos de reproducción:
+
+```sh
+cargo build --release -p tk-arena-cli
+
+./target/release/tk-arena-cli match --agent greedy-capture --agent random \
+  --pairs 2000 --seed 1 --out fase1-greedy-capture-vs-random
+
+./target/release/tk-arena-cli match --agent greedy-capture --agent random \
+  --pairs 2000 --seed 1 --sprt --out fase1-sprt-greedy-capture-vs-random
+
+./target/release/tk-arena-cli round-robin \
+  --agent random --agent greedy-capture --agent greedy-eval \
+  --pairs 1000 --seed 1 --out fase1-round-robin
+```
+
+Criterio de aceptación 1 del brief (Fase 1) cumplido: `greedy-capture` gana a
+`random` con Elo estadísticamente significativo, IC estrecho y sin cruzar
+cero.
+
+### SPRT (`elo0=0, elo1=5, α=β=0,05`)
+
+`fase1-sprt-greedy-capture-vs-random.json`: decide H1 tras solo 2 pares
+(LLR 7,63, cota superior 2,94). Correcto para una diferencia de Elo tan
+grande como esta (+647), pero **no es representativo del comportamiento del
+SPRT para las diferencias pequeñas que importarán en la Fase 2**: con un
+pentanomial totalmente unilateral (todo el peso en "gana greedy-capture"),
+la regularización de 10⁻³ del ADR 0010 deja una varianza minúscula y el LLR
+cruza la cota casi de inmediato. Pendiente para cuando se use el SPRT en
+serio: valorar un mínimo de pares antes de dejar que decida, para no cerrar
+un emparejamiento con una muestra que sería demasiado pequeña si la
+diferencia real fuera de unos pocos Elo. No se ha tocado la fórmula del ADR
+0010 ni el código: es una nota de uso, no un defecto.
+
+## Resultados negativos / notas
+
+- **`greedy-eval` (pesos por defecto) es ligeramente peor que
+  `greedy-capture`**: −18,8 Elo [−31,0, −6,6] en el round-robin, un margen
+  pequeño pero con IC que no cruza cero. Los pesos por defecto de
+  `tk-eval::Weights` (`kazan=100, row_stones=10, tuzdik=300`) no están
+  ajustados; una evaluación de profundidad 1 con estos pesos no basta para
+  superar la heurística, más simple, de maximizar la captura inmediata. No
+  se investiga más en esta fase: `tk-eval` es explícitamente una base mínima
+  (ver `docs/plans/fase-1.md`) que la Fase 2 sustituye por los rasgos de
+  `docs/evaluation-features.md`.
+- La escalera no incluye todavía ningún agente de búsqueda (Fase 2): los
+  tres agentes de esta fase juegan a profundidad 1 de mirada (o 0, para
+  `random`), así que las cifras de Elo miden sobre todo la calidad de la
+  evaluación estática, no de la búsqueda.

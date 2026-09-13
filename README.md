@@ -18,10 +18,10 @@ recoge piedras cada turno) son las dos formas de anotar. Gana quien reúna
 implementa también dos variantes reducidas, `kozdatu` (7×7) y `bestemshi`
 (5×5, sin tuzdik, resoluble por completo).
 
-## Estado: Fase 0 completada
+## Estado: Fase 1 completada
 
-`crates/tk-core` está terminado y verificado contra los siete criterios de
-aceptación del brief (§5, Fase 0):
+`crates/tk-core` (Fase 0) está terminado y verificado contra los siete
+criterios de aceptación del brief (§5, Fase 0):
 
 | # | Criterio | Cómo se cumple |
 | --- | --- | --- |
@@ -33,15 +33,26 @@ aceptación del brief (§5, Fase 0):
 | 6 | TK-FEN y TKN sobreviven a escribir→leer→escribir | `tests/notation.rs`, ida y vuelta sobre partidas aleatorias y ejemplos escritos a mano. |
 | 7 | > 20 M `make`/`unmake` por segundo y núcleo | **45,4 M** en el peor caso medido (kazakh, apertura), hasta 68,6 M en el final; ver [`benches/RESULTS.md`](benches/RESULTS.md). |
 
-Decisiones de diseño en `docs/adr/` (ADR 0001–0008); dudas de reglas sin
+La Fase 1 (`crates/tk-eval`, `crates/tk-agents`, `crates/tk-arena`,
+`bins/tk-arena-cli`: arena reproducible y tres agentes triviales) también
+está completa, con sus dos criterios de aceptación cumplidos:
+
+| # | Criterio | Cómo se cumple |
+| --- | --- | --- |
+| 1 | `greedy-capture` gana a `random` con Elo significativo e IC | Elo **+647,4** [+615,7, +685,8], 2000 pares (`experiments/results/fase1-greedy-capture-vs-random.json`, `experiments/ELO.md`) |
+| 2 | 10.000 partidas rápidas sin fugas ni bloqueos | ≈212.000 partidas/s, 168 MB de pico (`benches/RESULTS.md` §Arena (Fase 1)) |
+
+Decisiones de diseño en `docs/adr/` (ADR 0001–0010); dudas de reglas sin
 cerrar, con su implementación por defecto, en
 [`docs/rules-open-questions.md`](docs/rules-open-questions.md). Reglas tal
 como están implementadas: [`docs/rules-kazakh.md`](docs/rules-kazakh.md),
 [`docs/rules-kyrgyz.md`](docs/rules-kyrgyz.md). Notación TK-FEN/TKN completa
-en [`docs/notation.md`](docs/notation.md).
+en [`docs/notation.md`](docs/notation.md). Cierre detallado de cada fase en
+`docs/plans/fase-0.md` y `docs/plans/fase-1.md` (sección "Cierre").
 
-Siguiente fase (no empezada): arena y agentes de base (`docs/plans/`, brief
-§5 Fase 1).
+Siguiente fase (no empezada): motor clásico de búsqueda, `tk-search` +
+`tk-eval` real (evaluación con rasgos de dominio en vez de la material
+mínima de la Fase 1) y el protocolo TKP (brief §5 Fase 2).
 
 ## Requisitos
 
@@ -129,9 +140,57 @@ OK: 1 ply, ruleset Ruleset { pits_per_side: 9, ... }, outcome Some(Outcome { win
 ```
 
 `tkn check` reimprime el fichero en su forma canónica por `stdout` y sale
-con código 1 si no valida (parseo o jugada ilegal). Perft profundo
-(9–11) usa `rayon` y necesita el binario en modo release; en modo depuración
-sería inviable.
+con código 1 si no valida (parseo o jugada ilegal). Con `--quiet`/`-q` solo
+informa del número de partidas leídas, sin reimprimirlas (útil para
+ficheros multipartida grandes, como los que escribe la arena). Perft
+profundo (9–11) usa `rayon` y necesita el binario en modo release; en modo
+depuración sería inviable.
+
+### `tk-arena-cli`
+
+Lanzador de la arena de la Fase 1 (`crates/tk-arena`, ADR 0010). Tres
+subcomandos, todos con las mismas opciones (`CommonArgs`):
+
+```sh
+cargo build --release -p tk-arena-cli
+
+# Un emparejamiento entre exactamente dos agentes
+./target/release/tk-arena-cli match --agent greedy-capture --agent random \
+  --pairs 2000 --seed 1 --out fase1-greedy-capture-vs-random
+
+# Todos contra todos
+./target/release/tk-arena-cli round-robin \
+  --agent random --agent greedy-capture --agent greedy-eval \
+  --pairs 1000 --seed 1 --out fase1-round-robin
+
+# Un agente (el retador, primero) contra un panel
+./target/release/tk-arena-cli gauntlet --agent greedy-capture \
+  --agent random --agent greedy-eval --pairs 500 --seed 1
+```
+
+Opciones principales:
+
+| Opción | Significado | Por defecto |
+| --- | --- | --- |
+| `--agent NAME[:k=v,...]` (repetible) | Especificación de agente (`random`, `greedy-capture`, `greedy-eval`); admite `seed=`, y `greedy-eval` además `kazan=`, `row=`, `tuzdik=` | — |
+| `--ruleset` | `kazakh`, `kyrgyz`, `kozdatu`, `bestemshi` | `kazakh` |
+| `--pairs` | Número de pares por emparejamiento (cada apertura se juega dos veces, colores intercambiados) | 100 |
+| `--opening-plies` | Semijugadas de la apertura aleatoria | 4 |
+| `--seed` | Semilla base; la de cada par se deriva determinista de `(seed, índice)` | 1 |
+| `--threads` | Hilos trabajadores; el resultado es idéntico con cualquier número | núcleos disponibles |
+| `--tc` | `movetime=<ms>[+<gracia_ms>]`, `nodes=<n>`, `depth=<d>` o `unlimited` | `depth=1` |
+| `--sprt` (+ `--elo0`, `--elo1`, `--alpha`, `--beta`) | Para el emparejamiento en cuanto el SPRT decide | apagado; `elo0=0, elo1=5, α=β=0,05` |
+| `--out NOMBRE` | Escribe `<NOMBRE>.json` y `<NOMBRE>.tkn` en `--results-dir` | no escribe fichero |
+| `--results-dir` | Carpeta de salida | `experiments/results` |
+| `--quiet` | Sin progreso por `stderr` | apagado |
+
+Salida: una tabla resumen por `stdout` siempre; si se da `--out`, además
+`experiments/results/<nombre>.json` (config completa, pentanomial, Elo con
+IC, SPRT si se pidió: formato en ADR 0010) y
+`experiments/results/<nombre>.tkn` (todas las partidas, formato multipartida
+que `tk-tools tkn check` valida). Los `.tkn` grandes van a `.gitignore`; los
+`.json` se versionan. `experiments/ELO.md` se actualiza a mano con cada
+resultado que cambie la escalera.
 
 ## Estructura del repositorio
 
@@ -141,11 +200,16 @@ toguz/
 ├── rust-toolchain.toml  # canal stable + rustfmt + clippy
 ├── PROJECT_BRIEF.md     # visión y plan por fases
 ├── crates/
-│   └── tk-core/         # reglas, tablero, movimientos, Zobrist, TK-FEN/TKN, perft
+│   ├── tk-core/         # reglas, tablero, movimientos, Zobrist, TK-FEN/TKN, perft, contrato de agente
+│   ├── tk-eval/         # evaluación estática mínima (material + tuzdik)
+│   ├── tk-agents/       # agentes triviales: random, greedy-capture, greedy-eval
+│   └── tk-arena/        # árbitro, aperturas, torneos, estadística, informes
 ├── bins/
-│   └── tk-tools/        # CLI: perft, tkfen, tkn check
+│   ├── tk-tools/        # CLI: perft, tkfen, tkn check
+│   └── tk-arena-cli/    # CLI: match, round-robin, gauntlet
 ├── tests/               # paquete `tk-tests` (tests de integración)
 ├── benches/             # paquete `tk-benches` (criterion)
+├── experiments/         # ELO.md (escalera) y results/ (JSON/TKN de la arena)
 └── docs/
     ├── adr/             # decisiones de diseño (una por fichero)
     ├── plans/           # plan de cada fase
@@ -159,7 +223,7 @@ implícita: son paquetes del workspace por derecho propio (`tk-tests` y
 Cargo no compila código en `tests/*.rs`/`benches/*.rs` de la raíz sin que
 pertenezcan a un paquete. Ver ADR 0001 para el porqué.
 
-Solo existen `tk-core` y `tk-tools` en esta fase; el resto de crates del
-dibujo del brief (`tk-search`, `tk-eval`, `tk-tb`, `tk-arena`, `tk-py`, …) se
-crean en la fase que los necesite — no se dejan crates vacíos "para
-después".
+Existen `tk-core`, `tk-tools` (Fase 0), `tk-eval`, `tk-agents`, `tk-arena` y
+`tk-arena-cli` (Fase 1); el resto de crates del dibujo del brief
+(`tk-search`, `tk-tb`, `tk-protocol`, `tk-engine`, `tk-py`, …) se crean en la
+fase que los necesite — no se dejan crates vacíos "para después".

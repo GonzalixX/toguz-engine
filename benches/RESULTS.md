@@ -163,6 +163,39 @@ arriba:
 
 ---
 
+## Arena (Fase 1)
+
+Medida con `tk-arena-cli`, no con `criterion` (es un macro-benchmark de todo
+el sistema árbitro + agentes + escritura de resultados, no un camino
+caliente de `tk-core`). Misma máquina y toolchain que la línea base de
+arriba, 16 hilos lógicos, binario `--release`.
+
+| Dato | Valor |
+| --- | --- |
+| Comando | `./target/release/tk-arena-cli match --agent random --agent random --pairs 5000 --seed 3 --threads 8` |
+| Partidas | 5000 pares = 10.000 partidas, reglamento kazakh, `tc=depth=1`, aperturas aleatorias de 4 semijugadas |
+| Hilos | 8 |
+| Tiempo de juego (solo partidas) | 0,047 s → **≈ 212.000 partidas/s** |
+| Tiempo de proceso completo (incluye escribir ~15 MB de TKN) | 0,37 s |
+| Pico de memoria (10.000 partidas) | 168 MB |
+| Pico de memoria (100.000 partidas, misma configuración) | 963 MB |
+| Bloqueos observados | Ninguno |
+
+Cumple el criterio de aceptación 2 del brief (Fase 1): 10.000 partidas
+rápidas sin fugas de memoria ni bloqueos.
+
+**Nota sobre retención en memoria:** el pico de memoria crece
+aproximadamente lineal con el número de partidas (~10 KB por
+`GameRecord`), porque `tk-arena::tournament` acumula todos los
+`GameRecord` de la ejecución en memoria hasta el final, para escribir de
+una vez el JSON y el TKN combinados (`report::to_json`/`to_tkn`). No es una
+fuga — la memoria se libera al terminar el proceso y es proporcional al
+número de partidas, no creciente sin límite dentro de una misma partida —,
+pero para tiradas masivas (cientos de miles o millones de partidas, propias
+de la Fase 5, entrenamiento) hará falta escribir las partidas en streaming
+en lugar de acumularlas. Queda anotado como pendiente, no se ha tocado el
+código de `tk-arena` en este cierre.
+
 ## Optimizaciones candidatas
 
 Ninguna se ha aplicado. El criterio 7 ya se supera por 2,3× en el peor caso

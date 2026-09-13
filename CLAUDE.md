@@ -2,7 +2,7 @@ Actualiza este archivo y la documentación del repositorio según avance el proy
 
 # Qué es esto
 
-Motor de IA para Toguz Korgool / Togyzkumalak (mancala, 2x9 + 2 kazanes, 162 piedras). Visión, decisiones cerradas y plan por fases: `PROJECT_BRIEF.md`. Decisiones de diseño: `docs/adr/`. Dudas de reglas: `docs/rules-open-questions.md`. Fase 0 completada (`docs/plans/fase-0.md`); **fase actual: Fase 1** (arena y agentes de base, plan en `docs/plans/fase-1.md`, ADR 0009–0010).
+Motor de IA para Toguz Korgool / Togyzkumalak (mancala, 2x9 + 2 kazanes, 162 piedras). Visión, decisiones cerradas y plan por fases: `PROJECT_BRIEF.md`. Decisiones de diseño: `docs/adr/`. Dudas de reglas: `docs/rules-open-questions.md`. Fase 0 (`docs/plans/fase-0.md`) y Fase 1 (`docs/plans/fase-1.md`, ADR 0009–0010) completadas; **fase actual: Fase 2** (motor clásico de búsqueda — `tk-search`, `tk-eval` real, protocolo TKP; sin plan escrito todavía, brief §5).
 
 Al empezar una sesión, lee `docs/adr/README.md` y el plan de la fase en curso antes de tocar código.
 
@@ -12,11 +12,28 @@ Al empezar una sesión, lee `docs/adr/README.md` y el plan de la fase en curso a
 movimientos, siembra/captura/tuzdik, atsyrau, fin de partida, Zobrist,
 perft, TK-FEN y TKN. Los siete criterios de aceptación del brief §5 están
 cumplidos y medidos (`README.md`, `benches/RESULTS.md`,
-`docs/plans/fase-0.md` §Cierre). **Siguiente: Fase 1** (arena y agentes de
-base — `random`, `greedy-capture`, `greedy-eval`; brief §5).
+`docs/plans/fase-0.md` §Cierre).
 
-- `crates/tk-core`: núcleo de reglas. `#![forbid(unsafe_code)]`, sin dependencias pesadas, cero IA.
+**Fase 1 completada**: `tk_core::agent` (contrato, ADR 0009), `tk-eval`
+(evaluación material mínima), `tk-agents` (`random`, `greedy-capture`,
+`greedy-eval`), `tk-arena` (árbitro, aperturas, torneos, estadística,
+informes, ADR 0010) y `tk-arena-cli`. Los dos criterios de aceptación del
+brief §5 están cumplidos y medidos (`experiments/ELO.md`, `benches/RESULTS.md`
+§Arena (Fase 1), `docs/plans/fase-1.md` §Cierre): `greedy-capture` gana a
+`random` con Elo +647,4 [+615,7, +685,8]; 10.000 partidas corren a
+≈212.000 partidas/s sin fugas ni bloqueos.
+
+**Siguiente: Fase 2** (motor clásico de búsqueda, brief §5): `tk-search`
+(profundización iterativa, PVS/MTD(f), tabla de transposición, ordenación de
+jugadas), `tk-eval` real (rasgos de `docs/evaluation-features.md`, a crear,
+en vez de la evaluación material mínima de la Fase 1) y el protocolo TKP.
+
+- `crates/tk-core`: núcleo de reglas y contrato de agente. `#![forbid(unsafe_code)]`, sin dependencias pesadas, cero IA.
+- `crates/tk-eval`: evaluación estática mínima (`evaluate`, `Weights`, `terminal_score`). Base para `greedy-eval`; la Fase 2 la sustituye.
+- `crates/tk-agents`: agentes triviales (`RandomAgent`, `GreedyCapture`, `GreedyEval`), RNG propio, `AgentSpec`/`build`.
+- `crates/tk-arena`: árbitro, aperturas, torneos, estadística, informes.
 - `bins/tk-tools`: CLI (`clap`): perft, tkfen, tkn check.
+- `bins/tk-arena-cli`: CLI (`clap`): match, round-robin, gauntlet.
 - `tests/`: paquete `tk-tests` (integración). `benches/`: paquete `tk-benches` (criterion).
 
 # Comandos
@@ -34,6 +51,13 @@ cargo build --release -p tk-tools
 ./target/release/tk-tools perft --depth 11 --stats --ruleset kazakh
 ./target/release/tk-tools tkfen "<TK-FEN>" [--ruleset R]
 ./target/release/tk-tools tkn check fichero.tkn
+./target/release/tk-tools tkn check --quiet fichero.tkn   # solo cuenta partidas, no reimprime (ficheros multipartida grandes)
+
+cargo build --release -p tk-arena-cli
+./target/release/tk-arena-cli match --agent greedy-capture --agent random --pairs 2000 --seed 1 --out nombre
+./target/release/tk-arena-cli round-robin --agent random --agent greedy-capture --agent greedy-eval --pairs 1000 --seed 1 --out nombre
+./target/release/tk-arena-cli gauntlet --agent A --agent B --agent C --pairs 500 --seed 1
+# --sprt (+ --elo0/--elo1/--alpha/--beta) para cualquiera de los tres; --tc movetime=…|nodes=…|depth=…|unlimited; --threads N
 ```
 
 CI ejecuta fmt, clippy `-D warnings`, test y bench `--no-run`. Todo commit debe pasar los cuatro.
@@ -61,6 +85,52 @@ vacío → `max_plies` (ADR 0005).
 Verdad de corrección: perft e histogramas exactos del brief §5 (ADR 0007).
 Un perft rojo bloquea el avance a la fase siguiente.
 
+`tk-core::agent` (ADR 0009): `Score` (`i16`, centésimas de piedra,
+aritmética saturante), `Budget` (`time`/`nodes`/`depth`, `Default` =
+ilimitado), `AgentReport` (`best_move, score, pv, nodes, depth`), trait
+`Agent: Send { name, new_game(&Ruleset), choose(&Position, Budget) ->
+AgentReport }`. Solo tipos y el trait; `tk-core` sigue sin lógica de IA.
+
+# Arquitectura de `tk-eval`, `tk-agents`, `tk-arena`, `tk-arena-cli` (Fase 1)
+
+- `tk-eval`: `Weights` (`kazan`, `row_stones`, `tuzdik`, con `Default`),
+  `evaluate(&Position, &Ruleset, &Weights) -> Score` (simétrica: material +
+  tuzdik desde el punto de vista de quien mueve), `terminal_score(&Outcome,
+  Color) -> Score`. Evaluación mínima; la Fase 2 la sustituye por los rasgos
+  de `docs/evaluation-features.md`.
+- `tk-agents`: `RandomAgent`, `GreedyCapture`, `GreedyEval` (los tres
+  implementan `tk_core::Agent`), RNG propio determinista (`rng::{Rng, mix}`,
+  sin dependencia externa), `AgentSpec::parse("nombre:k=v,...")` y
+  `build(&AgentSpec, seed) -> Result<Box<dyn Agent>, BuildError>`. `seed` de
+  la especificación se combina con la semilla del llamador vía `mix`.
+- `tk-arena` (ADR 0010), un módulo por responsabilidad:
+  - `referee`: `play_game(setup) -> GameRecord`; controles de tiempo
+    `TimeControl::{MoveTime{per_move, grace}, Nodes, Depth, Unlimited}`;
+    faltas `Forfeit::{IllegalMove, Timeout, Crash}` (captadas con
+    `catch_unwind`), derrota del infractor.
+  - `openings`: `random_openings(&Ruleset, plies, count, seed)`,
+    `opening_notation`.
+  - `tournament`: `Tournament::{Match, RoundRobin, Gauntlet}`,
+    `run(&MatchConfig, &Tournament, Option<ProgressFn>) ->
+    Result<TournamentResult, ArenaError>`, `run_match` para un solo
+    emparejamiento; concurrencia con `--threads`, resultado idéntico para
+    cualquier número de hilos.
+  - `stats`: pentanomial por par, `elo()` con IC 95 %, `Sprt {elo0, elo1,
+    alpha, beta}` (LLR estilo Fishtest, regularización de cubos vacíos).
+  - `report`: `to_json`/`to_tkn` (serializador propio, ADR 0010 D3),
+    `summary_table`.
+- `tk-arena-cli`: subcomandos `match`, `round-robin`, `gauntlet` (mismas
+  opciones, `CommonArgs`); `--sprt` es una opción, no un cuarto subcomando
+  (desviación respecto al plan original, ver `docs/plans/fase-1.md`
+  §Desviaciones).
+
+Contratos clave: el **par** (misma apertura, colores intercambiados) es la
+unidad estadística y de reproducibilidad, no la partida suelta; la semilla
+de cada par se deriva determinista de `(seed, índice)`; `build(spec, seed)`
+es la única forma de construir un agente desde texto, y es lo que garantiza
+que la ejecución con `T` hilos y con 1 hilo produzcan exactamente las mismas
+partidas.
+
 # Reglas de trabajo (brief §8)
 
 - Fase por fase: no se empieza la búsqueda antes de que el núcleo pase todos los perft.
@@ -85,6 +155,7 @@ Están en `.claude/agents/`; el modelo de sesión es el **coordinador**: diseña
 
 - `cargo` siempre con `--quiet` / `--message-format=short` y filtrado con `grep`; nunca leer un log entero para sacar una línea.
 - Grep antes de leer; leer rangos, no ficheros enteros. No releer lo que ya está en contexto.
+- El directorio de trabajo ya es la raíz del repo y persiste entre comandos: no antepongas `cd "C:/..." &&`; usa rutas relativas.
 - Nunca parafrasear un error de compilador o de test: el texto literal es el dato de trabajo. Comprimir el comando es seguro; comprimir el error, no.
 
 # Preferencias
