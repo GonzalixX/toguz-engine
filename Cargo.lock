@@ -661,6 +661,7 @@ dependencies = [
  "rand",
  "tk-core",
  "tk-eval",
+ "tk-search",
 ]
 
 [[package]]

@@ -23,8 +23,14 @@ name = "eval"
 path = "eval.rs"
 harness = false
 
+[[bench]]
+name = "search"
+path = "search.rs"
+harness = false
+
 [dev-dependencies]
 criterion = { workspace = true }
 rand = { workspace = true }
 tk-core = { path = "../crates/tk-core" }
 tk-eval = { path = "../crates/tk-eval" }
+tk-search = { path = "../crates/tk-search" }

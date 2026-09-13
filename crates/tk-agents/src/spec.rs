@@ -167,8 +167,9 @@ impl std::error::Error for BuildError {}
 /// [`crate::ab::AbAgent::new`]), `hash` (transposition-table size in MB),
 /// `algo` (`pvs` or `mtdf`), the boolean heuristics `tt_move`,
 /// `static_order`, `killers`, `history`, `aspiration` (`0`/`1`/`true`/
-/// `false`), `window` (aspiration half-width) and `extend` (capture
-/// extension threshold) — see [`tk_search::Options`].
+/// `false`), `static_min_depth` (remaining depth from which the static
+/// gain is previewed, default 2), `window` (aspiration half-width) and
+/// `extend` (capture extension threshold) — see [`tk_search::Options`].
 ///
 /// # Errors
 ///
@@ -240,6 +241,13 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
             "window" if is_ab => {
                 opts.aspiration_window =
                     value.parse::<i32>().map_err(|_| BuildError::BadValue {
+                        param: key.clone(),
+                        value: value.clone(),
+                    })?;
+            }
+            "static_min_depth" if is_ab => {
+                opts.static_order_min_depth =
+                    value.parse::<u8>().map_err(|_| BuildError::BadValue {
                         param: key.clone(),
                         value: value.clone(),
                     })?;

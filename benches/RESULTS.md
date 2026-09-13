@@ -1,6 +1,6 @@
 # Resultados de rendimiento de `tk-core`
 
-Registro histórico de las mediciones de `benches/movegen.rs`. Cada entrada
+Registro histórico de las mediciones de `benches/movegen.rs`, `benches/eval.rs` y `benches/search.rs`. Cada entrada
 anota máquina, compilador y commit medido; sin esos tres datos las cifras no
 son comparables entre sí.
 
@@ -327,3 +327,159 @@ caché) es la única con ganancia de dos cifras y solo se puede medir de verdad
 cuando la tabla de transposición compita por la L1; C3 y C5 se reevalúan
 entonces con el perfil de la búsqueda delante; C1 desaparece sola en cuanto la
 búsqueda tenga un buffer de jugadas por ply; C2 es ruido.
+
+---
+
+## Búsqueda (Fase 2)
+
+Medida con `benches/search.rs` (criterion) y, para los experimentos A/B,
+con un arnés externo que ejecuta las mismas diez posiciones y toma el mejor
+de 30 tiempos (profundidad 7) o de 3 (profundidad 9). Criterio de
+aceptación 4 del brief: **> 2 M nodos/s por núcleo** en el juego completo.
+
+| Dato | Valor |
+| --- | --- |
+| CPU | AMD Ryzen 7 8845HS (mismo equipo que la línea base de la Fase 0) |
+| Sistema | Windows 11 Pro 10.0.26100 |
+| Toolchain | `rustc 1.98.1 (48a229cea 2026-09-01)`, host `x86_64-pc-windows-msvc` |
+| Perfil | `bench` (hereda `release`: `lto = "thin"`, `codegen-units = 1`) |
+| Fecha | 2026-09-13 |
+| Commit medido | `7f26d9c` + este paso (Paso 4 de `docs/plans/fase-2.md`) |
+| Comando | `cargo bench -p tk-benches --bench search` |
+| Búsqueda | `Searcher::new(Weights::default(), Options { hash_mb: 16, ..Default })`, `Budget::depth(7)`, monohilo, `new_game()` antes de cada medición (tabla, killers e historial limpios, así cada repetición recorre el mismo árbol) |
+
+### Corpus
+
+Diez posiciones kazakh: la inicial y nueve muestreadas de partidas
+aleatorias con semilla fija (`SEED = 0x7047_557A_0000_0003`) en las
+semijugadas 10, 20, …, 90. El bench imprime el TK-FEN de cada una.
+
+### Nodos por segundo a profundidad 7 — criterio 4
+
+Sin cambios en el camino caliente (ver §Experimentos): "antes" y "después"
+son la misma búsqueda; la segunda columna de tiempo es la segunda ejecución
+de criterion y da la escala del ruido (±10 % en búsquedas de 1–3 ms).
+
+| Posición | Nodos | Tiempo (1.ª ejec.) | Tiempo (2.ª ejec.) | M nodos/s (mediana criterion) |
+| --- | --- | --- | --- | --- |
+| ply000 (inicial) | 25 325 | 3,25 ms | 3,09 ms | 7,8 – 8,2 |
+| ply010 | 9 515 | 1,22 ms | 1,11 ms | 7,8 – 8,6 |
+| ply020 | 15 109 | 1,74 ms | 1,63 ms | 8,7 – 9,2 |
+| ply030 | 9 206 | 1,03 ms | 1,04 ms | 8,9 |
+| ply040 | 637 | 58,6 µs | 57,7 µs | 10,9 – 11,0 |
+| ply050 | 12 342 | 1,39 ms | 1,32 ms | 8,9 – 9,3 |
+| ply060 | 4 470 | 470 µs | 470 µs | 9,5 |
+| ply070 | 4 593 | 469 µs | 377 µs | 9,8 – 12,2 |
+| ply080 | 6 048 | 588 µs | 579 µs | 10,3 – 10,5 |
+| ply090 | 5 943 | 578 µs | 499 µs | 10,3 – 11,9 |
+| **Total (arnés, mejor de 30)** | **93 188** | **8,6 ms** | | **≈ 10,8** |
+
+A profundidad 9 (592 057 nodos en total) el arnés da 57–66 ms según el
+estado de la máquina, es decir **8,9 – 10,3 M nodos/s**. La cifra baja
+al crecer la profundidad porque la tabla de transposición de 16 MB deja
+de caber en caché (ver TT en §Experimentos).
+
+**El criterio 4 se cumple con 4–5× de margen**: la peor posición del
+corpus pasa de 7,8 M nodos/s. Ninguna optimización era necesaria para el
+objetivo y, según el método del brief §8, no se ha aplicado ninguna que no
+midiera mejora.
+
+### Componentes de ordenación — posición inicial, profundidad 8
+
+Lo que importa es el **tiempo a profundidad fija**, no los nodos/s: una
+heurística que ahorra nodos pero cuesta más de lo que ahorra pierde.
+Una sola posición: son indicios para el SPRT del Paso 5, no conclusiones.
+
+| Variante | Nodos | Tiempo (mediana criterion) | Nodos/s |
+| --- | --- | --- | --- |
+| Todo activado (defecto) | 74 428 | 8,9 – 10,3 ms | 5,7 – 8,4 M |
+| `static_order_min_depth: 3` | 64 621 | 6,8 ms | 6,5 – 9,5 M |
+| `static_order_min_depth: 4` | 69 414 | 7,2 ms | 6,8 – 9,6 M |
+| `static_order: false` | 71 139 | 6,3 – 7,5 ms | 8,4 – 11,3 M |
+| `killers: false` | 57 453 | 7,3 – 7,8 ms | 7,4 – 8,5 M |
+| `history: false` | 64 691 | 7,8 – 8,7 ms | 7,4 – 8,3 M |
+| `tt_move: false` | 104 704 | 13,9 – 16,1 ms | 6,5 – 7,5 M |
+
+Lecturas: (1) la jugada de la TT es el único componente claramente
+rentable (+40 % nodos y +60 % tiempo sin ella); (2) en esta posición los
+killers y el historial **aumentan** los nodos a profundidad fija, a
+comprobar por SPRT antes de tocarlos (plan §Paso 5, "los que no aporten
+se eliminan"); (3) la previsualización estática a profundidad 2 cuesta más
+de lo que ahorra, ver el experimento siguiente.
+
+### Umbral de la previsualización estática (`static_order_min_depth`)
+
+`order_moves` juega cada hijo con `make_move` para medir la ganancia
+estática. Contadores temporales a profundidad 7 sobre el corpus:
+**91 528 `make/unmake` de previsualización frente a 92 739 reales**: la
+ordenación duplica el coste de `make_move` (≈ 2 ms de los 8,6 ms, un 23 %).
+Nodos interiores: 29 928, de ellos 18 201 a profundidad restante 1 (sin
+previsualización) y 11 727 a profundidad ≥ 2 (7,8 previsualizaciones
+de media).
+
+Arnés, 10 posiciones, tiempo total a profundidad fija (misma ventana de
+medición, ejecuciones consecutivas):
+
+| `static_order_min_depth` | Nodos prof. 7 | Tiempo prof. 7 | Nodos prof. 9 | Tiempo prof. 9 |
+| --- | --- | --- | --- | --- |
+| 2 (defecto, comportamiento previo) | 93 188 | 8,7 ms | 592 057 | 64 – 66 ms |
+| 3 | 98 164 | 7,8 ms | 608 913 | 57 – 59 ms |
+| 4 | 96 943 | 7,1 ms | 584 332 | 52 ms |
+| `static_order: false` | 101 990 | 7,2 ms | 617 979 | 48,6 ms |
+
+Con umbral 4 se buscan **menos nodos en menos tiempo** que con el
+umbral 2 a profundidad 9; sin previsualización el tiempo es el menor con
+un 4 % más de nodos. Como cambia el árbol (y por tanto potencialmente la
+jugada), **no se cambia el valor por defecto**: queda como opción
+`Options::static_order_min_depth` (parámetro `static_min_depth` de
+`AgentSpec` para `ab`) y se mide por SPRT a nodos fijos en el Paso 5 junto
+con killers e historial. Candidatos: `static_min_depth=4` y
+`static_order=0`.
+
+### Experimentos que conservan el árbol (todos revertidos)
+
+Cada uno con `report.nodes` idéntico (93 188 / 592 057) y A/B intercalado
+con binarios separados. Regla: sin mejora medible, se revierte.
+
+| Cambio | Prof. 7 (base → cambio) | Prof. 9 (base → cambio) | Decisión |
+| --- | --- | --- | --- |
+| TT de 1 MB en vez de 16 MB (solo diagnóstico: mide el coste de los fallos de caché) | 8,6 → 8,3 ms | 69 → 58 ms (−15 %) | No aplicable (16 MB es el tamaño del bench; una TT pequeña pierde entradas en búsquedas largas). Cuantifica el techo de un *prefetch*. |
+| "Prefetch" seguro: cargar el cubo de la TT del hijo durante la previsualización, resultado descartado con `black_box` | 8,7 → 9,0 ms | 69 → 76–80 ms (**peor**) | Revertido. `black_box` obliga a completar la carga: bloquea en vez de anticipar. Un `_mm_prefetch` real exige `unsafe`, ver §Propuestas. |
+| Reutilizar las posiciones hijas calculadas en la previsualización en vez de repetir `make_move` en el bucle principal | 8,7 → 8,6 ms | 64 → 64 ms | Revertido: dentro del ruido. Las dos matrices de 18 `Position` (≈ 1,2 KB) que hay que inicializar por nodo interior se comen el ahorro; evitarlo requeriría `MaybeUninit` (`unsafe`). |
+| Ordenación por inserción en tándem (claves + jugadas) sin la matriz de índices | 8,3 → 8,1 ms | 57,3 → 58,4 ms | Revertido: dentro del ruido (±3 %). Una primera medida daba −11 % pero era deriva de la máquina: la base repetida bajó igual. |
+
+Descartados por razonamiento sin llegar a probar (coste estimado < 1 %):
+`Instant::now()` cada 1 024 nodos (≈ 90 llamadas en 93 k nodos);
+`update_pv` (solo al mejorar alfa, copia ≤ 128 bytes); `MoveList` devuelta
+por valor (19 bytes); doble recorrido `is_terminal` + `legal_moves` (el
+`has_legal_move` de `is_terminal` sale en la primera casilla no vacía);
+`evaluate` (≈ 22 ns, dos pasadas de 9 casillas ya ajustadas, ≈ 1,4 ms de
+los 8,6 ms, inherente al número de hojas).
+
+### Atribución aproximada del tiempo (profundidad 7, 8,6 ms, 93 188 nodos)
+
+| Concepto | Cuenta | Coste unitario (§Fase 0) | Total | % |
+| --- | --- | --- | --- | --- |
+| `make_move` + `unmake_move` reales | 92 739 | ≈ 22 ns | ≈ 2,0 ms | 23 % |
+| `make_move` + `unmake_move` de previsualización | 91 528 | ≈ 22 ns | ≈ 2,0 ms | 23 % |
+| `evaluate` en hojas | 64 734 | ≈ 22 ns | ≈ 1,4 ms | 17 % |
+| TT: 36 099 sondeos + ≈ 30 k almacenados, mayoría con fallo de caché | — | — | ≈ 1 ms | 12 % |
+| `legal_moves` | 29 928 | ≈ 9 ns | ≈ 0,3 ms | 3 % |
+| Resto: recursión, `is_terminal`, ordenación, estadísticas | — | — | ≈ 2 ms | 22 % |
+
+### Propuestas que necesitan decisión del coordinador
+
+1. **`_mm_prefetch` del cubo de la TT del hijo** desde `order_moves`
+   (donde ya se tiene la clave del hijo). Requiere `unsafe` en `tk-search`
+   (hoy `#![forbid(unsafe_code)]`). Techo medido: −15 % de tiempo a
+   profundidad 9 (diferencia TT 1 MB / 16 MB); la ganancia real será menor.
+   No se ha medido directamente porque exige quitar el `forbid`.
+2. **`Position::capture_preview(rs, m) -> (ganancia, crea_tuzdik)`** en
+   `tk-core`: aritmética pura sobre `sow_preview` + `tuzdik_created_by` +
+   piedras que caen en tuzdiks + barrido de atsyrau, sin mutar. Eliminaría
+   los 91 k `make/unmake` de previsualización (≈ 23 % del tiempo) con el
+   mismo árbol. Es API pública nueva de `tk-core` y duplica parte de la
+   lógica de `make_move` (riesgo de divergencia: habría que verificarla
+   contra `make_move` en todas las posiciones del corpus). Solo tiene
+   sentido si el SPRT del Paso 5 confirma que la ordenación estática aporta
+   fuerza; si `static_order=0` gana, sobra.

@@ -39,6 +39,10 @@ pub struct Options {
     pub tt_move: bool,
     /// Order by static gain (stones captured + tuzdik created).
     pub static_order: bool,
+    /// Remaining depth from which the static gain is computed (it costs one
+    /// `make_move` per child). At depth 1 the children are leaves, so the
+    /// minimum meaningful value is 2.
+    pub static_order_min_depth: u8,
     /// Two killer moves per ply.
     pub killers: bool,
     /// History heuristic.
@@ -64,6 +68,7 @@ impl Default for Options {
             algo: Algo::Pvs,
             tt_move: true,
             static_order: true,
+            static_order_min_depth: 2,
             killers: true,
             history: true,
             aspiration: true,
@@ -490,7 +495,8 @@ impl Searcher {
         let me = pos.side();
         let kazan_before = pos.kazan(me);
         let had_tuzdik = pos.tuzdik(me).is_some();
-        let ordered = self.order_moves(pos, rs, &moves, tt_move, ply, depth > 1);
+        let static_gain = depth >= i32::from(self.opts.static_order_min_depth.max(2));
+        let ordered = self.order_moves(pos, rs, &moves, tt_move, ply, static_gain);
 
         let evals_before = self.stats.evals;
         let mut best = -INF;
@@ -647,8 +653,8 @@ impl Searcher {
             if m == tt_move {
                 k += 1 << 24;
             }
-            // At depth 1 the children are leaves: previewing them would pay
-            // the make twice for no cut-off worth the name.
+            // Below `static_order_min_depth` (never at depth 1, where the
+            // children are leaves) the preview is not worth its make.
             if self.opts.static_order && static_gain {
                 let undo = pos.make_move(rs, m);
                 let gain = i32::from(pos.kazan(me)) - kazan_before;
