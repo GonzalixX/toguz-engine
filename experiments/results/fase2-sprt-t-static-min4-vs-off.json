@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "ab:hash=16,static_min_depth=4",
+      "ab:hash=16,static_order=0"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=5+100",
+    "pairs": 15000,
+    "opening_plies": 4,
+    "seed": 7,
+    "threads": 15,
+    "sprt": {
+      "elo0": 0,
+      "elo1": 5,
+      "alpha": 0.05,
+      "beta": 0.05
+    },
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "ab:hash=16,static_min_depth=4",
+      "b": "ab:hash=16,static_order=0",
+      "pairs": 7510,
+      "games": 15020,
+      "pentanomial": [
+        1266,
+        218,
+        4568,
+        203,
+        1255
+      ],
+      "wins": 7277,
+      "draws": 429,
+      "losses": 7314,
+      "score": 0.4987683089214381,
+      "elo": -0.8558683533372238,
+      "elo_ci95": [
+        -5.503134457414212,
+        3.7910914980943162
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 29,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 37,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": -2.98486800063645,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H0"
+      },
+      "nodes": 50605992543,
+      "elapsed_s": 603.4534773,
+      "games_per_s": 24.8900711736772
+    }
+  ],
+  "games_file": "fase2-sprt-t-static-min4-vs-off.tkn",
+  "elapsed_s": 603.4545852,
+  "games_per_s": 24.890025477264366
+}

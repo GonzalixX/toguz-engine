@@ -191,6 +191,7 @@ barata mejora?".
 | `history` | `ab:hash=16` vs `ab:hash=16,history=0` | 4363 | +8,1 | [+2,1, +14,2] | +2,97 | H1 | `experiments/results/fase2-sprt-t-history.json` |
 | `static_order` (desactivada) | `ab:hash=16,static_order=0` vs `ab:hash=16` | 8469 | +5,4 | [+1,1, +9,8] | +2,96 | H1 | `experiments/results/fase2-sprt-t-no-static.json` |
 | `static_min_depth=4` | `ab:hash=16,static_min_depth=4` vs `ab:hash=16` | 8515 | +5,3 | [+1,0, +9,7] | +2,95 | H1 | `experiments/results/fase2-sprt-t-static-min4.json` |
+| `static_min_depth=4` vs `static_order=0` | `ab:hash=16,static_min_depth=4` vs `ab:hash=16,static_order=0` | 7510 | −0,9 | [−5,5, +3,8] | −2,98 | H0 | `experiments/results/fase2-sprt-t-static-min4-vs-off.json` |
 
 Pregunta que responde cada fila: `killers` — ¿tener killers aporta ≥5 Elo
 sobre no tenerlos, a tiempo fijo? (A = con killers). `history` — la misma
@@ -200,6 +201,10 @@ jugada) mejora ≥5 Elo sobre tenerla siempre activa? (A = sin
 previsualización). `static_min_depth=4` — ¿restringir la previsualización
 estática a profundidad restante ≥4 (más barata, se activa en menos nodos)
 mejora ≥5 Elo sobre aplicarla siempre? (A = con el umbral).
+`static_min_depth=4` vs `static_order=0` — ¿la previsualización estática
+limitada a profundidad restante ≥4 aporta ≥5 Elo frente a no tener
+previsualización estática en absoluto? (A = con el umbral de profundidad,
+B = previsualización desactivada del todo).
 
 `killers` cerró en H0 (sin evidencia de que aporte ≥5 Elo a tiempo fijo).
 `history`, `static_order` (desactivada) y `static_min_depth=4` cerraron en
@@ -209,6 +214,26 @@ miden la variante más barata (A) contra tenerla siempre activa (B), y
 ambas ganan Elo. Ningún match llegó al tope de 15000 pares. Sin faltas
 (`IllegalMove`/`Timeout`/`Crash`) ni partidas adjudicadas en ningún match
 de esta sección; tiempo total de los cuatro matches ≈ 2097 s (~35 min).
+
+La fila `static_min_depth=4` vs `static_order=0` es un match aparte, con
+parámetros propios: semilla 7, `--threads 15`, `--pairs 15000` (tope),
+commit `f7b5257` (binario de `tk-arena-cli` compilado en ese commit; el
+`HEAD` del repositorio avanzó a `f32f3af` durante la ejecución por trabajo
+en paralelo de otro agente, sin afectar al binario ya compilado que corrió
+el match). Compara directamente las dos variantes de previsualización
+estática entre sí (ninguna es la base `ab:hash=16` sin modificar), para
+saber si restringir por profundidad aporta algo sobre no tener
+previsualización en absoluto. Terminó en H0 a los 7510 pares (no llegó al
+tope de 15000): −0,9 Elo [−5,5, +3,8], sin evidencia de que el umbral de
+profundidad ≥4 mejore ≥5 Elo sobre no previsualizar nada. A diferencia del
+resto de la sección, este match sí registró `Timeout`: 29 partidas
+adjudicadas contra A y 37 contra B (0 `IllegalMove`, 0 `Crash`); con 15
+hilos (uno más que en los matches anteriores de esta sección, a 14) y
+`movetime=5+100` el margen de gracia se agotó ocasionalmente. No hay
+`IllegalMove` ni `Crash`, por lo que el experimento no queda invalidado,
+pero la tasa de timeouts (66 de 15020 partidas, ~0,44 %) es una anomalía a
+tener en cuenta frente al resto de la sección (0 timeouts). Tiempo total:
+603,5 s (~10 min).
 
 Comandos de reproducción:
 
@@ -233,6 +258,11 @@ cargo build --release -p tk-arena-cli
 ./target/release/tk-arena-cli match --agent ab:hash=16,static_min_depth=4 --agent ab:hash=16 \
   --tc movetime=5+100 --sprt --elo0 0 --elo1 5 --pairs 15000 --seed 6 --threads 14 --quiet \
   --out fase2-sprt-t-static-min4
+
+./target/release/tk-arena-cli match --agent ab:hash=16,static_min_depth=4 \
+  --agent ab:hash=16,static_order=0 \
+  --tc movetime=5+100 --sprt --elo0 0 --elo1 5 --pairs 15000 --seed 7 --threads 15 --quiet \
+  --out fase2-sprt-t-static-min4-vs-off
 ```
 
 ## Resultados negativos / notas
