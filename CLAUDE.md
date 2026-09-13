@@ -2,7 +2,7 @@ Actualiza este archivo y la documentación del repositorio según avance el proy
 
 # Qué es esto
 
-Motor de IA para Toguz Korgool / Togyzkumalak (mancala, 2x9 + 2 kazanes, 162 piedras). Visión, decisiones cerradas y plan por fases: `PROJECT_BRIEF.md`. Decisiones de diseño: `docs/adr/`. Dudas de reglas: `docs/rules-open-questions.md`. Fase 0 completada (`docs/plans/fase-0.md`); **fase actual: Fase 1** (arena y agentes de base, sin plan escrito todavía).
+Motor de IA para Toguz Korgool / Togyzkumalak (mancala, 2x9 + 2 kazanes, 162 piedras). Visión, decisiones cerradas y plan por fases: `PROJECT_BRIEF.md`. Decisiones de diseño: `docs/adr/`. Dudas de reglas: `docs/rules-open-questions.md`. Fase 0 completada (`docs/plans/fase-0.md`); **fase actual: Fase 1** (arena y agentes de base, plan en `docs/plans/fase-1.md`, ADR 0009–0010).
 
 Al empezar una sesión, lee `docs/adr/README.md` y el plan de la fase en curso antes de tocar código.
 

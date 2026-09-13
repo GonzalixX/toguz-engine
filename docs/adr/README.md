@@ -12,3 +12,5 @@ Una decisión por fichero, numeradas `NNNN-titulo.md`. Formato: contexto, opcion
 | [0006](0006-codificacion-de-move.md) | `Move` de 1 byte con bit opcional para rechazar tuzdik; `MoveList` sin heap | Aceptado | 0 |
 | [0007](0007-verificacion-por-perft.md) | Perft de Shambayev como especificación ejecutable; qué hacer si no cuadra | Aceptado | 0 |
 | [0008](0008-notacion-tkn-y-tkfen.md) | Decisiones concretas de TK-FEN y TKN | Aceptado | 0 |
+| [0009](0009-contrato-de-agente-y-score.md) | Contrato de agente (`Agent`, `Budget`, `AgentReport`) y `Score` en centésimas de piedra | Aceptado | 1 |
+| [0010](0010-arena-emparejamiento-y-estadistica.md) | Arena: árbitro, emparejamiento por pares, pentanomial, SPRT y formato de resultados | Aceptado | 1 |
