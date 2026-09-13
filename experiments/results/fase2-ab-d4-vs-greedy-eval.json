@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "ab:hash=16",
+      "greedy-eval"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "depth=4",
+    "pairs": 1000,
+    "opening_plies": 4,
+    "seed": 2,
+    "threads": 15,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "ab:hash=16",
+      "b": "greedy-eval",
+      "pairs": 1000,
+      "games": 2000,
+      "pentanomial": [
+        1,
+        0,
+        54,
+        9,
+        936
+      ],
+      "wins": 1935,
+      "draws": 9,
+      "losses": 56,
+      "score": 0.9697476512617437,
+      "elo": 602.3598553054065,
+      "elo_ci95": [
+        563.1473973866597,
+        652.1986700413393
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 35227937,
+      "elapsed_s": 4.9654914,
+      "games_per_s": 402.77987391137157
+    }
+  ],
+  "games_file": "fase2-ab-d4-vs-greedy-eval.tkn",
+  "elapsed_s": 4.9655000000000005,
+  "games_per_s": 402.77917631658437
+}

@@ -58,6 +58,59 @@ un emparejamiento con una muestra que sería demasiado pequeña si la
 diferencia real fuera de unos pocos Elo. No se ha tocado la fórmula del ADR
 0010 ni el código: es una nota de uso, no un defecto.
 
+## Fase 2 — `ab` (búsqueda clásica), 2026-09-13
+
+Windows 11, 16 hilos lógicos (`--threads 15`), `--release`, reglamento
+kazakh, aperturas aleatorias de 4 semijugadas, semilla 2, commit `bc2c214`.
+
+### Criterio 2 (> 400 Elo sobre `greedy-eval`)
+
+| Agente | Spec | Config (pares, seed, tc) | Elo relativo | IC 95 % | Contra | Fichero |
+| --- | --- | --- | --- | --- | --- | --- |
+| `ab` | `ab:hash=16` | 1000 pares, seed 2, `tc=depth=4` | **+602,4** | [+563,1, +652,2] | `greedy-eval` | `experiments/results/fase2-ab-d4-vs-greedy-eval.json` |
+
+Criterio cumplido a la primera tanda (`depth=4`): Elo muy por encima de
++400 y el IC no lo cruza; no hizo falta repetir con `depth=6`.
+
+### Criterio 3 (escalera de profundidad, n vs n−1)
+
+`--tc unlimited`; cada agente usa su propio tope `ab:hash=16,depth=N`. 500
+pares por escalón, seed 2. Ningún match superó los 20 s (ver tiempos).
+
+| n | Spec A vs B | Pares | Elo relativo | IC 95 % | IC excluye 0 | Tiempo | Fichero |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2 | `depth=2` vs `depth=1` | 500 | +426,6 | [+390,8, +470,1] | sí | ~5 s | `experiments/results/fase2-ladder-d2-vs-d1.json` |
+| 3 | `depth=3` vs `depth=2` | 500 | +245,2 | [+220,2, +272,6] | sí | ~5 s | `experiments/results/fase2-ladder-d3-vs-d2.json` |
+| 4 | `depth=4` vs `depth=3` | 500 | +98,8 | [+79,3, +119,0] | sí | ~5 s | `experiments/results/fase2-ladder-d4-vs-d3.json` |
+| 5 | `depth=5` vs `depth=4` | 500 | +143,5 | [+123,1, +164,8] | sí | ~5 s | `experiments/results/fase2-ladder-d5-vs-d4.json` |
+| 6 | `depth=6` vs `depth=5` | 500 | +98,1 | [+79,4, +117,4] | sí | ~5 s | `experiments/results/fase2-ladder-d6-vs-d5.json` |
+| 7 | `depth=7` vs `depth=6` | 500 | +112,5 | [+92,4, +133,4] | sí | ~9 s | `experiments/results/fase2-ladder-d7-vs-d6.json` |
+| 8 | `depth=8` vs `depth=7` | 500 | +56,8 | [+38,9, +74,9] | sí | ~20 s | `experiments/results/fase2-ladder-d8-vs-d7.json` |
+
+Todos los escalones, n = 2..8, tienen Elo positivo con IC 95 % que excluye
+cero: criterio 3 cumplido. La tendencia no es monótona en magnitud (n=5 y
+n=7 puntúan por encima de sus vecinos pares), esperable con 500 pares y sin
+implicar nada sobre la búsqueda; no se interpreta más aquí.
+
+Comandos de reproducción:
+
+```sh
+cargo build --release -p tk-arena-cli
+
+./target/release/tk-arena-cli match --agent ab:hash=16 --agent greedy-eval \
+  --tc depth=4 --pairs 1000 --seed 2 --threads 15 \
+  --out fase2-ab-d4-vs-greedy-eval
+
+# n en 2..=8
+./target/release/tk-arena-cli match \
+  --agent ab:hash=16,depth=N --agent ab:hash=16,depth=$((N-1)) \
+  --tc unlimited --pairs 500 --seed 2 --threads 15 \
+  --out fase2-ladder-dN-vs-dN-1
+```
+
+Sin faltas (`IllegalMove`/`Timeout`/`Crash`) ni partidas adjudicadas en
+ningún match de esta sección.
+
 ## Resultados negativos / notas
 
 - **`greedy-eval` (pesos por defecto) es ligeramente peor que

@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "ab:hash=16,depth=2",
+      "ab:hash=16,depth=1"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "unlimited",
+    "pairs": 500,
+    "opening_plies": 4,
+    "seed": 2,
+    "threads": 15,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "ab:hash=16,depth=2",
+      "b": "ab:hash=16,depth=1",
+      "pairs": 500,
+      "games": 1000,
+      "pentanomial": [
+        3,
+        0,
+        68,
+        10,
+        419
+      ],
+      "wins": 916,
+      "draws": 10,
+      "losses": 74,
+      "score": 0.9209957900420996,
+      "elo": 426.64296420425245,
+      "elo_ci95": [
+        390.75225132301534,
+        470.13154529546205
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 2564644,
+      "elapsed_s": 4.8957245,
+      "games_per_s": 204.25985980216004
+    }
+  ],
+  "games_file": "fase2-ladder-d2-vs-d1.tkn",
+  "elapsed_s": 4.895731,
+  "games_per_s": 204.25958860893297
+}
