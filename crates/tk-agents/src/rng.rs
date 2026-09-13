@@ -18,7 +18,12 @@ const GOLDEN_GAMMA: u64 = 0x9E37_79B9_7F4A_7C15;
 /// an existing one (e.g. `mix(spec_seed ^ game_seed)`).
 #[must_use]
 pub fn mix(x: u64) -> u64 {
-    let mut z = x;
+    finalize(x.wrapping_add(GOLDEN_GAMMA))
+}
+
+/// The SplitMix64 output function applied to a raw state word.
+fn finalize(state: u64) -> u64 {
+    let mut z = state;
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     z ^ (z >> 31)
@@ -34,7 +39,7 @@ impl Rng {
     /// The next pseudo-random `u64`.
     pub fn next_u64(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(GOLDEN_GAMMA);
-        mix(self.0)
+        finalize(self.0)
     }
 
     /// A uniform value in `0..n`.

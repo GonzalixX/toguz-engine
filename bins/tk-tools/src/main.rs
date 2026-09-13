@@ -57,6 +57,9 @@ enum TknCommand {
     Check {
         /// Path to the `.tkn` file.
         file: PathBuf,
+        /// Only report the number of games; do not reprint them.
+        #[arg(short, long)]
+        quiet: bool,
     },
 }
 
@@ -90,8 +93,8 @@ fn main() {
             run_tkfen(&rs, &tkfen);
         }
         Command::Tkn {
-            action: TknCommand::Check { file },
-        } => run_tkn_check(&file),
+            action: TknCommand::Check { file, quiet },
+        } => run_tkn_check(&file, quiet),
     }
 }
 
@@ -118,7 +121,7 @@ fn run_tkfen(rs: &Ruleset, tkfen: &str) {
 /// `Game::from_tkn_all`), validating every move against the rule engine,
 /// and reprints each game canonically. Exits with status 1 on any parse
 /// error, reporting which game (1-based) failed.
-fn run_tkn_check(file: &PathBuf) {
+fn run_tkn_check(file: &PathBuf, quiet: bool) {
     let text = match std::fs::read_to_string(file) {
         Ok(text) => text,
         Err(err) => {
@@ -134,6 +137,9 @@ fn run_tkn_check(file: &PathBuf) {
         }
     };
     for (i, game) in games.iter().enumerate() {
+        if quiet {
+            continue;
+        }
         match game.to_tkn(&TknWriteOptions::default()) {
             Ok(reprinted) => print!("{reprinted}"),
             Err(err) => {
