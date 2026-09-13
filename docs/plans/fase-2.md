@@ -93,6 +93,16 @@ Cada paso termina con fmt, clippy `-D warnings`, tests verdes y un commit conven
 
 - Valor del tuzdik por hoyo: tres juegos de pesos (jerarquía de maestros 5-6-7 > 3-4 > 2-8 > 1; "hoyo 3 óptimo" de Toguz Arena; uniforme) en SPRT a nodos fijos, tres a tres. Movilidad y paridad: activar/desactivar por SPRT. Cada resultado, positivo o negativo, con su configuración en `experiments/configs/` y su entrada en `ELO.md`.
 
+### Paso 9b — Ajuste automático de pesos: Texel y SPSA (`feat(eval):`, `feat(tools):` + `experiments/ELO.md`) — añadido 2026-09-13, aprobado por Gonza
+
+Sustituye el "salvo que sobre tiempo" de D5: el ajuste de uno en uno por SPRT es lento y no ve interacciones entre pesos.
+
+- **Rasgos exportables** (`tk-eval`): `features(pos, rs, &Weights) -> Features` con `evaluate == Σ peso·rasgo` exacto (test en posiciones aleatorias). Los umbrales enteros (`atsyrau_threshold`, `big_pit_threshold`, `transit_pits`) no son pesos lineales: definen los rasgos y se barren en rejilla.
+- **Datos** (`tk-tools dataset`): partidas TKN de autojuego `ab` con aperturas aleatorias; de cada posición tras la apertura, búsqueda corta y **hoja de la PV** (la posición "tranquila" cuya evaluación estática es el valor de la búsqueda); CSV con resultado (1/½/0) y margen desde el lado que mueve en la hoja, y los rasgos.
+- **Texel** (`python/tuning/`, uv): regresión logística `σ(K·eval)` contra el resultado; primero `K` con los pesos actuales, luego todos los pesos con L-BFGS, `kazan = 100` fijo como escala, redondeo a `i16`. Salida `experiments/configs/eval-texel-*.yaml`.
+- **SPSA** (`python/tuning/spsa.py`): parte de los pesos de Texel y optimiza Elo con `tk-arena-cli match` a nodos fijos (θ⁺ contra θ⁻ por iteración); salida `experiments/configs/eval-spsa-*.yaml` y traza de la convergencia.
+- **Validación**: SPRT a nodos fijos y confirmación a tiempo fijo contra los pesos por defecto vigentes; solo si pasa se cambian `Weights::default()` y `eval-default.yaml`. Addendum al ADR 0012.
+
 ### Paso 10 — Documentación y cierre (`docs:`)
 
 - `README.md` (motor, TKP, `solve`, Fairy-Stockfish), `CLAUDE.md` (estado, comandos, arquitectura de `tk-eval`, `tk-search`, `tk-protocol`, `tk-engine`), `docs/adr/README.md`, addenda a 0011–0013 si algo se desvió, `benches/RESULTS.md`, `docs/plans/fase-2.md` §Cierre con la tabla de criterios y commits.
