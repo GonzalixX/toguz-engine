@@ -59,6 +59,107 @@ fn side_features(pos: &Position, rs: &Ruleset, w: &Weights, color: Color) -> Sid
     f
 }
 
+/// Number of entries in [`Features`] and [`FEATURE_NAMES`].
+pub const N_FEATURES: usize = 2 + MAX_PITS_PER_SIDE + 5;
+
+/// Names of the linear features in [`Features`], in the order [`features`]
+/// and [`linear_weights`] use. They match the corresponding keys of
+/// [`weights::KEYS`] (the three threshold keys are not features: they shape
+/// how `atsyrau`, `transit` and `big_pit` are computed, per D5).
+pub const FEATURE_NAMES: [&str; N_FEATURES] = [
+    "kazan",
+    "row_stones",
+    "tuzdik_pit_1",
+    "tuzdik_pit_2",
+    "tuzdik_pit_3",
+    "tuzdik_pit_4",
+    "tuzdik_pit_5",
+    "tuzdik_pit_6",
+    "tuzdik_pit_7",
+    "tuzdik_pit_8",
+    "tuzdik_pit_9",
+    "parity",
+    "mobility",
+    "atsyrau",
+    "transit",
+    "big_pit",
+];
+
+/// The linear feature vector of a position, from the point of view of the
+/// side to move (Paso 9b, `docs/evaluation-features.md`).
+///
+/// `i32` rather than `i16`: every entry already fits comfortably in `i16`
+/// (the widest, `row_stones`, is bounded by `total_stones`, at most a few
+/// hundred), but the dot product against [`linear_weights`] is computed in
+/// `i32` regardless to avoid overflow, so keeping the vector itself in `i32`
+/// avoids a per-element cast at every use site for no measured cost (see
+/// `benches/eval.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Features(pub [i32; N_FEATURES]);
+
+/// The feature vector for `me` against `them`, in [`FEATURE_NAMES`] order.
+///
+/// Used only by [`features`]: [`evaluate`] does not call this (or
+/// [`linear_weights`]) at all, and computes its own total directly from
+/// [`side_features`] instead -- see its own doc comment for why.
+#[inline]
+fn raw_features(
+    pos: &Position,
+    rs: &Ruleset,
+    w: &Weights,
+    me: Color,
+    them: Color,
+) -> [i32; N_FEATURES] {
+    let us = side_features(pos, rs, w, me);
+    let op = side_features(pos, rs, w, them);
+
+    let kazan_diff = i32::from(pos.kazan(me)) - i32::from(pos.kazan(them));
+    let threshold = i32::from(w.atsyrau_threshold);
+    let atsyrau_diff = (threshold - op.row_stones).max(0) - (threshold - us.row_stones).max(0);
+
+    let mut f = [0i32; N_FEATURES];
+    f[0] = kazan_diff;
+    f[1] = us.row_stones - op.row_stones;
+    for k in 1..=MAX_PITS_PER_SIDE {
+        let mine = pos.tuzdik(me) == Some(k as u8);
+        let rival = pos.tuzdik(them) == Some(k as u8);
+        f[1 + k] = i32::from(mine) - i32::from(rival);
+    }
+    f[11] = op.odd_pits - us.odd_pits;
+    f[12] = us.playable_pits - op.playable_pits;
+    f[13] = atsyrau_diff;
+    f[14] = us.transit_stones - op.transit_stones;
+    f[15] = us.big_pits - op.big_pits;
+    f
+}
+
+/// The feature vector of `pos`, from the point of view of the side to move.
+/// `w` is used only for the thresholds that shape `atsyrau`, `transit` and
+/// `big_pit`: [`linear_weights`] carries the actual per-feature weights.
+#[must_use]
+pub fn features(pos: &Position, rs: &Ruleset, w: &Weights) -> Features {
+    let me = pos.side();
+    Features(raw_features(pos, rs, w, me, me.opponent()))
+}
+
+/// `w`'s weights, in the same order as [`FEATURE_NAMES`] and [`features`],
+/// so that `evaluate(pos, rs, w) == clamp(Σ linear_weights(w) · features(pos, rs, w).0)`.
+#[must_use]
+pub fn linear_weights(w: &Weights) -> [i32; N_FEATURES] {
+    let mut out = [0i32; N_FEATURES];
+    out[0] = i32::from(w.kazan);
+    out[1] = i32::from(w.row_stones);
+    for k in 0..MAX_PITS_PER_SIDE {
+        out[2 + k] = i32::from(w.tuzdik_pit[k]);
+    }
+    out[11] = i32::from(w.parity);
+    out[12] = i32::from(w.mobility);
+    out[13] = i32::from(w.atsyrau);
+    out[14] = i32::from(w.transit);
+    out[15] = i32::from(w.big_pit);
+    out
+}
+
 /// Static evaluation of `pos`, from the point of view of the side to move.
 ///
 /// Antisymmetric by construction: every term is `f(us) - f(them)`, so the
@@ -66,6 +167,13 @@ fn side_features(pos: &Position, rs: &Ruleset, w: &Weights, color: Color) -> Sid
 /// Does not check whether the game is over; call [`Position::is_terminal`]
 /// (via `tk_core::PositionOps`) first and use [`terminal_score`] instead
 /// when it returns `Some`.
+///
+/// Equal to `clamp(Σ linear_weights(w) · features(pos, rs, w).0)` (checked by
+/// `evaluate_matches_linear_weights_dot_product` below), but kept as its own
+/// independent computation rather than calling [`features`] and
+/// [`linear_weights`]: this is the hot path (one call per search leaf), and
+/// [`raw_features`]'s per-pit tuzdik loop and the dot product's
+/// multiplications measured slower here (see `benches/eval.rs`).
 #[must_use]
 pub fn evaluate(pos: &Position, rs: &Ruleset, w: &Weights) -> Score {
     let me = pos.side();
@@ -286,6 +394,138 @@ mod tests {
         assert_eq!(
             terminal_score(&outcome, Color::Black),
             Score::from_stones(-18)
+        );
+    }
+
+    #[test]
+    fn features_are_antisymmetric_when_side_flips() {
+        let rs = Ruleset::kazakh();
+        let w = Weights::default();
+        let pits = [5, 0, 3, 12, 1, 0, 7, 2, 9, 4, 4, 0, 13, 1, 1, 6, 0, 2];
+        let total: u16 = pits.iter().map(|&p| u16::from(p)).sum();
+        let kaz = [(162 - total - 20) as u8, 20];
+        let a = pos(&rs, &pits, kaz, [3, 6], Color::White);
+        let b = pos(&rs, &pits, kaz, [3, 6], Color::Black);
+        let fa = features(&a, &rs, &w).0;
+        let fb = features(&b, &rs, &w).0;
+        for (x, y) in fa.iter().zip(fb.iter()) {
+            assert_eq!(*x, -*y);
+        }
+    }
+
+    #[test]
+    fn features_are_mirror_invariant() {
+        let rs = Ruleset::kazakh();
+        let w = Weights::default();
+        let pits = [5, 0, 3, 12, 1, 0, 7, 2, 9, 4, 4, 0, 13, 1, 1, 6, 0, 2];
+        let total: u16 = pits.iter().map(|&p| u16::from(p)).sum();
+        let kaz = [(162 - total - 20) as u8, 20];
+        let a = pos(&rs, &pits, kaz, [3, 6], Color::White);
+        let mut mirror = [0u8; 18];
+        mirror[..9].copy_from_slice(&pits[9..]);
+        mirror[9..].copy_from_slice(&pits[..9]);
+        let c = pos(&rs, &mirror, [kaz[1], kaz[0]], [6, 3], Color::Black);
+        assert_eq!(features(&a, &rs, &w), features(&c, &rs, &w));
+    }
+
+    /// A tiny deterministic splitmix64 generator, used only so the random
+    /// games and weights below are reproducible without adding a `rand`
+    /// dev-dependency to `tk-eval` (the workspace already reserves that for
+    /// `tk-benches` and `tk-agents` has its own for the same reason).
+    struct SplitMix64(u64);
+
+    impl SplitMix64 {
+        fn next_u64(&mut self) -> u64 {
+            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        }
+
+        fn below(&mut self, n: usize) -> usize {
+            (self.next_u64() % n as u64) as usize
+        }
+
+        /// A signed value in `-bound..=bound`.
+        fn signed(&mut self, bound: i32) -> i16 {
+            (self.below(2 * bound as usize + 1) as i32 - bound) as i16
+        }
+    }
+
+    /// Plays a random game from the initial position and returns every
+    /// non-terminal position visited, up to `max_plies`.
+    fn random_positions(rs: &Ruleset, rng: &mut SplitMix64, max_plies: usize) -> Vec<Position> {
+        use tk_core::MoveList;
+        let mut out = Vec::with_capacity(max_plies);
+        let mut moves = MoveList::new();
+        let mut p = Position::initial(rs);
+        for _ in 0..max_plies {
+            if p.is_terminal(rs).is_some() {
+                break;
+            }
+            p.legal_moves(rs, &mut moves);
+            if moves.is_empty() {
+                break;
+            }
+            out.push(p);
+            let m = moves[rng.below(moves.len())];
+            p.make_move(rs, m);
+        }
+        out
+    }
+
+    fn random_weights(rng: &mut SplitMix64) -> Weights {
+        let mut tuzdik_pit = [0i16; MAX_PITS_PER_SIDE];
+        for t in &mut tuzdik_pit {
+            *t = rng.signed(500);
+        }
+        Weights {
+            kazan: rng.signed(500),
+            row_stones: rng.signed(500),
+            tuzdik_pit,
+            parity: rng.signed(500),
+            mobility: rng.signed(500),
+            atsyrau: rng.signed(500),
+            atsyrau_threshold: rng.below(30) as i16,
+            transit: rng.signed(500),
+            transit_pits: rng.below(MAX_PITS_PER_SIDE + 1) as i16,
+            big_pit: rng.signed(500),
+            big_pit_threshold: rng.below(30) as i16,
+        }
+    }
+
+    /// `evaluate` is `clamp(Σ linear_weights(w) · features(pos, rs, w).0)`
+    /// (Paso 9b): checked on random games in both directions the plan asks
+    /// for (Kazakh and Bestemshi rulesets), with the default weights and
+    /// with random ones in range, over more than 2,000 positions.
+    #[test]
+    fn evaluate_matches_linear_weights_dot_product() {
+        let mut rng = SplitMix64(0xF00D_CAFE_1234_5678);
+        let mut checked = 0usize;
+        for rs in [Ruleset::kazakh(), Ruleset::bestemshi()] {
+            for _ in 0..15 {
+                let positions = random_positions(&rs, &mut rng, 120);
+                for p in &positions {
+                    for w in [Weights::default(), random_weights(&mut rng)] {
+                        let feats = features(p, &rs, &w).0;
+                        let lw = linear_weights(&w);
+                        let dot: i64 = feats
+                            .iter()
+                            .zip(lw.iter())
+                            .map(|(&f, &wt)| i64::from(f) * i64::from(wt))
+                            .sum();
+                        let bound = i64::from(Score::MAX_MARGIN.raw());
+                        let expected = Score(dot.clamp(-bound, bound) as i16);
+                        assert_eq!(evaluate(p, &rs, &w), expected);
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        assert!(
+            checked >= 2_000,
+            "expected at least 2,000 checked positions, got {checked}"
         );
     }
 }
