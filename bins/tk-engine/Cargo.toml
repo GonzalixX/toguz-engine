@@ -1,0 +1,16 @@
+[package]
+name = "tk-engine"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "tk-engine"
+path = "src/main.rs"
+
+[dependencies]
+tk-core = { path = "../../crates/tk-core" }
+tk-protocol = { path = "../../crates/tk-protocol" }
+tk-search = { path = "../../crates/tk-search" }
+tk-eval = { path = "../../crates/tk-eval" }

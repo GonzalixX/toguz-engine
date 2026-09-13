@@ -670,7 +670,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "tk-engine"
+version = "0.0.1"
+dependencies = [
+ "tk-core",
+ "tk-eval",
+ "tk-protocol",
+ "tk-search",
+]
+
+[[package]]
 name = "tk-eval"
+version = "0.0.1"
+dependencies = [
+ "tk-core",
+]
+
+[[package]]
+name = "tk-protocol"
 version = "0.0.1"
 dependencies = [
  "tk-core",
@@ -701,6 +718,8 @@ dependencies = [
  "clap",
  "rayon",
  "tk-core",
+ "tk-eval",
+ "tk-search",
 ]
 
 [[package]]

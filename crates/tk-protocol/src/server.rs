@@ -1,0 +1,377 @@
+//! The engine-side TKP event loop (ADR 0013).
+
+use std::io::{BufRead, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use tk_core::{AgentReport, Budget, Color, Position, Ruleset, RULESET_NAMES};
+
+use crate::message::{
+    clock_budget, Command, GoParams, Info, OptionDesc, OptionKind, Response, Start,
+};
+use crate::ProtocolError;
+
+/// The behaviour a concrete engine plugs into [`serve`].
+///
+/// Implementations must be `Send`: [`serve`] moves the engine into a worker
+/// thread for the duration of every search so that the main loop can keep
+/// answering `isready`/`stop`/`quit`.
+pub trait Engine: Send {
+    /// The engine's `(name, author)`, used to answer `tkp`.
+    fn id(&self) -> (String, String);
+
+    /// Options this engine accepts, beyond the `Ruleset` option the server
+    /// always advertises first.
+    fn options(&self) -> Vec<OptionDesc>;
+
+    /// Sets one option. `Err` is reported as `info string error: <text>`.
+    fn set_option(&mut self, name: &str, value: &str) -> Result<(), String>;
+
+    /// Resets per-game state for a new game under `rs`.
+    fn new_game(&mut self, rs: &Ruleset);
+
+    /// Searches `pos` under `budget`, honouring `stop`, and reports every
+    /// completed iteration through `info`.
+    fn search(
+        &mut self,
+        pos: &Position,
+        rs: &Ruleset,
+        budget: Budget,
+        stop: Arc<AtomicBool>,
+        info: &mut dyn FnMut(Info),
+    ) -> AgentReport;
+}
+
+/// A `Write` sink shared between the main loop and the search thread.
+struct SharedWriter<W: Write>(Arc<Mutex<W>>);
+
+impl<W: Write> SharedWriter<W> {
+    fn line(&self, text: &str) -> Result<(), ProtocolError> {
+        let mut guard = self
+            .0
+            .lock()
+            .map_err(|_| ProtocolError::Io("writer poisoned".to_string()))?;
+        writeln!(guard, "{text}").map_err(|e| ProtocolError::Io(e.to_string()))?;
+        guard.flush().map_err(|e| ProtocolError::Io(e.to_string()))
+    }
+}
+
+impl<W: Write> Clone for SharedWriter<W> {
+    fn clone(&self) -> Self {
+        SharedWriter(Arc::clone(&self.0))
+    }
+}
+
+/// Builds the [`Budget`] a `go` command asks for, from the point of view of
+/// `side` (only `side`'s clock fields are consulted).
+fn budget_from(params: &GoParams, side: Color) -> Budget {
+    if params.infinite {
+        return Budget::UNLIMITED;
+    }
+    let mut budget = Budget {
+        time: None,
+        nodes: params.nodes,
+        depth: params.depth,
+    };
+    if let Some(mt) = params.movetime {
+        budget.time = Some(Duration::from_millis(mt));
+    } else {
+        let (remaining, inc) = match side {
+            Color::White => (params.wtime, params.winc.unwrap_or(0)),
+            Color::Black => (params.btime, params.binc.unwrap_or(0)),
+        };
+        if let Some(remaining) = remaining {
+            budget.time = Some(Duration::from_millis(clock_budget(remaining, inc)));
+        }
+    }
+    if budget.time.is_none() && budget.nodes.is_none() && budget.depth.is_none() {
+        return Budget::UNLIMITED;
+    }
+    budget
+}
+
+/// Runs the TKP engine loop: reads commands from `reader`, drives `engine`,
+/// and writes responses to `writer`.
+///
+/// # Errors
+///
+/// Only I/O failures on `reader`/`writer` are reported as
+/// [`ProtocolError::Io`]; malformed input from the arbiter is reported back
+/// over `writer` as `info string error: ...` and does not stop the loop.
+pub fn serve<R: BufRead, W: Write + Send + 'static>(
+    reader: R,
+    writer: W,
+    engine: Box<dyn Engine>,
+) -> Result<(), ProtocolError> {
+    let writer = SharedWriter(Arc::new(Mutex::new(writer)));
+    let mut rs = Ruleset::kazakh();
+    let mut pos = Position::initial(&rs);
+    let mut engine: Option<Box<dyn Engine>> = Some(engine);
+    let mut pending: Option<Receiver<Box<dyn Engine>>> = None;
+    let mut stop: Option<Arc<AtomicBool>> = None;
+
+    for line in reader.lines() {
+        let line = line.map_err(|e| ProtocolError::Io(e.to_string()))?;
+        if line.trim().is_empty() {
+            continue;
+        }
+
+        // Reclaim the engine from a finished search without blocking.
+        if let Some(rx) = &pending {
+            if let Ok(back) = rx.try_recv() {
+                engine = Some(back);
+                pending = None;
+                stop = None;
+            }
+        }
+
+        let busy = pending.is_some();
+        let command: Command = match line.parse() {
+            Ok(c) => c,
+            Err(e) => {
+                writer.line(&format!("info string error: {e}"))?;
+                continue;
+            }
+        };
+
+        match command {
+            Command::IsReady => {
+                writer.line(&Response::ReadyOk.to_string())?;
+            }
+            Command::Stop => {
+                if let Some(flag) = &stop {
+                    flag.store(true, Ordering::SeqCst);
+                }
+            }
+            Command::Quit => {
+                if let (Some(flag), Some(rx)) = (&stop, &pending) {
+                    flag.store(true, Ordering::SeqCst);
+                    let _ = rx.recv();
+                }
+                return Ok(());
+            }
+            _ if busy => {
+                writer.line("info string error: busy")?;
+            }
+            Command::Tkp => {
+                let eng = engine.as_ref().expect("engine present when not busy");
+                let (name, author) = eng.id();
+                writer.line(
+                    &Response::Id {
+                        key: "name".to_string(),
+                        value: name,
+                    }
+                    .to_string(),
+                )?;
+                writer.line(
+                    &Response::Id {
+                        key: "author".to_string(),
+                        value: author,
+                    }
+                    .to_string(),
+                )?;
+                let ruleset_option = OptionDesc {
+                    name: "Ruleset".to_string(),
+                    kind: OptionKind::Combo {
+                        default: RULESET_NAMES[0].to_string(),
+                        vars: RULESET_NAMES.iter().map(|s| s.to_string()).collect(),
+                    },
+                };
+                writer.line(&Response::Option(ruleset_option).to_string())?;
+                for opt in eng.options() {
+                    writer.line(&Response::Option(opt).to_string())?;
+                }
+                writer.line(&Response::TkpOk.to_string())?;
+            }
+            Command::NewGame => {
+                let eng = engine.as_mut().expect("engine present when not busy");
+                eng.new_game(&rs);
+                pos = Position::initial(&rs);
+            }
+            Command::SetOption { name, value } => {
+                if name.eq_ignore_ascii_case("ruleset") {
+                    match Ruleset::by_name(&value) {
+                        Some(new_rs) => {
+                            rs = new_rs;
+                            pos = Position::initial(&rs);
+                        }
+                        None => {
+                            writer
+                                .line(&format!("info string error: unknown ruleset {value:?}"))?;
+                        }
+                    }
+                } else {
+                    let eng = engine.as_mut().expect("engine present when not busy");
+                    if let Err(e) = eng.set_option(&name, &value) {
+                        writer.line(&format!("info string error: {e}"))?;
+                    }
+                }
+            }
+            Command::Position { start, moves } => {
+                let base = match &start {
+                    Start::StartPos => Some(Position::initial(&rs)),
+                    Start::Tkfen(text) => Position::from_tkfen(&rs, text).ok(),
+                };
+                let Some(mut candidate) = base else {
+                    writer.line("info string error: invalid position")?;
+                    continue;
+                };
+                let mut ok = true;
+                for text in &moves {
+                    match candidate.parse_move(&rs, text) {
+                        Ok(m) => {
+                            candidate.make_move(&rs, m);
+                        }
+                        Err(e) => {
+                            writer
+                                .line(&format!("info string error: illegal move {text:?}: {e}"))?;
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+                if ok {
+                    pos = candidate;
+                }
+            }
+            Command::Go(params) => {
+                if pos.is_terminal(&rs).is_some() || pos.legal_move_list(&rs).is_empty() {
+                    writer.line(&Response::BestMove("none".to_string()).to_string())?;
+                    continue;
+                }
+                let budget = budget_from(&params, pos.side());
+                let mut eng = engine.take().expect("engine present when not busy");
+                let flag = Arc::new(AtomicBool::new(false));
+                stop = Some(Arc::clone(&flag));
+                let (tx, rx) = mpsc::channel();
+                pending = Some(rx);
+                let search_pos = pos;
+                let search_rs = rs;
+                let search_writer = writer.clone();
+                std::thread::spawn(move || {
+                    let report: AgentReport = eng.search(
+                        &search_pos,
+                        &search_rs,
+                        budget,
+                        Arc::clone(&flag),
+                        &mut |info: Info| {
+                            let _ = search_writer.line(&Response::Info(info).to_string());
+                        },
+                    );
+                    let text = search_pos.move_to_notation(&search_rs, report.best_move);
+                    let _ = search_writer.line(&Response::BestMove(text).to_string());
+                    let _ = tx.send(eng);
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+    use tk_core::{Move, Score};
+
+    #[derive(Clone)]
+    struct SinkWriter(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for SinkWriter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().write(buf)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            self.0.lock().unwrap().flush()
+        }
+    }
+
+    /// Picks the first legal move; used only to exercise the protocol loop.
+    struct FirstMoveEngine;
+
+    impl Engine for FirstMoveEngine {
+        fn id(&self) -> (String, String) {
+            ("test-engine".to_string(), "tests".to_string())
+        }
+        fn options(&self) -> Vec<OptionDesc> {
+            vec![]
+        }
+        fn set_option(&mut self, _name: &str, _value: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn new_game(&mut self, _rs: &Ruleset) {}
+        fn search(
+            &mut self,
+            pos: &Position,
+            rs: &Ruleset,
+            _budget: Budget,
+            _stop: Arc<AtomicBool>,
+            info: &mut dyn FnMut(Info),
+        ) -> AgentReport {
+            let moves = pos.legal_move_list(rs);
+            let best_move = moves[0];
+            info(Info {
+                depth: Some(1),
+                nodes: Some(1),
+                ..Default::default()
+            });
+            AgentReport::trivial(best_move, Score::ZERO)
+        }
+    }
+
+    fn run(input: &str) -> String {
+        let out = Arc::new(Mutex::new(Vec::new()));
+        let writer = SinkWriter(Arc::clone(&out));
+        let reader = Cursor::new(input.as_bytes().to_vec());
+        serve(reader, writer, Box::new(FirstMoveEngine)).unwrap();
+        let bytes = out.lock().unwrap().clone();
+        String::from_utf8(bytes).unwrap()
+    }
+
+    #[test]
+    fn basic_session_produces_a_legal_move() {
+        let out = run("tkp\nisready\nnewgame\nposition startpos moves 76\ngo depth 1\nquit\n");
+        assert!(out.lines().any(|l| l.starts_with("id name")));
+        assert!(out.lines().any(|l| l.starts_with("option name Ruleset")));
+        assert!(out.lines().any(|l| l == "tkpok"));
+        assert!(out.lines().any(|l| l == "readyok"));
+        assert!(out.lines().any(|l| l.starts_with("info depth")));
+        let rs = Ruleset::kazakh();
+        let mut pos = Position::initial(&rs);
+        pos.make_move(&rs, Move::new(6));
+        let best = out
+            .lines()
+            .find(|l| l.starts_with("bestmove"))
+            .expect("a bestmove line");
+        let mv_text = best.split_whitespace().nth(1).unwrap();
+        assert!(pos.parse_move(&rs, mv_text).is_ok());
+    }
+
+    #[test]
+    fn terminal_position_reports_no_move() {
+        let rs = Ruleset::kazakh();
+        // A position with an empty board on both sides is terminal.
+        let mut pits = [0u8; 18];
+        pits[0] = 1;
+        let pos =
+            tk_core::Position::from_parts(&rs, &pits, [161, 0], [0, 0], tk_core::Color::White, 0);
+        let text = pos.to_tkfen(&rs);
+        let out = run(&format!("tkp\nposition tkfen {text}\ngo depth 1\nquit\n"));
+        assert!(out.lines().any(|l| l == "bestmove none"));
+    }
+
+    #[test]
+    fn setoption_ruleset_switches_the_position() {
+        let out = run("tkp\nsetoption name Ruleset value bestemshi\ngo depth 1\nquit\n");
+        let best = out
+            .lines()
+            .find(|l| l.starts_with("bestmove"))
+            .expect("a bestmove line");
+        let mv_text = best.split_whitespace().nth(1).unwrap();
+        let rs = Ruleset::bestemshi();
+        let pos = Position::initial(&rs);
+        assert!(pos.parse_move(&rs, mv_text).is_ok());
+    }
+}
