@@ -1,0 +1,688 @@
+//! Round-robin, gauntlet and single-match tournaments over pairs of games
+//! with swapped colours (ADR 0010 §Aperturas y pares).
+
+use std::error::Error;
+use std::fmt;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use tk_agents::rng::mix;
+use tk_agents::{build, AgentSpec, BuildError};
+use tk_core::{Color, IllegalMoveError, Move, Ruleset};
+
+use crate::referee::{play_game, GameRecord, GameSetup, TimeControl};
+use crate::stats::{Pentanomial, Sprt, SprtStatus};
+
+/// Configuration shared by every match a [`Tournament`] runs.
+#[derive(Debug, Clone)]
+pub struct MatchConfig {
+    /// The rule set every game is played under.
+    pub rs: Ruleset,
+    /// The time control every game is played under.
+    pub tc: TimeControl,
+    /// The openings played; each is a pair, played twice with swapped
+    /// colours, so this also bounds the number of pairs.
+    pub openings: Vec<Vec<Move>>,
+    /// The base seed pairs derive their own seeds from.
+    pub seed: u64,
+    /// Number of worker threads used to play pairs concurrently. At least 1.
+    pub threads: usize,
+    /// SPRT parameters, if the match should stop early on a significant
+    /// result.
+    pub sprt: Option<Sprt>,
+    /// The `Event` header written on every game.
+    pub event: String,
+}
+
+/// A set of pairings to play.
+#[derive(Debug, Clone)]
+pub enum Tournament {
+    /// A single pairing between two agents.
+    Match(AgentSpec, AgentSpec),
+    /// Every unordered pairing among a group of agents.
+    RoundRobin(Vec<AgentSpec>),
+    /// One agent against every member of a panel.
+    Gauntlet(AgentSpec, Vec<AgentSpec>),
+}
+
+impl Tournament {
+    /// The ordered pairings this tournament plays.
+    #[must_use]
+    pub fn pairings(&self) -> Vec<(AgentSpec, AgentSpec)> {
+        match self {
+            Tournament::Match(a, b) => vec![(a.clone(), b.clone())],
+            Tournament::RoundRobin(agents) => {
+                let mut pairs = Vec::new();
+                for i in 0..agents.len() {
+                    for j in (i + 1)..agents.len() {
+                        pairs.push((agents[i].clone(), agents[j].clone()));
+                    }
+                }
+                pairs
+            }
+            Tournament::Gauntlet(a, panel) => {
+                panel.iter().map(|p| (a.clone(), p.clone())).collect()
+            }
+        }
+    }
+}
+
+/// The two games of one pair: `games[0]` has A playing white, `games[1]` has
+/// B playing white.
+#[derive(Debug)]
+pub struct PairResult {
+    /// This pair's index among the match's openings.
+    pub index: usize,
+    /// The seed this pair was derived from.
+    pub seed: u64,
+    /// The two games of the pair.
+    pub games: [GameRecord; 2],
+}
+
+impl PairResult {
+    /// A's points in each game of the pair: `(white game, black game)`.
+    #[must_use]
+    pub fn points_for_a(&self) -> (crate::stats::GamePoints, crate::stats::GamePoints) {
+        (
+            self.games[0].points(Color::White),
+            self.games[1].points(Color::Black),
+        )
+    }
+}
+
+/// The result of playing one pairing (A vs B) over every configured opening.
+#[derive(Debug)]
+pub struct MatchResult {
+    /// Agent A (white in the first game of every pair).
+    pub a: AgentSpec,
+    /// Agent B (white in the second game of every pair).
+    pub b: AgentSpec,
+    /// Every pair played, in order. Truncated at the point an SPRT decision
+    /// was reached, if any (ADR 0010).
+    pub pairs: Vec<PairResult>,
+    /// Pentanomial statistics from A's point of view, over `pairs`.
+    pub pentanomial: Pentanomial,
+    /// Forfeits committed by A, indexed by [`Forfeit::index`].
+    pub forfeits_a: [u64; 3],
+    /// Forfeits committed by B, indexed by [`Forfeit::index`].
+    pub forfeits_b: [u64; 3],
+    /// The SPRT status at the end of `pairs`, if a test was configured.
+    pub sprt: Option<SprtStatus>,
+    /// Wall-clock time spent playing this match.
+    pub elapsed: Duration,
+    /// Sum of [`GameRecord::nodes`] over every game in `pairs`.
+    pub nodes: u64,
+}
+
+/// The result of running a whole [`Tournament`].
+#[derive(Debug)]
+pub struct TournamentResult {
+    /// One [`MatchResult`] per pairing, in [`Tournament::pairings`] order.
+    pub matches: Vec<MatchResult>,
+    /// Wall-clock time spent on the whole tournament.
+    pub elapsed: Duration,
+}
+
+/// A snapshot of a match's progress, passed to a [`ProgressFn`] after every
+/// pair is incorporated into the running pentanomial.
+pub struct Progress<'a> {
+    /// Agent A.
+    pub a: &'a AgentSpec,
+    /// Agent B.
+    pub b: &'a AgentSpec,
+    /// Number of pairs incorporated so far.
+    pub pairs_done: usize,
+    /// Total number of pairs configured (before any early SPRT stop).
+    pub pairs_total: usize,
+    /// The running pentanomial.
+    pub pentanomial: Pentanomial,
+    /// The running SPRT status, if a test was configured.
+    pub sprt: Option<SprtStatus>,
+}
+
+/// A callback invoked after each pair is incorporated into a match's running
+/// statistics.
+pub type ProgressFn<'a> = &'a (dyn Fn(&Progress<'_>) + Sync);
+
+/// Everything that can go wrong while running a match or tournament.
+#[derive(Debug)]
+pub enum ArenaError {
+    /// Building an agent from its [`AgentSpec`] failed.
+    Build(BuildError),
+    /// Applying a pair's opening failed (the opening itself was not a legal
+    /// move sequence).
+    Opening {
+        /// The pair index the failing opening belongs to.
+        pair: usize,
+        /// The underlying error.
+        source: IllegalMoveError,
+    },
+}
+
+impl fmt::Display for ArenaError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ArenaError::Build(e) => write!(f, "failed to build agent: {e}"),
+            ArenaError::Opening { pair, source } => {
+                write!(f, "pair {pair}: illegal opening move: {source}")
+            }
+        }
+    }
+}
+
+impl Error for ArenaError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            ArenaError::Build(e) => Some(e),
+            ArenaError::Opening { source, .. } => Some(source),
+        }
+    }
+}
+
+/// Per-pair headers and seeds, then the two games played.
+fn run_pair(
+    cfg: &MatchConfig,
+    a: &AgentSpec,
+    b: &AgentSpec,
+    index: usize,
+) -> Result<PairResult, ArenaError> {
+    let opening = &cfg.openings[index];
+    let pair_seed = mix(cfg.seed ^ index as u64);
+    // Per-seat seeds (ADR 0010 addendum: each seat of each game of the pair
+    // gets its own derived seed, so two agents sharing a spec never share an
+    // RNG stream). `game` is 0 for the first game of the pair (A white), 1
+    // for the second (B white).
+    let seed_w0 = mix(pair_seed); // game 0, white seat (A)
+    let seed_b0 = mix(pair_seed ^ 1); // game 0, black seat (B)
+    let seed_w1 = mix(pair_seed ^ 2); // game 1, white seat (B)
+    let seed_b1 = mix(pair_seed ^ 3); // game 1, black seat (A)
+
+    let mut agent_a0 = build(a, seed_w0).map_err(ArenaError::Build)?;
+    let mut agent_b0 = build(b, seed_b0).map_err(ArenaError::Build)?;
+    let setup0 = GameSetup {
+        rs: cfg.rs,
+        opening,
+        tc: cfg.tc,
+        headers: vec![
+            ("Event".to_string(), cfg.event.clone()),
+            ("Pair".to_string(), index.to_string()),
+            ("Game".to_string(), "1".to_string()),
+            ("Seed".to_string(), pair_seed.to_string()),
+            ("SeedWhite".to_string(), seed_w0.to_string()),
+            ("SeedBlack".to_string(), seed_b0.to_string()),
+            ("White".to_string(), a.to_string()),
+            ("Black".to_string(), b.to_string()),
+        ],
+    };
+    let game0 = play_game(&setup0, agent_a0.as_mut(), agent_b0.as_mut()).map_err(|source| {
+        ArenaError::Opening {
+            pair: index,
+            source,
+        }
+    })?;
+
+    let mut agent_b1 = build(b, seed_w1).map_err(ArenaError::Build)?;
+    let mut agent_a1 = build(a, seed_b1).map_err(ArenaError::Build)?;
+    let setup1 = GameSetup {
+        rs: cfg.rs,
+        opening,
+        tc: cfg.tc,
+        headers: vec![
+            ("Event".to_string(), cfg.event.clone()),
+            ("Pair".to_string(), index.to_string()),
+            ("Game".to_string(), "2".to_string()),
+            ("Seed".to_string(), pair_seed.to_string()),
+            ("SeedWhite".to_string(), seed_w1.to_string()),
+            ("SeedBlack".to_string(), seed_b1.to_string()),
+            ("White".to_string(), b.to_string()),
+            ("Black".to_string(), a.to_string()),
+        ],
+    };
+    let game1 = play_game(&setup1, agent_b1.as_mut(), agent_a1.as_mut()).map_err(|source| {
+        ArenaError::Opening {
+            pair: index,
+            source,
+        }
+    })?;
+
+    Ok(PairResult {
+        index,
+        seed: pair_seed,
+        games: [game0, game1],
+    })
+}
+
+/// Adds `pair`'s forfeits to `forfeits_a`/`forfeits_b`, from A's and B's
+/// point of view (`pair.games[0]` has A white, `pair.games[1]` has B white).
+fn accumulate_forfeits(pair: &PairResult, forfeits_a: &mut [u64; 3], forfeits_b: &mut [u64; 3]) {
+    if let Some((color, kind)) = pair.games[0].forfeit {
+        match color {
+            Color::White => forfeits_a[kind.index()] += 1,
+            Color::Black => forfeits_b[kind.index()] += 1,
+        }
+    }
+    if let Some((color, kind)) = pair.games[1].forfeit {
+        match color {
+            Color::White => forfeits_b[kind.index()] += 1,
+            Color::Black => forfeits_a[kind.index()] += 1,
+        }
+    }
+}
+
+/// Bookkeeping shared by every worker thread of [`run_match`], guarded by a
+/// single mutex so that pairs are incorporated into the running statistics
+/// strictly in index order (ADR 0010: same report for any thread count).
+struct Shared {
+    slots: Vec<Option<PairResult>>,
+    accounted: usize,
+    pentanomial: Pentanomial,
+    forfeits_a: [u64; 3],
+    forfeits_b: [u64; 3],
+    nodes: u64,
+    stop_index: Option<usize>,
+}
+
+/// Runs one pairing (`a` vs `b`) of `cfg`, with `cfg.threads` worker threads.
+///
+/// # Errors
+///
+/// See [`ArenaError`]. The first error encountered by any worker aborts the
+/// match; already-running pairs finish but are not reported.
+pub fn run_match(
+    cfg: &MatchConfig,
+    a: &AgentSpec,
+    b: &AgentSpec,
+    progress: Option<ProgressFn<'_>>,
+) -> Result<MatchResult, ArenaError> {
+    let n = cfg.openings.len();
+    let threads = cfg.threads.max(1);
+    let start = Instant::now();
+
+    let next_index = AtomicUsize::new(0);
+    let stop = AtomicBool::new(false);
+    let shared = Mutex::new(Shared {
+        slots: (0..n).map(|_| None).collect(),
+        accounted: 0,
+        pentanomial: Pentanomial::new(),
+        forfeits_a: [0; 3],
+        forfeits_b: [0; 3],
+        nodes: 0,
+        stop_index: None,
+    });
+    let error: Mutex<Option<ArenaError>> = Mutex::new(None);
+
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| loop {
+                if stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                let i = next_index.fetch_add(1, Ordering::Relaxed);
+                if i >= n {
+                    break;
+                }
+
+                match run_pair(cfg, a, b, i) {
+                    Ok(pair) => {
+                        // Snapshots for `progress` are collected while the
+                        // lock is held and the callback is only invoked
+                        // after it is released (review note: never call
+                        // user code with `Shared`'s mutex taken).
+                        let mut snapshots: Vec<(usize, usize, Pentanomial, Option<SprtStatus>)> =
+                            Vec::new();
+                        {
+                            let mut sh = shared.lock().unwrap_or_else(|e| e.into_inner());
+                            sh.slots[i] = Some(pair);
+                            while sh.stop_index.is_none() && sh.accounted < n {
+                                let next = sh.accounted;
+                                if sh.slots[next].is_none() {
+                                    break;
+                                }
+                                let Shared {
+                                    slots,
+                                    forfeits_a,
+                                    forfeits_b,
+                                    nodes,
+                                    pentanomial,
+                                    ..
+                                } = &mut *sh;
+                                let pair_ref = slots[next].as_ref().unwrap();
+                                accumulate_forfeits(pair_ref, forfeits_a, forfeits_b);
+                                let (first, second) = pair_ref.points_for_a();
+                                *nodes += pair_ref.games[0].nodes + pair_ref.games[1].nodes;
+                                pentanomial.add_pair(first, second);
+                                sh.accounted += 1;
+
+                                let sprt_status = cfg.sprt.map(|s| s.status(&sh.pentanomial));
+                                if let Some(status) = sprt_status {
+                                    if status.decision != crate::stats::SprtDecision::Continue {
+                                        sh.stop_index = Some(sh.accounted - 1);
+                                        stop.store(true, Ordering::Relaxed);
+                                    }
+                                }
+                                if progress.is_some() {
+                                    snapshots.push((sh.accounted, n, sh.pentanomial, sprt_status));
+                                }
+                            }
+                        }
+                        if let Some(cb) = progress {
+                            for (pairs_done, pairs_total, pentanomial, sprt) in snapshots {
+                                let progress_snapshot = Progress {
+                                    a,
+                                    b,
+                                    pairs_done,
+                                    pairs_total,
+                                    pentanomial,
+                                    sprt,
+                                };
+                                cb(&progress_snapshot);
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        let mut err = error.lock().unwrap_or_else(|e| e.into_inner());
+                        if err.is_none() {
+                            *err = Some(e);
+                        }
+                        stop.store(true, Ordering::Relaxed);
+                        break;
+                    }
+                }
+            });
+        }
+    });
+
+    if let Some(e) = error.into_inner().unwrap_or_else(|e| e.into_inner()) {
+        return Err(e);
+    }
+
+    let mut shared = shared.into_inner().unwrap_or_else(|e| e.into_inner());
+    let take_up_to = shared.stop_index.map_or(shared.accounted, |idx| idx + 1);
+    let pairs: Vec<PairResult> = shared.slots[..take_up_to]
+        .iter_mut()
+        .map(|slot| slot.take().expect("accounted slots are always filled"))
+        .collect();
+
+    let sprt = cfg.sprt.map(|s| s.status(&shared.pentanomial));
+
+    Ok(MatchResult {
+        a: a.clone(),
+        b: b.clone(),
+        pairs,
+        pentanomial: shared.pentanomial,
+        forfeits_a: shared.forfeits_a,
+        forfeits_b: shared.forfeits_b,
+        sprt,
+        elapsed: start.elapsed(),
+        nodes: shared.nodes,
+    })
+}
+
+/// Runs every pairing of `t` sequentially, using `cfg` for each.
+///
+/// # Errors
+///
+/// See [`ArenaError`]; the first failing pairing aborts the whole run.
+pub fn run(
+    cfg: &MatchConfig,
+    t: &Tournament,
+    progress: Option<ProgressFn<'_>>,
+) -> Result<TournamentResult, ArenaError> {
+    let start = Instant::now();
+    let mut matches = Vec::new();
+    for (a, b) in t.pairings() {
+        matches.push(run_match(cfg, &a, &b, progress)?);
+    }
+    Ok(TournamentResult {
+        matches,
+        elapsed: start.elapsed(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::openings::random_openings;
+    use crate::referee::Forfeit;
+    use crate::stats::{GamePoints, SprtDecision};
+    use tk_core::{Agent, AgentReport, Position, Score};
+
+    fn spec(name: &str) -> AgentSpec {
+        AgentSpec::parse(name).unwrap()
+    }
+
+    /// An agent that always returns an out-of-range move, so every game it
+    /// plays ends in an [`Forfeit::IllegalMove`] against it.
+    struct AlwaysIllegalAgent;
+    impl Agent for AlwaysIllegalAgent {
+        fn name(&self) -> &str {
+            "always-illegal"
+        }
+        fn new_game(&mut self, _rs: &Ruleset) {}
+        fn choose(&mut self, _pos: &Position, _budget: tk_core::Budget) -> AgentReport {
+            AgentReport::trivial(Move::new(15), Score::ZERO)
+        }
+    }
+
+    #[test]
+    fn round_robin_generates_all_unordered_pairs() {
+        let agents = vec![spec("random"), spec("greedy-capture"), spec("greedy-eval")];
+        let t = Tournament::RoundRobin(agents.clone());
+        assert_eq!(
+            t.pairings(),
+            vec![
+                (agents[0].clone(), agents[1].clone()),
+                (agents[0].clone(), agents[2].clone()),
+                (agents[1].clone(), agents[2].clone()),
+            ]
+        );
+    }
+
+    #[test]
+    fn gauntlet_generates_one_pair_per_panel_member() {
+        let a = spec("random");
+        let panel = vec![spec("greedy-capture"), spec("greedy-eval")];
+        let t = Tournament::Gauntlet(a.clone(), panel.clone());
+        assert_eq!(
+            t.pairings(),
+            vec![(a.clone(), panel[0].clone()), (a, panel[1].clone())]
+        );
+    }
+
+    fn base_config(openings: Vec<Vec<Move>>, threads: usize, sprt: Option<Sprt>) -> MatchConfig {
+        MatchConfig {
+            rs: Ruleset::kazakh(),
+            tc: TimeControl::Depth(1),
+            openings,
+            seed: 123,
+            threads,
+            sprt,
+            event: "test".to_string(),
+        }
+    }
+
+    #[test]
+    fn thread_count_does_not_change_the_report() {
+        let rs = Ruleset::kazakh();
+        let openings = random_openings(&rs, 2, 6, 99);
+        let a = AgentSpec::parse("random:seed=5").unwrap();
+        let b = spec("greedy-capture");
+
+        let cfg1 = base_config(openings.clone(), 1, None);
+        let cfg4 = base_config(openings, 4, None);
+
+        let m1 = run_match(&cfg1, &a, &b, None).unwrap();
+        let m4 = run_match(&cfg4, &a, &b, None).unwrap();
+
+        assert_eq!(m1.pentanomial.pairs(), 6);
+        assert_eq!(m4.pentanomial.pairs(), 6);
+        assert_eq!(m1.pairs.len(), m4.pairs.len());
+
+        for (p1, p2) in m1.pairs.iter().zip(m4.pairs.iter()) {
+            for (g1, g2) in p1.games.iter().zip(p2.games.iter()) {
+                let tkn1 = g1.game.to_tkn(&Default::default()).unwrap();
+                let tkn2 = g2.game.to_tkn(&Default::default()).unwrap();
+                assert_eq!(tkn1, tkn2);
+            }
+            assert_eq!(
+                p1.games[0].game.header("White"),
+                Some(a.to_string().as_str())
+            );
+            assert_eq!(
+                p1.games[0].game.header("Black"),
+                Some(b.to_string().as_str())
+            );
+            assert_eq!(
+                p1.games[1].game.header("White"),
+                Some(b.to_string().as_str())
+            );
+            assert_eq!(
+                p1.games[1].game.header("Black"),
+                Some(a.to_string().as_str())
+            );
+        }
+    }
+
+    #[test]
+    fn sprt_stops_early_and_is_thread_count_independent() {
+        let rs = Ruleset::kazakh();
+        let mut n = 400;
+        let openings = random_openings(&rs, 2, n, 7);
+        let a = spec("greedy-capture");
+        let b = spec("random");
+
+        let mut cfg = base_config(openings, 4, Some(Sprt::default()));
+        let mut result = run_match(&cfg, &a, &b, None).unwrap();
+        if result.sprt.map(|s| s.decision) != Some(SprtDecision::AcceptH1) {
+            n = 1000;
+            let openings = random_openings(&rs, 2, n, 7);
+            cfg = base_config(openings, 4, Some(Sprt::default()));
+            result = run_match(&cfg, &a, &b, None).unwrap();
+        }
+        assert_eq!(result.sprt.unwrap().decision, SprtDecision::AcceptH1);
+        assert!(result.pairs.len() < n);
+
+        let openings_seq = random_openings(&rs, 2, n, 7);
+        let cfg_seq = base_config(openings_seq, 1, Some(Sprt::default()));
+        let result_seq = run_match(&cfg_seq, &a, &b, None).unwrap();
+
+        assert_eq!(result.pairs.len(), result_seq.pairs.len());
+        assert_eq!(result.pentanomial, result_seq.pentanomial);
+    }
+
+    #[test]
+    fn an_unknown_agent_aborts_the_match_with_build_error() {
+        let rs = Ruleset::kazakh();
+        let openings = random_openings(&rs, 2, 2, 1);
+        let cfg = base_config(openings, 1, None);
+        let a = spec("random");
+        let b = AgentSpec::parse("nope").unwrap();
+        let err = run_match(&cfg, &a, &b, None).unwrap_err();
+        assert!(matches!(err, ArenaError::Build(_)));
+    }
+
+    #[test]
+    fn points_for_a_yields_the_expected_pentanomial_cube() {
+        let rs = Ruleset::kazakh();
+
+        // Game 1: A plays white against an agent that always forfeits, so A
+        // wins.
+        let mut white0 = build(&spec("random"), 1).unwrap();
+        let mut black0 = AlwaysIllegalAgent;
+        let setup0 = GameSetup {
+            rs,
+            opening: &[],
+            tc: TimeControl::Depth(1),
+            headers: Vec::new(),
+        };
+        let game0 = play_game(&setup0, white0.as_mut(), &mut black0).unwrap();
+
+        // Game 2: A plays black against an agent that always forfeits when
+        // playing black, i.e. A itself is the one forfeiting here, so A
+        // loses.
+        let mut white1 = build(&spec("random"), 2).unwrap();
+        let mut black1 = AlwaysIllegalAgent;
+        let setup1 = GameSetup {
+            rs,
+            opening: &[],
+            tc: TimeControl::Depth(1),
+            headers: Vec::new(),
+        };
+        let game1 = play_game(&setup1, white1.as_mut(), &mut black1).unwrap();
+
+        let pair = PairResult {
+            index: 0,
+            seed: 0,
+            games: [game0, game1],
+        };
+        let (first, second) = pair.points_for_a();
+        assert_eq!(first, GamePoints::Win);
+        assert_eq!(second, GamePoints::Loss);
+
+        let mut p = Pentanomial::new();
+        p.add_pair(first, second);
+        assert_eq!(p.counts, [0, 0, 1, 0, 0]);
+    }
+
+    #[test]
+    fn forfeit_by_b_playing_white_in_the_second_game_counts_for_b() {
+        let rs = Ruleset::kazakh();
+
+        let mut white0 = build(&spec("random"), 10).unwrap();
+        let mut black0 = build(&spec("random"), 11).unwrap();
+        let setup0 = GameSetup {
+            rs,
+            opening: &[],
+            tc: TimeControl::Depth(1),
+            headers: Vec::new(),
+        };
+        let game0 = play_game(&setup0, white0.as_mut(), black0.as_mut()).unwrap();
+        assert_eq!(game0.forfeit, None);
+
+        // B plays white in the second game of the pair and always forfeits.
+        let mut white1 = AlwaysIllegalAgent;
+        let mut black1 = build(&spec("random"), 12).unwrap();
+        let setup1 = GameSetup {
+            rs,
+            opening: &[],
+            tc: TimeControl::Depth(1),
+            headers: Vec::new(),
+        };
+        let game1 = play_game(&setup1, &mut white1, black1.as_mut()).unwrap();
+        assert_eq!(game1.forfeit, Some((Color::White, Forfeit::IllegalMove)));
+
+        let pair = PairResult {
+            index: 0,
+            seed: 0,
+            games: [game0, game1],
+        };
+        let mut forfeits_a = [0u64; 3];
+        let mut forfeits_b = [0u64; 3];
+        accumulate_forfeits(&pair, &mut forfeits_a, &mut forfeits_b);
+        assert_eq!(forfeits_b[Forfeit::IllegalMove.index()], 1);
+        assert_eq!(forfeits_a, [0, 0, 0]);
+    }
+
+    #[test]
+    fn progress_callback_reports_monotonically_increasing_pairs_done() {
+        let rs = Ruleset::kazakh();
+        let openings = random_openings(&rs, 2, 12, 55);
+        let cfg = base_config(openings, 4, None);
+        let a = spec("random");
+        let b = spec("greedy-capture");
+
+        let calls: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+        let cb = |p: &Progress<'_>| {
+            calls.lock().unwrap().push(p.pairs_done);
+        };
+        let progress_fn: ProgressFn<'_> = &cb;
+        let result = run_match(&cfg, &a, &b, Some(progress_fn)).unwrap();
+
+        let calls = calls.into_inner().unwrap();
+        assert_eq!(calls.len(), result.pairs.len());
+        for (i, &done) in calls.iter().enumerate() {
+            assert_eq!(done, i + 1);
+        }
+    }
+}
