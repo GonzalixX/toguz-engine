@@ -45,22 +45,21 @@ pub struct Weights {
 impl Default for Weights {
     fn default() -> Self {
         Weights {
+            // Texel-tuned (Paso 9b, experiments/ELO.md; python/tuning/texel.py
+            // over experiments/corpus/texel-{a,b,c}.tkn): confirmed by SPRT
+            // at fixed nodes and at fixed time against the Paso 9 values,
+            // both favourable (+35 to +37 Elo). Those previous values are
+            // kept at experiments/configs/eval-pre-paso9b.yaml.
             kazan: 100,
-            row_stones: 10,
-            // Uniform tuzdik weight (Paso 9, experiments/ELO.md): SPRT showed
-            // the uniform weight beats the masters' per-pit hierarchy
-            // (5-6-7 > 3-4 > 2-8 > 1) by +46.9 Elo (H1, elo0=0, elo1=5).
-            tuzdik_pit: [280; MAX_PITS_PER_SIDE],
-            // Disabled (Paso 9): SPRT found no evidence of a >=5 Elo gain
-            // from parity, and the sample with it enabled scored -18.8 Elo
-            // (H0). Kept as a feature, weight zeroed by measurement.
-            parity: 0,
-            mobility: 20,
-            atsyrau: 30,
+            row_stones: 33,
+            tuzdik_pit: [1088, 1359, 518, 189, 22, 276, 412, 32, 280],
+            parity: 65,
+            mobility: 380,
+            atsyrau: 91,
             atsyrau_threshold: 12,
-            transit: 5,
+            transit: -11,
             transit_pits: 3,
-            big_pit: 10,
+            big_pit: -335,
             big_pit_threshold: 12,
         }
     }

@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "ab:hash=16,eval=experiments/configs/eval-texel-paso9b.yaml",
+      "ab:hash=16"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=5+100",
+    "pairs": 20000,
+    "opening_plies": 4,
+    "seed": 12,
+    "threads": 14,
+    "sprt": {
+      "elo0": 0,
+      "elo1": 5,
+      "alpha": 0.05,
+      "beta": 0.05,
+      "min_pairs": 200
+    },
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "ab:hash=16,eval=experiments/configs/eval-texel-paso9b.yaml",
+      "b": "ab:hash=16",
+      "pairs": 839,
+      "games": 1678,
+      "pentanomial": [
+        124,
+        22,
+        454,
+        32,
+        207
+      ],
+      "wins": 896,
+      "draws": 62,
+      "losses": 720,
+      "score": 0.5524433849821215,
+      "elo": 36.57591885613144,
+      "elo_ci95": [
+        21.607605674173954,
+        51.68082820853685
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": 2.9515667844767837,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H1"
+      },
+      "nodes": 6656937671,
+      "elapsed_s": 79.545122,
+      "games_per_s": 21.09494533178288
+    }
+  ],
+  "games_file": "fase2-sprt-t-texel-paso9b.tkn",
+  "elapsed_s": 79.5457895,
+  "games_per_s": 21.094768315801304
+}

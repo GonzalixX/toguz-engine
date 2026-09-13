@@ -1,0 +1,22 @@
+# Pesos por defecto antes del ajuste del Paso 9b (origen: commit 66f81f7
+# del Paso 9); referencia para el SPRT de confirmación (experiments/ELO.md
+# §Paso 9b).
+kazan: 100
+row_stones: 10
+tuzdik_pit_1: 280
+tuzdik_pit_2: 280
+tuzdik_pit_3: 280
+tuzdik_pit_4: 280
+tuzdik_pit_5: 280
+tuzdik_pit_6: 280
+tuzdik_pit_7: 280
+tuzdik_pit_8: 280
+tuzdik_pit_9: 280
+parity: 0
+mobility: 20
+atsyrau: 30
+atsyrau_threshold: 12
+transit: 5
+transit_pits: 3
+big_pit: 10
+big_pit_threshold: 12
