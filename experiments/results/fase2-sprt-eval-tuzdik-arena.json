@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "ab:hash=16,eval=experiments/configs/eval-tuzdik-arena.yaml",
+      "ab:hash=16"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=20000",
+    "pairs": 20000,
+    "opening_plies": 4,
+    "seed": 9,
+    "threads": 15,
+    "sprt": {
+      "elo0": 0,
+      "elo1": 5,
+      "alpha": 0.05,
+      "beta": 0.05
+    },
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "ab:hash=16,eval=experiments/configs/eval-tuzdik-arena.yaml",
+      "b": "ab:hash=16",
+      "pairs": 2,
+      "games": 4,
+      "pentanomial": [
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "wins": 0,
+      "draws": 0,
+      "losses": 4,
+      "score": 0.0012468827930174568,
+      "elo": null,
+      "elo_ci95": null,
+      "elo_infinite": true,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": -7.742985148307527,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H0"
+      },
+      "nodes": 12635767,
+      "elapsed_s": 1.6364524999999999,
+      "games_per_s": 2.4443117047393677
+    }
+  ],
+  "games_file": "fase2-sprt-eval-tuzdik-arena.tkn",
+  "elapsed_s": 1.6374884,
+  "games_per_s": 2.442765396078531
+}
