@@ -1,0 +1,19 @@
+[project]
+name = "tk-tuning"
+version = "0.1.0"
+description = "Ajuste automatico de los pesos de tk-eval: Texel tuning (regresion logistica) y SPSA sobre tk-arena-cli (Fase 2, Paso 9b)"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy",
+    "scipy",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
