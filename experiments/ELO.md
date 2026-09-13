@@ -297,7 +297,8 @@ maestros del brief §5, 5-6-7 > 3-4 > 2-8 > 1 —, `parity=15`, `mobility=20`):
 
 | Pregunta | Spec A vs B | TC | Pares jugados | Elo relativo | IC 95 % | LLR | Veredicto SPRT | Fichero |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| ¿"hoyo 3" (arena) mejora ≥5 Elo sobre la jerarquía de maestros? | `ab:hash=16,eval=eval-tuzdik-arena.yaml` vs `ab:hash=16` | nodes=20000 | 2 | −1161,5 | [−inf, −536,5] | −7,74 | H0 | `experiments/results/fase2-sprt-eval-tuzdik-arena.json` |
+| ~~¿"hoyo 3" (arena) mejora ≥5 Elo sobre la jerarquía de maestros?~~ | ~~`ab:hash=16,eval=eval-tuzdik-arena.yaml` vs `ab:hash=16`~~ | ~~nodes=20000~~ | ~~2~~ | ~~−1161,5~~ | ~~[−inf, −536,5]~~ | ~~−7,74~~ | ~~H0~~ | **invalidado**: SPRT cerrado con 2 pares (4 partidas, doble derrota en ambos) por varianza casi nula en una muestra diminuta, defecto de la estadística de la arena que se está corrigiendo aparte — ver fila siguiente. `experiments/results/fase2-sprt-eval-tuzdik-arena.json` |
+| Repetición sin SPRT, pares fijos: ¿"hoyo 3" (arena) mejora sobre la jerarquía de maestros? | `ab:hash=16,eval=experiments/configs/eval-tuzdik-arena.yaml` vs `ab:hash=16` | nodes=20000 | 1000 (2000 partidas) | **+28,6** | [+15,7, +41,5] | n/a (sin SPRT) | — | `experiments/results/fase2-eval-tuzdik-arena-1000.json` |
 | ¿el peso uniforme mejora ≥5 Elo sobre la jerarquía de maestros? | `ab:hash=16,eval=eval-tuzdik-uniform.yaml` vs `ab:hash=16` | nodes=20000 | 593 | +46,9 | [+29,7, +64,2] | +2,95 | H1 | `experiments/results/fase2-sprt-eval-tuzdik-uniform.json` |
 | Desempate: ¿"hoyo 3" (arena) mejora ≥5 Elo sobre el uniforme (ganador)? | `ab:hash=16,eval=eval-tuzdik-arena.yaml` vs `ab:hash=16,eval=eval-tuzdik-uniform.yaml` | nodes=20000 | 1074 | −21,2 | [−33,7, −8,8] | −2,96 | H0 | `experiments/results/fase2-sprt-eval-tuzdik-desempate.json` |
 | ¿la movilidad aporta ≥5 Elo? (A = con movilidad) | `ab:hash=16` vs `ab:hash=16,eval=eval-no-mobility.yaml` | nodes=20000 | 452 | +59,4 | [+39,8, +79,3] | +2,94 | H1 | `experiments/results/fase2-sprt-eval-mobility.json` |
@@ -323,6 +324,21 @@ movilidad aporta ≥5 Elo tanto a nodos fijos (H1, +59,4) como a tiempo fijo
 fijos; el match terminó en H0 con un Elo relativo negativo (−18,8) para la
 variante con paridad activada.
 
+**Nota (2026-09-13):** la fila "hoyo 3" (arena) de la tabla anterior está
+invalidada: el SPRT decidió H0 con solo 2 pares (4 partidas, doble derrota
+en ambos) por varianza casi nula en una muestra diminuta, un defecto de la
+estadística de la arena que se está corrigiendo aparte, no una propiedad
+real del emparejamiento. La repetición sin SPRT, a 1000 pares fijos
+(`fase2-eval-tuzdik-arena-1000.json`, mismo commit `384276f`, semilla 9,
+`nodes=20000`, `--threads 15`), da el resultado contrario: A (`eval=
+eval-tuzdik-arena.yaml`) gana a B (`ab:hash=16` sin modificar) con **+28,6
+Elo** [+15,7, +41,5] sobre 2000 partidas, IC 95 % que no cruza cero. Sin
+faltas (`IllegalMove`/`Timeout`/`Crash`) en ninguno de los dos agentes;
+67,7 s de duración. No se reinterpreta aquí el resto de la sección (peso
+uniforme, movilidad, paridad): sus veredictos SPRT decidieron con muestras
+de 339 a 1100 pares, muy por encima de los 2 pares degenerados de esta
+fila, y quedan como están.
+
 Comandos de reproducción:
 
 ```sh
@@ -332,6 +348,12 @@ cargo build --release -p tk-arena-cli
   --agent ab:hash=16,eval=experiments/configs/eval-tuzdik-arena.yaml --agent ab:hash=16 \
   --tc nodes=20000 --sprt --elo0 0 --elo1 5 --pairs 20000 --seed 9 --threads 15 --quiet \
   --out fase2-sprt-eval-tuzdik-arena
+# invalidado (ver fila anterior); repetido sin SPRT, a pares fijos, con el
+# binario del commit 384276f (sin recompilar, ver nota más abajo):
+./target/release/tk-arena-cli match \
+  --agent ab:hash=16,eval=experiments/configs/eval-tuzdik-arena.yaml --agent ab:hash=16 \
+  --tc nodes=20000 --pairs 1000 --seed 9 --threads 15 --quiet \
+  --out fase2-eval-tuzdik-arena-1000
 
 ./target/release/tk-arena-cli match \
   --agent ab:hash=16,eval=experiments/configs/eval-tuzdik-uniform.yaml --agent ab:hash=16 \
