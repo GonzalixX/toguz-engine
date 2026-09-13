@@ -26,6 +26,10 @@ path = "opening.rs"
 name = "perft"
 path = "perft.rs"
 
+[[test]]
+name = "invariants"
+path = "invariants.rs"
+
 [dev-dependencies]
 tk-core = { path = "../crates/tk-core" }
 rand = { workspace = true }
