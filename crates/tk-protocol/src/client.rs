@@ -30,6 +30,30 @@ const TIME_BUDGET_GRACE: Duration = Duration::from_secs(5);
 /// (potentially unlimited) wait.
 const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// How long [`ProcessAgent::choose`] waits for a `bestmove` after sending a
+/// `go`.
+///
+/// This is `max(budget_time + TIME_BUDGET_GRACE, timeout)` (`0` when
+/// `timeout` is `None`): an explicit `timeout` from the agent's spec acts as
+/// a *floor* under the time-based budget's own grace period, not a
+/// replacement for it. Without this, a short `movetime` (e.g. 1000 ms)
+/// always waited only `movetime + 5s` no matter how large `timeout` was
+/// configured, which left a long `timeout` unable to protect a `go` against
+/// the external process itself being slow to get CPU time (observed: a
+/// laptop entering modern standby mid-tournament).
+///
+/// When there is no time-based budget (`nodes`/`depth`/`infinite`, i.e.
+/// `budget_time` is `None`), the wait is unbounded (`NO_TIMEOUT`) regardless
+/// of `timeout`: `timeout` can only raise this wait, never lower it, so it
+/// no longer bounds a stuck `nodes`/`depth` search on its own the way it did
+/// before this change (previously `timeout` alone was the wait in that
+/// case). This asymmetry is a known, accepted consequence of the fix; see
+/// the implementer's report for the day this was introduced.
+fn go_wait(budget_time: Option<Duration>, timeout: Option<Duration>) -> Duration {
+    let by_budget = budget_time.map_or(NO_TIMEOUT, |t| t + TIME_BUDGET_GRACE);
+    by_budget.max(timeout.unwrap_or(Duration::ZERO))
+}
+
 /// An [`Agent`] that drives an external process speaking TKP.
 pub struct ProcessAgent {
     name: String,
@@ -44,8 +68,12 @@ impl ProcessAgent {
     /// Launches `cmd args...`, negotiates `tkp`/`tkpok`, applies `options`
     /// and waits for `isready`/`readyok`.
     ///
-    /// `timeout` bounds how long any single response may take when the
-    /// current budget is not time-based; `None` means no limit.
+    /// `timeout` bounds the handshake (`tkpok`/`readyok`) outright; for a
+    /// `go` it is a floor under the time-based budget's own grace period
+    /// rather than the whole wait, and the sole bound when the budget is
+    /// not time-based (see [`go_wait`]). `None` means no limit anywhere
+    /// except the handshake, which then falls back to
+    /// [`DEFAULT_HANDSHAKE_TIMEOUT`].
     ///
     /// # Errors
     ///
@@ -129,6 +157,10 @@ impl ProcessAgent {
     /// Builds a [`ProcessAgent`] from `AgentSpec`-style key/value parameters:
     /// `cmd` (mandatory), `args` (`;`-separated), `timeout` (milliseconds),
     /// and any other key becomes a `setoption`.
+    ///
+    /// `timeout` bounds the handshake outright, but for a `go` it is a
+    /// *floor* under the time-based budget's own grace period rather than
+    /// the whole wait: see [`go_wait`].
     ///
     /// # Errors
     ///
@@ -254,10 +286,7 @@ impl Agent for ProcessAgent {
         self.send(&go)
             .unwrap_or_else(|e| panic!("tkp engine {name}: {e}"));
 
-        let wait = match budget.time {
-            Some(t) => t + TIME_BUDGET_GRACE,
-            None => self.timeout.unwrap_or(NO_TIMEOUT),
-        };
+        let wait = go_wait(budget.time, self.timeout);
 
         let mut last_info: Option<Info> = None;
         let mut best_text: Option<String> = None;
@@ -339,5 +368,52 @@ impl Drop for ProcessAgent {
         }
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // These test the arithmetic of `go_wait` directly rather than through a
+    // live subprocess: there is no existing fixture in this workspace for a
+    // deliberately slow *external process* (the real `tk-engine` used by
+    // `bins/tk-engine/tests/*` honours `movetime` tightly and cannot be made
+    // to overrun it on demand), and `go_wait` is exactly the code that
+    // decides how long `choose` waits — the same style already used for
+    // `clock_budget` in `crates/tk-arena/src/referee.rs`.
+
+    #[test]
+    fn explicit_timeout_is_a_floor_over_a_short_time_budget() {
+        // `budget_time + TIME_BUDGET_GRACE` is only 6s; a 30s explicit
+        // `timeout` must still win, i.e. `choose` waits at least 30s.
+        let budget_time = Some(Duration::from_secs(1));
+        let timeout = Some(Duration::from_secs(30));
+        assert_eq!(go_wait(budget_time, timeout), Duration::from_secs(30));
+    }
+
+    #[test]
+    fn budget_plus_grace_wins_when_it_exceeds_the_explicit_timeout() {
+        let budget_time = Some(Duration::from_secs(60));
+        let timeout = Some(Duration::from_secs(5));
+        assert_eq!(
+            go_wait(budget_time, timeout),
+            Duration::from_secs(60) + TIME_BUDGET_GRACE
+        );
+    }
+
+    #[test]
+    fn no_explicit_timeout_keeps_the_previous_budget_plus_grace_behaviour() {
+        let budget_time = Some(Duration::from_millis(1000));
+        assert_eq!(
+            go_wait(budget_time, None),
+            Duration::from_millis(1000) + TIME_BUDGET_GRACE
+        );
+    }
+
+    #[test]
+    fn without_a_time_budget_the_wait_is_unbounded() {
+        assert_eq!(go_wait(None, Some(Duration::from_secs(1))), NO_TIMEOUT);
+        assert_eq!(go_wait(None, None), NO_TIMEOUT);
     }
 }
