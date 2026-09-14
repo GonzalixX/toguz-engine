@@ -18,7 +18,7 @@ recoge piedras cada turno) son las dos formas de anotar. Gana quien reúna
 implementa también dos variantes reducidas, `kozdatu` (7×7) y `bestemshi`
 (5×5, sin tuzdik, resoluble por completo).
 
-## Estado: Fase 1 completada
+## Estado: Fase 2 cerrada, Fase 3 en marcha
 
 `crates/tk-core` (Fase 0) está terminado y verificado contra los siete
 criterios de aceptación del brief (§5, Fase 0):
@@ -42,17 +42,45 @@ está completa, con sus dos criterios de aceptación cumplidos:
 | 1 | `greedy-capture` gana a `random` con Elo significativo e IC | Elo **+647,4** [+615,7, +685,8], 2000 pares (`experiments/results/fase1-greedy-capture-vs-random.json`, `experiments/ELO.md`) |
 | 2 | 10.000 partidas rápidas sin fugas ni bloqueos | ≈212.000 partidas/s, 168 MB de pico (`benches/RESULTS.md` §Arena (Fase 1)) |
 
-Decisiones de diseño en `docs/adr/` (ADR 0001–0010); dudas de reglas sin
-cerrar, con su implementación por defecto, en
+La Fase 2 (`crates/tk-search`, `tk-eval` reescrito con rasgos de dominio,
+`crates/tk-protocol`, `bins/tk-engine`, el agente `ab`) está cerrada: los
+cinco criterios de aceptación del brief §5 Fase 2 están medidos (el quinto,
+con una desviación aprobada frente al plan — ver más abajo).
+
+| # | Criterio | Cómo se cumple |
+| --- | --- | --- |
+| 1 | Resuelve Bestemshi | No se resolvió por búsqueda directa en el presupuesto previsto (< 1 h): `tk-tools solve` alcanza profundidad 31 en ~48 min, valor estimado +1,55 piedras, sin prueba exacta (`experiments/results/fase2-bestemshi-solve.json`). Verificación exacta pendiente del análisis retrógrado de la Fase 3, tal como prevé el propio brief. |
+| 2 | > 400 Elo sobre `greedy-eval` | `ab:hash=16` a `depth=4`: **+602,4** Elo [+563,1, +652,2], 1000 pares (`experiments/results/fase2-ab-d4-vs-greedy-eval.json`, `experiments/ELO.md`) |
+| 3 | Cada profundidad adicional aporta Elo medible | Escalera `depth=2..8` contra `depth-1`, 500 pares cada escalón: los siete escalones dan Elo positivo con IC 95 % que excluye cero (`experiments/ELO.md` §"Criterio 3") |
+| 4 | > 2 M nodos/s por núcleo en el juego completo | 7,8 – 12,2 M nodos/s según posición y profundidad (monohilo, `benches/search.rs`), 4–5× de margen sobre el objetivo (`benches/RESULTS.md` §Búsqueda) |
+| 5 | Gana a un ancla externa a igualdad de tiempo | **Desviación aprobada**: Fairy-Stockfish no implementa `togyzkumalak` (investigado en el Paso 7, ADR 0013 addendum); el ancla externa es el motor AlphaZero de terceros `third_party/alpha_zero_toguz_Qumalaq` vía el puente TKP `python/alphazero-bridge/`. `ab` le gana con margen aplastante a `movetime=100` (+1039,5 Elo) y `movetime=500` (+821,4 Elo); `movetime=1000` se quedó sin resultado válido por un fallo de infraestructura del puente tras dos intentos, pendiente (`experiments/ELO.md` §"Criterio 5") |
+| — | Protocolo TKP documentado y motor que lo habla | `docs/tkp-protocol.md`, `crates/tk-protocol`, `bins/tk-engine`; test de equivalencia `tk-engine` ≡ `ab` en proceso a profundidad fija |
+
+Detalle completo, comandos de reproducción y desviaciones respecto al plan
+original en `docs/plans/fase-2.md` §Cierre y §Desviaciones.
+
+Decisiones de diseño en `docs/adr/` (ADR 0001–0014, ver `docs/adr/README.md`);
+dudas de reglas sin cerrar, con su implementación por defecto, en
 [`docs/rules-open-questions.md`](docs/rules-open-questions.md). Reglas tal
 como están implementadas: [`docs/rules-kazakh.md`](docs/rules-kazakh.md),
 [`docs/rules-kyrgyz.md`](docs/rules-kyrgyz.md). Notación TK-FEN/TKN completa
-en [`docs/notation.md`](docs/notation.md). Cierre detallado de cada fase en
-`docs/plans/fase-0.md` y `docs/plans/fase-1.md` (sección "Cierre").
+en [`docs/notation.md`](docs/notation.md); protocolo TKP en
+[`docs/tkp-protocol.md`](docs/tkp-protocol.md); rasgos de evaluación en
+[`docs/evaluation-features.md`](docs/evaluation-features.md). Cierre
+detallado de cada fase en `docs/plans/fase-0.md`, `docs/plans/fase-1.md` y
+`docs/plans/fase-2.md` (sección "Cierre").
 
-Siguiente fase (no empezada): motor clásico de búsqueda, `tk-search` +
-`tk-eval` real (evaluación con rasgos de dominio en vez de la material
-mínima de la Fase 1) y el protocolo TKP (brief §5 Fase 2).
+**Fase actual: Fase 3**, tablas de finales por análisis retrógrado
+(`crates/tk-tablebase`, `bins/tk-tbgen`, ADR 0014). El motor de punto fijo
+por componentes fuertemente conexas está verificado de forma independiente
+(Kosaraju y un oráculo de atractores, 1.600 grafos aleatorios, 0
+discrepancias), pero la conexión con el juego real tiene un defecto de
+diseño pendiente de arreglar: el reparto de kazanes sintético que usa
+`solve_layer` para construir cada posición de una capa interactúa con el
+umbral de victoria de forma que las tablas generadas hasta ahora no
+coinciden con el juego real desde `s = 3` piedras en juego en adelante. No
+se ha generado ninguna capa válida de Bestemshi todavía; ver el addendum
+"quinta ronda" del ADR 0014 y `docs/plans/fase-3.md` para el estado exacto.
 
 ## Requisitos
 
@@ -184,7 +212,7 @@ Opciones principales:
 | `--seed` | Semilla base; la de cada par se deriva determinista de `(seed, índice)` | 1 |
 | `--threads` | Hilos trabajadores; el resultado es idéntico con cualquier número | núcleos disponibles |
 | `--tc` | `movetime=<ms>[+<gracia_ms>]`, `nodes=<n>`, `depth=<d>`, `unlimited` o `clock=<base_ms>[+<inc_ms>]` (reloj Fischer: cada jugador empieza la partida con `base_ms` y gana `inc_ms` tras cada jugada propia) | `depth=1` |
-| `--sprt` (+ `--elo0`, `--elo1`, `--alpha`, `--beta`) | Para el emparejamiento en cuanto el SPRT decide | apagado; `elo0=0, elo1=5, α=β=0,05` |
+| `--sprt` (+ `--elo0`, `--elo1`, `--alpha`, `--beta`, `--sprt-min-pairs`) | Para el emparejamiento en cuanto el SPRT decide; `--sprt-min-pairs` (defecto 200) evita que decida con una muestra minúscula, donde el LLR puede explotar por varianza casi nula (ADR 0010, addendum) | apagado; `elo0=0, elo1=5, α=β=0,05, sprt-min-pairs=200` |
 | `--out NOMBRE` | Escribe `<NOMBRE>.json` y `<NOMBRE>.tkn` en `--results-dir` | no escribe fichero |
 | `--results-dir` | Carpeta de salida | `experiments/results` |
 | `--quiet` | Sin progreso por `stderr` | apagado |
@@ -197,6 +225,118 @@ que `tk-tools tkn check` valida). Los `.tkn` grandes van a `.gitignore`; los
 `.json` se versionan. `experiments/ELO.md` se actualiza a mano con cada
 resultado que cambie la escalera.
 
+### El motor de búsqueda (`ab`, Fase 2)
+
+`crates/tk-search` implementa PVS fail-soft con profundización iterativa,
+ventanas de aspiración, tabla de transposición en cubos de 4 entradas y
+ordenación por jugada de TT + historial (killers y previsualización estática
+por ganancia se midieron por SPRT y se eliminaron del código: no aportaban
+Elo, ver ADR 0011 addendum). `crates/tk-eval` evalúa por rasgos lineales
+(diferencia de kazanes, piedras en fila, tuzdik con un peso por hoyo,
+paridad, movilidad, proximidad al atsyrau del rival, piedras en tránsito,
+hoyos rivales grandes; definiciones exactas en
+[`docs/evaluation-features.md`](docs/evaluation-features.md)) con pesos
+`i16` cargables desde YAML plano (`experiments/configs/eval-*.yaml`); los
+pesos por defecto vienen de un ajuste Texel sobre datos de autojuego (Paso
+9b, ADR 0012 addendum).
+
+El agente `ab` (alias `ab-classic`) se construye desde `AgentSpec` con los
+mismos parámetros que acepta `tk-arena-cli --agent`:
+
+```sh
+# depth=6, tabla de transposición de 64 MB, pesos del Paso 9b (por defecto)
+--agent ab:depth=6,hash=64
+
+# pesos de un fichero YAML propio, MTD(f) en vez de PVS
+--agent ab:eval=experiments/configs/eval-tuzdik-uniform.yaml,algo=mtdf
+```
+
+Parámetros de `ab`: `depth` (tope de profundidad, combinado con el
+`Budget` del que llama), `hash` (MB de TT), `eval=<ruta>` (fichero de pesos,
+base sobre la que se aplican los pesos sueltos del propio spec), `algo`
+(`pvs`|`mtdf`), `tt_move`/`history`/`aspiration` (activar/desactivar,
+`0`/`1`), `window` (semiancho de la ventana de aspiración), `extend` (umbral
+de captura de la extensión de dominio; desactivada por defecto —
+`extend=0` —, pierde Elo medido por SPRT), y cualquier peso de
+`tk_eval::KEYS` (más los alias `row`/`tuzdik`) para sobrescribir sueltos.
+
+### `tk-engine` y el protocolo TKP
+
+`bins/tk-engine` habla TKP (brief §4.3, ADR 0013, especificación completa en
+[`docs/tkp-protocol.md`](docs/tkp-protocol.md)) por su entrada/salida
+estándar: es `tk-search` + `tk-eval` detrás de una sesión de texto línea a
+línea, pensada para que cualquier árbitro externo (o `tk-arena-cli` vía
+`tkp:cmd=...`) lo dirija como a un motor UCI. La búsqueda corre en un hilo
+aparte, así que el motor sigue respondiendo `isready`/`readyok` mientras
+piensa y `stop` corta la búsqueda devolviendo la mejor jugada de la última
+iteración completa.
+
+```sh
+cargo build --release -p tk-engine
+
+printf 'tkp\nnewgame\nposition startpos\ngo depth 6\nquit\n' | ./target/release/tk-engine
+```
+
+```
+id name tk-engine 0.0.1
+id author toguz project
+option name Ruleset type combo default kazakh var kazakh var kyrgyz var kozdatu var bestemshi
+option name Hash type spin default 256 min 1 max 65536
+option name EvalFile type string default <empty>
+option name Threads type spin default 1 min 1 max 1
+tkpok
+info depth 1 nodes ... time ... nps ... score ... pv 76
+...
+bestmove 76
+```
+
+Un test de integración comprueba que `tk-engine` a profundidad fija produce
+exactamente las mismas jugadas que el agente `ab` en proceso: el protocolo
+no cambia nada de la búsqueda.
+
+### `tk-tools solve`
+
+Resolución exacta por búsqueda alfa-beta en modo `prove` (ADR 0011 D9):
+profundidad ilimitada, ventana completa, se para en cuanto una iteración
+completa no ha necesitado evaluar estáticamente ninguna hoja (todas las
+líneas terminaron en una posición terminal real, así que el valor de la
+raíz es exacto por teoría de juegos, no una estimación).
+
+```sh
+./target/release/tk-tools solve --ruleset bestemshi --hash 1024 --time-limit-secs 3600 \
+  --json experiments/results/fase2-bestemshi-solve.json
+```
+
+Bestemshi (posición inicial) no se resolvió en el presupuesto de una hora:
+profundidad 31, 13,7·10⁹ nodos, valor estimado **+1,55 piedras** (sin
+probar), variante principal en el JSON de salida. Se retoma con el análisis
+retrógrado de la Fase 3.
+
+### Ancla externa: puente AlphaZero (`python/alphazero-bridge/`)
+
+El brief pide medir el motor contra un ancla externa a igualdad de tiempo.
+Fairy-Stockfish no implementa `togyzkumalak` (investigado a fondo en el
+Paso 7 de la Fase 2; ver ADR 0013 addendum), así que el ancla real es el
+motor AlphaZero de terceros `third_party/alpha_zero_toguz_Qumalaq`
+(Eraly-ml, MIT; no se commitea, lo clona Gonza a mano) envuelto en un
+servidor TKP propio, `python/alphazero-bridge/tkp_bridge.py` (entorno
+[uv](https://docs.astral.sh/uv/); detalle completo, opciones y diferencias
+de reglas frente a `Ruleset::kazakh()` en
+[`python/alphazero-bridge/README.md`](python/alphazero-bridge/README.md)).
+Se usa en la arena como cualquier motor `tkp:`:
+
+```sh
+./target/release/tk-arena-cli match --agent ab:hash=16 \
+  --agent "tkp:cmd=uv,args=run;--project;python/alphazero-bridge;python;python/alphazero-bridge/tkp_bridge.py,Checkpoint=third_party/alpha_zero_toguz_Qumalaq/checkpoints/training_steps_4800.ckpt,Rules=kazakh,timeout=15000" \
+  --ruleset kazakh --pairs 200 --seed 1 --tc movetime=100
+```
+
+Resultado (`experiments/ELO.md` §"Criterio 5"): `ab` gana con margen
+aplastante a `movetime=100` (+1039,5 Elo) y `movetime=500` (+821,4 Elo);
+`movetime=1000` se quedó sin resultado válido tras dos intentos, por una
+degradación del puente con el número de procesos `uv run` lanzados en la
+sesión, no por nada de la partida (pendiente).
+
 ## Estructura del repositorio
 
 ```
@@ -206,12 +346,20 @@ toguz/
 ├── PROJECT_BRIEF.md     # visión y plan por fases
 ├── crates/
 │   ├── tk-core/         # reglas, tablero, movimientos, Zobrist, TK-FEN/TKN, perft, contrato de agente
-│   ├── tk-eval/         # evaluación estática mínima (material + tuzdik)
-│   ├── tk-agents/       # agentes triviales: random, greedy-capture, greedy-eval
-│   └── tk-arena/        # árbitro, aperturas, torneos, estadística, informes
+│   ├── tk-eval/         # evaluación por rasgos lineales, pesos desde fichero YAML plano
+│   ├── tk-search/       # PVS fail-soft, profundización iterativa, TT, ordenación (Fase 2, ADR 0011)
+│   ├── tk-agents/       # agentes: random, greedy-capture, greedy-eval, ab (ab-classic)
+│   ├── tk-arena/        # árbitro, aperturas, torneos, estadística, informes
+│   ├── tk-protocol/     # protocolo TKP: mensajes, servidor, ProcessAgent (Fase 2, ADR 0013)
+│   └── tk-tablebase/    # tablas de finales por análisis retrógrado (Fase 3, ADR 0014, en marcha)
 ├── bins/
-│   ├── tk-tools/        # CLI: perft, tkfen, tkn check
-│   └── tk-arena-cli/    # CLI: match, round-robin, gauntlet
+│   ├── tk-tools/        # CLI: perft, tkfen, tkn check, solve, dataset, tablebase-stats
+│   ├── tk-arena-cli/    # CLI: match, round-robin, gauntlet
+│   ├── tk-engine/       # motor tk-search + tk-eval detrás del protocolo TKP
+│   └── tk-tbgen/        # generación offline de tablas de finales por capas (Fase 3)
+├── python/
+│   ├── alphazero-bridge/ # puente TKP hacia el motor AlphaZero de terceros (ancla externa, criterio 5)
+│   └── tuning/          # ajuste automático de pesos de tk-eval (Texel, SPSA; Paso 9b)
 ├── tests/               # paquete `tk-tests` (tests de integración)
 ├── benches/             # paquete `tk-benches` (criterion)
 ├── experiments/         # ELO.md (escalera) y results/ (JSON/TKN de la arena)
@@ -219,7 +367,8 @@ toguz/
     ├── adr/             # decisiones de diseño (una por fichero)
     ├── plans/           # plan de cada fase
     ├── rules-kazakh.md, rules-kyrgyz.md, rules-open-questions.md
-    └── notation.md
+    ├── notation.md, tkp-protocol.md, evaluation-features.md
+    └── tablebase-format.md
 ```
 
 `tests/` y `benches/` no son las carpetas sueltas que Cargo trata de forma
@@ -228,7 +377,11 @@ implícita: son paquetes del workspace por derecho propio (`tk-tests` y
 Cargo no compila código en `tests/*.rs`/`benches/*.rs` de la raíz sin que
 pertenezcan a un paquete. Ver ADR 0001 para el porqué.
 
-Existen `tk-core`, `tk-tools` (Fase 0), `tk-eval`, `tk-agents`, `tk-arena` y
-`tk-arena-cli` (Fase 1); el resto de crates del dibujo del brief
-(`tk-search`, `tk-tb`, `tk-protocol`, `tk-engine`, `tk-py`, …) se crean en la
-fase que los necesite — no se dejan crates vacíos "para después".
+Existen todos los crates y binarios de las Fases 0–2 (`tk-core`, `tk-eval`,
+`tk-search`, `tk-agents`, `tk-arena`, `tk-protocol`, `tk-tools`,
+`tk-arena-cli`, `tk-engine`) y los de la Fase 3, ya empezada pero no cerrada
+(`tk-tablebase`, `tk-tbgen`); `tk-tb`/`tk-py` del dibujo original del brief
+se llamó `tk-tablebase` al escribirse (sin crate `tk-py` todavía: las
+ligaduras Python quedan fuera de la Fase 2, ver `docs/plans/fase-2.md`
+§Alcance). El resto de crates que falten se crean en la fase que los
+necesite — no se dejan crates vacíos "para después".

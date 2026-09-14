@@ -127,3 +127,136 @@ Sustituye el "salvo que sobre tiempo" de D5: el ajuste de uno en uno por SPRT es
 - **`ply` fuera de la clave Zobrist** (D3): imprecisión cerca de `max_plies`; aceptada y documentada.
 - **Tiempo en Windows**: comprobación de reloj cada 1.024 nodos y margen del gestor de tiempo; los experimentos reproducibles van por nodos (brief §7.2).
 - **Procesos externos en la arena**: un motor colgado bloquea un hilo. Mitigación: lectura con tiempo de espera, `kill` en `Drop`, `Forfeit::Crash`/`Timeout`.
+
+## Cierre (2026-09-14)
+
+Los cinco criterios de aceptación del brief §5 Fase 2 (mapa más arriba) están
+medidos. Cuatro se cumplen sin reservas; el quinto (ancla externa) se cumple
+con una desviación aprobada por Gonza (Fairy-Stockfish no implementa
+`togyzkumalak`, sustituido por el motor AlphaZero de terceros) y queda un
+control de tiempo (`movetime=1000`) sin resultado válido por un problema de
+infraestructura ajeno a la partida. El primero (resolver Bestemshi) se
+cumple parcialmente por diseño: el propio brief prevé que, si la búsqueda
+directa no basta, se complete con el análisis retrógrado — trabajo ya en
+marcha en la Fase 3, sin resultado todavía (ver `docs/plans/fase-3.md`).
+
+Todas las cifras de esta tabla están tomadas de `experiments/ELO.md` y
+`benches/RESULTS.md` en el momento de escribir este cierre; para
+reproducirlas, usar los comandos de esos mismos ficheros.
+
+| # | Criterio del brief | Estado | Evidencia |
+| --- | --- | --- | --- |
+| 1 | Resuelve Bestemshi | Parcial: sin resolver por búsqueda directa dentro de 1 h (profundidad 31, 13,7·10⁹ nodos, valor estimado **+1,55** piedras, sin prueba exacta). El brief prevé este desenlace y remite a la Fase 3 | `experiments/results/fase2-bestemshi-solve.json` (commit `26fb08d`); verificación exacta pendiente de la Fase 3 |
+| 2 | > 400 Elo sobre `greedy-eval` | Cumplido | `ab:hash=16,depth=4` vs `greedy-eval`: **+602,4** Elo [+563,1, +652,2], 1000 pares (`experiments/ELO.md` §"Criterio 2", commit `9573a80`) |
+| 3 | Cada profundidad adicional aporta Elo medible | Cumplido | Escalera `depth=2..8`, 500 pares por escalón: los siete escalones con Elo positivo e IC 95 % que excluye cero (`experiments/ELO.md` §"Criterio 3", commit `9573a80`) |
+| 4 | > 2 M nodos/s por núcleo en el juego completo | Cumplido, 4–5× de margen | 7,8 – 12,2 M nodos/s según posición/profundidad, monohilo (`benches/RESULTS.md` §"Búsqueda (Fase 2)", commit `70e8065`) |
+| 5 | Gana a un ancla externa a igualdad de tiempo | Cumplido con desviación aprobada; parcial en un control | `ab` vs puente AlphaZero (`Rules=kazakh`): **+1039,5** Elo (`movetime=100`, 200 pares), **+821,4** Elo (`movetime=500`, 200 pares); `movetime=1000` sin resultado válido tras 2 intentos (fallo de infraestructura del puente, no de la partida). `experiments/ELO.md` §"Criterio 5" |
+| — | Protocolo TKP documentado y motor que lo habla (brief §4.3) | Cumplido | `docs/tkp-protocol.md`, `crates/tk-protocol`, `bins/tk-engine`; test de equivalencia `tk-engine` ≡ `ab` en proceso a profundidad fija (commits `13eaf19`, `0278dbc`) |
+
+### Commits por paso
+
+| Paso | Commits principales | Resumen |
+| --- | --- | --- |
+| 0 — Plan y ADR | `57d1713` | Plan de la fase y ADR 0011 (búsqueda), 0012 (evaluación por rasgos, cierre de Q3), 0013 (protocolo TKP) |
+| 1 — Evaluación por rasgos | `9cf46b5` | `tk-eval` reescrito por rasgos (ADR 0012), pesos YAML plano, `docs/evaluation-features.md` |
+| 2 — Búsqueda | `961212c` | `tk-search`: PVS fail-soft, profundización iterativa, aspiración, TT por cubos, ordenación, MTD(f), extensión de dominio (ADR 0011) |
+| 3 — Agente `ab` y escalera | `bc2c214`, `9573a80` | Agente `ab`/`ab-classic` sobre `tk-search`; criterios 2 y 3 medidos |
+| 4 — Rendimiento | `70e8065` | Bench de nodos/s (criterio 4), atribución de tiempo por componente |
+| 5 — Extensión de dominio y MTD(f) | `cbb1006`, `f7b5257`, `621484a`, `a3e662f`, `384276f`, `cea1a05` | SPRT de extensión/MTD(f)/killers/historial/ordenación estática a nodos y a tiempo fijos; killers y ordenación estática eliminados del código, no solo desactivados |
+| 6 — Protocolo TKP y motor | `13eaf19`, `53547b3`, `0278dbc`, `fc81963` | `tk-protocol`, `bins/tk-engine`, reloj con incremento en la arena, agentes externos `tkp:cmd=...`, correcciones de revisión |
+| 7 — Ancla externa | `bbaa698`, `c1cab69`, `93169f8`, `33a41d6` | Investigación y decisión de sustituir Fairy-Stockfish (no existe binario que implemente `togyzkumalak`); puente TKP hacia AlphaZero de terceros; corrección de un crash del puente y de dos bugs de robustez de `tk-protocol`/`tk-arena` hallados al medir el criterio 5; resultado en `experiments/ELO.md` §"Criterio 5" |
+| 8 — Resolver Bestemshi | `4847cc2`, `69c75e1`, `26fb08d` | `tk-tools solve` (modo `prove`), contador de evaluaciones de hoja, resultado sin resolver anotado |
+| 9 — Ajuste de evaluación (SPRT) | `7f26d9c`, `ea450f7`, `66f81f7`, `da35b64`, `eb4d09a` | Tuzdik por hoyo (jerarquía / "hoyo 3" / uniforme), movilidad, paridad; corrección del SPRT con muestras minúsculas (`--sprt-min-pairs`) |
+| 9b — Ajuste automático (Texel) | `0368cd1`, `e063f99`, `b05540f`, `7af3ed4`, `8aa10a4` | Rasgos exportables, `tk-tools dataset`, `python/tuning/texel.py`, pesos ajustados y validados por SPRT como nuevos valores por defecto |
+| 10 — Documentación y cierre | (este commit) | `README.md`, `CLAUDE.md`, `docs/adr/README.md`, este `§Cierre`/`§Desviaciones` |
+
+## Desviaciones
+
+Desviaciones conocidas respecto al plan original de esta fase, con su
+fuente. Ninguna se resuelve aquí — quedan documentadas para quien retome el
+trabajo relacionado.
+
+- **Extensión de dominio: solo la mitad de lo decidido.** El plan (Paso 5) y
+  el ADR 0011 §Decisión describen una extensión de dominio simétrica: +1
+  semijugada tanto cuando la propia jugada captura/crea tuzdik ≥ `k` como
+  cuando **el rival** dispone de una captura ≥ `k`. Solo se implementó y
+  midió la primera mitad (`extend_capture`, por la propia jugada); la
+  extensión por la captura disponible del rival **no tiene código ni
+  opción** en `crates/tk-search/src/search.rs`. Con la mitad implementada ya
+  se midió una pérdida de Elo por SPRT (queda desactivada por defecto), así
+  que no hay urgencia práctica en completarla, pero la desviación es real
+  frente al diseño del ADR 0011 original. Fuente: ADR 0011, addendum
+  2026-09-14.
+- **El historial de búsqueda tiene una dimensión menos de la que describía
+  el ADR 0011 original.** El §Decisión original especifica un historial
+  `[color][hoyo][declina]` (3 dimensiones: color, hoyo de origen, y si la
+  jugada declinó un tuzdik posible). El código (`crates/tk-search/src/search.rs`,
+  campo `history: [[i32; 32]; 2]`) solo indexa por `[color][índice de 5
+  bits]`, donde ese índice mezcla hoyo y el bit de "declina" tomados
+  directamente de la codificación de `Move` (`m.raw() & 0x1F`) en una sola
+  dimensión de 32 casillas, no en dos separadas. El propio addendum del ADR
+  0011 ("Estado vigente de la ordenación") ya describe el historial como
+  `[color][hoyo]`, sin mencionar la reducción de dimensión de forma
+  explícita ni marcarla como una desviación frente al §Decisión original;
+  este cierre la deja anotada como tal. No se ha medido si una tercera
+  dimensión separada (en vez de compartir casillas entre hoyo y declina)
+  cambiaría el Elo; no se investiga aquí.
+- **Discrepancias de reglas entre el entorno del puente AlphaZero y
+  `Ruleset::kazakh()` (modo `Rules=native`).** El puente TKP
+  (`python/alphazero-bridge/`) puede ejecutar las simulaciones del propio
+  MCTS del autor con dos dinámicas: `Rules=kazakh` (nuestras reglas,
+  `kazakh_rules.py`, la única medida en el criterio 5) o `Rules=native` (el
+  entorno original del autor, no medido). En `native`, las piedras
+  sembradas en un tuzdik se quedan en el hoyo en vez de ir al kazan de su
+  dueño, y si el siguiente jugador no tiene jugadas cada bando se lleva su
+  propia fila, en vez de aplicar nuestro atsyrau (ADR 0005). Fuente:
+  `python/alphazero-bridge/README.md` §"Correspondencia de estado con su
+  entorno". El modo `native` de los tres controles del criterio 5 sigue sin
+  medirse, explícitamente pendiente por presupuesto de tiempo
+  (`experiments/ELO.md` §"Criterio 5", nota final).
+- **El adaptador de Fairy-Stockfish del plan original nunca se construyó.**
+  D8 (ADR 0013 §Decisión) y el Paso 7 del plan preveían un cliente UCI
+  (`tk-protocol::fairy`) tras investigar la notación/FEN del fork de
+  Mind-Sports-Games. La investigación (`rules-researcher`, Paso 7)
+  encontró que ese fork no existe: Fairy-Stockfish (repositorio oficial) no
+  implementa ninguna variante de mancala, y Mind-Sports-Games no tiene un
+  fork de Fairy-Stockfish con togyzkumalak. No hay ningún binario al que
+  adaptarse, así que `tk-protocol::fairy` **no existe** en el código; el
+  criterio 5 se cumple contra el ancla sustituta (AlphaZero) en su lugar,
+  decisión de Gonza documentada en el ADR 0013, addendum 2026-09-13.
+- **SPSA (segunda mitad del Paso 9b) no se ha ejecutado.** El plan del Paso
+  9b prevé Texel primero y después SPSA (`python/tuning/spsa.py`) sobre los
+  pesos de Texel, optimizando Elo directamente vía `tk-arena-cli match`.
+  Solo se hizo y validó la parte de Texel (adoptada como
+  `Weights::default()`); SPSA existe como herramienta (`python/tuning/`)
+  pero no se ha lanzado contra los pesos actuales. Fuente: ADR 0012,
+  addendum 2026-09-14, "Trabajo en curso, sin resultado todavía".
+- **El reloj `wtime`/`btime` de un motor externo no lo ejercita la arena.**
+  ADR 0013, primer addendum (2026-09-13): `tk-arena` siempre calcula el
+  presupuesto de cada jugada con su propio gestor trivial
+  (`TimeControl::Clock`) y se lo entrega a todos los agentes —internos y
+  externos— como `Budget::time` (`go movetime`, no `go wtime/btime`). El
+  gestor de tiempo basado en `wtime`/`btime` que sí implementa y prueba
+  `tk-engine` nunca lo llama la arena tal como quedó construida; el ADR lo
+  acepta explícitamente como desviación equivalente (mismo gestor trivial a
+  ambos lados, con test cruzado) en vez de resolverlo.
+- **Bug de estadística encontrado y corregido durante el Paso 9, no
+  previsto en el plan.** La regularización de varianza del pentanomial
+  (ADR 0010) dejaba el LLR del SPRT explotar con muestras de solo 2 pares
+  muy unilaterales, decidiendo H0 con evidencia insuficiente (visto en la
+  hipótesis "hoyo 3" del Paso 9). Se corrigió añadiendo `--sprt-min-pairs`
+  (200 por defecto) como suelo antes de dejar decidir al SPRT (commit
+  `ea450f7`, ADR 0010 addendum 2026-09-13). No cambia ningún resultado ya
+  cerrado del Paso 5 (todos decidieron muy por encima de 200 pares), pero sí
+  invalidó y obligó a repetir sin SPRT la fila "hoyo 3" del Paso 9
+  (`experiments/ELO.md`, nota 2026-09-13).
+- **Killers y ordenación estática por ganancia: eliminados del código, no
+  solo desactivados.** Es lo que pedía el propio plan ("los que no aporten
+  se eliminan, no se dejan por si acaso"), pero cambia el §Decisión y
+  §Opciones originales del ADR 0011, que los listaban como componentes de
+  ordenación con opción de activación: desde los commits `a3e662f` y
+  `384276f` no existen ni el campo ni las opciones `killers`/`static_order`/
+  `static_min_depth` en `AgentSpec`. Documentado como fuente de verdad en el
+  addendum del ADR 0011 ("Estado vigente de la ordenación"), no es una
+  desviación silenciosa, pero se repite aquí porque cambia una superficie
+  pública (`AgentSpec`) que el plan original daba por estable.
