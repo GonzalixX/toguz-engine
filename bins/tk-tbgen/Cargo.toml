@@ -1,0 +1,11 @@
+[package]
+name = "tk-tbgen"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+tk-core = { path = "../../crates/tk-core" }
+tk-tablebase = { path = "../../crates/tk-tablebase" }
+clap = { workspace = true }

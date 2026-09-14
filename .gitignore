@@ -10,3 +10,5 @@ experiments/results/*.tkn
 third_party/
 # Corpus de partidas para el ajuste de pesos (Paso 9b), regenerable con tk-arena-cli
 experiments/corpus/
+# Tablas de finales generadas por bins/tk-tbgen (ADR 0014 D5), pesan GB
+experiments/tablebases/

@@ -714,6 +714,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tk-tbgen"
+version = "0.0.1"
+dependencies = [
+ "clap",
+ "tk-core",
+ "tk-tablebase",
+]
+
+[[package]]
 name = "tk-tests"
 version = "0.0.1"
 dependencies = [
@@ -732,6 +741,7 @@ dependencies = [
  "tk-core",
  "tk-eval",
  "tk-search",
+ "tk-tablebase",
 ]
 
 [[package]]
