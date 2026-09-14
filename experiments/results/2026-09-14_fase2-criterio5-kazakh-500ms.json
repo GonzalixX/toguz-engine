@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "ab:hash=16",
+      "tkp:cmd=uv,args=run;--project;python/alphazero-bridge;python;python/alphazero-bridge/tkp_bridge.py,Checkpoint=third_party/alpha_zero_toguz_Qumalaq/checkpoints/training_steps_4800.ckpt,Rules=kazakh,timeout=15000"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=500",
+    "pairs": 200,
+    "opening_plies": 4,
+    "seed": 1,
+    "threads": 4,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "ab:hash=16",
+      "b": "tkp:cmd=uv,args=run;--project;python/alphazero-bridge;python;python/alphazero-bridge/tkp_bridge.py,Checkpoint=third_party/alpha_zero_toguz_Qumalaq/checkpoints/training_steps_4800.ckpt,Rules=kazakh,timeout=15000",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        0,
+        0,
+        3,
+        1,
+        196
+      ],
+      "wins": 396,
+      "draws": 1,
+      "losses": 3,
+      "score": 0.9912377190570236,
+      "elo": 821.4242583670818,
+      "elo_ci95": [
+        699.4938211616466,
+        2249.4175158245125
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 3,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 37395626514,
+      "elapsed_s": 4433.3279111,
+      "games_per_s": 0.09022567426120116
+    }
+  ],
+  "games_file": "2026-09-14_fase2-criterio5-kazakh-500ms.tkn",
+  "elapsed_s": 4433.3279197,
+  "games_per_s": 0.09022567408617671
+}

@@ -439,6 +439,112 @@ cargo build --release -p tk-arena-cli
   --out fase2-sprt-t-texel-paso9b
 ```
 
+## Criterio 5 — AlphaZero (ancla externa), 2026-09-14
+
+Fairy-Stockfish no implementa togyzkumalak (decisión del Paso 7,
+`docs/plans/fase-2.md`); el ancla externa sustituta es el motor AlphaZero de
+terceros `third_party/alpha_zero_toguz_Qumalaq` (checkpoint
+`training_steps_4800.ckpt`) vía el puente TKP
+`python/alphazero-bridge/tkp_bridge.py`. `ab:hash=16` (búsqueda clásica,
+sin ajuste de pesos más allá del Paso 9b) contra el puente, a igualdad de
+`movetime`, reglamento kazakh, aperturas aleatorias de 4 semijugadas, semilla
+1, `--threads 4`, commit del binario `7af3ed4`. Especificación del agente TKP
+(común a los tres controles, solo cambia `movetime`):
+
+```
+tkp:cmd=uv,args=run;--project;python/alphazero-bridge;python;python/alphazero-bridge/tkp_bridge.py,Checkpoint=third_party/alpha_zero_toguz_Qumalaq/checkpoints/training_steps_4800.ckpt,Rules=kazakh,timeout=15000
+```
+
+Modo `Rules=kazakh` únicamente (comparación más justa: el árbitro de la
+arena aplica siempre `Ruleset::kazakh()`). El modo `native` queda pendiente
+por presupuesto de tiempo (ver nota al final de la sección).
+
+| Control | Pares jugados | +/=/− (para `ab`) | Score | Elo | IC 95 % | Forfeits | Fichero |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| movetime=100 | 200 | +399 =0 −1 | 0,9975 | +1039,5 | [+850,6, +inf] | 0 | `experiments/results/2026-09-14_fase2-criterio5-kazakh-100ms.json` |
+| movetime=500 | 200 | +396 =1 −3 | 0,9912 | +821,4 | [+699,5, +2249,4] | 3 timeout (lado `ab`) | `experiments/results/2026-09-14_fase2-criterio5-kazakh-500ms.json` |
+| movetime=1000 | **sin resultado válido** (2 intentos fallidos, ver anomalía) | — | — | — | — | — | no generado |
+
+Veredicto (100 ms y 500 ms, sin SPRT — match a pares fijos): **`ab` gana con
+margen aplastante** en ambos controles, IC 95 % muy por encima de 0 en los
+dos. Con `movetime=500` hubo 3 partidas adjudicadas por `timeout` del lado
+de `ab` (no de la evaluación, del reloj): con 4 partidas TKP concurrentes en
+la misma máquina la contención de CPU hizo que la búsqueda de `ab` superase
+el margen de gracia (`movetime + 50 ms`) en 3 de 400 jugadas; no es
+`IllegalMove` ni `Crash`, no invalida el experimento (el resultado agregado
+sigue siendo un dominio claro de `ab`), pero se deja anotado como anomalía.
+En ningún control con resultado válido hubo `IllegalMove` ni `Crash` del
+motor. Criterio 5 (cumple si `ab` gana a igualdad de tiempo): **superado**
+en `movetime=100` y `movetime=500`; `movetime=1000` **sin dato** por fallo
+de infraestructura del puente tras dos intentos (ver anomalías abajo), no
+por ninguna decisión de la partida.
+
+**Anomalía — 1er intento de `movetime=1000` (`--threads 4`) inválido.** El
+proceso colapsó en el pair 71/200 (`agent panicked: tkp engine
+alphazero-toguz-qumalaq: timed out waiting for the engine`, dos veces, en
+los pairs 48–49; el puente cayó del todo poco después con
+`OSError: [Errno 22] Invalid argument` al escribir en `stdout` tras el
+`timeout=15000` del saludo) y `tk-arena-cli` abortó todo el `match` sin
+escribir `.json`/`.tkn` (`failed to build external agent: timed out waiting
+for the engine`). Con `movetime=1000` cuatro partidas concurrentes del
+puente (PyTorch por proceso) saturaron la máquina lo bastante para que el
+arranque de un quinto proceso (siguiente par) superase los 15 s de saludo.
+Log conservado en
+`experiments/results/logs/criterio5-kazakh-1000ms.attempt1-FAILED.log`. Se
+relanzó con `--threads 2` (autorizado explícitamente por la tarea: "si ves
+timeouts, reduce `--threads`").
+
+**Anomalía — 2º intento de `movetime=1000` (`--threads 2`) también
+inválido.** Mismo fallo, algo más tarde: `agent panicked: tkp engine
+alphazero-toguz-qumalaq: timed out waiting for the engine` en el pair 77/200
+y `tk-arena-cli` abortó el `match` entero sin escribir `.json`/`.tkn`. Log en
+`experiments/results/logs/criterio5-kazakh-1000ms.attempt2-threads2-FAILED.log`.
+Que el fallo aparezca a un número de partidas similar (≈140–155 procesos
+`uv run` lanzados en total, contando ambos colores) con `--threads 4` y con
+`--threads 2` apunta a una degradación acumulada con el número de procesos
+del puente arrancados en la sesión (posible fuga de recursos del proceso
+`uv`/Python en Windows — descriptores, caché, o similar) más que a
+contención de CPU por paralelismo de la arena: bajar los hilos no lo evitó,
+solo retrasó dos pares el punto de fallo. No se ha intentado un tercer
+relanzamiento (con `--threads 1` sería aún más lento y no hay indicio de que
+evite el problema); **`movetime=1000` en modo `kazakh` queda sin resultado
+válido**, pendiente de que el coordinador decida cómo seguir (p. ej. subir
+`timeout=15000` a un valor mayor, investigar la fuga con `bug-hunter`, o
+trocear el match en tandas de menos pares con reinicio del proceso).
+
+Comandos de reproducción:
+
+```sh
+./target/release/tk-arena-cli match \
+  --agent "ab:hash=16" \
+  --agent "tkp:cmd=uv,args=run;--project;python/alphazero-bridge;python;python/alphazero-bridge/tkp_bridge.py,Checkpoint=third_party/alpha_zero_toguz_Qumalaq/checkpoints/training_steps_4800.ckpt,Rules=kazakh,timeout=15000" \
+  --ruleset kazakh --pairs 200 --seed 1 --tc "movetime=100" --threads 4 \
+  --out 2026-09-14_fase2-criterio5-kazakh-100ms
+
+./target/release/tk-arena-cli match \
+  --agent "ab:hash=16" \
+  --agent "tkp:cmd=uv,args=run;--project;python/alphazero-bridge;python;python/alphazero-bridge/tkp_bridge.py,Checkpoint=third_party/alpha_zero_toguz_Qumalaq/checkpoints/training_steps_4800.ckpt,Rules=kazakh,timeout=15000" \
+  --ruleset kazakh --pairs 200 --seed 1 --tc "movetime=500" --threads 4 \
+  --out 2026-09-14_fase2-criterio5-kazakh-500ms
+
+./target/release/tk-arena-cli match \
+  --agent "ab:hash=16" \
+  --agent "tkp:cmd=uv,args=run;--project;python/alphazero-bridge;python;python/alphazero-bridge/tkp_bridge.py,Checkpoint=third_party/alpha_zero_toguz_Qumalaq/checkpoints/training_steps_4800.ckpt,Rules=kazakh,timeout=15000" \
+  --ruleset kazakh --pairs 200 --seed 1 --tc "movetime=1000" --threads 4 \
+  --out 2026-09-14_fase2-criterio5-kazakh-1000ms
+```
+
+Pendiente (trabajo explícito para el coordinador, no omitido en silencio):
+
+- **`kazakh`, `movetime=1000`**: sin resultado válido tras 2 intentos (ver
+  anomalías arriba); antes de un 3er intento conviene decidir si se sube
+  `timeout=15000`, se investiga la fuga de recursos, o se trocea el match.
+- **Modo `Rules=native`** en los tres controles: no se ha llegado por
+  tiempo. A este ritmo — 100 ms ≈ 17 min, 500 ms ≈ 74 min, 1000 ms sin dato
+  fiable todavía — el conjunto de los tres controles en `native` se estima
+  en al menos 1,5-2 h adicionales, más si reaparece el fallo de
+  infraestructura visto en `kazakh`/1000 ms.
+
 ## Resultados negativos / notas
 
 - **`greedy-eval` (pesos por defecto) es ligeramente peor que
