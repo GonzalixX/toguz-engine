@@ -4,15 +4,22 @@ Actualiza este archivo y la documentación del repositorio según avance el proy
 
 Motor de IA para Toguz Korgool / Togyzkumalak (mancala, 2x9 + 2 kazanes, 162 piedras). Visión, decisiones cerradas y plan por fases: `PROJECT_BRIEF.md`. Decisiones de diseño: `docs/adr/`. Arquitectura por crate: `docs/architecture.md`. Dudas de reglas: `docs/rules-open-questions.md`. Planes de fase: `docs/plans/fase-N.md`.
 
-Fases 0 y 1 completadas (núcleo de reglas verificado por perft; arena y agentes de base medidos en `experiments/ELO.md`). **Fase actual: Fase 2**, motor clásico de búsqueda (`tk-search`, `tk-eval` real, protocolo TKP), plan en `docs/plans/fase-2.md`.
+Fases 0, 1 y 2 completadas. Fase 2 (motor clásico de búsqueda: `tk-search`, `tk-eval` por rasgos, protocolo TKP, `tk-engine`) cerrada con los cinco criterios del brief §5 medidos — el criterio 5 (ancla externa) con una desviación aprobada: Fairy-Stockfish no implementa `togyzkumalak`, se sustituyó por el motor AlphaZero de terceros vía el puente TKP `python/alphazero-bridge/` (`ab` gana con margen aplastante a `movetime=100/500`; `movetime=1000` sin resultado válido, pendiente) — detalle en `docs/plans/fase-2.md` §Cierre y §Desviaciones, cifras en `experiments/ELO.md`.
+
+**Fase actual: Fase 3**, tablas de finales por análisis retrógrado (`crates/tk-tablebase`, `bins/tk-tbgen`, ADR 0014), plan en `docs/plans/fase-3.md`. El motor de punto fijo por componentes fuertemente conexas (`tk-tablebase::fixpoint`) está verificado de forma independiente y se da por correcto. Pendiente y bloqueante: la conexión con el juego real (`solve_layer`) tiene un defecto de diseño — el reparto de kazanes sintético de una capa interactúa con el umbral de victoria y las tablas generadas hasta ahora no coinciden con el juego real desde `s = 3` piedras en juego en adelante (ver ADR 0014, addendum "quinta ronda"). No hay ninguna capa de Bestemshi válida generada todavía; no usar `experiments/tablebases/` como datos de partida.
 
 Al empezar una sesión, lee `docs/adr/README.md`, `docs/architecture.md` y el plan de la fase en curso antes de tocar código.
 
 # Crates
 
 - `crates/tk-core`: reglas, posición, movimientos, Zobrist, perft, notación, contrato `Agent`. `#![forbid(unsafe_code)]`, sin dependencias pesadas, cero IA.
-- `crates/tk-eval`: evaluación estática. `crates/tk-agents`: agentes y fábrica por nombre. `crates/tk-arena`: árbitro, torneos, estadística, informes.
-- `bins/tk-tools` (perft, tkfen, tkn check) y `bins/tk-arena-cli` (match, round-robin, gauntlet, `--sprt`).
+- `crates/tk-eval`: evaluación por rasgos lineales, pesos `i16` desde YAML plano (`experiments/configs/eval-*.yaml`), `features()`/`FEATURE_NAMES` exportables para el ajuste automático.
+- `crates/tk-search`: PVS fail-soft, profundización iterativa, TT en cubos de 4, ordenación (TT move + historial), extensión de dominio (opción, desactivada por defecto), MTD(f) como alternativa (ADR 0011).
+- `crates/tk-agents`: agentes y fábrica por nombre (`random`, `greedy-capture`, `greedy-eval`, `ab`/`ab-classic`).
+- `crates/tk-arena`: árbitro, torneos, estadística, informes. `crates/tk-protocol`: protocolo TKP (mensajes, servidor, `ProcessAgent`; ADR 0013).
+- `crates/tk-tablebase` (Fase 3, en marcha): índice canónico, formato de fichero por capas, motor de punto fijo (`fixpoint.rs`, verificado); `solve_layer` (conexión con el juego) tiene un defecto de diseño pendiente, ver arriba y ADR 0014.
+- `bins/tk-tools` (perft, tkfen, tkn check, `solve`, `dataset`, `tablebase-stats`), `bins/tk-arena-cli` (match, round-robin, gauntlet, `--sprt`), `bins/tk-engine` (motor TKP), `bins/tk-tbgen` (generación offline de tablas de finales).
+- `python/alphazero-bridge/` (puente TKP hacia el motor AlphaZero de terceros, ancla externa del criterio 5) y `python/tuning/` (Texel/SPSA para `tk-eval`); ambos con `uv`.
 - `tests/` (`tk-tests`, integración) y `benches/` (`tk-benches`, criterion; resultados en `benches/RESULTS.md`).
 
 # Comandos
@@ -25,10 +32,13 @@ cargo test --workspace -- --ignored                        # lentos: perft 9-11,
 cargo test -p tk-core nombre_del_test                      # un test unitario
 cargo test -p tk-tests --release --test perft -- --ignored nombre   # un ignorado concreto
 cargo bench --workspace                                    # --no-run para solo compilar
-cargo build --release -p tk-tools -p tk-arena-cli
+cargo build --release -p tk-tools -p tk-arena-cli -p tk-engine -p tk-tbgen
 ./target/release/tk-tools perft --depth 11 --stats --ruleset kazakh
 ./target/release/tk-tools tkn check --quiet fichero.tkn
+./target/release/tk-tools solve --ruleset bestemshi --hash 1024 --time-limit-secs 3600 --json out.json
+./target/release/tk-tools tablebase-stats --ruleset bestemshi
 ./target/release/tk-arena-cli match --agent A --agent B --pairs 2000 --seed 1 --out nombre [--sprt] [--tc movetime=…|nodes=…|depth=…] [--threads N]
+printf 'tkp\nnewgame\nposition startpos\ngo depth 6\nquit\n' | ./target/release/tk-engine
 ```
 
 CI ejecuta fmt, clippy `-D warnings`, test y bench `--no-run`. Todo commit debe pasar los cuatro.
