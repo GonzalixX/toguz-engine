@@ -52,11 +52,11 @@ grande como esta (+647), pero **no es representativo del comportamiento del
 SPRT para las diferencias pequeñas que importarán en la Fase 2**: con un
 pentanomial totalmente unilateral (todo el peso en "gana greedy-capture"),
 la regularización de 10⁻³ del ADR 0010 deja una varianza minúscula y el LLR
-cruza la cota casi de inmediato. Pendiente para cuando se use el SPRT en
-serio: valorar un mínimo de pares antes de dejar que decida, para no cerrar
-un emparejamiento con una muestra que sería demasiado pequeña si la
-diferencia real fuera de unos pocos Elo. No se ha tocado la fórmula del ADR
-0010 ni el código: es una nota de uso, no un defecto.
+cruza la cota casi de inmediato. **Resuelto** en el commit `ea450f7`: el
+SPRT ya no decide antes de `--sprt-min-pairs` (200 por defecto), justo para
+evitar cerrar un emparejamiento con una muestra demasiado pequeña si la
+diferencia real fuera de unos pocos Elo (ADR 0010, addendum; ver también
+Criterio 5, Paso 9b SPSA).
 
 ## Fase 2 — `ab` (búsqueda clásica), 2026-09-13
 
@@ -498,11 +498,13 @@ criterio SPRT (`elo0=0, elo1=5, α=β=0,05`) y tope de 20000 pares.
 | ¿el candidato SPSA mejora ≥5 Elo sobre la base Texel? | `ab:hash=16` vs `ab:hash=16,eval=experiments/configs/eval-spsa-paso9b.yaml` | nodes=20000 | 200 | −0,0 | [−0,17, +0,17] | −1656,66 | H0 | `experiments/results/fase2-sprt-spsa-paso9b.json` |
 
 Decidido en el mínimo de 200 pares que impone `--sprt-min-pairs` (LLR ya
-extremo). Pentanomial `[0, 0, 200, 0, 0]`: las 400 partidas terminaron todas
-en tablas — coherente con dos evaluadores bit a bit idénticos jugando a
-nodos fijos (búsqueda determinista, ADR de reproducibilidad del §invariantes).
-Sin faltas (`illegal-move`/`timeout`/`crash`) en ninguno de los dos agentes
-(`forfeits` a 0 en el JSON). Tiempo total del match ≈3 s.
+extremo). Pentanomial `[0, 0, 200, 0, 0]`: los 200 pares terminaron todos
+1-1 o ½-½ (score exactamente 0,5 par a par; `wins:190, draws:20, losses:190`
+sobre las 400 partidas individuales) — coherente con dos evaluadores bit a
+bit idénticos jugando a nodos fijos (búsqueda determinista, ADR de
+reproducibilidad del §invariantes). Sin faltas (`illegal-move`/`timeout`/
+`crash`) en ninguno de los dos agentes (`forfeits` a 0 en el JSON). Tiempo
+total del match ≈3 s.
 
 SPRT decide H0: SPSA no mejora sobre Texel porque, con el presupuesto
 lanzado (40 iteraciones × 150 pares, `a=2, c=10` por defecto), no llegó a
@@ -553,8 +555,11 @@ terceros `third_party/alpha_zero_toguz_Qumalaq` (checkpoint
 `python/alphazero-bridge/tkp_bridge.py`. `ab:hash=16` (búsqueda clásica,
 sin ajuste de pesos más allá del Paso 9b) contra el puente, a igualdad de
 `movetime`, reglamento kazakh, aperturas aleatorias de 4 semijugadas, semilla
-1, `--threads 4`, commit del binario `7af3ed4`. Especificación del agente TKP
-(común a los tres controles, solo cambia `movetime`):
+1, `--threads 4`, commit del binario `7af3ed4` (los controles de 100 ms y
+500 ms); el 3er intento de `movetime=1000` corrió con el binario `33a41d6`
+(dentro del árbol de `9a6f943`), ver nota de comandos de reproducción más
+abajo. Especificación del agente TKP (común a los tres controles, solo
+cambia `movetime`):
 
 ```
 tkp:cmd=uv,args=run;--project;python/alphazero-bridge;python;python/alphazero-bridge/tkp_bridge.py,Checkpoint=third_party/alpha_zero_toguz_Qumalaq/checkpoints/training_steps_4800.ckpt,Rules=kazakh,timeout=15000
@@ -566,9 +571,14 @@ por presupuesto de tiempo (ver nota al final de la sección).
 
 | Control | Pares jugados | +/=/− (para `ab`) | Score | Elo | IC 95 % | Forfeits | Fichero |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| movetime=100 | 200 | +399 =0 −1 | 0,9975 | +1039,5 | [+850,6, +inf] | 0 | `experiments/results/2026-09-14_fase2-criterio5-kazakh-100ms.json` |
+| movetime=100 | 200 | +399 =0 −1 | 0,9975 | +1039,5¹ | [+850,6, +inf] | 0 | `experiments/results/2026-09-14_fase2-criterio5-kazakh-100ms.json` |
 | movetime=500 | 200 | +396 =1 −3 | 0,9912 | +821,4 | [+699,5, +2249,4] | 3 timeout (lado `ab`) | `experiments/results/2026-09-14_fase2-criterio5-kazakh-500ms.json` |
-| movetime=1000 | **112/200 (parcial, detenido a propósito)** | no disponible (sin `.json`, ver score/Elo) | 0,987 | +746,6 | [+613,8, +inf] | 1 crash (lado `tkp`, no invalida) | no generado (match no completado; log en `experiments/results/logs/criterio5-kazakh-1000ms.attempt3-threads2.log`) |
+| movetime=1000 | **112/200 (parcial, detenido a propósito)** | no disponible (sin `.json`, ver score/Elo) | 0,987 | +746,6¹ | [+613,8, +inf] | 1 crash (lado `tkp`, no invalida) | no generado (match no completado; log en `experiments/results/logs/criterio5-kazakh-1000ms.attempt3-threads2.log`) |
+
+¹ El JSON de `movetime=100` tiene `"elo": null` (`"elo_infinite": true`, caso
+límite de la fórmula con score 0,9975); la cifra +1039,5 y la de
+`movetime=1000` (sin `.json` en absoluto, match no completado) proceden del
+log de progreso de `tk-arena-cli`, no de un campo `elo` de fichero JSON.
 
 Veredicto (100 ms y 500 ms completos, sin SPRT — match a pares fijos;
 1000 ms parcial a 112/200 pares, detenido por decisión, no por fallo): **`ab`
@@ -619,6 +629,15 @@ solo retrasó dos pares el punto de fallo. No se ha intentado un tercer
 relanzamiento (con `--threads 1` sería aún más lento y no hay indicio de que
 evite el problema); **`movetime=1000` en modo `kazakh` queda sin resultado
 válido** tras estos dos intentos.
+
+**Hipótesis de la fuga de recursos descartada.** El diagnóstico posterior
+(bug-hunter, Paso 7) confirmó que la causa real de los dos abortos era el
+portátil entrando en *modern standby* a mitad de ejecución (causa externa a
+la sesión), no una fuga de recursos del proceso `uv`/Python — medición
+exhaustiva, sin indicios de fuga (ADR 0013, addendum 2026-09-14). El
+razonamiento de arriba se deja tal cual por ser el diagnóstico en el
+momento; la hipótesis de fuga queda descartada como explicación de estos
+dos abortos.
 
 **3er intento de `movetime=1000` (`--threads 2`), tras el fix del commit
 `33a41d6`.** Relanzado el mismo comando exacto que el 2º intento, ya con el
@@ -715,7 +734,9 @@ Pendiente (trabajo explícito para el coordinador, no omitido en silencio):
   se investiga más en esta fase: `tk-eval` es explícitamente una base mínima
   (ver `docs/plans/fase-1.md`) que la Fase 2 sustituye por los rasgos de
   `docs/evaluation-features.md`.
-- La escalera no incluye todavía ningún agente de búsqueda (Fase 2): los
-  tres agentes de esta fase juegan a profundidad 1 de mirada (o 0, para
-  `random`), así que las cifras de Elo miden sobre todo la calidad de la
-  evaluación estática, no de la búsqueda.
+- La escalera de la Fase 1 (arriba) no incluye ningún agente de búsqueda: los
+  tres agentes de esa fase juegan a profundidad 1 de mirada (o 0, para
+  `random`), así que sus cifras de Elo miden sobre todo la calidad de la
+  evaluación estática, no de la búsqueda. La Fase 2 (§"Fase 2 — `ab`", más
+  arriba en este mismo fichero) ya añade el agente de búsqueda `ab` y su
+  propia escalera de profundidad.

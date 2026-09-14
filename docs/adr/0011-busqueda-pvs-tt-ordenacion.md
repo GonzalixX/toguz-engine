@@ -105,9 +105,14 @@ frente a la base `ab:hash=16` (o frente a otra variante, donde se indica).
   no que desaparecería del código.
 
 **Estado vigente de la ordenación** (fuente de verdad, sustituye al
-§Decisión en este punto): (1) jugada de la TT; (2) historial
-`[color][hoyo]` con incremento `depth²` y envejecimiento por división. Sin
-killers, sin ordenación por ganancia estática. La extensión de dominio por
-captura/tuzdik propia existe como opción desactivada por defecto; su
-variante simétrica (extensión por captura del rival) no está implementada.
-Algoritmo por defecto: PVS fail-soft; MTD(f) sigue disponible como opción.
+§Decisión en este punto): (1) jugada de la TT; (2) historial `[color][índice
+de 5 bits de `Move`: hoyo + bit de declina]` — una sola dimensión de 32
+casillas (`history: [[i32; 32]; 2]`, indexada por `m.raw() & 0x1F`, no
+`[color][hoyo]` con el hoyo y el bit de "declina tuzdik" separados en dos
+dimensiones), con incremento `depth²` y envejecimiento por división;
+detalle de esta reducción de dimensión frente al diseño original en
+`docs/plans/fase-2.md` §Desviaciones. Sin killers, sin ordenación por
+ganancia estática. La extensión de dominio por captura/tuzdik propia existe
+como opción desactivada por defecto; su variante simétrica (extensión por
+captura del rival) no está implementada. Algoritmo por defecto: PVS
+fail-soft; MTD(f) sigue disponible como opción.

@@ -131,3 +131,29 @@ autojuego. No se ha ejecutado todavía; su resultado, si mejora sobre estos
 pesos, será otro addendum a este mismo ADR.
 
 [^paso9b-pendiente]: Al escribir este addendum, `experiments/configs/eval-default.yaml` y `crates/tk-eval/src/weights.rs` estaban siendo actualizados en paralelo; la tabla usa los valores de `experiments/configs/eval-texel-paso9b.yaml`, que son los que deben quedar también como valores por defecto.
+
+## Addendum (2026-09-15) — SPSA sobre los pesos Texel: resultado negativo
+
+El "trabajo en curso" del addendum anterior se ejecutó (commit `9a6f943`):
+`python/tuning/spsa.py` partiendo de los pesos de Texel del Paso 9b, 40
+iteraciones × 150 pares (`--nodes 20000 --threads 6 --seed 21`, constantes
+de ganancia por defecto del script `a=2.0, c=10.0`). El candidato final,
+tras redondear a entero, resultó **exactamente igual** a los pesos de
+partida en las 19 claves — las constantes de ganancia por defecto son
+demasiado conservadoras para el rango de magnitudes de estos pesos (de 11 en
+`transit` a 1359 en `tuzdik_pit_2`) frente al ruido de una partida cabeza a
+cabeza a 150 pares por iteración. El SPRT de validación (test de
+equivalencia A=A, `elo0=0, elo1=5`) decide H0 (LLR muy extremo en el mínimo
+de 200 pares).
+
+Según el criterio del paso (D5): **no se toca `Weights::default()` ni
+`eval-default.yaml`**; los pesos vigentes siguen siendo los de Texel del
+Paso 9b. Esto no es evidencia de que SPSA "pierda" frente a Texel en sentido
+fuerte — no llegó a explorar el espacio de pesos con este presupuesto —,
+sino de que el experimento, tal como se lanzó, no tuvo margen para moverse.
+El YAML del intento se conserva en
+`experiments/configs/eval-spsa-paso9b.yaml` como registro del experimento
+negativo, brief §8. Relanzar con constantes `a`/`c` mayores queda pendiente
+de que el coordinador decida si merece la pena; no se ha hecho en esta
+sesión. Detalle completo, traza de convergencia y comandos de reproducción
+en `experiments/ELO.md` §"Paso 9b — SPSA sobre los pesos Texel".

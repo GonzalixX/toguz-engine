@@ -13,6 +13,7 @@ Optimizas el motor de Toguz Korgool sin romper corrección. Los objetivos numér
 - Búsqueda: nodos por segundo a profundidad fija sobre un conjunto fijo de posiciones (apertura, medio juego, final); profundidad alcanzada en un tiempo fijo.
 - Evaluación: nanosegundos por llamada.
 - Arena: partidas por segundo con `--threads 1` y con todos los hilos.
+- Tablas de finales: bytes por entrada en el **pico de RAM durante la generación** (grafo de punto fijo en memoria), no solo el tamaño final del fichero en disco — ya divergieron una vez (2 vs ~230 bytes/entrada, ver `docs/plans/fase-3.md` Paso 2) y es la cifra que decide si una capa cabe.
 
 ## Método (no negociable)
 

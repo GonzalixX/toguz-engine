@@ -31,38 +31,99 @@ ilimitado), `AgentReport` (`best_move, score, pv, nodes, depth`), trait
 `Agent: Send { name, new_game(&Ruleset), choose(&Position, Budget) ->
 AgentReport }`. Solo tipos y el trait; `tk-core` sigue sin lógica de IA.
 
-## `tk-eval`, `tk-agents`, `tk-arena`, `tk-arena-cli` (Fase 1)
+## `tk-eval` (Fase 2, ADR 0012)
 
-- `tk-eval`: `Weights` (`kazan`, `row_stones`, `tuzdik`, con `Default`),
-  `evaluate(&Position, &Ruleset, &Weights) -> Score` (simétrica: material +
-  tuzdik desde el punto de vista de quien mueve), `terminal_score(&Outcome,
-  Color) -> Score`. Evaluación mínima; la Fase 2 la sustituye por los rasgos
-  de `docs/evaluation-features.md`.
-- `tk-agents`: `RandomAgent`, `GreedyCapture`, `GreedyEval` (los tres
-  implementan `tk_core::Agent`), RNG propio determinista (`rng::{Rng, mix}`,
-  sin dependencia externa), `AgentSpec::parse("nombre:k=v,...")` y
-  `build(&AgentSpec, seed) -> Result<Box<dyn Agent>, BuildError>`. `seed` de
-  la especificación se combina con la semilla del llamador vía `mix`.
-- `tk-arena` (ADR 0010), un módulo por responsabilidad:
-  - `referee`: `play_game(setup) -> GameRecord`; controles de tiempo
-    `TimeControl::{MoveTime{per_move, grace}, Nodes, Depth, Unlimited}`;
-    faltas `Forfeit::{IllegalMove, Timeout, Crash}` (captadas con
-    `catch_unwind`), derrota del infractor.
-  - `openings`: `random_openings(&Ruleset, plies, count, seed)`,
-    `opening_notation`.
-  - `tournament`: `Tournament::{Match, RoundRobin, Gauntlet}`,
-    `run(&MatchConfig, &Tournament, Option<ProgressFn>) ->
-    Result<TournamentResult, ArenaError>`, `run_match` para un solo
-    emparejamiento; concurrencia con `--threads`, resultado idéntico para
-    cualquier número de hilos.
-  - `stats`: pentanomial por par, `elo()` con IC 95 %, `Sprt {elo0, elo1,
-    alpha, beta}` (LLR estilo Fishtest, regularización de cubos vacíos).
-  - `report`: `to_json`/`to_tkn` (serializador propio, ADR 0010 D3),
-    `summary_table`.
+Evaluación estática por rasgos lineales, no la evaluación mínima de la Fase
+1 (`kazan`/`row_stones`/`tuzdik` uniforme):
+
+- `Weights`: `kazan`, `row_stones`, `tuzdik_pit` (`[i16; 9]`, un peso por
+  hoyo), `parity`, `mobility`, `atsyrau` + `atsyrau_threshold`, `transit` +
+  `transit_pits`, `big_pit` + `big_pit_threshold` — 19 claves en total
+  (`KEYS`). `Default` son los pesos ajustados por Texel del Paso 9b (no
+  uniformes; ver `docs/evaluation-features.md` para los valores exactos y
+  su procedencia). Formato en disco: `key: value` plano (subconjunto de
+  YAML), `Weights::{from_yaml, load, to_yaml, get, set}`;
+  `experiments/configs/eval-*.yaml` son los juegos de pesos usados en los
+  experimentos.
+- `evaluate(&Position, &Ruleset, &Weights) -> Score`: cada rasgo se calcula
+  como `f(nosotros) − f(rival)`, antisimétrica y sin generación de jugadas
+  (excepto `mobility`, que cuenta hoyos jugables en O(9) por lado, no
+  jugadas). `terminal_score(&Outcome, Color) -> Score` para posiciones
+  terminales (la evaluación en sí no comprueba terminalidad).
+- `features()`/`FEATURE_NAMES`: exporta los 15 rasgos ajustables como
+  vector `f64` para el ajuste automático (`python/tuning/`, Texel y SPSA,
+  Paso 9b).
+
+## `tk-search` (Fase 2, ADR 0011)
+
+PVS fail-soft con profundización iterativa sobre `tk-eval`. Sin poda
+null-move (pasar turno puede ser ventajoso en este juego, la poda sería
+incorrecta) ni búsqueda de quietud (toda jugada siembra piedras, no hay
+jugadas "tranquilas" que saltar).
+
+- `search`: `Searcher` (mantiene la tabla de transposición, el historial y
+  las estadísticas entre llamadas; `new_game()` los reinicia), `Options`
+  (`hash_mb`, `history: bool`, `extend_capture: u8` — extensión de dominio,
+  desactivada por defecto, `algo: Algo::{Pvs, Mtdf}`, ventana de
+  aspiración), `Iteration`, `Stats` (nodos, `hashfull`).
+- `tt`: `TransTable` en cubos de 4 entradas (reemplazo por antigüedad/
+  profundidad dentro del cubo), `Entry`, `Bound::{Exact, Lower, Upper}`.
+- Ordenación de jugadas: jugada de la TT primero, después historial. El
+  historial (`history: [[i32; 32]; 2]`) es **una sola dimensión** de 32
+  casillas indexada por `m.raw() & 0x1F` (hoyo de origen y el bit de
+  "declina tuzdik" mezclados en el mismo índice, no dos dimensiones
+  separadas) — desviación frente al diseño original de tres dimensiones del
+  ADR 0011, documentada en `docs/plans/fase-2.md` §Desviaciones. Killers y
+  ordenación estática por ganancia se midieron por SPRT y se **eliminaron**
+  del código (no solo desactivados).
+- MTD(f) existe como algoritmo alternativo a PVS (`Algo::Mtdf`) pero mide
+  peor por SPRT y no es el algoritmo por defecto.
+- `probe_tablebase`: punto de conexión con `tk-tablebase` (Fase 3), stub
+  hoy (`None` fijo).
+
+## `tk-agents`
+
+`RandomAgent`, `GreedyCapture`, `GreedyEval` (Fase 1) y `AbClassic` (Fase 2,
+nombres `ab`/`ab-classic`, sobre `tk-search` + `tk-eval`) — los cuatro
+implementan `tk_core::Agent`. RNG propio determinista (`rng::{Rng, mix}`,
+sin dependencia externa). `AgentSpec::parse("nombre:clave=valor,...")` y
+`build(&AgentSpec, seed) -> Result<Box<dyn Agent>, BuildError>`; `seed` de
+la especificación se combina con la semilla del llamador vía `mix`. El
+agente `ab` acepta parámetros propios (`hash`, `depth`, `algo`, `tt_move`,
+`history`, `aspiration`, `window`, `extend`, `eval=<ruta>`) y, además,
+cualquier clave de `tk_eval::Weights` directamente (p. ej. `ab:kazan=120`).
+
+## `tk-arena`, `tk-arena-cli` (ADR 0010, ADR 0013)
+
+- `referee`: `play_game(setup) -> GameRecord`; controles de tiempo
+  `TimeControl::{MoveTime{per_move, grace}, Nodes(u64), Depth(u8),
+  Unlimited, Clock{base, inc, grace}}` — `Clock` es un reloj estilo Fischer
+  (base + incremento por jugada) añadido con TKP/Fase 2 (ADR 0013); el
+  presupuesto que recibe cada agente, interno o externo, siempre se calcula
+  con el mismo gestor trivial de la arena y se entrega como `Budget::time`
+  (`go movetime`, nunca `go wtime/btime` — desviación documentada en ADR
+  0013 y `docs/plans/fase-2.md` §Desviaciones). Faltas
+  `Forfeit::{IllegalMove, Timeout, Crash}` (captadas con `catch_unwind`
+  para agentes internos, y sin abortar el torneo completo cuando falla el
+  `spawn` de un agente externo a mitad de partida, ADR 0013 addendum
+  2026-09-14), derrota del infractor.
+- `openings`: `random_openings(&Ruleset, plies, count, seed)`,
+  `opening_notation`.
+- `tournament`: `Tournament::{Match, RoundRobin, Gauntlet}`,
+  `run(&MatchConfig, &Tournament, Option<ProgressFn>) ->
+  Result<TournamentResult, ArenaError>`, `run_match` para un solo
+  emparejamiento; concurrencia con `--threads`, resultado idéntico para
+  cualquier número de hilos.
+- `stats`: pentanomial por par, `elo()` con IC 95 %, `Sprt {elo0, elo1,
+  alpha, beta}` (LLR estilo Fishtest, regularización de cubos vacíos,
+  `--sprt-min-pairs` como suelo antes de dejar decidir al SPRT — ADR 0010
+  addendum 2026-09-13, corrige el LLR explotando con muestras de 2 pares).
+- `report`: `to_json`/`to_tkn` (serializador propio, ADR 0010 D3),
+  `summary_table`.
 - `tk-arena-cli`: subcomandos `match`, `round-robin`, `gauntlet` (mismas
   opciones, `CommonArgs`); `--sprt` es una opción, no un cuarto subcomando
   (desviación respecto al plan original, ver `docs/plans/fase-1.md`
-  §Desviaciones).
+  §Desviaciones). `--tc movetime=…|nodes=…|depth=…`, `--threads N`.
 
 Contratos clave: el **par** (misma apertura, colores intercambiados) es la
 unidad estadística y de reproducibilidad, no la partida suelta; la semilla
@@ -70,3 +131,71 @@ de cada par se deriva determinista de `(seed, índice)`; `build(spec, seed)`
 es la única forma de construir un agente desde texto, y es lo que garantiza
 que la ejecución con `T` hilos y con 1 hilo produzcan exactamente las mismas
 partidas.
+
+## `tk-protocol`, `bins/tk-engine` (Fase 2, ADR 0013)
+
+TKP: protocolo de texto entre un árbitro y un motor de Toguz Korgool
+(`docs/tkp-protocol.md`). Depende solo de `tk-core`. Tres partes:
+
+- `message`: el formato de línea, sin E/S — `Command` (`tkp`, `newgame`,
+  `position`, `go`, `stop`, `quit`, `isready`, `setoption`, …),
+  `Response`/`Info` (`bestmove`, `info`, `id`, `option`), `GoParams`
+  (`movetime`/`wtime`+`btime`+`winc`+`binc`/`nodes`/`depth`/`infinite`),
+  `Start` (posición inicial o TK-FEN), `OptionDesc`/`OptionKind` (opciones
+  que el motor anuncia, p. ej. `Hash`, `EvalFile`).
+  `ProtocolError`.
+- `server`: `serve(engine: impl Engine, ...)`, el bucle de eventos del lado
+  motor; `bins/tk-engine` lo instancia sobre `tk-search`/`tk-eval`.
+- `client`: `ProcessAgent`, un `tk_core::Agent` que lanza un proceso
+  externo y le habla TKP — así es como la arena juega contra motores
+  externos (`tkp:cmd=...,args=...,timeout=...,Clave=Valor` en
+  `AgentSpec`). `go_wait` calcula la espera como
+  `max(movetime + TIME_BUDGET_GRACE, timeout)`: el `timeout` explícito del
+  spec es un **suelo**, nunca sustituye el margen basado en presupuesto
+  (ADR 0013 addendum 2026-09-14).
+
+`bins/tk-engine`: motor TKP sobre `tk-search` + `tk-eval`; equivalencia
+`tk-engine` ≡ `ab` en proceso a profundidad fija verificada por test
+(`bins/tk-engine/tests/engine.rs`, `bins/tk-engine/tests/arena.rs`).
+`python/alphazero-bridge/tkp_bridge.py` es un motor TKP de terceros (no
+Rust) usado como ancla externa del criterio 5 de la Fase 2.
+
+## `tk-tablebase`, `bins/tk-tbgen`, `bins/tk-tools tablebase-stats` (Fase 3, ADR 0014, en marcha)
+
+Tablas de finales por análisis retrógrado. Depende solo de `tk-core` (sin
+ciclos, igual que `tk-protocol`); `tk-search` importa `tk-tablebase` solo
+para `probe_tablebase`, opcional.
+
+- `canonical_index`: `index`/`decode`/`layer_len`, función de índice
+  canónica y biyectiva sobre composiciones de `s` piedras en los hoyos de
+  una capa, cruzada con el turno (y, en reglamentos con tuzdik, con
+  `TuzdikKey` — no implementado todavía, solo Bestemshi sin tuzdik).
+- `fixpoint` (privado): motor de punto fijo **abstracto**, sin ninguna
+  referencia a `tk-core`/`Position`/`Ruleset` — solo un grafo genérico de
+  nodos con contribuciones fijas y aristas. Componentes fuertemente
+  conexas (Tarjan iterativo, sin recursión) procesadas en orden topológico
+  inverso; dentro de cada componente no trivial, iteración de valor
+  síncrona (Jacobi) sembrada en `0`. **Verificado de forma independiente y
+  correcto** (Kosaraju y un oráculo de atractores, 1.600 grafos aleatorios,
+  0 discrepancias) tras cinco rondas de algoritmos incorrectos, todas
+  documentadas en los addenda de ADR 0014.
+- `solve`: `solve_layer`, la conexión de `fixpoint` con el juego real
+  (`tk-core`). **No es correcto todavía**: el reparto de kazanes sintético
+  que usa para construir cada posición de una capa interactúa con el
+  umbral de victoria de forma que las tablas generadas no coinciden con el
+  juego real desde `s = 3` en adelante. Solución adoptada, sin implementar:
+  sub-problemas independientes por `kazan_blanco` exacto (ADR 0014,
+  addendum 2026-09-15, el último del documento). No hay ninguna capa válida
+  generada hoy.
+- `format`: `Header` (versión, `RulesetTag`, `s`, número de entradas,
+  checksum CRC32), `read_layer`/`write_layer` — un fichero binario por
+  `(ruleset, capa s)`, vector plano de `i16` indexado por la función de
+  índice canónica (no `HashMap`), acceso O(1) sin asignación.
+- `bins/tk-tbgen`: generación offline de una capa o rango de capas.
+- `bins/tk-tools tablebase-stats`: cota combinatoria cerrada por capa y
+  estimación de posiciones alcanzables (BFS acotado), sin generar nada;
+  paso obligatorio antes de generar cualquier capa (ADR 0014 D6).
+- Los ficheros de capas van a `experiments/tablebases/<ruleset>/<s>.tbz`,
+  no versionados (`.gitignore`); ver `docs/tablebase-format.md` para el
+  formato exacto y la advertencia sobre los ficheros ya generados (no
+  válidos, no tratarlos como datos de partida).
