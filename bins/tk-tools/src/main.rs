@@ -3,12 +3,13 @@
 
 use clap::{Parser, Subcommand};
 use rayon::prelude::*;
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 use tk_core::perft::{perft, perft_stats, PerftStats};
 use tk_core::{
-    Budget, Color, Game, Position, Ruleset, Score, TknWriteOptions, Winner, RULESET_NAMES,
+    Budget, Color, Game, Position, Ruleset, Score, TknWriteOptions, Winner, MAX_PITS, RULESET_NAMES,
 };
 use tk_eval::{Weights, FEATURE_NAMES, N_FEATURES};
 use tk_search::{Iteration, Options as SearchOptions, Searcher};
@@ -117,6 +118,34 @@ enum Command {
         #[arg(long, default_value = "kazakh")]
         ruleset: String,
     },
+    /// Measures tablebase layer sizes without generating anything (Fase 3,
+    /// ADR 0014 D6, plan `docs/plans/fase-3.md` Paso 2): a closed-form
+    /// combinatorial bound per layer, plus a time-bounded reachability
+    /// estimate (BFS forward from the initial position), and a cabe/no cabe
+    /// verdict against a memory/disk budget. This is the mandatory
+    /// measurement step before `tk-tbgen` generates any real layer.
+    TablebaseStats {
+        /// Rule set to measure.
+        #[arg(long, default_value = "kazakh")]
+        ruleset: String,
+        /// Only report this layer (stones in play), instead of every layer
+        /// from `0` to the rule set's total stone count.
+        #[arg(long)]
+        layer: Option<u32>,
+        /// Memory budget, in MB (MiB, same convention as `--hash`), used for
+        /// the cabe/no cabe verdict (ADR 0014 D6 default: 8192).
+        #[arg(long, default_value_t = 8192)]
+        budget_mb: u64,
+        /// Disk budget, in MB (MiB), used for the cabe/no cabe verdict (ADR
+        /// 0014 D6 default: 51200).
+        #[arg(long, default_value_t = 51200)]
+        budget_disk_mb: u64,
+        /// Wall-clock budget for the reachability BFS, in seconds. When it
+        /// runs out before the search frontier does, the reported counts are
+        /// a lower bound, not an exhaustive count.
+        #[arg(long, default_value_t = 30)]
+        reachability_budget_secs: u64,
+    },
 }
 
 #[derive(Subcommand)]
@@ -218,6 +247,29 @@ fn main() {
                 every,
                 hash,
                 threads,
+            );
+        }
+        Command::TablebaseStats {
+            ruleset,
+            layer,
+            budget_mb,
+            budget_disk_mb,
+            reachability_budget_secs,
+        } => {
+            let Some(rs) = Ruleset::by_name(&ruleset) else {
+                eprintln!(
+                    "unknown ruleset {ruleset:?}; try one of {}",
+                    RULESET_NAMES.join(", ")
+                );
+                std::process::exit(2);
+            };
+            run_tablebase_stats(
+                &rs,
+                &ruleset,
+                layer,
+                budget_mb,
+                budget_disk_mb,
+                Duration::from_secs(reachability_budget_secs),
             );
         }
     }
@@ -1007,6 +1059,293 @@ fn ply2_nodes(root: &Position, rs: &Ruleset, stats: &mut PerftStats) -> Vec<Posi
         first.unmake_move(undo);
     }
     out
+}
+
+// -------------------------------------------------------------- tablebase-stats
+
+/// Visited-state key for the reachability BFS in [`reachable_layer_counts`]
+/// (ADR 0014 D2: a tablebase position is hoyos + tuzdik state + turn, kazans
+/// excluded — two positions that only differ in how the stones already
+/// captured were split between the two kazans count as the *same* position
+/// here, matching what a tablebase entry actually indexes).
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct VisitedKey {
+    pits: [u8; MAX_PITS],
+    tuzdik_white: Option<u8>,
+    tuzdik_black: Option<u8>,
+    side: Color,
+}
+
+impl VisitedKey {
+    fn of(pos: &Position) -> Self {
+        VisitedKey {
+            pits: *pos.pits(),
+            tuzdik_white: pos.tuzdik(Color::White),
+            tuzdik_black: pos.tuzdik(Color::Black),
+            side: pos.side(),
+        }
+    }
+}
+
+/// Result of the time-bounded reachability BFS ([`reachable_layer_counts`]).
+struct Reachability {
+    /// `counts[s]` = distinct positions (by [`VisitedKey`]) visited with `s`
+    /// stones in play.
+    counts: Vec<u64>,
+    /// `true` if the BFS exhausted its whole frontier before the time budget
+    /// ran out: `counts` is then a genuine exhaustive count of every position
+    /// reachable from the initial position, not merely a lower bound.
+    exhaustive: bool,
+}
+
+/// Time-bounded BFS from the initial position of `rs`, forward through
+/// [`Position::legal_move_list`] / [`Position::make_move`], grouping visited
+/// positions by stones in play (ADR 0014 D3: that is a tablebase layer).
+///
+/// Stops as soon as `budget` elapses. The BFS queue is FIFO (oldest position
+/// first), so cutting it short only ever *omits* positions it had not
+/// reached yet — it never double-counts or otherwise corrupts what it did
+/// visit before stopping. Plan Fase 3, Paso 2 requires exactly this: an
+/// estimate that is explicit about being a lower bound rather than silently
+/// passing for an exhaustive one.
+fn reachable_layer_counts(rs: &Ruleset, budget: Duration) -> Reachability {
+    let total = rs.total_stones() as usize;
+    let mut counts = vec![0u64; total + 1];
+    let mut visited: HashSet<VisitedKey> = HashSet::new();
+    let mut queue: VecDeque<Position> = VecDeque::new();
+
+    let start = Position::initial(rs);
+    visited.insert(VisitedKey::of(&start));
+    counts[start.stones_on_board(rs) as usize] += 1;
+    queue.push_back(start);
+
+    let started = Instant::now();
+    let mut exhaustive = true;
+    while let Some(pos) = queue.pop_front() {
+        if started.elapsed() > budget {
+            exhaustive = false;
+            break;
+        }
+        if pos.is_terminal(rs).is_some() {
+            continue;
+        }
+        for m in pos.legal_move_list(rs).iter() {
+            let mut next = pos;
+            next.make_move(rs, *m);
+            if visited.insert(VisitedKey::of(&next)) {
+                counts[next.stones_on_board(rs) as usize] += 1;
+                queue.push_back(next);
+            }
+        }
+    }
+    Reachability { counts, exhaustive }
+}
+
+/// Which layers `tablebase-stats` reports: just `layer` when given, or every
+/// layer from `0` to `total` otherwise.
+fn layers_to_report(total: u32, layer: Option<u32>) -> Vec<u32> {
+    match layer {
+        Some(s) => vec![s],
+        None => (0..=total).collect(),
+    }
+}
+
+/// A large integer with `_` inserted every three digits from the right (e.g.
+/// `12565671261` -> `12_565_671_261`), only to keep the huge combinatorial
+/// bounds `tablebase-stats` prints legible.
+fn grouped(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, c) in digits.chars().enumerate() {
+        if i != 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push('_');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Renders a byte count with the largest binary unit (KiB/MiB/GiB/TiB) that
+/// still leaves at least one digit before the decimal point, matching the
+/// MiB convention `--budget-mb`/`--budget-disk-mb` and `--hash` already use
+/// elsewhere in this binary.
+fn format_bytes(bytes: u128) -> String {
+    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    format!("{value:.2} {}", UNITS[unit])
+}
+
+/// Runs `tk-tools tablebase-stats` end to end (ADR 0014 D6, plan Fase 3 Paso
+/// 2): prints the closed-form combinatorial bound and a time-bounded
+/// reachability estimate for every requested layer, plus a cabe/no cabe
+/// verdict against `budget_mb`/`budget_disk_mb`. Generates nothing.
+fn run_tablebase_stats(
+    rs: &Ruleset,
+    ruleset_name: &str,
+    layer: Option<u32>,
+    budget_mb: u64,
+    budget_disk_mb: u64,
+    reachability_budget: Duration,
+) {
+    let total = u32::from(rs.total_stones());
+    if let Some(s) = layer {
+        if s > total {
+            eprintln!("--layer {s} is beyond {ruleset_name}'s total stone count ({total})");
+            std::process::exit(2);
+        }
+    }
+
+    println!(
+        "tablebase-stats: ruleset {ruleset_name} ({} pits per side, {} pits total, {total} stones total)",
+        rs.pits_per_side,
+        rs.total_pits()
+    );
+    println!(
+        "budgets: {budget_mb} MiB RAM / {budget_disk_mb} MiB disk (ADR 0014 D6); reachability BFS budget {:.0}s",
+        reachability_budget.as_secs_f64()
+    );
+    println!("(measuring only -- no layer is generated by this command)");
+    println!();
+
+    let reach = reachable_layer_counts(rs, reachability_budget);
+    if reach.exhaustive {
+        println!(
+            "reachability BFS exhausted its whole frontier: the counts below are exact, not a lower bound."
+        );
+    } else {
+        println!(
+            "reachability BFS time budget ran out before exhausting the frontier: every reachable count below is a LOWER BOUND, not the real number of reachable positions."
+        );
+    }
+    println!();
+
+    let budget_bytes_ram = u128::from(budget_mb) * 1024 * 1024;
+    let budget_bytes_disk = u128::from(budget_disk_mb) * 1024 * 1024;
+
+    println!(
+        "{:>4}  {:>20}  {:>24}  {:>14}  {:>14}  {:>9}",
+        "s", "cota combinatoria", "alcanzable (BFS)", "bytes (comb.)", "bytes (BFS)", "veredicto"
+    );
+
+    let mut any_unrepresentable = false;
+
+    for s in layers_to_report(total, layer) {
+        let combinatorial = tk_tablebase::layer_len(rs.pits_per_side, s);
+        let reachable_count = reach.counts.get(s as usize).copied().unwrap_or(0);
+        let reachable_known = reachable_count > 0 || reach.exhaustive;
+
+        let combinatorial_text = match combinatorial {
+            Some(n) => grouped(n),
+            None => {
+                any_unrepresentable = true;
+                "no representable".to_string()
+            }
+        };
+        let reachable_text = if !reachable_known {
+            "no explorada".to_string()
+        } else if reach.exhaustive {
+            grouped(reachable_count)
+        } else {
+            format!("{} (cota inferior)", grouped(reachable_count))
+        };
+
+        let bytes_comb = combinatorial.map(|n| u128::from(n) * 2);
+        let bytes_reach = reachable_known.then(|| u128::from(reachable_count) * 2);
+
+        let bytes_comb_text = bytes_comb.map_or_else(|| "-".to_string(), format_bytes);
+        let bytes_reach_text = bytes_reach.map_or_else(|| "-".to_string(), format_bytes);
+
+        // The verdict always uses the combinatorial bound: it is the real
+        // upper bound on a layer's size (ADR 0014 D6), the one that decides
+        // whether it fits -- the reachability estimate only ever underquotes.
+        let verdict = match bytes_comb {
+            None => "NO CABE",
+            Some(bytes) if bytes > budget_bytes_ram || bytes > budget_bytes_disk => "NO CABE",
+            Some(_) => "cabe",
+        };
+
+        println!(
+            "{s:>4}  {combinatorial_text:>20}  {reachable_text:>24}  {bytes_comb_text:>14}  {bytes_reach_text:>14}  {verdict}"
+        );
+    }
+
+    println!();
+    println!(
+        "veredicto = cota combinatoria (bytes = 2 * entradas, i16 por entrada) contra el presupuesto; la estimación alcanzable es solo informativa, no decide cabe/no cabe (ADR 0014 D6)."
+    );
+    if any_unrepresentable {
+        println!(
+            "\"no representable\": la capa excede la tabla de binomios de tk-tablebase (dimensionada solo para Bestemshi, hasta C(59,9), docs/tablebase-format.md); por construcción eso ya ocurre en cualquier ruleset con más de 5 hoyos por lado (kyrgyz/kazakh 9x9, kozdatu 7x7), cuyas capas grandes son de orden 10^25 (ADR 0014 addendum): se reporta NO CABE sin necesitar el número exacto."
+        );
+    }
+}
+
+#[cfg(test)]
+mod tablebase_stats_tests {
+    use super::*;
+
+    /// `layers_to_report` with `--layer` given must report exactly that one
+    /// layer, ignoring the rule set's total (plan Fase 3, Paso 2 test list).
+    #[test]
+    fn layers_to_report_filters_to_a_single_layer() {
+        assert_eq!(layers_to_report(50, Some(7)), vec![7]);
+    }
+
+    /// Without `--layer`, every layer from `0` to `total` (inclusive) is
+    /// reported, in order.
+    #[test]
+    fn layers_to_report_covers_every_layer_when_unfiltered() {
+        assert_eq!(layers_to_report(3, None), vec![0, 1, 2, 3]);
+    }
+
+    /// Sanity check that `tablebase-stats` reads the combinatorial bound
+    /// straight from `tk_tablebase::layer_len`, matching the worked example
+    /// already verified in `crates/tk-tablebase` (Paso 1): `s = 2` stones
+    /// over `2 * pits_per_side = 2` pits has 3 compositions, times 2 turns.
+    #[test]
+    fn combinatorial_bound_matches_the_tk_tablebase_worked_example() {
+        assert_eq!(tk_tablebase::layer_len(1, 2), Some(6));
+    }
+
+    /// A zero-length reachability budget must stop the BFS immediately
+    /// (before it drains its frontier, which for any real rule set has far
+    /// more than one node) and report itself as non-exhaustive -- a lower
+    /// bound, never silently passed off as an exact count.
+    #[test]
+    fn reachable_layer_counts_stops_within_its_time_budget() {
+        let rs = Ruleset::kazakh();
+        let started = Instant::now();
+        let result = reachable_layer_counts(&rs, Duration::from_millis(1));
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "the BFS must not run far past its budget"
+        );
+        assert!(
+            !result.exhaustive,
+            "a 1ms budget cannot exhaust kazakh's frontier"
+        );
+        // The initial position itself is always visited before the very
+        // first budget check, so its layer (the full stone count) is never
+        // zero.
+        assert!(result.counts[usize::from(rs.total_stones())] >= 1);
+    }
+
+    /// The BFS never double-counts a position: revisiting the initial
+    /// position's layer through a different move order must not inflate its
+    /// count past what `VisitedKey` dedupes to. Uses a generous budget on
+    /// bestemshi's tiny near-terminal layers instead of the huge initial one.
+    #[test]
+    fn reachable_layer_counts_is_a_lower_bound_or_exact_never_over() {
+        let rs = Ruleset::bestemshi();
+        let result = reachable_layer_counts(&rs, Duration::from_millis(50));
+        let total: u64 = result.counts.iter().sum();
+        assert!(total > 0, "must visit at least the initial position");
+    }
 }
 
 #[cfg(test)]

@@ -48,6 +48,10 @@ Este plan y `docs/adr/0014-...md` (hecho). Actualizar `docs/adr/README.md`.
 - Salida: tabla por capa con cota combinatoria, estimación alcanzable, bytes estimados (`2 · entradas` para `i16`), y un veredicto "cabe" / "no cabe" contra `--budget-mb`/`--budget-disk-mb` (por defecto 8192/51200, ADR 0014 D6).
 - Ejecutar para Bestemshi entero y registrar el resultado real en este fichero, §Cierre, antes de generar ninguna capa.
 
+**Resultado real (2026-09-14, `tk-tools tablebase-stats --ruleset bestemshi`, presupuesto por defecto 8192 MiB RAM / 51200 MiB disco):** de las 51 capas (`s = 0..50`), las capas **`s = 0..40` caben** (hasta 7,65 GiB la mayor de ellas); las capas **`s = 41..50` no caben** (9,33 GiB a 46,81 GiB, veredicto `NO CABE`), confirmando el número corregido del addendum de ADR 0014 (`layer_len(5, 50) = 25 131 342 522`, ≈46,81 GiB). El Paso 3 puede generar y verificar las 41 capas que caben (`s = 0..40`); las 10 capas restantes quedan documentadas como trabajo futuro explícito (D6), no generadas.
+
+Observación no verificada formalmente, solo empírica (BFS de alcanzabilidad, presupuesto corto): ninguna capa de `s` impar mostró posiciones visitadas. Es coherente con que Bestemshi arranca en 50 piedras (par) y la regla de captura solo retira piedras de un hoyo con cantidad par, así que el número de piedras en juego debería permanecer par en todo momento — si se confirma, las 25 capas impares no son alcanzables y no hace falta generarlas ni contarlas contra el presupuesto. Pendiente de una prueba formal (o de una enumeración exhaustiva de las capas pequeñas ya cubiertas por el Paso 1) antes de excluirlas del Paso 3 sin más.
+
 ### Paso 3 — Generador de capas: barrido de punto fijo (`feat(tablebase):`, `feat(tools):`)
 
 - `tk-tablebase`: resolución de una capa dados los valores ya fijos de todas las capas inferiores (D3/D4): terminales directas vía `Position::is_terminal`, iteración de punto fijo sobre las no resueltas, ciclos sin progreso → valor `0`. `bins/tk-tbgen` expone esto capa a capa con progreso y checkpoint (poder parar y reanudar).
