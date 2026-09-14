@@ -9,10 +9,10 @@ use std::time::{Duration, Instant};
 
 use tk_agents::rng::mix;
 use tk_agents::{AgentSpec, BuildError};
-use tk_core::{Color, IllegalMoveError, Move, Ruleset};
+use tk_core::{Color, Game, IllegalMoveError, Move, Ruleset, Winner};
 
 use crate::agents::build_agent;
-use crate::referee::{play_game, GameRecord, GameSetup, TimeControl};
+use crate::referee::{play_game, Forfeit, GameRecord, GameSetup, TimeControl};
 use crate::stats::{Pentanomial, Sprt, SprtStatus};
 
 /// Configuration shared by every match a [`Tournament`] runs.
@@ -188,6 +188,68 @@ impl Error for ArenaError {
     }
 }
 
+/// Plays one game between `white_spec`/`black_spec`, tolerating a failure to
+/// build either side's agent.
+///
+/// By the time `run_pair` calls this, `run_match` has already proven both
+/// specs build successfully at least once (its pre-flight check); a
+/// `build_agent` failure here is therefore assumed to be a transient
+/// mid-tournament fault (e.g. a `tkp` process whose `spawn` failed because
+/// the OS was slow to schedule it, observed after a laptop woke from
+/// suspend) rather than a broken agent, so it is recorded as a
+/// [`Forfeit::Crash`] for that side's game instead of aborting the match —
+/// the same outcome a `panic!` inside `choose` already produces.
+///
+/// # Errors
+///
+/// [`ArenaError::Opening`] if `setup.opening` is not a legal move sequence.
+fn play_or_forfeit(
+    setup: &GameSetup<'_>,
+    white_spec: &AgentSpec,
+    white_seed: u64,
+    black_spec: &AgentSpec,
+    black_seed: u64,
+    pair: usize,
+) -> Result<GameRecord, ArenaError> {
+    let mut white = match build_agent(white_spec, white_seed) {
+        Ok(agent) => agent,
+        Err(_) => return Ok(spawn_forfeit(setup, Color::White)),
+    };
+    let mut black = match build_agent(black_spec, black_seed) {
+        Ok(agent) => agent,
+        Err(_) => return Ok(spawn_forfeit(setup, Color::Black)),
+    };
+    play_game(setup, white.as_mut(), black.as_mut())
+        .map_err(|source| ArenaError::Opening { pair, source })
+}
+
+/// Builds a [`GameRecord`] for a game that never started because `color`'s
+/// agent could not be built. The opening is not applied (the game never
+/// began, so there is no position to apply it to); the headers and the
+/// forfeit bookkeeping (`PairResult::points_for_a`, `accumulate_forfeits`)
+/// are otherwise exactly as if the game had been played and immediately
+/// forfeited.
+fn spawn_forfeit(setup: &GameSetup<'_>, color: Color) -> GameRecord {
+    let mut game = Game::new(setup.rs);
+    for (key, value) in &setup.headers {
+        game.set_header(key.clone(), value.clone());
+    }
+    game.set_header("TimeControl", setup.tc.label());
+    let winner = match color {
+        Color::White => Winner::Black,
+        Color::Black => Winner::White,
+    };
+    game.set_adjudication(winner, Forfeit::Crash.token());
+    GameRecord {
+        game,
+        winner,
+        forfeit: Some((color, Forfeit::Crash)),
+        plies: 0,
+        elapsed: Duration::ZERO,
+        nodes: 0,
+    }
+}
+
 /// Per-pair headers and seeds, then the two games played.
 fn run_pair(
     cfg: &MatchConfig,
@@ -206,8 +268,6 @@ fn run_pair(
     let seed_w1 = mix(pair_seed ^ 2); // game 1, white seat (B)
     let seed_b1 = mix(pair_seed ^ 3); // game 1, black seat (A)
 
-    let mut agent_a0 = build_agent(a, seed_w0)?;
-    let mut agent_b0 = build_agent(b, seed_b0)?;
     let setup0 = GameSetup {
         rs: cfg.rs,
         opening,
@@ -223,15 +283,8 @@ fn run_pair(
             ("Black".to_string(), b.to_string()),
         ],
     };
-    let game0 = play_game(&setup0, agent_a0.as_mut(), agent_b0.as_mut()).map_err(|source| {
-        ArenaError::Opening {
-            pair: index,
-            source,
-        }
-    })?;
+    let game0 = play_or_forfeit(&setup0, a, seed_w0, b, seed_b0, index)?;
 
-    let mut agent_b1 = build_agent(b, seed_w1)?;
-    let mut agent_a1 = build_agent(a, seed_b1)?;
     let setup1 = GameSetup {
         rs: cfg.rs,
         opening,
@@ -247,12 +300,7 @@ fn run_pair(
             ("Black".to_string(), a.to_string()),
         ],
     };
-    let game1 = play_game(&setup1, agent_b1.as_mut(), agent_a1.as_mut()).map_err(|source| {
-        ArenaError::Opening {
-            pair: index,
-            source,
-        }
-    })?;
+    let game1 = play_or_forfeit(&setup1, b, seed_w1, a, seed_b1, index)?;
 
     Ok(PairResult {
         index,
@@ -293,16 +341,34 @@ struct Shared {
 
 /// Runs one pairing (`a` vs `b`) of `cfg`, with `cfg.threads` worker threads.
 ///
+/// Before playing anything, builds `a` and `b` once each and drops the
+/// result: a genuinely broken agent (missing binary, a checkpoint that does
+/// not load, an unknown internal agent name) fails fast here, with a clear
+/// error, instead of surfacing as a wall of per-game forfeits. Once past
+/// this check, a `build_agent` failure for a specific game (e.g. a `tkp`
+/// process whose `spawn` failed because the OS was slow to schedule it) is
+/// no longer fatal: it is recorded as that game's [`Forfeit::Crash`]
+/// (`run_pair`/`play_or_forfeit`) and the match continues.
+///
 /// # Errors
 ///
-/// See [`ArenaError`]. The first error encountered by any worker aborts the
-/// match; already-running pairs finish but are not reported.
+/// See [`ArenaError`]. [`ArenaError::Build`]/[`ArenaError::External`] from
+/// the pre-flight check above are always fatal. Otherwise, the first
+/// [`ArenaError::Opening`] encountered by any worker aborts the match;
+/// already-running pairs finish but are not reported.
 pub fn run_match(
     cfg: &MatchConfig,
     a: &AgentSpec,
     b: &AgentSpec,
     progress: Option<ProgressFn<'_>>,
 ) -> Result<MatchResult, ArenaError> {
+    // Pre-flight: prove both agents can be built at all before starting the
+    // match. `seed` is irrelevant here (the agent is dropped immediately);
+    // reusing `cfg.seed` keeps this deterministic without needing a new
+    // seed source.
+    drop(build_agent(a, cfg.seed)?);
+    drop(build_agent(b, cfg.seed ^ 1)?);
+
     let n = cfg.openings.len();
     let threads = cfg.threads.max(1);
     let start = Instant::now();

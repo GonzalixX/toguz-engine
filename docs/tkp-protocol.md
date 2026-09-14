@@ -136,9 +136,19 @@ espacio en vez de una sola cadena citada.
 respectivamente con el `timeout` que se les pasó; si no se dio ninguno,
 esperan **10 s** en vez de indefinidamente (un motor mudo al arrancar o entre
 partidas casi seguro está colgado). `go`, en cambio, conserva el
-comportamiento anterior: si el presupuesto no es de tiempo y tampoco hay
-`timeout`, espera sin límite (para no cortar una búsqueda `depth`/`nodes`
-larga).
+comportamiento anterior cuando no hay `timeout` explícito: si el presupuesto
+no es de tiempo, espera sin límite (para no cortar una búsqueda `depth`/`nodes`
+larga); si es de tiempo (`movetime`), espera `movetime` más 5 s de margen.
+
+Cuando sí hay un `timeout` explícito, actúa como un **suelo** sobre esa
+espera de `go` (`ProcessAgent`'s `go_wait`, `crates/tk-protocol/src/client.rs`):
+`max(movetime + 5 s, timeout)` con presupuesto de tiempo, o directamente
+`timeout` cuando no lo hay. Antes de esto, un `timeout` grande no protegía en
+absoluto una jugada con `movetime` corto (p. ej. `movetime=1000`): la espera
+real era siempre `movetime + 5 s`, y un proceso externo que tardara en
+recibir CPU (el caso observado: el sistema operativo entrando en
+suspensión) podía disparar un `Forfeit::Timeout` espurio pese a un
+`timeout=15000` configurado.
 
 ## 5b. `tk-arena` como cliente TKP (agente `tkp:...`)
 
@@ -150,7 +160,7 @@ ver `crates/tk-arena/src/agents.rs`) construye un `ProcessAgent` con
 | ----- | ----------- |
 | `cmd` | Ruta del ejecutable (obligatoria). |
 | `args` | Argumentos de línea de comandos, separados por `;` (p. ej. `args=--foo;bar`). |
-| `timeout` | Tiempo de espera por defecto (saludo y `go` sin reloj), en **milisegundos**. |
+| `timeout` | Tiempo de espera, en **milisegundos**. Acota el saludo (`tkpok`/`readyok`) sin más matices. Para un `go`, es un **suelo**, no un sustituto: si el presupuesto de la jugada es de tiempo (`movetime`), la espera real es `max(movetime + 5 s de margen, timeout)` — nunca menos que `timeout`, aunque `movetime` sea corto. Si el presupuesto no es de tiempo (`nodes`/`depth`/`infinite`), `timeout` no acota nada por sí solo: la espera es siempre indefinida (para no cortar una búsqueda larga), sea cual sea `timeout`. |
 | cualquier otra clave | Se envía como `setoption name <clave> value <valor>` tras el saludo. |
 
 Ejemplo: `tkp:cmd=./tk-engine;timeout=30000;Hash=128` lanza `./tk-engine`,
