@@ -116,7 +116,7 @@ Sustituye el "salvo que sobre tiempo" de D5: el ajuste de uno en uno por SPRT es
 | 3 | Cada profundidad aporta Elo medible (n vs n−1) | Paso 3, `experiments/ELO.md` §Escalabilidad de profundidad |
 | 4 | > 2 M nodos/s por núcleo en el juego completo | Paso 4, `benches/RESULTS.md` |
 | 5 | Gana a Fairy-Stockfish a igualdad de tiempo | Paso 7, `experiments/ELO.md` |
-| — | Protocolo TKP documentado y motor que lo habla (brief §4.3) | Paso 6, `docs/tkp-protocol.md`, `tests/protocol.rs` |
+| — | Protocolo TKP documentado y motor que lo habla (brief §4.3) | Paso 6, `docs/tkp-protocol.md`, `bins/tk-engine/tests/engine.rs`, `bins/tk-engine/tests/arena.rs` |
 
 ## Riesgos
 
@@ -133,24 +133,30 @@ Sustituye el "salvo que sobre tiempo" de D5: el ajuste de uno en uno por SPRT es
 Los cinco criterios de aceptación del brief §5 Fase 2 (mapa más arriba) están
 medidos. Cuatro se cumplen sin reservas; el quinto (ancla externa) se cumple
 con una desviación aprobada por Gonza (Fairy-Stockfish no implementa
-`togyzkumalak`, sustituido por el motor AlphaZero de terceros) y queda un
-control de tiempo (`movetime=1000`) sin resultado válido por un problema de
-infraestructura ajeno a la partida. El primero (resolver Bestemshi) se
+`togyzkumalak`, sustituido por el motor AlphaZero de terceros) y está
+**superado en los tres controles de tiempo** (100 ms y 500 ms completos,
+1000 ms con resultado parcial suficiente — 112/200 pares, tendencia
+inequívoca — detenido por decisión del coordinador, no por fallo; el modo
+`Rules=native` sigue pendiente de tiempo). El primero (resolver Bestemshi) se
 cumple parcialmente por diseño: el propio brief prevé que, si la búsqueda
 directa no basta, se complete con el análisis retrógrado — trabajo ya en
 marcha en la Fase 3, sin resultado todavía (ver `docs/plans/fase-3.md`).
 
 Todas las cifras de esta tabla están tomadas de `experiments/ELO.md` y
 `benches/RESULTS.md` en el momento de escribir este cierre; para
-reproducirlas, usar los comandos de esos mismos ficheros.
+reproducirlas, usar los comandos de esos mismos ficheros. Nota sobre el
+criterio 5: las cifras de `movetime=100` y `movetime=1000` no están en
+ningún JSON (el primero tiene `elo: null`, caso límite de la fórmula; el
+segundo no tiene `.json` porque el match no se completó) — proceden del log
+de progreso de `tk-arena-cli`, ver `experiments/ELO.md` §"Criterio 5".
 
 | # | Criterio del brief | Estado | Evidencia |
 | --- | --- | --- | --- |
 | 1 | Resuelve Bestemshi | Parcial: sin resolver por búsqueda directa dentro de 1 h (profundidad 31, 13,7·10⁹ nodos, valor estimado **+1,55** piedras, sin prueba exacta). El brief prevé este desenlace y remite a la Fase 3 | `experiments/results/fase2-bestemshi-solve.json` (commit `26fb08d`); verificación exacta pendiente de la Fase 3 |
-| 2 | > 400 Elo sobre `greedy-eval` | Cumplido | `ab:hash=16,depth=4` vs `greedy-eval`: **+602,4** Elo [+563,1, +652,2], 1000 pares (`experiments/ELO.md` §"Criterio 2", commit `9573a80`) |
+| 2 | > 400 Elo sobre `greedy-eval` | Cumplido | `--agent ab:hash=16 --tc depth=4` vs `greedy-eval`: **+602,4** Elo [+563,1, +652,2], 1000 pares (`experiments/ELO.md` §"Criterio 2", commit `9573a80`) |
 | 3 | Cada profundidad adicional aporta Elo medible | Cumplido | Escalera `depth=2..8`, 500 pares por escalón: los siete escalones con Elo positivo e IC 95 % que excluye cero (`experiments/ELO.md` §"Criterio 3", commit `9573a80`) |
 | 4 | > 2 M nodos/s por núcleo en el juego completo | Cumplido, 4–5× de margen | 7,8 – 12,2 M nodos/s según posición/profundidad, monohilo (`benches/RESULTS.md` §"Búsqueda (Fase 2)", commit `70e8065`) |
-| 5 | Gana a un ancla externa a igualdad de tiempo | Cumplido con desviación aprobada; parcial en un control | `ab` vs puente AlphaZero (`Rules=kazakh`): **+1039,5** Elo (`movetime=100`, 200 pares), **+821,4** Elo (`movetime=500`, 200 pares); `movetime=1000` sin resultado válido tras 2 intentos (fallo de infraestructura del puente, no de la partida). `experiments/ELO.md` §"Criterio 5" |
+| 5 | Gana a un ancla externa a igualdad de tiempo | Cumplido con desviación aprobada; superado en los tres controles | `ab` vs puente AlphaZero (`Rules=kazakh`): **+1039,5** Elo (`movetime=100`, 200/200 pares), **+821,4** Elo (`movetime=500`, 200/200 pares), **+746,6** Elo (`movetime=1000`, 112/200 pares, parcial pero con tendencia inequívoca, detenido por decisión del coordinador). Modo `Rules=native` pendiente de tiempo. `experiments/ELO.md` §"Criterio 5" |
 | — | Protocolo TKP documentado y motor que lo habla (brief §4.3) | Cumplido | `docs/tkp-protocol.md`, `crates/tk-protocol`, `bins/tk-engine`; test de equivalencia `tk-engine` ≡ `ab` en proceso a profundidad fija (commits `13eaf19`, `0278dbc`) |
 
 ### Commits por paso
@@ -167,8 +173,8 @@ reproducirlas, usar los comandos de esos mismos ficheros.
 | 7 — Ancla externa | `bbaa698`, `c1cab69`, `93169f8`, `33a41d6` | Investigación y decisión de sustituir Fairy-Stockfish (no existe binario que implemente `togyzkumalak`); puente TKP hacia AlphaZero de terceros; corrección de un crash del puente y de dos bugs de robustez de `tk-protocol`/`tk-arena` hallados al medir el criterio 5; resultado en `experiments/ELO.md` §"Criterio 5" |
 | 8 — Resolver Bestemshi | `4847cc2`, `69c75e1`, `26fb08d` | `tk-tools solve` (modo `prove`), contador de evaluaciones de hoja, resultado sin resolver anotado |
 | 9 — Ajuste de evaluación (SPRT) | `7f26d9c`, `ea450f7`, `66f81f7`, `da35b64`, `eb4d09a` | Tuzdik por hoyo (jerarquía / "hoyo 3" / uniforme), movilidad, paridad; corrección del SPRT con muestras minúsculas (`--sprt-min-pairs`) |
-| 9b — Ajuste automático (Texel) | `0368cd1`, `e063f99`, `b05540f`, `7af3ed4`, `8aa10a4` | Rasgos exportables, `tk-tools dataset`, `python/tuning/texel.py`, pesos ajustados y validados por SPRT como nuevos valores por defecto |
-| 10 — Documentación y cierre | (este commit) | `README.md`, `CLAUDE.md`, `docs/adr/README.md`, este `§Cierre`/`§Desviaciones` |
+| 9b — Ajuste automático (Texel, SPSA) | `0368cd1`, `e063f99`, `b05540f`, `7af3ed4`, `8aa10a4`, `9a6f943` | Rasgos exportables, `tk-tools dataset`, `python/tuning/texel.py`, pesos ajustados y validados por SPRT como nuevos valores por defecto; SPSA real sobre los pesos Texel (`9a6f943`), negativo — no cambia `Weights::default()` |
+| 10 — Documentación y cierre | `eccd8a5`, `0e1b756` | `README.md`, `CLAUDE.md`, `docs/adr/README.md`, este `§Cierre`/`§Desviaciones`; cierre del Criterio 5 (`movetime=1000` parcial, 112/200) |
 
 ## Desviaciones
 
@@ -224,13 +230,17 @@ trabajo relacionado.
   adaptarse, así que `tk-protocol::fairy` **no existe** en el código; el
   criterio 5 se cumple contra el ancla sustituta (AlphaZero) en su lugar,
   decisión de Gonza documentada en el ADR 0013, addendum 2026-09-13.
-- **SPSA (segunda mitad del Paso 9b) no se ha ejecutado.** El plan del Paso
-  9b prevé Texel primero y después SPSA (`python/tuning/spsa.py`) sobre los
-  pesos de Texel, optimizando Elo directamente vía `tk-arena-cli match`.
-  Solo se hizo y validó la parte de Texel (adoptada como
-  `Weights::default()`); SPSA existe como herramienta (`python/tuning/`)
-  pero no se ha lanzado contra los pesos actuales. Fuente: ADR 0012,
-  addendum 2026-09-14, "Trabajo en curso, sin resultado todavía".
+- **SPSA (segunda mitad del Paso 9b) se ejecutó y el resultado fue
+  negativo.** `python/tuning/spsa.py` sobre los pesos de Texel (40
+  iteraciones × 150 pares, `--nodes 20000 --threads 6`, commit `9a6f943`):
+  las constantes de ganancia por defecto del script (`a=2.0, c=10.0`) son
+  demasiado conservadoras frente al ruido de una partida cabeza a cabeza a
+  150 pares, así que el candidato final resultó idéntico a los pesos Texel
+  de partida tras redondear. El SPRT de validación (test de equivalencia
+  A=A) decide H0. Según el criterio del paso (D5): no se toca
+  `Weights::default()`; el YAML del intento queda como registro del
+  experimento negativo. Detalle completo en `experiments/ELO.md` §"Paso 9b
+  — SPSA sobre los pesos Texel" y ADR 0012, addendum 2026-09-15.
 - **El reloj `wtime`/`btime` de un motor externo no lo ejercita la arena.**
   ADR 0013, primer addendum (2026-09-13): `tk-arena` siempre calcula el
   presupuesto de cada jugada con su propio gestor trivial

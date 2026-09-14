@@ -386,6 +386,16 @@ midiera mejora.
 
 ### Componentes de ordenación — posición inicial, profundidad 8
 
+**Registro histórico.** `killers` y `static_order`/`static_order_min_depth`
+se midieron aquí y en el Paso 5 (ver `experiments/ELO.md`), pero desde los
+commits `a3e662f` y `384276f` **se eliminaron del código**, no solo se
+desactivaron: no existen ni el campo ni las opciones `killers`/
+`static_order`/`static_min_depth` en `AgentSpec` ni en
+`crates/tk-search::Options`. Esta sección (y la siguiente, "Umbral de la
+previsualización estática") se conserva como registro de por qué se
+eliminaron, ya señalado en el addendum del ADR 0011 ("Estado vigente de la
+ordenación"); no describen opciones vigentes.
+
 Lo que importa es el **tiempo a profundidad fija**, no los nodos/s: una
 heurística que ahorra nodos pero cuesta más de lo que ahorra pierde.
 Una sola posición: son indicios para el SPRT del Paso 5, no conclusiones.

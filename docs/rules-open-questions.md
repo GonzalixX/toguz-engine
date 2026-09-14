@@ -32,6 +32,7 @@ Cada entrada: qué no está claro, qué fuente lo motiva, cómo está implementa
 - **Fuente:** el test "4 partidas acaban 88:10" (88 + 10 = 98 ≠ 162) implica que el marcador registrado son los kazanes en el momento de alcanzar 82, sin adjudicar las piedras restantes.
 - **Implementación:** el núcleo registra kazanes tal cual (ADR 0005). Sin opción.
 - **Resolución (2026-09-13, ADR 0012):** la búsqueda valora una posición terminal por umbral con `Outcome::margin` del núcleo, es decir, kazanes tal cual, **sin** repartir las piedras que quedan en el tablero. Es el marcador que registra la arena y sobre el que se mide el Elo. La Fase 3 puede reabrirla si las tablas de finales necesitan separar marcador y posición.
+- **Cerrada para tablas de finales (2026-09-14, ADR 0014 D2):** la clave de una posición dentro de una capa separa marcador (kazanes) de posición (hoyos + turno), como en Awari; el valor guardado es un margen relativo, no el marcador absoluto. Esto no reabre ni contradice la resolución de 2026-09-13 (que sigue rigiendo la evaluación en la búsqueda clásica de la Fase 2), solo añade una convención propia para el análisis retrógrado.
 
 ## Q4 — Orden umbral / atsyrau
 
@@ -45,6 +46,7 @@ Cada entrada: qué no está claro, qué fuente lo motiva, cómo está implementa
 - **Fuente:** brief §2.1 (`[VERIFICAR]`). Se conocen ciclos teóricos; en Awari hubo que tratarlos explícitamente en el análisis retrógrado.
 - **Implementación:** `max_plies = 500`; al alcanzarlo cada jugador recibe las piedras de su fila y se compara. `Game::repetition_count()` existe para diagnóstico, sin efecto en el resultado.
 - **Para cerrarla:** reglamento oficial. Candidatos: tablas por triple repetición (como ajedrez) o adjudicación por el árbitro.
+- **Nota (2026-09-14, ADR 0014 D4):** la Fase 3 adoptó de facto, solo para el análisis retrógrado (tablas de finales), la convención "un ciclo sin escapatoria forzable por ninguno de los dos lados vale `0` (empate)". Esto **no** cierra la pregunta para el reglamento del juego real (no hay ninguna regla de tablas por repetición en la partida jugada), solo la resuelve dentro del propio algoritmo de análisis retrógrado, donde hace falta una convención para que el punto fijo converja.
 
 ## Q6 — Regla kirguisa "una piedra permanece"
 
@@ -67,5 +69,5 @@ Cada entrada: qué no está claro, qué fuente lo motiva, cómo está implementa
 ## Q9 — Adjudicación por tiempo
 
 - **Fuente:** brief §2.1: "las piedras aún no capturadas se adjudican al rival".
-- **Implementación:** pendiente (arena, Fase 1). Lectura literal: todas las piedras del tablero al rival del que agotó el tiempo.
+- **Implementación:** la arena **no** reparte las piedras del tablero al agotar el tiempo. `crates/tk-arena/src/referee.rs` adjudica la **partida entera** al rival del infractor (`Forfeit::Timeout`, `Game::set_adjudication(winner, ...)`) sin tocar el marcador de piedras — es una adjudicación de resultado (quién gana la partida), no un reparto de piedras como sugiere la lectura literal del brief.
 - **Para cerrarla:** reglamento oficial de competición.

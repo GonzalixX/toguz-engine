@@ -152,7 +152,7 @@ suspensión) podía disparar un `Forfeit::Timeout` espurio pese a un
 
 ## 5b. `tk-arena` como cliente TKP (agente `tkp:...`)
 
-El nombre de agente `tkp` (`AgentSpec::parse("tkp:cmd=...;args=...;...")`,
+El nombre de agente `tkp` (`AgentSpec::parse("tkp:cmd=...,args=...,...")`,
 ver `crates/tk-arena/src/agents.rs`) construye un `ProcessAgent` con
 `ProcessAgent::from_params`, que interpreta los parámetros así:
 
@@ -163,7 +163,7 @@ ver `crates/tk-arena/src/agents.rs`) construye un `ProcessAgent` con
 | `timeout` | Tiempo de espera, en **milisegundos**. Acota el saludo (`tkpok`/`readyok`) sin más matices. Para un `go`, es un **suelo**, no un sustituto: si el presupuesto de la jugada es de tiempo (`movetime`), la espera real es `max(movetime + 5 s de margen, timeout)` — nunca menos que `timeout`, aunque `movetime` sea corto. Si el presupuesto no es de tiempo (`nodes`/`depth`/`infinite`), `timeout` no acota nada por sí solo: la espera es siempre indefinida (para no cortar una búsqueda larga), sea cual sea `timeout`. |
 | cualquier otra clave | Se envía como `setoption name <clave> value <valor>` tras el saludo. |
 
-Ejemplo: `tkp:cmd=./tk-engine;timeout=30000;Hash=128` lanza `./tk-engine`,
+Ejemplo: `tkp:cmd=./tk-engine,timeout=30000,Hash=128` lanza `./tk-engine`,
 espera hasta 30 s el saludo, aplica `setoption name Hash value 128` y espera
 `isready`/`readyok`.
 

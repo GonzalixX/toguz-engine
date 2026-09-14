@@ -14,6 +14,7 @@ Escribes tests para el motor de Toguz Korgool. La verdad de referencia son `PROJ
 - Parametriza por reglamento (`kazakh`, `kyrgyz`, `kozdatu`, `bestemshi`) cuando la regla aplique a varios.
 - Búsqueda y evaluación: tests de simetría (posición espejada, mismo valor y jugada espejada), coincidencia con un minimax de referencia sin poda a profundidad baja, y posiciones "de pizarra" con la mejor jugada conocida (mate en N, captura forzada).
 - Arena: mismas partidas con `--threads 1` y con `T`; un par con colores intercambiados usa la misma apertura.
+- Tablas de finales: biyección del índice (exhaustiva en capas pequeñas, muestreo con semilla fija en capas grandes), ida y vuelta del formato de fichero con detección de corrupción (bit flippeado → checksum falla), y resultado exacto contra una enumeración por fuerza bruta en un ruleset de juguete (no Bestemshi).
 - Los números de perft y los histogramas del brief son **exactos**: no los redondees ni los ajustes para que pasen. Si no cuadran, el test debe fallar y tú lo reportas.
 - Tests lentos (perft ≥ 9, un millón de posiciones) llevan `#[ignore]` y un comentario con el comando para ejecutarlos.
 - Fuzzing siempre con semilla fija y reproducible; imprime semilla y posición en el mensaje de fallo.

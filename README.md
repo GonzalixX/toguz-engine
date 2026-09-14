@@ -53,7 +53,7 @@ con una desviación aprobada frente al plan — ver más abajo).
 | 2 | > 400 Elo sobre `greedy-eval` | `ab:hash=16` a `depth=4`: **+602,4** Elo [+563,1, +652,2], 1000 pares (`experiments/results/fase2-ab-d4-vs-greedy-eval.json`, `experiments/ELO.md`) |
 | 3 | Cada profundidad adicional aporta Elo medible | Escalera `depth=2..8` contra `depth-1`, 500 pares cada escalón: los siete escalones dan Elo positivo con IC 95 % que excluye cero (`experiments/ELO.md` §"Criterio 3") |
 | 4 | > 2 M nodos/s por núcleo en el juego completo | 7,8 – 12,2 M nodos/s según posición y profundidad (monohilo, `benches/search.rs`), 4–5× de margen sobre el objetivo (`benches/RESULTS.md` §Búsqueda) |
-| 5 | Gana a un ancla externa a igualdad de tiempo | **Desviación aprobada**: Fairy-Stockfish no implementa `togyzkumalak` (investigado en el Paso 7, ADR 0013 addendum); el ancla externa es el motor AlphaZero de terceros `third_party/alpha_zero_toguz_Qumalaq` vía el puente TKP `python/alphazero-bridge/`. `ab` le gana con margen aplastante a `movetime=100` (+1039,5 Elo) y `movetime=500` (+821,4 Elo); `movetime=1000` se quedó sin resultado válido por un fallo de infraestructura del puente tras dos intentos, pendiente (`experiments/ELO.md` §"Criterio 5") |
+| 5 | Gana a un ancla externa a igualdad de tiempo | **Desviación aprobada**: Fairy-Stockfish no implementa `togyzkumalak` (investigado en el Paso 7, ADR 0013 addendum); el ancla externa es el motor AlphaZero de terceros `third_party/alpha_zero_toguz_Qumalaq` vía el puente TKP `python/alphazero-bridge/`. **Superado en los tres controles**: `ab` le gana con margen aplastante a `movetime=100` (+1039,5 Elo) y `movetime=500` (+821,4 Elo), ambos con 200/200 pares; `movetime=1000` quedó con resultado parcial (112/200 pares, +746,6 Elo), detenido por decisión del coordinador (no por fallo) al ser la tendencia ya inequívoca y consistente con los otros dos controles. El modo `Rules=native` sigue pendiente de tiempo (`experiments/ELO.md` §"Criterio 5") |
 | — | Protocolo TKP documentado y motor que lo habla | `docs/tkp-protocol.md`, `crates/tk-protocol`, `bins/tk-engine`; test de equivalencia `tk-engine` ≡ `ab` en proceso a profundidad fija |
 
 Detalle completo, comandos de reproducción y desviaciones respecto al plan
@@ -78,9 +78,12 @@ discrepancias), pero la conexión con el juego real tiene un defecto de
 diseño pendiente de arreglar: el reparto de kazanes sintético que usa
 `solve_layer` para construir cada posición de una capa interactúa con el
 umbral de victoria de forma que las tablas generadas hasta ahora no
-coinciden con el juego real desde `s = 3` piedras en juego en adelante. No
-se ha generado ninguna capa válida de Bestemshi todavía; ver el addendum
-"quinta ronda" del ADR 0014 y `docs/plans/fase-3.md` para el estado exacto.
+coinciden con el juego real desde `s = 3` piedras en juego en adelante. La
+solución adoptada — sub-problemas independientes por `kazan_blanco` exacto,
+uno detrás de otro reutilizando la misma memoria — está en el addendum del
+2026-09-15 del ADR 0014 (el último del documento), sin implementar todavía.
+No se ha generado ninguna capa válida de Bestemshi; ver ese addendum y
+`docs/plans/fase-3.md` para el estado exacto.
 
 ## Requisitos
 
@@ -331,11 +334,22 @@ Se usa en la arena como cualquier motor `tkp:`:
   --ruleset kazakh --pairs 200 --seed 1 --tc movetime=100
 ```
 
-Resultado (`experiments/ELO.md` §"Criterio 5"): `ab` gana con margen
-aplastante a `movetime=100` (+1039,5 Elo) y `movetime=500` (+821,4 Elo);
-`movetime=1000` se quedó sin resultado válido tras dos intentos, por una
+Resultado (`experiments/ELO.md` §"Criterio 5"): **los tres controles están
+superados**. `ab` gana con margen aplastante a `movetime=100` (+1039,5 Elo¹,
+200/200 pares) y `movetime=500` (+821,4 Elo, 200/200 pares); `movetime=1000`
+se detuvo con resultado parcial (112/200 pares, +746,6 Elo) por decisión del
+coordinador — el portátil se suspendía a mitad de sesión y, con la tendencia
+ya inequívoca y consistente con los otros dos controles, no compensaba
+seguir. Los dos primeros intentos de `movetime=1000` sí abortaron por una
 degradación del puente con el número de procesos `uv run` lanzados en la
-sesión, no por nada de la partida (pendiente).
+sesión; el ADR 0013 (addendum 2026-09-14) descarta que fuera una fuga de
+recursos y confirma que la causa fue la suspensión del sistema operativo, no
+la partida ni el puente. El modo `Rules=native` queda pendiente de tiempo.
+
+¹ El JSON de `movetime=100` tiene `elo: null` (caso límite de la fórmula);
+esta cifra y la de `movetime=1000` (sin `.json`, match no completado)
+proceden del log de progreso de `tk-arena-cli`, no de un fichero JSON —
+detalle en `experiments/ELO.md` §"Criterio 5".
 
 ## Estructura del repositorio
 
@@ -366,6 +380,7 @@ toguz/
 └── docs/
     ├── adr/             # decisiones de diseño (una por fichero)
     ├── plans/           # plan de cada fase
+    ├── architecture.md  # arquitectura por crate, actual
     ├── rules-kazakh.md, rules-kyrgyz.md, rules-open-questions.md
     ├── notation.md, tkp-protocol.md, evaluation-features.md
     └── tablebase-format.md

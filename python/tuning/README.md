@@ -50,7 +50,7 @@ se pasa a `numpy` directamente, evitando una dependencia pesada más en el
   los rasgos `atsyrau`/`transit`/`big_pit`, y se barren aparte). `kazan`
   tampoco se optimiza: se deja fijo a 100, la escala de la evaluación.
 
-- `spsa.py`: esqueleto de SPSA clásico (Spall 1998) sobre partidas
+- `spsa.py`: implementación de SPSA clásico (Spall 1998) sobre partidas
   `tk-arena-cli match` cabeza a cabeza (θ⁺ contra θ⁻), con la variante que
   usan los tuners SPSA de motores de ajedrez (p. ej. fishtest de
   Stockfish): en vez de evaluar un objetivo absoluto en θ⁺ y θ⁻ por
@@ -61,20 +61,31 @@ se pasa a `numpy` directamente, evitando una dependencia pesada más en el
 
   ```
   uv run python spsa.py --start-weights experiments/configs/eval-texel-mi-sufijo.yaml \
-      --iterations 200 --pairs-per-iter 300 --nodes 20000 --out mi-sufijo
+      --iterations 200 --pairs-per-iter 300 --nodes 20000 --threads 6 --out mi-sufijo
   # escribe experiments/configs/eval-spsa-mi-sufijo.yaml
   # y experiments/results/spsa-mi-sufijo-trace.csv (traza de convergencia)
   ```
 
-  **No se ha ejecutado de verdad en esta sesión** (una tanda completa son
-  horas de `tk-arena-cli`, ver `experiment-runner`); `tests/test_spsa.py`
-  cubre la regla de actualización y los calendarios de `a_k`/`c_k` con un
-  `run_match` simulado, no con un subproceso real. Las constantes de paso
-  (`a`, `c`, `alpha=0.602`, `gamma=0.101`) están documentadas en el
-  docstring del módulo — los exponentes son los recomendados por Spall,
-  pero `a` y `c` son solo un orden de magnitud plausible relativo a la
-  escala de `Weights::default()` y necesitan ajuste real contra
-  SPRT/Elo antes de una tanda de producción.
+  `--threads` (opcional, por defecto todos los núcleos disponibles) se
+  reenvía a `tk-arena-cli match` (`spsa.py:169`) para no competir con otros
+  procesos en la misma máquina.
+
+  **Se ejecutó de verdad sobre los pesos Texel del Paso 9b** (commit
+  `9a6f943`, 40 iteraciones × 150 pares, `--nodes 20000 --threads 6`):
+  resultado negativo — con las constantes de ganancia por defecto
+  (`a=2.0, c=10.0`), el paso efectivo por iteración fue demasiado pequeño
+  frente al ruido de una partida cabeza a cabeza a 150 pares, y el candidato
+  final resultó idéntico a los pesos de partida tras redondear. No se toca
+  `Weights::default()`. `tests/test_spsa.py` cubre la regla de actualización
+  y los calendarios de `a_k`/`c_k` con un `run_match` simulado, no con un
+  subproceso real. Las constantes de paso (`a`, `c`, `alpha=0.602`,
+  `gamma=0.101`) están documentadas en el docstring del módulo — los
+  exponentes son los recomendados por Spall, pero `a` y `c` son solo un
+  orden de magnitud plausible relativo a la escala de `Weights::default()`
+  y, según este resultado, demasiado conservadoras: necesitan ajuste real
+  contra SPRT/Elo antes de otra tanda. Detalle completo en
+  `experiments/ELO.md` §"Paso 9b — SPSA sobre los pesos Texel" y ADR 0012,
+  addendum 2026-09-15.
 
 ## Limitación conocida: barrido de umbrales (`--grid-*`)
 

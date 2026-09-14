@@ -4,6 +4,21 @@
 - **Fecha:** 2026-09-14
 - **Fase:** 3
 
+**Estado vigente (2026-09-15):** el motor de punto fijo por componentes
+fuertemente conexas (`crates/tk-tablebase/src/fixpoint.rs`) está verificado
+de forma independiente y se da por **correcto y cerrado** (addendum "quinta
+ronda", 2026-09-14). La conexión de ese motor con el juego real
+(`solve_layer`) **no es correcta todavía**: el reparto de kazanes sintético
+que usa para construir cada posición de una capa interactúa con el umbral de
+victoria (mismo addendum). La solución adoptada — sustituyendo la propuesta
+de "bucket de riesgo" del addendum "quinta ronda", que no ahorraba lo que
+parecía — es resolver, para cada capa `s`, sub-problemas independientes por
+`kazan_blanco` exacto, uno detrás de otro reutilizando la misma memoria, un
+fichero por reparto (addendum 2026-09-15, el último de este documento). No
+hay ninguna capa de tabla de finales válida generada a día de hoy; los
+ficheros `.tbz` que puedan existir en `experiments/tablebases/` (gitignored)
+no deben tratarse como datos de partida.
+
 ## Contexto
 
 El brief §5 Fase 3 pide tablas de finales por análisis retrógrado, con el patrón de Awari (Romein & Bal 2003): capas por piedras en juego (monótonamente decreciente, ADR 0002/D5 de esta fase), marcador separado de posición, y una estimación de memoria/disco documentada **antes** de programar cada capa, parándose si no cabe. Orden de trabajo fijado por el brief: (1) Bestemshi entero, (2) Kozdatu acotado, (3) juego completo capa a capa según lo que aguante el hardware.
@@ -142,3 +157,10 @@ Cambios que exige, ninguno de ellos un algoritmo nuevo (el motor de punto fijo n
 - **`solve_layer`**: dejar de llamar a `kazan_split` con un reparto arbitrario; en su lugar, para cada `s`, iterar `kazan_blanco` de `0` a `total_stones − s` (`kazan_negro` se deriva), saltando de forma barata los que ya son terminales para todo el sub-grafo (`kazan_blanco ≥ umbral` o `kazan_negro ≥ umbral`: guardar el valor terminal fijo sin construir ningún grafo), y resolver con el motor de punto fijo ya verificado solo los sub-grafos donde ninguno de los dos ha llegado al umbral.
 - **`format.rs`/`bins/tk-tbgen`**: el nombre de fichero por capa pasa a incluir `kazan_blanco` (p. ej. `experiments/tablebases/<ruleset>/<s>/<kazan_blanco>.tbz`); `tablebase-stats` (Paso 2) debe recalcular el presupuesto con el multiplicador real (hasta `total_stones + 1` ficheros por capa, la mayoría triviales/pequeños) en vez del `2 bytes/entrada` de una sola capa.
 - **Verificación**: repetir exactamente el mismo procedimiento que cerró el Paso 3 (fuerza bruta/hand-verified sobre un ruleset de juguete), pero esta vez con un ruleset de juguete que tenga un `win_threshold` bajo y alcanzable dentro de sus capas pequeñas (los rulesets de juguete usados hasta ahora en `fixpoint.rs`/`solve.rs` no ejercitaban el umbral en absoluto, por eso este defecto no lo cogió ninguna de las cinco rondas anteriores) — sin ese caso de prueba, un sexto intento podría "pasar todos los tests" y seguir estando mal exactamente en lo mismo.
+
+**Nota (2026-09-15): la propuesta de "bucket de riesgo" de este párrafo
+("Corrección de diseño para D2...") quedó superada por el addendum del
+2026-09-15** (el último de este documento) — el ahorro que prometía no se
+cumplía en la práctica; la solución adoptada es sub-problemas independientes
+por `kazan_blanco` exacto. Este párrafo se deja tal cual (no se reescriben
+los ADR) como registro de lo que se pensó en su momento.

@@ -89,11 +89,22 @@ ya que enumerarlas por completo no es viable (la capa `s = 50` tiene
 
 Un fichero por `(ruleset, s)`, ruta provisional
 `experiments/tablebases/<ruleset>/<s>.tbz` (no versionado, como
-`experiments/corpus/`; se regenera con `tk-tbgen`, todavía sin implementar).
+`experiments/corpus/`; se regenera con `bins/tk-tbgen`, que existe y
+funciona desde el commit `8661b40`).
 Cabecera de longitud fija seguida del cuerpo: un vector plano de `i16`
 little-endian explícito, indexado por `index`/`decode`. El valor guardado es
 el margen relativo de piedras de ADR 0014 D2 (no un `Score`: la conversión a
 `Score` vive en la frontera con `tk-search`, sumando los kazanes reales).
+
+**Aviso.** `experiments/tablebases/` puede contener 21 ficheros `.tbz`
+(`s = 0..20` de Bestemshi, gitignored, no comiteados) generados como prueba
+de que `tk-tbgen` y el formato funcionan de punta a punta — **no son datos
+válidos**: el reparto de kazanes sintético que usa `solve_layer` no
+coincide con el juego real desde `s = 3` en adelante (ADR 0014, addenda
+2026-09-14/15). No usar estos ficheros como tabla de finales real hasta que
+la corrección de `solve_layer` (sub-problemas independientes por
+`kazan_blanco` exacto, ADR 0014 addendum 2026-09-15) esté implementada y las
+capas se regeneren.
 
 ### Cabecera, byte a byte (21 bytes, todos los enteros little-endian)
 
