@@ -439,6 +439,111 @@ cargo build --release -p tk-arena-cli
   --out fase2-sprt-t-texel-paso9b
 ```
 
+### Paso 9b — SPSA sobre los pesos Texel
+
+Windows 11, 16 hilos lógicos, `--release`, reglamento kazakh, aperturas
+aleatorias de 4 semijugadas, commit `eccd8a5`. `python/tuning/spsa.py`
+partiendo de `experiments/configs/eval-default.yaml` (los pesos Texel
+vigentes del Paso 9b): `--iterations 40 --pairs-per-iter 150 --nodes 20000
+--threads 6 --seed 21 --out paso9b` (constantes de ganancia por defecto del
+script: `a=2.0, c=10.0, alpha=0.602, gamma=0.101`). `--threads 6` para no
+competir en exceso con el proceso de Criterio 5 (puente AlphaZero) corriendo
+en paralelo. 40 iteraciones × 150 pares (300 partidas) por iteración a
+`nodes=20000`; ~15 minutos de reloj en total.
+
+Al lanzar `spsa.py` por primera vez de verdad se encontró un gap real (no un
+bug de cálculo, sino de interfaz): el script no exponía `--threads`, así que
+cada iteración habría usado por defecto todos los núcleos disponibles (16),
+compitiendo de lleno con el proceso de Criterio 5. Corregido sin tocar el
+algoritmo: `--threads` añadido como parámetro opcional en `_parse_args` y
+reenviado a `tk-arena-cli match` en `run_match` (`python/tuning/spsa.py`).
+`tests/test_spsa.py` (5 tests, matemática pura del update rule y los
+gain schedules) sigue en verde tras el cambio.
+
+Traza de convergencia completa (40 filas) en
+`experiments/results/spsa-paso9b-trace.csv`. El score cabeza a cabeza
+`theta+` vs `theta-` osciló entre 0,335 y 0,650 por iteración (media 0,5195,
+desviación típica 0,096 sobre 40 iteraciones — error estándar de la media
+≈0,015, la media no se distingue de 0,5 dentro del ruido), y el Elo relativo
+por iteración entre −119,1 y +107,5. Muestreo cada 10 iteraciones (columna
+final = desviación máxima acumulada, sobre cualquiera de los 15 pesos
+libres, respecto al valor de partida):
+
+| Iteración | score(+ vs −) | Elo | máx `|Δ peso|` acumulada |
+| --- | --- | --- | --- |
+| 1 | 0,648 | +106,3 | 0,011 |
+| 10 | 0,443 | −39,5 | 0,065 |
+| 20 | 0,442 | −40,7 | 0,102 |
+| 30 | 0,392 | −76,5 | 0,123 |
+| 40 | 0,443 | −39,5 | 0,152 (máximo, en `row_stones`) |
+
+Con `a=2, c=10` por defecto, el paso efectivo por iteración es demasiado
+pequeño frente al ruido de una sola partida a 150 pares: la desviación
+máxima acumulada en 40 iteraciones, para cualquiera de los 15 pesos libres,
+fue 0,152 (`row_stones`) — muy por debajo de 0,5. Al redondear a entero
+(`int(round(...))`, como hace `save_weights`), los pesos finales de SPSA son
+**exactamente iguales** a los de partida: `experiments/configs/eval-spsa-paso9b.yaml`
+y `experiments/configs/eval-default.yaml` coinciden en las 19 claves,
+byte a byte salvo el bloque de comentarios (`diff` confirmado a mano).
+
+#### Validación (SPRT)
+
+Dado que el candidato final de SPSA es idéntico a los pesos Texel vigentes,
+la validación (mismo patrón que el Paso 9b de Texel) es en este caso un test
+de equivalencia A=A; se lanzó igual para tener la cifra formal, con el mismo
+criterio SPRT (`elo0=0, elo1=5, α=β=0,05`) y tope de 20000 pares.
+
+| Pregunta | Spec A vs B | TC | Pares jugados | Elo relativo | IC 95 % | LLR | Veredicto SPRT | Fichero |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ¿el candidato SPSA mejora ≥5 Elo sobre la base Texel? | `ab:hash=16` vs `ab:hash=16,eval=experiments/configs/eval-spsa-paso9b.yaml` | nodes=20000 | 200 | −0,0 | [−0,17, +0,17] | −1656,66 | H0 | `experiments/results/fase2-sprt-spsa-paso9b.json` |
+
+Decidido en el mínimo de 200 pares que impone `--sprt-min-pairs` (LLR ya
+extremo). Pentanomial `[0, 0, 200, 0, 0]`: las 400 partidas terminaron todas
+en tablas — coherente con dos evaluadores bit a bit idénticos jugando a
+nodos fijos (búsqueda determinista, ADR de reproducibilidad del §invariantes).
+Sin faltas (`illegal-move`/`timeout`/`crash`) en ninguno de los dos agentes
+(`forfeits` a 0 en el JSON). Tiempo total del match ≈3 s.
+
+SPRT decide H0: SPSA no mejora sobre Texel porque, con el presupuesto
+lanzado (40 iteraciones × 150 pares, `a=2, c=10` por defecto), no llegó a
+producir un candidato distinto del punto de partida. Según el criterio del
+paso (D5, CLAUDE.md §7.1): **no se toca `Weights::default()` ni
+`eval-default.yaml`**; los pesos vigentes siguen siendo los de Texel del
+Paso 9b. No procede la confirmación a tiempo fijo (condicionada a que el
+SPRT decida a favor del candidato, y aquí no lo hace). El YAML del intento
+se guarda igualmente en `experiments/configs/eval-spsa-paso9b.yaml` como
+registro del experimento negativo.
+
+Lectura para el coordinador: esto no es evidencia de que SPSA "pierda"
+frente a Texel en sentido fuerte — no llegó a explorar el espacio de pesos
+con este presupuesto —, sino de que las constantes de ganancia por defecto
+del script (`a=2.0, c=10.0`, "arbitrarias" según su propio docstring) son
+demasiado conservadoras para el rango de magnitudes de estos pesos (de 11 en
+`transit` a 1359 en `tuzdik_pit_2`) frente al ruido de una partida cabeza a
+cabeza a 150 pares (desviación típica del Elo por iteración de ese orden).
+Sin relanzar con `a`/`c` mayores — una decisión de diseño del experimento,
+no un bug, y fuera del alcance de esta sesión — no hay manera de distinguir
+"SPSA no ha tenido tiempo de moverse" de "SPSA confirmaría que estos pesos
+ya son un óptimo local"; ese siguiente paso queda pendiente de que el
+coordinador decida si merece la pena.
+
+Comandos de reproducción:
+
+```sh
+cargo build --release -p tk-arena-cli
+
+cd python/tuning
+uv run python spsa.py --start-weights ../../experiments/configs/eval-default.yaml \
+  --iterations 40 --pairs-per-iter 150 --nodes 20000 --threads 6 --seed 21 \
+  --out paso9b
+cd ../..
+
+./target/release/tk-arena-cli match --agent "ab:hash=16" \
+  --agent "ab:hash=16,eval=experiments/configs/eval-spsa-paso9b.yaml" \
+  --tc nodes=20000 --sprt --elo0 0 --elo1 5 --pairs 20000 --seed 31 --threads 6 --quiet \
+  --out fase2-sprt-spsa-paso9b
+```
+
 ## Criterio 5 — AlphaZero (ancla externa), 2026-09-14
 
 Fairy-Stockfish no implementa togyzkumalak (decisión del Paso 7,

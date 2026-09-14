@@ -150,6 +150,8 @@ def run_match(theta_plus: dict[str, int], theta_minus: dict[str, int], args: arg
             str(tmp_path),
             "--quiet",
         ]
+        if args.threads is not None:
+            cmd += ["--threads", str(args.threads)]
         subprocess.run(cmd, cwd=ROOT, check=True)
         report_path = tmp_path / f"{out_name}.json"
         return json.loads(report_path.read_text(encoding="utf-8"))
@@ -163,6 +165,12 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--nodes", type=int, default=20000, help="nodos por jugada (--tc nodes=...)")
     parser.add_argument("--out", required=True, help="sufijo de salida (yaml final + traza)")
     parser.add_argument("--hash", type=int, default=16, help="tamano de tabla de transposicion (MB) de ambos agentes")
+    parser.add_argument(
+        "--threads",
+        type=int,
+        default=None,
+        help="--threads de cada tk-arena-cli match (por defecto, todos los nucleos disponibles)",
+    )
     parser.add_argument("--ruleset", default="kazakh")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--a", type=float, default=DEFAULT_A)

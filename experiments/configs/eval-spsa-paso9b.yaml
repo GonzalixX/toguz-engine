@@ -1,0 +1,24 @@
+# SPSA-tuned weights (Fase 2, Paso 9b, python/tuning/spsa.py).
+# start=eval-default.yaml iterations=40 pairs_per_iter=150 nodes=20000
+# a=2.0 c=10.0 alpha=0.602 gamma=0.101
+# traza de convergencia: experiments\results\spsa-paso9b-trace.csv
+# No validado todavia por SPRT contra los pesos en produccion (paso de validacion aparte, D5).
+kazan: 100
+row_stones: 33
+tuzdik_pit_1: 1088
+tuzdik_pit_2: 1359
+tuzdik_pit_3: 518
+tuzdik_pit_4: 189
+tuzdik_pit_5: 22
+tuzdik_pit_6: 276
+tuzdik_pit_7: 412
+tuzdik_pit_8: 32
+tuzdik_pit_9: 280
+parity: 65
+mobility: 380
+atsyrau: 91
+atsyrau_threshold: 12
+transit: -11
+transit_pits: 3
+big_pit: -335
+big_pit_threshold: 12

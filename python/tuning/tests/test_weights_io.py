@@ -68,9 +68,12 @@ def test_keys_cover_every_default():
 
 def test_real_eval_default_yaml_parses(repo_root):
     """Cross-checks against the real file the Rust side ships, so this
-    module stays honest about the format it claims to mirror."""
+    module stays honest about the format it claims to mirror.
+
+    Values as of the Paso 9b Texel weights (`experiments/ELO.md` sec.
+    "Paso 9b"); `kazan` stays fixed at 100 (D5) across every weight set."""
     path = repo_root / "experiments" / "configs" / "eval-default.yaml"
     parsed = load_weights(path)
     assert parsed["kazan"] == 100
-    assert parsed["tuzdik_pit_1"] == 280
-    assert parsed["parity"] == 0
+    assert parsed["tuzdik_pit_1"] == 1088
+    assert parsed["parity"] == 65
