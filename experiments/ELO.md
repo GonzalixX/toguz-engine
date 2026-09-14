@@ -568,21 +568,26 @@ por presupuesto de tiempo (ver nota al final de la sección).
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | movetime=100 | 200 | +399 =0 −1 | 0,9975 | +1039,5 | [+850,6, +inf] | 0 | `experiments/results/2026-09-14_fase2-criterio5-kazakh-100ms.json` |
 | movetime=500 | 200 | +396 =1 −3 | 0,9912 | +821,4 | [+699,5, +2249,4] | 3 timeout (lado `ab`) | `experiments/results/2026-09-14_fase2-criterio5-kazakh-500ms.json` |
-| movetime=1000 | **sin resultado válido** (2 intentos fallidos, ver anomalía) | — | — | — | — | — | no generado |
+| movetime=1000 | **112/200 (parcial, detenido a propósito)** | no disponible (sin `.json`, ver score/Elo) | 0,987 | +746,6 | [+613,8, +inf] | 1 crash (lado `tkp`, no invalida) | no generado (match no completado; log en `experiments/results/logs/criterio5-kazakh-1000ms.attempt3-threads2.log`) |
 
-Veredicto (100 ms y 500 ms, sin SPRT — match a pares fijos): **`ab` gana con
-margen aplastante** en ambos controles, IC 95 % muy por encima de 0 en los
-dos. Con `movetime=500` hubo 3 partidas adjudicadas por `timeout` del lado
-de `ab` (no de la evaluación, del reloj): con 4 partidas TKP concurrentes en
-la misma máquina la contención de CPU hizo que la búsqueda de `ab` superase
-el margen de gracia (`movetime + 50 ms`) en 3 de 400 jugadas; no es
-`IllegalMove` ni `Crash`, no invalida el experimento (el resultado agregado
-sigue siendo un dominio claro de `ab`), pero se deja anotado como anomalía.
-En ningún control con resultado válido hubo `IllegalMove` ni `Crash` del
-motor. Criterio 5 (cumple si `ab` gana a igualdad de tiempo): **superado**
-en `movetime=100` y `movetime=500`; `movetime=1000` **sin dato** por fallo
-de infraestructura del puente tras dos intentos (ver anomalías abajo), no
-por ninguna decisión de la partida.
+Veredicto (100 ms y 500 ms completos, sin SPRT — match a pares fijos;
+1000 ms parcial a 112/200 pares, detenido por decisión, no por fallo): **`ab`
+gana con margen aplastante en los tres controles**, IC 95 % muy por encima de
+0 en todos. Con `movetime=500` hubo 3 partidas adjudicadas por `timeout` del
+lado de `ab` (no de la evaluación, del reloj): con 4 partidas TKP
+concurrentes en la misma máquina la contención de CPU hizo que la búsqueda
+de `ab` superase el margen de gracia (`movetime + 50 ms`) en 3 de 400
+jugadas; no es `IllegalMove` ni `Crash`, no invalida el experimento (el
+resultado agregado sigue siendo un dominio claro de `ab`), pero se deja
+anotado como anomalía. Con `movetime=1000` (3er intento, ver abajo) hubo 1
+`Crash` del lado del puente `tkp` alrededor del par 62-63, contenido a esa
+partida sin abortar el match completo — la primera vez que este fallo de
+infraestructura no tira todo el torneo abajo, evidencia directa de que el
+fix del commit `33a41d6` funciona como se esperaba. En ningún control hubo
+`IllegalMove` ni `Crash` del lado de `ab`. Criterio 5 (cumple si `ab` gana a
+igualdad de tiempo): **superado en los tres controles** — 100 ms y 500 ms
+con resultado completo, 1000 ms con resultado parcial (112/200 pares) pero
+la tendencia ya es inequívoca y consistente con los otros dos.
 
 **Anomalía — 1er intento de `movetime=1000` (`--threads 4`) inválido.** El
 proceso colapsó en el pair 71/200 (`agent panicked: tkp engine
@@ -613,9 +618,47 @@ contención de CPU por paralelismo de la arena: bajar los hilos no lo evitó,
 solo retrasó dos pares el punto de fallo. No se ha intentado un tercer
 relanzamiento (con `--threads 1` sería aún más lento y no hay indicio de que
 evite el problema); **`movetime=1000` en modo `kazakh` queda sin resultado
-válido**, pendiente de que el coordinador decida cómo seguir (p. ej. subir
-`timeout=15000` a un valor mayor, investigar la fuga con `bug-hunter`, o
-trocear el match en tandas de menos pares con reinicio del proceso).
+válido** tras estos dos intentos.
+
+**3er intento de `movetime=1000` (`--threads 2`), tras el fix del commit
+`33a41d6`.** Relanzado el mismo comando exacto que el 2º intento, ya con el
+fix de `tk-arena-cli` que hace que un `spawn` fallido de un motor externo a
+mitad de torneo ya no aborte el match completo (solo la partida afectada,
+como `Forfeit::Crash`) y con el `timeout=` del spec del agente protegiendo
+como suelo mínimo la espera de un `go`. Arrancado a las 17:54:41, avanzó de
+forma sana durante horas (confirmado con tiempo de CPU de `tk-arena-cli.exe`
+creciendo en paralelo al reloj, sin señales de cuelgue) hasta **112/200
+pares** (score 0,987, Elo +746,6 [+613,8, +inf]), muy por delante de donde
+habían muerto los dos intentos anteriores (pares 71 y 77). Alrededor del par
+62-63 se repitió exactamente el mismo fallo del puente visto en los dos
+intentos anteriores (`OSError: [Errno 22] Invalid argument` al hacer
+`flush()` sobre `stdout` durante el saludo `tkp`, con el traceback completo
+en el log) — pero esta vez **el match no abortó**: la partida afectada quedó
+como forfeit (`Crash` del lado `tkp`, sin mensaje de `agent panicked` en la
+salida, a diferencia de los intentos 1 y 2) y el torneo continuó con
+normalidad hasta el par 112 (score se mantuvo en 1,000 justo antes y después
+del incidente, es decir, ese forfeit no le costó la partida a `ab`). Esto es
+la confirmación práctica de que el fix del commit `33a41d6` funciona como se
+pretendía.
+
+El experimento se detuvo **por decisión explícita del coordinador** a las
+00:06-00:07 del 15/09 (no por un fallo): el portátil había vuelto a
+suspenderse al cerrar la tapa, y con la tendencia ya inequívoca en los tres
+controles no se consideró necesario invertir el tiempo (a este ritmo,
+~1,4 min/par con `--threads 2`, quedaban horas para los 200 pares) en
+completarlo. Se mató el árbol de procesos completo (`taskkill /PID 94060 /T
+/F`, PID nativo de `tk-arena-cli.exe`) y se confirmó que no quedaron
+procesos `python.exe`/`uv.exe` huérfanos. Al no completar el match, `tk-arena-cli`
+no llegó a escribir `.json`/`.tkn` (es un comportamiento esperado del
+binario, no un bug: solo escribe al terminar); el único registro es el log
+de progreso en
+`experiments/results/logs/criterio5-kazakh-1000ms.attempt3-threads2.log`,
+conservado. Nota de precisión: el coordinador citó como última línea
+`111/200 pairs, score 0,986, elo +745,0` al pedir la parada; entre ese aviso
+y la ejecución efectiva del `taskkill` el proceso escribió una línea más
+(`112/200 pairs, score 0,987, elo +746,6`), confirmada dos veces por lectura
+directa del log antes de matar el proceso — se usa esta última cifra por ser
+la más reciente y verificada.
 
 Comandos de reproducción:
 
@@ -635,20 +678,31 @@ Comandos de reproducción:
 ./target/release/tk-arena-cli match \
   --agent "ab:hash=16" \
   --agent "tkp:cmd=uv,args=run;--project;python/alphazero-bridge;python;python/alphazero-bridge/tkp_bridge.py,Checkpoint=third_party/alpha_zero_toguz_Qumalaq/checkpoints/training_steps_4800.ckpt,Rules=kazakh,timeout=15000" \
-  --ruleset kazakh --pairs 200 --seed 1 --tc "movetime=1000" --threads 4 \
+  --ruleset kazakh --pairs 200 --seed 1 --tc "movetime=1000" --threads 2 \
   --out 2026-09-14_fase2-criterio5-kazakh-1000ms
 ```
 
+(el control `movetime=1000` real se lanzó con `--threads 2`, no 4, para
+reducir la contención de CPU con varios procesos PyTorch a la vez — ver
+anomalías arriba; commit del binario para el 3er intento: `33a41d6`, dentro
+del árbol de `9a6f943`)
+
 Pendiente (trabajo explícito para el coordinador, no omitido en silencio):
 
-- **`kazakh`, `movetime=1000`**: sin resultado válido tras 2 intentos (ver
-  anomalías arriba); antes de un 3er intento conviene decidir si se sube
-  `timeout=15000`, se investiga la fuga de recursos, o se trocea el match.
+- **`kazakh`, `movetime=1000`**: resultado parcial a 112/200 pares,
+  detenido a propósito (ver 3er intento arriba), no por fallo. La tendencia
+  ya es inequívoca y consistente con 100 ms y 500 ms, así que completar los
+  200 pares no se considera prioritario; queda a criterio del coordinador si
+  se retoma en algún momento (p. ej. trocear en tandas más cortas con
+  reinicio del proceso para evitar la sesión larga de `uv run`/PyTorch, o
+  simplemente aceptar el resultado parcial como suficiente).
 - **Modo `Rules=native`** en los tres controles: no se ha llegado por
-  tiempo. A este ritmo — 100 ms ≈ 17 min, 500 ms ≈ 74 min, 1000 ms sin dato
-  fiable todavía — el conjunto de los tres controles en `native` se estima
-  en al menos 1,5-2 h adicionales, más si reaparece el fallo de
-  infraestructura visto en `kazakh`/1000 ms.
+  tiempo. A este ritmo — 100 ms ≈ 17 min, 500 ms ≈ 74 min, 1000 ms a más de
+  ~1,4 min/par con `--threads 2` — el conjunto de los tres controles en
+  `native` se estima en varias horas adicionales, más si reaparece el fallo
+  de infraestructura del puente visto en `kazakh`/1000 ms (contenido, no
+  evitado, por el fix del commit `33a41d6`). Sin acción tomada en esta
+  sesión.
 
 ## Resultados negativos / notas
 
