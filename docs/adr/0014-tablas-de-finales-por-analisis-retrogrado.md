@@ -32,3 +32,18 @@ Bestemshi (`Ruleset::bestemshi()`, `crates/tk-core/src/ruleset.rs`) tiene `tuzdi
 - `probe_tablebase` en `tk-search` pasa de `None` fijo a cargar (opcionalmente, por ruta) los ficheros de capas resueltas y consultarlas en la búsqueda; se mide su ganancia de Elo por SPRT antes de activarla por defecto (criterio de aceptación del brief).
 - Kozdatu y el juego completo reabren D2 (`TuzdikKey` no trivial) y D6 (capas mucho mayores); esta ADR ya deja el diseño preparado para ambos, pero su generación real es trabajo posterior explícito en el plan, no de esta ADR.
 - Si D4 (barrido con punto fijo) resulta demasiado lento en la práctica, se sustituye por listas de predecesores explícitas con un addendum, lo que sí exigiría decidir si se añade inversión de jugadas a `tk-core` o se reconstruyen predecesores solo desde `tk-tablebase` reindexando hacia delante (sin tocar el contrato de `tk-core`).
+
+## Addendum (2026-09-14) — corrección de la cota combinatoria de la capa mayor de Bestemshi
+
+El §Contexto de esta ADR da la cota combinatoria de la capa de 50 piedras en juego (posición inicial de Bestemshi, `2·pits_per_side = 10` hoyos, sin tuzdik) como `C(50+9, 9) ≈ 2,86·10¹⁰`. Un reviewer independiente, verificando con `math.comb` en Python, encuentra que el cálculo correcto de "composiciones de 50 piedras en 10 hoyos" es `C(50+10-1, 10-1) = C(59,9) = 12.565.671.261 ≈ 1,26·10¹⁰` — la cifra original estaba mal por más del doble. No se corrige el texto original del §Contexto (los ADR no se reescriben); esta nota es la corrección autorizada.
+
+Recálculo del tamaño de la capa completa según D5 (vector plano de `i16`, sin `TuzdikKey` no trivial en Bestemshi, D2) y D6 (presupuesto por defecto 8 GB RAM / 50 GB disco):
+
+```
+layer_len(pits_per_side=5, s=50) = 2 · C(59,9)   [factor 2 por el turno, D2]
+                                  ≈ 2,51·10¹⁰ entradas
+tamaño en disco = layer_len · 2 bytes/entrada (i16)
+                ≈ 5,03·10¹⁰ bytes ≈ 50,3 GB
+```
+
+Con la cifra original (`2,86·10¹⁰`) el tamaño resultante habría sido de ~114 GB, muy por encima del presupuesto por defecto de D6; con la cifra corregida (~50,3 GB) la capa mayor de Bestemshi queda **justo en el borde** del límite de disco de D6, no muy por encima como parecía antes. Esto no cambia ninguna decisión de esta ADR: D6 sigue exigiendo medir con `tablebase-stats` (Paso 2 del plan de fase) antes de generar nada, y el presupuesto por defecto de D6 no se toca. El mismo error aparecía en `docs/tablebase-format.md` (Paso 1 del plan), donde ya se ha corregido por separado.

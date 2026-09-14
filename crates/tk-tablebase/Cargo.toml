@@ -1,0 +1,12 @@
+[package]
+name = "tk-tablebase"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+tk-core = { path = "../tk-core" }
+
+[dev-dependencies]
+rand = { workspace = true }

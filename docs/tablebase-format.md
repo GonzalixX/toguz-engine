@@ -1,0 +1,136 @@
+# Formato de tablas de finales (`tk-tablebase`, ADR 0014)
+
+Este documento describe, para el Paso 1 del plan de la Fase 3
+(`docs/plans/fase-3.md`), lo que ya implementa `crates/tk-tablebase`: el
+índice canónico sobre composiciones de piedras en hoyos (`crate::index` /
+`crate::decode`) y el formato binario de un fichero de capa (`crate::format`,
+`write_layer` / `read_layer`). **No** describe el generador por punto fijo
+(ADR 0014 D4) ni la sonda de `tk-search`: son pasos posteriores del plan.
+
+Alcance actual: solo Bestemshi (`Ruleset::bestemshi()`, sin tuzdik). Kozdatu y
+el juego completo necesitan una `TuzdikKey` no trivial (ADR 0014 D2) que este
+crate todavía no implementa.
+
+## El índice canónico
+
+Una capa de tabla de finales agrupa todas las posiciones con exactamente `s`
+piedras en juego (ADR 0014 D3). Descartando los kazanes (ADR 0014 D2: el
+marcador se guarda aparte del índice), una posición dentro de una capa es una
+**composición** de `s` piedras indistinguibles en `N = 2 · pits_per_side`
+hoyos distinguibles — cada hoyo con `0..=s` piedras — cruzada con el turno (2
+valores). `index`/`decode` son una biyección entre esas composiciones y
+`0 .. layer_len(pits_per_side, s)`, calculada en `O(N)` con una tabla de
+coeficientes binomiales, sin enumerar la capa.
+
+### La fórmula
+
+Fijados `s` piedras y `k` hoyos aún por rellenar, sea `x` el valor elegido
+para el siguiente hoyo. El número de composiciones de las `s − v` piedras
+restantes (para un `v` fijo) en los otros `k − 1` hoyos es el recuento
+"stars and bars" `C((s − v) + (k − 2), k − 2)`. Sumando ese recuento para
+todo `v` estrictamente menor que `x` se obtiene cuántas composiciones
+preceden a las que empiezan por `x` (el primer hoyo es el dígito más
+significativo). Ingenuamente esa suma tiene `x` términos; la identidad
+"hockey-stick" `Σ_{i=m}^{n} C(i, m) = C(n + 1, m + 1)` la convierte en la
+resta de dos binomios:
+
+```
+Σ_{v=0}^{x−1} C((s − v) + m, m) = C(s + m + 1, m + 1) − C(s − x + m + 1, m + 1),   m = k − 2
+```
+
+`index` acumula este término hoyo a hoyo (el último hoyo no aporta: absorbe
+las piedras que queden, `x = s` restante). `decode` invierte la misma fórmula
+cerrada hoyo a hoyo con una búsqueda binaria sobre `x` (el conteo acumulado es
+monótono en `x`), en vez de probar cada valor uno a uno.
+
+El turno se cruza multiplicando: `índice = índice_composición · 2 +
+turno.index()` (blanco = 0, negro = 1); `layer_len(pits_per_side, s) = 2 ·
+C(s + N − 1, N − 1)`.
+
+Tabla de binomios: precalculada una vez (Pascal) hasta `MAX_N = 64` filas y
+`MAX_K = 12` columnas — suficiente para Bestemshi (`s` hasta 50, `N = 10`, por
+lo que el binomio más grande que aparece es `C(59, 9)`, que cabe en `u64` sin
+problema). Ampliar el crate a Kozdatu o al juego completo exige agrandar la
+tabla **y** comprobar que los valores siguen cabiendo en `u64` (para el juego
+completo 9×9 la propia ADR 0014 estima la capa mayor en el orden de 10²⁵, que
+ya no cabe: queda fuera del alcance actual).
+
+### Ejemplo trabajado: `s = 2`, `pits_per_side = 1` (`N = 2` hoyos)
+
+Las composiciones de 2 piedras en 2 hoyos son `(0,2)`, `(1,1)`, `(2,0)`
+(`C(3,1) = 3`). Aplicando la fórmula (`m = 0` en el primer hoyo):
+
+| Composición | Cálculo del primer hoyo (`x`, `m=0`) | Índice de composición |
+| --- | --- | --- |
+| `(0,2)` | `C(3,1) − C(3,1) = 3 − 3 = 0` | 0 |
+| `(1,1)` | `C(3,1) − C(2,1) = 3 − 2 = 1` | 1 |
+| `(2,0)` | `C(3,1) − C(1,1) = 3 − 1 = 2` | 2 |
+
+Cruzando con el turno (`índice = composición · 2 + turno`, blanco=0, negro=1):
+
+| Hoyos | Turno | Índice final |
+| --- | --- | --- |
+| `(0,2)` | blanco | 0 |
+| `(0,2)` | negro | 1 |
+| `(1,1)` | blanco | 2 |
+| `(1,1)` | negro | 3 |
+| `(2,0)` | blanco | 4 |
+| `(2,0)` | negro | 5 |
+
+`layer_len(1, 2) = 2 · 3 = 6`, sin huecos ni repetidos — comprobado por el
+test `layer_len_matches_the_worked_example` y, de forma exhaustiva para capas
+pequeñas de Bestemshi (`s` de 0 a 6), por `exhaustive_bijection_on_small_layers`
+en `crates/tk-tablebase/src/canonical_index.rs`. `random_bijection_on_large_layers`
+cubre capas grandes (`s` hasta 50) por muestreo aleatorio con semilla fija,
+ya que enumerarlas por completo no es viable (la capa `s = 50` tiene
+`C(59, 9) = 12.565.671.261 ≈ 1,26 · 10¹⁰` composiciones, ADR 0014 §Contexto).
+
+## El fichero de una capa
+
+Un fichero por `(ruleset, s)`, ruta provisional
+`experiments/tablebases/<ruleset>/<s>.tbz` (no versionado, como
+`experiments/corpus/`; se regenera con `tk-tbgen`, todavía sin implementar).
+Cabecera de longitud fija seguida del cuerpo: un vector plano de `i16`
+little-endian explícito, indexado por `index`/`decode`. El valor guardado es
+el margen relativo de piedras de ADR 0014 D2 (no un `Score`: la conversión a
+`Score` vive en la frontera con `tk-search`, sumando los kazanes reales).
+
+### Cabecera, byte a byte (21 bytes, todos los enteros little-endian)
+
+| Offset | Tamaño | Campo | Descripción |
+| --- | --- | --- | --- |
+| 0 | 4 | `version` (`u32`) | Versión del formato. Este documento describe `FORMAT_VERSION = 1`. `read_layer` rechaza cualquier otro valor. |
+| 4 | 1 | `ruleset` (`u8`) | Reglamento de la capa. `0` = Bestemshi (único valor reconocido hoy; cualquier otro byte es un error `UnknownRuleset`). |
+| 5 | 4 | `s` (`u32`) | Piedras en juego en esta capa (ADR 0014 D3). |
+| 9 | 8 | `entries` (`u64`) | Número de entradas `i16` del cuerpo (debe coincidir con `layer_len(pits_per_side, s)` para una capa completa; el formato en sí no impone esa igualdad, solo que el cuerpo tenga exactamente `entries · 2` bytes). |
+| 17 | 4 | `checksum` (`u32`) | CRC-32 (IEEE 802.3, el mismo que `zip`/`gzip`) del cuerpo tal como se escribió. |
+| 21 | — | (cuerpo) | `entries` valores `i16`, little-endian, 2 bytes cada uno, en el mismo orden que `index` produce. |
+
+`write_layer` recalcula siempre `checksum` a partir de `values`; el campo
+`checksum` que se le pase en el `Header` de entrada se ignora. `read_layer`
+recalcula el CRC-32 del cuerpo leído y lo compara con el de la cabecera:
+si no coincide, devuelve `TablebaseError::ChecksumMismatch` en vez de
+entregar datos silenciosamente corruptos (comprobado por el test
+`a_flipped_byte_in_the_body_is_detected`, que voltea un bit del fichero ya
+escrito).
+
+### CRC-32
+
+Implementación propia de ~30 líneas (`crates/tk-tablebase/src/format.rs`,
+función `crc32`): tabla de 256 entradas precalculada una vez, polinomio
+reflejado `0xEDB88320`, inicialización y complemento final estándar
+(el mismo algoritmo que usan `zip`/`gzip`/Ethernet). No se añadió ninguna
+dependencia nueva: se comprobó primero `Cargo.lock` y ningún crate del árbol
+de dependencias del workspace expone ya un CRC-32 (CLAUDE.md). Vectores de
+prueba estándar: `crc32(b"") == 0`, `crc32(b"123456789") == 0xCBF43926`
+(test `crc32_matches_known_vectors`).
+
+## Qué queda fuera de este documento
+
+- El generador por punto fijo (ADR 0014 D4) y `bins/tk-tbgen`: Paso 3 del
+  plan.
+- `bins/tk-tools tablebase-stats` (medir antes de generar, ADR 0014 D6):
+  Paso 2 del plan.
+- La sonda `Searcher::probe_tablebase` en `tk-search`: Paso 4 del plan.
+- El índice con `TuzdikKey` no trivial para Kozdatu y el juego completo: ADR
+  0014 D2 ya lo diseña, pero no está implementado en este crate.
