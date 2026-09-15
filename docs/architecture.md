@@ -170,6 +170,12 @@ para `probe_tablebase`, opcional.
   canónica y biyectiva sobre composiciones de `s` piedras en los hoyos de
   una capa, cruzada con el turno (y, en reglamentos con tuzdik, con
   `TuzdikKey` — no implementado todavía, solo Bestemshi sin tuzdik).
+  `index_with_kazan_blanco`/`decode_with_kazan_blanco` (ADR 0014, addendum
+  2026-09-15) anteponen `kazan_blanco` como factor más significativo,
+  dando una dirección densa única a toda una capa cruzando todos sus
+  `kazan_blanco` a la vez; es una utilidad para herramientas y
+  verificación cruzada, no la usa el formato de fichero en sí (cada
+  `kazan_blanco` sigue teniendo su propio fichero, ver más abajo).
 - `fixpoint` (privado): motor de punto fijo **abstracto**, sin ninguna
   referencia a `tk-core`/`Position`/`Ruleset` — solo un grafo genérico de
   nodos con contribuciones fijas y aristas. Componentes fuertemente
@@ -180,22 +186,49 @@ para `probe_tablebase`, opcional.
   0 discrepancias) tras cinco rondas de algoritmos incorrectos, todas
   documentadas en los addenda de ADR 0014.
 - `solve`: `solve_layer`, la conexión de `fixpoint` con el juego real
-  (`tk-core`). **No es correcto todavía**: el reparto de kazanes sintético
-  que usa para construir cada posición de una capa interactúa con el
-  umbral de victoria de forma que las tablas generadas no coinciden con el
-  juego real desde `s = 3` en adelante. Solución adoptada, sin implementar:
-  sub-problemas independientes por `kazan_blanco` exacto (ADR 0014,
-  addendum 2026-09-15, el último del documento). No hay ninguna capa válida
-  generada hoy.
+  (`tk-core`). Corregido (ADR 0014, addendum 2026-09-15, "la solución real es
+  más simple"): dentro de una capa `s`, `solve_layer(rs, s, kazan_blanco,
+  lower_layers)` resuelve un único sub-problema independiente por
+  `kazan_blanco` exacto (`kazan_negro` determinado por `total_stones - s -
+  kazan_blanco`), ya que una jugada sin captura nunca toca los kazanes y por
+  tanto ningún sub-grafo con distinto `kazan_blanco` está conectado con otro.
+  Cuando `kazan_blanco` o `kazan_negro` ya alcanzan `win_threshold`, el
+  sub-grafo entero es terminal por umbral para cualquier tablero (ADR 0005) y
+  se devuelve directamente todo ceros, sin construir grafo. `lower_layers` es
+  ahora `&[Vec<Vec<i16>>]` (capa → `kazan_blanco` → valores). Verificado
+  contra un ruleset de juguete con `win_threshold` alcanzable dentro de sus
+  capas (hand-derivado, `solve.rs::tests`) y por verificación cruzada contra
+  `tk-tools solve` sobre Bestemshi real: 0 discrepancias (antes, con el
+  reparto arbitrario, había un 1,2 % de discrepancias en `s = 6`).
 - `format`: `Header` (versión, `RulesetTag`, `s`, número de entradas,
   checksum CRC32), `read_layer`/`write_layer` — un fichero binario por
-  `(ruleset, capa s)`, vector plano de `i16` indexado por la función de
-  índice canónica (no `HashMap`), acceso O(1) sin asignación.
-- `bins/tk-tbgen`: generación offline de una capa o rango de capas.
-- `bins/tk-tools tablebase-stats`: cota combinatoria cerrada por capa y
-  estimación de posiciones alcanzables (BFS acotado), sin generar nada;
-  paso obligatorio antes de generar cualquier capa (ADR 0014 D6).
-- Los ficheros de capas van a `experiments/tablebases/<ruleset>/<s>.tbz`,
-  no versionados (`.gitignore`); ver `docs/tablebase-format.md` para el
-  formato exacto y la advertencia sobre los ficheros ya generados (no
-  válidos, no tratarlos como datos de partida).
+  `(ruleset, capa s, kazan_blanco)`, vector plano de `i16` indexado por la
+  función de índice canónica (no `HashMap`), acceso O(1) sin asignación; el
+  formato del fichero en sí no cambia, solo la ruta (ver más abajo).
+- `bins/tk-tbgen`: generación offline de una capa o rango de capas; dentro de
+  cada capa, itera `kazan_blanco` y resuelve/persiste cada sub-grafo antes de
+  pasar al siguiente. La memoria pico **no** está acotada a un solo
+  sub-grafo: cada sub-grafo ya resuelto (de toda capa inferior y de la
+  propia capa) se queda en RAM sin liberarse nunca (2 B/entrada, `i16`),
+  porque una captura puede alcanzar cualquier capa inferior, no solo la
+  adyacente; solo el sub-grafo que se está resolviendo ahora mismo usa
+  además la estructura más pesada del motor de punto fijo (~230
+  B/entrada). Un generador que leyera las capas inferiores de disco bajo
+  demanda en vez de cachearlas todas en RAM haría cierta la promesa
+  original de "coste de disco, no de RAM de pico"; esta ronda no lo
+  implementa (trabajo futuro, ver `bins/tk-tbgen`'s propios doc comments).
+- `bins/tk-tools tablebase-stats`: cota combinatoria cerrada por capa,
+  multiplicador de repartos (`total_stones - s + 1` ficheros por capa) y
+  estimación de posiciones alcanzables (BFS acotado), sin generar nada; el
+  veredicto usa un presupuesto de RAM y uno de disco por separado. El
+  presupuesto de RAM (`peak_ram_bytes`) refleja el modelo real de
+  `bins/tk-tbgen`: 2 B/entrada por cada sub-grafo `kazan_blanco` ya resuelto
+  de toda capa inferior y de la propia capa (nunca liberados), más ~230
+  B/entrada del único sub-grafo activo en ese momento — no solo el sub-grafo
+  activo, que subestimaría el pico real de una capa profunda. El
+  presupuesto de disco es la suma de todos los repartos de la capa
+  (2 B/entrada). Paso obligatorio antes de generar cualquier capa (ADR 0014
+  D6).
+- Los ficheros de capas van a
+  `experiments/tablebases/<ruleset>/<s>/<kazan_blanco>.tbz`, no versionados
+  (`.gitignore`); ver `docs/tablebase-format.md` para el formato exacto.

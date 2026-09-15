@@ -1180,10 +1180,75 @@ fn format_bytes(bytes: u128) -> String {
     format!("{value:.2} {}", UNITS[unit])
 }
 
+/// Peak bytes [`tk_tablebase::fixpoint::Graph`] (private to that crate; this
+/// is `tk-tools`' own estimate of it) needs in memory while solving *one*
+/// `kazan_blanco` sub-graph: measured empirically in an earlier round at
+/// roughly 230 bytes per composition/turn entry (a `Node` with its
+/// `fixed`/`edges` `Vec`s, well above the 2 bytes the sub-graph's own
+/// resolved `i16` output needs). This is only the *active* sub-graph's own
+/// cost, not the whole picture: `bins/tk-tbgen` never frees a resolved
+/// sub-graph once it is in memory (its own module docs), so [`peak_ram_bytes`]
+/// also charges 2 bytes/entry for every `kazan_blanco` sub-graph of every
+/// layer `s' <= s` already resolved and cached, on top of this constant for
+/// the one sub-graph actively being solved.
+const GRAPH_BYTES_PER_ENTRY: u128 = 230;
+
+/// How many `kazan_blanco` sub-graphs a layer of `s` stones in play has
+/// (ADR 0014, 2026-09-15 addendum): `kazan_blanco` ranges over
+/// `0..=total_stones - s`, inclusive on both ends.
+fn kazan_blanco_repartos(total_stones: u16, s: u32) -> u128 {
+    u128::from(total_stones - s as u16) + 1
+}
+
+/// Worst-case resident RAM `bins/tk-tbgen` has right as it starts solving
+/// layer `s`'s *last* `kazan_blanco` sub-graph -- the real peak, since
+/// `tk-tbgen` never frees a resolved sub-graph once it is cached in memory
+/// (see that binary's own module docs). Three terms, all 2 bytes/entry
+/// except the last:
+///
+/// 1. Every `kazan_blanco` sub-graph of every lower layer `s' < s`, already
+///    resolved and never released (a capture from layer `s` can reach *any*
+///    lower layer, not just the adjacent one, so all of them stay live).
+/// 2. Every `kazan_blanco` sub-graph of layer `s` itself resolved before the
+///    last one -- `repartos(s) - 1 = total_stones - s` of them.
+/// 3. The one `kazan_blanco` sub-graph being solved right now, at
+///    [`GRAPH_BYTES_PER_ENTRY`] bytes/entry (the heavier
+///    [`tk_tablebase::fixpoint`] state, not yet collapsed to its final `i16`
+///    output).
+///
+/// `None` if [`tk_tablebase::layer_len`] is not representable for `s` or for
+/// any lower layer this needs to sum over -- the caller reports that the
+/// same way it already reports an unrepresentable combinatorial bound.
+fn peak_ram_bytes(rs: &Ruleset, s: u32) -> Option<u128> {
+    let total_stones = rs.total_stones();
+    let mut resident_lower = 0u128;
+    for sp in 0..s {
+        let len = tk_tablebase::layer_len(rs.pits_per_side, sp)?;
+        let repartos = kazan_blanco_repartos(total_stones, sp);
+        resident_lower += u128::from(len) * repartos * 2;
+    }
+
+    let len_s = tk_tablebase::layer_len(rs.pits_per_side, s)?;
+    let repartos_s = kazan_blanco_repartos(total_stones, s);
+    let already_resolved_in_layer = repartos_s - 1; // = total_stones - s
+    let resident_own_layer = u128::from(len_s) * already_resolved_in_layer * 2;
+    let active_sub_graph = u128::from(len_s) * GRAPH_BYTES_PER_ENTRY;
+
+    Some(resident_lower + resident_own_layer + active_sub_graph)
+}
+
 /// Runs `tk-tools tablebase-stats` end to end (ADR 0014 D6, plan Fase 3 Paso
-/// 2): prints the closed-form combinatorial bound and a time-bounded
-/// reachability estimate for every requested layer, plus a cabe/no cabe
-/// verdict against `budget_mb`/`budget_disk_mb`. Generates nothing.
+/// 2, updated by the 2026-09-15 addendum): prints the closed-form
+/// combinatorial bound and a time-bounded reachability estimate for every
+/// requested layer, plus a cabe/no cabe verdict against
+/// `budget_mb`/`budget_disk_mb`. Disk charges every `kazan_blanco`
+/// sub-graph a layer needs (`repartos`). RAM charges [`peak_ram_bytes`]'s
+/// real worst case: every `kazan_blanco` sub-graph of every lower layer plus
+/// the current layer's own already-resolved sub-graphs, none of which
+/// `bins/tk-tbgen` ever frees, on top of the one sub-graph actively being
+/// solved -- *not* just that one active sub-graph, which would understate a
+/// deep layer's real peak (see `peak_ram_bytes`'s own docs and
+/// `bins/tk-tbgen`'s module docs). Generates nothing.
 fn run_tablebase_stats(
     rs: &Ruleset,
     ruleset_name: &str,
@@ -1228,14 +1293,21 @@ fn run_tablebase_stats(
     let budget_bytes_disk = u128::from(budget_disk_mb) * 1024 * 1024;
 
     println!(
-        "{:>4}  {:>20}  {:>24}  {:>14}  {:>14}  {:>9}",
-        "s", "cota combinatoria", "alcanzable (BFS)", "bytes (comb.)", "bytes (BFS)", "veredicto"
+        "{:>4}  {:>20}  {:>9}  {:>24}  {:>20}  {:>20}  {:>9}",
+        "s",
+        "cota combinatoria",
+        "repartos",
+        "alcanzable (BFS)",
+        "bytes RAM (pico)",
+        "bytes disco (total)",
+        "veredicto"
     );
 
     let mut any_unrepresentable = false;
 
     for s in layers_to_report(total, layer) {
         let combinatorial = tk_tablebase::layer_len(rs.pits_per_side, s);
+        let repartos = kazan_blanco_repartos(rs.total_stones(), s);
         let reachable_count = reach.counts.get(s as usize).copied().unwrap_or(0);
         let reachable_known = reachable_count > 0 || reach.exhaustive;
 
@@ -1254,29 +1326,34 @@ fn run_tablebase_stats(
             format!("{} (cota inferior)", grouped(reachable_count))
         };
 
-        let bytes_comb = combinatorial.map(|n| u128::from(n) * 2);
-        let bytes_reach = reachable_known.then(|| u128::from(reachable_count) * 2);
+        // RAM: peak_ram_bytes' real worst case -- every already-resolved
+        // kazan_blanco sub-graph of every lower layer and of this layer
+        // itself (2 B/entrada each, never freed by bins/tk-tbgen), plus the
+        // one sub-graph actively being solved right now (230 B/entrada,
+        // tk_tablebase::fixpoint's own state). Disk: every repartition's own
+        // resolved `i16` output, since each is written to its own file
+        // (`docs/tablebase-format.md`).
+        let bytes_ram = peak_ram_bytes(rs, s);
+        let bytes_disk = combinatorial.map(|n| u128::from(n) * 2 * repartos);
 
-        let bytes_comb_text = bytes_comb.map_or_else(|| "-".to_string(), format_bytes);
-        let bytes_reach_text = bytes_reach.map_or_else(|| "-".to_string(), format_bytes);
+        let bytes_ram_text = bytes_ram.map_or_else(|| "-".to_string(), format_bytes);
+        let bytes_disk_text = bytes_disk.map_or_else(|| "-".to_string(), format_bytes);
 
-        // The verdict always uses the combinatorial bound: it is the real
-        // upper bound on a layer's size (ADR 0014 D6), the one that decides
-        // whether it fits -- the reachability estimate only ever underquotes.
-        let verdict = match bytes_comb {
-            None => "NO CABE",
-            Some(bytes) if bytes > budget_bytes_ram || bytes > budget_bytes_disk => "NO CABE",
-            Some(_) => "cabe",
+        let verdict = match (bytes_ram, bytes_disk) {
+            (Some(ram), Some(disk)) if ram <= budget_bytes_ram && disk <= budget_bytes_disk => {
+                "cabe"
+            }
+            _ => "NO CABE",
         };
 
         println!(
-            "{s:>4}  {combinatorial_text:>20}  {reachable_text:>24}  {bytes_comb_text:>14}  {bytes_reach_text:>14}  {verdict}"
+            "{s:>4}  {combinatorial_text:>20}  {repartos:>9}  {reachable_text:>24}  {bytes_ram_text:>20}  {bytes_disk_text:>20}  {verdict}"
         );
     }
 
     println!();
     println!(
-        "veredicto = cota combinatoria (bytes = 2 * entradas, i16 por entrada) contra el presupuesto; la estimación alcanzable es solo informativa, no decide cabe/no cabe (ADR 0014 D6)."
+        "veredicto = bytes RAM (peak_ram_bytes: 2 B/entrada por cada sub-grafo kazan_blanco ya resuelto de toda capa inferior y de esta misma capa, nunca liberados por tk-tbgen, más 230 B/entrada del único sub-grafo activo) y bytes disco (2 B/entrada · repartos, un fichero por kazan_blanco) contra sus presupuestos respectivos; la estimación alcanzable es solo informativa, no decide cabe/no cabe (ADR 0014 D6, 2026-09-15 addendum)."
     );
     if any_unrepresentable {
         println!(
@@ -1310,6 +1387,45 @@ mod tablebase_stats_tests {
     #[test]
     fn combinatorial_bound_matches_the_tk_tablebase_worked_example() {
         assert_eq!(tk_tablebase::layer_len(1, 2), Some(6));
+    }
+
+    /// `kazan_blanco` ranges over `0..=total_stones - s`, inclusive on both
+    /// ends (ADR 0014, 2026-09-15 addendum) -- `total_stones - s + 1`
+    /// values, not `total_stones - s`.
+    #[test]
+    fn kazan_blanco_repartos_counts_every_value_inclusive() {
+        assert_eq!(kazan_blanco_repartos(50, 50), 1); // s=50: only kb=0
+        assert_eq!(kazan_blanco_repartos(50, 0), 51); // s=0: kb=0..=50
+        assert_eq!(kazan_blanco_repartos(50, 47), 4); // s=47: kb=0..=3
+    }
+
+    /// Hand-computed check of [`peak_ram_bytes`]'s formula (finding 1 of the
+    /// 2026-09-15 review: the old formula only ever charged for one
+    /// sub-graph, ignoring every lower layer `bins/tk-tbgen` never frees) on
+    /// a tiny rule set: `pits_per_side = 1`, `initial_stones = 2`, so
+    /// `total_stones = 4`, `layer_len(1, s) = 2 * (s + 1)`, and
+    /// `repartos(s) = total_stones - s + 1 = 5 - s`.
+    #[test]
+    fn peak_ram_bytes_matches_a_hand_worked_example() {
+        let rs = Ruleset {
+            pits_per_side: 1,
+            initial_stones: 2,
+            ..Ruleset::kazakh()
+        };
+        assert_eq!(rs.total_stones(), 4);
+
+        // s = 0: no lower layers. Own layer: len=2, repartos=5, so 4
+        // already-resolved sub-graphs cached (2 B/entrada each) plus 1
+        // active sub-graph at GRAPH_BYTES_PER_ENTRY (230) B/entrada:
+        // 2*4*2 + 2*230 = 16 + 460 = 476.
+        assert_eq!(peak_ram_bytes(&rs, 0), Some(476));
+
+        // s = 2: lower layers s'=0 (len=2, repartos=5) and s'=1 (len=4,
+        // repartos=4) are fully cached: 2*5*2 + 4*4*2 = 20 + 32 = 52. Own
+        // layer (len=6, repartos=3): 2 already-resolved sub-graphs cached
+        // (6*2*2 = 24) plus 1 active (6*230 = 1380). Total:
+        // 52 + 24 + 1380 = 1456.
+        assert_eq!(peak_ram_bytes(&rs, 2), Some(1456));
     }
 
     /// A zero-length reachability budget must stop the BFS immediately

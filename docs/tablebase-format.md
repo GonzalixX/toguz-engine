@@ -87,24 +87,50 @@ ya que enumerarlas por completo no es viable (la capa `s = 50` tiene
 
 ## El fichero de una capa
 
-Un fichero por `(ruleset, s)`, ruta provisional
-`experiments/tablebases/<ruleset>/<s>.tbz` (no versionado, como
-`experiments/corpus/`; se regenera con `bins/tk-tbgen`, que existe y
-funciona desde el commit `8661b40`).
-Cabecera de longitud fija seguida del cuerpo: un vector plano de `i16`
-little-endian explícito, indexado por `index`/`decode`. El valor guardado es
-el margen relativo de piedras de ADR 0014 D2 (no un `Score`: la conversión a
-`Score` vive en la frontera con `tk-search`, sumando los kazanes reales).
+Una jugada sin captura nunca toca los kazanes, así que dentro de una capa
+`s`, los sub-grafos con distinto `kazan_blanco` (`kazan_negro` queda
+determinado como `total_stones(rs) - s - kazan_blanco`) son completamente
+independientes entre sí — ninguna arista los conecta (ADR 0014, addendum
+2026-09-15, "la solución real es más simple"). Por eso el fichero es por
+`(ruleset, s, kazan_blanco)`, no solo por `(ruleset, s)`: ruta
+`experiments/tablebases/<ruleset>/<s>/<kazan_blanco>.tbz` (no versionado,
+como `experiments/corpus/`; se regenera con `bins/tk-tbgen`). `kazan_blanco`
+recorre `0..=total_stones(rs) - s`, es decir
+`total_stones(rs) - s + 1` ficheros por capa (la mayoría triviales: ver
+"Sub-grafos triviales por umbral" más abajo).
 
-**Aviso.** `experiments/tablebases/` puede contener 21 ficheros `.tbz`
-(`s = 0..20` de Bestemshi, gitignored, no comiteados) generados como prueba
-de que `tk-tbgen` y el formato funcionan de punta a punta — **no son datos
-válidos**: el reparto de kazanes sintético que usa `solve_layer` no
-coincide con el juego real desde `s = 3` en adelante (ADR 0014, addenda
-2026-09-14/15). No usar estos ficheros como tabla de finales real hasta que
-la corrección de `solve_layer` (sub-problemas independientes por
-`kazan_blanco` exacto, ADR 0014 addendum 2026-09-15) esté implementada y las
-capas se regeneren.
+Cabecera de longitud fija seguida del cuerpo: un vector plano de `i16`
+little-endian explícito, indexado por `index`/`decode` (el índice **no**
+lleva `kazan_blanco` codificado — cada fichero ya es un único sub-grafo, así
+que basta con hoyos + turno, igual que antes de este addendum).
+`canonical_index.rs` también expone `index_with_kazan_blanco`/
+`decode_with_kazan_blanco`, que anteponen `kazan_blanco` como un factor más
+(`índice_final = kazan_blanco · layer_len(pits_per_side, s) + índice_actual`)
+para dar una dirección densa única a toda una capa `s` a la vez (útil para
+herramientas y verificación cruzada), pero ningún fichero en disco usa esa
+indexación extendida — cada sub-grafo se guarda con la indexación de
+siempre. El valor guardado es el margen relativo de piedras de ADR 0014 D2
+(no un `Score`: la conversión a `Score` vive en la frontera con `tk-search`,
+sumando los kazanes reales).
+
+### Sub-grafos triviales por umbral
+
+Cuando `kazan_blanco >= rs.win_threshold()` o `kazan_negro >=
+rs.win_threshold()`, el sub-grafo entero es terminal por umbral para
+**cualquier** composición de tablero y turno (ADR 0005: el umbral se
+comprueba antes de mirar el tablero) — el valor de tabla (piedras que quedan
+por ganar desde aquí) es `0` en todas las posiciones, sin construir ningún
+grafo. `bins/tk-tbgen` sigue escribiendo el fichero de estos sub-grafos
+triviales (todo ceros) para que la resolución sea uniforme y resumible, pero
+no ejecuta el motor de punto fijo para generarlos.
+
+**Aviso histórico.** Antes de este fix, `experiments/tablebases/` podía
+contener ficheros `.tbz` (`s = 0..20` de Bestemshi, gitignored, no
+comiteados) generados con un reparto de kazanes sintético único por capa que
+no coincidía con el juego real desde `s = 3` en adelante (ADR 0014, addenda
+2026-09-14/15). Esos ficheros usaban el esquema de nombres antiguo
+(`<s>.tbz`, sin `kazan_blanco`) y ya no son compatibles ni válidos: hay que
+regenerar todo con el `tk-tbgen` actual.
 
 ### Cabecera, byte a byte (21 bytes, todos los enteros little-endian)
 

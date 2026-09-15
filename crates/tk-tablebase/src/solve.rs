@@ -1,18 +1,25 @@
-//! Retrograde layer solver (ADR 0014 D3, and D4 as corrected by its final
-//! 2026-09-14 addendum, "algoritmo correcto: componentes fuertemente
-//! conexas primero").
+//! Retrograde layer solver (ADR 0014 D3, D4 as corrected by its
+//! "componentes fuertemente conexas primero" addendum, and the kazan split
+//! as corrected by the final 2026-09-15 addendum, "la solución real es más
+//! simple").
 //!
-//! [`solve_layer`] resolves every position of one layer (`s` stones in play,
-//! [`tk_core::Ruleset`] fixed) given every layer with fewer stones in play
-//! already resolved. It never touches disk: [`crate::format`] handles that,
-//! and `bins/tk-tbgen` (Fase 3, plan Paso 3) drives this module layer by
-//! layer, in ascending `s` order, persisting each one before moving on.
+//! [`solve_layer`] resolves every position of *one `kazan_blanco` sub-graph*
+//! of one layer (`s` stones in play, [`tk_core::Ruleset`] fixed,
+//! `kazan_negro` determined as `total_stones(rs) - s - kazan_blanco`), given
+//! every sub-graph of every layer with fewer stones in play that this one's
+//! captures can reach already resolved. It never touches disk:
+//! [`crate::format`] handles that, and `bins/tk-tbgen` (Fase 3, plan Paso 3)
+//! drives this module layer by layer and, within a layer, `kazan_blanco` by
+//! `kazan_blanco`, persisting each sub-graph before moving on to the next.
 //!
 //! Scope: Bestemshi only, same as the rest of this crate today (no tuzdik,
 //! see the crate-level docs in `lib.rs`). That matters for the capture
 //! accounting below: without a tuzdik, a move can only ever add stones to
 //! the *mover's own* kazan (never the opponent's), so "stones captured this
-//! move" and "stones that left the board this move" are the same number.
+//! move" and "stones that left the board this move" are the same number,
+//! and a non-capturing move never touches either kazan at all -- the
+//! observation the 2026-09-15 addendum's fix is built on (module docs in
+//! `lib.rs`).
 //!
 //! # History: four wrong algorithms before this one
 //!
@@ -112,42 +119,22 @@ use tk_core::{Color, MoveList, Outcome, Position, Ruleset};
 use crate::fixpoint::{self, Graph, Node};
 use crate::{decode, index, layer_len};
 
-/// Kazan split [`build_position`] uses for the synthetic position of a given
-/// layer `s`: the `total_stones(rs) - s` stones already captured, divided as
-/// evenly as possible between the two kazans.
-///
-/// **Known incorrect (ADR 0014, sixth 2026-09-14 addendum): the exact split
-/// chosen here DOES affect the final value**, contrary to what an earlier
-/// version of this comment claimed. [`tk_core::Termination::Threshold`] is
-/// an absolute condition on one kazan, not a function of the stones left in
-/// play, so a synthetic split can cross it (or fail to) at a different point
-/// than the real game's actual split would -- this is why `solve_layer`'s
-/// output does not match the real game from `s = 3` on Bestemshi onward. The
-/// even split below only guarantees the *synthetic* position itself is
-/// legal (below the threshold, so [`Position::is_terminal`] doesn't
-/// misfire on construction); it does not guarantee the values computed from
-/// it are correct. The addendum's fix (a kazan-risk bucket added to the
-/// layer key, exact near the threshold and collapsed to one "safe" value
-/// everywhere else) is not implemented yet.
-fn kazan_split(rs: &Ruleset, s: u32) -> [u8; 2] {
-    let total = rs.total_stones();
-    let captured = total - s as u16;
-    let a = captured / 2;
-    let b = captured - a;
-    debug_assert!(
-        a < rs.win_threshold() && b < rs.win_threshold(),
-        "kazan_split must never reach the win threshold by construction"
-    );
-    [a as u8, b as u8]
-}
-
-/// Builds the synthetic position of canonical index `idx` inside layer `s`
-/// of `rs`: [`decode`] gives the board composition and the side to move, and
-/// [`kazan_split`] gives an arbitrary (but always sub-threshold) kazan split
-/// that conserves stones (`Position::from_parts`'s own invariant).
-fn build_position(rs: &Ruleset, idx: usize, s: u32) -> Position {
+/// Builds the position of canonical index `idx` inside the `kazan_blanco`
+/// sub-graph of layer `s` of `rs` (ADR 0014, 2026-09-15 addendum):
+/// [`decode`] gives the board composition and the side to move, and
+/// `kazan_negro` is `total_stones(rs) - s - kazan_blanco` (stone
+/// conservation, `Position::from_parts`'s own invariant). Callers only ever
+/// build this for a sub-graph [`solve_layer`] has already determined is not
+/// trivially terminal (both kazans below [`Ruleset::win_threshold`]).
+fn build_position(rs: &Ruleset, idx: usize, s: u32, kazan_blanco: u16) -> Position {
     let (hoyos, side) = decode(idx, s, rs.pits_per_side);
-    let kazan = kazan_split(rs, s);
+    let kazan_negro = rs.total_stones() - s as u16 - kazan_blanco;
+    debug_assert!(
+        kazan_blanco < rs.win_threshold() && kazan_negro < rs.win_threshold(),
+        "build_position: this sub-graph should have been resolved by the trivial-terminal \
+         shortcut in solve_layer instead of building a graph"
+    );
+    let kazan = [kazan_blanco as u8, kazan_negro as u8];
     Position::from_parts(rs, &hoyos[..rs.total_pits()], kazan, [0, 0], side, 0)
 }
 
@@ -155,13 +142,13 @@ fn build_position(rs: &Ruleset, idx: usize, s: u32) -> Position {
 /// view, relative to *this* position (ADR 0014 D2): net stones `mover` gains
 /// over the opponent from here to the end of the game, **not** counting
 /// whatever the two kazans already held when [`build_position`] built this
-/// position (its arbitrary, sub-threshold split).
+/// position.
 ///
-/// This is the delicate point flagged by the task spec: `Position::is_terminal`
-/// never mutates, so `pos.kazan(..)` right after the call is exactly the
-/// "before" baseline to subtract on *both* sides before taking the margin,
-/// which is what makes the result independent of [`kazan_split`]'s choice.
-/// Written out per [`tk_core::Termination`]:
+/// `Position::is_terminal` never mutates, so `pos.kazan(..)` right after the
+/// call is exactly the "before" baseline to subtract on *both* sides before
+/// taking the margin, which is what makes the result independent of which
+/// (sub-threshold) `kazan_blanco` [`build_position`] used. Written out per
+/// [`tk_core::Termination`]:
 ///
 /// - `BoardEmpty` (only possible at `s == 0`): `outcome.score` *is*
 ///   `pos.kazan(..)` unchanged (no board stones exist to redistribute), so
@@ -169,11 +156,13 @@ fn build_position(rs: &Ruleset, idx: usize, s: u32) -> Position {
 /// - `Atsyrau` / `MaxPlies`: `outcome.score` is the baseline plus the board
 ///   stones [`Position::is_terminal`] just adjudicated, so the margin
 ///   reduces to `extra_for(mover) - extra_for(opponent)`, the actual board
-///   stones changing hands, independent of the arbitrary baseline.
-/// - `Threshold`: [`build_position`] never produces a position where this
-///   branch fires (see [`kazan_split`]), so it never reaches here for `s >
-///   0`; at `s == 0` the board is already empty and `BoardEmpty` fires first
-///   regardless (`is_terminal`'s fixed order, ADR 0005).
+///   stones changing hands, independent of the baseline.
+/// - `Threshold`: [`build_position`]'s own debug assertion guarantees it is
+///   never called for a sub-graph where this branch could fire (that
+///   sub-graph is resolved by [`solve_layer`]'s trivial-terminal shortcut
+///   instead, without ever building a [`Position`]), so this function never
+///   observes it in practice; if it ever did, the same cancellation still
+///   applies (`outcome.score` is again the unchanged baseline), giving `0`.
 fn terminal_margin(pos: &Position, outcome: &Outcome, mover: Color) -> i16 {
     let opponent = mover.opponent();
     let before_mover = i16::from(pos.kazan(mover));
@@ -186,21 +175,36 @@ fn terminal_margin(pos: &Position, outcome: &Outcome, mover: Color) -> i16 {
     (after_mover - before_mover) - (after_opponent - before_opponent)
 }
 
-/// Builds the [`fixpoint::Graph`] for layer `s`: one node per canonical
-/// index, terminal values and capturing-move contributions as
-/// [`Node::fixed`] entries, non-capturing moves as forward [`Node::edges`]
-/// within the same layer (module docs, steps 1-2). One forward pass over
-/// the layer, `O(layer_len * moves_per_position)`; `tk-core` exposes no move
-/// inversion, so this only ever enumerates each position's own forward
-/// moves, never a predecessor list.
-fn build_layer_graph(rs: &Ruleset, s: u32, n: usize, lower_layers: &[Vec<i16>]) -> Graph {
+/// Builds the [`fixpoint::Graph`] for the `kazan_blanco` sub-graph of layer
+/// `s`: one node per canonical index, terminal values and capturing-move
+/// contributions as [`Node::fixed`] entries, non-capturing moves as forward
+/// [`Node::edges`] within the same sub-graph (module docs, steps 1-2). One
+/// forward pass over the sub-graph, `O(layer_len * moves_per_position)`;
+/// `tk-core` exposes no move inversion, so this only ever enumerates each
+/// position's own forward moves, never a predecessor list.
+///
+/// `lower_layers[s'][kb']` must already hold the fully resolved
+/// `kazan_blanco = kb'` sub-graph of layer `s'`, for every `s' < s` and every
+/// `kb'` a capturing move from this sub-graph can reach. A capturing move
+/// never changes `kazan_blanco` when `Color::Black` captures (Bestemshi has
+/// no tuzdik: only the mover's own kazan ever grows, module docs) and adds
+/// the captured amount to it when `Color::White` captures -- read directly
+/// off the moved-into `child.kazan(Color::White)` rather than re-derived
+/// from `mover`, so this is correct regardless of which side captures.
+fn build_layer_graph(
+    rs: &Ruleset,
+    s: u32,
+    kazan_blanco: u16,
+    n: usize,
+    lower_layers: &[Vec<Vec<i16>>],
+) -> Graph {
     let total_pits = rs.total_pits();
     let mut graph = Graph::new();
     graph.nodes.reserve(n);
     let mut moves = MoveList::new();
 
     for idx in 0..n {
-        let pos = build_position(rs, idx, s);
+        let pos = build_position(rs, idx, s, kazan_blanco);
         if let Some(outcome) = pos.is_terminal(rs) {
             let value = terminal_margin(&pos, &outcome, pos.side());
             graph.push(Node::terminal(i64::from(value)));
@@ -228,11 +232,22 @@ fn build_layer_graph(rs: &Ruleset, s: u32, n: usize, lower_layers: &[Vec<i16>]) 
 
             if captured > 0 {
                 let s_child = s - captured;
+                // The child's own kazan_blanco after this move -- read
+                // directly off the position instead of re-derived from
+                // `mover`'s colour, so this is correct whether White or
+                // Black captured (ADR 0014, 2026-09-15 addendum).
+                let child_kazan_blanco = u16::from(child.kazan(Color::White));
                 debug_assert!(
                     (s_child as usize) < lower_layers.len(),
                     "solve_layer: lower layer s={s_child} was not provided"
                 );
-                let candidate = captured as i16 - lower_layers[s_child as usize][child_idx];
+                debug_assert!(
+                    (child_kazan_blanco as usize) < lower_layers[s_child as usize].len(),
+                    "solve_layer: lower layer s={s_child} kazan_blanco={child_kazan_blanco} \
+                     was not provided"
+                );
+                let candidate = captured as i16
+                    - lower_layers[s_child as usize][child_kazan_blanco as usize][child_idx];
                 node.fixed.push(i64::from(candidate));
             } else {
                 node.edges.push(child_idx);
@@ -244,32 +259,78 @@ fn build_layer_graph(rs: &Ruleset, s: u32, n: usize, lower_layers: &[Vec<i16>]) 
     graph
 }
 
-/// Resolves layer `s` of `rs` by retrograde analysis (ADR 0014 D3/D4, final
-/// 2026-09-14 addendum: strongly connected components first, Jacobi value
-/// iteration only inside each one). See the module docs for the full
-/// history and why this is the fifth algorithm tried, not the first.
+/// Resolves the `kazan_blanco` sub-graph of layer `s` of `rs` by retrograde
+/// analysis (ADR 0014 D3/D4's "componentes fuertemente conexas primero"
+/// addendum for the algorithm; the 2026-09-15 addendum, "la solución real es
+/// más simple", for treating each `kazan_blanco` as an independent
+/// sub-problem). See the module docs for the algorithm's own history.
 ///
-/// `lower_layers[s' as usize]` must already hold the fully resolved layer
-/// for every `s' < s` this layer's captures can reach (any entry at index
-/// `>= s`, if present, is never read). Returns the resolved layer, indexed
-/// the same way as every other layer in this crate ([`crate::index`]):
-/// stone margins relative to *this* position (ADR 0014 D2), `0` for any
-/// position that never escapes a capture-free cycle.
+/// `kazan_negro` is `total_stones(rs) - s - kazan_blanco`. When either kazan
+/// has already reached [`Ruleset::win_threshold`], every position of this
+/// sub-graph is trivially terminal by [`tk_core::Termination::Threshold`]
+/// regardless of its board composition or side to move (ADR 0005: the
+/// threshold is checked before the board is even inspected), so this
+/// returns an all-zero layer (ADR 0014 D2: a position's table value is the
+/// margin *still to be won* from here on, and there is none left to win once
+/// the game has already ended by threshold) without building any graph at
+/// all -- the cheap case the 2026-09-15 addendum relies on to keep this
+/// affordable across `total_stones(rs) + 1` values of `kazan_blanco`.
+///
+/// Otherwise, `lower_layers[s'][kb']` must already hold the fully resolved
+/// `kazan_blanco = kb'` sub-graph of layer `s'`, for every `s' < s` and every
+/// `kb'` a capturing move from this sub-graph can reach (any other entry, if
+/// present, is never read). Returns the resolved sub-graph, indexed the same
+/// way as every other layer in this crate ([`crate::index`]): stone margins
+/// relative to *this* position (ADR 0014 D2), `0` for any position that
+/// never escapes a capture-free cycle.
 ///
 /// # Panics
 ///
 /// Panics (an internal-consistency bug, not a user error) if
-/// `layer_len(rs.pits_per_side, s)` is not representable, if a capturing
-/// move needs a lower layer that `lower_layers` does not provide, or if a
-/// resolved value ever falls outside `-s..=s` (ADR 0014's own bound: at most
-/// the `s` stones in play can ever change hands from a position in this
-/// layer).
+/// `layer_len(rs.pits_per_side, s)` is not representable, if `kazan_blanco`
+/// exceeds `total_stones(rs) - s` (there would be no non-negative
+/// `kazan_negro` to derive), if a capturing move needs a lower sub-graph
+/// that `lower_layers` does not provide, or if a resolved value ever falls
+/// outside `-s..=s` (ADR 0014's own bound: at most the `s` stones in play
+/// can ever change hands from a position in this layer).
 #[must_use]
-pub fn solve_layer(rs: &Ruleset, s: u32, lower_layers: &[Vec<i16>]) -> Vec<i16> {
+pub fn solve_layer(
+    rs: &Ruleset,
+    s: u32,
+    kazan_blanco: u16,
+    lower_layers: &[Vec<Vec<i16>>],
+) -> Vec<i16> {
     let pits_per_side = rs.pits_per_side;
     let n = layer_len(pits_per_side, s).expect("Bestemshi-sized layer") as usize;
 
-    let graph = build_layer_graph(rs, s, n, lower_layers);
+    assert!(
+        s <= u32::from(rs.total_stones()),
+        "solve_layer: s {s} exceeds total_stones {}",
+        rs.total_stones()
+    );
+    let captured_total = rs.total_stones() - s as u16;
+    // Not `debug_assert!`: `tk-tbgen` runs in `--release` for real, hours-long
+    // generation. Without this, an out-of-range `kazan_blanco` would silently
+    // wrap `captured_total - kazan_blanco` below and hand back an all-zero
+    // layer with no indication anything went wrong -- exactly the silent
+    // bypass ADR 0014 D6 forbids. This runs once per sub-graph, not once per
+    // position, so the cost is negligible.
+    assert!(
+        kazan_blanco <= captured_total,
+        "solve_layer: kazan_blanco {kazan_blanco} exceeds total_stones - s = {captured_total}"
+    );
+    let kazan_negro = captured_total - kazan_blanco;
+    let threshold = rs.win_threshold();
+
+    if kazan_blanco >= threshold || kazan_negro >= threshold {
+        // Trivial sub-graph (ADR 0014, 2026-09-15 addendum): no graph to
+        // build, no fixed point to converge -- every position here is
+        // already over by threshold, so its table value (stones still to be
+        // won from here) is 0 everywhere.
+        return vec![0i16; n];
+    }
+
+    let graph = build_layer_graph(rs, s, kazan_blanco, n, lower_layers);
     let values = fixpoint::solve(&graph);
 
     let bound = i64::from(s);
@@ -324,14 +385,39 @@ mod tests {
         }
     }
 
-    /// Solves every layer of `rs` in ascending `s` order (D3), the same way
-    /// `tk-tbgen` will.
-    fn solve_all_layers(rs: &Ruleset) -> Vec<Vec<i16>> {
+    /// A toy rule set with a `win_threshold` reachable within its own small
+    /// layers (ADR 0014, 2026-09-15 addendum: no toy rule set used by any of
+    /// the five earlier rounds ever exercised the threshold at all, which is
+    /// exactly why none of them caught the arbitrary-kazan-split bug). One
+    /// pit per side, two stones each: `total_stones = 4`,
+    /// `win_threshold = 4 / 2 + 1 = 3` -- reachable as soon as 3 of the 4
+    /// stones have been captured (layer `s = 1`), well within this rule
+    /// set's tiny stone count. One pit per side also keeps the move graph
+    /// fully forced (never more than one legal move), which is what makes
+    /// hand-deriving the ground truth below tractable.
+    fn toy_ruleset_threshold() -> Ruleset {
+        Ruleset {
+            pits_per_side: 1,
+            initial_stones: 2,
+            ..toy_ruleset()
+        }
+    }
+
+    /// Solves every `kazan_blanco` sub-graph of every layer of `rs` in
+    /// ascending `s` order (D3), the same way `tk-tbgen` will (ADR 0014,
+    /// 2026-09-15 addendum): `layers[s][kb]` is the resolved sub-graph for
+    /// `kazan_blanco = kb`, `kb` ranging over every value
+    /// `0..=total_stones(rs) - s`.
+    fn solve_all_kazan_layers(rs: &Ruleset) -> Vec<Vec<Vec<i16>>> {
         let total = u32::from(rs.total_stones());
-        let mut layers: Vec<Vec<i16>> = Vec::with_capacity(total as usize + 1);
+        let mut layers: Vec<Vec<Vec<i16>>> = Vec::with_capacity(total as usize + 1);
         for s in 0..=total {
-            let layer = solve_layer(rs, s, &layers);
-            layers.push(layer);
+            let max_kazan_blanco = rs.total_stones() - s as u16;
+            let mut per_kazan = Vec::with_capacity(max_kazan_blanco as usize + 1);
+            for kazan_blanco in 0..=max_kazan_blanco {
+                per_kazan.push(solve_layer(rs, s, kazan_blanco, &layers));
+            }
+            layers.push(per_kazan);
         }
         layers
     }
@@ -345,7 +431,7 @@ mod tests {
     fn solves_every_layer_of_a_one_pit_toy_ruleset_without_panicking() {
         let rs = toy_ruleset();
         assert!(rs.pits_per_side as usize <= MAX_PITS_PER_SIDE);
-        let layers = solve_all_layers(&rs);
+        let layers = solve_all_kazan_layers(&rs);
         assert_eq!(layers.len(), usize::from(rs.total_stones()) + 1);
     }
 
@@ -366,12 +452,23 @@ mod tests {
     #[test]
     fn hand_verified_ground_truth_at_s3() {
         let rs = toy_ruleset_two_pits();
-        let mut layers: Vec<Vec<i16>> = Vec::new();
+        // `kazan_blanco = 2` is exactly the even split the old, since-fixed
+        // arbitrary-kazan-split code used at s = 3 on this rule set
+        // (`total_stones - s = 5`, split 2/3) -- kept here so this specific
+        // ground truth, established independently in the ADR before the
+        // kazan-split bug was even known about, still anchors the same
+        // sub-graph it always did.
+        let kazan_blanco = 2u16;
+        let mut layers: Vec<Vec<Vec<i16>>> = Vec::new();
         for s in 0..3u32 {
-            let layer = solve_layer(&rs, s, &layers);
-            layers.push(layer);
+            let max_kb = rs.total_stones() - s as u16;
+            let mut per_kazan = Vec::with_capacity(max_kb as usize + 1);
+            for kb in 0..=max_kb {
+                per_kazan.push(solve_layer(&rs, s, kb, &layers));
+            }
+            layers.push(per_kazan);
         }
-        let layer_3 = solve_layer(&rs, 3, &layers);
+        let layer_3 = solve_layer(&rs, 3, kazan_blanco, &layers);
 
         // Hand-derived in the ADR's fourth addendum: idx -> true value,
         // established via the |value| <= s bound (idx 23 and 30 capture the
@@ -402,12 +499,17 @@ mod tests {
     fn solving_the_same_layer_twice_is_deterministic() {
         let rs = toy_ruleset_two_pits();
         let total = u32::from(rs.total_stones());
-        let mut layers: Vec<Vec<i16>> = Vec::new();
+        let mut layers: Vec<Vec<Vec<i16>>> = Vec::new();
         for s in 0..=total {
-            let a = solve_layer(&rs, s, &layers);
-            let b = solve_layer(&rs, s, &layers);
-            assert_eq!(a, b, "solve_layer must be deterministic at s={s}");
-            layers.push(a);
+            let max_kb = rs.total_stones() - s as u16;
+            let mut per_kazan = Vec::with_capacity(max_kb as usize + 1);
+            for kb in 0..=max_kb {
+                let a = solve_layer(&rs, s, kb, &layers);
+                let b = solve_layer(&rs, s, kb, &layers);
+                assert_eq!(a, b, "solve_layer must be deterministic at s={s}, kb={kb}");
+                per_kazan.push(a);
+            }
+            layers.push(per_kazan);
         }
     }
 
@@ -431,11 +533,120 @@ mod tests {
     #[test]
     fn result_does_not_depend_on_any_remaining_processing_order_choice() {
         let rs = toy_ruleset_two_pits();
-        let layers_a = solve_all_layers(&rs);
-        let layers_b = solve_all_layers(&rs);
+        let layers_a = solve_all_kazan_layers(&rs);
+        let layers_b = solve_all_kazan_layers(&rs);
         assert_eq!(
             layers_a, layers_b,
             "solve_layer must not depend on any processing-order choice"
+        );
+    }
+
+    /// **The kazan-split fix's own adjudicating case.** Hand-derived ground
+    /// truth (by direct simulation of `Position::make_move`'s own sowing and
+    /// capture arithmetic, worked out layer by layer, task spec's "sistema
+    /// pequeño... por sustitución hacia atrás") for every layer `s = 0..=3`
+    /// of [`toy_ruleset_threshold`], across every `kazan_blanco` those
+    /// layers admit. `total_stones = 4`, `win_threshold = 3`.
+    ///
+    /// The headline case is layer `s = 1` (`total_stones - s = 3` stones
+    /// already captured): `kazan_blanco = 0` puts `kazan_negro = 3 >=
+    /// win_threshold`, so that whole sub-graph is trivially terminal (every
+    /// entry `0`); `kazan_blanco = 1` (`kazan_negro = 2`, both below
+    /// threshold) is a genuine, non-trivial sub-graph that must be resolved
+    /// by the fixed-point engine, and its two non-cyclic positions ([0, 1]
+    /// White to move and [1, 0] Black to move -- the side to move's own pit
+    /// is empty in both, so it is stuck) are adjudicated by atsyrau: the
+    /// stuck side hands the board's one stone to its opponent, margin `-1`.
+    /// **Same board, same side to move, different table value purely because
+    /// of which `kazan_blanco` reached it** -- exactly the interaction ADR
+    /// 0014's 2026-09-15 addendum identifies as the bug in the single
+    /// arbitrary split this replaces.
+    ///
+    /// `s = 3`'s `idx = 3` (`[1, 2]`, Black to move) and `idx = 4` (`[2, 1]`,
+    /// White to move) go further, and do not behave the way a flat
+    /// "captures 2 stones, `kazan_blanco` unchanged for Black / `+ 2` for
+    /// White" rule would suggest (ADR 0005/`build_layer_graph`'s own doc
+    /// comment): whichever side's capture would push its own kazan to
+    /// exactly `win_threshold` (`3`) mid-move has `make_move` sweep the rest
+    /// of the board with it (`tk_core`'s atsyrau rule) instead of a plain
+    /// 2-stone capture, landing on the *empty* child board -- layer
+    /// `s' = 0` with `captured = 3` -- rather than the non-empty child board
+    /// at layer `s' = 1` with `captured = 2`. Confirmed by direct simulation
+    /// of `Position::make_move`, not just by the closed-form margin
+    /// arithmetic below. Which of `idx = 3`/`idx = 4` is the one that sweeps
+    /// depends on which side is one capture away from the threshold, which
+    /// flips between `kazan_blanco = 0` and `kazan_blanco = 1` -- and the
+    /// child sub-graph landed on is trivially terminal by threshold in all
+    /// four cases either way, so every margin below reduces to plain
+    /// `captured` (`2` or `3`), and the two sub-graphs of `s = 3` differ by
+    /// *swapping* which of `idx = 3`/`idx = 4` is the one that sweeps
+    /// (`2`/`3` one way, `3`/`2` the other).
+    #[test]
+    fn hand_verified_ground_truth_on_a_threshold_reachable_toy_ruleset() {
+        let rs = toy_ruleset_threshold();
+        assert_eq!(rs.total_stones(), 4);
+        assert_eq!(rs.win_threshold(), 3);
+        let layers = solve_all_kazan_layers(&rs);
+
+        // s = 0: the board is always empty (BoardEmpty fires regardless of
+        // kazan_blanco), so every sub-graph is all zeros.
+        for kb in 0..=4u16 {
+            assert_eq!(layers[0][kb as usize], vec![0, 0], "s=0, kb={kb}");
+        }
+
+        // s = 1: kb = 0 and kb = 3 are trivially terminal by threshold
+        // (kazan_negro = 3 and kazan_blanco = 3 respectively, both
+        // >= win_threshold = 3); kb = 1 and kb = 2 are genuine, and -- this
+        // is the point -- their values differ from the trivial ones at the
+        // very same board/turn indices.
+        assert_eq!(layers[1][0], vec![0, 0, 0, 0], "s=1, kb=0 (trivial)");
+        assert_eq!(layers[1][1], vec![-1, 0, 0, -1], "s=1, kb=1 (non-trivial)");
+        assert_eq!(layers[1][2], vec![-1, 0, 0, -1], "s=1, kb=2 (non-trivial)");
+        assert_eq!(layers[1][3], vec![0, 0, 0, 0], "s=1, kb=3 (trivial)");
+
+        // s = 2: none of kb = 0, 1, 2 reaches the threshold (kazan_negro is
+        // at most 2), and every capturing move from this layer lands on the
+        // degenerate s' = 0 layer (always all-zero regardless of
+        // kazan_blanco, since s' = 0 is always BoardEmpty) -- so, unlike
+        // s = 1, kazan_blanco genuinely does not matter here, and all three
+        // sub-graphs agree.
+        for kb in 0..=2u16 {
+            assert_eq!(
+                layers[2][kb as usize],
+                vec![-2, -2, 2, 2, -2, -2],
+                "s=2, kb={kb}"
+            );
+        }
+
+        // s = 3: kb = 0 and kb = 1 both stay below threshold at this layer
+        // itself. At kb = 0, idx = 4's capture pushes White's kazan to
+        // exactly win_threshold (3) mid-move, so make_move sweeps the rest
+        // of the board with it (atsyrau): 3 stones captured, landing on the
+        // empty child board at s' = 0. idx = 3's capture only reaches
+        // Black's kazan = 1 (not the threshold), so it stays a plain
+        // 2-stone capture landing on the non-empty child board at s' = 1.
+        // At kb = 1 the roles swap: idx = 3 is the one that reaches
+        // threshold and sweeps to s' = 0, idx = 4 the one that stays a
+        // plain capture into s' = 1. Either way the child sub-graph landed
+        // on is itself trivially terminal by threshold, so the two s = 3
+        // sub-graphs disagree at exactly these two indices by swapping
+        // which one sweeps.
+        assert_eq!(
+            layers[3][0],
+            vec![-3, 0, 0, 2, 3, 0, 0, -3],
+            "s=3, kb=0: idx=3 is a plain 2-stone capture landing on s'=1, kb'=0 (trivial, \
+             kazan_negro=3>=threshold); idx=4 pushes White's kazan to 3 mid-move and sweeps \
+             the rest of the board (atsyrau), 3 stones captured, landing on the empty s'=0, \
+             kb'=3 (also trivial, kazan_blanco=3>=threshold)"
+        );
+        assert_eq!(
+            layers[3][1],
+            vec![-3, 0, 0, 3, 2, 0, 0, -3],
+            "s=3, kb=1: idx=3 pushes Black's kazan to 3 mid-move and sweeps the rest of the \
+             board (atsyrau), 3 stones captured, landing on the empty s'=0, kb'=1 (trivial, \
+             kazan_negro=3>=threshold); idx=4 is a plain 2-stone capture landing on s'=1, \
+             kb'=3 (trivial, kazan_blanco=3>=threshold) -- idx=3/idx=4 swap which one sweeps \
+             relative to kb=0"
         );
     }
 }

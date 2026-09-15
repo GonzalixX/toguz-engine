@@ -14,18 +14,20 @@
 //! tuzdik). Kozdatu and the full game need a non-trivial `TuzdikKey` (ADR
 //! 0014 D2) that this crate does not implement yet.
 //!
-//! **[`solve_layer`]'s output is not yet trustworthy** (ADR 0014, sixth
-//! 2026-09-14 addendum): the `fixpoint` engine itself is verified correct
-//! (checked against two independent references -- Kosaraju for the
-//! strongly-connected components, an attractor-game oracle for the values --
-//! over 1,600 random graphs, zero mismatches), but the synthetic kazan split
-//! `solve_layer` uses internally to build each layer's positions can cross
-//! [`tk_core::Termination::Threshold`] differently than the real game would,
-//! since the threshold is an absolute condition on one kazan, not a
-//! function of the stones still in play. Measured against the real game:
-//! wrong from `s = 3` on Bestemshi, in growing proportion. Do not treat
-//! generated `.tbz` layers, or [`solve_layer`]'s values, as ground truth
-//! until that addendum's kazan-risk-bucket fix lands.
+//! **The single-arbitrary-kazan-split bug is fixed** (ADR 0014, 2026-09-15
+//! addendum, "la solución real es más simple"): a non-capturing move never
+//! touches the kazans, so within a layer `s`, the sub-graphs for different
+//! values of `kazan_blanco` (`kazan_negro` is `total_stones(rs) - s -
+//! kazan_blanco`) are completely independent -- no move ever connects two of
+//! them. [`solve_layer`] now takes `kazan_blanco` explicitly and resolves
+//! exactly one such sub-graph per call, short-circuiting to an all-zero
+//! layer without building any graph whenever `kazan_blanco` or
+//! `kazan_negro` has already reached [`tk_core::Ruleset::win_threshold`]
+//! (that sub-graph is trivially terminal for every board composition, ADR
+//! 0005: `Threshold` is checked before the board is even looked at). Callers
+//! (`bins/tk-tbgen`) drive the `0..=total_stones(rs) - s` loop over
+//! `kazan_blanco` and persist one file per sub-graph
+//! (`docs/tablebase-format.md`).
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -35,6 +37,8 @@ mod fixpoint;
 pub mod format;
 mod solve;
 
-pub use canonical_index::{decode, index, layer_len};
+pub use canonical_index::{
+    decode, decode_with_kazan_blanco, index, index_with_kazan_blanco, layer_len,
+};
 pub use format::{read_layer, write_layer, Header, RulesetTag, TablebaseError};
 pub use solve::solve_layer;
