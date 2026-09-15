@@ -123,3 +123,70 @@ No entra en esta ronda (Paso 5 sigue abierto, condicionado a lo anterior): el la
 - **Presupuesto de disco/memoria del portátil de Gonza no confirmado con precisión.** Se usa 8 GB RAM / 50 GB disco como valor por defecto conservador (ADR 0014 D6, configurable); si Gonza indica otros números en cualquier momento, se actualizan sin reabrir el resto de la ADR.
 - **El índice canónico no aprovecha la simetría de turno** (una posición con negras al turno es equivalente, filas intercambiadas, a una con blancas al turno): cada posición se calcula y almacena dos veces sin necesidad, lo que importa porque `s = 20` ya está al borde del presupuesto y `s = 21` no cabe. No implementado por decisión expresa (invalidaría y obligaría a regenerar las 21 capas ya generadas y verificadas). Detalle y justificación en ADR 0014, addendum 2026-09-15 "simetría de turno no aprovechada" (el último del documento); relevante sobre todo si se amplía el presupuesto para `s = 21` en adelante o al diseñar el índice de Kozdatu (Paso 5).
 - **El fichero de una capa no lleva `kazan_blanco` en su cabecera** (`Header`/`FORMAT_VERSION` sin cambios en la corrección del 2026-09-15, ver ADR 0014 addendum del mismo día): un fichero copiado o renombrado por error a la ruta de otro `kazan_blanco` de la misma capa pasa la validación de checksum sin detectarse, porque el número de entradas es igual para cualquier `kazan_blanco` de una capa dada. No se arregla en esta ronda (exigiría subir `FORMAT_VERSION` e invalidar/regenerar todo lo ya generado) porque el flujo real (`tk-tbgen` calcula sus propias rutas, sin manipulación manual de ficheros) no lo dispara hoy; queda como mejora de robustez recomendada antes de tratar estos datos como definitivos para Kozdatu/producción, o si alguna vez se manipulan estos ficheros a mano.
+
+## Cierre (2026-09-16)
+
+Los tres criterios de aceptación del brief §5 Fase 3 (mapa más arriba) están
+cumplidos, dos sin reservas y el primero con el alcance parcial que el propio
+brief permite documentar explícitamente (§6: "si una capa no cabe, párate y
+repórtalo").
+
+| # | Criterio del brief | Estado | Evidencia |
+| --- | --- | --- | --- |
+| 1 | Bestemshi resuelto y contrastado con búsqueda exhaustiva independiente | Cumplido con alcance documentado: `s = 0..20` de las 51 capas (`s = 0..50`) generadas y verificadas por dos métodos independientes — cross-check contra `tk-tools solve` (0 discrepancias, pero solo converge hasta `s ≈ 6-7`) y consistencia inter-capa contra jugadas legales reales de `tk-core` (9.406/9.406 muestras, `s ∈ {0,1,2,4,6,10,14,18,20}`, escala a cualquier `s`). `s = 21` en adelante no cabe en el presupuesto por defecto (11,35 GiB de pico) y no se generó — límite documentado, no fallo | Paso 3, `docs/plans/fase-3.md` §Paso 3, `experiments/tablebases/bestemshi/{0..20}` (gitignored) |
+| 2 | Sonda integrada en la búsqueda con ganancia de Elo demostrada por SPRT | Cumplido, con margen amplio | Paso 4: **+263,4 Elo [+226,8, +305,8]**, SPRT a nodos fijos, `experiments/ELO.md` §"Fase 3 — Paso 4" |
+| 3 | Formato de fichero documentado y con suma de verificación | Cumplido | Paso 1, `docs/tablebase-format.md` (cabecera de 21 bytes, CRC-32, detección de corrupción probada con un bit volteado) |
+
+### Alcance real en Kozdatu y el juego completo
+
+El Paso 5 se cerró en su sub-paso "diseñar y medir", sin acometer la
+generación real. Lo que sí se completó: el `TuzdikKey` no trivial que ADR
+0014 D2 dejaba abierto está diseñado e implementado en
+`crates/tk-tablebase/src/canonical_index.rs` (`TuzdikKey`,
+`valid_tuzdik_keys`, `layer_len_for_ruleset`, `max_tuzdik_key_layer_len`),
+verificado por cálculo cerrado y por fuerza bruta (43 claves de tuzdik
+válidas en Kozdatu real). Con eso, `tablebase-stats --ruleset kozdatu` mide
+—sin generar nada— que de las 99 capas de Kozdatu, **`s = 0..9` caben** en el
+presupuesto por defecto (`s = 9`: 5,48 GiB RAM de pico, 3,04 GiB de disco) y
+**`s = 10` en adelante no caben** (12,22 GiB de pico), un escalón limpio.
+
+La generación real de esas 9 capas — que exige el layout de fichero de tres
+niveles (`<s>/<kazan_blanco>/<tuzdik_key_ordinal>.tbz`) y una generalización
+de `solve_layer` a tuzdik, con el mismo tipo de riesgo de bug sutil que ya
+costó cinco rondas de intentos en Bestemshi (Paso 3) — **queda como trabajo
+futuro explícito, no emprendido en esta fase**. Decisión del coordinador,
+confirmada por Gonza: los tres criterios de aceptación ya están cumplidos, y
+ninguna tabla de finales exhaustiva (Kozdatu incluida) llega a cubrir una
+fracción relevante del espacio del juego completo (orden 10²⁵, kazakh/kyrgyz)
+frente al objetivo final del proyecto. La relación esfuerzo/ganancia de
+profundizar aquí es baja comparada con empezar la Fase 4 (NNUE), que el
+propio brief describe como "la vía con mejor relación esfuerzo/ganancia"
+hacia jugar bien el juego real completo. Generar Kozdatu/el juego completo
+no se descarta para siempre: si en el futuro conviene, el punto de partida ya
+está medido y documentado aquí y en ADR 0014.
+
+### Optimizaciones identificadas y no implementadas
+
+Dos, ya documentadas con su detalle completo en ADR 0014, addendum
+2026-09-16 (el último del documento) — solo se referencian aquí, no se
+repite el análisis: **simetría de turno** no aprovechada en el índice
+canónico (cada posición se calcula y almacena dos veces) y **streaming de
+capas inferiores desde disco** en `tk-tbgen` en vez de cachearlas todas en
+RAM (D6, §Riesgos de este mismo plan). Ninguna de las dos se implementó
+porque invalidaría y obligaría a regenerar las capas de Bestemshi ya
+generadas y verificadas; quedan como mejora de presupuesto si se retoma la
+generación de capas mayores.
+
+### Commits por paso
+
+| Paso | Commits principales | Resumen |
+| --- | --- | --- |
+| 0 — Plan y ADR | `7298f9b` | Plan de la fase y ADR 0014 (índice, algoritmo, formato) |
+| 1 — Índice y formato de fichero | `e31b613` | `tk-tablebase`: índice canónico, formato binario por capa, `docs/tablebase-format.md` |
+| 2 — `tablebase-stats` | `b5a7df7` | `tk-tools tablebase-stats`: medir antes de generar (D6) |
+| 3 — Generador de capas | `8661b40`, `05bd91a`, `b7a984d` | Motor de punto fijo por componentes fuertemente conexas; corrección del defecto de diseño de `solve_layer` (sub-problemas por `kazan_blanco`); segundo método de verificación (consistencia inter-capa contra `tk-core`), escala a `s = 20` |
+| 4 — Sonda en la búsqueda | `ea0bb8d` | `tk_tablebase::Probe` conectada a `Searcher::probe_tablebase`; dos bugs de revisión corregidos antes de medir; SPRT +263,4 Elo |
+| 5 — Kozdatu y juego completo (parcial) | `23eaa88` | `TuzdikKey` no trivial diseñado e implementado para medir; medición real de Kozdatu (`s = 0..9` cabe); corrección de un bug ALTO en `peak_ram_bytes`; generación real no emprendida |
+| 6 — Documentación y cierre | (este commit) | `README.md`, `CLAUDE.md`, `docs/architecture.md`, `docs/tablebase-format.md`, este `§Cierre` |
+
+**Fase 3 cerrada.** Empieza la Fase 4 (NNUE), plan en `docs/plans/fase-4.md`.

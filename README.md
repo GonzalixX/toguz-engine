@@ -18,7 +18,7 @@ recoge piedras cada turno) son las dos formas de anotar. Gana quien reúna
 implementa también dos variantes reducidas, `kozdatu` (7×7) y `bestemshi`
 (5×5, sin tuzdik, resoluble por completo).
 
-## Estado: Fase 2 cerrada, Fase 3 en marcha
+## Estado: Fase 3 cerrada, Fase 4 en marcha
 
 `crates/tk-core` (Fase 0) está terminado y verificado contra los siete
 criterios de aceptación del brief (§5, Fase 0):
@@ -67,23 +67,27 @@ como están implementadas: [`docs/rules-kazakh.md`](docs/rules-kazakh.md),
 en [`docs/notation.md`](docs/notation.md); protocolo TKP en
 [`docs/tkp-protocol.md`](docs/tkp-protocol.md); rasgos de evaluación en
 [`docs/evaluation-features.md`](docs/evaluation-features.md). Cierre
-detallado de cada fase en `docs/plans/fase-0.md`, `docs/plans/fase-1.md` y
-`docs/plans/fase-2.md` (sección "Cierre").
+detallado de cada fase en `docs/plans/fase-0.md`, `docs/plans/fase-1.md`,
+`docs/plans/fase-2.md` y `docs/plans/fase-3.md` (sección "Cierre").
 
-**Fase actual: Fase 3**, tablas de finales por análisis retrógrado
-(`crates/tk-tablebase`, `bins/tk-tbgen`, ADR 0014). El motor de punto fijo
-por componentes fuertemente conexas está verificado de forma independiente
-(Kosaraju y un oráculo de atractores, 1.600 grafos aleatorios, 0
-discrepancias), pero la conexión con el juego real tiene un defecto de
-diseño pendiente de arreglar: el reparto de kazanes sintético que usa
-`solve_layer` para construir cada posición de una capa interactúa con el
-umbral de victoria de forma que las tablas generadas hasta ahora no
-coinciden con el juego real desde `s = 3` piedras en juego en adelante. La
-solución adoptada — sub-problemas independientes por `kazan_blanco` exacto,
-uno detrás de otro reutilizando la misma memoria — está en el addendum del
-2026-09-15 del ADR 0014 (el último del documento), sin implementar todavía.
-No se ha generado ninguna capa válida de Bestemshi; ver ese addendum y
-`docs/plans/fase-3.md` para el estado exacto.
+La Fase 3 (`crates/tk-tablebase`, `bins/tk-tbgen`, tablas de finales por
+análisis retrógrado, ADR 0014) está cerrada: los tres criterios de
+aceptación del brief §5 Fase 3 están medidos.
+
+| # | Criterio | Cómo se cumple |
+| --- | --- | --- |
+| 1 | Bestemshi resuelto y contrastado con búsqueda exhaustiva independiente | `s = 0..20` de las 51 capas (`s = 0..50`) generadas y verificadas por dos métodos independientes: cross-check contra `tk-tools solve` (0 discrepancias, converge hasta `s ≈ 6-7`) y consistencia inter-capa contra jugadas legales reales de `tk-core` (9.406/9.406 muestras, escala a cualquier `s`). `s = 21` en adelante no cabe en el presupuesto por defecto (11,35 GiB de pico) y no se generó — límite documentado, no fallo (`docs/plans/fase-3.md` §Cierre) |
+| 2 | Sonda integrada en la búsqueda con ganancia de Elo demostrada por SPRT | **+263,4 Elo [+226,8, +305,8]**, SPRT a nodos fijos en Bestemshi (`experiments/ELO.md` §"Fase 3 — Paso 4") |
+| 3 | Formato de fichero documentado y con suma de verificación | `docs/tablebase-format.md` (cabecera de 21 bytes, CRC-32) |
+
+El `TuzdikKey` no trivial para Kozdatu y el juego completo está diseñado,
+implementado y medido (`tablebase-stats --ruleset kozdatu`: `s = 0..9` cabe
+en el presupuesto por defecto, `s = 10` en adelante no), pero su generación
+real queda como trabajo futuro explícito, no emprendido en esta fase
+(esfuerzo/ganancia bajo frente a la Fase 4, decisión del coordinador
+confirmada por Gonza). Detalle completo en `docs/plans/fase-3.md` §Cierre.
+
+**Fase actual: Fase 4** (NNUE), plan en `docs/plans/fase-4.md`.
 
 ## Requisitos
 
@@ -366,12 +370,12 @@ toguz/
 │   ├── tk-agents/       # agentes: random, greedy-capture, greedy-eval, ab (ab-classic)
 │   ├── tk-arena/        # árbitro, aperturas, torneos, estadística, informes
 │   ├── tk-protocol/     # protocolo TKP: mensajes, servidor, ProcessAgent (Fase 2, ADR 0013)
-│   └── tk-tablebase/    # tablas de finales por análisis retrógrado (Fase 3, ADR 0014, en marcha)
+│   └── tk-tablebase/    # tablas de finales por análisis retrógrado (Fase 3, ADR 0014, cerrada)
 ├── bins/
 │   ├── tk-tools/        # CLI: perft, tkfen, tkn check, solve, dataset, tablebase-stats
 │   ├── tk-arena-cli/    # CLI: match, round-robin, gauntlet
 │   ├── tk-engine/       # motor tk-search + tk-eval detrás del protocolo TKP
-│   └── tk-tbgen/        # generación offline de tablas de finales por capas (Fase 3)
+│   └── tk-tbgen/        # generación offline de tablas de finales por capas (Fase 3, cerrada)
 ├── python/
 │   ├── alphazero-bridge/ # puente TKP hacia el motor AlphaZero de terceros (ancla externa, criterio 5)
 │   └── tuning/          # ajuste automático de pesos de tk-eval (Texel, SPSA; Paso 9b)
@@ -393,11 +397,10 @@ implícita: son paquetes del workspace por derecho propio (`tk-tests` y
 Cargo no compila código en `tests/*.rs`/`benches/*.rs` de la raíz sin que
 pertenezcan a un paquete. Ver ADR 0001 para el porqué.
 
-Existen todos los crates y binarios de las Fases 0–2 (`tk-core`, `tk-eval`,
+Existen todos los crates y binarios de las Fases 0–3 (`tk-core`, `tk-eval`,
 `tk-search`, `tk-agents`, `tk-arena`, `tk-protocol`, `tk-tools`,
-`tk-arena-cli`, `tk-engine`) y los de la Fase 3, ya empezada pero no cerrada
-(`tk-tablebase`, `tk-tbgen`); `tk-tb`/`tk-py` del dibujo original del brief
-se llamó `tk-tablebase` al escribirse (sin crate `tk-py` todavía: las
-ligaduras Python quedan fuera de la Fase 2, ver `docs/plans/fase-2.md`
-§Alcance). El resto de crates que falten se crean en la fase que los
-necesite — no se dejan crates vacíos "para después".
+`tk-arena-cli`, `tk-engine`, `tk-tablebase`, `tk-tbgen`); `tk-tb`/`tk-py` del
+dibujo original del brief se llamó `tk-tablebase` al escribirse (sin crate
+`tk-py` todavía: las ligaduras Python quedan fuera de la Fase 2, ver
+`docs/plans/fase-2.md` §Alcance). El resto de crates que falten se crean en
+la fase que los necesite — no se dejan crates vacíos "para después".

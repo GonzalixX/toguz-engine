@@ -165,7 +165,12 @@ TKP: protocolo de texto entre un árbitro y un motor de Toguz Korgool
 `python/alphazero-bridge/tkp_bridge.py` es un motor TKP de terceros (no
 Rust) usado como ancla externa del criterio 5 de la Fase 2.
 
-## `tk-tablebase`, `bins/tk-tbgen`, `bins/tk-tools tablebase-stats` (Fase 3, ADR 0014, en marcha)
+## `tk-tablebase`, `bins/tk-tbgen`, `bins/tk-tools tablebase-stats` (Fase 3, ADR 0014, cerrada)
+
+Fase 3 cerrada el 2026-09-16 con el alcance descrito abajo (Bestemshi
+generado y verificado hasta `s = 20`; Kozdatu solo medido, no generado);
+detalle completo y mapa de los tres criterios del brief en
+`docs/plans/fase-3.md` §Cierre.
 
 Tablas de finales por análisis retrógrado. Depende solo de `tk-core` (sin
 ciclos, igual que `tk-protocol`); desde Fase 3 Paso 4, `tk-search` importa

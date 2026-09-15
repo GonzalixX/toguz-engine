@@ -7,9 +7,15 @@ Este documento describe, para el Paso 1 del plan de la Fase 3
 `write_layer` / `read_layer`). **No** describe el generador por punto fijo
 (ADR 0014 D4) ni la sonda de `tk-search`: son pasos posteriores del plan.
 
-Alcance actual: solo Bestemshi (`Ruleset::bestemshi()`, sin tuzdik). Kozdatu y
-el juego completo necesitan una `TuzdikKey` no trivial (ADR 0014 D2) que este
-crate todavía no implementa.
+Alcance actual: la generación real (este documento) cubre solo Bestemshi
+(`Ruleset::bestemshi()`, sin tuzdik). Kozdatu y el juego completo necesitan
+una `TuzdikKey` no trivial (ADR 0014 D2): ya está diseñada, implementada y
+usada para *medir* el tamaño de una capa (`TuzdikKey`, `valid_tuzdik_keys`,
+`layer_len_for_ruleset`, `crates/tk-tablebase/src/canonical_index.rs`, ADR
+0014 addendum 2026-09-15 "`TuzdikKey` no trivial"), pero el formato de
+fichero y `solve_layer` de este documento no la usan todavía — generar
+Kozdatu de verdad queda como trabajo futuro (Fase 3 cerrada sin emprenderlo,
+`docs/plans/fase-3.md` §Cierre).
 
 ## El índice canónico
 
@@ -216,5 +222,9 @@ Dos puntos de entrada, mismo patrón que `EvalFile`/`Weights::load`:
   plan.
 - `bins/tk-tools tablebase-stats` (medir antes de generar, ADR 0014 D6):
   Paso 2 del plan.
-- El índice con `TuzdikKey` no trivial para Kozdatu y el juego completo: ADR
-  0014 D2 ya lo diseña, pero no está implementado en este crate.
+- El formato de fichero y `solve_layer` con `TuzdikKey` no trivial para
+  Kozdatu y el juego completo: ADR 0014 D2 ya lo diseña y
+  `canonical_index.rs` ya lo implementa para *medir* (`tablebase-stats`),
+  pero el layout de fichero de tres niveles y la generalización de
+  `solve_layer` para generar de verdad esas capas no están implementados —
+  trabajo futuro explícito, ver `docs/plans/fase-3.md` §Cierre.
