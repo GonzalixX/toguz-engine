@@ -10,9 +10,18 @@
 //! hockey-stick identity, so both directions cost `O(pits)` table lookups
 //! instead of enumerating the whole layer.
 //!
-//! Scope: this crate indexes Bestemshi only for now
-//! ([`tk_core::Ruleset::bestemshi`], no tuzdik). The binomial table below is
-//! sized for that ruleset (`s` up to 50, 10 pits); see [`MAX_N`]/[`MAX_K`].
+//! Scope: [`index`]/[`decode`]/[`layer_len`] stay Bestemshi-only
+//! ([`tk_core::Ruleset::bestemshi`], no tuzdik) -- the binomial table below is
+//! sized for that ruleset, see [`MAX_N`]/[`MAX_K`]. [`TuzdikKey`],
+//! [`valid_tuzdik_keys`], [`tuzdik_key_count`], [`tuzdik_key_index`] and
+//! [`layer_len_for_ruleset`] extend the *measurement* side of this module to
+//! rulesets with a tuzdik (Kozdatu, the full game; ADR 0014, 2026-09-15
+//! addendum "`TuzdikKey` no trivial"), so the binomial table is sized a
+//! little further to cover Kozdatu's small layers too -- see the same two
+//! constants for the exact reasoning. Generation for tuzdik-enabled rulesets
+//! (a three-level file layout, `solve_layer` taking the extra dimension) is
+//! not implemented yet; this module only supports measuring how big those
+//! layers would be.
 //!
 //! # The maths
 //!
@@ -42,18 +51,30 @@ use tk_core::{Color, MAX_PITS};
 /// Largest binomial table row this module precomputes.
 ///
 /// Bestemshi (`s` up to 50, `2 * pits_per_side = 10`) only ever needs
-/// `n = s + m + 1 <= 50 + 8 + 1 = 59`; `64` leaves a little headroom.
-/// Extending this crate to Kozdatu or the full game needs a bigger table
-/// *and* a check that the values still fit `u64` (ADR 0014 D2/D6 leave that
-/// for later work; the full 9x9 game already does not, per the ADR's own
-/// combinatorial estimate).
+/// `n = s + m + 1 <= 50 + 8 + 1 = 59`. Kozdatu's tuzdik-key layers ([`TuzdikKey`],
+/// [`layer_len_for_ruleset`]) need at most `2 * 7 = 14` free pits (the "no
+/// tuzdik created yet" key, which excludes nothing), i.e. `m = 14 - 2 = 12` in
+/// this module's `m = pits - 2` notation, so measuring layers
+/// up to `s = 50` there -- the same range Bestemshi's own tablebase already
+/// covers, comfortably past the `s` of 20-25 the current measuring round
+/// needs -- needs `n <= 50 + 12 + 1 = 63`. `64` already covers both without
+/// changing. Going further (the full 9x9 game, or Kozdatu's own largest
+/// layers) needs a bigger table *and* a check that the values still fit
+/// `u64` (ADR 0014 D2/D6 leave that for later work; the full 9x9 game
+/// already does not, per the ADR's own combinatorial estimate).
 const MAX_N: usize = 64;
 
 /// Largest binomial table column this module precomputes.
 ///
-/// Bestemshi only ever needs `m + 1 <= (2 * pits_per_side) - 1 = 9`; `12`
-/// leaves a little headroom.
-const MAX_K: usize = 12;
+/// Bestemshi only ever needs `m + 1 <= (2 * pits_per_side) - 1 = 9`. Kozdatu
+/// needs the "no tuzdik created yet" key's `2 * 7 = 14` free pits, i.e.
+/// `m + 1 <= 14 - 1 = 13` (both in the per-pit recursion and in
+/// `composition_count`'s own `pits - 1`, ADR 0014 2026-09-15 addendum).
+/// `15` leaves a little headroom, and the largest coefficient the table
+/// ever stores at that column count (`C(64, 15) = 159_518_999_862_720 ≈
+/// 1.595e14`) is nowhere near `u64::MAX` (`≈1.8e19`), with plenty of margin
+/// to spare.
+const MAX_K: usize = 15;
 
 /// Precomputed Pascal's triangle, rows `0..=MAX_N`, columns `0..=MAX_K`.
 fn binomial_table() -> &'static [[u64; MAX_K + 1]; MAX_N + 1] {
@@ -180,6 +201,155 @@ fn composition_decode(mut idx: u64, mut s: u64, pits: usize) -> [u8; MAX_PITS] {
 pub fn layer_len(pits_per_side: u8, s: u32) -> Option<u64> {
     let pits = 2 * u64::from(pits_per_side);
     composition_count(pits, u64::from(s))?.checked_mul(2)
+}
+
+/// A tuzdik configuration, one more (independent, ADR 0014 2026-09-15
+/// addendum) factor a canonical index could carry alongside `kazan_blanco`.
+///
+/// `.0` is the pit white's tuzdik occupies in the *black* row
+/// (`1..=pits_per_side`, matching [`tk_core::Position::tuzdik`]'s own
+/// convention), or `None` if white has not created one yet; `.1` is the
+/// analogous field for black's tuzdik in the white row. A tuzdik pit is
+/// never a free pit in the composition: every stone landing there moves
+/// straight to its owner's kazan the instant it lands
+/// (`tk_core::Ruleset::tuzdik_captures_on_creation`, D2), so the pit is
+/// excluded from the composition outright rather than pinned to zero within
+/// it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TuzdikKey(pub Option<u8>, pub Option<u8>);
+
+impl TuzdikKey {
+    /// Number of pits this key excludes from the composition: `0`, `1`, or
+    /// `2`, one per side that has already created its tuzdik.
+    #[must_use]
+    fn excluded_pits(self) -> u64 {
+        u64::from(self.0.is_some()) + u64::from(self.1.is_some())
+    }
+}
+
+/// Every [`TuzdikKey`] a `Ruleset` allows, in the order [`tuzdik_key_index`]
+/// numbers them (ADR 0014, 2026-09-15 addendum "`TuzdikKey` no trivial").
+///
+/// When `!rs.tuzdik_enabled` (Bestemshi), there is exactly one key,
+/// `TuzdikKey(None, None)`, standing in for "no tuzdik in this ruleset at
+/// all". When `rs.tuzdik_enabled`, this enumerates `tw` over `None,
+/// Some(1), ..., Some(pits_per_side)` and, for each one, `tb` over the same
+/// range (`tw` varies slower), applying exactly the same restrictions
+/// `Position::from_parts`/TK-FEN already validate
+/// (`crates/tk-core/src/notation.rs`), not a new rule: `tw == Some(P)` or
+/// `tb == Some(P)` is dropped when `rs.forbid_last_pit_tuzdik`, and `tw ==
+/// tb` (both `Some`, same numeric pit) is dropped when
+/// `rs.forbid_symmetric_tuzdik`.
+#[must_use]
+pub fn valid_tuzdik_keys(rs: &tk_core::Ruleset) -> Vec<TuzdikKey> {
+    if !rs.tuzdik_enabled {
+        return vec![TuzdikKey(None, None)];
+    }
+    let pits_per_side = rs.pits_per_side;
+    let candidates: Vec<Option<u8>> = std::iter::once(None)
+        .chain((1..=pits_per_side).map(Some))
+        .collect();
+    let mut keys = Vec::with_capacity(candidates.len() * candidates.len());
+    for &tw in &candidates {
+        for &tb in &candidates {
+            if rs.forbid_last_pit_tuzdik && (tw == Some(pits_per_side) || tb == Some(pits_per_side))
+            {
+                continue;
+            }
+            if rs.forbid_symmetric_tuzdik {
+                if let (Some(a), Some(b)) = (tw, tb) {
+                    if a == b {
+                        continue;
+                    }
+                }
+            }
+            keys.push(TuzdikKey(tw, tb));
+        }
+    }
+    keys
+}
+
+/// Number of [`TuzdikKey`]s [`valid_tuzdik_keys`] returns for `rs`.
+#[must_use]
+pub fn tuzdik_key_count(rs: &tk_core::Ruleset) -> usize {
+    valid_tuzdik_keys(rs).len()
+}
+
+/// Ordinal position of `key` within [`valid_tuzdik_keys`]`(rs)`, or `None`
+/// if `key` is not valid for `rs`.
+#[must_use]
+pub fn tuzdik_key_index(rs: &tk_core::Ruleset, key: TuzdikKey) -> Option<usize> {
+    valid_tuzdik_keys(rs).iter().position(|&k| k == key)
+}
+
+/// Total number of canonical indices in the layer of `s` stones in play for
+/// an arbitrary `Ruleset`, tuzdik included (ADR 0014, 2026-09-15 addendum
+/// "`TuzdikKey` no trivial"): the sum, over every [`valid_tuzdik_keys`]`(rs)`
+/// entry, of that key's own sub-layer size (`2 * pits_per_side -
+/// excluded_pits` free pits, both turns).
+///
+/// For `!rs.tuzdik_enabled` this has exactly one term and reduces to the
+/// same formula [`layer_len`] already computes; unlike [`layer_len`] this
+/// also works when `rs.tuzdik_enabled`, where [`layer_len`]'s
+/// `composition_count(2 * pits_per_side, s) * 2` formula would overcount (it
+/// does not exclude any tuzdik pit from the composition).
+///
+/// `None` if any term's underlying binomial coefficient is out of
+/// [`binomial`]'s representable range, or if the running sum overflows
+/// `u64` -- same "cannot be measured, not a bug" contract as [`layer_len`].
+#[must_use]
+pub fn layer_len_for_ruleset(rs: &tk_core::Ruleset, s: u32) -> Option<u64> {
+    debug_assert!(
+        !rs.tuzdik_enabled || rs.tuzdik_captures_on_creation,
+        "layer_len_for_ruleset assumes tuzdik_captures_on_creation: with it \
+         false, stones stuck forever inside a non-capturing tuzdik are not \
+         excluded from the board total the way this formula assumes \
+         (rules.rs's atsyrau-credit convention), so both the excluded-pit \
+         count and `s` itself stop matching a real reachable position"
+    );
+    let total_pits = 2 * u64::from(rs.pits_per_side);
+    let mut total = 0u64;
+    for key in valid_tuzdik_keys(rs) {
+        let free_pits = total_pits.checked_sub(key.excluded_pits())?;
+        let per_turn = composition_count(free_pits, u64::from(s))?;
+        let per_key = per_turn.checked_mul(2)?;
+        total = total.checked_add(per_key)?;
+    }
+    Some(total)
+}
+
+/// Size of the single largest [`TuzdikKey`] sub-layer of layer `s` (both
+/// turns), i.e. `max` over [`valid_tuzdik_keys`]`(rs)` of that key's own
+/// `composition_count(2 * pits_per_side - excluded_pits, s) * 2` term --
+/// the same per-key term [`layer_len_for_ruleset`] sums over every key,
+/// without summing.
+///
+/// This is what a generator that treats each `(kazan_blanco, TuzdikKey)`
+/// pair as its own independent fixed-point sub-problem (ADR 0014, 2026-09-15
+/// addendum "`TuzdikKey` no trivial") actually holds in memory for *one*
+/// active sub-graph at a time -- [`layer_len_for_ruleset`]'s total is the sum
+/// across every key, which overstates the size of any single in-progress
+/// sub-graph once more than one key exists (any `rs.tuzdik_enabled`
+/// ruleset). Callers estimating peak RAM for such a generator (e.g.
+/// `bins/tk-tools`' `tablebase-stats`) should multiply *this* value, not
+/// [`layer_len_for_ruleset`]'s, by the per-entry cost of the in-memory
+/// fixed-point graph.
+///
+/// `None` under the same conditions as [`layer_len_for_ruleset`]: an
+/// out-of-range binomial coefficient for some key, or `rs.pits_per_side ==
+/// 0`. Vacuously well-defined for `!rs.tuzdik_enabled`, where there is
+/// exactly one key and this equals [`layer_len_for_ruleset`].
+#[must_use]
+pub fn max_tuzdik_key_layer_len(rs: &tk_core::Ruleset, s: u32) -> Option<u64> {
+    let total_pits = 2 * u64::from(rs.pits_per_side);
+    let mut max_len = 0u64;
+    for key in valid_tuzdik_keys(rs) {
+        let free_pits = total_pits.checked_sub(key.excluded_pits())?;
+        let per_turn = composition_count(free_pits, u64::from(s))?;
+        let per_key = per_turn.checked_mul(2)?;
+        max_len = max_len.max(per_key);
+    }
+    Some(max_len)
 }
 
 /// Canonical index of a position inside its layer (ADR 0014 D2, D5).
@@ -398,6 +568,89 @@ mod tests {
     }
 
     #[test]
+    fn valid_tuzdik_keys_is_a_single_placeholder_key_without_tuzdik() {
+        let rs = tk_core::Ruleset::bestemshi();
+        assert_eq!(valid_tuzdik_keys(&rs), vec![TuzdikKey(None, None)]);
+        assert_eq!(tuzdik_key_count(&rs), 1);
+        assert_eq!(tuzdik_key_index(&rs, TuzdikKey(None, None)), Some(0));
+        assert_eq!(tuzdik_key_index(&rs, TuzdikKey(Some(1), None)), None);
+    }
+
+    #[test]
+    fn kozdatu_has_exactly_43_valid_tuzdik_keys() {
+        // Hand count, cross-checked independently of the ADR's own number:
+        // pits_per_side = 7, both forbid_last_pit_tuzdik and
+        // forbid_symmetric_tuzdik on. Candidates for each side are `{None,
+        // 1..=7}` (8 values), 64 pairs total. `forbid_last_pit_tuzdik` drops
+        // every pair with `tw == Some(7)` (8 pairs) or `tb == Some(7)` (8
+        // pairs), counted once for the overlap (`tw == tb == Some(7)`): `64
+        // - 8 - 8 + 1 = 49` remain, i.e. both candidates now effectively
+        // range over `{None, 1..=6}` (7 values, 49 pairs). Of those,
+        // `forbid_symmetric_tuzdik` drops the 6 pairs with `tw == tb ==
+        // Some(1..=6)`, leaving `49 - 6 = 43`.
+        let rs = tk_core::Ruleset::kozdatu();
+        assert!(rs.tuzdik_enabled);
+        assert!(rs.forbid_last_pit_tuzdik);
+        assert!(rs.forbid_symmetric_tuzdik);
+        assert_eq!(rs.pits_per_side, 7);
+
+        let keys = valid_tuzdik_keys(&rs);
+        assert_eq!(keys.len(), 43);
+        assert_eq!(tuzdik_key_count(&rs), 43);
+
+        // No duplicates, and every key round-trips through its own ordinal.
+        let mut seen = HashSet::new();
+        for (i, &key) in keys.iter().enumerate() {
+            assert!(seen.insert(key), "duplicate key {key:?}");
+            assert_eq!(tuzdik_key_index(&rs, key), Some(i));
+            assert_ne!(
+                key.0,
+                Some(7),
+                "last pit must be forbidden for white's tuzdik"
+            );
+            assert_ne!(
+                key.1,
+                Some(7),
+                "last pit must be forbidden for black's tuzdik"
+            );
+            if let (Some(a), Some(b)) = (key.0, key.1) {
+                assert_ne!(a, b, "symmetric tuzdik must be forbidden");
+            }
+        }
+
+        // A key this ruleset actually forbids is not in the list at all.
+        assert_eq!(tuzdik_key_index(&rs, TuzdikKey(Some(7), None)), None);
+        assert_eq!(tuzdik_key_index(&rs, TuzdikKey(Some(3), Some(3))), None);
+    }
+
+    #[test]
+    fn layer_len_for_ruleset_matches_layer_len_without_tuzdik() {
+        let rs = tk_core::Ruleset::bestemshi();
+        for s in [0u32, 1, 2, 6, 25, 50] {
+            assert_eq!(
+                layer_len_for_ruleset(&rs, s),
+                layer_len(rs.pits_per_side, s),
+                "mismatch at s={s}"
+            );
+        }
+    }
+
+    #[test]
+    fn layer_len_for_ruleset_sums_over_every_kozdatu_key() {
+        let rs = tk_core::Ruleset::kozdatu();
+        let s = 4u32;
+        let total = layer_len_for_ruleset(&rs, s).expect("small Kozdatu layer fits u64");
+
+        let mut expected = 0u64;
+        for key in valid_tuzdik_keys(&rs) {
+            let excluded = u64::from(key.0.is_some()) + u64::from(key.1.is_some());
+            let free_pits = 2 * u64::from(rs.pits_per_side) - excluded;
+            expected += composition_count(free_pits, u64::from(s)).unwrap() * 2;
+        }
+        assert_eq!(total, expected);
+    }
+
+    #[test]
     fn extended_index_with_kazan_blanco_is_bijective_on_small_layers() {
         // Small enough to enumerate exhaustively: pits_per_side = 2 (4 pits),
         // s = 0..=3, kazan_blanco = 0..=5 -- crosses every composition/turn
@@ -484,5 +737,156 @@ mod tests {
         // black to move — is the very last composition in the whole layer,
         // not just among these degenerate ones.
         assert_eq!(max_idx, total as usize - 1);
+    }
+
+    /// A small tuzdik-enabled `Ruleset`, distinct from [`tk_core::Ruleset::kozdatu`],
+    /// for tests that need to vary `pits_per_side`/the forbid flags cheaply
+    /// (Kozdatu itself fixes both at 7/true/true). Every other field is
+    /// irrelevant to [`valid_tuzdik_keys`]/[`layer_len_for_ruleset`], so it
+    /// borrows them from [`tk_core::Ruleset::kazakh`].
+    fn toy_tuzdik_ruleset(
+        pits_per_side: u8,
+        forbid_last_pit_tuzdik: bool,
+        forbid_symmetric_tuzdik: bool,
+    ) -> tk_core::Ruleset {
+        tk_core::Ruleset {
+            pits_per_side,
+            forbid_last_pit_tuzdik,
+            forbid_symmetric_tuzdik,
+            ..tk_core::Ruleset::kazakh()
+        }
+    }
+
+    /// Independent, literal reimplementation of the key-validity rules
+    /// [`valid_tuzdik_keys`] encodes: two nested loops over `0..=pits_per_side`
+    /// (`0` standing in for "no tuzdik on that side"), applying the same two
+    /// exclusions by hand. Deliberately does not call any production
+    /// function from this module — the point is a cross-check against
+    /// something written from scratch, not two copies of the same code
+    /// agreeing with each other (ADR 0014's addenda record more than one
+    /// round of exactly that mistake in this crate).
+    fn brute_force_valid_keys(
+        pits_per_side: u8,
+        forbid_last_pit_tuzdik: bool,
+        forbid_symmetric_tuzdik: bool,
+    ) -> HashSet<TuzdikKey> {
+        let mut keys = HashSet::new();
+        for white_raw in 0..=pits_per_side {
+            for black_raw in 0..=pits_per_side {
+                let white = if white_raw == 0 {
+                    None
+                } else {
+                    Some(white_raw)
+                };
+                let black = if black_raw == 0 {
+                    None
+                } else {
+                    Some(black_raw)
+                };
+
+                if forbid_last_pit_tuzdik
+                    && (white == Some(pits_per_side) || black == Some(pits_per_side))
+                {
+                    continue;
+                }
+                if forbid_symmetric_tuzdik && white.is_some() && white == black {
+                    continue;
+                }
+                keys.insert(TuzdikKey(white, black));
+            }
+        }
+        keys
+    }
+
+    #[test]
+    fn valid_tuzdik_keys_matches_an_independent_brute_force_enumeration() {
+        for pits_per_side in [2u8, 3, 7] {
+            for forbid_last_pit_tuzdik in [false, true] {
+                for forbid_symmetric_tuzdik in [false, true] {
+                    let rs = toy_tuzdik_ruleset(
+                        pits_per_side,
+                        forbid_last_pit_tuzdik,
+                        forbid_symmetric_tuzdik,
+                    );
+                    let expected = brute_force_valid_keys(
+                        pits_per_side,
+                        forbid_last_pit_tuzdik,
+                        forbid_symmetric_tuzdik,
+                    );
+                    let produced = valid_tuzdik_keys(&rs);
+                    let actual: HashSet<TuzdikKey> = produced.iter().copied().collect();
+                    assert_eq!(
+                        actual, expected,
+                        "pits_per_side={pits_per_side}, forbid_last_pit_tuzdik={forbid_last_pit_tuzdik}, forbid_symmetric_tuzdik={forbid_symmetric_tuzdik}"
+                    );
+                    // No duplicates either: the set and the raw Vec must agree in size.
+                    assert_eq!(
+                        produced.len(),
+                        expected.len(),
+                        "duplicate keys for pits_per_side={pits_per_side}, forbid_last_pit_tuzdik={forbid_last_pit_tuzdik}, forbid_symmetric_tuzdik={forbid_symmetric_tuzdik}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn layer_len_for_ruleset_matches_brute_force_composition_enumeration_with_tuzdik() {
+        // Toy tuzdik-enabled rulesets small enough to enumerate every
+        // composition by hand (via `compositions`, itself independent of
+        // `composition_index`/`composition_decode`) instead of trusting the
+        // closed-form binomial arithmetic `layer_len_for_ruleset` uses.
+        for pits_per_side in [2u8, 3] {
+            let max_s = if pits_per_side == 2 { 5u32 } else { 4u32 };
+            for forbid_last_pit_tuzdik in [false, true] {
+                for forbid_symmetric_tuzdik in [false, true] {
+                    let rs = toy_tuzdik_ruleset(
+                        pits_per_side,
+                        forbid_last_pit_tuzdik,
+                        forbid_symmetric_tuzdik,
+                    );
+                    for s in 0..=max_s {
+                        let mut expected = 0u64;
+                        for key in valid_tuzdik_keys(&rs) {
+                            let excluded = u64::from(key.0.is_some()) + u64::from(key.1.is_some());
+                            let free_pits = (2 * u64::from(pits_per_side) - excluded) as usize;
+                            expected += compositions(free_pits, s).len() as u64 * 2;
+                        }
+                        assert_eq!(
+                            layer_len_for_ruleset(&rs, s),
+                            Some(expected),
+                            "pits_per_side={pits_per_side}, forbid_last_pit_tuzdik={forbid_last_pit_tuzdik}, forbid_symmetric_tuzdik={forbid_symmetric_tuzdik}, s={s}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tuzdik_key_changes_do_not_degrade_bestemshi_or_the_pre_existing_index() {
+        // Bestemshi has no tuzdik at all: valid_tuzdik_keys must still stand
+        // in with exactly the single placeholder key TuzdikKey(None, None)
+        // (see `valid_tuzdik_keys_is_a_single_placeholder_key_without_tuzdik`
+        // above for the same assertion in isolation).
+        let rs = tk_core::Ruleset::bestemshi();
+        assert_eq!(valid_tuzdik_keys(&rs), vec![TuzdikKey(None, None)]);
+        assert_eq!(tuzdik_key_count(&rs), 1);
+
+        // Direct smoke check that this round's changes did not touch the
+        // pre-existing index/decode/layer_len contract (Bestemshi-only,
+        // predates TuzdikKey): same assertions as
+        // `layer_len_matches_the_worked_example`,
+        // `layer_len_reports_none_out_of_the_binomial_tables_range`, and
+        // `layer_len_for_ruleset_matches_layer_len_without_tuzdik`.
+        assert_eq!(layer_len(1, 2), Some(6));
+        assert_eq!(layer_len(9, 162), None);
+        for s in [0u32, 1, 2, 6, 25, 50] {
+            assert_eq!(
+                layer_len_for_ruleset(&rs, s),
+                layer_len(rs.pits_per_side, s),
+                "mismatch at s={s}"
+            );
+        }
     }
 }

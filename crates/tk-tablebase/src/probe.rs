@@ -27,7 +27,7 @@ use std::path::PathBuf;
 use tk_core::{Color, Position, Ruleset, Score};
 
 use crate::canonical_index::index;
-use crate::format::{layer_file_path, read_layer};
+use crate::format::{layer_file_path, read_layer, RulesetTag};
 
 /// Lazily loads and caches tablebase layers rooted at one ruleset
 /// directory, e.g. `experiments/tablebases/bestemshi`.
@@ -56,13 +56,16 @@ impl Probe {
 
         // A tablebase loaded for the wrong ruleset must report "not
         // covered", never panic or silently index with the wrong board
-        // shape. `layer_len` is `None` when `rs.pits_per_side` doesn't even
-        // fit this crate's Bestemshi-sized binomial table (`MAX_K` in
-        // `canonical_index`, e.g. Kozdatu's 7); the length check below
-        // catches any other `pits_per_side` that still happens to fit the
-        // table but isn't the one a loaded file was actually written for.
+        // shape. `expected_len`/`values.len()` below catches most
+        // mismatches, but not every one: `layer_len(p, 0) == 2` for every
+        // `p` (an empty board has exactly one composition, times two turns,
+        // no matter how many pits it has), so a Bestemshi `s = 0` file
+        // loaded by mistake for a Kozdatu position would pass this length
+        // check by coincidence. `Probe::layer` guards against that
+        // specifically, by comparing the file's `RulesetTag` against
+        // `rs.pits_per_side` directly (`expected_pits_per_side`).
         let expected_len = crate::layer_len(rs.pits_per_side, s)?;
-        let values = self.layer(s, kazan_blanco)?;
+        let values = self.layer(s, kazan_blanco, rs.pits_per_side)?;
         if values.len() as u64 != expected_len {
             return None;
         }
@@ -79,18 +82,35 @@ impl Probe {
     }
 
     /// Returns the cached (or freshly loaded) layer values for
-    /// `(s, kazan_blanco)`, `None` if that sub-graph is not available.
-    fn layer(&mut self, s: u32, kazan_blanco: u16) -> Option<&[i16]> {
+    /// `(s, kazan_blanco)`, `None` if that sub-graph is not available or was
+    /// written for a different `pits_per_side` than `pits_per_side`.
+    fn layer(&mut self, s: u32, kazan_blanco: u16, pits_per_side: u8) -> Option<&[i16]> {
         let key = (s, kazan_blanco);
         if !self.cache.contains_key(&key) {
             let path = layer_file_path(&self.root, s, kazan_blanco);
             let loaded = read_layer(&path)
                 .ok()
-                .filter(|(header, _)| header.s == s)
+                .filter(|(header, _)| {
+                    header.s == s && expected_pits_per_side(header.ruleset) == pits_per_side
+                })
                 .map(|(_, values)| values);
             self.cache.insert(key, loaded);
         }
         self.cache.get(&key).and_then(|v| v.as_deref())
+    }
+}
+
+/// Number of pits per side [`RulesetTag`] `tag` was generated for.
+///
+/// `RulesetTag` only distinguishes Bestemshi today ([`format::RulesetTag`]);
+/// this mapping intentionally lives here rather than in `format.rs` (out of
+/// scope for this change) so [`Probe::layer`] can reject a file written for
+/// a different board shape in the one case the entry-count check in
+/// [`Probe::probe`] cannot: `s = 0`, where `layer_len(p, 0) == 2` for every
+/// `p`.
+fn expected_pits_per_side(tag: RulesetTag) -> u8 {
+    match tag {
+        RulesetTag::Bestemshi => tk_core::Ruleset::bestemshi().pits_per_side,
     }
 }
 
@@ -133,7 +153,15 @@ mod tests {
 
     #[test]
     fn probes_a_position_covered_by_a_written_layer() {
-        let rs = toy_ruleset();
+        // `pits_per_side` must match the real Bestemshi's (`5`, not
+        // `toy_ruleset`'s `1`): `Probe::layer` now checks the query's
+        // `pits_per_side` against `RulesetTag::Bestemshi`'s own, so a hit
+        // here must actually look Bestemshi-shaped, unlike the
+        // deliberately-mismatched rulesets in the tests below.
+        let rs = Ruleset {
+            pits_per_side: 5,
+            ..toy_ruleset()
+        };
         let root = temp_dir("hit");
         let s = 1u32;
         let kazan_blanco = 1u16;
@@ -161,7 +189,7 @@ mod tests {
 
         // Build a Position that decodes to a valid index of this sub-graph:
         // s = 1, kazan_blanco = 1, kazan_negro = total_stones - s -
-        // kazan_blanco = 4 - 1 - 1 = 2.
+        // kazan_blanco = 20 - 1 - 1 = 18.
         let kazan_negro = rs.total_stones() - s as u16 - kazan_blanco;
         let n = layer_len(rs.pits_per_side, s).expect("small layer") as usize;
         assert!(n > 0);
@@ -189,29 +217,25 @@ mod tests {
     }
 
     #[test]
-    fn a_ruleset_with_too_many_pits_for_this_crate_is_rejected_instead_of_panicking() {
+    fn a_layer_written_for_a_different_pits_per_side_is_rejected_even_when_lengths_coincide() {
         // Reproduces the bug class a `TbPath`/`tb=` pointed at the wrong
-        // ruleset's data can hit: a real layer file exists at the path this
-        // position's `(s, kazan_blanco)` maps to (written for a small
-        // Bestemshi-shaped toy ruleset), but the position being probed
-        // belongs to a much wider board (`pits_per_side = 7`,
-        // Kozdatu-shaped) this crate's binomial table (`MAX_K = 12`) cannot
-        // index at all -- without the `layer_len` guard in `probe`,
-        // `canonical_index::index` panics on an out-of-range binomial
-        // coefficient here.
+        // ruleset's data can hit, in the one case the entry-count check in
+        // `probe` cannot catch on its own: `s = 0`. `layer_len(p, 0) == 2`
+        // for every `p` (an empty board has exactly one composition, times
+        // two turns, no matter how many pits it has), so a file written for
+        // a small Bestemshi-shaped toy ruleset (`pits_per_side = 1`) and
+        // loaded by mistake for a much wider board (`pits_per_side = 7`,
+        // Kozdatu-shaped) would pass the length check by coincidence.
+        // Without the explicit `pits_per_side` guard in `Probe::layer`, this
+        // would silently return whatever value sits at index 0/1 of the
+        // wrong file instead of reporting "not covered".
         let written_for = toy_ruleset(); // pits_per_side = 1
-        let root = temp_dir("wrong-pits-per-side");
-        let s = 1u32;
-        let kazan_blanco = 1u16;
+        let root = temp_dir("wrong-pits-per-side-s0");
+        let s = 0u32;
+        let kazan_blanco = 0u16;
 
-        let mut layers: Vec<Vec<Vec<i16>>> = Vec::new();
-        let max_kb0 = written_for.total_stones();
-        let mut per_kazan0 = Vec::new();
-        for kb in 0..=max_kb0 {
-            per_kazan0.push(solve_layer(&written_for, 0, kb, &layers));
-        }
-        layers.push(per_kazan0);
-        let values = solve_layer(&written_for, s, kazan_blanco, &layers);
+        let values = solve_layer(&written_for, s, kazan_blanco, &[]);
+        assert_eq!(values.len(), 2, "s = 0 always has exactly 2 entries");
         let header = Header {
             version: FORMAT_VERSION,
             ruleset: RulesetTag::Bestemshi,
@@ -227,8 +251,11 @@ mod tests {
             pits_per_side: 7,
             ..toy_ruleset()
         };
-        let mut pits = vec![0u8; wide_rs.total_pits()];
-        pits[0] = 1;
+        // Sanity check: the length check alone would NOT catch this -- both
+        // rulesets' s = 0 layer has exactly 2 entries.
+        assert_eq!(layer_len(wide_rs.pits_per_side, s), Some(2));
+
+        let pits = vec![0u8; wide_rs.total_pits()];
         let kazan_negro = wide_rs.total_stones() - s as u16 - kazan_blanco;
         let pos = Position::from_parts(
             &wide_rs,

@@ -1182,15 +1182,15 @@ fn format_bytes(bytes: u128) -> String {
 
 /// Peak bytes [`tk_tablebase::fixpoint::Graph`] (private to that crate; this
 /// is `tk-tools`' own estimate of it) needs in memory while solving *one*
-/// `kazan_blanco` sub-graph: measured empirically in an earlier round at
-/// roughly 230 bytes per composition/turn entry (a `Node` with its
+/// `(kazan_blanco, TuzdikKey)` sub-graph: measured empirically in an earlier
+/// round at roughly 230 bytes per composition/turn entry (a `Node` with its
 /// `fixed`/`edges` `Vec`s, well above the 2 bytes the sub-graph's own
 /// resolved `i16` output needs). This is only the *active* sub-graph's own
 /// cost, not the whole picture: `bins/tk-tbgen` never frees a resolved
 /// sub-graph once it is in memory (its own module docs), so [`peak_ram_bytes`]
-/// also charges 2 bytes/entry for every `kazan_blanco` sub-graph of every
-/// layer `s' <= s` already resolved and cached, on top of this constant for
-/// the one sub-graph actively being solved.
+/// also charges 2 bytes/entry for every sub-graph of every layer `s' <= s`
+/// already resolved and cached, on top of this constant for the one
+/// sub-graph actively being solved.
 const GRAPH_BYTES_PER_ENTRY: u128 = 230;
 
 /// How many `kazan_blanco` sub-graphs a layer of `s` stones in play has
@@ -1201,38 +1201,56 @@ fn kazan_blanco_repartos(total_stones: u16, s: u32) -> u128 {
 }
 
 /// Worst-case resident RAM `bins/tk-tbgen` has right as it starts solving
-/// layer `s`'s *last* `kazan_blanco` sub-graph -- the real peak, since
-/// `tk-tbgen` never frees a resolved sub-graph once it is cached in memory
-/// (see that binary's own module docs). Three terms, all 2 bytes/entry
-/// except the last:
+/// layer `s`'s *last* `(kazan_blanco, TuzdikKey)` sub-graph -- the real
+/// peak, since `tk-tbgen` never frees a resolved sub-graph once it is cached
+/// in memory (see that binary's own module docs). Three terms, all 2
+/// bytes/entry except the last:
 ///
-/// 1. Every `kazan_blanco` sub-graph of every lower layer `s' < s`, already
-///    resolved and never released (a capture from layer `s` can reach *any*
-///    lower layer, not just the adjacent one, so all of them stay live).
-/// 2. Every `kazan_blanco` sub-graph of layer `s` itself resolved before the
-///    last one -- `repartos(s) - 1 = total_stones - s` of them.
-/// 3. The one `kazan_blanco` sub-graph being solved right now, at
+/// 1. Every sub-graph of every lower layer `s' < s`, already resolved and
+///    never released (a capture from layer `s` can reach *any* lower layer,
+///    not just the adjacent one, so all of them stay live). Each lower
+///    layer's total entry count already sums over every `TuzdikKey`
+///    ([`tk_tablebase::layer_len_for_ruleset`]), so multiplying by
+///    `kazan_blanco` repartos alone is enough here.
+/// 2. Every sub-graph of layer `s` itself resolved before the last one:
+///    `repartos(s) * layer_len_for_ruleset(rs, s)` total entries across
+///    *every* `(kazan_blanco, TuzdikKey)` pair of this layer, minus the one
+///    actively being solved (term 3) -- **not** `layer_len_for_ruleset(rs,
+///    s) * (repartos(s) - 1)`, which was this function's bug before the
+///    2026-09-16 fix: with tuzdik enabled, `layer_len_for_ruleset` already
+///    sums *every* `TuzdikKey`'s sub-graph for one `kazan_blanco`, so that
+///    formula double-charged every already-resolved `TuzdikKey` sub-graph as
+///    if it were the size of the whole multi-key layer, wildly overstating
+///    RAM for any layer with more than one valid key (Kozdatu: 43) and
+///    flipping "cabe" into "NO CABE" for layers that do fit.
+/// 3. The one sub-graph being solved right now, at
 ///    [`GRAPH_BYTES_PER_ENTRY`] bytes/entry (the heavier
 ///    [`tk_tablebase::fixpoint`] state, not yet collapsed to its final `i16`
-///    output).
+///    output) -- sized as [`tk_tablebase::max_tuzdik_key_layer_len`], the
+///    single *largest* `TuzdikKey` sub-graph of the layer, a worst-case
+///    upper bound on whichever one happens to be active (this function does
+///    not know the real solving order within a layer).
 ///
-/// `None` if [`tk_tablebase::layer_len`] is not representable for `s` or for
-/// any lower layer this needs to sum over -- the caller reports that the
-/// same way it already reports an unrepresentable combinatorial bound.
+/// `None` if [`tk_tablebase::layer_len_for_ruleset`] or
+/// [`tk_tablebase::max_tuzdik_key_layer_len`] is not representable for `s`
+/// or for any lower layer this needs to sum over -- the caller reports that
+/// the same way it already reports an unrepresentable combinatorial bound.
 fn peak_ram_bytes(rs: &Ruleset, s: u32) -> Option<u128> {
     let total_stones = rs.total_stones();
     let mut resident_lower = 0u128;
     for sp in 0..s {
-        let len = tk_tablebase::layer_len(rs.pits_per_side, sp)?;
+        let len = tk_tablebase::layer_len_for_ruleset(rs, sp)?;
         let repartos = kazan_blanco_repartos(total_stones, sp);
         resident_lower += u128::from(len) * repartos * 2;
     }
 
-    let len_s = tk_tablebase::layer_len(rs.pits_per_side, s)?;
+    let len_s = tk_tablebase::layer_len_for_ruleset(rs, s)?;
     let repartos_s = kazan_blanco_repartos(total_stones, s);
-    let already_resolved_in_layer = repartos_s - 1; // = total_stones - s
-    let resident_own_layer = u128::from(len_s) * already_resolved_in_layer * 2;
-    let active_sub_graph = u128::from(len_s) * GRAPH_BYTES_PER_ENTRY;
+    let max_active = tk_tablebase::max_tuzdik_key_layer_len(rs, s)?;
+    let total_entries_in_layer = u128::from(len_s) * repartos_s;
+    let already_resolved_in_layer = total_entries_in_layer - u128::from(max_active);
+    let resident_own_layer = already_resolved_in_layer * 2;
+    let active_sub_graph = u128::from(max_active) * GRAPH_BYTES_PER_ENTRY;
 
     Some(resident_lower + resident_own_layer + active_sub_graph)
 }
@@ -1241,9 +1259,10 @@ fn peak_ram_bytes(rs: &Ruleset, s: u32) -> Option<u128> {
 /// 2, updated by the 2026-09-15 addendum): prints the closed-form
 /// combinatorial bound and a time-bounded reachability estimate for every
 /// requested layer, plus a cabe/no cabe verdict against
-/// `budget_mb`/`budget_disk_mb`. Disk charges every `kazan_blanco`
-/// sub-graph a layer needs (`repartos`). RAM charges [`peak_ram_bytes`]'s
-/// real worst case: every `kazan_blanco` sub-graph of every lower layer plus
+/// `budget_mb`/`budget_disk_mb`. Disk charges every `(kazan_blanco,
+/// TuzdikKey)` sub-graph a layer needs (`repartos`; just `kazan_blanco` for
+/// `!tuzdik_enabled`, a single `TuzdikKey`). RAM charges [`peak_ram_bytes`]'s
+/// real worst case: every `(kazan_blanco, TuzdikKey)` sub-graph of every lower layer plus
 /// the current layer's own already-resolved sub-graphs, none of which
 /// `bins/tk-tbgen` ever frees, on top of the one sub-graph actively being
 /// solved -- *not* just that one active sub-graph, which would understate a
@@ -1306,7 +1325,7 @@ fn run_tablebase_stats(
     let mut any_unrepresentable = false;
 
     for s in layers_to_report(total, layer) {
-        let combinatorial = tk_tablebase::layer_len(rs.pits_per_side, s);
+        let combinatorial = tk_tablebase::layer_len_for_ruleset(rs, s);
         let repartos = kazan_blanco_repartos(rs.total_stones(), s);
         let reachable_count = reach.counts.get(s as usize).copied().unwrap_or(0);
         let reachable_known = reachable_count > 0 || reach.exhaustive;
@@ -1353,11 +1372,11 @@ fn run_tablebase_stats(
 
     println!();
     println!(
-        "veredicto = bytes RAM (peak_ram_bytes: 2 B/entrada por cada sub-grafo kazan_blanco ya resuelto de toda capa inferior y de esta misma capa, nunca liberados por tk-tbgen, más 230 B/entrada del único sub-grafo activo) y bytes disco (2 B/entrada · repartos, un fichero por kazan_blanco) contra sus presupuestos respectivos; la estimación alcanzable es solo informativa, no decide cabe/no cabe (ADR 0014 D6, 2026-09-15 addendum)."
+        "veredicto = bytes RAM (peak_ram_bytes: 2 B/entrada por cada sub-grafo (kazan_blanco, TuzdikKey) ya resuelto de toda capa inferior y de esta misma capa, nunca liberados por tk-tbgen, más 230 B/entrada del único sub-grafo activo) y bytes disco (2 B/entrada · repartos, un fichero por sub-grafo (kazan_blanco, TuzdikKey); solo kazan_blanco cuando el ruleset no tiene tuzdik) contra sus presupuestos respectivos; la estimación alcanzable es solo informativa, no decide cabe/no cabe (ADR 0014 D6, 2026-09-15 addendum)."
     );
     if any_unrepresentable {
         println!(
-            "\"no representable\": la capa excede la tabla de binomios de tk-tablebase (dimensionada solo para Bestemshi, hasta C(59,9), docs/tablebase-format.md); por construcción eso ya ocurre en cualquier ruleset con más de 5 hoyos por lado (kyrgyz/kazakh 9x9, kozdatu 7x7), cuyas capas grandes son de orden 10^25 (ADR 0014 addendum): se reporta NO CABE sin necesitar el número exacto."
+            "\"no representable\": la capa excede la tabla de binomios de tk-tablebase (docs/tablebase-format.md); por construcción eso ya ocurre en cualquier ruleset con más de 5 hoyos por lado (kyrgyz/kazakh 9x9, kozdatu 7x7) para sus capas grandes, de orden 10^25 (ADR 0014 addendum): se reporta NO CABE sin necesitar el número exacto. Las capas pequeñas de kozdatu (tuzdik incluido, ADR 0014 addendum 2026-09-15 \"TuzdikKey no trivial\") sí son representables desde esta ronda."
         );
     }
 }

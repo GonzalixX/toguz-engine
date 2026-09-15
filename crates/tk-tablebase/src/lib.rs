@@ -10,16 +10,31 @@
 //! (`crates/tk-tablebase/src/solve.rs`) carry the full history of the four
 //! earlier algorithms this one replaced and why each was wrong.
 //!
-//! **Scope today: Bestemshi only** (`tk_core::Ruleset::bestemshi()`, no
-//! tuzdik). Kozdatu and the full game need a non-trivial `TuzdikKey` (ADR
-//! 0014 D2) that this crate does not implement yet.
+//! **Generation scope today: Bestemshi only** (`tk_core::Ruleset::bestemshi()`,
+//! no tuzdik); [`solve_layer`] and the on-disk layout are not extended to
+//! tuzdik-enabled rulesets yet. *Measuring* a layer's size, however, does
+//! cover Kozdatu and the full game: [`TuzdikKey`], [`valid_tuzdik_keys`],
+//! [`tuzdik_key_count`], [`tuzdik_key_index`] and [`layer_len_for_ruleset`]
+//! implement the non-trivial `TuzdikKey` design ADR 0014 D2 left open, per
+//! its 2026-09-15 addendum "`TuzdikKey` no trivial" -- generation itself
+//! (a three-level file layout, `solve_layer` taking the extra dimension)
+//! is Paso 5 work conditional on what that measurement finds.
 //!
 //! **The single-arbitrary-kazan-split bug is fixed** (ADR 0014, 2026-09-15
-//! addendum, "la solución real es más simple"): a non-capturing move never
-//! touches the kazans, so within a layer `s`, the sub-graphs for different
-//! values of `kazan_blanco` (`kazan_negro` is `total_stones(rs) - s -
-//! kazan_blanco`) are completely independent -- no move ever connects two of
-//! them. [`solve_layer`] now takes `kazan_blanco` explicitly and resolves
+//! addendum, "la solución real es más simple"): for `!tuzdik_enabled`
+//! rulesets (Bestemshi, the only ones [`solve_layer`] generates today), a
+//! non-capturing move never touches the kazans, so within a layer `s`, the
+//! sub-graphs for different values of `kazan_blanco` (`kazan_negro` is
+//! `total_stones(rs) - s - kazan_blanco`) are completely independent -- no
+//! move ever connects two of them. **This does not hold once tuzdik is
+//! enabled** (ADR 0014, 2026-09-15 addendum "`TuzdikKey` no trivial"): a
+//! move can sow through a tuzdik pit mid-path and credit stones to a kazan
+//! without being a "capturing" move by the classic rule, so a future
+//! generalization of [`solve_layer`] to Kozdatu/the full game must
+//! reclassify every edge from the child position it actually produces
+//! (`s_child`, `kazan_blanco_child`), never from the mover's own capture
+//! delta the way this crate does today. [`solve_layer`] now takes
+//! `kazan_blanco` explicitly and resolves
 //! exactly one such sub-graph per call, short-circuiting to an all-zero
 //! layer without building any graph whenever `kazan_blanco` or
 //! `kazan_negro` has already reached [`tk_core::Ruleset::win_threshold`]
@@ -45,6 +60,8 @@ mod solve;
 
 pub use canonical_index::{
     decode, decode_with_kazan_blanco, index, index_with_kazan_blanco, layer_len,
+    layer_len_for_ruleset, max_tuzdik_key_layer_len, tuzdik_key_count, tuzdik_key_index,
+    valid_tuzdik_keys, TuzdikKey,
 };
 pub use format::{layer_file_path, read_layer, write_layer, Header, RulesetTag, TablebaseError};
 pub use probe::Probe;
