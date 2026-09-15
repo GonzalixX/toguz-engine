@@ -306,3 +306,159 @@ que este módulo compruebe.
 del brief para activar la sonda por defecto (SPRT con Elo positivo y
 significativo, sonda activada vs. desactivada) está en curso de medición;
 resultado pendiente de registrar en `experiments/ELO.md`.
+
+## Addendum (2026-09-15) — `TuzdikKey` no trivial: diseño concreto para Kozdatu/juego completo (Paso 5)
+
+D2 ya fijaba la forma del `TuzdikKey` (`()` sin tuzdik, `(Option<u8>, Option<u8>)` con
+tuzdik) pero no cómo entra en la función de índice canónica ni en el
+generador — lo que el plan de Fase 3 señalaba como pendiente de decidir
+antes de empezar el Paso 5. Diseño adoptado, generalizando el mismo patrón
+de "sub-problema independiente" que ya usa `kazan_blanco` (addendum
+2026-09-15 anterior) en vez de una función de índice combinada:
+
+- **Semántica de la clave.** `TuzdikKey.0` = hoyo del tuzdik blanco (índice
+  `1..=pits_per_side` en la fila negra) o `None`; `.1` = análogo para el
+  tuzdik negro en la fila blanca (`Position::tuzdik`, `tk-core`). Un hoyo con
+  tuzdik vale siempre `0` en la composición: toda piedra que cae ahí pasa al
+  instante al kazan de su dueño (Q2), así que **no es un hoyo libre más** —
+  se excluye de la composición, no se fija a `0` dentro de ella.
+- **Enumeración de claves válidas.** Para un `Ruleset` con `tuzdik_enabled`,
+  `valid_tuzdik_keys(rs)` recorre `tw ∈ {None, 1..=P}` y, para cada uno,
+  `tb ∈ {None, 1..=P}`, descartando `tw == Some(P)` o `tb == Some(P)` si
+  `forbid_last_pit_tuzdik`, y `tw == tb` (ambos `Some`, mismo índice numérico)
+  si `forbid_symmetric_tuzdik` — el mismo criterio que ya aplica
+  `Position::from_parts`/TK-FEN (`crates/tk-core/src/notation.rs`), no una
+  regla nueva. El orden de enumeración (ese mismo recorrido) da el ordinal
+  `tuzdik_key_index`. Para Kozdatu (`P=7`, ambas restricciones activas):
+  `8×8 - 2×8 (por cada lado con tuzdik fijo, el otro lado recorre 8
+  candidatos: ninguno fijado o 1..=7) + 1 (ya restada dos veces) - 6
+  (simétricas restantes) = 43` claves válidas — número exacto que debe verificar el test
+  de conteo, no algo que se dé por bueno de memoria.
+- **Tamaño de capa por clave.** Con `activos(key)` = número de `Some` en la
+  clave, la composición de esa clave tiene `2·P - activos(key)` hoyos libres:
+  `layer_len_for_key(P, s, key) = composition_count(2P - activos(key), s) · 2`
+  (el `· 2` del turno, como hoy). El tamaño total de la capa `s` es la suma
+  sobre todas las claves válidas — **no** `composition_count(2P, s) · 2` como
+  calcula hoy `layer_len` sin tuzdik: esa fórmula solo es correcta cuando
+  `!tuzdik_enabled` (Bestemshi, el único caso que usa hoy) y subestimaría mal
+  para cualquier ruleset con tuzdik si se le aplicara sin más.
+- **Fichero por sub-grafo, generalizando el layout de `kazan_blanco`.**
+  Cuando `tuzdik_enabled`, cada `(s, kazan_blanco, tuzdik_key)` es su propio
+  sub-problema de punto fijo y su propio fichero
+  (`<s>/<kazan_blanco>/<tuzdik_key_ordinal>.tbz`); cuando no
+  (`!tuzdik_enabled`), el layout de hoy (`<s>/<kazan_blanco>.tbz`) no cambia
+  — las 21 capas ya generadas y verificadas de Bestemshi no se tocan ni se
+  invalidan. Justificación de por qué esta partición sigue siendo válida (no
+  solo cómoda): la clasificación de cada arista **no** es "captura / sin
+  captura" del que mueve — con tuzdik habilitado una jugada puede sembrar a
+  través del hoyo de tuzdik del rival a mitad de camino y acreditar piedras a
+  un kazan sin ser una jugada de captura clásica para el que mueve (ver el
+  comentario "This does not hold once tuzdik is enabled" en
+  `crates/tk-tablebase/src/lib.rs`), así que esa clasificación por sí sola no
+  basta para decidir a qué sub-grafo apunta la arista. El criterio correcto,
+  y el que de verdad usa la implementación, es la posición **hija** que la
+  jugada produce: cada arista se clasifica por `(s_child, kazan_blanco_child,
+  tuzdik_key_child)`, nunca por si el que mueve capturó o no. Con ese
+  criterio sigue siendo cierto que un tuzdik, una vez creado, no se destruye
+  ni cambia de hoyo (`Position::tuzdik` solo crece de `0` a `1..=P`, nunca al
+  revés), y que crearlo siempre coincide con una captura
+  (`tuzdik_captures_on_creation`, Q2) que baja de capa — así que dentro de un
+  sub-grafo `(s, kazan_blanco, tuzdik_key)` fijo, toda arista cuya hija
+  conserva `tuzdik_key_child = tuzdik_key` queda dentro del mismo sub-grafo, y
+  toda arista cuya hija cambia `tuzdik_key_child` apunta a una capa inferior
+  ya resuelta con su propio `tuzdik_key_child`, exactamente el mismo patrón
+  de corte que ya usa `kazan_blanco` contra el umbral, ahora aplicado por
+  posición hija en vez de por el tipo de jugada del que mueve. El motor de
+  punto fijo (`fixpoint.rs`) no cambia.
+- **Alcance de esta ronda.** Se implementa solo lo necesario para *medir*
+  (Paso 5, "repetir el Paso 2"): `valid_tuzdik_keys`/`tuzdik_key_count` y
+  `layer_len_for_ruleset(rs, s)` (suma por clave, cae exactamente en el
+  `layer_len` de hoy cuando `!tuzdik_enabled`) en `tk-tablebase`, más ampliar
+  la tabla de binomios (`MAX_N`/`MAX_K`, hoy dimensionada solo para
+  Bestemshi) lo justo para que las capas pequeñas de Kozdatu no reporten "no
+  representable" únicamente por el tamaño de la tabla en vez de por la
+  magnitud real. La generación real (formato de fichero de tres niveles,
+  `solve_layer` con la dimensión extra) es trabajo del propio Paso 5
+  posterior, condicionado a que la medición diga que cabe algo.
+
+## Addendum (2026-09-16) — dos optimizaciones identificadas, no implementadas: simetría de turno y streaming inter-capa desde disco
+
+Al cerrar la medición de Kozdatu de arriba, Gonza señaló dos ejes de mejora
+sobre el modelo de coste de `peak_ram_bytes`/`tk-tbgen` que ya estaban
+parcialmente anticipados en esta ADR y en el propio módulo de `tk-tbgen`,
+pero nunca cuantificados ni decididos. Se documentan aquí como trabajo
+futuro explícito, con su impacto estimado, **sin implementarlos en esta
+ronda** — la razón de fondo, en ambos casos, es que el retorno concreto
+sobre Kozdatu es modesto frente al riesgo de introducir el mismo tipo de
+bug sutil de índice/combinatoria que ya ha costado varias rondas en esta
+misma ADR, y Kozdatu es un banco de pruebas intermedio, no el objetivo
+final (brief §5: 9×9, cota de orden 10²⁵, donde ninguna de las dos
+optimizaciones cambia el orden de magnitud del problema).
+
+- **Simetría de turno (ya prevista en el addendum "simetría de turno no
+  aprovechada", 2026-09-15, para cuando se diseñara el índice de Kozdatu —
+  es decir, ahora).** Una posición con negras al mover es estructuralmente
+  la misma posición que una con blancas al mover sobre el tablero espejado
+  (filas intercambiadas, y para `TuzdikKey`, `(tw, tb)` → `(tb, ta)`); como
+  el valor guardado ya es "piedras netas que ganará el lado *al mover*", no
+  "piedras netas de blancas", el valor de la posición espejada es
+  **idéntico, no el opuesto** — no hace falta ningún cambio de signo, solo
+  reconducir toda consulta con negras al mover a su espejo con blancas al
+  mover. Esto quitaría el factor `· 2` por turno de `layer_len`/
+  `layer_len_for_ruleset` casi en su totalidad (con cuidado en las
+  composiciones que son su propio espejo, un caso de punto fijo tipo
+  Burnside que hay que contar aparte, no ignorar). Impacto medido sobre el
+  corte real de Kozdatu (`docs/plans/fase-3.md` Paso 5): `s = 9` pasa de
+  5,48 a ~2,74 GiB, y `s = 10` de 12,22 a ~6,11 GiB — **suficiente para que
+  `s = 10` también quepa** en el presupuesto por defecto, pero `s = 11`
+  (siguiendo el mismo factor de crecimiento ×2,23 por capa observado entre
+  `s = 9` y `s = 10`) rondaría ~13,6 GiB tras la mejora, todavía por encima:
+  la ganancia práctica hoy es de **una capa más** (`s = 10`), no un cambio
+  de orden de magnitud. Se aplicaría igual de bien al juego completo el día
+  que se ataque, así que no es esfuerzo tirado — pero exige una función de
+  índice nueva, verificada con la misma rigurosidad que el resto de esta
+  ADR (bijección exhaustiva + fuerza bruta en un ruleset de juguete,
+  incluyendo el caso de punto fijo), y tocaría `index`/`decode`/
+  `layer_len` existentes de un modo que, a diferencia de la extensión de
+  `TuzdikKey` de más arriba, si se aplicase a Bestemshi invalidaría las 21
+  capas ya generadas (mismo motivo por el que ese addendum anterior ya
+  decidió no tocar Bestemshi).
+- **Streaming de capas inferiores desde disco en vez de caché permanente en
+  RAM (ya documentado como trabajo futuro en el propio módulo de
+  `bins/tk-tbgen/src/main.rs`, no un bug oculto).** Hoy `tk-tbgen` no libera
+  nunca ningún sub-grafo `(kazan_blanco, TuzdikKey)` ya resuelto de ninguna
+  capa inferior, así que el coste en RAM de las capas inferiores crece sin
+  límite con `s` aunque el coste en disco de cada una sea pequeño (2
+  B/entrada). Un generador que releyera de disco bajo demanda las capas
+  inferiores que una jugada de captura concreta necesita (en vez de
+  mantenerlas todas residentes) cumpliría la promesa original del addendum
+  "la solución real es más simple" (2026-09-15): coste real en disco, no en
+  RAM de pico. Relacionado con la observación de Gonza sobre "cómo se
+  relacionan de forma intercapa": dentro de un descenso desde `(s,
+  kazan_blanco)`, toda capa inferior alcanzable tiene `kazan_blanco' >=
+  kazan_blanco` (los kazanes son monótonos no decrecientes), así que ni
+  siquiera hace falta releer *toda* la capa inferior, solo el rango de
+  `kazan_blanco'` igual o mayor al de la capa que se está resolviendo — una
+  poda adicional sobre el propio streaming. Esto importaría mucho más al
+  atacar el juego completo (donde "nunca liberar nada" es estructuralmente
+  inviable) que a Kozdatu (donde a `s` pequeño el coste de las capas
+  inferiores, aunque creciente, todavía no domina el pico total medido). No
+  implementado en esta ronda: es un cambio de arquitectura del generador
+  (carga perezosa con reintento/reapertura de fichero, análogo a lo que ya
+  hace `probe.rs` para la sonda de búsqueda, pero para el propio generador),
+  con riesgo real de bugs de "usar una capa que se creía cargada y no lo
+  está" si no se verifica con el mismo cuidado que el resto de esta ADR.
+
+**Sobre una tercera idea que se descartó en la misma conversación:**
+calcular el valor de una capa *una sola vez*, sin repartir por
+`kazan_blanco`, y determinar aparte la "situación límite" que cruza el
+umbral — es exactamente la aproximación que el addendum "quinta ronda"
+(2026-09-14/15) ya probó y encontró incorrecta: un reparto de kazanes
+arbitrario que ignora el umbral da valores que discrepan del juego real
+desde `s = 3` en adelante (11/440 posiciones, creciendo al 1,2% en `s = 6`,
+con errores de hasta 2 piedras), porque el umbral es una condición sobre el
+valor *absoluto* de un kazan, no algo que se pueda factorizar aparte del
+cálculo recursivo del margen. El margen relativo sin kazanes de D2 ya es la
+parte de la idea que sí funciona (es literalmente lo que se guarda); lo que
+no se puede quitar es el reparto exacto de kazanes dentro de cada
+sub-grafo, precisamente por esa interacción con el umbral. No se reabre.

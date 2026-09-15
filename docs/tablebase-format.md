@@ -48,12 +48,16 @@ turno.index()` (blanco = 0, negro = 1); `layer_len(pits_per_side, s) = 2 ·
 C(s + N − 1, N − 1)`.
 
 Tabla de binomios: precalculada una vez (Pascal) hasta `MAX_N = 64` filas y
-`MAX_K = 12` columnas — suficiente para Bestemshi (`s` hasta 50, `N = 10`, por
-lo que el binomio más grande que aparece es `C(59, 9)`, que cabe en `u64` sin
-problema). Ampliar el crate a Kozdatu o al juego completo exige agrandar la
-tabla **y** comprobar que los valores siguen cabiendo en `u64` (para el juego
-completo 9×9 la propia ADR 0014 estima la capa mayor en el orden de 10²⁵, que
-ya no cabe: queda fuera del alcance actual).
+`MAX_K = 15` columnas — cubre Bestemshi (`s` hasta 50, `N = 10`, por lo que el
+binomio más grande que aparece es `C(59, 9)`) y también Kozdatu, cuya clave
+"sin tuzdik todavía" necesita hasta `14` hoyos libres (`m + 1 <= 13`); `15`
+deja un poco de margen, y el coeficiente más grande que la tabla llega a
+almacenar en esa columna (`C(64, 15) = 159.518.999.862.720 ≈ 1,595×10¹⁴`)
+queda muy lejos de `u64::MAX` (`≈1,8×10¹⁹`), con margen de sobra. Ampliar el
+crate al juego completo 9×9 exige agrandar la
+tabla **y** comprobar que los valores siguen cabiendo en `u64` (la propia ADR
+0014 estima la capa mayor de ese juego en el orden de 10²⁵, que ya no cabe:
+queda fuera del alcance actual).
 
 ### Ejemplo trabajado: `s = 2`, `pits_per_side = 1` (`N = 2` hoyos)
 

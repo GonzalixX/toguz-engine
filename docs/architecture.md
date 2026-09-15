@@ -175,14 +175,21 @@ cargada, igual que sin `EvalFile`).
 
 - `canonical_index`: `index`/`decode`/`layer_len`, función de índice
   canónica y biyectiva sobre composiciones de `s` piedras en los hoyos de
-  una capa, cruzada con el turno (y, en reglamentos con tuzdik, con
-  `TuzdikKey` — no implementado todavía, solo Bestemshi sin tuzdik).
-  `index_with_kazan_blanco`/`decode_with_kazan_blanco` (ADR 0014, addendum
-  2026-09-15) anteponen `kazan_blanco` como factor más significativo,
-  dando una dirección densa única a toda una capa cruzando todos sus
-  `kazan_blanco` a la vez; es una utilidad para herramientas y
-  verificación cruzada, no la usa el formato de fichero en sí (cada
-  `kazan_blanco` sigue teniendo su propio fichero, ver más abajo).
+  una capa, cruzada con el turno. `index_with_kazan_blanco`/
+  `decode_with_kazan_blanco` (ADR 0014, addendum 2026-09-15) anteponen
+  `kazan_blanco` como factor más significativo, dando una dirección densa
+  única a toda una capa cruzando todos sus `kazan_blanco` a la vez; es una
+  utilidad para herramientas y verificación cruzada, no la usa el formato
+  de fichero en sí (cada `kazan_blanco` sigue teniendo su propio fichero,
+  ver más abajo). `TuzdikKey`, `valid_tuzdik_keys`, `tuzdik_key_count`,
+  `tuzdik_key_index`, `layer_len_for_ruleset` y `max_tuzdik_key_layer_len`
+  (ADR 0014, addendum 2026-09-15 "`TuzdikKey` no trivial", Fase 3 Paso 5)
+  implementan el diseño del `TuzdikKey` no trivial para reglamentos con
+  tuzdik (Kozdatu, juego completo) — de momento solo para *medir* el
+  tamaño real de una capa sin generar nada (`tablebase-stats` ya los usa
+  para cualquier ruleset); `index`/`decode`/`layer_len` y `solve_layer`
+  siguen sin generalizarse a tuzdik, Bestemshi sigue siendo el único
+  reglamento que este crate genera de verdad.
 - `fixpoint` (privado): motor de punto fijo **abstracto**, sin ninguna
   referencia a `tk-core`/`Position`/`Ruleset` — solo un grafo genérico de
   nodos con contribuciones fijas y aristas. Componentes fuertemente
@@ -224,18 +231,25 @@ cargada, igual que sin `EvalFile`).
   demanda en vez de cachearlas todas en RAM haría cierta la promesa
   original de "coste de disco, no de RAM de pico"; esta ronda no lo
   implementa (trabajo futuro, ver `bins/tk-tbgen`'s propios doc comments).
-- `bins/tk-tools tablebase-stats`: cota combinatoria cerrada por capa,
-  multiplicador de repartos (`total_stones - s + 1` ficheros por capa) y
-  estimación de posiciones alcanzables (BFS acotado), sin generar nada; el
-  veredicto usa un presupuesto de RAM y uno de disco por separado. El
-  presupuesto de RAM (`peak_ram_bytes`) refleja el modelo real de
-  `bins/tk-tbgen`: 2 B/entrada por cada sub-grafo `kazan_blanco` ya resuelto
-  de toda capa inferior y de la propia capa (nunca liberados), más ~230
-  B/entrada del único sub-grafo activo en ese momento — no solo el sub-grafo
-  activo, que subestimaría el pico real de una capa profunda. El
-  presupuesto de disco es la suma de todos los repartos de la capa
-  (2 B/entrada). Paso obligatorio antes de generar cualquier capa (ADR 0014
-  D6).
+- `bins/tk-tools tablebase-stats`: cota combinatoria cerrada por capa (vía
+  `layer_len_for_ruleset`, cualquier ruleset, tuzdik incluido), multiplicador
+  de repartos (`total_stones - s + 1` valores de `kazan_blanco`, cruzados con
+  cada `TuzdikKey` válida cuando `tuzdik_enabled`) y estimación de posiciones
+  alcanzables (BFS acotado), sin generar nada; el veredicto usa un
+  presupuesto de RAM y uno de disco por separado. El presupuesto de RAM
+  (`peak_ram_bytes`) refleja el modelo real de `bins/tk-tbgen`: 2 B/entrada
+  por cada sub-grafo `(kazan_blanco, TuzdikKey)` ya resuelto de toda capa
+  inferior y de la propia capa (nunca liberados), más ~230 B/entrada del
+  único sub-grafo activo en ese momento (su tamaño, `max_tuzdik_key_layer_len`,
+  es el de la mayor `TuzdikKey` de la capa, no la suma de todas — un bug
+  corregido el 2026-09-16 invertía este veredicto para capas con más de una
+  clave válida, p. ej. Kozdatu) — no solo el sub-grafo activo, que
+  subestimaría el pico real de una capa profunda. El presupuesto de disco es
+  la suma de todos los repartos de la capa (2 B/entrada). Paso obligatorio
+  antes de generar cualquier capa (ADR 0014 D6). Medido para Kozdatu
+  (`--ruleset kozdatu`): `s = 0..9` cabe, `s = 10` en adelante no
+  (`docs/plans/fase-3.md` §Paso 5); la generación real no está implementada
+  todavía (`solve_layer` sigue sin tuzdik).
 - Los ficheros de capas van a
   `experiments/tablebases/<ruleset>/<s>/<kazan_blanco>.tbz`, no versionados
   (`.gitignore`); ver `docs/tablebase-format.md` para el formato exacto.

@@ -412,15 +412,19 @@ fn mtdf_agrees_with_pvs_on_the_root_score() {
 
 // --------------------------------------------------------------------- 12
 
-/// A rule set small enough to solve a whole tablebase layer in a test: one
-/// pit per side, two stones each, no tuzdik (same shape as
-/// `tk-tablebase`'s own toy rule sets, e.g.
-/// `crates/tk-tablebase/src/solve.rs::tests::toy_ruleset`, redefined here
-/// since that one is private to its own crate's tests).
+/// A rule set small enough to solve a whole tablebase layer in a test: five
+/// pits per side (matching the real `pits_per_side` of
+/// [`tk_tablebase::format::RulesetTag::Bestemshi`], which
+/// `Probe::layer`/`expected_pits_per_side` now checks a loaded file's tag
+/// against, ADR 0014 addendum "sonda en `tk-search`"), one stone each, no
+/// tuzdik. Not the same shape as `tk-tablebase`'s own toy rule sets (e.g.
+/// `crates/tk-tablebase/src/solve.rs::tests::toy_ruleset`, one pit per side):
+/// this one must actually look Bestemshi-shaped since the test below tags
+/// its written layer as `RulesetTag::Bestemshi`.
 fn tablebase_toy_ruleset() -> Ruleset {
     Ruleset {
-        pits_per_side: 1,
-        initial_stones: 2,
+        pits_per_side: 5,
+        initial_stones: 1,
         tuzdik_enabled: false,
         tuzdik_mandatory: true,
         tuzdik_target_count: 3,
@@ -441,7 +445,7 @@ fn search_uses_a_loaded_tablebase_instead_of_evaluating() {
     use tk_tablebase::{decode, layer_file_path, solve_layer};
 
     let rs = tablebase_toy_ruleset();
-    assert_eq!(rs.total_stones(), 4);
+    assert_eq!(rs.total_stones(), 10);
 
     // s = 0 is the only dependency s = 1's capturing moves can reach.
     let mut layers: Vec<Vec<Vec<i16>>> = Vec::new();
@@ -453,14 +457,21 @@ fn search_uses_a_loaded_tablebase_instead_of_evaluating() {
     layers.push(per_kazan0);
 
     let s = 1u32;
-    let kazan_blanco = 1u16;
+    // kazan_blanco = 4 keeps both kazans (4 and total_stones - s -
+    // kazan_blanco = 10 - 1 - 4 = 5) below `win_threshold()` (6 for this
+    // ruleset's total_stones = 10), unlike kazan_blanco = 1 (kazan_negro = 8
+    // >= 6, terminal for every position of that sub-graph since black has
+    // already won outright): only away from the threshold on both sides can
+    // this layer have a genuinely non-terminal position at all.
+    let kazan_blanco = 4u16;
     let kazan_negro = rs.total_stones() - s as u16 - kazan_blanco;
     let values = solve_layer(&rs, s, kazan_blanco, &layers);
 
-    // Find a genuinely non-terminal position in this sub-graph (one exists:
-    // the toy ruleset's s = 1, kb = 1 layer has an inescapable capture-free
-    // cycle that resolves to a table value of 0, docs in
-    // `crates/tk-tablebase/src/solve.rs`).
+    // Find a genuinely non-terminal position in this sub-graph: with a
+    // single stone in play across ten pits, most compositions put it on the
+    // side *not* to move, leaving the mover's own row empty (atsyrau,
+    // terminal); this searches every composition/turn pair for the one
+    // (or few) where the single stone sits on the mover's own side instead.
     let (idx, pos) = (0..values.len())
         .find_map(|idx| {
             let (hoyos, side) = decode(idx, s, rs.pits_per_side);
@@ -474,7 +485,7 @@ fn search_uses_a_loaded_tablebase_instead_of_evaluating() {
             );
             (candidate.is_terminal(&rs).is_none()).then_some((idx, candidate))
         })
-        .expect("this toy ruleset's s=1, kb=1 layer has a non-terminal position");
+        .expect("this toy ruleset's s=1, kb=4 layer has a non-terminal position");
 
     let root = std::env::temp_dir().join(format!(
         "tk-tests-search-tablebase-{}-{}",
