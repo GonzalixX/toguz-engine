@@ -74,10 +74,7 @@ struct Cli {
 /// layer `s` of `ruleset_name` under `out_dir` (ADR 0014 D5, 2026-09-15
 /// addendum): `<out_dir>/<ruleset_name>/<s>/<kazan_blanco>.tbz`.
 fn layer_path(out_dir: &Path, ruleset_name: &str, s: u32, kazan_blanco: u16) -> PathBuf {
-    out_dir
-        .join(ruleset_name)
-        .join(s.to_string())
-        .join(format!("{kazan_blanco}.tbz"))
+    tk_tablebase::layer_file_path(out_dir.join(ruleset_name), s, kazan_blanco)
 }
 
 /// Loads `path` if it already holds a valid layer file for exactly

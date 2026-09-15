@@ -78,8 +78,13 @@ jugadas "tranquilas" que saltar).
   del código (no solo desactivados).
 - MTD(f) existe como algoritmo alternativo a PVS (`Algo::Mtdf`) pero mide
   peor por SPRT y no es el algoritmo por defecto.
-- `probe_tablebase`: punto de conexión con `tk-tablebase` (Fase 3), stub
-  hoy (`None` fijo).
+- `probe_tablebase`: punto de conexión con `tk-tablebase` (Fase 3 Paso 4,
+  ADR 0014), implementado — `tk-search` depende de `tk-tablebase` desde
+  aquí (antes no tenía ninguna dependencia de Fase 3). `Searcher` mantiene
+  un `tk_tablebase::Probe` opcional (`load_tablebase`, sin cargar nada
+  hasta la primera consulta); `negamax` lo consulta en cada nodo con
+  `ply > 0` (nunca en la raíz, para no dejar `best_move` sin una jugada
+  real) y corta con el valor exacto si la posición está cubierta.
 
 ## `tk-agents`
 
@@ -142,7 +147,7 @@ TKP: protocolo de texto entre un árbitro y un motor de Toguz Korgool
   `Response`/`Info` (`bestmove`, `info`, `id`, `option`), `GoParams`
   (`movetime`/`wtime`+`btime`+`winc`+`binc`/`nodes`/`depth`/`infinite`),
   `Start` (posición inicial o TK-FEN), `OptionDesc`/`OptionKind` (opciones
-  que el motor anuncia, p. ej. `Hash`, `EvalFile`).
+  que el motor anuncia, p. ej. `Hash`, `EvalFile`, `TbPath`).
   `ProtocolError`.
 - `server`: `serve(engine: impl Engine, ...)`, el bucle de eventos del lado
   motor; `bins/tk-engine` lo instancia sobre `tk-search`/`tk-eval`.
@@ -163,8 +168,10 @@ Rust) usado como ancla externa del criterio 5 de la Fase 2.
 ## `tk-tablebase`, `bins/tk-tbgen`, `bins/tk-tools tablebase-stats` (Fase 3, ADR 0014, en marcha)
 
 Tablas de finales por análisis retrógrado. Depende solo de `tk-core` (sin
-ciclos, igual que `tk-protocol`); `tk-search` importa `tk-tablebase` solo
-para `probe_tablebase`, opcional.
+ciclos, igual que `tk-protocol`); desde Fase 3 Paso 4, `tk-search` importa
+`tk-tablebase` (dependencia nueva, antes `tk-search` no dependía de nada de
+Fase 3) para `probe_tablebase`, opcional (`Searcher` funciona sin tabla
+cargada, igual que sin `EvalFile`).
 
 - `canonical_index`: `index`/`decode`/`layer_len`, función de índice
   canónica y biyectiva sobre composiciones de `s` piedras en los hoyos de

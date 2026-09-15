@@ -410,6 +410,116 @@ fn mtdf_agrees_with_pvs_on_the_root_score() {
     );
 }
 
+// --------------------------------------------------------------------- 12
+
+/// A rule set small enough to solve a whole tablebase layer in a test: one
+/// pit per side, two stones each, no tuzdik (same shape as
+/// `tk-tablebase`'s own toy rule sets, e.g.
+/// `crates/tk-tablebase/src/solve.rs::tests::toy_ruleset`, redefined here
+/// since that one is private to its own crate's tests).
+fn tablebase_toy_ruleset() -> Ruleset {
+    Ruleset {
+        pits_per_side: 1,
+        initial_stones: 2,
+        tuzdik_enabled: false,
+        tuzdik_mandatory: true,
+        tuzdik_target_count: 3,
+        forbid_last_pit_tuzdik: true,
+        forbid_symmetric_tuzdik: true,
+        tuzdik_captures_on_creation: true,
+        capture_leaves_one: false,
+        max_plies: 500,
+    }
+}
+
+/// End-to-end wiring test (ADR 0014 Paso 4): a `Searcher` with a loaded
+/// tablebase reports the *exact* table value at the root, not a search-depth-
+/// dependent static evaluation, for a covered, non-terminal position.
+#[test]
+fn search_uses_a_loaded_tablebase_instead_of_evaluating() {
+    use tk_tablebase::format::{write_layer, Header, RulesetTag, FORMAT_VERSION};
+    use tk_tablebase::{decode, layer_file_path, solve_layer};
+
+    let rs = tablebase_toy_ruleset();
+    assert_eq!(rs.total_stones(), 4);
+
+    // s = 0 is the only dependency s = 1's capturing moves can reach.
+    let mut layers: Vec<Vec<Vec<i16>>> = Vec::new();
+    let max_kb0 = rs.total_stones();
+    let mut per_kazan0 = Vec::with_capacity(max_kb0 as usize + 1);
+    for kb in 0..=max_kb0 {
+        per_kazan0.push(solve_layer(&rs, 0, kb, &layers));
+    }
+    layers.push(per_kazan0);
+
+    let s = 1u32;
+    let kazan_blanco = 1u16;
+    let kazan_negro = rs.total_stones() - s as u16 - kazan_blanco;
+    let values = solve_layer(&rs, s, kazan_blanco, &layers);
+
+    // Find a genuinely non-terminal position in this sub-graph (one exists:
+    // the toy ruleset's s = 1, kb = 1 layer has an inescapable capture-free
+    // cycle that resolves to a table value of 0, docs in
+    // `crates/tk-tablebase/src/solve.rs`).
+    let (idx, pos) = (0..values.len())
+        .find_map(|idx| {
+            let (hoyos, side) = decode(idx, s, rs.pits_per_side);
+            let candidate = Position::from_parts(
+                &rs,
+                &hoyos[..rs.total_pits()],
+                [kazan_blanco as u8, kazan_negro as u8],
+                [0, 0],
+                side,
+                0,
+            );
+            (candidate.is_terminal(&rs).is_none()).then_some((idx, candidate))
+        })
+        .expect("this toy ruleset's s=1, kb=1 layer has a non-terminal position");
+
+    let root = std::env::temp_dir().join(format!(
+        "tk-tests-search-tablebase-{}-{}",
+        std::process::id(),
+        line!()
+    ));
+    let path = layer_file_path(&root, s, kazan_blanco);
+    std::fs::create_dir_all(path.parent().expect("has a parent")).expect("mkdir");
+    let header = Header {
+        version: FORMAT_VERSION,
+        ruleset: RulesetTag::Bestemshi,
+        s,
+        entries: values.len() as u64,
+        checksum: 0,
+    };
+    write_layer(&path, &header, &values).expect("write layer");
+
+    let margin = i32::from(values[idx]);
+    let own = i32::from(pos.kazan(pos.side()));
+    let rival = i32::from(pos.kazan(pos.side().opponent()));
+    let expected = Score::from_stones(i16::try_from(own - rival + margin).expect("fits i16"));
+
+    let mut searcher = Searcher::new(Weights::default(), Options::default());
+    searcher.load_tablebase(&root);
+    let report = searcher.search(&pos, &rs, Budget::depth(1), &mut |_| {});
+    assert_eq!(
+        report.score, expected,
+        "search did not return the tablebase's exact value"
+    );
+    // Regression for the root-cutoff bug the `ply > 0` guard in
+    // `Searcher::negamax` fixes: without it, a root covered by the
+    // tablebase short-circuits before the move loop ever runs, and
+    // `best_move` falls back to `Move::NONE` (illegal) instead of a real
+    // move. `report.score` alone doesn't catch that (a bare score cutoff at
+    // the root gives the same exact value either way).
+    assert!(
+        pos.legal_move_list(&rs).contains(report.best_move),
+        "a tablebase-covered root must still return a legal move, got {:?}",
+        report.best_move
+    );
+    assert_eq!(report.pv.first(), Some(&report.best_move));
+
+    std::fs::remove_dir_all(&root).ok();
+}
+
 // --------------------------------------------------------------------- 11
 
 /// `new_game` forgets the transposition table (and history): a second,

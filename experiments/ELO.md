@@ -723,6 +723,84 @@ Pendiente (trabajo explícito para el coordinador, no omitido en silencio):
   evitado, por el fix del commit `33a41d6`). Sin acción tomada en esta
   sesión.
 
+## Fase 3 — Paso 4: sonda de tabla de finales en la búsqueda (SPRT a nodos fijos), 2026-09-15
+
+Windows 11, 16 hilos lógicos (`--threads 15`), `--release`, reglamento
+**bestemshi** (obligatorio: es donde hay tablas generadas, `s = 0..20` en
+`experiments/tablebases/bestemshi/`, ~3,8 GiB, verificadas en el Paso 3),
+aperturas aleatorias de 4 semijugadas, `--tc nodes=20000` (control por
+nodos, exigido por el criterio de aceptación del brief para este paso, no
+por reloj), commit `b7a984d`. SPRT con `elo0=0, elo1=5, α=β=0,05`
+(`min_pairs=200`); tope de 2000 pares por match. Agentes comparados,
+idénticos salvo la sonda: `ab` (control, sin sonda) vs
+`ab:tb=experiments/tablebases/bestemshi` (con sonda, ADR 0014, Paso 4 del
+plan de Fase 3).
+
+Antes del SPRT real, match de prueba de 30 pares (sin `--sprt` ni `--out`,
+seed 15) confirmó que ambos agentes juegan partidas legales, sin
+`IllegalMove`/`Timeout`/`Crash`, y a un ritmo práctico (~35 s para 60
+partidas, ~0,58 s/partida) — no hizo falta bajar `nodes=` ni `--pairs`
+respecto a los valores de partida sugeridos por la tarea.
+
+| Pregunta | Spec A vs B | Pares jugados | Elo relativo (A) | IC 95 % | LLR | Veredicto SPRT | Fichero |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| ¿el control mejora ≥5 Elo sobre la sonda? (orden tal cual pidió la tarea, A = control) | `ab` vs `ab:tb=experiments/tablebases/bestemshi` | 200 | −251,9 | [−292,8, −216,2] | −7,66 | H0 (equivale a H1 para "la sonda mejora" al invertir el orden, ver nota) | `experiments/results/2026-09-15_paso4-tb-probe-vs-control.json` |
+| ¿la sonda mejora ≥5 Elo sobre el control? (confirmación, orden invertido, A = sonda) | `ab:tb=experiments/tablebases/bestemshi` vs `ab` | 200 | **+263,4** | [+226,8, +305,8] | +7,90 | **H1** | `experiments/results/2026-09-15_paso4-tb-probe-vs-control-confirmacion.json` |
+
+Mismo patrón de lectura que el Paso 9b de Texel (más arriba, Fase 2): el
+primer match se lanzó con la etiqueta A = control tal como especifica la
+tarea, y el SPRT decidió H0 para la pregunta literal "¿A mejora ≥5 Elo
+sobre B?" — pero el Elo relativo de A es fuertemente negativo con IC 95 %
+muy lejos de cero (A pierde con claridad, no hay empate ni ambigüedad), así
+que esto equivale exactamente a H1 para la pregunta que importa de verdad
+("¿la sonda mejora ≥5 Elo?"). La confirmación, lanzada con las etiquetas
+invertidas (sonda = A, semilla 21) para que la tabla se lea en la
+dirección correcta, decide H1 de forma directa y con una magnitud
+coherente con la primera corrida (~252-263 Elo, incluso en pentanomial:
+`[124,0,76,0,0]` en la primera corrida y `[0,0,72,0,128]` en la
+confirmación, ambos completamente unilaterales). Ambos matches decidieron
+en el mínimo de 200 pares (`--sprt-min-pairs`) porque la diferencia real es
+grande y unilateral, igual que otros casos ya vistos en Fase 2
+(`eval-tuzdik-arena`, `extend=2`/`extend=10`/`algo=mtdf`).
+
+Sin faltas (`illegal-move`/`timeout`/`crash`) en ninguno de los dos agentes
+en ninguno de los dos matches (`forfeits` a 0 en ambos ficheros JSON).
+Tiempo total: 120,0 s (primera corrida, 363,2 M nodos) + 112,3 s
+(confirmación, 348,7 M nodos) ≈ 232 s (~3,9 min), más el match de prueba de
+30 pares (~35 s).
+
+**Criterio de aceptación del brief para el Paso 4 cumplido**: SPRT a nodos
+fijos, ruleset Bestemshi, sonda activada contra desactivada, con Elo
+positivo y significativo a favor de la sonda (+263,4 [+226,8, +305,8],
+veredicto H1 directo en la confirmación; la corrida con el orden literal de
+la tarea es equivalente, H0 con −251,9 Elo para el control). Con esta
+evidencia, activar la sonda por defecto en el ruleset Bestemshi queda a
+criterio del coordinador (esta medición no cambia código, según el alcance
+de la tarea).
+
+Comandos de reproducción:
+
+```sh
+cargo build --release -p tk-arena-cli -p tk-agents
+
+# match de prueba (no registrado como fichero, solo confirma ausencia de faltas)
+./target/release/tk-arena-cli match \
+  --agent ab --agent "ab:tb=experiments/tablebases/bestemshi" \
+  --ruleset bestemshi --tc nodes=20000 --pairs 30 --seed 15 --threads 15 --quiet
+
+./target/release/tk-arena-cli match \
+  --agent ab --agent "ab:tb=experiments/tablebases/bestemshi" \
+  --ruleset bestemshi --tc nodes=20000 --sprt --elo0 0 --elo1 5 \
+  --pairs 2000 --seed 20 --threads 15 --quiet \
+  --out 2026-09-15_paso4-tb-probe-vs-control
+
+./target/release/tk-arena-cli match \
+  --agent "ab:tb=experiments/tablebases/bestemshi" --agent ab \
+  --ruleset bestemshi --tc nodes=20000 --sprt --elo0 0 --elo1 5 \
+  --pairs 2000 --seed 21 --threads 15 --quiet \
+  --out 2026-09-15_paso4-tb-probe-vs-control-confirmacion
+```
+
 ## Resultados negativos / notas
 
 - **`greedy-eval` (pesos por defecto) es ligeramente peor que

@@ -112,6 +112,11 @@ pub struct Stats {
     /// iteration of the current search. See [`Iteration::evals`] for the
     /// per-iteration count `tk-tools solve` actually checks.
     pub evals: u64,
+    /// Positions resolved by an exact tablebase lookup instead of search or
+    /// evaluation (ADR 0014 Paso 4). Lets a SPRT comparing the probe on vs.
+    /// off distinguish "no Elo gain" from "the probe never triggered"
+    /// (e.g. a wrong `TbPath`/`tb=` path).
+    pub tb_hits: u64,
 }
 
 /// A reusable searcher: holds the transposition table, history and the
@@ -134,6 +139,9 @@ pub struct Searcher {
     /// Best root move found on a non-first move during the current
     /// iteration; used when the iteration is aborted.
     partial_root_best: Option<Move>,
+    /// Endgame-tablebase probe (ADR 0014 Paso 4), loaded on demand via
+    /// [`Searcher::load_tablebase`]. `None` when no tablebase was loaded.
+    tablebase: Option<tk_tablebase::Probe>,
 }
 
 impl Searcher {
@@ -155,6 +163,7 @@ impl Searcher {
             aborted: false,
             root_depth: 0,
             partial_root_best: None,
+            tablebase: None,
         }
     }
 
@@ -197,11 +206,18 @@ impl Searcher {
         self.history = [[0; 32]; 2];
     }
 
-    /// Endgame-tablebase probe (Fase 3). Always `None` in this phase.
+    /// Loads tablebase layers from `root` for [`Searcher::probe_tablebase`]
+    /// (ADR 0014 Paso 4). Lazy: nothing is read from disk until a search
+    /// actually visits a covered position.
+    pub fn load_tablebase(&mut self, root: impl Into<std::path::PathBuf>) {
+        self.tablebase = Some(tk_tablebase::Probe::new(root));
+    }
+
+    /// Endgame-tablebase probe (ADR 0014 Paso 4): `None` when no tablebase
+    /// was loaded, or when `pos`'s layer was never generated.
     #[inline]
-    #[allow(clippy::unused_self)]
-    fn probe_tablebase(&self, _pos: &Position) -> Option<Score> {
-        None
+    fn probe_tablebase(&mut self, rs: &Ruleset, pos: &Position) -> Option<Score> {
+        self.tablebase.as_mut()?.probe(rs, pos)
     }
 
     /// Searches `pos` (which must be non-terminal with at least one legal
@@ -438,8 +454,19 @@ impl Searcher {
         if let Some(outcome) = pos.is_terminal(rs) {
             return i32::from(terminal_score(&outcome, pos.side()).raw());
         }
-        if let Some(tb) = self.probe_tablebase(pos) {
-            return i32::from(tb.raw());
+        // Never cut on the tablebase at the root (`ply == 0`): `root_pvs`/
+        // `root_mtdf` call `negamax` directly on the root position, and a
+        // probe hit here would return an exact value without ever visiting
+        // a root move, leaving `pv_table[0]` empty and the report's
+        // `best_move` falling back to `Move::NONE` (illegal) instead of a
+        // real move. Children at `ply >= 1` still cut immediately, which is
+        // where the actual node-count savings come from; the root just does
+        // one ply of real move selection on top of exact child values.
+        if ply > 0 {
+            if let Some(tb) = self.probe_tablebase(rs, pos) {
+                self.stats.tb_hits += 1;
+                return i32::from(tb.raw());
+            }
         }
         if depth <= 0 || ply >= MAX_PLY - 1 {
             self.stats.evals += 1;

@@ -33,6 +33,15 @@ impl AbAgent {
         }
     }
 
+    /// Adds a tablebase probe loaded from `root` (ADR 0014 Paso 4). Lazy: no
+    /// I/O happens until [`Agent::choose`] actually searches a covered
+    /// position.
+    #[must_use]
+    pub fn with_tablebase(mut self, root: impl Into<std::path::PathBuf>) -> Self {
+        self.searcher.load_tablebase(root);
+        self
+    }
+
     /// Combines `budget` with `self.depth_cap`, then falls back to
     /// [`DEFAULT_DEPTH`] if the result still has no limit at all.
     fn effective_budget(&self, budget: Budget) -> Budget {

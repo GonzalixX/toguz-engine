@@ -183,7 +183,8 @@ envía igualmente `movetime`; con `Nodes`/`Depth`/`Unlimited` envía
 El motor de referencia: `tk-search` + `tk-eval` detrás de `tk-protocol`.
 Opciones: `Ruleset` (servida por el servidor, no por el motor), `Hash` (MB,
 `spin default 256 min 1 max 65536`), `EvalFile` (`string`, ruta a un fichero
-de pesos `Weights::load`), `Threads` (`spin default 1 min 1 max 1`, solo
-admite `1`).
+de pesos `Weights::load`), `TbPath` (`string`, ruta a un directorio de capas
+de tablebase — mismo patrón que `EvalFile`, Fase 3 Paso 4, ADR 0014,
+opcional), `Threads` (`spin default 1 min 1 max 1`, solo admite `1`).
 
 Ver también: ADR 0013, `docs/notation.md`.
