@@ -1,0 +1,91 @@
+# Plan de la Fase 4 — NNUE
+
+Referencia: `PROJECT_BRIEF.md` §5 Fase 4, §6 (entrenamiento en GPU, autojuego/generación de datos es el cuello de botella, no el entrenamiento), §7 (metodología experimental: SPRT obligatorio, escalera de Elo). ADR que la justificará: 0015 (a escribir en el Paso 0). Fase 3 cerrada en `docs/plans/fase-3.md` §Cierre.
+
+## Objetivo
+
+Sustituir la evaluación manual por rasgos lineales (`tk-eval`, Fase 2) por una red neuronal pequeña evaluada en CPU dentro de la búsqueda alfa-beta (NNUE), sin tocar `tk-search`'s ni `tk-core`'s otros contratos más de lo necesario. Criterio de aceptación del brief: `ab-nnue` gana a `ab-classic` por SPRT con `elo1 = 20`.
+
+## Por qué esta fase y no seguir profundizando en la Fase 3
+
+Los tres criterios de aceptación de la Fase 3 ya están cumplidos (`docs/plans/fase-3.md` §Cierre): Bestemshi resuelto y contrastado hasta `s = 20`, sonda con +263,4 Elo por SPRT, formato documentado con checksum. Kozdatu quedó **medido, no generado** (`s = 0..9` cabe, `s = 10` en adelante no): generar esas 9 capas de verdad exigiría un layout de fichero de tres niveles y una generalización de `solve_layer` con el mismo tipo de riesgo de bug sutil que ya costó varias rondas de addenda en ADR 0014 para el caso más simple (solo `kazan_blanco`), a cambio de cubrir solo el final de un reglamento reducido que no es el juego objetivo. El propio brief describe NNUE como "la vía con mejor relación esfuerzo/ganancia" para jugar bien el juego completo (kazakh/kyrgyz, 9×9) — que es el objetivo final — así que esta fase avanza directamente hacia ahí en vez de seguir invirtiendo en una técnica (tablas de finales exhaustivas) que el propio brief ya reconoce que no escala al tablero completo (orden 10²⁵).
+
+## Alcance
+
+**Entra:**
+
+- Un pipeline de datos: posiciones etiquetadas con (a) la evaluación de `ab-classic` a profundidad fija (Fase 2), (b) el resultado real de la partida que las produjo, y (c) el valor exacto de tabla de finales cuando la posición caiga dentro de lo ya generado de Bestemshi (`experiments/tablebases/bestemshi/{0..20}`) — mezcla de los tres, tal como pide el brief.
+- Especificación de la entrada de la red: conteo de piedras por hoyo con codificación mixta (valor normalizado + *one-hot* por tramos), máscara de tuzdiks, kazanes, turno, y un plano explícito de paridad por hoyo (el brief insiste: "la paridad es la esencia del juego, dásela masticada").
+- Arquitectura pequeña (orden 512→32→32→1, brief) entrenada en PyTorch con GPU, exportada a `safetensors`.
+- Inferencia implementada a mano en Rust (crate nuevo, `tk-nnue`), cuantizada a enteros, sin dependencias pesadas en producción (mismo criterio que el resto del workspace).
+- `[DECISIÓN A MEDIR, brief]`: recálculo completo con SIMD vs. actualización incremental parcial tras una jugada (que aquí modifica hasta 18 hoyos, a diferencia del ajedrez) — medir con `criterion`, quedarse con lo que dé más nodos por segundo.
+- Un punto de abstracción en `tk-search` para que `Searcher` pueda evaluar con `tk-eval` (lineal, `ab-classic`) o con `tk-nnue` (`ab-nnue`) sin duplicar el resto de la búsqueda.
+- Nuevo agente `ab-nnue` en `tk-agents`, mismo patrón de opciones por ruta que `EvalFile`/`TbPath` (ADR 0012/0014).
+- SPRT `ab-nnue` vs `ab-classic` (criterio de aceptación del brief, `elo1 = 20`), registrado en `experiments/ELO.md`.
+
+**No entra:** MCTS/autojuego neuronal (Fase 5), libro de aperturas y consolidación competitiva (Fase 6), generación real de tablas de finales de Kozdatu/juego completo (Fase 3, cerrada con ese alcance — sus valores exactos donde existan alimentan el dataset de esta fase como una fuente más, no se amplían aquí), cambios al contrato público de `tk-core` (si alguna de las decisiones de codificación de entrada los necesitara, se para y se pregunta antes, como pide CLAUDE.md).
+
+## Prerrequisitos
+
+- `python/nnue/` nuevo (entrenamiento PyTorch + exportación `safetensors`), con `uv`, mismo patrón que `python/tuning/` y `python/alphazero-bridge/` ya establecido en el repo.
+- Nueva dependencia pesada en Rust para leer `safetensors` en `tk-nnue` (o un parser propio si el formato es simple de bastante para no justificarla — a decidir en el Paso 0/ADR 0015, CLAUDE.md pide preguntar antes de añadir una dependencia pesada). PyTorch/entrenamiento vive solo en Python, no entra como dependencia de Rust.
+- `tk-nnue` depende solo de lo que necesite para leer pesos y evaluar (sin `tk-search`, para evitar ciclos, mismo criterio que ADR 0014 D1 con `tk-tablebase`); `tk-search` depende de `tk-nnue` igual que ya depende de `tk-eval` y de `tk-tablebase`.
+
+## Decisiones a tomar (Paso 0, ADR 0015)
+
+A diferencia de la Fase 3 (donde el diseño llegó ya prácticamente cerrado desde el brief), aquí el brief fija arquitectura/entrada/pipeline de entrenamiento pero deja abiertas varias decisiones de implementación que necesitan su propio ADR antes de escribir código:
+
+- Formato exacto del dataset de posiciones etiquetadas (columnar, mismo espíritu que el brief pide para Fase 5) y dónde vive (`experiments/` gitignored, como los tableros de finales y el corpus de la Fase 2).
+- Punto de abstracción en `tk-search`: ¿un trait `Evaluator` que `tk-eval`/`tk-nnue` implementan, o un enum cerrado dentro de `Searcher`? Afecta a un contrato ya público.
+- Esquema de cuantización a enteros (qué bits, qué escala, redondeo) y cómo se verifica que la inferencia entera en Rust coincide con la de PyTorch en floats dentro de una tolerancia — necesita su propio test de ida y vuelta, en la línea de cómo ADR 0012 verificó el formato de pesos de `tk-eval`.
+- Formato de comunicación pesos↔Rust: `safetensors` directo, o una capa de export propia (YAML/binario) análoga a `Weights::to_yaml` de `tk-eval` — a decidir por lo simple que resulte leer `safetensors` sin una dependencia pesada.
+- Metodología exacta para medir "recálculo completo vs. incremental" (qué posiciones, qué profundidad, criterion o nodos/segundo en una partida real) antes de comprometerse a una de las dos.
+
+## Pasos
+
+Cada paso termina con fmt, clippy `-D warnings`, tests verdes y un commit convencional.
+
+### Paso 0 — Plan y ADR (`docs:`)
+
+Este plan y `docs/adr/0015-nnue.md` con las decisiones de arriba. Actualizar `docs/adr/README.md`.
+
+### Paso 1 — Pipeline de datos (`feat(nnue):` o herramienta en `bins/tk-tools`)
+
+Genera el dataset etiquetado: partidas de `ab-classic` (autojuego con aperturas balanceadas, mismo criterio que la arena), posiciones intermedias evaluadas a profundidad fija, resultado real de cada partida, y sustitución por el valor exacto de tabla de finales donde `experiments/tablebases/bestemshi/{0..20}` cubra la posición (vía la misma `Probe` de ADR 0014 Paso 4). Medir tamaño del dataset antes de generarlo a gran escala (mismo espíritu que D6 de ADR 0014, aunque aquí el recurso limitante es tiempo de autojuego, no memoria).
+
+### Paso 2 — Codificación de entrada (`feat(nnue):`)
+
+Especifica y prueba (tests de ida y vuelta, casos de pizarra) la codificación exacta: piedras por hoyo (normalizado + one-hot por tramos), máscara de tuzdiks, kazanes, turno, planos de paridad. Vive donde la use tanto el exportador de datasets (Rust o Python) como la inferencia — evitar dos implementaciones que puedan divergir.
+
+### Paso 3 — Entrenamiento (`python/nnue/`)
+
+PyTorch + GPU, arquitectura inicial 512→32→32→1 (brief, punto de partida, no cerrado), pérdida mixta sobre los tres objetivos del dataset. Exportación a `safetensors`. Vigilar el aviso de la literatura sobre Oware (brief §5 Fase 5, aplica igual aquí): redes más grandes sobreajustan a finales; no agrandar la red sin comprobar la curva de pérdida por fase de partida.
+
+### Paso 4 — Inferencia en Rust (`feat(nnue):`, crate `tk-nnue`)
+
+Lee los pesos exportados, cuantiza a enteros según lo decidido en el ADR 0015, evalúa una posición. Test de correspondencia contra la inferencia en PyTorch (mismas posiciones, floats vs. enteros, dentro de tolerancia) antes de conectar nada a la búsqueda.
+
+### Paso 5 — Integración en la búsqueda (`feat(search):`, `feat(agents):`)
+
+Punto de abstracción en `tk-search` (ADR 0015) para elegir evaluador; agente `ab-nnue` en `tk-agents`, mismo patrón de opciones por ruta que `EvalFile`/`TbPath`.
+
+### Paso 6 — Medir recálculo completo vs. incremental (`perf(nnue):`)
+
+`[DECISIÓN A MEDIR]` del brief, con `criterion`, metodología fijada en el ADR 0015. Documentar en `benches/RESULTS.md` y quedarse con la variante que dé más nodos por segundo.
+
+### Paso 7 — SPRT y cierre (`experiment-runner`, `docs:`)
+
+Criterio de aceptación del brief: SPRT `ab-nnue` vs `ab-classic`, `elo1 = 20`, registrado en `experiments/ELO.md`. Documentación y cierre de fase si se cumple; si no, diagnóstico (probable trabajo de `bug-hunter` sobre la codificación de entrada o la cuantización antes de descartar la arquitectura).
+
+## Criterios de aceptación (brief §5 Fase 4)
+
+| # | Criterio del brief | Dónde se comprueba |
+| --- | --- | --- |
+| 1 | `ab-nnue` gana a `ab-classic` por SPRT con `elo1 = 20` | Paso 7, `experiments/ELO.md` |
+
+## Riesgos
+
+- **Sobreajuste a finales** (aviso explícito del brief, tomado de la literatura de Oware/Neumann y Gros): mitigación ya prevista, usar valores exactos de tabla de finales como etiqueta en el final en vez del resultado de partida, y vigilar la pérdida por fase.
+- **La actualización incremental puede no compensar** frente al recálculo completo con SIMD, dado que una siembra toca hasta 18 hoyos (a diferencia del ajedrez). Mitigación: es justo la decisión a medir del Paso 6, no una apuesta previa.
+- **El cuello de botella es generar datos de autojuego, no entrenar** (brief §6): el Paso 1 puede ser el más lento de la fase en tiempo real de máquina, aunque no en esfuerzo de diseño.
+- **Cuantización a enteros puede perder precisión suficiente para cambiar la jugada elegida** cerca de posiciones reñidas: mitigación, el test de correspondencia del Paso 4 contra PyTorch en floats, con una tolerancia explícita a decidir (no "cero discrepancias" a ciegas, que podría ser inalcanzable con cuantización real).
