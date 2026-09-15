@@ -162,12 +162,55 @@ de dependencias del workspace expone ya un CRC-32 (CLAUDE.md). Vectores de
 prueba estándar: `crc32(b"") == 0`, `crc32(b"123456789") == 0xCBF43926`
 (test `crc32_matches_known_vectors`).
 
+## La sonda en `tk-search` (Fase 3 Paso 4)
+
+`tk_tablebase::Probe` (`crates/tk-tablebase/src/probe.rs`) es el mecanismo:
+carga perezosa por `(s, kazan_blanco)` desde un directorio de ruleset (la
+misma ruta que escribe `tk-tbgen`, vía `layer_file_path` — única fuente de
+verdad del layout), con una caché en memoria (`HashMap`) que no desaloja
+nada. `Searcher::probe_tablebase` en `tk-search` convierte el margen leído
+en un `Score` completo: `Score::from_stones(kazan_propio - kazan_rival +
+valor_tabla)` (ADR 0014 D2).
+
+La sonda está protegida contra un fichero cargado para un `Ruleset` con
+`pits_per_side` distinto del que generó los datos (p. ej. `TbPath` apuntando
+a Bestemshi mientras se juega Kozdatu): comprueba la longitud esperada
+(`layer_len(rs.pits_per_side, s)`) contra la longitud real del fichero antes
+de indexar. Si no coincide, o si `pits_per_side` ni siquiera cabe en la
+tabla binomial precalculada del crate, la sonda responde "no cubierto" en
+vez de entrar en pánico o leer con el índice equivocado.
+
+Dos puntos de entrada, mismo patrón que `EvalFile`/`Weights::load`:
+
+- `ab:tb=<ruta>` en el agente `ab`/`ab-classic` (`crates/tk-agents/src/spec.rs`):
+  valida en el momento de construir el agente que `<ruta>` es un directorio
+  existente — falla rápido, a diferencia de la carga perezosa de la propia
+  sonda.
+- La opción TKP `TbPath` de `bins/tk-engine` (`string`, vacía por defecto):
+  valida igual que `ab:tb=`, y se recarga si el `Searcher` se recrea (p. ej.
+  al cambiar `Hash`).
+
+### Limitaciones conocidas
+
+- La caché en memoria de la sonda no tiene límite ni desalojo: una partida o
+  gauntlet largos que visiten muchos sub-grafos `(s, kazan_blanco)`
+  distintos los mantiene todos cargados durante la vida del `Searcher`. A la
+  escala actual (Bestemshi `s <= 20`) no es un problema; revisar si esto
+  cambia.
+- El valor de tabla asume profundidad de búsqueda ilimitada, así que puede
+  no coincidir con el resultado real de una partida que solo terminase por
+  `max_plies` en vez de por umbral/atsyrau/tablero vacío (un ciclo sin
+  escape forzada se anota `0` por convención, D4, pero un corte por
+  `max_plies` reparte la partida a cada lado según su propio kazan) — un
+  caso astronómicamente improbable en la práctica para un `max_plies` en
+  cientos y una capa cubierta tan pequeña, pero que este módulo no
+  comprueba.
+
 ## Qué queda fuera de este documento
 
 - El generador por punto fijo (ADR 0014 D4) y `bins/tk-tbgen`: Paso 3 del
   plan.
 - `bins/tk-tools tablebase-stats` (medir antes de generar, ADR 0014 D6):
   Paso 2 del plan.
-- La sonda `Searcher::probe_tablebase` en `tk-search`: Paso 4 del plan.
 - El índice con `TuzdikKey` no trivial para Kozdatu y el juego completo: ADR
   0014 D2 ya lo diseña, pero no está implementado en este crate.

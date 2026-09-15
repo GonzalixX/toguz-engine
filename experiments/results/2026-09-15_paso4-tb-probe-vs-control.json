@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "ab",
+      "ab:tb=experiments/tablebases/bestemshi"
+    ],
+    "ruleset": "bestemshi",
+    "time_control": "nodes=20000",
+    "pairs": 2000,
+    "opening_plies": 4,
+    "seed": 20,
+    "threads": 15,
+    "sprt": {
+      "elo0": 0,
+      "elo1": 5,
+      "alpha": 0.05,
+      "beta": 0.05,
+      "min_pairs": 200
+    },
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "ab",
+      "b": "ab:tb=experiments/tablebases/bestemshi",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        124,
+        0,
+        76,
+        0,
+        0
+      ],
+      "wins": 76,
+      "draws": 0,
+      "losses": 324,
+      "score": 0.19000774980625482,
+      "elo": -251.88381955355393,
+      "elo_ci95": [
+        -292.79807847185924,
+        -216.20099267465721
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": -7.660946859771408,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H0"
+      },
+      "nodes": 363209503,
+      "elapsed_s": 119.9540526,
+      "games_per_s": 3.3346101388824607
+    }
+  ],
+  "games_file": "2026-09-15_paso4-tb-probe-vs-control.tkn",
+  "elapsed_s": 119.9843407,
+  "games_per_s": 3.333768370658722
+}

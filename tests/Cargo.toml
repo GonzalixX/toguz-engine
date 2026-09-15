@@ -46,4 +46,5 @@ path = "search.rs"
 tk-core = { path = "../crates/tk-core" }
 tk-eval = { path = "../crates/tk-eval" }
 tk-search = { path = "../crates/tk-search" }
+tk-tablebase = { path = "../crates/tk-tablebase" }
 rand = { workspace = true }

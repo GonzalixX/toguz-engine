@@ -240,3 +240,69 @@ todo si en algún momento se decide ampliar el presupuesto de máquina para
 intentar `s = 21` en adelante, o al diseñar el índice de Kozdatu/juego
 completo (Paso 5), donde el ahorro de la mitad puede ser la diferencia entre
 que una capa quepa o no.
+
+## Addendum (2026-09-15) — Paso 4 implementado: sonda de tablebase en `tk-search`
+
+Con `s = 0..20` de Bestemshi generado y verificado (addendum anterior), el
+Paso 4 del plan (`docs/plans/fase-3.md` §Paso 4) — conectar esas tablas con
+la búsqueda real — está implementado y con tests en verde.
+
+**Diseño.** `tk_tablebase::Probe` (`crates/tk-tablebase/src/probe.rs`) carga
+capas de forma perezosa por `(s, kazan_blanco)` desde un directorio de
+ruleset, usando `crate::layer_file_path` — la misma función que ya usa
+`tk-tbgen` para escribir, única fuente de verdad del layout de rutas — y las
+guarda en una caché `HashMap` sin desalojo. `Searcher` (`tk-search`)
+mantiene un `Probe` opcional, cargado vía `load_tablebase(root)`; la
+conversión del margen guardado al `Score` de la posición sigue la fórmula de
+D2: `Score::from_stones(kazan_propio - kazan_rival + valor_tabla)`.
+
+**Bug encontrado y corregido (1): ruleset incompatible con los datos
+cargados.** Si el `Ruleset` de la partida tiene un `pits_per_side` distinto
+del que generó los datos apuntados por `TbPath`/`tb=` (por ejemplo, datos de
+Bestemshi mientras se juega Kozdatu), indexar directamente con
+`canonical_index::index` puede entrar en pánico — coeficiente binomial fuera
+de rango de la tabla precalculada del crate (`MAX_K = 12`) — o, en el peor
+caso, devolver un valor leído con el índice equivocado sin que nada lo
+detecte. Arreglado comprobando `layer_len(rs.pits_per_side, s)` contra la
+longitud real del fichero cargado antes de indexar: si no coincide (o
+`layer_len` da `None` porque `pits_per_side` ni siquiera cabe en la tabla),
+la sonda responde "no cubierto" en vez de arriesgarse. Test de regresión:
+`crates/tk-tablebase/src/probe.rs::tests::a_ruleset_with_too_many_pits_for_this_crate_is_rejected_instead_of_panicking`.
+
+**Bug encontrado y corregido (2): corte de tablebase en la raíz de la
+búsqueda.** `Searcher::negamax` consultaba la sonda también en la propia
+posición raíz (`ply == 0`). Cuando la raíz de una partida real cae dentro de
+una capa cubierta, esto hacía que la búsqueda devolviera el valor exacto de
+tabla **sin recorrer ningún movimiento**, dejando `AgentReport::best_move`
+en `Move::NONE` — una jugada ilegal — en vez de una jugada real. Arreglado
+restringiendo el corte de tablebase a `ply > 0`: la raíz siempre explora al
+menos un ply real de movimientos, y sus hijos (ya en `ply >= 1`) cortan con
+el valor exacto de tabla si están cubiertos, así que el valor devuelto en la
+raíz sigue siendo exacto (el máximo de valores exactos de los hijos), solo
+que ahora con una jugada legal de verdad asociada. Test de regresión:
+`tests/search.rs::search_uses_a_loaded_tablebase_instead_of_evaluating`
+(el `assert!` sobre `legal_move_list`).
+
+**Puntos de entrada**, mismo patrón que `EvalFile`/`Weights::load` en ambos
+casos: `ab:tb=<ruta>` en el agente `ab`/`ab-classic`
+(`crates/tk-agents/src/spec.rs`), que valida en el momento de construir el
+agente que el directorio existe — falla rápido, a diferencia de la carga
+perezosa de la propia sonda —; y la opción TKP `TbPath` de `bins/tk-engine`,
+recargada cuando el `Searcher` se recrea (p. ej. al cambiar `Hash`).
+
+**Limitaciones conocidas, documentadas pero no resueltas en esta ronda**
+(mismo criterio que otros riesgos ya documentados en esta ADR y en el
+plan): la caché en memoria de la sonda no tiene límite ni desalojo — a la
+escala actual (Bestemshi `s <= 20`) no es un problema, revisar si esto
+cambia (detalle en el doc-comment del módulo,
+`crates/tk-tablebase/src/probe.rs`); y el valor de tabla asume profundidad
+de búsqueda ilimitada, así que puede no coincidir con el resultado real de
+una partida que solo terminase por `max_plies` en vez de por
+umbral/atsyrau/tablero vacío — astronómicamente improbable en la práctica
+para un `max_plies` en cientos y una capa cubierta tan pequeña, pero no algo
+que este módulo compruebe.
+
+**Estado.** Implementado y con tests en verde. El criterio de aceptación
+del brief para activar la sonda por defecto (SPRT con Elo positivo y
+significativo, sonda activada vs. desactivada) está en curso de medición;
+resultado pendiente de registrar en `experiments/ELO.md`.

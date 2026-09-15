@@ -8,3 +8,4 @@ repository.workspace = true
 [dependencies]
 tk-core = { path = "../tk-core" }
 tk-eval = { path = "../tk-eval" }
+tk-tablebase = { path = "../tk-tablebase" }

@@ -28,6 +28,11 @@
 //! (`bins/tk-tbgen`) drive the `0..=total_stones(rs) - s` loop over
 //! `kazan_blanco` and persist one file per sub-graph
 //! (`docs/tablebase-format.md`).
+//!
+//! `probe` (Fase 3, plan Paso 4) is this crate's point of connection with
+//! `tk-search`: a lazy, per-`(s, kazan_blanco)`-cached reader of whatever
+//! layers `tk-tbgen` has already written, used by the search in place of
+//! recursing into a subtree it already has an exact answer for.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -35,10 +40,12 @@
 mod canonical_index;
 mod fixpoint;
 pub mod format;
+mod probe;
 mod solve;
 
 pub use canonical_index::{
     decode, decode_with_kazan_blanco, index, index_with_kazan_blanco, layer_len,
 };
-pub use format::{read_layer, write_layer, Header, RulesetTag, TablebaseError};
+pub use format::{layer_file_path, read_layer, write_layer, Header, RulesetTag, TablebaseError};
+pub use probe::Probe;
 pub use solve::solve_layer;

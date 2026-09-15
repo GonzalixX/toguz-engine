@@ -703,6 +703,7 @@ version = "0.0.1"
 dependencies = [
  "tk-core",
  "tk-eval",
+ "tk-tablebase",
 ]
 
 [[package]]
@@ -730,6 +731,7 @@ dependencies = [
  "tk-core",
  "tk-eval",
  "tk-search",
+ "tk-tablebase",
 ]
 
 [[package]]

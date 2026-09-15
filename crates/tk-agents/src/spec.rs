@@ -44,7 +44,10 @@ pub struct AgentSpec {
 impl AgentSpec {
     /// Parses `text` in the form `name` or `name:k=v,k=v`.
     ///
-    /// Keys and values must not contain spaces, `:`, `=` or `,`.
+    /// Keys and values must not contain spaces, `=` or `,`. A value *may*
+    /// contain `:` (only the first `:` in the whole text splits `name` from
+    /// `rest`, e.g. `tb=<path>` accepts a Windows drive path like `C:\...`),
+    /// but never `,` or `=`.
     ///
     /// # Errors
     ///
@@ -168,7 +171,10 @@ impl std::error::Error for BuildError {}
 /// `algo` (`pvs` or `mtdf`), the boolean heuristics `tt_move`,
 /// `history`, `aspiration` (`0`/`1`/`true`/`false`), `window`
 /// (aspiration half-width) and `extend` (capture extension threshold) —
-/// see [`tk_search::Options`].
+/// see [`tk_search::Options`] — plus `tb=<path>` (ADR 0014 Paso 4) to load
+/// endgame tablebase layers from a ruleset directory via
+/// [`crate::ab::AbAgent::with_tablebase`]; unlike the lazy probe itself,
+/// this fails fast at build time if `<path>` is not an existing directory.
 ///
 /// # Errors
 ///
@@ -196,6 +202,7 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
 
     let mut opts = Options::default();
     let mut depth_cap: Option<u8> = None;
+    let mut tb_path: Option<String> = None;
 
     for (key, value) in &spec.params {
         match key.as_str() {
@@ -248,6 +255,15 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
                     value: value.clone(),
                 })?;
             }
+            "tb" if is_ab => {
+                if !std::path::Path::new(value).is_dir() {
+                    return Err(BuildError::BadValue {
+                        param: key.clone(),
+                        value: value.clone(),
+                    });
+                }
+                tb_path = Some(value.clone());
+            }
             key if accepts_weights
                 && (weights.get(key).is_some() || key == "row" || key == "tuzdik") =>
             {
@@ -270,7 +286,13 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
         "random" => Ok(Box::new(RandomAgent::new(effective_seed))),
         "greedy-capture" => Ok(Box::new(GreedyCapture::new(effective_seed))),
         "greedy-eval" => Ok(Box::new(GreedyEval::new(effective_seed, weights))),
-        "ab" | "ab-classic" => Ok(Box::new(AbAgent::new(weights, opts, depth_cap))),
+        "ab" | "ab-classic" => {
+            let mut agent = AbAgent::new(weights, opts, depth_cap);
+            if let Some(path) = tb_path {
+                agent = agent.with_tablebase(path);
+            }
+            Ok(Box::new(agent))
+        }
         other => Err(BuildError::UnknownAgent(other.to_string())),
     }
 }
@@ -399,6 +421,31 @@ mod tests {
         let pos = Position::initial(&rs);
         let report = agent.choose(&pos, Budget::depth(5));
         assert_eq!(report.depth, 2);
+    }
+
+    #[test]
+    fn ab_accepts_an_existing_tablebase_directory() {
+        // A dedicated subdirectory, not the bare `temp_dir()`: `AgentSpec`
+        // values must not contain `,` or `=` (doc comment above), and a raw
+        // OS temp path is not guaranteed to avoid those on every platform.
+        let dir = std::env::temp_dir().join("tk-agents-spec-tb-test");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let spec = AgentSpec::parse(&format!("ab:tb={}", dir.display())).unwrap();
+        let agent = build(&spec, 0).unwrap();
+        assert_eq!(agent.name(), "ab");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn ab_rejects_a_missing_tablebase_directory() {
+        let spec = AgentSpec::parse("ab:tb=/no/existe/directorio").unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::BadValue {
+                param: "tb".to_string(),
+                value: "/no/existe/directorio".to_string(),
+            }
+        );
     }
 
     #[test]

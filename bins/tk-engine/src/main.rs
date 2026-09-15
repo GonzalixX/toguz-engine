@@ -21,6 +21,7 @@ struct TkEngine {
     weights: Weights,
     hash_mb: usize,
     eval_file: String,
+    tb_path: String,
 }
 
 impl TkEngine {
@@ -36,6 +37,7 @@ impl TkEngine {
             weights,
             hash_mb,
             eval_file: String::new(),
+            tb_path: String::new(),
         }
     }
 }
@@ -60,6 +62,12 @@ impl Engine for TkEngine {
             },
             OptionDesc {
                 name: "EvalFile".to_string(),
+                kind: OptionKind::Str {
+                    default: String::new(),
+                },
+            },
+            OptionDesc {
+                name: "TbPath".to_string(),
                 kind: OptionKind::Str {
                     default: String::new(),
                 },
@@ -90,6 +98,9 @@ impl Engine for TkEngine {
                     ..*self.searcher.options()
                 };
                 self.searcher = Searcher::new(self.weights, opts);
+                if !self.tb_path.is_empty() {
+                    self.searcher.load_tablebase(self.tb_path.clone());
+                }
                 Ok(())
             }
             "EvalFile" => {
@@ -97,6 +108,14 @@ impl Engine for TkEngine {
                 self.weights = weights;
                 self.searcher.set_weights(weights);
                 self.eval_file = value.to_string();
+                Ok(())
+            }
+            "TbPath" => {
+                if !std::path::Path::new(value).is_dir() {
+                    return Err(format!("no such tablebase directory: {value:?}"));
+                }
+                self.searcher.load_tablebase(value);
+                self.tb_path = value.to_string();
                 Ok(())
             }
             "Threads" => {

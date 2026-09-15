@@ -286,6 +286,7 @@ id author toguz project
 option name Ruleset type combo default kazakh var kazakh var kyrgyz var kozdatu var bestemshi
 option name Hash type spin default 256 min 1 max 65536
 option name EvalFile type string default <empty>
+option name TbPath type string default <empty>
 option name Threads type spin default 1 min 1 max 1
 tkpok
 info depth 1 nodes ... time ... nps ... score ... pv 76

@@ -9,7 +9,7 @@
 
 use std::fmt;
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Format version written by [`write_layer`]. Bump on any incompatible
 /// change to the header or body layout.
@@ -246,6 +246,18 @@ pub fn read_layer(path: impl AsRef<Path>) -> Result<(Header, Vec<i16>), Tablebas
         },
         values,
     ))
+}
+
+/// Path to one `(s, kazan_blanco)` sub-graph file inside a ruleset
+/// directory (ADR 0014, 2026-09-15 addendum:
+/// `<ruleset_dir>/<s>/<kazan_blanco>.tbz`). Shared by `tk-tbgen` (which
+/// writes here) and `tk-tablebase::Probe` (which reads here).
+#[must_use]
+pub fn layer_file_path(ruleset_dir: impl AsRef<Path>, s: u32, kazan_blanco: u16) -> PathBuf {
+    ruleset_dir
+        .as_ref()
+        .join(s.to_string())
+        .join(format!("{kazan_blanco}.tbz"))
 }
 
 /// Standard CRC-32 (IEEE 802.3, polynomial `0xEDB88320`, reflected), the
