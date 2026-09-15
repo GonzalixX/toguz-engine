@@ -7,17 +7,32 @@
 **Estado vigente (2026-09-15):** el motor de punto fijo por componentes
 fuertemente conexas (`crates/tk-tablebase/src/fixpoint.rs`) está verificado
 de forma independiente y se da por **correcto y cerrado** (addendum "quinta
-ronda", 2026-09-14). La conexión de ese motor con el juego real
-(`solve_layer`) **no es correcta todavía**: el reparto de kazanes sintético
-que usa para construir cada posición de una capa interactúa con el umbral de
-victoria (mismo addendum). La solución adoptada — sustituyendo la propuesta
-de "bucket de riesgo" del addendum "quinta ronda", que no ahorraba lo que
-parecía — es resolver, para cada capa `s`, sub-problemas independientes por
-`kazan_blanco` exacto, uno detrás de otro reutilizando la misma memoria, un
-fichero por reparto (addendum 2026-09-15, el último de este documento). No
-hay ninguna capa de tabla de finales válida generada a día de hoy; los
-ficheros `.tbz` que puedan existir en `experiments/tablebases/` (gitignored)
-no deben tratarse como datos de partida.
+ronda", 2026-09-14, sin cambios en esta ronda). La conexión de ese motor con
+el juego real (`solve_layer`) está **corregida** (commit `05bd91a`,
+2026-09-15): implementa la solución del addendum 2026-09-15 (el último de
+este documento) — sub-problemas independientes por `kazan_blanco` exacto
+dentro de cada capa, cortando a cero sin construir ningún grafo en cuanto uno
+de los dos kazanes ya alcanza `win_threshold`. Verificado con (a) un
+`Ruleset` de juguete de umbral alcanzable dentro de sus capas pequeñas
+(hand-derivado, `crates/tk-tablebase/src/solve.rs::tests::hand_verified_ground_truth_on_a_threshold_reachable_toy_ruleset`)
+y (b) verificación cruzada contra `tk-tools solve` sobre Bestemshi real
+(`s = 0..6`, muestreando repartos de `kazan_blanco` cerca y lejos del
+umbral): 0 discrepancias sobre 35 muestras (31 coincidieron, 4 sin resolver
+dentro del presupuesto de tiempo de `solve`), test
+`tablebase_layer_matches_tk_tools_solve_across_boundary_and_safe_splits` en
+`bins/tk-tools/tests/tablebase_cross_check.rs` (ignorado por defecto, exige
+capas ya generadas). `bins/tk-tools tablebase-stats` ya no subestima la RAM
+real: antes solo contaba el sub-grafo activo (~230 B/entrada de una capa),
+ahora también cuenta lo que `tk-tbgen` deja cacheado sin liberar (todas las
+capas inferiores y los `kazan_blanco` ya resueltos de la propia capa,
+2 B/entrada cada uno) — con el presupuesto por defecto (8 GiB RAM / 50 GiB
+disco), Bestemshi da "cabe" hasta `s = 20` (7,93 GiB, cerca del límite) y
+"NO CABE" desde `s = 21` (11,35 GiB). El formato de fichero en disco no
+cambió en esta ronda (mismo `Header`/`FORMAT_VERSION = 1`, sin
+`kazan_blanco` en la cabecera; riesgo de robustez documentado en
+`docs/plans/fase-3.md` §Riesgos). Hay capas reales y válidas generadas:
+`experiments/tablebases/bestemshi/{0..19}` (gitignored, no comiteadas); la
+capa `s = 20` está generándose.
 
 ## Contexto
 
