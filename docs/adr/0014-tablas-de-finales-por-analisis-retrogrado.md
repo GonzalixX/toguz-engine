@@ -9,30 +9,50 @@ fuertemente conexas (`crates/tk-tablebase/src/fixpoint.rs`) está verificado
 de forma independiente y se da por **correcto y cerrado** (addendum "quinta
 ronda", 2026-09-14, sin cambios en esta ronda). La conexión de ese motor con
 el juego real (`solve_layer`) está **corregida** (commit `05bd91a`,
-2026-09-15): implementa la solución del addendum 2026-09-15 (el último de
-este documento) — sub-problemas independientes por `kazan_blanco` exacto
-dentro de cada capa, cortando a cero sin construir ningún grafo en cuanto uno
-de los dos kazanes ya alcanza `win_threshold`. Verificado con (a) un
-`Ruleset` de juguete de umbral alcanzable dentro de sus capas pequeñas
-(hand-derivado, `crates/tk-tablebase/src/solve.rs::tests::hand_verified_ground_truth_on_a_threshold_reachable_toy_ruleset`)
-y (b) verificación cruzada contra `tk-tools solve` sobre Bestemshi real
+2026-09-15): implementa la solución del addendum 2026-09-15 "la corrección de
+D2 propuesta arriba no ahorra lo que parecía; la solución real es más
+simple" — sub-problemas independientes por `kazan_blanco` exacto dentro de
+cada capa, cortando a cero sin construir ningún grafo en cuanto uno de los
+dos kazanes ya alcanza `win_threshold`. Verificado con (a) un `Ruleset` de
+juguete de umbral alcanzable dentro de sus capas pequeñas (hand-derivado,
+`crates/tk-tablebase/src/solve.rs::tests::hand_verified_ground_truth_on_a_threshold_reachable_toy_ruleset`),
+(b) verificación cruzada contra `tk-tools solve` sobre Bestemshi real
 (`s = 0..6`, muestreando repartos de `kazan_blanco` cerca y lejos del
-umbral): 0 discrepancias sobre 35 muestras (31 coincidieron, 4 sin resolver
-dentro del presupuesto de tiempo de `solve`), test
-`tablebase_layer_matches_tk_tools_solve_across_boundary_and_safe_splits` en
-`bins/tk-tools/tests/tablebase_cross_check.rs` (ignorado por defecto, exige
-capas ya generadas). `bins/tk-tools tablebase-stats` ya no subestima la RAM
-real: antes solo contaba el sub-grafo activo (~230 B/entrada de una capa),
-ahora también cuenta lo que `tk-tbgen` deja cacheado sin liberar (todas las
-capas inferiores y los `kazan_blanco` ya resueltos de la propia capa,
-2 B/entrada cada uno) — con el presupuesto por defecto (8 GiB RAM / 50 GiB
-disco), Bestemshi da "cabe" hasta `s = 20` (7,93 GiB, cerca del límite) y
-"NO CABE" desde `s = 21` (11,35 GiB). El formato de fichero en disco no
-cambió en esta ronda (mismo `Header`/`FORMAT_VERSION = 1`, sin
-`kazan_blanco` en la cabecera; riesgo de robustez documentado en
-`docs/plans/fase-3.md` §Riesgos). Hay capas reales y válidas generadas:
-`experiments/tablebases/bestemshi/{0..19}` (gitignored, no comiteadas); la
-capa `s = 20` está generándose.
+umbral): 0 discrepancias sobre 35 muestras, pero de esas solo 2 se prueban de
+verdad por búsqueda exhaustiva (29 son terminales triviales, 4 quedan sin
+resolver dentro del presupuesto — `solve` no escala más allá de `s ≈ 6-7`),
+test `tablebase_layer_matches_tk_tools_solve_across_boundary_and_safe_splits`
+en `bins/tk-tools/tests/tablebase_cross_check.rs`, y (c) consistencia
+inter-capa contra jugadas legales reales de `tk-core` (sin búsqueda, escala a
+cualquier `s`; necesaria pero no suficiente por sí sola — no descarta un punto
+fijo espurio autoconsistente, eso ya lo descarta (a) sobre el motor genérico —
+pieza complementaria, no sustituta): 9.406/9.406 muestras correctas (9.036
+no terminales vía negamax de sucesores reales, 370 terminales vía
+`tk_eval::terminal_score`), 0 discrepancias, muestreo pseudoaleatorio de
+semilla fija (500 índices por sub-grafo, tras que una ronda de revisión
+encontrara sesgado el muestreo por cuartiles fijos inicial) en
+`s ∈ {0,1,2,4,6,10,14,18,20}`, test
+`tablebase_layer_is_consistent_with_tk_core_successors` en
+`bins/tk-tools/tests/tablebase_layer_consistency.rs` (ambos tests ignorados
+por defecto, exigen capas ya generadas). `bins/tk-tools tablebase-stats` ya
+no subestima la RAM real: antes solo contaba el sub-grafo activo
+(~230 B/entrada de una capa), ahora también cuenta lo que `tk-tbgen` deja
+cacheado sin liberar (todas las capas inferiores y los `kazan_blanco` ya
+resueltos de la propia capa, 2 B/entrada cada uno) — con el presupuesto por
+defecto (8 GiB RAM / 50 GiB disco), Bestemshi da "cabe" hasta `s = 20`
+(7,93 GiB, cerca del límite) y "NO CABE" desde `s = 21` (11,35 GiB). El
+formato de fichero en disco no cambió en esta ronda (mismo
+`Header`/`FORMAT_VERSION = 1`, sin `kazan_blanco` en la cabecera; riesgo de
+robustez documentado en `docs/plans/fase-3.md` §Riesgos). **`s = 0..20` de
+Bestemshi está completo y verificado** en
+`experiments/tablebases/bestemshi/{0..20}` (gitignored, no comiteadas);
+`s = 21` en adelante no cabe en el presupuesto actual y queda como paso
+manual documentado, no generado (`docs/plans/fase-3.md` §Paso 3). Una
+simetría de turno no aprovechada en el índice canónico, que podría reducir a
+la mitad cómputo y almacenamiento, queda documentada como trabajo futuro
+explícito en el addendum 2026-09-15 "simetría de turno no aprovechada" (el
+último de este documento), no implementada por decisión expresa (invalidaría
+las 21 capas ya generadas y verificadas).
 
 ## Contexto
 
@@ -179,3 +199,44 @@ Cambios que exige, ninguno de ellos un algoritmo nuevo (el motor de punto fijo n
 cumplía en la práctica; la solución adoptada es sub-problemas independientes
 por `kazan_blanco` exacto. Este párrafo se deja tal cual (no se reescriben
 los ADR) como registro de lo que se pensó en su momento.
+
+## Addendum (2026-09-15) — simetría de turno no aprovechada, trabajo futuro explícito, no implementada por decisión expresa
+
+Con `s = 0..20` de Bestemshi ya generado y verificado (`docs/plans/fase-3.md`
+§Paso 3) y `s = 20` en el borde del presupuesto por defecto (7,93 GiB de pico
+contra 8 GiB, `s = 21` ya no cabe), se ha identificado una simetría del
+índice canónico (`crates/tk-tablebase/src/canonical_index.rs`) que no se
+aprovecha y que, de aprovecharse, reduciría a la mitad el cómputo y el
+almacenamiento de cada capa.
+
+El índice actual trata el turno (`Color`) como un factor multiplicativo
+independiente de la composición de piedras en los hoyos (D2/D5: la clave es
+`hoyos, turno` — o `hoyos, turno, kazan_blanco` desde el addendum anterior —
+y el turno solo entra como un bit adicional en el índice, sin ninguna
+relación explotada con el resto de la clave). Como las reglas son idénticas
+para ambos bandos, una posición con negras al turno es equivalente (mismo
+valor de margen, con las filas de hoyos intercambiadas entre bandos) a una
+posición con blancas al turno sobre el tablero reflejado. Cada posición se
+está calculando y almacenando dos veces sin necesidad: una vez por cada
+turno, cuando bastaría con una sola entrada y una regla de conversión barata
+en el lado de la consulta.
+
+No existe, en cambio, ninguna simetría de espejo izquierda-derecha *dentro*
+de una fila de hoyos: el sembrado en Toguz Korgool siempre avanza en un
+sentido fijo (nunca se invierte por bando), así que invertir el orden de los
+hoyos de una fila cambiaría la regla del juego, no daría una posición
+equivalente. La única simetría real disponible es la de turno, no la
+espacial dentro de una fila.
+
+Aprovechar esta simetría exigiría cambiar el índice canónico y, con él, el
+formato de fichero (D2/D5) — invalidando las 21 capas de Bestemshi ya
+generadas y verificadas (`s = 0..20`), que habría que regenerar desde cero.
+**Decisión de esta ronda: no se implementa ahora.** El coste de regenerar lo
+ya generado y verificado no compensa frente al beneficio, dado que Bestemshi
+ya tiene resuelto todo lo que cabe en el presupuesto actual y el siguiente
+paso real de la fase es el Paso 4 (sonda en `tk-search`), no ganar más margen
+de capas. Queda documentado como mejora futura explícita: relevante sobre
+todo si en algún momento se decide ampliar el presupuesto de máquina para
+intentar `s = 21` en adelante, o al diseñar el índice de Kozdatu/juego
+completo (Paso 5), donde el ahorro de la mitad puede ser la diferencia entre
+que una capa quepa o no.

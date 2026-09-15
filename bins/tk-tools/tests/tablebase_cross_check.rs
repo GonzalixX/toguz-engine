@@ -13,45 +13,13 @@
 //! cargo test -p tk-tools --release --test tablebase_cross_check -- --ignored --nocapture
 //! ```
 
-use std::path::PathBuf;
 use std::process::Command;
 
 use tk_core::{Position, Ruleset};
-use tk_tablebase::decode;
 use tk_tablebase::format::read_layer;
 
-/// `cargo test` runs this binary with the package's own manifest directory
-/// as the working directory (`bins/tk-tools`), not the workspace root where
-/// `bins/tk-tbgen` actually writes `experiments/tablebases/` -- resolve
-/// relative to `CARGO_MANIFEST_DIR` instead of trusting the process cwd.
-fn tablebases_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../experiments/tablebases")
-}
-
-/// The inclusive range of `kazan_blanco` values for which the position `s`
-/// stones in play is genuinely non-trivial: neither kazan has already
-/// crossed [`Ruleset::win_threshold`] (a split outside this range is not a
-/// real sub-graph the game can reach without already being decided).
-///
-/// `captured = total_stones - s` is split between the two kazans, so the
-/// non-trivial band is `kazan_blanco` in
-/// `[captured - (threshold - 1), threshold - 1]`, clamped to `0..=captured`.
-/// For Bestemshi (`total_stones = 50`, `threshold = 26`) this band is a
-/// single point at `s = 0` (`{25}`) and widens by one `kazan_blanco` on each
-/// side as `s` grows -- 7 wide at `s = 6` (`{19..=25}`), which is exactly
-/// the shape the 2026-09-15 addendum's per-`kazan_blanco` sub-graphs are
-/// keyed by (`docs/tablebase-format.md`).
-fn non_trivial_kazan_blanco_range(rs: &Ruleset, s: u32) -> (u16, u16) {
-    let captured = rs.total_stones() - s as u16;
-    let threshold = rs.win_threshold();
-    let lo = captured.saturating_sub(threshold - 1);
-    let hi = captured.min(threshold - 1);
-    debug_assert!(
-        lo <= hi,
-        "layer s={s} has no non-trivial kazan_blanco split at all"
-    );
-    (lo, hi)
-}
+mod common;
+use common::{build_position, non_trivial_kazan_blanco_range, tablebases_dir};
 
 /// Which end of [`non_trivial_kazan_blanco_range`] a sample's `kazan_blanco`
 /// comes from -- `Lo`/`Hi` sit right on the boundary (one kazan one stone
@@ -98,17 +66,6 @@ impl IdxPick {
             Self::Last => len - 1,
         }
     }
-}
-
-/// Builds the exact [`Position`] a tablebase entry `(s, kazan_blanco, idx)`
-/// was computed for, the same way `tk-tablebase::solve`'s own
-/// `build_position` does.
-fn build_position(rs: &Ruleset, idx: usize, s: u32, kazan_blanco: u16) -> Position {
-    let (hoyos, side) = decode(idx, s, rs.pits_per_side);
-    let total = rs.total_stones();
-    let kazan_negro = total - s as u16 - kazan_blanco;
-    let kazan = [kazan_blanco as u8, kazan_negro as u8];
-    Position::from_parts(rs, &hoyos[..rs.total_pits()], kazan, [0, 0], side, 0)
 }
 
 /// One sample: `(s, kazan_blanco, idx)` and the table's own margin at that
