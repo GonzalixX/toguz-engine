@@ -18,3 +18,4 @@ Una decisión por fichero, numeradas `NNNN-titulo.md`. Formato: contexto, opcion
 | [0012](0012-evaluacion-por-rasgos-y-pesos.md) | Evaluación por rasgos lineales, pesos en fichero y valor de las posiciones terminales | Aceptado | 2 |
 | [0013](0013-protocolo-tkp-y-motores-externos.md) | Protocolo TKP, binario `tk-engine` y motores externos en la arena | Aceptado | 2 |
 | [0014](0014-tablas-de-finales-por-analisis-retrogrado.md) | Tablas de finales por análisis retrógrado: índice, algoritmo y formato | Aceptado | 3 |
+| [0015](0015-nnue.md) | NNUE: dataset, abstracción de evaluador en `tk-search`, cuantización y formato de pesos | Aceptado | 4 |
