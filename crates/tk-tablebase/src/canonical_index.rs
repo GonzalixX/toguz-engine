@@ -226,6 +226,58 @@ pub fn decode(index: usize, s: u32, pits_per_side: u8) -> ([u8; MAX_PITS], Color
     (hoyos, turn)
 }
 
+/// Canonical index of a position across *every* `kazan_blanco` sub-graph of
+/// a layer (ADR 0014, 2026-09-15 addendum): `kazan_blanco * layer_len(pits,
+/// s) + index(hoyos, turno)`. The composition/turn formula itself
+/// ([`index`]/[`decode`]) is untouched -- `kazan_blanco` is simply
+/// prepended as one more, more significant factor.
+///
+/// `tk-tablebase` does not lay any single on-disk file out this way: each
+/// `kazan_blanco` sub-graph of a layer gets its own file (one independent
+/// fixed-point problem per [`crate::solve_layer`] call, ADR 0014 2026-09-15
+/// addendum, "la solución real es más simple"). This gives every position of
+/// a whole layer `s` -- across every `kazan_blanco` it could have -- a
+/// single dense address anyway, which is useful for cross-checking and
+/// tooling that reasons about a layer as a whole without re-deriving the
+/// split by hand.
+///
+/// # Panics
+///
+/// Panics unconditionally (including in release builds, unlike [`index`]'s
+/// debug-only assertions) if `layer_len(pits_per_side, s)` is `None`, i.e.
+/// if this composition's `s` falls outside what this module's binomial
+/// table covers (Bestemshi-sized layers only, see module docs). Also
+/// debug-asserts the same preconditions on `hoyos` as [`index`].
+#[must_use]
+pub fn index_with_kazan_blanco(kazan_blanco: u16, hoyos: &[u8], turno: Color) -> u64 {
+    let s: u32 = hoyos.iter().map(|&x| u32::from(x)).sum();
+    let pits_per_side = (hoyos.len() / 2) as u8;
+    let base = layer_len(pits_per_side, s).expect(OUT_OF_RANGE_MSG);
+    u64::from(kazan_blanco) * base + index(hoyos, turno) as u64
+}
+
+/// Inverse of [`index_with_kazan_blanco`]: recovers `kazan_blanco` and the
+/// same `(hoyos, turno)` pair [`decode`] would return for the composition
+/// part.
+///
+/// # Panics
+///
+/// Panics unconditionally (including in release builds, unlike [`decode`]'s
+/// debug-only assertions) if `layer_len(pits_per_side, s)` is `None`, same
+/// as [`index_with_kazan_blanco`]. Also debug-asserts the same
+/// preconditions on `pits_per_side` as [`decode`].
+#[must_use]
+pub fn decode_with_kazan_blanco(
+    idx: u64,
+    s: u32,
+    pits_per_side: u8,
+) -> (u16, [u8; MAX_PITS], Color) {
+    let base = layer_len(pits_per_side, s).expect(OUT_OF_RANGE_MSG);
+    let kazan_blanco = (idx / base) as u16;
+    let (hoyos, turno) = decode((idx % base) as usize, s, pits_per_side);
+    (kazan_blanco, hoyos, turno)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -343,6 +395,58 @@ mod tests {
         // and s high enough overruns MAX_N/MAX_K, which must surface as
         // `None` (an out-of-range bound) instead of panicking.
         assert_eq!(layer_len(9, 162), None);
+    }
+
+    #[test]
+    fn extended_index_with_kazan_blanco_is_bijective_on_small_layers() {
+        // Small enough to enumerate exhaustively: pits_per_side = 2 (4 pits),
+        // s = 0..=3, kazan_blanco = 0..=5 -- crosses every composition/turn
+        // pair already covered by `exhaustive_bijection_on_small_layers`
+        // with a range of `kazan_blanco` values, checking both that the
+        // extended index has no collisions across that whole cross product
+        // and that `decode_with_kazan_blanco` recovers all three factors.
+        let pits_per_side = 2u8;
+        let n = 2 * pits_per_side as usize;
+        let max_kazan_blanco = 5u16;
+        for s in 0..=3u32 {
+            let mut seen = HashSet::new();
+            for kazan_blanco in 0..=max_kazan_blanco {
+                for c in compositions(n, s) {
+                    for turno in [Color::White, Color::Black] {
+                        let idx = index_with_kazan_blanco(kazan_blanco, &c, turno);
+                        assert!(
+                            seen.insert(idx),
+                            "duplicate extended index {idx} at s={s}, kazan_blanco={kazan_blanco}"
+                        );
+                        let (decoded_kazan, decoded_hoyos, decoded_turn) =
+                            decode_with_kazan_blanco(idx, s, pits_per_side);
+                        assert_eq!(decoded_kazan, kazan_blanco);
+                        assert_eq!(decoded_hoyos, padded(&c));
+                        assert_eq!(decoded_turn, turno);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn extended_index_matches_the_kazan_blanco_times_layer_len_formula() {
+        // Direct check of the closed form the ADR addendum specifies,
+        // independent of the exhaustive bijection test above: for a fixed
+        // `kazan_blanco`, every extended index is exactly `kazan_blanco *
+        // layer_len(pits_per_side, s)` above the corresponding plain
+        // `index`.
+        let pits_per_side = 3u8;
+        let s = 4u32;
+        let base = layer_len(pits_per_side, s).expect("small layer fits u64");
+        let hoyos = [1u8, 0, 2, 0, 1, 0];
+        for turno in [Color::White, Color::Black] {
+            let plain = index(&hoyos, turno) as u64;
+            for kazan_blanco in 0..10u16 {
+                let extended = index_with_kazan_blanco(kazan_blanco, &hoyos, turno);
+                assert_eq!(extended, u64::from(kazan_blanco) * base + plain);
+            }
+        }
     }
 
     #[test]

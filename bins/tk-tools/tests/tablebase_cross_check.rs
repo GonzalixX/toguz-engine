@@ -28,64 +28,127 @@ fn tablebases_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../experiments/tablebases")
 }
 
-/// The same even kazan split `tk-tablebase::solve`'s own (private)
-/// `build_position` uses internally.
+/// The inclusive range of `kazan_blanco` values for which the position `s`
+/// stones in play is genuinely non-trivial: neither kazan has already
+/// crossed [`Ruleset::win_threshold`] (a split outside this range is not a
+/// real sub-graph the game can reach without already being decided).
 ///
-/// **Not actually interchangeable with any other sub-threshold split** (ADR
-/// 0014, sixth 2026-09-14 addendum corrects the earlier claim here that it
-/// was): matching this exact split is what lets this cross-check compare
-/// like with like, but it does not make the table entry itself correct --
-/// the whole point of that addendum is that `solve_layer`'s value can be
-/// wrong precisely because of this split, in a way this cross-check's own
-/// small, near-terminal sample is too easy to expose (see its own doc
-/// comment below). Do not read a passing run of this test as confirmation
-/// that generated layers are correct.
-fn kazan_split(rs: &Ruleset, s: u32) -> [u8; 2] {
-    let total = rs.total_stones();
-    let captured = total - s as u16;
-    let a = captured / 2;
-    [a as u8, (captured - a) as u8]
+/// `captured = total_stones - s` is split between the two kazans, so the
+/// non-trivial band is `kazan_blanco` in
+/// `[captured - (threshold - 1), threshold - 1]`, clamped to `0..=captured`.
+/// For Bestemshi (`total_stones = 50`, `threshold = 26`) this band is a
+/// single point at `s = 0` (`{25}`) and widens by one `kazan_blanco` on each
+/// side as `s` grows -- 7 wide at `s = 6` (`{19..=25}`), which is exactly
+/// the shape the 2026-09-15 addendum's per-`kazan_blanco` sub-graphs are
+/// keyed by (`docs/tablebase-format.md`).
+fn non_trivial_kazan_blanco_range(rs: &Ruleset, s: u32) -> (u16, u16) {
+    let captured = rs.total_stones() - s as u16;
+    let threshold = rs.win_threshold();
+    let lo = captured.saturating_sub(threshold - 1);
+    let hi = captured.min(threshold - 1);
+    debug_assert!(
+        lo <= hi,
+        "layer s={s} has no non-trivial kazan_blanco split at all"
+    );
+    (lo, hi)
 }
 
-/// Builds the exact [`Position`] a tablebase entry `(s, idx)` was computed
-/// for, the same way `tk-tablebase::solve`'s own `build_position` does.
-fn build_position(rs: &Ruleset, idx: usize, s: u32) -> Position {
+/// Which end of [`non_trivial_kazan_blanco_range`] a sample's `kazan_blanco`
+/// comes from -- `Lo`/`Hi` sit right on the boundary (one kazan one stone
+/// away from crossing [`Ruleset::win_threshold`], the mirror of each other),
+/// `Mid` is the balanced split deep inside the non-trivial band that the
+/// pre-addendum version of this cross-check always used. The bug this
+/// addendum fixes (kazans mishandled near the win threshold, ADR 0014's
+/// 2026-09-15 addendum) is exactly a `Lo`/`Hi`-shaped bug that `Mid`-only
+/// sampling structurally cannot see.
+#[derive(Clone, Copy)]
+enum KazanPick {
+    Lo,
+    Mid,
+    Hi,
+}
+
+impl KazanPick {
+    fn resolve(self, rs: &Ruleset, s: u32) -> u16 {
+        let (lo, hi) = non_trivial_kazan_blanco_range(rs, s);
+        match self {
+            Self::Lo => lo,
+            Self::Hi => hi,
+            Self::Mid => lo + (hi - lo) / 2,
+        }
+    }
+}
+
+/// Which entry within a `(s, kazan_blanco)` sub-graph to sample, resolved
+/// against that sub-graph's own entry count once its file is loaded (layer
+/// sizes are not hand-computed here -- they come straight from
+/// [`read_layer`], so a request can never be out of bounds by construction).
+#[derive(Clone, Copy)]
+enum IdxPick {
+    First,
+    Mid,
+    Last,
+}
+
+impl IdxPick {
+    fn resolve(self, len: usize) -> usize {
+        match self {
+            Self::First => 0,
+            Self::Mid => len / 2,
+            Self::Last => len - 1,
+        }
+    }
+}
+
+/// Builds the exact [`Position`] a tablebase entry `(s, kazan_blanco, idx)`
+/// was computed for, the same way `tk-tablebase::solve`'s own
+/// `build_position` does.
+fn build_position(rs: &Ruleset, idx: usize, s: u32, kazan_blanco: u16) -> Position {
     let (hoyos, side) = decode(idx, s, rs.pits_per_side);
-    let kazan = kazan_split(rs, s);
+    let total = rs.total_stones();
+    let kazan_negro = total - s as u16 - kazan_blanco;
+    let kazan = [kazan_blanco as u8, kazan_negro as u8];
     Position::from_parts(rs, &hoyos[..rs.total_pits()], kazan, [0, 0], side, 0)
 }
 
-/// One sample: `(s, idx)` and the table's own margin at that entry, read
-/// from `experiments/tablebases/bestemshi/<s>.tbz` -- panics (test setup
-/// failure, not a cross-check failure) if that layer has not been
-/// generated yet.
+/// One sample: `(s, kazan_blanco, idx)` and the table's own margin at that
+/// entry, read from `experiments/tablebases/bestemshi/<s>/<kazan_blanco>.tbz`
+/// (ADR 0014 D5, 2026-09-15 addendum) -- panics (test setup failure, not a
+/// cross-check failure) if that sub-graph has not been generated yet.
 struct Sample {
     s: u32,
+    kazan_blanco: u16,
     idx: usize,
     margin: i16,
 }
 
-fn load_samples(rs: &Ruleset, requests: &[(u32, usize)]) -> Vec<Sample> {
-    let mut by_layer: std::collections::HashMap<u32, Vec<i16>> = std::collections::HashMap::new();
+fn load_samples(rs: &Ruleset, requests: &[(u32, KazanPick, IdxPick)]) -> Vec<Sample> {
+    let mut by_layer: std::collections::HashMap<(u32, u16), Vec<i16>> =
+        std::collections::HashMap::new();
     let mut samples = Vec::new();
-    for &(s, idx) in requests {
-        let values = by_layer.entry(s).or_insert_with(|| {
-            let path = tablebases_dir().join("bestemshi").join(format!("{s}.tbz"));
+    for &(s, kazan_pick, idx_pick) in requests {
+        let kazan_blanco = kazan_pick.resolve(rs, s);
+        let values = by_layer.entry((s, kazan_blanco)).or_insert_with(|| {
+            let path = tablebases_dir()
+                .join("bestemshi")
+                .join(s.to_string())
+                .join(format!("{kazan_blanco}.tbz"));
             let (_, values) = read_layer(&path).unwrap_or_else(|e| {
                 panic!(
-                    "layer s={s} must already be generated by tk-tbgen at {path:?} for this \
-                     cross-check to run: {e}"
+                    "layer s={s} kazan_blanco={kazan_blanco} must already be generated by \
+                     tk-tbgen at {path:?} for this cross-check to run: {e}"
                 )
             });
             values
         });
+        let idx = idx_pick.resolve(values.len());
         samples.push(Sample {
             s,
+            kazan_blanco,
             idx,
             margin: values[idx],
         });
     }
-    let _ = rs;
     samples
 }
 
@@ -156,47 +219,84 @@ fn rand_suffix(s: &str) -> u64 {
 /// value for the identical position whenever the search can prove it within
 /// budget.
 ///
-/// Samples 20 positions (comfortably inside "10-20", plan Fase 3 Paso 3
-/// Tarea 4) spread across the smallest generated layers (`s = 1..=5`, so
-/// `tk-tools solve`'s exhaustive alpha-beta proof search finishes almost
-/// immediately) -- requires `bins/tk-tbgen --to-layer 5` (or more) to have
-/// already run.
+/// Samples across `s = 0..=6`, including `s = 6` -- the layer where the
+/// pre-fix reparto-de-kazanes bug the 2026-09-15 addendum fixes actually
+/// showed up (124 of 10,010 positions, 1.2%, found only by exhaustively
+/// diffing the whole layer against the real game, not by this cross-check's
+/// small sample). Earlier revisions of this test always used the single
+/// balanced `kazan_blanco` (`captured / 2`) per layer; that is exactly the
+/// kind of biased sample that would have missed that bug, since it sits
+/// deep inside the non-trivial band, far from where a kazan is close to
+/// crossing [`Ruleset::win_threshold`]. Each layer here is instead sampled
+/// at both ends of [`non_trivial_kazan_blanco_range`] (`KazanPick::Lo` /
+/// `Hi`, one kazan one stone away from the threshold, mirrors of each
+/// other) as well as the balanced middle (`KazanPick::Mid`, the old
+/// behaviour, kept as the "clearly safe" control) -- `s = 6` gets the
+/// densest sampling of the three since it is the layer known to have
+/// exposed the bug. Requires `bins/tk-tbgen` to have already generated
+/// every `<kazan_blanco>.tbz` sub-graph for `s = 0..=6`.
 #[test]
-#[ignore = "requires experiments/tablebases/bestemshi/{1..5}.tbz already generated by tk-tbgen \
-            (not committed, ADR 0014 D5); run with `cargo test -p tk-tools --release \
-            --test tablebase_cross_check -- --ignored --nocapture`"]
-fn tablebase_layer_matches_tk_tools_solve_on_sample_positions() {
+#[ignore = "requires experiments/tablebases/bestemshi/{0..6}/<kazan_blanco>.tbz already \
+            generated by tk-tbgen (not committed, ADR 0014 D5); run with `cargo test -p \
+            tk-tools --release --test tablebase_cross_check -- --ignored --nocapture`"]
+fn tablebase_layer_matches_tk_tools_solve_across_boundary_and_safe_splits() {
     let rs = Ruleset::bestemshi();
-    let requests: Vec<(u32, usize)> = vec![
-        (1, 0),
-        (1, 5),
-        (1, 10),
-        (1, 15),
-        (2, 0),
-        (2, 25),
-        (2, 50),
-        (2, 75),
-        (3, 1),
-        (3, 100),
-        (3, 220),
-        (3, 400),
-        (4, 0),
-        (4, 300),
-        (4, 700),
-        (4, 1400),
-        (5, 0),
-        (5, 1000),
-        (5, 2500),
-        (5, 4000),
+    use IdxPick::{First, Last, Mid as MidIdx};
+    use KazanPick::{Hi, Lo, Mid};
+    let requests: Vec<(u32, KazanPick, IdxPick)> = vec![
+        // s = 0: the non-trivial band collapses to the single balanced
+        // split (25/25) -- both of its two entries.
+        (0, Mid, First),
+        (0, Mid, Last),
+        // s = 1: the band is only 2 wide ({24, 25}), so `Lo` and `Hi` are
+        // already the whole non-trivial story; no separate `Mid`.
+        (1, Lo, First),
+        (1, Lo, Last),
+        (1, Hi, First),
+        (1, Hi, Last),
+        // s = 2..=5: boundary (`Lo`/`Hi`) and safe-middle (`Mid`) splits,
+        // each at a couple of indices spread across the sub-graph.
+        (2, Lo, First),
+        (2, Lo, Last),
+        (2, Mid, MidIdx),
+        (2, Hi, First),
+        (2, Hi, Last),
+        (3, Lo, First),
+        (3, Lo, Last),
+        (3, Mid, MidIdx),
+        (3, Hi, First),
+        (3, Hi, Last),
+        (4, Lo, First),
+        (4, Lo, Last),
+        (4, Mid, MidIdx),
+        (4, Hi, First),
+        (4, Hi, Last),
+        (5, Lo, First),
+        (5, Lo, Last),
+        (5, Mid, MidIdx),
+        (5, Hi, First),
+        (5, Hi, Last),
+        // s = 6: the layer that exposed the bug (1.2% of positions,
+        // pre-fix) -- denser sampling, boundary and middle splits each at
+        // three indices spread across the 10,010-entry sub-graph.
+        (6, Lo, First),
+        (6, Lo, MidIdx),
+        (6, Lo, Last),
+        (6, Mid, First),
+        (6, Mid, MidIdx),
+        (6, Mid, Last),
+        (6, Hi, First),
+        (6, Hi, MidIdx),
+        (6, Hi, Last),
     ];
     let samples = load_samples(&rs, &requests);
 
     let mut matched = 0usize;
     let mut unsolved = 0usize;
-    let mut mismatched: Vec<(u32, usize, i16, i32)> = Vec::new();
+    let mut mismatched: Vec<(u32, u16, usize, i16, i32)> = Vec::new();
 
     for sample in &samples {
-        let pos = build_position(&rs, sample.idx, sample.s);
+        let pos = build_position(&rs, sample.idx, sample.s, sample.kazan_blanco);
         // ADR 0014 D2's own conversion at the tk-search probe boundary:
         // `Score::from_stones(kazan_propio - kazan_rival + valor_tabla)`.
         // `tk-tools solve`'s Score is an *absolute* final margin (kazans as
@@ -229,7 +329,13 @@ fn tablebase_layer_matches_tk_tools_solve_on_sample_positions() {
                 if actual == expected {
                     matched += 1;
                 } else {
-                    mismatched.push((sample.s, sample.idx, sample.margin, actual));
+                    mismatched.push((
+                        sample.s,
+                        sample.kazan_blanco,
+                        sample.idx,
+                        sample.margin,
+                        actual,
+                    ));
                 }
             }
         }
@@ -240,9 +346,9 @@ fn tablebase_layer_matches_tk_tools_solve_on_sample_positions() {
         samples.len(),
         mismatched.len()
     );
-    for (s, idx, margin, actual) in &mismatched {
+    for (s, kazan_blanco, idx, margin, actual) in &mismatched {
         println!(
-            "  MISMATCH s={s} idx={idx}: table margin={margin} ({} raw) vs solve={actual}",
+            "  MISMATCH s={s} kazan_blanco={kazan_blanco} idx={idx}: table margin={margin} ({} raw) vs solve={actual}",
             i32::from(*margin) * i32::from(tk_core::Score::PER_STONE)
         );
     }

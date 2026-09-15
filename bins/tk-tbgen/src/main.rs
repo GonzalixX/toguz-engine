@@ -3,12 +3,30 @@
 //!
 //! Drives [`tk_tablebase::solve_layer`] layer by layer, in ascending `s`
 //! order (ADR 0014 D3: a layer's captures only ever reach a *lower* `s`, so
-//! every layer below the one being solved must already be resolved),
-//! persisting each one with [`tk_tablebase::format::write_layer`] (D5)
-//! before moving on to the next. A layer can take hours to generate (plan
-//! Fase 3, Paso 3), so this binary supports resuming: a layer already on
-//! disk whose checksum validates and whose header matches what this run
-//! expects is loaded instead of regenerated.
+//! every layer below the one being solved must already be resolved) and,
+//! within a layer, `kazan_blanco` by `kazan_blanco` (ADR 0014, 2026-09-15
+//! addendum: the sub-graphs for different `kazan_blanco` values are
+//! completely independent, so each is solved and persisted on its own
+//! before the next one is even built), persisting each sub-graph with
+//! [`tk_tablebase::format::write_layer`] (D5) before moving on to the next.
+//! A layer can take hours to generate (plan Fase 3, Paso 3), so this binary
+//! supports resuming: a sub-graph already on disk whose checksum validates
+//! and whose header matches what this run expects is loaded instead of
+//! regenerated.
+//!
+//! Peak memory is *not* bounded to one sub-graph: `layers` below keeps every
+//! already-resolved `kazan_blanco` sub-graph of every layer `s' <= s`
+//! resident (2 bytes/entry each, `i16`), because solving a higher layer can
+//! need any lower one a capture reaches, and nothing is ever freed once
+//! loaded or generated. Only the single sub-graph being solved *right now*
+//! additionally uses [`tk_tablebase::fixpoint`]'s heavier per-entry state
+//! (`bins/tk-tools`' `tablebase-stats` estimates that at roughly 230
+//! bytes/entry). A generator that read lower layers back from disk on
+//! demand instead of caching them all in RAM would make the original
+//! "disk cost, not peak-RAM cost" promise of the 2026-09-15 addendum true;
+//! this round does not implement that -- it is future work, not a hidden
+//! bug (see `bins/tk-tools`' `tablebase-stats`, which accounts for this
+//! real memory model when deciding whether a layer fits).
 //!
 //! Run `bins/tk-tools tablebase-stats` first (ADR 0014 D6): this binary does
 //! not measure anything on its own and will happily start solving a layer
@@ -45,16 +63,21 @@ struct Cli {
     /// stone count (the initial position's own layer).
     #[arg(long)]
     to_layer: Option<u32>,
-    /// Directory layer files are written under, one `<ruleset>/<s>.tbz` per
-    /// layer (ADR 0014 D5, `docs/tablebase-format.md`).
+    /// Directory layer files are written under, one
+    /// `<ruleset>/<s>/<kazan_blanco>.tbz` per sub-graph (ADR 0014 D5 as
+    /// updated by the 2026-09-15 addendum, `docs/tablebase-format.md`).
     #[arg(long, default_value = "experiments/tablebases")]
     out_dir: PathBuf,
 }
 
-/// Path `write_layer`/`read_layer` use for layer `s` of `ruleset_name` under
-/// `out_dir` (ADR 0014 D5): `<out_dir>/<ruleset_name>/<s>.tbz`.
-fn layer_path(out_dir: &Path, ruleset_name: &str, s: u32) -> PathBuf {
-    out_dir.join(ruleset_name).join(format!("{s}.tbz"))
+/// Path `write_layer`/`read_layer` use for the `kazan_blanco` sub-graph of
+/// layer `s` of `ruleset_name` under `out_dir` (ADR 0014 D5, 2026-09-15
+/// addendum): `<out_dir>/<ruleset_name>/<s>/<kazan_blanco>.tbz`.
+fn layer_path(out_dir: &Path, ruleset_name: &str, s: u32, kazan_blanco: u16) -> PathBuf {
+    out_dir
+        .join(ruleset_name)
+        .join(s.to_string())
+        .join(format!("{kazan_blanco}.tbz"))
 }
 
 /// Loads `path` if it already holds a valid layer file for exactly
@@ -124,7 +147,7 @@ fn main() {
         std::process::exit(1);
     }
 
-    let mut layers: Vec<Vec<i16>> = Vec::with_capacity(to_layer as usize + 1);
+    let mut layers: Vec<Vec<Vec<i16>>> = Vec::with_capacity(to_layer as usize + 1);
     let run_started = Instant::now();
 
     for s in 0..=to_layer {
@@ -132,65 +155,97 @@ fn main() {
             eprintln!("s={s}: layer size not representable by tk-tablebase's index (too large)");
             std::process::exit(1);
         };
-        let path = layer_path(&cli.out_dir, &cli.ruleset, s);
+        let max_kazan_blanco = rs.total_stones() - s as u16;
 
-        if s < cli.from_layer {
-            match existing_layer_is_valid(&path, ruleset_tag, s, expected_entries) {
-                Some(values) => {
-                    println!(
-                        "s={s}: loaded from disk ({}), required as a dependency below --from-layer {}",
-                        path.display(),
-                        cli.from_layer
-                    );
-                    layers.push(values);
-                }
-                None => {
-                    eprintln!(
-                        "s={s}: --from-layer {} requires this layer already on disk with a \
-                         valid header and checksum at {}, but it is missing or invalid",
-                        cli.from_layer,
-                        path.display()
-                    );
-                    std::process::exit(1);
-                }
-            }
-            continue;
-        }
-
-        if let Some(values) = existing_layer_is_valid(&path, ruleset_tag, s, expected_entries) {
-            println!(
-                "s={s}: already on disk with a valid checksum, skipping ({})",
-                path.display()
-            );
-            layers.push(values);
-            continue;
-        }
-
-        let started = Instant::now();
-        let values = solve_layer(&rs, s, &layers);
-        let elapsed = started.elapsed();
-        let nonzero = values.iter().filter(|&&v| v != 0).count();
-
-        let header = Header {
-            version: FORMAT_VERSION,
-            ruleset: ruleset_tag,
-            s,
-            entries: values.len() as u64,
-            checksum: 0, // recomputed by write_layer
-        };
-        if let Err(e) = write_layer(&path, &header, &values) {
-            eprintln!("s={s}: failed to write {}: {e}", path.display());
+        let s_dir = ruleset_dir.join(s.to_string());
+        if let Err(e) = std::fs::create_dir_all(&s_dir) {
+            eprintln!("cannot create output directory {s_dir:?}: {e}");
             std::process::exit(1);
         }
 
-        println!(
-            "s={s}: {} entries, {nonzero} non-zero, {:.2}s -> {}",
-            values.len(),
-            elapsed.as_secs_f64(),
-            path.display()
-        );
+        let layer_started = Instant::now();
+        let mut per_kazan: Vec<Vec<i16>> = Vec::with_capacity(max_kazan_blanco as usize + 1);
+        let mut generated = 0usize;
+        let mut trivial = 0usize;
 
-        layers.push(values);
+        for kazan_blanco in 0..=max_kazan_blanco {
+            let path = layer_path(&cli.out_dir, &cli.ruleset, s, kazan_blanco);
+
+            if s < cli.from_layer {
+                match existing_layer_is_valid(&path, ruleset_tag, s, expected_entries) {
+                    Some(values) => per_kazan.push(values),
+                    None => {
+                        eprintln!(
+                            "s={s} kazan_blanco={kazan_blanco}: --from-layer {} requires this \
+                             sub-graph already on disk with a valid header and checksum at {}, \
+                             but it is missing or invalid",
+                            cli.from_layer,
+                            path.display()
+                        );
+                        std::process::exit(1);
+                    }
+                }
+                continue;
+            }
+
+            if let Some(values) = existing_layer_is_valid(&path, ruleset_tag, s, expected_entries) {
+                per_kazan.push(values);
+                continue;
+            }
+
+            // Trivial by threshold (solve_layer's own cheap shortcut, no
+            // graph built) is a property of kazan_blanco/kazan_negro versus
+            // rs.win_threshold(), checked *before* solving -- not "every
+            // resolved value happens to be zero", which a genuine,
+            // non-trivial sub-graph can also produce if the rules force a
+            // draw everywhere in it (a coincidence, not the threshold
+            // shortcut).
+            let captured_total = rs.total_stones() - s as u16;
+            let kazan_negro = captured_total - kazan_blanco;
+            let is_trivial_by_threshold =
+                kazan_blanco >= rs.win_threshold() || kazan_negro >= rs.win_threshold();
+
+            let values = solve_layer(&rs, s, kazan_blanco, &layers);
+            if is_trivial_by_threshold {
+                trivial += 1;
+            }
+            generated += 1;
+
+            let header = Header {
+                version: FORMAT_VERSION,
+                ruleset: ruleset_tag,
+                s,
+                entries: values.len() as u64,
+                checksum: 0, // recomputed by write_layer
+            };
+            if let Err(e) = write_layer(&path, &header, &values) {
+                eprintln!(
+                    "s={s} kazan_blanco={kazan_blanco}: failed to write {}: {e}",
+                    path.display()
+                );
+                std::process::exit(1);
+            }
+
+            per_kazan.push(values);
+        }
+
+        if s < cli.from_layer {
+            println!(
+                "s={s}: {} sub-graph(s) loaded from disk, required as a dependency below \
+                 --from-layer {}",
+                per_kazan.len(),
+                cli.from_layer
+            );
+        } else {
+            println!(
+                "s={s}: {} sub-graph(s) total, {generated} generated ({trivial} trivial by \
+                 threshold), {:.2}s",
+                per_kazan.len(),
+                layer_started.elapsed().as_secs_f64()
+            );
+        }
+
+        layers.push(per_kazan);
     }
 
     println!(
@@ -206,10 +261,10 @@ mod tests {
 
     #[test]
     fn layer_path_matches_the_adr_0014_d5_layout() {
-        let path = layer_path(Path::new("experiments/tablebases"), "bestemshi", 7);
+        let path = layer_path(Path::new("experiments/tablebases"), "bestemshi", 7, 12);
         assert_eq!(
             path,
-            PathBuf::from("experiments/tablebases/bestemshi/7.tbz")
+            PathBuf::from("experiments/tablebases/bestemshi/7/12.tbz")
         );
     }
 
