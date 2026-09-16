@@ -980,6 +980,7 @@ version = "0.0.1"
 dependencies = [
  "tk-core",
  "tk-eval",
+ "tk-net",
  "tk-nnue",
  "tk-search",
 ]
