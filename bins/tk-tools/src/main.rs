@@ -14,6 +14,8 @@ use tk_core::{
 use tk_eval::{Weights, FEATURE_NAMES, N_FEATURES};
 use tk_search::{Iteration, Options as SearchOptions, Searcher};
 
+mod nnue_dataset;
+
 #[derive(Parser)]
 #[command(name = "tk-tools", version)]
 struct Cli {
@@ -146,6 +148,52 @@ enum Command {
         #[arg(long, default_value_t = 30)]
         reachability_budget_secs: u64,
     },
+    /// Genera un dataset etiquetado para NNUE (Fase 4, Paso 1, ADR 0015 D1):
+    /// autojuego con `ab-classic`, posiciones intermedias evaluadas con una
+    /// búsqueda a profundidad fija independiente, resultado real de la partida
+    /// y sustitución por el valor exacto de tabla de finales donde `--tablebase`
+    /// la cubra.
+    NnueDataset {
+        /// Rule set to self-play under.
+        #[arg(long, default_value = "kazakh")]
+        ruleset: String,
+        /// Número de partidas de autojuego a generar.
+        #[arg(long)]
+        games: usize,
+        /// Plies de apertura aleatoria por partida (tk_arena::openings).
+        #[arg(long, default_value_t = 4)]
+        opening_plies: usize,
+        /// Semilla de las aperturas y de los agentes de autojuego.
+        #[arg(long, default_value_t = 1)]
+        seed: u64,
+        /// Profundidad fija con la que `ab-classic` elige jugada en el autojuego.
+        #[arg(long, default_value_t = 6)]
+        play_depth: u8,
+        /// Profundidad fija de la búsqueda que etiqueta cada posición muestreada
+        /// (independiente de `play_depth`).
+        #[arg(long, default_value_t = 6)]
+        label_depth: u8,
+        /// Semi-moves (plies) skipped at the start of every game.
+        #[arg(long, default_value_t = 8)]
+        skip_plies: u32,
+        /// Sample one out of every this many eligible (non-terminal)
+        /// positions.
+        #[arg(long, default_value_t = 1)]
+        every: u32,
+        /// Transposition table size in MB, per game searcher.
+        #[arg(long, default_value_t = 16)]
+        hash: usize,
+        /// Directorio raíz de tablas de finales (ADR 0014 D5) para sustituir el
+        /// valor exacto donde `tk_tablebase::Probe` cubra la posición muestreada.
+        #[arg(long)]
+        tablebase: Option<PathBuf>,
+        /// Worker threads. Defaults to the number of available cores.
+        #[arg(long)]
+        threads: Option<usize>,
+        /// Dónde escribir el dataset (`tk_nnue::dataset`).
+        #[arg(long)]
+        out: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -270,6 +318,58 @@ fn main() {
                 budget_mb,
                 budget_disk_mb,
                 Duration::from_secs(reachability_budget_secs),
+            );
+        }
+        Command::NnueDataset {
+            ruleset,
+            games,
+            opening_plies,
+            seed,
+            play_depth,
+            label_depth,
+            skip_plies,
+            every,
+            hash,
+            tablebase,
+            threads,
+            out,
+        } => {
+            let Some(rs) = Ruleset::by_name(&ruleset) else {
+                eprintln!(
+                    "unknown ruleset {ruleset:?}; try one of {}",
+                    RULESET_NAMES.join(", ")
+                );
+                std::process::exit(2);
+            };
+            if games == 0 {
+                eprintln!("--games must be at least 1");
+                std::process::exit(2);
+            }
+            if every == 0 {
+                eprintln!("--every must be at least 1");
+                std::process::exit(2);
+            }
+            if play_depth == 0 {
+                eprintln!("--play-depth must be at least 1");
+                std::process::exit(2);
+            }
+            if label_depth == 0 {
+                eprintln!("--label-depth must be at least 1");
+                std::process::exit(2);
+            }
+            nnue_dataset::run(
+                &rs,
+                games,
+                opening_plies,
+                seed,
+                play_depth,
+                label_depth,
+                skip_plies,
+                every,
+                hash,
+                tablebase.as_deref(),
+                threads,
+                &out,
             );
         }
     }

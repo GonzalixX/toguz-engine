@@ -258,3 +258,39 @@ cargada, igual que sin `EvalFile`).
 - Los ficheros de capas van a
   `experiments/tablebases/<ruleset>/<s>/<kazan_blanco>.tbz`, no versionados
   (`.gitignore`); ver `docs/tablebase-format.md` para el formato exacto.
+
+## `tk-nnue` (Fase 4, Pasos 1-2, ADR 0015)
+
+Depende solo de `tk-core`, sin ciclos (mismo criterio que ADR 0014 D1 con
+`tk-tablebase`); no conoce `tk-search`, `tk-eval` ni `tk-agents`.
+
+- `encoding`: `encode(&Ruleset, &Position) -> [f32; INPUT_LEN]` (`INPUT_LEN =
+  237`), la codificación de entrada de la red NNUE, especificada byte a byte
+  en `docs/nnue-encoding.md`. Canonicalizada a la perspectiva de quien mueve
+  (fila/kazán/tuzdik "nosotros" siempre primero, "rival" después, igual que
+  `tk_eval::evaluate`), ancho fijo independiente del reglamento
+  (`tk_core::MAX_PITS_PER_SIDE = 9`, con un plano `in_row` explícito para que
+  Bestemshi/Kozdatu no confundan "hoyo vacío real" con "hoyo que no existe en
+  este reglamento"). Por hoyo: conteo normalizado, un-hot de 8 tramos
+  (paridad exacta hasta 6, séptimo tramo "7 o más"), paridad explícita,
+  `in_row`; más las dos máscaras de tuzdik, los dos kazanes normalizados y un
+  plano de turno.
+- `dataset`: formato binario propio del dataset etiquetado (ADR 0015 D1),
+  mismo estilo que `tk-tablebase::format` (cabecera de longitud fija +
+  cuerpo con checksum CRC-32 propio, sin dependencia de serialización
+  externa). Cada registro (`Record`) lleva el vector de entrada ya
+  codificado más tres etiquetas, todas relativas a quien mueve: `eval_score`
+  (búsqueda de `ab-classic` a profundidad fija), `game_result` (margen real
+  final de la partida) y `tablebase_value: Option<i16>` (margen exacto
+  cuando una tabla de finales cubre la posición; sentinela `i16::MIN` en
+  disco para `None`, fuera de rango de cualquier margen real).
+- `bins/tk-tools nnue-dataset`: genera el dataset por autojuego. Juega
+  partidas con `ab-classic` (`tk_agents`/`tk_arena::referee::play_game`,
+  aperturas aleatorias de `tk_arena::openings`), muestrea posiciones
+  intermedias (mismo patrón `skip_plies`/`every` que el subcomando `dataset`
+  de la Fase 2), las etiqueta con una búsqueda de profundidad fija
+  independiente (`--label-depth`, distinta de `--play-depth`) y, si
+  `--tablebase <dir>` apunta a un directorio de capas ya generadas, sustituye
+  por el valor exacto de `tk_tablebase::Probe` donde cubra la posición.
+- Cuantización a enteros e inferencia sobre pesos `safetensors` (Fase 4,
+  Paso 4) no están implementadas todavía.
