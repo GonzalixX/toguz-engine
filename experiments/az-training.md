@@ -280,3 +280,102 @@ simulaciones ordena las jugadas con el doble de evidencia por candidata.
 **Decisión.** Subir simulaciones y volver a medir (64 → 128). Si el efecto
 sigue siendo grande, el presupuesto de la campaña se gasta mejor en
 simulaciones por posición que en número de partidas.
+
+---
+
+## Estado de la campaña y siguientes pasos
+
+Resumen para quien retome esto. **Todo lo de abajo está medido, no supuesto.**
+
+### Lo aprendido, por tamaño de efecto
+
+| Palanca | Efecto | Estado |
+| --- | --- | --- |
+| Simulaciones de autojuego, 32 → 64 | **+373,6 Elo** [+257,0, +651,6] | Confirmado |
+| Reequilibrio de pérdidas (`--w-result 1.0 --w-margin 0.01`) | **+221,1 Elo** [+124,6, +364,1] | Adoptado |
+| Iteración generacional (una vuelta del bucle) | +126,9 Elo [+22,0, +261,4] | Confirmado |
+| Red 128×128 frente a 256×256 | +51,0 [−23,0, +130,1] | **Sin resolver** |
+
+### Configuración vigente
+
+- Dataset: kazakh, autojuego guiado por la mejor red, **64 simulaciones o más**.
+- Entrenamiento: `--epochs 12` (la validación se aplana pronto; con la pérdida
+  reequilibrada conviene revisarlo), tronco 256×256, `--w-policy 1.0
+  --w-value 1.0 --w-margin 0.01 --w-result 1.0`.
+- Mejor red al cerrar la sesión: `experiments/nets/kazakh/az-v3rm-sims64.onnx`.
+
+### Mediciones lanzadas pero sin recoger
+
+Dos partidos quedaron en curso al cerrar la sesión. Si no aparecen sus
+resultados más arriba, hay que repetirlos:
+
+```sh
+# 128 simulaciones contra 64 (¿sigue subiendo la palanca grande?)
+./target/release/tk-selfplay --net experiments/nets/kazakh/az-v2.onnx \
+  --ruleset kazakh --games 12000 --threads 12 --seed 20260921 --simulations 128 \
+  --out experiments/datasets/kazakh/selfplay-az-v3-sims128.tkds
+cd python/az && uv run python train_az.py \
+  --dataset ../../experiments/datasets/kazakh/selfplay-az-v3-sims128.tkds \
+  --out ../../experiments/nets/kazakh/az-v3rm-sims128 --epochs 12 \
+  --w-result 1.0 --w-margin 0.01
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-v3rm-sims128.onnx" \
+  --agent "az:net=experiments/nets/kazakh/az-v3rm-sims64.onnx" \
+  --pairs 24 --seed 31 --tc movetime=100 --threads 10 --out /tmp/exp-sims128
+
+# Tamaño de red, desempate con 60 pares
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-v2rm-h128.onnx" \
+  --agent "az:net=experiments/nets/kazakh/az-v2rm.onnx" \
+  --pairs 60 --seed 41 --tc movetime=100 --threads 10 --out /tmp/exp-h128-big
+```
+
+**Los partidos a `movetime` no pueden correr a la vez que el autojuego ni que un
+entrenamiento**: el control es de tiempo real, así que medir con la máquina
+ocupada por otra cosa falsea el resultado. Encadenarlos en serie, siempre.
+
+### Lo que falta para cerrar la fase
+
+1. **Resolver las dos mediciones de arriba** y fijar simulaciones y tamaño de
+   red.
+2. **Campaña generacional** con la configuración ganadora
+   (`experiments/az-campaign.sh`), hasta que el Elo entre generaciones deje de
+   subir de forma significativa. Vigilar en cada generación, con el
+   `<red>.train.json`, que la política siga mejorando (entropía cruzada por
+   debajo de 2,197, que es la política uniforme, y acierto top-1 al alza) y que
+   el perfil por fase de partida no se degrade más hacia los finales.
+3. **Curva de Elo contra `ab-nnue` a varios controles de tiempo** (50, 100, 250,
+   500, 1000, 2000 ms), no a uno solo: la red es cara y amortiza su coste cuanto
+   más tiempo hay, así que medir solo en tiempos cortos es medir en el terreno
+   del rival. Reportar la curva entera y decir a partir de qué control se cumple
+   el criterio, sin quedarse con el punto favorable.
+4. **Medición a igualdad de nodos**, como diagnóstico y no como criterio:
+   separa "la red es mala" (pierde también a igual número de nodos) de "la red
+   es cara" (compite a igual nodos, pierde a igual tiempo). Los arreglos son
+   opuestos: entrenar mejor, o red más pequeña e inferencia por lotes.
+5. **SPRT formal** de la mejor red contra `ab-nnue`, registrado en
+   `experiments/ELO.md`, que es el criterio de aceptación del brief §5 Fase 5.
+6. **Addendum a ADR 0016** con las decisiones de esta campaña, en particular la
+   desviación de D2 (el objetivo de la cabeza de valor pasa de margen
+   normalizado a resultado de la partida) y el aplazamiento de la inferencia por
+   lotes.
+
+### Ideas no probadas, por orden de interés
+
+- **Más simulaciones todavía** (256, 512), si 128 sigue subiendo. Es la palanca
+  grande y no sabemos dónde satura.
+- **Ventana de repetición** (*replay buffer*): hoy cada generación se entrena
+  solo con su propio dataset. Entrenar con las últimas dos o tres generaciones
+  juntas es lo que hace AlphaZero y estabiliza el bucle. Requiere que
+  `train_az.py` acepte varios `--dataset`.
+- **Épocas y parada temprana**: con la pérdida reequilibrada no se ha vuelto a
+  mirar dónde se aplana la validación; 12 épocas era el número de la
+  configuración vieja.
+- **`c_visit`/`c_scale` de Gumbel** (ADR 0016 addendum "Paso 4" los deja
+  explícitamente como valores de partida a ajustar por SPRT) y `c_puct`.
+- **Simulaciones del agente en juego** (`simulations=`, hoy 32 por defecto)
+  frente al presupuesto de reloj: con presupuesto de tiempo el agente usa rondas
+  dobladas, así que este parámetro solo fija la primera ronda.
+- **El sesgo hacia finales**: la política es peor en apertura que en final en
+  todas las rondas medidas. Un libro de aperturas es Fase 6, pero ponderar las
+  posiciones de apertura en la pérdida es barato de probar.
