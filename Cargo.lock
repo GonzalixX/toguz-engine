@@ -691,6 +691,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tk-nnue"
+version = "0.0.1"
+dependencies = [
+ "tk-core",
+]
+
+[[package]]
 name = "tk-protocol"
 version = "0.0.1"
 dependencies = [
@@ -740,8 +747,11 @@ version = "0.0.1"
 dependencies = [
  "clap",
  "rayon",
+ "tk-agents",
+ "tk-arena",
  "tk-core",
  "tk-eval",
+ "tk-nnue",
  "tk-search",
  "tk-tablebase",
 ]

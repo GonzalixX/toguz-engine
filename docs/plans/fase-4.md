@@ -49,6 +49,8 @@ Cada paso termina con fmt, clippy `-D warnings`, tests verdes y un commit conven
 
 Este plan y `docs/adr/0015-nnue.md` con las decisiones de arriba. Actualizar `docs/adr/README.md`.
 
+**Nota de secuencia (ADR 0015 D1):** el dataset del Paso 1 guarda el vector de entrada ya codificado, no el tablero crudo (para que la codificación viva una sola vez, en `tk-nnue`, y Python nunca la reimplemente). Eso obliga a construir primero el núcleo de la codificación de entrada del Paso 2 (`tk-nnue::encoding`, con sus tests de ida y vuelta) y usarlo desde el escritor de registros del Paso 1; los dos pasos se ejecutan como una sola tanda de trabajo, en este orden interno, aunque el alcance y los commits siguen separados por lo que describe cada paso abajo.
+
 ### Paso 1 — Pipeline de datos (`feat(nnue):` o herramienta en `bins/tk-tools`)
 
 Genera el dataset etiquetado: partidas de `ab-classic` (autojuego con aperturas balanceadas, mismo criterio que la arena), posiciones intermedias evaluadas a profundidad fija, resultado real de cada partida, y sustitución por el valor exacto de tabla de finales donde `experiments/tablebases/bestemshi/{0..20}` cubra la posición (vía la misma `Probe` de ADR 0014 Paso 4). Medir tamaño del dataset antes de generarlo a gran escala (mismo espíritu que D6 de ADR 0014, aunque aquí el recurso limitante es tiempo de autojuego, no memoria).
