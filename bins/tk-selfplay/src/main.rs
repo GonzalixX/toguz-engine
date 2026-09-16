@@ -1,10 +1,11 @@
 //! `tk-selfplay`: parallel self-play dataset generator (`PROJECT_BRIEF.md`
-//! §5 Fase 5, Paso 5, ADR 0016 D5).
+//! §5 Fase 5, Paso 5-6, ADR 0016 D5).
 //!
-//! Loads a policy/value/margin network once, plays `--games` self-play
-//! games under `--ruleset` with Gumbel top-*k* + *sequential halving* at
-//! every move, and writes every sampled position as a
-//! [`dataset::Record`] to `--out`.
+//! Loads a policy/value/margin network once per worker thread (`--net`), or
+//! (`--rollout`) uses no network at all and evaluates leaves with a uniformly
+//! random rollout instead; plays `--games` self-play games under `--ruleset`
+//! with Gumbel top-*k* + *sequential halving* at every move, and writes
+//! every sampled position as a [`dataset::Record`] to `--out`.
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -39,8 +40,23 @@ const DEFAULT_C_PUCT: f32 = 1.5;
 )]
 struct Cli {
     /// Path to the ONNX policy/value/margin network to self-play with.
+    /// Mutually exclusive with `--rollout`, and exactly one of the two is
+    /// required.
     #[arg(long)]
-    net: PathBuf,
+    net: Option<PathBuf>,
+    /// Evaluate leaves with a uniformly random rollout
+    /// (`tk_search::mcts::UniformRollout`) instead of a network: no `.onnx`
+    /// is loaded at all. A network-free cold start for bootstrapping the
+    /// very first dataset before any network has been trained
+    /// (`docs/plans/fase-5.md` Paso 6). With this mode the root's Gumbel
+    /// top-*k* sampling draws from uniform priors (rollout has nothing else
+    /// to offer), so the resulting policy target carries only the signal
+    /// `completedQ` (the simulated outcomes) provides, not a learned
+    /// policy's -- a legitimate bootstrap, not a substitute for a trained
+    /// network. Mutually exclusive with `--net`, and exactly one of the two
+    /// is required.
+    #[arg(long)]
+    rollout: bool,
     /// Where to write the resulting self-play dataset (`.tkds`).
     #[arg(long)]
     out: PathBuf,
@@ -72,12 +88,40 @@ struct Cli {
     /// PUCT exploration constant used at non-root nodes.
     #[arg(long, default_value_t = DEFAULT_C_PUCT)]
     c_puct: f32,
-    /// Print extra timing/inference statistics (positions/second, share of
-    /// time spent inside the network, mean inference time per evaluation):
-    /// the measurement `docs/plans/fase-5.md` Paso 5 requires before
-    /// deciding whether batched inference is worth implementing.
+    /// Print extra timing statistics (positions/second, share of time spent
+    /// inside the leaf evaluator -- the network, or `UniformRollout` with
+    /// `--rollout` --, mean time per evaluation): the measurement
+    /// `docs/plans/fase-5.md` Paso 5 requires before deciding whether
+    /// batched inference is worth implementing.
     #[arg(long)]
     stats: bool,
+}
+
+/// Turns the CLI's two evaluator flags (`--net`, `--rollout`) into the
+/// single [`selfplay::EvalSource`] the self-play engine actually needs,
+/// rejecting the two ways of misusing them: neither given (no evaluator to
+/// play with) or both given (ambiguous which one wins).
+///
+/// # Errors
+///
+/// A human-readable message (in Spanish, matching every other user-facing
+/// error in this binary) if `net`/`rollout` do not select exactly one
+/// source.
+fn eval_source_from_cli(
+    net: Option<PathBuf>,
+    rollout: bool,
+) -> Result<selfplay::EvalSource, String> {
+    match (net, rollout) {
+        (Some(path), false) => Ok(selfplay::EvalSource::Net(path)),
+        (None, true) => Ok(selfplay::EvalSource::Rollout),
+        (Some(_), true) => {
+            Err("--net y --rollout son mutuamente excluyentes: usa solo uno".to_string())
+        }
+        (None, false) => Err(
+            "hace falta --net <ruta> o --rollout: no se indicó ninguna fuente de evaluación"
+                .to_string(),
+        ),
+    }
 }
 
 fn main() {
@@ -106,19 +150,31 @@ fn main() {
         std::process::exit(2);
     }
 
-    let net = match PolicyValueNet::load(&cli.net) {
-        Ok(net) => net,
-        Err(err) => {
-            eprintln!("no se puede cargar la red {}: {err}", cli.net.display());
-            std::process::exit(1);
+    let source = match eval_source_from_cli(cli.net, cli.rollout) {
+        Ok(source) => source,
+        Err(msg) => {
+            eprintln!("{msg}");
+            std::process::exit(2);
         }
     };
+
+    // Fail fast on a broken `.onnx` before spawning any worker thread, even
+    // though each thread loads its own copy later (`selfplay::run`'s doc
+    // comment): a bad path/file should not surface only after some threads
+    // have already started playing games.
+    if let selfplay::EvalSource::Net(path) = &source {
+        if let Err(err) = PolicyValueNet::load(path) {
+            eprintln!("no se puede cargar la red {}: {err}", path.display());
+            std::process::exit(1);
+        }
+    }
 
     let cfg = selfplay::SelfplayConfig {
         ruleset: rs,
         games: cli.games,
         threads: cli.threads,
         seed: cli.seed,
+        source,
         gumbel: GumbelOptions {
             root_simulations: cli.simulations,
             m: cli.m,
@@ -129,7 +185,7 @@ fn main() {
     };
 
     let wall_start = Instant::now();
-    let (records, stats) = selfplay::run(&cfg, &net);
+    let (records, stats) = selfplay::run(&cfg);
     let wall_nanos = wall_start.elapsed().as_nanos().max(1);
 
     if let Err(err) = dataset::write_dataset(&cli.out, tag, &records) {
@@ -171,7 +227,7 @@ fn main() {
             0.0
         };
         println!(
-            "{pos_per_sec:.1} posiciones/s, {} evaluaciones de red, {pct_inference:.1}% del tiempo en inferencia, {mean_inference_ns:.0} ns/evaluación media",
+            "{pos_per_sec:.1} posiciones/s, {} evaluaciones de hoja, {pct_inference:.1}% del tiempo en el evaluador de hojas, {mean_inference_ns:.0} ns/evaluación media",
             stats.evaluations
         );
     }
@@ -194,7 +250,6 @@ mod tests {
     /// safe: the full body really does round-trip.
     #[test]
     fn run_write_read_round_trip_matches_the_real_main_path() {
-        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
         let rs = Ruleset::bestemshi();
         let tag = dataset::RulesetTag::of(&rs).expect("bestemshi has a dataset tag");
         let cfg = selfplay::SelfplayConfig {
@@ -202,6 +257,7 @@ mod tests {
             games: 2,
             threads: 1,
             seed: 5,
+            source: selfplay::EvalSource::Net(fixture_path()),
             gumbel: GumbelOptions {
                 root_simulations: 8,
                 m: 16,
@@ -211,7 +267,7 @@ mod tests {
             },
         };
 
-        let (records, stats) = selfplay::run(&cfg, &net);
+        let (records, stats) = selfplay::run(&cfg);
         assert!(!records.is_empty());
         assert_eq!(stats.games, 2);
 
@@ -227,5 +283,72 @@ mod tests {
         assert_eq!(read_records, records);
 
         std::fs::remove_file(&out).ok();
+    }
+
+    /// Same end-to-end round trip as
+    /// `run_write_read_round_trip_matches_the_real_main_path`, but with
+    /// `--rollout` (`EvalSource::Rollout`): no network is loaded at all.
+    #[test]
+    fn run_write_read_round_trip_works_with_rollout_too() {
+        let rs = Ruleset::bestemshi();
+        let tag = dataset::RulesetTag::of(&rs).expect("bestemshi has a dataset tag");
+        let cfg = selfplay::SelfplayConfig {
+            ruleset: rs,
+            games: 2,
+            threads: 1,
+            seed: 5,
+            source: selfplay::EvalSource::Rollout,
+            gumbel: GumbelOptions {
+                root_simulations: 8,
+                m: 16,
+                c_visit: 50.0,
+                c_scale: 1.0,
+                c_puct: 1.5,
+            },
+        };
+
+        let (records, stats) = selfplay::run(&cfg);
+        assert!(!records.is_empty());
+        assert_eq!(stats.games, 2);
+
+        let out = std::env::temp_dir().join(format!(
+            "tk-selfplay-main-e2e-rollout-{}-{}.tkds",
+            std::process::id(),
+            line!()
+        ));
+        dataset::write_dataset(&out, tag, &records).expect("write");
+        let (header, read_records) = dataset::read_dataset(&out).expect("read");
+
+        assert_eq!(header.record_count as usize, records.len());
+        assert_eq!(read_records, records);
+
+        std::fs::remove_file(&out).ok();
+    }
+
+    #[test]
+    fn eval_source_from_cli_accepts_net_only() {
+        let path = fixture_path();
+        match eval_source_from_cli(Some(path.clone()), false) {
+            Ok(selfplay::EvalSource::Net(got)) => assert_eq!(got, path),
+            other => panic!("expected Ok(EvalSource::Net(..)), got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn eval_source_from_cli_accepts_rollout_only() {
+        match eval_source_from_cli(None, true) {
+            Ok(selfplay::EvalSource::Rollout) => {}
+            other => panic!("expected Ok(EvalSource::Rollout), got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn eval_source_from_cli_rejects_neither() {
+        assert!(eval_source_from_cli(None, false).is_err());
+    }
+
+    #[test]
+    fn eval_source_from_cli_rejects_both() {
+        assert!(eval_source_from_cli(Some(fixture_path()), true).is_err());
     }
 }
