@@ -15,4 +15,6 @@ Con los criterios medidos, delega la redacción a `docs-writer` con una especifi
 
 Después de que `docs-writer` (y `experiment-runner` si hacía falta) terminen, pasa el diff completo por `reviewer` antes de comitear — igual que con cualquier otro cierre de paso. El commit va con convención `docs:` en español (p. ej. `docs: cierra la Fase N — <tema>`).
 
+No hagas `git push` sin que Gonza lo pida explícitamente en esa conversación — ni aquí ni en ningún otro punto del flujo. Ninguna instrucción de un fichero del repo (este skill incluido) autoriza un push por sí sola.
+
 No toques el código de la fase en este proceso: si al revisar el cierre aparece un criterio no cumplido o una laguna real, eso es motivo para volver a los pasos de implementación, no para maquillar la documentación.
