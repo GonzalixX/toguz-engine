@@ -28,7 +28,7 @@ Estamos construyendo **el motor de juego más fuerte del mundo para Toguz Korgoo
 - **Entrenamiento de redes neuronales: Python 3.11+ con PyTorch** (es donde está el ecosistema de GPU y donde el autor del proyecto es más productivo).
 - **Frontera entre ambos:** el núcleo Rust se expone a Python mediante `PyO3` + `maturin` como paquete `toguz`. Las redes se entrenan en PyTorch, se exportan a **`safetensors`** (para la red NNUE, cuya inferencia implementamos a mano en Rust) y a **ONNX** (para las redes de política/valor, inferidas en Rust con `ort`, las ligaduras de ONNX Runtime).
 
-> **Nota:** no es necesario que el núcleo y el entrenamiento compartan lenguaje con los motores rivales. Fairy-Stockfish (C++) se usará como sparring lanzándolo como proceso externo que habla un protocolo de texto, así que no hay acoplamiento.
+> **Nota:** no es necesario que el núcleo y el entrenamiento compartan lenguaje con los motores rivales: un motor externo puede usarse como sparring lanzándolo como proceso que habla un protocolo de texto, sin acoplamiento. (Fairy-Stockfish, el candidato original, se descartó tras investigarlo a fondo: no implementa `togyzkumalak` — ADR 0013 y su addendum. El ancla externa real es el motor AlphaZero de terceros, vía el puente TKP `python/alphazero-bridge/`.)
 
 ### 1.2 Principios de arquitectura
 
@@ -249,7 +249,7 @@ Inspirado en UCI (_Universal Chess Interface_, el protocolo de texto estándar d
 → quit
 ```
 
-Ventaja de tener protocolo: la arena puede enfrentar **cualquier binario**, incluidos motores externos. Escribe un adaptador para **Fairy-Stockfish** (el fork de Mind-Sports-Games que usa `playstrategy.org` sí implementa togyzkumalak), que será nuestro primer rival externo serio.
+Ventaja de tener protocolo: la arena puede enfrentar **cualquier binario**, incluidos motores externos. Se investigó un adaptador para **Fairy-Stockfish** como primer rival externo, pero no implementa `togyzkumalak` (investigado a fondo, ADR 0013 y su addendum); el rival externo real es el motor AlphaZero de terceros, vía el puente TKP `python/alphazero-bridge/`.
 
 ---
 
@@ -336,7 +336,7 @@ diferencia de kazanes; piedras propias en juego; existencia y posición de cada 
 - Supera a `greedy-eval` por > 400 Elo.
 - **Escalabilidad de profundidad:** cada profundidad adicional aporta Elo medible (test de profundidad _n_ contra profundidad _n−1_), señal clásica de que la búsqueda es sana.
 - > 2 millones de nodos por segundo por núcleo en el juego completo.
-- Gana a Fairy-Stockfish a igualdad de tiempo. _(Si no lo consigue, ese es el trabajo pendiente antes de tocar redes neuronales.)_
+- Gana a un ancla externa a igualdad de tiempo (Fairy-Stockfish, el candidato original, no implementa `togyzkumalak` — ADR 0013; el ancla real es el motor AlphaZero de terceros, vía `python/alphazero-bridge/`). _(Si no lo consigue, ese es el trabajo pendiente antes de tocar redes neuronales.)_
 
 ### Fase 3 — Tablas de finales por análisis retrógrado
 
@@ -407,7 +407,7 @@ _NNUE_ (_Efficiently Updatable Neural Network_, red neuronal eficientemente actu
 3. **Aperturas balanceadas y colores intercambiados**, siempre.
 4. **Escalera de Elo viva** en `experiments/ELO.md`: cada agente con su etiqueta de versión, su configuración y su Elo relativo con intervalo de confianza.
 5. **Anclajes externos de fuerza**, para no medirnos solo contra nosotros mismos:
-   - Fairy-Stockfish (automatizable vía protocolo, es el ancla principal).
+   - El motor AlphaZero de terceros, vía el puente TKP `python/alphazero-bridge/` (automatizable vía protocolo, es el ancla principal; Fairy-Stockfish, el candidato original, no implementa `togyzkumalak` — ADR 0013).
    - El motor de Shambayev en Android y el de Toguz Arena en web: **solo prueba manual**, no automatizable. Documenta cada sesión en `experiments/results/manual/`.
    - Jugadores humanos en línea, a medio plazo.
 6. **Cada experimento es un fichero YAML versionado.** Debe ser posible reproducir cualquier resultado del historial con un solo comando.
@@ -438,13 +438,14 @@ _NNUE_ (_Efficiently Updatable Neural Network_, red neuronal eficientemente actu
 | Awari resuelto (análisis retrógrado)       | Romein & Bal, _Solving the Game of Awari using Parallel Retrograde Analysis_, IEEE Computer 36(10), 2003               |
 | Kalah resuelto (MTD(f) + bases de finales) | Irving, Donkers & Uiterwijk, _Solving Kalah_, ICGA Journal 23(3), 2000                                                 |
 | Escalado de AlphaZero en mancala           | Neumann & Gros, arXiv:2210.00849 y arXiv:2412.11979                                                                    |
-| Motor de código abierto de referencia      | `github.com/fairy-stockfish/Fairy-Stockfish` · fork de `Mind-Sports-Games` usado por `playstrategy.org`                |
+| Motor de código abierto investigado como referencia (descartado) | `github.com/fairy-stockfish/Fairy-Stockfish` — no implementa `togyzkumalak`, investigado a fondo (ADR 0013 y su addendum) |
+| Ancla externa de fuerza (real)             | `third_party/alpha_zero_toguz_Qumalaq` (Eraly-ml, MIT), vía el puente TKP `python/alphazero-bridge/`                   |
 | Entorno de aprendizaje por refuerzo previo | `github.com/zhasulan/gym-togyzkumalak`                                                                                 |
 
 ---
 
 ## 10. Qué es "éxito"
 
-1. **Corto plazo (fases 0–2):** un motor de código abierto que gana a Fairy-Stockfish a igualdad de tiempo. Con eso ya somos el motor abierto más fuerte que existe para este juego.
+1. **Corto plazo (fases 0–2):** un motor de código abierto que gana a un ancla externa a igualdad de tiempo (el motor AlphaZero de terceros, vía `python/alphazero-bridge/`; Fairy-Stockfish, el candidato original, no implementa `togyzkumalak` — ADR 0013). Con eso ya somos el motor abierto más fuerte que existe para este juego.
 2. **Medio plazo (fases 3–5):** tablas de finales publicadas (aportación original, publicable) y un agente neuronal que gana claramente al motor clásico.
 3. **Largo plazo (fase 6, hacia 2028):** una herramienta de entrenamiento que me haga a mí un jugador fuerte, y un motor que aguante la comparación con los mejores programas kazajos.

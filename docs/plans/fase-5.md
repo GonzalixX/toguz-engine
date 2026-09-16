@@ -6,9 +6,13 @@ Referencia: `PROJECT_BRIEF.md` §5 Fase 5, §6 (autojuego es el cuello de botell
 
 Dos agentes nuevos: `mcts`/`uct` (línea base MCTS/UCT sin red, referencia) y `az`/`gumbel-az` (Gumbel AlphaZero: red de política/valor/margen + PUCT con selección Gumbel en la raíz). Criterio de aceptación del brief: el agente neuronal gana al mejor agente clásico (`ab-nnue`, Fase 4) **a igualdad de tiempo real**, incluido el coste de inferencia — no a igualdad de nodos.
 
-## Coordinación con la sesión paralela de entrenamiento en GPU
+## Stack de entrenamiento en GPU
 
-Gonza tiene otra sesión decidiendo, por su cuenta, qué librería de GPU usar para entrenar la red en Python. Este plan no toca esa decisión ni el código de entrenamiento en sí: fija los dos contratos que la conectan con el resto del sistema (ADR 0016, apartado Consecuencias) — el formato del dataset de autojuego que produce `bins/tk-selfplay`, y la forma exacta (entrada/salidas) que `tk-net::PolicyValueNet::load` espera del `.onnx` exportado. Los pasos de este plan que sí requieren una red entrenada de verdad (6-7) esperan a que esa sesión entregue una primera red exportable; los pasos 1-5 (búsqueda MCTS/PUCT/Gumbel, crate `tk-net`, `tk-selfplay`) no la necesitan y avanzan en paralelo.
+El entrenamiento de la red de política/valor/margen usa el mismo stack que `python/nnue` (Fase 4): PyTorch resuelto contra un índice CUDA explícito de `uv` (`[[tool.uv.index]]`/`[tool.uv.sources]` en `python/nnue/pyproject.toml`, CUDA 12.6, ADR 0015 addendum "el entrenamiento no usaba GPU..."), mismo patrón `uv` que el resto de `python/`. Mismo criterio que ADR 0015 de "GPU siempre para entrenar, nunca para la inferencia dentro de la búsqueda": la inferencia de `tk-search::mcts` evalúa una posición a la vez, sin lotes que amortizar; el autojuego de `bins/tk-selfplay`, en cambio, sí agrupa muchas simulaciones en paralelo y es donde la inferencia por lotes contra GPU (vía `ort`/ONNX en `tk-net`) compensa.
+
+**Matiz de esta fase, distinto de ADR 0015 por decisión explícita de Gonza:** si CUDA no está disponible, el entrenamiento de la red de esta fase avisa de forma bien visible y **continúa en CPU**, en vez de parar con error como decide ADR 0015 para `python/nnue`. El motivo de ADR 0015 (las tres rondas de entrenamiento de la Fase 4 corrieron en CPU sin que nadie se enterara, con solo una línea de log fácil de pasar por alto) se respeta igual aquí: lo que no se tolera es el *silencio*, no el *fallback* a CPU en sí. No es una inconsistencia accidental entre fases, es un criterio distinto adoptado a propósito para esta.
+
+El Paso 6 (proyecto de entrenamiento en `python/`, dataset real de `bins/tk-selfplay`, exportación a ONNX) lo construye esta línea de trabajo, no una sesión paralela — los dos contratos Python↔Rust (formato del dataset de autojuego, D5; forma de entrada/salida del `.onnx`, D3-D4) quedan fijados en ADR 0016 y no dependen de qué se decida aquí. Los Pasos 1-5 (búsqueda MCTS/PUCT/Gumbel, crate `tk-net`, `tk-selfplay`) tampoco esperaban a esta decisión y ya no esperan a nadie.
 
 ## Alcance
 
@@ -24,11 +28,11 @@ Gonza tiene otra sesión decidiendo, por su cuenta, qué librería de GPU usar p
 - SPRT `az` vs. `ab-nnue` a igualdad de tiempo real (criterio de aceptación del brief), registrado en `experiments/ELO.md`.
 - Vigilancia explícita de la pérdida por fase de partida (pendiente aplazado de Fase 4, aviso de la literatura de Oware/Neumann y Gros) antes de cerrar esta fase.
 
-**No entra:** entrenamiento en sí ni la elección de librería de GPU (la sesión paralela), libro de aperturas y consolidación competitiva (Fase 6), generalizar tablas de finales a Kozdatu/juego completo (Fase 3, cerrada con ese alcance), cambios al contrato público de `tk-core` (parar y preguntar si alguna decisión los necesitara).
+**No entra:** libro de aperturas y consolidación competitiva (Fase 6), generalizar tablas de finales a Kozdatu/juego completo (Fase 3, cerrada con ese alcance), cambios al contrato público de `tk-core` (parar y preguntar si alguna decisión los necesitara).
 
 ## Prerrequisitos
 
-- `python/` gana el proyecto de entrenamiento de la red de política/valor/margen (nombre y librería de GPU: decisión de la sesión paralela, no de este plan) con exportación a ONNX, mismo patrón `uv` que `python/nnue`/`python/tuning`/`python/alphazero-bridge`.
+- `python/` gana el proyecto de entrenamiento de la red de política/valor/margen (mismo stack que `python/nnue`, ver "Stack de entrenamiento en GPU" más arriba) con exportación a ONNX, mismo patrón `uv` que `python/nnue`/`python/tuning`/`python/alphazero-bridge`.
 - Nueva dependencia pesada en Rust: `ort` (ligaduras de ONNX Runtime), ya autorizada por el brief §1.1, aislada en `crates/tk-net` (ADR 0016 D3) para no arrastrarla a `tk-search` ni a binarios que no la necesitan.
 - `tk-net` depende de `tk-core` y de `tk-nnue` (solo por `encoding::encode`, ADR 0016 D4); no depende de `tk-search`. `tk-agents` pasa a depender también de `tk-net`.
 
@@ -58,15 +62,15 @@ Agente `mcts`/`uct` en `tk-agents` (`Selection::Uct` + `UniformRollout`, paráme
 
 Gumbel top-*k* + *sequential halving* + `completedQ` (ADR 0016 D7), aislado en el árbol de `tk-search::mcts` (parámetro de la raíz, no afecta a nodos interiores). Tests: con `m = jugadas_legales` (sin recorte) y presupuesto grande, la política objetivo converge hacia jugar la jugada de mayor valor exacto en posiciones de Bestemshi donde se conoce la verdad (tabla de finales, Fase 3); determinismo con semilla fija en el muestreo Gumbel.
 
-Agente `az`/`gumbel-az` en `tk-agents` (D3+D7, `nnue=<ruta ONNX>` obligatorio, falla rápido si no carga).
+Agente `az`/`gumbel-az` en `tk-agents` (D3+D7, `net=<ruta.onnx>` obligatorio, falla rápido si no carga — ADR 0016 addendum "Paso 4").
 
 ### Paso 5 — `bins/tk-selfplay` (`feat(selfplay):`)
 
 Autojuego paralelo (`rayon`, mismo patrón de hilos que la arena) con inferencia por lotes contra `tk-net` (medir primero el reparto de tiempo simulación/inferencia, brief §6, antes de optimizar nada). Dataset columnar propio (ADR 0016 D5) a `experiments/datasets/<ruleset>/selfplay-az-*.tkds`, gitignored. Puede ejercitarse de punta a punta con la red mínima del Paso 2 (sin jugar bien, pero validando formato/paralelismo/*checksum*) antes de tener una red entrenada de verdad.
 
-### Paso 6 — Entrenamiento real y primera red (coordinado con la sesión paralela)
+### Paso 6 — Entrenamiento real y primera red
 
-Cuando la sesión paralela tenga elegida la librería de GPU y un primer proyecto de entrenamiento, generar un dataset real con `tk-selfplay` (red mínima o `ab-nnue`-guiado como arranque en frío si hace falta *bootstrap*), entrenar la red de tres cabezas, exportar a ONNX y validar con `tk-net` que carga y produce salidas razonables. Vigilar pérdida por fase de partida (pendiente aplazado de Fase 4) desde la primera ronda, no al final.
+Con el stack de entrenamiento ya decidido (ver "Stack de entrenamiento en GPU" más arriba), crear el proyecto de entrenamiento en `python/`, generar un dataset real con `tk-selfplay` (red mínima o `ab-nnue`-guiado como arranque en frío si hace falta *bootstrap*), entrenar la red de tres cabezas, exportar a ONNX y validar con `tk-net` que carga y produce salidas razonables. Vigilar pérdida por fase de partida (pendiente aplazado de Fase 4) desde la primera ronda, no al final.
 
 ### Paso 7 — SPRT y cierre
 
@@ -83,4 +87,4 @@ Criterio de aceptación del brief: `az` gana a `ab-nnue` por SPRT **a igualdad d
 - **Sobreajuste a finales** (mismo aviso de la literatura de Oware que Fase 4 aplazó vigilar explícitamente): esta vez no se aplaza — Paso 6 vigila la pérdida por fase desde la primera ronda de entrenamiento.
 - **Gumbel mal implementado es difícil de detectar a simple vista** (el árbol sigue jugando jugadas razonables incluso con un `completedQ` sutilmente incorrecto): mitigación, Paso 4 verifica contra la verdad exacta de las tablas de finales de Bestemshi donde existan, no solo "juega jugadas que parecen razonables".
 - **`ort` es una dependencia nativa pesada** (biblioteca de ONNX Runtime, no solo Rust): aislada en `tk-net` (ADR 0016 D3) para no penalizar la compilación de quien no la necesita; si en la práctica complica la compilación multiplataforma más de lo esperado, es una revisión de esa decisión, no un motivo para no empezar.
-- **La sesión paralela puede cambiar de librería de GPU o de arquitectura de red a mitad de esta fase**: mitigación, los contratos de ADR 0016 (formato de dataset, forma de entrada/salida ONNX) son el único acoplamiento real; mientras se respeten, el resto de esta fase no necesita reabrirse.
+- **La arquitectura de red puede cambiar tras las primeras rondas de entrenamiento (Paso 6)**: mitigación, los contratos de ADR 0016 (formato de dataset, forma de entrada/salida ONNX) son el único acoplamiento real entre el entrenamiento y el resto de esta fase; mientras se respeten, `tk-net`/`tk-search::mcts` no necesitan reabrirse.
