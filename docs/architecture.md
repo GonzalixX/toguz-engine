@@ -336,3 +336,152 @@ Depende solo de `tk-core`, sin ciclos (mismo criterio que ADR 0014 D1 con
   mismo patrón que `TbPath`.
 - `ab-nnue` **no es el agente por defecto** de ningún binario ni de la
   arena — opt-in explícito, igual que la sonda de tablas de finales.
+
+## `tk-search::mcts`, agente `uct`, `tk-net` (Fase 5, Pasos 1-2, ADR 0016, en curso)
+
+Fase 5 no está cerrada; esta sección cubre solo lo comiteado hasta ahora
+(Paso 1: `010efe7`, Paso 2: `6812080`). Decisiones completas en
+`docs/adr/0016-mcts-gumbel-alphazero.md`; plan por pasos en
+`docs/plans/fase-5.md`.
+
+### `crates/tk-search::mcts` (Paso 1, ADR 0016 D1-D2)
+
+Motor de árbol MCTS/PUCT genérico, módulo nuevo de `tk-search` sin
+dependencia nueva del crate (sigue compilando y pesando igual para quien no
+usa MCTS: PVS/MTD(f), `tk-engine` clásico, benches existentes).
+
+- Árbol en arena (`Vec<Node>` indexado por posición, sin `Rc`/`RefCell`, sin
+  `unsafe`, `#![forbid(unsafe_code)]` de `tk-search` intacto). Cada `Node`
+  posee su propia `Position` completa (33 bytes, `Copy`, ADR 0003) en vez de
+  compartir una única posición mutada con `make_move`/`unmake_move`: MCTS
+  explora un árbol, no una línea.
+- `trait LeafEvaluator { fn evaluate(&mut self, rs: &Ruleset, pos: &Position, legal: &MoveList) -> LeafEval }`,
+  con `LeafEval { priors: Vec<(Move, f32)>, value: f32 }` (valor en
+  `[-1, 1]`, punto de vista de quien mueve). El árbol normaliza los
+  `priors` que le llegan (caída a distribución uniforme si la suma no es
+  positiva), así que un evaluador no tiene que normalizar él mismo.
+- `UniformRollout`: evaluador de línea base, sin red. `priors` uniformes,
+  `value` = resultado de un *rollout* aleatorio uniforme hasta posición
+  terminal con un xorshift64 propio del módulo (`Xorshift64`, privado) —
+  duplicado deliberadamente en vez de compartido con `tk_agents::rng`:
+  `tk-search` no puede depender de `tk-agents`, que ya depende de
+  `tk-search` (ADR 0016 D2).
+- `enum Selection { Uct { c }, Puct { c_puct } }`. `Uct` es la fórmula
+  clásica (`Q + c·√(ln(N_padre+1)/(n_hijo+1))`) y es lo único que un agente
+  real usa hoy (`uct`, más abajo). `Puct` (`Q + c_puct·P(s,a)·√(N_padre)/(1+n_hijo)`)
+  **está implementada y probada** (`best_child`, tests de selección) pero
+  todavía **sin ningún llamador real**: entra en juego en el Paso 3
+  (adaptador de red como `LeafEvaluator`) y el Paso 4 (Gumbel en la raíz),
+  ninguno de los dos comiteado todavía.
+- `MctsSearcher<E: LeafEvaluator>::search(&Position, &Ruleset, Budget) -> MctsReport`.
+  `budget.depth` se ignora siempre (la profundidad de MCTS es emergente, no
+  un parámetro de búsqueda). Semántica de presupuesto **anytime**, decidida
+  durante la revisión del Paso 1 (no es solo un tope sobre
+  `MctsOptions::simulations`, lo sustituye):
+  - `budget.nodes = Some(n)`: tope duro que manda por sí solo (se satura a
+    `u32::MAX`, no se recorta hacia `opts.simulations`).
+  - `budget.nodes = None, budget.time = Some(t)`: sin tope de nodos salvo
+    `u32::MAX`; el único freno es el reloj, comprobado cada `CHECK_EVERY =
+    32` simulaciones. Esto es lo que hace que un control de tiempo real
+    (`movetime=1000`) gaste de verdad ese tiempo — criterio de aceptación
+    del Paso 7 del plan — en vez de devolver siempre tras exactamente
+    `opts.simulations` simulaciones.
+  - Ninguno de los dos (`Budget::UNLIMITED`, o un presupuesto solo de
+    profundidad, que MCTS ignora): usa `opts.simulations` por defecto del
+    agente.
+  `MctsReport` incluye `best_move` (más visitas, empate al índice de jugada
+  más bajo), `root_value`, `visits` por jugada de la raíz, `pv` (sigue el
+  hijo más visitado, se detiene en un nodo sin expandir o sin ningún hijo
+  visitado, tope 32 plies), `nodes` (simulaciones realmente ejecutadas) y
+  `depth` (profundidad máxima alcanzada por cualquier simulación).
+- Tests: conservación de piedras y terminación del *rollout* en los cuatro
+  reglamentos, jugada siempre legal, determinismo con semilla fija,
+  coincidencia con minimax exhaustivo (no con `tk-tablebase`, deliberado —
+  `tk-search` no depende de Fase 3 desde aquí) en posiciones casi
+  terminales de Bestemshi con blancas y negras a mover, y tests unitarios
+  de `best_child` para `Uct` y `Puct` (incluido un caso donde el término de
+  exploración solo no basta para predecir el ganador, para que un `Q` con
+  el signo invertido no pase inadvertido).
+
+### `crates/tk-agents::mcts` — agente `uct` (Paso 1)
+
+`MctsAgent`, envoltorio de `MctsSearcher<UniformRollout>` tras el contrato
+`tk_core::Agent`. Alias de entrada `mcts`/`uct` en `AgentSpec::parse`
+(`is_uct`), mismo patrón que `ab`/`ab-classic`/`ab-nnue`: `Agent::name()`
+siempre devuelve `"uct"`, el nombre canónico (`"mcts"` no aparece en
+`AGENT_NAMES`, solo se acepta al analizar la especificación). Parámetros
+`simulations` (por defecto `DEFAULT_SIMULATIONS = 200`) y `c` (por defecto
+`DEFAULT_C = √2`). `new_game` reconstruye el generador del *rollout* desde
+la semilla propia del agente, para que la misma semilla juegue siempre la
+misma partida sin importar cuántas jugadas haya pedido una partida
+anterior.
+
+### `crates/tk-net` (Paso 2, ADR 0016 D3-D4)
+
+Crate nuevo, único del workspace que enlaza `ort`/ONNX Runtime
+(`ort = "2.0.0-rc.13"`, features `std`/`api-27`/`download-binaries`/
+`tls-rustls`). Depende solo de `tk-core` y `tk-nnue` (esta última solo por
+`encoding::encode`, ADR 0016 D4 — la entrada de la red es exactamente la
+codificación de 237 valores ya verificada en Fase 4, sin duplicarla); no
+depende de `tk-search` ni de `tk-agents` (ADR 0016 D3): un `cargo build`
+que no toque el agente `az`/`gumbel-az` ni `bins/tk-selfplay` no paga el
+coste de compilación/enlazado de `ort`.
+
+- `PolicyValueNet::load(path) -> Result<Self, NetError>`: valida al cargar
+  que el grafo declara exactamente un tensor de entrada `"input"` de forma
+  `[batch, INPUT_LEN]` y tres salidas `"policy"` `[batch, MAX_PITS_PER_SIDE]`,
+  `"value"`/`"margin"` `[batch, 1]`, todas `f32` y con la dimensión de lote
+  **dinámica** (no fijada a un tamaño concreto por la exportación) —
+  rechaza explícitamente un grafo exportado con lote fijo, que pasaría una
+  comprobación ingenua de "-1 acepta cualquier cosa" pero fallaría en
+  cualquier llamada con un tamaño de lote distinto del fijado.
+- `PolicyValueNet::{evaluate, evaluate_batch}` no devuelven `Result`:
+  **entran en pánico** si la inferencia falla o si el grafo produce en
+  tiempo de ejecución una forma de tensor distinta de la validada al
+  cargar. Decisión tomada durante la revisión del Paso 2, no estaba escrita
+  así en el ADR (que solo fijaba la firma sin `Result`): la alternativa de
+  degradar en silencio a política uniforme/valor cero es exactamente el
+  modo de fallo que `docs/plans/fase-5.md` avisa que es difícil de detectar
+  a simple vista (el árbol seguiría jugando jugadas que parecen
+  razonables). Existe además `try_evaluate_batch`, variante falible con
+  `Result<Vec<NetEval>, NetError>`, para quien necesite recuperarse de
+  verdad en vez de tratarlo como un error de programación; `evaluate`/
+  `evaluate_batch` son wrappers finos sobre ella que hacen `panic!` en el
+  caso `Err`. `evaluate_batch` existe desde el primer día (no como
+  optimización tardía): una sola llamada de inferencia sobre un tensor
+  `[N, INPUT_LEN]` apilado, no un bucle de `N` llamadas a `evaluate` — es
+  el mecanismo que hace barato el autojuego contra la GPU (brief, ADR 0016
+  D3).
+- `NetEval { policy_logits: [f32; MAX_PITS_PER_SIDE], value: f32, margin: f32 }`.
+  `policy_logits` no está enmascarado contra las jugadas legales de una
+  posición concreta — `tk-net` no conoce `tk-search::mcts::MoveList`, eso
+  es tarea de quien lo consuma (el adaptador `LeafEvaluator` del Paso 3,
+  todavía sin comitear). `margin` no lo usa el árbol de búsqueda (ADR 0016
+  D6): es una señal auxiliar solo para el entrenamiento.
+- `ort::Session::run` requiere `&mut Session`; `PolicyValueNet::evaluate`/
+  `evaluate_batch` toman `&self` (misma forma que
+  `tk_nnue::quant::QuantizedNetwork`), así que la sesión vive tras un
+  `Mutex<Session>` y llamadas concurrentes se serializan en vez de que cada
+  una tenga su propia sesión.
+- Sin red entrenada todavía (eso es el Paso 6, coordinado con la sesión
+  paralela de entrenamiento en Python): los tests de este crate cargan una
+  red mínima de pesos aleatorios generada a mano
+  (`crates/tk-net/tests/fixtures/dummy.onnx`, por
+  `crates/tk-net/tests/fixtures/gen_dummy_onnx.py`) y comprueban forma y
+  finitud de las salidas, coherencia entre `evaluate` y `evaluate_batch`
+  fila a fila, y los rechazos de `load` (fichero ausente, bytes basura,
+  forma/tipo/lote fijo incorrectos) — no que la red juegue bien, eso no
+  tiene sentido todavía con pesos aleatorios.
+- Nota de entorno (no bloqueaba CI, que es `ubuntu-latest`, pero sí bloqueaba
+  el desarrollo local en Windows y, sin corregirlo, habría bloqueado también
+  el enlazado real de `tk-agents`/`bins/tk-selfplay` contra `tk-net` en los
+  pasos siguientes): con un Visual Studio Build Tools desactualizado,
+  `cargo test -p tk-net` no enlazaba (símbolos de Abseil/MSVC ausentes del
+  binario estático prebuilt de ONNX Runtime que descarga
+  `download-binaries`). Se consideró `load-dynamic` como alternativa y se
+  descartó: exige que el usuario aporte a mano un `onnxruntime.dll`
+  compatible, el mismo problema que `download-binaries` existe para evitar.
+  Resuelto actualizando Visual Studio Community a 17.14.41 — confirmado con
+  `cargo clean -p tk-net && cargo test -p tk-net` (11/11 tests, enlazado y
+  ejecución reales, no solo compilación) y lo mismo para `tk-agents` tras el
+  Paso 3.
