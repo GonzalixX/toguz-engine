@@ -18,7 +18,7 @@ Una arena reproducible con la que medir cualquier agente contra cualquier otro, 
 - `experiments/ELO.md`, `experiments/results/` (JSON pequeños versionados; TKN masivos en `.gitignore`).
 - Tests de integración en `tests/` y benches de la arena en `benches/` si hace falta medir.
 
-**No entra:** búsqueda (Fase 2), protocolo TKP y adaptador de Fairy-Stockfish (Fase 2, cuando exista un motor que lo hable), reloj con incremento (`wtime/btime`; llega con TKP), libro de aperturas (Fase 6), configs YAML de experimentos (§7.6; se difiere hasta tener más de un tipo de experimento — el JSON de resultados incluye la configuración completa para reproducirlo).
+**No entra:** búsqueda (Fase 2), protocolo TKP (Fase 2; el adaptador para un motor externo previsto entonces, Fairy-Stockfish, resultó no aplicable — no implementa `togyzkumalak`, ver ADR 0013 y `docs/plans/fase-2.md` §Desviaciones), reloj con incremento (`wtime/btime`; llega con TKP), libro de aperturas (Fase 6), configs YAML de experimentos (§7.6; se difiere hasta tener más de un tipo de experimento — el JSON de resultados incluye la configuración completa para reproducirlo).
 
 ## Prerrequisitos
 

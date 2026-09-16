@@ -4,7 +4,7 @@ Referencia: `PROJECT_BRIEF.md` §5 Fase 2, §4.3 (protocolo TKP), §7 (metodolog
 
 ## Objetivo
 
-Un motor alfa-beta serio (`ab-classic`) que sea el suelo de fuerza del proyecto: profundización iterativa con PVS, tabla de transposición, ordenación de jugadas y una evaluación por rasgos con pesos ajustables desde fichero. Al terminar, el motor supera a `greedy-eval` por más de 400 Elo, cada profundidad adicional aporta Elo medible, corre a más de 2 M nodos/s por núcleo, habla TKP por entrada/salida estándar, resuelve Bestemshi y se ha medido contra Fairy-Stockfish a igualdad de tiempo.
+Un motor alfa-beta serio (`ab-classic`) que sea el suelo de fuerza del proyecto: profundización iterativa con PVS, tabla de transposición, ordenación de jugadas y una evaluación por rasgos con pesos ajustables desde fichero. Al terminar, el motor supera a `greedy-eval` por más de 400 Elo, cada profundidad adicional aporta Elo medible, corre a más de 2 M nodos/s por núcleo, habla TKP por entrada/salida estándar, resuelve Bestemshi y se ha medido contra un ancla externa a igualdad de tiempo (el rival previsto, Fairy-Stockfish, se sustituyó — ver §Desviaciones).
 
 ## Alcance
 
@@ -115,7 +115,7 @@ Sustituye el "salvo que sobre tiempo" de D5: el ajuste de uno en uno por SPRT es
 | 2 | > 400 Elo sobre `greedy-eval` | Paso 3, `experiments/ELO.md` |
 | 3 | Cada profundidad aporta Elo medible (n vs n−1) | Paso 3, `experiments/ELO.md` §Escalabilidad de profundidad |
 | 4 | > 2 M nodos/s por núcleo en el juego completo | Paso 4, `benches/RESULTS.md` |
-| 5 | Gana a Fairy-Stockfish a igualdad de tiempo | Paso 7, `experiments/ELO.md` |
+| 5 | Gana a un ancla externa a igualdad de tiempo (Fairy-Stockfish sustituido, ver §Desviaciones) | Paso 7, `experiments/ELO.md` |
 | — | Protocolo TKP documentado y motor que lo habla (brief §4.3) | Paso 6, `docs/tkp-protocol.md`, `bins/tk-engine/tests/engine.rs`, `bins/tk-engine/tests/arena.rs` |
 
 ## Riesgos
