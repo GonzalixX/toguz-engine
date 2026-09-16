@@ -6,4 +6,5 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+safetensors = "0.8.0"
 tk-core = { path = "../tk-core" }
