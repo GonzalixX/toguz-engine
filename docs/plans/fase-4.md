@@ -51,17 +51,23 @@ Este plan y `docs/adr/0015-nnue.md` con las decisiones de arriba. Actualizar `do
 
 **Nota de secuencia (ADR 0015 D1):** el dataset del Paso 1 guarda el vector de entrada ya codificado, no el tablero crudo (para que la codificación viva una sola vez, en `tk-nnue`, y Python nunca la reimplemente). Eso obliga a construir primero el núcleo de la codificación de entrada del Paso 2 (`tk-nnue::encoding`, con sus tests de ida y vuelta) y usarlo desde el escritor de registros del Paso 1; los dos pasos se ejecutan como una sola tanda de trabajo, en este orden interno, aunque el alcance y los commits siguen separados por lo que describe cada paso abajo.
 
-### Paso 1 — Pipeline de datos (`feat(nnue):` o herramienta en `bins/tk-tools`)
+### Paso 1 — Pipeline de datos (`feat(nnue):` o herramienta en `bins/tk-tools`) — hecho
 
 Genera el dataset etiquetado: partidas de `ab-classic` (autojuego con aperturas balanceadas, mismo criterio que la arena), posiciones intermedias evaluadas a profundidad fija, resultado real de cada partida, y sustitución por el valor exacto de tabla de finales donde `experiments/tablebases/bestemshi/{0..20}` cubra la posición (vía la misma `Probe` de ADR 0014 Paso 4). Medir tamaño del dataset antes de generarlo a gran escala (mismo espíritu que D6 de ADR 0014, aunque aquí el recurso limitante es tiempo de autojuego, no memoria).
 
-### Paso 2 — Codificación de entrada (`feat(nnue):`)
+Implementado como `bins/tk-tools nnue-dataset`. Medido antes de generar a escala: ~12.000 posiciones/segundo a profundidad 6-8 (el cuello de botella del brief §6, "generar datos, no entrenar", no se manifiesta a esta escala). Datasets reales generados: `experiments/datasets/kazakh/selfplay-v1.tkds` (312.441 posiciones) y `experiments/datasets/bestemshi/selfplay-v1.tkds` (265.265 posiciones, con `tablebase_value` cubierto en la mayoría vía `--tablebase`), ambos gitignored y regenerables.
+
+### Paso 2 — Codificación de entrada (`feat(nnue):`) — hecho
 
 Especifica y prueba (tests de ida y vuelta, casos de pizarra) la codificación exacta: piedras por hoyo (normalizado + one-hot por tramos), máscara de tuzdiks, kazanes, turno, planos de paridad. Vive donde la use tanto el exportador de datasets (Rust o Python) como la inferencia — evitar dos implementaciones que puedan divergir.
 
-### Paso 3 — Entrenamiento (`python/nnue/`)
+Implementado en `crates/tk-nnue::encoding` (237 valores, especificación byte a byte en `docs/nnue-encoding.md`), canonicalizado a la perspectiva de quien mueve. El dataset del Paso 1 guarda el vector ya codificado (ADR 0015 D1), así que Python nunca reimplementa esta parte — solo lee arrays.
+
+### Paso 3 — Entrenamiento (`python/nnue/`) — hecho
 
 PyTorch + GPU, arquitectura inicial 512→32→32→1 (brief, punto de partida, no cerrado), pérdida mixta sobre los tres objetivos del dataset. Exportación a `safetensors`. Vigilar el aviso de la literatura sobre Oware (brief §5 Fase 5, aplica igual aquí): redes más grandes sobreajustan a finales; no agrandar la red sin comprobar la curva de pérdida por fase de partida.
+
+Proyecto `python/nnue/` (`uv`), red 512-32-32-1 con activación acotada `[0,1]` (pensada para que la cuantización entera del Paso 4 tenga una correspondencia float/entero alcanzable, no una decisión de precisión en sí). Primera ronda real: Bestemshi converge con MAE ≈ 2,0 piedras contra `tablebase_value` en validación (rango ±30, banco de pruebas de oro, criterio de salud cumplido antes de fiarse de Kazakh); Kazakh entrena sin esa ancla (MAE ≈ 7,8 piedras contra `eval_score` en validación, rango ±82). No se ha comprobado todavía la pérdida por fase de partida (aviso de Oware) ni se ha ajustado ningún hiperparámetro más allá de los valores por defecto razonables del Paso 3 — red pequeña (~250K parámetros) y sin señal de sobreajuste evidente en esta primera ronda, pero es una comprobación pendiente antes de dar la arquitectura por cerrada, no una garantía ya verificada. Pesos en `experiments/nets/{kazakh,bestemshi}/nnue-v1.{pt,safetensors}`, gitignored.
 
 ### Paso 4 — Inferencia en Rust (`feat(nnue):`, crate `tk-nnue`)
 
