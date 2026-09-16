@@ -729,6 +729,7 @@ version = "0.0.1"
 dependencies = [
  "tk-core",
  "tk-eval",
+ "tk-nnue",
  "tk-search",
 ]
 
@@ -809,6 +810,7 @@ version = "0.0.1"
 dependencies = [
  "tk-core",
  "tk-eval",
+ "tk-nnue",
  "tk-tablebase",
 ]
 

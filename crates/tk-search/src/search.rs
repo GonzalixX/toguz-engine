@@ -142,6 +142,11 @@ pub struct Searcher {
     /// Endgame-tablebase probe (ADR 0014 Paso 4), loaded on demand via
     /// [`Searcher::load_tablebase`]. `None` when no tablebase was loaded.
     tablebase: Option<tk_tablebase::Probe>,
+    /// NNUE network (Fase 4 Paso 5, ADR 0015 addendum "Paso 5"), loaded on
+    /// demand via [`Searcher::load_nnue`]. When present, it replaces
+    /// `tk_eval::evaluate` at every leaf; `None` keeps the classical
+    /// evaluator (the default, unchanged behaviour).
+    nnue: Option<tk_nnue::quant::QuantizedNetwork>,
 }
 
 impl Searcher {
@@ -164,6 +169,7 @@ impl Searcher {
             root_depth: 0,
             partial_root_best: None,
             tablebase: None,
+            nnue: None,
         }
     }
 
@@ -211,6 +217,24 @@ impl Searcher {
     /// actually visits a covered position.
     pub fn load_tablebase(&mut self, root: impl Into<std::path::PathBuf>) {
         self.tablebase = Some(tk_tablebase::Probe::new(root));
+    }
+
+    /// Loads an NNUE network from `path` for leaf evaluation (Fase 4 Paso 5,
+    /// ADR 0015 addendum "Paso 5"), replacing `tk_eval::evaluate` at every
+    /// leaf while loaded. Unlike `load_tablebase`, this fails fast: shape and
+    /// metadata are validated as soon as the file is read, not lazily.
+    pub fn load_nnue(
+        &mut self,
+        path: impl AsRef<std::path::Path>,
+    ) -> Result<(), tk_nnue::quant::NnueError> {
+        self.nnue = Some(tk_nnue::quant::QuantizedNetwork::load(path)?);
+        Ok(())
+    }
+
+    /// Whether an NNUE network is currently loaded (`load_nnue`).
+    #[must_use]
+    pub fn nnue_loaded(&self) -> bool {
+        self.nnue.is_some()
     }
 
     /// Endgame-tablebase probe (ADR 0014 Paso 4): `None` when no tablebase
@@ -470,7 +494,11 @@ impl Searcher {
         }
         if depth <= 0 || ply >= MAX_PLY - 1 {
             self.stats.evals += 1;
-            return i32::from(evaluate(pos, rs, &self.weights).raw());
+            let score = match &self.nnue {
+                Some(net) => net.evaluate_position(rs, pos),
+                None => evaluate(pos, rs, &self.weights),
+            };
+            return i32::from(score.raw());
         }
 
         let alpha_orig = alpha;

@@ -42,6 +42,20 @@ impl AbAgent {
         self
     }
 
+    /// Loads an NNUE network from `path` for leaf evaluation (Fase 4 Paso 5).
+    /// Unlike `with_tablebase`, this can fail: the network's shape/metadata is
+    /// validated as soon as the file is read.
+    ///
+    /// # Errors
+    /// See `tk_nnue::quant::QuantizedNetwork::load`.
+    pub fn with_nnue(
+        mut self,
+        path: impl AsRef<std::path::Path>,
+    ) -> Result<Self, tk_nnue::quant::NnueError> {
+        self.searcher.load_nnue(path)?;
+        Ok(self)
+    }
+
     /// Combines `budget` with `self.depth_cap`, then falls back to
     /// [`DEFAULT_DEPTH`] if the result still has no limit at all.
     fn effective_budget(&self, budget: Budget) -> Budget {
@@ -61,7 +75,11 @@ impl AbAgent {
 
 impl Agent for AbAgent {
     fn name(&self) -> &str {
-        "ab"
+        if self.searcher.nnue_loaded() {
+            "ab-nnue"
+        } else {
+            "ab"
+        }
     }
 
     fn new_game(&mut self, rs: &Ruleset) {

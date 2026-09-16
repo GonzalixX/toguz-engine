@@ -75,9 +75,11 @@ Lee los pesos exportados, cuantiza a enteros según lo decidido en el ADR 0015, 
 
 Implementado en `crates/tk-nnue::quant` (`QuantizedNetwork::{load, evaluate, evaluate_position}`, dependencia `safetensors` nueva pero ya autorizada por ADR 0015 D4/brief §1.1, solo en este crate). `QSCALE` subido de `64` (punto de partida del ADR) a `256` tras medir con el test de correspondencia (`crates/tk-nnue/tests/correspondence.rs`, fixture congelado de 300 posiciones reales en `crates/tk-nnue/tests/fixtures/`, generado por `python/nnue/dump_reference_fixture.py`): con `QSCALE=64` la tolerancia de ADR 0015 D3 no se cumplía (MAE 1,05 piedras); `256` la cumple con margen (MAE 0,175, error máximo 1,18, contra el límite de 1/3 piedras).
 
-### Paso 5 — Integración en la búsqueda (`feat(search):`, `feat(agents):`)
+### Paso 5 — Integración en la búsqueda (`feat(search):`, `feat(agents):`) — hecho
 
 Punto de abstracción en `tk-search` (ADR 0015) para elegir evaluador; agente `ab-nnue` en `tk-agents`, mismo patrón de opciones por ruta que `EvalFile`/`TbPath`.
+
+Implementado como `Searcher::{load_nnue, nnue_loaded}` (`Option<tk_nnue::quant::QuantizedNetwork>`, mismo patrón que `tablebase: Option<Probe>`, ADR 0015 addendum "Paso 5" — no el enum `Evaluator` nombrado que el texto original de D2 proponía). `ab`/`ab-classic`/`ab-nnue` son tres alias puros en `tk-agents`; `nnue=<ruta>` es un parámetro opcional en los tres, y `Agent::name()` informa `"ab-nnue"` solo cuando hay red cargada de verdad. Opción TKP `NnueFile` en `bins/tk-engine`, mismo patrón que `TbPath`. Probado end to end con `tk-arena-cli match --agent "ab-nnue:nnue=<ruta>" --agent ab-classic` sobre la red real de Kazakh.
 
 ### Paso 6 — Medir recálculo completo vs. incremental (`perf(nnue):`)
 
