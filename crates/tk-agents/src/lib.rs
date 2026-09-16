@@ -14,6 +14,7 @@
 pub mod ab;
 pub mod greedy;
 pub mod mcts;
+pub mod net_eval;
 pub mod random;
 pub mod rng;
 pub mod spec;
@@ -21,6 +22,7 @@ pub mod spec;
 pub use ab::AbAgent;
 pub use greedy::{GreedyCapture, GreedyEval};
 pub use mcts::MctsAgent;
+pub use net_eval::NetworkEvaluator;
 pub use random::RandomAgent;
 pub use rng::{mix, Rng};
 pub use spec::{build, AgentSpec, BuildError, AGENT_NAMES};
