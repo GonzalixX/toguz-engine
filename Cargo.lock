@@ -1077,6 +1077,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tk-selfplay"
+version = "0.0.1"
+dependencies = [
+ "clap",
+ "tk-agents",
+ "tk-core",
+ "tk-net",
+ "tk-nnue",
+ "tk-search",
+]
+
+[[package]]
 name = "tk-tablebase"
 version = "0.0.1"
 dependencies = [
