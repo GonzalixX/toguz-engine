@@ -69,9 +69,11 @@ PyTorch + GPU, arquitectura inicial 512→32→32→1 (brief, punto de partida, 
 
 Proyecto `python/nnue/` (`uv`), red 512-32-32-1 con activación acotada `[0,1]` (pensada para que la cuantización entera del Paso 4 tenga una correspondencia float/entero alcanzable, no una decisión de precisión en sí). Primera ronda real: Bestemshi converge con MAE ≈ 2,0 piedras contra `tablebase_value` en validación (rango ±30, banco de pruebas de oro, criterio de salud cumplido antes de fiarse de Kazakh); Kazakh entrena sin esa ancla (MAE ≈ 7,8 piedras contra `eval_score` en validación, rango ±82). No se ha comprobado todavía la pérdida por fase de partida (aviso de Oware) ni se ha ajustado ningún hiperparámetro más allá de los valores por defecto razonables del Paso 3 — red pequeña (~250K parámetros) y sin señal de sobreajuste evidente en esta primera ronda, pero es una comprobación pendiente antes de dar la arquitectura por cerrada, no una garantía ya verificada. Pesos en `experiments/nets/{kazakh,bestemshi}/nnue-v1.{pt,safetensors}`, gitignored.
 
-### Paso 4 — Inferencia en Rust (`feat(nnue):`, crate `tk-nnue`)
+### Paso 4 — Inferencia en Rust (`feat(nnue):`, crate `tk-nnue`) — hecho
 
 Lee los pesos exportados, cuantiza a enteros según lo decidido en el ADR 0015, evalúa una posición. Test de correspondencia contra la inferencia en PyTorch (mismas posiciones, floats vs. enteros, dentro de tolerancia) antes de conectar nada a la búsqueda.
+
+Implementado en `crates/tk-nnue::quant` (`QuantizedNetwork::{load, evaluate, evaluate_position}`, dependencia `safetensors` nueva pero ya autorizada por ADR 0015 D4/brief §1.1, solo en este crate). `QSCALE` subido de `64` (punto de partida del ADR) a `256` tras medir con el test de correspondencia (`crates/tk-nnue/tests/correspondence.rs`, fixture congelado de 300 posiciones reales en `crates/tk-nnue/tests/fixtures/`, generado por `python/nnue/dump_reference_fixture.py`): con `QSCALE=64` la tolerancia de ADR 0015 D3 no se cumplía (MAE 1,05 piedras); `256` la cumple con margen (MAE 0,175, error máximo 1,18, contra el límite de 1/3 piedras).
 
 ### Paso 5 — Integración en la búsqueda (`feat(search):`, `feat(agents):`)
 
