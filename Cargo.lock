@@ -760,6 +760,7 @@ dependencies = [
  "rand",
  "tk-core",
  "tk-eval",
+ "tk-nnue",
  "tk-search",
 ]
 
