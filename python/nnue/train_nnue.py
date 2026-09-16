@@ -15,13 +15,14 @@ from __future__ import annotations
 import argparse
 import copy
 import time
+from collections.abc import Iterable
 from pathlib import Path
 
 import torch
 from torch import nn
 from torch.utils.data import DataLoader
 
-from dataset import read_tkds, train_val_split
+from dataset import TkdsDataset, read_tkds, train_val_split
 from export import export_safetensors
 from model import HIDDEN, INPUT_LEN, Nnue
 
@@ -30,6 +31,47 @@ def resolve_device(requested: str) -> torch.device:
     if requested == "auto":
         return torch.device("cuda" if torch.cuda.is_available() else "cpu")
     return torch.device(requested)
+
+
+def move_to_device(ds: TkdsDataset, device: torch.device) -> TkdsDataset:
+    """Moves every tensor backing `ds` to `device` in place, returns `ds`."""
+    ds.inputs = ds.inputs.to(device)
+    ds.eval_score = ds.eval_score.to(device)
+    ds.game_result = ds.game_result.to(device)
+    ds.tablebase_value = ds.tablebase_value.to(device)
+    ds.has_tablebase = ds.has_tablebase.to(device)
+    return ds
+
+
+def iter_batches(ds: TkdsDataset, batch_size: int, shuffle: bool):
+    """Yields batches straight from `ds`'s own tensors, no `DataLoader`.
+
+    For a network this small (~250K parameters), a `DataLoader` over a
+    `Dataset.__getitem__` and a host->device transfer per batch cost far
+    more wall-clock time than the matmuls themselves -- measured on this
+    project's Kazakh dataset (1.96M rows), GPU training was no faster than
+    CPU (~33s/epoch either way) until the whole split was moved to the GPU
+    once (`move_to_device`) and batches were sliced there directly, with no
+    per-batch transfer left at all. Only used when `ds`'s tensors already
+    live on the target device (the caller decides that, based on whether
+    the split fits in GPU memory); it is not a general-purpose replacement
+    for `DataLoader` on data that stays on the CPU.
+    """
+    n = len(ds)
+    perm = (
+        torch.randperm(n, device=ds.inputs.device)
+        if shuffle
+        else torch.arange(n, device=ds.inputs.device)
+    )
+    for start in range(0, n, batch_size):
+        idx = perm[start : start + batch_size]
+        yield (
+            ds.inputs[idx],
+            ds.eval_score[idx],
+            ds.game_result[idx],
+            ds.tablebase_value[idx],
+            ds.has_tablebase[idx],
+        )
 
 
 def mixed_loss(
@@ -59,7 +101,7 @@ def mixed_loss(
 @torch.no_grad()
 def evaluate(
     model: nn.Module,
-    loader: DataLoader,
+    loader: Iterable[tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]],
     device: torch.device,
     w_eval: float,
     w_result: float,
@@ -118,8 +160,28 @@ def train(args: argparse.Namespace) -> None:
     split = train_val_split(data, val_fraction=args.val_fraction)
     print(f"split: {len(split.train)} entrenamiento, {len(split.val)} validación (corte contiguo)")
 
-    train_loader = DataLoader(split.train, batch_size=args.batch_size, shuffle=True)
-    val_loader = DataLoader(split.val, batch_size=args.batch_size, shuffle=False)
+    # Si el split cabe en la GPU, se mueve entero una sola vez y los lotes se
+    # recortan ahi mismo (`iter_batches`): sin eso, `DataLoader` + un `.to()`
+    # por lote dejaba el entrenamiento en GPU igual de lento que en CPU (ver
+    # el docstring de `iter_batches`). Si no cabe (`OutOfMemoryError`), cae a
+    # `DataLoader` con transferencia por lote, mas lento pero siempre corre.
+    on_device = False
+    if device.type == "cuda":
+        try:
+            move_to_device(split.train, device)
+            move_to_device(split.val, device)
+            on_device = True
+        except torch.cuda.OutOfMemoryError:
+            print("aviso: el dataset no cabe en la GPU, se transfiere lote a lote (mas lento)")
+
+    if on_device:
+        train_loader = lambda: iter_batches(split.train, args.batch_size, shuffle=True)  # noqa: E731
+        val_loader = lambda: iter_batches(split.val, args.batch_size, shuffle=False)  # noqa: E731
+    else:
+        train_dl = DataLoader(split.train, batch_size=args.batch_size, shuffle=True)
+        val_dl = DataLoader(split.val, batch_size=args.batch_size, shuffle=False)
+        train_loader = lambda: train_dl  # noqa: E731
+        val_loader = lambda: val_dl  # noqa: E731
 
     model = Nnue().to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr)
@@ -135,7 +197,7 @@ def train(args: argparse.Namespace) -> None:
         total_loss = 0.0
         total_n = 0
 
-        for inputs, eval_score, game_result, tablebase_value, has_tablebase in train_loader:
+        for inputs, eval_score, game_result, tablebase_value, has_tablebase in train_loader():
             inputs = inputs.to(device)
             eval_score = eval_score.to(device)
             game_result = game_result.to(device)
@@ -157,7 +219,7 @@ def train(args: argparse.Namespace) -> None:
 
         train_loss = total_loss / max(total_n, 1)
         val_loss, mae_tb = evaluate(
-            model, val_loader, device, args.w_eval, args.w_result, args.w_tablebase
+            model, val_loader(), device, args.w_eval, args.w_result, args.w_tablebase
         )
         dt = time.time() - t0
 

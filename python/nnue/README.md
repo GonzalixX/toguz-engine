@@ -1,9 +1,9 @@
-# `python/nnue` — Entrenamiento de la red NNUE (Fase 4, Paso 3, ADR 0015)
+# `python/nnue` — Entrenamiento de la red NNUE (Fase 4, cerrada, ADR 0015)
 
 Proyecto `uv` (mismo estilo que `python/tuning/`) para entrenar la red NNUE
 de `tk-nnue` con PyTorch a partir de los datasets `.tkds` generados por
 `tk-tools nnue-dataset`, y exportar los pesos a `.safetensors` (ADR 0015
-D4) para el futuro lector en Rust (Paso 4, no implementado aquí).
+D4) para `crates/tk-nnue::quant` (Paso 4, ya implementado).
 
 Lee primero `docs/adr/0015-nnue.md` y `docs/nnue-encoding.md` (formato
 exacto del vector de entrada, 237 valores) antes de tocar nada de este
@@ -16,6 +16,21 @@ cd python/nnue
 uv sync
 uv run pytest -q
 ```
+
+`uv sync` instala PyTorch con CUDA 12.6 (`[tool.uv.sources]`/`[[tool.uv.index]]`
+en `pyproject.toml`, no el índice de PyPI por defecto, que en Windows solo
+publica la build CPU) — comprueba con `torch.cuda.is_available()` tras
+instalar; si tu GPU/driver no soporta CUDA 12.6, ajusta el índice
+(`cu124`, `cu128`, ...) según lo que reporte `nvidia-smi`. **El
+entrenamiento en GPU solo es rápido si el dataset entero cabe en su
+memoria** (`train_nnue.py` lo mueve entero una vez al arrancar y recorta
+los lotes ahí mismo, sin `DataLoader` de por medio — ver el docstring de
+`iter_batches`; con un dataset que no cupiera, cae solo a transferir lote
+a lote, más lento pero sin fallar). Medido con el dataset de Kazakh de
+1,96M filas en una RTX 4060 (8 GB): **~3,4 s/época, frente a ~30 s/época
+en CPU** (≈9×) — la primera vez que se hizo GPU=CUDA sin este cambio, el
+entrenamiento no era más rápido que en CPU (el cuello de botella era la
+transferencia por lote, no el cómputo, con una red tan pequeña).
 
 ## 1. Generar un dataset
 
