@@ -1,0 +1,16 @@
+[package]
+name = "tk-net"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+ort = { version = "2.0.0-rc.13", default-features = false, features = [
+    "std",
+    "api-27",
+    "download-binaries",
+    "tls-rustls",
+] }
+tk-core = { path = "../tk-core" }
+tk-nnue = { path = "../tk-nnue" }
