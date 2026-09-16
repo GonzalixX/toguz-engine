@@ -9,9 +9,14 @@ use std::str::FromStr;
 
 use tk_core::Agent;
 use tk_eval::Weights;
+use tk_net::PolicyValueNet;
+use tk_search::mcts::GumbelOptions;
 use tk_search::{Algo, Options};
 
 use crate::ab::AbAgent;
+use crate::az::{
+    AzAgent, DEFAULT_C_PUCT, DEFAULT_C_SCALE, DEFAULT_C_VISIT, DEFAULT_M, DEFAULT_ROOT_SIMULATIONS,
+};
 use crate::greedy::{GreedyCapture, GreedyEval};
 use crate::mcts::{MctsAgent, DEFAULT_C, DEFAULT_SIMULATIONS};
 use crate::random::RandomAgent;
@@ -21,8 +26,9 @@ use crate::rng::mix;
 ///
 /// `"mcts"` is deliberately absent, the same way `"ab-nnue"` is: it is an
 /// alias accepted by [`build`] that builds the same agent as `"uct"`, which
-/// is the name [`tk_core::Agent::name`] actually reports.
-pub const AGENT_NAMES: &[&str] = &["random", "greedy-capture", "greedy-eval", "ab", "uct"];
+/// is the name [`tk_core::Agent::name`] actually reports. `"gumbel-az"` is
+/// absent for the same reason, an alias for `"az"`.
+pub const AGENT_NAMES: &[&str] = &["random", "greedy-capture", "greedy-eval", "ab", "uct", "az"];
 
 /// Parses a boolean parameter value (`"0"`, `"1"`, `"true"` or `"false"`).
 fn parse_bool(param: &str, value: &str) -> Result<bool, BuildError> {
@@ -200,6 +206,23 @@ impl std::error::Error for BuildError {}
 /// move, default [`crate::mcts::DEFAULT_SIMULATIONS`]) and `c` (UCT
 /// exploration constant, default [`crate::mcts::DEFAULT_C`]).
 ///
+/// `az`/`gumbel-az` (ADR 0016 D7-D8, Fase 5 Paso 4) are pure aliases for the
+/// Gumbel AlphaZero agent ([`crate::az::AzAgent`]): [`tk_core::Agent::name`]
+/// always reports `"az"`, the canonical name in [`AGENT_NAMES`]
+/// (`"gumbel-az"` is accepted here but not listed there, the same convention
+/// as `"mcts"`). They require `net=<path.onnx>`, which loads the
+/// policy/value network via [`tk_net::PolicyValueNet::load`] and fails fast
+/// at build time if it does not load (shape/type validation included, same
+/// criterion as `nnue=`); there is no network-free fallback, `uct` is the
+/// baseline for that. They also accept `simulations` (root budget `N`,
+/// default [`crate::az::DEFAULT_ROOT_SIMULATIONS`], must be at least `1`),
+/// `m` (ceiling on the initial Gumbel top-*k* candidates, default
+/// [`crate::az::DEFAULT_M`], must be at least `2`: ADR 0016 addendum "Paso
+/// 4" fixes `m = min(16, legal_moves)`, and `m < 2` builds an agent that
+/// searches nothing), `c_visit` (default [`crate::az::DEFAULT_C_VISIT`]),
+/// `c_scale` (default [`crate::az::DEFAULT_C_SCALE`]) and `c_puct` (PUCT
+/// constant at non-root nodes, default [`crate::az::DEFAULT_C_PUCT`]).
+///
 /// # Errors
 ///
 /// See [`BuildError`].
@@ -210,6 +233,7 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
     let is_greedy_eval = spec.name == "greedy-eval";
     let is_ab = spec.name == "ab" || spec.name == "ab-classic" || spec.name == "ab-nnue";
     let is_uct = spec.name == "mcts" || spec.name == "uct";
+    let is_az = spec.name == "az" || spec.name == "gumbel-az";
     let accepts_weights = is_greedy_eval || is_ab;
 
     // `eval=` loads a weights file into the default weights; it is applied
@@ -231,6 +255,12 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
     let mut nnue_path: Option<String> = None;
     let mut uct_simulations = DEFAULT_SIMULATIONS;
     let mut uct_c = DEFAULT_C;
+    let mut az_net_path: Option<String> = None;
+    let mut az_root_simulations = DEFAULT_ROOT_SIMULATIONS;
+    let mut az_m = DEFAULT_M;
+    let mut az_c_visit = DEFAULT_C_VISIT;
+    let mut az_c_scale = DEFAULT_C_SCALE;
+    let mut az_c_puct = DEFAULT_C_PUCT;
 
     for (key, value) in &spec.params {
         match key.as_str() {
@@ -248,6 +278,39 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
             }
             "c" if is_uct => {
                 uct_c = value.parse::<f32>().map_err(|_| BuildError::BadValue {
+                    param: key.clone(),
+                    value: value.clone(),
+                })?;
+            }
+            "net" if is_az => {
+                az_net_path = Some(value.clone());
+            }
+            "simulations" if is_az => {
+                az_root_simulations = value.parse::<u32>().map_err(|_| BuildError::BadValue {
+                    param: key.clone(),
+                    value: value.clone(),
+                })?;
+            }
+            "m" if is_az => {
+                az_m = value.parse::<usize>().map_err(|_| BuildError::BadValue {
+                    param: key.clone(),
+                    value: value.clone(),
+                })?;
+            }
+            "c_visit" if is_az => {
+                az_c_visit = value.parse::<f32>().map_err(|_| BuildError::BadValue {
+                    param: key.clone(),
+                    value: value.clone(),
+                })?;
+            }
+            "c_scale" if is_az => {
+                az_c_scale = value.parse::<f32>().map_err(|_| BuildError::BadValue {
+                    param: key.clone(),
+                    value: value.clone(),
+                })?;
+            }
+            "c_puct" if is_az => {
+                az_c_puct = value.parse::<f32>().map_err(|_| BuildError::BadValue {
                     param: key.clone(),
                     value: value.clone(),
                 })?;
@@ -347,6 +410,50 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
             uct_c,
             effective_seed,
         ))),
+        "az" | "gumbel-az" => {
+            // `net=` is mandatory (ADR 0016 D3: the network comes in by
+            // path). There is no network-free fallback on purpose: without
+            // one this agent has no policy priors to sample Gumbel
+            // candidates from, so it would not be a Gumbel AlphaZero agent
+            // at all — `uct` is the network-free baseline.
+            let path = az_net_path.ok_or_else(|| {
+                BuildError::Syntax(format!(
+                    "agent {:?} requires the mandatory parameter net=<path.onnx>",
+                    spec.name
+                ))
+            })?;
+            // `m < 2` (ADR 0016 addendum "Paso 4" fixes `m = min(16,
+            // legal_moves)`, which is never below 2 for a position with more
+            // than one legal move) and `simulations = 0` both build an
+            // agent that searches nothing: with `m_initial = 1` the phase
+            // loop never runs (`nodes = 0`) and the move played is a bare
+            // sample from the raw policy, not a Gumbel AlphaZero search.
+            // Out of specification, rejected instead of silently accepted.
+            if az_m < 2 {
+                return Err(BuildError::BadValue {
+                    param: "m".to_string(),
+                    value: az_m.to_string(),
+                });
+            }
+            if az_root_simulations == 0 {
+                return Err(BuildError::BadValue {
+                    param: "simulations".to_string(),
+                    value: az_root_simulations.to_string(),
+                });
+            }
+            let net = PolicyValueNet::load(&path).map_err(|_| BuildError::BadValue {
+                param: "net".to_string(),
+                value: path.clone(),
+            })?;
+            let gumbel = GumbelOptions {
+                root_simulations: az_root_simulations,
+                m: az_m,
+                c_visit: az_c_visit,
+                c_scale: az_c_scale,
+                c_puct: az_c_puct,
+            };
+            Ok(Box::new(AzAgent::new(net, gumbel, effective_seed)))
+        }
         other => Err(BuildError::UnknownAgent(other.to_string())),
     }
 }
@@ -420,7 +527,15 @@ mod tests {
     #[test]
     fn build_produces_agents_with_matching_names() {
         for name in AGENT_NAMES {
-            let spec = AgentSpec::parse(name).unwrap();
+            // `az` is the one name that does not build bare: `net=` is
+            // mandatory (ADR 0016 D3, there is no network-free fallback),
+            // so it is the only one given a parameter here.
+            let text = if *name == "az" {
+                format!("az:net={}", dummy_net_path())
+            } else {
+                (*name).to_string()
+            };
+            let spec = AgentSpec::parse(&text).unwrap();
             let agent = build(&spec, 0).unwrap();
             assert_eq!(agent.name(), *name);
         }
@@ -593,5 +708,122 @@ mod tests {
         let report_a = agent_a.choose(&pos, Budget::UNLIMITED);
         let report_b = agent_b.choose(&pos, Budget::UNLIMITED);
         assert_eq!(report_a, report_b);
+    }
+
+    /// Path to the minimal untrained network fixture already used by
+    /// `tk-net`'s own tests (Fase 5 Paso 2).
+    fn dummy_net_path() -> String {
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tk-net/tests/fixtures/dummy.onnx"
+        )
+        .to_string()
+    }
+
+    #[test]
+    fn az_and_gumbel_az_are_aliases_reporting_the_canonical_name() {
+        let net = dummy_net_path();
+        let az = build(&AgentSpec::parse(&format!("az:net={net}")).unwrap(), 0).unwrap();
+        let gumbel = build(
+            &AgentSpec::parse(&format!("gumbel-az:net={net}")).unwrap(),
+            0,
+        )
+        .unwrap();
+        assert_eq!(az.name(), "az");
+        assert_eq!(gumbel.name(), "az");
+    }
+
+    #[test]
+    fn az_requires_a_network_path() {
+        // `net=` is mandatory: without priors there is nothing to sample
+        // Gumbel candidates from, so there is no network-free fallback.
+        let err = expect_build_err(&AgentSpec::parse("az").unwrap());
+        assert!(
+            matches!(err, BuildError::Syntax(ref msg) if msg.contains("net=")),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn az_rejects_a_network_that_fails_to_load() {
+        let spec = AgentSpec::parse("az:net=/no/existe/red.onnx").unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::BadValue {
+                param: "net".to_string(),
+                value: "/no/existe/red.onnx".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn az_accepts_the_gumbel_params() {
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!(
+            "az:net={net},simulations=16,m=4,c_visit=10.0,c_scale=0.5,c_puct=2.0"
+        ))
+        .unwrap();
+        let agent = build(&spec, 0).unwrap();
+        assert_eq!(agent.name(), "az");
+    }
+
+    #[test]
+    fn az_rejects_m_below_two() {
+        // ADR 0016 addendum "Paso 4" fixes `m = min(16, legal_moves)`, never
+        // below 2 for a position with more than one legal move; `m < 2`
+        // would build an agent whose phase loop never runs (`nodes = 0`,
+        // the move played is a bare policy sample, not a search).
+        let net = dummy_net_path();
+        for bad_m in ["0", "1"] {
+            let spec = AgentSpec::parse(&format!("az:net={net},m={bad_m}")).unwrap();
+            assert_eq!(
+                expect_build_err(&spec),
+                BuildError::BadValue {
+                    param: "m".to_string(),
+                    value: bad_m.to_string(),
+                },
+                "m={bad_m} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn az_rejects_zero_simulations() {
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},simulations=0")).unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::BadValue {
+                param: "simulations".to_string(),
+                value: "0".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn az_rejects_unknown_params() {
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},foo=1")).unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::UnknownParam {
+                agent: "az".to_string(),
+                param: "foo".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn az_built_from_a_spec_plays_a_legal_move() {
+        use tk_core::{Budget, Position, Ruleset};
+
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},simulations=16,m=4")).unwrap();
+        let mut agent = build(&spec, 0).unwrap();
+        let rs = Ruleset::kazakh();
+        agent.new_game(&rs);
+        let pos = Position::initial(&rs);
+        let report = agent.choose(&pos, Budget::nodes(32));
+        assert!(pos.legal_move_list(&rs).contains(report.best_move));
     }
 }
