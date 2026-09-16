@@ -19,3 +19,4 @@ Una decisión por fichero, numeradas `NNNN-titulo.md`. Formato: contexto, opcion
 | [0013](0013-protocolo-tkp-y-motores-externos.md) | Protocolo TKP, binario `tk-engine` y motores externos en la arena | Aceptado | 2 |
 | [0014](0014-tablas-de-finales-por-analisis-retrogrado.md) | Tablas de finales por análisis retrógrado: índice, algoritmo y formato | Aceptado | 3 |
 | [0015](0015-nnue.md) | NNUE: dataset, abstracción de evaluador en `tk-search`, cuantización y formato de pesos | Aceptado | 4 |
+| [0016](0016-mcts-gumbel-alphazero.md) | Fase 5: MCTS/UCT, red de política/valor/margen y Gumbel AlphaZero | Aceptado | 5 |
