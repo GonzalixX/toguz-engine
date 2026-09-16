@@ -259,7 +259,12 @@ cargada, igual que sin `EvalFile`).
   `experiments/tablebases/<ruleset>/<s>/<kazan_blanco>.tbz`, no versionados
   (`.gitignore`); ver `docs/tablebase-format.md` para el formato exacto.
 
-## `tk-nnue` (Fase 4, Pasos 1-2, ADR 0015)
+## `tk-nnue`, `python/nnue`, `ab-nnue` (Fase 4, cerrada, ADR 0015)
+
+Fase 4 cerrada el 2026-09-16, criterio único del brief §5 Fase 4 cumplido:
+`ab-nnue` gana a `ab-classic` por SPRT con `elo1 = 20` (+194,3 Elo
+[+160,9, +231,4], `experiments/ELO.md` "Fase 4 — Paso 7"); detalle completo
+y mapa de los siete pasos en `docs/plans/fase-4.md` §Cierre.
 
 Depende solo de `tk-core`, sin ciclos (mismo criterio que ADR 0014 D1 con
 `tk-tablebase`); no conoce `tk-search`, `tk-eval` ni `tk-agents`.
@@ -292,5 +297,42 @@ Depende solo de `tk-core`, sin ciclos (mismo criterio que ADR 0014 D1 con
   independiente (`--label-depth`, distinta de `--play-depth`) y, si
   `--tablebase <dir>` apunta a un directorio de capas ya generadas, sustituye
   por el valor exacto de `tk_tablebase::Probe` donde cubra la posición.
-- Cuantización a enteros e inferencia sobre pesos `safetensors` (Fase 4,
-  Paso 4) no están implementadas todavía.
+- `quant`: `QuantizedNetwork::{load, evaluate, evaluate_position}` (Fase 4,
+  Paso 4), inferencia entera cuantizada sobre pesos `safetensors`
+  (`fc1..fc4.{weight,bias}`, metadata `input_len`/`hidden` validada al
+  cargar). Esquema de un único factor de escala en potencia de dos
+  (`QSCALE = 256`, ADR 0015 D3; partía de `64`, subido tras medir con el
+  test de correspondencia — `crates/tk-nnue/tests/correspondence.rs`, MAE
+  0,175 piedras / error máximo 1,18 sobre 300 casos reales congelados en
+  `crates/tk-nnue/tests/fixtures/`). Acumulador `i32` (no `i64`) y
+  activaciones en arrays de pila de tamaño fijo (ADR 0015 addendum "Paso
+  6"): sin esto, la inferencia era ~437× más lenta por nodo que
+  `tk_eval::evaluate` en una búsqueda real; la corrección da 3,0× de
+  mejora (razón final ~145×, `benches/RESULTS.md`). Sin actualización
+  incremental (mismo addendum: techo analítico 3,1×, no compensa el riesgo
+  de una segunda ruta de código).
+- `python/nnue/` (Fase 4, Paso 3): proyecto `uv` de entrenamiento en
+  PyTorch, mismo patrón que `python/tuning/`. Red `512-32-32-1` con
+  activación acotada `[0,1]` en las capas ocultas (pensada para que la
+  cuantización del Paso 4 tuviera una correspondencia alcanzable), pérdida
+  mixta ponderada sobre los tres objetivos del dataset. `--w-result`
+  (peso del resultado real de la partida) es el hiperparámetro que decidió
+  el cierre de la fase: con el valor igual a `eval_score` (`1.0`, el
+  original) la red entrenada jugaba peor que `ab-classic`; bajarlo a `0.2`
+  (el valor por defecto ahora) fue lo que hizo pasar el SPRT — detalle en
+  `docs/adr/0015-nnue.md` addendum "Paso 7". Exporta a `.safetensors` con
+  metadata defensiva (`export.py`).
+- `crates/tk-search::Searcher`: `nnue: Option<tk_nnue::quant::QuantizedNetwork>`
+  (`load_nnue`/`nnue_loaded`), mismo patrón que `tablebase: Option<Probe>`
+  — no el enum `Evaluator` nombrado que ADR 0015 D2 proponía originalmente
+  (addendum "Paso 5"), sustituye a `tk_eval::evaluate` en cada hoja cuando
+  está cargado.
+- `crates/tk-agents`: `ab`, `ab-classic` y `ab-nnue` son tres alias puros
+  del mismo `AbAgent`; `nnue=<ruta>` es un parámetro opcional en los tres
+  (falla rápido en tiempo de construcción si la red no carga, mismo
+  criterio que `tb=`). `Agent::name()` informa `"ab-nnue"` solo cuando hay
+  red cargada de verdad, nunca según qué alias de texto se usó para
+  construir el agente. `bins/tk-engine` expone la opción TKP `NnueFile`,
+  mismo patrón que `TbPath`.
+- `ab-nnue` **no es el agente por defecto** de ningún binario ni de la
+  arena — opt-in explícito, igual que la sonda de tablas de finales.

@@ -87,19 +87,33 @@ Implementado como `Searcher::{load_nnue, nnue_loaded}` (`Option<tk_nnue::quant::
 
 Sin incremental (techo analítico 3,1×, muy por debajo de lo que haría falta). El benchmark reveló un problema de rendimiento real de la implementación del Paso 4 (acumulador `i64` sin vectorizar + `Vec` por llamada), corregido aparte (`benches/nnue.rs`, `benches/search_nnue.rs`, `docs/adr/0015-nnue.md` addendum "Paso 6"): 3,0× de mejora, razón contra el motor clásico de 433× a 145×. El Paso 7 usa profundidad/nodos fijos como control principal, no tiempo fijo, por esta misma razón.
 
-### Paso 7 — SPRT y cierre (`experiment-runner`, `docs:`)
+### Paso 7 — SPRT y cierre (`experiment-runner`, `docs:`) — hecho
 
 Criterio de aceptación del brief: SPRT `ab-nnue` vs `ab-classic`, `elo1 = 20`, registrado en `experiments/ELO.md`. Documentación y cierre de fase si se cumple; si no, diagnóstico (probable trabajo de `bug-hunter` sobre la codificación de entrada o la cuantización antes de descartar la arquitectura).
+
+**Cumplido**: +194,3 Elo [+160,9, +231,4] por SPRT (`--tc nodes=5000`, `elo0=0`/`elo1=20`, veredicto H1 directo en la confirmación, `experiments/ELO.md` "Fase 4 — Paso 7"). No hizo falta diagnóstico de `bug-hunter` sobre codificación/cuantización — ambas ya estaban verificadas (Pasos 2 y 4); el problema real era de hiperparámetro de entrenamiento, no de arquitectura: las dos primeras redes (`nnue-v1`, `nnue-v2`) perdían contra `ab-classic` con `--w-result 1.0` (el resultado ruidoso de la partida pesado igual que la evaluación de búsqueda), una tercera con `--w-result 0.2` sí lo cumplió — detalle completo en `docs/adr/0015-nnue.md` addendum "Paso 7", ya aplicado como nuevo valor por defecto en `python/nnue/train_nnue.py`.
+
+## Cierre
+
+**Fase 4 cerrada (2026-09-16).** El único criterio de aceptación del brief §5 Fase 4 está cumplido: `ab-nnue` gana a `ab-classic` por SPRT con `elo1 = 20` (Paso 7, arriba). Los siete pasos del plan están hechos: pipeline de datos y codificación de entrada (Pasos 1-2, `crates/tk-nnue`, `bins/tk-tools nnue-dataset`), entrenamiento (Paso 3, `python/nnue`, red `512-32-32-1`), inferencia cuantizada en Rust con test de correspondencia contra PyTorch (Paso 4, `QSCALE=256`, MAE 0,175/error máx. 1,18 piedras), integración en la búsqueda y el agente `ab-nnue` (Paso 5), decisión recálculo-vs-incremental con una corrección de rendimiento real por el camino (Paso 6, sin incremental, 3,0× de mejora en la implementación de recálculo), y el SPRT de cierre (Paso 7).
+
+Estado de `ab-nnue` al cerrar la fase: **no es el agente por defecto** de ningún binario ni de la arena — sigue siendo opt-in por `nnue=<ruta>`/`ab-nnue:nnue=<ruta>`/opción TKP `NnueFile`, exactamente igual que `tb=`/`TbPath` para las tablas de finales (ADR 0014). Activarlo por defecto, si se decide, es una decisión aparte del coordinador, no automática por haber pasado el SPRT (mismo criterio que Fase 3 dejó explícito para la sonda de tablas de finales).
+
+Trabajo futuro explícito, no bloqueante para el cierre:
+- **Búsqueda de hiperparámetros de `python/nnue`** más allá de `--w-result` (arquitectura, tasa de aprendizaje, tamaño de lote, diversidad del autojuego — hoy siempre la misma `ab-classic` a la misma profundidad fija): `0.2` es el primer valor de `--w-result` que funcionó, no un óptimo buscado.
+- **Vigilar la pérdida por fase de partida** (aviso de sobreajuste a finales de la literatura de Oware, Neumann y Gros, brief §5 Fase 5): no se ha comprobado explícitamente en esta fase; Kazakh no tiene tabla de finales que sirva de ancla para detectarlo como si tuvo Bestemshi.
+- **`target-cpu` distinto de genérico** para la inferencia NNUE (ADR 0015 addendum "Paso 6"): otro 1,7-2,2× disponible, aparcado por ser una decisión de portabilidad de todo el workspace, no de esta fase.
+- **`ab-nnue` solo se ha medido sobre Kazakh** (el juego real, el objetivo del brief) con la red de `nnue-v3`; no se ha repetido el SPRT sobre Bestemshi/Kozdatu ni se ha reentrenado con el dataset de Bestemshi más allá de la validación de pipeline del Paso 3.
 
 ## Criterios de aceptación (brief §5 Fase 4)
 
 | # | Criterio del brief | Dónde se comprueba |
 | --- | --- | --- |
-| 1 | `ab-nnue` gana a `ab-classic` por SPRT con `elo1 = 20` | Paso 7, `experiments/ELO.md` |
+| 1 | `ab-nnue` gana a `ab-classic` por SPRT con `elo1 = 20` | **Cumplido.** Paso 7, `experiments/ELO.md` "Fase 4 — Paso 7": +194,3 Elo [+160,9, +231,4] |
 
 ## Riesgos
 
-- **Sobreajuste a finales** (aviso explícito del brief, tomado de la literatura de Oware/Neumann y Gros): mitigación ya prevista, usar valores exactos de tabla de finales como etiqueta en el final en vez del resultado de partida, y vigilar la pérdida por fase.
-- **La actualización incremental puede no compensar** frente al recálculo completo con SIMD, dado que una siembra toca hasta 18 hoyos (a diferencia del ajedrez). Mitigación: es justo la decisión a medir del Paso 6, no una apuesta previa.
-- **El cuello de botella es generar datos de autojuego, no entrenar** (brief §6): el Paso 1 puede ser el más lento de la fase en tiempo real de máquina, aunque no en esfuerzo de diseño.
-- **Cuantización a enteros puede perder precisión suficiente para cambiar la jugada elegida** cerca de posiciones reñidas: mitigación, el test de correspondencia del Paso 4 contra PyTorch en floats, con una tolerancia explícita a decidir (no "cero discrepancias" a ciegas, que podría ser inalcanzable con cuantización real).
+- **Sobreajuste a finales** (aviso explícito del brief, tomado de la literatura de Oware/Neumann y Gros): mitigación ya prevista, usar valores exactos de tabla de finales como etiqueta en el final en vez del resultado de partida, y vigilar la pérdida por fase. La sustitución por tabla de finales se implementó (Bestemshi); la vigilancia explícita de la pérdida por fase queda como trabajo futuro (ver §Cierre).
+- **La actualización incremental puede no compensar** frente al recálculo completo con SIMD, dado que una siembra toca hasta 18 hoyos (a diferencia del ajedrez). Mitigación: es justo la decisión a medir del Paso 6, no una apuesta previa. **Confirmado**: techo analítico 3,1×, no se implementó.
+- **El cuello de botella es generar datos de autojuego, no entrenar** (brief §6): el Paso 1 puede ser el más lento de la fase en tiempo real de máquina, aunque no en esfuerzo de diseño. **No se confirmó en la práctica**: la generación resultó barata (~12 000 posiciones/segundo); el propio entrenamiento (varias rondas de hasta 50 épocas sobre ~2M posiciones) fue el paso más lento en tiempo real de máquina de toda la fase.
+- **Cuantización a enteros puede perder precisión suficiente para cambiar la jugada elegida** cerca de posiciones reñidas: mitigación, el test de correspondencia del Paso 4 contra PyTorch en floats, con una tolerancia explícita a decidir (no "cero discrepancias" a ciegas, que podría ser inalcanzable con cuantización real). **No se materializó**: tolerancia cumplida con margen amplio (D3), y el SPRT de cierre confirma que la red cuantizada juega mejor que la clásica en la práctica, no solo que se parece a su propia versión en floats.
