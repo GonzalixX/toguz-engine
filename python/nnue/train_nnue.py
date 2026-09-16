@@ -210,7 +210,19 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--patience", type=int, default=5)
     parser.add_argument("--w-eval", type=float, default=1.0)
-    parser.add_argument("--w-result", type=float, default=1.0)
+    # 0.2, not 1.0: medido empiricamente en el cierre de la Fase 4 (Paso 7).
+    # Con w_result=1.0 sobre un dataset de autojuego de una sola profundidad
+    # fija (todas las partidas jugadas por la misma ab-classic a la misma
+    # profundidad), el resultado final de la partida es una senal mucho mas
+    # ruidosa que eval_score (la propia busqueda de ab-classic que genero la
+    # etiqueta) -- pesarla igual empeoro la red medible en partidas reales
+    # (kazakh: -47,6 Elo [-70,0, -25,7] contra ab-classic con w_result=1.0,
+    # 30-50 epocas) pese a que la perdida de validacion mejoraba. Bajar a
+    # 0.2 dio +194,3 Elo [+160,9, +231,4] por SPRT (elo1=20, nodes=5000,
+    # experiments/ELO.md "Fase 4 -- Paso 7"). No se ha probado si un valor
+    # distinto de 0.2 es mejor todavia; es el primer valor que se probo tras
+    # el hallazgo, no un optimo buscado.
+    parser.add_argument("--w-result", type=float, default=0.2)
     parser.add_argument("--w-tablebase", type=float, default=2.0)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")

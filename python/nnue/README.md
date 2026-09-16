@@ -58,6 +58,22 @@ de tabla de finales).
 Escribe `<out>.pt` (mejor checkpoint por `val_loss`, no el último) y
 `<out>.safetensors`.
 
+**`--w-result` importa mucho, no lo subas sin medir.** El valor por
+defecto (`0.2`) viene de un hallazgo del cierre de la Fase 4 (Paso 7,
+`docs/adr/0015-nnue.md` addendum "Paso 7"): con `--w-result 1.0` (peso
+igual que `eval_score`) sobre un dataset de autojuego a una sola
+profundidad fija, la red entrenada jugaba **peor** que `ab-classic`
+(−47,6 Elo) pese a que `val_loss` mejoraba con más datos/épocas — el
+resultado final de la partida es una señal más ruidosa que la evaluación
+de búsqueda que la generó, y pesarla igual empujaba la red en la
+dirección equivocada. Bajar a `0.2` dio +194,3 Elo por SPRT
+(`experiments/ELO.md` "Fase 4 — Paso 7"). Si cambias la metodología de
+autojuego (profundidad variable, distintos agentes, más partidas por
+posición) esta cifra podría dejar de ser la mejor — vuelve a medir con
+una comprobación rápida (unos cientos de pares de `tk-arena-cli match`
+antes de invertir en un SPRT completo) antes de confiar en el valor por
+defecto a ciegas.
+
 ## 3. Exportar un checkpoint ya entrenado
 
 `train_nnue.py` ya exporta el `.safetensors` al final, pero si hace falta

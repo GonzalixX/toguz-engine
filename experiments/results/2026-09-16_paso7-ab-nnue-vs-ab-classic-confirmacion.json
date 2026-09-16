@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors",
+      "ab-classic"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=5000",
+    "pairs": 2000,
+    "opening_plies": 4,
+    "seed": 21,
+    "threads": 15,
+    "sprt": {
+      "elo0": 0,
+      "elo1": 20,
+      "alpha": 0.05,
+      "beta": 0.05,
+      "min_pairs": 200
+    },
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors",
+      "b": "ab-classic",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        5,
+        1,
+        82,
+        10,
+        102
+      ],
+      "wins": 296,
+      "draws": 11,
+      "losses": 93,
+      "score": 0.75375,
+      "elo": 194.34043439142337,
+      "elo_ci95": [
+        160.94210744643053,
+        231.36344922755066
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": 18.907433626172114,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H1"
+      },
+      "nodes": 278375582,
+      "elapsed_s": 178.131575,
+      "games_per_s": 2.2455311474116817
+    }
+  ],
+  "games_file": "2026-09-16_paso7-ab-nnue-vs-ab-classic-confirmacion.tkn",
+  "elapsed_s": 178.1543533,
+  "games_per_s": 2.2452440402981724
+}

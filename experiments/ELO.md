@@ -818,3 +818,83 @@ cargo build --release -p tk-arena-cli -p tk-agents
   evaluación estática, no de la búsqueda. La Fase 2 (§"Fase 2 — `ab`", más
   arriba en este mismo fichero) ya añade el agente de búsqueda `ab` y su
   propia escalera de profundidad.
+
+## Fase 4 — Paso 7: `ab-nnue` vs `ab-classic` (SPRT a nodos fijos), 2026-09-16
+
+Windows 11, 16 hilos lógicos (`--threads 15`), `--release`, reglamento
+**kazakh**, aperturas aleatorias de 4 semijugadas, `--tc nodes=5000` (control
+por nodos, no por reloj: la inferencia NNUE es ~145× más lenta por nodo que
+la evaluación clásica — `docs/adr/0015-nnue.md`, addendum "Paso 6" — así que
+un `movetime` fijo mediría sobre todo esa diferencia de velocidad de
+implementación, no la calidad de la red; a 5000 nodos una jugada de
+`ab-nnue` tarda ≈70 ms), commit `826f066`. SPRT con `elo0=0, elo1=20,
+α=β=0,05` (`min_pairs=200`, exigido por el criterio de aceptación de la
+Fase 4, no los `elo1=5` del SPRT genérico de otras fases); tope de 2000
+pares por match. Agentes comparados: `ab-classic` (control) vs
+`ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors` (red de la
+tercera ronda de entrenamiento, la que dio +70,0 Elo [+48,6, +91,9] en la
+comprobación rápida previa a 400 pares/`depth=4`, no SPRT).
+
+Antes del SPRT real, match de prueba de 30 pares (sin `--sprt` ni `--out`
+en el registro, seed 15, `experiments/results/` temporal fuera del
+repositorio para inspección) confirmó que ambos agentes juegan partidas
+legales, sin `illegal-move`/`timeout`/`crash` (`forfeits` a 0 en ambos
+lados), a un ritmo práctico (~28,7 s para 60 partidas, ~0,48 s/partida).
+
+| Pregunta | Spec A vs B | Pares jugados | Elo relativo (A) | IC 95 % | LLR | Veredicto SPRT | Fichero |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| ¿el control mejora ≥20 Elo sobre la red? (orden tal cual pidió la tarea, A = control) | `ab-classic` vs `ab-nnue:nnue=…/nnue-v3.safetensors` | 200 | −223,7 | [−262,5, −189,3] | −26,20 | H0 (equivale a H1 para "la red mejora" al invertir el orden, ver nota) | `experiments/results/2026-09-16_paso7-ab-nnue-vs-ab-classic.json` |
+| ¿la red mejora ≥20 Elo sobre el control? (confirmación, orden invertido, A = red) | `ab-nnue:nnue=…/nnue-v3.safetensors` vs `ab-classic` | 200 | **+194,3** | [+160,9, +231,4] | +18,91 | **H1** | `experiments/results/2026-09-16_paso7-ab-nnue-vs-ab-classic-confirmacion.json` |
+
+Mismo patrón de lectura que el Paso 4 de Fase 3 (más arriba): el primer
+match se lanzó con la etiqueta A = control tal como especifica la tarea, y
+el SPRT decidió H0 para la pregunta literal "¿A mejora ≥20 Elo sobre B?"
+— pero el Elo relativo de A es fuertemente negativo (−223,7, IC 95 % muy
+lejos de cero), así que esto equivale exactamente a H1 para la pregunta que
+importa de verdad ("¿`ab-nnue` mejora ≥20 Elo?"). La confirmación, lanzada
+con las etiquetas invertidas (red = A, semilla 21) para que la tabla se lea
+en la dirección correcta, decide H1 de forma directa (+194,3 Elo
+[+160,9, +231,4]), con una magnitud coherente con la primera corrida
+(~194-224 Elo) y con la comprobación rápida previa (+70,0 Elo a `depth=4`,
+un control mucho menos exigente en nodos por jugada — el orden de magnitud
+sube con nodos fijos porque el margen de búsqueda entre las dos evaluaciones
+se explota más a igualdad de nodos que a igualdad de profundidad). Ambos
+matches decidieron en el mínimo de 200 pares (`--sprt-min-pairs`) porque la
+diferencia real es grande y unilateral, igual que otros casos ya vistos en
+fases anteriores (Fase 3 Paso 4, `eval-tuzdik-arena`, `extend=2`/`extend=10`).
+
+Sin faltas (`illegal-move`/`timeout`/`crash`) en ninguno de los dos agentes
+en ninguno de los dos matches (`forfeits` a 0 en ambos ficheros JSON).
+Tiempo total: 28,7 s (match de prueba, 30 pares) + 171,0 s (primera corrida,
+266,7 M nodos) + 178,1 s (confirmación, 278,4 M nodos) ≈ 378 s (~6,3 min).
+
+**Criterio de aceptación del brief para la Fase 4 cumplido**: `ab-nnue` gana
+a `ab-classic` por SPRT con `elo1=20` — la confirmación decide H1 de forma
+directa (+194,3 Elo [+160,9, +231,4]), y la corrida con el orden literal de
+la tarea es equivalente (H0 con −223,7 Elo para el control). Con esta
+evidencia, cerrar la Fase 4 y decidir si `ab-nnue` pasa a ser el agente por
+defecto queda a criterio del coordinador (esta medición no cambia código,
+según el alcance de la tarea).
+
+Comandos de reproducción:
+
+```sh
+cargo build --release -p tk-arena-cli -p tk-agents
+
+# match de prueba (no registrado como fichero, solo confirma ausencia de faltas)
+./target/release/tk-arena-cli match \
+  --agent ab-classic --agent "ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors" \
+  --ruleset kazakh --tc nodes=5000 --pairs 30 --seed 15 --threads 15 --quiet
+
+./target/release/tk-arena-cli match \
+  --agent ab-classic --agent "ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors" \
+  --ruleset kazakh --tc nodes=5000 --sprt --elo0 0 --elo1 20 \
+  --pairs 2000 --seed 20 --threads 15 --quiet \
+  --out 2026-09-16_paso7-ab-nnue-vs-ab-classic
+
+./target/release/tk-arena-cli match \
+  --agent "ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors" --agent ab-classic \
+  --ruleset kazakh --tc nodes=5000 --sprt --elo0 0 --elo1 20 \
+  --pairs 2000 --seed 21 --threads 15 --quiet \
+  --out 2026-09-16_paso7-ab-nnue-vs-ab-classic-confirmacion
+```
