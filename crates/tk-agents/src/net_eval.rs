@@ -71,7 +71,15 @@ impl<'a> LeafEvaluator for NetworkEvaluator<'a> {
 
         LeafEval {
             priors,
-            value: net_eval.value,
+            // `tk-net` documents (`crates/tk-net/src/lib.rs`) that `value`
+            // is passed through from the network's own output *unclipped*
+            // (the head might not end in `tanh`), while `LeafEval::value`
+            // is contractually in `[-1, 1]` (the tree's own `debug_assert`
+            // enforces it). This is exactly the seam where those two
+            // contracts meet, so this is where the clamp belongs: an
+            // `.onnx` exported without a bounded value head must not panic
+            // every debug build or MCTS test that touches it.
+            value: net_eval.value.clamp(-1.0, 1.0),
         }
     }
 }

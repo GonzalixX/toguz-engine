@@ -12,7 +12,7 @@
 //! baseline ([`UniformRollout`] + [`Selection::Uct`]) and, from a later
 //! phase step, a network-backed evaluator with [`Selection::Puct`].
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tk_core::{Budget, Color, Move, MoveList, Outcome, Position, Ruleset};
 
@@ -74,6 +74,16 @@ impl Xorshift64 {
     fn below(&mut self, n: u32) -> u32 {
         debug_assert!(n > 0, "below() requires a positive bound");
         (((self.next_u64() >> 32) * u64::from(n)) >> 32) as u32
+    }
+
+    /// A sample from the standard Gumbel distribution (`-ln(-ln(U))`, `U`
+    /// uniform in `(0, 1)`), used only by [`MctsSearcher::search_gumbel`]'s
+    /// root sampling (ADR 0016 addendum "Paso 4"). `U` is clamped away from
+    /// the open interval's edges so this never evaluates `ln(0.0)`.
+    fn gumbel(&mut self) -> f32 {
+        let u = (self.next_u64() >> 11) as f64 * (1.0 / (1u64 << 53) as f64);
+        let u = u.clamp(1e-12, 1.0 - 1e-12);
+        (-(-u.ln()).ln()) as f32
     }
 }
 
@@ -204,6 +214,28 @@ fn q_from_parent(nodes: &[Node], child: usize) -> f32 {
     }
 }
 
+/// `completedQ(a)` for a root child, in [`MctsSearcher::search_gumbel`]'s
+/// sense (ADR 0016 addendum "Paso 4"): the child's own average value
+/// (negated, negamax convention) if it has been visited at least once, or
+/// the root's own evaluated value `v_root` if it has never been visited.
+/// Deliberately simpler than the Gumbel MuZero paper's `v_mix` (see the ADR
+/// addendum for why).
+fn completed_q(nodes: &[Node], child: usize, v_root: f32) -> f32 {
+    let node = &nodes[child];
+    if node.visits > 0 {
+        -(node.value_sum / node.visits as f32)
+    } else {
+        v_root
+    }
+}
+
+/// Gumbel's monotonic transform, `sigma(q) = (c_visit + max_n) * c_scale *
+/// q` (ADR 0016 addendum "Paso 4"), where `max_n` is the maximum visit count
+/// among the candidate set the caller is scoring.
+fn sigma(q: f32, max_n: u32, c_visit: f32, c_scale: f32) -> f32 {
+    (c_visit + max_n as f32) * c_scale * q
+}
+
 /// Picks the child of `parent` that maximises `selection`'s formula. Ties
 /// keep the first child encountered, i.e. the one from the lowest-indexed
 /// move (deterministic).
@@ -269,6 +301,70 @@ pub struct MctsReport {
     pub depth: u8,
 }
 
+/// Options for [`MctsSearcher::search_gumbel`] (ADR 0016 D7, addendum "Paso
+/// 4"): Gumbel top-*k* + *sequential halving* in the root, [`Selection::Puct`]
+/// (without Gumbel noise) everywhere else in the tree.
+#[derive(Debug, Clone, Copy)]
+pub struct GumbelOptions {
+    /// Total root simulation budget `N` used when the caller's
+    /// [`tk_core::Budget`] does not itself bound the search, same fallback
+    /// role as [`MctsOptions::simulations`] plays for [`MctsSearcher::search`].
+    pub root_simulations: u32,
+    /// Ceiling `m` on the number of candidates sampled at the root via the
+    /// Gumbel-top-*k* trick; the actual candidate count is
+    /// `min(m, legal_moves)`.
+    pub m: usize,
+    /// `c_visit` term of Gumbel's monotonic transform `sigma`.
+    pub c_visit: f32,
+    /// `c_scale` term of Gumbel's monotonic transform `sigma`.
+    pub c_scale: f32,
+    /// PUCT exploration constant used at every non-root node (plain
+    /// [`Selection::Puct`], no Gumbel noise there).
+    pub c_puct: f32,
+}
+
+/// What [`MctsSearcher::search_gumbel`] reports.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GumbelReport {
+    /// The single candidate surviving *sequential halving* (or the only
+    /// legal move, if there was just one).
+    pub best_move: Move,
+    /// `softmax(logit_a + sigma(completedQ(a)))` over *every* legal move at
+    /// the root, not just the `m` candidates sampled initially (ADR 0016
+    /// addendum "Paso 4") — the improved policy target `bins/tk-selfplay`
+    /// (a later phase step) will train against.
+    pub policy_target: Vec<(Move, f32)>,
+    /// Root value, from `pos.side()`'s point of view: the network's (or
+    /// evaluator's) own value at the root, not a visit-weighted average.
+    pub root_value: f32,
+    /// Visit count of every root move, in [`Position::legal_move_list`]
+    /// order (`0` for a move never sampled by Gumbel top-*k* or dropped by
+    /// an earlier halving phase), same convention as [`MctsReport::visits`].
+    pub visits: Vec<(Move, u32)>,
+    /// Root-forced simulations actually run, summed over every anytime
+    /// round (ADR 0016 addendum "Paso 1 para Gumbel"): the real amount of
+    /// work done, including a round that was ultimately discarded because
+    /// the clock cut it short. Root expansion (evaluating the root itself to
+    /// get its priors and `root_value`) happens once, unconditionally,
+    /// before the first round starts, and is not counted here — unlike
+    /// [`MctsSearcher::search`], where the very first simulation also
+    /// happens to be the one that expands the root and so counts towards its
+    /// `nodes`.
+    pub nodes: u64,
+}
+
+/// What [`MctsSearcher::run_gumbel_round`] returns: the surviving root
+/// candidate and whether the wall clock (as opposed to the round's own
+/// simulation budget) is what cut the round short.
+struct RoundOutcome {
+    /// Index into `root_children` of the candidate that survived this
+    /// round's *sequential halving*.
+    best_idx: usize,
+    /// `true` if [`tk_core::Budget::time`] cut this round short before it
+    /// could finish its own schedule.
+    time_cut: bool,
+}
+
 /// Number of simulations between two wall-clock checks against
 /// [`tk_core::Budget::time`].
 const CHECK_EVERY: u32 = 32;
@@ -300,6 +396,27 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             opts,
             path: Vec::new(),
         }
+    }
+
+    /// Creates a searcher over `evaluator` meant only for
+    /// [`MctsSearcher::search_gumbel`] calls.
+    ///
+    /// `search_gumbel` never reads `self.opts`: it takes its own
+    /// [`Selection::Puct`] via [`GumbelOptions::c_puct`] and its own
+    /// simulation budget via the caller's [`tk_core::Budget`] /
+    /// [`GumbelOptions::root_simulations`]. Before this constructor existed,
+    /// every caller had to fabricate an [`MctsOptions`] value that meant
+    /// nothing just to satisfy [`MctsSearcher::new`]'s signature; this gives
+    /// them a placeholder that documents why it is unused instead.
+    #[must_use]
+    pub fn for_gumbel(evaluator: E) -> Self {
+        MctsSearcher::new(
+            evaluator,
+            MctsOptions {
+                selection: Selection::Puct { c_puct: 1.0 },
+                simulations: 1,
+            },
+        )
     }
 
     /// Runs simulations from `pos` and returns the resulting statistics.
@@ -419,10 +536,381 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         }
     }
 
+    /// Gumbel top-*k* + *sequential halving* at the root, plain
+    /// [`Selection::Puct`] everywhere else (ADR 0016 D7, addendum "Paso 4").
+    ///
+    /// The root is expanded once via the same [`MctsSearcher::expand`] path
+    /// `search` uses, its (already move-normalised) priors become
+    /// `logit_a = ln(max(prior_a, 1e-9))`, and up to `opts.m` candidates are
+    /// drawn without replacement by the Gumbel-top-*k* trick
+    /// (`gumbel_a + logit_a`, `gumbel_a` sampled from a xorshift64 seeded
+    /// with `seed`, independent of any evaluator-owned RNG). The Gumbel
+    /// noise and the logits are sampled/computed exactly once for the whole
+    /// call: they are a single draw from the policy for *this* position, and
+    /// re-sampling them partway through would change the candidate set
+    /// mid-search.
+    ///
+    /// **Anytime rounds (ADR 0016 addendum "Paso 1 para Gumbel"):** candidates
+    /// are narrowed by repeated *sequential halving* within a "round" of
+    /// simulations — each live candidate gets a batch of new simulations
+    /// forced through its root child, the survivors are re-ranked by
+    /// `gumbel_a + logit_a + sigma(completedQ(a))`, and the worse half is
+    /// dropped, until one candidate remains or the round's own budget runs
+    /// out (best-effort cutoff within that round, not an error). What a
+    /// "round" means depends on `budget`:
+    ///
+    /// - [`Budget::nodes`]: a single round with that many simulations, same
+    ///   behaviour as before this addendum. A simultaneous [`Budget::time`]
+    ///   can still cut it short.
+    /// - Neither `nodes` nor `time` set (a fully unbounded budget, or one
+    ///   MCTS ignores such as depth-only): a single round of
+    ///   `opts.root_simulations`.
+    /// - [`Budget::time`] alone: *successive* rounds, reusing the same tree
+    ///   (so later rounds start from better statistics) and the same
+    ///   candidate set (reset to the initial top-*m* at the start of every
+    ///   round, like iterative deepening restarts from depth 1). The first
+    ///   round gets `max(opts.root_simulations, m_initial)` simulations;
+    ///   every following round doubles the previous round's budget, for as
+    ///   long as the clock allows another one. If the clock cuts a round
+    ///   short, that round's result is discarded and the previous,
+    ///   *completed* round's result is returned instead — unless it is the
+    ///   very first round that does not complete, in which case its own
+    ///   best effort is returned (nothing came before it to fall back to).
+    ///   Running out of a round's own simulation budget (as opposed to the
+    ///   wall clock) is a normal way for a round to end, not a "the clock
+    ///   cut it" event, and does not trigger this fallback.
+    ///
+    /// [`GumbelReport::nodes`] is the sum of simulations actually run across
+    /// every round, including a discarded one (real work was still done, and
+    /// the tree still holds it): this is the fix for a real bug found in
+    /// review — before it, a time-only budget spent its entire budget on the
+    /// very first candidate of a single, never-repeated round, so the search
+    /// never actually used the time it was given.
+    ///
+    /// `budget.depth` is ignored, same as `search`.
+    ///
+    /// # Panics
+    ///
+    /// Debug builds assert that `pos` is not already terminal: the caller
+    /// (an [`tk_core::Agent`] implementation) guarantees this by contract.
+    /// Release builds degrade instead, the same way `search` does: see the
+    /// early return below.
+    pub fn search_gumbel(
+        &mut self,
+        pos: &Position,
+        rs: &Ruleset,
+        budget: Budget,
+        opts: &GumbelOptions,
+        seed: u64,
+    ) -> GumbelReport {
+        debug_assert!(
+            pos.is_terminal(rs).is_none(),
+            "MctsSearcher::search_gumbel called on a terminal position"
+        );
+        // Release-mode degradation for a terminal root (a contract
+        // violation the debug_assert above already flags): unlike `search`,
+        // this function unconditionally expands the root to build its
+        // candidate set, and `expand` assumes at least one legal move, so it
+        // cannot simply run through with an empty `legal` list the way
+        // `search`'s own loop happens to tolerate. Returning early here
+        // mirrors `search`'s own degrade-to-`Move::NONE` outcome instead of
+        // panicking on an out-of-range slice index.
+        if let Some(outcome) = pos.is_terminal(rs) {
+            return GumbelReport {
+                best_move: Move::NONE,
+                policy_target: Vec::new(),
+                root_value: outcome_value(rs, pos, &outcome),
+                visits: Vec::new(),
+                nodes: 0,
+            };
+        }
+
+        let mut nodes = Vec::new();
+        nodes.push(Node::new(*pos, None, 1.0, rs));
+
+        // Root expansion: same `expand` path `search` uses when it first
+        // reaches an unexpanded node, reused rather than duplicated.
+        let v_root = self.expand(&mut nodes, 0, rs);
+        let root_children = nodes[0].children.clone();
+        let num_legal = root_children.len();
+        debug_assert!(
+            num_legal > 0,
+            "search_gumbel requires at least one legal move"
+        );
+
+        let mut grng = Xorshift64::new(seed);
+        let gumbel_noise: Vec<f32> = (0..num_legal).map(|_| grng.gumbel()).collect();
+        let logits: Vec<f32> = root_children
+            .iter()
+            .map(|&(_, child)| nodes[child].prior.max(1e-9).ln())
+            .collect();
+
+        let m_initial = opts.m.min(num_legal).max(1);
+        let mut order: Vec<usize> = (0..num_legal).collect();
+        order.sort_by(|&a, &b| {
+            (gumbel_noise[b] + logits[b])
+                .partial_cmp(&(gumbel_noise[a] + logits[a]))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+
+        // num_fases = max(1, ceil(log2(m_initial))), fixed for the whole
+        // call: it only depends on m_initial, which never changes between
+        // rounds.
+        let num_fases: u32 = if m_initial <= 1 {
+            1
+        } else {
+            (m_initial as f64).log2().ceil() as u32
+        };
+
+        // Round-budget schedule (ADR 0016 addendum "Paso 1 para Gumbel"):
+        // see this function's doc comment for the three cases.
+        let single_round = budget.nodes.is_some() || budget.time.is_none();
+        let mut round_n: u32 = match (budget.nodes, budget.time) {
+            (Some(n), _) => (n.min(u64::from(u32::MAX)) as u32).max(1),
+            (None, Some(_)) => opts
+                .root_simulations
+                .max(u32::try_from(m_initial).unwrap_or(u32::MAX))
+                .max(1),
+            (None, None) => opts.root_simulations.max(1),
+        };
+
+        let start = Instant::now();
+        let mut total_simulated: u64 = 0;
+        let mut last_completed: Option<usize> = None;
+
+        loop {
+            let outcome = self.run_gumbel_round(
+                &mut nodes,
+                rs,
+                &root_children,
+                &gumbel_noise,
+                &logits,
+                &order,
+                m_initial,
+                num_fases,
+                round_n,
+                opts,
+                v_root,
+                budget.time,
+                start,
+                &mut total_simulated,
+            );
+
+            if outcome.time_cut && last_completed.is_some() {
+                // The clock cut this round short and a previous round
+                // already completed: discard this one, keep the previous
+                // result (it is real work, but not one this call reports).
+                break;
+            }
+            last_completed = Some(outcome.best_idx);
+
+            if single_round || outcome.time_cut {
+                break;
+            }
+            if let Some(limit) = budget.time {
+                if start.elapsed() >= limit {
+                    break;
+                }
+            }
+            round_n = round_n.saturating_mul(2);
+        }
+
+        let best_idx = last_completed.expect("the loop above always runs at least one round");
+        let best_move = root_children[best_idx].0;
+
+        // Policy target over *every* legal root move (not just the m
+        // candidates sampled initially): moves never sampled keep
+        // `completedQ = v_root` (they were never visited), same formula
+        // otherwise, `sigma`'s `max_n` taken over the whole root now that
+        // the search is done. Computed from the tree's final state, which
+        // includes every round's simulations (even a discarded one's,
+        // ADR 0016 addendum "Paso 1 para Gumbel").
+        let final_max_n = root_children
+            .iter()
+            .map(|&(_, child)| nodes[child].visits)
+            .max()
+            .unwrap_or(0);
+        let target_logits: Vec<f32> = root_children
+            .iter()
+            .zip(logits.iter())
+            .map(|(&(_, child), &logit)| {
+                let q = completed_q(&nodes, child, v_root);
+                logit + sigma(q, final_max_n, opts.c_visit, opts.c_scale)
+            })
+            .collect();
+        let max_logit = target_logits
+            .iter()
+            .copied()
+            .fold(f32::NEG_INFINITY, f32::max);
+        let exp_sum: f32 = target_logits.iter().map(|&l| (l - max_logit).exp()).sum();
+        let policy_target: Vec<(Move, f32)> = root_children
+            .iter()
+            .zip(target_logits.iter())
+            .map(|(&(mv, _), &l)| (mv, (l - max_logit).exp() / exp_sum))
+            .collect();
+        let visits: Vec<(Move, u32)> = root_children
+            .iter()
+            .map(|&(mv, child)| (mv, nodes[child].visits))
+            .collect();
+
+        debug_assert!(
+            pos.legal_move_list(rs).contains(best_move),
+            "Gumbel best_move must be legal"
+        );
+        debug_assert!(
+            (-1.0..=1.0).contains(&v_root),
+            "root value must stay within [-1, 1]"
+        );
+
+        GumbelReport {
+            best_move,
+            policy_target,
+            root_value: v_root,
+            visits,
+            nodes: total_simulated,
+        }
+    }
+
+    /// Runs one *sequential halving* round of [`MctsSearcher::search_gumbel`]
+    /// (ADR 0016 addendum "Paso 1 para Gumbel"): candidates are reset to the
+    /// initial top-`m_initial` (by `gumbel_noise + logits`, i.e. `order`'s
+    /// first `m_initial` entries) and narrowed down to one by repeated
+    /// halving, spending up to `round_n` new simulations in total (plus up
+    /// to `current_m - 1` extra ones from `max(1, ...)` flooring at very
+    /// small `round_n`).
+    ///
+    /// `total_simulated` is a running counter shared across every round of
+    /// the same [`MctsSearcher::search_gumbel`] call: this function adds to
+    /// it and also uses it (not a per-round-local counter) to keep
+    /// [`CHECK_EVERY`]'s wall-clock check cadence unchanged by the
+    /// introduction of rounds.
+    ///
+    /// Returns the surviving candidate (an index into `root_children`) and
+    /// whether the round was cut short by `time_limit` (as opposed to simply
+    /// running out of its own `round_n` budget, which is a normal way for a
+    /// round to end and is not reported as a cut).
+    #[allow(clippy::too_many_arguments)]
+    fn run_gumbel_round(
+        &mut self,
+        nodes: &mut Vec<Node>,
+        rs: &Ruleset,
+        root_children: &[(Move, usize)],
+        gumbel_noise: &[f32],
+        logits: &[f32],
+        order: &[usize],
+        m_initial: usize,
+        num_fases: u32,
+        round_n: u32,
+        opts: &GumbelOptions,
+        v_root: f32,
+        time_limit: Option<Duration>,
+        start: Instant,
+        total_simulated: &mut u64,
+    ) -> RoundOutcome {
+        let mut candidates: Vec<usize> = order[..m_initial].to_vec();
+        let mut round_simulated: u32 = 0;
+        let mut time_cut = false;
+
+        while candidates.len() > 1 {
+            let current_m = candidates.len();
+            let sims_per_candidate =
+                (u64::from(round_n) / (u64::from(num_fases) * current_m as u64)).max(1) as u32;
+            let mut round_budget_hit = false;
+
+            'candidate_loop: for &cand in &candidates {
+                for _ in 0..sims_per_candidate {
+                    if round_simulated >= round_n {
+                        round_budget_hit = true;
+                        break 'candidate_loop;
+                    }
+                    if let Some(limit) = time_limit {
+                        if (*total_simulated + 1).is_multiple_of(u64::from(CHECK_EVERY))
+                            && start.elapsed() > limit
+                        {
+                            time_cut = true;
+                            break 'candidate_loop;
+                        }
+                    }
+                    let root_child = root_children[cand].1;
+                    self.simulate_with(
+                        nodes,
+                        rs,
+                        Selection::Puct {
+                            c_puct: opts.c_puct,
+                        },
+                        Some(root_child),
+                    );
+                    round_simulated += 1;
+                    *total_simulated += 1;
+                }
+            }
+
+            let max_n = candidates
+                .iter()
+                .map(|&idx| nodes[root_children[idx].1].visits)
+                .max()
+                .unwrap_or(0);
+            let mut scored: Vec<(usize, f32)> = candidates
+                .iter()
+                .map(|&idx| {
+                    let child = root_children[idx].1;
+                    let q = completed_q(nodes, child, v_root);
+                    let s = gumbel_noise[idx]
+                        + logits[idx]
+                        + sigma(q, max_n, opts.c_visit, opts.c_scale);
+                    (idx, s)
+                })
+                .collect();
+            scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+
+            // Best-effort cutoff (ADR 0016 addendum "Paso 4"): once this
+            // round's budget or the wall clock cuts it short, the surviving
+            // candidate is whichever ranks best right now, regardless of how
+            // far the normal halving schedule would otherwise have gone.
+            let cut_short = time_cut || round_budget_hit;
+            let keep = if cut_short { 1 } else { current_m.div_ceil(2) };
+            candidates = scored.into_iter().take(keep).map(|(idx, _)| idx).collect();
+
+            if cut_short {
+                break;
+            }
+        }
+
+        RoundOutcome {
+            best_idx: candidates[0],
+            time_cut,
+        }
+    }
+
     /// Runs one simulation: descends from the root to a terminal or
     /// unexpanded node, evaluates it, and backpropagates. Returns the depth
     /// (in plies from the root) reached by this simulation.
     fn simulate(&mut self, nodes: &mut Vec<Node>, rs: &Ruleset) -> u8 {
+        let selection = self.opts.selection;
+        self.simulate_with(nodes, rs, selection, None)
+    }
+
+    /// The engine behind [`MctsSearcher::simulate`] and
+    /// [`MctsSearcher::search_gumbel`]: descends from the root to a terminal
+    /// or unexpanded node using `selection`'s formula, evaluates it, and
+    /// backpropagates. Returns the depth (in plies from the root) reached by
+    /// this simulation.
+    ///
+    /// `forced_root_child`, when set, overrides the very first step (the
+    /// root's own choice of child) with that node index instead of applying
+    /// `selection` there; every step after that (including deeper root
+    /// visits within the same simulation, which cannot happen since the root
+    /// is only visited once per simulation) still uses `selection` normally.
+    /// This is how [`MctsSearcher::search_gumbel`] pins one simulation to a
+    /// specific root candidate (ADR 0016 addendum "Paso 4") while reusing
+    /// this exact same descent/expand/backprop machinery.
+    fn simulate_with(
+        &mut self,
+        nodes: &mut Vec<Node>,
+        rs: &Ruleset,
+        selection: Selection,
+        forced_root_child: Option<usize>,
+    ) -> u8 {
         self.path.clear();
         self.path.push(0usize);
         let mut current = 0usize;
@@ -435,7 +923,11 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             if !nodes[current].expanded {
                 break self.expand(nodes, current, rs);
             }
-            let child = best_child(nodes, current, &self.opts.selection);
+            let child = if current == 0 {
+                forced_root_child.unwrap_or_else(|| best_child(nodes, current, &selection))
+            } else {
+                best_child(nodes, current, &selection)
+            };
             debug_assert_eq!(
                 nodes[child].parent,
                 Some(current),
@@ -817,5 +1309,375 @@ mod tests {
         let value = outcome_value(&rs, &pos, &outcome);
         assert!((value - (-10.0 / f32::from(rs.total_stones()))).abs() < 1e-6);
         assert!(value < 0.0);
+    }
+
+    /// A [`GumbelOptions`] with the ADR 0016 addendum "Paso 4" defaults
+    /// except for `root_simulations`/`m`, which every test picks explicitly.
+    fn gumbel_opts(root_simulations: u32, m: usize) -> GumbelOptions {
+        GumbelOptions {
+            root_simulations,
+            m,
+            c_visit: 50.0,
+            c_scale: 1.0,
+            c_puct: 1.5,
+        }
+    }
+
+    #[test]
+    fn search_gumbel_always_plays_a_legal_move() {
+        let positions = [
+            (Ruleset::kazakh(), Position::initial(&Ruleset::kazakh())),
+            (Ruleset::kyrgyz(), Position::initial(&Ruleset::kyrgyz())),
+            (Ruleset::kozdatu(), Position::initial(&Ruleset::kozdatu())),
+            (
+                Ruleset::bestemshi(),
+                Position::initial(&Ruleset::bestemshi()),
+            ),
+        ];
+        for (rs, pos) in positions {
+            let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(7));
+            let report =
+                searcher.search_gumbel(&pos, &rs, Budget::nodes(64), &gumbel_opts(64, 16), 42);
+            assert!(pos.legal_move_list(&rs).contains(report.best_move));
+        }
+    }
+
+    #[test]
+    fn search_gumbel_is_deterministic_given_the_same_seed() {
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let opts = gumbel_opts(64, 9);
+        let mut a = MctsSearcher::for_gumbel(UniformRollout::new(1));
+        let mut b = MctsSearcher::for_gumbel(UniformRollout::new(1));
+        let report_a = a.search_gumbel(&pos, &rs, Budget::nodes(64), &opts, 999);
+        let report_b = b.search_gumbel(&pos, &rs, Budget::nodes(64), &opts, 999);
+        assert_eq!(report_a.best_move, report_b.best_move);
+        assert_eq!(report_a.policy_target, report_b.policy_target);
+    }
+
+    #[test]
+    fn search_gumbel_policy_target_is_a_distribution_over_every_legal_move() {
+        for rs in [Ruleset::kazakh(), Ruleset::bestemshi()] {
+            let pos = Position::initial(&rs);
+            let legal = pos.legal_move_list(&rs);
+            let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(3));
+            let report =
+                searcher.search_gumbel(&pos, &rs, Budget::nodes(64), &gumbel_opts(64, 4), 5);
+            assert_eq!(report.policy_target.len(), legal.len());
+            for &(mv, _) in &report.policy_target {
+                assert!(legal.contains(mv));
+            }
+            let sum: f32 = report.policy_target.iter().map(|&(_, p)| p).sum();
+            assert!(
+                (sum - 1.0).abs() < 1e-4,
+                "policy_target should sum to ~1.0, got {sum}"
+            );
+        }
+    }
+
+    #[test]
+    fn search_gumbel_matches_exhaustive_optimum_on_a_near_terminal_bestemshi_position_white_to_move(
+    ) {
+        // Same fixture as `matches_exhaustive_search_on_a_near_terminal_bestemshi_position`
+        // above: 3 stones left in play, small enough for exhaustive minimax
+        // to be instant and for the two legal moves to have genuinely
+        // different values (independently cross-checked there).
+        let rs = Ruleset::bestemshi();
+        let mut pits = [0u8; 10];
+        pits[0] = 1;
+        pits[1] = 1;
+        pits[9] = 1;
+        let pos = Position::from_parts(&rs, &pits, [23, 24], [0, 0], Color::White, 10);
+        let (exp_mv, exp_val) = exhaustive_best(&rs, &pos);
+
+        let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(1));
+        let report =
+            searcher.search_gumbel(&pos, &rs, Budget::nodes(3000), &gumbel_opts(3000, 16), 1);
+
+        if report.best_move != exp_mv {
+            let mut child = pos;
+            let _ = child.make_move(&rs, report.best_move);
+            let got_val = -exhaustive_value(&rs, &child);
+            assert!(
+                (got_val - exp_val).abs() < 1e-4,
+                "Gumbel move {report:?} disagrees in value with exhaustive optimum \
+                 {exp_mv:?} ({exp_val}): got {got_val}"
+            );
+        }
+    }
+
+    #[test]
+    fn search_gumbel_matches_exhaustive_optimum_on_a_near_terminal_bestemshi_position_black_to_move(
+    ) {
+        // Mirror image of the fixture above, Black to move (same fixture as
+        // `matches_exhaustive_search_on_a_near_terminal_bestemshi_position_black_to_move`).
+        let rs = Ruleset::bestemshi();
+        let mut pits = [0u8; 10];
+        pits[4] = 1;
+        pits[5] = 1;
+        pits[6] = 1;
+        let pos = Position::from_parts(&rs, &pits, [24, 23], [0, 0], Color::Black, 10);
+        let (exp_mv, exp_val) = exhaustive_best(&rs, &pos);
+
+        let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(1));
+        let report =
+            searcher.search_gumbel(&pos, &rs, Budget::nodes(3000), &gumbel_opts(3000, 16), 1);
+
+        if report.best_move != exp_mv {
+            let mut child = pos;
+            let _ = child.make_move(&rs, report.best_move);
+            let got_val = -exhaustive_value(&rs, &child);
+            assert!(
+                (got_val - exp_val).abs() < 1e-4,
+                "Gumbel move {report:?} disagrees in value with exhaustive optimum \
+                 {exp_mv:?} ({exp_val}): got {got_val}"
+            );
+        }
+    }
+
+    #[test]
+    fn search_gumbel_nodes_budget_caps_reported_nodes() {
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(1));
+        let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(50), &gumbel_opts(200, 9), 1);
+        assert!(report.nodes <= 50);
+    }
+
+    #[test]
+    fn search_gumbel_unlimited_budget_terminates() {
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(1));
+        let report = searcher.search_gumbel(&pos, &rs, Budget::UNLIMITED, &gumbel_opts(64, 9), 1);
+        assert!(pos.legal_move_list(&rs).contains(report.best_move));
+        assert!(report.nodes <= 64);
+    }
+
+    #[test]
+    fn search_gumbel_with_a_single_legal_move_does_not_panic() {
+        // White has a single stone (pit 0), everywhere else on its own row
+        // is empty, so `legal_move_list` has exactly one entry: `m` collapses
+        // to 1, one phase, no halving needed (ADR 0016 addendum "Paso 4"
+        // says this needs no special case, only a test).
+        let rs = Ruleset::bestemshi();
+        let mut pits = [0u8; 10];
+        pits[0] = 1;
+        pits[6] = 1;
+        let pos = Position::from_parts(&rs, &pits, [24, 24], [0, 0], Color::White, 10);
+        let legal = pos.legal_move_list(&rs);
+        assert_eq!(legal.len(), 1);
+
+        let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(1));
+        let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(64), &gumbel_opts(64, 16), 1);
+        assert_eq!(report.best_move, legal.as_slice()[0]);
+        assert_eq!(report.policy_target.len(), 1);
+        assert!((report.policy_target[0].1 - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn search_gumbel_policy_target_argmax_matches_exhaustive_optimum_with_four_root_candidates() {
+        // Kazakh fixture with 4 legal root moves that each resolve the game
+        // by themselves, in a single ply (matching
+        // `docs/plans/fase-5.md:59`'s requirement to check the *policy
+        // target*, not just `best_move`, against the true optimum when
+        // every legal move is a Gumbel candidate, while keeping the toy
+        // exhaustive minimax below tractable: a fixture where some branches
+        // stay non-terminal invites an unbounded, un-memoised search, which
+        // was measured to explode past 10^8 nodes without finishing).
+        //
+        // White has 5 stones in each of pits 5, 6, 7 and 8; Black has 1, 3,
+        // 5 and 7 stones (all odd) in pits 9, 10, 11 and 12 respectively.
+        // Playing White's pit `5 + k` (k = 0..3) sows exactly far enough to
+        // land its last stone on Black's pit `9 + k`, adding exactly one
+        // stone there (independently cross-checked below) and capturing it
+        // (odd + 1 = even). With `kazan_white = 80` and `win_threshold =
+        // 82`, every one of the four captures (2, 4, 6, 8 stones) alone
+        // pushes White over the threshold, so [`tk_core::Position::is_terminal`]
+        // fires on White's own move regardless of anything else on the
+        // board -- no continuation, no atsyrau sweep, no dependency on what
+        // Black would have done. The four resulting margins (White's kazan
+        // rises by a different amount each time, Black's stays fixed at 46)
+        // are therefore strictly ordered, with pit 8's capture (+8) uniquely
+        // best.
+        let rs = Ruleset::kazakh();
+        let mut pits = [0u8; 18];
+        pits[5] = 5;
+        pits[6] = 5;
+        pits[7] = 5;
+        pits[8] = 5;
+        pits[9] = 1;
+        pits[10] = 3;
+        pits[11] = 5;
+        pits[12] = 7;
+        let pos = Position::from_parts(&rs, &pits, [80, 46], [0, 0], Color::White, 0);
+        let legal = pos.legal_move_list(&rs);
+        assert_eq!(legal.len(), 4, "fixture must offer exactly 4 legal moves");
+        for &mv in legal.iter() {
+            let mut child = pos;
+            let _ = child.make_move(&rs, mv);
+            assert!(
+                child.is_terminal(&rs).is_some(),
+                "every branch of this fixture must resolve in a single ply: {mv:?}"
+            );
+        }
+
+        let (exp_mv, exp_val) = exhaustive_best(&rs, &pos);
+        for &mv in legal.iter() {
+            if mv == exp_mv {
+                continue;
+            }
+            let mut child = pos;
+            let _ = child.make_move(&rs, mv);
+            let other_val = -exhaustive_value(&rs, &child);
+            assert!(
+                other_val < exp_val - 1e-4,
+                "fixture must have a strictly unique optimum: {mv:?} ({other_val}) is not \
+                 worse than {exp_mv:?} ({exp_val})"
+            );
+        }
+
+        let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(11));
+        let report = searcher.search_gumbel(
+            &pos,
+            &rs,
+            Budget::nodes(20_000),
+            &gumbel_opts(20_000, legal.len()),
+            7,
+        );
+
+        let argmax = report
+            .policy_target
+            .iter()
+            .copied()
+            .fold((Move::NONE, f32::NEG_INFINITY), |best, (mv, p)| {
+                if p > best.1 {
+                    (mv, p)
+                } else {
+                    best
+                }
+            })
+            .0;
+        assert_eq!(
+            argmax, exp_mv,
+            "policy_target argmax {argmax:?} should match the exhaustive optimum {exp_mv:?}: \
+             {:?}",
+            report.policy_target
+        );
+    }
+
+    #[test]
+    fn search_gumbel_with_m_below_the_legal_move_count_only_visits_the_sampled_candidates() {
+        // Kazakh initial position, 9 legal root moves, m = 2: the Gumbel
+        // top-k trick samples exactly 2 of the 9 as real candidates; the
+        // other 7 are never forced through a simulation, so they must show
+        // zero visits and, since `UniformRollout` gives every move the exact
+        // same prior (hence the same logit), the exact same policy_target
+        // value as each other (their completedQ falls back to v_root
+        // uniformly, ADR 0016 addendum "Paso 4").
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let legal = pos.legal_move_list(&rs);
+        assert_eq!(legal.len(), 9);
+
+        let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(4));
+        let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(200), &gumbel_opts(200, 2), 3);
+        assert_eq!(report.visits.len(), 9);
+
+        let visited_count = report.visits.iter().filter(|&&(_, v)| v > 0).count();
+        assert_eq!(
+            visited_count, 2,
+            "exactly m=2 root children should have been sampled: {:?}",
+            report.visits
+        );
+
+        let unvisited_moves: Vec<Move> = report
+            .visits
+            .iter()
+            .filter(|&&(_, v)| v == 0)
+            .map(|&(mv, _)| mv)
+            .collect();
+        assert_eq!(unvisited_moves.len(), 7);
+        let unvisited_probs: Vec<f32> = report
+            .policy_target
+            .iter()
+            .filter(|&(mv, _)| unvisited_moves.contains(mv))
+            .map(|&(_, p)| p)
+            .collect();
+        let first = unvisited_probs[0];
+        for &p in &unvisited_probs {
+            assert!(
+                (p - first).abs() < 1e-6,
+                "unvisited moves should share the same policy_target value: {unvisited_probs:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn search_gumbel_nodes_budget_matches_the_exact_schedule_for_a_known_n_m_pair() {
+        // N = 64, m = 4 on the kazakh opening position (9 legal moves, so
+        // m_initial = 4): num_fases = ceil(log2(4)) = 2. Phase 0 spends
+        // floor(64 / (2*4)) = 8 sims per candidate * 4 candidates = 32;
+        // phase 1 (2 survivors) spends floor(64 / (2*2)) = 16 * 2 = 32.
+        // Total = 64 exactly, with no early cutoff (a single round,
+        // `Budget::nodes`).
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(2));
+        let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(64), &gumbel_opts(64, 4), 9);
+        assert_eq!(report.nodes, 64);
+    }
+
+    #[test]
+    fn search_gumbel_root_value_is_the_evaluators_own_value_not_a_visit_average() {
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let legal = pos.legal_move_list(&rs);
+        let expected = UniformRollout::new(6).evaluate(&rs, &pos, &legal).value;
+
+        let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(6));
+        let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(200), &gumbel_opts(200, 9), 1);
+        assert!(
+            (report.root_value - expected).abs() < 1e-6,
+            "root_value {} should equal the root's own evaluated value {expected}, not a \
+             visit-weighted average",
+            report.root_value
+        );
+    }
+
+    #[test]
+    fn search_gumbel_time_budget_spends_across_multiple_root_candidates_via_anytime_rounds() {
+        // Regression test for the critical review finding (ADR 0016
+        // addendum "Paso 1 para Gumbel"): with only a time budget, the
+        // search must actually spend the available time across successive
+        // anytime rounds, not blow the whole budget on the very first
+        // Gumbel candidate of a single, never-repeated round. This test
+        // fails against the pre-addendum implementation, which visited
+        // exactly one root child and reported `nodes` close to
+        // `opts.root_simulations`.
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(1));
+        let opts = gumbel_opts(8, 8);
+        let report = searcher.search_gumbel(
+            &pos,
+            &rs,
+            Budget::time(std::time::Duration::from_millis(40)),
+            &opts,
+            1,
+        );
+        let visited = report.visits.iter().filter(|&&(_, v)| v > 0).count();
+        assert!(
+            visited > 1,
+            "more than one root move should have been visited across rounds, got {visited}: {:?}",
+            report.visits
+        );
+        assert!(
+            report.nodes > u64::from(opts.root_simulations) * 4,
+            "nodes ({}) should far exceed a single round's root_simulations ({}) once the \
+             clock is actually used across rounds",
+            report.nodes,
+            opts.root_simulations
+        );
     }
 }
