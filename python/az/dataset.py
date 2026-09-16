@@ -82,6 +82,70 @@ class TkspError(ValueError):
 
 
 @dataclass
+class TkspHeader:
+    """Cabecera decodificada de un fichero `.tkds`, sin leer el cuerpo.
+
+    Usado por `train_az.py` para registrar la procedencia exacta de un
+    dataset (incluido el `checksum`, la única forma de afirmar sin dudas que
+    dos rondas de entrenamiento se entrenaron sobre los mismos datos) en los
+    metadatos de la ronda, sin repetir la lectura y validación completas que
+    `read_tksp` ya hace.
+    """
+
+    ruleset_tag: int
+    ruleset_name: str
+    input_len: int
+    policy_len: int
+    record_count: int
+    checksum: int
+
+
+def read_tksp_header(path: str | Path) -> TkspHeader:
+    """Lee solo la cabecera (29 bytes) de un fichero `.tkds`.
+
+    Valida magia y `ruleset_tag` (mismo criterio que `read_tksp`) pero no lee
+    ni valida el cuerpo (ni siquiera el checksum contra el cuerpo real) --
+    para eso está `read_tksp`, que ya se llama por separado. Esta función
+    existe solo para no volver a cargar el fichero entero cuando lo único
+    que hace falta es su procedencia.
+    """
+    path = Path(path)
+    with open(path, "rb") as f:
+        raw = f.read(HEADER_LEN)
+
+    if len(raw) < HEADER_LEN:
+        raise TkspError(
+            f"fichero .tkds truncado: cabecera de {HEADER_LEN} bytes esperada, "
+            f"{len(raw)} encontrados ({path})"
+        )
+
+    magic, version, ruleset_tag, input_len, policy_len, record_count, checksum = (
+        _HEADER_STRUCT.unpack_from(raw, 0)
+    )
+
+    if magic != MAGIC:
+        raise TkspError(
+            f"magia .tkds incorrecta: {magic!r} (se esperaba {MAGIC!r}) en {path} -- "
+            "¿es un dataset de python/nnue en vez de uno de autojuego?"
+        )
+    if version != FORMAT_VERSION:
+        raise TkspError(
+            f"versión de formato .tkds no soportada: {version} (se esperaba {FORMAT_VERSION}) en {path}"
+        )
+    if ruleset_tag not in RULESET_NAMES:
+        raise TkspError(f"ruleset_tag desconocido en cabecera .tkds: {ruleset_tag} en {path}")
+
+    return TkspHeader(
+        ruleset_tag=int(ruleset_tag),
+        ruleset_name=RULESET_NAMES[int(ruleset_tag)],
+        input_len=int(input_len),
+        policy_len=int(policy_len),
+        record_count=int(record_count),
+        checksum=int(checksum),
+    )
+
+
+@dataclass
 class TkspData:
     """Contenido ya decodificado de un fichero `.tkds` de autojuego."""
 

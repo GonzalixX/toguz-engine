@@ -1,0 +1,215 @@
+"""Comprueba el registro estructurado `<out>.train.json` de `train_az.py`.
+
+Construye un `.tkds` sintético a mano (mismo layout que
+`tests/test_dataset.py::_pack_record`/`_write_tksp`, con variación por fila
+para que el dataset diminuto no sea degenerado) y entrena unas pocas épocas
+en CPU, sin depender de ningún binario compilado ni de un dataset real.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import struct
+import zlib
+from pathlib import Path
+
+import numpy as np
+
+from dataset import FORMAT_VERSION, HEADER_LEN, INPUT_LEN, MAGIC, POLICY_LEN, RECORD_LEN
+from train_az import train
+
+_HEADER_STRUCT = struct.Struct("<4sIBIIQI")
+_RULESET_TAG = 3  # bestemshi -> total_stones = 50 (dataset.TOTAL_STONES)
+
+# Cicla por las tres tramos de PLY_BINS (apertura/medio juego/final) para que
+# tanto entrenamiento como validación tengan filas reales en los tres, y el
+# desglose por tramo del JSON no dependa de "sin datos" para pasar el test.
+_PLY_CYCLE = [5, 15, 35]
+
+
+def _pack_record(row: int) -> bytes:
+    input_values = np.array([row * 0.01 + i * 0.001 for i in range(INPUT_LEN)], dtype="<f4")
+    policy_values = np.zeros(POLICY_LEN, dtype="<f4")
+    policy_values[row % POLICY_LEN] = 1.0
+    result = 1 if row % 2 == 0 else -1
+    margin = (row % 21) - 10
+    ply = _PLY_CYCLE[row % len(_PLY_CYCLE)]
+    body = input_values.tobytes() + policy_values.tobytes()
+    body += struct.pack("<hhH", result, margin, ply)
+    assert len(body) == RECORD_LEN
+    return body
+
+
+def _write_tksp(path: Path, records: list[bytes]) -> None:
+    body = b"".join(records)
+    checksum = zlib.crc32(body) & 0xFFFFFFFF
+    header = _HEADER_STRUCT.pack(
+        MAGIC, FORMAT_VERSION, _RULESET_TAG, INPUT_LEN, POLICY_LEN, len(records), checksum
+    )
+    assert len(header) == HEADER_LEN
+    path.write_bytes(header + body)
+
+
+def test_train_writes_structured_stats_json(tmp_path: Path) -> None:
+    dataset_path = tmp_path / "toy.tkds"
+    n = 40
+    _write_tksp(dataset_path, [_pack_record(row) for row in range(n)])
+
+    out_prefix = tmp_path / "toy-net"
+    args = argparse.Namespace(
+        dataset=str(dataset_path),
+        out=str(out_prefix),
+        stats=None,
+        val_fraction=0.25,
+        epochs=3,
+        batch_size=1024,
+        lr=1e-2,
+        patience=5,  # mayor que epochs: las tres épocas corren siempre
+        hidden=[8, 8],
+        w_policy=1.0,
+        w_value=1.0,
+        w_margin=0.1,
+        w_result=0.0,
+        seed=0,
+        device="cpu",
+    )
+
+    train(args)
+
+    stats_path = out_prefix.with_suffix(".train.json")
+    checkpoint_path = out_prefix.with_suffix(".pt")
+    onnx_path = out_prefix.with_suffix(".onnx")
+    assert stats_path.exists()
+    assert checkpoint_path.exists()
+    assert onnx_path.exists()
+
+    stats = json.loads(stats_path.read_text(encoding="utf-8"))
+
+    # -- metadata ---------------------------------------------------------
+    metadata = stats["metadata"]
+    assert metadata["device"] == "cpu"
+    assert metadata["cuda_fallback"] is False
+    assert metadata["gpu_name"] is None
+    assert metadata["duration_seconds"] >= 0.0
+    assert metadata["args"]["lr"] == 1e-2
+    assert metadata["args"]["w_result"] == 0.0
+    assert metadata["args"]["hidden"] == [8, 8]
+
+    dataset_meta = metadata["dataset"]
+    assert dataset_meta["path"] == str(dataset_path)
+    assert dataset_meta["ruleset_tag"] == _RULESET_TAG
+    assert dataset_meta["ruleset_name"] == "bestemshi"
+    assert dataset_meta["record_count"] == n
+    assert dataset_meta["input_len"] == INPUT_LEN
+    assert dataset_meta["policy_len"] == POLICY_LEN
+    assert isinstance(dataset_meta["checksum"], int)
+
+    split_meta = metadata["split"]
+    assert split_meta["n_train"] + split_meta["n_val"] == n
+    assert split_meta["n_val"] == 10  # round(40 * 0.25)
+    assert split_meta["seed"] == 0
+
+    model_meta = metadata["model"]
+    assert model_meta["hidden"] == [8, 8]
+    assert model_meta["input_len"] == INPUT_LEN
+    assert model_meta["policy_len"] == POLICY_LEN
+    assert model_meta["num_parameters"] > 0
+
+    # git_commit es opcional (se omite si no se pudo obtener), pero si está
+    # presente debe ser una cadena no vacía.
+    if "git_commit" in metadata:
+        assert isinstance(metadata["git_commit"], str) and metadata["git_commit"]
+
+    # -- epochs -------------------------------------------------------------
+    epochs = stats["epochs"]
+    assert len(epochs) == 3  # patience > epochs: ninguna parada anticipada
+    assert [e["epoch"] for e in epochs] == [1, 2, 3]
+
+    expected_bin_labels = {
+        "apertura (ply < 10)",
+        "medio juego (10 <= ply < 30)",
+        "final (ply >= 30)",
+    }
+
+    for epoch_record in epochs:
+        assert epoch_record["duration_seconds"] >= 0.0
+
+        train_block = epoch_record["train"]
+        for key in ("loss", "policy_loss", "value_loss", "margin_loss"):
+            assert isinstance(train_block[key], float)
+
+        val_block = epoch_record["val"]
+        val_total = val_block["total"]
+        assert val_total["n"] == split_meta["n_val"]
+        for key in (
+            "loss",
+            "policy_loss",
+            "value_loss",
+            "margin_loss",
+            "policy_top1_acc",
+            "value_mae_stones",
+            "margin_mae_stones",
+        ):
+            assert isinstance(val_total[key], float)
+        assert 0.0 <= val_total["policy_top1_acc"] <= 1.0
+        assert val_total["value_mae_stones"] >= 0.0
+        assert val_total["margin_mae_stones"] >= 0.0
+
+        bins = val_block["bins"]
+        assert set(bins.keys()) == expected_bin_labels
+        for bin_summary in bins.values():
+            # Los tres tramos tienen filas reales por construcción de
+            # _PLY_CYCLE, así que ninguno debería quedar "sin datos" aquí.
+            assert bin_summary["n"] > 0
+            assert isinstance(bin_summary["loss"], float)
+            assert isinstance(bin_summary["policy_top1_acc"], float)
+            assert isinstance(bin_summary["value_mae_stones"], float)
+            assert isinstance(bin_summary["margin_mae_stones"], float)
+
+    # -- best_epoch -----------------------------------------------------
+    val_losses = [e["val"]["total"]["loss"] for e in epochs]
+    expected_best_epoch = 1 + val_losses.index(min(val_losses))
+    best_epoch = stats["best_epoch"]
+    assert best_epoch["epoch"] == expected_best_epoch
+    assert best_epoch["val_loss"] == min(val_losses)
+
+    # -- outputs ----------------------------------------------------------
+    outputs = stats["outputs"]
+    assert Path(outputs["checkpoint"]) == checkpoint_path
+    assert Path(outputs["onnx"]) == onnx_path
+    assert Path(outputs["stats"]) == stats_path
+
+
+def test_train_respects_custom_stats_path(tmp_path: Path) -> None:
+    dataset_path = tmp_path / "toy.tkds"
+    n = 40
+    _write_tksp(dataset_path, [_pack_record(row) for row in range(n)])
+
+    out_prefix = tmp_path / "toy-net"
+    custom_stats_path = tmp_path / "custom" / "stats.json"
+    args = argparse.Namespace(
+        dataset=str(dataset_path),
+        out=str(out_prefix),
+        stats=str(custom_stats_path),
+        val_fraction=0.25,
+        epochs=2,
+        batch_size=1024,
+        lr=1e-2,
+        patience=5,
+        hidden=[4],
+        w_policy=1.0,
+        w_value=1.0,
+        w_margin=0.1,
+        w_result=0.0,
+        seed=1,
+        device="cpu",
+    )
+
+    train(args)
+
+    assert custom_stats_path.exists()
+    assert not out_prefix.with_suffix(".train.json").exists()
+    stats = json.loads(custom_stats_path.read_text(encoding="utf-8"))
+    assert len(stats["epochs"]) == 2
+    assert stats["outputs"]["stats"] == str(custom_stats_path)

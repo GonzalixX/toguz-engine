@@ -106,7 +106,52 @@ barajado aleatorio de registros (ver el docstring de `train_val_split` en
 partida. Semilla fija (`--seed`), parada anticipada por `val_loss`
 (`--patience`), se guarda el mejor checkpoint, no el último.
 
-Escribe `<out>.pt` (state_dict + config) y `<out>.onnx` (ADR 0016 D3-D4).
+Escribe `<out>.pt` (state_dict + config), `<out>.onnx` (ADR 0016 D3-D4) y
+`<out>.train.json` (ruta configurable con `--stats`).
+
+### Registro estructurado (`<out>.train.json`)
+
+Además de lo que imprime por consola, cada ronda escribe un JSON pensado
+para analizarse después (comparar rondas, ver qué cabeza no está
+aprendiendo, decidir el siguiente barrido de hiperparámetros) sin tener que
+releer el log de consola. Tres bloques:
+
+- **`metadata`**: todo lo necesario para reproducir la ronda y saber qué se
+  comparó con qué -- marca de tiempo y duración total, todos los
+  hiperparámetros resueltos (`args`, incluidos los valores por defecto no
+  escritos explícitamente), dispositivo real (`cuda`/`cpu`, con
+  `cuda_fallback` y `gpu_name` para distinguir "pedí auto y entrené en GPU"
+  de "pedí auto y cayó a CPU"), la procedencia exacta del dataset (ruta y la
+  cabecera leída del propio fichero `.tkds`: reglamento, `record_count`,
+  `input_len`, `policy_len`, y el **checksum**, que es lo único que permite
+  afirmar sin dudas que dos rondas se entrenaron sobre los mismos datos),
+  tamaños del split y semilla, arquitectura (anchos ocultos y número de
+  parámetros) y el commit de git si se pudo obtener.
+- **`epochs`**: una entrada por época *realmente ejecutada* (si hay parada
+  anticipada por `--patience`, solo las que corrieron), con duración,
+  pérdida total de entrenamiento y de validación, y **la pérdida
+  desagregada por cabeza (política, valor, margen), sin multiplicar por su
+  peso**, en entrenamiento y en validación -- esto es lo más importante que
+  faltaba antes: la pérdida total la domina el margen (su MSE en piedras al
+  cuadrado es mucho mayor que la entropía cruzada de política o el MSE de
+  valor en `[-1, 1]`) y sin desagregar no se puede ver qué cabeza está
+  aprendiendo de verdad y cuál no. La pérdida de validación además se
+  desglosa por tramo de `ply` (`val.bins`, mismos tramos que ya se
+  imprimían), también por cabeza.
+- **Métricas interpretables de validación** (dentro de `epochs[i].val.total`
+  y `epochs[i].val.bins[tramo]`, junto a la pérdida): un MSE crudo no dice
+  nada a simple vista, así que cada época también trae `policy_top1_acc`
+  (con qué frecuencia el `argmax` de la política predicha coincide con el
+  `argmax` del objetivo), `value_mae_stones` y `margin_mae_stones` (error
+  absoluto medio, ya deshecha la normalización por `total_stones` --
+  piedras, no `[-1, 1]`).
+
+`best_epoch` marca cuál fue la época con menor `val_loss` (la que se guardó
+como *checkpoint*), y `outputs` las tres rutas de salida (`checkpoint`,
+`onnx`, `stats`). Un tramo de `ply` sin ninguna fila en el split de
+validación tiene `"n": 0` y el resto de campos a `null` (no `NaN`: el JSON
+escrito es JSON estándar, sin la extensión no estándar que acepta el módulo
+`json` de Python).
 
 ## 3. Exportar un checkpoint ya entrenado
 
@@ -139,3 +184,8 @@ la detección de checksum/magia/versión incorrectos falla ruidosamente.
 `test_model.py` comprueba las formas de las tres salidas. `test_export.py`
 exporta un checkpoint diminuto a ONNX y comprueba con la librería `onnx` que
 el grafo resultante tiene los nombres, formas y ejes dinámicos exigidos.
+`test_train_stats.py` entrena unas pocas épocas en CPU sobre un dataset
+sintético diminuto (mismo patrón de `.tkds` escrito a mano que
+`test_dataset.py`) y comprueba que `<out>.train.json` se escribe con una
+entrada por época ejecutada, los tres bloques completos, y que `best_epoch`
+coincide con la época de menor `val_loss`.
