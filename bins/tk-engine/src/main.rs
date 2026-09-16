@@ -22,6 +22,7 @@ struct TkEngine {
     hash_mb: usize,
     eval_file: String,
     tb_path: String,
+    nnue_path: String,
 }
 
 impl TkEngine {
@@ -38,6 +39,7 @@ impl TkEngine {
             hash_mb,
             eval_file: String::new(),
             tb_path: String::new(),
+            nnue_path: String::new(),
         }
     }
 }
@@ -73,6 +75,12 @@ impl Engine for TkEngine {
                 },
             },
             OptionDesc {
+                name: "NnueFile".to_string(),
+                kind: OptionKind::Str {
+                    default: String::new(),
+                },
+            },
+            OptionDesc {
                 name: "Threads".to_string(),
                 kind: OptionKind::Spin {
                     default: 1,
@@ -101,6 +109,11 @@ impl Engine for TkEngine {
                 if !self.tb_path.is_empty() {
                     self.searcher.load_tablebase(self.tb_path.clone());
                 }
+                if !self.nnue_path.is_empty() {
+                    self.searcher
+                        .load_nnue(self.nnue_path.clone())
+                        .map_err(|e| e.to_string())?;
+                }
                 Ok(())
             }
             "EvalFile" => {
@@ -116,6 +129,11 @@ impl Engine for TkEngine {
                 }
                 self.searcher.load_tablebase(value);
                 self.tb_path = value.to_string();
+                Ok(())
+            }
+            "NnueFile" => {
+                self.searcher.load_nnue(value).map_err(|e| e.to_string())?;
+                self.nnue_path = value.to_string();
                 Ok(())
             }
             "Threads" => {

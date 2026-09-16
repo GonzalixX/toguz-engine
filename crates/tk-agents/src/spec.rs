@@ -160,10 +160,10 @@ impl std::error::Error for BuildError {}
 /// Builds an agent from `spec`, combining its `seed` parameter (default `0`)
 /// with the arena-provided `seed` via [`mix`].
 ///
-/// `greedy-eval` and `ab` (alias `ab-classic`) additionally accept every
-/// evaluation weight of [`tk_eval::KEYS`] (plus the aliases `row` and
-/// `tuzdik`, see [`Weights::set`]), overriding the matching field of
-/// [`Weights::default`]. `ab` also accepts `eval=<path>` to load
+/// `greedy-eval` and `ab` (aliases `ab-classic`, `ab-nnue`) additionally
+/// accept every evaluation weight of [`tk_eval::KEYS`] (plus the aliases
+/// `row` and `tuzdik`, see [`Weights::set`]), overriding the matching field
+/// of [`Weights::default`]. `ab` also accepts `eval=<path>` to load
 /// [`Weights::load`] as the base (loose weight parameters override it
 /// regardless of their position in the text), `depth` (a search-depth
 /// ceiling combined with the caller's [`tk_core::Budget`], see
@@ -176,6 +176,17 @@ impl std::error::Error for BuildError {}
 /// [`crate::ab::AbAgent::with_tablebase`]; unlike the lazy probe itself,
 /// this fails fast at build time if `<path>` is not an existing directory.
 ///
+/// `nnue=<path>` (Fase 4 Paso 5, ADR 0015 addendum "Paso 5") loads an NNUE
+/// network via [`crate::ab::AbAgent::with_nnue`], replacing
+/// [`tk_eval::evaluate`] at every leaf; it fails fast at build time if
+/// `<path>` does not load as a valid network (not just a missing file: the
+/// shape/metadata are validated too). `ab`, `ab-classic` and `ab-nnue` are
+/// pure aliases with identical behaviour — `nnue=` is optional on all three
+/// — but [`tk_core::Agent::name`] reports `"ab-nnue"` whenever a network was
+/// actually loaded and `"ab"` otherwise, regardless of which alias built the
+/// agent. `"ab-nnue"` is deliberately absent from [`AGENT_NAMES`]: built with
+/// no parameters, it behaves like `"ab"` and reports that name instead.
+///
 /// # Errors
 ///
 /// See [`BuildError`].
@@ -184,7 +195,7 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
     let mut weights = Weights::default();
 
     let is_greedy_eval = spec.name == "greedy-eval";
-    let is_ab = spec.name == "ab" || spec.name == "ab-classic";
+    let is_ab = spec.name == "ab" || spec.name == "ab-classic" || spec.name == "ab-nnue";
     let accepts_weights = is_greedy_eval || is_ab;
 
     // `eval=` loads a weights file into the default weights; it is applied
@@ -203,6 +214,7 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
     let mut opts = Options::default();
     let mut depth_cap: Option<u8> = None;
     let mut tb_path: Option<String> = None;
+    let mut nnue_path: Option<String> = None;
 
     for (key, value) in &spec.params {
         match key.as_str() {
@@ -264,6 +276,9 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
                 }
                 tb_path = Some(value.clone());
             }
+            "nnue" if is_ab => {
+                nnue_path = Some(value.clone());
+            }
             key if accepts_weights
                 && (weights.get(key).is_some() || key == "row" || key == "tuzdik") =>
             {
@@ -286,10 +301,16 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
         "random" => Ok(Box::new(RandomAgent::new(effective_seed))),
         "greedy-capture" => Ok(Box::new(GreedyCapture::new(effective_seed))),
         "greedy-eval" => Ok(Box::new(GreedyEval::new(effective_seed, weights))),
-        "ab" | "ab-classic" => {
+        "ab" | "ab-classic" | "ab-nnue" => {
             let mut agent = AbAgent::new(weights, opts, depth_cap);
             if let Some(path) = tb_path {
                 agent = agent.with_tablebase(path);
+            }
+            if let Some(path) = nnue_path {
+                agent = agent.with_nnue(&path).map_err(|_| BuildError::BadValue {
+                    param: "nnue".to_string(),
+                    value: path.clone(),
+                })?;
             }
             Ok(Box::new(agent))
         }
@@ -446,6 +467,56 @@ mod tests {
                 value: "/no/existe/directorio".to_string(),
             }
         );
+    }
+
+    /// Path to the real Bestemshi network fixture already used by
+    /// `tk-nnue`'s own tests (Fase 4 Paso 4).
+    fn reference_nnue_path() -> String {
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tk-nnue/tests/fixtures/reference.safetensors"
+        )
+        .to_string()
+    }
+
+    #[test]
+    fn ab_accepts_an_existing_nnue_network() {
+        let spec = AgentSpec::parse(&format!("ab:nnue={}", reference_nnue_path())).unwrap();
+        let agent = build(&spec, 0).unwrap();
+        assert_eq!(agent.name(), "ab-nnue");
+    }
+
+    #[test]
+    fn ab_nnue_with_param_also_builds_and_reports_ab_nnue() {
+        let spec = AgentSpec::parse(&format!("ab-nnue:nnue={}", reference_nnue_path())).unwrap();
+        let agent = build(&spec, 0).unwrap();
+        assert_eq!(agent.name(), "ab-nnue");
+    }
+
+    #[test]
+    fn ab_nnue_without_param_falls_back_to_the_classic_evaluator() {
+        let spec = AgentSpec::parse("ab-nnue").unwrap();
+        let agent = build(&spec, 0).unwrap();
+        assert_eq!(agent.name(), "ab");
+    }
+
+    #[test]
+    fn ab_rejects_a_network_that_fails_to_load() {
+        let spec = AgentSpec::parse("ab:nnue=/no/existe.safetensors").unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::BadValue {
+                param: "nnue".to_string(),
+                value: "/no/existe.safetensors".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn ab_classic_also_accepts_nnue_and_reports_ab_nnue() {
+        let spec = AgentSpec::parse(&format!("ab-classic:nnue={}", reference_nnue_path())).unwrap();
+        let agent = build(&spec, 0).unwrap();
+        assert_eq!(agent.name(), "ab-nnue");
     }
 
     #[test]
