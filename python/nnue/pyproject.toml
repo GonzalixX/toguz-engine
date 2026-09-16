@@ -15,6 +15,21 @@ dev = ["pytest"]
 [tool.uv]
 package = false
 
+# CUDA 12.6, no CPU-only (brief §1.1/§6: entrenamiento en GPU). El indice por
+# defecto de PyPI solo publica la build CPU de torch para Windows; "explicit"
+# evita que numpy/safetensors tambien intenten resolver desde aqui. Version
+# elegida por ser la mas alta que covers el CUDA 13.1 del driver instalado
+# (los drivers NVIDIA son compatibles hacia atras con builds de CUDA mas
+# antiguas) -- si `uv sync` falla por incompatibilidad de driver en otra
+# maquina, comprueba `nvidia-smi` y ajusta a un indice cuXXX mas bajo.
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu126" }
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
