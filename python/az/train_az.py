@@ -15,17 +15,21 @@ from __future__ import annotations
 
 import argparse
 import copy
+import json
+import subprocess
 import time
 from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 import torch
 from torch import nn
 from torch.utils.data import DataLoader
 
-from dataset import TkspData, TkspDataset, read_tksp, train_val_split
+from dataset import TkspData, TkspDataset, read_tksp, read_tksp_header, train_val_split
 from export import export_state_dict
-from model import HIDDEN, INPUT_LEN, PolicyValueMarginNet
+from model import HIDDEN, INPUT_LEN, POLICY_LEN, PolicyValueMarginNet
 
 # Tramos de `ply` para la vigilancia de la pérdida por fase de partida
 # (`docs/plans/fase-5.md` §Riesgos, pendiente que la Fase 4 aplazó y esta
@@ -139,13 +143,16 @@ def per_row_losses(
     target_margin: torch.Tensor,
     total_stones: float,
     w_result: float,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Pérdida sin reducir (una por fila del lote) de las tres cabezas.
 
-    Devuelve `(policy_loss, value_loss, margin_loss)`, cada una `(B,)` --
-    sin reducir para que el llamador pueda promediar por lote entero (el
-    bucle de entrenamiento) o por tramo de `ply` (`evaluate`, la vigilancia
-    de pérdida por fase de partida).
+    Devuelve `(policy_loss, value_loss, margin_loss, value_target)`, las tres
+    pérdidas `(B,)` -- sin reducir para que el llamador pueda promediar por
+    lote entero (el bucle de entrenamiento) o por tramo de `ply` (`evaluate`,
+    la vigilancia de pérdida por fase de partida) -- y `value_target` `(B,)`,
+    el objetivo de la cabeza de valor ya mezclado, para que el llamador
+    pueda derivar de él el error absoluto medio en piedras sin recalcular la
+    mezcla de `w_result` por su cuenta.
 
     Política: entropía cruzada estable contra el objetivo blando `policy`
     del registro, vía log-softmax + suma de `target * log_prob` en vez de
@@ -176,7 +183,7 @@ def per_row_losses(
 
     margin_loss = (margin.squeeze(-1) - target_margin) ** 2
 
-    return policy_loss, value_loss, margin_loss
+    return policy_loss, value_loss, margin_loss, value_target
 
 
 def weighted_total(
@@ -191,6 +198,124 @@ def weighted_total(
     return w_policy * policy_loss + w_value * value_loss + w_margin * margin_loss
 
 
+def row_stats(
+    policy_logits: torch.Tensor,
+    value: torch.Tensor,
+    margin: torch.Tensor,
+    target_policy: torch.Tensor,
+    target_result: torch.Tensor,
+    target_margin: torch.Tensor,
+    total_stones: float,
+    w_result: float,
+    w_policy: float,
+    w_value: float,
+    w_margin: float,
+) -> dict[str, torch.Tensor]:
+    """Estadísticas sin reducir `(B,)` de un lote, listas para acumular.
+
+    Junta en un solo diccionario la pérdida ponderada total, las tres
+    pérdidas por cabeza sin ponderar (`per_row_losses`) y las tres métricas
+    interpretables de validación (acierto *top-1* de política, error
+    absoluto de valor y de margen ya deshecha la normalización a piedras) --
+    para que `evaluate` y el bucle de entrenamiento acumulen exactamente lo
+    mismo sin duplicar la aritmética de la mezcla de `value_target`.
+
+    El error absoluto de valor se expresa en piedras multiplicando por
+    `total_stones` la diferencia en la escala `[-1, 1]` de la cabeza de
+    valor -- lo mismo que dice el brief de esta tarea, "deshaciendo la
+    normalización", independientemente de si `value_target` es el margen
+    normalizado puro (`w_result=0`, el valor por defecto) o una mezcla con
+    el resultado.
+    """
+    policy_loss, value_loss, margin_loss, value_target = per_row_losses(
+        policy_logits, value, margin, target_policy, target_result, target_margin,
+        total_stones, w_result,
+    )
+    row_loss = weighted_total(policy_loss, value_loss, margin_loss, w_policy, w_value, w_margin)
+
+    policy_correct = (policy_logits.argmax(dim=-1) == target_policy.argmax(dim=-1)).float()
+    value_abs_err_stones = (value.squeeze(-1) - value_target).abs() * total_stones
+    margin_abs_err_stones = (margin.squeeze(-1) - target_margin).abs()
+
+    return {
+        "row_loss": row_loss,
+        "policy_loss": policy_loss,
+        "value_loss": value_loss,
+        "margin_loss": margin_loss,
+        "policy_correct": policy_correct,
+        "value_abs_err_stones": value_abs_err_stones,
+        "margin_abs_err_stones": margin_abs_err_stones,
+    }
+
+
+@dataclass
+class LossAccumulator:
+    """Acumula sumas de pérdida/métrica de `row_stats` a lo largo de lotes.
+
+    Sirve tanto para el agregado de todo un split (`mask=None`) como para un
+    tramo de `ply` (`mask` booleano) -- es lo que sostiene tanto la serie por
+    época como el desglose por tramo de `PLY_BINS` en `evaluate`, sin
+    duplicar la aritmética de acumulación en cada sitio.
+    """
+
+    n: int = 0
+    weighted_sum: float = 0.0
+    policy_loss_sum: float = 0.0
+    value_loss_sum: float = 0.0
+    margin_loss_sum: float = 0.0
+    policy_correct_sum: float = 0.0
+    value_abs_err_sum: float = 0.0
+    margin_abs_err_sum: float = 0.0
+
+    def add(self, stats: dict[str, torch.Tensor], mask: torch.Tensor | None = None) -> None:
+        """Añade un lote (o la parte de él que cumple `mask`) al acumulado.
+
+        `detach()` antes de sumar: en el bucle de entrenamiento `stats`
+        todavía arrastra el grafo de autograd (el `.backward()` de ese lote
+        ya ha corrido para cuando se llama aquí, pero el tensor en sí sigue
+        con `requires_grad=True`) -- sin `detach()`, `float(tensor.sum())`
+        sigue funcionando pero emite un `UserWarning` en cada lote.
+        """
+        if mask is not None:
+            if not bool(mask.any()):
+                return
+            stats = {key: value[mask] for key, value in stats.items()}
+        stats = {key: value.detach() for key, value in stats.items()}
+
+        n = int(stats["row_loss"].shape[0])
+        if n == 0:
+            return
+
+        self.n += n
+        self.weighted_sum += float(stats["row_loss"].sum())
+        self.policy_loss_sum += float(stats["policy_loss"].sum())
+        self.value_loss_sum += float(stats["value_loss"].sum())
+        self.margin_loss_sum += float(stats["margin_loss"].sum())
+        self.policy_correct_sum += float(stats["policy_correct"].sum())
+        self.value_abs_err_sum += float(stats["value_abs_err_stones"].sum())
+        self.margin_abs_err_sum += float(stats["margin_abs_err_stones"].sum())
+
+    def summary(self, with_metrics: bool) -> dict[str, float | int | None]:
+        """Promedios listos para serializar. `None` (no `NaN`) si `n == 0`,
+        para que el JSON resultante sea JSON estándar y no dependa de la
+        extensión no estándar de `NaN` que acepta el módulo `json` de
+        Python.
+        """
+        n = self.n
+        out: dict[str, float | int | None] = {
+            "n": n,
+            "loss": (self.weighted_sum / n) if n > 0 else None,
+            "policy_loss": (self.policy_loss_sum / n) if n > 0 else None,
+            "value_loss": (self.value_loss_sum / n) if n > 0 else None,
+            "margin_loss": (self.margin_loss_sum / n) if n > 0 else None,
+        }
+        if with_metrics:
+            out["policy_top1_acc"] = (self.policy_correct_sum / n) if n > 0 else None
+            out["value_mae_stones"] = (self.value_abs_err_sum / n) if n > 0 else None
+            out["margin_mae_stones"] = (self.margin_abs_err_sum / n) if n > 0 else None
+        return out
+
+
 @torch.no_grad()
 def evaluate(
     model: nn.Module,
@@ -201,23 +326,23 @@ def evaluate(
     w_value: float,
     w_margin: float,
     w_result: float,
-) -> tuple[float, dict[str, tuple[int, float]]]:
-    """Devuelve `(val_loss_medio, perdida_por_tramo_de_ply)`.
+) -> dict[str, dict]:
+    """Devuelve `{"total": resumen, "bins": {etiqueta: resumen}}`.
 
-    `perdida_por_tramo_de_ply` mapea la etiqueta de cada tramo de `PLY_BINS`
-    a `(n_filas, perdida_total_media)` -- `n_filas == 0` para un tramo sin
-    ninguna fila en el split de validación (dataset pequeño o partidas
-    cortas). Es la vigilancia explícita que `docs/plans/fase-5.md` §Riesgos
-    exige desde la primera ronda: una red que aprende bien en el medio juego
-    pero mal en el final (o al revés, sobreajuste a finales, el riesgo
-    citado de la literatura de Oware) se ve aquí, no solo en el agregado.
+    Cada `resumen` (`LossAccumulator.summary(with_metrics=True)`) trae la
+    pérdida ponderada, las tres pérdidas por cabeza sin ponderar y las tres
+    métricas interpretables (acierto *top-1* de política, MAE de valor y de
+    margen en piedras). `"bins"` desglosa lo mismo por tramo de `PLY_BINS` --
+    la vigilancia explícita que `docs/plans/fase-5.md` §Riesgos exige desde
+    la primera ronda: una red que aprende bien en el medio juego pero mal en
+    el final (o al revés) se ve aquí, no solo en el agregado. Un tramo sin
+    ninguna fila en el split de validación tiene `"n": 0` y el resto de
+    campos a `None`.
     """
     model.eval()
 
-    total_loss = 0.0
-    total_n = 0
-    bin_loss_sum = {label: 0.0 for label, _, _ in PLY_BINS}
-    bin_n = {label: 0 for label, _, _ in PLY_BINS}
+    total_acc = LossAccumulator()
+    bin_acc = {label: LossAccumulator() for label, _, _ in PLY_BINS}
 
     for inputs, target_policy, target_result, target_margin, ply in loader:
         inputs = inputs.to(device)
@@ -227,37 +352,54 @@ def evaluate(
         ply = ply.to(device)
 
         policy_logits, value, margin = model(inputs)
-        policy_loss, value_loss, margin_loss = per_row_losses(
+        stats = row_stats(
             policy_logits, value, margin, target_policy, target_result, target_margin,
-            total_stones, w_result,
+            total_stones, w_result, w_policy, w_value, w_margin,
         )
-        row_loss = weighted_total(policy_loss, value_loss, margin_loss, w_policy, w_value, w_margin)
-
-        batch_n = inputs.shape[0]
-        total_loss += float(row_loss.sum())
-        total_n += batch_n
-
+        total_acc.add(stats)
         for label, low, high in PLY_BINS:
             mask = (ply >= low) & (ply < high)
-            n_in_bin = int(mask.sum())
-            if n_in_bin > 0:
-                bin_loss_sum[label] += float(row_loss[mask].sum())
-                bin_n[label] += n_in_bin
+            bin_acc[label].add(stats, mask)
 
-    val_loss = total_loss / max(total_n, 1)
-    per_bin = {
-        label: (bin_n[label], bin_loss_sum[label] / bin_n[label] if bin_n[label] > 0 else float("nan"))
-        for label, _, _ in PLY_BINS
+    return {
+        "total": total_acc.summary(with_metrics=True),
+        "bins": {label: acc.summary(with_metrics=True) for label, acc in bin_acc.items()},
     }
-    return val_loss, per_bin
+
+
+def _git_commit() -> str | None:
+    """Hash del commit de git actual, o `None` si no se puede obtener.
+
+    "No se puede obtener" cubre estar fuera de un repositorio, no tener
+    `git` instalado, o cualquier otro fallo del subproceso -- el brief de
+    esta tarea pide explícitamente que esto se omita sin romper el
+    entrenamiento, así que cualquier excepción aquí se traga a propósito.
+    """
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=Path(__file__).resolve().parent,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        )
+        return result.stdout.strip()
+    except Exception:
+        return None
 
 
 def train(args: argparse.Namespace) -> None:
+    run_start = time.time()
+    start_time_iso = datetime.now().astimezone().isoformat()
+
     torch.manual_seed(args.seed)
 
     device, cpu_fallback = resolve_device(args.device)
     print(f"dispositivo: {device}" + (" (fallback desde CUDA no disponible)" if cpu_fallback else ""))
+    gpu_name = torch.cuda.get_device_name(device) if device.type == "cuda" else None
 
+    header = read_tksp_header(args.dataset)
     data: TkspData = read_tksp(args.dataset)
     print(
         f"dataset: {args.dataset} -- {len(data)} registros, "
@@ -296,13 +438,14 @@ def train(args: argparse.Namespace) -> None:
 
     best_val_loss = float("inf")
     best_state_dict = None
+    best_epoch_number: int | None = None
     epochs_without_improvement = 0
+    epoch_records: list[dict] = []
 
     for epoch in range(1, args.epochs + 1):
         model.train()
         t0 = time.time()
-        total_loss = 0.0
-        total_n = 0
+        train_acc = LossAccumulator()
 
         for inputs, target_policy, target_result, target_margin, _ply in train_loader():
             inputs = inputs.to(device)
@@ -312,38 +455,62 @@ def train(args: argparse.Namespace) -> None:
 
             optimizer.zero_grad()
             policy_logits, value, margin = model(inputs)
-            policy_loss, value_loss, margin_loss = per_row_losses(
+            stats = row_stats(
                 policy_logits, value, margin, target_policy, target_result, target_margin,
-                total_stones, args.w_result,
+                total_stones, args.w_result, args.w_policy, args.w_value, args.w_margin,
             )
-            loss = weighted_total(
-                policy_loss, value_loss, margin_loss, args.w_policy, args.w_value, args.w_margin
-            ).mean()
+            loss = stats["row_loss"].mean()
             loss.backward()
             optimizer.step()
 
-            batch_n = inputs.shape[0]
-            total_loss += loss.item() * batch_n
-            total_n += batch_n
+            train_acc.add(stats)
 
-        train_loss = total_loss / max(total_n, 1)
-        val_loss, per_bin = evaluate(
+        train_summary = train_acc.summary(with_metrics=False)
+        train_loss = train_summary["loss"]
+        val_stats = evaluate(
             model, val_loader(), device, total_stones,
             args.w_policy, args.w_value, args.w_margin, args.w_result,
         )
+        val_loss = val_stats["total"]["loss"]
         dt = time.time() - t0
 
         print(
             f"época {epoch:3d}/{args.epochs}  train_loss={train_loss:.4f}  "
             f"val_loss={val_loss:.4f}  ({dt:.1f}s)"
         )
-        for label, (n, bin_loss) in per_bin.items():
-            bin_str = f"{bin_loss:.4f}" if n > 0 else "sin datos"
+        val_total = val_stats["total"]
+        print(
+            f"    cabezas (val): policy={val_total['policy_loss']:.4f}  "
+            f"value={val_total['value_loss']:.4f}  margin={val_total['margin_loss']:.4f}"
+        )
+        print(
+            f"    métricas (val): policy_top1={val_total['policy_top1_acc']:.3f}  "
+            f"value_mae={val_total['value_mae_stones']:.2f} piedras  "
+            f"margin_mae={val_total['margin_mae_stones']:.2f} piedras"
+        )
+        for label, bin_summary in val_stats["bins"].items():
+            n = bin_summary["n"]
+            bin_str = f"{bin_summary['loss']:.4f}" if n > 0 else "sin datos"
             print(f"    {label}: n={n}  val_loss={bin_str}")
+
+        epoch_records.append(
+            {
+                "epoch": epoch,
+                "duration_seconds": dt,
+                "train": {
+                    "loss": train_summary["loss"],
+                    "policy_loss": train_summary["policy_loss"],
+                    "value_loss": train_summary["value_loss"],
+                    "margin_loss": train_summary["margin_loss"],
+                },
+                "val": val_stats,
+            }
+        )
 
         if val_loss < best_val_loss:
             best_val_loss = val_loss
             best_state_dict = copy.deepcopy(model.state_dict())
+            best_epoch_number = epoch
             epochs_without_improvement = 0
         else:
             epochs_without_improvement += 1
@@ -355,6 +522,7 @@ def train(args: argparse.Namespace) -> None:
                 break
 
     assert best_state_dict is not None, "al menos una época debe haberse completado"
+    assert best_epoch_number is not None, "al menos una época debe haberse completado"
 
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -373,11 +541,69 @@ def train(args: argparse.Namespace) -> None:
     export_state_dict(best_state_dict, hidden, onnx_path)
     print(f"escrito {onnx_path}")
 
+    stats_path = Path(args.stats) if args.stats else out_path.with_suffix(".train.json")
+    stats_path.parent.mkdir(parents=True, exist_ok=True)
+
+    git_commit = _git_commit()
+    metadata: dict = {
+        "start_time": start_time_iso,
+        "duration_seconds": time.time() - run_start,
+        "args": vars(args),
+        "device": device.type,
+        "cuda_fallback": cpu_fallback,
+        "gpu_name": gpu_name,
+        "dataset": {
+            "path": str(args.dataset),
+            "ruleset_tag": header.ruleset_tag,
+            "ruleset_name": header.ruleset_name,
+            "record_count": header.record_count,
+            "input_len": header.input_len,
+            "policy_len": header.policy_len,
+            "checksum": header.checksum,
+        },
+        "split": {
+            "n_train": len(split.train),
+            "n_val": len(split.val),
+            "val_fraction": args.val_fraction,
+            "seed": args.seed,
+        },
+        "model": {
+            "hidden": list(hidden),
+            "input_len": INPUT_LEN,
+            "policy_len": POLICY_LEN,
+            "num_parameters": sum(p.numel() for p in model.parameters()),
+        },
+    }
+    if git_commit is not None:
+        metadata["git_commit"] = git_commit
+
+    stats = {
+        "metadata": metadata,
+        "epochs": epoch_records,
+        "best_epoch": {"epoch": best_epoch_number, "val_loss": best_val_loss},
+        "outputs": {
+            "checkpoint": str(checkpoint_path),
+            "onnx": str(onnx_path),
+            "stats": str(stats_path),
+        },
+    }
+    stats_path.write_text(json.dumps(stats, indent=2), encoding="utf-8")
+    print(f"escrito {stats_path}")
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", required=True, help="Ruta al fichero .tkds de autojuego")
     parser.add_argument("--out", required=True, help="Prefijo de salida (sin extensión)")
+    parser.add_argument(
+        "--stats",
+        default=None,
+        help=(
+            "Ruta del JSON de estadísticas estructuradas de la ronda (metadatos, "
+            "serie por época, métricas interpretables de validación). Por defecto "
+            "<out>.train.json."
+        ),
+    )
     parser.add_argument("--val-fraction", type=float, default=0.1)
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--batch-size", type=int, default=1024)
