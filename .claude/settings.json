@@ -1,0 +1,21 @@
+{
+  "attribution": {
+    "commit": ""
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "if": "Bash(git commit*)",
+            "command": "input=$(cat); if grep -qi \"co-authored-by\" <<< \"$input\" && grep -qi \"claude\" <<< \"$input\"; then printf '%s' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"El commit incluye atribucion a Claude, prohibida por CLAUDE.md. Reescribe el mensaje de commit sin esa linea.\"}}'; fi",
+            "statusMessage": "Comprobando que el commit no atribuye a Claude..."
+          }
+        ]
+      }
+    ]
+  }
+}
