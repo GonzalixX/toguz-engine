@@ -81,9 +81,11 @@ Punto de abstracción en `tk-search` (ADR 0015) para elegir evaluador; agente `a
 
 Implementado como `Searcher::{load_nnue, nnue_loaded}` (`Option<tk_nnue::quant::QuantizedNetwork>`, mismo patrón que `tablebase: Option<Probe>`, ADR 0015 addendum "Paso 5" — no el enum `Evaluator` nombrado que el texto original de D2 proponía). `ab`/`ab-classic`/`ab-nnue` son tres alias puros en `tk-agents`; `nnue=<ruta>` es un parámetro opcional en los tres, y `Agent::name()` informa `"ab-nnue"` solo cuando hay red cargada de verdad. Opción TKP `NnueFile` en `bins/tk-engine`, mismo patrón que `TbPath`. Probado end to end con `tk-arena-cli match --agent "ab-nnue:nnue=<ruta>" --agent ab-classic` sobre la red real de Kazakh.
 
-### Paso 6 — Medir recálculo completo vs. incremental (`perf(nnue):`)
+### Paso 6 — Medir recálculo completo vs. incremental (`perf(nnue):`) — hecho
 
 `[DECISIÓN A MEDIR]` del brief, con `criterion`, metodología fijada en el ADR 0015. Documentar en `benches/RESULTS.md` y quedarse con la variante que dé más nodos por segundo.
+
+Sin incremental (techo analítico 3,1×, muy por debajo de lo que haría falta). El benchmark reveló un problema de rendimiento real de la implementación del Paso 4 (acumulador `i64` sin vectorizar + `Vec` por llamada), corregido aparte (`benches/nnue.rs`, `benches/search_nnue.rs`, `docs/adr/0015-nnue.md` addendum "Paso 6"): 3,0× de mejora, razón contra el motor clásico de 433× a 145×. El Paso 7 usa profundidad/nodos fijos como control principal, no tiempo fijo, por esta misma razón.
 
 ### Paso 7 — SPRT y cierre (`experiment-runner`, `docs:`)
 

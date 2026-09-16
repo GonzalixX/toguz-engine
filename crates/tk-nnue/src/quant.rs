@@ -188,29 +188,55 @@ impl Layer {
         })
     }
 
-    /// Computes every output neuron's raw `sum(x_q * w_q) + b_q`
-    /// accumulator (scale `QSCALE^2`), before any rescaling.
-    fn accumulate(&self, input: &[i16]) -> Vec<i64> {
-        debug_assert_eq!(input.len(), self.in_features);
-        let mut out = Vec::with_capacity(self.out_features);
-        for j in 0..self.out_features {
-            let row = &self.weights[j * self.in_features..(j + 1) * self.in_features];
-            let mut acc = i64::from(self.biases[j]);
-            for (&xi, &wi) in input.iter().zip(row.iter()) {
-                acc += i64::from(xi) * i64::from(wi);
-            }
-            out.push(acc);
+    /// Output neuron `j`'s raw `sum(x_q * w_q) + b_q` accumulator (scale
+    /// `QSCALE^2`), before any rescaling.
+    ///
+    /// The accumulator is `i32`, not `i64`, and the arithmetic is plain
+    /// `+`/`*`: an `i16 * i16 -> i32` multiply-accumulate is the shape LLVM
+    /// can autovectorise (8 lanes per instruction with AVX2), a 64-bit one
+    /// is not, and this loop is the whole cost of an evaluation.
+    ///
+    /// Overflow is impossible in practice and not guarded by hand. Inputs
+    /// and activations live in `[0, QSCALE]` and the widest layer is `fc1`
+    /// (`237` inputs), so the bound is `237 * QSCALE * max|w_q|`; with the
+    /// real trained weights of `experiments/nets/kazakh/nnue-v1` that is
+    /// `≈ 7.8e7`, 27 times below `i32::MAX`. A network whose weights broke
+    /// that bound would be caught by the overflow checks that `dev`/`test`
+    /// builds enable (this workspace does not turn them off), which panic
+    /// rather than wrap: `cargo test` is the safety net, so the hot path
+    /// stays free of `checked_`/`saturating_` calls.
+    fn dot(&self, input: &[i16], j: usize) -> i32 {
+        let row = &self.weights[j * self.in_features..(j + 1) * self.in_features];
+        let mut acc = self.biases[j];
+        for (&xi, &wi) in input.iter().zip(row.iter()) {
+            acc += i32::from(xi) * i32::from(wi);
         }
-        out
+        acc
+    }
+
+    /// Writes every output neuron's raw accumulator (see [`Layer::dot`])
+    /// into `out`, which the caller owns: no allocation per call.
+    fn accumulate(&self, input: &[i16], out: &mut [i32]) {
+        debug_assert_eq!(input.len(), self.in_features);
+        debug_assert_eq!(out.len(), self.out_features);
+        for (j, slot) in out.iter_mut().enumerate() {
+            *slot = self.dot(input, j);
+        }
     }
 
     /// [`Layer::accumulate`] followed by the clipped-ReLU rescale back down
-    /// to `[0, QSCALE]`, ready to feed the next layer.
-    fn forward_clipped_relu(&self, input: &[i16]) -> Vec<i16> {
-        self.accumulate(input)
-            .into_iter()
-            .map(|acc| round_div(acc, i64::from(QSCALE)).clamp(0, i64::from(QSCALE)) as i16)
-            .collect()
+    /// to `[0, QSCALE]`, written into the caller's `out` and ready to feed
+    /// the next layer.
+    ///
+    /// The rescaling division stays in `i64` (one division per output
+    /// neuron, nothing like the inner loop's cost).
+    fn forward_clipped_relu(&self, input: &[i16], out: &mut [i16]) {
+        debug_assert_eq!(input.len(), self.in_features);
+        debug_assert_eq!(out.len(), self.out_features);
+        for (j, slot) in out.iter_mut().enumerate() {
+            let acc = i64::from(self.dot(input, j));
+            *slot = round_div(acc, i64::from(QSCALE)).clamp(0, i64::from(QSCALE)) as i16;
+        }
     }
 }
 
@@ -308,15 +334,23 @@ impl QuantizedNetwork {
     /// to move (the same frame of reference `encode` uses).
     #[must_use]
     pub fn evaluate(&self, input: &[f32; INPUT_LEN]) -> tk_core::Score {
-        let x0: Vec<i16> = input.iter().map(|&v| quantize_unit(v)).collect();
-        let x1 = self.fc1.forward_clipped_relu(&x0);
-        let x2 = self.fc2.forward_clipped_relu(&x1);
-        let x3 = self.fc3.forward_clipped_relu(&x2);
+        // Every buffer is a fixed-size array on the stack: the architecture
+        // is a compile-time constant, so a leaf evaluation allocates nothing.
+        let mut x0 = [0i16; INPUT_LEN];
+        for (slot, &v) in x0.iter_mut().zip(input.iter()) {
+            *slot = quantize_unit(v);
+        }
+        let mut x1 = [0i16; HIDDEN_1];
+        let mut x2 = [0i16; HIDDEN_2];
+        let mut x3 = [0i16; HIDDEN_3];
+        let mut out = [0i32; OUTPUT];
+        self.fc1.forward_clipped_relu(&x0, &mut x1);
+        self.fc2.forward_clipped_relu(&x1, &mut x2);
+        self.fc3.forward_clipped_relu(&x2, &mut x3);
+        self.fc4.accumulate(&x3, &mut out);
 
-        let out = self.fc4.accumulate(&x3);
-        debug_assert_eq!(out.len(), OUTPUT);
         let scale = f64::from(QSCALE) * f64::from(QSCALE);
-        let stones = out[0] as f64 / scale;
+        let stones = f64::from(out[0]) / scale;
 
         let raw = (stones * f64::from(tk_core::Score::PER_STONE)).round();
         tk_core::Score(i16::try_from(raw as i64).unwrap_or(if stones > 0.0 {
@@ -372,6 +406,30 @@ mod tests {
         assert_eq!(quantize_unit(0.0), 0);
         assert_eq!(quantize_unit(1.0), QSCALE as i16);
         assert_eq!(quantize_unit(0.5), (QSCALE / 2) as i16);
+    }
+
+    /// `forward_clipped_relu` rescales by `QSCALE` and clamps to
+    /// `[0, QSCALE]`, writing into the caller's buffer. Two output neurons
+    /// over two inputs, hand-computed: neuron 0 is `QSCALE * QSCALE +
+    /// 0 - QSCALE^2 = 0` before the rescale (clipped at the bottom), neuron
+    /// 1 is `QSCALE * 2 * QSCALE` = twice full scale (clipped at the top).
+    #[test]
+    fn forward_clipped_relu_rescales_and_clamps_into_the_caller_buffer() {
+        let layer = Layer {
+            in_features: 2,
+            out_features: 2,
+            weights: vec![QSCALE as i16, 0, 2 * QSCALE as i16, 0],
+            biases: vec![-QSCALE * QSCALE, 0],
+        };
+        let input = [QSCALE as i16, 0];
+
+        let mut out = [-1i16; 2];
+        layer.forward_clipped_relu(&input, &mut out);
+        assert_eq!(out, [0, QSCALE as i16]);
+
+        let mut raw = [0i32; 2];
+        layer.accumulate(&input, &mut raw);
+        assert_eq!(raw, [0, 2 * QSCALE * QSCALE]);
     }
 
     #[test]

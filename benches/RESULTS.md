@@ -509,3 +509,297 @@ tendría que buscar otro sitio desde el que anticipar la clave. Las medidas
 de esta sección (tablas de nodos/tiempo por componente) siguen siendo
 datos históricos válidos de por qué se llegó a esa decisión; no se
 reescriben.
+
+---
+
+## NNUE (Fase 4, Paso 6) — recálculo completo frente a actualización incremental
+
+`[DECISIÓN A MEDIR]` del brief, con la metodología que fija el ADR 0015 D5:
+dos medidas, no una. (a) microbenchmark de una evaluación aislada
+(`benches/nnue.rs`, nuevo) y (b) nodos por segundo de una búsqueda real con
+la red cargada (`benches/search_nnue.rs`, nuevo). La variante ganadora es la
+que dé más nodos por segundo en (b); un empate dentro de ±5 % se resuelve a
+favor de la más simple (recálculo completo).
+
+| Dato | Valor |
+| --- | --- |
+| CPU | AMD Ryzen 7 8845HS (mismo equipo que las secciones anteriores) |
+| Sistema | Windows 11 Pro 10.0.26100 |
+| Toolchain | `rustc 1.98.1 (48a229cea 2026-09-01)`, host `x86_64-pc-windows-msvc` |
+| Perfil | `bench` (hereda `release`: `lto = "thin"`, `codegen-units = 1`) |
+| Fecha | 2026-09-16 |
+| Commit medido | `a862c08` (Paso 5 cerrado) + los dos benchmarks nuevos |
+| Comandos | `cargo bench -p tk-benches --bench nnue`, `--bench search_nnue`, `--bench eval` |
+| Red | `experiments/nets/kazakh/nnue-v1.safetensors` (juego completo, `input_len = 237`, `hidden = 512,32,32`), con `Ruleset::kazakh()` |
+| Implementación medida | `tk_nnue::quant::QuantizedNetwork`, recálculo completo en cada hoja; **no existe ninguna versión incremental**, la comparación de (a) y (b) es contra `tk_eval::evaluate` y contra el techo analítico de la incremental (más abajo) |
+
+Las tres medidas de esta sección se tomaron en la misma sesión y son
+comparables entre sí. **No** lo son contra la línea base de la Fase 0: en
+esta sesión `evaluate` da ≈ 43 ns por llamada frente a los ≈ 22 ns
+registrados en 2026-09-13, sin ningún cambio en `tk-eval` — deriva del
+estado de la máquina (portátil, gestión térmica), el mismo efecto ya
+anotado en §Búsqueda. Todas las razones de esta sección se calculan con
+cifras de la misma sesión.
+
+### (a) Una evaluación aislada — `benches/nnue.rs`
+
+Mismo corpus que `benches/eval.rs` (256 posiciones por fase, partidas
+aleatorias con semilla fija, `SEED = 0x7047_557A_0000_0004`), mismo
+`Throughput::Elements`. Tiempo por llamada = tiempo del grupo / 256.
+
+| Fase | `evaluate` (clásica) | `encode` (NNUE) | NNUE completa | NNUE / clásica |
+| --- | --- | --- | --- | --- |
+| `opening` (ply 4) | 42,9 ns | 130,6 ns | **87,0 µs** (11,50 K eval/s) | 2 029× |
+| `midgame` (ply 40) | 46,4 ns | 119,2 ns | **90,1 µs** (11,10 K eval/s) | 1 941× |
+| `endgame` (ply 100) | 48,0 ns | 114,4 ns | **84,5 µs** (11,84 K eval/s) | 1 761× |
+
+La codificación de entrada es el 0,13 – 0,15 % del coste: **todo** el tiempo
+está en el paso hacia delante. La red hace 121 344 + 16 384 + 1 024 + 32 =
+**138 784 multiplicaciones-acumulaciones** por evaluación, luego 87 µs son
+0,63 ns por MAC, es decir ≈ 2,4 ciclos a 3,8 GHz: aritmética escalar, sin
+vectorizar (ver §Propuesta al coordinador).
+
+### Cuánto invalida una jugada (el dato que decide D5)
+
+`benches/nnue.rs` imprime, sobre todas las jugadas legales del corpus,
+cuántos hoyos cambian de contenido y cuántas de las 237 entradas de la red
+cambian de valor:
+
+| Fase | Jugadas | Hoyos que cambian (media / máx. de 18) | Entradas que cambian (media / máx. de 237) |
+| --- | --- | --- | --- |
+| `opening` | 2 129 | 8,7 / 13 | 44,2 / 59 (18,6 %) |
+| `midgame` | 1 970 | 5,1 / 18 | 59,9 / 77 (25,3 %) |
+| `endgame` | 1 655 | 2,8 / 17 | 57,8 / 78 (24,4 %) |
+
+El aviso del brief se confirma: una siembra llega a tocar los 18 hoyos, y
+aun en el caso medio invalida ≈ 23 % del vector de entrada (frente al ~1 %
+típico del ajedrez). Techo analítico de una actualización incremental
+perfecta, sin coste de mantenimiento: ahorraría el 77 % de `fc1` y nada de
+`fc2..fc4`, es decir 0,228 × 121 344 + 17 440 = 45 106 MAC, el **32,5 %** del
+trabajo actual → **3,1× como máximo**. Sobre los 20 K nodos/s de (b) eso
+daría ≈ 62 K nodos/s, todavía dos órdenes de magnitud por debajo de la
+búsqueda clásica.
+
+### (b) Búsqueda real — `benches/search_nnue.rs`
+
+Mismo corpus y protocolo que el grupo `search` de `benches/search.rs` (la
+posición inicial más nueve posiciones de partidas con semilla fija en las
+semijugadas 10…90, `new_game()` antes de cada medición, TT de 16 MB,
+monohilo). Profundidad **5**, no 7: con la hoja NNUE a 87 µs, la posición
+inicial a profundidad 7 no baja de varios minutos por repetición y el
+benchmark deja de ser ejecutable en la práctica; a profundidad 5 cada
+repetición está por debajo del segundo y el árbol sigue siendo real (TT,
+ordenación y profundización iterativa activas). Los dos motores **no
+recorren el mismo árbol** (distinta evaluación → distintos cortes), por eso
+se comparan nodos por segundo y se anota el número de nodos al lado.
+
+| Posición | `classic` tiempo | nodos | Mnodos/s | `nnue` tiempo | nodos | Knodos/s | clásica / NNUE |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `ply000` | 613,1 µs | 4 688 | 7,65 | 234,9 ms | 4 479 | 19,07 | 401× |
+| `ply010` | 247,8 µs | 2 083 | 8,40 | 135,4 ms | 2 662 | 19,66 | 427× |
+| `ply020` | 455,5 µs | 3 592 | 7,89 | 220,4 ms | 4 338 | 19,69 | 401× |
+| `ply030` | 198,9 µs | 1 797 | 9,04 | 76,4 ms | 1 513 | 19,81 | 456× |
+| `ply040` | 23,5 µs | 166 | 7,05 | 4,29 ms | 166 | 38,70 | 182× |
+| `ply050` | 170,1 µs | 1 425 | 8,38 | 171,5 ms | 3 565 | 20,79 | 403× |
+| `ply060` | 131,8 µs | 1 190 | 9,03 | 54,7 ms | 1 142 | 20,89 | 432× |
+| `ply070` | 269,5 µs | 2 563 | 9,51 | 104,9 ms | 2 041 | 19,46 | 489× |
+| `ply080` | 153,6 µs | 1 547 | 10,07 | 77,1 ms | 1 768 | 22,95 | 439× |
+| `ply090` | 149,7 µs | 1 396 | 9,33 | 145,5 ms | 2 903 | 19,95 | 468× |
+| **Mediana** | — | — | **8,72** | — | — | **19,88** | **437×** |
+
+(`ply040` es un árbol de 166 nodos, casi todo raíz y TT; su razón no es
+representativa.)
+
+Contra el criterio 4 del brief (**> 2 M nodos/s por núcleo**): la búsqueda
+clásica lo cumple con holgura (7,0 – 10,1 M nodos/s a profundidad 5);
+la búsqueda con NNUE da **0,020 M nodos/s**, unas **100 veces por debajo del
+objetivo** y **437 veces por debajo de la clásica** en la misma máquina, el
+mismo corpus y la misma profundidad.
+
+### Decisión (ADR 0015 D5)
+
+**No se implementa actualización incremental.** Las dos medidas coinciden y
+el margen no está ni cerca del ±5 % del criterio de desempate:
+
+1. La incremental no puede ganar aquí. Su techo medido es 3,1× (arriba), y
+   ese techo supone coste cero de mantenimiento del acumulador, que además
+   habría que llevar en `make_move`/`unmake_move` de todos los nodos, no
+   solo de las hojas. Añadiría una segunda ruta de código completa, con su
+   riesgo de desincronización, para quedarse igualmente a dos órdenes de
+   magnitud de la búsqueda clásica. Es exactamente lo que anticipaba el
+   brief con "una siembra modifica hasta 18 hoyos", ahora con número:
+   **23 % del vector de entrada invalidado por jugada**.
+2. El problema real no es *recálculo vs. incremental*, es el coste absoluto
+   del paso hacia delante: 0,63 ns por MAC, ≈ 2,4 ciclos, sin vectorizar.
+   Ahí hay un factor potencial mucho mayor que 3,1× y no exige una segunda
+   ruta de código (ver la propuesta de más abajo).
+
+### Propuesta al coordinador (fuera del alcance del Paso 6)
+
+Con 0,020 M nodos/s, el SPRT del Paso 7 con presupuestos de tiempo reales
+(`movetime=100`) daría a `ab-nnue` unos 2 000 nodos por jugada frente a
+≈ 10⁶ de `ab-classic`: la comparación mediría la lentitud de la
+implementación, no la calidad de la red. Antes del Paso 7 conviene decidir
+qué hacer con `crates/tk-nnue/src/quant.rs` (no tocado en este paso, por
+especificación de la tarea). El diagnóstico medido apunta a
+`Layer::accumulate`:
+
+```rust
+let mut acc = i64::from(self.biases[j]);
+for (&xi, &wi) in input.iter().zip(row.iter()) {
+    acc += i64::from(xi) * i64::from(wi);
+}
+```
+
+acumula en `i64` a partir de entradas `i16`, lo que impide que LLVM emita
+`pmaddwd` (`i16 × i16 → i32`, 8 MAC por instrucción con AVX2) y obliga a la
+expansión escalar a 64 bits; además cada capa asigna un `Vec` nuevo por
+llamada (cuatro asignaciones por evaluación). Un acumulador `i32` con
+*buffers* reutilizados debería permitir la autovectorización sin `unsafe` y
+sin cambiar ninguna API pública. Techo teórico por anchura de registro:
+8 – 16 MAC por ciclo frente a los ≈ 0,42 actuales; incluso una décima parte
+de eso deja la evaluación NNUE en el rango de los pocos microsegundos y el
+Paso 7 pasa a ser viable. Requiere decidir dos cosas: (i) que se acepta
+tocar la cuantización ya validada contra PyTorch en el Paso 4 (el test de
+correspondencia debe seguir pasando con la misma tolerancia; con 237
+entradas acotadas a `QSCALE = 256` el peor caso absoluto de un acumulador
+`i32` es 237 × 256 × 32 767 = 1,99 × 10⁹ frente a `i32::MAX` = 2,15 × 10⁹,
+margen estrecho que hay que acotar con los pesos reales, no suponer), y (ii) si además se recorta la
+arquitectura (512 neuronas ocultas sobre 237 entradas es lo que domina el
+coste: `fc1` son el 87 % de los MAC).
+
+## NNUE (Fase 4) — acumulador `i32` y activaciones en la pila
+
+Ejecución de la propuesta anterior, aprobada por el coordinador tras acotar
+el caso peor con los pesos reales (`experiments/nets/kazakh/nnue-v1.pt`):
+`237 × 256 × 268 ≈ 7,8 × 10⁷`, **27,6× por debajo** de `i32::MAX`, no el
+`1,99 × 10⁹` del caso absoluto. Dos cambios en
+`crates/tk-nnue/src/quant.rs`, ninguna API pública tocada, ningún `unsafe`,
+ninguna actualización incremental (D5 sigue cerrado: recálculo completo):
+
+1. `Layer::accumulate`/`forward_clipped_relu` acumulan en `i32` (antes
+   `i64`), con `+`/`*` normales. Los `debug-assertions`/`overflow-checks`
+   que este workspace deja activos en `dev`/`test` son la red de seguridad:
+   un desbordamiento haría panicar `cargo test`, así que el camino caliente
+   no lleva `checked_`/`saturating_`. La división de reescalado sigue en
+   `i64` (una por neurona, no es el cuello de botella).
+2. `QuantizedNetwork::evaluate` usa arrays de tamaño fijo en la pila
+   (`[i16; 237]`, `[i16; 512]`, `[i16; 32]`, `[i16; 32]`, `[i32; 1]`) y las
+   capas escriben en el *buffer* del llamador: **cero asignaciones** por
+   hoja, frente a los cuatro `Vec` por evaluación de antes.
+
+| Dato | Valor |
+| --- | --- |
+| CPU | AMD Ryzen 7 8845HS (mismo equipo que las secciones anteriores) |
+| Sistema | Windows 11 Pro 10.0.26100 |
+| Toolchain | `rustc 1.98.1 (48a229cea 2026-09-01)`, host `x86_64-pc-windows-msvc` |
+| Perfil | `bench` (hereda `release`: `lto = "thin"`, `codegen-units = 1`), sin `target-cpu` (línea base `x86-64`, es decir SSE2) |
+| Fecha | 2026-09-16 |
+| Comandos | `cargo bench -p tk-benches --bench nnue`, `--bench search_nnue` |
+| Red y corpus | los mismos de la sección anterior (`kazakh/nnue-v1`, `Ruleset::kazakh()`, profundidad 5 en la búsqueda) |
+
+**El «antes» de esta sección se volvió a medir en esta misma sesión**, no se
+copió de la anterior: la máquina ha derivado (`evaluate` de `tk-eval` y
+`encode`, código intacto, salen ≈ 10 % más rápidos que hace unas horas).
+Todas las cifras de más abajo son antes/después de la misma sesión, y donde
+la deriva puede inflar el factor se da además la razón frente a la búsqueda
+clásica medida en el mismo instante, que es inmune a ella.
+
+### (a) Una evaluación aislada — `benches/nnue.rs`
+
+Tiempo por evaluación = tiempo del grupo / 256 posiciones.
+
+| Fase | Antes | Después | Factor | eval/s antes → después |
+| --- | --- | --- | --- | --- |
+| `opening` | 79,9 µs | **23,7 µs** | 3,37× | 12,5 K/s → **42,2 K/s** |
+| `midgame` | 80,5 µs | **24,1 µs** | 3,35× | 12,4 K/s → **41,6 K/s** |
+| `endgame` | 80,0 µs | **24,0 µs** | 3,34× | 12,5 K/s → **41,7 K/s** |
+
+Control de deriva: el grupo `nnue_encode` (código no tocado) bajó un 8 – 13 %
+entre las dos ejecuciones, así que la mejora atribuible al cambio es
+≈ **3,0×**, no 3,37×. En MAC: 138 784 MAC / 23,7 µs = 5,85 G MAC/s,
+≈ **1,54 MAC por ciclo** a 3,8 GHz frente a los 0,42 de antes.
+
+### (b) Búsqueda real — `benches/search_nnue.rs`
+
+Misma metodología, mismo corpus y misma profundidad 5 que la sección
+anterior. El número de nodos de cada posición es idéntico antes y después
+(el cambio es exacto, no altera ninguna evaluación), así que aquí la razón
+de tiempos y la de nodos/s coinciden.
+
+| Posición | nodos | `nnue` antes | `nnue` después | Knodos/s antes → después | Factor |
+| --- | --- | --- | --- | --- | --- |
+| `ply000` | 4 479 | 231,0 ms | 72,5 ms | 19,4 → **61,8** | 3,18× |
+| `ply010` | 2 662 | 131,7 ms | 42,2 ms | 20,2 → **63,0** | 3,12× |
+| `ply020` | 4 338 | 216,0 ms | 56,6 ms | 20,1 → **76,7** | 3,82× |
+| `ply030` | 1 513 | 74,1 ms | 24,0 ms | 20,4 → **63,1** | 3,09× |
+| `ply040` | 166 | 4,18 ms | 1,10 ms | 39,7 → **150,5** | 3,79× |
+| `ply050` | 3 565 | 167,5 ms | 45,0 ms | 21,3 → **79,2** | 3,72× |
+| `ply060` | 1 142 | 54,4 ms | 16,9 ms | 21,0 → **67,6** | 3,22× |
+| `ply070` | 2 041 | 100,7 ms | 33,9 ms | 20,3 → **60,2** | 2,97× |
+| `ply080` | 1 768 | 76,6 ms | 18,6 ms | 23,1 → **94,9** | 4,11× |
+| `ply090` | 2 903 | 137,6 ms | 34,6 ms | 21,1 → **83,8** | 3,97× |
+| **Mediana** | — | — | — | 20,7 → **72,2** | **3,49×** |
+
+La cifra inmune a la deriva es la razón contra la búsqueda clásica del mismo
+instante (mediana sobre las diez posiciones):
+
+| | Antes | Después |
+| --- | --- | --- |
+| `classic` (mediana) | 8,98 M nodos/s | 10,0 M nodos/s |
+| `nnue` (mediana) | 0,0207 M nodos/s | **0,0722 M nodos/s** |
+| `classic` / `nnue` | **433×** | **145×** |
+
+Es decir: **3,0× de mejora real**, de 433× a 145× más lenta que la
+evaluación clásica. El criterio 4 del brief (> 2 M nodos/s) sigue sin
+cumplirse con NNUE por un factor de 28 (cumplirlo con una red no es el
+objetivo; ningún motor NNUE lo hace frente a su propia evaluación manual),
+pero 72 K nodos/s en vez de 21 K sí cambia el orden de magnitud de lo que
+`ab-nnue` ve en un `movetime=100`: ≈ 7 200 nodos por jugada en vez de
+≈ 2 000.
+
+### Corrección: sin cambios
+
+`cargo test -p tk-nnue --test correspondence` sigue dando **exactamente**
+`MAE = 0.1751 stones, max error = 1.1759 stones (case 205)`, bit a bit lo
+mismo que con el acumulador `i64`, como tenía que ser: la aritmética entera
+es exacta y el margen frente a `i32::MAX` es de 27×. El resto del workspace
+(perft incluido) sigue en verde, y la búsqueda con NNUE recorre los mismos
+nodos en las diez posiciones del corpus, lo que confirma que ninguna
+evaluación cambió de valor.
+
+### Experimento revertido
+
+**Acumulación por carriles en `Layer::dot`.** Sospechando que LLVM no
+vectorizaba bien un bucle de longitud desconocida, se probó la forma
+canónica de ayudarle: `chunks_exact(16)` con 16 acumuladores `i32`
+independientes y suma final de los carriles, más un bucle de resto.
+Resultado: 6,18 / 6,33 / 6,47 ms (opening/midgame/endgame) frente a
+6,07 / 6,16 / 6,14 ms del bucle simple, es decir entre un 2 % y un 5 % **peor**.
+Revertido. LLVM ya está sacando del bucle limpio todo lo que el conjunto de
+instrucciones permite.
+
+### Lo que queda sobre la mesa (decisión del coordinador)
+
+El techo no lo pone ya el código, lo pone el **conjunto de instrucciones
+que se le permite usar al compilador**: el workspace no fija `target-cpu`,
+así que se compila para `x86-64` genérico, es decir SSE2 (128 bits, sin
+AVX2 ni VNNI). Medición de control, solo informativa, sin tocar ninguna
+configuración del repositorio (`RUSTFLAGS="-C target-cpu=native"` y un
+`CARGO_TARGET_DIR` aparte):
+
+| Fase | Hoy (`x86-64` genérico) | Con `target-cpu=native` | Factor extra |
+| --- | --- | --- | --- |
+| `opening` | 23,7 µs | **10,8 µs** | 2,19× |
+| `midgame` | 24,1 µs | **11,5 µs** | 2,10× |
+| `endgame` | 24,0 µs | **14,0 µs** | 1,72× |
+
+Con AVX2 la misma hoja costaría ≈ 11 µs, lo que dejaría la búsqueda NNUE
+en torno a 150 K nodos/s y la razón contra la clásica en ≈ 70×: otro 2×
+gratis, sin `unsafe` y sin tocar una línea de código, a cambio de un binario
+que ya no arranca en una máquina sin AVX2 (decisión de portabilidad y de CI,
+no de rendimiento; requeriría ADR). Las otras dos palancas siguen siendo
+las de la sección anterior y ambas son más caras: SIMD manual con `unsafe`
+y detección en tiempo de ejecución, o recortar la arquitectura (`fc1` es el
+87 % de los MAC, y 512 neuronas ocultas sobre 237 entradas es mucha red para
+este juego).
