@@ -1,4 +1,4 @@
-//! Parallel self-play engine (`PROJECT_BRIEF.md` §5 Fase 5, Paso 5).
+//! Parallel self-play engine (`PROJECT_BRIEF.md` §5 Fase 5, Paso 5-6).
 //!
 //! One game = one root index `0..cfg.games`, each with its own reproducible
 //! seed derived from [`tk_agents::mix`]. Threading follows the same pattern
@@ -11,6 +11,7 @@
 //! datasets (same invariant `CLAUDE.md` §Invariantes requires of the arena).
 
 use std::cell::Cell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -19,10 +20,35 @@ use std::time::Instant;
 use tk_core::{Budget, Color, Move, MoveList, Outcome, Position, Ruleset};
 use tk_net::PolicyValueNet;
 use tk_search::mcts::{
-    GumbelOptions, LeafEval, LeafEvaluator, MctsOptions, MctsSearcher, Selection,
+    GumbelOptions, LeafEval, LeafEvaluator, MctsOptions, MctsSearcher, Selection, UniformRollout,
 };
 
 use crate::dataset::Record;
+
+/// Which leaf evaluator every self-play game uses inside its Gumbel search
+/// (`docs/plans/fase-5.md` Paso 6).
+#[derive(Debug, Clone)]
+pub enum EvalSource {
+    /// Evaluate leaves with [`PolicyValueNet`], loaded from this path once
+    /// per worker thread by [`run`] -- never once per game, and never one
+    /// network shared across threads (see [`run`]'s doc comment for why).
+    Net(PathBuf),
+    /// Evaluate leaves with [`UniformRollout`] instead of a network: no
+    /// `.onnx` is loaded at all. Each game seeds its rollout the same way it
+    /// seeds its own move choices (see [`run`]'s per-game seed derivation),
+    /// so the determinism guarantee is unaffected.
+    ///
+    /// This is a network-free cold start for bootstrapping the very first
+    /// dataset before any network has been trained
+    /// (`docs/plans/fase-5.md` Paso 6: "red mínima o `ab-nnue`-guiado como
+    /// arranque en frío si hace falta *bootstrap*"), not a substitute for a
+    /// trained network: [`UniformRollout`] hands out uniform priors, so the
+    /// root's Gumbel top-*k* sampling draws from a uniform distribution too,
+    /// and the resulting policy target carries only the signal
+    /// `completedQ` (the simulated outcomes) provides, never a learned
+    /// policy's.
+    Rollout,
+}
 
 /// Configuration for one [`run`] call.
 pub struct SelfplayConfig {
@@ -35,6 +61,8 @@ pub struct SelfplayConfig {
     /// Base seed. Game `i`'s own seed is `tk_agents::mix(seed ^ i as u64)`,
     /// so the resulting dataset is reproducible independent of `threads`.
     pub seed: u64,
+    /// Which leaf evaluator to use (network or rollout).
+    pub source: EvalSource,
     /// Gumbel top-*k* + *sequential halving* parameters used at the root of
     /// every move's search (`tk_search::mcts::MctsSearcher::search_gumbel`).
     pub gumbel: GumbelOptions,
@@ -49,37 +77,41 @@ pub struct SelfplayStats {
     /// visited, across every game); equivalently, total plies played,
     /// summed over every game (one record per ply, `play_game`'s loop body).
     pub positions: usize,
-    /// Total number of leaf-evaluator (network) calls, summed over every
-    /// game -- one per expanded MCTS node.
+    /// Total number of leaf-evaluator calls, summed over every game -- one
+    /// per expanded MCTS node. The evaluator is either the network or
+    /// [`UniformRollout`], depending on [`EvalSource`].
     pub evaluations: u64,
     /// Total time spent playing, summed over every game (not a wall-clock
     /// measurement of the whole parallel run: with `threads > 1` several
     /// games overlap in real time, so this sum can exceed the actual
     /// duration of [`run`]).
     pub total_nanos: u128,
-    /// Total time spent inside the network evaluator, summed over every
-    /// game (subset of `total_nanos`); the ratio of the two is the
-    /// simulation/inference split `docs/plans/fase-5.md` Paso 5 asks to
-    /// measure before optimising anything.
+    /// Total time spent inside the leaf evaluator (the network, or
+    /// [`UniformRollout`]'s random playout with [`EvalSource::Rollout`]),
+    /// summed over every game (subset of `total_nanos`); the ratio of the
+    /// two is the simulation/evaluator split `docs/plans/fase-5.md` Paso 5
+    /// asks to measure before optimising anything.
     pub inference_nanos: u128,
 }
 
-/// Wraps [`tk_agents::NetworkEvaluator`] to measure how much of the search's
-/// wall-clock time is spent inside network inference versus tree
-/// bookkeeping. `calls`/`nanos` are shared via `Rc<Cell<_>>` (not `Arc`
-/// /atomics) rather than returned directly: [`MctsSearcher`] takes ownership
-/// of its [`LeafEvaluator`] and exposes no way to hand it back, so this
-/// keeps a second, cheap handle to the same counters alive in the calling
-/// scope. Each game (and its `TimedEvaluator`) lives entirely on one thread
-/// (see [`run`]'s threading model above), so the non-atomic, non-`Send`
+/// Wraps any [`LeafEvaluator`] (the network-backed
+/// [`tk_agents::NetworkEvaluator`], or [`UniformRollout`] for
+/// [`EvalSource::Rollout`] cold starts) to measure how much of the search's
+/// wall-clock time is spent inside leaf evaluation versus tree bookkeeping.
+/// `calls`/`nanos` are shared via `Rc<Cell<_>>` (not `Arc`/atomics) rather
+/// than returned directly: [`MctsSearcher`] takes ownership of its
+/// [`LeafEvaluator`] and exposes no way to hand it back, so this keeps a
+/// second, cheap handle to the same counters alive in the calling scope.
+/// Each game (and its `TimedEvaluator`) lives entirely on one thread (see
+/// [`run`]'s threading model above), so the non-atomic, non-`Send`
 /// `Rc<Cell<_>>` never crosses a thread boundary.
-struct TimedEvaluator<'a> {
-    inner: tk_agents::NetworkEvaluator<'a>,
+struct TimedEvaluator<E: LeafEvaluator> {
+    inner: E,
     calls: Rc<Cell<u64>>,
     nanos: Rc<Cell<u128>>,
 }
 
-impl<'a> LeafEvaluator for TimedEvaluator<'a> {
+impl<E: LeafEvaluator> LeafEvaluator for TimedEvaluator<E> {
     fn evaluate(&mut self, rs: &Ruleset, pos: &Position, legal: &MoveList) -> LeafEval {
         let start = Instant::now();
         let result = self.inner.evaluate(rs, pos, legal);
@@ -111,16 +143,32 @@ struct GameStats {
 /// game, then the game's full [`Record`] list plus its [`GameStats`].
 type Slot = Option<(Vec<Record>, GameStats)>;
 
-/// Plays out `cfg.games` self-play games under `cfg.ruleset` with `net`,
-/// across `cfg.threads` worker threads, and returns every sampled dataset
-/// record plus aggregate statistics.
+/// Plays out `cfg.games` self-play games under `cfg.ruleset` with
+/// `cfg.source`'s leaf evaluator, across `cfg.threads` worker threads, and
+/// returns every sampled dataset record plus aggregate statistics.
+///
+/// With [`EvalSource::Net`], each worker thread loads its own
+/// [`PolicyValueNet`] from that path exactly once, when the thread starts --
+/// never once per game, and never one network shared across threads.
+/// [`PolicyValueNet`] serialises concurrent `evaluate` calls behind an
+/// internal [`Mutex`] (`ort::Session::run` requires `&mut Session`), so
+/// sharing a single loaded network across worker threads would turn the
+/// 94-98% of self-play time spent in the network into one global critical
+/// section: measured, that made `--threads 4` slower than `--threads 1`
+/// (3,372 vs. 4,930 positions/s). One network per thread keeps inference
+/// embarrassingly parallel instead. A load failure inside a
+/// worker thread is not silently swallowed: it is reported on `stderr` and
+/// the whole process exits with a non-zero status, the same as the
+/// pre-flight load `bins/tk-selfplay/src/main.rs` already performs before
+/// spawning any thread.
 ///
 /// Deterministic in the sense `CLAUDE.md` §Invariantes requires of the
 /// arena: the returned `Vec<Record>` (and its order) depends only on
-/// `cfg.seed`/`cfg.games`/`cfg.ruleset`/`cfg.gumbel` and `net`'s weights,
-/// never on `cfg.threads` or on scheduling.
+/// `cfg.seed`/`cfg.games`/`cfg.ruleset`/`cfg.gumbel` and `cfg.source` (the
+/// network's weights, or [`UniformRollout`]'s per-game seed), never on
+/// `cfg.threads` or on scheduling.
 #[must_use]
-pub fn run(cfg: &SelfplayConfig, net: &PolicyValueNet) -> (Vec<Record>, SelfplayStats) {
+pub fn run(cfg: &SelfplayConfig) -> (Vec<Record>, SelfplayStats) {
     let n = cfg.games;
     let threads = cfg.threads.max(1);
 
@@ -129,16 +177,35 @@ pub fn run(cfg: &SelfplayConfig, net: &PolicyValueNet) -> (Vec<Record>, Selfplay
 
     std::thread::scope(|scope| {
         for _ in 0..threads {
-            scope.spawn(|| loop {
-                let i = next_index.fetch_add(1, Ordering::Relaxed);
-                if i >= n {
-                    break;
+            scope.spawn(|| {
+                // Loaded once per thread (see this function's doc comment
+                // above), not once per game: `net` stays `None` for the
+                // whole thread under `EvalSource::Rollout`.
+                let net = match &cfg.source {
+                    EvalSource::Net(path) => match PolicyValueNet::load(path) {
+                        Ok(net) => Some(net),
+                        Err(err) => {
+                            eprintln!(
+                                "no se puede cargar la red {} en un hilo de autojuego: {err}",
+                                path.display()
+                            );
+                            std::process::exit(1);
+                        }
+                    },
+                    EvalSource::Rollout => None,
+                };
+
+                loop {
+                    let i = next_index.fetch_add(1, Ordering::Relaxed);
+                    if i >= n {
+                        break;
+                    }
+                    let seed = tk_agents::mix(cfg.seed ^ i as u64);
+                    let (game_records, game_stats, _outcome) =
+                        play_game_dispatch(&cfg.ruleset, net.as_ref(), &cfg.gumbel, seed, None);
+                    let mut guard = slots.lock().unwrap_or_else(|e| e.into_inner());
+                    guard[i] = Some((game_records, game_stats));
                 }
-                let seed = tk_agents::mix(cfg.seed ^ i as u64);
-                let (game_records, game_stats, _outcome) =
-                    play_game(&cfg.ruleset, net, &cfg.gumbel, seed, None);
-                let mut guard = slots.lock().unwrap_or_else(|e| e.into_inner());
-                guard[i] = Some((game_records, game_stats));
             });
         }
     });
@@ -180,6 +247,34 @@ fn policy_from_target(target: &[(Move, f32)]) -> [f32; tk_core::MAX_PITS_PER_SID
     policy
 }
 
+/// Picks [`play_game`]'s leaf evaluator based on whether a network is
+/// available: [`tk_agents::NetworkEvaluator`] over `net` when `Some`
+/// (`EvalSource::Net`, one [`PolicyValueNet`] already loaded by the caller),
+/// or [`UniformRollout`] seeded with `seed` when `None` (`EvalSource::Rollout`).
+/// Reusing `seed` for the rollout too (rather than deriving a second,
+/// independent seed) keeps it on the same per-game-index derivation path
+/// already used for Gumbel's own move seeds, so the determinism invariant
+/// (`--threads 1` and `--threads N` must produce byte-identical datasets)
+/// covers it for free.
+fn play_game_dispatch(
+    rs: &Ruleset,
+    net: Option<&PolicyValueNet>,
+    gumbel: &GumbelOptions,
+    seed: u64,
+    positions: Option<&mut Vec<Position>>,
+) -> (Vec<Record>, GameStats, Outcome) {
+    match net {
+        Some(net) => play_game(
+            rs,
+            tk_agents::NetworkEvaluator::new(net),
+            gumbel,
+            seed,
+            positions,
+        ),
+        None => play_game(rs, UniformRollout::new(seed), gumbel, seed, positions),
+    }
+}
+
 /// Plays one game from the initial position of `rs` to a terminal position,
 /// using Gumbel top-*k* + *sequential halving* (`gumbel`) at every move,
 /// seeded from `seed` (same per-move seed derivation as
@@ -201,9 +296,15 @@ fn policy_from_target(target: &[(Move, f32)]) -> [f32; tk_core::MAX_PITS_PER_SID
 /// second copy of this loop (`Record` itself does not store which move was
 /// played or whose turn it was, only the resulting training targets, ADR
 /// 0016 D5); production callers ([`run`]) pass `None`.
-fn play_game(
+///
+/// Generic over `E: LeafEvaluator` rather than tied to
+/// [`tk_agents::NetworkEvaluator`]: [`EvalSource::Rollout`] needs the same
+/// game loop with [`UniformRollout`] instead, and the two evaluators cannot
+/// share a concrete type. See [`play_game_dispatch`] for the callers that
+/// pick between them.
+fn play_game<E: LeafEvaluator>(
     rs: &Ruleset,
-    net: &PolicyValueNet,
+    evaluator: E,
     gumbel: &GumbelOptions,
     seed: u64,
     mut positions: Option<&mut Vec<Position>>,
@@ -214,7 +315,7 @@ fn play_game(
     let calls = Rc::new(Cell::new(0u64));
     let nanos = Rc::new(Cell::new(0u128));
     let timed = TimedEvaluator {
-        inner: tk_agents::NetworkEvaluator::new(net),
+        inner: evaluator,
         calls: Rc::clone(&calls),
         nanos: Rc::clone(&nanos),
     };
@@ -302,73 +403,48 @@ mod tests {
         }
     }
 
-    fn make_cfg(threads: usize, seed: u64, games: usize) -> SelfplayConfig {
+    fn make_cfg(threads: usize, seed: u64, games: usize, source: EvalSource) -> SelfplayConfig {
         SelfplayConfig {
             ruleset: Ruleset::bestemshi(),
             games,
             threads,
             seed,
+            source,
             gumbel: small_gumbel(),
         }
     }
 
-    #[test]
-    fn same_seed_is_deterministic_regardless_of_thread_count() {
-        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+    /// Shared assertions for one record/position pair: `Record::policy` sums
+    /// to ~1 and is zero outside `pos`'s actual legal moves. Used by both
+    /// the network-backed and [`EvalSource::Rollout`] variants of this test,
+    /// which otherwise only differ in which evaluator [`play_game_dispatch`]
+    /// picks.
+    fn assert_policy_well_formed(rec: &Record, pos: &Position, rs: &Ruleset) {
+        let sum: f32 = rec.policy.iter().sum();
+        assert!(
+            (sum - 1.0).abs() < 1e-4,
+            "policy should sum to ~1.0, got {sum}"
+        );
 
-        let (records_single, _) = run(&make_cfg(1, 42, 4), &net);
-        let (records_multi, _) = run(&make_cfg(4, 42, 4), &net);
-
-        assert_eq!(records_single.len(), records_multi.len());
-        assert_eq!(records_single, records_multi);
-    }
-
-    #[test]
-    fn every_record_has_a_well_formed_policy() {
-        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
-        let rs = Ruleset::bestemshi();
-        let seed = tk_agents::mix(7u64);
-        let mut positions = Vec::new();
-        let (records, _stats, _outcome) =
-            play_game(&rs, &net, &small_gumbel(), seed, Some(&mut positions));
-
-        assert!(!records.is_empty());
-        assert_eq!(records.len(), positions.len());
-
-        for (rec, pos) in records.iter().zip(positions.iter()) {
-            let sum: f32 = rec.policy.iter().sum();
-            assert!(
-                (sum - 1.0).abs() < 1e-4,
-                "policy should sum to ~1.0, got {sum}"
-            );
-
-            let legal = pos.legal_move_list(&rs);
-            let mut legal_sources = [false; tk_core::MAX_PITS_PER_SIDE];
-            for mv in legal.iter() {
-                legal_sources[mv.source() as usize] = true;
-            }
-            for (pit, &p) in rec.policy.iter().enumerate() {
-                if p != 0.0 {
-                    assert!(legal_sources[pit], "pit {pit} has no legal move but p={p}");
-                }
+        let legal = pos.legal_move_list(rs);
+        let mut legal_sources = [false; tk_core::MAX_PITS_PER_SIDE];
+        for mv in legal.iter() {
+            legal_sources[mv.source() as usize] = true;
+        }
+        for (pit, &p) in rec.policy.iter().enumerate() {
+            if p != 0.0 {
+                assert!(legal_sources[pit], "pit {pit} has no legal move but p={p}");
             }
         }
     }
 
-    #[test]
-    fn record_margin_matches_the_real_outcome_from_the_movers_perspective() {
-        // A tautological version of this test would compare `rec.margin`
-        // against `rec.result`, which is literally the expression that
-        // derived `result` in the first place: it would pass just as well
-        // if `play_game`'s per-side negation were deleted and every margin
-        // were left from White's perspective. Instead, this anchors against
-        // `outcome` (the real, independently computed terminal result) and
-        // the fact that the side to move alternates every ply.
-        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
-        let rs = Ruleset::bestemshi();
-        let seed = tk_agents::mix(11u64);
-        let (records, _stats, outcome) = play_game(&rs, &net, &small_gumbel(), seed, None);
-
+    /// Shared assertions anchoring `records`' per-mover `margin`/`result`
+    /// against the game's real, independently computed terminal `outcome`
+    /// (a tautological version of this check would compare `rec.margin`
+    /// against `rec.result`, which is literally the expression that derived
+    /// `result` in the first place). Used by both the network-backed and
+    /// [`EvalSource::Rollout`] variants of this test.
+    fn assert_margin_matches_outcome(records: &[Record], outcome: Outcome) {
         assert!(!records.is_empty());
         assert_eq!(records[0].ply, 0);
         assert_eq!(
@@ -389,6 +465,79 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn same_seed_is_deterministic_regardless_of_thread_count() {
+        let source = EvalSource::Net(fixture_path());
+
+        let (records_single, _) = run(&make_cfg(1, 42, 4, source.clone()));
+        let (records_multi, _) = run(&make_cfg(4, 42, 4, source));
+
+        assert_eq!(records_single.len(), records_multi.len());
+        assert_eq!(records_single, records_multi);
+    }
+
+    #[test]
+    fn same_seed_is_deterministic_regardless_of_thread_count_with_rollout() {
+        let (records_single, _) = run(&make_cfg(1, 42, 4, EvalSource::Rollout));
+        let (records_multi, _) = run(&make_cfg(4, 42, 4, EvalSource::Rollout));
+
+        assert_eq!(records_single.len(), records_multi.len());
+        assert_eq!(records_single, records_multi);
+    }
+
+    #[test]
+    fn every_record_has_a_well_formed_policy() {
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let rs = Ruleset::bestemshi();
+        let seed = tk_agents::mix(7u64);
+        let mut positions = Vec::new();
+        let (records, _stats, _outcome) =
+            play_game_dispatch(&rs, Some(&net), &small_gumbel(), seed, Some(&mut positions));
+
+        assert!(!records.is_empty());
+        assert_eq!(records.len(), positions.len());
+
+        for (rec, pos) in records.iter().zip(positions.iter()) {
+            assert_policy_well_formed(rec, pos, &rs);
+        }
+    }
+
+    #[test]
+    fn rollout_mode_has_well_formed_policies_too() {
+        let rs = Ruleset::bestemshi();
+        let seed = tk_agents::mix(7u64);
+        let mut positions = Vec::new();
+        let (records, _stats, _outcome) =
+            play_game_dispatch(&rs, None, &small_gumbel(), seed, Some(&mut positions));
+
+        assert!(!records.is_empty());
+        assert_eq!(records.len(), positions.len());
+
+        for (rec, pos) in records.iter().zip(positions.iter()) {
+            assert_policy_well_formed(rec, pos, &rs);
+        }
+    }
+
+    #[test]
+    fn record_margin_matches_the_real_outcome_from_the_movers_perspective() {
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let rs = Ruleset::bestemshi();
+        let seed = tk_agents::mix(11u64);
+        let (records, _stats, outcome) =
+            play_game_dispatch(&rs, Some(&net), &small_gumbel(), seed, None);
+
+        assert_margin_matches_outcome(&records, outcome);
+    }
+
+    #[test]
+    fn rollout_mode_margin_matches_the_real_outcome_too() {
+        let rs = Ruleset::bestemshi();
+        let seed = tk_agents::mix(11u64);
+        let (records, _stats, outcome) = play_game_dispatch(&rs, None, &small_gumbel(), seed, None);
+
+        assert_margin_matches_outcome(&records, outcome);
     }
 
     #[test]
@@ -422,8 +571,15 @@ mod tests {
 
     #[test]
     fn a_full_game_terminates_and_stats_match_records() {
-        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
-        let (records, stats) = run(&make_cfg(1, 3, 2), &net);
+        let (records, stats) = run(&make_cfg(1, 3, 2, EvalSource::Net(fixture_path())));
+
+        assert_eq!(stats.positions, records.len());
+        assert_eq!(stats.games, 2);
+    }
+
+    #[test]
+    fn a_full_rollout_game_terminates_and_stats_match_records() {
+        let (records, stats) = run(&make_cfg(1, 3, 2, EvalSource::Rollout));
 
         assert_eq!(stats.positions, records.len());
         assert_eq!(stats.games, 2);
