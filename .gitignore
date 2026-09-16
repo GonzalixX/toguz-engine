@@ -12,3 +12,5 @@ third_party/
 experiments/corpus/
 # Tablas de finales generadas por bins/tk-tbgen (ADR 0014 D5), pesan GB
 experiments/tablebases/
+# Datasets etiquetados de NNUE generados por tk-tools nnue-dataset (ADR 0015 D1), regenerables
+experiments/datasets/
