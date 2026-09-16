@@ -1,0 +1,39 @@
+[project]
+name = "tk-az-train"
+version = "0.1.0"
+description = "Entrenamiento de la red de politica/valor/margen del agente Gumbel AlphaZero (Fase 5, Paso 6, ADR 0016): PyTorch + GPU, exportacion a ONNX (ADR 0016 D3-D4)"
+requires-python = ">=3.11"
+dependencies = [
+    "torch",
+    "numpy",
+]
+
+[dependency-groups]
+# `onnx` solo lo necesitan los tests (`tests/test_export.py` inspecciona el
+# grafo exportado); `export.py`/`train_az.py` usan `torch.onnx.export`
+# directamente y no importan el paquete `onnx`.
+dev = ["pytest", "onnx"]
+
+[tool.uv]
+package = false
+
+# CUDA 12.6, no CPU-only (brief §1.1/§6: entrenamiento en GPU). El indice por
+# defecto de PyPI solo publica la build CPU de torch para Windows; "explicit"
+# evita que numpy tambien intente resolver desde aqui. Mismo indice que
+# python/nnue/pyproject.toml (ADR 0015, ADR 0016 addendum 2026-09-17: esta
+# fase usa el mismo stack de entrenamiento que la Fase 4) -- version elegida
+# por ser la mas alta que cubre el CUDA 13.1 del driver instalado (los
+# drivers NVIDIA son compatibles hacia atras con builds de CUDA mas
+# antiguas) -- si `uv sync` falla por incompatibilidad de driver en otra
+# maquina, comprueba `nvidia-smi` y ajusta a un indice cuXXX mas bajo.
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu126" }
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
