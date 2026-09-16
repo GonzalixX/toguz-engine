@@ -1,0 +1,225 @@
+"""Entrena la red NNUE sobre un dataset `.tkds` (Fase 4, Paso 3, ADR 0015).
+
+Uso:
+
+    uv run python train_nnue.py \
+        --dataset ../../experiments/datasets/bestemshi/selfplay-v1.tkds \
+        --out ../../experiments/nets/bestemshi/nnue-v1
+
+Escribe `<out>.pt` (state_dict + config) y `<out>.safetensors` (ADR 0015 D4,
+vía `export.py`).
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import time
+from pathlib import Path
+
+import torch
+from torch import nn
+from torch.utils.data import DataLoader
+
+from dataset import read_tkds, train_val_split
+from export import export_safetensors
+from model import HIDDEN, INPUT_LEN, Nnue
+
+
+def resolve_device(requested: str) -> torch.device:
+    if requested == "auto":
+        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    return torch.device(requested)
+
+
+def mixed_loss(
+    pred: torch.Tensor,
+    eval_score: torch.Tensor,
+    game_result: torch.Tensor,
+    tablebase_value: torch.Tensor,
+    has_tablebase: torch.Tensor,
+    w_eval: float,
+    w_result: float,
+    w_tablebase: float,
+    mse: nn.Module,
+) -> torch.Tensor:
+    """Pérdida mixta sobre los tres objetivos del dataset (brief).
+
+    `has_tablebase` selecciona las filas del lote con `tablebase_value` no
+    NaN; si ninguna fila del lote tiene tabla de finales, el tercer término
+    se omite (no se divide por cero -- `mse` sobre un tensor vacío daría
+    NaN, no un 0 neutro).
+    """
+    loss = w_eval * mse(pred, eval_score) + w_result * mse(pred, game_result)
+    if bool(has_tablebase.any()):
+        loss = loss + w_tablebase * mse(pred[has_tablebase], tablebase_value[has_tablebase])
+    return loss
+
+
+@torch.no_grad()
+def evaluate(
+    model: nn.Module,
+    loader: DataLoader,
+    device: torch.device,
+    w_eval: float,
+    w_result: float,
+    w_tablebase: float,
+) -> tuple[float, float | None]:
+    """Devuelve `(val_loss_medio, mae_tablebase_o_None)`.
+
+    `mae_tablebase` es el error medio absoluto de la predicción contra
+    `tablebase_value` restringido a las filas de validación que tienen
+    tabla de finales -- `None` si ninguna fila del split de validación la
+    tiene. Es la métrica más fiable del brief para saber si el pipeline
+    aprende algo real (ADR 0015, Bestemshi es el "banco de pruebas de oro").
+    """
+    model.eval()
+    mse = nn.MSELoss()
+    total_loss = 0.0
+    total_n = 0
+    abs_err_sum = 0.0
+    tb_n = 0
+
+    for inputs, eval_score, game_result, tablebase_value, has_tablebase in loader:
+        inputs = inputs.to(device)
+        eval_score = eval_score.to(device)
+        game_result = game_result.to(device)
+        tablebase_value = tablebase_value.to(device)
+        has_tablebase = has_tablebase.to(device)
+
+        pred = model(inputs).squeeze(-1)
+        loss = mixed_loss(
+            pred, eval_score, game_result, tablebase_value, has_tablebase,
+            w_eval, w_result, w_tablebase, mse,
+        )
+        batch_n = inputs.shape[0]
+        total_loss += float(loss) * batch_n
+        total_n += batch_n
+
+        if bool(has_tablebase.any()):
+            diff = (pred[has_tablebase] - tablebase_value[has_tablebase]).abs()
+            abs_err_sum += float(diff.sum())
+            tb_n += int(has_tablebase.sum())
+
+    val_loss = total_loss / max(total_n, 1)
+    mae_tb = (abs_err_sum / tb_n) if tb_n > 0 else None
+    return val_loss, mae_tb
+
+
+def train(args: argparse.Namespace) -> None:
+    torch.manual_seed(args.seed)
+
+    device = resolve_device(args.device)
+    print(f"dispositivo: {device}")
+
+    data = read_tkds(args.dataset)
+    print(f"dataset: {args.dataset} -- {len(data)} registros, ruleset_tag={data.ruleset_tag}")
+
+    split = train_val_split(data, val_fraction=args.val_fraction)
+    print(f"split: {len(split.train)} entrenamiento, {len(split.val)} validación (corte contiguo)")
+
+    train_loader = DataLoader(split.train, batch_size=args.batch_size, shuffle=True)
+    val_loader = DataLoader(split.val, batch_size=args.batch_size, shuffle=False)
+
+    model = Nnue().to(device)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr)
+    mse = nn.MSELoss()
+
+    best_val_loss = float("inf")
+    best_state_dict = None
+    epochs_without_improvement = 0
+
+    for epoch in range(1, args.epochs + 1):
+        model.train()
+        t0 = time.time()
+        total_loss = 0.0
+        total_n = 0
+
+        for inputs, eval_score, game_result, tablebase_value, has_tablebase in train_loader:
+            inputs = inputs.to(device)
+            eval_score = eval_score.to(device)
+            game_result = game_result.to(device)
+            tablebase_value = tablebase_value.to(device)
+            has_tablebase = has_tablebase.to(device)
+
+            optimizer.zero_grad()
+            pred = model(inputs).squeeze(-1)
+            loss = mixed_loss(
+                pred, eval_score, game_result, tablebase_value, has_tablebase,
+                args.w_eval, args.w_result, args.w_tablebase, mse,
+            )
+            loss.backward()
+            optimizer.step()
+
+            batch_n = inputs.shape[0]
+            total_loss += loss.item() * batch_n
+            total_n += batch_n
+
+        train_loss = total_loss / max(total_n, 1)
+        val_loss, mae_tb = evaluate(
+            model, val_loader, device, args.w_eval, args.w_result, args.w_tablebase
+        )
+        dt = time.time() - t0
+
+        mae_str = f", mae_tablebase={mae_tb:.4f}" if mae_tb is not None else ""
+        print(
+            f"época {epoch:3d}/{args.epochs}  train_loss={train_loss:.4f}  "
+            f"val_loss={val_loss:.4f}{mae_str}  ({dt:.1f}s)"
+        )
+
+        if val_loss < best_val_loss:
+            best_val_loss = val_loss
+            best_state_dict = copy.deepcopy(model.state_dict())
+            epochs_without_improvement = 0
+        else:
+            epochs_without_improvement += 1
+            if epochs_without_improvement >= args.patience:
+                print(
+                    f"parada anticipada: sin mejora en {args.patience} épocas "
+                    f"(mejor val_loss={best_val_loss:.4f})"
+                )
+                break
+
+    assert best_state_dict is not None, "al menos una época debe haberse completado"
+
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    config = {
+        "ruleset_tag": int(data.ruleset_tag),
+        "input_len": INPUT_LEN,
+        "hidden": list(HIDDEN),
+        "best_val_loss": best_val_loss,
+    }
+    checkpoint_path = out_path.with_suffix(".pt")
+    torch.save({"state_dict": best_state_dict, "config": config}, checkpoint_path)
+    print(f"escrito {checkpoint_path} (mejor val_loss={best_val_loss:.4f})")
+
+    safetensors_path = out_path.with_suffix(".safetensors")
+    export_safetensors(best_state_dict, data.ruleset_tag, safetensors_path)
+    print(f"escrito {safetensors_path}")
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset", required=True, help="Ruta al fichero .tkds")
+    parser.add_argument("--out", required=True, help="Prefijo de salida (sin extensión)")
+    parser.add_argument("--val-fraction", type=float, default=0.1)
+    parser.add_argument("--epochs", type=int, default=30)
+    parser.add_argument("--batch-size", type=int, default=1024)
+    parser.add_argument("--lr", type=float, default=1e-3)
+    parser.add_argument("--patience", type=int, default=5)
+    parser.add_argument("--w-eval", type=float, default=1.0)
+    parser.add_argument("--w-result", type=float, default=1.0)
+    parser.add_argument("--w-tablebase", type=float, default=2.0)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
+    return parser.parse_args()
+
+
+def main() -> None:
+    train(parse_args())
+
+
+if __name__ == "__main__":
+    main()
