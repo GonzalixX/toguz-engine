@@ -28,9 +28,32 @@ from model import HIDDEN, INPUT_LEN, Nnue
 
 
 def resolve_device(requested: str) -> torch.device:
-    if requested == "auto":
-        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    return torch.device(requested)
+    """`"cuda"`/`"cpu"` piden ese dispositivo tal cual (`"cuda"` falla alto y
+    claro si `torch.cuda.is_available()` es falso, en vez de que PyTorch
+    falle mas adelante con un error mas confuso al mover el primer tensor).
+
+    `"auto"` (el valor por defecto de `--device`) **no es "el que haya"**:
+    es "GPU siempre, y parar con un mensaje claro si no hay" (decision de
+    Gonza, `docs/adr/0015-nnue.md` addendum "GPU siempre para entrenar").
+    Entrenar esta red en CPU es ~9x mas lento (medido, mismo addendum) y
+    antes de este cambio pasaba en silencio -- ni un error ni un aviso
+    fuerte, solo una linea de log ("dispositivo: cpu") facil de no ver en
+    una tanda larga. Si de verdad quieres entrenar en CPU (una maquina sin
+    GPU, una prueba rapida), pide `--device cpu` explicitamente: sigue
+    funcionando, pero ya no es lo que hace "auto" sin que se note.
+    """
+    if requested == "cpu":
+        return torch.device("cpu")
+    if not torch.cuda.is_available():
+        raise SystemExit(
+            "CUDA no disponible (torch.cuda.is_available() es False): entrenar "
+            "en CPU es ~9x mas lento y aqui no se hace en silencio. Si esta "
+            "maquina no tiene GPU (o el driver no la expone a este venv), pasa "
+            "--device cpu explicitamente. Si deberia tenerla, comprueba "
+            "`nvidia-smi` y que python/nnue/pyproject.toml apunte al indice de "
+            "`uv` con la version de CUDA correcta (ver README.md)."
+        )
+    return torch.device("cuda")
 
 
 def move_to_device(ds: TkdsDataset, device: torch.device) -> TkdsDataset:
@@ -287,7 +310,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--w-result", type=float, default=0.2)
     parser.add_argument("--w-tablebase", type=float, default=2.0)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
+    parser.add_argument(
+        "--device",
+        choices=["auto", "cpu", "cuda"],
+        default="auto",
+        help=(
+            "'auto' (por defecto) y 'cuda' exigen GPU y paran con un mensaje "
+            "claro si CUDA no esta disponible -- entrenar en CPU es ~9x mas "
+            "lento y aqui no se hace en silencio (ver resolve_device). Pide "
+            "'cpu' explicitamente si de verdad quieres eso."
+        ),
+    )
     return parser.parse_args()
 
 

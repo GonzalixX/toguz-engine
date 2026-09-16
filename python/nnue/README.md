@@ -32,6 +32,21 @@ en CPU** (≈9×) — la primera vez que se hizo GPU=CUDA sin este cambio, el
 entrenamiento no era más rápido que en CPU (el cuello de botella era la
 transferencia por lote, no el cómputo, con una red tan pequeña).
 
+**`--device auto` (el valor por defecto) exige GPU, no "usa la que
+haya".** Si `torch.cuda.is_available()` da `False`, `train_nnue.py` para
+con un error explicando por qué, en vez de entrenar en CPU en silencio
+(que es exactamente lo que pasó en las tres primeras rondas de esta fase
+antes de que alguien se fijara). Si de verdad quieres entrenar sin GPU
+(una máquina sin una, una prueba rápida), pide `--device cpu`
+explícitamente.
+
+**La inferencia en Rust (`crates/tk-nnue::quant`, la que usa `tk-search`)
+no usa GPU, y es a propósito, no un descuido:** evalúa una posición a la
+vez dentro de una búsqueda alfa-beta secuencial, sin nada que agrupar en
+lotes, así que el despacho a GPU saldría más lento que los ~24 µs que ya
+tarda hoy en CPU. Detalle completo en `docs/adr/0015-nnue.md`, addendum
+"GPU siempre para entrenar".
+
 ## 1. Generar un dataset
 
 Con el binario `tk-tools` compilado (`cargo build --release -p tk-tools`):
