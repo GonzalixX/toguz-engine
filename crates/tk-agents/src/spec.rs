@@ -13,11 +13,16 @@ use tk_search::{Algo, Options};
 
 use crate::ab::AbAgent;
 use crate::greedy::{GreedyCapture, GreedyEval};
+use crate::mcts::{MctsAgent, DEFAULT_C, DEFAULT_SIMULATIONS};
 use crate::random::RandomAgent;
 use crate::rng::mix;
 
 /// The names accepted by [`build`], in the order offered on the command line.
-pub const AGENT_NAMES: &[&str] = &["random", "greedy-capture", "greedy-eval", "ab"];
+///
+/// `"mcts"` is deliberately absent, the same way `"ab-nnue"` is: it is an
+/// alias accepted by [`build`] that builds the same agent as `"uct"`, which
+/// is the name [`tk_core::Agent::name`] actually reports.
+pub const AGENT_NAMES: &[&str] = &["random", "greedy-capture", "greedy-eval", "ab", "uct"];
 
 /// Parses a boolean parameter value (`"0"`, `"1"`, `"true"` or `"false"`).
 fn parse_bool(param: &str, value: &str) -> Result<bool, BuildError> {
@@ -187,6 +192,14 @@ impl std::error::Error for BuildError {}
 /// agent. `"ab-nnue"` is deliberately absent from [`AGENT_NAMES`]: built with
 /// no parameters, it behaves like `"ab"` and reports that name instead.
 ///
+/// `mcts`/`uct` (ADR 0016 D2, Fase 5 Paso 1) are pure aliases for the
+/// network-free MCTS baseline agent ([`crate::mcts::MctsAgent`]):
+/// [`tk_core::Agent::name`] always reports `"uct"`, the canonical name in
+/// [`AGENT_NAMES`] (`"mcts"` is accepted here but not listed there, the same
+/// convention as `"ab-nnue"`). They accept `simulations` (simulations per
+/// move, default [`crate::mcts::DEFAULT_SIMULATIONS`]) and `c` (UCT
+/// exploration constant, default [`crate::mcts::DEFAULT_C`]).
+///
 /// # Errors
 ///
 /// See [`BuildError`].
@@ -196,6 +209,7 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
 
     let is_greedy_eval = spec.name == "greedy-eval";
     let is_ab = spec.name == "ab" || spec.name == "ab-classic" || spec.name == "ab-nnue";
+    let is_uct = spec.name == "mcts" || spec.name == "uct";
     let accepts_weights = is_greedy_eval || is_ab;
 
     // `eval=` loads a weights file into the default weights; it is applied
@@ -215,11 +229,25 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
     let mut depth_cap: Option<u8> = None;
     let mut tb_path: Option<String> = None;
     let mut nnue_path: Option<String> = None;
+    let mut uct_simulations = DEFAULT_SIMULATIONS;
+    let mut uct_c = DEFAULT_C;
 
     for (key, value) in &spec.params {
         match key.as_str() {
             "seed" => {
                 spec_seed = value.parse::<u64>().map_err(|_| BuildError::BadValue {
+                    param: key.clone(),
+                    value: value.clone(),
+                })?;
+            }
+            "simulations" if is_uct => {
+                uct_simulations = value.parse::<u32>().map_err(|_| BuildError::BadValue {
+                    param: key.clone(),
+                    value: value.clone(),
+                })?;
+            }
+            "c" if is_uct => {
+                uct_c = value.parse::<f32>().map_err(|_| BuildError::BadValue {
                     param: key.clone(),
                     value: value.clone(),
                 })?;
@@ -314,6 +342,11 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
             }
             Ok(Box::new(agent))
         }
+        "mcts" | "uct" => Ok(Box::new(MctsAgent::new(
+            uct_simulations,
+            uct_c,
+            effective_seed,
+        ))),
         other => Err(BuildError::UnknownAgent(other.to_string())),
     }
 }
@@ -391,6 +424,33 @@ mod tests {
             let agent = build(&spec, 0).unwrap();
             assert_eq!(agent.name(), *name);
         }
+    }
+
+    #[test]
+    fn mcts_and_uct_are_aliases_reporting_the_canonical_name() {
+        let mcts = build(&AgentSpec::parse("mcts").unwrap(), 0).unwrap();
+        let uct = build(&AgentSpec::parse("uct").unwrap(), 0).unwrap();
+        assert_eq!(mcts.name(), "uct");
+        assert_eq!(uct.name(), "uct");
+    }
+
+    #[test]
+    fn uct_accepts_simulations_and_c_params() {
+        let spec = AgentSpec::parse("uct:simulations=32,c=1.0").unwrap();
+        let agent = build(&spec, 0).unwrap();
+        assert_eq!(agent.name(), "uct");
+    }
+
+    #[test]
+    fn uct_rejects_unknown_params() {
+        let spec = AgentSpec::parse("uct:foo=1").unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::UnknownParam {
+                agent: "uct".to_string(),
+                param: "foo".to_string(),
+            }
+        );
     }
 
     #[test]
