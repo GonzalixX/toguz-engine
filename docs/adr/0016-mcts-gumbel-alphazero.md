@@ -153,3 +153,104 @@ Cabecera (29 bytes, *little-endian*): magia (4) + `version: u32` (1) + `ruleset:
 **Comprobación pendiente, anotada para el Paso 6:** el determinismo frente al número de hilos está garantizado por el lado Rust, pero `PolicyValueNet` se comparte por referencia y varias llamadas a `Session::run` corren a la vez sobre la misma sesión de ONNX Runtime. Con la red mínima (GEMMs diminutos) los ficheros salen idénticos; con una red real, la partición *intra-op* de un matmul grande es donde podría aparecer una reducción en coma flotante dependiente del reparto de hilos. Hay que repetir la comparación byte a byte de `--threads 1` contra `--threads N` con la primera red entrenada y, si divergiera, fijar los hilos *intra-op* a 1 en `tk-net`.
 
 **Lector Python del dataset**: no se entrega en este paso. La Fase 4 sí entregó el suyo (`python/nnue/dataset.py`) junto al proyecto de entrenamiento; aquí el formato queda especificado arriba y el lector vivirá en el proyecto de entrenamiento del Paso 6, que es su único consumidor.
+
+## Addendum 2026-09-17 — Pasos 6 y 7: lo que la campaña de entrenamiento cambia respecto a lo decidido aquí
+
+Cierre de los Pasos 6 y 7. El cuaderno de laboratorio completo, con las quince
+rondas y su razonamiento, está en `experiments/az-training.md`; aquí van solo
+las decisiones que tocan lo que este ADR fijó, más las que hay que dejar
+escritas porque condicionan cualquier trabajo posterior sobre este código.
+
+**Desviación de D2: el objetivo de la cabeza de valor deja de ser el margen
+normalizado y pasa a ser el resultado de la partida.** D2 define la semántica de
+`LeafEval::value` como "margen normalizado a `[-1, 1]` desde el punto de vista
+de quien mueve". El entrenamiento usa desde la ronda 3 `--w-result 1.0`, con lo
+que la cabeza de valor aprende el resultado `{-1, 0, 1}` en vez del margen. La
+razón está medida: con el objetivo derivado del margen, la cabeza de valor
+—la única que el árbol consume— recibía el **0,04 %** del gradiente, porque su
+MSE vivía en ≈ 0,0085 mientras el de la cabeza de margen vivía en ≈ 216; el
+cambio, junto con bajar `--w-margin` de 0,1 a 0,01, vale **+221,1 Elo**
+[+124,6, +364,1] en un experimento factorial sobre el mismo dataset.
+
+Qué cambia y qué no:
+
+- **El contrato de tipos no cambia.** Sigue siendo un escalar en `[-1, 1]` desde
+  la perspectiva de quien mueve, que es lo único que el árbol necesita para
+  retropropagar. `tk-search::mcts`, `tk-net` y `NetworkEvaluator` no se tocan.
+- **Lo que cambia es lo que el número significa.** La conversión a `Score` de
+  `AzAgent` (`root_value × total_stones × Score::PER_STONE`) ya no se puede leer
+  como "piedras de ventaja". Comprobado que el efecto es solo cosmético: la
+  arena no usa `AgentReport::score` para nada decisivo —ni adjudica, ni ordena,
+  ni entra en la estadística, que es su propio marcador pentanómico—, así que
+  afecta a los registros y al `info score` de TKP, y a nada más.
+- **D6 sigue en pie**: la cabeza de margen sigue siendo señal auxiliar que el
+  árbol no lee. Lo que se ha corregido es su **peso**, no su papel.
+
+**La inferencia por lotes se mantiene aplazada, ahora con la medición contra
+red real que el addendum "Paso 5" exigía para reabrir el asunto.** Aquel
+addendum fijó el criterio: remedir con la primera red real y, si una ronda de
+generación de dataset dejaba de caber en un tiempo razonable, el rediseño entra
+en esta fase. Los números con red entrenada: **31,3 µs por evaluación de hoja,
+77 % del tiempo dentro de la red, ~5.150 posiciones/s con 12 hilos**, y una
+generación completa (18.000 partidas a 64 simulaciones, ~2,2 M posiciones, más
+el entrenamiento y el partido de arena) en **642-741 s**. Cabe de sobra, así que
+el criterio de reapertura no se dispara y el rediseño no entra. Además, el
+diagnóstico a igualdad de nodos del Paso 7 acota lo que hay ahí: `az` gana
++154 a +168 Elo a igualdad de nodos frente a +73 a +142 a igualdad de reloj, así
+que el coste total de la inferencia vale del orden de 50-80 Elo. Es Elo real,
+pero **ya no es requisito para el criterio de la fase**, que se cumple pagando
+ese coste.
+
+**La comprobación de determinismo que el addendum "Paso 5" dejó pendiente está
+hecha y sale bien.** Aquel texto avisaba de que `PolicyValueNet` se comparte por
+referencia entre hilos y que, con una red real, la partición *intra-op* de un
+matmul grande podría introducir una reducción en coma flotante dependiente del
+reparto de hilos. Repetida la comparación byte a byte con una red entrenada
+(`az-gen11.onnx`, 200 partidas, 64 simulaciones): los ficheros de **1, 4 y 12
+hilos son idénticos** (mismo MD5). **No** hay que fijar los hilos *intra-op* a 1
+en `tk-net`, y el invariante del repositorio se sostiene también con red real.
+
+**Valores de partida de D7 que siguen sin barrer, y por qué importa decirlo.**
+`c_visit = 50`, `c_scale = 1`, `c_puct = 1,5` y `m = 16` se han usado tal cual
+durante toda la campaña; ninguno se ha ajustado por SPRT, que es lo que D7 y el
+addendum "Paso 4" decían que habría que hacer. No es un olvido sino una
+priorización: las palancas de datos (simulaciones de autojuego, reparto de
+gradiente, bucle generacional) resultaron valer cientos de Elo y se agotaron
+primero. Queda además una **pista concreta sobre `c_visit`**: subir las
+simulaciones de autojuego de 64 a 128 no aportó nada medible (60 pares, +58 =4
+−58), y la explicación que encaja es la que el addendum "Paso 4" ya anticipaba
+—con `c_visit = 50` el `policy_target` satura hacia one-hot cuanto mayor es el
+presupuesto—, de modo que más simulaciones mejoran el *orden* de las jugadas
+pero dejan de añadir información a la cabeza de política. Es hipótesis, no
+hecho, y es el primer sitio donde mirar si alguien vuelve a esa palanca.
+
+**Decisiones de entrenamiento que no estaban en este ADR y quedan fijadas**
+(el detalle y las cifras, en `experiments/az-training.md`):
+
+- **64 simulaciones** de autojuego por posición. 32 → 64 vale +373,6 Elo;
+  64 → 128, nada.
+- **Tronco 256×256.** 128×128 se midió dos veces a 60 pares y las dos veces el
+  intervalo cruzó el cero. Importa que el partido es a igualdad de reloj, así
+  que la ventaja de velocidad de la red pequeña ya está contada dentro del
+  resultado.
+- **Ventana de repetición de 2 generaciones** en el entrenamiento (+55,5 Elo
+  [+7,9, +105,2] contra su control). Su límite hoy es la memoria de la máquina,
+  no el criterio: alargarla exige cargar por lotes desde disco.
+- **`--epochs 16` con parada temprana.** Subir el tope no cambia nada: la
+  parada temprana ya elegía el óptimo, y el `.onnx` de 30 épocas salió byte a
+  byte idéntico al de 12.
+
+**Defecto conocido de `bins/tk-selfplay`, no arreglado en esta fase.** La
+semilla por partida es `mix(cfg.seed ^ i)` (`selfplay.rs:203`), y como el XOR es
+una biyección, dos semillas base que difieran en menos que el número de partidas
+recorren **el mismo conjunto de partidas**, solo que asignado a índices
+distintos. Comprobado: tres autojuegos con semillas 778, 779 y 780 dan ficheros
+de exactamente el mismo tamaño, con las mismas longitudes de partida permutadas
+de dos en dos. Consecuencia práctica: no se puede obtener un segundo lote
+independiente de autojuego con la misma red cambiando la semilla. No invalida
+nada de lo medido —cada generación usa una red distinta, que es la fuente de
+variación que importa— pero sí invalida "repetir con otra semilla" como forma de
+replicar. No se arregló durante la campaña para no romper su comparabilidad
+interna. `tk-arena` **no** tiene este problema: sus aperturas salen de un flujo
+único sembrado con `mix(seed)` (`openings.rs:14`) y dos semillas dan aperturas
+genuinamente distintas.
