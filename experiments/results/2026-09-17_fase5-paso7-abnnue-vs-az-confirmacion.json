@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors",
+      "az:net=experiments/nets/kazakh/az-gen7.onnx"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=100",
+    "pairs": 400,
+    "opening_plies": 4,
+    "seed": 502,
+    "threads": 10,
+    "sprt": {
+      "elo0": 0,
+      "elo1": 20,
+      "alpha": 0.05,
+      "beta": 0.05,
+      "min_pairs": 200
+    },
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors",
+      "b": "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        68,
+        24,
+        83,
+        13,
+        12
+      ],
+      "wins": 120,
+      "draws": 37,
+      "losses": 243,
+      "score": 0.34625,
+      "elo": -110.4087679211303,
+      "elo_ci95": [
+        -142.94732110234366,
+        -79.64690512075082
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": -10.995240399917272,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H0"
+      },
+      "nodes": 987877155,
+      "elapsed_s": 577.3205598,
+      "games_per_s": 0.6928559761297454
+    }
+  ],
+  "games_file": "2026-09-17_fase5-paso7-abnnue-vs-az-confirmacion.tkn",
+  "elapsed_s": 577.3759329,
+  "games_per_s": 0.6927895279439695
+}
