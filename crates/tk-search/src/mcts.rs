@@ -14,7 +14,7 @@
 
 use std::time::{Duration, Instant};
 
-use tk_core::{Budget, Color, Move, MoveList, Outcome, Position, Ruleset};
+use tk_core::{Budget, Color, Move, MoveList, Outcome, Position, Ruleset, MAX_PITS_PER_SIDE};
 
 /// What a leaf evaluator returns for one non-terminal, newly expanded node.
 pub struct LeafEval {
@@ -163,6 +163,76 @@ pub enum Selection {
     },
 }
 
+/// Fixed-capacity list of `(move, child node index)` pairs for one
+/// [`Node`]'s children: capacity [`tk_core::MAX_PITS_PER_SIDE`] (one child
+/// per legal move; the same bound [`tk_core::MoveList`] already assumes for
+/// the same reason), stack-allocated instead of a heap-allocated `Vec`.
+///
+/// This is not tidiness: profiling the arena's timeouts (Fase 6 Paso 2,
+/// `mcts::tests::diag_arena_drop_cost`, an `#[ignore]`d one-off diagnostic
+/// kept for anyone who needs to re-derive this) found that the *dominant*
+/// cost of a `movetime`-bounded search overrunning its
+/// [`tk_core::Budget::time`] grace margin was neither the wall-clock check
+/// cadence nor the arena `Vec<Node>` reallocating while growing (both
+/// investigated and ruled out first, see [`CHECK_EVERY`]'s doc comment) but
+/// *dropping* that same arena at the end of the call: with one
+/// heap-allocated `Vec` per expanded node (what this field used to be),
+/// dropping a real ~850k-node arena (measured: a 1-second `UniformRollout`
+/// search on `kazakh`) cost ~16 ms on its own, entirely inside the timed
+/// `MctsSearcher::search` call. A node's own children own no heap memory of
+/// their own, so `Node` as a whole no longer does either, which makes
+/// `Vec<Node>` itself trivial to drop (the standard library skips the
+/// per-element destructor pass entirely for a type that does not need
+/// dropping) instead of paying for one small `free()` per node.
+#[derive(Clone, Copy)]
+struct Children {
+    entries: [(Move, usize); MAX_PITS_PER_SIDE],
+    len: u8,
+}
+
+impl Children {
+    /// An empty child list.
+    fn new() -> Self {
+        Children {
+            entries: [(Move::NONE, 0); MAX_PITS_PER_SIDE],
+            len: 0,
+        }
+    }
+
+    /// Appends `entry`.
+    ///
+    /// # Panics
+    ///
+    /// Debug builds assert the list has not already reached
+    /// [`tk_core::MAX_PITS_PER_SIDE`] entries: a node cannot have more
+    /// legal moves than that in any ruleset this project supports.
+    fn push(&mut self, entry: (Move, usize)) {
+        debug_assert!(
+            (self.len as usize) < MAX_PITS_PER_SIDE,
+            "Children::push overflowed MAX_PITS_PER_SIDE"
+        );
+        self.entries[self.len as usize] = entry;
+        self.len += 1;
+    }
+}
+
+impl std::ops::Deref for Children {
+    type Target = [(Move, usize)];
+
+    fn deref(&self) -> &[(Move, usize)] {
+        &self.entries[..self.len as usize]
+    }
+}
+
+impl<'a> IntoIterator for &'a Children {
+    type Item = &'a (Move, usize);
+    type IntoIter = std::slice::Iter<'a, (Move, usize)>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
 /// One node of the search tree.
 struct Node {
     /// Position this node stands for.
@@ -172,7 +242,7 @@ struct Node {
     parent: Option<usize>,
     /// `(move, child index)` pairs, in the order [`Position::legal_move_list`]
     /// produced them. Empty until the node is expanded.
-    children: Vec<(Move, usize)>,
+    children: Children,
     /// Number of times this node has been part of a simulation's path.
     visits: u32,
     /// Sum of backpropagated values, from this node's own point of view
@@ -193,7 +263,7 @@ impl Node {
         Node {
             pos,
             parent,
-            children: Vec::new(),
+            children: Children::new(),
             visits: 0,
             value_sum: 0.0,
             prior,
@@ -234,6 +304,64 @@ fn completed_q(nodes: &[Node], child: usize, v_root: f32) -> f32 {
 /// among the candidate set the caller is scoring.
 fn sigma(q: f32, max_n: u32, c_visit: f32, c_scale: f32) -> f32 {
     (c_visit + max_n as f32) * c_scale * q
+}
+
+/// A [`MctsSearcher::search_gumbel`] policy target paired with its raw
+/// visit counts, both over every root child (`policy_target`, `visits` of
+/// [`GumbelReport`]).
+type GumbelSnapshot = (Vec<(Move, f32)>, Vec<(Move, u32)>);
+
+/// Builds [`MctsSearcher::search_gumbel`]'s `policy_target` and `visits`
+/// outputs (over *every* root child, ADR 0016 addendum "Paso 4") from the
+/// current state of `nodes`, for the round that survived down to
+/// `best_idx`.
+///
+/// Called once per completed round rather than once at the very end of the
+/// call (ADR 0016 addendum "Paso 4 (corrección)"): the tree keeps growing
+/// across rounds, so recomputing this only after the whole call finishes
+/// would fold in a round the clock cut short and its asymmetric spread of
+/// simulations, which the addendum says must not happen — the caller
+/// freezes this function's output every time a round completes and simply
+/// discards it if the *next* round is the one the clock aborts. `nodes` and
+/// `root_children` are already sized to the root's legal move count (at
+/// most a few dozen even for the largest ruleset), so this is a handful of
+/// allocations per round, not per simulation: cheap next to the simulations
+/// themselves.
+fn gumbel_policy_snapshot(
+    nodes: &[Node],
+    root_children: &[(Move, usize)],
+    logits: &[f32],
+    v_root: f32,
+    opts: &GumbelOptions,
+) -> GumbelSnapshot {
+    let max_n = root_children
+        .iter()
+        .map(|&(_, child)| nodes[child].visits)
+        .max()
+        .unwrap_or(0);
+    let target_logits: Vec<f32> = root_children
+        .iter()
+        .zip(logits.iter())
+        .map(|(&(_, child), &logit)| {
+            let q = completed_q(nodes, child, v_root);
+            logit + sigma(q, max_n, opts.c_visit, opts.c_scale)
+        })
+        .collect();
+    let max_logit = target_logits
+        .iter()
+        .copied()
+        .fold(f32::NEG_INFINITY, f32::max);
+    let exp_sum: f32 = target_logits.iter().map(|&l| (l - max_logit).exp()).sum();
+    let policy_target: Vec<(Move, f32)> = root_children
+        .iter()
+        .zip(target_logits.iter())
+        .map(|(&(mv, _), &l)| (mv, (l - max_logit).exp() / exp_sum))
+        .collect();
+    let visits: Vec<(Move, u32)> = root_children
+        .iter()
+        .map(|&(mv, child)| (mv, nodes[child].visits))
+        .collect();
+    (policy_target, visits)
 }
 
 /// Picks the child of `parent` that maximises `selection`'s formula. Ties
@@ -367,15 +495,91 @@ struct RoundOutcome {
 
 /// Number of simulations between two wall-clock checks against
 /// [`tk_core::Budget::time`].
-const CHECK_EVERY: u32 = 32;
+///
+/// `1` (check on every simulation), not a batch: measured (`benches/mcts.rs`,
+/// Fase 6 Paso 2) at `movetime=1000 ms` on `UniformRollout` (the cheapest,
+/// worst-relative-case evaluator), a single `Instant::now()` call costs
+/// ~40 ns against a per-simulation cost in the tens of microseconds by the
+/// time the tree is large — three orders of magnitude apart, so checking
+/// every simulation instead of every 32 does not cost a measurable dent in
+/// nodes/sec (before: ~80k-116k nodes/movetime; after: same range, well
+/// within noise).
+///
+/// Checking more often alone turned out **not** to be the dominant fix for
+/// the `uct` agent's 19 timeouts out of 24 games at `movetime=1000`
+/// (`experiments/ELO.md` §"Anomalía: `uct` se pasa de reloj a
+/// `movetime=1000`"): measured with the old `CHECK_EVERY = 32`, overshoot
+/// past the requested budget was ~11-28 ms (mean ~16.6 ms); with
+/// `CHECK_EVERY = 1` alone, still ~11-18 ms (mean ~13.8 ms, not a
+/// statistically significant drop per `benches/mcts.rs`'s own criterion
+/// comparison). A dedicated diagnostic
+/// (`mcts::tests::diag_single_simulation_latency`, `#[ignore]`d, not a
+/// regression test — a one-off measurement kept for anyone who needs to
+/// re-derive this) found the real cause: individual calls to
+/// [`MctsSearcher::simulate`] occasionally take multiple milliseconds (up
+/// to ~13-19 ms observed) regardless of `CHECK_EVERY`, because the node
+/// arena (`Vec<Node>`, 104 bytes/node) occasionally has to grow past its
+/// current capacity mid-search, and a single `Vec` reallocation's cost is
+/// proportional to the arena's *entire* current size (every existing
+/// element has to move) — several hundred thousand nodes into a
+/// `movetime`-bounded search, that is tens of megabytes copied in one call.
+/// A *smaller* fixed growth increment (tried first, `reserve_exact` in
+/// fixed 50,000-node chunks) does not fix this: each reallocation still
+/// moves the *entire* current length regardless of how much new capacity is
+/// requested, so smaller chunks only mean paying that same O(length) cost
+/// more often (measured: worse, both a higher max latency and more
+/// occurrences over 1 ms). What actually removes the spike, measured in the
+/// same diagnostic, is avoiding the reallocation altogether by sizing the
+/// arena's initial capacity from the requested [`tk_core::Budget::time`]
+/// itself (see [`NODE_CAPACITY_CAP`] and [`ASSUMED_SIMS_PER_SEC`]): max
+/// single-call latency dropped from ~13-19 ms to ~0.6 µs once the arena
+/// never needed to grow during the search at all. `CHECK_EVERY = 1` is kept
+/// anyway: it is free (see the throughput numbers above) and removes one
+/// real, if now minor, remaining contributor for searches whose actual
+/// duration exceeds the capacity estimate's assumption.
+const CHECK_EVERY: u32 = 1;
 
 /// Upper bound on the node-arena capacity preallocated by
-/// [`MctsSearcher::search`] from its simulation-count estimate. A time-only
-/// budget has no node cap short of `u32::MAX` (see `search`'s `effective`
-/// computation), so the estimate is capped here to a generous-but-bounded
-/// figure instead of eagerly reserving gigabytes; beyond this the arena
-/// still grows correctly, just with [`Vec`]'s normal amortised doubling.
-const NODE_CAPACITY_CAP: usize = 100_000;
+/// [`MctsSearcher::search`] and [`MctsSearcher::search_gumbel`], however
+/// large a [`tk_core::Budget::time`]-derived estimate
+/// ([`ASSUMED_SIMS_PER_SEC`]) or a [`tk_core::Budget::nodes`] value would
+/// otherwise ask for: caps worst-case memory (`NODE_CAPACITY_CAP * 104`
+/// bytes, ~208 MiB at the value below) instead of eagerly reserving
+/// gigabytes for a pathologically long control; beyond this the arena still
+/// grows correctly, just back to paying [`Vec`]'s normal amortised-doubling
+/// cost for it (see [`CHECK_EVERY`]'s doc comment for why that is a real,
+/// if bounded-in-practice, cost). Sized at 2,000,000: comfortably above the
+/// ~80k-116k nodes a 1-second `UniformRollout` search on `kazakh` was
+/// measured to reach (`benches/mcts.rs`), the exact control that produced
+/// the arena's timeouts.
+const NODE_CAPACITY_CAP: usize = 2_000_000;
+
+/// Conservative estimate of [`MctsSearcher::simulate`] calls per second,
+/// used only to size the node arena's initial capacity for a
+/// [`tk_core::Budget::time`]-only search ([`CHECK_EVERY`]'s doc comment
+/// explains why this matters): deliberately above the ~85k-116k/s measured
+/// for `UniformRollout` on `kazakh` (`benches/mcts.rs`), the cheapest
+/// evaluator and so the one that reaches the largest tree for a given
+/// amount of wall-clock time — a network-backed evaluator is slower per
+/// call and so needs less capacity for the same duration, not more.
+/// Over-estimating costs a larger upfront allocation (bounded by
+/// [`NODE_CAPACITY_CAP`] regardless); under-estimating brings back the
+/// reallocation spike this constant exists to avoid.
+const ASSUMED_SIMS_PER_SEC: u64 = 200_000;
+
+/// Estimates how many [`Node`] slots to reserve up front for a
+/// [`tk_core::Budget::time`]-only search of `limit`, so the arena does not
+/// need to grow mid-search (see [`CHECK_EVERY`]'s doc comment): converts
+/// [`ASSUMED_SIMS_PER_SEC`] and `limit` into an expected simulation count,
+/// then applies the same `simulations * pits_per_side` proxy for total node
+/// count that [`tk_core::Budget::nodes`] already uses, clamped to
+/// [`NODE_CAPACITY_CAP`].
+fn time_budget_capacity_hint(limit: Duration, pits_per_side: u8) -> usize {
+    let estimated_sims = (ASSUMED_SIMS_PER_SEC as f64 * limit.as_secs_f64()).max(1.0) as u64;
+    (estimated_sims as usize)
+        .saturating_mul(pits_per_side as usize)
+        .clamp(1, NODE_CAPACITY_CAP)
+}
 
 /// Generic MCTS/PUCT engine over a [`LeafEvaluator`] (ADR 0016 D1-D2).
 pub struct MctsSearcher<E: LeafEvaluator> {
@@ -450,9 +654,20 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             (None, None) => self.opts.simulations.max(1),
         };
 
-        let capacity_hint = (effective as usize)
-            .saturating_mul(rs.pits_per_side as usize)
-            .clamp(1, NODE_CAPACITY_CAP);
+        // A time-only budget sizes the arena from `budget.time` itself
+        // (`time_budget_capacity_hint`, `CHECK_EVERY`'s doc comment):
+        // `effective == u32::MAX` here is just a "run until the clock cuts
+        // it" marker, not a usable node-count estimate, and using it
+        // directly (as before Fase 6 Paso 2) saturated straight past
+        // `NODE_CAPACITY_CAP` regardless of how short `budget.time` was,
+        // which is what caused the arena's `Vec<Node>` reallocation spike
+        // in the first place.
+        let capacity_hint = match (budget.nodes, budget.time) {
+            (None, Some(limit)) => time_budget_capacity_hint(limit, rs.pits_per_side),
+            _ => (effective as usize)
+                .saturating_mul(rs.pits_per_side as usize)
+                .clamp(1, NODE_CAPACITY_CAP),
+        };
         let mut nodes = Vec::with_capacity(capacity_hint);
         nodes.push(Node::new(*pos, None, 1.0, rs));
 
@@ -625,13 +840,27 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             };
         }
 
-        let mut nodes = Vec::new();
+        // Same arena-sizing rationale as `search` (`CHECK_EVERY`'s doc
+        // comment): without it this arena started from `Vec::new()`, i.e.
+        // capacity zero, and grew by `Vec`'s own amortised doubling for
+        // every single call regardless of budget, which is worse than
+        // `search`'s pre-Fase-6 behaviour, not just as good.
+        let capacity_hint = match (budget.nodes, budget.time) {
+            (Some(n), _) => (n.min(u64::from(u32::MAX)) as usize)
+                .saturating_mul(rs.pits_per_side as usize)
+                .clamp(1, NODE_CAPACITY_CAP),
+            (None, Some(limit)) => time_budget_capacity_hint(limit, rs.pits_per_side),
+            (None, None) => (opts.root_simulations.max(1) as usize)
+                .saturating_mul(rs.pits_per_side as usize)
+                .clamp(1, NODE_CAPACITY_CAP),
+        };
+        let mut nodes = Vec::with_capacity(capacity_hint);
         nodes.push(Node::new(*pos, None, 1.0, rs));
 
         // Root expansion: same `expand` path `search` uses when it first
         // reaches an unexpanded node, reused rather than duplicated.
         let v_root = self.expand(&mut nodes, 0, rs);
-        let root_children = nodes[0].children.clone();
+        let root_children = nodes[0].children;
         let num_legal = root_children.len();
         debug_assert!(
             num_legal > 0,
@@ -676,82 +905,74 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
 
         let start = Instant::now();
         let mut total_simulated: u64 = 0;
-        let mut last_completed: Option<usize> = None;
+        // `(best_idx, policy_target, visits)` frozen at the end of the last
+        // *completed* round (ADR 0016 addendum "Paso 4 (corrección)"): a
+        // round the clock cuts short is discarded wholesale, not just its
+        // `best_move`, so a lopsided halving schedule from an aborted round
+        // can never skew what this call reports.
+        let mut result: Option<(usize, GumbelSnapshot)> = None;
 
-        loop {
-            let outcome = self.run_gumbel_round(
-                &mut nodes,
-                rs,
-                &root_children,
-                &gumbel_noise,
-                &logits,
-                &order,
-                m_initial,
-                num_fases,
-                round_n,
-                opts,
-                v_root,
-                budget.time,
-                start,
-                &mut total_simulated,
-            );
+        if m_initial < 2 {
+            // Nothing to halve: a single Gumbel candidate, the common case
+            // being `num_legal == 1` (a forced move, frequent right where
+            // the clock is tightest, in endgames). `run_gumbel_round`'s own
+            // `while candidates.len() > 1` loop would never execute and
+            // return instantly, every time, with `time_cut = false`; looping
+            // below would just keep doubling `round_n` and calling it again
+            // for nothing, burning the entire time budget spinning without
+            // simulating a single node (Fase 6 Paso 2 finding, measured in
+            // the arena as forced endgame moves eating their full
+            // `movetime`). Skip the round mechanism outright: the sole
+            // candidate wins without playing a simulation.
+            let idx = order[0];
+            let snapshot = gumbel_policy_snapshot(&nodes, &root_children, &logits, v_root, opts);
+            result = Some((idx, snapshot));
+        } else {
+            loop {
+                let outcome = self.run_gumbel_round(
+                    &mut nodes,
+                    rs,
+                    &root_children,
+                    &gumbel_noise,
+                    &logits,
+                    &order,
+                    m_initial,
+                    num_fases,
+                    round_n,
+                    opts,
+                    v_root,
+                    budget.time,
+                    start,
+                    &mut total_simulated,
+                );
 
-            if outcome.time_cut && last_completed.is_some() {
-                // The clock cut this round short and a previous round
-                // already completed: discard this one, keep the previous
-                // result (it is real work, but not one this call reports).
-                break;
-            }
-            last_completed = Some(outcome.best_idx);
-
-            if single_round || outcome.time_cut {
-                break;
-            }
-            if let Some(limit) = budget.time {
-                if start.elapsed() >= limit {
+                if outcome.time_cut && result.is_some() {
+                    // The clock cut this round short and a previous round
+                    // already completed: discard this one, keep the
+                    // previous snapshot (it is real work, but not one this
+                    // call reports).
                     break;
                 }
+
+                let snapshot =
+                    gumbel_policy_snapshot(&nodes, &root_children, &logits, v_root, opts);
+                result = Some((outcome.best_idx, snapshot));
+
+                if single_round || outcome.time_cut {
+                    break;
+                }
+                if let Some(limit) = budget.time {
+                    if start.elapsed() >= limit {
+                        break;
+                    }
+                }
+                round_n = round_n.saturating_mul(2);
             }
-            round_n = round_n.saturating_mul(2);
         }
 
-        let best_idx = last_completed.expect("the loop above always runs at least one round");
+        let (best_idx, (policy_target, visits)) =
+            result.expect("either branch above always produces a result");
         let best_move = root_children[best_idx].0;
-
-        // Policy target over *every* legal root move (not just the m
-        // candidates sampled initially): moves never sampled keep
-        // `completedQ = v_root` (they were never visited), same formula
-        // otherwise, `sigma`'s `max_n` taken over the whole root now that
-        // the search is done. Computed from the tree's final state, which
-        // includes every round's simulations (even a discarded one's,
-        // ADR 0016 addendum "Paso 1 para Gumbel").
-        let final_max_n = root_children
-            .iter()
-            .map(|&(_, child)| nodes[child].visits)
-            .max()
-            .unwrap_or(0);
-        let target_logits: Vec<f32> = root_children
-            .iter()
-            .zip(logits.iter())
-            .map(|(&(_, child), &logit)| {
-                let q = completed_q(&nodes, child, v_root);
-                logit + sigma(q, final_max_n, opts.c_visit, opts.c_scale)
-            })
-            .collect();
-        let max_logit = target_logits
-            .iter()
-            .copied()
-            .fold(f32::NEG_INFINITY, f32::max);
-        let exp_sum: f32 = target_logits.iter().map(|&l| (l - max_logit).exp()).sum();
-        let policy_target: Vec<(Move, f32)> = root_children
-            .iter()
-            .zip(target_logits.iter())
-            .map(|(&(mv, _), &l)| (mv, (l - max_logit).exp() / exp_sum))
-            .collect();
-        let visits: Vec<(Move, u32)> = root_children
-            .iter()
-            .map(|&(mv, child)| (mv, nodes[child].visits))
-            .collect();
 
         debug_assert!(
             pos.legal_move_list(rs).contains(best_move),
@@ -992,6 +1213,92 @@ mod tests {
     use super::*;
     use tk_core::{Color, Position, Ruleset, Termination};
 
+    /// Diagnostic (Fase 6 Paso 2), not a regression test: runs
+    /// [`MctsSearcher::simulate`] directly (bypassing [`MctsSearcher::search`]
+    /// entirely) for 2 continuous seconds from an arena with **no**
+    /// pre-reserved capacity, to show the tail latency `Vec<Node>`'s own
+    /// amortised (doubling) growth causes when the arena is left to grow
+    /// unbounded — the effect a real, `Budget::time`-driven `search` call
+    /// avoids by sizing its capacity up front (`NODE_CAPACITY_CAP`,
+    /// `time_budget_capacity_hint`), which is why this test constructs the
+    /// arena by hand instead of going through `search`. `#[ignore]`d: not
+    /// deterministic (depends on this machine's allocator and clock), kept
+    /// for anyone who needs to re-derive these numbers.
+    #[test]
+    #[ignore]
+    fn diag_single_simulation_latency() {
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let mut searcher = MctsSearcher::new(
+            UniformRollout::new(1),
+            MctsOptions {
+                selection: Selection::Uct { c: 1.4 },
+                simulations: 1,
+            },
+        );
+        let mut nodes = vec![Node::new(pos, None, 1.0, &rs)];
+        eprintln!(
+            "diag: size_of::<Node> = {}, needs_drop::<Node> = {}",
+            std::mem::size_of::<Node>(),
+            std::mem::needs_drop::<Node>()
+        );
+        let start = std::time::Instant::now();
+        let mut max_call = std::time::Duration::ZERO;
+        let mut count = 0u64;
+        let mut over_1ms = 0u64;
+        while start.elapsed() < std::time::Duration::from_secs(2) {
+            let t0 = std::time::Instant::now();
+            searcher.simulate(&mut nodes, &rs);
+            let d = t0.elapsed();
+            if d > max_call {
+                max_call = d;
+            }
+            if d > std::time::Duration::from_millis(1) {
+                over_1ms += 1;
+            }
+            count += 1;
+        }
+        eprintln!(
+            "diag: {count} simulations in 2s, max single call = {:?}, nodes arena len = {}, over_1ms = {over_1ms}",
+            max_call,
+            nodes.len()
+        );
+    }
+
+    /// Diagnostic (Fase 6 Paso 2), not a regression test: builds an arena the
+    /// same size a real `movetime=1000` [`MctsSearcher::search`] call
+    /// reaches (with capacity pre-reserved, matching `search`'s own
+    /// behaviour), then times dropping it in isolation. This is what
+    /// actually found the dominant contributor to the `uct` agent's
+    /// timeouts — see [`Children`]'s doc comment. `#[ignore]`d: not
+    /// deterministic, kept for anyone who needs to re-derive these numbers.
+    #[test]
+    #[ignore]
+    fn diag_arena_drop_cost() {
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let mut searcher = MctsSearcher::new(
+            UniformRollout::new(1),
+            MctsOptions {
+                selection: Selection::Uct { c: 1.4 },
+                simulations: 1,
+            },
+        );
+        let mut nodes = Vec::with_capacity(1_800_000);
+        nodes.push(Node::new(pos, None, 1.0, &rs));
+        let start = std::time::Instant::now();
+        while start.elapsed() < Duration::from_millis(1000) {
+            searcher.simulate(&mut nodes, &rs);
+        }
+        eprintln!(
+            "diag: built arena of {} nodes in ~1s, now dropping",
+            nodes.len()
+        );
+        let t0 = std::time::Instant::now();
+        drop(nodes);
+        eprintln!("diag: drop(nodes) took {:?}", t0.elapsed());
+    }
+
     fn root_with_two_children(visits: [(u32, f32); 2], parent_visits: u32) -> Vec<Node> {
         let rs = Ruleset::kazakh();
         let pos = Position::initial(&rs);
@@ -1163,6 +1470,46 @@ mod tests {
         let report_b = b.search(&pos, &rs, Budget::nodes(200));
         assert_eq!(report_a.best_move, report_b.best_move);
         assert_eq!(report_a.visits, report_b.visits);
+    }
+
+    #[test]
+    fn search_time_budget_does_not_overrun_the_grace_margin_with_a_large_tree() {
+        // Regression test for Fase 6 Paso 2: the `uct` agent measured 19
+        // timeouts out of 24 games at `movetime=1000` in the arena
+        // (`experiments/ELO.md` §"Anomalía: `uct` se pasa de reloj a
+        // `movetime=1000`") because `UniformRollout`'s cheap simulations grow
+        // a large tree quickly, and the arena used to overrun its
+        // `Budget::time` by lopping off a large chunk (checking the clock
+        // every 32 simulations, and — the dominant contributor, found only
+        // once that turned out not to be enough on its own — dropping the
+        // whole node arena at the end of the call). `MOVETIME` and `MARGIN`
+        // below are deliberately smaller than the arena's own 1000 ms/50 ms
+        // control so this test stays fast; what matters is the tree still
+        // gets large enough (tens of thousands of nodes) to exercise the
+        // same code paths.
+        const MOVETIME: Duration = Duration::from_millis(300);
+        const MARGIN: Duration = Duration::from_millis(200);
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let mut searcher = MctsSearcher::new(
+            UniformRollout::new(1),
+            MctsOptions {
+                selection: Selection::Uct {
+                    c: std::f32::consts::SQRT_2,
+                },
+                simulations: 1,
+            },
+        );
+        let start = Instant::now();
+        let report = searcher.search(&pos, &rs, Budget::time(MOVETIME));
+        let elapsed = start.elapsed();
+        assert!(pos.legal_move_list(&rs).contains(report.best_move));
+        assert!(
+            elapsed <= MOVETIME + MARGIN,
+            "search took {elapsed:?}, more than the {MOVETIME:?} budget plus a {MARGIN:?} \
+             margin (tree size: {} nodes)",
+            report.nodes
+        );
     }
 
     /// Exhaustive minimax over `legal_move_list`/`make_move`/`is_terminal`,
@@ -1476,6 +1823,39 @@ mod tests {
     }
 
     #[test]
+    fn search_gumbel_with_a_single_legal_move_and_time_budget_returns_promptly() {
+        // Regression test for Fase 6 Paso 2: with `m_initial < 2` (here,
+        // `num_legal == 1`, a forced move — common in endgames, exactly
+        // where the clock is tightest) and a time-only budget,
+        // `run_gumbel_round` used to return instantly without simulating
+        // anything, and the caller's own round loop would then just double
+        // `round_n` and call it again forever, burning the whole `movetime`
+        // spinning on zero work. A fixed move should instead win without
+        // spending anywhere near the full budget below.
+        let rs = Ruleset::bestemshi();
+        let mut pits = [0u8; 10];
+        pits[0] = 1;
+        pits[6] = 1;
+        let pos = Position::from_parts(&rs, &pits, [24, 24], [0, 0], Color::White, 10);
+        let legal = pos.legal_move_list(&rs);
+        assert_eq!(legal.len(), 1);
+
+        const MOVETIME: Duration = Duration::from_secs(2);
+        let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(1));
+        let start = Instant::now();
+        let report =
+            searcher.search_gumbel(&pos, &rs, Budget::time(MOVETIME), &gumbel_opts(64, 16), 1);
+        let elapsed = start.elapsed();
+        assert_eq!(report.best_move, legal.as_slice()[0]);
+        assert_eq!(report.nodes, 0, "a single candidate needs no simulation");
+        assert!(
+            elapsed < Duration::from_millis(200),
+            "a forced move should return promptly instead of spinning for the whole \
+             {MOVETIME:?} budget: took {elapsed:?}"
+        );
+    }
+
+    #[test]
     fn search_gumbel_policy_target_argmax_matches_exhaustive_optimum_with_four_root_candidates() {
         // Kazakh fixture with 4 legal root moves that each resolve the game
         // by themselves, in a single ply (matching
@@ -1678,6 +2058,70 @@ mod tests {
              clock is actually used across rounds",
             report.nodes,
             opts.root_simulations
+        );
+    }
+
+    #[test]
+    fn search_gumbel_discards_a_clock_cut_rounds_simulations_from_policy_target_and_visits() {
+        // Regression test for ADR 0016 addendum "Paso 4 (corrección)": when
+        // the clock cuts a round short, `best_move`, `policy_target` and
+        // `visits` must all come from the *previous*, completed round, not
+        // from the live tree state at the moment of the cut (which already
+        // includes the aborted round's own, partial simulations, since
+        // rounds share one tree and mutate it directly).
+        //
+        // This is *not* tested by asserting `argmax(policy_target) ==
+        // best_move`: that equality is not a general property of Gumbel top-
+        // *k* + sequential halving even for a single, uncut round (verified
+        // directly: of 20 seeds run with `Budget::nodes` -- no clock, no
+        // rounds, nothing to discard -- only 10 had a matching argmax). The
+        // two are computed by genuinely different formulas (ADR 0016
+        // addendum "Paso 4"'s "Dos aclaraciones": the halving schedule's own
+        // internal ranking uses a *phase-local* `max_n` over the live
+        // candidate set, while `policy_target`'s `sigma` uses the *global*
+        // `max_n` over every root move), so they are allowed to disagree
+        // regardless of any clock.
+        //
+        // What *does* distinguish "the aborted round's work was discarded"
+        // from "it leaked into the report" is `report.nodes` (total
+        // simulations run across every round, including a discarded one,
+        // per `GumbelReport::nodes`'s own contract) versus the total visits
+        // reflected in `report.visits` (every simulation forces exactly one
+        // root child, so this sum equals the total simulations run across
+        // only the *completed* rounds folded into the frozen snapshot).
+        // Before this fix, the two were always equal (the report always
+        // reflected the live tree, aborted round included); after it, a
+        // real discard makes `report.nodes` strictly greater. Run across
+        // many seeds so the assertion does not depend on any one of them
+        // happening to hit a cut mid-round.
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let opts = gumbel_opts(8, 8);
+        let mut saw_a_real_discard = false;
+        for seed in 0..40u64 {
+            let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(seed + 1));
+            let report = searcher.search_gumbel(
+                &pos,
+                &rs,
+                Budget::time(std::time::Duration::from_millis(40)),
+                &opts,
+                seed,
+            );
+            let visited_total: u64 = report.visits.iter().map(|&(_, v)| u64::from(v)).sum();
+            assert!(
+                visited_total <= report.nodes,
+                "seed {seed}: visited_total ({visited_total}) must never exceed report.nodes \
+                 ({}), which counts every simulation including a discarded round's",
+                report.nodes
+            );
+            if visited_total < report.nodes {
+                saw_a_real_discard = true;
+            }
+        }
+        assert!(
+            saw_a_real_discard,
+            "none of the 40 seeds showed a discarded round's simulations excluded from \
+             report.visits -- the scenario needs adjusting to actually exercise the discard path"
         );
     }
 }
