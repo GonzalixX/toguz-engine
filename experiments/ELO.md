@@ -1013,3 +1013,140 @@ cargo build --release -p tk-arena-cli -p tk-agents -p tk-net
   --sprt --elo0 0 --elo1 20 --sprt-min-pairs 200 \
   --out 2026-09-17_fase5-paso7-abnnue-vs-az-confirmacion
 ```
+
+## Duelo de la red campeona contra todo el panel, 2026-09-17
+
+Foto completa de fuerza de `az:net=experiments/nets/kazakh/az-gen7.onnx`, la red
+que cerró la Fase 5, contra **todos** los agentes del proyecto y contra el motor
+externo de terceros, a tres controles de reloj. No decide ningún criterio de
+aceptación —eso lo hace el SPRT de la sección anterior—; es el retrato de la
+escalera completa.
+
+**Juego oficial completo, sin reducciones**: los trece emparejamientos se juegan
+bajo `Ruleset::kazakh()` (2×9 hoyos, 162 piedras, tuzdik), no bajo las variantes
+reducidas Bestemshi ni Kozdatu. Windows 11, 16 hilos lógicos, `--release`,
+aperturas aleatorias de 4 semijugadas, commit `089b91c`. `--threads 10` en todos
+los emparejamientos internos; `--threads 2` en los del motor externo, por el
+motivo que se explica en su apartado. Coste total ≈ 83 min de reloj.
+
+Los pares por emparejamiento bajan al subir el control porque el coste de una
+partida crece linealmente con él (una partida a 1000 ms son ~220 s de reloj),
+así que los intervalos se ensanchan hacia los controles largos. Hay que leerlos
+con eso delante.
+
+### `movetime=100`, 24 pares por rival (344 s)
+
+| Rival | Marcador | Score | Elo de `az` | IC 95 % |
+| --- | --- | --- | --- | --- |
+| `random` | +48 =0 −0 | 1,000 | ~+1593¹ | no acotado |
+| `greedy-eval` | +48 =0 −0 | 1,000 | ~+1593¹ | no acotado |
+| `greedy-capture` | +47 =0 −1 | 0,979 | ~+668¹ | no acotado |
+| `uct` | +34 =3 −11 | 0,740 | **+181,3** | [+104,5, +279,2] |
+| `ab-nnue` | +27 =5 −16 | 0,615 | **+81,1** | [−0,6, +172,8] |
+| `ab-classic` | +24 =7 −17 | 0,573 | **+51,0** | [−53,0, +165,4] |
+
+### `movetime=500`, 16 pares por rival (1064 s)
+
+| Rival | Marcador | Score | Elo de `az` | IC 95 % |
+| --- | --- | --- | --- | --- |
+| `greedy-eval` | +30 =0 −2 | 0,937 | ~+470¹ | no acotado |
+| `uct` | +30 =0 −2 | 0,937 | ~+470¹ | no acotado |
+| `ab-classic` | +22 =3 −7 | 0,734 | **+176,7** | [+48,7, +380,0] |
+| `ab-nnue` | +21 =3 −8 | 0,703 | **+149,7** | [+27,7, +324,7] |
+
+### `movetime=1000`, 12 pares por rival (1299 s)
+
+| Rival | Marcador | Score | Elo de `az` | IC 95 % |
+| --- | --- | --- | --- | --- |
+| `ab-nnue` | +18 =2 −4 | 0,792 | **+231,8** | [+100,4, +486,0] |
+| `ab-classic` | +16 =2 −6 | 0,708 | **+154,1** | [+25,5, +346,0] |
+| `uct` | +22 =0 −2 | 0,916 | **anulado**, ver abajo | — |
+
+¹ Elo derivado de la fórmula logística simple sobre el score. El estimador
+pentanómico del proyecto devuelve `elo: null` con `elo_infinite: true` en estos
+casos: sin ningún **par** perdido la varianza del modelo degenera y el intervalo
+no está acotado por arriba. Es el mismo caso límite ya visto en §"Criterio 5 —
+AlphaZero (ancla externa)".
+
+### Motor externo `alpha_zero_toguz_Qumalaq` (ancla de terceros)
+
+Mismo puente TKP y mismo *checkpoint* (`training_steps_4800.ckpt`) que usó el
+criterio 5 de la Fase 2, en modo `Rules=kazakh`. 8 pares por control.
+
+| Control | Marcador | Score | Elo de `az` | Faltas | Tiempo |
+| --- | --- | --- | --- | --- | --- |
+| `movetime=100` | +16 =0 −0 | 1,000 | no acotado | 0/0 | 103 s |
+| `movetime=500` | +15 =0 −1 | 0,937 | no acotado | 0/0 | 553 s |
+| `movetime=1000` | +15 =0 −1 | 0,937 | no acotado | 0/0 | 1042 s |
+
+**`--threads 2` y no 10 a propósito.** El puente es Python, arranca un proceso
+por partida y trae su propio MCTS con PyTorch. Con 4 partidas suyas concurrentes,
+la medición del criterio 5 de la Fase 2 sufrió 3 partidas adjudicadas por
+`timeout` del lado *nuestro* por contención de CPU. Bajar a 2 hilos cuesta cinco
+veces más reloj y evita el artefacto: **cero faltas en los tres controles**, de
+los dos lados.
+
+El motor externo le arrebata **una partida de 16** a 500 y a 1000 ms, y ninguna a
+100 ms. Para dimensionarlo: en la Fase 2, `ab` (búsqueda clásica sin NNUE) ya le
+ganaba por +1039 Elo a 100 ms.
+
+### Anomalía: `uct` se pasa de reloj a `movetime=1000`
+
+El emparejamiento `az` vs `uct` a 1000 ms registró **19 `timeout` del lado de
+`uct`** sobre 24 partidas, y por eso su fila está anulada arriba: ese marcador
+no mide fuerza, mide que el rival pierde por reloj. No es contención de máquina
+—`ab-classic` y `ab-nnue` corrieron en el mismo *gauntlet*, con los mismos 10
+hilos, con cero faltas— ni ocurre a 100 ni a 500 ms.
+
+Repetido con margen de gracia amplio (`--tc movetime=1000+3000`, 8 pares,
+`--threads 8`): **cero faltas** y `az` gana **+15 =1 −0** (score 0,968). Así que
+el exceso está entre los 50 ms de gracia por defecto y 3 s, y la conclusión de
+fuerza no solo se sostiene sino que sale más clara que la versión contaminada.
+
+Causa candidata, señalada pero no confirmada: `MctsSearcher::search` consulta el
+reloj solo **cada 32 simulaciones** (`CHECK_EVERY`, `crates/tk-search/src/mcts.rs:370`
+y `:467`), y el coste de esas 32 crece con el tamaño del árbol, porque cada
+simulación recorre un camino de selección más largo. A 1000 ms el árbol de
+`UniformRollout` es lo bastante grande como para que un bloque de 32 supere los
+50 ms de gracia. Queda anotado como defecto de `uct` a controles largos, no
+arreglado aquí.
+
+### Lectura
+
+- **`az-gen7` gana a los seis agentes del proyecto y al motor externo, en los
+  tres controles.** No hay ningún emparejamiento, a ningún control, en el que
+  pierda.
+- **Contra los rivales fuertes el margen crece con el reloj**: `ab-nnue` pasa de
+  +81,1 a 100 ms a +149,7 a 500 y +231,8 a 1000; `ab-classic`, de +51,0 a +176,7
+  y +154,1. Es la dirección contraria a la que temía la ronda 9 del diario, pero
+  con 12-24 pares los intervalos se solapan de sobra: es una tendencia sugerida,
+  no demostrada.
+- **El orden interno del panel no se resuelve con estas muestras.** A 100 y a
+  1000 ms `az` marca más Elo contra `ab-nnue` que contra `ab-classic`, cuando
+  `ab-nnue` es el más fuerte de los dos por +194,3 Elo medidos en la Fase 4. Con
+  intervalos de ±100 a ±190 esas inversiones son ruido, no información.
+- **Los agentes simples ya no son referencia útil**: `random` y `greedy-eval`
+  pierden las 48 partidas a 100 ms. Solo sirven para confirmar que la escalera
+  sigue conectada de punta a punta.
+
+Ficheros: `experiments/results/2026-09-17_duelo-gauntlet-{100,500,1000}ms.json`,
+`2026-09-17_duelo-externo-{100,500,1000}ms.json` y
+`2026-09-17_duelo-uct-1000ms-gracia.json`.
+
+Comandos de reproducción:
+
+```sh
+./target/release/tk-arena-cli gauntlet \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --agent random --agent greedy-capture --agent greedy-eval \
+  --agent uct --agent ab-classic \
+  --agent "ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors" \
+  --ruleset kazakh --pairs 24 --seed 601 --tc movetime=100 --threads 10 \
+  --out 2026-09-17_duelo-gauntlet-100ms
+
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --agent "tkp:cmd=uv,args=run;--project;python/alphazero-bridge;python;python/alphazero-bridge/tkp_bridge.py,Checkpoint=third_party/alpha_zero_toguz_Qumalaq/checkpoints/training_steps_4800.ckpt,Rules=kazakh,timeout=30000" \
+  --ruleset kazakh --pairs 8 --seed 61100 --tc movetime=100 --threads 2 \
+  --out 2026-09-17_duelo-externo-100ms
+```
