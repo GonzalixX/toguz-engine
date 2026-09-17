@@ -88,3 +88,80 @@ Criterio de aceptación del brief: `az` gana a `ab-nnue` por SPRT **a igualdad d
 - **Gumbel mal implementado es difícil de detectar a simple vista** (el árbol sigue jugando jugadas razonables incluso con un `completedQ` sutilmente incorrecto): mitigación, Paso 4 verifica contra la verdad exacta de las tablas de finales de Bestemshi donde existan, no solo "juega jugadas que parecen razonables".
 - **`ort` es una dependencia nativa pesada** (biblioteca de ONNX Runtime, no solo Rust): aislada en `tk-net` (ADR 0016 D3) para no penalizar la compilación de quien no la necesita; si en la práctica complica la compilación multiplataforma más de lo esperado, es una revisión de esa decisión, no un motivo para no empezar.
 - **La arquitectura de red puede cambiar tras las primeras rondas de entrenamiento (Paso 6)**: mitigación, los contratos de ADR 0016 (formato de dataset, forma de entrada/salida ONNX) son el único acoplamiento real entre el entrenamiento y el resto de esta fase; mientras se respeten, `tk-net`/`tk-search::mcts` no necesitan reabrirse.
+
+## Cierre (2026-09-17)
+
+Fase 5 cerrada. El único criterio de aceptación del brief §5 Fase 5 está
+cumplido y medido: **`az` gana a `ab-nnue` a igualdad de tiempo real**, con el
+coste de inferencia de la red incluido, por SPRT con `elo0=0, elo1=20`
+(**+97,1 Elo [+65,2, +130,8]**, 200 pares a `movetime=100`, veredicto H1, más la
+confirmación con las etiquetas invertidas en la misma dirección). Registro
+completo en `experiments/ELO.md` §"Fase 5 — Paso 7".
+
+- **Red campeona: `experiments/nets/kazakh/az-gen7.onnx`.**
+- **Curva completa a igualdad de reloj** (el criterio del brief no fija control,
+  así que se midió el rango entero y se reporta entero, no el punto favorable):
+  +140,4 a 50 ms, +73,5 a 100 ms, +142,1 a 250 ms, +77,2 a 500 ms, +104,4 a
+  1000 ms y +124,5 a 2000 ms. Las seis estimaciones son positivas y ningún
+  control favorece a `ab-nnue`; cuatro de los seis intervalos excluyen el cero,
+  y los dos que no (500 y 2000 ms) son los de muestra más pequeña, 32 y 16
+  pares, porque el coste por partida crece con el control.
+- **Diagnóstico a igualdad de nodos**, que no es el criterio: +168,4 a
+  `nodes=5000` y +154,1 a `nodes=20000`. `az` gana también ahí, y por más
+  margen —a igual número de nodos no se le cobra la inferencia—, pero **no
+  depende** de esa ventaja para cumplir el criterio.
+
+### Lo que hay que saber para tocar este código después
+
+El cuaderno de laboratorio completo, con las quince rondas de entrenamiento y el
+razonamiento de cada decisión, está en **`experiments/az-training.md`**; las
+decisiones que tocan contratos, en el addendum "Pasos 6 y 7" de ADR 0016. El
+resumen de lo que de verdad condiciona el trabajo posterior:
+
+1. **Las palancas grandes fueron de datos, no de arquitectura.** Simulaciones de
+   autojuego 32 → 64 (+373,6 Elo), reparto del gradiente entre cabezas
+   (+221,1 Elo) y el bucle generacional (de −154,1 a +124,5 contra `ab-nnue` en
+   siete vueltas). El tamaño de la red no cambió nada medible, y subir las
+   simulaciones de 64 a 128 tampoco.
+2. **La cabeza de valor aprende el resultado de la partida, no el margen**
+   (`--w-result 1.0`). Es una desviación de ADR 0016 D2, documentada en su
+   addendum: el contrato de tipos no cambia, pero el `Score` que reporta
+   `AzAgent` deja de poder leerse como piedras de ventaja.
+3. **La ventana de repetición (`WINDOW=2`) está adoptada y medida** (+55,5 Elo
+   [+7,9, +105,2] contra su control). Su límite hoy es la memoria de la máquina,
+   no el criterio.
+4. **Un partido de 24 pares no distingue nada por debajo de ~100 Elo.** Medido
+   con un control nulo accidental: dos redes byte a byte idénticas dieron
+   +29,0 Elo [−60,6, +122,8]. Es la regla de método 7 del diario y conviene
+   respetarla antes de celebrar cualquier mejora.
+5. **Defecto conocido y no arreglado: `--seed` de `bins/tk-selfplay` no genera
+   datos independientes**, solo permuta las mismas partidas
+   (`mix(cfg.seed ^ i)`, `selfplay.rs:203`). Es el primer arreglo pendiente de
+   la fase siguiente. `tk-arena` no tiene este problema.
+6. **La comprobación de determinismo que el Paso 5 dejó pendiente está hecha**:
+   con red entrenada de verdad, `tk-selfplay` a 1, 4 y 12 hilos produce ficheros
+   byte a byte idénticos. No hay que fijar los hilos *intra-op* de `tk-net`.
+7. **La inferencia por lotes sigue aplazada, con su criterio de reapertura sin
+   disparar**: una generación completa (autojuego + entrenamiento + arena) son
+   642-741 s. El diagnóstico a igualdad de nodos acota lo que hay ahí en unos
+   50-80 Elo.
+
+### Desviaciones respecto al plan original
+
+- **El Paso 5 pedía inferencia por lotes contra GPU en el autojuego.** No se ha
+  implementado, y el motivo está medido, no supuesto: el criterio de reapertura
+  que fijó el addendum "Paso 5" de ADR 0016 —"si una ronda de generación de
+  dataset deja de caber en un tiempo razonable"— no se dispara. Queda para la
+  Fase 6 con una cota de valor conocida.
+- **Los valores de Gumbel de D7 (`c_visit`, `c_scale`, `c_puct`, `m`) siguen sin
+  barrer por SPRT**, que es lo que el propio D7 decía que habría que hacer. No
+  es un olvido: las palancas de datos valían cientos de Elo y se agotaron
+  primero. La ronda 6 del diario deja además una pista concreta sobre `c_visit`
+  para quien retome esto.
+- **El riesgo de "sobreajuste a finales" sigue vivo.** El Paso 6 sí cumplió lo
+  que el plan exigía —vigilar la pérdida por fase de partida desde la primera
+  ronda, que es lo que la Fase 4 había aplazado— y el resultado de esa
+  vigilancia es que el sesgo existe: la política acierta bastante mejor en final
+  que en apertura, en todas las rondas medidas. Vigilado y documentado, no
+  corregido; ponderar las posiciones de apertura en la pérdida es barato de
+  probar y no se probó.
