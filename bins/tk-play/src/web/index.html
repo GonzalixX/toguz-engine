@@ -188,6 +188,37 @@
     margin-top: .4rem;
   }
   .experimental { font-size: .78rem; color: var(--muted); }
+  #notice-banner {
+    display: none;
+    background: #16321f;
+    border: 1px solid var(--accent-2);
+    color: #cdf7dc;
+    padding: .6rem .9rem;
+    border-radius: 8px;
+  }
+  #external-banner {
+    display: none;
+    background: var(--panel-2);
+    border: 2px solid var(--accent);
+    border-radius: 10px;
+    padding: .9rem 1.1rem;
+    margin-bottom: .75rem;
+  }
+  #external-banner .ext-subtitle { color: var(--muted); font-size: .82rem; margin-bottom: .3rem; }
+  #external-banner .ext-move {
+    font-size: 2.1rem;
+    font-weight: 800;
+    color: var(--accent);
+    line-height: 1.15;
+  }
+  #external-banner .ext-move-detail { color: var(--muted); font-size: .82rem; margin-top: .2rem; }
+  #external-banner .ext-input-hint {
+    margin-top: .6rem;
+    font-size: .92rem;
+    font-weight: 600;
+  }
+  #external-save-row { margin-top: .75rem; display: none; align-items: center; gap: .5rem; flex-wrap: wrap; }
+  #external-save-row select { width: auto; }
 </style>
 </head>
 <body>
@@ -199,16 +230,44 @@
 
 <main>
   <div id="error-banner"></div>
+  <div id="notice-banner"></div>
 
   <section id="setup" class="panel">
     <h2>Nueva partida</h2>
+    <fieldset>
+      <legend>Modo</legend>
+      <div class="row" style="margin-bottom:0">
+        <label class="inline"><input type="radio" name="f-mode" value="normal" checked> Partida normal (contra nuestro motor)</label>
+        <label class="inline"><input type="radio" name="f-mode" value="external"> Sesión externa (haces de mensajero de una partida real)</label>
+      </div>
+    </fieldset>
+    <div class="row" id="f-external-row" style="display:none">
+      <div class="field">
+        <label for="f-rival">Rival externo</label>
+        <input list="rival-suggestions" id="f-rival" placeholder="p. ej. motor de Shambayev">
+        <datalist id="rival-suggestions">
+          <option value="Motor de Shambayev">
+          <option value="Toguz Arena">
+          <option value="Humano en PlayOK">
+        </datalist>
+      </div>
+      <div class="field">
+        <label for="f-platform">Plataforma</label>
+        <input list="platform-suggestions" id="f-platform" placeholder="p. ej. app Android de Shambayev">
+        <datalist id="platform-suggestions">
+          <option value="App Android de Shambayev">
+          <option value="Toguz Arena (web)">
+          <option value="PlayOK (web)">
+        </datalist>
+      </div>
+    </div>
     <div class="row">
       <div class="field">
         <label for="f-ruleset">Reglamento</label>
         <select id="f-ruleset"></select>
       </div>
       <div class="field">
-        <label for="f-color">Tu color</label>
+        <label for="f-color" id="f-color-label">Tu color</label>
         <select id="f-color">
           <option value="white">Blancas</option>
           <option value="black">Negras</option>
@@ -265,6 +324,12 @@
 
   <section id="game" class="panel" style="display:none">
     <div id="end-banner"></div>
+    <div id="external-banner">
+      <div class="ext-subtitle" id="external-subtitle"></div>
+      <div class="ext-move" id="external-move"></div>
+      <div class="ext-move-detail" id="external-move-detail"></div>
+      <div class="ext-input-hint" id="external-input-hint"></div>
+    </div>
     <div class="board-wrap">
       <div class="pit-labels" id="labels-top"></div>
       <div class="side-row">
@@ -290,6 +355,16 @@
       <button id="btn-resign" class="danger">Rendirse</button>
       <a id="btn-save" class="button" href="/api/tkn" download="partida.tkn">Guardar .tkn</a>
       <button id="btn-newgame" class="secondary">Nueva partida</button>
+    </div>
+    <div id="external-save-row">
+      <label for="external-result" style="margin:0">Resultado para archivar:</label>
+      <select id="external-result">
+        <option value="unfinished">Sin terminar</option>
+        <option value="win">Gané yo</option>
+        <option value="loss">Perdí yo</option>
+        <option value="draw">Tablas</option>
+      </select>
+      <button id="btn-save-external" class="secondary">Guardar sesión externa y terminar</button>
     </div>
     <div id="thinking-overlay">El motor está pensando…</div>
     <div id="hint-result"></div>
@@ -325,6 +400,13 @@
     el.textContent = message;
     el.style.display = 'block';
     window.setTimeout(() => { el.style.display = 'none'; }, 6000);
+  }
+
+  function showNotice(message) {
+    const el = $('notice-banner');
+    el.textContent = message;
+    el.style.display = 'block';
+    window.setTimeout(() => { el.style.display = 'none'; }, 8000);
   }
 
   async function call(method, path, form) {
@@ -416,6 +498,24 @@
     updateBookRow();
   }
 
+  // The strongest rival buildable for the current ruleset, in the same
+  // order the level select itself offers them (weakest to strongest): used
+  // as the default the moment Gonza switches to an external anchor session,
+  // per the task's own requirement (an ordinary game still defaults to
+  // 'classic', unchanged).
+  function selectStrongestLevel() {
+    const rs = rulesetInfo($('f-ruleset').value);
+    let level = 'classic';
+    if (rs.nets.length > 0) level = 'net';
+    if (rs.nets.length > 0 && rs.hasTablebase) level = 'net_tb';
+    $('f-level').value = level;
+    updateFileOptions();
+  }
+
+  function isExternalMode() {
+    return document.querySelector('input[name=f-mode]:checked').value === 'external';
+  }
+
   $('f-ruleset').addEventListener('change', updateLevelOptions);
   $('f-level').addEventListener('change', updateFileOptions);
   $('f-book-enable').addEventListener('change', () => {
@@ -428,13 +528,33 @@
       $('f-clock-row').style.display = clock ? '' : 'none';
     });
   });
+  document.querySelectorAll('input[name=f-mode]').forEach((r) => {
+    r.addEventListener('change', () => {
+      const external = isExternalMode();
+      $('f-external-row').style.display = external ? '' : 'none';
+      $('f-color-label').textContent = external
+        ? 'Tu color en la partida real (el que tú juegas online, directamente)'
+        : 'Tu color';
+      if (external) selectStrongestLevel();
+    });
+  });
 
   $('f-submit').addEventListener('click', async () => {
+    const external = isExternalMode();
     const form = {
       ruleset: $('f-ruleset').value,
       color: $('f-color').value,
       level: $('f-level').value,
+      mode: external ? 'external' : 'normal',
     };
+    if (external) {
+      form.rival = $('f-rival').value.trim();
+      form.platform = $('f-platform').value.trim();
+      if (!form.rival || !form.platform) {
+        showError('faltan el rival externo o la plataforma');
+        return;
+      }
+    }
     if ($('f-file-row').style.display !== 'none') {
       form.file = $('f-file').value;
     }
@@ -605,6 +725,49 @@
     return known[t] || t;
   }
 
+  // Picks the `<option>` of `#external-result` that matches how the game
+  // stands right now, so the default reflects reality; Gonza can always
+  // override it (e.g. the external platform reported something our own copy
+  // of the game never saw, or the session was simply interrupted).
+  function defaultExternalResult(s) {
+    if (!s.terminal) return 'unfinished';
+    if (s.winner === 'draw') return 'draw';
+    return s.winner === s.external.gonzaColor ? 'win' : 'loss';
+  }
+
+  function renderExternalBanner(s) {
+    const banner = $('external-banner');
+    if (!s.external) {
+      banner.style.display = 'none';
+      $('external-save-row').style.display = 'none';
+      return;
+    }
+    banner.style.display = 'block';
+    $('external-save-row').style.display = 'flex';
+    $('btn-resign').style.display = 'none';
+
+    $('external-subtitle').textContent =
+      `Sesión externa contra ${s.external.rival} (${s.external.platform}) · tú juegas ${colorLabel(s.external.gonzaColor)} online`;
+
+    if (s.lastEngineMove) {
+      const m = s.lastEngineMove;
+      $('external-move').textContent = `Juega esto online: ${m.notation}`;
+      $('external-move-detail').textContent =
+        `valor ${m.scoreStones.toFixed(2)} · ${m.nodes} nodos · profundidad ${m.depth} · ${m.timeMs} ms`;
+    } else {
+      $('external-move').textContent = 'Esperando la jugada del rival';
+      $('external-move-detail').textContent = '';
+    }
+
+    $('external-input-hint').textContent = s.terminal
+      ? 'Partida terminada: archiva la sesión abajo cuando quieras.'
+      : (s.side === s.humanColor
+        ? `Ahora introduce abajo la jugada que ${s.external.rival} acaba de jugar online.`
+        : 'Calculando tu próxima jugada online…');
+
+    $('external-result').value = defaultExternalResult(s);
+  }
+
   function render(s) {
     state = s;
     if (!s.hasGame) {
@@ -617,8 +780,14 @@
 
     renderBoard();
     renderHistory();
+    renderExternalBanner(s);
 
-    $('badge-color').textContent = `juegas con ${colorLabel(s.humanColor)}`;
+    if (s.external) {
+      $('badge-color').textContent =
+        `tú juegas ${colorLabel(s.external.gonzaColor)} online · ${s.external.rival} juega ${colorLabel(s.humanColor)}`;
+    } else {
+      $('badge-color').textContent = `juegas con ${colorLabel(s.humanColor)}`;
+    }
     $('badge-rival').textContent = `rival: ${s.rivalLabel} (${s.engineName})`;
 
     if (s.clockMs) {
@@ -638,12 +807,19 @@
     } else {
       endBanner.style.display = 'none';
       const yourTurn = s.side === s.humanColor;
-      $('badge-turn').textContent = yourTurn ? 'te toca a ti' : 'el motor está pensando';
+      if (s.external) {
+        $('badge-turn').textContent = yourTurn ? 'toca introducir la jugada del rival' : 'calculando tu jugada online';
+      } else {
+        $('badge-turn').textContent = yourTurn ? 'te toca a ti' : 'el motor está pensando';
+      }
       $('badge-turn').classList.toggle('turn', yourTurn);
     }
 
     $('btn-hint').disabled = s.terminal || s.side !== s.humanColor;
     $('btn-resign').disabled = s.terminal;
+    if (!s.external) {
+      $('btn-resign').style.display = '';
+    }
 
     if (s.lastEngineMove) {
       const m = s.lastEngineMove;
@@ -680,6 +856,17 @@
 
   $('btn-newgame').addEventListener('click', () => {
     render({ hasGame: false, ok: true });
+  });
+
+  $('btn-save-external').addEventListener('click', async () => {
+    if (!window.confirm('¿Archivar esta sesión externa y darla por terminada?')) return;
+    try {
+      const res = await call('POST', '/api/external/save', { result: $('external-result').value });
+      showNotice(`Sesión guardada en ${res.savedMd} (y ${res.savedTkn})`);
+      render(res.state);
+    } catch (e) {
+      await handleApiError(e);
+    }
   });
 
   // ---- Boot -------------------------------------------------------------

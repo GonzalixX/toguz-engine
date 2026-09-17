@@ -99,6 +99,9 @@ fn handle_connection(session: &mut Session, stream: &TcpStream) {
         ("POST", "/api/move") => dispatch(stream, request_move(session, &request)),
         ("POST", "/api/hint") => dispatch_hint(stream, session),
         ("POST", "/api/resign") => dispatch(stream, session.resign().map(|s| api::state_json(&s))),
+        ("POST", "/api/external/save") => {
+            dispatch(stream, request_save_external(session, &request))
+        }
         ("GET", "/api/tkn") => reply_tkn(stream, session),
         _ => {
             if let Err(e) = http::write_response(
@@ -127,6 +130,14 @@ fn request_move(session: &mut Session, request: &Request) -> Result<String, Stri
     session
         .play_human_move(source, decline)
         .map(|s| api::state_json(&s))
+}
+
+fn request_save_external(session: &mut Session, request: &Request) -> Result<String, String> {
+    let form = request.form();
+    let result = api::parse_save_external_request(&form)?;
+    let saved = session.save_external(result)?;
+    let state = session.snapshot();
+    Ok(api::save_external_json(&saved, &state))
 }
 
 fn dispatch(stream: &TcpStream, result: Result<String, String>) {
