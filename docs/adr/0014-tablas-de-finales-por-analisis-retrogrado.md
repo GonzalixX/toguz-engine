@@ -462,3 +462,93 @@ cálculo recursivo del margen. El margen relativo sin kazanes de D2 ya es la
 parte de la idea que sí funciona (es literalmente lo que se guarda); lo que
 no se puede quitar es el reparto exacto de kazanes dentro de cada
 sub-grafo, precisamente por esa interacción con el umbral. No se reabre.
+
+## Addendum (2026-09-17) — de "trabajo futuro" a decidido: cota binomial, simetría de turno y streaming inter-capa; y un defecto nuevo que las precede a todas
+
+Decisión de Gonza (2026-09-17), al revisar el cierre de la Fase 5: calcular
+tablas de finales del juego real (`kazakh`), "sin exagerar, solo unas capas y
+siendo eficiente con la simetría". El objetivo declarado no es resolver el
+juego ni acercarse: es que la ventaja competitiva declarada del proyecto
+("nadie ha publicado tablas de finales para este juego", brief §5 Fase 3) deje
+de existir solo en Bestemshi, donde hoy no aporta ni un Elo en una partida real
+de `kazakh`. Plan completo en `docs/plans/fase-6.md` §Paso 3; este addendum fija
+qué de lo ya identificado en los dos addenda anteriores (2026-09-15 "simetría
+de turno no aprovechada" y 2026-09-16 "dos optimizaciones identificadas") pasa
+de trabajo futuro a decidido, y añade un defecto nuevo encontrado al preparar
+esa medición.
+
+**Defecto nuevo, y va primero porque bloquea medir cualquier otra cosa: la cota
+binomial está rota para el juego completo, y no es un problema de
+combinatoria.** `tk-tools tablebase-stats --ruleset kazakh` responde hoy
+`no representable` y `NO CABE` en **todas** las capas, incluida `s = 0`, que es
+una sola posición (la posición inicial con todo ya capturado, trivialmente
+pequeña). La causa es `MAX_K = 15`
+(`crates/tk-tablebase/src/canonical_index.rs:77`) frente a los `k = pits - 1 =
+17` que necesita indexar el juego completo (18 hoyos): `binomial()` devuelve
+`None` para cualquier capa de `kazakh`, sin que el tamaño real de la capa entre
+en juego. El mensaje de ayuda del propio comando atribuye ese `no representable`
+a que las capas grandes son de orden 10²⁵, lo cual es cierto para las capas
+grandes y falso para `s = 0`, y por eso el defecto pasó desapercibido en las
+Fases 3 y 5: nadie había medido `kazakh` con `tablebase-stats` hasta ahora.
+
+**Decisión:** subir `MAX_K` a 17 (y `MAX_N` en la medida que exija, revisando
+que los coeficientes resultantes sigan lejos de desbordar) para que el juego
+completo sea medible — `C(64, 17) ≈ 1,38e15`, cuatro órdenes de magnitud por
+debajo de `u64::MAX ≈ 1,8e19`, así que no hace falta cambiar el tipo de
+`binomial_table`. Y corregir el texto de ayuda de `tablebase-stats` para que
+distinga explícitamente "fuera de la tabla precomputada de este crate" (arreglo
+mecánico, no dice nada sobre si la capa cabe) de "demasiado grande para caber
+en el presupuesto de memoria/disco" (lo que D6 sí decide). Sin esto, el paso
+obligatorio del brief —medir antes de generar (D6 de esta ADR)— no se puede
+ejecutar para el juego real, y cualquier cifra publicada hasta ahora sobre
+cuántas capas de `kazakh` caben era una suposición sin medir, no un resultado.
+
+**Simetría de turno: adoptada.** Recoge lo que los addenda de 2026-09-15 y
+2026-09-16 ya razonaron y cuantificaron: el valor guardado es "piedras netas
+del lado que mueve" (D2), así que la posición espejo (filas de hoyos
+intercambiadas, turno invertido, y en `TuzdikKey`, `(tw, tb)` → `(tb, tw)`) vale
+**lo mismo, no lo opuesto** — no hace falta ningún cambio de signo en la sonda,
+solo reconducir toda consulta con negras al mover a su espejo con blancas al
+mover. Esto quita el factor `· 2` por turno de `layer_len`/
+`layer_len_for_ruleset` casi en su totalidad. Se implementa, y entra como
+**versión nueva del formato de fichero** (`FORMAT_VERSION` incrementado),
+conviviendo con la versión actual, de modo que las 21 capas de Bestemshi ya
+generadas y verificadas (`s = 0..20`, `FORMAT_VERSION = 1`) se siguen leyendo
+tal cual y no se invalidan ni se regeneran.
+
+Plan de verificación no negociable, dada la historia de esta ADR (cinco
+rondas de bugs sutiles de índice/algoritmo antes de llegar a un motor de punto
+fijo correcto): (1) test de biyección exhaustivo sobre la nueva función de
+índice, contrastado contra la función actual allí donde ambas deban coincidir;
+(2) contraste contra fuerza bruta en un `Ruleset` de juguete, el mismo tipo de
+oráculo independiente que ya destapó los cinco bugs anteriores; (3) el caso de
+punto fijo (composiciones que son su propio espejo bajo la involución de
+turno, tipo Burnside) contado **explícitamente** dentro del índice, no
+ignorado ni asumido despreciable — es exactamente el tipo de caso límite que
+ya ha costado rondas enteras en esta misma ADR, y precedente directo de por
+qué un caso límite mal contado aquí produciría el mismo tipo de error
+silencioso que los cinco anteriores.
+
+**Lectura de capas inferiores desde disco: adoptada.** Hoy `tk-tbgen` no libera
+nunca ningún sub-grafo `(kazan_blanco, TuzdikKey)` ya resuelto de ninguna capa
+inferior, así que el techo real es la RAM (8 GiB por defecto) y no el disco (50
+GiB), aunque el coste en disco de cada capa sea mucho menor (2 B/entrada). Se
+adopta el atajo que el addendum de 2026-09-16 ya identificó: dentro de un
+descenso desde `(s, kazan_blanco)`, toda capa inferior alcanzable tiene
+`kazan_blanco' >= kazan_blanco` (los kazanes son monótonos no decrecientes), así
+que no hace falta releer la capa inferior entera, solo el rango de
+`kazan_blanco'` igual o mayor al de la capa que se está resolviendo — carga
+perezosa con reintento/reapertura de fichero, análogo a lo que ya hace
+`probe.rs` para la sonda de búsqueda, pero del lado del generador.
+
+**Por qué ahora y no antes.** En las dos rondas anteriores (2026-09-15 y
+2026-09-16) ambas optimizaciones se dejaron sin implementar de forma deliberada
+porque el coste de invalidar Bestemshi no compensaba frente al beneficio
+mientras el siguiente paso real era el Paso 4 de la Fase 3 (sonda en
+`tk-search`), no ganar más margen de capas. Ese cálculo cambia en la Fase 6: el
+objetivo explícito ya no es Bestemshi, es que la ventaja competitiva del
+proyecto exista también en el juego real, y las dos optimizaciones (más el
+defecto de la cota binomial encontrado en esta misma ronda) son requisito
+directo de ese objetivo — decisión de Gonza (2026-09-17) de calcular tablas
+del juego real "sin exagerar, solo unas capas y siendo eficiente con la
+simetría" — no una mejora incremental opcional.

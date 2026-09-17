@@ -1,0 +1,123 @@
+# ADR 0017 — Motor competitivo: red neuronal en `tk-engine` y gestión de tiempo
+
+- **Estado:** Aceptado
+- **Fecha:** 2026-09-17
+- **Fase:** 6
+
+## Contexto
+
+El agente más fuerte del proyecto (`az`, con la red campeona
+`experiments/nets/kazakh/az-gen7.onnx`) solo existe dentro de `tk-arena-cli`.
+`bins/tk-engine` construye un `Searcher` (alfa-beta, `tk-search`) y expone por
+TKP las opciones `Hash`, `EvalFile`, `TbPath` y `NnueFile`
+(`bins/tk-engine/src/main.rs`), pero no hay forma de que el motor que habla el
+protocolo juegue con la red. Todo lo demás de la Fase 6 (libro de aperturas,
+interfaz, análisis de partidas, anclas externas) pasa por este binario, así
+que va primero (`docs/plans/fase-6.md` §Paso 1).
+
+El mapeo de `go` a `Budget` ya existe y cubre `movetime`, `depth`, `nodes` y
+el reloj (`wtime`/`btime`/`winc`/`binc` vía `clock_budget`,
+`crates/tk-protocol/src/server.rs:78-86`); no hace falta tocarlo para que el
+motor tenga un agente nuevo detrás.
+
+El gestor de tiempo bajo reloj (`clock_budget`,
+`crates/tk-arena/src/referee.rs:54`) es, por diseño de ADR 0013, un
+marcador de posición nunca medido: `remaining / 20 + inc / 2`. Aparte, la
+cadencia con la que `tk-search::mcts` consulta el reloj (`CHECK_EVERY = 32`
+simulaciones, `crates/tk-search/src/mcts.rs:370`) ya produjo 19 pérdidas por
+tiempo de `uct` sobre 24 partidas a `movetime=1000`
+(`experiments/ELO.md` §"Anomalía: `uct` se pasa de reloj a `movetime=1000`").
+Con controles de hasta 3 h por jugador y blitz de 7 min (brief §2.1), ambos
+riesgos importan más, no menos.
+
+## Opciones
+
+- **Cómo entra la red en `tk-engine`.** (a) Opción TKP nueva y exclusiva de
+  otro evaluador (`NetFile`), mismo patrón que `NnueFile`/`TbPath`/`EvalFile`.
+  (b) Reutilizar `NnueFile` para apuntar también a un `.onnx`, distinguiendo
+  por extensión. Se descarta (b): mezclaría dos formatos y dos crates
+  (`tk-nnue::quant` vs. `tk-net`) bajo un mismo nombre de opción, exactamente
+  lo que ADR 0016 (addendum "Paso 4") ya evitó al no llamar `nnue=` al
+  parámetro del agente `az`.
+- **Prioridad entre evaluadores si se configuran varios a la vez.** (a)
+  Combinarlos de algún modo (p. ej. NNUE de respaldo si la red no carga). (b)
+  Exclusión estricta: `NetFile` manda si tiene valor, y un fallo de carga es
+  un error duro, no una degradación silenciosa. Se elige (b), mismo criterio
+  que `tb=`/`nnue=`/`net=` en `tk-agents` (ADR 0014 Paso 4, ADR 0015 addendum
+  "Paso 5", ADR 0016 D8): la elección de evaluador es explícita, y un fallo
+  de carga nunca se convierte en jugar peor sin avisar.
+- **Dependencia de `ort` en el binario del motor.** (a) `tk-engine` enlaza
+  `tk-agents` (y transitivamente `tk-net`/`ort`) igual que cualquier otro
+  consumidor de agentes. (b) Una *feature* de Cargo que permita compilar
+  `tk-engine` sin la rama de red, para quien solo quiera alfa-beta sin la
+  dependencia nativa. Se elige (a) ahora; (b) queda anotada como salida
+  documentada, no como trabajo de esta ronda.
+- **Gestión de tiempo.** (a) Dejar `clock_budget` como está, confiando en el
+  margen de seguridad. (b) Un gestor que estime jugadas restantes a partir de
+  la posición, no de una constante. Se elige (b): en este juego las piedras
+  solo salen del tablero (nunca vuelven a los hoyos), así que las piedras en
+  juego son un estimador monótono y barato de cuánta partida queda.
+- **Cadencia de comprobación del reloj en `mcts`.** (a) Dejar `CHECK_EVERY`
+  constante y confiar en el margen de gracia. (b) Comprobar en cada
+  simulación. (c) Adaptar la cadencia al coste medido del último bloque. Se
+  aplaza la elección entre (b)/(c) a que exista un bench: es una ruta
+  caliente y CLAUDE.md exige medir con `criterion` antes de optimizar.
+
+## Decisión
+
+- **D1.** `tk-engine` gana la opción TKP `NetFile` (string, vacío por
+  defecto, mismo patrón de declaración que `NnueFile`). Con valor no vacío,
+  el motor construye y juega con el agente Gumbel AlphaZero de `tk-agents`
+  (`az:net=<ruta>`); con valor vacío, el motor se comporta exactamente como
+  hoy (`Searcher` alfa-beta). El comportamiento por defecto no cambia.
+- **D2.** `NetFile` tiene prioridad exclusiva sobre `NnueFile`/`EvalFile`: no
+  hay mezcla de evaluadores. Si `NetFile` tiene valor y la red no carga, el
+  motor falla con el error real (`NetError`/`BuildError` de `tk-agents`) en
+  vez de degradar en silencio a alfa-beta — mismo criterio que `net=` en el
+  agente `az` y que `tb=`/`nnue=`.
+- **D3.** `bins/tk-engine` pasa a depender de `tk-agents` (y por tanto,
+  transitivamente, de `tk-net` y `ort`) como dependencia normal, no solo de
+  desarrollo. Consecuencia aceptada: el binario del motor arrastra ONNX
+  Runtime, la primera vez que esa dependencia nativa sale de `tk-net` hacia
+  un binario (`docs/plans/fase-6.md` §Prerrequisitos). Opción de una
+  *feature* de Cargo para compilar el motor sin red queda documentada como
+  salida si la compilación multiplataforma se vuelve un problema práctico;
+  no se implementa ahora.
+- **D4.** El mapeo de `go` a `Budget` no se reescribe:
+  `crates/tk-protocol/src/server.rs` ya cubre `movetime`, `depth`, `nodes` y
+  el reloj (`wtime`/`btime`/`winc`/`binc` vía `clock_budget`). Lo único que
+  cambia con D1 es qué agente hay al otro lado.
+- **D5.** La gestión de tiempo deja de ser el marcador de posición
+  `remaining / 20 + inc / 2` de ADR 0013. El gestor nuevo estima cuántas
+  jugadas quedan **a partir de la posición**, usando las piedras en juego
+  como estimador monótono barato, en vez de asumir una constante. Mantiene
+  el margen de seguridad y el mínimo de 1 ms de `clock_budget` actual. No
+  entra sin ganar por SPRT al gestor trivial (`elo1 = 5`) a control de
+  reloj; si no gana, se revierte y el resultado negativo se registra igual
+  en `experiments/ELO.md` (brief §7.1).
+- **D6.** La cadencia de `CHECK_EVERY = 32` deja de ser una constante fija
+  sin medir. La decisión concreta — comprobar en cada simulación, o adaptar
+  la cadencia al coste medido del último bloque — se toma con `criterion`
+  delante, porque afecta a una ruta caliente de `tk-search::mcts`: el
+  criterio es "la que no pierda nodos por segundo medibles y garantice no
+  pasarse del margen de gracia", y el bench va antes que el cambio.
+
+## Consecuencias
+
+- El motor por protocolo pasa a jugar con la fuerza real del proyecto, no
+  solo con alfa-beta: desbloquea libro de aperturas, interfaz y anclas
+  externas de la Fase 6, todos apoyados en `tk-engine`.
+- Coste aceptado: `tk-engine` arrastra ONNX Runtime incluso cuando `NetFile`
+  se deja vacío. Mitigado por D1 (comportamiento por defecto sin cambios) y
+  documentado como riesgo con su salida (*feature* de Cargo) en
+  `docs/plans/fase-6.md` §Riesgos.
+- Comprobación de que D1-D4 no introducen sobrecoste de protocolo: un match
+  de control de la arena entre `tkp:cmd=tk-engine,NetFile=…` y `az:net=…`
+  (mismo fichero de red, mismo control de reloj) no debe mostrar diferencia
+  de fuerza significativa. Si aparece diferencia, es sobrecoste de protocolo
+  (serialización, latencia de proceso) y hay que explicarlo antes de seguir
+  con el resto de la fase.
+- D5 y D6 son mejoras de fuerza y de robustez, no cambios de contrato: cada
+  una se mide por separado (SPRT para D5, `criterion` para D6) y ninguna
+  entra sin pasar su propio criterio, siguiendo la regla general del
+  proyecto de que nada de fuerza entra sin medir.
