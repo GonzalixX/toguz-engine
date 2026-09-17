@@ -55,6 +55,27 @@
 //! `tk-search`: a lazy, per-`(s, kazan_blanco)`-cached reader of whatever
 //! layers `tk-tbgen` has already written, used by the search in place of
 //! recursing into a subtree it already has an exact answer for.
+//!
+//! **Turn symmetry (Fase 6 Paso 3b, ADR 0014, 2026-09-17 addendum).** A
+//! position with black to move is the same position as its mirror with white
+//! to move (rows swapped, [`mirror_hoyos`]; `TuzdikKey(tw, tb) ->
+//! TuzdikKey(tb, tw)`, [`mirror_tuzdik_key`]; `kazan_blanco -> total_stones -
+//! s - kazan_negro`) -- since a table value is "stones the side *to move*
+//! still wins" (D2), the mirror's value is identical, never the opposite. The
+//! tuzdik-aware on-disk layout ([`format::TuzdikHeader`]) gained a second,
+//! independent format version for this
+//! ([`format::TUZDIK_FORMAT_VERSION_SYMMETRIC`]) that only ever stores the
+//! white-to-move half of a `(kazan_blanco, TuzdikKey)` sub-graph
+//! ([`layer_len_for_tuzdik_key_symmetric`]); [`probe::Probe`] mirrors a
+//! black-to-move query to its white-to-move equivalent in the *mirror*
+//! sub-graph's own file. [`format::TUZDIK_FORMAT_VERSION`] (version 1, both
+//! turns stored directly) keeps reading exactly as before -- nothing already
+//! on disk is invalidated, and [`solve_layer`]/[`fixpoint`] are untouched:
+//! generation still resolves both turns of a sub-graph in memory, only the
+//! *file* changes. The plain, `!tuzdik_enabled` layout ([`format::Header`],
+//! Bestemshi's own) is out of scope for this addendum -- Bestemshi's 21
+//! already-generated layers are not being regenerated, so there is no
+//! symmetric variant of that format in this crate yet.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -68,11 +89,13 @@ mod solve;
 pub use canonical_index::{
     decode, decode_with_kazan_blanco, decode_with_tuzdik_key, index, index_with_kazan_blanco,
     index_with_tuzdik_key, layer_len, layer_len_for_ruleset, layer_len_for_tuzdik_key,
-    max_tuzdik_key_layer_len, tuzdik_key_count, tuzdik_key_index, valid_tuzdik_keys, TuzdikKey,
+    layer_len_for_tuzdik_key_symmetric, max_tuzdik_key_layer_len, mirror_hoyos, mirror_tuzdik_key,
+    tuzdik_key_count, tuzdik_key_index, valid_tuzdik_keys, TuzdikKey,
 };
 pub use format::{
     layer_file_path, layer_file_path_with_tuzdik_key, read_layer, read_tuzdik_layer, write_layer,
-    write_tuzdik_layer, Header, RulesetTag, TablebaseError, TuzdikHeader,
+    write_tuzdik_layer, Header, RulesetTag, TablebaseError, TuzdikHeader, FORMAT_VERSION,
+    TUZDIK_FORMAT_VERSION, TUZDIK_FORMAT_VERSION_SYMMETRIC,
 };
 pub use probe::Probe;
 pub use solve::solve_layer;

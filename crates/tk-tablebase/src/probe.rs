@@ -20,6 +20,19 @@
 //! the same as "not covered" -- tables are optional, loaded by path, like
 //! `tk-eval` weights (ADR 0014 D1).
 //!
+//! **Turn symmetry (Fase 6 Paso 3b, ADR 0014 2026-09-17 addendum).** A
+//! tuzdik-aware file's own `version`
+//! ([`crate::format::TUZDIK_FORMAT_VERSION`] vs.
+//! [`crate::format::TUZDIK_FORMAT_VERSION_SYMMETRIC`]) decides how
+//! [`Probe::margin_with_tuzdik`] reads it: the former stores both turns
+//! directly (indexed by `pos.side()` exactly as always); the latter stores
+//! only the white-to-move half, so a black-to-move query is mirrored
+//! (`crate::mirror_hoyos`, `crate::mirror_tuzdik_key`, `kazan_blanco ->
+//! total_stones - s - kazan_blanco`) to its white-to-move equivalent and
+//! looked up in the *mirror* sub-graph's own file instead -- same value, no
+//! sign change (a table value is stones the side *to move* still wins, and
+//! mirroring never changes who that is relative to the mirrored board).
+//!
 //! Two known limitations, not fixed here: the in-memory caches never evict
 //! (a long game or gauntlet that visits many distinct sub-graphs keeps every
 //! one of them loaded for the `Searcher`'s/agent's lifetime; fine at
@@ -37,11 +50,20 @@ use std::path::PathBuf;
 
 use tk_core::{Color, Position, Ruleset, Score};
 
-use crate::canonical_index::{index, index_with_tuzdik_key, layer_len_for_tuzdik_key};
+use crate::canonical_index::{
+    index, index_with_tuzdik_key, layer_len_for_tuzdik_key, layer_len_for_tuzdik_key_symmetric,
+    mirror_hoyos, mirror_tuzdik_key,
+};
 use crate::format::{
     layer_file_path, layer_file_path_with_tuzdik_key, read_layer, read_tuzdik_layer,
+    TUZDIK_FORMAT_VERSION, TUZDIK_FORMAT_VERSION_SYMMETRIC,
 };
 use crate::{tuzdik_key_index, TuzdikKey};
+
+/// Cache entry type for [`Probe::tuzdik_cache`]: the sub-graph's own file
+/// `version` alongside its values (`None` if the sub-graph was looked up and
+/// found unavailable), keyed by `(s, kazan_blanco, TuzdikKey)`.
+type TuzdikCache = HashMap<(u32, u16, TuzdikKey), Option<(u32, Vec<i16>)>>;
 
 /// Lazily loads and caches tablebase layers rooted at one ruleset
 /// directory, e.g. `experiments/tablebases/bestemshi`.
@@ -55,9 +77,13 @@ pub struct Probe {
     /// `cache` rather than a shared one keyed on `TuzdikKey(None, None)` for
     /// the plain case: the two layouts live in independent on-disk formats
     /// ([`crate::format::FORMAT_VERSION`] vs.
-    /// [`crate::format::TUZDIK_FORMAT_VERSION`]) and this keeps that
-    /// separation obvious at the cache level too.
-    tuzdik_cache: HashMap<(u32, u16, TuzdikKey), Option<Vec<i16>>>,
+    /// [`crate::format::TUZDIK_FORMAT_VERSION`]/
+    /// [`crate::format::TUZDIK_FORMAT_VERSION_SYMMETRIC`]) and this keeps that
+    /// separation obvious at the cache level too. The cached tuple also keeps
+    /// the file's own `version` (Fase 6 Paso 3b): [`Probe::margin_with_tuzdik`]
+    /// needs it to decide whether the sub-graph stores both turns directly or
+    /// only the white-to-move half.
+    tuzdik_cache: TuzdikCache,
 }
 
 impl Probe {
@@ -129,10 +155,24 @@ impl Probe {
     }
 
     /// Stone margin for a tuzdik-enabled ruleset (Kozdatu, kazakh, kyrgyz):
-    /// derives `pos`'s [`TuzdikKey`] from its own tuzdik pits, loads the
+    /// derives `pos`'s [`TuzdikKey`] from its own tuzdik pits and loads the
     /// matching `(s, kazan_blanco, TuzdikKey)` sub-graph
-    /// ([`Probe::tuzdik_layer`]), and indexes into it with
-    /// [`index_with_tuzdik_key`].
+    /// ([`Probe::tuzdik_layer`]).
+    ///
+    /// Bifurcates on the file's own `version` (Fase 6 Paso 3b, ADR 0014
+    /// 2026-09-17 addendum "simetría de turno"), not on any assumption baked
+    /// into the query: [`crate::format::TUZDIK_FORMAT_VERSION`] stores both
+    /// turns directly, so `pos.side()` indexes into it exactly as before
+    /// ([`index_with_tuzdik_key`]); [`crate::format::TUZDIK_FORMAT_VERSION_SYMMETRIC`]
+    /// stores only the white-to-move half, so a black-to-move `pos` is
+    /// answered by mirroring it (`mirror_hoyos`, `mirror_tuzdik_key`, and
+    /// `kazan_blanco -> total_stones - s - kazan_blanco`) to its
+    /// white-to-move equivalent and looking *that* up in the *mirror*
+    /// sub-graph's own file instead -- the value is identical, not negated
+    /// (ADR 0014 D2: a table value is stones the side *to move* still wins,
+    /// and mirroring never changes who that is relative to the mirrored
+    /// board). A missing, wrong-version, or invalid mirror file is "not
+    /// covered", same conservative default as everywhere else in this module.
     fn margin_with_tuzdik(
         &mut self,
         rs: &Ruleset,
@@ -142,16 +182,68 @@ impl Probe {
     ) -> Option<i16> {
         let key = TuzdikKey(pos.tuzdik(Color::White), pos.tuzdik(Color::Black));
         let ordinal = tuzdik_key_index(rs, key)?;
-        let expected_len = layer_len_for_tuzdik_key(rs.pits_per_side, s, key)?;
-        let values = self.tuzdik_layer(s, kazan_blanco, key, ordinal, rs.pits_per_side)?;
-        if values.len() as u64 != expected_len {
-            return None;
-        }
-
         let pits_per_side = rs.pits_per_side;
-        let hoyos = &pos.pits()[..2 * pits_per_side as usize];
-        let idx = index_with_tuzdik_key(hoyos, pos.side(), key, pits_per_side);
-        values.get(idx).copied()
+        let (version, values) = self.tuzdik_layer(s, kazan_blanco, key, ordinal, pits_per_side)?;
+
+        match version {
+            v if v == TUZDIK_FORMAT_VERSION => {
+                let expected_len = layer_len_for_tuzdik_key(pits_per_side, s, key)?;
+                if values.len() as u64 != expected_len {
+                    return None;
+                }
+                let hoyos = &pos.pits()[..2 * pits_per_side as usize];
+                let idx = index_with_tuzdik_key(hoyos, pos.side(), key, pits_per_side);
+                values.get(idx).copied()
+            }
+            v if v == TUZDIK_FORMAT_VERSION_SYMMETRIC => {
+                let expected_len = layer_len_for_tuzdik_key_symmetric(pits_per_side, s, key)?;
+                if values.len() as u64 != expected_len {
+                    return None;
+                }
+                match pos.side() {
+                    Color::White => {
+                        let hoyos = &pos.pits()[..2 * pits_per_side as usize];
+                        let idx =
+                            index_with_tuzdik_key(hoyos, Color::White, key, pits_per_side) / 2;
+                        values.get(idx).copied()
+                    }
+                    Color::Black => {
+                        let total_stones = rs.total_stones();
+                        let mirror_kazan_blanco = total_stones - s as u16 - kazan_blanco;
+                        let mirror_key = mirror_tuzdik_key(key);
+                        let mirror_ordinal = tuzdik_key_index(rs, mirror_key)?;
+                        let (mirror_version, mirror_values) = self.tuzdik_layer(
+                            s,
+                            mirror_kazan_blanco,
+                            mirror_key,
+                            mirror_ordinal,
+                            pits_per_side,
+                        )?;
+                        if mirror_version != TUZDIK_FORMAT_VERSION_SYMMETRIC {
+                            // An inconsistent directory (own file symmetric,
+                            // mirror file missing/different version): treated
+                            // as "not covered" rather than guessed at.
+                            return None;
+                        }
+                        let mirror_expected_len =
+                            layer_len_for_tuzdik_key_symmetric(pits_per_side, s, mirror_key)?;
+                        if mirror_values.len() as u64 != mirror_expected_len {
+                            return None;
+                        }
+                        let hoyos = &pos.pits()[..2 * pits_per_side as usize];
+                        let mirrored_hoyos = mirror_hoyos(hoyos, pits_per_side);
+                        let idx = index_with_tuzdik_key(
+                            &mirrored_hoyos[..2 * pits_per_side as usize],
+                            Color::White,
+                            mirror_key,
+                            pits_per_side,
+                        ) / 2;
+                        mirror_values.get(idx).copied()
+                    }
+                }
+            }
+            _ => None,
+        }
     }
 
     /// Returns the cached (or freshly loaded) layer values for
@@ -172,7 +264,7 @@ impl Probe {
         self.cache.get(&key).and_then(|v| v.as_deref())
     }
 
-    /// Returns the cached (or freshly loaded) layer values for
+    /// Returns the cached (or freshly loaded) `(version, values)` for
     /// `(s, kazan_blanco, tuzdik_key)`, `None` if that sub-graph is not
     /// available or its header disagrees with what was asked for.
     ///
@@ -182,7 +274,11 @@ impl Probe {
     /// sit at (task instruction: "usa esos campos para validar lo que lees,
     /// no la ruta") -- a misplaced or stale file is rejected instead of
     /// silently trusted, the same defence [`Probe::layer`] already gives the
-    /// plain format against a mismatched `pits_per_side`.
+    /// plain format against a mismatched `pits_per_side`. The returned
+    /// `version` is [`read_tuzdik_layer`]'s own (either
+    /// [`crate::format::TUZDIK_FORMAT_VERSION`] or
+    /// [`crate::format::TUZDIK_FORMAT_VERSION_SYMMETRIC`], Fase 6 Paso 3b) --
+    /// [`Probe::margin_with_tuzdik`] is the only caller that interprets it.
     fn tuzdik_layer(
         &mut self,
         s: u32,
@@ -190,7 +286,7 @@ impl Probe {
         tuzdik_key: TuzdikKey,
         tuzdik_key_ordinal: usize,
         pits_per_side: u8,
-    ) -> Option<&[i16]> {
+    ) -> Option<(u32, &[i16])> {
         let cache_key = (s, kazan_blanco, tuzdik_key);
         if !self.tuzdik_cache.contains_key(&cache_key) {
             let path =
@@ -206,10 +302,13 @@ impl Probe {
                         && header.tuzdik_white == tuzdik_white
                         && header.tuzdik_black == tuzdik_black
                 })
-                .map(|(_, values)| values);
+                .map(|(header, values)| (header.version, values));
             self.tuzdik_cache.insert(cache_key, loaded);
         }
-        self.tuzdik_cache.get(&cache_key).and_then(|v| v.as_deref())
+        self.tuzdik_cache
+            .get(&cache_key)
+            .and_then(|v| v.as_ref())
+            .map(|(version, values)| (*version, values.as_slice()))
     }
 }
 
@@ -218,7 +317,7 @@ mod tests {
     use super::*;
     use crate::format::{
         write_layer, write_tuzdik_layer, Header, RulesetTag, TuzdikHeader, FORMAT_VERSION,
-        TUZDIK_FORMAT_VERSION,
+        TUZDIK_FORMAT_VERSION, TUZDIK_FORMAT_VERSION_SYMMETRIC,
     };
     use crate::{
         decode_with_tuzdik_key, layer_file_path_with_tuzdik_key, layer_len,
@@ -532,6 +631,399 @@ mod tests {
         let rival = i32::from(pos.kazan(pos.side().opponent()));
         let expected = Score::from_stones(i16::try_from(own - rival + margin).expect("fits"));
         assert_eq!(score, Some(expected));
+
+        remove_dir(&root);
+    }
+
+    /// Solves every `(kazan_blanco, TuzdikKey)` sub-graph of layers `0..s`
+    /// (exclusive) of `rs`, the same shape `solve.rs::tests::
+    /// solve_all_kazan_layers` builds -- needed here as dependencies for
+    /// `solve_layer` at a higher `s` inside the symmetric-format tests below,
+    /// duplicated locally rather than exposed from `solve.rs`'s own
+    /// (private, `#[cfg(test)]`-only) test helpers.
+    fn solve_lower_layers(rs: &Ruleset, up_to_s_exclusive: u32) -> Vec<Vec<Vec<Vec<i16>>>> {
+        let keys = valid_tuzdik_keys(rs);
+        let mut layers: Vec<Vec<Vec<Vec<i16>>>> = Vec::with_capacity(up_to_s_exclusive as usize);
+        for sc in 0..up_to_s_exclusive {
+            let max_kb = rs.total_stones() - sc as u16;
+            let mut per_kazan = Vec::with_capacity(max_kb as usize + 1);
+            for kb in 0..=max_kb {
+                let per_key: Vec<Vec<i16>> = keys
+                    .iter()
+                    .map(|&k| solve_layer(rs, sc, kb, k, &layers))
+                    .collect();
+                per_kazan.push(per_key);
+            }
+            layers.push(per_kazan);
+        }
+        layers
+    }
+
+    /// Fase 6 Paso 3b: a self-mirroring sub-graph (`kazan_blanco ==
+    /// kazan_negro`, `TuzdikKey(None, None)` trivially its own mirror) stores
+    /// only its white-to-move half, and both a white-to-move *and* a
+    /// black-to-move query resolve correctly from that *same* file -- the
+    /// mirror sub-graph and the sub-graph itself coincide here, so no second
+    /// file is ever consulted.
+    #[test]
+    fn probes_a_self_mirroring_symmetric_subgraph_both_turns_from_the_same_file() {
+        let rs = toy_tuzdik_ruleset();
+        let root = temp_dir("tuzdik-symmetric-self-mirror");
+        let s = 2u32;
+        let kazan_blanco = 13u16; // kazan_negro = 28 - 2 - 13 = 13: self-mirrored.
+        let key = TuzdikKey(None, None); // trivially its own mirror.
+        let ordinal = tuzdik_key_index(&rs, key).expect("None, None is always valid");
+
+        let layers = solve_lower_layers(&rs, s);
+        let full_values = solve_layer(&rs, s, kazan_blanco, key, &layers);
+        let white_half: Vec<i16> = full_values.iter().step_by(2).copied().collect();
+
+        let header = TuzdikHeader {
+            version: TUZDIK_FORMAT_VERSION_SYMMETRIC,
+            ruleset: RulesetTag::Kozdatu,
+            s,
+            kazan_blanco,
+            tuzdik_white: 0,
+            tuzdik_black: 0,
+            entries: white_half.len() as u64,
+            checksum: 0,
+        };
+        let path = layer_file_path_with_tuzdik_key(&root, s, kazan_blanco, ordinal);
+        std::fs::create_dir_all(path.parent().expect("has a parent")).expect("mkdir");
+        write_tuzdik_layer(&path, &header, &white_half).expect("write");
+
+        let kazan_negro = rs.total_stones() - s as u16 - kazan_blanco;
+        let mut probe = Probe::new(&root);
+
+        // Composition index 0, White to move (full index 0).
+        let (hoyos_w, side_w) = decode_with_tuzdik_key(0, s, key, rs.pits_per_side);
+        assert_eq!(side_w, Color::White);
+        let pos_w = Position::from_parts(
+            &rs,
+            &hoyos_w[..rs.total_pits()],
+            [kazan_blanco as u8, kazan_negro as u8],
+            [0, 0],
+            side_w,
+            0,
+        );
+        let expected_margin_w = i32::from(full_values[0]);
+        let expected_w = Score::from_stones(
+            i16::try_from(
+                i32::from(pos_w.kazan(pos_w.side()))
+                    - i32::from(pos_w.kazan(pos_w.side().opponent()))
+                    + expected_margin_w,
+            )
+            .expect("fits"),
+        );
+        assert_eq!(probe.probe(&rs, &pos_w), Some(expected_w));
+
+        // Same composition index 0, Black to move (full index 1): must come
+        // from the same on-disk file, mirrored internally.
+        let (hoyos_b, side_b) = decode_with_tuzdik_key(1, s, key, rs.pits_per_side);
+        assert_eq!(side_b, Color::Black);
+        let pos_b = Position::from_parts(
+            &rs,
+            &hoyos_b[..rs.total_pits()],
+            [kazan_blanco as u8, kazan_negro as u8],
+            [0, 0],
+            side_b,
+            0,
+        );
+        let expected_margin_b = i32::from(full_values[1]);
+        let expected_b = Score::from_stones(
+            i16::try_from(
+                i32::from(pos_b.kazan(pos_b.side()))
+                    - i32::from(pos_b.kazan(pos_b.side().opponent()))
+                    + expected_margin_b,
+            )
+            .expect("fits"),
+        );
+        assert_eq!(probe.probe(&rs, &pos_b), Some(expected_b));
+
+        remove_dir(&root);
+    }
+
+    /// A non-self-mirroring pair (`kazan_blanco != kazan_negro`): a
+    /// black-to-move query must be answered from the *mirror* sub-graph's own
+    /// file (`kazan_blanco' = total_stones - s - kazan_blanco`), not from the
+    /// queried sub-graph's own file (which only ever holds its own
+    /// white-to-move half).
+    #[test]
+    fn probes_a_black_to_move_symmetric_query_via_its_mirror_subgraph_file() {
+        let rs = toy_tuzdik_ruleset();
+        let root = temp_dir("tuzdik-symmetric-cross-mirror");
+        let s = 2u32;
+        let kazan_blanco = 12u16;
+        let mirror_kazan_blanco = rs.total_stones() - s as u16 - kazan_blanco; // 14
+        assert_ne!(kazan_blanco, mirror_kazan_blanco);
+        let key = TuzdikKey(None, None); // trivially its own mirror.
+        let ordinal = tuzdik_key_index(&rs, key).expect("None, None is always valid");
+
+        let layers = solve_lower_layers(&rs, s);
+        let own_full = solve_layer(&rs, s, kazan_blanco, key, &layers);
+        let mirror_full = solve_layer(&rs, s, mirror_kazan_blanco, key, &layers);
+        let own_white_half: Vec<i16> = own_full.iter().step_by(2).copied().collect();
+        let mirror_white_half: Vec<i16> = mirror_full.iter().step_by(2).copied().collect();
+
+        for (kb, half) in [
+            (kazan_blanco, &own_white_half),
+            (mirror_kazan_blanco, &mirror_white_half),
+        ] {
+            let header = TuzdikHeader {
+                version: TUZDIK_FORMAT_VERSION_SYMMETRIC,
+                ruleset: RulesetTag::Kozdatu,
+                s,
+                kazan_blanco: kb,
+                tuzdik_white: 0,
+                tuzdik_black: 0,
+                entries: half.len() as u64,
+                checksum: 0,
+            };
+            let path = layer_file_path_with_tuzdik_key(&root, s, kb, ordinal);
+            std::fs::create_dir_all(path.parent().expect("has a parent")).expect("mkdir");
+            write_tuzdik_layer(&path, &header, half).expect("write");
+        }
+
+        // Black to move at composition index 0 of the own (kazan_blanco = 12)
+        // sub-graph: full index 1.
+        let (hoyos_b, side_b) = decode_with_tuzdik_key(1, s, key, rs.pits_per_side);
+        assert_eq!(side_b, Color::Black);
+        let kazan_negro = rs.total_stones() - s as u16 - kazan_blanco;
+        let pos_b = Position::from_parts(
+            &rs,
+            &hoyos_b[..rs.total_pits()],
+            [kazan_blanco as u8, kazan_negro as u8],
+            [0, 0],
+            side_b,
+            0,
+        );
+
+        let mut probe = Probe::new(&root);
+        let expected_margin = i32::from(own_full[1]);
+        let expected = Score::from_stones(
+            i16::try_from(
+                i32::from(pos_b.kazan(pos_b.side()))
+                    - i32::from(pos_b.kazan(pos_b.side().opponent()))
+                    + expected_margin,
+            )
+            .expect("fits"),
+        );
+        assert_eq!(probe.probe(&rs, &pos_b), Some(expected));
+
+        remove_dir(&root);
+    }
+
+    /// Fase 6 Paso 3b's required verification round (task spec): the three
+    /// places an index-mirroring bug hides, exercised *together* in one
+    /// query -- black to move, an **asymmetric** `TuzdikKey`
+    /// (`TuzdikKey(Some(i), None)`, mirroring to `TuzdikKey(None, Some(i))`,
+    /// a different key entirely, not just a different `kazan_blanco`), and
+    /// `kazan_blanco != kazan_negro` (own sub-graph and mirror sub-graph are
+    /// two distinct files on two distinct axes at once). Cross-checked
+    /// against the independent, non-symmetric ground truth: the *other*
+    /// sub-graph's own `solve_layer` output (`mirror_full`), read directly at
+    /// its own composition index, no mirroring logic involved at all.
+    #[test]
+    fn probes_a_black_to_move_query_with_an_asymmetric_key_and_a_non_self_mirrored_kazan_blanco() {
+        let rs = toy_tuzdik_ruleset();
+        let root = temp_dir("tuzdik-symmetric-asymmetric-key-and-kazan");
+        let s = 1u32;
+        let kazan_blanco = 13u16;
+        let key = TuzdikKey(Some(3), None); // asymmetric: mirrors to (None, Some(3)).
+        let mirror_kazan_blanco = rs.total_stones() - s as u16 - kazan_blanco; // 14
+        assert_ne!(kazan_blanco, mirror_kazan_blanco);
+        let mirror_key = TuzdikKey(None, Some(3));
+        assert_ne!(key, mirror_key);
+
+        let ordinal = tuzdik_key_index(&rs, key).expect("Some(3), None is a valid Kozdatu key");
+        let mirror_ordinal =
+            tuzdik_key_index(&rs, mirror_key).expect("None, Some(3) is a valid Kozdatu key");
+
+        let layers = solve_lower_layers(&rs, s);
+        let own_full = solve_layer(&rs, s, kazan_blanco, key, &layers);
+        let mirror_full = solve_layer(&rs, s, mirror_kazan_blanco, mirror_key, &layers);
+        let own_white_half: Vec<i16> = own_full.iter().step_by(2).copied().collect();
+        let mirror_white_half: Vec<i16> = mirror_full.iter().step_by(2).copied().collect();
+
+        for (kb, k, ord, half) in [
+            (kazan_blanco, key, ordinal, &own_white_half),
+            (
+                mirror_kazan_blanco,
+                mirror_key,
+                mirror_ordinal,
+                &mirror_white_half,
+            ),
+        ] {
+            let header = TuzdikHeader {
+                version: TUZDIK_FORMAT_VERSION_SYMMETRIC,
+                ruleset: RulesetTag::Kozdatu,
+                s,
+                kazan_blanco: kb,
+                tuzdik_white: k.0.unwrap_or(0),
+                tuzdik_black: k.1.unwrap_or(0),
+                entries: half.len() as u64,
+                checksum: 0,
+            };
+            let path = layer_file_path_with_tuzdik_key(&root, s, kb, ord);
+            std::fs::create_dir_all(path.parent().expect("has a parent")).expect("mkdir");
+            write_tuzdik_layer(&path, &header, half).expect("write");
+        }
+
+        // Black to move at composition index 0 of the own (kazan_blanco = 13,
+        // key = (Some(3), None)) sub-graph: full index 1.
+        let (hoyos_b, side_b) = decode_with_tuzdik_key(1, s, key, rs.pits_per_side);
+        assert_eq!(side_b, Color::Black);
+        let kazan_negro = rs.total_stones() - s as u16 - kazan_blanco;
+        let pos_b = Position::from_parts(
+            &rs,
+            &hoyos_b[..rs.total_pits()],
+            [kazan_blanco as u8, kazan_negro as u8],
+            [3, 0], // white's tuzdik at pit 3, matching `key`
+            side_b,
+            0,
+        );
+
+        let mut probe = Probe::new(&root);
+        let expected_margin = i32::from(own_full[1]);
+        let expected = Score::from_stones(
+            i16::try_from(
+                i32::from(pos_b.kazan(pos_b.side()))
+                    - i32::from(pos_b.kazan(pos_b.side().opponent()))
+                    + expected_margin,
+            )
+            .expect("fits"),
+        );
+        assert_eq!(probe.probe(&rs, &pos_b), Some(expected));
+
+        remove_dir(&root);
+    }
+
+    /// If the mirror sub-graph's file is missing entirely, a black-to-move
+    /// symmetric query must report "not covered", never guess or panic.
+    #[test]
+    fn a_black_to_move_symmetric_query_with_a_missing_mirror_file_is_not_covered() {
+        let rs = toy_tuzdik_ruleset();
+        let root = temp_dir("tuzdik-symmetric-missing-mirror");
+        let s = 2u32;
+        let kazan_blanco = 12u16;
+        let key = TuzdikKey(None, None);
+        let ordinal = tuzdik_key_index(&rs, key).expect("None, None is always valid");
+
+        let layers = solve_lower_layers(&rs, s);
+        let own_full = solve_layer(&rs, s, kazan_blanco, key, &layers);
+        let own_white_half: Vec<i16> = own_full.iter().step_by(2).copied().collect();
+
+        // Only the own file is written; the mirror sub-graph's file
+        // (kazan_blanco = 14) never gets created.
+        let header = TuzdikHeader {
+            version: TUZDIK_FORMAT_VERSION_SYMMETRIC,
+            ruleset: RulesetTag::Kozdatu,
+            s,
+            kazan_blanco,
+            tuzdik_white: 0,
+            tuzdik_black: 0,
+            entries: own_white_half.len() as u64,
+            checksum: 0,
+        };
+        let path = layer_file_path_with_tuzdik_key(&root, s, kazan_blanco, ordinal);
+        std::fs::create_dir_all(path.parent().expect("has a parent")).expect("mkdir");
+        write_tuzdik_layer(&path, &header, &own_white_half).expect("write");
+
+        let (hoyos_b, side_b) = decode_with_tuzdik_key(1, s, key, rs.pits_per_side);
+        assert_eq!(side_b, Color::Black);
+        let kazan_negro = rs.total_stones() - s as u16 - kazan_blanco;
+        let pos_b = Position::from_parts(
+            &rs,
+            &hoyos_b[..rs.total_pits()],
+            [kazan_blanco as u8, kazan_negro as u8],
+            [0, 0],
+            side_b,
+            0,
+        );
+
+        let mut probe = Probe::new(&root);
+        assert_eq!(probe.probe(&rs, &pos_b), None);
+
+        // A White-to-move query at the very same sub-graph is unaffected --
+        // its own file is present and complete.
+        let (hoyos_w, side_w) = decode_with_tuzdik_key(0, s, key, rs.pits_per_side);
+        let pos_w = Position::from_parts(
+            &rs,
+            &hoyos_w[..rs.total_pits()],
+            [kazan_blanco as u8, kazan_negro as u8],
+            [0, 0],
+            side_w,
+            0,
+        );
+        assert!(probe.probe(&rs, &pos_w).is_some());
+
+        remove_dir(&root);
+    }
+
+    /// If the mirror sub-graph's file exists but was written with a
+    /// *different* version (e.g. the plain both-turns layout instead of the
+    /// symmetric one -- an inconsistent directory), a black-to-move symmetric
+    /// query must report "not covered" rather than misinterpreting the
+    /// mirror's body.
+    #[test]
+    fn a_black_to_move_symmetric_query_with_a_version_mismatched_mirror_file_is_not_covered() {
+        let rs = toy_tuzdik_ruleset();
+        let root = temp_dir("tuzdik-symmetric-version-mismatched-mirror");
+        let s = 2u32;
+        let kazan_blanco = 12u16;
+        let mirror_kazan_blanco = rs.total_stones() - s as u16 - kazan_blanco;
+        let key = TuzdikKey(None, None);
+        let ordinal = tuzdik_key_index(&rs, key).expect("None, None is always valid");
+
+        let layers = solve_lower_layers(&rs, s);
+        let own_full = solve_layer(&rs, s, kazan_blanco, key, &layers);
+        let mirror_full = solve_layer(&rs, s, mirror_kazan_blanco, key, &layers);
+        let own_white_half: Vec<i16> = own_full.iter().step_by(2).copied().collect();
+
+        let own_header = TuzdikHeader {
+            version: TUZDIK_FORMAT_VERSION_SYMMETRIC,
+            ruleset: RulesetTag::Kozdatu,
+            s,
+            kazan_blanco,
+            tuzdik_white: 0,
+            tuzdik_black: 0,
+            entries: own_white_half.len() as u64,
+            checksum: 0,
+        };
+        let own_path = layer_file_path_with_tuzdik_key(&root, s, kazan_blanco, ordinal);
+        std::fs::create_dir_all(own_path.parent().expect("has a parent")).expect("mkdir");
+        write_tuzdik_layer(&own_path, &own_header, &own_white_half).expect("write");
+
+        // The mirror file is written with the *old*, full both-turns layout
+        // instead of the symmetric one.
+        let mirror_header = TuzdikHeader {
+            version: TUZDIK_FORMAT_VERSION,
+            ruleset: RulesetTag::Kozdatu,
+            s,
+            kazan_blanco: mirror_kazan_blanco,
+            tuzdik_white: 0,
+            tuzdik_black: 0,
+            entries: mirror_full.len() as u64,
+            checksum: 0,
+        };
+        let mirror_path = layer_file_path_with_tuzdik_key(&root, s, mirror_kazan_blanco, ordinal);
+        std::fs::create_dir_all(mirror_path.parent().expect("has a parent")).expect("mkdir");
+        write_tuzdik_layer(&mirror_path, &mirror_header, &mirror_full).expect("write");
+
+        let (hoyos_b, side_b) = decode_with_tuzdik_key(1, s, key, rs.pits_per_side);
+        assert_eq!(side_b, Color::Black);
+        let kazan_negro = rs.total_stones() - s as u16 - kazan_blanco;
+        let pos_b = Position::from_parts(
+            &rs,
+            &hoyos_b[..rs.total_pits()],
+            [kazan_blanco as u8, kazan_negro as u8],
+            [0, 0],
+            side_b,
+            0,
+        );
+
+        let mut probe = Probe::new(&root);
+        assert_eq!(probe.probe(&rs, &pos_b), None);
 
         remove_dir(&root);
     }
