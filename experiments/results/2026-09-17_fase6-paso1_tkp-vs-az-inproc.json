@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "tkp:cmd=./target/release/tk-engine,NetFile=experiments/nets/kazakh/az-gen7.onnx,Ruleset=kazakh",
+      "az:net=experiments/nets/kazakh/az-gen7.onnx"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=100",
+    "pairs": 300,
+    "opening_plies": 4,
+    "seed": 1,
+    "threads": 12,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "tkp:cmd=./target/release/tk-engine,NetFile=experiments/nets/kazakh/az-gen7.onnx,Ruleset=kazakh",
+      "b": "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "pairs": 300,
+      "games": 600,
+      "pentanomial": [
+        121,
+        6,
+        144,
+        6,
+        23
+      ],
+      "wins": 196,
+      "draws": 12,
+      "losses": 392,
+      "score": 0.33666666666666667,
+      "elo": -117.81268105082563,
+      "elo_ci95": [
+        -145.83814868893828,
+        -91.19297337234353
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 217,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 4,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 620664075,
+      "elapsed_s": 513.0225443,
+      "games_per_s": 1.1695392466985586
+    }
+  ],
+  "games_file": "2026-09-17_fase6-paso1_tkp-vs-az-inproc.tkn",
+  "elapsed_s": 513.2029866,
+  "games_per_s": 1.169128036403364
+}
