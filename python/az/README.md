@@ -122,9 +122,17 @@ uv run python train_az.py \
     --out ../../experiments/nets/bestemshi/az-gen2
 ```
 
-Los ficheros se concatenan en el orden dado (`dataset.read_tksp_many`, misma
-validación de cabecera/checksum que `read_tksp`, falla si dos declaran un
-`ruleset_tag` distinto). El corte entrenamiento/validación
+`train()` lee cada fichero **una sola vez** (`dataset.read_tksp`, misma
+validación de cabecera/checksum que siempre) y valida que todos compartan
+`ruleset_tag` con `dataset.require_matching_ruleset_tag` directamente sobre
+esa única lectura -- deliberadamente *no* pasa por `dataset.read_tksp_many`
+(que también lee y concatena, pero en un paso aparte): con una ventana de
+varias generaciones, leer los ficheros una vez para validar/concatenar y
+otra vez para partir en entrenamiento/validación pidió ~9 GB simultáneos y
+no arrancó en la máquina de referencia (~7 GB libres, ventana de ~4,5 GB
+decodificados). `read_tksp_many` sigue existiendo para otros llamadores sin
+esa restricción de memoria; no la reintroduzcas en `train()`. Los ficheros
+se concatenan en el orden dado. El corte entrenamiento/validación
 (`dataset.train_val_split_many`) se hace **por fichero antes de
 concatenar**: cada generación de la ventana aporta su propio bloque
 contiguo final como validación, y luego se concatenan los trozos de
@@ -135,7 +143,7 @@ de medir lo que se está entrenando de verdad. Con una sola ruta, el
 comportamiento (partición, semillas, resultado) es idéntico al de antes de
 que existiera esta opción.
 
-`metadata.dataset` en `<out>.train.json` registra los tres datasets de la
+`metadata.dataset` en `<out>.train.json` registra los datasets de la
 ventana: `files` (lista con `path`, `record_count` y `checksum` de cada
 uno) y `record_count` con el total agregado, además de `ruleset_tag`/
 `ruleset_name`/`input_len`/`policy_len` (comunes a todos, ya validados
