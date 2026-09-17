@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=experiments/nets/kazakh/az-v3rm-sims64-e30.onnx",
+      "az:net=experiments/nets/kazakh/az-v3rm-sims64.onnx"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=100",
+    "pairs": 24,
+    "opening_plies": 4,
+    "seed": 51,
+    "threads": 10,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=experiments/nets/kazakh/az-v3rm-sims64-e30.onnx",
+      "b": "az:net=experiments/nets/kazakh/az-v3rm-sims64.onnx",
+      "pairs": 24,
+      "games": 48,
+      "pentanomial": [
+        4,
+        1,
+        11,
+        3,
+        5
+      ],
+      "wins": 24,
+      "draws": 4,
+      "losses": 20,
+      "score": 0.5416666666666666,
+      "elo": 29.02026685944467,
+      "elo_ci95": [
+        -60.63040077708344,
+        122.79845217636296
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 377394949,
+      "elapsed_s": 94.5114269,
+      "games_per_s": 0.5078750958948859
+    }
+  ],
+  "games_file": "2026-09-17_az-e30-vs-e12.tkn",
+  "elapsed_s": 94.5594588,
+  "games_per_s": 0.5076171184685334
+}
