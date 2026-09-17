@@ -38,6 +38,11 @@ name = "search_nnue"
 path = "search_nnue.rs"
 harness = false
 
+[[bench]]
+name = "mcts"
+path = "mcts.rs"
+harness = false
+
 [dev-dependencies]
 criterion = { workspace = true }
 rand = { workspace = true }
