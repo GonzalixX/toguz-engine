@@ -106,3 +106,50 @@ contraste independiente: la mejor primera jugada es `1.76`; también fuertes
   registros de tamaño fijo + CRC-32" que hiciera algo distinto de las tres
   que ya existen en el proyecto; quien mantenga esto después solo necesita
   aprender un patrón, no cuatro.
+
+## Addendum (2026-09-18) — la probabilidad baja a `tk-book`, y el libro guarda más de lo que expande
+
+Tres correcciones que salen de una pregunta de Gonza —"¿qué es el libro y cómo
+se elige la jugada?"— y de intentar contestarla con una pantalla.
+
+**1. La fórmula de probabilidad pasa de `tk-agents` a `tk-book`.** D3 dice que
+convertir los pesos en una elección aleatoria es cosa del agente, y eso sigue
+siendo cierto para la parte que necesita azar. Pero la aritmética que va de
+pesos a probabilidades es otra cosa, y tenía que estar en dos sitios: el
+explorador de libro vive en `bins/tk-play`, que **no puede depender de
+`tk-agents`** sin arrastrar `tk-search` y `tk-net`. Duplicar la fórmula habría
+significado que la pantalla que explica al motor calcula sus propios números, y
+un explicador que puede desmentir a lo que explica no sirve de nada. Ahora el
+motor que juega la jugada y la pantalla que dice cuán probable era leen la misma
+función, en el crate que define la unidad de los pesos.
+
+**2. Cuántas jugadas se guardan deja de ser lo mismo que cuántas se expanden.**
+El constructor siempre evaluó las nueve jugadas legales de cada posición y luego
+se quedaba con las primeras, así que **los pesos de las seis descartadas se
+calculaban y se tiraban**. Eso tenía un coste que no se veía: cuando surgió la
+discrepancia con la literatura sobre `1.76` (`docs/aperturas-fuentes.md`),
+resultó que **la jugada que las fuentes dan por mejor ni siquiera estaba en el
+fichero**, y el número más relevante de toda la discusión —cuánto vale `76`
+según nuestra propia búsqueda— se había descartado en su día. Guardar las nueve
+sale prácticamente gratis, porque ya están buscadas; expandirlas sí costaría, y
+por eso son dos parámetros y no uno.
+
+Consecuencia que hay que respetar: un libro que guarda nueve reparte la
+probabilidad sobre un conjunto distinto que uno que guarda tres, así que **es un
+libro distinto del que pasó el SPRT** aunque en la práctica la temperatura por
+defecto concentre el 99,999 % en la mejor. Se construye aparte y no sustituye al
+medido hasta que haya medición propia.
+
+**3. Dos opciones nuevas del motor, las dos con el valor medido por defecto.**
+`BookSeed`, porque la semilla era una constante y la misma configuración jugaba
+siempre la misma apertura; y `BookTemperature`, para poder ensanchar la elección
+de forma explícita. Las dos por defecto en lo que se midió, de modo que todo
+experimento registrado reproduce byte a byte, y la de temperatura detrás de una
+casilla que dice en su propia etiqueta lo que hace: reparte entre jugadas que el
+motor considera peores. **El defecto no cambia sin medición**, que es la regla
+del brief §7.1 y el motivo de que esto sea opt-in y no un ajuste "mejorado".
+
+Nota de presentación, que parece menor y no lo es: las probabilidades se
+escriben con los decimales que hagan falta. Redondear `99,9995 %` a `100 %`
+convierte "astronómicamente improbable" en "imposible", y la diferencia entre
+esas dos cosas era exactamente lo que la pregunta original quería saber.
