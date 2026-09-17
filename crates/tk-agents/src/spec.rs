@@ -198,6 +198,12 @@ impl std::error::Error for BuildError {}
 /// agent. `"ab-nnue"` is deliberately absent from [`AGENT_NAMES`]: built with
 /// no parameters, it behaves like `"ab"` and reports that name instead.
 ///
+/// `book=<path>` (Fase 6 Paso 4, ADR 0018 D3) loads an opening book via
+/// [`crate::ab::AbAgent::with_book`] (also accepted by `az`/`gumbel-az`,
+/// below): when the position being chosen for is covered, the agent plays a
+/// weighted-random recorded move instead of searching at all. Optional and
+/// explicit, same fail-fast-at-build-time criterion as `tb=`/`nnue=`.
+///
 /// `mcts`/`uct` (ADR 0016 D2, Fase 5 Paso 1) are pure aliases for the
 /// network-free MCTS baseline agent ([`crate::mcts::MctsAgent`]):
 /// [`tk_core::Agent::name`] always reports `"uct"`, the canonical name in
@@ -221,7 +227,9 @@ impl std::error::Error for BuildError {}
 /// 4" fixes `m = min(16, legal_moves)`, and `m < 2` builds an agent that
 /// searches nothing), `c_visit` (default [`crate::az::DEFAULT_C_VISIT`]),
 /// `c_scale` (default [`crate::az::DEFAULT_C_SCALE`]) and `c_puct` (PUCT
-/// constant at non-root nodes, default [`crate::az::DEFAULT_C_PUCT`]).
+/// constant at non-root nodes, default [`crate::az::DEFAULT_C_PUCT`]). They
+/// also accept `book=<path>` (see above), loaded via
+/// [`crate::az::AzAgent::with_book`].
 ///
 /// # Errors
 ///
@@ -253,6 +261,7 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
     let mut depth_cap: Option<u8> = None;
     let mut tb_path: Option<String> = None;
     let mut nnue_path: Option<String> = None;
+    let mut book_path: Option<String> = None;
     let mut uct_simulations = DEFAULT_SIMULATIONS;
     let mut uct_c = DEFAULT_C;
     let mut az_net_path: Option<String> = None;
@@ -370,6 +379,9 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
             "nnue" if is_ab => {
                 nnue_path = Some(value.clone());
             }
+            "book" if is_ab || is_az => {
+                book_path = Some(value.clone());
+            }
             key if accepts_weights
                 && (weights.get(key).is_some() || key == "row" || key == "tuzdik") =>
             {
@@ -402,6 +414,15 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
                     param: "nnue".to_string(),
                     value: path.clone(),
                 })?;
+            }
+            if let Some(path) = book_path {
+                agent =
+                    agent
+                        .with_book(&path, effective_seed)
+                        .map_err(|_| BuildError::BadValue {
+                            param: "book".to_string(),
+                            value: path.clone(),
+                        })?;
             }
             Ok(Box::new(agent))
         }
@@ -452,7 +473,14 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
                 c_scale: az_c_scale,
                 c_puct: az_c_puct,
             };
-            Ok(Box::new(AzAgent::new(net, gumbel, effective_seed)))
+            let mut agent = AzAgent::new(net, gumbel, effective_seed);
+            if let Some(path) = book_path {
+                agent = agent.with_book(&path).map_err(|_| BuildError::BadValue {
+                    param: "book".to_string(),
+                    value: path.clone(),
+                })?;
+            }
+            Ok(Box::new(agent))
         }
         other => Err(BuildError::UnknownAgent(other.to_string())),
     }

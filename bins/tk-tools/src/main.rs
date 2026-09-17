@@ -14,6 +14,7 @@ use tk_core::{
 use tk_eval::{Weights, FEATURE_NAMES, N_FEATURES};
 use tk_search::{Iteration, Options as SearchOptions, Searcher};
 
+mod book;
 mod nnue_dataset;
 
 #[derive(Parser)]
@@ -194,6 +195,50 @@ enum Command {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Opening book utilities (Fase 6 Paso 4, ADR 0018).
+    Book {
+        #[command(subcommand)]
+        action: BookCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum BookCommand {
+    /// Best-first expansion of the game tree from the initial position, using
+    /// an agent specification (same syntax as `tk-arena-cli --agent`) to score
+    /// every candidate move.
+    Build {
+        /// Agent specification, e.g. `az:net=experiments/nets/kazakh/az-gen7.onnx`
+        /// or `ab:depth=8`.
+        #[arg(long)]
+        agent: String,
+        /// Rule set to build the book for.
+        #[arg(long, default_value = "kazakh")]
+        ruleset: String,
+        /// Search budget spent on every position evaluated, same syntax as
+        /// `tk-arena-cli --tc` (`movetime=<ms>`, `nodes=<n>`, `depth=<d>`).
+        #[arg(long = "tc", default_value = "movetime=200")]
+        tc: String,
+        /// Book depth ceiling, in half-moves (plies) from the root.
+        #[arg(long, default_value_t = 6)]
+        depth: u32,
+        /// Number of candidate moves saved per position.
+        #[arg(long = "moves-per-position", default_value_t = 3)]
+        moves_per_position: usize,
+        /// Seed for the agent (determinism: same seed, same book).
+        #[arg(long, default_value_t = 1)]
+        seed: u64,
+        /// Where to write the book (`tk_book` format).
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Reads a book file and describes it: position/entry counts, maximum
+    /// depth, and the moves recorded for the initial position with their
+    /// weight.
+    Stat {
+        /// Path to the book file.
+        path: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -372,6 +417,50 @@ fn main() {
                 &out,
             );
         }
+        Command::Book { action } => match action {
+            BookCommand::Build {
+                agent,
+                ruleset,
+                tc,
+                depth,
+                moves_per_position,
+                seed,
+                out,
+            } => {
+                let Some(rs) = Ruleset::by_name(&ruleset) else {
+                    eprintln!(
+                        "unknown ruleset {ruleset:?}; try one of {}",
+                        RULESET_NAMES.join(", ")
+                    );
+                    std::process::exit(2);
+                };
+                if depth == 0 {
+                    eprintln!("--depth must be at least 1");
+                    std::process::exit(2);
+                }
+                if moves_per_position == 0 {
+                    eprintln!("--moves-per-position must be at least 1");
+                    std::process::exit(2);
+                }
+                let tc = tc
+                    .parse::<tk_arena::referee::TimeControl>()
+                    .unwrap_or_else(|e| {
+                        eprintln!("{e}");
+                        std::process::exit(2);
+                    });
+                book::run_build(
+                    &rs,
+                    &ruleset,
+                    &agent,
+                    tc,
+                    depth,
+                    moves_per_position,
+                    seed,
+                    &out,
+                );
+            }
+            BookCommand::Stat { path } => book::run_stat(&path),
+        },
     }
 }
 
@@ -1476,7 +1565,7 @@ fn run_tablebase_stats(
     );
     if any_unrepresentable {
         println!(
-            "\"no representable\": la capa excede la tabla de binomios de tk-tablebase (docs/tablebase-format.md); por construcción eso ya ocurre en cualquier ruleset con más de 5 hoyos por lado (kyrgyz/kazakh 9x9, kozdatu 7x7) para sus capas grandes, de orden 10^25 (ADR 0014 addendum): se reporta NO CABE sin necesitar el número exacto. Las capas pequeñas de kozdatu (tuzdik incluido, ADR 0014 addendum 2026-09-15 \"TuzdikKey no trivial\") sí son representables desde esta ronda."
+            "\"no representable\": la capa se sale de la tabla de binomios precomputada de tk-tablebase (MAX_N/MAX_K en crates/tk-tablebase/src/canonical_index.rs, docs/tablebase-format.md), que es un límite distinto de \"cabe pero excede el presupuesto\" (una capa sí representable puede seguir dando NO CABE si sus bytes de RAM o disco superan --budget-mb/--budget-disk-mb). Con la tabla actual, bestemshi es representable en todas sus capas, kozdatu hasta s=51, y kazakh/kyrgyz (9 hoyos por lado, 18 en total) hasta s=47 (Fase 6 Paso 3a; antes de ese arreglo MAX_K=15 dejaba fuera de la tabla cualquier capa de kazakh/kyrgyz, incluida s=0, una sola posición). Más allá de esos límites la cota combinatoria real es de orden 10^25 en las capas grandes de kazakh/kyrgyz (ADR 0014 addendum) y no cabría en ningún presupuesto razonable, así que se reporta NO CABE sin necesitar el número exacto."
         );
     }
 }

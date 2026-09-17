@@ -15,6 +15,7 @@
 
 pub mod ab;
 pub mod az;
+pub mod book;
 pub mod greedy;
 pub mod mcts;
 pub mod net_eval;

@@ -978,6 +978,7 @@ dependencies = [
 name = "tk-agents"
 version = "0.0.1"
 dependencies = [
+ "tk-book",
  "tk-core",
  "tk-eval",
  "tk-net",
@@ -1017,6 +1018,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tk-book"
+version = "0.0.1"
+dependencies = [
+ "tk-core",
+]
+
+[[package]]
 name = "tk-core"
 version = "0.0.1"
 dependencies = [
@@ -1029,6 +1037,7 @@ version = "0.0.1"
 dependencies = [
  "tk-agents",
  "tk-arena",
+ "tk-book",
  "tk-core",
  "tk-eval",
  "tk-protocol",
@@ -1057,6 +1066,15 @@ version = "0.0.1"
 dependencies = [
  "safetensors",
  "tk-core",
+]
+
+[[package]]
+name = "tk-play"
+version = "0.0.1"
+dependencies = [
+ "clap",
+ "tk-core",
+ "tk-protocol",
 ]
 
 [[package]]
@@ -1124,6 +1142,7 @@ dependencies = [
  "rayon",
  "tk-agents",
  "tk-arena",
+ "tk-book",
  "tk-core",
  "tk-eval",
  "tk-nnue",

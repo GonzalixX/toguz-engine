@@ -6,6 +6,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+tk-book = { path = "../tk-book" }
 tk-core = { path = "../tk-core" }
 tk-eval = { path = "../tk-eval" }
 tk-net = { path = "../tk-net" }

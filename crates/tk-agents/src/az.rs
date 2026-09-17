@@ -47,6 +47,7 @@ pub struct AzAgent {
     opts: GumbelOptions,
     seed: u64,
     rng: Rng,
+    book: Option<tk_book::Book>,
 }
 
 impl AzAgent {
@@ -62,7 +63,28 @@ impl AzAgent {
             opts,
             seed,
             rng: Rng::new(seed),
+            book: None,
         }
+    }
+
+    /// Loads an opening book from `path` (ADR 0018 D3, Fase 6 Paso 4).
+    /// Optional and explicit, same failure criterion as `net=` itself: fails
+    /// eagerly if `<path>` does not load as a valid book, rather than
+    /// degrading silently to always searching.
+    ///
+    /// The weighted random choice among several moves recorded for the same
+    /// position ([`crate::book::pick`]) draws from this agent's own `rng`,
+    /// the same generator [`Agent::new_game`] already resets from `seed` --
+    /// no separate seed parameter needed here.
+    ///
+    /// # Errors
+    /// See [`tk_book::BookError`].
+    pub fn with_book(
+        mut self,
+        path: impl AsRef<std::path::Path>,
+    ) -> Result<Self, tk_book::BookError> {
+        self.book = Some(tk_book::Book::load(path)?);
+        Ok(self)
     }
 }
 
@@ -81,6 +103,22 @@ impl Agent for AzAgent {
     }
 
     fn choose(&mut self, pos: &Position, budget: Budget) -> AgentReport {
+        if let Some(book) = &self.book {
+            let hits = book.moves(pos.zobrist());
+            if !hits.is_empty() {
+                let owned: Vec<tk_book::Entry> = hits.to_vec();
+                let mv = crate::book::pick(&owned, &mut self.rng);
+                let weight = owned.iter().find(|e| e.mv == mv).map_or(0, |e| e.weight);
+                return AgentReport {
+                    best_move: mv,
+                    score: Score(weight),
+                    pv: vec![mv],
+                    nodes: 0,
+                    depth: 0,
+                };
+            }
+        }
+
         let evaluator = NetworkEvaluator::new(&self.net);
         let mut searcher = MctsSearcher::for_gumbel(evaluator);
         let move_seed = self.rng.next_u64();
@@ -175,5 +213,46 @@ mod tests {
         agent.new_game(&rs);
         let second = agent.choose(&pos, Budget::nodes(32));
         assert_eq!(first.best_move, second.best_move);
+    }
+
+    fn write_single_move_book(rs: &Ruleset, mv: tk_core::Move, weight: i16) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "tk-agents-az-book-{}-{}.tkb",
+            std::process::id(),
+            line!()
+        ));
+        let key = Position::initial(rs).zobrist();
+        let tag = tk_book::RulesetTag::of(rs).expect("kazakh is a canonical ruleset");
+        tk_book::write_book(&path, tag, 1, &[tk_book::Entry { key, mv, weight }])
+            .expect("write book");
+        path
+    }
+
+    #[test]
+    fn a_covered_position_is_played_from_the_book_without_searching() {
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let legal = pos.legal_move_list(&rs);
+        let book_move = legal[0];
+        let path = write_single_move_book(&rs, book_move, 55);
+
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let mut agent = AzAgent::new(net, default_opts(), 1)
+            .with_book(&path)
+            .expect("book should load");
+        agent.new_game(&rs);
+        let report = agent.choose(&pos, Budget::nodes(32));
+
+        assert_eq!(report.best_move, book_move);
+        assert_eq!(report.score, Score(55));
+        assert_eq!(report.nodes, 0);
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn with_book_rejects_a_missing_file() {
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let agent = AzAgent::new(net, default_opts(), 1);
+        assert!(agent.with_book("/no/existe.tkb").is_err());
     }
 }

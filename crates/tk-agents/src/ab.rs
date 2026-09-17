@@ -1,9 +1,11 @@
 //! Alpha-beta search agent (`ab`), wrapping [`tk_search::Searcher`] behind
 //! the [`tk_core::Agent`] contract (ADR 0011).
 
-use tk_core::{Agent, AgentReport, Budget, Position, Ruleset};
+use tk_core::{Agent, AgentReport, Budget, Position, Ruleset, Score};
 use tk_eval::Weights;
 use tk_search::{Options, Searcher};
+
+use crate::rng::Rng;
 
 /// Depth used when [`AbAgent::choose`] is given a budget with no limit at
 /// all (neither time, nodes nor depth) and no `depth_cap` was configured
@@ -16,6 +18,12 @@ pub struct AbAgent {
     searcher: Searcher,
     rs: Ruleset,
     depth_cap: Option<u8>,
+    book: Option<tk_book::Book>,
+    /// Seed [`AbAgent::new_game`] rebuilds `book_rng` from (ADR 0018 D3,
+    /// mirrors how [`crate::az::AzAgent::new_game`] rebuilds its own `rng`):
+    /// unused when `book` is `None`.
+    book_seed: u64,
+    book_rng: Rng,
 }
 
 impl AbAgent {
@@ -30,6 +38,9 @@ impl AbAgent {
             searcher: Searcher::new(weights, opts),
             rs: Ruleset::kazakh(),
             depth_cap,
+            book: None,
+            book_seed: 0,
+            book_rng: Rng::new(0),
         }
     }
 
@@ -53,6 +64,30 @@ impl AbAgent {
         path: impl AsRef<std::path::Path>,
     ) -> Result<Self, tk_nnue::quant::NnueError> {
         self.searcher.load_nnue(path)?;
+        Ok(self)
+    }
+
+    /// Loads an opening book from `path` (ADR 0018 D3, Fase 6 Paso 4).
+    /// Optional and explicit, same failure criterion as `with_nnue`: this
+    /// fails eagerly at build time if `<path>` does not load as a valid
+    /// book, rather than degrading silently to always searching.
+    ///
+    /// `seed` drives the weighted random choice among several moves recorded
+    /// for the same position ([`crate::book::pick`]); [`Agent::new_game`]
+    /// rebuilds the generator from it, so the same seed always makes the
+    /// same book choices in a fresh game, same criterion as every other
+    /// seeded agent in this crate.
+    ///
+    /// # Errors
+    /// See [`tk_book::BookError`].
+    pub fn with_book(
+        mut self,
+        path: impl AsRef<std::path::Path>,
+        seed: u64,
+    ) -> Result<Self, tk_book::BookError> {
+        self.book = Some(tk_book::Book::load(path)?);
+        self.book_seed = seed;
+        self.book_rng = Rng::new(seed);
         Ok(self)
     }
 
@@ -85,9 +120,25 @@ impl Agent for AbAgent {
     fn new_game(&mut self, rs: &Ruleset) {
         self.rs = *rs;
         self.searcher.new_game();
+        self.book_rng = Rng::new(self.book_seed);
     }
 
     fn choose(&mut self, pos: &Position, budget: Budget) -> AgentReport {
+        if let Some(book) = &self.book {
+            let hits = book.moves(pos.zobrist());
+            if !hits.is_empty() {
+                let owned: Vec<tk_book::Entry> = hits.to_vec();
+                let mv = crate::book::pick(&owned, &mut self.book_rng);
+                let weight = owned.iter().find(|e| e.mv == mv).map_or(0, |e| e.weight);
+                return AgentReport {
+                    best_move: mv,
+                    score: Score(weight),
+                    pv: vec![mv],
+                    nodes: 0,
+                    depth: 0,
+                };
+            }
+        }
         let effective = self.effective_budget(budget);
         self.searcher.search(pos, &self.rs, effective, &mut |_| {})
     }
@@ -127,5 +178,82 @@ mod tests {
         let pos = Position::initial(&rs);
         let report = agent.choose(&pos, Budget::depth(5));
         assert_eq!(report.depth, 2);
+    }
+
+    /// Writes a tiny book covering only the initial position of `rs`, with
+    /// `mv` as its single recorded move.
+    fn write_single_move_book(rs: &Ruleset, mv: tk_core::Move, weight: i16) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "tk-agents-ab-book-{}-{}.tkb",
+            std::process::id(),
+            line!()
+        ));
+        let key = Position::initial(rs).zobrist();
+        let tag = tk_book::RulesetTag::of(rs).expect("kazakh is a canonical ruleset");
+        tk_book::write_book(&path, tag, 1, &[tk_book::Entry { key, mv, weight }])
+            .expect("write book");
+        path
+    }
+
+    #[test]
+    fn a_covered_position_is_played_from_the_book_without_searching() {
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let legal = pos.legal_move_list(&rs);
+        let book_move = legal[0];
+        let path = write_single_move_book(&rs, book_move, 77);
+
+        let mut agent = AbAgent::new(Weights::default(), Options::default(), None)
+            .with_book(&path, 1)
+            .expect("book should load");
+        agent.new_game(&rs);
+        let report = agent.choose(&pos, Budget::depth(3));
+
+        assert_eq!(report.best_move, book_move);
+        assert_eq!(report.score, Score(77));
+        assert_eq!(report.nodes, 0);
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn an_uncovered_position_falls_back_to_search() {
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        // A book keyed to a different (unreachable) Zobrist key never
+        // matches the initial position, so `choose` must fall back to a
+        // real search instead of silently doing nothing.
+        let path = std::env::temp_dir().join(format!(
+            "tk-agents-ab-book-empty-{}-{}.tkb",
+            std::process::id(),
+            line!()
+        ));
+        let tag = tk_book::RulesetTag::of(&rs).expect("kazakh is a canonical ruleset");
+        tk_book::write_book(
+            &path,
+            tag,
+            1,
+            &[tk_book::Entry {
+                key: 0xDEAD_BEEF,
+                mv: tk_core::Move::new(0),
+                weight: 1,
+            }],
+        )
+        .expect("write book");
+
+        let mut agent = AbAgent::new(Weights::default(), Options::default(), None)
+            .with_book(&path, 1)
+            .expect("book should load");
+        agent.new_game(&rs);
+        let report = agent.choose(&pos, Budget::depth(3));
+
+        assert_eq!(report.depth, 3);
+        assert!(pos.legal_move_list(&rs).contains(report.best_move));
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn with_book_rejects_a_missing_file() {
+        let agent = AbAgent::new(Weights::default(), Options::default(), None);
+        assert!(agent.with_book("/no/existe.tkb", 1).is_err());
     }
 }
