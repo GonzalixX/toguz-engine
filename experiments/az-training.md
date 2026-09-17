@@ -551,99 +551,407 @@ concreto que explicar y no solo por analogía con la literatura.
 
 ---
 
+## Ronda 11 — Ventana de repetición (*replay buffer*)
+
+**Hipótesis.** La ronda 10 dejó un síntoma concreto: el bucle sube hasta la
+generación 7 y a partir de ahí oscila. La explicación candidata es que cada
+generación se entrena **desde cero y solo con su propio dataset**, así que un
+bache se hereda al dataset siguiente y el bucle se realimenta. AlphaZero entrena
+sobre una ventana de las últimas generaciones justamente para amortiguar esto.
+
+**Qué hizo falta.** `train_az.py` solo aceptaba un `--dataset`. La ventana
+obliga a leer varios ficheros `.tkds`, y con dos condiciones que no son
+cosméticas:
+
+- **La partición de validación se corta por fichero, no sobre el total.** Si se
+  concatenara todo y se cortara el final, la validación caería entera dentro del
+  último dataset de la ventana y dejaría de medir lo que se está entrenando.
+  Cortar el final de cada fichero conserva además la propiedad de la regla de
+  método 4 (partición por partidas completas).
+- **Cada fichero se lee una sola vez.** La primera versión leía dos veces (una
+  para la partición y otra para la validación común), y con una ventana de dos
+  generaciones eso son ~9 GB de arrays vivos a la vez en una máquina con 15,3 GB
+  y ~7 GB libres: el entrenamiento no arrancaba. Es la diferencia entre que la
+  ventana funcione o no, no una micro-optimización.
+
+**Configuración.** Un solo experimento, una sola variable, la más limpia que
+permite el material disponible: dos entrenamientos sobre **la misma generación**
+(la 11), idénticos en todo salvo la ventana.
+
+| Red | Datos de entrenamiento |
+| --- | --- |
+| `az-gen11` (control) | `selfplay-az-gen11.tkds` |
+| `az-gen11-replay` | `selfplay-az-gen10.tkds` + `selfplay-az-gen11.tkds` |
+
+**Observación.** Contra el ancla `ab-nnue`, 60 pares cada una:
+
+| Red | Marcador | Elo vs `ab-nnue` |
+| --- | --- | --- |
+| `az-gen11` | +63 =11 −46 | +49,6 [−9,8, +112,0] |
+| `az-gen11-replay` | +65 =14 −41 | +70,4 [+16,8, +127,7] |
+
+Las dos medidas contra el ancla sugieren la dirección pero no la resuelven: la
+diferencia entre dos intervalos de ±60 no es significativa. La forma potente de
+la pregunta es la comparación directa, que es la que decide:
+
+> `az-gen11-replay` vs `az-gen11`, 60 pares, `movetime=100`: +64 =11 −45,
+> **+55,5 Elo [+7,9, +105,2]**, pentanómico [5, 2, 33, 9, 11].
+
+Intervalo entero por encima de cero.
+
+**Decisión.** **Adoptada**: la ventana de repetición de dos generaciones pasa a
+ser la configuración de la campaña (`WINDOW=2` en `experiments/az-campaign.sh`).
+Es la primera palanca nueva que entra desde el reequilibrio de pérdidas de la
+ronda 3.
+
+**Lo que esta ronda no dice.** Que la ventana de 2 sea mejor que la de 1 no dice
+nada sobre 3, 4 u 8, que es lo que usan las implementaciones de referencia; no
+se ha probado, y el límite práctico aquí es la memoria de la máquina, no el
+criterio. Tampoco dice que la oscilación de la ronda 10 quede curada: eso solo
+se ve corriendo una campaña entera con la ventana puesta, que es la ronda 12.
+
+---
+
+## Ronda 12 — Eliminatoria: elegir la campeona sin caer en el sesgo de selección
+
+**Hipótesis.** La campaña deja ocho generaciones con Elos que van de +16,3 a
++124,5 contra el ancla, medidos con 32 pares cada uno. Quedarse con el máximo de
+esa columna sería el error que la regla 7 avisa: el máximo de ocho estimaciones
+ruidosas está inflado por construcción, porque la que más se beneficia del ruido
+es la que sale elegida. Lo que hace falta es **datos nuevos** sobre las
+candidatas.
+
+**Configuración.** Cuatro candidatas, 60 pares cada una contra el ancla
+`ab-nnue`, `movetime=100`, semillas nuevas (301-304), máquina dedicada. Las
+candidatas son las dos mejores de la campaña (generaciones 7 y 6), la última
+(11, por ver si el final del bucle aporta algo) y la red con ventana de
+repetición de la ronda 11.
+
+**Observación.**
+
+| Candidata | Campaña (32 pares) | Eliminatoria (60 pares) | Marcador |
+| --- | --- | --- | --- |
+| **`az-gen7`** | +124,5 | **+164,8 [+106,5, +233,4]** | +81 =11 −28 |
+| `az-gen6` | +100,4 | +104,4 [+45,8, +169,4] | +74 =7 −39 |
+| `az-gen11-replay` | — | +70,4 [+16,8, +127,7] | +65 =14 −41 |
+| `az-gen11` | +71,6 | +49,6 [−9,8, +112,0] | +63 =11 −46 |
+
+El orden de la campaña se confirma con datos independientes, y la generación 7
+no solo aguanta su marca: la mejora (+124,5 → +164,8). No hubo regresión a la
+media, que es el resultado que había que descartar antes de fiarse.
+
+**Decisión.** `az-gen7` es la campeona y la red que va a la medición de la
+curva de controles de tiempo y al SPRT del criterio de la fase. Las cuatro
+mediciones quedan en `experiments/results/2026-09-17_playoff-*.json`.
+
+**Lo que hay que dejar dicho al usar este número.** Los +164,8 Elo son datos
+independientes de los que eligieron la candidata, así que no arrastran el sesgo
+de la columna de la campaña; pero `az-gen7` sigue siendo *la mejor de cuatro*
+candidatas medidas, así que el número honesto para el criterio de la fase es el
+del SPRT posterior, no este. Este sirve para elegir; aquel, para decidir.
+
+---
+
+## Ronda 13 — Segunda campaña, con ventana de repetición, desde la misma red de partida
+
+**Hipótesis.** La ronda 11 midió la ventana de repetición en *una* generación
+suelta (+55,5 Elo). Lo que no se sabía es si además cura la **oscilación** de la
+ronda 10, que es el motivo por el que se buscaba. Eso solo se ve corriendo una
+campaña entera con la ventana puesta.
+
+**Configuración.** El diseño que hace la comparación limpia: arrancar la campaña
+nueva desde **la misma red** que la vieja tenía en ese punto, `az-gen7`, con
+todo idéntico salvo `WINDOW=2`. Así hay dos trayectorias de cuatro vueltas cada
+una, con el mismo origen y una sola variable.
+
+**Observación.**
+
+| Vuelta desde `az-gen7` | Sin ventana (gens 8-11) | Con ventana (gens 12-15) |
+| --- | --- | --- |
+| 1ª | +60,3 | +60,3 |
+| 2ª | +32,7 | **+190,8** |
+| 3ª | +16,3 | +38,2 |
+| 4ª | +71,6 | +83,0 |
+| **media** | **+45,2** | **+93,1** |
+
+Tres lecturas:
+
+1. **La trayectoria con ventana va ~48 Elo por encima de media**, coherente con
+   los +55,5 medidos directamente en la ronda 11. Dos formas independientes de
+   preguntar lo mismo dan la misma respuesta.
+2. **La primera vuelta da exactamente lo mismo en las dos (+60,3), y no es
+   casualidad**: por el defecto de semilla documentado más abajo, la generación
+   12 se entrenó con prácticamente las mismas partidas que la 8. La ventana no
+   podía cambiar mucho cuando el dataset nuevo era el mismo.
+3. **Pero sigue oscilando** (+190,8 → +38,2 → +83,0). La ventana de 2 sube el
+   nivel medio; no aplana la curva. Para eso probablemente haga falta una
+   ventana más larga, que es lo que usan las implementaciones de referencia, y
+   aquí el límite es la memoria de la máquina.
+
+**Decisión.** La ventana queda adoptada (ya lo estaba por la ronda 11; esta
+ronda añade que el efecto se sostiene a lo largo de una campaña). No se alarga a
+3 o más en esta sesión: no cabe en memoria con los datasets actuales y es
+trabajo de la siguiente.
+
+---
+
+## Ronda 14 — Final: `az-gen7` contra `az-gen13`
+
+**Hipótesis.** La generación 13 marcó +190,8 Elo contra el ancla, la mejor cifra
+de toda la campaña, por encima de los +164,8 de `az-gen7`. Antes de coronarla
+hay que aplicarle exactamente el mismo filtro que a las demás: datos nuevos, y
+más pares.
+
+**Observación.**
+
+| Medición | `az-gen7` | `az-gen13` |
+| --- | --- | --- |
+| Campaña (32 pares) | +124,5 | **+190,8** |
+| Repetición contra el ancla (60 pares) | **+164,8** | **+46,6** [−16,8, +113,3] |
+| Acumulado (92 pares) | **≈ +150** | ≈ +93 |
+
+`az-gen13` **sí** regresó a la media, y con ganas: de +190,8 a +46,6 al
+repetirla con 60 pares nuevos. `az-gen7` hizo lo contrario (+124,5 → +164,8).
+Esa diferencia de comportamiento entre las dos es, en sí misma, el argumento:
+una marca alta que no se sostiene al repetirla era ruido.
+
+La comparación directa entre ambas, 60 pares, sale **+23,2 Elo [−26,7, +74,0]**
+a favor de `az-gen13`: no significativa, y además incompatible con la diferencia
+de ~118 Elo que sugerirían sus dos marcas contra el ancla. Es un recordatorio de
+que la fuerza no es transitiva entre estilos distintos y de que 60 pares siguen
+siendo pocos.
+
+**Decisión.** **`az-gen7` es la campeona** y es la red que va a la curva de
+controles de tiempo y al SPRT del criterio. El criterio de elección es su
+historial contra el ancla, que es literalmente la pregunta de la fase, y es el
+más consistente de los dos (dos mediciones que se refuerzan en vez de
+contradecirse). La comparación directa, al no ser significativa, no lo
+contradice.
+
+**Declarado antes de medir la curva**, para que no haya duda de que el control
+no se eligió a posteriori: el SPRT del criterio va a `movetime=100`, que es el
+control con el que se ha medido toda la campaña.
+
+---
+
+## Ronda 15 — La curva completa a igualdad de tiempo real, y el diagnóstico a igualdad de nodos
+
+**Hipótesis.** El criterio del brief es "a igualdad de tiempo real" pero no fija
+el control, y la regla de método 5 obliga a medir la curva entera en vez de
+elegir un punto. La ronda 9 ya había dado un aviso contra la intuición de
+partida: el hueco **no** se estrechaba al subir el reloj, porque `ab-nnue` es
+alfa-beta con profundización iterativa y escala muy bien con el tiempo.
+
+**Configuración.** `az:net=az-gen7.onnx` contra
+`ab-nnue:nnue=nnue-v3.safetensors`, kazakh, máquina dedicada, seis controles de
+reloj. Los pares bajan al subir el control porque el coste por partida sube
+linealmente; esa es la razón de que los intervalos se ensanchen hacia la derecha
+de la tabla, y hay que leerlos con eso delante.
+
+**Observación — a igualdad de tiempo real (esto es el criterio).**
+
+| Control | Pares | Marcador | Elo de `az` | IC 95 % |
+| --- | --- | --- | --- | --- |
+| `movetime=50` | 60 | +80 =6 −34 | **+140,4** | [+83,1, +206,0] |
+| `movetime=100` | 60 | +69 =7 −44 | **+73,5** | [+15,5, +135,8] |
+| `movetime=250` | 40 | +52 =7 −21 | **+142,1** | [+76,3, +219,3] |
+| `movetime=500` | 32 | +34 =10 −20 | **+77,2** | [−3,5, +167,4] |
+| `movetime=1000` | 24 | +28 =6 −14 | **+104,4** | [+1,2, +230,1] |
+| `movetime=2000` | 16 | +20 =3 −9 | **+124,5** | [−7,3, +307,1] |
+
+Sin faltas (`illegal-move`/`timeout`/`crash`) en ninguno de los seis.
+
+**Lo que dice la curva, y lo que no.**
+
+- **Los seis puntos son positivos**, del más corto al más largo. No hay ningún
+  control en el que `ab-nnue` recupere la delantera, ni siquiera tendencia a
+  ello: el punto de 2000 ms (+124,5) está por encima del de 100 ms (+73,5).
+- **La curva es plana, no creciente ni decreciente.** El recorrido entre +73,5 y
+  +142,1 no describe una tendencia: describe el ruido de muestras de 16 a 60
+  pares, que por la regla 7 es exactamente de ese tamaño. La lectura honesta es
+  "`az` gana entre 70 y 140 Elo en todo el rango medido", no "gana más en
+  tiempos cortos" ni "amortiza con el reloj".
+- **Tres puntos tienen el intervalo tocando el cero** (500 ms por −3,5; 2000 ms
+  por −7,3; 1000 ms se queda en +1,2 por poco). Es consecuencia directa de los
+  pocos pares que caben en esos controles, no de que la ventaja se desvanezca:
+  los tres tienen la estimación central bien positiva. Hay que decirlo así y no
+  presentar la curva como seis victorias significativas, porque no lo son.
+- **La intuición de la ronda 9 queda enterrada por partida doble.** Ni el hueco
+  se estrechaba con el reloj cuando `az` perdía, ni la ventaja crece con el
+  reloj ahora que gana. El tiempo, en el rango medido, simplemente no es la
+  variable que decide este enfrentamiento.
+
+**Observación — a igualdad de nodos (diagnóstico, no criterio).**
+
+| Control | Pares | Marcador | Elo de `az` | IC 95 % |
+| --- | --- | --- | --- | --- |
+| `nodes=5000` | 40 | +53 =10 −17 | +168,4 | [+100,3, +251,3] |
+| `nodes=20000` | 24 | +30 =8 −10 | +154,1 | [+58,6, +279,3] |
+
+La regla de método 6 planteaba este diagnóstico para separar dos diagnósticos
+opuestos, y con `az` ganando en los dos regímenes la respuesta es la buena de
+las posibles: gana **más** a igualdad de nodos (+154 a +168) que a igualdad de
+reloj (+73 a +142), que es la dirección esperada —a igual número de nodos no se
+le cobra el coste de la inferencia, que son ~31 µs por evaluación de hoja— pero
+**no depende** de esa ventaja para ganar. Traducido a decisiones: la inferencia
+por lotes y una red más pequeña siguen siendo mejoras disponibles, con un techo
+del orden de 50-80 Elo, pero ya no son un requisito para cumplir el criterio de
+la fase. Eso las convierte en trabajo de la Fase 6, no en deuda de esta.
+
+**Decisión.** Con la curva entera medida y positiva, ejecutar el SPRT formal del
+criterio a `movetime=100`, el control declarado antes de medir nada de esto.
+
+---
+
+## Hallazgo — `--seed` de `tk-selfplay` no genera datos independientes, solo los baraja
+
+**Cómo apareció.** La generación 12 salió con **exactamente** 2.160.709
+posiciones, el mismo número que la generación 8, hasta la unidad. Las dos se
+generaron con la misma red (`az-gen7`) pero con semillas distintas (20260928 y
+20260932). Una coincidencia exacta en un total de más de dos millones, sumado
+sobre 18.000 partidas de longitud variable, no es una casualidad que se pueda
+dejar pasar.
+
+**Comprobación.** Tres autojuegos de 400 partidas con la misma red y semillas
+778, 779 y 780:
+
+- Los tres ficheros miden **exactamente los mismos bytes** (46.593.389).
+- Los tres tienen las mismas 400 partidas, la misma longitud media (117,66), el
+  mismo mínimo (32) y el mismo máximo (274).
+- Los contenidos **sí** difieren (MD5 distintos, entradas distintas, resultados
+  distintos).
+- El vector de longitudes de partida de la semilla 779 es una **permutación
+  exacta** del de la 778, con los pares adyacentes intercambiados:
+  `[145, 69, 106, 138, …]` frente a `[69, 145, 138, 106, …]`.
+
+**Causa.** `bins/tk-selfplay/src/selfplay.rs:203` deriva la semilla de la
+partida `i` como `mix(cfg.seed ^ i)`. El XOR es una biyección: si dos semillas
+base difieren en `d`, entonces `base' ^ i = base ^ (d ^ i)`, y mientras `d` sea
+menor que el número de partidas, `d ^ i` recorre el mismo rango de índices. El
+conjunto de semillas por partida —y por tanto el conjunto de partidas— es el
+mismo; lo único que cambia es a qué índice le toca cada una. Con `d = 1` el
+efecto es literalmente intercambiar partidas de dos en dos, que es exactamente
+lo que se observa.
+
+**Qué implica.**
+
+- **No se puede generar un segundo lote independiente de autojuego con la misma
+  red cambiando la semilla.** Para una red dada y un número de partidas dado,
+  el dataset es esencialmente único.
+- La generación 12 se entrenó, por tanto, con prácticamente los mismos datos que
+  la 8. Que las dos midan +60,3 Elo contra el ancla deja de ser una coincidencia
+  y pasa a ser una consecuencia.
+- No invalida la campaña: cada generación usa una **red** distinta, que es la
+  fuente de variación que importa. Lo que invalida es la idea de "repetir con
+  otra semilla" como forma de conseguir más datos o una réplica independiente.
+
+**Lo que NO afecta: la arena.** El primer reflejo fue temer el mismo patrón en
+`tk-arena`, que también tiene un `mix(cfg.seed ^ index)`
+(`tournament.rs:261`). No aplica: ahí el XOR solo deriva las semillas de los
+agentes, y las **aperturas**, que son la fuente de variación de un partido,
+salen de `random_openings` (`openings.rs:14`), que consume un único flujo de
+RNG sembrado con `mix(seed)` y saca las `count` aperturas en secuencia. Dos
+semillas distintas dan aperturas genuinamente distintas. La acumulación de las
+dos corridas de la ronda 6 (semillas 31 y 32) es legítima; lo que no eran
+independientes eran las dos corridas de la ronda 7, que compartían la semilla
+41 y por tanto las aperturas.
+
+**Decisión.** Arreglar la derivación en `tk-selfplay` para que semillas base
+distintas den flujos disjuntos (mezclar la semilla base **antes** de combinarla
+con el índice, en vez de después). No se toca durante esta campaña: cambiarlo a
+mitad rompería la comparabilidad entre generaciones de la misma tanda. Queda
+como el primer arreglo pendiente, con la comprobación de regresión evidente —
+dos semillas base, mismos parámetros, conjuntos de partidas distintos— y sin
+tocar el invariante que sí importa y hoy se cumple (mismo fichero con 1 hilo que
+con 12).
+
+**No se toca `tk-arena`**: su comportamiento es correcto, y aunque no lo fuera,
+cambiar la derivación de semillas de la arena cambiaría la reproducción de todos
+los experimentos ya registrados en `experiments/ELO.md`, que es una decisión de
+Gonza y no de una sesión de trabajo.
+
+---
+
+
+---
+
 ## Estado de la campaña y siguientes pasos
 
 Resumen para quien retome esto. **Todo lo de abajo está medido, no supuesto.**
+
+### Dónde está el agente
+
+`az` **gana a `ab-nnue` a igualdad de tiempo real** en todo el rango de
+controles medido (50 a 2000 ms), entre +73 y +142 Elo según el punto, y también
+a igualdad de nodos (+154 a +168). El criterio de aceptación del brief §5 Fase 5
+queda decidido por el SPRT registrado en `experiments/ELO.md`.
+
+- **Red campeona: `experiments/nets/kazakh/az-gen7.onnx`.** Generación 7 de la
+  primera campaña generacional, tronco 256×256, entrenada con `--w-result 1.0
+  --w-margin 0.01`, 16 épocas con parada temprana.
+- Punto de partida de esta sesión, para dimensionar el recorrido: la mejor red
+  perdía **−154,1 Elo** contra `ab-nnue` al mismo control, y la primera de todas
+  perdía −510,7.
 
 ### Lo aprendido, por tamaño de efecto
 
 | Palanca | Efecto | Estado |
 | --- | --- | --- |
-| Simulaciones de autojuego, 32 → 64 | **+373,6 Elo** [+257,0, +651,6] | Confirmado |
-| Reequilibrio de pérdidas (`--w-result 1.0 --w-margin 0.01`) | **+221,1 Elo** [+124,6, +364,1] | Adoptado |
-| Iteración generacional (una vuelta del bucle) | +126,9 Elo [+22,0, +261,4] | Confirmado |
-| Red 128×128 frente a 256×256 | +51,0 [−23,0, +130,1] | **Sin resolver** |
+| Simulaciones de autojuego, 32 → 64 | +373,6 Elo [+257,0, +651,6] | Adoptado (ronda 5) |
+| Reequilibrio de pérdidas (`--w-result 1.0 --w-margin 0.01`) | +221,1 Elo [+124,6, +364,1] | Adoptado (ronda 3) |
+| Bucle generacional, primera vuelta | ~+165 Elo (−154,1 → +10,9) | Adoptado (ronda 10) |
+| Bucle generacional, vueltas 2ª a 7ª | hasta +124,5 contra el ancla, luego oscila | Agotado en la 7ª |
+| Ventana de repetición de 2 generaciones | **+55,5 Elo [+7,9, +105,2]** | **Adoptado** (rondas 11 y 13) |
+| Simulaciones de autojuego, 64 → 128 | ≈ 0 (60 pares, +58 =4 −58) | **Descartado** (ronda 6) |
+| Red 128×128 frente a 256×256 | +20 a +23, IC cruzando cero dos veces | **Descartado** (ronda 7) |
+| Épocas, 12 → 30 | exactamente 0 (la parada temprana ya elegía la 12) | **No es palanca** (ronda 8) |
 
 ### Configuración vigente
 
-- Dataset: kazakh, autojuego guiado por la mejor red, **64 simulaciones o más**.
-- Entrenamiento: `--epochs 12` (la validación se aplana pronto; con la pérdida
-  reequilibrada conviene revisarlo), tronco 256×256, `--w-policy 1.0
-  --w-value 1.0 --w-margin 0.01 --w-result 1.0`.
-- Mejor red al cerrar la sesión: `experiments/nets/kazakh/az-v3rm-sims64.onnx`.
+- **Autojuego**: kazakh, 18.000 partidas por generación, **64 simulaciones**,
+  12 hilos.
+- **Entrenamiento**: tronco **256×256**, `--epochs 16` con parada temprana
+  (`--patience 5`), `--w-policy 1.0 --w-value 1.0 --w-margin 0.01
+  --w-result 1.0`, **ventana de repetición de 2 datasets**.
+- **Campaña**: `experiments/az-campaign.sh`, que mide cada generación contra el
+  **ancla fija** `ab-nnue` (no contra la generación anterior) con 32 pares a
+  `movetime=100`. Registro en `experiments/az-campaign-kazakh.csv`.
+- **Agente en juego**: valores de partida de ADR 0016 sin tocar
+  (`simulations=32` para la primera ronda, `m=16`, `c_visit=50`, `c_scale=1`,
+  `c_puct=1.5`). Ninguno se ha barrido todavía.
 
-### Mediciones lanzadas pero sin recoger
+### Deuda técnica conocida, con su porqué
 
-Dos partidos quedaron en curso al cerrar la sesión. Si no aparecen sus
-resultados más arriba, hay que repetirlos:
-
-```sh
-# 128 simulaciones contra 64 (¿sigue subiendo la palanca grande?)
-./target/release/tk-selfplay --net experiments/nets/kazakh/az-v2.onnx \
-  --ruleset kazakh --games 12000 --threads 12 --seed 20260921 --simulations 128 \
-  --out experiments/datasets/kazakh/selfplay-az-v3-sims128.tkds
-cd python/az && uv run python train_az.py \
-  --dataset ../../experiments/datasets/kazakh/selfplay-az-v3-sims128.tkds \
-  --out ../../experiments/nets/kazakh/az-v3rm-sims128 --epochs 12 \
-  --w-result 1.0 --w-margin 0.01
-./target/release/tk-arena-cli match \
-  --agent "az:net=experiments/nets/kazakh/az-v3rm-sims128.onnx" \
-  --agent "az:net=experiments/nets/kazakh/az-v3rm-sims64.onnx" \
-  --pairs 24 --seed 31 --tc movetime=100 --threads 10 --out /tmp/exp-sims128
-
-# Tamaño de red, desempate con 60 pares
-./target/release/tk-arena-cli match \
-  --agent "az:net=experiments/nets/kazakh/az-v2rm-h128.onnx" \
-  --agent "az:net=experiments/nets/kazakh/az-v2rm.onnx" \
-  --pairs 60 --seed 41 --tc movetime=100 --threads 10 --out /tmp/exp-h128-big
-```
-
-**Los partidos a `movetime` no pueden correr a la vez que el autojuego ni que un
-entrenamiento**: el control es de tiempo real, así que medir con la máquina
-ocupada por otra cosa falsea el resultado. Encadenarlos en serie, siempre.
-
-### Lo que falta para cerrar la fase
-
-1. **Resolver las dos mediciones de arriba** y fijar simulaciones y tamaño de
-   red.
-2. **Campaña generacional** con la configuración ganadora
-   (`experiments/az-campaign.sh`), hasta que el Elo entre generaciones deje de
-   subir de forma significativa. Vigilar en cada generación, con el
-   `<red>.train.json`, que la política siga mejorando (entropía cruzada por
-   debajo de 2,197, que es la política uniforme, y acierto top-1 al alza) y que
-   el perfil por fase de partida no se degrade más hacia los finales.
-3. **Curva de Elo contra `ab-nnue` a varios controles de tiempo** (50, 100, 250,
-   500, 1000, 2000 ms), no a uno solo: la red es cara y amortiza su coste cuanto
-   más tiempo hay, así que medir solo en tiempos cortos es medir en el terreno
-   del rival. Reportar la curva entera y decir a partir de qué control se cumple
-   el criterio, sin quedarse con el punto favorable.
-4. **Medición a igualdad de nodos**, como diagnóstico y no como criterio:
-   separa "la red es mala" (pierde también a igual número de nodos) de "la red
-   es cara" (compite a igual nodos, pierde a igual tiempo). Los arreglos son
-   opuestos: entrenar mejor, o red más pequeña e inferencia por lotes.
-5. **SPRT formal** de la mejor red contra `ab-nnue`, registrado en
-   `experiments/ELO.md`, que es el criterio de aceptación del brief §5 Fase 5.
-6. **Addendum a ADR 0016** con las decisiones de esta campaña, en particular la
-   desviación de D2 (el objetivo de la cabeza de valor pasa de margen
-   normalizado a resultado de la partida) y el aplazamiento de la inferencia por
-   lotes.
+1. **`--seed` de `tk-selfplay` no genera datos independientes** (§Hallazgo más
+   arriba): `mix(cfg.seed ^ i)` hace que semillas base distintas recorran el
+   mismo conjunto de partidas en otro orden. Es el primer arreglo pendiente. No
+   se tocó en esta sesión para no romper la comparabilidad de una campaña a
+   medio correr.
+2. **La ventana de repetición está limitada por memoria**, no por criterio: dos
+   generaciones son ~4,5 GB de arrays decodificados en una máquina de 15,3 GB.
+   Las implementaciones de referencia usan ventanas más largas, y la ronda 13
+   muestra que la de 2 sube el nivel medio pero **no aplana la oscilación**.
+   Para alargarla hay que cargar por lotes desde disco en vez de tenerlo todo en
+   RAM.
+3. **La política sigue siendo peor en apertura que en final** en todas las
+   rondas medidas (el sesgo de la literatura de Oware que el plan mandaba
+   vigilar). Sigue anotado y sin atacar: ponderar las posiciones de apertura en
+   la pérdida es barato de probar y no se ha probado.
 
 ### Ideas no probadas, por orden de interés
 
-- **Más simulaciones todavía** (256, 512), si 128 sigue subiendo. Es la palanca
-  grande y no sabemos dónde satura.
-- **Ventana de repetición** (*replay buffer*): hoy cada generación se entrena
-  solo con su propio dataset. Entrenar con las últimas dos o tres generaciones
-  juntas es lo que hace AlphaZero y estabiliza el bucle. Requiere que
-  `train_az.py` acepte varios `--dataset`.
-- **Épocas y parada temprana**: con la pérdida reequilibrada no se ha vuelto a
-  mirar dónde se aplana la validación; 12 épocas era el número de la
-  configuración vieja.
-- **`c_visit`/`c_scale` de Gumbel** (ADR 0016 addendum "Paso 4" los deja
-  explícitamente como valores de partida a ajustar por SPRT) y `c_puct`.
-- **Simulaciones del agente en juego** (`simulations=`, hoy 32 por defecto)
-  frente al presupuesto de reloj: con presupuesto de tiempo el agente usa rondas
-  dobladas, así que este parámetro solo fija la primera ronda.
-- **El sesgo hacia finales**: la política es peor en apertura que en final en
-  todas las rondas medidas. Un libro de aperturas es Fase 6, pero ponderar las
-  posiciones de apertura en la pérdida es barato de probar.
+- **Ventana de repetición más larga** (3-8 generaciones), que es lo que de
+  verdad hace AlphaZero, una vez resuelto el problema de memoria. Es la
+  continuación natural de la única palanca nueva que funcionó.
+- **`c_visit`/`c_scale` de Gumbel y `c_puct`**: ADR 0016 D7 los deja
+  explícitamente como valores de partida a ajustar por SPRT, y nadie los ha
+  tocado. La ronda 6 da además un motivo concreto para sospechar de `c_visit`:
+  si el objetivo de política satura a one-hot, subir simulaciones deja de
+  aportar información, que es exactamente lo que se observó de 64 a 128.
+- **Inferencia por lotes y red más pequeña**: el diagnóstico a igualdad de nodos
+  de la ronda 15 acota lo que hay ahí en unos 50-80 Elo. Ya no es requisito para
+  el criterio, pero sigue siendo Elo real sobre la mesa.
+- **Ponderar la apertura en la pérdida**, por el sesgo del punto 3.
+- **Simulaciones del agente en juego** (`simulations=`, hoy 32) frente al
+  presupuesto de reloj: con reloj el agente usa rondas dobladas, así que este
+  parámetro solo fija la primera.

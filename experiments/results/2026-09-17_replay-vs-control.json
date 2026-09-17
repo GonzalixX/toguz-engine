@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=experiments/nets/kazakh/az-gen11-replay.onnx",
+      "az:net=experiments/nets/kazakh/az-gen11.onnx"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=100",
+    "pairs": 60,
+    "opening_plies": 4,
+    "seed": 305,
+    "threads": 10,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen11-replay.onnx",
+      "b": "az:net=experiments/nets/kazakh/az-gen11.onnx",
+      "pairs": 60,
+      "games": 120,
+      "pentanomial": [
+        5,
+        2,
+        33,
+        9,
+        11
+      ],
+      "wins": 64,
+      "draws": 11,
+      "losses": 45,
+      "score": 0.5791666666666667,
+      "elo": 55.477370588581024,
+      "elo_ci95": [
+        7.8794051452195175,
+        105.24871270616356
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 690667356,
+      "elapsed_s": 216.8465174,
+      "games_per_s": 0.5533867983622964
+    }
+  ],
+  "games_file": "2026-09-17_replay-vs-control.tkn",
+  "elapsed_s": 216.8920685,
+  "games_per_s": 0.5532705775269048
+}

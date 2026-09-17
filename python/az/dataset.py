@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import struct
 import zlib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
@@ -241,6 +242,99 @@ def read_tksp(path: str | Path) -> TkspData:
     )
 
 
+def _concat_datas(datas: Sequence[TkspData]) -> TkspData:
+    """Concatenates a sequence of `TkspData` that share `ruleset_tag`, in order.
+
+    Private helper shared by `read_tksp_many` and `train_val_split_many`. It
+    does not itself validate that `ruleset_tag` matches across `datas` --
+    both callers already guarantee that before calling this (`read_tksp_many`
+    checks it explicitly and raises `TkspError`; `train_val_split_many`
+    receives chunks already sliced from same-`ruleset_tag` inputs by the same
+    call). With a single element it returns it as-is, no copy.
+    """
+    if len(datas) == 1:
+        return datas[0]
+    ruleset_tag = datas[0].ruleset_tag
+    return TkspData(
+        ruleset_tag=ruleset_tag,
+        inputs=np.concatenate([d.inputs for d in datas], axis=0),
+        policy=np.concatenate([d.policy for d in datas], axis=0),
+        result=np.concatenate([d.result for d in datas], axis=0),
+        margin=np.concatenate([d.margin for d in datas], axis=0),
+        ply=np.concatenate([d.ply for d in datas], axis=0),
+    )
+
+
+def require_matching_ruleset_tag(
+    paths: Sequence[str | Path], datas: Sequence[TkspData]
+) -> None:
+    """Lanza `TkspError` si dos de `datas` (ya leídos de los `paths`
+    correspondientes, mismo orden, misma longitud) declaran un `ruleset_tag`
+    distinto -- nombra los dos primeros ficheros en desacuerdo.
+
+    Factorizada aparte de `read_tksp_many` (que la usa) para que
+    `train_az.py` pueda validar una ventana de repetición que ya ha leído
+    del disco **una sola vez** sin repetir esta comprobación a mano ni volver
+    a leer los ficheros solo para revalidar -- ver `train_az.py::train`, que
+    la llama directamente sobre la lista de `TkspData` que también usa para
+    `train_val_split_many`.
+    """
+    path_list = list(paths)
+    data_list = list(datas)
+    if len(path_list) != len(data_list):
+        raise ValueError(
+            f"paths y datas deben tener la misma longitud ({len(path_list)} frente a "
+            f"{len(data_list)})"
+        )
+    if not data_list:
+        return
+
+    first_path, first_data = path_list[0], data_list[0]
+    for path, data in zip(path_list[1:], data_list[1:]):
+        if data.ruleset_tag != first_data.ruleset_tag:
+            raise TkspError(
+                "ruleset_tag no coincide entre los ficheros .tkds de la ventana de "
+                f"entrenamiento: {first_path} declara {first_data.ruleset_tag} "
+                f"({RULESET_NAMES[first_data.ruleset_tag]}), {path} declara "
+                f"{data.ruleset_tag} ({RULESET_NAMES[data.ruleset_tag]}) -- mezclar "
+                "reglamentos distintos en un mismo entrenamiento no tiene sentido"
+            )
+
+
+def read_tksp_many(paths: Sequence[str | Path]) -> TkspData:
+    """Lee y concatena varios ficheros `.tkds` de autojuego en un solo `TkspData`.
+
+    Pensado para entrenar sobre una ventana de repetición de varias
+    generaciones de autojuego (`train_az.py --dataset gen1.tkds gen2.tkds
+    ...`): cada fichero se lee y valida por separado con `read_tksp` de
+    siempre (misma magia, versión, longitudes y checksum CRC-32 -- ningún
+    camino nuevo de validación) y solo después se concatenan los arrays
+    (`inputs`, `policy`, `result`, `margin`, `ply`), en el mismo orden en que
+    vienen las rutas. Con una sola ruta devuelve exactamente el mismo
+    `TkspData` que `read_tksp(ruta)`.
+
+    Lanza `TkspError` (vía `require_matching_ruleset_tag`) si dos de los
+    ficheros declaran un `ruleset_tag` distinto en su cabecera -- mezclar
+    reglamentos distintos en un mismo entrenamiento no tiene sentido
+    (tablero, `total_stones` y semántica de `margin` distintos entre
+    reglamentos).
+
+    Nota de memoria: esta función lee cada fichero de la lista, por lo que
+    llamarla y luego volver a llamar a `read_tksp`/`read_tksp_many` sobre las
+    mismas rutas duplica el pico de memoria (todo el contenido decodificado
+    dos veces a la vez). `train_az.py` evita justo eso: lee cada fichero una
+    sola vez y usa `require_matching_ruleset_tag` directamente en vez de
+    volver a llamar aquí.
+    """
+    path_list = [Path(p) for p in paths]
+    if not path_list:
+        raise ValueError("read_tksp_many requiere al menos una ruta")
+
+    datas = [read_tksp(p) for p in path_list]
+    require_matching_ruleset_tag(path_list, datas)
+    return _concat_datas(datas)
+
+
 class TkspDataset(Dataset):
     """Envuelve un `TkspData` como `torch.utils.data.Dataset` para `DataLoader`.
 
@@ -306,3 +400,129 @@ def train_val_split(data: TkspData, val_fraction: float = 0.1) -> Split:
     train_slice = slice(0, n_train)
     val_slice = slice(n_train, n)
     return Split(train=TkspDataset(data, train_slice), val=TkspDataset(data, val_slice))
+
+
+def train_val_split_many(datas: Sequence[TkspData], val_fraction: float = 0.1) -> Split:
+    """Divide varios `TkspData` (una ventana de repetición de varias
+    generaciones de autojuego) en entrenamiento/validación, cortando **cada
+    fichero por separado** antes de concatenar.
+
+    Motivo (por qué esto no es simplemente concatenar todo y llamar a
+    `train_val_split` una vez): si se concatenara primero todos los ficheros
+    y se cortara un único bloque contiguo al final del conjunto resultante,
+    la validación caería entera dentro del último dataset de la ventana
+    (el más reciente, normalmente el más pequeño) y dejaría de medir lo que
+    de verdad se está entrenando -- una ventana con varias generaciones
+    antiguas de fondo. Cortando por fichero, cada generación de la ventana
+    aporta su propio corte contiguo final como validación (mismo criterio de
+    `train_val_split`: por partida completa, nunca registro a registro,
+    dentro de cada fichero) y los recortes se concatenan por un lado
+    (entrenamiento) y por otro (validación), en el mismo orden en que vienen
+    los ficheros.
+
+    Con una sola entrada en `datas`, el resultado coincide con
+    `train_val_split(datas[0], val_fraction)`.
+
+    Nota de memoria (por qué esto no hace `np.concatenate` sobre trozos
+    partidos con slicing): un slice de un array de NumPy es una vista, no una
+    copia -- sigue reteniendo vivo el array completo del fichero de origen.
+    Partir cada `TkspData` en dos vistas (entrenamiento/validación) y luego
+    concatenar cada lado por separado obligaría a tener en memoria a la vez
+    los `TkspData` de entrada completos *y* los dos resultados ya
+    concatenados, justo el problema de doblar el pico de memoria que esta
+    función existe para evitar (ver el addendum de `train_az.py::train`: una
+    ventana de dos generaciones son ~4,5 GB decodificados, y la máquina de
+    referencia solo tiene ~7 GB libres). En su lugar, esta función reserva de
+    antemano los arrays de salida del tamaño final exacto y copia el trozo de
+    cada fichero directamente a su hueco; en cuanto un fichero ha aportado
+    sus dos trozos, esta función libera su propia referencia a él (si
+    `datas` es una `list`, se muta en el sitio, poniendo a `None` cada
+    entrada ya consumida) para que, si el llamador tampoco conserva otra
+    referencia propia, ese fichero se libere de verdad antes de procesar el
+    siguiente, en vez de esperar a que la función entera termine. Por eso
+    `train_az.py` no vuelve a usar su lista `per_file_data` después de
+    llamar aquí: pasarla tal cual (no una copia) es lo que hace efectiva esta
+    liberación progresiva.
+    """
+    if not 0.0 < val_fraction < 1.0:
+        raise ValueError(f"val_fraction debe estar en (0, 1), recibido {val_fraction}")
+
+    # Si el llamador ya nos da una `list`, mutamos esa misma lista en el
+    # sitio (ver nota de memoria del docstring); si no, no hay lista propia
+    # del llamador que aprovechar y creamos una local (la liberación
+    # progresiva no aplica, pero el resultado es igual de correcto).
+    data_list: list[TkspData | None] = datas if isinstance(datas, list) else list(datas)
+    if not data_list:
+        raise ValueError("train_val_split_many requiere al menos un TkspData")
+
+    splits: list[tuple[int, int]] = []
+    for data in data_list:
+        assert data is not None
+        n = len(data)
+        n_val = max(1, int(round(n * val_fraction)))
+        n_train = n - n_val
+        if n_train <= 0:
+            raise ValueError(
+                f"val_fraction={val_fraction} deja 0 registros de entrenamiento sobre "
+                f"{n} totales en uno de los ficheros de la ventana"
+            )
+        splits.append((n_train, n_val))
+
+    total_train = sum(n_train for n_train, _ in splits)
+    total_val = sum(n_val for _, n_val in splits)
+    ruleset_tag = data_list[0].ruleset_tag  # type: ignore[union-attr]
+
+    train_inputs = np.empty((total_train, INPUT_LEN), dtype=np.float32)
+    train_policy = np.empty((total_train, POLICY_LEN), dtype=np.float32)
+    train_result = np.empty((total_train,), dtype=np.float32)
+    train_margin = np.empty((total_train,), dtype=np.float32)
+    train_ply = np.empty((total_train,), dtype=np.int64)
+
+    val_inputs = np.empty((total_val, INPUT_LEN), dtype=np.float32)
+    val_policy = np.empty((total_val, POLICY_LEN), dtype=np.float32)
+    val_result = np.empty((total_val,), dtype=np.float32)
+    val_margin = np.empty((total_val,), dtype=np.float32)
+    val_ply = np.empty((total_val,), dtype=np.int64)
+
+    train_offset = 0
+    val_offset = 0
+    for i, (n_train, n_val) in enumerate(splits):
+        data = data_list[i]
+        assert data is not None
+
+        train_inputs[train_offset : train_offset + n_train] = data.inputs[:n_train]
+        train_policy[train_offset : train_offset + n_train] = data.policy[:n_train]
+        train_result[train_offset : train_offset + n_train] = data.result[:n_train]
+        train_margin[train_offset : train_offset + n_train] = data.margin[:n_train]
+        train_ply[train_offset : train_offset + n_train] = data.ply[:n_train]
+
+        val_inputs[val_offset : val_offset + n_val] = data.inputs[n_train:]
+        val_policy[val_offset : val_offset + n_val] = data.policy[n_train:]
+        val_result[val_offset : val_offset + n_val] = data.result[n_train:]
+        val_margin[val_offset : val_offset + n_val] = data.margin[n_train:]
+        val_ply[val_offset : val_offset + n_val] = data.ply[n_train:]
+
+        train_offset += n_train
+        val_offset += n_val
+
+        # Ya se copiaron los dos trozos de este fichero: soltar nuestra
+        # referencia (ver nota de memoria del docstring).
+        data_list[i] = None
+
+    train_data = TkspData(
+        ruleset_tag=ruleset_tag,
+        inputs=train_inputs,
+        policy=train_policy,
+        result=train_result,
+        margin=train_margin,
+        ply=train_ply,
+    )
+    val_data = TkspData(
+        ruleset_tag=ruleset_tag,
+        inputs=val_inputs,
+        policy=val_policy,
+        result=val_result,
+        margin=val_margin,
+        ply=val_ply,
+    )
+    return Split(train=TkspDataset(train_data), val=TkspDataset(val_data))

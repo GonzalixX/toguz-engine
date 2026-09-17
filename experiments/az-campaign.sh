@@ -32,6 +32,11 @@ GAMES=18000
 SIMS=64
 THREADS=12
 EPOCHS=16
+# Ventana de repeticion: con cuantos datasets consecutivos se entrena cada
+# generacion (1 = solo el suyo, como hasta la generacion 11). Medido el
+# 2026-09-17: la ventana de 2 gana +55,5 Elo [+7,9, +105,2] a su control en
+# comparacion directa -- ver `experiments/az-training.md` ronda 11.
+WINDOW=2
 PAIRS=32
 MOVETIME=100
 SEED_BASE=20260920
@@ -60,8 +65,16 @@ for gen in $(seq "$FIRST_GEN" "$LAST_GEN"); do
     positions=$(( (positions - 29) / 990 ))
 
     echo "=== generacion $gen: entrenamiento ==="
+    # La ventana son los ultimos WINDOW datasets que sigan en disco. La
+    # retencion de mas abajo conserva justo esos, asi que en marcha normal
+    # la lista sale completa y solo se queda corta en la primera vuelta.
+    window_args=()
+    for w in $(seq $((gen - WINDOW + 1)) "$gen"); do
+        [ -f "$DATA/selfplay-az-gen$w.tkds" ] && window_args+=("../../$DATA/selfplay-az-gen$w.tkds")
+    done
+    echo "    ventana de repeticion: ${#window_args[@]} dataset(s)"
     ( cd python/az && uv run python train_az.py \
-        --dataset "../../$dataset" --out "../../$net" \
+        --dataset "${window_args[@]}" --out "../../$net" \
         --epochs "$EPOCHS" "${TRAIN_ARGS[@]}" ) || exit 1
 
     val_loss=$(python -c "import json,sys; print(json.load(open(sys.argv[1],encoding='utf-8'))['best_epoch']['val_loss'])" "$net.train.json")
@@ -85,7 +98,7 @@ for gen in $(seq "$FIRST_GEN" "$LAST_GEN"); do
     echo "=== generacion $gen: $elo Elo [$lo, $hi] ($score) contra ab-nnue ==="
 
     # Solo se conservan los dos ultimos datasets: 1,6 GB cada uno.
-    old=$((gen - 2))
+    old=$((gen - WINDOW))
     [ -f "$DATA/selfplay-az-gen$old.tkds" ] && rm -f "$DATA/selfplay-az-gen$old.tkds"
 
     prev_net="$net.onnx"
