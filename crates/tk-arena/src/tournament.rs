@@ -268,6 +268,13 @@ fn run_pair(
     let seed_w1 = mix(pair_seed ^ 2); // game 1, white seat (B)
     let seed_b1 = mix(pair_seed ^ 3); // game 1, black seat (A)
 
+    // `cfg.tc`'s `TimeControl::Clock` managers, if any, are in A-is-white
+    // convention (this pair's first game): `white_manager` is A's manager,
+    // `black_manager` is B's. The second game swaps which colour each agent
+    // plays, so its time control swaps the two managers right back with it
+    // (`with_swapped_managers`) -- a manager stays attached to the agent it
+    // was configured for, never to a colour (ADR 0017 D5 addendum, "un
+    // gestor por lado"). Every other `TimeControl` variant is unaffected.
     let setup0 = GameSetup {
         rs: cfg.rs,
         opening,
@@ -288,7 +295,7 @@ fn run_pair(
     let setup1 = GameSetup {
         rs: cfg.rs,
         opening,
-        tc: cfg.tc,
+        tc: cfg.tc.with_swapped_managers(),
         headers: vec![
             ("Event".to_string(), cfg.event.clone()),
             ("Pair".to_string(), index.to_string()),
@@ -518,13 +525,187 @@ pub fn run(
 mod tests {
     use super::*;
     use crate::openings::random_openings;
-    use crate::referee::Forfeit;
+    use crate::referee::{clock_budget, clock_budget_trivial, ClockManager, Forfeit};
     use crate::stats::{GamePoints, SprtDecision};
-    use tk_agents::build;
+    use std::sync::Arc;
+    use tk_agents::{build, RandomAgent};
     use tk_core::{Agent, AgentReport, Position, Score};
 
     fn spec(name: &str) -> AgentSpec {
         AgentSpec::parse(name).unwrap()
+    }
+
+    /// Wraps a [`RandomAgent`], recording every [`tk_core::Budget::time`]
+    /// it is given, alongside the position's stones on board at the time
+    /// (in call order), without changing what it plays. Used to check
+    /// which [`ClockManager`] a specific *agent* actually got budgeted
+    /// under, independently of which colour it happened to play that game
+    /// (`clock_manager_follows_the_agent_across_the_pairs_colour_swap`
+    /// below).
+    struct RecordingAgent {
+        inner: RandomAgent,
+        calls: Arc<Mutex<Vec<(Duration, u16)>>>,
+    }
+
+    impl RecordingAgent {
+        fn new(seed: u64, calls: Arc<Mutex<Vec<(Duration, u16)>>>) -> Self {
+            RecordingAgent {
+                inner: RandomAgent::new(seed),
+                calls,
+            }
+        }
+    }
+
+    impl Agent for RecordingAgent {
+        fn name(&self) -> &str {
+            "recording"
+        }
+        fn new_game(&mut self, rs: &Ruleset) {
+            self.inner.new_game(rs);
+        }
+        fn choose(&mut self, pos: &Position, budget: tk_core::Budget) -> AgentReport {
+            let stones = pos.stones_on_board(&Ruleset::kazakh());
+            let time = budget
+                .time
+                .expect("a TimeControl::Clock game always sets Budget::time");
+            self.calls
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push((time, stones));
+            self.inner.choose(pos, budget)
+        }
+    }
+
+    /// The test that matters for ADR 0017 D5's "un gestor por lado": a
+    /// [`ClockManager`] stays attached to the same *agent* across the
+    /// pair's colour swap, not to whichever colour it happens to play in a
+    /// given game. Constructed so that it fails if a future change ties the
+    /// manager to the colour instead: agent A (`ClockManager::Adaptive`)
+    /// plays white in the pair's first game and black in its second; agent
+    /// B (`ClockManager::Trivial`) plays black then white. If managers were
+    /// colour-bound, B would get A's manager the moment it plays white, and
+    /// vice versa.
+    #[test]
+    fn clock_manager_follows_the_agent_across_the_pairs_colour_swap() {
+        let rs = Ruleset::kazakh();
+        let base = Duration::from_secs(60);
+        let total = rs.total_stones();
+
+        // `MatchConfig::tc`'s "A is white in the pair's first game"
+        // convention (see `run_pair`): `white_manager` is A's manager,
+        // `black_manager` is B's.
+        let tc0 = TimeControl::Clock {
+            base,
+            inc: Duration::ZERO,
+            grace: TimeControl::DEFAULT_GRACE,
+            white_manager: ClockManager::Adaptive,
+            black_manager: ClockManager::Trivial,
+        };
+        let tc1 = tc0.with_swapped_managers();
+
+        // Separate buffers per game (rather than one per agent) so the
+        // check below only ever looks at each agent's *first* move of that
+        // specific game, regardless of how many plies the whole game runs
+        // for.
+        let a_calls_g0 = Arc::new(Mutex::new(Vec::new()));
+        let b_calls_g0 = Arc::new(Mutex::new(Vec::new()));
+
+        // Pair's first game: A plays white, B plays black -- exactly
+        // `run_pair`'s `setup0`.
+        let mut a0 = RecordingAgent::new(1, a_calls_g0.clone());
+        let mut b0 = RecordingAgent::new(2, b_calls_g0.clone());
+        let setup0 = GameSetup {
+            rs,
+            opening: &[],
+            tc: tc0,
+            headers: Vec::new(),
+        };
+        play_game(&setup0, &mut a0, &mut b0).unwrap();
+
+        let b_calls_g1 = Arc::new(Mutex::new(Vec::new()));
+        let a_calls_g1 = Arc::new(Mutex::new(Vec::new()));
+
+        // Pair's second game: colours swap, B plays white, A plays black --
+        // exactly `run_pair`'s `setup1`.
+        let mut b1 = RecordingAgent::new(3, b_calls_g1.clone());
+        let mut a1 = RecordingAgent::new(4, a_calls_g1.clone());
+        let setup1 = GameSetup {
+            rs,
+            opening: &[],
+            tc: tc1,
+            headers: Vec::new(),
+        };
+        play_game(&setup1, &mut b1, &mut a1).unwrap();
+
+        let (a0_time, a0_stones) = a_calls_g0.lock().unwrap()[0];
+        let (b0_time, _) = b_calls_g0.lock().unwrap()[0];
+        let (b1_time, _) = b_calls_g1.lock().unwrap()[0];
+        let (a1_time, a1_stones) = a_calls_g1.lock().unwrap()[0];
+
+        // A's manager is Adaptive in both games, whether playing white
+        // (game 1) or black (game 2): reconstruct the exact value from the
+        // stones actually on board at that call.
+        assert_eq!(
+            a0_time,
+            clock_budget(base, Duration::ZERO, a0_stones, total)
+        );
+        assert_eq!(
+            a1_time,
+            clock_budget(base, Duration::ZERO, a1_stones, total)
+        );
+        // B's manager is Trivial in both games, whether playing black
+        // (game 1) or white (game 2, where a colour-bound bug would give it
+        // A's Adaptive manager instead): Trivial ignores the position, so
+        // the value is exactly the same both times.
+        let trivial_value = clock_budget_trivial(base, Duration::ZERO);
+        assert_eq!(b0_time, trivial_value);
+        assert_eq!(b1_time, trivial_value);
+    }
+
+    /// The same claim as
+    /// `clock_manager_follows_the_agent_across_the_pairs_colour_swap`, but
+    /// through the real production entry point (`run_pair`, private but
+    /// reachable from this same-file test module) instead of a hand-built
+    /// pair of [`GameSetup`]s: fails if a future change stops calling
+    /// [`TimeControl::with_swapped_managers`] for the pair's second game
+    /// (or calls it for the first), because then the two games' recorded
+    /// `TimeControl` headers would no longer be each other's manager-swap.
+    #[test]
+    fn run_pair_swaps_managers_with_colours_not_instead_of_them() {
+        let rs = Ruleset::kazakh();
+        let openings = random_openings(&rs, 2, 1, 1);
+        let a = spec("random");
+        let b = spec("greedy-capture");
+        let mut cfg = base_config(openings, 1, None);
+        cfg.tc = TimeControl::Clock {
+            base: Duration::from_millis(500),
+            inc: Duration::from_millis(10),
+            grace: TimeControl::DEFAULT_GRACE,
+            white_manager: ClockManager::Adaptive,
+            black_manager: ClockManager::Trivial,
+        };
+
+        let pair = run_pair(&cfg, &a, &b, 0).unwrap();
+
+        // Game 1: A plays white with `cfg.tc` exactly as configured (A's
+        // own manager, Adaptive, as white).
+        assert_eq!(
+            pair.games[0].game.header("TimeControl"),
+            Some(cfg.tc.label().as_str())
+        );
+        // Game 2: colours swap, but the manager stays with the agent, so
+        // the label is `cfg.tc`'s managers swapped, not `cfg.tc` itself.
+        let swapped_label = cfg.tc.with_swapped_managers().label();
+        assert_eq!(
+            pair.games[1].game.header("TimeControl"),
+            Some(swapped_label.as_str())
+        );
+        assert_ne!(
+            pair.games[0].game.header("TimeControl"),
+            pair.games[1].game.header("TimeControl"),
+            "a symmetric (colour-tied) TimeControl would make both games' \
+             headers identical instead of each other's manager swap"
+        );
     }
 
     /// An agent that always returns an out-of-range move, so every game it
@@ -616,6 +797,39 @@ mod tests {
                 p1.games[1].game.header("Black"),
                 Some(a.to_string().as_str())
             );
+        }
+    }
+
+    #[test]
+    fn thread_count_does_not_change_the_report_with_a_clock_and_different_managers_per_side() {
+        let rs = Ruleset::kazakh();
+        let openings = random_openings(&rs, 2, 6, 99);
+        let a = AgentSpec::parse("random:seed=5").unwrap();
+        let b = spec("greedy-capture");
+        let tc = TimeControl::Clock {
+            base: Duration::from_millis(500),
+            inc: Duration::from_millis(10),
+            grace: TimeControl::DEFAULT_GRACE,
+            white_manager: ClockManager::Adaptive,
+            black_manager: ClockManager::Trivial,
+        };
+
+        let mut cfg1 = base_config(openings.clone(), 1, None);
+        cfg1.tc = tc;
+        let mut cfg4 = base_config(openings, 4, None);
+        cfg4.tc = tc;
+
+        let m1 = run_match(&cfg1, &a, &b, None).unwrap();
+        let m4 = run_match(&cfg4, &a, &b, None).unwrap();
+
+        assert_eq!(m1.pairs.len(), m4.pairs.len());
+        for (p1, p2) in m1.pairs.iter().zip(m4.pairs.iter()) {
+            for (g1, g2) in p1.games.iter().zip(p2.games.iter()) {
+                assert!(g1.forfeit.is_none(), "unexpected forfeit: {:?}", g1.forfeit);
+                let tkn1 = g1.game.to_tkn(&Default::default()).unwrap();
+                let tkn2 = g2.game.to_tkn(&Default::default()).unwrap();
+                assert_eq!(tkn1, tkn2);
+            }
         }
     }
 
