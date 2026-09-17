@@ -337,12 +337,17 @@ Depende solo de `tk-core`, sin ciclos (mismo criterio que ADR 0014 D1 con
 - `ab-nnue` **no es el agente por defecto** de ningún binario ni de la
   arena — opt-in explícito, igual que la sonda de tablas de finales.
 
-## `tk-search::mcts`, agente `uct`, `tk-net` (Fase 5, Pasos 1-2, ADR 0016, en curso)
+## `tk-search::mcts`, `tk-net`, `tk-agents` (`uct`, `az`), `bins/tk-selfplay`, `python/az` (Fase 5, cerrada, ADR 0016)
 
-Fase 5 no está cerrada; esta sección cubre solo lo comiteado hasta ahora
-(Paso 1: `010efe7`, Paso 2: `6812080`). Decisiones completas en
-`docs/adr/0016-mcts-gumbel-alphazero.md`; plan por pasos en
-`docs/plans/fase-5.md`.
+Fase 5 cerrada el 2026-09-17, único criterio del brief §5 Fase 5 cumplido:
+`az` gana a `ab-nnue` a igualdad de tiempo real por SPRT (**+97,1 Elo
+[+65,2, +130,8]**, `experiments/ELO.md` §"Fase 5 — Paso 7"); detalle completo
+de las quince rondas de entrenamiento y de todos los hallazgos en
+`docs/plans/fase-5.md` §Cierre y en el cuaderno de laboratorio
+`experiments/az-training.md`. Decisiones de diseño completas en
+`docs/adr/0016-mcts-gumbel-alphazero.md` (D1-D8 y siete addenda fechados);
+plan por pasos en `docs/plans/fase-5.md`. Esta sección cubre solo la
+estructura del código, no la narrativa de la campaña.
 
 ### `crates/tk-search::mcts` (Paso 1, ADR 0016 D1-D2)
 
@@ -367,12 +372,31 @@ usa MCTS: PVS/MTD(f), `tk-engine` clásico, benches existentes).
   `tk-search` no puede depender de `tk-agents`, que ya depende de
   `tk-search` (ADR 0016 D2).
 - `enum Selection { Uct { c }, Puct { c_puct } }`. `Uct` es la fórmula
-  clásica (`Q + c·√(ln(N_padre+1)/(n_hijo+1))`) y es lo único que un agente
-  real usa hoy (`uct`, más abajo). `Puct` (`Q + c_puct·P(s,a)·√(N_padre)/(1+n_hijo)`)
-  **está implementada y probada** (`best_child`, tests de selección) pero
-  todavía **sin ningún llamador real**: entra en juego en el Paso 3
-  (adaptador de red como `LeafEvaluator`) y el Paso 4 (Gumbel en la raíz),
-  ninguno de los dos comiteado todavía.
+  clásica (`Q + c·√(ln(N_padre+1)/(n_hijo+1))`) y la usa el agente `uct`
+  (más abajo). `Puct` (`Q + c_puct·P(s,a)·√(N_padre)/(1+n_hijo)`) la usa
+  `search_gumbel` en todo nodo no raíz (Paso 3, sin ruido de Gumbel ahí —
+  eso es solo cosa de la raíz).
+- `MctsSearcher::search_gumbel(&Position, &Ruleset, Budget, &GumbelOptions, seed) -> GumbelReport`
+  (Paso 4, ADR 0016 D7, addenda "Paso 4" y "Paso 4 (corrección)"): Gumbel
+  top-*k* + *sequential halving* en la raíz. `GumbelOptions { root_simulations,
+  m, c_visit, c_scale, c_puct }` — valores de partida del paper sin barrear
+  todavía por SPRT (`m = 16`, `c_visit = 50.0`, `c_scale = 1.0`, `c_puct =
+  1.5`, addendum "Pasos 6 y 7"). `GumbelReport { best_move, policy_target,
+  root_value, visits, nodes, depth }`: `policy_target` es
+  `softmax(logit_a + σ(completedQ(a)))` sobre **todas** las jugadas legales
+  de la raíz, no solo las `m` candidatas muestreadas — es el objetivo que
+  entrena la cabeza de política en `python/az` (más abajo). `visits`
+  (visitas de cada hijo de la raíz) se añadió durante la revisión del Paso 4
+  porque sin él el recorte de candidatas por *sequential halving* era
+  inobservable desde fuera, y no se podían escribir tests ni diagnosticar el
+  autojuego. Constructor específico `MctsSearcher::for_gumbel(evaluator)`
+  (no reutiliza `MctsOptions`, que `search_gumbel` nunca lee).
+  Con `budget.time` sin `budget.nodes`, el presupuesto de la raíz se reparte
+  en **rondas *anytime* de tamaño doblado** (`N₁ = max(root_simulations,
+  m)`, cada ronda completada dobla `N`; una ronda a medias se descarta y
+  vale el resultado de la última completa) — no la regla más simple del
+  addendum "Paso 1" (`Uct`/`search` no necesita repartir `N` por adelantado
+  entre candidatas y fases, `search_gumbel` sí).
 - `MctsSearcher<E: LeafEvaluator>::search(&Position, &Ruleset, Budget) -> MctsReport`.
   `budget.depth` se ignora siempre (la profundidad de MCTS es emergente, no
   un parámetro de búsqueda). Semántica de presupuesto **anytime**, decidida
@@ -455,23 +479,25 @@ coste de compilación/enlazado de `ort`.
 - `NetEval { policy_logits: [f32; MAX_PITS_PER_SIDE], value: f32, margin: f32 }`.
   `policy_logits` no está enmascarado contra las jugadas legales de una
   posición concreta — `tk-net` no conoce `tk-search::mcts::MoveList`, eso
-  es tarea de quien lo consuma (el adaptador `LeafEvaluator` del Paso 3,
-  todavía sin comitear). `margin` no lo usa el árbol de búsqueda (ADR 0016
-  D6): es una señal auxiliar solo para el entrenamiento.
+  es tarea de quien lo consuma (el adaptador `NetworkEvaluator` del Paso 3,
+  más abajo). `margin` no lo usa el árbol de búsqueda (ADR 0016 D6): es una
+  señal auxiliar solo para el entrenamiento.
 - `ort::Session::run` requiere `&mut Session`; `PolicyValueNet::evaluate`/
   `evaluate_batch` toman `&self` (misma forma que
   `tk_nnue::quant::QuantizedNetwork`), así que la sesión vive tras un
   `Mutex<Session>` y llamadas concurrentes se serializan en vez de que cada
   una tenga su propia sesión.
-- Sin red entrenada todavía (eso es el Paso 6, coordinado con la sesión
-  paralela de entrenamiento en Python): los tests de este crate cargan una
-  red mínima de pesos aleatorios generada a mano
+- El Paso 6 entrenó redes reales (`python/az`, más abajo); las hay en
+  `experiments/nets/kazakh/az-gen*.onnx` (no versionadas, `.gitignore`, igual
+  criterio que los datasets). **Eso no cambia los tests de este crate**:
+  siguen usando la misma red mínima de pesos aleatorios generada a mano
   (`crates/tk-net/tests/fixtures/dummy.onnx`, por
   `crates/tk-net/tests/fixtures/gen_dummy_onnx.py`) y comprueban forma y
   finitud de las salidas, coherencia entre `evaluate` y `evaluate_batch`
   fila a fila, y los rechazos de `load` (fichero ausente, bytes basura,
-  forma/tipo/lote fijo incorrectos) — no que la red juegue bien, eso no
-  tiene sentido todavía con pesos aleatorios.
+  forma/tipo/lote fijo incorrectos) — no que la red juegue bien, que es lo
+  que miden `bins/tk-selfplay`/`tk-arena-cli` contra una red de verdad, no
+  este crate.
 - Nota de entorno (no bloqueaba CI, que es `ubuntu-latest`, pero sí bloqueaba
   el desarrollo local en Windows y, sin corregirlo, habría bloqueado también
   el enlazado real de `tk-agents`/`bins/tk-selfplay` contra `tk-net` en los
@@ -485,3 +511,145 @@ coste de compilación/enlazado de `ort`.
   `cargo clean -p tk-net && cargo test -p tk-net` (11/11 tests, enlazado y
   ejecución reales, no solo compilación) y lo mismo para `tk-agents` tras el
   Paso 3.
+
+### `crates/tk-agents::net_eval` — `NetworkEvaluator` (Paso 3, ADR 0016 D3)
+
+Adaptador que implementa `tk_search::mcts::LeafEvaluator` para
+`tk_net::PolicyValueNet`, el punto exacto donde se cruzan los dos crates que
+ADR 0016 D3 mantiene deliberadamente sin dependencia mutua (`tk-search` no
+conoce `ort`, `tk-net` no conoce `MoveList`). Toma prestada la red
+(`&'a PolicyValueNet`, no la posee) para que una misma red cargada respalde
+varias búsquedas/agentes a la vez, mismo patrón que el NNUE de `Searcher`.
+
+- `evaluate`: llama a `net.evaluate(rs, pos)`, enmascara `policy_logits`
+  contra las jugadas de `legal` (indexando por `Move::source()`) y hace
+  softmax numéricamente estable **solo** sobre esas jugadas — los hoyos sin
+  jugada legal en esta posición no compiten por masa de probabilidad.
+  `margin` se ignora a propósito (D6, señal solo de entrenamiento). `value`
+  se recorta a `[-1, 1]` con `.clamp`: `tk-net` documenta que pasa el valor
+  de la red sin recortar y `LeafEval::value` lo exige acotado (con
+  `debug_assert` en el árbol) — un `.onnx` exportado sin `tanh` en la cabeza
+  de valor deja de romper la build de *debug* por este recorte
+  (addendum "Paso 4 (corrección)").
+- **Limitación conocida, no arreglada aquí**: con `tuzdik_mandatory = false`
+  puede haber dos jugadas legales con el mismo `Move::source()` (la jugada
+  normal y `Move::declining`, que rechaza el tuzdik). La red tiene un solo
+  logit por hoyo de origen y no distingue las dos, así que ese hoyo termina
+  con el doble de masa de probabilidad que uno con una sola jugada posible.
+  No afecta a `kazakh` (reglamento objetivo, `tuzdik_mandatory = true` por
+  defecto).
+
+### `crates/tk-agents::az` — agente `az`/`gumbel-az` (Paso 4, ADR 0016 D3+D7-D8)
+
+`AzAgent`, sobre `PolicyValueNet` + `MctsSearcher::for_gumbel(NetworkEvaluator)`
++ `search_gumbel`. Alias de entrada `az`/`gumbel-az` en `AgentSpec::parse`,
+mismo patrón que `mcts`/`uct`: `Agent::name()` siempre `"az"` (`"gumbel-az"`
+no aparece en `AGENT_NAMES`). No posee un `MctsSearcher` como campo — cada
+`choose` construye un `NetworkEvaluator`/`MctsSearcher` nuevo, barato, porque
+el árbol de Gumbel no se reutiliza entre jugadas de todas formas.
+
+- `net=<ruta.onnx>` es **obligatorio** (no opcional como `tb=`/`nnue=` en
+  `ab`): sin priors de una red no hay nada que muestrear con Gumbel. Falla
+  rápido en construcción (`BuildError::BadValue`/`BuildError::Syntax`) si
+  falta o si la ruta no carga — mismo criterio defensivo que `tb=`/`nnue=`.
+- Parámetros opcionales `simulations` (→ `GumbelOptions::root_simulations`,
+  por defecto `DEFAULT_ROOT_SIMULATIONS = 32`), `m` (por defecto
+  `DEFAULT_M = 16`), `c_visit` (`50.0`), `c_scale` (`1.0`), `c_puct` (`1.5`)
+  — los mismos valores de partida de D7 sin barrer por SPRT.
+  **Rechaza `m < 2` y `simulations = 0`** en construcción
+  (`BuildError::BadValue`): fuera de la especificación de D7 y producían en
+  silencio un agente que no busca nada (`m_inicial = 1` no ejecuta ninguna
+  fase de *halving*).
+- `AgentReport::score` sale de `root_value` reescalado a `Score` — desde la
+  ronda 3 del entrenamiento (`--w-result 1.0`, addendum "Pasos 6 y 7" de ADR
+  0016) `root_value` es una estimación del **resultado** de la partida, no
+  del margen normalizado que D2 define en el contrato de tipos, así que este
+  número ya no se lee como piedras de ventaja (efecto cosmético: la arena no
+  usa `AgentReport::score` para nada decisivo). `AgentReport::pv` es siempre
+  de longitud 1 (`[best_move]`) y `depth` siempre `0`: la *sequential
+  halving* de Gumbel no produce una variante principal multi-jugada ni una
+  profundidad uniforme de árbol como sí hace PVS o el descenso por visitas
+  de `uct`, así que inventar cualquiera de los dos sería falsear el reporte.
+- No es el agente por defecto de ningún binario (mismo criterio que
+  `ab-nnue`, la sonda de tablas de finales y `uct`).
+
+### `bins/tk-selfplay` (Paso 5, ADR 0016 D5, addendum "Paso 5")
+
+Autojuego paralelo en Rust, con `search_gumbel` en cada jugada de cada
+partida, y escritura de un dataset de entrenamiento propio.
+
+- Hilos: **no usa `rayon`** pese a que el plan lo pedía — usa
+  `std::thread::scope` con un `AtomicUsize` de reparto y escritura por
+  índice en `slots[i]`, el mismo patrón exacto que
+  `tk_arena::tournament::run_match`, porque es lo único que garantiza el
+  invariante innegociable del repositorio: `--threads 1` y `--threads N`
+  producen ficheros `.tkds` byte a byte idénticos (verificado, también con
+  red entrenada de verdad, con 1/4/12 hilos).
+- `--net <ruta.onnx>` (evaluador `PolicyValueNet`) o `--rollout`
+  (`UniformRollout`, sin cargar ningún `.onnx`) son mutuamente excluyentes;
+  `--rollout` es el arranque en frío para generar el primer dataset antes de
+  que exista cualquier red entrenada.
+- **Defecto conocido, no arreglado**: `--seed` deriva la semilla de cada
+  partida con `mix(cfg.seed ^ i)` (`selfplay.rs:203`); como el XOR es una
+  biyección, dos semillas base que difieran en menos que el número de
+  partidas recorren el mismo conjunto de partidas, solo permutado a índices
+  distintos — no sirve para obtener un segundo lote de autojuego
+  independiente con la misma red. `tk-arena::openings` no tiene este
+  problema (siembra con `mix(seed)` sobre un flujo único, `openings.rs:14`).
+- Dataset (`bins/tk-selfplay/src/dataset.rs`, formato `.tkds`, mismo
+  directorio `experiments/datasets/<ruleset>/` que `tk-nnue::dataset` de
+  Fase 4 pero formato distinto a propósito): magia `TKSP` de 4 bytes al
+  principio (que `tk_nnue::dataset` no lleva, para no confundir los dos
+  lectores), cabecera de 29 bytes (magia + versión + `ruleset` + longitudes
+  de entrada/política + número de registros + CRC-32), registros de 990
+  bytes (`input: [f32; 237]` de `tk_nnue::encoding::encode` + `policy: [f32;
+  9]` indexada por `Move::source()`, con las dos jugadas de un mismo hoyo
+  origen sumadas en la misma casilla en el caso `declining` + `result: i16`
+  + `margin: i16` + `ply: u16`). `ply` no estaba en D5 original: sin él no
+  se puede vigilar la pérdida por fase de partida (pendiente aplazado de
+  Fase 4) sin rejugar las partidas en Python.
+- `--stats` mide el reparto de tiempo simulación/red antes de optimizar
+  nada (brief §6). La inferencia por lotes contra GPU sigue **aplazada**,
+  con criterio de reapertura medido dos veces y sin dispararse ninguna:
+  con red mínima, 94,5-98,2 % del tiempo dentro de la red pero autojuego
+  barato en términos absolutos; con red real entrenada, 31,3 µs/evaluación,
+  77 % del tiempo en la red, y una generación completa (18.000 partidas,
+  ~2,2 M posiciones, más entrenamiento y arena) en 642-741 s — cabe de sobra.
+  El eje de lote natural sería entre partidas, no dentro de una búsqueda
+  Gumbel (que evalúa una hoja a la vez); aprovecharlo exige que el árbol
+  pueda suspenderse en las hojas, un rediseño que esta fase no necesitó.
+- Sin lector Python propio: lo consume `python/az/dataset.py` (más abajo),
+  que es su único consumidor real.
+
+### `python/az` (Paso 6, ADR 0016 addendum 2026-09-17)
+
+Proyecto `uv` de entrenamiento, mismo patrón que `python/nnue/` (Fase 4):
+`dataset.py` (lector de `.tkds` de autojuego, con ventana de repetición —
+`train_val_split_many` corta entrenamiento/validación **por fichero antes de
+concatenar**, para que la validación de cada generación no caiga entera en
+el dataset más reciente de la ventana), `model.py`
+(`PolicyValueMarginNet`, tronco MLP de dos capas ocultas de 256, medido
+contra 128 sin ganancia clara), `train_az.py` (pérdida mixta ponderada sobre
+las tres cabezas, registro estructurado `<out>.train.json` con pérdida
+desagregada por cabeza y por tramo de `ply`), `export.py` (a ONNX,
+contrato D3-D4: entrada `"input"` `[batch, 237]`, salidas `"policy"`
+`[batch, 9]`/`"value"`/`"margin"` `[batch, 1]`, lote dinámico).
+
+- **Matiz de GPU distinto de `python/nnue`** (ADR 0016 addendum
+  2026-09-17): `--device auto` sin CUDA disponible avisa de forma visible y
+  **sigue en CPU**, no para con error como `python/nnue/train_nnue.py`. Lo
+  que ninguno de los dos tolera es el silencio, no el *fallback*.
+- **Desviación de ADR 0016 D2** (addendum "Pasos 6 y 7"): desde la ronda 3
+  de la campaña, `--w-result 1.0` hace que la cabeza de valor aprenda el
+  **resultado** de la partida, no el margen normalizado que D2 especifica
+  para `LeafEval::value` — con el margen como objetivo, esa cabeza recibía
+  el 0,04 % del gradiente. El contrato de tipos (`[-1, 1]`, perspectiva de
+  quien mueve) no cambia; lo que cambia es qué representa el número.
+- Decisiones de la campaña fijadas para quien retome el entrenamiento (no
+  repetidas aquí en detalle, ver `experiments/az-training.md`): 64
+  simulaciones de autojuego por posición, tronco 256×256, ventana de
+  repetición de 2 generaciones (límite de memoria, no de diseño),
+  `--epochs 16` con parada temprana.
+- `README.md` de este directorio documenta instalación, generación de
+  dataset, entrenamiento, exportación y uso con el agente `az`; no se
+  repite aquí.
