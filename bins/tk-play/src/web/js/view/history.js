@@ -1,5 +1,5 @@
-//! The move list, one group per full move, running left to right under the
-//! board.
+//! The move list, one group per full move, reading left to right under the
+//! board and wrapping onto as many lines as the game needs.
 //!
 //! Rebuilt only when the list of moves actually changed: the page repaints
 //! on every transition, and scrolling to the latest move each time would
@@ -28,7 +28,7 @@ export function renderHistory() {
     moves.push(group);
   }
   replaceChildren(list, moves);
-  list.scrollLeft = list.scrollWidth;
+  list.scrollTop = list.scrollHeight;
 }
 
 /// A new game starts with the same (empty) history as the one before, so the

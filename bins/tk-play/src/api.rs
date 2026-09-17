@@ -320,6 +320,31 @@ pub fn parse_move_request(form: &HashMap<String, String>) -> Result<(u8, bool), 
     Ok((source, decline))
 }
 
+/// Parses `/api/move`'s optional `from_ply`: the ply the caller believed the
+/// game was at when it chose this move.
+///
+/// Optimistic concurrency control, and optional on purpose. The page now
+/// animates Gonza's sowing the instant he clicks, in parallel with the
+/// request, which means a request and a board state are in flight at the
+/// same time; and a `POST` that the browser retries under us at the socket
+/// level would otherwise be played twice, leaving the screen one move behind
+/// the truth with no way to notice. With `from_ply`, a move can only be
+/// played against the position it was chosen for. A caller that does not
+/// send it (an older page, `curl`) behaves exactly as before.
+///
+/// # Errors
+///
+/// A string error if `from_ply` is present but not a number.
+pub fn parse_from_ply(form: &HashMap<String, String>) -> Result<Option<u16>, String> {
+    match form.get("from_ply") {
+        None => Ok(None),
+        Some(raw) => raw
+            .parse()
+            .map(Some)
+            .map_err(|_| "'from_ply' debe ser un número de jugadas".to_string()),
+    }
+}
+
 /// Parses `/api/external/save`'s form: `result`
 /// (`win`/`loss`/`draw`/`unfinished`, see [`ExternalResult::parse`]) and an
 /// optional free-text `name` for the archived files (defaults to `""`: a

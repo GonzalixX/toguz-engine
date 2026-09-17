@@ -13,6 +13,10 @@ import * as controller from './controller.js';
 model.subscribe(render);
 controller.init();
 
+// The move marker is drawn in pixels measured off the pits, so it has to be
+// measured again when they change size.
+window.addEventListener('resize', render);
+
 (async function boot() {
   try {
     model.setDiscovery(await api.opponents());

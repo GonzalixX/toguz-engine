@@ -21,7 +21,13 @@ async function call(method, path, form) {
     throw new Error('el servidor no respondió con JSON válido');
   }
   if (!data.ok) {
-    throw new Error(data.error || 'error desconocido');
+    const error = new Error(data.error || 'error desconocido');
+    // `409 Conflict` is the server saying the move was fine but the position
+    // it was for is gone -- not something Gonza did wrong, so the caller
+    // resyncs in silence instead of showing him an error. Anything else is a
+    // real rejection.
+    error.stale = res.status === 409;
+    throw error;
   }
   return data;
 }
@@ -30,10 +36,13 @@ export const api = {
   opponents: () => call('GET', '/api/opponents'),
   state: () => call('GET', '/api/state'),
   newGame: (form) => call('POST', '/api/new', form),
-  move: (source, decline) =>
+  /// `fromPly` is the ply the move was chosen for: the server plays it only
+  /// if the game is still there (`api.rs::parse_from_ply`).
+  move: (source, decline, fromPly) =>
     call('POST', '/api/move', {
       source: String(source),
       decline: decline ? 'true' : 'false',
+      from_ply: String(fromPly),
     }),
   hint: () => call('POST', '/api/hint'),
   resign: () => call('POST', '/api/resign'),
@@ -41,15 +50,25 @@ export const api = {
   saveExternal: (result, name) => call('POST', '/api/external/save', { result, name }),
 };
 
-/// What every caller does with a failed request: say what went wrong and
-/// re-read the authoritative state, so the page can never be left showing
-/// something the server does not agree with. If the server itself is
-/// unreachable there is nothing more to be done here.
-export async function handleApiError(err) {
-  model.showError(err.message || String(err));
+/// Re-reads the authoritative state and shows it, whatever was on screen.
+/// Takes a ticket of its own because it is the answer to "I no longer trust
+/// what I am showing": it is meant to win.
+export async function resync() {
+  const token = model.nextRequest();
   try {
-    model.applyServerState(await api.state());
+    model.applyServerState(await api.state(), token);
+    return true;
   } catch (e) {
     // The server itself is unreachable; nothing more we can do here.
+    model.setBusy(false);
+    return false;
   }
+}
+
+/// What every caller does with a failed request: say what went wrong and
+/// re-read the authoritative state, so the page can never be left showing
+/// something the server does not agree with.
+export async function handleApiError(err) {
+  model.showError(err.message || String(err));
+  await resync();
 }

@@ -10,56 +10,149 @@
 //! screen, and only when the animation is over is the server's own state
 //! applied. The truth is never guessed at in between.
 
-import { api, handleApiError } from './api.js';
+import { api, handleApiError, resync } from './api.js';
 import * as model from './model.js';
 import { state } from './model.js';
 import { on } from './bus.js';
 import { $ } from './dom.js';
-import { boardFromMid, parseSourcePit } from './board.js';
-import { animateSowings, skipAnimation } from './animation.js';
+import { boardFromMid, boardFromState, boardPitAt, parseSourcePit, sowingPath } from './board.js';
+import { playLeg, endSession, skipAnimation } from './animation.js';
+import { paintCounts } from './view/board.js';
 import { openDialog, cancelDialog, dialogIsOpen, takePrimaryAction } from './dialogs.js';
 import { externalNameValue } from './view/external.js';
 
 // ---- Playing a move --------------------------------------------------
 
-/// Animates Gonza's own move, then the engine's reply if the server made one
-/// for this exact request (compared by ply count, not just by whether
-/// `lastEngineMove` is present -- that field keeps its last value once set,
-/// so it can be stale, e.g. when Gonza's own move ended the game).
-function applyMoveResult(prevBoard, moverColor, sourcePit1, priorPly, res) {
-  model.clearSkip();
-  if (!prevBoard || !res.afterHumanMove) {
-    // No known previous board (should not happen once a game is showing), or
-    // no move was actually applied (a clock timeout): just show the truth.
-    model.applyServerState(res);
+/// Which kazan, if either, took the stones that were on the pit where the
+/// last stone landed -- which is the only place a capture can happen.
+///
+/// Two conditions, and both are needed. The landing pit ending up empty is
+/// what says the stones left *from there*; a kazan growing is what says
+/// where they went. Asking only the second would draw a leader from the
+/// landing pit every time a stone fell into a tuzdik somewhere along the
+/// way, which is a different thing and would be pointing at the wrong pit.
+///
+/// Nothing here decides the rule -- the two boards being compared are both
+/// the server's -- it only reads what happened off them.
+function captureAt(before, after, dest) {
+  if (boardPitAt(after, dest) !== 0) return null;
+  const white = after.whiteKazan - before.whiteKazan;
+  const black = after.blackKazan - before.blackKazan;
+  if (white <= 0 && black <= 0) return null;
+  return white >= black ? 'white' : 'black';
+}
+
+function totalStones(board) {
+  const sum = (a, b) => a + b;
+  return board.whitePits.reduce(sum, 0) + board.blackPits.reduce(sum, 0)
+    + board.whiteKazan + board.blackKazan;
+}
+
+/// Whether the server's midpoint can be squared with the board the animation
+/// started from at all. It is a cheap check on purpose -- the rules are not
+/// reimplemented here to second-guess the server -- but if even this does not
+/// hold, the answer does not belong to the position that was on screen, and
+/// the right move is to throw the screen away and re-read, never to patch.
+function squaresWith(before, mid) {
+  return mid.pitsPerSide === before.pitsPerSide && totalStones(mid) === totalStones(before);
+}
+
+/// Everything after the server has answered: replace the animation's guess
+/// with the server's own midpoint, animate the engine's reply from *that*,
+/// and apply the final state.
+async function finishMove(before, mover, source, priorPly, res, token) {
+  if (!res.afterHumanMove) {
+    // No move was actually applied (a clock timeout): just show the truth.
+    endSession();
+    model.applyServerState(res, token);
     return;
   }
-  const legs = [{ board: prevBoard, mover: moverColor, source: sourcePit1 }];
-  if (res.ply === priorPly + 2 && res.lastEngineMove) {
-    legs.push({
-      board: boardFromMid(prevBoard.pitsPerSide, res.afterHumanMove),
-      mover: moverColor === 'white' ? 'black' : 'white',
-      source: parseSourcePit(res.lastEngineMove.notation),
+  const mid = boardFromMid(before.pitsPerSide, res.afterHumanMove);
+  if (!squaresWith(before, mid)) {
+    endSession();
+    await resync();
+    return;
+  }
+  // The server's board at the midpoint, not the one the animation painted:
+  // the animation stops one stone short and knows nothing about captures, so
+  // this is where its guess stops being what is on screen.
+  paintCounts(mid);
+
+  const engineAlsoMoved = res.ply === priorPly + 2 && !!res.lastEngineMove;
+  if (engineAlsoMoved) {
+    const engineColor = mover === 'white' ? 'black' : 'white';
+    const engineSource = parseSourcePit(res.lastEngineMove.notation);
+    const path = sowingPath(mid, engineColor, engineSource);
+    const trace = {
+      mover: engineColor,
+      source: engineSource,
+      ...path,
+      notation: res.lastEngineMove.notation,
+      capturedInto: captureAt(mid, boardFromState(res), path.dest),
+    };
+    model.setLastMove(trace);
+    await playLeg({ board: mid, mover: engineColor, source: engineSource, trace });
+  } else if (state.lastMove) {
+    // Gonza's own move is the last one on the board after all, so it keeps
+    // the marker -- now with the notation and the capture the server
+    // confirmed, which the optimistic trace could not know.
+    model.setLastMove({
+      ...state.lastMove,
+      notation: res.history[res.history.length - 1] || null,
+      capturedInto: captureAt(before, mid, state.lastMove.dest),
     });
   }
-  animateSowings(legs, () => model.applyServerState(res));
+  endSession();
+  model.applyServerState(res, token);
 }
 
 async function doMove(source, decline) {
   if (state.ui.busy) return;
-  const prevBoard = state.board;
-  const moverColor = state.server.humanColor;
+  const before = state.board;
+  const mover = state.server.humanColor;
   const priorPly = state.server.ply;
-  model.beginMove();
+  if (!before) return;
+
+  // The whole point of the optimistic start: everything the animation needs
+  // is arithmetic on the board already on screen, so it can begin on the
+  // click instead of a second later, when the engine has finished thinking.
+  const trace = {
+    mover,
+    source,
+    ...sowingPath(before, mover, source),
+    notation: null,
+    capturedInto: null,
+  };
+  const token = model.beginMove(trace);
+  const leg = playLeg({ board: before, mover, source, trace });
+
+  let res;
   try {
-    const res = await api.move(source, decline);
-    model.setThinking(false);
-    applyMoveResult(prevBoard, moverColor, source, priorPly, res);
+    res = await api.move(source, decline, priorPly);
   } catch (e) {
+    await leg;
+    endSession();
+    if (!model.isCurrent(token)) return;
     model.setThinking(false);
+    if (e.stale) {
+      // The position this move was for is gone. Not something Gonza did:
+      // put the truth on screen and say nothing.
+      await resync();
+      return;
+    }
     model.setBusy(false);
     await handleApiError(e);
+    return;
   }
+  // The engine has answered; if his own sowing is still running it simply
+  // finishes, and the page says the engine is done thinking meanwhile.
+  model.setThinking(false);
+  await leg;
+  if (!model.isCurrent(token)) {
+    endSession();
+    return;
+  }
+  await finishMove(before, mover, source, priorPly, res, token);
 }
 
 async function onPitClick(moves) {
@@ -116,11 +209,12 @@ async function offerSave() {
     model.showError('hace falta un nombre para guardar la partida');
     return;
   }
+  const token = model.nextRequest();
   model.setBusy(true);
   try {
     const res = await api.saveGame(name.trim());
     model.showNotice(`Partida guardada en ${res.savedTkn}`);
-    model.applyServerState(res.state);
+    model.applyServerState(res.state, token);
   } catch (e) {
     model.setBusy(false);
     await handleApiError(e);
@@ -228,9 +322,10 @@ function wireGameControls() {
       cancelValue: false,
     });
     if (!yes) return;
+    const token = model.nextRequest();
     model.setBusy(true);
     try {
-      model.applyServerState(await api.resign());
+      model.applyServerState(await api.resign(), token);
     } catch (e) {
       model.setBusy(false);
       await handleApiError(e);
@@ -238,7 +333,7 @@ function wireGameControls() {
   });
 
   $('btn-newgame').addEventListener('click', () => {
-    model.applyServerState({ hasGame: false, ok: true });
+    model.applyServerState({ hasGame: false, ok: true }, model.nextRequest());
   });
 
   // There is no "save" button any more: archiving is offered by the
@@ -263,11 +358,12 @@ function wireGameControls() {
       cancelValue: false,
     });
     if (!yes) return;
+    const token = model.nextRequest();
     model.setBusy(true);
     try {
       const res = await api.saveExternal(state.ui.externalResult, externalNameValue());
       model.showNotice(`Sesión guardada en ${res.savedMd} (y ${res.savedTkn})`);
-      model.applyServerState(res.state);
+      model.applyServerState(res.state, token);
     } catch (e) {
       model.setBusy(false);
       await handleApiError(e);

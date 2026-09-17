@@ -63,6 +63,7 @@ const ASSETS: &[Asset] = assets! {
     "/js/view/external.js" => JS,
     "/js/view/history.js" => JS,
     "/js/view/labels.js" => JS,
+    "/js/view/lastmove.js" => JS,
     "/js/view/setup.js" => JS,
 };
 
@@ -150,7 +151,7 @@ fn handle_connection(session: &mut Session, stream: &TcpStream) {
         }
         ("GET", "/api/state") => reply_ok_json(stream, &api::state_json(&session.snapshot())),
         ("POST", "/api/new") => dispatch(stream, request_new_game(session, &request)),
-        ("POST", "/api/move") => dispatch(stream, request_move(session, &request)),
+        ("POST", "/api/move") => dispatch_move(stream, request_move(session, &request)),
         ("POST", "/api/hint") => dispatch_hint(stream, session),
         ("POST", "/api/resign") => dispatch(stream, session.resign().map(|s| api::state_json(&s))),
         ("POST", "/api/save") => dispatch(stream, request_save_game(session, &request)),
@@ -185,11 +186,44 @@ fn request_new_game(session: &mut Session, request: &Request) -> Result<String, 
     session.new_game(req).map(|s| api::state_json(&s))
 }
 
-fn request_move(session: &mut Session, request: &Request) -> Result<String, String> {
+/// Why a move was not played, which is not the same question as what went
+/// wrong. "That move is not legal" and "that move was legal, but for a
+/// position that is no longer the current one" are different enough that the
+/// page has to be able to tell them apart without reading Spanish: the first
+/// is something to show Gonza, the second is something to quietly resync
+/// from. They go out as `400` and `409` respectively.
+enum MoveError {
+    Rejected(String),
+    Stale(String),
+}
+
+fn request_move(session: &mut Session, request: &Request) -> Result<String, MoveError> {
     let form = request.form();
-    let (source, decline) = api::parse_move_request(&form)?;
-    let (mid, state) = session.play_human_move(source, decline)?;
+    let (source, decline) = api::parse_move_request(&form).map_err(MoveError::Rejected)?;
+    if let Some(from_ply) = api::parse_from_ply(&form).map_err(MoveError::Rejected)? {
+        let current = session.snapshot().ply;
+        if current != from_ply {
+            // Deliberately says nothing about whose fault it is: the same
+            // answer serves a duplicated request in an ordinary game and a
+            // page that has fallen behind an external session.
+            return Err(MoveError::Stale(format!(
+                "esta jugada iba para una posición que ya no es la actual \
+                 (iba tras {from_ply} jugadas y la partida va por {current})"
+            )));
+        }
+    }
+    let (mid, state) = session
+        .play_human_move(source, decline)
+        .map_err(MoveError::Rejected)?;
     Ok(api::move_result_json(mid.as_ref(), &state))
+}
+
+fn dispatch_move(stream: &TcpStream, result: Result<String, MoveError>) {
+    match result {
+        Ok(body) => reply_ok_json(stream, &body),
+        Err(MoveError::Rejected(e)) => reply_error(stream, &e),
+        Err(MoveError::Stale(e)) => reply_json(stream, 409, "Conflict", &api::error_json(&e)),
+    }
 }
 
 fn request_save_game(session: &mut Session, request: &Request) -> Result<String, String> {
