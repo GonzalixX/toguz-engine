@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=experiments/nets/kazakh/az-gen11.onnx",
+      "ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=100",
+    "pairs": 60,
+    "opening_plies": 4,
+    "seed": 303,
+    "threads": 10,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen11.onnx",
+      "b": "ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors",
+      "pairs": 60,
+      "games": 120,
+      "pentanomial": [
+        8,
+        6,
+        25,
+        3,
+        18
+      ],
+      "wins": 63,
+      "draws": 11,
+      "losses": 46,
+      "score": 0.5708333333333333,
+      "elo": 49.5533369804938,
+      "elo_ci95": [
+        -9.806652588301201,
+        111.96561581907926
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 404967189,
+      "elapsed_s": 181.6155925,
+      "games_per_s": 0.660736219551193
+    }
+  ],
+  "games_file": "2026-09-17_playoff-az-gen11-vs-abnnue.tkn",
+  "elapsed_s": 181.6738744,
+  "games_per_s": 0.6605242520220068
+}

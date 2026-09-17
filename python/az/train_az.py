@@ -7,6 +7,15 @@ Uso:
         --dataset ../../experiments/datasets/bestemshi/selfplay-az-v1.tkds \
         --out ../../experiments/nets/bestemshi/az-v1
 
+`--dataset` acepta varias rutas para entrenar sobre una ventana de
+repetición de varias generaciones de autojuego (ver `dataset.py`,
+`read_tksp_many`/`train_val_split_many`):
+
+    uv run python train_az.py \
+        --dataset ../../experiments/datasets/bestemshi/selfplay-az-v1.tkds \
+                  ../../experiments/datasets/bestemshi/selfplay-az-v2.tkds \
+        --out ../../experiments/nets/bestemshi/az-v2
+
 Escribe `<out>.pt` (state_dict + config) y `<out>.onnx` (ADR 0016 D3-D4, vía
 `export.py`), listo para `az:net=<out>.onnx` en `tk-agents`.
 """
@@ -27,7 +36,13 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader
 
-from dataset import TkspData, TkspDataset, read_tksp, read_tksp_header, train_val_split
+from dataset import (
+    TkspDataset,
+    read_tksp,
+    read_tksp_header,
+    require_matching_ruleset_tag,
+    train_val_split_many,
+)
 from export import export_state_dict
 from model import HIDDEN, INPUT_LEN, POLICY_LEN, PolicyValueMarginNet
 
@@ -399,15 +414,36 @@ def train(args: argparse.Namespace) -> None:
     print(f"dispositivo: {device}" + (" (fallback desde CUDA no disponible)" if cpu_fallback else ""))
     gpu_name = torch.cuda.get_device_name(device) if device.type == "cuda" else None
 
-    header = read_tksp_header(args.dataset)
-    data: TkspData = read_tksp(args.dataset)
+    # Cada fichero se lee una sola vez: una versión anterior de este script
+    # volvía a leerlos todos por segunda vez (una para validar/derivar
+    # metadatos con read_tksp_many, otra para el split), y con una ventana de
+    # dos generaciones de autojuego (~4,5 GB decodificados) eso pedía ~9 GB
+    # simultáneos y moría por falta de memoria en la máquina de referencia
+    # (~7 GB libres). `per_file_data` es la única lectura; de ahí se deriva
+    # tanto la validación (`require_matching_ruleset_tag`, sin volver a leer
+    # nada) como la partición (`train_val_split_many`, más abajo).
+    headers = [read_tksp_header(p) for p in args.dataset]
+    per_file_data = [read_tksp(p) for p in args.dataset]
+    require_matching_ruleset_tag(args.dataset, per_file_data)
+
+    ruleset_tag = per_file_data[0].ruleset_tag
+    total_stones = float(per_file_data[0].total_stones)
+    total_records = sum(len(d) for d in per_file_data)
     print(
-        f"dataset: {args.dataset} -- {len(data)} registros, "
-        f"ruleset_tag={data.ruleset_tag}, total_stones={data.total_stones}"
+        f"dataset: {len(args.dataset)} fichero(s), {total_records} registros, "
+        f"ruleset_tag={ruleset_tag}, total_stones={total_stones}"
     )
 
-    split = train_val_split(data, val_fraction=args.val_fraction)
-    print(f"split: {len(split.train)} entrenamiento, {len(split.val)} validación (corte contiguo)")
+    # train_val_split_many consume `per_file_data` en el sitio (pone a `None`
+    # cada entrada en cuanto copia sus dos trozos a los arrays de salida, ver
+    # su docstring) para no tener a la vez la ventana completa y su
+    # partición en memoria -- por eso no se vuelve a usar `per_file_data`
+    # después de esta llamada.
+    split = train_val_split_many(per_file_data, val_fraction=args.val_fraction)
+    print(
+        f"split: {len(split.train)} entrenamiento, {len(split.val)} validación "
+        "(corte contiguo por fichero)"
+    )
 
     # Mismo patrón que python/nnue/train_nnue.py: mover el split entero a la
     # GPU una vez al arrancar, en vez de un .to(device) por lote, evita que
@@ -434,7 +470,6 @@ def train(args: argparse.Namespace) -> None:
     hidden = tuple(args.hidden)
     model = PolicyValueMarginNet(hidden=hidden).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr)
-    total_stones = float(data.total_stones)
 
     best_val_loss = float("inf")
     best_state_dict = None
@@ -528,7 +563,7 @@ def train(args: argparse.Namespace) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     config = {
-        "ruleset_tag": int(data.ruleset_tag),
+        "ruleset_tag": int(ruleset_tag),
         "input_len": INPUT_LEN,
         "hidden": list(hidden),
         "best_val_loss": best_val_loss,
@@ -553,13 +588,19 @@ def train(args: argparse.Namespace) -> None:
         "cuda_fallback": cpu_fallback,
         "gpu_name": gpu_name,
         "dataset": {
-            "path": str(args.dataset),
-            "ruleset_tag": header.ruleset_tag,
-            "ruleset_name": header.ruleset_name,
-            "record_count": header.record_count,
-            "input_len": header.input_len,
-            "policy_len": header.policy_len,
-            "checksum": header.checksum,
+            "files": [
+                {
+                    "path": str(path),
+                    "record_count": header.record_count,
+                    "checksum": header.checksum,
+                }
+                for path, header in zip(args.dataset, headers)
+            ],
+            "record_count": sum(header.record_count for header in headers),
+            "ruleset_tag": headers[0].ruleset_tag,
+            "ruleset_name": headers[0].ruleset_name,
+            "input_len": headers[0].input_len,
+            "policy_len": headers[0].policy_len,
         },
         "split": {
             "n_train": len(split.train),
@@ -593,7 +634,19 @@ def train(args: argparse.Namespace) -> None:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset", required=True, help="Ruta al fichero .tkds de autojuego")
+    parser.add_argument(
+        "--dataset",
+        required=True,
+        nargs="+",
+        help=(
+            "Ruta a uno o varios ficheros .tkds de autojuego. Pasar varios forma una "
+            "ventana de repetición (replay buffer) de varias generaciones de "
+            "autojuego: se concatenan en el orden dado (read_tksp_many) y cada uno "
+            "aporta su propio corte de validación antes de concatenar "
+            "(train_val_split_many) -- ver dataset.py. Todos deben compartir "
+            "ruleset_tag."
+        ),
+    )
     parser.add_argument("--out", required=True, help="Prefijo de salida (sin extensión)")
     parser.add_argument(
         "--stats",

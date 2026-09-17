@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=experiments/nets/kazakh/az-gen13.onnx",
+      "az:net=experiments/nets/kazakh/az-gen7.onnx"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=100",
+    "pairs": 60,
+    "opening_plies": 4,
+    "seed": 307,
+    "threads": 10,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen13.onnx",
+      "b": "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "pairs": 60,
+      "games": 120,
+      "pentanomial": [
+        7,
+        3,
+        36,
+        3,
+        11
+      ],
+      "wins": 60,
+      "draws": 8,
+      "losses": 52,
+      "score": 0.5333333333333333,
+      "elo": 23.196778791074703,
+      "elo_ci95": [
+        -26.66429687704016,
+        74.03751562212746
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 597629160,
+      "elapsed_s": 203.6998415,
+      "games_per_s": 0.5891020784127611
+    }
+  ],
+  "games_file": "2026-09-17_final-gen13-vs-gen7.tkn",
+  "elapsed_s": 203.7471115,
+  "games_per_s": 0.5889654047929902
+}

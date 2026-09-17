@@ -58,7 +58,7 @@ def test_train_writes_structured_stats_json(tmp_path: Path) -> None:
 
     out_prefix = tmp_path / "toy-net"
     args = argparse.Namespace(
-        dataset=str(dataset_path),
+        dataset=[str(dataset_path)],
         out=str(out_prefix),
         stats=None,
         val_fraction=0.25,
@@ -97,13 +97,16 @@ def test_train_writes_structured_stats_json(tmp_path: Path) -> None:
     assert metadata["args"]["hidden"] == [8, 8]
 
     dataset_meta = metadata["dataset"]
-    assert dataset_meta["path"] == str(dataset_path)
     assert dataset_meta["ruleset_tag"] == _RULESET_TAG
     assert dataset_meta["ruleset_name"] == "bestemshi"
     assert dataset_meta["record_count"] == n
     assert dataset_meta["input_len"] == INPUT_LEN
     assert dataset_meta["policy_len"] == POLICY_LEN
-    assert isinstance(dataset_meta["checksum"], int)
+    assert len(dataset_meta["files"]) == 1
+    file_meta = dataset_meta["files"][0]
+    assert file_meta["path"] == str(dataset_path)
+    assert file_meta["record_count"] == n
+    assert isinstance(file_meta["checksum"], int)
 
     split_meta = metadata["split"]
     assert split_meta["n_train"] + split_meta["n_val"] == n
@@ -189,7 +192,7 @@ def test_train_respects_custom_stats_path(tmp_path: Path) -> None:
     out_prefix = tmp_path / "toy-net"
     custom_stats_path = tmp_path / "custom" / "stats.json"
     args = argparse.Namespace(
-        dataset=str(dataset_path),
+        dataset=[str(dataset_path)],
         out=str(out_prefix),
         stats=str(custom_stats_path),
         val_fraction=0.25,
@@ -213,3 +216,51 @@ def test_train_respects_custom_stats_path(tmp_path: Path) -> None:
     stats = json.loads(custom_stats_path.read_text(encoding="utf-8"))
     assert len(stats["epochs"]) == 2
     assert stats["outputs"]["stats"] == str(custom_stats_path)
+
+
+def test_train_accepts_a_replay_window_of_several_datasets(tmp_path: Path) -> None:
+    """`--dataset` con varias rutas entrena sobre la concatenación de todas
+    (ventana de repetición) y registra las tres en `metadata.dataset.files`.
+    """
+    dataset_path_a = tmp_path / "gen1.tkds"
+    dataset_path_b = tmp_path / "gen2.tkds"
+    n_a, n_b = 40, 24
+    _write_tksp(dataset_path_a, [_pack_record(row) for row in range(n_a)])
+    _write_tksp(dataset_path_b, [_pack_record(row) for row in range(n_b)])
+
+    out_prefix = tmp_path / "toy-net"
+    args = argparse.Namespace(
+        dataset=[str(dataset_path_a), str(dataset_path_b)],
+        out=str(out_prefix),
+        stats=None,
+        val_fraction=0.25,
+        epochs=2,
+        batch_size=1024,
+        lr=1e-2,
+        patience=5,
+        hidden=[4],
+        w_policy=1.0,
+        w_value=1.0,
+        w_margin=0.1,
+        w_result=0.0,
+        seed=0,
+        device="cpu",
+    )
+
+    train(args)
+
+    stats_path = out_prefix.with_suffix(".train.json")
+    stats = json.loads(stats_path.read_text(encoding="utf-8"))
+
+    dataset_meta = stats["metadata"]["dataset"]
+    assert dataset_meta["record_count"] == n_a + n_b
+    assert [f["path"] for f in dataset_meta["files"]] == [
+        str(dataset_path_a),
+        str(dataset_path_b),
+    ]
+    assert [f["record_count"] for f in dataset_meta["files"]] == [n_a, n_b]
+
+    # a: n_val=max(1,round(40*0.25))=10, b: n_val=max(1,round(24*0.25))=6
+    split_meta = stats["metadata"]["split"]
+    assert split_meta["n_val"] == 16
+    assert split_meta["n_train"] == (n_a + n_b) - 16

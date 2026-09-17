@@ -109,6 +109,38 @@ partida. Semilla fija (`--seed`), parada anticipada por `val_loss`
 Escribe `<out>.pt` (state_dict + config), `<out>.onnx` (ADR 0016 D3-D4) y
 `<out>.train.json` (ruta configurable con `--stats`).
 
+### Ventana de repetición: varios datasets a la vez
+
+`--dataset` acepta varias rutas para entrenar sobre una ventana de
+repetición (*replay buffer*) de varias generaciones de autojuego, no solo la
+última:
+
+```
+uv run python train_az.py \
+    --dataset ../../experiments/datasets/bestemshi/selfplay-az-gen1.tkds \
+              ../../experiments/datasets/bestemshi/selfplay-az-gen2.tkds \
+    --out ../../experiments/nets/bestemshi/az-gen2
+```
+
+Los ficheros se concatenan en el orden dado (`dataset.read_tksp_many`, misma
+validación de cabecera/checksum que `read_tksp`, falla si dos declaran un
+`ruleset_tag` distinto). El corte entrenamiento/validación
+(`dataset.train_val_split_many`) se hace **por fichero antes de
+concatenar**: cada generación de la ventana aporta su propio bloque
+contiguo final como validación, y luego se concatenan los trozos de
+entrenamiento por un lado y los de validación por otro. Si se concatenara
+todo primero y se cortara el final del conjunto unido, la validación caería
+entera dentro del último dataset de la ventana (el más reciente) y dejaría
+de medir lo que se está entrenando de verdad. Con una sola ruta, el
+comportamiento (partición, semillas, resultado) es idéntico al de antes de
+que existiera esta opción.
+
+`metadata.dataset` en `<out>.train.json` registra los tres datasets de la
+ventana: `files` (lista con `path`, `record_count` y `checksum` de cada
+uno) y `record_count` con el total agregado, además de `ruleset_tag`/
+`ruleset_name`/`input_len`/`policy_len` (comunes a todos, ya validados
+iguales).
+
 ### Registro estructurado (`<out>.train.json`)
 
 Además de lo que imprime por consola, cada ronda escribe un JSON pensado

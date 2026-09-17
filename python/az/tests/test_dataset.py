@@ -16,7 +16,9 @@ from dataset import (
     RECORD_LEN,
     TkspError,
     read_tksp,
+    read_tksp_many,
     train_val_split,
+    train_val_split_many,
 )
 
 _HEADER_STRUCT = struct.Struct("<4sIBIIQI")
@@ -130,3 +132,92 @@ def test_train_val_split_does_not_mix_the_cut(tmp_path: Path) -> None:
     assert len(split.train) + len(split.val) == len(data)
     assert len(split.val) == 5
     assert len(split.train) == 15
+
+
+def test_read_tksp_many_single_path_matches_read_tksp(tmp_path: Path) -> None:
+    path = tmp_path / "sample.tkds"
+    records = [_pack_record(1.0, 0), _pack_record(-3.5, 7)]
+    _write_tksp(path, ruleset_tag=3, records=records)
+
+    single = read_tksp(path)
+    many = read_tksp_many([path])
+
+    assert many.ruleset_tag == single.ruleset_tag
+    np.testing.assert_array_equal(many.inputs, single.inputs)
+    np.testing.assert_array_equal(many.policy, single.policy)
+    np.testing.assert_array_equal(many.result, single.result)
+    np.testing.assert_array_equal(many.margin, single.margin)
+    np.testing.assert_array_equal(many.ply, single.ply)
+
+
+def test_read_tksp_many_concatenates_in_order(tmp_path: Path) -> None:
+    path_a = tmp_path / "a.tkds"
+    path_b = tmp_path / "b.tkds"
+    _write_tksp(path_a, ruleset_tag=3, records=[_pack_record(1.0, 0), _pack_record(2.0, 1)])
+    _write_tksp(path_b, ruleset_tag=3, records=[_pack_record(3.0, 2)])
+
+    combined = read_tksp_many([path_a, path_b])
+    data_a = read_tksp(path_a)
+    data_b = read_tksp(path_b)
+
+    assert len(combined) == len(data_a) + len(data_b)
+    assert combined.ply.tolist() == [0, 1, 2]
+    np.testing.assert_array_equal(combined.inputs[:2], data_a.inputs)
+    np.testing.assert_array_equal(combined.inputs[2:], data_b.inputs)
+
+
+def test_read_tksp_many_rejects_mismatched_ruleset_tag(tmp_path: Path) -> None:
+    path_a = tmp_path / "a.tkds"
+    path_b = tmp_path / "b.tkds"
+    _write_tksp(path_a, ruleset_tag=3, records=[_pack_record(1.0, 0)])
+    _write_tksp(path_b, ruleset_tag=0, records=[_pack_record(2.0, 1)])
+
+    with pytest.raises(TkspError, match="ruleset_tag"):
+        read_tksp_many([path_a, path_b])
+
+
+def test_train_val_split_many_single_dataset_matches_train_val_split(tmp_path: Path) -> None:
+    path = tmp_path / "sample.tkds"
+    records = [_pack_record(float(i), i) for i in range(20)]
+    _write_tksp(path, ruleset_tag=0, records=records)
+    data = read_tksp(path)
+
+    old = train_val_split(data, val_fraction=0.25)
+    new = train_val_split_many([data], val_fraction=0.25)
+
+    assert len(old.train) == len(new.train)
+    assert len(old.val) == len(new.val)
+    np.testing.assert_array_equal(old.train.inputs.numpy(), new.train.inputs.numpy())
+    np.testing.assert_array_equal(old.val.inputs.numpy(), new.val.inputs.numpy())
+
+
+def test_train_val_split_many_splits_each_file_before_concatenating(tmp_path: Path) -> None:
+    path_a = tmp_path / "a.tkds"
+    path_b = tmp_path / "b.tkds"
+    # Offset de 100 en b para que sus filas sean distinguibles de las de a.
+    records_a = [_pack_record(float(i), i) for i in range(20)]
+    records_b = [_pack_record(float(100 + i), i) for i in range(8)]
+    _write_tksp(path_a, ruleset_tag=0, records=records_a)
+    _write_tksp(path_b, ruleset_tag=0, records=records_b)
+
+    data_a = read_tksp(path_a)
+    data_b = read_tksp(path_b)
+    split = train_val_split_many([data_a, data_b], val_fraction=0.25)
+
+    # a: n=20 -> n_val=max(1,round(5))=5, n_train=15
+    # b: n=8  -> n_val=max(1,round(2))=2, n_train=6
+    assert len(split.train) == 15 + 6
+    assert len(split.val) == 5 + 2
+
+    train_inputs = split.train.inputs.numpy()
+    val_inputs = split.val.inputs.numpy()
+
+    # Los primeros 15 registros de entrenamiento vienen del bloque inicial de
+    # a, los 6 siguientes del de b -- no un batido global de ambos ficheros.
+    np.testing.assert_allclose(train_inputs[:15], data_a.inputs[:15])
+    np.testing.assert_allclose(train_inputs[15:], data_b.inputs[:6])
+
+    # Los primeros 5 de validación vienen del final de a, los 2 siguientes
+    # del final de b: cada fichero aporta su propio corte, no solo el total.
+    np.testing.assert_allclose(val_inputs[:5], data_a.inputs[15:])
+    np.testing.assert_allclose(val_inputs[5:], data_b.inputs[6:])

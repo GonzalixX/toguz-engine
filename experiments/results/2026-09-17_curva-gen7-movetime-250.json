@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=250",
+    "pairs": 40,
+    "opening_plies": 4,
+    "seed": 403,
+    "threads": 10,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "b": "ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors",
+      "pairs": 40,
+      "games": 80,
+      "pentanomial": [
+        1,
+        2,
+        18,
+        3,
+        16
+      ],
+      "wins": 52,
+      "draws": 7,
+      "losses": 21,
+      "score": 0.69375,
+      "elo": 142.05075950325744,
+      "elo_ci95": [
+        76.26295129266403,
+        219.34089932801126
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 528734358,
+      "elapsed_s": 322.8866199,
+      "games_per_s": 0.24776498953340492
+    }
+  ],
+  "games_file": "2026-09-17_curva-gen7-movetime-250.tkn",
+  "elapsed_s": 322.949171,
+  "games_per_s": 0.24771700064218466
+}

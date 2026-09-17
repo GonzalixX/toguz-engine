@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=experiments/nets/kazakh/az-gen13.onnx",
+      "ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=100",
+    "pairs": 32,
+    "opening_plies": 4,
+    "seed": 20,
+    "threads": 10,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen13.onnx",
+      "b": "ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors",
+      "pairs": 32,
+      "games": 64,
+      "pentanomial": [
+        4,
+        1,
+        5,
+        3,
+        19
+      ],
+      "wins": 46,
+      "draws": 4,
+      "losses": 14,
+      "score": 0.75,
+      "elo": 190.848501887865,
+      "elo_ci95": [
+        90.5949812275056,
+        334.1021003444975
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 139864621,
+      "elapsed_s": 107.4737541,
+      "games_per_s": 0.5954942258781672
+    }
+  ],
+  "games_file": "az-gen13-vs-abnnue.tkn",
+  "elapsed_s": 107.6948714,
+  "games_per_s": 0.5942715671416828
+}
