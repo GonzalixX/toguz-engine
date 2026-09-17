@@ -16,6 +16,8 @@ from pathlib import Path
 
 import numpy as np
 
+import dataset
+import train_az
 from dataset import FORMAT_VERSION, HEADER_LEN, INPUT_LEN, MAGIC, POLICY_LEN, RECORD_LEN
 from train_az import train
 
@@ -220,7 +222,7 @@ def test_train_respects_custom_stats_path(tmp_path: Path) -> None:
 
 def test_train_accepts_a_replay_window_of_several_datasets(tmp_path: Path) -> None:
     """`--dataset` con varias rutas entrena sobre la concatenación de todas
-    (ventana de repetición) y registra las tres en `metadata.dataset.files`.
+    (ventana de repetición) y las registra todas en `metadata.dataset.files`.
     """
     dataset_path_a = tmp_path / "gen1.tkds"
     dataset_path_b = tmp_path / "gen2.tkds"
@@ -264,3 +266,77 @@ def test_train_accepts_a_replay_window_of_several_datasets(tmp_path: Path) -> No
     split_meta = stats["metadata"]["split"]
     assert split_meta["n_val"] == 16
     assert split_meta["n_train"] == (n_a + n_b) - 16
+
+
+def test_train_reads_each_dataset_body_exactly_once(
+    tmp_path: Path, monkeypatch: "pytest.MonkeyPatch"
+) -> None:
+    """Guarda contra reintroducir la doble lectura de `.tkds` que `train()`
+    evita a propósito (ver el comentario sobre `per_file_data` en
+    `train_az.py::train`): una versión que derivara metadatos/validación con
+    `read_tksp_many` y luego releyera para el split pediría ~9 GB
+    simultáneos en la máquina de referencia (~7 GB libres, ventana de ~4,5
+    GB decodificados) y no arrancaría, aunque todo el resto de tests siga en
+    verde -- por eso este test no comprueba un resultado, sino cuántas veces
+    se lee el cuerpo de cada fichero.
+
+    Se parchea el nombre en **dos** sitios, no solo `dataset.read_tksp`:
+    `train_az.py` hace `from dataset import read_tksp`, así que ese `import`
+    capturó su propia referencia al objeto función en el namespace de
+    `train_az` -- parchear solo `dataset.read_tksp` no interceptaría la
+    llamada directa dentro de `train()`. `dataset.read_tksp` también hace
+    falta parcheado aparte porque `read_tksp_many` (la otra vía de lectura de
+    cuerpo que existe, ver `dataset.py`) resuelve `read_tksp` como global de
+    su propio módulo en cada llamada: si `train()` volviera a apoyarse en
+    `read_tksp_many` para derivar metadatos/validación (como hacía la
+    versión que este test existe para prevenir), ese segundo parche es el
+    que lo detectaría.
+    """
+    dataset_path_a = tmp_path / "gen1.tkds"
+    dataset_path_b = tmp_path / "gen2.tkds"
+    _write_tksp(dataset_path_a, [_pack_record(row) for row in range(8)])
+    _write_tksp(dataset_path_b, [_pack_record(row) for row in range(6)])
+
+    call_counts: dict[str, int] = {}
+    real_read_tksp = dataset.read_tksp
+
+    def counting_read_tksp(path):
+        key = str(path)
+        call_counts[key] = call_counts.get(key, 0) + 1
+        return real_read_tksp(path)
+
+    monkeypatch.setattr(dataset, "read_tksp", counting_read_tksp)
+    monkeypatch.setattr(train_az, "read_tksp", counting_read_tksp)
+
+    out_prefix = tmp_path / "toy-net"
+    args = argparse.Namespace(
+        dataset=[str(dataset_path_a), str(dataset_path_b)],
+        out=str(out_prefix),
+        stats=None,
+        val_fraction=0.25,
+        epochs=1,
+        batch_size=1024,
+        lr=1e-2,
+        patience=5,
+        hidden=[4],
+        w_policy=1.0,
+        w_value=1.0,
+        w_margin=0.1,
+        w_result=0.0,
+        seed=0,
+        device="cpu",
+    )
+
+    train(args)
+
+    assert call_counts == {
+        str(dataset_path_a): 1,
+        str(dataset_path_b): 1,
+    }, (
+        "train() debe leer el cuerpo de cada fichero .tkds exactamente una vez; "
+        f"lecturas observadas: {call_counts!r}. Una segunda lectura por fichero "
+        "(p. ej. derivar metadatos con read_tksp_many y releer para el split) "
+        "duplica el pico de memoria y no arrancaba en la máquina de referencia "
+        "(~7 GB libres frente a ~9 GB necesarios con una ventana real) -- ver el "
+        "comentario sobre `per_file_data` en train_az.py::train."
+    )

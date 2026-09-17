@@ -210,7 +210,12 @@ def read_tksp(path: str | Path) -> TkspData:
         )
 
     expected_body_len = record_count * RECORD_LEN
-    body = raw[HEADER_LEN:]
+    # memoryview en vez de slicing de bytes: un slice de `bytes` copia el
+    # cuerpo entero, dejando `raw` y `body` vivos a la vez (el fichero
+    # completo duplicado en memoria mientras se decodifica). Una vista no
+    # copia; `zlib.crc32` y `np.frombuffer` aceptan un `memoryview` igual que
+    # `bytes`, con el mismo resultado (comprobado con un fichero de prueba).
+    body = memoryview(raw)[HEADER_LEN:]
     if len(body) != expected_body_len:
         raise TkspError(
             f"fichero .tkds truncado: cuerpo de {expected_body_len} bytes esperado "
@@ -245,12 +250,13 @@ def read_tksp(path: str | Path) -> TkspData:
 def _concat_datas(datas: Sequence[TkspData]) -> TkspData:
     """Concatenates a sequence of `TkspData` that share `ruleset_tag`, in order.
 
-    Private helper shared by `read_tksp_many` and `train_val_split_many`. It
-    does not itself validate that `ruleset_tag` matches across `datas` --
-    both callers already guarantee that before calling this (`read_tksp_many`
-    checks it explicitly and raises `TkspError`; `train_val_split_many`
-    receives chunks already sliced from same-`ruleset_tag` inputs by the same
-    call). With a single element it returns it as-is, no copy.
+    Private helper with a single caller, `read_tksp_many`, which checks
+    `ruleset_tag` matches explicitly (raising `TkspError`) before calling
+    this -- that is why this function does not validate it itself. (Despite
+    an earlier version of this docstring claiming otherwise,
+    `train_val_split_many` never calls this: it builds its own
+    pre-allocated output arrays instead, see its docstring.) With a single
+    element it returns it as-is, no copy.
     """
     if len(datas) == 1:
         return datas[0]
@@ -402,10 +408,22 @@ def train_val_split(data: TkspData, val_fraction: float = 0.1) -> Split:
     return Split(train=TkspDataset(data, train_slice), val=TkspDataset(data, val_slice))
 
 
-def train_val_split_many(datas: Sequence[TkspData], val_fraction: float = 0.1) -> Split:
+def train_val_split_many(datas: list[TkspData], val_fraction: float = 0.1) -> Split:
     """Divide varios `TkspData` (una ventana de repetición de varias
     generaciones de autojuego) en entrenamiento/validación, cortando **cada
     fichero por separado** antes de concatenar.
+
+    **Consume `datas`:** esta función vacía la lista recibida (`pop()`, ver
+    la nota de memoria más abajo) a medida que procesa cada elemento, para
+    poder soltar cada `TkspData` en cuanto ha aportado sus dos trozos sin
+    esperar a que la función entera termine. El llamador no debe volver a
+    usar `datas` después de esta llamada -- por eso la firma pide una `list`
+    explícita (no un `Sequence` de solo lectura): una tupla u otra secuencia
+    inmutable no se puede vaciar y perdería la liberación progresiva en
+    silencio. Toma `ruleset_tag` de `datas[0]` sin validar que el resto
+    coincida -- contrato del llamador (`train_az.py::train` ya valida la
+    ventana completa con `require_matching_ruleset_tag` antes de llamar
+    aquí).
 
     Motivo (por qué esto no es simplemente concatenar todo y llamar a
     `train_val_split` una vez): si se concatenara primero todos los ficheros
@@ -435,42 +453,36 @@ def train_val_split_many(datas: Sequence[TkspData], val_fraction: float = 0.1) -
     referencia solo tiene ~7 GB libres). En su lugar, esta función reserva de
     antemano los arrays de salida del tamaño final exacto y copia el trozo de
     cada fichero directamente a su hueco; en cuanto un fichero ha aportado
-    sus dos trozos, esta función libera su propia referencia a él (si
-    `datas` es una `list`, se muta en el sitio, poniendo a `None` cada
-    entrada ya consumida) para que, si el llamador tampoco conserva otra
-    referencia propia, ese fichero se libere de verdad antes de procesar el
-    siguiente, en vez de esperar a que la función entera termine. Por eso
-    `train_az.py` no vuelve a usar su lista `per_file_data` después de
-    llamar aquí: pasarla tal cual (no una copia) es lo que hace efectiva esta
-    liberación progresiva.
+    sus dos trozos, esta función lo saca de `datas` con `pop(0)` -- al
+    terminar, `datas` queda **vacía** (no una lista de `None`: eso seguiría
+    siendo un estado que un llamador futuro podría leer por descuido sin
+    darse cuenta de que ya no es válido) -- para que, si el llamador tampoco
+    conserva otra referencia propia, ese fichero se libere de verdad antes de
+    procesar el siguiente, en vez de esperar a que la función entera
+    termine. Por eso `train_az.py` no vuelve a usar su lista `per_file_data`
+    después de llamar aquí: pasarla tal cual (no una copia) es lo que hace
+    efectiva esta liberación progresiva.
     """
     if not 0.0 < val_fraction < 1.0:
         raise ValueError(f"val_fraction debe estar en (0, 1), recibido {val_fraction}")
-
-    # Si el llamador ya nos da una `list`, mutamos esa misma lista en el
-    # sitio (ver nota de memoria del docstring); si no, no hay lista propia
-    # del llamador que aprovechar y creamos una local (la liberación
-    # progresiva no aplica, pero el resultado es igual de correcto).
-    data_list: list[TkspData | None] = datas if isinstance(datas, list) else list(datas)
-    if not data_list:
+    if not datas:
         raise ValueError("train_val_split_many requiere al menos un TkspData")
 
     splits: list[tuple[int, int]] = []
-    for data in data_list:
-        assert data is not None
+    for index, data in enumerate(datas):
         n = len(data)
         n_val = max(1, int(round(n * val_fraction)))
         n_train = n - n_val
         if n_train <= 0:
             raise ValueError(
                 f"val_fraction={val_fraction} deja 0 registros de entrenamiento sobre "
-                f"{n} totales en uno de los ficheros de la ventana"
+                f"{n} totales en el fichero de índice {index} de la ventana (n={n})"
             )
         splits.append((n_train, n_val))
 
     total_train = sum(n_train for n_train, _ in splits)
     total_val = sum(n_val for _, n_val in splits)
-    ruleset_tag = data_list[0].ruleset_tag  # type: ignore[union-attr]
+    ruleset_tag = datas[0].ruleset_tag
 
     train_inputs = np.empty((total_train, INPUT_LEN), dtype=np.float32)
     train_policy = np.empty((total_train, POLICY_LEN), dtype=np.float32)
@@ -486,9 +498,13 @@ def train_val_split_many(datas: Sequence[TkspData], val_fraction: float = 0.1) -
 
     train_offset = 0
     val_offset = 0
-    for i, (n_train, n_val) in enumerate(splits):
-        data = data_list[i]
-        assert data is not None
+    for n_train, n_val in splits:
+        # pop(0) en vez de indexar: saca este `TkspData` de `datas` antes de
+        # copiar sus dos trozos, así `datas` queda vacía al terminar (ver
+        # nota de memoria del docstring) y, si el llamador no conserva otra
+        # referencia propia, este objeto queda libre para el recolector de
+        # basura en cuanto `data` se reasigna en la siguiente vuelta.
+        data = datas.pop(0)
 
         train_inputs[train_offset : train_offset + n_train] = data.inputs[:n_train]
         train_policy[train_offset : train_offset + n_train] = data.policy[:n_train]
@@ -504,10 +520,6 @@ def train_val_split_many(datas: Sequence[TkspData], val_fraction: float = 0.1) -
 
         train_offset += n_train
         val_offset += n_val
-
-        # Ya se copiaron los dos trozos de este fichero: soltar nuestra
-        # referencia (ver nota de memoria del docstring).
-        data_list[i] = None
 
     train_data = TkspData(
         ruleset_tag=ruleset_tag,

@@ -191,6 +191,88 @@ def test_train_val_split_many_single_dataset_matches_train_val_split(tmp_path: P
     np.testing.assert_array_equal(old.val.inputs.numpy(), new.val.inputs.numpy())
 
 
+def test_train_val_split_many_consumes_the_input_list(tmp_path: Path) -> None:
+    """`train_val_split_many` debe vaciar la lista que recibe (contrato
+    explícito de su firma/docstring), no dejarla llena de referencias -- eso
+    permitiría a un llamador futuro seguir usándola por error creyendo que
+    sigue siendo válida, y una segunda llamada con la misma lista fallaría
+    con un error opaco en vez de "lista vacía".
+    """
+    path_a = tmp_path / "a.tkds"
+    path_b = tmp_path / "b.tkds"
+    _write_tksp(path_a, ruleset_tag=0, records=[_pack_record(float(i), i) for i in range(20)])
+    _write_tksp(path_b, ruleset_tag=0, records=[_pack_record(float(100 + i), i) for i in range(8)])
+
+    data_list = [read_tksp(path_a), read_tksp(path_b)]
+
+    train_val_split_many(data_list, val_fraction=0.25)
+
+    assert data_list == []
+
+
+def test_train_val_split_many_rounding_to_zero_floors_to_one_val_record(tmp_path: Path) -> None:
+    """Cuando `round(n * val_fraction)` da 0 para un fichero, el `max(1, ...)`
+    por fichero garantiza al menos un registro de validación en vez de
+    fallar o dejarlo sin validación -- sin lanzar `ValueError`.
+    """
+    path = tmp_path / "small.tkds"
+    _write_tksp(path, ruleset_tag=0, records=[_pack_record(float(i), i) for i in range(5)])
+    data = read_tksp(path)
+
+    # round(5 * 0.1) == round(0.5) == 0 (redondeo a par de Python), así que
+    # sin el max(1, ...) esto daría n_val=0.
+    split = train_val_split_many([data], val_fraction=0.1)
+
+    assert len(split.val) == 1
+    assert len(split.train) == 4
+
+
+def test_train_val_split_many_rejects_a_single_record_file(tmp_path: Path) -> None:
+    """Un fichero de 1 registro no puede aportar entrenamiento y validación a
+    la vez: el `max(1, ...)` que salva el caso de redondeo a 0 se come el
+    único registro disponible y no deja nada para entrenar. El error debe
+    nombrar el índice y el `n` del fichero responsable.
+    """
+    path = tmp_path / "one.tkds"
+    _write_tksp(path, ruleset_tag=0, records=[_pack_record(0.0, 0)])
+    data = read_tksp(path)
+
+    with pytest.raises(ValueError, match=r"índice 0.*n=1"):
+        train_val_split_many([data], val_fraction=0.1)
+
+
+def test_train_val_split_many_effective_val_fraction_is_at_least_nominal(
+    tmp_path: Path,
+) -> None:
+    """Con ventana de varios ficheros, la fracción efectiva de validación es
+    **>=** `val_fraction`, nunca menor: cada fichero aporta al menos un
+    registro de validación (`max(1, ...)`), así que un fichero pequeño de la
+    ventana empuja la fracción global por encima de la nominal en vez de
+    diluirla.
+    """
+    path_big = tmp_path / "big.tkds"
+    path_small = tmp_path / "small.tkds"
+    _write_tksp(
+        path_big, ruleset_tag=0, records=[_pack_record(float(i), i) for i in range(200)]
+    )
+    _write_tksp(
+        path_small, ruleset_tag=0, records=[_pack_record(float(1000 + i), i) for i in range(3)]
+    )
+    data_big = read_tksp(path_big)
+    data_small = read_tksp(path_small)
+    val_fraction = 0.05
+
+    # big: round(200*0.05)=10 (exacto, sin flooring). small: round(3*0.05)=0
+    # -> max(1,0)=1, es decir 1/3 = 0.333 en ese fichero, muy por encima de
+    # la fracción nominal.
+    split = train_val_split_many([data_big, data_small], val_fraction=val_fraction)
+
+    total = len(split.train) + len(split.val)
+    effective_fraction = len(split.val) / total
+    assert effective_fraction >= val_fraction
+    assert len(split.val) == 10 + 1
+
+
 def test_train_val_split_many_splits_each_file_before_concatenating(tmp_path: Path) -> None:
     path_a = tmp_path / "a.tkds"
     path_b = tmp_path / "b.tkds"

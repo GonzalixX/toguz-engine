@@ -9,7 +9,11 @@ Uso:
 
 `--dataset` acepta varias rutas para entrenar sobre una ventana de
 repetición de varias generaciones de autojuego (ver `dataset.py`,
-`read_tksp_many`/`train_val_split_many`):
+`read_tksp`/`train_val_split_many`; `train()` lee cada fichero una sola vez
+con `read_tksp` a propósito -- ver el comentario sobre `per_file_data` más
+abajo -- y no pasa por `read_tksp_many`, que sí lee y concatena en un único
+paso pero está pensada para otros llamadores sin la misma restricción de
+memoria):
 
     uv run python train_az.py \
         --dataset ../../experiments/datasets/bestemshi/selfplay-az-v1.tkds \
@@ -434,10 +438,10 @@ def train(args: argparse.Namespace) -> None:
         f"ruleset_tag={ruleset_tag}, total_stones={total_stones}"
     )
 
-    # train_val_split_many consume `per_file_data` en el sitio (pone a `None`
-    # cada entrada en cuanto copia sus dos trozos a los arrays de salida, ver
-    # su docstring) para no tener a la vez la ventana completa y su
-    # partición en memoria -- por eso no se vuelve a usar `per_file_data`
+    # train_val_split_many consume `per_file_data` en el sitio (la vacía con
+    # `pop(0)` en cuanto copia los dos trozos de cada fichero a los arrays de
+    # salida, ver su docstring) para no tener a la vez la ventana completa y
+    # su partición en memoria -- por eso no se vuelve a usar `per_file_data`
     # después de esta llamada.
     split = train_val_split_many(per_file_data, val_fraction=args.val_fraction)
     print(
@@ -641,9 +645,9 @@ def parse_args() -> argparse.Namespace:
         help=(
             "Ruta a uno o varios ficheros .tkds de autojuego. Pasar varios forma una "
             "ventana de repetición (replay buffer) de varias generaciones de "
-            "autojuego: se concatenan en el orden dado (read_tksp_many) y cada uno "
-            "aporta su propio corte de validación antes de concatenar "
-            "(train_val_split_many) -- ver dataset.py. Todos deben compartir "
+            "autojuego: cada uno se lee una sola vez (read_tksp) y se concatena en "
+            "el orden dado, y cada uno aporta su propio corte de validación antes "
+            "de concatenar (train_val_split_many) -- ver dataset.py. Todos deben compartir "
             "ruleset_tag."
         ),
     )
