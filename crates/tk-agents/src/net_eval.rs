@@ -136,3 +136,164 @@ mod tests {
         }
     }
 }
+
+/// Direct tests of [`NetworkEvaluator::evaluate`]'s masking and
+/// renormalisation, as opposed to `tests` above, which only checks
+/// indirectly (through a full search) that the resulting move is legal --
+/// that would not catch a masking bug that merely misplaces probability mass
+/// among legal moves rather than producing an illegal one.
+#[cfg(test)]
+mod prior_masking_tests {
+    use super::*;
+    use std::collections::HashSet;
+    use tk_core::Color;
+
+    fn fixture_path() -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tk-net/tests/fixtures/dummy.onnx")
+    }
+
+    /// Absolute tolerance for the priors summing to 1: the dummy fixture
+    /// network is untrained (arbitrary weights), but a softmax over a
+    /// non-empty set is exact in principle; this only allows for `f32`
+    /// rounding.
+    const SUM_TOLERANCE: f32 = 1e-4;
+
+    /// Evaluates `pos` with `net` and checks every masking/renormalisation
+    /// invariant `NetworkEvaluator::evaluate` must uphold, regardless of the
+    /// (untrained, arbitrary) weights behind `net`: the priors cover exactly
+    /// the legal moves -- neither more nor fewer --, they sum to 1 within
+    /// `SUM_TOLERANCE`, none is negative, and no prior lands on a source pit
+    /// that has no legal move.
+    fn assert_priors_exactly_mask_and_renormalise(
+        rs: &Ruleset,
+        pos: &Position,
+        net: &PolicyValueNet,
+    ) {
+        let legal = pos.legal_move_list(rs);
+        assert!(!legal.is_empty(), "test position must have legal moves");
+
+        let mut evaluator = NetworkEvaluator::new(net);
+        let leaf = evaluator.evaluate(rs, pos, &legal);
+
+        assert_eq!(
+            leaf.priors.len(),
+            legal.len(),
+            "priors must have exactly one entry per legal move"
+        );
+
+        let legal_moves: HashSet<Move> = legal.iter().copied().collect();
+        let prior_moves: HashSet<Move> = leaf.priors.iter().map(|&(mv, _)| mv).collect();
+        assert_eq!(
+            legal_moves, prior_moves,
+            "priors must cover exactly the legal moves: no legal move missing, no illegal move present"
+        );
+
+        let sum: f32 = leaf.priors.iter().map(|&(_, p)| p).sum();
+        assert!(
+            (sum - 1.0).abs() <= SUM_TOLERANCE,
+            "priors must sum to 1 (within tolerance), got {sum}"
+        );
+
+        let legal_sources: HashSet<u8> = legal.iter().map(|mv| mv.source()).collect();
+        for &(mv, p) in &leaf.priors {
+            assert!(p >= 0.0, "prior probability must not be negative: {p}");
+            assert!(
+                legal_sources.contains(&mv.source()),
+                "prior on source pit {} which has no legal move",
+                mv.source()
+            );
+        }
+    }
+
+    #[test]
+    fn priors_exactly_mask_and_renormalise_from_the_initial_position() {
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        for rs in [Ruleset::kazakh(), Ruleset::bestemshi()] {
+            let pos = Position::initial(&rs);
+            assert_priors_exactly_mask_and_renormalise(&rs, &pos, &net);
+        }
+    }
+
+    /// A hand-built ("pizarra") position where only one pit of the side to
+    /// move has any stones: exactly one legal move. This is the sharpest
+    /// possible check that masking does not leak probability mass onto the
+    /// (many) pits with no legal move -- with only one legal move, that
+    /// single prior must carry the entire mass (1.0) regardless of what the
+    /// network's raw logits say about the other, illegal, pits.
+    #[test]
+    fn priors_exactly_mask_and_renormalise_with_a_single_legal_move() {
+        let rs = Ruleset::bestemshi();
+        // White row (absolute indices 0..5): only pit 0 has stones.
+        // Black row (absolute indices 5..10): 5 stones in each of its pits.
+        // Kazans split the remainder so the total stone count still adds up
+        // to `rs.total_stones()` (50).
+        let pits = [3, 0, 0, 0, 0, 5, 5, 5, 5, 5];
+        let pos = Position::from_parts(&rs, &pits, [11, 11], [0, 0], Color::White, 40);
+        assert!(
+            pos.is_terminal(&rs).is_none(),
+            "test position must not be terminal"
+        );
+        assert_eq!(
+            pos.legal_move_list(&rs).len(),
+            1,
+            "test position must have exactly one legal move"
+        );
+
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        assert_priors_exactly_mask_and_renormalise(&rs, &pos, &net);
+    }
+
+    /// A hand-built near-terminal position: almost every stone already sits
+    /// in a kazan, only a handful remain on the board, split across a
+    /// couple of pits on each side.
+    #[test]
+    fn priors_exactly_mask_and_renormalise_near_the_end_of_the_game() {
+        let rs = Ruleset::bestemshi();
+        // White row: pits 0 and 1 hold one stone each, the rest are empty.
+        // Black row: only pit 7 (absolute index) holds one stone.
+        // Kazans hold the remaining 47 stones (24 + 23), well short of the
+        // 26-stone majority threshold (`rs.total_stones() / 2 + 1`), so this
+        // is not yet terminal.
+        let pits = [1, 1, 0, 0, 0, 0, 0, 1, 0, 0];
+        let pos = Position::from_parts(&rs, &pits, [24, 23], [0, 0], Color::White, 80);
+        assert!(
+            pos.is_terminal(&rs).is_none(),
+            "test position must not be terminal"
+        );
+        assert_eq!(
+            pos.legal_move_list(&rs).len(),
+            2,
+            "test position must have exactly two legal moves"
+        );
+
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        assert_priors_exactly_mask_and_renormalise(&rs, &pos, &net);
+    }
+
+    /// **Fallback-to-uniform path, not exercised here:** `LeafEval::priors`'
+    /// own doc comment (`tk_search::mcts`) says the *tree* falls back to a
+    /// uniform distribution if the sum of priors it receives is not
+    /// positive -- but that fallback lives in `MctsSearcher`'s node
+    /// expansion (`crates/tk-search/src/mcts.rs`), not in
+    /// `NetworkEvaluator::evaluate` itself. `evaluate`'s own softmax always
+    /// includes the logit equal to `max_logit`, whose term is `exp(0) =
+    /// 1.0` exactly, so its `sum` is always `>= 1.0` and can never be
+    /// non-positive -- there is no reachable input to `evaluate` (short of
+    /// modifying `evaluate` itself, out of scope for this test file) that
+    /// drives it into that fallback. See this task's final report for the
+    /// same conclusion spelled out.
+    #[test]
+    fn evaluate_itself_can_never_produce_a_non_positive_sum() {
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let legal = pos.legal_move_list(&rs);
+        let mut evaluator = NetworkEvaluator::new(&net);
+        let leaf = evaluator.evaluate(&rs, &pos, &legal);
+        let sum: f32 = leaf.priors.iter().map(|&(_, p)| p).sum();
+        assert!(
+            sum > 0.0,
+            "evaluate's own softmax sum was non-positive: {sum}"
+        );
+    }
+}

@@ -815,6 +815,118 @@ mod tests {
         std::fs::remove_file(&path).ok();
     }
 
+    /// Path to the `.tkds` fixture shared with `python/az/tests` (see
+    /// `python/az/tests/fixtures/README.md` for the exact command that
+    /// generated it): a *real* file written by `write_dataset` through
+    /// `tk-selfplay`'s own binary, not fabricated by a test helper on either
+    /// side. Anchors both the Rust and the Python readers against the same
+    /// bytes, so a layout disagreement between the two independent
+    /// implementations (e.g. swapping `result`/`margin`, both `i16`) shows up
+    /// as a concrete, wrong value here rather than as two readers each
+    /// passing only against themselves.
+    fn shared_fixture_path() -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../python/az/tests/fixtures/selfplay-fixture.tkds")
+    }
+
+    #[test]
+    fn the_shared_python_fixture_has_the_expected_shape() {
+        let (header, records) = read_dataset(shared_fixture_path()).expect("read fixture");
+
+        assert_eq!(header.record_count, 156);
+        assert_eq!(header.ruleset, RulesetTag::Bestemshi);
+        assert_eq!(header.input_len, INPUT_LEN as u32);
+        assert_eq!(header.policy_len, MAX_PITS_PER_SIDE as u32);
+        assert_eq!(records.len(), 156);
+    }
+
+    #[test]
+    fn the_shared_python_fixtures_record_0_matches_known_values() {
+        let (_, records) = read_dataset(shared_fixture_path()).expect("read fixture");
+        let record = &records[0];
+
+        let expected_input_head = [0.1f32, 0.0, 0.0, 0.0, 0.0];
+        for (got, want) in record.input[..5].iter().zip(expected_input_head) {
+            assert!((got - want).abs() < 1e-6, "got {got}, want {want}");
+        }
+        let expected_policy = [
+            2.6749929e-17,
+            1.0,
+            6.208_071e-10,
+            2.228_571e-16,
+            1.0484846e-8,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ];
+        for (got, want) in record.policy.iter().zip(expected_policy) {
+            assert!((got - want).abs() < 1e-6, "got {got}, want {want}");
+        }
+        // The real anchor: if `result`/`margin` were swapped on either side
+        // of this contract (both `i16`, so no type/length check would catch
+        // it), these exact assertions are what goes red.
+        assert_eq!(record.result, -1);
+        assert_eq!(record.margin, -6);
+        assert_eq!(record.ply, 0);
+    }
+
+    #[test]
+    fn the_shared_python_fixtures_record_1_matches_known_values() {
+        let (_, records) = read_dataset(shared_fixture_path()).expect("read fixture");
+        let record = &records[1];
+
+        let expected_input_head = [0.12f32, 0.0, 0.0, 0.0, 0.0];
+        for (got, want) in record.input[..5].iter().zip(expected_input_head) {
+            assert!((got - want).abs() < 1e-6, "got {got}, want {want}");
+        }
+        let expected_policy = [
+            2.990_7e-6,
+            0.0,
+            0.9999963,
+            7.277_292e-7,
+            2.6123995e-13,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ];
+        for (got, want) in record.policy.iter().zip(expected_policy) {
+            assert!((got - want).abs() < 1e-6, "got {got}, want {want}");
+        }
+        assert_eq!(record.result, 1);
+        assert_eq!(record.margin, 6);
+        assert_eq!(record.ply, 1);
+    }
+
+    #[test]
+    fn the_shared_python_fixtures_last_record_matches_known_values() {
+        let (_, records) = read_dataset(shared_fixture_path()).expect("read fixture");
+        let record = records.last().expect("fixture has records");
+
+        let expected_input_head = [0.02f32, 0.0, 1.0, 0.0, 0.0];
+        for (got, want) in record.input[..5].iter().zip(expected_input_head) {
+            assert!((got - want).abs() < 1e-6, "got {got}, want {want}");
+        }
+        let expected_policy = [
+            1.0 / 3.0,
+            0.0,
+            1.0 / 3.0,
+            1.0 / 3.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ];
+        for (got, want) in record.policy.iter().zip(expected_policy) {
+            assert!((got - want).abs() < 1e-6, "got {got}, want {want}");
+        }
+        assert_eq!(record.result, 1);
+        assert_eq!(record.margin, 2);
+        assert_eq!(record.ply, 66);
+    }
+
     #[test]
     fn read_header_matches_read_datasets_header_on_a_healthy_file() {
         let path = temp_path("header-only");
