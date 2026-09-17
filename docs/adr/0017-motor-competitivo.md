@@ -155,3 +155,31 @@ Lección de método, que es lo que justifica este addendum: la explicación
 plausible y la causa medida no coincidieron, y el orden "medir antes de
 optimizar" del brief §8 es justamente lo que evitó cambiar la constante,
 declararlo arreglado y seguir perdiendo partidas por reloj.
+
+## Addendum (2026-09-17) — D2 se refería a los evaluadores, no a los complementos
+
+D2 dice que `NetFile` tiene "prioridad exclusiva" sobre las demás opciones. La
+frase se escribió pensando en los **evaluadores**, que son alternativas entre
+sí: `EvalFile` (rasgos), `NnueFile` (red pequeña en la búsqueda clásica) y
+`NetFile` (red de política/valor con Gumbel). Elegir uno descarta a los otros,
+y eso sigue vigente.
+
+**`TbPath` y `BookFile` nunca estuvieron dentro de esa exclusividad**, y leerlo
+así tuvo consecuencias: el motor aplicaba `TbPath` solo al `Searcher` clásico,
+que con `NetFile` activo no se usa para nada, así que pedir "red neuronal más
+tablas de finales" daba exactamente lo mismo que pedir la red sola, **en
+silencio**. Eso vaciaba buena parte del sentido del Paso 1 —que el motor por
+protocolo juegue con la fuerza real del proyecto— y del Paso 3e, que existe
+precisamente para que las tablas del juego real lleguen al agente más fuerte.
+Se descubrió montando el tablero web, no midiendo: no había ninguna medición
+que lo hubiera cazado, porque las dos configuraciones jugaban igual.
+
+Corregido: cuando `NetFile` tiene valor, el agente se construye con `tb=` y
+`book=` si esas opciones tienen valor. Como `setoption` puede llegar en
+cualquier orden por el protocolo, el agente se reconstruye cuando cambia
+cualquiera de las tres, y hay un test que exige que el orden de llegada no
+altere la jugada.
+
+La lectura correcta de D2, entonces: `EvalFile`, `NnueFile` y `NetFile` son
+**alternativas**; `TbPath` y `BookFile` son **complementos** que se suman a
+cualquiera de ellas.

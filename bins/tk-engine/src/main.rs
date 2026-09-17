@@ -27,15 +27,28 @@ const POLL_INTERVAL: Duration = Duration::from_millis(1);
 /// Left empty, `net_agent` stays `None` and every search goes through
 /// `searcher` exactly as before this option existed: `NetFile` has no
 /// observable effect on the classic path. When set, `NetFile` takes priority
-/// over `EvalFile`/`NnueFile`/`TbPath`: those remain settable (and are still
-/// applied to `searcher`) but do not affect what the engine actually plays,
-/// since the two evaluators are exclusive, not combined.
+/// over the classic evaluators `EvalFile`/`NnueFile`: those remain settable
+/// (and are still applied to `searcher`), but do not affect what the engine
+/// actually plays, since `az` and the classic searcher are alternative search
+/// paths, not combined.
+///
+/// `TbPath` is different: it is a complement to `az`, not an alternative
+/// (Fase 6 Paso 5, `crate::az::AzAgent::with_tablebase`). Once `NetFile` is
+/// set, `net_agent` is rebuilt from whichever of `net_path`/`tb_path`/
+/// `book_path` are currently loaded every time any one of the three changes
+/// ([`build_net_agent`]), since TKP's `setoption` carries no guarantee about
+/// the order `NetFile`/`TbPath`/`BookFile` arrive in — the tablebase and the
+/// book must reach `net_agent` regardless of which option set them last.
 ///
 /// `BookFile` (Fase 6 Paso 4, ADR 0018) sits in front of both search paths:
 /// [`TkEngine::search`] checks it first, regardless of whether `net_agent` is
-/// set, and returns a book move straight away when the position is covered.
-/// Left empty, `book` stays `None` and every search behaves exactly as before
-/// this option existed.
+/// set, and returns a book move straight away when the position is covered
+/// -- `net_agent`'s own book (wired in for the same reason as `TbPath`,
+/// above) never actually gets consulted through this engine's `search` as a
+/// result, but is kept in sync regardless so `az` behaves the same way built
+/// directly from an [`tk_agents::AgentSpec`] as it does built through this
+/// binary. Left empty, `book` stays `None` and every search behaves exactly
+/// as before this option existed.
 struct TkEngine {
     searcher: Searcher,
     weights: Weights,
@@ -52,6 +65,34 @@ struct TkEngine {
     /// -- the same book file always makes the same sequence of weighted
     /// choices across the moves of one game.
     book_rng: tk_agents::Rng,
+    /// The rule set of the last `new_game` (defaults to the server's own
+    /// default, [`Ruleset::kazakh`]), replayed into a freshly rebuilt
+    /// `net_agent` ([`build_net_agent`]) so a `TbPath`/`BookFile` that
+    /// arrives mid-session does not reset it to `Ruleset::kazakh` regardless
+    /// of what game is actually in progress.
+    rs: Ruleset,
+}
+
+/// Builds the `az` agent behind `NetFile`, combining `tb_path`/`book_path`
+/// into its `tk_agents::AgentSpec` text (`tb=`/`book=`, both optional) so
+/// that whichever of `TbPath`/`BookFile` is currently loaded reaches it
+/// regardless of when it arrived relative to `NetFile` itself. Fails the
+/// same way [`tk_agents::build`] does: eagerly, with an error naming the
+/// offending path, never a silent fallback.
+fn build_net_agent(
+    net_path: &str,
+    tb_path: &str,
+    book_path: &str,
+) -> Result<Box<dyn Agent>, String> {
+    let mut text = format!("az:net={net_path}");
+    if !tb_path.is_empty() {
+        text.push_str(&format!(",tb={tb_path}"));
+    }
+    if !book_path.is_empty() {
+        text.push_str(&format!(",book={book_path}"));
+    }
+    let spec = AgentSpec::parse(&text).map_err(|e| e.to_string())?;
+    build(&spec, 0).map_err(|e| e.to_string())
 }
 
 /// Seed [`TkEngine::new_game`] resets `book_rng` from. TKP has no seed
@@ -79,6 +120,7 @@ impl TkEngine {
             book_path: String::new(),
             book: None,
             book_rng: tk_agents::Rng::new(BOOK_SEED),
+            rs: Ruleset::kazakh(),
         }
     }
 }
@@ -178,6 +220,14 @@ impl Engine for TkEngine {
                 if !std::path::Path::new(value).is_dir() {
                     return Err(format!("no such tablebase directory: {value:?}"));
                 }
+                if !self.net_path.is_empty() {
+                    // `net_agent` already exists: rebuild it so the new
+                    // tablebase reaches it too, whether `NetFile` or
+                    // `TbPath` was set first (struct doc comment above).
+                    let mut agent = build_net_agent(&self.net_path, value, &self.book_path)?;
+                    agent.new_game(&self.rs);
+                    self.net_agent = Some(agent);
+                }
                 self.searcher.load_tablebase(value);
                 self.tb_path = value.to_string();
                 Ok(())
@@ -197,10 +247,11 @@ impl Engine for TkEngine {
                 // `net=<path>` (shape/metadata included, not just a missing
                 // file, same criterion as `nnue=`/`tb=`): a network that does
                 // not load must fail the option instead of leaving the
-                // engine silently playing alpha-beta.
-                let spec =
-                    AgentSpec::parse(&format!("az:net={value}")).map_err(|e| e.to_string())?;
-                let agent = build(&spec, 0).map_err(|e| e.to_string())?;
+                // engine silently playing alpha-beta. Combines whichever of
+                // `TbPath`/`BookFile` were already set (struct doc comment
+                // above), since `NetFile` may arrive after either of them.
+                let mut agent = build_net_agent(value, &self.tb_path, &self.book_path)?;
+                agent.new_game(&self.rs);
                 self.net_agent = Some(agent);
                 self.net_path = value.to_string();
                 Ok(())
@@ -209,10 +260,20 @@ impl Engine for TkEngine {
                 if value.is_empty() {
                     self.book_path.clear();
                     self.book = None;
+                    if !self.net_path.is_empty() {
+                        let mut agent = build_net_agent(&self.net_path, &self.tb_path, "")?;
+                        agent.new_game(&self.rs);
+                        self.net_agent = Some(agent);
+                    }
                     return Ok(());
                 }
                 let book = tk_book::Book::load(value).map_err(|e| e.to_string())?;
                 self.book = Some(book);
+                if !self.net_path.is_empty() {
+                    let mut agent = build_net_agent(&self.net_path, &self.tb_path, value)?;
+                    agent.new_game(&self.rs);
+                    self.net_agent = Some(agent);
+                }
                 self.book_path = value.to_string();
                 Ok(())
             }
@@ -228,6 +289,7 @@ impl Engine for TkEngine {
     }
 
     fn new_game(&mut self, rs: &Ruleset) {
+        self.rs = *rs;
         self.searcher.new_game();
         if let Some(agent) = &mut self.net_agent {
             agent.new_game(rs);

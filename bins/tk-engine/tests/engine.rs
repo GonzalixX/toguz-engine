@@ -255,3 +255,189 @@ fn netfile_with_a_missing_network_reports_an_error_naming_the_path() {
     writeln!(stdin, "quit").unwrap();
     let _ = child.wait();
 }
+
+/// A dedicated, uniquely named empty directory: a valid (if empty) tablebase
+/// root, same convention `tk-agents`' own `az_accepts_an_existing_tablebase_directory`
+/// test uses -- an empty directory loads no layer files, so the probe never
+/// hits, but it is enough to exercise the wiring itself.
+fn empty_tb_dir(tag: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("tk-engine-tb-test-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    dir
+}
+
+/// `NetFile` + `TbPath` together (Fase 6 Paso 5, ADR 0017 addendum) must
+/// still build a working `az` agent that plays a legal move: the tablebase
+/// wiring must not be silently dropped just because a neural network is also
+/// loaded.
+#[test]
+fn netfile_and_tbpath_together_play_a_legal_move() {
+    let dir = empty_tb_dir("together");
+    let mut agent = ProcessAgent::spawn(
+        &engine_cmd(),
+        &[],
+        &[
+            ("NetFile".to_string(), dummy_net_path()),
+            ("TbPath".to_string(), dir.display().to_string()),
+        ],
+        Some(Duration::from_secs(30)),
+    )
+    .expect("spawn tk-engine");
+
+    let rs = Ruleset::kazakh();
+    agent.new_game(&rs);
+    let pos = Position::initial(&rs);
+    let report = agent.choose(&pos, Budget::depth(1));
+    assert!(pos.legal_move_list(&rs).contains(report.best_move));
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// `setoption` carries no guarantee about the order `NetFile`/`TbPath`
+/// arrive in over TKP: whichever comes first, the resulting `az` agent must
+/// play the exact same move from the exact same position, same seed (Fase 6
+/// Paso 5).
+#[test]
+fn netfile_and_tbpath_setoption_order_does_not_change_the_move() {
+    let dir = empty_tb_dir("order");
+    let net = dummy_net_path();
+    let tb = dir.display().to_string();
+
+    let mut net_then_tb = ProcessAgent::spawn(
+        &engine_cmd(),
+        &[],
+        &[
+            ("NetFile".to_string(), net.clone()),
+            ("TbPath".to_string(), tb.clone()),
+        ],
+        Some(Duration::from_secs(30)),
+    )
+    .expect("spawn tk-engine (NetFile, TbPath)");
+    let mut tb_then_net = ProcessAgent::spawn(
+        &engine_cmd(),
+        &[],
+        &[
+            ("TbPath".to_string(), tb.clone()),
+            ("NetFile".to_string(), net),
+        ],
+        Some(Duration::from_secs(30)),
+    )
+    .expect("spawn tk-engine (TbPath, NetFile)");
+
+    let rs = Ruleset::kazakh();
+    net_then_tb.new_game(&rs);
+    tb_then_net.new_game(&rs);
+    let pos = Position::initial(&rs);
+
+    let report_a = net_then_tb.choose(&pos, Budget::depth(1));
+    let report_b = tb_then_net.choose(&pos, Budget::depth(1));
+    assert_eq!(report_a.best_move, report_b.best_move);
+    assert_eq!(report_a.score, report_b.score);
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A `TbPath` that does not exist, set after a working `NetFile`, must fail
+/// loudly with an error naming the path (same fail-fast criterion as
+/// `NetFile`'s own missing-network case) and must not disturb the `az` agent
+/// that `NetFile` already built.
+#[test]
+fn netfile_then_a_missing_tbpath_reports_an_error_naming_the_path() {
+    let mut child = Command::new(engine_cmd())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .expect("spawn tk-engine");
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+
+    writeln!(stdin, "tkp").unwrap();
+    for line in &mut lines {
+        if line.unwrap() == "tkpok" {
+            break;
+        }
+    }
+
+    writeln!(stdin, "setoption name NetFile value {}", dummy_net_path()).unwrap();
+    writeln!(stdin, "isready").unwrap();
+    for line in &mut lines {
+        let line = line.unwrap();
+        assert!(
+            !line.starts_with("info string error"),
+            "unexpected error setting NetFile: {line:?}"
+        );
+        if line == "readyok" {
+            break;
+        }
+    }
+
+    let bad_path = "/no/existe/tablas-bestemshi";
+    writeln!(stdin, "setoption name TbPath value {bad_path}").unwrap();
+    let mut saw_error_with_path = false;
+    writeln!(stdin, "isready").unwrap();
+    for line in &mut lines {
+        let line = line.unwrap();
+        if line.starts_with("info string error") {
+            assert!(
+                line.contains(bad_path),
+                "error line does not name the path: {line:?}"
+            );
+            saw_error_with_path = true;
+        }
+        if line == "readyok" {
+            break;
+        }
+    }
+    assert!(saw_error_with_path, "expected an info string error line");
+
+    // The failed `TbPath` must not have broken the `az` agent `NetFile`
+    // already built: a `go` right after still returns a legal move.
+    writeln!(stdin, "newgame").unwrap();
+    writeln!(stdin, "position startpos").unwrap();
+    writeln!(stdin, "go depth 1").unwrap();
+    let mut saw_bestmove = false;
+    for line in &mut lines {
+        if line.unwrap().starts_with("bestmove") {
+            saw_bestmove = true;
+            break;
+        }
+    }
+    assert!(saw_bestmove);
+
+    writeln!(stdin, "quit").unwrap();
+    let _ = child.wait();
+}
+
+/// `NetFile` + a real generated Bestemshi tablebase (Fase 6 Paso 5): with the
+/// starting position of that rule set covered by layer `s = 0`, the `az`
+/// agent must still build and play a legal move. Marked `#[ignore]` because
+/// it depends on `experiments/tablebases/bestemshi/` being present on disk;
+/// regenerate it with
+/// `tk-tbgen --ruleset bestemshi --from-layer 0 --to-layer 50` (or however
+/// many layers are missing) if it is not.
+#[test]
+#[ignore = "requires experiments/tablebases/bestemshi/ on disk, see doc comment"]
+fn netfile_with_the_real_bestemshi_tablebase_plays_a_legal_move() {
+    let tb_dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../experiments/tablebases/bestemshi"
+    )
+    .to_string();
+    let mut agent = ProcessAgent::spawn(
+        &engine_cmd(),
+        &[],
+        &[
+            ("NetFile".to_string(), dummy_net_path()),
+            ("TbPath".to_string(), tb_dir),
+        ],
+        Some(Duration::from_secs(30)),
+    )
+    .expect("spawn tk-engine");
+
+    let rs = Ruleset::bestemshi();
+    agent.new_game(&rs);
+    let pos = Position::initial(&rs);
+    let report = agent.choose(&pos, Budget::depth(1));
+    assert!(pos.legal_move_list(&rs).contains(report.best_move));
+}
