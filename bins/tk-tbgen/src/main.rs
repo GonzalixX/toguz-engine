@@ -14,10 +14,48 @@
 //! ([`tk_tablebase::layer_file_path`], [`write_layer`]) byte-for-byte
 //! unchanged; a tuzdik-enabled ruleset (Kozdatu, kazakh, kyrgyz) writes the
 //! three-level layout ([`tk_tablebase::layer_file_path_with_tuzdik_key`],
-//! [`write_tuzdik_layer`]) instead. A layer can take hours to generate, so
-//! this binary supports resuming: a sub-graph already on disk whose
-//! checksum validates and whose header matches what this run expects is
-//! loaded instead of regenerated.
+//! [`write_tuzdik_layer`]) instead, and does so with the turn-symmetric body
+//! (Fase 6 Paso 3b, ADR 0014 2026-09-17 addendum "simetría de turno",
+//! [`tk_tablebase::format::TUZDIK_FORMAT_VERSION_SYMMETRIC`]): `solve_layer`
+//! still resolves both turns of a sub-graph in memory exactly as before (that
+//! full array is what `layers` below keeps, since a higher layer's capturing
+//! moves can land on either turn of a lower one), but only the white-to-move
+//! half is ever written to disk -- half the entries, half the bytes, per
+//! tuzdik-enabled sub-graph. A layer can take hours to generate, so this
+//! binary supports resuming: a sub-graph already on disk whose checksum
+//! validates and whose header matches what this run expects (`s`,
+//! `kazan_blanco`, `TuzdikKey`, and **entry count**) is loaded instead of
+//! regenerated.
+//!
+//! **Known limitation of resuming for the turn-symmetric format (Fase 6 Paso
+//! 3b, not fixed this round).** The resume check above compares a candidate
+//! file's `entries` against the *full* both-turn count
+//! ([`tk_tablebase::layer_len_for_tuzdik_key`]), since that full count is
+//! exactly what `layers` needs in memory to serve as a dependency for higher
+//! layers. A previously-written turn-symmetric file only has half that many
+//! entries, so it always fails this check and gets silently recomputed from
+//! scratch instead of resumed -- safe (never corrupts `layers`, just slower),
+//! but real: restarting a `tk-tbgen` run partway through a tuzdik-enabled
+//! range recomputes every sub-graph in that range's `s`, not only the ones
+//! actually missing. Reconstructing the full array from a sub-graph's own
+//! on-disk half plus its *mirror* sub-graph's on-disk half (`kazan_blanco ->
+//! total_stones - s - kazan_blanco`, `TuzdikKey(tw, tb) -> TuzdikKey(tb,
+//! tw)`) would fix this, but is not implemented here -- this round only
+//! needs a single from-scratch invocation per range (`docs/plans/fase-6.md`
+//! Paso 3, "sin exagerar, solo unas capas"), so the loss is a few minutes of
+//! recomputation on a restart, not a correctness risk.
+//!
+//! The same mismatch makes `--from-layer` **stop working across separate
+//! invocations** for a tuzdik-enabled ruleset once its lower layers are on
+//! disk in the turn-symmetric format: loading a dependency layer (`s <
+//! --from-layer`) demands an exact match against the full both-turn entry
+//! count and exits with an error if a previously-generated (turn-symmetric,
+//! half-sized) file does not provide it -- a loud, safe failure, never a
+//! silent wrong answer, but real. Extending an already-generated range (e.g.
+//! generating `s = 7` on top of an already-generated `s = 0..=6`) needs a
+//! single combined invocation covering the whole range from `s = 0` in this
+//! round (`--from-layer 0 --to-layer 7`, recomputing `0..=6` in memory again
+//! alongside `7`), not `--from-layer 7` on its own.
 //!
 //! Peak memory is *not* bounded to one sub-graph: `layers` below keeps every
 //! already-resolved `(kazan_blanco, TuzdikKey)` sub-graph of every layer
@@ -44,7 +82,7 @@ use clap::Parser;
 use tk_core::Ruleset;
 use tk_tablebase::format::{
     read_layer, read_tuzdik_layer, write_layer, write_tuzdik_layer, Header, RulesetTag,
-    TuzdikHeader, FORMAT_VERSION, TUZDIK_FORMAT_VERSION,
+    TuzdikHeader, FORMAT_VERSION, TUZDIK_FORMAT_VERSION_SYMMETRIC,
 };
 use tk_tablebase::{
     layer_len, layer_len_for_tuzdik_key, solve_layer, valid_tuzdik_keys, TuzdikKey,
@@ -301,23 +339,35 @@ fn main() {
                     let is_trivial_by_threshold =
                         kazan_blanco >= rs.win_threshold() || kazan_negro >= rs.win_threshold();
 
+                    // solve_layer always resolves both turns in memory
+                    // (fixpoint.rs/solve_layer are unchanged by the turn
+                    // symmetry addendum, ADR 0014 2026-09-17: a
+                    // (kazan_blanco, TuzdikKey) sub-graph contains both turns
+                    // and is closed under non-capturing moves) -- `values`
+                    // stays the full both-turn array and is what feeds
+                    // `layers` below, so higher layers keep resolving exactly
+                    // as before. Only the *file* changes: it stores just the
+                    // white-to-move half (even indices, `index_with_tuzdik_key`'s
+                    // `composition * 2 + turno.index()` with `Color::White ==
+                    // 0`), half the disk of the previous format.
                     let values = solve_layer(&rs, s, kazan_blanco, key, &layers);
                     if is_trivial_by_threshold {
                         trivial += 1;
                     }
                     generated += 1;
 
+                    let white_to_move_half: Vec<i16> = values.iter().step_by(2).copied().collect();
                     let header = TuzdikHeader {
-                        version: TUZDIK_FORMAT_VERSION,
+                        version: TUZDIK_FORMAT_VERSION_SYMMETRIC,
                         ruleset: ruleset_tag,
                         s,
                         kazan_blanco,
                         tuzdik_white: key.0.unwrap_or(0),
                         tuzdik_black: key.1.unwrap_or(0),
-                        entries: values.len() as u64,
+                        entries: white_to_move_half.len() as u64,
                         checksum: 0, // recomputed by write_tuzdik_layer
                     };
-                    if let Err(e) = write_tuzdik_layer(&path, &header, &values) {
+                    if let Err(e) = write_tuzdik_layer(&path, &header, &white_to_move_half) {
                         eprintln!(
                             "s={s} kazan_blanco={kazan_blanco} tuzdik_key={key:?}: failed to \
                              write {}: {e}",
@@ -424,6 +474,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tk_tablebase::format::TUZDIK_FORMAT_VERSION;
 
     #[test]
     fn layer_path_matches_the_adr_0014_d5_layout() {

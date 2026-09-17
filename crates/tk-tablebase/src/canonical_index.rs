@@ -484,6 +484,61 @@ pub fn max_tuzdik_key_layer_len(rs: &tk_core::Ruleset, s: u32) -> Option<u64> {
     Some(max_len)
 }
 
+/// Mirrors a board across the row boundary: white's row (absolute pits
+/// `0..pits_per_side`) swaps with black's row (`pits_per_side..2 *
+/// pits_per_side`), each side keeping its own internal pit order (ADR 0014,
+/// 2026-09-17 addendum "simetría de turno"). This is *not* a symmetry within
+/// a single row (module docs at the top of this file: sowing always advances
+/// in a fixed direction, so reversing a row's own pit order would change the
+/// rule, not give an equivalent position) -- only the two rows trade places.
+///
+/// `hoyos` must have exactly `2 * pits_per_side` entries (debug-checked); the
+/// result is padded with trailing zeroes past that length, same convention as
+/// [`decode`]'s `[u8; MAX_PITS]`. An involution: applying this twice returns
+/// the original board (`mirror_hoyos_is_its_own_inverse` below).
+#[must_use]
+pub fn mirror_hoyos(hoyos: &[u8], pits_per_side: u8) -> [u8; MAX_PITS] {
+    let p = pits_per_side as usize;
+    debug_assert_eq!(
+        hoyos.len(),
+        2 * p,
+        "hoyos must be 2 * pits_per_side entries"
+    );
+    let mut out = [0u8; MAX_PITS];
+    out[..p].copy_from_slice(&hoyos[p..2 * p]);
+    out[p..2 * p].copy_from_slice(&hoyos[..p]);
+    out
+}
+
+/// Mirrors a [`TuzdikKey`] across the same row swap [`mirror_hoyos`] applies
+/// to the board: white's tuzdik pit (which lives in black's row) becomes
+/// black's tuzdik pit (now living in what was black's row and is, after the
+/// swap, the new white's row), and vice versa -- `TuzdikKey(tw, tb) ->
+/// TuzdikKey(tb, tw)` (ADR 0014, 2026-09-17 addendum). An involution, same as
+/// [`mirror_hoyos`].
+#[must_use]
+pub fn mirror_tuzdik_key(key: TuzdikKey) -> TuzdikKey {
+    TuzdikKey(key.1, key.0)
+}
+
+/// Number of entries the turn-symmetric on-disk layout stores for one
+/// `(kazan_blanco, tuzdik_key)` sub-graph: exactly half of
+/// [`layer_len_for_tuzdik_key`] -- the "white to move" half (ADR 0014,
+/// 2026-09-17 addendum "simetría de turno"). A position with black to move is
+/// answered by mirroring the query to its white-to-move equivalent in the
+/// *mirror* sub-graph (`crate::probe`'s own doc comments work through this),
+/// never stored twice.
+///
+/// `None` under the same conditions as [`layer_len_for_tuzdik_key`].
+#[must_use]
+pub fn layer_len_for_tuzdik_key_symmetric(
+    pits_per_side: u8,
+    s: u32,
+    key: TuzdikKey,
+) -> Option<u64> {
+    layer_len_for_tuzdik_key(pits_per_side, s, key).map(|n| n / 2)
+}
+
 /// Canonical index of a position inside its layer (ADR 0014 D2, D5).
 ///
 /// `hoyos` is the board in absolute sowing order, `2 * pits_per_side`
@@ -1156,5 +1211,121 @@ mod tests {
         let (decoded_key, turn_key) = decode_with_tuzdik_key(3, 4, key, rs.pits_per_side);
         assert_eq!(decoded_plain, decoded_key);
         assert_eq!(turn_plain, turn_key);
+    }
+
+    /// Independent, from-scratch reimplementation of [`mirror_hoyos`]: builds
+    /// the mirrored board pit by pit instead of trusting the two
+    /// `copy_from_slice` calls under test (the pit-by-pit loop is
+    /// deliberate, not an oversight -- collapsing it into slice copies would
+    /// make this the same implementation as the code under test, not an
+    /// independent one).
+    #[allow(
+        clippy::manual_memcpy,
+        reason = "deliberately pit-by-pit, see the doc comment above"
+    )]
+    fn brute_force_mirror_hoyos(hoyos: &[u8], pits_per_side: u8) -> Vec<u8> {
+        let p = pits_per_side as usize;
+        let mut out = vec![0u8; 2 * p];
+        for i in 0..p {
+            out[i] = hoyos[p + i];
+            out[p + i] = hoyos[i];
+        }
+        out
+    }
+
+    #[test]
+    fn mirror_hoyos_matches_an_independent_brute_force_reimplementation() {
+        let pits_per_side = 5u8;
+        let n = 2 * pits_per_side as usize;
+        let mut rng = StdRng::seed_from_u64(0x5EED_1234);
+        for _ in 0..200 {
+            let hoyos: Vec<u8> = (0..n).map(|_| rng.random_range(0..=9)).collect();
+            let expected = brute_force_mirror_hoyos(&hoyos, pits_per_side);
+            let mirrored = mirror_hoyos(&hoyos, pits_per_side);
+            assert_eq!(&mirrored[..n], expected.as_slice());
+        }
+    }
+
+    #[test]
+    fn mirror_hoyos_is_its_own_inverse() {
+        // The involution property this whole optimisation leans on: applying
+        // the mirror twice must always return the original board, for any
+        // board, not just symmetric ones.
+        let pits_per_side = 5u8;
+        let n = 2 * pits_per_side as usize;
+        let mut rng = StdRng::seed_from_u64(0xC0DE_9999);
+        for _ in 0..200 {
+            let hoyos: Vec<u8> = (0..n).map(|_| rng.random_range(0..=9)).collect();
+            let once = mirror_hoyos(&hoyos, pits_per_side);
+            let twice = mirror_hoyos(&once[..n], pits_per_side);
+            assert_eq!(&twice[..n], hoyos.as_slice());
+        }
+    }
+
+    #[test]
+    fn mirror_tuzdik_key_is_its_own_inverse() {
+        for tw in [None, Some(1), Some(3), Some(7)] {
+            for tb in [None, Some(1), Some(4), Some(7)] {
+                let key = TuzdikKey(tw, tb);
+                let mirrored = mirror_tuzdik_key(key);
+                assert_eq!(mirrored, TuzdikKey(tb, tw));
+                assert_eq!(mirror_tuzdik_key(mirrored), key);
+            }
+        }
+    }
+
+    /// **No fixed points, ever (the "Burnside" question this addendum's task
+    /// raised, and answers no to).** The full involution this optimisation
+    /// relies on is `(hoyos, turno, tuzdik_key, kazan_blanco) -> (mirror_hoyos,
+    /// turno.opponent(), mirror_tuzdik_key, total_stones - s - kazan_blanco)`
+    /// -- and `turno.opponent()` never equals `turno`, so this involution can
+    /// never map any full entry to itself, regardless of whether `hoyos`
+    /// happens to be its own mirror or `tuzdik_key`/`kazan_blanco` happen to
+    /// be self-mirrored. This test exercises exactly that: even when the
+    /// *board* is its own mirror (the one place a naive Burnside-style
+    /// argument would look for a fixed point), the full entry still is not
+    /// one, because the turn component still flips.
+    #[test]
+    fn a_self_mirroring_board_is_still_not_a_fixed_point_because_turn_always_flips() {
+        use tk_core::Color;
+
+        // A palindromic-under-mirroring board: pits_per_side = 3, white's row
+        // and black's row identical, so mirror_hoyos returns the same board.
+        let pits_per_side = 3u8;
+        let hoyos = [1u8, 2, 3, 1, 2, 3, 0, 0, 0, 0];
+        let n = 2 * pits_per_side as usize;
+        let mirrored = mirror_hoyos(&hoyos[..n], pits_per_side);
+        assert_eq!(
+            &mirrored[..n],
+            &hoyos[..n],
+            "this board must be self-mirroring"
+        );
+
+        // Even so, White-to-move here and Black-to-move here decode to
+        // different canonical indices (the turn bit differs), so the two are
+        // distinct entries -- never the same one, i.e. never a fixed point of
+        // the involution.
+        let idx_white = index(&hoyos[..n], Color::White);
+        let idx_black = index(&hoyos[..n], Color::Black);
+        assert_ne!(idx_white, idx_black);
+
+        // And a self-mirroring TuzdikKey (tw == tb) behaves the same way: the
+        // key maps to itself, but turn still flips, so the full entry still
+        // is not a fixed point.
+        let self_mirroring_key = TuzdikKey(Some(2), Some(2));
+        assert_eq!(mirror_tuzdik_key(self_mirroring_key), self_mirroring_key);
+    }
+
+    #[test]
+    fn layer_len_for_tuzdik_key_symmetric_is_exactly_half() {
+        let rs = toy_tuzdik_ruleset(3, true, true);
+        for s in 0..=3u32 {
+            for key in valid_tuzdik_keys(&rs) {
+                let full = layer_len_for_tuzdik_key(rs.pits_per_side, s, key).expect("fits");
+                let half =
+                    layer_len_for_tuzdik_key_symmetric(rs.pits_per_side, s, key).expect("fits");
+                assert_eq!(full, half * 2, "key={key:?}, s={s}");
+            }
+        }
     }
 }

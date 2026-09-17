@@ -329,6 +329,25 @@ pub fn layer_file_path_with_tuzdik_key(
 /// to *this* header/body layout.
 pub const TUZDIK_FORMAT_VERSION: u32 = 1;
 
+/// Second, independent format version for a tuzdik-aware layer file (Fase 6
+/// Paso 3b, ADR 0014 2026-09-17 addendum "simetría de turno"): everything
+/// [`TuzdikHeader`] already carries stays the same field-for-field
+/// (`kazan_blanco`/`tuzdik_white`/`tuzdik_black` still describe the *whole*
+/// sub-graph, not just the half that gets stored), but the body only ever
+/// holds the "white to move" half of that sub-graph
+/// (`crate::layer_len_for_tuzdik_key_symmetric`, exactly half of
+/// [`TUZDIK_FORMAT_VERSION`]'s body) -- a black-to-move query is answered by
+/// mirroring to the equivalent white-to-move query in the *mirror*
+/// sub-graph's own file (`crate::probe`'s own doc comments), never by storing
+/// black's half here too. [`read_tuzdik_layer`] accepts both
+/// [`TUZDIK_FORMAT_VERSION`] and this one side by side (the returned
+/// [`TuzdikHeader::version`] tells a caller which body layout it just read);
+/// [`write_tuzdik_layer`] does not care which one it is asked to write --
+/// it writes `header.version`/`values` exactly as given, so *which* format a
+/// caller produces is entirely the caller's choice (`bins/tk-tbgen` writes
+/// this one for every tuzdik-enabled ruleset going forward).
+pub const TUZDIK_FORMAT_VERSION_SYMMETRIC: u32 = 2;
+
 /// Size in bytes of the fixed-length header [`write_tuzdik_layer`] writes
 /// before the body: [`HEADER_LEN`]'s five fields plus `kazan_blanco` (`u16`)
 /// and `tuzdik_white`/`tuzdik_black` (`u8` each, `0` = no tuzdik yet, same
@@ -415,10 +434,18 @@ pub fn write_tuzdik_layer(
 
 /// Reads and validates a layer file written by [`write_tuzdik_layer`].
 ///
+/// Accepts either [`TUZDIK_FORMAT_VERSION`] (both turns stored directly) or
+/// [`TUZDIK_FORMAT_VERSION_SYMMETRIC`] (only the white-to-move half stored,
+/// ADR 0014 2026-09-17 addendum "simetría de turno") -- both share the same
+/// header/body byte layout, only the *number* of entries the body holds
+/// differs between the two, which the returned [`TuzdikHeader::entries`]
+/// already reflects; [`TuzdikHeader::version`] is how a caller (`crate::probe`)
+/// tells which one it just read.
+///
 /// # Errors
 ///
 /// Same error set as [`read_layer`], over the tuzdik-aware header layout
-/// ([`TUZDIK_HEADER_LEN`], [`TUZDIK_FORMAT_VERSION`]) instead.
+/// ([`TUZDIK_HEADER_LEN`]) instead.
 pub fn read_tuzdik_layer(
     path: impl AsRef<Path>,
 ) -> Result<(TuzdikHeader, Vec<i16>), TablebaseError> {
@@ -435,7 +462,7 @@ pub fn read_tuzdik_layer(
     }
 
     let version = u32::from_le_bytes(raw[0..4].try_into().expect("4 bytes"));
-    if version != TUZDIK_FORMAT_VERSION {
+    if version != TUZDIK_FORMAT_VERSION && version != TUZDIK_FORMAT_VERSION_SYMMETRIC {
         return Err(TablebaseError::UnsupportedVersion(version));
     }
     let ruleset = RulesetTag::from_byte(raw[4]).ok_or(TablebaseError::UnknownRuleset(raw[4]))?;
@@ -793,6 +820,68 @@ mod tests {
         write_layer(&plain_path, &plain_header, &values).expect("write");
         assert!(read_tuzdik_layer(&plain_path).is_err());
         std::fs::remove_file(&plain_path).ok();
+    }
+
+    #[test]
+    fn read_tuzdik_layer_accepts_the_symmetric_format_version_too() {
+        // Fase 6 Paso 3b: a file written with TUZDIK_FORMAT_VERSION_SYMMETRIC
+        // (half the body, ADR 0014's 2026-09-17 addendum) must read back
+        // exactly like a version-1 file, just with fewer entries -- same
+        // header/body byte layout, only the version field and the entry
+        // count differ.
+        let path = temp_path("tuzdik-symmetric-roundtrip");
+        let values: Vec<i16> = (0..20).map(|i| i * 3 - 17).collect();
+        let header = TuzdikHeader {
+            version: TUZDIK_FORMAT_VERSION_SYMMETRIC,
+            ruleset: RulesetTag::Kazakh,
+            s: 4,
+            kazan_blanco: 12,
+            tuzdik_white: 3,
+            tuzdik_black: 0,
+            entries: values.len() as u64,
+            checksum: 0,
+        };
+
+        write_tuzdik_layer(&path, &header, &values).expect("write");
+        let (read_header, read_values) = read_tuzdik_layer(&path).expect("read");
+
+        assert_eq!(read_header.version, TUZDIK_FORMAT_VERSION_SYMMETRIC);
+        assert_ne!(
+            TUZDIK_FORMAT_VERSION_SYMMETRIC, TUZDIK_FORMAT_VERSION,
+            "the two tuzdik format versions must be distinct"
+        );
+        assert_eq!(read_values, values);
+
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn a_tuzdik_layer_with_an_unknown_version_is_rejected() {
+        let path = temp_path("tuzdik-unknown-version");
+        let values: Vec<i16> = vec![1, -2];
+        let header = TuzdikHeader {
+            version: TUZDIK_FORMAT_VERSION,
+            ruleset: RulesetTag::Kazakh,
+            s: 0,
+            kazan_blanco: 0,
+            tuzdik_white: 0,
+            tuzdik_black: 0,
+            entries: values.len() as u64,
+            checksum: 0,
+        };
+        write_tuzdik_layer(&path, &header, &values).expect("write");
+
+        let mut raw = std::fs::read(&path).expect("read back");
+        raw[0..4].copy_from_slice(&3u32.to_le_bytes()); // neither 1 nor 2
+        std::fs::write(&path, &raw).expect("rewrite with unknown version");
+
+        let err = read_tuzdik_layer(&path).unwrap_err();
+        assert!(
+            matches!(err, TablebaseError::UnsupportedVersion(3)),
+            "expected UnsupportedVersion(3), got {err:?}"
+        );
+
+        std::fs::remove_file(&path).ok();
     }
 
     #[test]
