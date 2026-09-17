@@ -150,6 +150,22 @@ fn main() {
         std::process::exit(2);
     }
 
+    // Same validation `crates/tk-agents/src/spec.rs` applies to the `az`
+    // agent's `m`/`simulations` (`BuildError::BadValue`): with `--m 1`,
+    // `MctsSearcher::search_gumbel`'s `while candidates.len() > 1` loop
+    // (`crates/tk-search/src/mcts.rs`) never runs, so no simulation happens
+    // at all and every game silently self-distills the network's raw policy
+    // instead of an improved one -- an expensive way to produce a useless
+    // dataset. `--simulations 0` is the same failure by a different door.
+    if cli.m < 2 {
+        eprintln!("--m debe ser mayor o igual que 2: con --m 1 no se ejecuta ninguna simulación");
+        std::process::exit(2);
+    }
+    if cli.simulations == 0 {
+        eprintln!("--simulations debe ser mayor que 0: con --simulations 0 no se ejecuta ninguna simulación");
+        std::process::exit(2);
+    }
+
     let source = match eval_source_from_cli(cli.net, cli.rollout) {
         Ok(source) => source,
         Err(msg) => {

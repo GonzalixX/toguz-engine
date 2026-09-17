@@ -58,8 +58,19 @@ pub struct SelfplayConfig {
     pub games: usize,
     /// Number of worker threads (clamped to at least 1).
     pub threads: usize,
-    /// Base seed. Game `i`'s own seed is `tk_agents::mix(seed ^ i as u64)`,
-    /// so the resulting dataset is reproducible independent of `threads`.
+    /// Base seed. Game `i`'s own seed is
+    /// `tk_agents::mix(tk_agents::mix(seed) ^ i as u64)`, so the resulting
+    /// dataset is reproducible independent of `threads`. The base seed is
+    /// mixed once *before* combining it with the index, not folded in
+    /// directly with a bare XOR (`experiments/az-training.md` §"Hallazgo --
+    /// `--seed` de `tk-selfplay`...", ADR 0016 addendum): XOR is a bijection,
+    /// so two base seeds differing only by `d` would otherwise visit the
+    /// exact same set of per-game seeds, just permuted across indices --
+    /// changing the seed would only reshuffle which game lands at which
+    /// index, not produce independent games. Note that `i` itself still
+    /// enters the derivation the same way as before: that half of the
+    /// mixing is what makes `--threads 1` and `--threads N` byte-identical,
+    /// and must not change.
     pub seed: u64,
     /// Which leaf evaluator to use (network or rollout).
     pub source: EvalSource,
@@ -200,7 +211,7 @@ pub fn run(cfg: &SelfplayConfig) -> (Vec<Record>, SelfplayStats) {
                     if i >= n {
                         break;
                     }
-                    let seed = tk_agents::mix(cfg.seed ^ i as u64);
+                    let seed = tk_agents::mix(tk_agents::mix(cfg.seed) ^ i as u64);
                     let (game_records, game_stats, _outcome) =
                         play_game_dispatch(&cfg.ruleset, net.as_ref(), &cfg.gumbel, seed, None);
                     let mut guard = slots.lock().unwrap_or_else(|e| e.into_inner());
@@ -485,6 +496,60 @@ mod tests {
 
         assert_eq!(records_single.len(), records_multi.len());
         assert_eq!(records_single, records_multi);
+    }
+
+    /// Guards against the bug the seed derivation used to have (bare
+    /// `tk_agents::mix(cfg.seed ^ i as u64)`, `experiments/az-training.md`
+    /// §"Hallazgo -- `--seed` de `tk-selfplay`..."): since XOR is a
+    /// bijection, two base seeds differing only by `d` used to visit
+    /// exactly the same set of per-game seeds, just permuted across indices
+    /// -- different base seeds would produce the same games reshuffled, not
+    /// independent ones. Checks two things a mere `!=` on the record vectors
+    /// would not catch on its own: the two datasets differ (not the same
+    /// games in a different order -- compared by sorted-by-length game
+    /// lengths, a cheap multiset proxy for "the same games repeated"), and
+    /// neither is empty.
+    #[test]
+    fn different_base_seeds_produce_independent_games_not_a_reshuffle() {
+        let (records_a, _) = run(&make_cfg(1, 1, 6, EvalSource::Rollout));
+        let (records_b, _) = run(&make_cfg(1, 2, 6, EvalSource::Rollout));
+
+        assert!(!records_a.is_empty());
+        assert!(!records_b.is_empty());
+        assert_ne!(
+            records_a, records_b,
+            "different base seeds should not produce byte-identical datasets"
+        );
+
+        // Per-game record counts (game lengths), recovered from `ply`
+        // resetting to 0 at the start of every game -- the same reshuffle
+        // that a bare XOR derivation would produce (same games, permuted
+        // across indices) would leave this multiset of lengths unchanged
+        // even though the flattened record order differs.
+        fn game_lengths(records: &[Record]) -> Vec<usize> {
+            let mut lengths = Vec::new();
+            let mut current = 0usize;
+            for rec in records {
+                if rec.ply == 0 && current > 0 {
+                    lengths.push(current);
+                    current = 0;
+                }
+                current += 1;
+            }
+            if current > 0 {
+                lengths.push(current);
+            }
+            lengths.sort_unstable();
+            lengths
+        }
+
+        let lengths_a = game_lengths(&records_a);
+        let lengths_b = game_lengths(&records_b);
+        assert_ne!(
+            lengths_a, lengths_b,
+            "different base seeds should not just reshuffle the same set of games \
+             across indices (same multiset of game lengths): {lengths_a:?} vs {lengths_b:?}"
+        );
     }
 
     #[test]

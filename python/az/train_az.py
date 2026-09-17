@@ -187,8 +187,14 @@ def per_row_losses(
     result`, donde `margen_normalizado = clamp(margin / total_stones, -1,
     1)` es la semántica que ADR 0016 D2 fija para `LeafEval::value`. La
     Fase 4 aprendió por las malas que `w_result` importa mucho (ADR 0015
-    addendum "Paso 7"): aquí por defecto es `0.0` (valor puramente derivado
-    del margen final) y hay que barrerlo por SPRT, no fijarlo por fe.
+    addendum "Paso 7"); esta fase lo midió con un experimento factorial de
+    tres celdas, 24 pares a `movetime=100` contra la red de control (ronda 3
+    de la campaña de autojuego, `experiments/az-training.md`, no un SPRT), y
+    adoptó `w_result = 1.0` (valor puramente derivado del resultado de la
+    partida, no del margen) junto con `w_margin = 0.01`, con +221,1 Elo
+    [+124,6, +364,1] frente al reparto anterior -- son los valores por
+    defecto de esta función y del parser, y los que entrenó la red campeona
+    `az-gen7`.
 
     Margen: MSE contra `margin` en piedras sin normalizar (señal auxiliar
     que densifica el gradiente, D6; el árbol de búsqueda no la consume).
@@ -243,8 +249,9 @@ def row_stats(
     `total_stones` la diferencia en la escala `[-1, 1]` de la cabeza de
     valor -- lo mismo que dice el brief de esta tarea, "deshaciendo la
     normalización", independientemente de si `value_target` es el margen
-    normalizado puro (`w_result=0`, el valor por defecto) o una mezcla con
-    el resultado.
+    normalizado puro, el resultado puro (`w_result=1.0`, el valor por
+    defecto adoptado tras el experimento factorial de la ronda 3, no un
+    SPRT) o una mezcla de ambos.
     """
     policy_loss, value_loss, margin_loss, value_target = per_row_losses(
         policy_logits, value, margin, target_policy, target_result, target_margin,
@@ -662,7 +669,7 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument("--val-fraction", type=float, default=0.1)
-    parser.add_argument("--epochs", type=int, default=30)
+    parser.add_argument("--epochs", type=int, default=16)
     parser.add_argument("--batch-size", type=int, default=1024)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--patience", type=int, default=5)
@@ -683,26 +690,32 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--w-margin",
         type=float,
-        default=0.1,
+        default=0.01,
         help=(
             "Peso de la pérdida de margen (señal auxiliar, D6: densifica el gradiente, "
             "no la consume el árbol). Menor que política/valor por defecto para que no "
             "domine el entrenamiento de las dos cabezas que sí usa la búsqueda -- valor "
-            "de partida, no medido por SPRT todavía."
+            "adoptado tras medirlo con un experimento factorial de tres celdas, 24 pares "
+            "a movetime=100 contra la red de control (+221,1 Elo [+124,6, +364,1] frente "
+            "al reparto de partida, `experiments/az-training.md` ronda 3; no un SPRT)."
         ),
     )
     parser.add_argument(
         "--w-result",
         type=float,
-        default=0.0,
+        default=1.0,
         help=(
             "Mezcla del resultado puro {-1,0,1} en el objetivo de valor: "
-            "objetivo = (1 - w) * margen_normalizado + w * result. Por defecto 0.0 "
-            "(objetivo puramente derivado del margen final). La Fase 4 aprendió por "
-            "las malas que este peso importa mucho (ADR 0015 addendum 'Paso 7': dos "
-            "redes de NNUE perdieron contra ab-classic por tenerlo mal) -- hay que "
-            "barrerlo por SPRT antes de confiar en un valor por defecto a ciegas, "
-            "no dejarlo por fe."
+            "objetivo = (1 - w) * margen_normalizado + w * result. Por defecto 1.0 "
+            "(objetivo puramente derivado del resultado de la partida, no del margen "
+            "normalizado). La Fase 4 aprendió por las malas que este peso importa mucho "
+            "(ADR 0015 addendum 'Paso 7': dos redes de NNUE perdieron contra ab-classic "
+            "por tenerlo mal); esta fase lo midió con un experimento factorial de tres "
+            "celdas, 24 pares a movetime=100 contra la red de control (no un SPRT), y "
+            "adoptó este valor junto con `--w-margin 0.01` "
+            "(+221,1 Elo [+124,6, +364,1] frente al reparto anterior, "
+            "`experiments/az-training.md` ronda 3): la red campeona `az-gen7` se "
+            "entrenó con estos valores."
         ),
     )
     parser.add_argument("--seed", type=int, default=0)

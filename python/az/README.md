@@ -81,17 +81,28 @@ las tres cabezas:
   D6 — el árbol de búsqueda no la consume).
 
 Pesos de las tres pérdidas por CLI: `--w-policy` (1.0), `--w-value` (1.0),
-`--w-margin` (0.1, menor a propósito para no dominar sobre las dos cabezas
-que sí usa la búsqueda), y `--w-result` (0.0, ver más abajo).
+`--w-margin` (0.01), y `--w-result` (1.0, ver más abajo).
 
-**`--w-result` importa mucho, no lo subas sin medir.** La Fase 4 aprendió
-por las malas (ADR 0015 addendum "Paso 7") que pesar el resultado puro de la
-partida igual que la señal principal puede empeorar la red jugada real pese
-a que la pérdida de validación mejore. El valor por defecto de esta fase
-(`0.0`) no está medido todavía por SPRT — es el punto de partida documentado
-en el propio `--help`, no un óptimo. Antes de confiar en él (o en cualquier
-otro valor), barrerlo con unos cientos de pares de `tk-arena-cli match`
-antes de invertir en un SPRT completo, mismo criterio que `python/nnue`.
+**`--w-result` importa mucho, y ya se midió.** La Fase 4 aprendió por las
+malas (ADR 0015 addendum "Paso 7") que pesar el resultado puro de la partida
+igual que la señal principal puede empeorar la red jugada real pese a que la
+pérdida de validación mejore. Esta fase lo midió con un experimento factorial
+de tres celdas, 24 pares a `movetime=100` contra la red de control
+(`experiments/az-training.md` ronda 3, no un SPRT): repartir el gradiente
+entre cabezas con `--w-result 1.0 --w-margin 0.01` (resultado puro de la
+partida como objetivo de valor, no el margen normalizado) dio **+221,1 Elo
+[+124,6, +364,1]** frente al reparto de partida (`w_result=0.0,
+w_margin=0.1`) — el resultado contrario al que cabría esperar por analogía
+con la Fase 4. El diario fija (regla de método 7) que un partido de 24 pares
+a `movetime=100` produce rutinariamente hasta ~100 Elo de puro ruido (control
+nulo con dos redes idénticas: +29,0 Elo [−60,6, +122,8]); el intervalo de
+esta celda combinada excluye ese suelo con holgura, y las dos palancas por
+separado son casi aditivas (`--w-result 1.0` solo: +120,4 Elo
+[+24,6, +238,6]; `--w-margin 0.01` solo: +81,0 Elo [+4,6, +166,3]). Son los
+valores por defecto adoptados, y los que entrenó la red campeona `az-gen7`.
+Antes de desviarte de ellos, vuelve a medir con unos
+cientos de pares de `tk-arena-cli match` antes de invertir en un SPRT
+completo, mismo criterio que `python/nnue`.
 
 **Vigilancia de la pérdida por fase de partida.** Al final de cada época se
 imprime, además del `train_loss`/`val_loss` agregados, la pérdida de
