@@ -127,14 +127,22 @@ impl Agent for AzAgent {
             if !hits.is_empty() {
                 let owned: Vec<tk_book::Entry> = hits.to_vec();
                 let mv = crate::book::pick(&owned, &mut self.rng);
-                let weight = owned.iter().find(|e| e.mv == mv).map_or(0, |e| e.weight);
-                return AgentReport {
-                    best_move: mv,
-                    score: Score(weight),
-                    pv: vec![mv],
-                    nodes: 0,
-                    depth: 0,
-                };
+                // A book entry keyed by a Zobrist collision (or a stale
+                // book built against a different ruleset instance) would
+                // otherwise be returned as-is and played illegally: fall
+                // back to a real search instead of trusting the book blindly,
+                // same criterion `with_book`'s own doc comment sets for a
+                // book that fails to load at all.
+                if pos.legal_move_list(&self.rs).contains(mv) {
+                    let weight = owned.iter().find(|e| e.mv == mv).map_or(0, |e| e.weight);
+                    return AgentReport {
+                        best_move: mv,
+                        score: Score(weight),
+                        pv: vec![mv],
+                        nodes: 0,
+                        depth: 0,
+                    };
+                }
             }
         }
 
@@ -146,8 +154,15 @@ impl Agent for AzAgent {
         let move_seed = self.rng.next_u64();
         let report = searcher.search_gumbel(pos, &self.rs, budget, &self.opts, move_seed);
 
+        // `best_value`, not `root_value`: the latter is frozen the instant
+        // the root is expanded and never updated by a single simulation
+        // (`tk_search::mcts::GumbelReport::root_value`'s own doc comment),
+        // so it does not depend on `budget` at all -- measured, not
+        // supposed: the same position at very different node/time budgets
+        // reported an identical score. `best_value` is the field that
+        // actually reflects what the search found for the chosen move.
         let score = Score(
-            (report.root_value * f32::from(self.rs.total_stones()) * f32::from(Score::PER_STONE))
+            (report.best_value * f32::from(self.rs.total_stones()) * f32::from(Score::PER_STONE))
                 .round() as i16,
         );
         AgentReport {
@@ -238,10 +253,18 @@ mod tests {
     }
 
     fn write_single_move_book(rs: &Ruleset, mv: tk_core::Move, weight: i16) -> std::path::PathBuf {
+        // `line!()` alone is the *call site inside this helper*, the same
+        // for every test that calls it, not the caller's own line: with two
+        // tests now sharing this helper, that collided into the same
+        // filename and raced under parallel test execution (each test
+        // writing over, then reading, the other's book file). A per-call
+        // counter on top of the process id makes every call's path unique
+        // regardless of which test or how many call it.
+        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let unique = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
-            "tk-agents-az-book-{}-{}.tkb",
+            "tk-agents-az-book-{}-{unique}.tkb",
             std::process::id(),
-            line!()
         ));
         let key = Position::initial(rs).zobrist();
         let tag = tk_book::RulesetTag::of(rs).expect("kazakh is a canonical ruleset");
@@ -276,5 +299,63 @@ mod tests {
         let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
         let agent = AzAgent::new(net, default_opts(), 1);
         assert!(agent.with_book("/no/existe.tkb").is_err());
+    }
+
+    #[test]
+    fn an_illegal_book_move_falls_back_to_search_instead_of_being_played() {
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        // `15` is the largest source pit `Move::new` accepts (it fits in
+        // four bits) but is never a legal pit for `kazakh`, which only has
+        // 9: a stale or corrupted book entry, simulated directly instead of
+        // trying to engineer a real Zobrist collision.
+        let bogus_move = tk_core::Move::new(15);
+        let path = write_single_move_book(&rs, bogus_move, 999);
+
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let mut agent = AzAgent::new(net, default_opts(), 1)
+            .with_book(&path)
+            .expect("book should load");
+        agent.new_game(&rs);
+        let report = agent.choose(&pos, Budget::nodes(32));
+
+        assert_ne!(
+            report.best_move, bogus_move,
+            "an illegal book move must never be played"
+        );
+        assert!(pos.legal_move_list(&rs).contains(report.best_move));
+        assert!(
+            report.nodes > 0,
+            "falling back from an illegal book entry must actually search, not just pick \
+             another arbitrary move"
+        );
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn score_reflects_the_search_budget_not_a_frozen_root_value() {
+        // Regression test for the bug this fix exists to close: before it,
+        // `AzAgent`'s `Score` came from `GumbelReport::root_value`, which is
+        // fixed the instant the root is expanded and never updated by a
+        // single simulation -- `choose` at a tiny budget and at a much
+        // larger one returned the exact same `Score`, byte for byte,
+        // regardless of how much searching actually happened.
+        let rs = Ruleset::kazakh();
+        let net_small = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let net_large = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let mut small = AzAgent::new(net_small, default_opts(), 1);
+        let mut large = AzAgent::new(net_large, default_opts(), 1);
+        small.new_game(&rs);
+        large.new_game(&rs);
+        let pos = Position::initial(&rs);
+
+        let report_small = small.choose(&pos, Budget::nodes(8));
+        let report_large = large.choose(&pos, Budget::nodes(4096));
+
+        assert_ne!(
+            report_small.score, report_large.score,
+            "score must depend on the search budget: got {:?} at 8 nodes and {:?} at 4096 nodes",
+            report_small.score, report_large.score
+        );
     }
 }
