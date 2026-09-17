@@ -47,6 +47,11 @@ export function renderSetup() {
     setOptions($('f-book'), books, f.book);
     setChecked($('f-book-enable'), f.bookEnabled);
     setDisabled($('f-book'), !f.bookEnabled);
+    // Varying the openings and looking at the book only mean anything once
+    // there is a book in play.
+    setDisplay($('f-vary').parentElement, f.bookEnabled);
+    setDisplay($('btn-book-open'), f.bookEnabled, 'inline-block');
+    setChecked($('f-vary'), f.varyOpenings);
   }
 
   const clock = f.tcMode === 'clock';

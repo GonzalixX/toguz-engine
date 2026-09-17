@@ -233,6 +233,7 @@ function wireSetupForm() {
   field('f-color', 'color');
   field('f-book', 'book');
   field('f-book-enable', 'bookEnabled', 'checked');
+  field('f-vary', 'varyOpenings', 'checked');
   field('f-movetime', 'movetimeMs');
   $('f-rival').addEventListener('input', (ev) => model.setSetupField('rival', ev.target.value));
   $('f-platform').addEventListener('input', (ev) => model.setSetupField('platform', ev.target.value));
@@ -265,6 +266,30 @@ function wireSetupForm() {
       model.setSubmitting(false);
     }
   });
+}
+
+// ---- The book explorer -----------------------------------------------
+
+async function showBook(line) {
+  model.setBookLine(line);
+  try {
+    model.setBookView(await api.book(state.book.name, line));
+  } catch (e) {
+    model.setBookError(e.message || String(e));
+  }
+}
+
+function wireBookExplorer() {
+  $('btn-book-open').addEventListener('click', () => {
+    model.openBookExplorer(state.ui.setup.book);
+    showBook([]);
+  });
+  $('btn-book-close').addEventListener('click', () => model.closeBookExplorer());
+  // Playing a move walks one step further down the line; a crumb walks back
+  // to that point. Either way the server is asked again -- the page keeps no
+  // second copy of what the book says.
+  on('bookPlay', (notation) => showBook([...state.book.line, notation]));
+  on('bookGoto', (depth) => showBook(state.book.line.slice(0, depth)));
 }
 
 function wireDialog() {
@@ -385,6 +410,7 @@ function wireSaveOffer() {
 
 export function init() {
   wireSetupForm();
+  wireBookExplorer();
   wireDialog();
   wireGameControls();
   wireSaveOffer();

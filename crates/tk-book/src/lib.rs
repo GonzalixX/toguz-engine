@@ -8,9 +8,11 @@
 #![warn(missing_docs)]
 
 mod book;
+mod choice;
 mod format;
 
 pub use book::Book;
+pub use choice::{probabilities, shares, DEFAULT_TEMPERATURE_STONES, VARIED_TEMPERATURE_STONES};
 pub use format::{
     read_book, write_book, BookError, Entry, Header, RulesetTag, ENTRY_LEN, FORMAT_VERSION,
     HEADER_LEN,

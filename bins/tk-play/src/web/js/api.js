@@ -45,6 +45,9 @@ export const api = {
       from_ply: String(fromPly),
     }),
   hint: () => call('POST', '/api/hint'),
+  /// Read-only, and not about the game in progress: a book and a line of
+  /// moves are all it takes, so the explorer works with nothing started.
+  book: (name, line) => call('POST', '/api/book', { book: name, line: line.join(',') }),
   resign: () => call('POST', '/api/resign'),
   saveGame: (name) => call('POST', '/api/save', { name }),
   saveExternal: (result, name) => call('POST', '/api/external/save', { result, name }),

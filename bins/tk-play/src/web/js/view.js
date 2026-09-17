@@ -24,16 +24,20 @@ import { renderEvalBar } from './view/evalbar.js';
 import { renderAnalysis } from './view/analysis.js';
 import { renderControls } from './view/controls.js';
 import { renderDialog } from './view/dialog.js';
+import { renderBook } from './view/book.js';
 
 export function render() {
   renderBanners();
   renderSetup();
   renderDialog();
 
-  const playing = model.hasGame();
-  setDisplay($('setup'), !playing);
-  setDisplay($('game'), playing);
+  const screen = model.screen();
+  setDisplay($('setup'), screen === 'setup');
+  setDisplay($('game'), screen === 'game');
+  setDisplay($('book'), screen === 'book');
+  if (screen === 'book') renderBook();
 
+  const playing = screen === 'game';
   if (playing) {
     if (!state.ui.animating) {
       renderBoard();

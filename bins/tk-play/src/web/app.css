@@ -400,6 +400,78 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 #external-save-row select { width: auto; }
 #external-save-row input[type=text] { width: 190px; }
 
+/* ---- The opening-book explorer ------------------------------------
+   A reference screen, not a game screen: no board to click, no engine
+   anywhere. Laid out as a table because that is what it is -- one row per
+   legal move, and the eye goes down the probability column. ---- */
+.under-field { display: flex; align-items: center; gap: .9rem; flex-wrap: wrap; margin-top: .45rem; }
+.under-field label { margin: 0; }
+#setup .spacer, .book-head .spacer { flex: 1; }
+#book { max-width: 900px; width: 100%; }
+.book-head { display: flex; align-items: flex-start; gap: 1rem; margin-bottom: .7rem; }
+.book-title { font-size: 1.05rem; font-weight: 700; }
+.book-facts { font-size: .76rem; color: var(--muted); margin-top: .15rem; }
+#book-line { display: flex; flex-wrap: wrap; gap: .3rem; margin-bottom: .8rem; }
+.crumb {
+  background: none;
+  border: none;
+  color: var(--accent);
+  font-size: .82rem;
+  font-variant-numeric: tabular-nums;
+  padding: .1rem .3rem;
+}
+.crumb + .crumb::before { content: "›"; color: var(--muted); margin-right: .45rem; }
+.book-body { display: flex; gap: 1.6rem; align-items: flex-start; flex-wrap: wrap; }
+#book-board { flex: none; }
+.book-grid { display: grid; gap: .2rem; width: 320px; }
+.book-pit, .book-kazan {
+  position: relative;
+  height: 34px;
+  border-radius: 6px;
+  background: var(--pit-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: .82rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.book-kazan { background: var(--kazan-bg); }
+.book-label { text-align: center; color: var(--muted); font-size: .62rem; }
+
+#book-moves {
+  flex: 1;
+  min-width: 260px;
+  display: grid;
+  grid-template-columns: auto auto 1fr 1fr;
+  gap: .25rem .9rem;
+  align-items: center;
+}
+.bm-head {
+  font-size: .62rem;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: var(--muted);
+}
+.bm-move {
+  background: none;
+  border: none;
+  color: var(--text);
+  font-size: .95rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  padding: .1rem .2rem;
+}
+/* Legal, but the book has no opinion: greyed, never zeroed. */
+.bm-move.absent { color: var(--muted); font-weight: 400; }
+.bm-weight { font-size: .82rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.bm-p { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.bm-num { font-size: .78rem; font-variant-numeric: tabular-nums; width: 5.6em; flex: none; }
+.p-bar { flex: 1; height: 6px; background: var(--panel-2); border-radius: 3px; overflow: hidden; min-width: 0; }
+.p-fill { height: 100%; background: var(--accent); }
+#book-note { margin-top: 1rem; font-size: .8rem; color: var(--muted); max-width: 60ch; }
+
 /* ---- Own dialogs. The page never calls `window.confirm` or
    `window.prompt`: a native modal freezes the renderer (screenshots and
    any scripted interaction stop responding) and looks nothing like the

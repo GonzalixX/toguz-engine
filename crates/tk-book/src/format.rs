@@ -113,10 +113,12 @@ pub struct Header {
 ///
 /// `weight` is a signed margin, the same scale as `tk_core::Score` (higher is
 /// better for the side to move), not a probability: [`crate::Book::moves`]
-/// returns every entry for a position as found, and turning that into a
-/// weighted random choice is the querying agent's job (mirrors `tk-tablebase`
-/// and `tk-nnue`, which likewise store a raw margin and leave interpretation
-/// to the caller).
+/// returns every entry for a position as found. Turning a group of weights
+/// into the odds of each move is [`crate::probabilities`] -- here rather than
+/// in the agent because the unit is this crate's own, and because the engine
+/// that plays the move and the explorer that tells a human how likely it was
+/// have to agree to the last decimal. Drawing one move from those odds still
+/// belongs to the querying agent, which is the half that needs an RNG.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Entry {
     /// Zobrist key of the position this entry was recorded for.

@@ -16,6 +16,7 @@
 mod analyse;
 mod api;
 mod board;
+mod book_view;
 mod discovery;
 mod engine;
 mod http;
