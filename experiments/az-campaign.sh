@@ -2,9 +2,17 @@
 # Campana generacional de AlphaZero para el agente `az` (Fase 5, Paso 6).
 #
 # Cada generacion: autojuego guiado por la mejor red actual -> entrenamiento ->
-# partido contra la generacion anterior -> una linea en el registro. Pensado
-# para dejarlo corriendo sin supervision; el analisis se hace despues sobre
-# `<red>.train.json` y sobre el CSV que escribe aqui.
+# partido contra un ANCLA FIJA (`ab-nnue`, el campeon clasico de la Fase 4) ->
+# una linea en el registro. Pensado para dejarlo corriendo sin supervision; el
+# analisis se hace despues sobre `<red>.train.json` y sobre el CSV que escribe
+# aqui.
+#
+# Por que contra un ancla fija y no contra la generacion anterior (cambiado el
+# 2026-09-17, ver `experiments/az-training.md` ronda 9): el criterio de la fase
+# se mide contra `ab-nnue`, y una cadena de comparaciones relativas acumula el
+# error de cada eslabon, asi que un +X Elo por vuelta no se puede sumar para
+# saber donde esta la campana. Contra un ancla fija la columna del CSV se lee
+# directamente: cuando cruza el cero, la fase esta ganada. Cuesta lo mismo.
 #
 # Uso:
 #   experiments/az-campaign.sh <primera_gen> <ultima_gen> <red_inicial.onnx> [args de train_az.py...]
@@ -24,16 +32,17 @@ GAMES=18000
 SIMS=64
 THREADS=12
 EPOCHS=16
-PAIRS=24
+PAIRS=32
 MOVETIME=100
 SEED_BASE=20260920
+ANCLA="ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors"
 
 NETS="experiments/nets/$RULESET"
 DATA="experiments/datasets/$RULESET"
 LOG="experiments/az-campaign-$RULESET.csv"
 
 if [ ! -f "$LOG" ]; then
-    echo "gen,dataset,posiciones,red,val_loss,elo_vs_anterior,elo_lo,elo_hi,marcador,segundos" > "$LOG"
+    echo "gen,dataset,posiciones,red,val_loss,elo_vs_ancla,elo_lo,elo_hi,marcador,segundos" > "$LOG"
 fi
 
 prev_net="$SEED_NET"
@@ -57,11 +66,11 @@ for gen in $(seq "$FIRST_GEN" "$LAST_GEN"); do
 
     val_loss=$(python -c "import json,sys; print(json.load(open(sys.argv[1],encoding='utf-8'))['best_epoch']['val_loss'])" "$net.train.json")
 
-    echo "=== generacion $gen: arena contra la generacion anterior ==="
+    echo "=== generacion $gen: arena contra el ancla fija ==="
     result=$(./target/release/tk-arena-cli match \
-        --agent "az:net=$net.onnx" --agent "az:net=$prev_net" \
+        --agent "az:net=$net.onnx" --agent "$ANCLA" \
         --pairs "$PAIRS" --seed $((7 + gen)) --tc "movetime=$MOVETIME" \
-        --threads 10 --out "experiments/results/az-gen$gen-vs-anterior" 2>&1 \
+        --threads 10 --out "az-gen$gen-vs-abnnue" 2>&1 \
         | grep -E "^az.*score" | tail -1)
 
     elo=$(echo "$result"  | sed -n 's/.*elo \([-+0-9.]*\) .*/\1/p')
@@ -70,7 +79,7 @@ for gen in $(seq "$FIRST_GEN" "$LAST_GEN"); do
     score=$(echo "$result"| sed -n 's/.*\(+[0-9]* =[0-9]* -[0-9]*\).*/\1/p')
 
     echo "$gen,$(basename "$dataset"),$positions,$(basename "$net"),$val_loss,$elo,$lo,$hi,$score,$(( $(date +%s) - started ))" >> "$LOG"
-    echo "=== generacion $gen: $elo Elo [$lo, $hi] ($score) ==="
+    echo "=== generacion $gen: $elo Elo [$lo, $hi] ($score) contra ab-nnue ==="
 
     # Solo se conservan los dos ultimos datasets: 1,6 GB cada uno.
     old=$((gen - 2))
