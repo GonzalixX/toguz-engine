@@ -183,3 +183,39 @@ altere la jugada.
 La lectura correcta de D2, entonces: `EvalFile`, `NnueFile` y `NetFile` son
 **alternativas**; `TbPath` y `BookFile` son **complementos** que se suman a
 cualquiera de ellas.
+
+## Addendum (2026-09-17) — D5 medido: el gestor adaptativo no pasa, y se revierte
+
+D5 se puso a sí mismo la condición de ganar al gestor trivial de ADR 0013 por
+SPRT antes de adoptarse. Se midió dos veces.
+
+La primera no pudo decidir, y el motivo era de diseño: como el gestor era
+simétrico por partida, solo cabía comparar **dos series independientes** del
+mismo agente contra una referencia común (+146,2 y +136,0 Elo, intervalos muy
+solapados). Eso no tiene potencia para distinguir un reparto de reloj.
+
+Para poder decidirlo se implementó en la arena un gestor **por lado**, atado
+al agente y no al color, de modo que se intercambie junto con los colores en
+la segunda partida del par —si se atara al color, la ventaja de las blancas
+contaminaría la medición—. Con eso, la comparación directa: **−2,2 Elo
+[−23,0, +18,6]**, 400 pares a `clock=8000+80`, SPRT sin decisión, LLR −0,21,
+que nunca se acercó a ninguna cota. **Cero faltas por tiempo en las 800
+partidas con los dos gestores**, que es el criterio duro del Paso 2 y sí se
+cumple.
+
+**Decisión: el gestor por defecto vuelve a ser el trivial.** No porque gane
+—no gana—, sino porque el brief §7.1 dice que sin SPRT no entra y el titular
+se queda. El adaptativo sigue implementado, seleccionable y con su
+calibración documentada: no es trabajo tirado, es trabajo sin adoptar.
+
+**Lo que esta medición no responde, y conviene no olvidarlo:** se midió a 8
+segundos de base. Los controles oficiales son de hasta 3 horas por jugador y
+blitz de 7 minutos, que es justo donde un estimador de jugadas restantes
+debería notarse. Una sola partida a ese control dura más que las 800 de esta
+medición juntas, así que la pregunta de si importa en torneo real sigue
+abierta y esta máquina no puede contestarla. El criterio de reapertura es
+tener forma de medir a un control realista, no otra ronda al mismo.
+
+Consecuencia menor anotada: `bins/tk-play` llama directamente al estimador
+adaptativo, así que de momento no sigue este defecto. Es inconsistente y hay
+que alinearlo.

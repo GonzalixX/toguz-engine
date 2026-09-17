@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "ab",
+      "ab"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "clock=8000+80,manager=adaptive:trivial",
+    "pairs": 400,
+    "opening_plies": 4,
+    "seed": 60,
+    "threads": 4,
+    "sprt": {
+      "elo0": 0,
+      "elo1": 5,
+      "alpha": 0.05,
+      "beta": 0.05,
+      "min_pairs": 200
+    },
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "ab",
+      "b": "ab",
+      "pairs": 400,
+      "games": 800,
+      "pentanomial": [
+        71,
+        16,
+        231,
+        11,
+        71
+      ],
+      "wins": 384,
+      "draws": 27,
+      "losses": 389,
+      "score": 0.496875,
+      "elo": -2.17150068455929,
+      "elo_ci95": [
+        -22.96719684174147,
+        18.608629522767934
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": -0.20813149397426683,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "continue"
+      },
+      "nodes": 134958321311,
+      "elapsed_s": 4519.0667292,
+      "games_per_s": 0.17702770238615667
+    }
+  ],
+  "games_file": "2026-09-17_fase6-paso2-manager-direct-adaptive-vs-trivial-ab.tkn",
+  "elapsed_s": 4519.0898691,
+  "games_per_s": 0.17702679591971118
+}

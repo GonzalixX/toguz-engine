@@ -9,7 +9,7 @@ use std::time::Duration;
 use tk_core::{AgentReport, Budget, Color, Position, Ruleset, RULESET_NAMES};
 
 use crate::message::{
-    clock_budget, Command, GoParams, Info, OptionDesc, OptionKind, Response, Start,
+    clock_budget_trivial, Command, GoParams, Info, OptionDesc, OptionKind, Response, Start,
 };
 use crate::ProtocolError;
 
@@ -67,9 +67,17 @@ impl<W: Write> Clone for SharedWriter<W> {
 /// Builds the [`Budget`] a `go` command asks for, from the point of view of
 /// the side to move in `pos` (only that side's clock fields are consulted).
 ///
-/// `pos`/`rs` feed [`clock_budget`]'s moves-left estimate (ADR 0017 D5):
-/// stones still on the board, out of the rule set's total.
-fn budget_from(params: &GoParams, pos: &Position, rs: &Ruleset) -> Budget {
+/// Uses [`clock_budget_trivial`] (ADR 0013), not the position-aware
+/// [`clock_budget`] estimator of ADR 0017 D5: the two were measured directly
+/// against each other by SPRT, same agent on both sides, and the estimator
+/// did not distinguish itself from the trivial manager (−2,2 Elo
+/// [−23,0, +18,6], 400 pairs at `clock=8000+80`, no SPRT decision;
+/// `experiments/ELO.md` §"Fase 6"). `tk-arena`'s `ClockManager` keeps both
+/// reachable by name for exactly this reason (`tk_arena::referee`); this
+/// server has no such selection knob, so it falls back to the one with the
+/// positive (or at least not negative) result, same as before ADR 0017 D5
+/// existed.
+fn budget_from(params: &GoParams, pos: &Position) -> Budget {
     if params.infinite {
         return Budget::UNLIMITED;
     }
@@ -86,14 +94,7 @@ fn budget_from(params: &GoParams, pos: &Position, rs: &Ruleset) -> Budget {
             Color::Black => (params.btime, params.binc.unwrap_or(0)),
         };
         if let Some(remaining) = remaining {
-            let stones_on_board = pos.stones_on_board(rs);
-            let total_stones = rs.total_stones();
-            budget.time = Some(Duration::from_millis(clock_budget(
-                remaining,
-                inc,
-                stones_on_board,
-                total_stones,
-            )));
+            budget.time = Some(Duration::from_millis(clock_budget_trivial(remaining, inc)));
         }
     }
     if budget.time.is_none() && budget.nodes.is_none() && budget.depth.is_none() {
@@ -258,7 +259,7 @@ pub fn serve<R: BufRead, W: Write + Send + 'static>(
                     writer.line(&Response::BestMove("none".to_string()).to_string())?;
                     continue;
                 }
-                let budget = budget_from(&params, &pos, &rs);
+                let budget = budget_from(&params, &pos);
                 let mut eng = engine.take().expect("engine present when not busy");
                 let flag = Arc::new(AtomicBool::new(false));
                 stop = Some(Arc::clone(&flag));
