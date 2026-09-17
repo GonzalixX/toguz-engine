@@ -898,3 +898,118 @@ cargo build --release -p tk-arena-cli -p tk-agents
   --pairs 2000 --seed 21 --threads 15 --quiet \
   --out 2026-09-16_paso7-ab-nnue-vs-ab-classic-confirmacion
 ```
+
+## Fase 5 — Paso 7: `az` (gen7) vs `ab-nnue` (SPRT a igualdad de reloj), 2026-09-17
+
+Windows 11, 16 hilos lógicos (`--threads 10`), `--release`, reglamento
+**kazakh** (por defecto de `tk-arena-cli`), aperturas aleatorias de 4
+semijugadas (por defecto), control **movetime=100** (declarado antes de
+medir la curva, para no elegirlo a posteriori — es el mismo control con el
+que se midió toda la campaña generacional, `experiments/az-training.md`),
+commit `fd46d8e`. SPRT con `elo0=0, elo1=20, α=β=0,05`,
+`--sprt-min-pairs 200` (mismo listón que el criterio de aceptación de la
+Fase 4, no los `elo1=5` del SPRT genérico de otras fases); tope de 400
+pares por match. Agentes comparados: `az:net=experiments/nets/kazakh/az-gen7.onnx`
+(red campeona de una campaña generacional de autojuego de 15 generaciones,
+elegida por su historial contra `ab-nnue` — rondas 10 y 14 del diario,
++124,5 Elo con 32 pares en la campaña, +164,8 [+106,5, +233,4] con 60
+pares en la eliminatoria) vs `ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors`
+(mejor agente clásico, Fase 4 Paso 7).
+
+| Pregunta | Spec A vs B | Pares jugados | Elo relativo (A) | IC 95 % | LLR | Veredicto SPRT | Fichero |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| ¿la red mejora ≥20 Elo sobre el control? (match principal, A = red, orden pedido en la tabla) | `az:net=…/az-gen7.onnx` vs `ab-nnue:nnue=…/nnue-v3.safetensors` | 200 | **+97,1** | [+65,2, +130,8] | +7,11 | **H1** | `experiments/results/2026-09-17_fase5-paso7-az-vs-abnnue.json` |
+| ¿el control mejora ≥20 Elo sobre la red? (confirmación, orden invertido, A = control) | `ab-nnue:nnue=…/nnue-v3.safetensors` vs `az:net=…/az-gen7.onnx` | 200 | −110,4 | [−142,9, −79,6] | −11,00 | H0 (equivale a H1 para "la red mejora" al invertir el orden) | `experiments/results/2026-09-17_fase5-paso7-abnnue-vs-az-confirmacion.json` |
+
+Mismo patrón de lectura que el Paso 7 de Fase 4: el match principal, con la
+red como A tal como pide la tarea, decide H1 de forma directa (+97,1 Elo
+[+65,2, +130,8]). La confirmación, con las etiquetas invertidas (control =
+A, semilla 502), decide H0 para la pregunta literal "¿el control mejora
+≥20 Elo?" — pero el Elo relativo de A es fuertemente negativo (−110,4, IC
+95 % lejos de cero, en la misma dirección y del mismo orden de magnitud que
+el match principal), así que equivale exactamente a H1 para la pregunta que
+importa de verdad ("¿`az` mejora ≥20 Elo?"). Ambos matches decidieron en el
+mínimo de 200 pares (`--sprt-min-pairs`) porque la diferencia real es
+grande y unilateral, igual que otros casos ya vistos en fases anteriores
+(Fase 3 Paso 4, Fase 4 Paso 7).
+
+Curva completa a igualdad de tiempo real de `az-gen7` contra `ab-nnue`
+(seeds y aperturas de la campaña, no las de este SPRT; medida antes del
+SPRT para no elegir el control a posteriori), sin faltas en ninguna de las
+ocho mediciones:
+
+| Control | Pares | Marcador | Elo | IC 95 % |
+| --- | --- | --- | --- | --- |
+| `movetime=50` | 60 | +80 =6 −34 | +140,4 | [+83,1, +206,0] |
+| `movetime=100` | 60 | +69 =7 −44 | +73,5 | [+15,5, +135,8] |
+| `movetime=250` | 40 | +52 =7 −21 | +142,1 | [+76,3, +219,3] |
+| `movetime=500` | 32 | +34 =10 −20 | +77,2 | [−3,5, +167,4] |
+| `movetime=1000` | 24 | +28 =6 −14 | +104,4 | [+1,2, +230,1] |
+| `movetime=2000` | 16 | +20 =3 −9 | +124,5 | [−7,3, +307,1] |
+
+Las seis estimaciones centrales son positivas, pero hay que leerlas con su
+precisión delante y no presentarlas como seis victorias significativas:
+**cuatro** de los seis intervalos excluyen el cero (50, 100, 250 y 1000 ms)
+y **dos lo incluyen** (500 ms, [−3,5, +167,4]; 2000 ms, [−7,3, +307,1]).
+Eso es consecuencia de los pocos pares que caben en los controles largos
+—el coste por partida sube linealmente con el control, así que la muestra
+baja de 60 a 16 pares—, no de que la ventaja se desvanezca: las dos
+estimaciones centrales afectadas son +77,2 y +124,5. Lo que sí se puede
+afirmar es que **no hay ningún control en el que `ab-nnue` recupere la
+delantera**, ni tendencia a ello: el punto de 2000 ms está por encima del
+de 100 ms. El recorrido entre +73,5 y +142,1 no describe una tendencia
+sino el ruido propio de muestras de este tamaño. El `movetime=100` del
+SPRT (+73,5 Elo en la curva de 60 pares, +97,1 en los 200 pares del SPRT)
+cae dentro del rango de la curva, ni el mejor punto ni el peor.
+
+Diagnóstico a igualdad de nodos (esto **no es el criterio** del brief,
+solo contexto): `nodes=5000`, 40 pares, +53 =10 −17, **+168,4**
+[+100,3, +251,3]; `nodes=20000`, 24 pares, +30 =8 −10, **+154,1**
+[+58,6, +279,3]. `az` gana también a igualdad de nodos, y por más margen
+que a igualdad de reloj — lectura esperada porque a igual número de nodos
+no se le cobra el coste de la inferencia de la red — pero la ventaja de
+`az` **no depende** de esa diferencia de coste, porque gana igualmente a
+igualdad de reloj en los seis controles medidos.
+
+Sin faltas (`illegal-move`/`timeout`/`crash`) en ninguno de los dos
+agentes en ninguno de los diez matches de esta sección (`forfeits` a 0 en
+los diez ficheros JSON: los dos del SPRT y los ocho de la curva/diagnóstico).
+Tiempo total de los dos matches del SPRT: 581,6 s (principal, 909,7 M
+nodos) + 577,3 s (confirmación) ≈ 1159 s (~19,3 min).
+
+**Criterio de aceptación del brief para la Fase 5 cumplido.** Lo que lo
+decide es el SPRT formal a `movetime=100`: +97,1 Elo [+65,2, +130,8], H1
+directo, y la confirmación con etiquetas invertidas en la misma dirección.
+`az` gana a `ab-nnue` **a igualdad de tiempo real**, con el coste de
+inferencia de la red incluido, que es exactamente lo que el brief exige.
+
+Sobre "a partir de qué control": el criterio se cumple **en todo el rango
+medido**, de 50 a 2000 ms, en el sentido de que las seis estimaciones son
+positivas y ningún control favorece a `ab-nnue`. Con rigor estadístico
+individual, la afirmación fuerte se sostiene en **cuatro** de los seis
+controles (50, 100, 250 y 1000 ms), donde el intervalo excluye el cero; en
+500 y 2000 ms la muestra (32 y 16 pares) no da para afirmarlo por separado,
+aunque las estimaciones centrales sean +77,2 y +124,5. Dicho de la forma
+más conservadora posible: no hay evidencia de ningún control en el que el
+agente clásico siga siendo el mejor, y hay evidencia significativa a favor
+de `az` en cuatro de los seis puntos medidos más en el SPRT.
+
+Comandos de reproducción:
+
+```sh
+cargo build --release -p tk-arena-cli -p tk-agents -p tk-net
+
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --agent "ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors" \
+  --pairs 400 --seed 501 --tc movetime=100 --threads 10 \
+  --sprt --elo0 0 --elo1 20 --sprt-min-pairs 200 \
+  --out 2026-09-17_fase5-paso7-az-vs-abnnue
+
+./target/release/tk-arena-cli match \
+  --agent "ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --pairs 400 --seed 502 --tc movetime=100 --threads 10 \
+  --sprt --elo0 0 --elo1 20 --sprt-min-pairs 200 \
+  --out 2026-09-17_fase5-paso7-abnnue-vs-az-confirmacion
+```
