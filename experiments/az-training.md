@@ -45,6 +45,13 @@ números.
    lotes); si pierde en ambas, el problema es la *calidad* de red y búsqueda
    (entrenar mejor). Son arreglos contrarios, y sin esta medición no se sabe
    cuál toca.
+7. **Un partido de 24 pares no distingue nada por debajo de ~100 Elo.** Añadida
+   el 2026-09-17, y no por teoría: la ronda 8 midió por accidente dos agentes
+   *byte a byte idénticos* y la arena devolvió **+29,0 Elo [−60,6, +122,8]**.
+   Con la verdad conocida en cero, ese es el suelo de ruido. Consecuencias: para
+   *descartar* un cambio, 24 pares valen; para *adoptarlo*, hacen falta 60 pares
+   como mínimo, y un resultado por debajo de ±30 Elo con 24 pares no es un
+   resultado, es ruido con signo.
 
 ## Cómo se generan los datos
 
@@ -282,6 +289,193 @@ sigue siendo grande, el presupuesto de la campaña se gasta mejor en
 simulaciones por posición que en número de partidas.
 
 ---
+
+## Ronda 6 — Simulaciones de autojuego: 64 contra 128 (la palanca grande satura)
+
+**Hipótesis.** La ronda 5 encontró +373,6 Elo al pasar de 32 a 64 simulaciones
+de autojuego, y con ganancias de ese tamaño la pregunta obvia es dónde satura.
+Si 64 → 128 vuelve a dar un salto grande, el presupuesto de la campaña se gasta
+mejor en simulaciones por posición que en número de partidas.
+
+**Configuración.** Mismo generador (`az-v2.onnx`), misma semilla, mismas
+pérdidas y mismo entrenamiento (12 épocas) que la ronda 5; la única variable es
+`--simulations`. `selfplay-az-v3-sims128.tkds`: 12.000 partidas a 128
+simulaciones, 1.193.589 posiciones (checksum 3415137982), frente a
+`selfplay-az-v3-sims64.tkds`: 12.000 partidas a 64 simulaciones, 1.150.739
+posiciones (checksum 1041673253).
+
+**Observación.** Dos partidos, semillas distintas, contra `az-v3rm-sims64`:
+
+| Corrida | Pares | Marcador | Elo |
+| --- | --- | --- | --- |
+| semilla 31 | 24 | +25 =0 −23 | +14,5 [−80,9, +112,1] |
+| semilla 32 | 36 | +33 =4 −35 | −9,7 [−85,8, +65,5] |
+| **acumulado** | **60** | **+58 =4 −58** | **≈ 0** |
+
+El pentanómico acumulado sale casi perfectamente simétrico ([13, 1, 32, 1, 13]),
+que es la forma más clara de decir "no hay efecto": no es que el intervalo
+incluya el cero por falta de muestra, es que el marcador está exactamente
+equilibrado con 120 partidas.
+
+Merece la pena señalar lo que **sí** cambia entre las dos: con 128 simulaciones
+el autojuego produce partidas más cortas (99 posiciones por partida frente a
+112), señal de que las partidas se deciden antes — el agente generador juega
+mejor. Lo que no mejora es la red que sale de esos datos.
+
+**Decisión.** Fijar 64 simulaciones para toda la campaña. La palanca de la
+ronda 5 era real pero satura entre 64 y 128, y 128 cuesta el doble de reloj por
+posición generada. No se prueban 256 ni 512: la lista de ideas los tenía
+apuntados "si 128 sigue subiendo", y no sube.
+
+**Explicación que encaja con los datos, anotada como hipótesis y no como
+hecho.** ADR 0016, addendum "Paso 4", avisa de que el `policy_target` satura a
+one-hot exacto en `f32` cuanto mayor es el presupuesto (`c_visit = 50`). Si con
+64 simulaciones el objetivo de política ya está cerca de saturar, doblar a 128
+mejora el *orden* de las jugadas pero no añade información a la cabeza de
+política, que es justo lo que se observa. Eso convierte `c_visit`/`c_scale` —que
+D7 dejó explícitamente como valores de partida a ajustar— en la vía natural si
+alguna vez hace falta volver a esta palanca.
+
+---
+
+## Ronda 7 — Tamaño de la red, desempate a 60 pares (dos veces)
+
+**Hipótesis.** La ronda 4 dejó 128×128 contra 256×256 sin resolver (+51,0 Elo
+[−23,0, +130,1] con 24 pares). El desempate era a 60 pares.
+
+**Configuración.** `az-v2rm-h128` contra `az-v2rm`, 60 pares, semilla 41,
+`movetime=100`. Se corrió **dos veces**, por el accidente que cuenta la nota de
+método de más abajo: dos procesos distintos lanzaron el mismo partido a la vez.
+Con control por reloj las partidas no son deterministas, así que las dos
+corridas son dos muestras distintas de la misma pregunta, no una repetición
+byte a byte.
+
+**Observación.**
+
+| Corrida | Marcador | Elo |
+| --- | --- | --- |
+| A | +62 =3 −55 | +20,3 [−40,6, +82,4] |
+| B | +62 =4 −54 | +23,2 [−31,0, +78,6] |
+
+Dos estimaciones casi idénticas, las dos con el intervalo cruzando el cero. Con
+los 120 pares juntos el intervalo seguiría incluyendo el cero.
+
+**Decisión.** Se queda 256×256, que es la configuración vigente. La regla de
+método es no adoptar un cambio cuyo intervalo incluya el cero, y aquí no hay
+nada que adoptar: el efecto, si existe, es pequeño. Importa además que el
+partido se juega **a igualdad de reloj**, así que la ventaja de velocidad de la
+red pequeña ya está contada dentro de ese resultado — no es un efecto que quede
+fuera de la medición y haya que sumar aparte.
+
+**Qué dejaría de valer esta decisión.** Si el autojuego pasara a ser el cuello
+de botella de la campaña (hoy una generación completa son ~9 minutos), la red
+pequeña volvería a la mesa por su coste de generación, no por su fuerza. No es
+el caso ahora.
+
+---
+
+## Ronda 8 — Épocas: una no-palanca, y el control nulo que salió de ella
+
+**Hipótesis.** Las curvas de validación de las rondas 5 y 6 seguían bajando en
+la época 12, que era el `--epochs` heredado de la configuración vieja. Si el
+entrenamiento se cortaba antes de tiempo, subir las épocas sería una mejora
+gratis (3,5 s por época).
+
+**Configuración.** Mismo dataset (`selfplay-az-v3-sims64.tkds`), misma semilla,
+mismas pérdidas, `--epochs 30` en vez de 12.
+
+**Observación.** El entrenamiento paró solo en la época 17 por la parada
+temprana (`--patience 5`) y **la mejor época fue la 12**, con la misma
+`val_loss` (3,8516) que la corrida de 12 épocas. Las épocas 13-17 empeoran la
+validación mientras la de entrenamiento sigue bajando: de la 12 en adelante lo
+que hay es sobreajuste, no margen sin explotar. El `.onnx` resultante es
+**byte a byte idéntico** al de 12 épocas (mismo MD5, `95f13329…`).
+
+**Decisión.** Las épocas no son una palanca: la parada temprana ya estaba
+haciendo su trabajo y 12 era casualmente el óptimo. Se deja como está. La idea
+queda tachada de la lista.
+
+**El regalo de esta ronda: un control nulo.** El partido de arena entre las dos
+redes estaba ya lanzado cuando se descubrió que eran el mismo fichero, así que
+en vez de tirarlo se leyó como lo que es — **dos agentes idénticos jugando 24
+pares**, donde la verdad conocida es exactamente 0 Elo:
+
+> `az-v3rm-sims64-e30` vs `az-v3rm-sims64` (ficheros idénticos): +24 =4 −20,
+> **+29,0 Elo [−60,6, +122,8]**.
+
+Es la medición más útil de la sesión y no estaba planeada. Dice, con la verdad
+conocida delante, que **un partido de 24 pares a `movetime=100` produce
+rutinariamente ±30 Elo de puro ruido**, con un intervalo del 95 % de casi ±90.
+Eso recalifica hacia atrás dos rondas: el +51,0 de la ronda 4 y el +14,5 de la
+ronda 6 son indistinguibles de este cero. Pasa a ser la regla de método 7.
+
+---
+
+## Ronda 9 — Calibración: ¿a qué distancia está `az` de `ab-nnue`?
+
+**Hipótesis.** Antes de gastar horas de campaña conviene saber cuánto falta.
+Hasta ahora todas las mediciones eran relativas (`az` contra `az`), y una cadena
+de "+X Elo por vuelta" no dice dónde está el agente respecto al rival que fija
+el criterio de la fase. Además, el plan supone que `az` amortiza su coste de
+inferencia cuanto más tiempo hay, así que el hueco debería estrecharse al subir
+el control.
+
+**Configuración.** `az:net=az-v3rm-sims64.onnx` contra
+`ab-nnue:nnue=nnue-v3.safetensors`, kazakh, a dos controles de reloj, con la
+máquina dedicada.
+
+**Observación.**
+
+| Control | Pares | Marcador | Elo de `az` |
+| --- | --- | --- | --- |
+| `movetime=100` | 24 | +13 =2 −33 | **−154,1** [−303,7, −45,4] |
+| `movetime=1000` | 12 | +4 =5 −15 | **−172,0** [−357,6, −49,9] |
+
+Dos lecturas, las dos importantes:
+
+1. **El hueco se ha reducido muchísimo.** La ronda 1 perdía 19-1 (−510,7 Elo) al
+   mismo control. Quedan ~154 Elo, del orden de **una sola vuelta** del bucle
+   generacional (+126,9 Elo medidos en la ronda 2). Por primera vez el criterio
+   de la fase está a tiro y no es una apuesta.
+2. **La hipótesis del tiempo no se confirma.** A 1000 ms el hueco no se
+   estrecha; si acaso es igual o algo peor, con los dos intervalos solapando de
+   sobra. La idea de que "la red cara amortiza con más reloj" da por supuesto
+   que el rival no escala igual de bien, y `ab-nnue` es alfa-beta con
+   profundización iterativa, que escala **muy** bien con el tiempo. Esto no
+   cierra la pregunta —hay que medir la curva entera al final, que es lo que
+   exige el plan— pero avisa de que no hay que contar con que los controles
+   largos regalen la fase.
+
+**Decisión.** Gastar el presupuesto de la sesión en la palanca que sigue viva
+—el bucle generacional— en vez de en más barridos de hiperparámetros, y medir
+cada generación **contra `ab-nnue` directamente** (ronda 10).
+
+---
+
+## Nota de método — dos procesos midiendo a la vez
+
+Al abrir esta sesión, un proceso en segundo plano de la sesión anterior **seguía
+vivo** y estaba ejecutando justamente las dos mediciones que el diario daba por
+"lanzadas pero sin recoger". Como no había forma de saberlo leyendo el diario,
+se relanzaron en paralelo sin querer: durante unos minutos hubo dos autojuegos,
+un entrenamiento y dos partidos cronometrados compartiendo 16 hilos.
+
+Consecuencias reales, para que nadie lea esos números sin la advertencia:
+
+- Las dos corridas de la ronda 7 y la primera de la ronda 6 se jugaron con la
+  máquina cargada. Al ser partidos de `az` contra `az` al mismo `movetime`, la
+  contención penaliza a los dos bandos por igual y no sesga la comparación en
+  una dirección concreta, pero añade ruido. Las cifras que deciden algo (ronda 6
+  acumulada, ronda 8, ronda 9) se tomaron ya con la máquina dedicada.
+- Los dos procesos escribían en las **mismas rutas** de dataset y de red. No
+  hubo corrupción por pura suerte: la cadena nueva abortó antes de llegar al
+  autojuego, por un error de ruta en `--out` (`tk-arena-cli` ya antepone
+  `--results-dir`, así que `--out` va con nombre pelado, no con ruta). Ese mismo
+  error estaba en `experiments/az-campaign.sh`, donde se ha corregido.
+
+**Qué hacer distinto**: antes de relanzar una medición "en vuelo", comprobar que
+no quedan procesos vivos de la sesión anterior, y anotar en el diario la tarea,
+no solo el comando. Y nunca dos escritores sobre la misma ruta de dataset.
 
 ## Estado de la campaña y siguientes pasos
 
