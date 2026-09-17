@@ -74,8 +74,11 @@ for gen in $(seq "$FIRST_GEN" "$LAST_GEN"); do
         | grep -E "^az.*score" | tail -1)
 
     elo=$(echo "$result"  | sed -n 's/.*elo \([-+0-9.]*\) .*/\1/p')
-    lo=$(echo "$result"   | sed -n 's/.*\[\([-+0-9.inf]*\), .*/\1/p')
-    hi=$(echo "$result"   | sed -n 's/.*, \([-+0-9.inf]*\)\].*/\1/p')
+    # El corchete del intervalo va anclado a "elo <n> [": la linea trae
+    # despues un "pentanomial [a, b, c, d, e]" y un `.*[` gloton se quedaba
+    # con ese, asi que el CSV guardaba el pentanomico como intervalo.
+    lo=$(echo "$result"   | sed -n 's/.*elo [-+0-9.]* \[\([-+0-9.inf]*\), .*/\1/p')
+    hi=$(echo "$result"   | sed -n 's/.*elo [-+0-9.]* \[[-+0-9.inf]*, \([-+0-9.inf]*\)\].*/\1/p')
     score=$(echo "$result"| sed -n 's/.*\(+[0-9]* =[0-9]* -[0-9]*\).*/\1/p')
 
     echo "$gen,$(basename "$dataset"),$positions,$(basename "$net"),$val_loss,$elo,$lo,$hi,$score,$(( $(date +%s) - started ))" >> "$LOG"
