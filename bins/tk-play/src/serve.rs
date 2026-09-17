@@ -2,11 +2,11 @@
 //! UI task).
 //!
 //! A bare `std::net::TcpListener` HTTP/1.1 server, no framework (the task's
-//! own dependency ban): one embedded page (`web/index.html`, HTML/CSS/JS in
-//! one file, `include_str!`) talks to a small JSON API over
-//! `application/x-www-form-urlencoded` requests. One game at a time, no
-//! sessions, no concurrency: requests are handled one connection after
-//! another on the same thread that accepts them, exactly like the task
+//! own dependency ban): one embedded page (`web/index.html` and the
+//! stylesheet and ES modules beside it, all `include_str!`) talks to a small
+//! JSON API over `application/x-www-form-urlencoded` requests. One game at a
+//! time, no sessions, no concurrency: requests are handled one connection
+//! after another on the same thread that accepts them, exactly like the task
 //! asks. All game and engine logic is delegated to [`crate::session`]; this
 //! module only routes HTTP requests to it and serialises the result.
 
@@ -17,8 +17,56 @@ use crate::api;
 use crate::http::{self, Request};
 use crate::session::Session;
 
-/// The whole page: HTML, CSS and JavaScript in one file, embedded at
-/// compile time. No CDN, no external resource: it has to work offline.
+/// One embedded file: the path the page asks for it by, its media type, and
+/// its contents.
+type Asset = (&'static str, &'static str, &'static str);
+
+const CSS: &str = "text/css; charset=utf-8";
+const JS: &str = "text/javascript; charset=utf-8";
+
+/// Builds the asset table, so that each file's path is written exactly once:
+/// the path the browser asks for is also where the file is on disk, under
+/// `web/`, and the two cannot drift apart.
+macro_rules! assets {
+    ($($path:literal => $content_type:ident),* $(,)?) => {
+        &[$(($path, $content_type, include_str!(concat!("web", $path))),)*]
+    };
+}
+
+/// Everything the page loads, embedded at compile time. No CDN, no bundler,
+/// no external resource of any kind: it has to work offline.
+///
+/// The HTML is only a skeleton; the stylesheet and the ES modules beside it
+/// are what the browser fetches next, each one served from here at the very
+/// path the page names. Adding a module means adding a line to this table --
+/// there is no directory walk at run time on purpose, so a release binary
+/// carries its whole front end inside it.
+const ASSETS: &[Asset] = assets! {
+    "/app.css" => CSS,
+    "/js/main.js" => JS,
+    "/js/model.js" => JS,
+    "/js/view.js" => JS,
+    "/js/controller.js" => JS,
+    "/js/api.js" => JS,
+    "/js/board.js" => JS,
+    "/js/animation.js" => JS,
+    "/js/dialogs.js" => JS,
+    "/js/dom.js" => JS,
+    "/js/bus.js" => JS,
+    "/js/view/analysis.js" => JS,
+    "/js/view/banners.js" => JS,
+    "/js/view/board.js" => JS,
+    "/js/view/cards.js" => JS,
+    "/js/view/controls.js" => JS,
+    "/js/view/dialog.js" => JS,
+    "/js/view/evalbar.js" => JS,
+    "/js/view/external.js" => JS,
+    "/js/view/history.js" => JS,
+    "/js/view/labels.js" => JS,
+    "/js/view/setup.js" => JS,
+};
+
+/// The page itself.
 const PAGE: &str = include_str!("web/index.html");
 
 /// Runs the server until the listener itself fails (accepting a broken
@@ -50,6 +98,23 @@ pub fn run(engine: String, port: u16, timeout_ms: Option<u64>) -> Result<(), Str
     Ok(())
 }
 
+/// Serves one embedded file. `no-store` because the only reason this server
+/// exists is to look at the page being worked on: a cached module from the
+/// previous build would be a lie, and there is nothing to save by caching a
+/// file that comes from memory over the loopback interface.
+fn reply_asset(stream: &TcpStream, content_type: &str, body: &str) {
+    if let Err(e) = http::write_response(
+        stream,
+        200,
+        "OK",
+        content_type,
+        &[("Cache-Control", "no-store")],
+        body.as_bytes(),
+    ) {
+        eprintln!("tk-play serve: error escribiendo la página: {e}");
+    }
+}
+
 fn reply_json(stream: &TcpStream, status: u16, reason: &str, body: &str) {
     if let Err(e) = http::write_json(stream, status, reason, body) {
         eprintln!("tk-play serve: error escribiendo la respuesta: {e}");
@@ -79,18 +144,7 @@ fn handle_connection(session: &mut Session, stream: &TcpStream) {
     };
 
     match (request.method.as_str(), request.path.as_str()) {
-        ("GET", "/") => {
-            if let Err(e) = http::write_response(
-                stream,
-                200,
-                "OK",
-                "text/html; charset=utf-8",
-                &[],
-                PAGE.as_bytes(),
-            ) {
-                eprintln!("tk-play serve: error escribiendo la página: {e}");
-            }
-        }
+        ("GET", "/") => reply_asset(stream, "text/html; charset=utf-8", PAGE),
         ("GET", "/api/opponents") => {
             reply_ok_json(stream, &api::discovery_json(session.discovery()))
         }
@@ -104,18 +158,24 @@ fn handle_connection(session: &mut Session, stream: &TcpStream) {
             dispatch(stream, request_save_external(session, &request))
         }
         ("GET", "/api/tkn") => reply_tkn(stream, session),
-        _ => {
-            if let Err(e) = http::write_response(
-                stream,
-                404,
-                "Not Found",
-                "text/plain; charset=utf-8",
-                &[],
-                b"not found",
-            ) {
-                eprintln!("tk-play serve: error escribiendo 404: {e}");
-            }
-        }
+        ("GET", path) => match ASSETS.iter().find(|(p, _, _)| *p == path) {
+            Some((_, content_type, body)) => reply_asset(stream, content_type, body),
+            None => reply_not_found(stream),
+        },
+        _ => reply_not_found(stream),
+    }
+}
+
+fn reply_not_found(stream: &TcpStream) {
+    if let Err(e) = http::write_response(
+        stream,
+        404,
+        "Not Found",
+        "text/plain; charset=utf-8",
+        &[],
+        b"not found",
+    ) {
+        eprintln!("tk-play serve: error escribiendo 404: {e}");
     }
 }
 
