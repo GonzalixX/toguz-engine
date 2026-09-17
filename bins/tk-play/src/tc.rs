@@ -143,13 +143,19 @@ impl ClockState {
         self.remaining[color.index()]
     }
 
-    /// The budget `color` gets for their next move, from the trivial
-    /// estimator shared with `tk-arena`/`tk-protocol` (`clock_budget`).
+    /// The budget `color` gets for their next move, from the same adaptive
+    /// estimator `tk-arena` and `tk-protocol` use (`clock_budget`, ADR 0017
+    /// D5). It needs the position because it estimates how many moves are
+    /// left from how many stones are still on the board: stones only ever
+    /// leave the board, so that count is a monotone read of how far along
+    /// the game is.
     #[must_use]
-    pub fn budget(&self, color: Color) -> Budget {
+    pub fn budget(&self, color: Color, stones_on_board: u16, total_stones: u16) -> Budget {
         let ms = clock_budget(
             self.remaining(color).as_millis() as u64,
             self.inc.as_millis() as u64,
+            stones_on_board,
+            total_stones,
         );
         Budget::time(Duration::from_millis(ms))
     }

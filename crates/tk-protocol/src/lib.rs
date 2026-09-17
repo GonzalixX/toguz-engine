@@ -15,7 +15,7 @@ pub mod server;
 
 pub use client::ProcessAgent;
 pub use message::{
-    clock_budget, ruleset_name, Command, GoParams, Info, OptionDesc, OptionKind, ProtocolError,
-    Response, Start,
+    clock_budget, clock_budget_trivial, ruleset_name, Command, GoParams, Info, OptionDesc,
+    OptionKind, ProtocolError, Response, Start,
 };
 pub use server::{serve, Engine};

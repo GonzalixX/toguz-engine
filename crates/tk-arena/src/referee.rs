@@ -10,6 +10,23 @@ use tk_core::{Agent, Budget, Color, Game, IllegalMoveError, Move, Ruleset, Winne
 
 use crate::stats::GamePoints;
 
+/// Which per-move time manager a [`TimeControl::Clock`] uses (ADR 0017 D5).
+///
+/// [`ClockManager::Adaptive`] is the default for every new [`TimeControl`]
+/// parsed or constructed without saying otherwise; [`ClockManager::Trivial`]
+/// exists only so the old manager stays reachable to measure the new one
+/// against by SPRT, not because it is expected to keep winning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ClockManager {
+    /// [`clock_budget`]: estimates moves left from stones still on the
+    /// board (ADR 0017 D5).
+    #[default]
+    Adaptive,
+    /// [`clock_budget_trivial`]: `remaining / 20 + inc / 2`, regardless of
+    /// the position (ADR 0013).
+    Trivial,
+}
+
 /// How much time, node budget or depth an agent gets for each move
 /// (ADR 0010 §Árbitro: the Phase 1 time controls, one fixed [`Budget`] per
 /// move; a clock with base and increment arrives with TKP in Phase 2).
@@ -40,22 +57,52 @@ pub enum TimeControl {
         inc: Duration,
         /// Extra time tolerated before a move counts as a timeout.
         grace: Duration,
+        /// Which per-move time manager decides the budget from `base`/`inc`
+        /// and the position (ADR 0017 D5). Not part of the CLI syntax
+        /// unless given explicitly (`clock=<base>[+<inc>][,manager=trivial]`).
+        manager: ClockManager,
     },
 }
 
-/// The trivial time manager shared with `tk-protocol` (ADR 0013): given the
-/// time left on a player's clock and their increment, returns how long they
-/// get to think about their next move.
+/// The time manager of ADR 0017 D5: given the time left on a player's
+/// clock, their increment, and how many stones are still on the board (out
+/// of the rule set's total), returns how long they get to think about their
+/// next move.
 ///
-/// `remaining / 20 + inc / 2`, capped so at least [`TimeControl::DEFAULT_GRACE`]
-/// worth of margin (here hard-coded as 30 ms, per ADR 0013) is left on the
-/// clock, and never less than 1 ms.
+/// A thin `Duration` wrapper around [`tk_protocol::clock_budget`], which is
+/// the single source of truth for the formula: `tk-arena` already depends on
+/// `tk-protocol` (for [`tk_protocol::ProcessAgent`]), so wrapping it costs no
+/// new dependency, and the two crates cannot disagree because there is only
+/// one implementation. See `tk_protocol::message::clock_budget`'s doc
+/// comment for the calibration data (weighted fit on `greedy-eval`
+/// self-play) behind the moves-left estimate.
 #[must_use]
-pub fn clock_budget(remaining: Duration, inc: Duration) -> Duration {
-    const MARGIN: Duration = Duration::from_millis(30);
-    let share = remaining / 20 + inc / 2;
-    let cap = remaining.saturating_sub(MARGIN);
-    share.min(cap).max(Duration::from_millis(1))
+pub fn clock_budget(
+    remaining: Duration,
+    inc: Duration,
+    stones_on_board: u16,
+    total_stones: u16,
+) -> Duration {
+    let ms = tk_protocol::clock_budget(
+        remaining.as_millis() as u64,
+        inc.as_millis() as u64,
+        stones_on_board,
+        total_stones,
+    );
+    Duration::from_millis(ms)
+}
+
+/// The trivial time manager of ADR 0013 (`remaining / 20 + inc / 2`,
+/// regardless of the position), kept reachable only so it can be measured
+/// against [`clock_budget`] by SPRT (ADR 0017 D5,
+/// [`ClockManager::Trivial`]). Wraps [`tk_protocol::clock_budget_trivial`]
+/// for the same single-source-of-truth reason [`clock_budget`] wraps
+/// [`tk_protocol::clock_budget`].
+#[must_use]
+pub fn clock_budget_trivial(remaining: Duration, inc: Duration) -> Duration {
+    let ms =
+        tk_protocol::clock_budget_trivial(remaining.as_millis() as u64, inc.as_millis() as u64);
+    Duration::from_millis(ms)
 }
 
 impl TimeControl {
@@ -66,9 +113,11 @@ impl TimeControl {
     /// The [`Budget`] this time control hands to [`Agent::choose`].
     ///
     /// For [`TimeControl::Clock`] this is only a reference value computed as
-    /// if the player still had their full `base` on the clock; [`play_game`]
+    /// if the player still had their full `base` on the clock on a full
+    /// board (there is no actual position to consult here); [`play_game`]
     /// does not use it and instead tracks each player's actual remaining
-    /// time, calling [`clock_budget`] on every move.
+    /// time and the real position, calling [`clock_budget`] or
+    /// [`clock_budget_trivial`] (per `manager`) on every move.
     #[must_use]
     pub fn budget(&self) -> Budget {
         match self {
@@ -76,7 +125,16 @@ impl TimeControl {
             TimeControl::Nodes(n) => Budget::nodes(*n),
             TimeControl::Depth(d) => Budget::depth(*d),
             TimeControl::Unlimited => Budget::UNLIMITED,
-            TimeControl::Clock { base, inc, .. } => Budget::time(clock_budget(*base, *inc)),
+            TimeControl::Clock {
+                base, inc, manager, ..
+            } => Budget::time(match manager {
+                // `stones_on_board == total_stones` (any equal pair works,
+                // only their ratio matters) stands for a full board, the
+                // same "as if the player still had their full base"
+                // convention this method already used for the clock itself.
+                ClockManager::Adaptive => clock_budget(*base, *inc, 1, 1),
+                ClockManager::Trivial => clock_budget_trivial(*base, *inc),
+            }),
         }
     }
 
@@ -95,12 +153,18 @@ impl TimeControl {
             TimeControl::Nodes(n) => format!("nodes={n}"),
             TimeControl::Depth(d) => format!("depth={d}"),
             TimeControl::Unlimited => "unlimited".to_string(),
-            TimeControl::Clock { base, inc, .. } => {
-                if inc.is_zero() {
+            TimeControl::Clock {
+                base, inc, manager, ..
+            } => {
+                let mut label = if inc.is_zero() {
                     format!("clock={}", base.as_millis())
                 } else {
                     format!("clock={}+{}", base.as_millis(), inc.as_millis())
+                };
+                if *manager == ClockManager::Trivial {
+                    label.push_str(",manager=trivial");
                 }
+                label
             }
         }
     }
@@ -163,7 +227,13 @@ impl FromStr for TimeControl {
                 Ok(TimeControl::Depth(d))
             }
             "clock" => {
-                let (base_ms, inc_ms) = match value.split_once('+') {
+                // `<base>[+<inc>]` first, then zero or more `,key=value`
+                // extra parameters (today only `manager`).
+                let mut parts = value.split(',');
+                let base_and_inc = parts
+                    .next()
+                    .ok_or_else(|| format!("malformed clock time control {value:?}"))?;
+                let (base_ms, inc_ms) = match base_and_inc.split_once('+') {
                     Some((base_ms, inc_ms)) => {
                         let base_ms: u64 = base_ms
                             .parse()
@@ -174,16 +244,33 @@ impl FromStr for TimeControl {
                         (base_ms, inc_ms)
                     }
                     None => {
-                        let base_ms: u64 = value
+                        let base_ms: u64 = base_and_inc
                             .parse()
                             .map_err(|_| format!("invalid clock base {value:?}"))?;
                         (base_ms, 0)
                     }
                 };
+                let mut manager = ClockManager::default();
+                for param in parts {
+                    let (key, val) = param
+                        .split_once('=')
+                        .ok_or_else(|| format!("malformed clock parameter {param:?}"))?;
+                    match key {
+                        "manager" => {
+                            manager = match val {
+                                "adaptive" => ClockManager::Adaptive,
+                                "trivial" => ClockManager::Trivial,
+                                other => return Err(format!("unknown clock manager {other:?}")),
+                            };
+                        }
+                        other => return Err(format!("unknown clock parameter {other:?}")),
+                    }
+                }
                 Ok(TimeControl::Clock {
                     base: Duration::from_millis(base_ms),
                     inc: Duration::from_millis(inc_ms),
                     grace: Self::DEFAULT_GRACE,
+                    manager,
                 })
             }
             other => Err(format!("unknown time control kind {other:?}")),
@@ -352,7 +439,17 @@ pub fn play_game(
             Color::Black => 1,
         };
         let budget = match setup.tc {
-            TimeControl::Clock { inc, .. } => Budget::time(clock_budget(remaining[mover_idx], inc)),
+            TimeControl::Clock { inc, manager, .. } => {
+                let stones_on_board = pos.stones_on_board(&rs);
+                let total_stones = rs.total_stones();
+                let ms = match manager {
+                    ClockManager::Adaptive => {
+                        clock_budget(remaining[mover_idx], inc, stones_on_board, total_stones)
+                    }
+                    ClockManager::Trivial => clock_budget_trivial(remaining[mover_idx], inc),
+                };
+                Budget::time(ms)
+            }
             _ => setup.tc.budget(),
         };
         let agent: &mut dyn Agent = match mover {
@@ -651,6 +748,8 @@ mod tests {
             "unlimited",
             "clock=60000+1000",
             "clock=5000",
+            "clock=60000+1000,manager=trivial",
+            "clock=5000,manager=trivial",
         ];
         for text in cases {
             let tc: TimeControl = text.parse().unwrap();
@@ -662,50 +761,102 @@ mod tests {
 
     #[test]
     fn clock_budget_agrees_with_tk_protocol() {
-        let pairs_ms: [(u64, u64); 12] = [
-            (60_000, 1_000),
-            (20, 0),
-            (1, 0),
-            (100_000, 0),
-            (100_000, 5_000),
-            (500, 50),
-            (10_000, 10_000),
-            (30_000, 200),
-            (2_000, 1_000),
-            (45_000, 500),
-            (1_200, 40),
-            (1_000_000, 60_000),
+        // `(remaining_ms, inc_ms, stones_on_board, total_stones)`. Both
+        // `clock_budget` and `clock_budget_trivial` here are thin `Duration`
+        // wrappers around the `tk_protocol` functions of the same name (the
+        // single source of truth for the formula), so this is a regression
+        // test against the wrapping itself, not against two independent
+        // implementations that could drift apart.
+        let cases: [(u64, u64, u16, u16); 12] = [
+            (60_000, 1_000, 162, 162),
+            (20, 0, 0, 162),
+            (1, 0, 81, 162),
+            (100_000, 0, 40, 162),
+            (100_000, 5_000, 10, 162),
+            (500, 50, 20, 162),
+            (10_000, 10_000, 100, 162),
+            (30_000, 200, 130, 162),
+            (2_000, 1_000, 5, 162),
+            (45_000, 500, 60, 162),
+            (1_200, 40, 30, 162),
+            (1_000_000, 60_000, 162, 162),
         ];
-        // Every pair above is chosen so `remaining_ms` is a multiple of 20
-        // and `inc_ms` is even: both formulas then divide exactly, with no
-        // sub-millisecond rounding for `clock_budget`'s `Duration` arithmetic
-        // to disagree with `tk_protocol::clock_budget`'s integer arithmetic
-        // on (e.g. `999 / 20` truncates in one and keeps 49.95 ms of
-        // precision in the other, rounding down to a different millisecond).
-        for (remaining_ms, inc_ms) in pairs_ms {
+        for (remaining_ms, inc_ms, stones, total) in cases {
             let ours = clock_budget(
                 Duration::from_millis(remaining_ms),
                 Duration::from_millis(inc_ms),
+                stones,
+                total,
             );
-            let theirs = tk_protocol::clock_budget(remaining_ms, inc_ms);
+            let theirs = tk_protocol::clock_budget(remaining_ms, inc_ms, stones, total);
             assert_eq!(
                 ours.as_millis() as u64,
                 theirs,
-                "mismatch for remaining={remaining_ms}ms inc={inc_ms}ms"
+                "mismatch for remaining={remaining_ms}ms inc={inc_ms}ms stones={stones}/{total}"
             );
+
+            let ours_trivial = clock_budget_trivial(
+                Duration::from_millis(remaining_ms),
+                Duration::from_millis(inc_ms),
+            );
+            let theirs_trivial = tk_protocol::clock_budget_trivial(remaining_ms, inc_ms);
+            assert_eq!(ours_trivial.as_millis() as u64, theirs_trivial);
         }
     }
 
     #[test]
     fn clock_budget_matches_the_spec() {
+        // Full board: `frac = 1.0`, the moves-left estimate plateaus at 40,
+        // so `share = 60_000 / 40 + 1_000 = 2_500`.
         assert_eq!(
-            clock_budget(Duration::from_secs(60), Duration::from_secs(1)),
-            Duration::from_millis(3500)
+            clock_budget(Duration::from_secs(60), Duration::from_secs(1), 162, 162),
+            Duration::from_millis(2_500)
         );
         assert_eq!(
-            clock_budget(Duration::from_millis(20), Duration::ZERO),
+            clock_budget(Duration::from_millis(20), Duration::ZERO, 0, 162),
             Duration::from_millis(1)
         );
+    }
+
+    #[test]
+    fn clock_budget_never_dips_below_the_margin() {
+        for remaining_ms in [0u64, 1, 29, 30, 31, 100, 60_000] {
+            for inc_ms in [0u64, 1, 1_000, 1_000_000] {
+                for stones in [0u16, 40, 81, 162] {
+                    let remaining = Duration::from_millis(remaining_ms);
+                    let inc = Duration::from_millis(inc_ms);
+                    for budget in [
+                        clock_budget(remaining, inc, stones, 162),
+                        clock_budget_trivial(remaining, inc),
+                    ] {
+                        let margin_cap = remaining.saturating_sub(Duration::from_millis(30));
+                        assert!(budget >= Duration::from_millis(1));
+                        assert!(
+                            budget <= margin_cap.max(Duration::from_millis(1)),
+                            "budget {budget:?} leaves less than the margin out of \
+                             {remaining_ms}ms (inc={inc_ms}ms, stones={stones})"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn advanced_game_gets_a_bigger_share_than_the_opening_of_the_same_clock() {
+        let remaining = Duration::from_millis(6_000);
+        let opening = clock_budget(remaining, Duration::ZERO, 162, 162);
+        let midgame = clock_budget(remaining, Duration::ZERO, 40, 162);
+        let endgame = clock_budget(remaining, Duration::ZERO, 10, 162);
+        assert!(opening < midgame, "{opening:?} !< {midgame:?}");
+        assert!(midgame < endgame, "{midgame:?} !< {endgame:?}");
+
+        // The trivial manager cannot do this at all: it ignores the
+        // position entirely, so the same clock state always gets the same
+        // budget regardless of how far along the game is.
+        let trivial_opening = clock_budget_trivial(remaining, Duration::ZERO);
+        let trivial_endgame = clock_budget_trivial(remaining, Duration::ZERO);
+        assert_eq!(trivial_opening, trivial_endgame);
     }
 
     #[test]
@@ -720,6 +871,27 @@ mod tests {
                 base: Duration::from_millis(200),
                 inc: Duration::ZERO,
                 grace: TimeControl::DEFAULT_GRACE,
+                manager: ClockManager::Adaptive,
+            },
+            headers: Vec::new(),
+        };
+        let record = play_game(&setup, white.as_mut(), black.as_mut()).unwrap();
+        assert_eq!(record.forfeit, None);
+    }
+
+    #[test]
+    fn random_vs_random_survives_a_tight_clock_under_the_trivial_manager() {
+        let rs = Ruleset::kazakh();
+        let mut white = random_agent(1);
+        let mut black = random_agent(2);
+        let setup = GameSetup {
+            rs,
+            opening: &[],
+            tc: TimeControl::Clock {
+                base: Duration::from_millis(200),
+                inc: Duration::ZERO,
+                grace: TimeControl::DEFAULT_GRACE,
+                manager: ClockManager::Trivial,
             },
             headers: Vec::new(),
         };
@@ -739,6 +911,7 @@ mod tests {
                 base: Duration::from_millis(150),
                 inc: Duration::ZERO,
                 grace: TimeControl::DEFAULT_GRACE,
+                manager: ClockManager::Adaptive,
             },
             headers: Vec::new(),
         };

@@ -65,8 +65,11 @@ impl<W: Write> Clone for SharedWriter<W> {
 }
 
 /// Builds the [`Budget`] a `go` command asks for, from the point of view of
-/// `side` (only `side`'s clock fields are consulted).
-fn budget_from(params: &GoParams, side: Color) -> Budget {
+/// the side to move in `pos` (only that side's clock fields are consulted).
+///
+/// `pos`/`rs` feed [`clock_budget`]'s moves-left estimate (ADR 0017 D5):
+/// stones still on the board, out of the rule set's total.
+fn budget_from(params: &GoParams, pos: &Position, rs: &Ruleset) -> Budget {
     if params.infinite {
         return Budget::UNLIMITED;
     }
@@ -78,12 +81,19 @@ fn budget_from(params: &GoParams, side: Color) -> Budget {
     if let Some(mt) = params.movetime {
         budget.time = Some(Duration::from_millis(mt));
     } else {
-        let (remaining, inc) = match side {
+        let (remaining, inc) = match pos.side() {
             Color::White => (params.wtime, params.winc.unwrap_or(0)),
             Color::Black => (params.btime, params.binc.unwrap_or(0)),
         };
         if let Some(remaining) = remaining {
-            budget.time = Some(Duration::from_millis(clock_budget(remaining, inc)));
+            let stones_on_board = pos.stones_on_board(rs);
+            let total_stones = rs.total_stones();
+            budget.time = Some(Duration::from_millis(clock_budget(
+                remaining,
+                inc,
+                stones_on_board,
+                total_stones,
+            )));
         }
     }
     if budget.time.is_none() && budget.nodes.is_none() && budget.depth.is_none() {
@@ -248,7 +258,7 @@ pub fn serve<R: BufRead, W: Write + Send + 'static>(
                     writer.line(&Response::BestMove("none".to_string()).to_string())?;
                     continue;
                 }
-                let budget = budget_from(&params, pos.side());
+                let budget = budget_from(&params, &pos, &rs);
                 let mut eng = engine.take().expect("engine present when not busy");
                 let flag = Arc::new(AtomicBool::new(false));
                 stop = Some(Arc::clone(&flag));
