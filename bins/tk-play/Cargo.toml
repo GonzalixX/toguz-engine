@@ -12,4 +12,5 @@ path = "src/main.rs"
 [dependencies]
 tk-core = { path = "../../crates/tk-core" }
 tk-protocol = { path = "../../crates/tk-protocol" }
+tk-book = { path = "../../crates/tk-book" }
 clap = { workspace = true }

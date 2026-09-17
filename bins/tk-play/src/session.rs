@@ -30,19 +30,15 @@ pub enum RivalLevel {
     /// The Gumbel AlphaZero agent (`NetFile`).
     Net,
     /// The Gumbel AlphaZero agent plus an endgame tablebase (`NetFile` +
-    /// `TbPath`).
+    /// `TbPath`). The strongest level this page offers on its own; paired
+    /// with a book (`NewGameRequest::book`, independent of `level`) it is the
+    /// strongest rival buildable at all: champion network, endgame
+    /// tablebase and opening book together.
     ///
-    /// **Known limitation, not fixed here** (out of scope: fixing it means
-    /// touching `bins/tk-engine`, which this task must not do): per
-    /// `bins/tk-engine`'s own doc comment, `NetFile` takes *exclusive*
-    /// priority over `TbPath` today — the tablebase option is accepted and
-    /// applied to the internal classical `Searcher`, but has no effect on
-    /// what the engine actually plays while `NetFile` is set. So this level
-    /// currently behaves identically to [`RivalLevel::Net`] against
-    /// `bins/tk-engine`; it is offered anyway (the files it needs really do
-    /// exist, and a future `tk-engine` fix should make it start working
-    /// without any change here) but flagged in this task's own report as a
-    /// spec point worth a decision.
+    /// `bins/tk-engine` used to give `NetFile` exclusive priority over
+    /// `TbPath` (accepted but silently ignored while a network was loaded),
+    /// which made this level play identically to [`RivalLevel::Net`]; fixed
+    /// in commit `25eb52b`, so this level is no longer a placeholder.
     NetTb,
 }
 
@@ -78,8 +74,15 @@ pub struct NewGameRequest {
     /// File stem chosen for `level` (required for `Nnue`/`Net`/`NetTb`,
     /// ignored for `Classic`).
     pub file: Option<String>,
-    /// File stem of an opening book to also load (experimental, opt-in,
-    /// independent of `level`).
+    /// File stem of an opening book to also load, independent of `level`
+    /// (any level can be paired with a book; the strongest rival on offer is
+    /// the champion network plus its endgame tablebase plus a book, see
+    /// [`RivalLevel::NetTb`]). Measured by SPRT at **+372,2 Elo [+326,9,
+    /// +429,4]** once rebuilt with the fix from `experiments/ELO.md`'s "Fase
+    /// 6" section -- no longer the experimental, discouraged option it once
+    /// was after an earlier, unrelated bug in the `az` agent's own score
+    /// (fixed in commit `092efa4`) had made a book built against it measure
+    /// −272 Elo instead.
     pub book: Option<String>,
     /// Time control.
     pub tc: TimeControl,
@@ -803,7 +806,7 @@ mod tests {
         root.touch("experiments/nets/kazakh/az-test.onnx");
         root.touch("experiments/nets/kazakh/nnue-test.safetensors");
         root.mkdir("experiments/tablebases/kazakh/0");
-        root.touch("data/books/test-book.tkb");
+        root.write_book("data/books/test-book.tkb");
         let d = discovery::discover(root.path());
         (root, d)
     }
@@ -835,6 +838,22 @@ mod tests {
                 let path = self.0.join(rel);
                 std::fs::create_dir_all(path.parent().unwrap()).unwrap();
                 std::fs::write(&path, b"").unwrap();
+            }
+
+            /// Writes a real, parseable book file at `rel`, covering more
+            /// than just the root position: `discovery::list_books`
+            /// (`discovery.rs`) does not offer a `.tkb` file that is empty or
+            /// a root-only probe, unlike every other file kind `touch`
+            /// covers.
+            pub fn write_book(&self, rel: &str) {
+                let path = self.0.join(rel);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                let entries = vec![tk_book::Entry {
+                    key: 1,
+                    mv: tk_core::Move::new(0),
+                    weight: 0,
+                }];
+                tk_book::write_book(&path, tk_book::RulesetTag::Kazakh, 1, &entries).unwrap();
             }
 
             pub fn mkdir(&self, rel: &str) {

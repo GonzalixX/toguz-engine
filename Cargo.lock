@@ -1074,6 +1074,7 @@ name = "tk-play"
 version = "0.0.1"
 dependencies = [
  "clap",
+ "tk-book",
  "tk-core",
  "tk-protocol",
 ]
