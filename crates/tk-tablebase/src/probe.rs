@@ -1,20 +1,31 @@
-//! Search-time probe into on-disk tablebase layers (ADR 0014, Fase 3 Paso 4).
+//! Search-time probe into on-disk tablebase layers (ADR 0014, Fase 3 Paso 4;
+//! tuzdik-aware layers added Fase 6 Paso 3e).
 //!
-//! Loads whichever `(s, kazan_blanco)` sub-graph files `tk-tbgen` has
-//! written under a ruleset directory ([`crate::layer_file_path`],
-//! `docs/tablebase-format.md`), lazily and on demand: a search only pays
-//! for the sub-graphs a real game actually reaches. A missing, unreadable,
-//! corrupt, or wrong-ruleset-shaped file (`root` pointed at data generated
-//! for a different `pits_per_side`, e.g. `TbPath` left at Bestemshi data
-//! while playing Kozdatu) is treated the same as "not covered" -- tables
-//! are optional, loaded by path, like `tk-eval` weights (ADR 0014 D1).
+//! Loads whichever sub-graph files `tk-tbgen` has written under a ruleset
+//! directory, lazily and on demand: a search only pays for the sub-graphs a
+//! real game actually reaches. For a `!tuzdik_enabled` ruleset (Bestemshi)
+//! that is one `(s, kazan_blanco)` file per sub-graph
+//! ([`crate::layer_file_path`], `docs/tablebase-format.md`), read exactly as
+//! before this addendum -- Bestemshi's already-generated and verified layers
+//! are not touched. For a tuzdik-enabled ruleset (Kozdatu, kazakh, kyrgyz)
+//! it is one `(s, kazan_blanco, TuzdikKey)` file
+//! ([`crate::layer_file_path_with_tuzdik_key`]), whose header
+//! ([`crate::format::TuzdikHeader`]) carries `kazan_blanco`/`tuzdik_white`/
+//! `tuzdik_black` explicitly, so a read cross-checks the header's own
+//! fields against what the query expects instead of trusting the path a
+//! sub-graph happens to sit at (same defence the plain header already
+//! applies to `s`). A missing, unreadable, corrupt, or wrong-ruleset-shaped
+//! file (`root` pointed at data generated for a different `pits_per_side`,
+//! e.g. `TbPath` left at Bestemshi data while playing Kozdatu) is treated
+//! the same as "not covered" -- tables are optional, loaded by path, like
+//! `tk-eval` weights (ADR 0014 D1).
 //!
-//! Two known limitations, not fixed here: the in-memory cache never evicts
-//! (a long game or gauntlet that visits many distinct `(s, kazan_blanco)`
-//! sub-graphs keeps every one of them loaded for the `Searcher`'s lifetime;
-//! fine at today's scale -- Bestemshi `s <= 20` -- revisit if it ever
-//! isn't); and a table's value assumes unbounded search depth, so it can
-//! disagree with the real game's outcome on a position that would only
+//! Two known limitations, not fixed here: the in-memory caches never evict
+//! (a long game or gauntlet that visits many distinct sub-graphs keeps every
+//! one of them loaded for the `Searcher`'s/agent's lifetime; fine at
+//! today's scale -- Bestemshi `s <= 20`, kazakh `s = 0..6` -- revisit if it
+//! ever isn't); and a table's value assumes unbounded search depth, so it
+//! can disagree with the real game's outcome on a position that would only
 //! resolve by hitting `Ruleset::max_plies` (D4's "cycle with no forced
 //! escape" convention scores it `0`, but `max_plies` termination instead
 //! awards each row to its own side) -- astronomically unlikely to matter in
@@ -26,14 +37,27 @@ use std::path::PathBuf;
 
 use tk_core::{Color, Position, Ruleset, Score};
 
-use crate::canonical_index::index;
-use crate::format::{layer_file_path, read_layer, RulesetTag};
+use crate::canonical_index::{index, index_with_tuzdik_key, layer_len_for_tuzdik_key};
+use crate::format::{
+    layer_file_path, layer_file_path_with_tuzdik_key, read_layer, read_tuzdik_layer,
+};
+use crate::{tuzdik_key_index, TuzdikKey};
 
 /// Lazily loads and caches tablebase layers rooted at one ruleset
 /// directory, e.g. `experiments/tablebases/bestemshi`.
 pub struct Probe {
     root: PathBuf,
+    /// `!tuzdik_enabled` sub-graphs, keyed `(s, kazan_blanco)`
+    /// ([`crate::layer_file_path`]).
     cache: HashMap<(u32, u16), Option<Vec<i16>>>,
+    /// `tuzdik_enabled` sub-graphs, keyed `(s, kazan_blanco, TuzdikKey)`
+    /// ([`crate::layer_file_path_with_tuzdik_key`]). A separate map from
+    /// `cache` rather than a shared one keyed on `TuzdikKey(None, None)` for
+    /// the plain case: the two layouts live in independent on-disk formats
+    /// ([`crate::format::FORMAT_VERSION`] vs.
+    /// [`crate::format::TUZDIK_FORMAT_VERSION`]) and this keeps that
+    /// separation obvious at the cache level too.
+    tuzdik_cache: HashMap<(u32, u16, TuzdikKey), Option<Vec<i16>>>,
 }
 
 impl Probe {
@@ -44,26 +68,54 @@ impl Probe {
         Probe {
             root: root.into(),
             cache: HashMap::new(),
+            tuzdik_cache: HashMap::new(),
         }
     }
 
     /// Exact score for `pos` from the side-to-move's perspective (ADR 0014
     /// D2: `Score::from_stones(kazan_propio - kazan_rival + valor_tabla)`),
     /// or `None` if `pos`'s layer was never generated / isn't under `root`.
+    ///
+    /// Bifurcates on `rs.tuzdik_enabled` (Fase 6 Paso 3e): Bestemshi
+    /// (`!tuzdik_enabled`) reads the original two-level layout exactly as
+    /// before ([`Probe::margin_plain`]); a tuzdik-enabled ruleset reads the
+    /// three-level layout instead ([`Probe::margin_with_tuzdik`]).
     pub fn probe(&mut self, rs: &Ruleset, pos: &Position) -> Option<Score> {
         let s = u32::from(pos.stones_on_board(rs));
         let kazan_blanco = u16::from(pos.kazan(Color::White));
 
-        // A tablebase loaded for the wrong ruleset must report "not
-        // covered", never panic or silently index with the wrong board
-        // shape. `expected_len`/`values.len()` below catches most
-        // mismatches, but not every one: `layer_len(p, 0) == 2` for every
-        // `p` (an empty board has exactly one composition, times two turns,
-        // no matter how many pits it has), so a Bestemshi `s = 0` file
-        // loaded by mistake for a Kozdatu position would pass this length
-        // check by coincidence. `Probe::layer` guards against that
-        // specifically, by comparing the file's `RulesetTag` against
-        // `rs.pits_per_side` directly (`expected_pits_per_side`).
+        let margin = if rs.tuzdik_enabled {
+            self.margin_with_tuzdik(rs, pos, s, kazan_blanco)?
+        } else {
+            self.margin_plain(rs, pos, s, kazan_blanco)?
+        };
+
+        let own = i32::from(pos.kazan(pos.side()));
+        let rival = i32::from(pos.kazan(pos.side().opponent()));
+        let stones = i16::try_from(own - rival + i32::from(margin)).ok()?;
+        Some(Score::from_stones(stones))
+    }
+
+    /// Stone margin for a `!tuzdik_enabled` ruleset (Bestemshi): the
+    /// original `Probe::probe` body, unchanged behaviour, factored out so
+    /// [`Probe::probe`] can bifurcate on `rs.tuzdik_enabled`.
+    ///
+    /// A tablebase loaded for the wrong ruleset must report "not covered",
+    /// never panic or silently index with the wrong board shape.
+    /// `expected_len`/`values.len()` below catches most mismatches, but not
+    /// every one: `layer_len(p, 0) == 2` for every `p` (an empty board has
+    /// exactly one composition, times two turns, no matter how many pits it
+    /// has), so a Bestemshi `s = 0` file loaded by mistake for a Kozdatu
+    /// position would pass this length check by coincidence. [`Probe::layer`]
+    /// guards against that specifically, by comparing the file's
+    /// `RulesetTag` against `rs.pits_per_side` directly.
+    fn margin_plain(
+        &mut self,
+        rs: &Ruleset,
+        pos: &Position,
+        s: u32,
+        kazan_blanco: u16,
+    ) -> Option<i16> {
         let expected_len = crate::layer_len(rs.pits_per_side, s)?;
         let values = self.layer(s, kazan_blanco, rs.pits_per_side)?;
         if values.len() as u64 != expected_len {
@@ -73,12 +125,33 @@ impl Probe {
         let pits_per_side = rs.pits_per_side as usize;
         let hoyos = &pos.pits()[..2 * pits_per_side];
         let idx = index(hoyos, pos.side());
-        let margin = i32::from(*values.get(idx)?);
+        values.get(idx).copied()
+    }
 
-        let own = i32::from(pos.kazan(pos.side()));
-        let rival = i32::from(pos.kazan(pos.side().opponent()));
-        let stones = i16::try_from(own - rival + margin).ok()?;
-        Some(Score::from_stones(stones))
+    /// Stone margin for a tuzdik-enabled ruleset (Kozdatu, kazakh, kyrgyz):
+    /// derives `pos`'s [`TuzdikKey`] from its own tuzdik pits, loads the
+    /// matching `(s, kazan_blanco, TuzdikKey)` sub-graph
+    /// ([`Probe::tuzdik_layer`]), and indexes into it with
+    /// [`index_with_tuzdik_key`].
+    fn margin_with_tuzdik(
+        &mut self,
+        rs: &Ruleset,
+        pos: &Position,
+        s: u32,
+        kazan_blanco: u16,
+    ) -> Option<i16> {
+        let key = TuzdikKey(pos.tuzdik(Color::White), pos.tuzdik(Color::Black));
+        let ordinal = tuzdik_key_index(rs, key)?;
+        let expected_len = layer_len_for_tuzdik_key(rs.pits_per_side, s, key)?;
+        let values = self.tuzdik_layer(s, kazan_blanco, key, ordinal, rs.pits_per_side)?;
+        if values.len() as u64 != expected_len {
+            return None;
+        }
+
+        let pits_per_side = rs.pits_per_side;
+        let hoyos = &pos.pits()[..2 * pits_per_side as usize];
+        let idx = index_with_tuzdik_key(hoyos, pos.side(), key, pits_per_side);
+        values.get(idx).copied()
     }
 
     /// Returns the cached (or freshly loaded) layer values for
@@ -91,34 +164,66 @@ impl Probe {
             let loaded = read_layer(&path)
                 .ok()
                 .filter(|(header, _)| {
-                    header.s == s && expected_pits_per_side(header.ruleset) == pits_per_side
+                    header.s == s && header.ruleset.pits_per_side() == pits_per_side
                 })
                 .map(|(_, values)| values);
             self.cache.insert(key, loaded);
         }
         self.cache.get(&key).and_then(|v| v.as_deref())
     }
-}
 
-/// Number of pits per side [`RulesetTag`] `tag` was generated for.
-///
-/// `RulesetTag` only distinguishes Bestemshi today ([`format::RulesetTag`]);
-/// this mapping intentionally lives here rather than in `format.rs` (out of
-/// scope for this change) so [`Probe::layer`] can reject a file written for
-/// a different board shape in the one case the entry-count check in
-/// [`Probe::probe`] cannot: `s = 0`, where `layer_len(p, 0) == 2` for every
-/// `p`.
-fn expected_pits_per_side(tag: RulesetTag) -> u8 {
-    match tag {
-        RulesetTag::Bestemshi => tk_core::Ruleset::bestemshi().pits_per_side,
+    /// Returns the cached (or freshly loaded) layer values for
+    /// `(s, kazan_blanco, tuzdik_key)`, `None` if that sub-graph is not
+    /// available or its header disagrees with what was asked for.
+    ///
+    /// Validates against [`crate::format::TuzdikHeader`]'s own fields (`s`,
+    /// `pits_per_side` via `ruleset`, `kazan_blanco`,
+    /// `tuzdik_white`/`tuzdik_black`), not the path a sub-graph happens to
+    /// sit at (task instruction: "usa esos campos para validar lo que lees,
+    /// no la ruta") -- a misplaced or stale file is rejected instead of
+    /// silently trusted, the same defence [`Probe::layer`] already gives the
+    /// plain format against a mismatched `pits_per_side`.
+    fn tuzdik_layer(
+        &mut self,
+        s: u32,
+        kazan_blanco: u16,
+        tuzdik_key: TuzdikKey,
+        tuzdik_key_ordinal: usize,
+        pits_per_side: u8,
+    ) -> Option<&[i16]> {
+        let cache_key = (s, kazan_blanco, tuzdik_key);
+        if !self.tuzdik_cache.contains_key(&cache_key) {
+            let path =
+                layer_file_path_with_tuzdik_key(&self.root, s, kazan_blanco, tuzdik_key_ordinal);
+            let tuzdik_white = tuzdik_key.0.unwrap_or(0);
+            let tuzdik_black = tuzdik_key.1.unwrap_or(0);
+            let loaded = read_tuzdik_layer(&path)
+                .ok()
+                .filter(|(header, _)| {
+                    header.s == s
+                        && header.ruleset.pits_per_side() == pits_per_side
+                        && header.kazan_blanco == kazan_blanco
+                        && header.tuzdik_white == tuzdik_white
+                        && header.tuzdik_black == tuzdik_black
+                })
+                .map(|(_, values)| values);
+            self.tuzdik_cache.insert(cache_key, loaded);
+        }
+        self.tuzdik_cache.get(&cache_key).and_then(|v| v.as_deref())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::format::{write_layer, Header, RulesetTag, FORMAT_VERSION};
-    use crate::{layer_len, solve_layer};
+    use crate::format::{
+        write_layer, write_tuzdik_layer, Header, RulesetTag, TuzdikHeader, FORMAT_VERSION,
+        TUZDIK_FORMAT_VERSION,
+    };
+    use crate::{
+        decode_with_tuzdik_key, layer_file_path_with_tuzdik_key, layer_len,
+        layer_len_for_tuzdik_key, solve_layer, valid_tuzdik_keys,
+    };
 
     /// A rule set small enough to solve a whole layer in a test: one pit
     /// per side, two stones each (matches `solve.rs::tests::toy_ruleset`'s
@@ -129,6 +234,27 @@ mod tests {
             pits_per_side: 1,
             initial_stones: 2,
             tuzdik_enabled: false,
+            tuzdik_mandatory: true,
+            tuzdik_target_count: 3,
+            forbid_last_pit_tuzdik: true,
+            forbid_symmetric_tuzdik: true,
+            tuzdik_captures_on_creation: true,
+            capture_leaves_one: false,
+            max_plies: 500,
+        }
+    }
+
+    /// A tuzdik-enabled toy rule set, `pits_per_side = 7` so it is
+    /// [`RulesetTag::Kozdatu`]-shaped for [`Probe::tuzdik_layer`]'s
+    /// `pits_per_side` cross-check, but with a much smaller `initial_stones`
+    /// than the real [`tk_core::Ruleset::kozdatu`] so a whole `s = 0` layer
+    /// (every `kazan_blanco`, every valid [`TuzdikKey`]) solves fast enough
+    /// for a unit test.
+    fn toy_tuzdik_ruleset() -> Ruleset {
+        Ruleset {
+            pits_per_side: 7,
+            initial_stones: 2,
+            tuzdik_enabled: true,
             tuzdik_mandatory: true,
             tuzdik_target_count: 3,
             forbid_last_pit_tuzdik: true,
@@ -166,16 +292,17 @@ mod tests {
         let s = 1u32;
         let kazan_blanco = 1u16;
 
+        let no_tuzdik = crate::TuzdikKey(None, None);
         // s = 0 is a dependency of s = 1's capturing moves.
-        let mut layers: Vec<Vec<Vec<i16>>> = Vec::new();
+        let mut layers: Vec<Vec<Vec<Vec<i16>>>> = Vec::new();
         let max_kb0 = rs.total_stones();
         let mut per_kazan0 = Vec::new();
         for kb in 0..=max_kb0 {
-            per_kazan0.push(solve_layer(&rs, 0, kb, &layers));
+            per_kazan0.push(vec![solve_layer(&rs, 0, kb, no_tuzdik, &layers)]);
         }
         layers.push(per_kazan0);
 
-        let values = solve_layer(&rs, s, kazan_blanco, &layers);
+        let values = solve_layer(&rs, s, kazan_blanco, no_tuzdik, &layers);
         let header = Header {
             version: FORMAT_VERSION,
             ruleset: RulesetTag::Bestemshi,
@@ -234,7 +361,13 @@ mod tests {
         let s = 0u32;
         let kazan_blanco = 0u16;
 
-        let values = solve_layer(&written_for, s, kazan_blanco, &[]);
+        let values = solve_layer(
+            &written_for,
+            s,
+            kazan_blanco,
+            crate::TuzdikKey(None, None),
+            &[],
+        );
         assert_eq!(values.len(), 2, "s = 0 always has exactly 2 entries");
         let header = Header {
             version: FORMAT_VERSION,
@@ -310,6 +443,130 @@ mod tests {
 
         let kazan_negro = rs.total_stones() - s as u16 - kazan_blanco;
         let (hoyos, side) = crate::decode(0, s, rs.pits_per_side);
+        let pos = Position::from_parts(
+            &rs,
+            &hoyos[..rs.total_pits()],
+            [kazan_blanco as u8, kazan_negro as u8],
+            [0, 0],
+            side,
+            0,
+        );
+
+        let mut probe = Probe::new(&root);
+        assert_eq!(probe.probe(&rs, &pos), None);
+
+        remove_dir(&root);
+    }
+
+    #[test]
+    fn probes_a_position_covered_by_a_tuzdik_written_layer() {
+        // Fase 6 Paso 3e: the three-level layout / `TuzdikHeader` read path,
+        // exercised end to end the same way
+        // `probes_a_position_covered_by_a_written_layer` does for the plain
+        // (Bestemshi) layout above.
+        let rs = toy_tuzdik_ruleset();
+        let root = temp_dir("tuzdik-hit");
+        let s = 1u32;
+        let kazan_blanco = 13u16;
+        // A tuzdik already created on white's side (in black's row, pit 3):
+        // exercises the pit-exclusion arithmetic
+        // (`index_with_tuzdik_key`/`free_pit_positions`), not just the
+        // trivial `TuzdikKey(None, None)` case.
+        let key = TuzdikKey(Some(3), None);
+        let ordinal = tuzdik_key_index(&rs, key).expect("Some(3), None is a valid Kozdatu key");
+
+        // s = 0 is a dependency of s = 1's capturing/tuzdik-crediting moves,
+        // across every (kazan_blanco, TuzdikKey) sub-graph a move leaving
+        // s = 1 could reach -- same shape `bins/tk-tbgen` builds up layer by
+        // layer.
+        let keys = valid_tuzdik_keys(&rs);
+        let max_kb0 = rs.total_stones();
+        let mut per_kazan0: Vec<Vec<Vec<i16>>> = Vec::with_capacity(max_kb0 as usize + 1);
+        for kb in 0..=max_kb0 {
+            let per_key0: Vec<Vec<i16>> = keys
+                .iter()
+                .map(|&k| solve_layer(&rs, 0, kb, k, &[]))
+                .collect();
+            per_kazan0.push(per_key0);
+        }
+        let layers: Vec<Vec<Vec<Vec<i16>>>> = vec![per_kazan0];
+
+        let values = solve_layer(&rs, s, kazan_blanco, key, &layers);
+        let header = TuzdikHeader {
+            version: TUZDIK_FORMAT_VERSION,
+            ruleset: RulesetTag::Kozdatu,
+            s,
+            kazan_blanco,
+            tuzdik_white: key.0.unwrap_or(0),
+            tuzdik_black: key.1.unwrap_or(0),
+            entries: values.len() as u64,
+            checksum: 0,
+        };
+        let path = layer_file_path_with_tuzdik_key(&root, s, kazan_blanco, ordinal);
+        std::fs::create_dir_all(path.parent().expect("has a parent")).expect("mkdir");
+        write_tuzdik_layer(&path, &header, &values).expect("write");
+
+        // Build a Position that decodes to a valid index of this sub-graph:
+        // s = 1, kazan_blanco = 13, kazan_negro = total_stones - s -
+        // kazan_blanco = 28 - 1 - 13 = 14 -- both well under win_threshold
+        // (15), so this is a real (non-trivial-by-threshold) sub-graph.
+        let kazan_negro = rs.total_stones() - s as u16 - kazan_blanco;
+        let n = layer_len_for_tuzdik_key(rs.pits_per_side, s, key).expect("small layer") as usize;
+        assert!(n > 0);
+        let idx = 0usize;
+        let (hoyos, side) = decode_with_tuzdik_key(idx, s, key, rs.pits_per_side);
+        let pos = Position::from_parts(
+            &rs,
+            &hoyos[..rs.total_pits()],
+            [kazan_blanco as u8, kazan_negro as u8],
+            [3, 0], // white's tuzdik at pit 3, matching `key`
+            side,
+            0,
+        );
+
+        let mut probe = Probe::new(&root);
+        let score = probe.probe(&rs, &pos);
+
+        let margin = i32::from(values[idx]);
+        let own = i32::from(pos.kazan(pos.side()));
+        let rival = i32::from(pos.kazan(pos.side().opponent()));
+        let expected = Score::from_stones(i16::try_from(own - rival + margin).expect("fits"));
+        assert_eq!(score, Some(expected));
+
+        remove_dir(&root);
+    }
+
+    #[test]
+    fn a_tuzdik_layer_with_a_mismatched_header_field_is_rejected_instead_of_trusted() {
+        // Task instruction: "usa esos campos para validar lo que lees, no la
+        // ruta" -- a file sitting at the *correct* path but whose
+        // `TuzdikHeader` disagrees on `kazan_blanco` (or, symmetrically,
+        // `tuzdik_white`/`tuzdik_black`) must be rejected, not trusted just
+        // because it was found where the path implied it should be.
+        let rs = toy_tuzdik_ruleset();
+        let root = temp_dir("tuzdik-mismatched-header");
+        let s = 0u32;
+        let kazan_blanco = 5u16;
+        let key = TuzdikKey(None, None);
+        let ordinal = tuzdik_key_index(&rs, key).expect("None, None is always valid");
+
+        let values = solve_layer(&rs, s, kazan_blanco, key, &[]);
+        let header = TuzdikHeader {
+            version: TUZDIK_FORMAT_VERSION,
+            ruleset: RulesetTag::Kozdatu,
+            s,
+            kazan_blanco: kazan_blanco + 1, // wrong: does not match the path
+            tuzdik_white: 0,
+            tuzdik_black: 0,
+            entries: values.len() as u64,
+            checksum: 0,
+        };
+        let path = layer_file_path_with_tuzdik_key(&root, s, kazan_blanco, ordinal);
+        std::fs::create_dir_all(path.parent().expect("has a parent")).expect("mkdir");
+        write_tuzdik_layer(&path, &header, &values).expect("write");
+
+        let kazan_negro = rs.total_stones() - s as u16 - kazan_blanco;
+        let (hoyos, side) = decode_with_tuzdik_key(0, s, key, rs.pits_per_side);
         let pos = Position::from_parts(
             &rs,
             &hoyos[..rs.total_pits()],

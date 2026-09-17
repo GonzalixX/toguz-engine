@@ -187,6 +187,15 @@ impl std::error::Error for BuildError {}
 /// [`crate::ab::AbAgent::with_tablebase`]; unlike the lazy probe itself,
 /// this fails fast at build time if `<path>` is not an existing directory.
 ///
+/// `tb=<path>` is also accepted by `az`/`gumbel-az` (Fase 6 Paso 3e), same
+/// fail-fast-at-build-time criterion as `ab`'s own (a missing/non-directory
+/// path is rejected here, before [`crate::az::AzAgent::with_tablebase`]'s
+/// lazy load ever runs): wires a [`tk_tablebase::Probe`] into the agent's
+/// [`crate::net_eval::NetworkEvaluator`] as an exact leaf value wherever a
+/// position's stones in play fall inside a loaded layer, leaving the policy
+/// priors to the network regardless (see that module's doc comment for the
+/// stone-margin-to-`[-1, 1]` conversion).
+///
 /// `nnue=<path>` (Fase 4 Paso 5, ADR 0015 addendum "Paso 5") loads an NNUE
 /// network via [`crate::ab::AbAgent::with_nnue`], replacing
 /// [`tk_eval::evaluate`] at every leaf; it fails fast at build time if
@@ -367,7 +376,7 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
                     value: value.clone(),
                 })?;
             }
-            "tb" if is_ab => {
+            "tb" if is_ab || is_az => {
                 if !std::path::Path::new(value).is_dir() {
                     return Err(BuildError::BadValue {
                         param: key.clone(),
@@ -474,6 +483,9 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
                 c_puct: az_c_puct,
             };
             let mut agent = AzAgent::new(net, gumbel, effective_seed);
+            if let Some(path) = tb_path {
+                agent = agent.with_tablebase(path);
+            }
             if let Some(path) = book_path {
                 agent = agent.with_book(&path).map_err(|_| BuildError::BadValue {
                     param: "book".to_string(),
@@ -837,6 +849,30 @@ mod tests {
             BuildError::UnknownParam {
                 agent: "az".to_string(),
                 param: "foo".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn az_accepts_an_existing_tablebase_directory() {
+        let net = dummy_net_path();
+        let dir = std::env::temp_dir().join("tk-agents-spec-az-tb-test");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let spec = AgentSpec::parse(&format!("az:net={net},tb={}", dir.display())).unwrap();
+        let agent = build(&spec, 0).unwrap();
+        assert_eq!(agent.name(), "az");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn az_rejects_a_missing_tablebase_directory() {
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},tb=/no/existe/directorio")).unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::BadValue {
+                param: "tb".to_string(),
+                value: "/no/existe/directorio".to_string(),
             }
         );
     }

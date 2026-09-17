@@ -17,11 +17,12 @@
 //! [`layer_len_for_ruleset`] extend the *measurement* side of this module to
 //! rulesets with a tuzdik (Kozdatu, the full game; ADR 0014, 2026-09-15
 //! addendum "`TuzdikKey` no trivial"), so the binomial table is sized a
-//! little further to cover Kozdatu's small layers too -- see the same two
-//! constants for the exact reasoning. Generation for tuzdik-enabled rulesets
-//! (a three-level file layout, `solve_layer` taking the extra dimension) is
-//! not implemented yet; this module only supports measuring how big those
-//! layers would be.
+//! little further to cover Kozdatu's small layers too, and further still
+//! (Fase 6 Paso 3a) to cover the full game's (kazakh/kyrgyz) small layers,
+//! `s = 0..=47` -- see the same two constants for the exact reasoning.
+//! Generation for tuzdik-enabled rulesets (a three-level file layout,
+//! `solve_layer` taking the extra dimension) is not implemented yet; this
+//! module only supports measuring how big those layers would be.
 //!
 //! # The maths
 //!
@@ -57,11 +58,21 @@ use tk_core::{Color, MAX_PITS};
 /// this module's `m = pits - 2` notation, so measuring layers
 /// up to `s = 50` there -- the same range Bestemshi's own tablebase already
 /// covers, comfortably past the `s` of 20-25 the current measuring round
-/// needs -- needs `n <= 50 + 12 + 1 = 63`. `64` already covers both without
-/// changing. Going further (the full 9x9 game, or Kozdatu's own largest
-/// layers) needs a bigger table *and* a check that the values still fit
-/// `u64` (ADR 0014 D2/D6 leave that for later work; the full 9x9 game
-/// already does not, per the ADR's own combinatorial estimate).
+/// needs -- needs `n <= 50 + 12 + 1 = 63`.
+///
+/// The full game (kazakh/kyrgyz, `pits_per_side = 9`, `18` total pits) needs
+/// at most `2 * 9 = 18` free pits (again the "no tuzdik created yet" key),
+/// i.e. `m = 16`, so `n = s + 17`. Keeping `MAX_N = 64` unchanged (Fase 6
+/// Paso 3a) caps that key's `s` at `64 - 17 = 47`: layers `s = 0..=47` of
+/// kazakh/kyrgyz are representable with this table, layers beyond that
+/// report `None` (see [`binomial`]), a real limit of the precomputed table
+/// rather than the earlier bug where *every* layer, including `s = 0`,
+/// wrongly reported `None` because [`MAX_K`] alone was too small (`15`
+/// instead of the `17` the full game's widest key needs). `s <= 47` is
+/// already past where a real generator's RAM/disk budget gives up for
+/// kazakh/kyrgyz (`bins/tk-tools`' `tablebase-stats`), so raising `MAX_N`
+/// further is not useful yet; doing so later needs its own overflow check,
+/// same as [`MAX_K`]'s doc comment works out for the column dimension.
 const MAX_N: usize = 64;
 
 /// Largest binomial table column this module precomputes.
@@ -70,11 +81,19 @@ const MAX_N: usize = 64;
 /// needs the "no tuzdik created yet" key's `2 * 7 = 14` free pits, i.e.
 /// `m + 1 <= 14 - 1 = 13` (both in the per-pit recursion and in
 /// `composition_count`'s own `pits - 1`, ADR 0014 2026-09-15 addendum).
-/// `15` leaves a little headroom, and the largest coefficient the table
-/// ever stores at that column count (`C(64, 15) = 159_518_999_862_720 ≈
-/// 1.595e14`) is nowhere near `u64::MAX` (`≈1.8e19`), with plenty of margin
-/// to spare.
-const MAX_K: usize = 15;
+///
+/// The full game (kazakh/kyrgyz, `pits_per_side = 9`) needs the same "no
+/// tuzdik created yet" key's `2 * 9 = 18` free pits, i.e. `m + 1 <= 18 - 1 =
+/// 17` -- this is what Fase 6 Paso 3a raises `MAX_K` to, from the `15` that
+/// left every kazakh/kyrgyz layer (including `s = 0`, a single position)
+/// unrepresentable, since `composition_count`'s `pits - 1 = 17` always
+/// overran the old column limit regardless of `s`. `17` leaves no headroom
+/// past the full game's own widest key, but the largest coefficient the
+/// table stores at that column count, with [`MAX_N`] left at `64`
+/// (`C(64, 17) = 1_379_370_175_283_520 ≈ 1.379e15`), is still four orders of
+/// magnitude below `u64::MAX` (`≈ 1.845e19`), so raising the column count
+/// this far does not risk an overflow while building the table.
+const MAX_K: usize = 17;
 
 /// Precomputed Pascal's triangle, rows `0..=MAX_N`, columns `0..=MAX_K`.
 fn binomial_table() -> &'static [[u64; MAX_K + 1]; MAX_N + 1] {
@@ -316,6 +335,119 @@ pub fn layer_len_for_ruleset(rs: &tk_core::Ruleset, s: u32) -> Option<u64> {
         total = total.checked_add(per_key)?;
     }
     Some(total)
+}
+
+/// Absolute pit indices ([`tk_core::Position::pits`] order) that `key`
+/// excludes from the composition, `(white's, black's)`: `TuzdikKey.0` sits
+/// in the black row at `pits_per_side + tw - 1`, `TuzdikKey.1` sits in the
+/// white row at `tb - 1` ([`tk_core::Position::tuzdik_index`]'s own
+/// convention). The two can never collide (they live in different rows,
+/// for any `pits_per_side >= 1`).
+fn excluded_abs_pits(key: TuzdikKey, pits_per_side: u8) -> (Option<usize>, Option<usize>) {
+    let white_excluded = key.0.map(|k| pits_per_side as usize + k as usize - 1);
+    let black_excluded = key.1.map(|k| k as usize - 1);
+    (white_excluded, black_excluded)
+}
+
+/// Absolute pit indices that stay free (not a tuzdik) for `key` on a
+/// `pits_per_side`-sized board, ascending order, and how many of them there
+/// are (`2 * pits_per_side - key.excluded_pits()`). No heap allocation: the
+/// result is padded with trailing zeroes past its own length, same
+/// convention as [`composition_decode`]'s `[u8; MAX_PITS]`.
+fn free_pit_positions(key: TuzdikKey, pits_per_side: u8) -> ([usize; MAX_PITS], usize) {
+    let (white_excluded, black_excluded) = excluded_abs_pits(key, pits_per_side);
+    let total = 2 * pits_per_side as usize;
+    let mut out = [0usize; MAX_PITS];
+    let mut n = 0;
+    for abs in 0..total {
+        if Some(abs) == white_excluded || Some(abs) == black_excluded {
+            continue;
+        }
+        out[n] = abs;
+        n += 1;
+    }
+    (out, n)
+}
+
+/// Number of canonical indices in the `key` sub-layer of `s` stones, both
+/// turns (ADR 0014, 2026-09-15 addendum "`TuzdikKey` no trivial"): the same
+/// per-key term [`layer_len_for_ruleset`] sums over every key and
+/// [`max_tuzdik_key_layer_len`] takes the max of, exposed on its own (Fase 6
+/// Paso 3) for [`crate::solve_layer`] and `bins/tk-tbgen` to size and index
+/// *one* sub-graph's file -- the tuzdik-aware counterpart of [`layer_len`],
+/// which only ever sizes the single, `!tuzdik_enabled` sub-graph a ruleset
+/// like Bestemshi has.
+///
+/// `None` under the same conditions as [`layer_len_for_ruleset`].
+#[must_use]
+pub fn layer_len_for_tuzdik_key(pits_per_side: u8, s: u32, key: TuzdikKey) -> Option<u64> {
+    let (_, free_pits) = free_pit_positions(key, pits_per_side);
+    composition_count(free_pits as u64, u64::from(s))?.checked_mul(2)
+}
+
+/// Canonical index of a position within one [`TuzdikKey`] sub-layer (ADR
+/// 0014, 2026-09-15 addendum "`TuzdikKey` no trivial"): like [`index`], but
+/// a tuzdik pit is never a free composition variable -- it always holds
+/// zero stones (`tk_core::Ruleset::tuzdik_captures_on_creation`), so it is
+/// projected out of `hoyos` before delegating to the same composition
+/// arithmetic [`index`] itself uses, instead of being encoded as a pinned
+/// zero within it.
+///
+/// `hoyos` is the full `2 * pits_per_side`-pit board, absolute sowing order
+/// (same shape [`index`] takes); the pits `key` excludes must already be
+/// zero, same as any real [`tk_core::Position`] with that tuzdik state
+/// (debug-checked).
+///
+/// # Panics (debug only)
+///
+/// Debug-asserts `hoyos.len() == 2 * pits_per_side` and that both pits `key`
+/// excludes (if any) are actually zero in `hoyos`.
+#[must_use]
+pub fn index_with_tuzdik_key(
+    hoyos: &[u8],
+    turno: Color,
+    key: TuzdikKey,
+    pits_per_side: u8,
+) -> usize {
+    debug_assert_eq!(hoyos.len(), 2 * pits_per_side as usize);
+    let (white_excluded, black_excluded) = excluded_abs_pits(key, pits_per_side);
+    if let Some(w) = white_excluded {
+        debug_assert_eq!(hoyos[w], 0, "a tuzdik pit must never hold stones");
+    }
+    if let Some(b) = black_excluded {
+        debug_assert_eq!(hoyos[b], 0, "a tuzdik pit must never hold stones");
+    }
+    let (positions, n) = free_pit_positions(key, pits_per_side);
+    let mut free = [0u8; MAX_PITS];
+    for i in 0..n {
+        free[i] = hoyos[positions[i]];
+    }
+    let composition = composition_index(&free[..n]);
+    (composition * 2 + turno.index() as u64) as usize
+}
+
+/// Inverse of [`index_with_tuzdik_key`]: the full `2 * pits_per_side`-pit
+/// board (tuzdik pits included, always zero) and the side to move.
+#[must_use]
+pub fn decode_with_tuzdik_key(
+    index: usize,
+    s: u32,
+    key: TuzdikKey,
+    pits_per_side: u8,
+) -> ([u8; MAX_PITS], Color) {
+    let (positions, n) = free_pit_positions(key, pits_per_side);
+    let idx = index as u64;
+    let turn = if idx.is_multiple_of(2) {
+        Color::White
+    } else {
+        Color::Black
+    };
+    let free = composition_decode(idx / 2, u64::from(s), n);
+    let mut hoyos = [0u8; MAX_PITS];
+    for i in 0..n {
+        hoyos[positions[i]] = free[i];
+    }
+    (hoyos, turn)
 }
 
 /// Size of the single largest [`TuzdikKey`] sub-layer of layer `s` (both
@@ -888,5 +1020,141 @@ mod tests {
                 "mismatch at s={s}"
             );
         }
+    }
+
+    #[test]
+    fn layer_len_for_ruleset_covers_small_layers_of_every_ruleset() {
+        // Regression test for the Fase 6 Paso 3a bug: with `MAX_K = 15`,
+        // `composition_count`'s `pits - 1 = 17` for kazakh/kyrgyz (18 total
+        // pits) always overran the binomial table regardless of `s`, so
+        // *every* layer of those two rulesets -- including `s = 0`, a single
+        // position -- wrongly reported `None`. `layer_len_for_ruleset` must
+        // return `Some` for the smallest layers of all four rulesets
+        // `tk-tools tablebase-stats` supports.
+        for rs in [
+            tk_core::Ruleset::bestemshi(),
+            tk_core::Ruleset::kozdatu(),
+            tk_core::Ruleset::kazakh(),
+            tk_core::Ruleset::kyrgyz(),
+        ] {
+            for s in [0u32, 1, 2] {
+                assert!(
+                    layer_len_for_ruleset(&rs, s).is_some(),
+                    "layer_len_for_ruleset({rs:?}, {s}) must be representable"
+                );
+            }
+        }
+    }
+
+    /// Independent reimplementation of [`free_pit_positions`]: for a small
+    /// `pits_per_side`, enumerate every absolute pit and decide by hand
+    /// whether `key` excludes it, instead of trusting the arithmetic under
+    /// test.
+    fn brute_force_free_pits(key: TuzdikKey, pits_per_side: u8) -> Vec<usize> {
+        let mut out = Vec::new();
+        for abs in 0..2 * pits_per_side as usize {
+            let is_white_tuzdik = key
+                .0
+                .is_some_and(|tw| abs == pits_per_side as usize + tw as usize - 1);
+            let is_black_tuzdik = key.1.is_some_and(|tb| abs == tb as usize - 1);
+            if !is_white_tuzdik && !is_black_tuzdik {
+                out.push(abs);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn free_pit_positions_matches_a_brute_force_enumeration() {
+        let pits_per_side = 4u8;
+        for tw in [None, Some(1), Some(3), Some(4)] {
+            for tb in [None, Some(1), Some(2), Some(4)] {
+                let key = TuzdikKey(tw, tb);
+                let expected = brute_force_free_pits(key, pits_per_side);
+                let (positions, n) = free_pit_positions(key, pits_per_side);
+                assert_eq!(
+                    &positions[..n],
+                    expected.as_slice(),
+                    "key={key:?} pits_per_side={pits_per_side}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn index_with_tuzdik_key_is_a_bijection_and_matches_layer_len_for_tuzdik_key() {
+        // pits_per_side = 3 (6 pits), exhaustive over every composition, both
+        // turns, and every key a small tuzdik-enabled toy ruleset admits.
+        let pits_per_side = 3u8;
+        let rs = toy_tuzdik_ruleset(pits_per_side, true, true);
+        for s in 0..=3u32 {
+            for key in valid_tuzdik_keys(&rs) {
+                let (_, n) = free_pit_positions(key, pits_per_side);
+                let total = layer_len_for_tuzdik_key(pits_per_side, s, key)
+                    .expect("small toy layer fits u64");
+                assert_eq!(
+                    total,
+                    composition_count(n as u64, u64::from(s)).unwrap() * 2,
+                    "key={key:?}, s={s}"
+                );
+
+                let mut seen = HashSet::with_capacity(total as usize);
+                for c in compositions(n, s) {
+                    for turno in [Color::White, Color::Black] {
+                        // Scatter the free-pit composition into a full board
+                        // (tuzdik pits stay zero) before indexing, matching
+                        // what a real `Position` would look like.
+                        let (positions, _) = free_pit_positions(key, pits_per_side);
+                        let mut hoyos = [0u8; MAX_PITS];
+                        for (i, &abs) in positions[..n].iter().enumerate() {
+                            hoyos[abs] = c[i];
+                        }
+                        let full = &hoyos[..2 * pits_per_side as usize];
+
+                        let idx = index_with_tuzdik_key(full, turno, key, pits_per_side);
+                        assert!(
+                            (idx as u64) < total,
+                            "index {idx} out of range (len {total})"
+                        );
+                        assert!(
+                            seen.insert(idx),
+                            "duplicate index {idx} at key={key:?}, s={s}"
+                        );
+
+                        let (decoded, decoded_turn) =
+                            decode_with_tuzdik_key(idx, s, key, pits_per_side);
+                        assert_eq!(&decoded[..2 * pits_per_side as usize], full);
+                        assert_eq!(decoded_turn, turno);
+                    }
+                }
+                assert_eq!(seen.len(), total as usize, "gaps at key={key:?}, s={s}");
+            }
+        }
+    }
+
+    #[test]
+    fn tuzdik_key_index_functions_reduce_to_the_plain_ones_without_tuzdik() {
+        // TuzdikKey(None, None) on a `!tuzdik_enabled` ruleset must behave
+        // exactly like the plain `index`/`decode`/`layer_len` (no pit
+        // excluded, no regression on Bestemshi's already-generated layers).
+        let rs = tk_core::Ruleset::bestemshi();
+        let key = TuzdikKey(None, None);
+        for s in [0u32, 1, 2, 6] {
+            assert_eq!(
+                layer_len_for_tuzdik_key(rs.pits_per_side, s, key),
+                layer_len(rs.pits_per_side, s)
+            );
+        }
+        let hoyos = [1u8, 0, 2, 0, 1, 0, 0, 0, 0, 0];
+        for turno in [Color::White, Color::Black] {
+            assert_eq!(
+                index_with_tuzdik_key(&hoyos, turno, key, rs.pits_per_side),
+                index(&hoyos, turno)
+            );
+        }
+        let (decoded_plain, turn_plain) = decode(3, 4, rs.pits_per_side);
+        let (decoded_key, turn_key) = decode_with_tuzdik_key(3, 4, key, rs.pits_per_side);
+        assert_eq!(decoded_plain, decoded_key);
+        assert_eq!(turn_plain, turn_key);
     }
 }

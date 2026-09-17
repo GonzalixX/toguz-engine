@@ -23,23 +23,52 @@ pub const HEADER_LEN: usize = 4 + 1 + 4 + 8 + 4;
 ///
 /// Kept as an explicit enum, not [`tk_core::Ruleset`] itself, so old files
 /// stay readable even if `Ruleset` grows new fields or constructors.
+///
+/// `Kazakh`/`Kyrgyz`/`Kozdatu` added in Fase 6 Paso 3 (tuzdik-enabled
+/// rulesets, generated via [`write_tuzdik_layer`]/[`read_tuzdik_layer`]):
+/// `Bestemshi`'s byte value is unchanged, so every already-generated
+/// Bestemshi layer file ([`FORMAT_VERSION`] 1) keeps reading exactly as
+/// before.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RulesetTag {
     /// `tk_core::Ruleset::bestemshi()`.
     Bestemshi,
+    /// `tk_core::Ruleset::kazakh()`.
+    Kazakh,
+    /// `tk_core::Ruleset::kyrgyz()`.
+    Kyrgyz,
+    /// `tk_core::Ruleset::kozdatu()`.
+    Kozdatu,
 }
 
 impl RulesetTag {
     const fn to_byte(self) -> u8 {
         match self {
             RulesetTag::Bestemshi => 0,
+            RulesetTag::Kazakh => 1,
+            RulesetTag::Kyrgyz => 2,
+            RulesetTag::Kozdatu => 3,
         }
     }
 
     fn from_byte(b: u8) -> Option<Self> {
         match b {
             0 => Some(RulesetTag::Bestemshi),
+            1 => Some(RulesetTag::Kazakh),
+            2 => Some(RulesetTag::Kyrgyz),
+            3 => Some(RulesetTag::Kozdatu),
             _ => None,
+        }
+    }
+
+    /// `pits_per_side` of the [`tk_core::Ruleset`] this tag stands for.
+    #[must_use]
+    pub fn pits_per_side(self) -> u8 {
+        match self {
+            RulesetTag::Bestemshi => tk_core::Ruleset::bestemshi().pits_per_side,
+            RulesetTag::Kazakh => tk_core::Ruleset::kazakh().pits_per_side,
+            RulesetTag::Kyrgyz => tk_core::Ruleset::kyrgyz().pits_per_side,
+            RulesetTag::Kozdatu => tk_core::Ruleset::kozdatu().pits_per_side,
         }
     }
 }
@@ -111,7 +140,12 @@ impl fmt::Display for TablebaseError {
                 write!(f, "truncated tablebase file: expected {expected} bytes, found {found}")
             }
             TablebaseError::UnsupportedVersion(v) => {
-                write!(f, "unsupported tablebase format version {v} (expected {FORMAT_VERSION})")
+                // Shared between the plain per-`kazan_blanco` format
+                // (`FORMAT_VERSION`) and the tuzdik-aware one
+                // (`TUZDIK_FORMAT_VERSION`, Fase 6 Paso 3): naming one of the
+                // two constants here would be misleading for the other, so
+                // this does not repeat either.
+                write!(f, "unsupported tablebase format version {v}")
             }
             TablebaseError::UnknownRuleset(b) => {
                 write!(f, "unknown ruleset tag {b} in tablebase header")
@@ -252,12 +286,206 @@ pub fn read_layer(path: impl AsRef<Path>) -> Result<(Header, Vec<i16>), Tablebas
 /// directory (ADR 0014, 2026-09-15 addendum:
 /// `<ruleset_dir>/<s>/<kazan_blanco>.tbz`). Shared by `tk-tbgen` (which
 /// writes here) and `tk-tablebase::Probe` (which reads here).
+///
+/// Only for `!tuzdik_enabled` rulesets (Bestemshi, the only one this layout
+/// is written for); tuzdik-enabled rulesets use
+/// [`layer_file_path_with_tuzdik_key`] instead (Fase 6 Paso 3). Unchanged
+/// since the 2026-09-15 addendum: Bestemshi's 21 already-generated and
+/// verified layers keep resolving to exactly this path.
 #[must_use]
 pub fn layer_file_path(ruleset_dir: impl AsRef<Path>, s: u32, kazan_blanco: u16) -> PathBuf {
     ruleset_dir
         .as_ref()
         .join(s.to_string())
         .join(format!("{kazan_blanco}.tbz"))
+}
+
+/// Path to one `(s, kazan_blanco, TuzdikKey)` sub-graph file inside a
+/// ruleset directory (Fase 6 Paso 3, ADR 0014 2026-09-15 addendum "`TuzdikKey`
+/// no trivial"): `<ruleset_dir>/<s>/<kazan_blanco>/<tuzdik_key_ordinal>.tbz`,
+/// where `tuzdik_key_ordinal` is [`crate::tuzdik_key_index`]'s ordinal within
+/// [`crate::valid_tuzdik_keys`] for the ruleset this layer belongs to.
+#[must_use]
+pub fn layer_file_path_with_tuzdik_key(
+    ruleset_dir: impl AsRef<Path>,
+    s: u32,
+    kazan_blanco: u16,
+    tuzdik_key_ordinal: usize,
+) -> PathBuf {
+    ruleset_dir
+        .as_ref()
+        .join(s.to_string())
+        .join(kazan_blanco.to_string())
+        .join(format!("{tuzdik_key_ordinal}.tbz"))
+}
+
+/// Format version written by [`write_tuzdik_layer`] (Fase 6 Paso 3): a
+/// version-number space of its own, independent of [`FORMAT_VERSION`] (the
+/// plain per-`kazan_blanco` layout Bestemshi already uses) -- a tuzdik-aware
+/// header carries two extra fields ([`TuzdikHeader::kazan_blanco`],
+/// [`TuzdikHeader::tuzdik_white`]/[`TuzdikHeader::tuzdik_black`]) a version-1
+/// [`Header`] has no room for, so the two formats never have to agree on
+/// what a given version number means. Bump this on any incompatible change
+/// to *this* header/body layout.
+pub const TUZDIK_FORMAT_VERSION: u32 = 1;
+
+/// Size in bytes of the fixed-length header [`write_tuzdik_layer`] writes
+/// before the body: [`HEADER_LEN`]'s five fields plus `kazan_blanco` (`u16`)
+/// and `tuzdik_white`/`tuzdik_black` (`u8` each, `0` = no tuzdik yet, same
+/// convention as [`tk_core::Position`]'s own `tuzdik` field).
+pub const TUZDIK_HEADER_LEN: usize = HEADER_LEN + 2 + 1 + 1;
+
+/// Header of a layer file for one `(s, kazan_blanco, TuzdikKey)` sub-graph
+/// of a tuzdik-enabled ruleset (Fase 6 Paso 3, ADR 0014 2026-09-15 addendum
+/// "`TuzdikKey` no trivial"): everything [`Header`] already carries, plus
+/// which `kazan_blanco`/tuzdik pair the body belongs to -- so a reader does
+/// not have to trust the file's own path alone, the same defence
+/// [`Header::s`] already gives the plain format against a misplaced file
+/// (`docs/tablebase-format.md`'s "aviso histórico"). A distinct on-disk
+/// layout ([`TUZDIK_FORMAT_VERSION`], its own version-number space), not a
+/// variant of [`Header`]: every existing reader/writer of `!tuzdik_enabled`
+/// layers (Bestemshi) stays byte-for-byte untouched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TuzdikHeader {
+    /// Format version this file was written with.
+    pub version: u32,
+    /// Rule set the layer belongs to.
+    pub ruleset: RulesetTag,
+    /// Stones in play in this layer (`s` of ADR 0014 D3).
+    pub s: u32,
+    /// White's kazan for this sub-graph (ADR 0014, 2026-09-15 addendum).
+    pub kazan_blanco: u16,
+    /// White's tuzdik pit in black's row (`1..=pits_per_side`), or `0` for
+    /// none -- [`tk_core::Position::tuzdik`]'s own convention, and
+    /// [`crate::TuzdikKey`]`.0` with `None` mapped to `0`.
+    pub tuzdik_white: u8,
+    /// Black's tuzdik pit in white's row, or `0` for none -- analogous to
+    /// `tuzdik_white`, [`crate::TuzdikKey`]`.1`.
+    pub tuzdik_black: u8,
+    /// Number of `i16` entries in the body.
+    pub entries: u64,
+    /// CRC-32 (IEEE 802.3) of the body, as written to disk.
+    pub checksum: u32,
+}
+
+/// Writes a tuzdik-aware layer file (Fase 6 Paso 3): header followed by
+/// `values` as little-endian `i16`, same body layout as [`write_layer`].
+///
+/// `header.entries` must equal `values.len()`; `header.checksum` is
+/// recomputed from `values` and does not need to be filled in by the
+/// caller.
+///
+/// # Errors
+///
+/// [`TablebaseError::EntryCountMismatch`] if `header.entries as usize !=
+/// values.len()`, [`TablebaseError::Io`] if the file cannot be written.
+pub fn write_tuzdik_layer(
+    path: impl AsRef<Path>,
+    header: &TuzdikHeader,
+    values: &[i16],
+) -> Result<(), TablebaseError> {
+    if header.entries as usize != values.len() {
+        return Err(TablebaseError::EntryCountMismatch {
+            header: header.entries,
+            actual: values.len(),
+        });
+    }
+
+    let mut body = Vec::with_capacity(values.len() * 2);
+    for &v in values {
+        body.extend_from_slice(&v.to_le_bytes());
+    }
+    let checksum = crc32(&body);
+
+    let mut out = Vec::with_capacity(TUZDIK_HEADER_LEN + body.len());
+    out.extend_from_slice(&header.version.to_le_bytes());
+    out.push(header.ruleset.to_byte());
+    out.extend_from_slice(&header.s.to_le_bytes());
+    out.extend_from_slice(&header.entries.to_le_bytes());
+    out.extend_from_slice(&checksum.to_le_bytes());
+    out.extend_from_slice(&header.kazan_blanco.to_le_bytes());
+    out.push(header.tuzdik_white);
+    out.push(header.tuzdik_black);
+    out.extend_from_slice(&body);
+
+    let mut file = std::fs::File::create(path).map_err(|e| TablebaseError::Io(e.to_string()))?;
+    file.write_all(&out)
+        .map_err(|e| TablebaseError::Io(e.to_string()))
+}
+
+/// Reads and validates a layer file written by [`write_tuzdik_layer`].
+///
+/// # Errors
+///
+/// Same error set as [`read_layer`], over the tuzdik-aware header layout
+/// ([`TUZDIK_HEADER_LEN`], [`TUZDIK_FORMAT_VERSION`]) instead.
+pub fn read_tuzdik_layer(
+    path: impl AsRef<Path>,
+) -> Result<(TuzdikHeader, Vec<i16>), TablebaseError> {
+    let mut raw = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|mut f| f.read_to_end(&mut raw))
+        .map_err(|e| TablebaseError::Io(e.to_string()))?;
+
+    if raw.len() < TUZDIK_HEADER_LEN {
+        return Err(TablebaseError::Truncated {
+            expected: TUZDIK_HEADER_LEN,
+            found: raw.len(),
+        });
+    }
+
+    let version = u32::from_le_bytes(raw[0..4].try_into().expect("4 bytes"));
+    if version != TUZDIK_FORMAT_VERSION {
+        return Err(TablebaseError::UnsupportedVersion(version));
+    }
+    let ruleset = RulesetTag::from_byte(raw[4]).ok_or(TablebaseError::UnknownRuleset(raw[4]))?;
+    let s = u32::from_le_bytes(raw[5..9].try_into().expect("4 bytes"));
+    let entries = u64::from_le_bytes(raw[9..17].try_into().expect("8 bytes"));
+    let checksum = u32::from_le_bytes(raw[17..21].try_into().expect("4 bytes"));
+    let kazan_blanco = u16::from_le_bytes(raw[21..23].try_into().expect("2 bytes"));
+    let tuzdik_white = raw[23];
+    let tuzdik_black = raw[24];
+
+    let expected_body_len = entries
+        .checked_mul(2)
+        .and_then(|n| usize::try_from(n).ok())
+        .ok_or(TablebaseError::HeaderOutOfRange { entries })?;
+    let body = &raw[TUZDIK_HEADER_LEN..];
+    if body.len() != expected_body_len {
+        return Err(TablebaseError::Truncated {
+            expected: TUZDIK_HEADER_LEN + expected_body_len,
+            found: raw.len(),
+        });
+    }
+
+    let computed = crc32(body);
+    if computed != checksum {
+        return Err(TablebaseError::ChecksumMismatch {
+            expected: checksum,
+            computed,
+        });
+    }
+
+    let values = body
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| i16::from_le_bytes(*c))
+        .collect();
+
+    Ok((
+        TuzdikHeader {
+            version,
+            ruleset,
+            s,
+            kazan_blanco,
+            tuzdik_white,
+            tuzdik_black,
+            entries,
+            checksum,
+        },
+        values,
+    ))
 }
 
 /// Standard CRC-32 (IEEE 802.3, polynomial `0xEDB88320`, reflected), the
@@ -472,6 +700,128 @@ mod tests {
             matches!(err, TablebaseError::ChecksumMismatch { .. }),
             "expected a checksum mismatch, got {err:?}"
         );
+
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn layer_file_path_with_tuzdik_key_matches_the_three_level_layout() {
+        let path = layer_file_path_with_tuzdik_key(
+            std::path::Path::new("experiments/tablebases"),
+            7,
+            12,
+            3,
+        );
+        assert_eq!(
+            path,
+            std::path::PathBuf::from("experiments/tablebases/7/12/3.tbz")
+        );
+    }
+
+    #[test]
+    fn ruleset_tag_pits_per_side_matches_the_real_rulesets() {
+        assert_eq!(RulesetTag::Bestemshi.pits_per_side(), 5);
+        assert_eq!(RulesetTag::Kazakh.pits_per_side(), 9);
+        assert_eq!(RulesetTag::Kyrgyz.pits_per_side(), 9);
+        assert_eq!(RulesetTag::Kozdatu.pits_per_side(), 7);
+    }
+
+    #[test]
+    fn tuzdik_layer_round_trip_preserves_header_and_values() {
+        let path = temp_path("tuzdik-roundtrip");
+        let values: Vec<i16> = (0..40).map(|i| i * 3 - 17).collect();
+        let header = TuzdikHeader {
+            version: TUZDIK_FORMAT_VERSION,
+            ruleset: RulesetTag::Kazakh,
+            s: 4,
+            kazan_blanco: 12,
+            tuzdik_white: 3,
+            tuzdik_black: 0,
+            entries: values.len() as u64,
+            checksum: 0, // recomputed by write_tuzdik_layer
+        };
+
+        write_tuzdik_layer(&path, &header, &values).expect("write");
+        let (read_header, read_values) = read_tuzdik_layer(&path).expect("read");
+
+        assert_eq!(read_header.version, TUZDIK_FORMAT_VERSION);
+        assert_eq!(read_header.ruleset, RulesetTag::Kazakh);
+        assert_eq!(read_header.s, 4);
+        assert_eq!(read_header.kazan_blanco, 12);
+        assert_eq!(read_header.tuzdik_white, 3);
+        assert_eq!(read_header.tuzdik_black, 0);
+        assert_eq!(read_header.entries, values.len() as u64);
+        assert_eq!(read_values, values);
+
+        std::fs::remove_file(&path).ok();
+    }
+
+    /// A tuzdik-aware file and a plain one live in independent
+    /// version-number spaces (`TUZDIK_FORMAT_VERSION` vs. `FORMAT_VERSION`,
+    /// both `1` today): reading a tuzdik-aware file with [`read_layer`], or
+    /// vice versa, must not silently misparse it just because the version
+    /// byte happens to match.
+    #[test]
+    fn a_tuzdik_layer_is_not_silently_readable_as_a_plain_one_or_vice_versa() {
+        let tuzdik_path = temp_path("tuzdik-cross-read-a");
+        let values: Vec<i16> = vec![1, -2, 3, -4];
+        let tuzdik_header = TuzdikHeader {
+            version: TUZDIK_FORMAT_VERSION,
+            ruleset: RulesetTag::Kozdatu,
+            s: 2,
+            kazan_blanco: 5,
+            tuzdik_white: 0,
+            tuzdik_black: 4,
+            entries: values.len() as u64,
+            checksum: 0,
+        };
+        write_tuzdik_layer(&tuzdik_path, &tuzdik_header, &values).expect("write");
+        // A plain reader must not silently accept it: at the very least, the
+        // body length it expects from a 21-byte header no longer matches
+        // the 25-byte one actually written.
+        assert!(read_layer(&tuzdik_path).is_err());
+        std::fs::remove_file(&tuzdik_path).ok();
+
+        let plain_path = temp_path("tuzdik-cross-read-b");
+        let plain_header = Header {
+            version: FORMAT_VERSION,
+            ruleset: RulesetTag::Bestemshi,
+            s: 2,
+            entries: values.len() as u64,
+            checksum: 0,
+        };
+        write_layer(&plain_path, &plain_header, &values).expect("write");
+        assert!(read_tuzdik_layer(&plain_path).is_err());
+        std::fs::remove_file(&plain_path).ok();
+    }
+
+    #[test]
+    fn a_tuzdik_layer_mismatched_kazan_blanco_is_detectable_without_trusting_the_path() {
+        // Unlike the plain format's known gap (`docs/tablebase-format.md`'s
+        // "aviso histórico": `kazan_blanco` is not in a version-1 `Header`
+        // at all), a `TuzdikHeader` carries its own `kazan_blanco`/tuzdik
+        // pair, so a caller can cross-check it against what the *path*
+        // implies without any extra bookkeeping.
+        let path = temp_path("tuzdik-kazan-mismatch");
+        let values: Vec<i16> = vec![0, 0];
+        let header = TuzdikHeader {
+            version: TUZDIK_FORMAT_VERSION,
+            ruleset: RulesetTag::Kazakh,
+            s: 0,
+            kazan_blanco: 9,
+            tuzdik_white: 0,
+            tuzdik_black: 0,
+            entries: values.len() as u64,
+            checksum: 0,
+        };
+        write_tuzdik_layer(&path, &header, &values).expect("write");
+
+        let (read_header, _) = read_tuzdik_layer(&path).expect("read");
+        // The path this file would live at implies kazan_blanco = 10 (a
+        // caller's own responsibility to check, same pattern `tk-tbgen`
+        // already uses for `s`); the header disagrees, and can say so.
+        assert_ne!(read_header.kazan_blanco, 10);
+        assert_eq!(read_header.kazan_blanco, 9);
 
         std::fs::remove_file(&path).ok();
     }

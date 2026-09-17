@@ -12,3 +12,4 @@ tk-eval = { path = "../tk-eval" }
 tk-net = { path = "../tk-net" }
 tk-nnue = { path = "../tk-nnue" }
 tk-search = { path = "../tk-search" }
+tk-tablebase = { path = "../tk-tablebase" }

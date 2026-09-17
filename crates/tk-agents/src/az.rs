@@ -48,6 +48,11 @@ pub struct AzAgent {
     seed: u64,
     rng: Rng,
     book: Option<tk_book::Book>,
+    /// Tablebase probe (Fase 6 Paso 3e, `tk_agents::net_eval` module doc
+    /// comment), loaded via [`AzAgent::with_tablebase`]. `None` when no
+    /// tablebase was loaded: every leaf then uses the network's own value,
+    /// same as before this addendum.
+    tablebase: Option<tk_tablebase::Probe>,
 }
 
 impl AzAgent {
@@ -64,7 +69,21 @@ impl AzAgent {
             seed,
             rng: Rng::new(seed),
             book: None,
+            tablebase: None,
         }
+    }
+
+    /// Adds a tablebase probe loaded from `root` (Fase 6 Paso 3e, same
+    /// criterion as [`crate::ab::AbAgent::with_tablebase`]: lazy, no I/O
+    /// happens until [`Agent::choose`] actually searches a covered
+    /// position). Wired in as an exact leaf value for
+    /// [`crate::net_eval::NetworkEvaluator`] (see that module's doc comment
+    /// for the stone-margin-to-`[-1, 1]` conversion this uses); the policy
+    /// priors always come from the network regardless.
+    #[must_use]
+    pub fn with_tablebase(mut self, root: impl Into<std::path::PathBuf>) -> Self {
+        self.tablebase = Some(tk_tablebase::Probe::new(root));
+        self
     }
 
     /// Loads an opening book from `path` (ADR 0018 D3, Fase 6 Paso 4).
@@ -119,7 +138,10 @@ impl Agent for AzAgent {
             }
         }
 
-        let evaluator = NetworkEvaluator::new(&self.net);
+        let evaluator = match self.tablebase.as_mut() {
+            Some(tb) => NetworkEvaluator::with_tablebase(&self.net, tb),
+            None => NetworkEvaluator::new(&self.net),
+        };
         let mut searcher = MctsSearcher::for_gumbel(evaluator);
         let move_seed = self.rng.next_u64();
         let report = searcher.search_gumbel(pos, &self.rs, budget, &self.opts, move_seed);
