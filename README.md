@@ -92,6 +92,10 @@ tests lentos (perft 9-11, fuzzing completo) van aparte, con
 `cargo test --workspace -- --ignored`. Manual completo de subcomandos,
 opciones y ejemplos de cada binario: [`docs/cli.md`](docs/cli.md).
 
+Ya se puede jugar una partida contra el motor y analizar una partida propia
+ya jugada con `bins/tk-play` (`tk-play play`/`tk-play analyse`); ver
+[`docs/cli.md`](docs/cli.md#tk-play-jugar-y-analizar-partidas-propias).
+
 ## Estructura del repositorio
 
 ```
@@ -106,13 +110,15 @@ toguz/
 │   ├── tk-protocol/      # protocolo TKP: mensajes, servidor, ProcessAgent
 │   ├── tk-tablebase/     # tablas de finales por análisis retrógrado
 │   ├── tk-nnue/          # codificación de entrada y dataset NNUE
-│   └── tk-net/           # inferencia ONNX de la red de política/valor/margen
+│   ├── tk-net/           # inferencia ONNX de la red de política/valor/margen
+│   └── tk-book/          # libro de aperturas: formato binario e índice por Zobrist
 ├── bins/
-│   ├── tk-tools/         # perft, tkfen, tkn check, solve, dataset, tablebase-stats, nnue-dataset
+│   ├── tk-tools/         # perft, tkfen, tkn check, solve, dataset, tablebase-stats, nnue-dataset, book
 │   ├── tk-arena-cli/     # match, round-robin, gauntlet, SPRT
-│   ├── tk-engine/        # tk-search + tk-eval detrás del protocolo TKP
+│   ├── tk-engine/        # motor TKP: tk-search + tk-eval, o el agente az con NetFile
 │   ├── tk-tbgen/         # generación offline de tablas de finales
-│   └── tk-selfplay/      # autojuego paralelo para el entrenamiento por Gumbel AlphaZero
+│   ├── tk-selfplay/      # autojuego paralelo para el entrenamiento por Gumbel AlphaZero
+│   └── tk-play/          # jugar contra el motor y analizar partidas propias
 ├── python/
 │   ├── alphazero-bridge/ # puente TKP hacia el motor AlphaZero de terceros (ancla externa)
 │   ├── nnue/             # entrenamiento de la red NNUE
