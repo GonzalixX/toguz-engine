@@ -10,22 +10,19 @@
 
 <header>
   <h1>tk-play</h1>
-  <span class="subtitle">tablero gráfico contra el motor</span>
 </header>
 
 <main>
   <div id="error-banner"></div>
   <div id="notice-banner"></div>
 
-  <section id="setup" class="panel">
-    <h2>Nueva partida</h2>
-    <fieldset>
-      <legend>Modo</legend>
+  <section id="setup">
+    <div class="group">
       <div class="row" style="margin-bottom:0">
-        <label class="inline"><input type="radio" name="f-mode" value="normal" checked> Partida normal (contra nuestro motor)</label>
+        <label class="inline"><input type="radio" name="f-mode" value="normal" checked> Partida normal</label>
         <label class="inline"><input type="radio" name="f-mode" value="external"> Sesión externa (haces de mensajero de una partida real)</label>
       </div>
-    </fieldset>
+    </div>
     <div class="row" id="f-external-row" style="display:none">
       <div class="field">
         <label for="f-rival">Rival externo</label>
@@ -67,7 +64,6 @@
       <div class="field" id="f-file-row">
         <label for="f-file" id="f-file-label">Red</label>
         <select id="f-file"></select>
-        <div class="hint-text" id="f-file-hint"></div>
       </div>
     </div>
     <div class="row" id="f-book-row" style="display:none">
@@ -76,15 +72,13 @@
         <select id="f-book" disabled></select>
       </div>
     </div>
-    <fieldset>
-      <legend>Control de tiempo</legend>
+    <div class="group">
       <div class="row" style="margin-bottom:.4rem">
         <label class="inline"><input type="radio" name="f-tc-mode" value="movetime" checked> Tiempo por jugada</label>
         <label class="inline"><input type="radio" name="f-tc-mode" value="clock"> Reloj (base + incremento)</label>
       </div>
       <div class="row" id="f-movetime-row">
         <div class="field">
-          <label for="f-movetime">Tiempo por jugada del motor</label>
           <select id="f-movetime">
             <option value="500">0.5 s</option>
             <option value="1000" selected>1 s</option>
@@ -104,14 +98,13 @@
           <input type="number" id="f-clock-inc" min="0" value="3">
         </div>
       </div>
-    </fieldset>
+    </div>
     <button id="f-submit">Empezar partida</button>
   </section>
 
   <section id="game" style="display:none">
     <div id="end-banner"></div>
     <div id="external-banner">
-      <div class="ext-subtitle" id="external-subtitle"></div>
       <div class="ext-move" id="external-move"></div>
       <div class="ext-move-detail" id="external-move-detail"></div>
       <div class="ext-input-hint" id="external-input-hint"></div>
@@ -127,7 +120,6 @@
           </div>
           <div class="pc-right">
             <div class="pc-clock" id="pc-top-clock" style="display:none"></div>
-            <div class="pc-live" id="pc-top-live"></div>
           </div>
         </div>
 
@@ -138,21 +130,18 @@
           </div>
           <div class="eval-col" id="eval-col">
             <div class="eval-track-col">
-              <div class="eval-end" id="eval-end-top">·</div>
               <div class="eval-bar" id="eval-bar">
                 <div class="eval-fill" id="eval-fill"></div>
                 <div class="eval-mid"></div>
               </div>
-              <div class="eval-end" id="eval-end-bottom">·</div>
             </div>
             <div class="eval-text">
-              <div class="eval-head" id="eval-head">evaluación</div>
+              <div class="eval-head" id="eval-head"></div>
               <div class="eval-num" id="eval-num">—</div>
-              <div class="eval-caption" id="eval-caption">sin evaluación</div>
             </div>
           </div>
         </div>
-        <div id="anim-hint">clic en el tablero para saltar la animación</div>
+        <div id="anim-hint">clic para saltar</div>
 
         <div class="player-card" id="card-bottom">
           <div class="pc-disc" id="pc-bottom-disc"></div>
@@ -166,6 +155,8 @@
           </div>
         </div>
 
+        <div id="history-list"></div>
+
         <div class="controls-row">
           <button id="btn-hint" class="secondary">Pista</button>
           <button id="btn-resign" class="danger">Rendirse</button>
@@ -174,7 +165,7 @@
         </div>
 
         <div id="external-save-row">
-          <label for="external-result">Resultado para archivar:</label>
+          <label for="external-result">Resultado:</label>
           <select id="external-result">
             <option value="unfinished">Sin terminar</option>
             <option value="win">Gané yo</option>
@@ -182,19 +173,12 @@
             <option value="draw">Tablas</option>
           </select>
           <input type="text" id="external-name" placeholder="nombre para esta sesión (opcional)">
-          <button id="btn-save-external" class="secondary" disabled>Guardar sesión externa y terminar</button>
+          <button id="btn-save-external" class="secondary" disabled>Archivar y terminar</button>
         </div>
       </div>
 
       <aside class="game-side">
-        <section class="panel compact">
-          <h2>Historial</h2>
-          <div id="history-list"></div>
-        </section>
-        <section class="panel compact">
-          <h2>Análisis</h2>
-          <div id="analysis-body">—</div>
-        </section>
+        <div id="analysis-body"></div>
       </aside>
     </div>
   </section>
@@ -208,7 +192,6 @@
     <div class="dialog-actions" id="dialog-actions"></div>
   </div>
 </div>
-
 
 <script type="module" src="/js/main.js"></script>
 </body>

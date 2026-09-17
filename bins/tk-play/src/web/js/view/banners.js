@@ -23,11 +23,12 @@ export function renderEndBanner() {
     setClass(banner, 'savable', false);
     return;
   }
-  const winnerText = s.winner === 'draw' ? 'empate' : `ganan las ${colorLabel(s.winner)}`;
+  const winnerText = s.winner === 'draw' ? 'Empate' : `Ganan las ${colorLabel(s.winner)}`;
   const savable = !s.external;
-  setText(banner,
-    `Partida terminada: ${winnerText} — ${terminationLabel(s.termination)} — marcador ${s.score[0]}:${s.score[1]}`
-    + (savable ? ' · clic aquí para guardarla' : ''));
+  setText(banner, `${winnerText} · ${terminationLabel(s.termination)} · ${s.score[0]}:${s.score[1]}`);
   setClass(banner, 'savable', savable);
+  // The banner is the way back to the archive dialog after answering "Ahora
+  // no", which is worth saying once it is hovered and not before.
+  banner.title = savable ? 'Clic para archivar esta partida' : '';
   setDisplay(banner, true, 'block');
 }
