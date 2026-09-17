@@ -1,0 +1,15 @@
+[package]
+name = "tk-play"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "tk-play"
+path = "src/main.rs"
+
+[dependencies]
+tk-core = { path = "../../crates/tk-core" }
+tk-protocol = { path = "../../crates/tk-protocol" }
+clap = { workspace = true }

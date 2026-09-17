@@ -13,5 +13,6 @@ tk-tablebase = { path = "../../crates/tk-tablebase" }
 tk-nnue = { path = "../../crates/tk-nnue" }
 tk-agents = { path = "../../crates/tk-agents" }
 tk-arena = { path = "../../crates/tk-arena" }
+tk-book = { path = "../../crates/tk-book" }
 clap = { workspace = true }
 rayon = { workspace = true }

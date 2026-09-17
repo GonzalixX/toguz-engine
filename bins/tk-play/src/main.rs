@@ -1,0 +1,213 @@
+//! `tk-play`: a minimal command-line interface to play a game against a TKP
+//! engine and to analyse a `.tkn` game of Gonza's own (Fase 6 Paso 6).
+//!
+//! Deliberately not a graphical or terminal-UI application (no `ratatui`, no
+//! `crossterm`): a text board and a line-based prompt are enough, and no new
+//! dependency is warranted for this. All game and search logic is delegated:
+//! `tk-core` for the rules and notation, `tk_protocol::ProcessAgent` for
+//! talking to the engine over TKP (ADR 0013). This binary never re-implements
+//! either.
+
+mod analyse;
+mod board;
+mod engine;
+mod play;
+mod tc;
+
+use std::path::PathBuf;
+
+use clap::{Args, Parser, Subcommand, ValueEnum};
+
+use tk_core::{Color, Ruleset, RULESET_NAMES};
+
+use tc::TimeControl;
+
+#[derive(Parser)]
+#[command(name = "tk-play", version)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Play a full game against an engine.
+    Play(PlayArgs),
+    /// Replay a `.tkn` game, showing what the engine prefers at each move.
+    Analyse(AnalyseArgs),
+}
+
+/// Options shared by `play` and `analyse` to reach the engine process.
+#[derive(Args)]
+struct EngineArgs {
+    /// Path to the TKP engine binary (or command) to talk to.
+    #[arg(long)]
+    engine: String,
+    /// Extra command-line arguments passed to the engine process.
+    /// Repeatable.
+    #[arg(long = "engine-arg")]
+    engine_arg: Vec<String>,
+    /// Engine option as `Name=Value` (e.g. `NetFile=path.onnx`, `Hash=256`,
+    /// `TbPath=...`). Repeatable.
+    #[arg(long = "opt")]
+    opt: Vec<String>,
+    /// Milliseconds to wait for the engine beyond its own move budget, and
+    /// for the handshake.
+    #[arg(long = "timeout-ms")]
+    timeout_ms: Option<u64>,
+}
+
+/// Which colour Gonza plays in `play`.
+#[derive(Clone, Copy, ValueEnum)]
+enum HumanColor {
+    /// Gonza plays first.
+    White,
+    /// Gonza plays second.
+    Black,
+}
+
+#[derive(Args)]
+struct PlayArgs {
+    #[command(flatten)]
+    engine: EngineArgs,
+    /// Rule set the game is played under.
+    #[arg(long, default_value = "kazakh")]
+    ruleset: String,
+    /// Time control: `movetime=<ms>[+<grace_ms>]` or
+    /// `clock=<base_ms>[+<inc_ms>]`.
+    #[arg(long = "tc", default_value = "movetime=2000")]
+    tc: String,
+    /// Which colour Gonza plays.
+    #[arg(long, value_enum, default_value_t = HumanColor::White)]
+    color: HumanColor,
+    /// Gonza's name, written to the `.tkn` headers.
+    #[arg(long, default_value = "Gonza")]
+    name: String,
+    /// Where the finished game is saved, in TKN.
+    #[arg(long)]
+    out: PathBuf,
+}
+
+#[derive(Args)]
+struct AnalyseArgs {
+    /// Path to the `.tkn` file to analyse.
+    #[arg(long)]
+    tkn: PathBuf,
+    #[command(flatten)]
+    engine: EngineArgs,
+    /// Budget given to the engine for each position: `movetime=<ms>`,
+    /// `nodes=<n>` or `depth=<d>` (`clock=<base>` is accepted too, but
+    /// treated as a flat `movetime=<base>` for every position, ignoring the
+    /// increment: there is no running clock across independent analyses).
+    #[arg(long = "tc", default_value = "movetime=500")]
+    tc: String,
+    /// Which game to analyse (1-based), if the file has more than one.
+    #[arg(long = "game")]
+    game_index: Option<usize>,
+    /// Analyse every game in the file, instead of just one.
+    #[arg(long = "all-games")]
+    all_games: bool,
+    /// First ply to analyse (1-based, inclusive). Defaults to the start.
+    #[arg(long)]
+    from: Option<usize>,
+    /// Last ply to analyse (1-based, inclusive). Defaults to the end.
+    #[arg(long)]
+    to: Option<usize>,
+    /// Stone-value swing from which a mismatch is flagged as worth a second
+    /// look.
+    #[arg(long, default_value_t = 1.0)]
+    threshold: f32,
+    /// Also write the report to this file.
+    #[arg(long)]
+    out: Option<PathBuf>,
+}
+
+fn main() {
+    install_panic_hook();
+    let cli = Cli::parse();
+    let result = match cli.command {
+        Command::Play(args) => run_play(args),
+        Command::Analyse(args) => run_analyse(args),
+    };
+    if let Err(err) = result {
+        eprintln!("tk-play: {err}");
+        std::process::exit(1);
+    }
+}
+
+/// Replaces the default panic hook with a single concise line: `ProcessAgent`
+/// reports a dead or unresponsive engine as a panic (per its own docs), and
+/// this is an interactive tool, not a multi-threaded arena, so there is no
+/// need for a backtrace across a dozen worker threads (same rationale as
+/// `tk-arena-cli`'s own hook).
+fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let msg = if let Some(s) = info.payload().downcast_ref::<&str>() {
+            (*s).to_string()
+        } else if let Some(s) = info.payload().downcast_ref::<String>() {
+            s.clone()
+        } else {
+            "<non-string panic payload>".to_string()
+        };
+        eprintln!("tk-play: {msg}");
+    }));
+}
+
+fn resolve_ruleset(name: &str) -> Result<Ruleset, String> {
+    Ruleset::by_name(name).ok_or_else(|| {
+        format!(
+            "unknown ruleset {name:?}; try one of {}",
+            RULESET_NAMES.join(", ")
+        )
+    })
+}
+
+fn run_play(args: PlayArgs) -> Result<(), String> {
+    let rs = resolve_ruleset(&args.ruleset)?;
+    let tc: TimeControl = args.tc.parse()?;
+    if matches!(tc, TimeControl::Nodes(_) | TimeControl::Depth(_)) {
+        return Err(
+            "play solo admite --tc movetime=... o clock=...; usa 'analyse' para nodes=/depth="
+                .to_string(),
+        );
+    }
+    let human_color = match args.color {
+        HumanColor::White => Color::White,
+        HumanColor::Black => Color::Black,
+    };
+    let mut agent = engine::spawn(
+        &args.engine.engine,
+        &args.engine.engine_arg,
+        &args.engine.opt,
+        args.engine.timeout_ms,
+    )?;
+    let cfg = play::PlayConfig {
+        rs,
+        human_color,
+        tc,
+        human_name: args.name,
+        out: args.out,
+    };
+    play::run(cfg, &mut agent)
+}
+
+fn run_analyse(args: AnalyseArgs) -> Result<(), String> {
+    let tc: TimeControl = args.tc.parse()?;
+    let mut agent = engine::spawn(
+        &args.engine.engine,
+        &args.engine.engine_arg,
+        &args.engine.opt,
+        args.engine.timeout_ms,
+    )?;
+    let cfg = analyse::AnalyseConfig {
+        tkn_path: args.tkn,
+        game_index: args.game_index,
+        all_games: args.all_games,
+        tc,
+        from: args.from,
+        to: args.to,
+        threshold: args.threshold,
+        out: args.out,
+    };
+    analyse::run(&cfg, &mut agent)
+}

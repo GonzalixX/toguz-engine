@@ -1,12 +1,17 @@
 //! `tk-engine`: the classical searcher (`tk-search` + `tk-eval`) behind the
-//! TKP protocol (ADR 0013).
+//! TKP protocol (ADR 0013), with an opt-in `NetFile` option (Fase 6 Paso 1,
+//! ADR 0017) that switches to the Gumbel AlphaZero agent (`tk-agents`,
+//! `tk-net`) instead, and an opt-in `BookFile` option (Fase 6 Paso 4, ADR
+//! 0018) that plays straight from an opening book when it covers the
+//! position, regardless of which of the two search paths is active.
 
 use std::io::{stdin, stdout};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use tk_core::{AgentReport, Budget, Position, Ruleset};
+use tk_agents::{build, AgentSpec};
+use tk_core::{Agent, AgentReport, Budget, Position, Ruleset};
 use tk_eval::{Weights, WeightsError};
 use tk_protocol::message::{Info, OptionDesc, OptionKind};
 use tk_protocol::{serve, Engine};
@@ -16,6 +21,21 @@ use tk_search::{Iteration, Options, Searcher};
 const POLL_INTERVAL: Duration = Duration::from_millis(1);
 
 /// The `tk-search` / `tk-eval` engine, exposed over TKP.
+///
+/// `NetFile` (Fase 6 Paso 1, ADR 0017) switches the engine from the classic
+/// `Searcher` to the Gumbel AlphaZero agent (`tk_agents::build("az:net=…")`).
+/// Left empty, `net_agent` stays `None` and every search goes through
+/// `searcher` exactly as before this option existed: `NetFile` has no
+/// observable effect on the classic path. When set, `NetFile` takes priority
+/// over `EvalFile`/`NnueFile`/`TbPath`: those remain settable (and are still
+/// applied to `searcher`) but do not affect what the engine actually plays,
+/// since the two evaluators are exclusive, not combined.
+///
+/// `BookFile` (Fase 6 Paso 4, ADR 0018) sits in front of both search paths:
+/// [`TkEngine::search`] checks it first, regardless of whether `net_agent` is
+/// set, and returns a book move straight away when the position is covered.
+/// Left empty, `book` stays `None` and every search behaves exactly as before
+/// this option existed.
 struct TkEngine {
     searcher: Searcher,
     weights: Weights,
@@ -23,7 +43,21 @@ struct TkEngine {
     eval_file: String,
     tb_path: String,
     nnue_path: String,
+    net_path: String,
+    net_agent: Option<Box<dyn Agent>>,
+    book_path: String,
+    book: Option<tk_book::Book>,
+    /// Reset every `new_game` (ADR 0018 D3): TKP has no per-game seed option
+    /// of its own, so this is a fixed constant rather than user-configurable
+    /// -- the same book file always makes the same sequence of weighted
+    /// choices across the moves of one game.
+    book_rng: tk_agents::Rng,
 }
+
+/// Seed [`TkEngine::new_game`] resets `book_rng` from. TKP has no seed
+/// option (unlike `tk-agents::AgentSpec`'s `seed=`), so this is a fixed
+/// constant, not user-configurable.
+const BOOK_SEED: u64 = 0;
 
 impl TkEngine {
     fn new() -> Self {
@@ -40,6 +74,11 @@ impl TkEngine {
             eval_file: String::new(),
             tb_path: String::new(),
             nnue_path: String::new(),
+            net_path: String::new(),
+            net_agent: None,
+            book_path: String::new(),
+            book: None,
+            book_rng: tk_agents::Rng::new(BOOK_SEED),
         }
     }
 }
@@ -76,6 +115,18 @@ impl Engine for TkEngine {
             },
             OptionDesc {
                 name: "NnueFile".to_string(),
+                kind: OptionKind::Str {
+                    default: String::new(),
+                },
+            },
+            OptionDesc {
+                name: "NetFile".to_string(),
+                kind: OptionKind::Str {
+                    default: String::new(),
+                },
+            },
+            OptionDesc {
+                name: "BookFile".to_string(),
                 kind: OptionKind::Str {
                     default: String::new(),
                 },
@@ -136,6 +187,35 @@ impl Engine for TkEngine {
                 self.nnue_path = value.to_string();
                 Ok(())
             }
+            "NetFile" => {
+                if value.is_empty() {
+                    self.net_path.clear();
+                    self.net_agent = None;
+                    return Ok(());
+                }
+                // Reuses `tk_agents::build`'s own fail-fast validation of
+                // `net=<path>` (shape/metadata included, not just a missing
+                // file, same criterion as `nnue=`/`tb=`): a network that does
+                // not load must fail the option instead of leaving the
+                // engine silently playing alpha-beta.
+                let spec =
+                    AgentSpec::parse(&format!("az:net={value}")).map_err(|e| e.to_string())?;
+                let agent = build(&spec, 0).map_err(|e| e.to_string())?;
+                self.net_agent = Some(agent);
+                self.net_path = value.to_string();
+                Ok(())
+            }
+            "BookFile" => {
+                if value.is_empty() {
+                    self.book_path.clear();
+                    self.book = None;
+                    return Ok(());
+                }
+                let book = tk_book::Book::load(value).map_err(|e| e.to_string())?;
+                self.book = Some(book);
+                self.book_path = value.to_string();
+                Ok(())
+            }
             "Threads" => {
                 if value == "1" {
                     Ok(())
@@ -147,8 +227,12 @@ impl Engine for TkEngine {
         }
     }
 
-    fn new_game(&mut self, _rs: &Ruleset) {
+    fn new_game(&mut self, rs: &Ruleset) {
         self.searcher.new_game();
+        if let Some(agent) = &mut self.net_agent {
+            agent.new_game(rs);
+        }
+        self.book_rng = tk_agents::Rng::new(BOOK_SEED);
     }
 
     fn search(
@@ -159,6 +243,50 @@ impl Engine for TkEngine {
         stop: Arc<AtomicBool>,
         info: &mut dyn FnMut(Info),
     ) -> AgentReport {
+        // `BookFile` sits in front of both search paths (ADR 0018 D3): a
+        // covered position is played straight from the book, whether or not
+        // `NetFile` is also set.
+        if let Some(book) = &self.book {
+            let hits = book.moves(pos.zobrist());
+            if !hits.is_empty() {
+                let owned: Vec<tk_book::Entry> = hits.to_vec();
+                let mv = tk_agents::book::pick(&owned, &mut self.book_rng);
+                let weight = owned.iter().find(|e| e.mv == mv).map_or(0, |e| e.weight);
+                let report = AgentReport {
+                    best_move: mv,
+                    score: tk_core::Score(weight),
+                    pv: vec![mv],
+                    nodes: 0,
+                    depth: 0,
+                };
+                info(report_to_info(pos, rs, &report, Duration::from_millis(0)));
+                return report;
+            }
+        }
+
+        if let Some(agent) = &mut self.net_agent {
+            // `Agent::choose` has no external stop channel the way
+            // `Searcher::search` does (ADR 0016/0017): `search_gumbel`
+            // already self-bounds through `Budget::time`/`nodes`/`depth` via
+            // its own anytime rounds (`crates/tk-search/src/mcts.rs:598`),
+            // so `stop` has nothing to feed here. `go infinite` (an
+            // unbounded `Budget`) runs the agent's default single root
+            // round and returns quickly rather than spinning until
+            // interrupted.
+            let start = Instant::now();
+            let report = agent.choose(pos, budget);
+            // `AzAgent::choose` has no per-iteration callback the way
+            // `Searcher` reports one `Info` per completed depth (Fase 6
+            // Paso 1): the call is a single search, not a loop of
+            // deepening iterations, so there is nothing to report until it
+            // is done. Emitting one `Info` line here, after the fact, is
+            // the best this agent can offer without inventing a new
+            // reporting channel — at least the move and its value reach an
+            // interface, which is what the task asks for.
+            info(report_to_info(pos, rs, &report, start.elapsed()));
+            return report;
+        }
+
         let searcher_stop = self.searcher.stop_flag();
         let done = Arc::new(AtomicBool::new(false));
         let watcher = {
@@ -215,6 +343,31 @@ fn iteration_to_info(pos: &Position, rs: &Ruleset, it: &Iteration) -> Info {
         nps,
         score: Some(it.score.raw()),
         hashfull: Some(it.hashfull),
+        pv,
+        string: None,
+    }
+}
+
+/// Converts a finished neural-agent [`AgentReport`] into a TKP [`Info`] line
+/// (Fase 6 Paso 1), the same shape as [`iteration_to_info`] but built once,
+/// after the search returned, since [`tk_core::Agent::choose`] has no
+/// per-iteration callback to hook into.
+fn report_to_info(pos: &Position, rs: &Ruleset, report: &AgentReport, elapsed: Duration) -> Info {
+    let mut replay = *pos;
+    let mut pv = Vec::with_capacity(report.pv.len());
+    for &m in &report.pv {
+        pv.push(replay.move_to_notation(rs, m));
+        replay.make_move(rs, m);
+    }
+    let time_ms = elapsed.as_millis() as u64;
+    let nps = report.nodes.saturating_mul(1000).checked_div(time_ms);
+    Info {
+        depth: Some(report.depth),
+        nodes: Some(report.nodes),
+        time_ms: Some(time_ms),
+        nps,
+        score: Some(report.score.raw()),
+        hashfull: None,
         pv,
         string: None,
     }
