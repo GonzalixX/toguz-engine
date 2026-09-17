@@ -984,6 +984,7 @@ dependencies = [
  "tk-net",
  "tk-nnue",
  "tk-search",
+ "tk-tablebase",
 ]
 
 [[package]]
@@ -1112,6 +1113,7 @@ version = "0.0.1"
 dependencies = [
  "rand",
  "tk-core",
+ "tk-eval",
 ]
 
 [[package]]
