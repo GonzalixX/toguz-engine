@@ -3,23 +3,28 @@
 //! as corrected by the final 2026-09-15 addendum, "la solución real es más
 //! simple").
 //!
-//! [`solve_layer`] resolves every position of *one `kazan_blanco` sub-graph*
-//! of one layer (`s` stones in play, [`tk_core::Ruleset`] fixed,
-//! `kazan_negro` determined as `total_stones(rs) - s - kazan_blanco`), given
-//! every sub-graph of every layer with fewer stones in play that this one's
-//! captures can reach already resolved. It never touches disk:
-//! [`crate::format`] handles that, and `bins/tk-tbgen` (Fase 3, plan Paso 3)
-//! drives this module layer by layer and, within a layer, `kazan_blanco` by
-//! `kazan_blanco`, persisting each sub-graph before moving on to the next.
+//! [`solve_layer`] resolves every position of *one `(kazan_blanco,
+//! TuzdikKey)` sub-graph* of one layer (`s` stones in play,
+//! [`tk_core::Ruleset`] fixed, `kazan_negro` determined as
+//! `total_stones(rs) - s - kazan_blanco`), given every sub-graph of every
+//! layer with fewer stones in play that a move leaving this one can reach
+//! already resolved. It never touches disk: [`crate::format`] handles that,
+//! and `bins/tk-tbgen` drives this module layer by layer and, within a
+//! layer, `kazan_blanco` by `kazan_blanco` and (when `rs.tuzdik_enabled`)
+//! `TuzdikKey` by `TuzdikKey`, persisting each sub-graph before moving on to
+//! the next.
 //!
-//! Scope: Bestemshi only, same as the rest of this crate today (no tuzdik,
-//! see the crate-level docs in `lib.rs`). That matters for the capture
-//! accounting below: without a tuzdik, a move can only ever add stones to
-//! the *mover's own* kazan (never the opponent's), so "stones captured this
-//! move" and "stones that left the board this move" are the same number,
-//! and a non-capturing move never touches either kazan at all -- the
-//! observation the 2026-09-15 addendum's fix is built on (module docs in
-//! `lib.rs`).
+//! Scope: every `Ruleset` this crate supports, tuzdik included (Fase 6 Paso
+//! 3, ADR 0014 2026-09-15 addendum "`TuzdikKey` no trivial"; Bestemshi's own
+//! path is the special case `tuzdik_key = TuzdikKey(None, None)`, the only
+//! key [`crate::valid_tuzdik_keys`] returns for a `!tuzdik_enabled` ruleset,
+//! and produces byte-identical results to before this addendum). With
+//! tuzdik enabled a move can add stones to *either* kazan (sowing through an
+//! already-existing rival tuzdik pit mid-path credits its owner directly,
+//! not just the mover), so "stones captured" alone no longer decides which
+//! moves stay in this sub-graph; [`build_layer_graph`]'s own docs work
+//! through the general classification this module uses instead (by the
+//! resulting child position, never by the mover's own capture delta).
 //!
 //! # History: four wrong algorithms before this one
 //!
@@ -116,18 +121,29 @@
 
 use tk_core::{Color, MoveList, Outcome, Position, Ruleset};
 
+use crate::canonical_index::{
+    decode_with_tuzdik_key, index_with_tuzdik_key, layer_len_for_tuzdik_key,
+};
 use crate::fixpoint::{self, Graph, Node};
-use crate::{decode, index, layer_len};
+use crate::{tuzdik_key_index, TuzdikKey};
 
-/// Builds the position of canonical index `idx` inside the `kazan_blanco`
-/// sub-graph of layer `s` of `rs` (ADR 0014, 2026-09-15 addendum):
-/// [`decode`] gives the board composition and the side to move, and
-/// `kazan_negro` is `total_stones(rs) - s - kazan_blanco` (stone
-/// conservation, `Position::from_parts`'s own invariant). Callers only ever
-/// build this for a sub-graph [`solve_layer`] has already determined is not
-/// trivially terminal (both kazans below [`Ruleset::win_threshold`]).
-fn build_position(rs: &Ruleset, idx: usize, s: u32, kazan_blanco: u16) -> Position {
-    let (hoyos, side) = decode(idx, s, rs.pits_per_side);
+/// Builds the position of canonical index `idx` inside the
+/// `(kazan_blanco, tuzdik_key)` sub-graph of layer `s` of `rs` (ADR 0014,
+/// 2026-09-15 addenda "la solución real es más simple" and "`TuzdikKey` no
+/// trivial"): [`decode_with_tuzdik_key`] gives the board composition (tuzdik
+/// pits excluded, always zero) and the side to move, and `kazan_negro` is
+/// `total_stones(rs) - s - kazan_blanco` (stone conservation,
+/// `Position::from_parts`'s own invariant). Callers only ever build this for
+/// a sub-graph [`solve_layer`] has already determined is not trivially
+/// terminal (both kazans below [`Ruleset::win_threshold`]).
+fn build_position(
+    rs: &Ruleset,
+    idx: usize,
+    s: u32,
+    kazan_blanco: u16,
+    tuzdik_key: TuzdikKey,
+) -> Position {
+    let (hoyos, side) = decode_with_tuzdik_key(idx, s, tuzdik_key, rs.pits_per_side);
     let kazan_negro = rs.total_stones() - s as u16 - kazan_blanco;
     debug_assert!(
         kazan_blanco < rs.win_threshold() && kazan_negro < rs.win_threshold(),
@@ -135,7 +151,8 @@ fn build_position(rs: &Ruleset, idx: usize, s: u32, kazan_blanco: u16) -> Positi
          shortcut in solve_layer instead of building a graph"
     );
     let kazan = [kazan_blanco as u8, kazan_negro as u8];
-    Position::from_parts(rs, &hoyos[..rs.total_pits()], kazan, [0, 0], side, 0)
+    let tuzdik = [tuzdik_key.0.unwrap_or(0), tuzdik_key.1.unwrap_or(0)];
+    Position::from_parts(rs, &hoyos[..rs.total_pits()], kazan, tuzdik, side, 0)
 }
 
 /// The table value of an already-terminal position, from `mover`'s point of
@@ -175,28 +192,42 @@ fn terminal_margin(pos: &Position, outcome: &Outcome, mover: Color) -> i16 {
     (after_mover - before_mover) - (after_opponent - before_opponent)
 }
 
-/// Builds the [`fixpoint::Graph`] for the `kazan_blanco` sub-graph of layer
-/// `s`: one node per canonical index, terminal values and capturing-move
-/// contributions as [`Node::fixed`] entries, non-capturing moves as forward
-/// [`Node::edges`] within the same sub-graph (module docs, steps 1-2). One
-/// forward pass over the sub-graph, `O(layer_len * moves_per_position)`;
-/// `tk-core` exposes no move inversion, so this only ever enumerates each
-/// position's own forward moves, never a predecessor list.
+/// Builds the [`fixpoint::Graph`] for the `(kazan_blanco, tuzdik_key)`
+/// sub-graph of layer `s`: one node per canonical index, terminal values and
+/// leaving-the-sub-graph moves as [`Node::fixed`] entries, moves that stay
+/// inside this exact sub-graph as forward [`Node::edges`] (module docs,
+/// steps 1-2). One forward pass over the sub-graph,
+/// `O(layer_len * moves_per_position)`; `tk-core` exposes no move inversion,
+/// so this only ever enumerates each position's own forward moves, never a
+/// predecessor list.
 ///
-/// `lower_layers[s'][kb']` must already hold the fully resolved
-/// `kazan_blanco = kb'` sub-graph of layer `s'`, for every `s' < s` and every
-/// `kb'` a capturing move from this sub-graph can reach. A capturing move
-/// never changes `kazan_blanco` when `Color::Black` captures (Bestemshi has
-/// no tuzdik: only the mover's own kazan ever grows, module docs) and adds
-/// the captured amount to it when `Color::White` captures -- read directly
-/// off the moved-into `child.kazan(Color::White)` rather than re-derived
-/// from `mover`, so this is correct regardless of which side captures.
+/// **Which moves stay in the sub-graph, once tuzdik is possible (ADR 0014,
+/// 2026-09-15 addendum "`TuzdikKey` no trivial").** A move is classified by
+/// the *child position it actually produces*, never by whether the mover
+/// "captured" in the classic sense -- with tuzdik enabled, a move can sow
+/// through the rival's already-existing tuzdik pit mid-path and credit
+/// stones to a kazan without the last stone landing in the rival's row at
+/// all (`crate::lib`'s module docs), so "captured / did not capture" alone
+/// no longer decides whether a move changes `s`. Reading `s_child` directly
+/// off the resulting position (`Position::stones_on_board`) instead always
+/// gets this right: `s_child == s` is a same-sub-graph edge (`Node::edges`,
+/// only possible when nothing entered either kazan this move, `debug_assert`ed
+/// below), and `s_child < s` leaves for a strictly lower, already-resolved
+/// sub-graph, whatever mechanism reduced `s` (a plain last-pit capture, a
+/// tuzdik creation, an atsyrau sweep, or a stone landing in an
+/// already-existing tuzdik mid-sow).
+///
+/// `lower_layers[s'][kb'][ord']` must already hold the fully resolved
+/// `(kazan_blanco = kb', TuzdikKey ordinal = ord')` sub-graph of layer `s'`
+/// (`ord'` per [`tuzdik_key_index`]), for every `s' < s` and every
+/// `(kb', ord')` a move leaving this sub-graph can reach.
 fn build_layer_graph(
     rs: &Ruleset,
     s: u32,
     kazan_blanco: u16,
+    tuzdik_key: TuzdikKey,
     n: usize,
-    lower_layers: &[Vec<Vec<i16>>],
+    lower_layers: &[Vec<Vec<Vec<i16>>>],
 ) -> Graph {
     let total_pits = rs.total_pits();
     let mut graph = Graph::new();
@@ -204,7 +235,7 @@ fn build_layer_graph(
     let mut moves = MoveList::new();
 
     for idx in 0..n {
-        let pos = build_position(rs, idx, s, kazan_blanco);
+        let pos = build_position(rs, idx, s, kazan_blanco, tuzdik_key);
         if let Some(outcome) = pos.is_terminal(rs) {
             let value = terminal_margin(&pos, &outcome, pos.side());
             graph.push(Node::terminal(i64::from(value)));
@@ -216,27 +247,42 @@ fn build_layer_graph(
         let mut node = Node::new();
         for &m in moves.iter() {
             let mut child = pos;
-            let before = child.kazan(mover);
+            let before_mover = child.kazan(mover);
+            let before_opp = child.kazan(mover.opponent());
             child.make_move(rs, m);
-            // Bestemshi has no tuzdik (module docs): the mover's own kazan
-            // delta already equals every stone this move removed from the
-            // board, whether by a plain capture or by the atsyrau sweep
-            // `make_move` itself may trigger.
-            let captured = i32::from(child.kazan(mover)) - i32::from(before);
-            debug_assert!(
-                captured >= 0,
-                "a move never decreases its own kazan in Bestemshi"
-            );
-            let captured = captured as u32;
-            let child_idx = index(&child.pits()[..total_pits], child.side());
+            let after_mover = child.kazan(mover);
+            let after_opp = child.kazan(mover.opponent());
+            let s_child = u32::from(child.stones_on_board(rs));
 
-            if captured > 0 {
-                let s_child = s - captured;
-                // The child's own kazan_blanco after this move -- read
-                // directly off the position instead of re-derived from
-                // `mover`'s colour, so this is correct whether White or
-                // Black captured (ADR 0014, 2026-09-15 addendum).
+            if s_child == s {
+                debug_assert_eq!(
+                    (after_mover, after_opp),
+                    (before_mover, before_opp),
+                    "a move that leaves s unchanged must not touch either kazan"
+                );
+                let child_idx = index_with_tuzdik_key(
+                    &child.pits()[..total_pits],
+                    child.side(),
+                    tuzdik_key,
+                    rs.pits_per_side,
+                );
+                node.edges.push(child_idx);
+            } else {
+                debug_assert!(s_child < s, "s can only ever decrease within a move");
+                // Net stones this move gains `mover` over the opponent,
+                // relative to just before the move -- reduces to the plain
+                // "stones captured" count when only the mover's own kazan
+                // can grow (Bestemshi, no tuzdik), but also correctly
+                // accounts for a stone the mover's sowing credits straight
+                // to the *rival's* kazan via an already-existing tuzdik pit.
+                let immediate_margin = (i64::from(after_mover) - i64::from(before_mover))
+                    - (i64::from(after_opp) - i64::from(before_opp));
                 let child_kazan_blanco = u16::from(child.kazan(Color::White));
+                let child_tuzdik_key =
+                    TuzdikKey(child.tuzdik(Color::White), child.tuzdik(Color::Black));
+                let child_ord = tuzdik_key_index(rs, child_tuzdik_key).expect(
+                    "solve_layer: a real move can only ever produce a TuzdikKey valid for rs",
+                );
                 debug_assert!(
                     (s_child as usize) < lower_layers.len(),
                     "solve_layer: lower layer s={s_child} was not provided"
@@ -246,11 +292,21 @@ fn build_layer_graph(
                     "solve_layer: lower layer s={s_child} kazan_blanco={child_kazan_blanco} \
                      was not provided"
                 );
-                let candidate = captured as i16
-                    - lower_layers[s_child as usize][child_kazan_blanco as usize][child_idx];
-                node.fixed.push(i64::from(candidate));
-            } else {
-                node.edges.push(child_idx);
+                debug_assert!(
+                    child_ord < lower_layers[s_child as usize][child_kazan_blanco as usize].len(),
+                    "solve_layer: lower layer s={s_child} kazan_blanco={child_kazan_blanco} \
+                     tuzdik_key ordinal={child_ord} was not provided"
+                );
+                let child_idx = index_with_tuzdik_key(
+                    &child.pits()[..total_pits],
+                    child.side(),
+                    child_tuzdik_key,
+                    rs.pits_per_side,
+                );
+                let child_value = lower_layers[s_child as usize][child_kazan_blanco as usize]
+                    [child_ord][child_idx];
+                let candidate = immediate_margin - i64::from(child_value);
+                node.fixed.push(candidate);
             }
         }
         graph.push(node);
@@ -259,11 +315,17 @@ fn build_layer_graph(
     graph
 }
 
-/// Resolves the `kazan_blanco` sub-graph of layer `s` of `rs` by retrograde
-/// analysis (ADR 0014 D3/D4's "componentes fuertemente conexas primero"
-/// addendum for the algorithm; the 2026-09-15 addendum, "la solución real es
-/// más simple", for treating each `kazan_blanco` as an independent
-/// sub-problem). See the module docs for the algorithm's own history.
+/// Resolves the `(kazan_blanco, tuzdik_key)` sub-graph of layer `s` of `rs`
+/// by retrograde analysis (ADR 0014 D3/D4's "componentes fuertemente
+/// conexas primero" addendum for the algorithm; the 2026-09-15 addenda "la
+/// solución real es más simple" and "`TuzdikKey` no trivial" for treating
+/// each `(kazan_blanco, tuzdik_key)` pair as an independent sub-problem). See
+/// the module docs for the algorithm's own history.
+///
+/// `tuzdik_key` must be one of [`crate::valid_tuzdik_keys`]`(rs)` --
+/// `TuzdikKey(None, None)` for a `!rs.tuzdik_enabled` ruleset (Bestemshi:
+/// the only key [`crate::valid_tuzdik_keys`] returns there), same as every
+/// caller before this parameter existed used implicitly.
 ///
 /// `kazan_negro` is `total_stones(rs) - s - kazan_blanco`. When either kazan
 /// has already reached [`Ruleset::win_threshold`], every position of this
@@ -274,23 +336,24 @@ fn build_layer_graph(
 /// margin *still to be won* from here on, and there is none left to win once
 /// the game has already ended by threshold) without building any graph at
 /// all -- the cheap case the 2026-09-15 addendum relies on to keep this
-/// affordable across `total_stones(rs) + 1` values of `kazan_blanco`.
+/// affordable across every `(kazan_blanco, tuzdik_key)` pair.
 ///
-/// Otherwise, `lower_layers[s'][kb']` must already hold the fully resolved
-/// `kazan_blanco = kb'` sub-graph of layer `s'`, for every `s' < s` and every
-/// `kb'` a capturing move from this sub-graph can reach (any other entry, if
-/// present, is never read). Returns the resolved sub-graph, indexed the same
-/// way as every other layer in this crate ([`crate::index`]): stone margins
-/// relative to *this* position (ADR 0014 D2), `0` for any position that
-/// never escapes a capture-free cycle.
+/// Otherwise, `lower_layers[s'][kb'][ord']` must already hold the fully
+/// resolved `(kazan_blanco = kb', TuzdikKey ordinal = ord')` sub-graph of
+/// layer `s'`, for every `s' < s` and every `(kb', ord')` a move leaving
+/// this sub-graph can reach (any other entry, if present, is never read).
+/// Returns the resolved sub-graph, indexed the same way as every other
+/// tuzdik-aware sub-graph in this crate (`canonical_index::index_with_tuzdik_key`):
+/// stone margins relative to *this* position (ADR 0014 D2), `0` for any
+/// position that never escapes a capture-free cycle.
 ///
 /// # Panics
 ///
-/// Panics (an internal-consistency bug, not a user error) if
-/// `layer_len(rs.pits_per_side, s)` is not representable, if `kazan_blanco`
-/// exceeds `total_stones(rs) - s` (there would be no non-negative
-/// `kazan_negro` to derive), if a capturing move needs a lower sub-graph
-/// that `lower_layers` does not provide, or if a resolved value ever falls
+/// Panics (an internal-consistency bug, not a user error) if this
+/// `(s, tuzdik_key)` pair is not representable, if `kazan_blanco` exceeds
+/// `total_stones(rs) - s` (there would be no non-negative `kazan_negro` to
+/// derive), if a move leaving this sub-graph needs a lower sub-graph that
+/// `lower_layers` does not provide, or if a resolved value ever falls
 /// outside `-s..=s` (ADR 0014's own bound: at most the `s` stones in play
 /// can ever change hands from a position in this layer).
 #[must_use]
@@ -298,10 +361,12 @@ pub fn solve_layer(
     rs: &Ruleset,
     s: u32,
     kazan_blanco: u16,
-    lower_layers: &[Vec<Vec<i16>>],
+    tuzdik_key: TuzdikKey,
+    lower_layers: &[Vec<Vec<Vec<i16>>>],
 ) -> Vec<i16> {
     let pits_per_side = rs.pits_per_side;
-    let n = layer_len(pits_per_side, s).expect("Bestemshi-sized layer") as usize;
+    let n = layer_len_for_tuzdik_key(pits_per_side, s, tuzdik_key)
+        .expect("representable layer size") as usize;
 
     assert!(
         s <= u32::from(rs.total_stones()),
@@ -330,7 +395,7 @@ pub fn solve_layer(
         return vec![0i16; n];
     }
 
-    let graph = build_layer_graph(rs, s, kazan_blanco, n, lower_layers);
+    let graph = build_layer_graph(rs, s, kazan_blanco, tuzdik_key, n, lower_layers);
     let values = fixpoint::solve(&graph);
 
     let bound = i64::from(s);
@@ -350,6 +415,7 @@ pub fn solve_layer(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::valid_tuzdik_keys;
     use tk_core::MAX_PITS_PER_SIDE;
 
     /// A rule set small enough for a from-scratch, unoptimised minimax to
@@ -403,19 +469,25 @@ mod tests {
         }
     }
 
-    /// Solves every `kazan_blanco` sub-graph of every layer of `rs` in
-    /// ascending `s` order (D3), the same way `tk-tbgen` will (ADR 0014,
-    /// 2026-09-15 addendum): `layers[s][kb]` is the resolved sub-graph for
-    /// `kazan_blanco = kb`, `kb` ranging over every value
-    /// `0..=total_stones(rs) - s`.
-    fn solve_all_kazan_layers(rs: &Ruleset) -> Vec<Vec<Vec<i16>>> {
+    /// Solves every `(kazan_blanco, tuzdik_key)` sub-graph of every layer of
+    /// `rs` in ascending `s` order (D3), the same way `tk-tbgen` will (ADR
+    /// 0014, 2026-09-15 addenda "la solución real es más simple" and
+    /// "`TuzdikKey` no trivial"): `layers[s][kb][ord]` is the resolved
+    /// sub-graph for `kazan_blanco = kb` and the `TuzdikKey` at ordinal
+    /// `ord` in [`valid_tuzdik_keys`]`(rs)` (a single placeholder ordinal
+    /// `0` for a `!rs.tuzdik_enabled` ruleset).
+    fn solve_all_kazan_layers(rs: &Ruleset) -> Vec<Vec<Vec<Vec<i16>>>> {
         let total = u32::from(rs.total_stones());
-        let mut layers: Vec<Vec<Vec<i16>>> = Vec::with_capacity(total as usize + 1);
+        let mut layers: Vec<Vec<Vec<Vec<i16>>>> = Vec::with_capacity(total as usize + 1);
         for s in 0..=total {
             let max_kazan_blanco = rs.total_stones() - s as u16;
             let mut per_kazan = Vec::with_capacity(max_kazan_blanco as usize + 1);
             for kazan_blanco in 0..=max_kazan_blanco {
-                per_kazan.push(solve_layer(rs, s, kazan_blanco, &layers));
+                let mut per_key = Vec::with_capacity(valid_tuzdik_keys(rs).len());
+                for key in valid_tuzdik_keys(rs) {
+                    per_key.push(solve_layer(rs, s, kazan_blanco, key, &layers));
+                }
+                per_kazan.push(per_key);
             }
             layers.push(per_kazan);
         }
@@ -459,16 +531,17 @@ mod tests {
         // kazan-split bug was even known about, still anchors the same
         // sub-graph it always did.
         let kazan_blanco = 2u16;
-        let mut layers: Vec<Vec<Vec<i16>>> = Vec::new();
+        let no_tuzdik = TuzdikKey(None, None);
+        let mut layers: Vec<Vec<Vec<Vec<i16>>>> = Vec::new();
         for s in 0..3u32 {
             let max_kb = rs.total_stones() - s as u16;
             let mut per_kazan = Vec::with_capacity(max_kb as usize + 1);
             for kb in 0..=max_kb {
-                per_kazan.push(solve_layer(&rs, s, kb, &layers));
+                per_kazan.push(vec![solve_layer(&rs, s, kb, no_tuzdik, &layers)]);
             }
             layers.push(per_kazan);
         }
-        let layer_3 = solve_layer(&rs, 3, kazan_blanco, &layers);
+        let layer_3 = solve_layer(&rs, 3, kazan_blanco, no_tuzdik, &layers);
 
         // Hand-derived in the ADR's fourth addendum: idx -> true value,
         // established via the |value| <= s bound (idx 23 and 30 capture the
@@ -498,16 +571,17 @@ mod tests {
     #[test]
     fn solving_the_same_layer_twice_is_deterministic() {
         let rs = toy_ruleset_two_pits();
+        let no_tuzdik = TuzdikKey(None, None);
         let total = u32::from(rs.total_stones());
-        let mut layers: Vec<Vec<Vec<i16>>> = Vec::new();
+        let mut layers: Vec<Vec<Vec<Vec<i16>>>> = Vec::new();
         for s in 0..=total {
             let max_kb = rs.total_stones() - s as u16;
             let mut per_kazan = Vec::with_capacity(max_kb as usize + 1);
             for kb in 0..=max_kb {
-                let a = solve_layer(&rs, s, kb, &layers);
-                let b = solve_layer(&rs, s, kb, &layers);
+                let a = solve_layer(&rs, s, kb, no_tuzdik, &layers);
+                let b = solve_layer(&rs, s, kb, no_tuzdik, &layers);
                 assert_eq!(a, b, "solve_layer must be deterministic at s={s}, kb={kb}");
-                per_kazan.push(a);
+                per_kazan.push(vec![a]);
             }
             layers.push(per_kazan);
         }
@@ -591,7 +665,7 @@ mod tests {
         // s = 0: the board is always empty (BoardEmpty fires regardless of
         // kazan_blanco), so every sub-graph is all zeros.
         for kb in 0..=4u16 {
-            assert_eq!(layers[0][kb as usize], vec![0, 0], "s=0, kb={kb}");
+            assert_eq!(layers[0][kb as usize][0], vec![0, 0], "s=0, kb={kb}");
         }
 
         // s = 1: kb = 0 and kb = 3 are trivially terminal by threshold
@@ -599,10 +673,18 @@ mod tests {
         // >= win_threshold = 3); kb = 1 and kb = 2 are genuine, and -- this
         // is the point -- their values differ from the trivial ones at the
         // very same board/turn indices.
-        assert_eq!(layers[1][0], vec![0, 0, 0, 0], "s=1, kb=0 (trivial)");
-        assert_eq!(layers[1][1], vec![-1, 0, 0, -1], "s=1, kb=1 (non-trivial)");
-        assert_eq!(layers[1][2], vec![-1, 0, 0, -1], "s=1, kb=2 (non-trivial)");
-        assert_eq!(layers[1][3], vec![0, 0, 0, 0], "s=1, kb=3 (trivial)");
+        assert_eq!(layers[1][0][0], vec![0, 0, 0, 0], "s=1, kb=0 (trivial)");
+        assert_eq!(
+            layers[1][1][0],
+            vec![-1, 0, 0, -1],
+            "s=1, kb=1 (non-trivial)"
+        );
+        assert_eq!(
+            layers[1][2][0],
+            vec![-1, 0, 0, -1],
+            "s=1, kb=2 (non-trivial)"
+        );
+        assert_eq!(layers[1][3][0], vec![0, 0, 0, 0], "s=1, kb=3 (trivial)");
 
         // s = 2: none of kb = 0, 1, 2 reaches the threshold (kazan_negro is
         // at most 2), and every capturing move from this layer lands on the
@@ -612,7 +694,7 @@ mod tests {
         // sub-graphs agree.
         for kb in 0..=2u16 {
             assert_eq!(
-                layers[2][kb as usize],
+                layers[2][kb as usize][0],
                 vec![-2, -2, 2, 2, -2, -2],
                 "s=2, kb={kb}"
             );
@@ -632,7 +714,7 @@ mod tests {
         // sub-graphs disagree at exactly these two indices by swapping
         // which one sweeps.
         assert_eq!(
-            layers[3][0],
+            layers[3][0][0],
             vec![-3, 0, 0, 2, 3, 0, 0, -3],
             "s=3, kb=0: idx=3 is a plain 2-stone capture landing on s'=1, kb'=0 (trivial, \
              kazan_negro=3>=threshold); idx=4 pushes White's kazan to 3 mid-move and sweeps \
@@ -640,13 +722,250 @@ mod tests {
              kb'=3 (also trivial, kazan_blanco=3>=threshold)"
         );
         assert_eq!(
-            layers[3][1],
+            layers[3][1][0],
             vec![-3, 0, 0, 3, 2, 0, 0, -3],
             "s=3, kb=1: idx=3 pushes Black's kazan to 3 mid-move and sweeps the rest of the \
              board (atsyrau), 3 stones captured, landing on the empty s'=0, kb'=1 (trivial, \
              kazan_negro=3>=threshold); idx=4 is a plain 2-stone capture landing on s'=1, \
              kb'=3 (trivial, kazan_blanco=3>=threshold) -- idx=3/idx=4 swap which one sweeps \
              relative to kb=0"
+        );
+    }
+
+    /// A tiny tuzdik-enabled toy rule set (Fase 6 Paso 3): 2 pits per side, 1
+    /// stone each (`total_stones = 4`, `win_threshold = 3`, reachable within
+    /// a couple of plies), `tuzdik_target_count = 1` with both extra
+    /// restrictions disabled -- small enough for the whole reachable state
+    /// space to be exhausted below, and shown (this rule set's own
+    /// derivation, see [`brute_force_reachable_values`]'s test) to reach a
+    /// tuzdik creation two plies from the initial position and the win
+    /// threshold shortly after, exercising both the mechanic this round's
+    /// fix is about and the failure mode ADR 0014's 2026-09-15 addendum
+    /// warns toy rule sets before this one never exercised at all.
+    fn toy_tuzdik_ruleset() -> Ruleset {
+        Ruleset {
+            pits_per_side: 2,
+            initial_stones: 2,
+            tuzdik_enabled: true,
+            tuzdik_mandatory: true,
+            tuzdik_target_count: 1,
+            forbid_last_pit_tuzdik: false,
+            forbid_symmetric_tuzdik: false,
+            tuzdik_captures_on_creation: true,
+            capture_leaves_one: false,
+            max_plies: 500,
+        }
+    }
+
+    /// Independent oracle for [`solve_layer`] with tuzdik (this task's
+    /// required verification round): BFS the *real* reachable game graph
+    /// from `rs`'s initial position directly with `tk-core`
+    /// (`Position`/`make_move`, real `Position`s as `HashMap` keys), grouped
+    /// only by `s` (ADR 0014 D3's ascending-captures staging) rather than
+    /// [`solve_layer`]'s own finer `(kazan_blanco, TuzdikKey)` split, and
+    /// solves each `s` group with the very same already-verified
+    /// `fixpoint::solve` engine [`solve_layer`] itself calls -- an
+    /// independent construction of that engine's inputs (no
+    /// `canonical_index` at all, and no restriction to one specific
+    /// `kazan_blanco`/`TuzdikKey` sub-graph), which is as close to the
+    /// standalone brute-force minimax this task asked to audit as this crate
+    /// can get without re-deciding the same cycle-collapses-to-`0`
+    /// game-theoretic question a literal recursive minimax would have to
+    /// make on its own (module docs, "on the brute-force oracle...").
+    fn brute_force_reachable_values(rs: &Ruleset) -> std::collections::HashMap<Position, i16> {
+        use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+
+        // `Position`'s derived `Eq`/`Hash` include `ply` (ADR 0003: `Undo` is
+        // a full snapshot, and every field matters for that contract), but
+        // this oracle's own graph-node identity must not: two positions with
+        // the same board/kazans/tuzdik/side reached at different plies are
+        // the *same* node to `solve_layer` (its `canonical_index` never
+        // encodes ply at all), and treating them as distinct here would make
+        // a genuine capture-free cycle look like an ever-growing chain of
+        // fresh nodes instead of the cycle it is -- silently trading ADR
+        // 0014 D4's "no forced escape collapses to 0" convention for
+        // `Ruleset::max_plies`'s *different* adjudication (module docs, "on
+        // the brute-force oracle..."), exactly the mismatch this oracle
+        // must not have. Canonicalising every discovered position to
+        // `ply = 0` (`build_position`'s own convention) before it ever
+        // enters `seen`/`ids`/`resolved` removes ply from this oracle's
+        // notion of a node entirely.
+        fn canon(rs: &Ruleset, pos: &Position) -> Position {
+            Position::from_parts(
+                rs,
+                &pos.pits()[..rs.total_pits()],
+                [pos.kazan(Color::White), pos.kazan(Color::Black)],
+                [
+                    pos.tuzdik(Color::White).unwrap_or(0),
+                    pos.tuzdik(Color::Black).unwrap_or(0),
+                ],
+                pos.side(),
+                0,
+            )
+        }
+
+        let start = canon(rs, &Position::initial(rs));
+
+        // Pass 1: discover every reachable position by BFS, grouped by s.
+        let mut by_s: BTreeMap<u32, Vec<Position>> = BTreeMap::new();
+        let mut seen: HashSet<Position> = HashSet::new();
+        let mut queue = VecDeque::new();
+        seen.insert(start);
+        queue.push_back(start);
+        while let Some(pos) = queue.pop_front() {
+            let s = u32::from(pos.stones_on_board(rs));
+            by_s.entry(s).or_default().push(pos);
+            if pos.is_terminal(rs).is_some() {
+                continue;
+            }
+            let mut moves = MoveList::new();
+            pos.legal_moves(rs, &mut moves);
+            for &m in moves.iter() {
+                let mut child = pos;
+                child.make_move(rs, m);
+                let child = canon(rs, &child);
+                if seen.insert(child) {
+                    queue.push_back(child);
+                }
+            }
+        }
+
+        // Pass 2: solve s ascending, one `fixpoint::Graph` per s (not
+        // stratified by kazan_blanco/TuzdikKey), using already-resolved
+        // lower-s values as fixed contributions -- the same staging ADR
+        // 0014 D3 requires, at a coarser grain than `solve_layer`'s own
+        // sub-graphs.
+        let mut resolved: HashMap<Position, i16> = HashMap::new();
+        for positions in by_s.into_values() {
+            let mut ids: HashMap<Position, usize> = HashMap::with_capacity(positions.len());
+            for (i, &pos) in positions.iter().enumerate() {
+                ids.insert(pos, i);
+            }
+            let mut graph = Graph::new();
+            for &pos in &positions {
+                if let Some(outcome) = pos.is_terminal(rs) {
+                    let value = terminal_margin(&pos, &outcome, pos.side());
+                    graph.push(Node::terminal(i64::from(value)));
+                    continue;
+                }
+                let mover = pos.side();
+                let pos_s = pos.stones_on_board(rs);
+                let mut moves = MoveList::new();
+                pos.legal_moves(rs, &mut moves);
+                let mut node = Node::new();
+                for &m in moves.iter() {
+                    let mut child = pos;
+                    let before_mover = child.kazan(mover);
+                    let before_opp = child.kazan(mover.opponent());
+                    child.make_move(rs, m);
+                    let after_mover = child.kazan(mover);
+                    let after_opp = child.kazan(mover.opponent());
+                    // `pos` itself is already canonical (ply = 0, pass 1),
+                    // but `make_move` always bumps `ply` by one -- canonicalise
+                    // the child back to `ply = 0` before using it as a key,
+                    // same reasoning as pass 1's own `canon`.
+                    let child = canon(rs, &child);
+                    if child.stones_on_board(rs) == pos_s {
+                        let &child_id = ids
+                            .get(&child)
+                            .expect("a same-s child must be in this pass's own position set");
+                        node.edges.push(child_id);
+                    } else {
+                        let immediate_margin = (i64::from(after_mover) - i64::from(before_mover))
+                            - (i64::from(after_opp) - i64::from(before_opp));
+                        let child_value = *resolved
+                            .get(&child)
+                            .expect("a lower-s child must already be resolved");
+                        node.fixed.push(immediate_margin - i64::from(child_value));
+                    }
+                }
+                graph.push(node);
+            }
+            let values = fixpoint::solve(&graph);
+            for (pos, &id) in &ids {
+                resolved.insert(
+                    *pos,
+                    i16::try_from(values[id]).expect("bounded by this toy ruleset's stone count"),
+                );
+            }
+        }
+        resolved
+    }
+
+    /// **The required verification round for tuzdik (task spec):**
+    /// [`solve_layer`]'s per-`(kazan_blanco, TuzdikKey)` sub-graph
+    /// decomposition must agree with [`brute_force_reachable_values`]'s
+    /// independent, path-different oracle at *every* position the toy
+    /// ruleset's initial position can actually reach -- not a sample.
+    #[test]
+    fn solve_layer_matches_an_independent_whole_graph_oracle_on_a_toy_tuzdik_ruleset() {
+        let rs = toy_tuzdik_ruleset();
+        let oracle = brute_force_reachable_values(&rs);
+
+        // Solve every (s, kazan_blanco, TuzdikKey) sub-graph solve_layer can
+        // reach, ascending s (ADR 0014 D3), exactly as tk-tbgen will.
+        let keys = valid_tuzdik_keys(&rs);
+        let total = u32::from(rs.total_stones());
+        let mut layers: Vec<Vec<Vec<Vec<i16>>>> = Vec::with_capacity(total as usize + 1);
+        for s in 0..=total {
+            let max_kb = rs.total_stones() - s as u16;
+            let mut per_kazan = Vec::with_capacity(max_kb as usize + 1);
+            for kb in 0..=max_kb {
+                let mut per_key = Vec::with_capacity(keys.len());
+                for &key in &keys {
+                    per_key.push(solve_layer(&rs, s, kb, key, &layers));
+                }
+                per_kazan.push(per_key);
+            }
+            layers.push(per_kazan);
+        }
+
+        let mut checked = 0usize;
+        for (&pos, &expected) in &oracle {
+            let s = u32::from(pos.stones_on_board(&rs));
+            let kazan_blanco = u16::from(pos.kazan(Color::White));
+            let key = TuzdikKey(pos.tuzdik(Color::White), pos.tuzdik(Color::Black));
+            let ord = tuzdik_key_index(&rs, key).unwrap_or_else(|| {
+                panic!("reachable position's own tuzdik key must be valid: {key:?}")
+            });
+            let idx = crate::canonical_index::index_with_tuzdik_key(
+                &pos.pits()[..rs.total_pits()],
+                pos.side(),
+                key,
+                rs.pits_per_side,
+            );
+            let actual = layers[s as usize][kazan_blanco as usize][ord][idx];
+            assert_eq!(
+                actual, expected,
+                "mismatch at s={s} kazan_blanco={kazan_blanco} key={key:?} idx={idx}"
+            );
+            checked += 1;
+        }
+        // Sanity floor: a suspiciously small reachable set (e.g. a
+        // mis-configured toy ruleset that gets stuck immediately) would make
+        // this test pass vacuously without actually exercising anything.
+        assert!(
+            checked > 20,
+            "the toy ruleset's reachable set looks too small to be a real check: {checked}"
+        );
+        // The whole point of this ruleset (module docs on
+        // `toy_tuzdik_ruleset`): at least one reachable position must have
+        // actually created a tuzdik, and at least one must be past the win
+        // threshold on one side.
+        assert!(
+            oracle
+                .keys()
+                .any(|pos| pos.tuzdik(Color::White).is_some() || pos.tuzdik(Color::Black).is_some()),
+            "no reachable position ever created a tuzdik -- this toy ruleset does not exercise \
+             what this test is for"
+        );
+        assert!(
+            oracle.keys().any(|pos| {
+                u16::from(pos.kazan(Color::White)) >= rs.win_threshold()
+                    || u16::from(pos.kazan(Color::Black)) >= rs.win_threshold()
+            }),
+            "no reachable position ever crossed the win threshold -- this toy ruleset does not \
+             exercise the interaction ADR 0014's 2026-09-15 addendum warns about"
         );
     }
 }

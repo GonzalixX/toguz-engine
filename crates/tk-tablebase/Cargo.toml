@@ -10,3 +10,4 @@ tk-core = { path = "../tk-core" }
 
 [dev-dependencies]
 rand = { workspace = true }
+tk-eval = { path = "../tk-eval" }

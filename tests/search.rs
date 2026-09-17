@@ -442,17 +442,18 @@ fn tablebase_toy_ruleset() -> Ruleset {
 #[test]
 fn search_uses_a_loaded_tablebase_instead_of_evaluating() {
     use tk_tablebase::format::{write_layer, Header, RulesetTag, FORMAT_VERSION};
-    use tk_tablebase::{decode, layer_file_path, solve_layer};
+    use tk_tablebase::{decode, layer_file_path, solve_layer, TuzdikKey};
 
     let rs = tablebase_toy_ruleset();
     assert_eq!(rs.total_stones(), 10);
+    let no_tuzdik = TuzdikKey(None, None);
 
     // s = 0 is the only dependency s = 1's capturing moves can reach.
-    let mut layers: Vec<Vec<Vec<i16>>> = Vec::new();
+    let mut layers: Vec<Vec<Vec<Vec<i16>>>> = Vec::new();
     let max_kb0 = rs.total_stones();
     let mut per_kazan0 = Vec::with_capacity(max_kb0 as usize + 1);
     for kb in 0..=max_kb0 {
-        per_kazan0.push(solve_layer(&rs, 0, kb, &layers));
+        per_kazan0.push(vec![solve_layer(&rs, 0, kb, no_tuzdik, &layers)]);
     }
     layers.push(per_kazan0);
 
@@ -465,7 +466,7 @@ fn search_uses_a_loaded_tablebase_instead_of_evaluating() {
     // this layer have a genuinely non-terminal position at all.
     let kazan_blanco = 4u16;
     let kazan_negro = rs.total_stones() - s as u16 - kazan_blanco;
-    let values = solve_layer(&rs, s, kazan_blanco, &layers);
+    let values = solve_layer(&rs, s, kazan_blanco, no_tuzdik, &layers);
 
     // Find a genuinely non-terminal position in this sub-graph: with a
     // single stone in play across ten pits, most compositions put it on the

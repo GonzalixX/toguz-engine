@@ -7,10 +7,51 @@
 //! [`NetworkEvaluator`] is the piece that sits between the two: it turns a
 //! [`tk_net::NetEval`] into the [`tk_search::mcts::LeafEval`] the tree
 //! expects, masked and renormalised against the actual legal moves.
+//!
+//! **Tablebase probe (Fase 6 Paso 3e).** [`NetworkEvaluator::with_tablebase`]
+//! additionally wires in a [`tk_tablebase::Probe`]: when a leaf's stones in
+//! play fall inside a loaded layer, the table's exact value replaces the
+//! network's own value estimate for that leaf, the same "exact beats
+//! estimated" substitution `tk-search::Searcher` already does for
+//! alpha-beta (ADR 0014 Paso 4) — but the policy priors still come from the
+//! network regardless; a tablebase has no notion of "priors", only exact
+//! values, and masking/renormalisation is unaffected by whether the value
+//! ends up tablebase- or network-sourced. Unlike the alpha-beta searcher,
+//! there is no restriction to non-root nodes here:
+//! [`tk_search::mcts::MctsSearcher`]'s `expand` always builds every child
+//! from `legal` regardless of what
+//! `evaluate` returns for `value` (ADR 0014 Paso 4's root restriction exists
+//! only because alpha-beta's tablebase cut *skips* move generation
+//! entirely at that node, which never happens here).
+//!
+//! **Scale mismatch, and how this module bridges it.** The tablebase stores
+//! a stone margin ([`tk_tablebase::Probe::probe`]'s `Score`, ADR 0014 D2);
+//! the network's value head is trained on the game's actual *result*
+//! (`+1`/`-1`/an in-between margin-derived value for a draw-like outcome,
+//! ADR 0016 addendum "Pasos 6 y 7" — not a stone count) and lives in
+//! `[-1, 1]`, the scale [`LeafEval::value`] contracts to. Scaling the raw
+//! stone margin by some constant to land in `[-1, 1]` would invent a
+//! conversion factor with no principled value (how many stones equal a "sure
+//! win"? this varies by ruleset and by how many stones remain in play).
+//! Since a tablebase-covered position's outcome is exact game-theoretic
+//! truth (perfect play from here to the end), the conversion this module
+//! uses instead is the **sign** of the margin: a positive margin becomes
+//! `1.0` (a proven win), a negative one `-1.0` (a proven loss), zero stays
+//! `0.0` (a proven draw) — exactly the same units the value head itself was
+//! trained on, with no invented constant, and it preserves the only
+//! ordering that actually matters at this boundary (win > draw > loss); it
+//! does collapse every winning margin to the same `1.0` (a 40-stone win and
+//! a 1-stone win both saturate), but a proven win is the best possible
+//! outcome regardless of margin, so that collapse matches how the rest of
+//! this tree already treats a `value` of `1.0` — not distinguishing "how
+//! winning", only "winning enough to fully prefer over any subtree with a
+//! smaller value" (see [`tablebase_value`]'s own tests for the exact
+//! boundary cases).
 
-use tk_core::{Move, MoveList, Position, Ruleset};
+use tk_core::{Move, MoveList, Position, Ruleset, Score};
 use tk_net::PolicyValueNet;
 use tk_search::mcts::{LeafEval, LeafEvaluator};
+use tk_tablebase::Probe;
 
 /// Turns a [`PolicyValueNet`]'s raw output into tree-ready priors and a
 /// value, for one search (borrows the network rather than owning it, so the
@@ -18,13 +59,42 @@ use tk_search::mcts::{LeafEval, LeafEvaluator};
 /// pattern as `tk_search::Searcher`'s NNUE evaluator).
 pub struct NetworkEvaluator<'a> {
     net: &'a PolicyValueNet,
+    /// Optional tablebase probe (Fase 6 Paso 3e), see the module doc
+    /// comment. `None` when no tablebase was loaded: every leaf then uses
+    /// the network's own value, exactly as before this addendum.
+    tablebase: Option<&'a mut Probe>,
 }
 
 impl<'a> NetworkEvaluator<'a> {
-    /// Creates an evaluator over `net`.
+    /// Creates an evaluator over `net`, with no tablebase.
     #[must_use]
     pub fn new(net: &'a PolicyValueNet) -> Self {
-        NetworkEvaluator { net }
+        NetworkEvaluator {
+            net,
+            tablebase: None,
+        }
+    }
+
+    /// Creates an evaluator over `net` that additionally consults
+    /// `tablebase` for an exact value at every leaf whose stones in play
+    /// fall inside a loaded layer (Fase 6 Paso 3e, module doc comment).
+    #[must_use]
+    pub fn with_tablebase(net: &'a PolicyValueNet, tablebase: &'a mut Probe) -> Self {
+        NetworkEvaluator {
+            net,
+            tablebase: Some(tablebase),
+        }
+    }
+}
+
+/// Converts a tablebase [`Score`] (a stone margin, ADR 0014 D2) into the
+/// `[-1, 1]` scale [`LeafEval::value`] contracts to: the sign of the margin
+/// (module doc comment explains why sign, not a scaled magnitude).
+fn tablebase_value(score: Score) -> f32 {
+    match score.raw().signum() {
+        1 => 1.0,
+        -1 => -1.0,
+        _ => 0.0,
     }
 }
 
@@ -69,18 +139,23 @@ impl<'a> LeafEvaluator for NetworkEvaluator<'a> {
             .map(|(&mv, &e)| (mv, e / sum))
             .collect();
 
-        LeafEval {
-            priors,
-            // `tk-net` documents (`crates/tk-net/src/lib.rs`) that `value`
-            // is passed through from the network's own output *unclipped*
-            // (the head might not end in `tanh`), while `LeafEval::value`
-            // is contractually in `[-1, 1]` (the tree's own `debug_assert`
-            // enforces it). This is exactly the seam where those two
-            // contracts meet, so this is where the clamp belongs: an
-            // `.onnx` exported without a bounded value head must not panic
-            // every debug build or MCTS test that touches it.
-            value: net_eval.value.clamp(-1.0, 1.0),
-        }
+        let value = match self.tablebase.as_mut().and_then(|tb| tb.probe(rs, pos)) {
+            Some(score) => tablebase_value(score),
+            None => {
+                // `tk-net` documents (`crates/tk-net/src/lib.rs`) that
+                // `value` is passed through from the network's own output
+                // *unclipped* (the head might not end in `tanh`), while
+                // `LeafEval::value` is contractually in `[-1, 1]` (the
+                // tree's own `debug_assert` enforces it). This is exactly
+                // the seam where those two contracts meet, so this is
+                // where the clamp belongs: an `.onnx` exported without a
+                // bounded value head must not panic every debug build or
+                // MCTS test that touches it.
+                net_eval.value.clamp(-1.0, 1.0)
+            }
+        };
+
+        LeafEval { priors, value }
     }
 }
 
@@ -134,6 +209,111 @@ mod tests {
             }
             search_from(&rs, &pos);
         }
+    }
+
+    /// Direct demonstration of the Fase 6 Paso 3e wiring: with a tablebase
+    /// loaded that covers the root position, the tree's root value
+    /// ([`tk_search::mcts::MctsSearcher::search_gumbel`]'s `report.root_value`,
+    /// which is contractually the root's own [`LeafEvaluator::evaluate`]
+    /// output, not a visit-weighted average -- see `tk-search`'s own
+    /// `search_gumbel_root_value_is_the_evaluators_own_value_not_a_visit_average`
+    /// test) is the tablebase's exact value, not whatever the (untrained,
+    /// arbitrary-weight) fixture network alone would have produced for the
+    /// same position.
+    #[test]
+    fn tree_uses_the_tablebases_exact_value_not_the_networks_own_estimate() {
+        use tk_core::{Budget, Color};
+        use tk_search::mcts::GumbelOptions;
+        use tk_tablebase::format::{write_layer, Header, RulesetTag, FORMAT_VERSION};
+        use tk_tablebase::{layer_file_path, solve_layer, Probe, TuzdikKey};
+
+        let rs = Ruleset::bestemshi();
+        let s = 1u32;
+        // Both kazans stay under win_threshold (26): a real fixed-point
+        // sub-graph, not a trivial all-zero one by threshold.
+        let kazan_blanco = 24u16;
+        let kazan_negro = rs.total_stones() - s as u16 - kazan_blanco;
+        let no_tuzdik = TuzdikKey(None, None);
+
+        // s = 0 is a dependency of s = 1's capturing moves.
+        let mut layers: Vec<Vec<Vec<Vec<i16>>>> = Vec::new();
+        let max_kb0 = rs.total_stones();
+        let mut per_kazan0 = Vec::new();
+        for kb in 0..=max_kb0 {
+            per_kazan0.push(vec![solve_layer(&rs, 0, kb, no_tuzdik, &layers)]);
+        }
+        layers.push(per_kazan0);
+
+        let values = solve_layer(&rs, s, kazan_blanco, no_tuzdik, &layers);
+        let header = Header {
+            version: FORMAT_VERSION,
+            ruleset: RulesetTag::Bestemshi,
+            s,
+            entries: values.len() as u64,
+            checksum: 0,
+        };
+        let root = std::env::temp_dir().join(format!(
+            "tk-agents-net-eval-tb-{}-{}",
+            std::process::id(),
+            line!()
+        ));
+        let path = layer_file_path(&root, s, kazan_blanco);
+        std::fs::create_dir_all(path.parent().expect("has a parent")).expect("mkdir");
+        write_layer(&path, &header, &values).expect("write");
+
+        let pits = [1u8, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let pos = Position::from_parts(
+            &rs,
+            &pits,
+            [kazan_blanco as u8, kazan_negro as u8],
+            [0, 0],
+            Color::White,
+            0,
+        );
+        assert!(
+            pos.is_terminal(&rs).is_none(),
+            "test position must not be terminal"
+        );
+
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+
+        // Baseline observed independently, before the tablebase-backed
+        // search runs: whatever the network alone produces for this exact
+        // position, so the comparison below is against a fixed, observed
+        // number rather than a hand-picked constant.
+        let legal = pos.legal_move_list(&rs);
+        let bare_value = NetworkEvaluator::new(&net)
+            .evaluate(&rs, &pos, &legal)
+            .value;
+
+        // The tablebase's own answer, computed independently of the search
+        // below, as this test's expectation.
+        let mut probe = Probe::new(&root);
+        let score = probe.probe(&rs, &pos).expect("position must be covered");
+        let expected = tablebase_value(score);
+
+        let mut probe_for_search = Probe::new(&root);
+        let evaluator = NetworkEvaluator::with_tablebase(&net, &mut probe_for_search);
+        let mut searcher = MctsSearcher::for_gumbel(evaluator);
+        let opts = GumbelOptions {
+            root_simulations: 32,
+            m: 4,
+            c_visit: 50.0,
+            c_scale: 1.0,
+            c_puct: 1.5,
+        };
+        let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(64), &opts, 1);
+
+        assert_eq!(
+            report.root_value, expected,
+            "the tree's root value must be the tablebase's exact value, not the network's"
+        );
+        assert_ne!(
+            report.root_value, bare_value,
+            "the tablebase must actually override the network's own estimate"
+        );
+
+        std::fs::remove_dir_all(&root).ok();
     }
 }
 
