@@ -6,8 +6,9 @@
 //! if it were state, starts a request or decides a rule.
 //!
 //! The one region that is not painted from the state unconditionally is the
-//! board, and only while a sowing is being animated: the grid then belongs
-//! to `animation.js`, which squares it with the server the moment it stops.
+//! board -- the grid and the marker over it -- and only while a sowing is
+//! being animated: it then belongs to `animation.js`, which squares it with
+//! the server the moment it stops.
 
 import { $, setDisplay } from './dom.js';
 import * as model from './model.js';
@@ -15,6 +16,7 @@ import { state } from './model.js';
 import { renderBanners, renderEndBanner } from './view/banners.js';
 import { renderSetup } from './view/setup.js';
 import { renderBoard, renderSkipUi } from './view/board.js';
+import { renderLastMove } from './view/lastmove.js';
 import { renderHistory, resetHistoryMemo } from './view/history.js';
 import { renderExternal } from './view/external.js';
 import { renderPlayerCards } from './view/cards.js';
@@ -33,7 +35,10 @@ export function render() {
   setDisplay($('game'), playing);
 
   if (playing) {
-    if (!state.ui.animating) renderBoard();
+    if (!state.ui.animating) {
+      renderBoard();
+      renderLastMove();
+    }
     renderSkipUi();
     renderHistory();
     renderExternal();

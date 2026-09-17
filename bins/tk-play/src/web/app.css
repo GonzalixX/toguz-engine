@@ -224,6 +224,13 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 /* The pit that has just received a stone during the sowing animation:
    a short flash so the stone-by-stone hand-out is actually visible. */
 .pit.sowing { background: #4a5878; transform: scale(1.06); }
+/* Where the stones went when a capture took them off the board: the pit they
+   were taken from and the kazan that got them, once, as it happens. */
+.pit.captured, .kazan.captured { animation: captured .7s ease-out 1; }
+@keyframes captured {
+  0% { box-shadow: inset 0 0 0 2px var(--accent-2); }
+  100% { box-shadow: inset 0 0 0 2px transparent; }
+}
 .kazan {
   border-radius: 12px;
   background: var(--kazan-bg);
@@ -236,6 +243,17 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   font-weight: 700;
 }
 .kazan .label { font-size: .58rem; color: var(--muted); font-weight: 400; }
+
+/* The mark over the board saying what just happened: the path the stones
+   took, a ring on the pit they left and a solid dot where the last one
+   landed. It is drawn over the pits and takes no clicks at all, so the pit
+   underneath and the skip layer above both still work. */
+#move-marker {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  overflow: visible;
+}
 
 /* The "click to skip" layer: invisible until an animation is running,
    then covers the board so a click during it skips straight to the
@@ -316,24 +334,30 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 }
 .eval-col.eval-stale { opacity: .6; }
 
-.controls-row { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
-.controls-row .spacer { flex: 1; }
+/* Under the board: the move list on the left, taking whatever width is
+   going, and the controls parked on the right. That way the list can grow
+   downward as the game gets long without ever pushing the buttons off the
+   bottom of the window. */
+.post-board { display: flex; gap: 1.2rem; align-items: flex-start; }
+.controls-row { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; flex: none; }
+.controls-row #btn-newgame { margin-left: .8rem; }
 
-/* The move list runs along under the board, on one line that scrolls
-   sideways as the game grows: below the board it does not compete with the
-   game for attention, and one line means the page never gets taller as
-   moves are played. The strip scrolls, not the page -- `overflow-x` here is
-   what keeps `html`'s own horizontal scrollbar away. */
+/* The move list reads left to right under the board and wraps onto as many
+   lines as the game needs, growing downward. The very generous ceiling is
+   only there so that a hundred-move game cannot start scrolling the page
+   itself; in an ordinary game it never comes into play. */
 #history-list {
+  flex: 1;
+  min-width: 0;
   display: flex;
-  gap: .9rem;
-  overflow-x: auto;
+  flex-wrap: wrap;
+  gap: .1rem .9rem;
+  max-height: 30vh;
+  overflow-y: auto;
   scrollbar-width: thin;
   font-size: .8rem;
-  line-height: 1.5;
+  line-height: 1.55;
   font-variant-numeric: tabular-nums;
-  padding-bottom: .1rem;
-  min-height: 1.5em;
 }
 #history-list .hmove { display: flex; gap: .35rem; white-space: nowrap; }
 #history-list .hn { color: var(--muted); }

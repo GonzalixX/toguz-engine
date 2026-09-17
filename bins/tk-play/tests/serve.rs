@@ -228,6 +228,46 @@ fn an_illegal_move_is_rejected_without_breaking_the_game() {
     assert_eq!(field(&body, "terminal"), "false", "body: {body}");
 }
 
+/// Optimistic concurrency control on `/api/move`: a move sent with the ply
+/// it was chosen for is played only if the game is still at that ply.
+///
+/// This is what stops one move being played twice when the request itself is
+/// duplicated -- by a browser retrying a `POST` under the page, which is the
+/// one way a duplicate can get through now that the page animates and
+/// requests at the same time. The retry has to be *rejected*, not replayed,
+/// and rejected in a way the page can tell apart from an illegal move: a
+/// `409`, not a `400`, so it can resync in silence instead of showing Gonza
+/// an error he did not make.
+#[test]
+fn a_move_for_a_position_that_has_moved_on_is_rejected_as_a_conflict() {
+    let dir = std::env::temp_dir().join("tk-play-serve-stale-ply");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+    new_classic_game(&server, "white");
+
+    // Sent for the position it is actually at: played.
+    let (status, body) = server.post("/api/move", "source=1&decline=false&from_ply=0");
+    assert_eq!(status, 200, "body: {body}");
+    assert_eq!(field(&body, "ply"), "2", "body: {body}");
+
+    // The very same request again -- exactly what a retry looks like from
+    // here. The game has moved on, so it must not be played a second time.
+    let (status, body) = server.post("/api/move", "source=1&decline=false&from_ply=0");
+    assert_eq!(status, 409, "body: {body}");
+    assert_eq!(field(&body, "ok"), "false", "body: {body}");
+
+    // And the game is exactly where the first move left it.
+    let (status, body) = server.get("/api/state");
+    assert_eq!(status, 200);
+    assert_eq!(field(&body, "ply"), "2", "body: {body}");
+    assert_eq!(field(&body, "side"), "white", "body: {body}");
+
+    // A move sent without `from_ply` at all still works, unchanged.
+    let (status, body) = server.post("/api/move", "source=2&decline=false");
+    assert_eq!(status, 200, "body: {body}");
+    assert_eq!(field(&body, "ply"), "4", "body: {body}");
+}
+
 #[test]
 fn starting_as_black_lets_the_engine_open_automatically() {
     let dir = std::env::temp_dir().join("tk-play-serve-black-opens");

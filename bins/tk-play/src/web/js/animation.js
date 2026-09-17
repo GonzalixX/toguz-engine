@@ -3,71 +3,89 @@
 //! This is the one place where the screen shows something the model has not
 //! confirmed yet, and it is allowed to because it never claims to be the
 //! truth: it replays the deterministic part of a sowing (see
-//! `board.js::sowingSteps`) over a board the caller hands it, stops one
-//! stone short of the last, and then gets out of the way. The authoritative
-//! board is applied by the caller the instant the animation is over, so
-//! whatever the animation painted is immediately squared with the server.
+//! `board.js::sowingSteps`) over a board the caller hands it, stops one stone
+//! short of the last, and then gets out of the way. The caller replaces what
+//! it painted with the server's own board the instant that answer arrives --
+//! and if the two cannot be squared, repaints from the server rather than
+//! patching, which is the rule that keeps this page honest.
 //!
-//! While it runs, the board region belongs to it -- `view.js` leaves the
-//! grid alone -- and the model only knows that an animation is in flight and
-//! whether a skip has been asked for. The token and the pending continuation
-//! are the animation's own bookkeeping and stay module-private.
+//! Gonza's own leg now starts on the click, in parallel with the request, so
+//! the board moves when he moves rather than a second later. That is only
+//! sound because a sowing's path is arithmetic, not a rule: where the stones
+//! go is fixed, and everything that is *not* fixed -- the last stone,
+//! captures, tuzdiks -- is exactly what this never draws.
+//!
+//! While a session is running the board region belongs to it (`view.js`
+//! leaves the grid and the move marker alone) and the model only knows that
+//! an animation is in flight and whether a skip has been asked for. The
+//! token and the pending continuation are this module's own bookkeeping.
 
 import * as model from './model.js';
 import { state } from './model.js';
 import { boardPitAt, setBoardPitAt, tuzdikOwnerAt, cloneBoard, sowingSteps, absIndex } from './board.js';
 import { paintCounts, flashPit, clearFlash } from './view/board.js';
+import { renderLastMove, setHandIndex } from './view/lastmove.js';
 
-/// Bumped to invalidate any in-flight animation's scheduled steps.
+/// Bumped to invalidate any in-flight leg's scheduled steps.
 let token = 0;
-/// What to run once the whole sequence is over, kept so that a skip can run
-/// it right away.
-let pendingDone = null;
+/// Ends the leg that is running, whether it got there on its own or a click
+/// cut it short.
+let finishCurrentLeg = null;
 
-/// Runs a sequence of sowings back to back -- Gonza's own, then the engine's
-/// reply -- and calls `onDone` exactly once when the last one ends, when a
-/// click skips them, or immediately if there is nothing to animate.
+/// Everything from Gonza's click to the board finally agreeing with the
+/// server is one session: `ui.animating` stays true across both legs, so the
+/// grid is never repainted from a state that is on its way out.
+export function endSession() {
+  finishCurrentLeg = null;
+  model.endAnimation();
+}
+
+/// Animates one sowing and resolves when it ends -- on its own, or because a
+/// click skipped it, or immediately when there is nothing to animate.
 ///
-/// Each leg carries the board it starts from, because the engine's reply
-/// starts from the exact midpoint the server reported, not from where this
-/// animation happened to leave the board (captures and tuzdiks are never
-/// animated). Fast by design (well under a second even for a full lap
-/// around the board): this must never get in the way of playing quickly.
-export function animateSowings(legs, onDone) {
-  // A skip asked for earlier in this same move cancels what is left of it:
-  // being asked twice to skip one move would be silly.
-  if (state.ui.skipRequested || legs.length === 0) {
-    onDone();
-    return;
-  }
+/// `leg` is `{ board, mover, source, trace }`: the board it starts from, who
+/// is sowing, from where, and the trace the move marker is drawn from. The
+/// engine's reply starts from the exact midpoint the server reported, not
+/// from wherever this left the board.
+export function playLeg(leg) {
+  return new Promise((resolve) => {
+    const p = leg.board.pitsPerSide;
+    const lastPoint = leg.trace.points.length - 1;
 
-  token += 1;
-  const myToken = token;
-  pendingDone = onDone;
-  model.beginAnimation();
+    // The marker for *this* leg, drawn from nothing and filled in as the
+    // stones go down.
+    renderLastMove();
 
-  const finish = () => {
-    clearFlash();
-    pendingDone = null;
-    model.endAnimation();
-    onDone();
-  };
+    const complete = () => {
+      if (finishCurrentLeg !== complete) return;
+      finishCurrentLeg = null;
+      clearFlash();
+      // However it ended, the stroke ends whole: a skipped animation must
+      // not cost Gonza the answer to what just happened.
+      setHandIndex(lastPoint);
+      resolve();
+    };
+    finishCurrentLeg = complete;
 
-  const runLeg = (index) => {
-    if (index >= legs.length) {
-      finish();
+    // A skip asked for earlier in this same move cancels what is left of it:
+    // being asked twice to skip one move would be silly.
+    if (state.ui.skipRequested) {
+      complete();
       return;
     }
-    const { board, mover, source } = legs[index];
-    const p = board.pitsPerSide;
-    const steps = sowingSteps(board, mover, source);
-    const anim = cloneBoard(board);
-    setBoardPitAt(anim, absIndex(mover, source, p), 0);
+
+    const steps = sowingSteps(leg.board, leg.mover, leg.source);
+    const anim = cloneBoard(leg.board);
+    setBoardPitAt(anim, absIndex(leg.mover, leg.source, p), 0);
     paintCounts(anim);
+    setHandIndex(0);
     if (steps.length === 0) {
-      runLeg(index + 1);
+      complete();
       return;
     }
+
+    token += 1;
+    const myToken = token;
 
     // Driven by the wall clock, not by a stone per timer tick: a tab in the
     // background has its timers throttled to one per second by the browser,
@@ -98,19 +116,17 @@ export function animateSowings(legs, onDone) {
       }
       paintCounts(anim);
       flashPit(last, p);
+      // The hand is on the pit that got the stone just placed, which is
+      // point `placed - 1` of the path.
+      setHandIndex(placed - 1);
       if (placed < steps.length) {
         window.setTimeout(tick, stepMs);
       } else {
-        window.setTimeout(() => {
-          if (token !== myToken) return;
-          runLeg(index + 1);
-        }, Math.min(stepMs, 90));
+        window.setTimeout(complete, Math.min(stepMs, 90));
       }
     };
     window.setTimeout(tick, stepMs);
-  };
-
-  runLeg(0);
+  });
 }
 
 /// A click anywhere on the board while a sowing is running jumps straight to
@@ -118,10 +134,7 @@ export function animateSowings(legs, onDone) {
 export function skipAnimation() {
   if (!state.ui.animating) return;
   model.requestSkip();
-  token += 1; // invalidates the running animation's own ticks
-  clearFlash();
-  const done = pendingDone;
-  pendingDone = null;
-  model.endAnimation();
+  token += 1; // invalidates the running leg's own ticks
+  const done = finishCurrentLeg;
   if (done) done();
 }

@@ -43,6 +43,12 @@ export const state = {
   evaluation: null,
   /// The last hint, with the ply it belongs to, or `null`.
   hint: null,
+  /// What the last move drawn on the board was, for the marker over it:
+  /// `{ mover, source, points, dest, laps, notation, capturedInto }`, or
+  /// `null` when nothing is known (a game in progress found on page load has
+  /// no previous board to work it out from, and the page does not invent
+  /// one).
+  lastMove: null,
   ui: {
     busy: false,
     thinking: false,
@@ -76,6 +82,17 @@ export const state = {
 const subscribers = [];
 let errorToken = 0;
 let noticeToken = 0;
+
+/// Every request that can change the game takes a ticket from here, and only
+/// the newest ticket is allowed to paint.
+///
+/// The page now fires a request and starts animating at the same instant, so
+/// for the first time two things are in flight at once and an answer can
+/// arrive late, or twice. A late answer must not be able to overwrite a
+/// newer truth, and asking each caller to remember that would be a bug
+/// waiting to happen; so `applyServerState` simply refuses anything whose
+/// ticket is no longer the current one.
+let requestSeq = 0;
 
 export function subscribe(fn) {
   subscribers.push(fn);
@@ -376,16 +393,42 @@ export function setDiscovery(discovery) {
   notify();
 }
 
+/// Takes the ticket for a request about to go out. Everything that can
+/// change the game takes one, and hands it back to `applyServerState`.
+export function nextRequest() {
+  requestSeq += 1;
+  return requestSeq;
+}
+
+export function isCurrent(token) {
+  return token === requestSeq;
+}
+
 /// The one door the server's truth comes through. Everything the page shows
 /// about the game itself is recomputed from `s` here, and the page stops
 /// being busy: every action that changes the board ends in this call (and in
 /// nothing else) to re-enable its buttons.
-export function applyServerState(s) {
+///
+/// Two answers are refused rather than applied, and `false` comes back so
+/// the caller knows to stop:
+///
+/// 1. one whose `token` is no longer the newest ticket -- a reply that lost
+///    a race, or a duplicate of one already dealt with;
+/// 2. one that would take the *same* game backwards in ply. Nothing that
+///    happens on this page can un-play a move, so a snapshot older than what
+///    is already on screen is stale by definition, whatever ticket it came
+///    with. Starting a game goes through `applyNewGame`, which clears the
+///    baseline first, so a fresh ply 0 is not mistaken for a rewind.
+export function applyServerState(s, token) {
+  if (token !== undefined && token !== requestSeq) return false;
+  const prev = state.server;
+  if (prev && prev.hasGame && s.hasGame && s.ply < prev.ply) return false;
   state.server = s;
   if (!s.hasGame) {
     state.board = null;
     state.evaluation = null;
     state.hint = null;
+    state.lastMove = null;
     state.ui.saveOffered = false;
   } else {
     state.board = boardFromState(s);
@@ -403,14 +446,19 @@ export function applyServerState(s) {
   // handler that ends here relies on it instead of touching buttons itself.
   state.ui.busy = false;
   notify();
+  return true;
 }
 
 /// A game that has just been started from the setup form: the evaluation,
-/// the hint and the save offer all belong to the game that is over, not to
-/// this one.
+/// the hint, the last-move marker and the save offer all belong to the game
+/// that is over, not to this one. Clearing `server` first is what tells
+/// `applyServerState` that a ply going back to 0 is a new game and not a
+/// stale answer.
 export function applyNewGame(s) {
+  state.server = null;
   state.evaluation = null;
   state.hint = null;
+  state.lastMove = null;
   state.ui.saveOffered = false;
   applyServerState(s);
 }
@@ -438,13 +486,36 @@ export function setThinking(on) {
   notify();
 }
 
-/// Gonza has just committed a move: the page is busy, the engine is about to
-/// think, and whatever evaluation was on screen is now about a position that
-/// no longer exists.
-export function beginMove() {
+/// Gonza has just committed a move. One transition, because it is one event:
+/// the page goes busy, the engine is about to think, the animation of his
+/// own sowing starts *now* (in parallel with the request, not after it), the
+/// move it is going to draw is the one given, and whatever evaluation was on
+/// screen is about a position that no longer exists.
+///
+/// Doing it in one go is not tidiness: each transition repaints the page, and
+/// this one is on the path between the click and the first frame.
+///
+/// Returns the ticket this move's answer will have to show to be allowed to
+/// paint anything.
+export function beginMove(trace) {
+  const token = nextRequest();
   state.ui.busy = true;
   state.ui.thinking = true;
+  state.ui.animating = true;
+  state.ui.skipRequested = false;
+  state.lastMove = trace;
   if (state.evaluation) state.evaluation.fresh = false;
+  notify();
+  return token;
+}
+
+/// The move now drawn on the board, as a trace the marker can be built from
+/// (see `board.js::sowingPath`). Set optimistically the instant Gonza clicks
+/// -- the path of a sowing is arithmetic, not a rule -- and replaced by the
+/// confirmed one, notation and capture included, as soon as the server
+/// answers.
+export function setLastMove(trace) {
+  state.lastMove = trace;
   notify();
 }
 
@@ -459,11 +530,6 @@ export function setHint(hint, mover, level) {
   notify();
 }
 
-export function beginAnimation() {
-  state.ui.animating = true;
-  notify();
-}
-
 export function endAnimation() {
   state.ui.animating = false;
   notify();
@@ -474,11 +540,6 @@ export function endAnimation() {
 /// engine's, and being asked twice to skip the same move would be silly.
 export function requestSkip() {
   state.ui.skipRequested = true;
-  notify();
-}
-
-export function clearSkip() {
-  state.ui.skipRequested = false;
   notify();
 }
 

@@ -71,6 +71,35 @@ export function parseSourcePit(notation) {
   return Number(notation[0]);
 }
 
+/// Every pit a sowing passes through, source first and landing pit last.
+///
+/// Where the last stone *lands* is as deterministic as the rest -- it is
+/// simply the next pit along -- so the move can be drawn end to end. What
+/// happens once it lands (a capture, a tuzdik) is not, and nothing here
+/// pretends to know: that is the server's answer, and it arrives with it.
+///
+/// `laps` counts how many times the path goes all the way round, which only
+/// a sowing of 18 stones or more can do.
+export function sowingPath(board, moverColor, sourcePit1) {
+  const p = board.pitsPerSide;
+  const ring = p * 2;
+  const src = absIndex(moverColor, sourcePit1, p);
+  const n = boardPitAt(board, src);
+  const points = [src];
+  if (n <= 1) {
+    // A lone stone does not come back to its own pit: it moves on.
+    points.push((src + 1) % ring);
+  } else {
+    for (let j = 1; j <= n - 1; j += 1) points.push((src + j) % ring);
+  }
+  return {
+    source: src,
+    points,
+    dest: points[points.length - 1],
+    laps: Math.floor((points.length - 1) / ring),
+  };
+}
+
 /// The deterministic sowing this rule set always performs, stopping one
 /// stone short of the last one: that last stone is where a capture or a
 /// tuzdik can happen, which depends on ruleset flags this page does not
