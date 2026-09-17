@@ -1150,3 +1150,363 @@ Comandos de reproducción:
   --ruleset kazakh --pairs 8 --seed 61100 --tc movetime=100 --threads 2 \
   --out 2026-09-17_duelo-externo-100ms
 ```
+
+## Fase 6 — Paso 4: libro de aperturas (ADR 0018), 2026-09-17
+
+Windows 11, 16 hilos lógicos, `--release`, reglamento **kazakh**, red campeona
+`experiments/nets/kazakh/az-gen7.onnx` (Fase 5). Commit `28b0d80` (el árbol de
+trabajo tenía además cambios sin confirmar de una pista distinta —
+`tk-tablebase`/`tk-tbgen`, Fase 6 Paso 3—, no tocados por este experimento ni
+por el binario del agente `az`/libro).
+
+### 1. Construcción del libro
+
+Ya existía un libro de humo, `data/books/kazakh-az-gen7-smoke.tkb`
+(`--tc nodes=128`, presupuesto deliberadamente mínimo). Antes de construir el
+libro bueno, se midió cómo escala el coste con `--depth` (barato, `nodes=128`,
+un solo hilo, herramienta `tk-tools book build` no paralelizada) para elegir la
+combinación de profundidad y presupuesto que cupiera en ~45 min:
+
+| `--depth` | Posiciones (`nodes=128`) | Tiempo |
+| --- | --- | --- |
+| 4 | 40 | 0,7 s |
+| 5 | 121 | 2,0 s |
+| 6 | 364 | 9,3 s |
+| 7 | 1093 | 31,8 s |
+| 8 (≈ libro de humo) | ≈3280 | — |
+
+(La coincidencia entre "≈3280" extrapolado y las 3280 posiciones reales del
+libro de humo confirma que este se construyó con `--depth 8`, aunque no había
+quedado documentado.) Con `--tc movetime=300` medido aparte (mismo agente,
+`--depth 6`): 2,48 s/posición; con `movetime=800`: 6,62 s/posición — la razón
+6,62/2,48 = 2,67 coincide con la razón de presupuesto 800/300 = 2,67, así que
+el coste escala linealmente con `movetime` y no depende apenas de la
+profundidad ya alcanzada. Mantener `--depth 8` (como el libro de humo) sólo
+habría dejado presupuesto para `movetime≈90 ms` en 45 min — apenas más que los
+`nodes=128` del libro de humo. Siguiendo el criterio pedido (presupuesto por
+posición antes que profundidad), se bajó la profundidad a **6** para poder
+subir el presupuesto a **`movetime=800`** (8× el control de reloj estándar del
+proyecto, `movetime=100`), quedando dentro de los ~45 min:
+
+```sh
+./target/release/tk-tools book build \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" --ruleset kazakh \
+  --tc movetime=800 --depth 6 --moves-per-position 3 --seed 1 \
+  --out data/books/kazakh-az-gen7-book.tkb
+```
+
+364 posiciones, 1092 entradas, profundidad máxima 5, **2360 s (39,3 min)** —
+dentro del presupuesto de tiempo pedido.
+
+`tk-tools book stat` del libro bueno:
+
+```
+fichero: data/books/kazakh-az-gen7-book.tkb
+reglamento: Kazakh
+posiciones: 364
+entradas: 1092
+profundidad máxima: 5
+posición inicial:
+  21 peso 3719
+  76 peso 1323
+  87 peso 621
+```
+
+Para contraste, el mismo `book stat` del libro de humo:
+
+```
+fichero: data/books/kazakh-az-gen7-smoke.tkb
+reglamento: Kazakh
+posiciones: 3280
+entradas: 9840
+profundidad máxima: 7
+posición inicial:
+  21 peso 3719
+  76 peso 1323
+  87 peso 621
+```
+
+**El orden de la posición inicial NO se corrigió — y los pesos son
+literalmente idénticos** entre el libro de humo (`nodes=128`, `--depth 8`) y
+el libro bueno (`movetime=800`, `--depth 6`, un presupuesto por posición muy
+superior, 8× el control de reloj estándar del proyecto). La hipótesis del
+enunciado ("el orden se corrige con más presupuesto") **no se confirma**: con
+mucho más presupuesto, el motor sigue prefiriendo `21` (peso 3719) sobre `76`
+(peso 1323) sobre `87` (peso 621), mientras que el brief §5 Fase 2 cita `76`
+como la mejor primera jugada conocida, con `21` solo entre las "también
+fuertes". Por ADR 0018 D5, esta discrepancia **se documenta y no se corrige a
+mano**: el conjunto de jugadas que el libro considera fuertes para la
+posición inicial ({`21`, `76`, `87`}) sí coincide con tres de las cuatro
+jugadas "también fuertes" del brief (falta `43`, que no entra en las
+`moves-per-position=3` guardadas) y excluye correctamente `19` (la que el
+brief dice que "pierde casi de inmediato") — el desacuerdo con el
+conocimiento de maestros está solo en el **orden interno**, no en el conjunto.
+Queda anotado para que Gonza decida qué hacer con él; no se ha tocado nada del
+libro ni del agente para "arreglarlo".
+
+### 2. Comprobación de variabilidad antes de medir (ADR 0018 D4)
+
+`--opening-plies 0` (obligatorio para que el libro se ejerza, ADR 0018 D4)
+elimina la fuente habitual de variación entre pares. Antes de lanzar la
+medición se comprobó si esto deja las partidas repetidas:
+
+- **Control sin libro, `az` contra sí mismo** (misma red en los dos lados, sin
+  libro, 20 pares, `--seed 4242`, `movetime=100`, `--opening-plies 0`): la
+  primera jugada de Blancas fue **`87` en las 20 partidas** (20/20, ninguna
+  otra jugada), y la respuesta de Negras fue `87` en 18/20 y `55` en 2/20. Es
+  decir, **sin libro el agente es prácticamente determinista en la posición
+  inicial**, con semillas distintas por partido: el ruido de Gumbel no basta
+  para cambiar la jugada de apertura a este control de reloj.
+- **Lado con libro (libro de humo, 20 pares, `--seed 999`)**: la primera
+  jugada de Blancas cuando le toca al lado con libro fue `21` en 17/20 y `76`
+  en 3/20 — **sí varía**, por la elección ponderada al azar del libro (ADR
+  0018 D3).
+
+**Lectura**: la medición no está "vacía" — el lado con libro sí genera
+aperturas distintas entre pares (concentradas en 2 de las 3 candidatas de la
+posición inicial, con la proporción que marcan los pesos) — pero **toda la
+variación de apertura del emparejamiento viene del libro, no del control**: el
+lado sin libro repite la misma primera jugada en la práctica totalidad de las
+partidas. Esto está anotado como limitación de esta medición concreta, no
+como fallo: dado que hay variación real (aunque concentrada), se procedió a
+medir.
+
+### 3. SPRT (`elo0=0, elo1=5, α=β=0,05`, `--sprt-min-pairs 200`)
+
+Control **movetime=100** (el de toda la escalera del proyecto), reglamento
+kazakh, **`--opening-plies 0`** (obligatorio, ADR 0018 D4). Agentes:
+`az:net=experiments/nets/kazakh/az-gen7.onnx,book=data/books/kazakh-az-gen7-book.tkb`
+(A = con libro) contra `az:net=experiments/nets/kazakh/az-gen7.onnx` (B = sin
+libro).
+
+| Pregunta | Spec A vs B | Pares jugados | Marcador | Elo relativo (A) | IC 95 % | LLR | Veredicto SPRT | Fichero |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ¿el libro mejora ≥5 Elo sobre el motor sin libro? (match principal, A = con libro) | `az:…,book=…/kazakh-az-gen7-book.tkb` vs `az:net=…/az-gen7.onnx` | 200 | +63 =12 −325 | **−272,4** | [−316,2, −234,8] | −8,34 | **H0** | `experiments/results/2026-09-17_fase6-paso4-az-book-vs-az-nobook.json` |
+| ¿el motor sin libro mejora ≥5 Elo sobre el libro? (confirmación, orden invertido, A = sin libro) | `az:net=…/az-gen7.onnx` vs `az:…,book=…/kazakh-az-gen7-book.tkb` | 200 | +315 =11 −74 | **+242,2** | [+206,5, +282,9] | +6,83 | **H1** | `experiments/results/2026-09-17_fase6-paso4-az-nobook-vs-az-book-confirmacion.json` |
+
+Ambos matches decidieron en el mínimo de 200 pares porque la diferencia real
+es grande: el LLR ya había cruzado la cota de decisión mucho antes de los 200
+pares (por ejemplo, −2,94 a los 90 pares en el match principal) y solo
+esperaba al piso `--sprt-min-pairs`. Las dos mediciones son consistentes entre
+sí (con las etiquetas invertidas, el Elo relativo cambia de signo y es del
+mismo orden de magnitud: −272,4 y +242,2).
+
+**El criterio de aceptación de la Fase 6 Paso 4 ("el motor con libro tiene que
+ganar al motor sin libro por SPRT") NO se cumple. Al contrario: el libro
+pierde con claridad**, tanto en el match principal (H0 para "el libro mejora"
+— y con un Elo relativo fuertemente negativo, no solo "sin evidencia") como en
+la confirmación (H1 directo para "el motor sin libro mejora ≥5 Elo sobre el
+libro"). No es un resultado sin decisión: el SPRT decidió con claridad en las
+dos direcciones, en el mínimo de pares permitido.
+
+Sin interpretar más allá de los números (fuera del alcance de este informe):
+el libro escogió `21` como jugada dominante para la posición inicial con un
+presupuesto de construcción sustancialmente mayor que el de la partida
+(`movetime=800` por posición evaluada frente a `movetime=100` de la medición),
+y aun así el motor que juega sin libro —eligiendo su propia jugada con el
+mismo presupuesto de la partida real— le gana con holgura al que sigue el
+libro.
+
+**Faltas**: un único `timeout` (lado B, sin libro) en 400 partidas del match
+principal; cero en las otras 399 y cero en las 400 de la confirmación. Ningún
+`illegal-move` ni `crash` en ninguno de los dos matches — el experimento no
+está invalidado por ese criterio. Tiempo: 481,6 s (match principal,
+658,4 M nodos) + 495,6 s (confirmación, 584,2 M nodos) ≈ 977,2 s (~16,3 min).
+
+Comandos de reproducción:
+
+```sh
+cargo build --release -p tk-tools -p tk-arena-cli
+
+./target/release/tk-tools book build \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" --ruleset kazakh \
+  --tc movetime=800 --depth 6 --moves-per-position 3 --seed 1 \
+  --out data/books/kazakh-az-gen7-book.tkb
+
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx,book=data/books/kazakh-az-gen7-book.tkb" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --pairs 2000 --seed 8001 --tc movetime=100 --opening-plies 0 --threads 12 \
+  --sprt --elo0 0 --elo1 5 --alpha 0.05 --beta 0.05 \
+  --out 2026-09-17_fase6-paso4-az-book-vs-az-nobook
+
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx,book=data/books/kazakh-az-gen7-book.tkb" \
+  --ruleset kazakh --pairs 2000 --seed 8002 --tc movetime=100 --opening-plies 0 --threads 12 \
+  --sprt --elo0 0 --elo1 5 --alpha 0.05 --beta 0.05 \
+  --out 2026-09-17_fase6-paso4-az-nobook-vs-az-book-confirmacion
+```
+
+## Fase 6 — Paso 1: motor TKP vs agente en proceso, misma red, 2026-09-17
+
+Windows 11, 16 hilos lógicos, `--release`, commit `092efa4`. Reglamento
+**kazakh**, aperturas aleatorias de 4 semijugadas (por defecto), control
+**movetime=100**, semilla base `1`. Los dos lados usan **la misma red**
+(`experiments/nets/kazakh/az-gen7.onnx`) y el mismo control de reloj; la
+única diferencia es el canal: A habla TKP con un proceso nuevo por partida
+(`tk-engine` + `NetFile=`), B es el agente `az` corriendo dentro del propio
+proceso de la arena.
+
+- A: `tkp:cmd=./target/release/tk-engine,NetFile=experiments/nets/kazakh/az-gen7.onnx,Ruleset=kazakh`
+- B: `az:net=experiments/nets/kazakh/az-gen7.onnx`
+
+Se hicieron **tres** mediciones, no una sola: las dos primeras quedaron
+contaminadas por contención de CPU (documentado más abajo con el propio
+dato de las faltas) y solo la tercera, a `--threads 2` con la máquina
+comprobada libre de cualquier otro proceso `tk-*`, es la que cuenta como
+medida de fuerza.
+
+| Hilos | Pares | Partidas | Marcador | Score (A) | Elo (A) | IC 95 % | Faltas `timeout` (A / B) | Tiempo total | Estado | Fichero |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 12 | 300 | 600 | +196 =12 −392 | 0,337 | **−117,8** | [−145,8, −91,2] | 217 / 4 | 513,0 s | **contaminada** (36,2 % de las partidas de A perdidas por tiempo) | `experiments/results/2026-09-17_fase6-paso1_tkp-vs-az-inproc.json` |
+| 4 | 200 | 400 | +208 =17 −175 | 0,541 | **+28,7** | [+3,0, +54,8] | 17 / 0 | 1397,5 s | **contaminada** (4,25 % de las partidas de A perdidas por tiempo) | `experiments/results/2026-09-17_fase6-paso1_tkp-vs-az-inproc-t4.json` |
+| 2 | 150 | 300 | +168 =17 −115 | 0,588 | **+62,0** | [+33,3, +91,6] | 2 / 0 | 2154,9 s | **la buena** (0,67 % de faltas, máquina confirmada libre) | `experiments/results/2026-09-17_fase6-paso1_tkp-vs-az-inproc-t2-clean.json` |
+
+Ningún `illegal-move` ni `crash` en ninguna de las tres corridas.
+
+### Por qué las dos primeras están contaminadas
+
+A 12 hilos, la arena mueve hasta 12 partidas a la vez: hasta 12 procesos
+`tk-engine` (cada uno con su propia sesión ONNX) más 12 instancias del
+agente `az` en proceso (cada una con su propia sesión ONNX también), es
+decir hasta 24 sesiones de inferencia compitiendo por 16 núcleos lógicos, y
+eso llevó a que el 36,2 % de las partidas del lado A murieran por
+`timeout` (el margen de espera de un `go` es `movetime + 5 s` de gracia,
+o sea 5,1 s — que una sola jugada supere eso es un síntoma de saturación
+real, no de un control de tiempo ajustado). Bajar a 4 hilos redujo la
+saturación pero no la eliminó (4,25 % de faltas). Además, mientras corría
+la medición a 2 hilos, otro proceso (`tk-tbgen` regenerando tablas de
+finales, más otra medición de arena de otra sesión) competía por la misma
+máquina — se comprobó con `tasklist` a mitad de esa corrida y aún había
+`tk-tbgen.exe` vivo — así que ni siquiera esa corrida a 2 hilos partió de
+una máquina libre; solo tras confirmar con `tasklist` que no quedaba
+ningún proceso `tk-*` se lanzó la corrida de 150 pares que sí se registra
+como la buena. No se lanzó ninguna cuarta medición: a media carrera de una
+verificación adicional, la máquina volvió a hacer falta para otros SPRT en
+cola, y esa cuarta corrida se abortó (`taskkill`) a los 3 de 150 pares sin
+llegar a escribir fichero de salida.
+
+### En qué jugada caen las faltas por tiempo
+
+Los `.tkn` de las tres corridas llevan `[Termination "timeout"]` por
+partida; el número de jugada en la que falla cada lado se puede leer
+directamente de la última línea de la partida (jugada incompleta = el
+lado que no respondió). Combinando las tres corridas, 236 de las 240
+faltas por tiempo totales caen del lado A (el proceso TKP); las otras 4
+(las únicas del lado B) ocurrieron todas en la corrida más contaminada, la
+de 12 hilos.
+
+Distribución de las 236 faltas del lado A por número de jugada:
+
+| Jugada | 1–2 | 3–4 | 5–8 | 9–16 | 17–32 | 33–64 | 65+ |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Faltas | **0** | 38 (16,1 %) | 106 (44,9 %) | 21 (8,9 %) | 27 (11,4 %) | 30 (12,7 %) | 14 (5,9 %) |
+
+Mediana: jugada 7. Media: jugada 17,8. Mínimo observado: jugada 3 (ninguna
+falta en la jugada 1 ni en la 2, en las tres corridas juntas). En la
+corrida buena (2 hilos) las dos únicas faltas caen en las jugadas 41 y 51,
+bien entrada la partida.
+
+**La hipótesis del calentamiento de la sesión de inferencia (que la
+primera llamada a la red, justo tras el `setoption NetFile`, sea la lenta)
+no se sostiene con este dato.** Si la causa fuera el calentamiento de la
+primera inferencia, se esperaría que las faltas se concentraran en la
+jugada 1 (o como mucho la 1–2); en cambio no hay **ninguna** falta ahí, el
+mínimo es la jugada 3, y en la corrida más limpia las dos faltas ocurren
+bien avanzada la partida (41 y 51). Hay una concentración suave en las
+jugadas 5–8 (44,9 % del total) que probablemente responde a que la
+apertura de Toguz Korgool tiene el tablero completo (más jugadas legales,
+búsqueda más cara por posición) y no a un efecto de arranque de proceso;
+pero la cola larga hasta la jugada 103 es la marca de saturación de CPU
+puntual, que puede darse en cualquier momento de la partida, no de un
+coste fijo de la primera llamada. Conclusión: la causa de las faltas es
+contención de CPU, no calentamiento de sesión — no hay arreglo de
+"calentar la red al cargar" que esto respalde.
+
+### La anomalía del signo
+
+El criterio que la Fase 6 Paso 1 quería descartar —que el protocolo TKP
+penalice la fuerza de juego— **queda descartado**: el motor por protocolo
+no juega más débil que el mismo agente en proceso. Pero no se puede
+escribir "no hay diferencia": la hay, y el intervalo de la corrida buena
+(`+62,0` [`+33,3`, `+91,6`]) excluye el cero por un margen amplio. El
+motor por protocolo mide **más fuerte**, con la misma red y el mismo
+control de reloj, y eso no lo puede explicar el protocolo — el protocolo
+solo puede costar tiempo, nunca regalarlo. Se deja registrado como
+**anomalía acotada, sin explicación de código confirmada**, con una
+hipótesis de trabajo, no como si fuera un resultado exitoso limpio.
+
+El propio patrón de las tres corridas apunta en contra de que las faltas
+por tiempo sean la causa del signo: al bajar de 12 a 4 a 2 hilos, las
+faltas del lado A caen (217 → 17 → 2) y el Elo de A **sube** de forma
+monótona (−117,8 → +28,7 → +62,0). Si las faltas fueran la explicación
+completa, quitar faltas debería devolver el marcador hacia el empate, no
+alejarlo más de cero en la dirección de A. Además, el propio dato de las
+faltas mide el "coste real por jugada" en su forma más extrema (una
+jugada que se dispara más allá del margen de 5,1 s de espera): de las 240
+faltas por tiempo de las tres corridas, 236 (98,3 %) son del lado A. Ese
+dato, el único desglosado por lado que sobrevive en los ficheros
+guardados (`GameRecord::elapsed`/`GameRecord::nodes` son un total por
+partida, sin separar por color, y ni siquiera ese total por partida llega
+al `.tkn`/`.json`, solo el agregado de todo el match), dice que cuando el
+sistema está bajo presión, el lado A es el que paga el coste catastrófico
+casi siempre — lo contrario de lo que explicaría que A juegue más fuerte.
+
+Comprobado en el código, sin instrumentar nada nuevo: `build_agent` se
+invoca de cero **en cada partida para los dos lados**
+(`crates/tk-arena/src/tournament.rs::play_or_forfeit`), así que no hay
+asimetría de "sesión ya caliente de un lado, fría del otro" — ambos cargan
+la red desde cero en cada partida. `PolicyValueNet::load`
+(`crates/tk-net/src/lib.rs`) construye la sesión de ORT con
+`Session::builder()` sin fijar `intra_op`/`inter_op` explícitamente en
+ningún lado, así que el tamaño del pool de hilos de inferencia queda en
+manos del valor por defecto de ONNX Runtime en cada proceso. Lo que sí es
+estructuralmente distinto: la sesión del lado B vive **dentro del mismo
+proceso** que la propia arena (`tk-arena-cli.exe`), que a `--threads N`
+mantiene hasta N partidas simultáneas — y por tanto hasta N sesiones ORT
+del agente `az` — compartiendo ese único proceso, mientras que cada
+partida del lado A tiene su **propio proceso** aislado
+(`tk-engine.exe`), con su propio entorno de ORT. Esta asimetría de reparto
+de CPU (hilos de la arena compartidos por B, proceso propio para A) es
+consistente con el hipótesis del coordinador y con que el efecto no se
+explique por el protocolo, pero **no se puede medir directamente** con lo
+que hay en disco: ni el `.tkn` ni el `.json` registran tiempo o nodos por
+color, solo el agregado del match completo y el total combinado por
+partida. La única señal por lado que sí existe (el reparto casi total de
+las faltas por tiempo hacia A) mide el **riesgo de cola** de A, no el
+coste medio por jugada en el caso normal, y ese riesgo de cola juega en
+contra de A, no a favor — así que, con los datos disponibles, la
+hipótesis del reparto asimétrico de CPU **ni se confirma ni se
+descarta**: es consistente con la estructura del código y con la
+dirección del efecto, pero falta el dato instrumentado (tiempo/nodos por
+color, no por partida) para probarlo, y generarlo requiere una medición
+nueva que no se ha lanzado en esta sesión porque la máquina hacía falta
+para otras colas.
+
+### Lectura
+
+**Criterio de la Fase 6 Paso 1**: el protocolo TKP no penaliza la fuerza
+de juego frente al mismo agente en proceso — descartado, con la medición
+limpia (2 hilos, 150 pares, máquina comprobada libre) como evidencia:
+**+62,0 Elo [+33,3, +91,6]** a favor del motor por protocolo, 2 faltas de
+300 partidas (0,67 %), cero `illegal-move`/`crash`. Pero el resultado no
+es "no hay diferencia": hay una diferencia con intervalo lejos de cero, a
+favor del lado que en teoría solo podía perder tiempo por el protocolo, y
+esa dirección queda sin explicar — se registra como anomalía acotada con
+una hipótesis de reparto asimétrico de CPU que ni se confirma ni se
+descarta con los datos actuales, no como un resultado limpio y cerrado.
+
+Comandos de reproducción (la medición buena; las dos contaminadas solo
+cambian `--threads` y el nombre de `--out`, sin garantía de máquina
+libre):
+
+```sh
+cargo build --release -p tk-engine -p tk-arena-cli
+
+./target/release/tk-arena-cli match \
+  --agent "tkp:cmd=./target/release/tk-engine,NetFile=experiments/nets/kazakh/az-gen7.onnx,Ruleset=kazakh" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --pairs 150 --seed 1 --tc movetime=100 --threads 2 \
+  --out 2026-09-17_fase6-paso1_tkp-vs-az-inproc-t2-clean
+```
