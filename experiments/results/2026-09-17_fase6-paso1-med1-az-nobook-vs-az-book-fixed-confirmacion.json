@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "az:net=experiments/nets/kazakh/az-gen7.onnx,book=data/books/kazakh-az-gen7-book-fixed.tkb"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=100",
+    "pairs": 2000,
+    "opening_plies": 0,
+    "seed": 9002,
+    "threads": 4,
+    "sprt": {
+      "elo0": 0,
+      "elo1": 5,
+      "alpha": 0.05,
+      "beta": 0.05,
+      "min_pairs": 200
+    },
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "b": "az:net=experiments/nets/kazakh/az-gen7.onnx,book=data/books/kazakh-az-gen7-book-fixed.tkb",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        157,
+        14,
+        29,
+        0,
+        0
+      ],
+      "wins": 29,
+      "draws": 14,
+      "losses": 357,
+      "score": 0.0900102497437564,
+      "elo": -401.8978135738826,
+      "elo_ci95": [
+        -463.12230793255526,
+        -354.48527521601557
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": -18.294840772375125,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H0"
+      },
+      "nodes": 1179967165,
+      "elapsed_s": 1456.1941916,
+      "games_per_s": 0.27468863858088743
+    }
+  ],
+  "games_file": "2026-09-17_fase6-paso1-med1-az-nobook-vs-az-book-fixed-confirmacion.tkn",
+  "elapsed_s": 1456.2437942,
+  "games_per_s": 0.27467928213197534
+}
