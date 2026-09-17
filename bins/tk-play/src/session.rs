@@ -12,7 +12,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use tk_core::{Agent, Budget, Color, Game, Move, Ruleset};
+use tk_core::{Agent, Budget, Color, Game, Move, Position, Ruleset};
 use tk_protocol::ProcessAgent;
 
 use crate::discovery::{self, Discovery};
@@ -58,6 +58,24 @@ impl RivalLevel {
                 "nivel de rival desconocido {other:?}, se esperaba \
                  classic/nnue/net/net_tb"
             )),
+        }
+    }
+
+    /// The web form's own name for `self` (the inverse of
+    /// [`RivalLevel::parse`]), also used as the machine-readable
+    /// `rivalLevel` field of a [`StateSnapshot`]: the embedded page needs
+    /// this (not just [`rival_label`]'s free-text description) to decide
+    /// how to read [`EngineMoveInfo::score_stones`] honestly -- a stone
+    /// margin for `classic`/`nnue`, an outcome estimate rescaled to look
+    /// like one for `net`/`net_tb` (`docs/architecture.md`'s own note on
+    /// `AgentReport::score` for the `az` agent).
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RivalLevel::Classic => "classic",
+            RivalLevel::Nnue => "nnue",
+            RivalLevel::Net => "net",
+            RivalLevel::NetTb => "net_tb",
         }
     }
 }
@@ -212,6 +230,50 @@ pub struct TuzdikInfo {
     pub pit: usize,
 }
 
+/// Just the board (no turn, no history, no engine bookkeeping): what the
+/// embedded page's move animation needs as a midpoint between the position
+/// before Gonza's own move and the final position after any engine reply
+/// (`Session::play_human_move`'s own doc comment). A subset of
+/// [`StateSnapshot`], not a wrapper around it: the fields a mid-move
+/// snapshot has no use for (legal moves, termination, clock, ...) would only
+/// ever be misleading here, since they are not evaluated at this point in
+/// the game.
+#[derive(Debug, Clone)]
+pub struct BoardSnapshot {
+    /// White's row, index 0 first.
+    pub white_pits: Vec<u8>,
+    /// Black's row, index 0 first.
+    pub black_pits: Vec<u8>,
+    /// White's kazan.
+    pub white_kazan: u8,
+    /// Black's kazan.
+    pub black_kazan: u8,
+    /// Tuzdiks on the board at this point.
+    pub tuzdiks: Vec<TuzdikInfo>,
+}
+
+/// Builds the board-only part of a snapshot (used by both
+/// [`Session::snapshot`] and the mid-move capture in
+/// [`Session::play_human_move`]).
+fn board_snapshot(rs: &Ruleset, pos: &Position) -> BoardSnapshot {
+    let p = rs.pits_per_side as usize;
+    let white_pits: Vec<u8> = (0..p).map(|i| pos.row_pit(rs, Color::White, i)).collect();
+    let black_pits: Vec<u8> = (0..p).map(|i| pos.row_pit(rs, Color::Black, i)).collect();
+    let mut tuzdiks = Vec::new();
+    for owner in [Color::White, Color::Black] {
+        if let Some(pit) = pos.tuzdik_index(rs, owner) {
+            tuzdiks.push(TuzdikInfo { owner, pit });
+        }
+    }
+    BoardSnapshot {
+        white_pits,
+        black_pits,
+        white_kazan: pos.kazan(Color::White),
+        black_kazan: pos.kazan(Color::Black),
+        tuzdiks,
+    }
+}
+
 /// A full snapshot of the current game, everything the web page needs to
 /// redraw the board and its side panels.
 pub struct StateSnapshot {
@@ -241,6 +303,26 @@ pub struct StateSnapshot {
     pub engine_name: String,
     /// A short label describing the rival, for display.
     pub rival_label: String,
+    /// The rival's strength level, machine-readable
+    /// ([`RivalLevel::as_str`]): `""` when `has_game` is `false`.
+    pub rival_level: String,
+    /// File stem of the NNUE/network file the rival loaded, if its level
+    /// uses one.
+    pub rival_file: Option<String>,
+    /// File stem of the opening book paired with the rival, if any.
+    pub rival_book: Option<String>,
+    /// Whether the rival also probes an endgame tablebase
+    /// ([`RivalLevel::NetTb`]).
+    pub rival_has_tablebase: bool,
+    /// A short, human-readable description of the time control in force
+    /// (e.g. `"500 ms por jugada"`, `"reloj de 300 s + 3 s de incremento"`).
+    pub tc_label: String,
+    /// Every stone in play for this rule set (`Ruleset::total_stones`):
+    /// what the embedded page needs to read [`EngineMoveInfo::score_stones`]
+    /// honestly for [`RivalLevel::Net`]/[`RivalLevel::NetTb`], whose score is
+    /// an outcome estimate rescaled to look like a stone margin, not one
+    /// (see [`RivalLevel::as_str`]'s own doc comment).
+    pub total_stones: u16,
     /// Legal moves for the side to move, non-empty only when it is Gonza's
     /// turn (the page only needs to know its own clickable pits; the
     /// engine's own move is chosen by `tk-play serve` itself, not offered
@@ -411,6 +493,12 @@ struct Active {
     clock: Option<ClockState>,
     engine: ProcessAgent,
     rival_label: String,
+    /// Kept alongside `rival_label` for [`StateSnapshot`]'s own
+    /// machine-readable rival fields (`rival_label` is free text, built once
+    /// at `new_game` time and never parsed back).
+    level: RivalLevel,
+    file: Option<String>,
+    book: Option<String>,
     last_engine_move: Option<EngineMoveInfo>,
     /// When control last passed to Gonza, for a [`TimeControl::Clock`]
     /// game: how long they take to answer is charged against their clock
@@ -520,6 +608,9 @@ impl Session {
             clock,
             engine: agent,
             rival_label: rival_label(req.level, req.file.as_deref(), req.book.as_deref()),
+            level: req.level,
+            file: req.file.clone(),
+            book: req.book.clone(),
             last_engine_move: None,
             human_turn_started: Instant::now(),
             external: req.external,
@@ -628,12 +719,24 @@ impl Session {
     /// Plays Gonza's move `source` (1-based, own row), then the engine's
     /// reply if the game did not just end.
     ///
+    /// Returns the board immediately after Gonza's own move, before the
+    /// engine's reply (`None` if no move was actually applied, i.e. a clock
+    /// timeout), alongside the usual final snapshot: the embedded page uses
+    /// the midpoint to animate Gonza's own sowing before animating the
+    /// engine's reply, instead of jumping straight from the pre-move board
+    /// to the fully-resolved final one.
+    ///
     /// # Errors
     ///
     /// A string error if there is no game in progress, it is not Gonza's
     /// turn, the move is illegal, or the engine crashes answering.
-    pub fn play_human_move(&mut self, source: u8, decline: bool) -> Result<StateSnapshot, String> {
+    pub fn play_human_move(
+        &mut self,
+        source: u8,
+        decline: bool,
+    ) -> Result<(Option<BoardSnapshot>, StateSnapshot), String> {
         let mut timed_out = false;
+        let mut mid = None;
         {
             let active = self.active_mut()?;
             if active.game.position().is_terminal(&active.rs).is_some()
@@ -670,10 +773,11 @@ impl Session {
                     .game
                     .play(m)
                     .map_err(|_| "jugada ilegal".to_string())?;
+                mid = Some(board_snapshot(&active.rs, active.game.position()));
             }
         }
         if timed_out {
-            return Ok(self.snapshot());
+            return Ok((None, self.snapshot()));
         }
 
         let terminal = {
@@ -683,7 +787,7 @@ impl Session {
         if !terminal {
             self.run_engine_move()?;
         }
-        Ok(self.snapshot())
+        Ok((mid, self.snapshot()))
     }
 
     /// Asks the engine what it would play in the current position, without
@@ -750,6 +854,12 @@ impl Session {
 
     /// The finished or in-progress game, written as TKN.
     ///
+    /// Used by the low-level `GET /api/tkn` route only (unrestricted, for
+    /// scripting/debugging); the embedded page's own "save" button goes
+    /// through [`Session::save_game`]/[`Session::save_external`] instead,
+    /// which gate on the game actually being over and choose the file name
+    /// themselves (Fase 6, "la interfaz gráfica" redesign task).
+    ///
     /// # Errors
     ///
     /// A string error if there is no game in progress, or if the game's
@@ -763,28 +873,94 @@ impl Session {
             .map_err(|e| e.to_string())
     }
 
+    /// Saves the current **ordinary** (non-external) game as `.tkn` under
+    /// `experiments/results/games/`, once it is actually over (a real
+    /// termination or an adjudication, e.g. resignation): Gonza chooses the
+    /// file's own name, sanitised for the filesystem but kept readable
+    /// (`sanitize_name`); a name that would collide with an existing file is
+    /// disambiguated (`unique_path`), never overwritten. Ends the session,
+    /// like [`Session::save_external`] does.
+    ///
+    /// # Errors
+    ///
+    /// A string error if there is no game in progress, if it is an external
+    /// anchor session (use [`Session::save_external`] instead), if the game
+    /// is not over yet, or if the file cannot be written to disk.
+    pub fn save_game(&mut self, name: &str) -> Result<PathBuf, String> {
+        let active = self.active()?;
+        if active.external.is_some() {
+            return Err(
+                "esta partida es una sesión externa; guárdala como sesión externa".to_string(),
+            );
+        }
+        if !game_is_over(active) {
+            return Err("la partida todavía no ha terminado".to_string());
+        }
+        let tkn = active
+            .game
+            .to_tkn(&tk_core::TknWriteOptions::default())
+            .map_err(|e| e.to_string())?;
+
+        let dir = self.root.join("experiments").join("results").join("games");
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| format!("no se pudo crear {}: {e}", dir.display()))?;
+        let sanitized = sanitize_name(name);
+        let name_part = if sanitized.is_empty() {
+            "partida".to_string()
+        } else {
+            sanitized
+        };
+        let base = format!("{}_{name_part}", timestamp_prefix(SystemTime::now()));
+        let path = unique_path(&dir, &base, "tkn");
+        std::fs::write(&path, tkn)
+            .map_err(|e| format!("no se pudo escribir {}: {e}", path.display()))?;
+
+        self.active = None;
+        Ok(path)
+    }
+
     /// Archives the current external anchor session (brief §7.5) to
     /// `experiments/results/manual/`: a human-readable Markdown report plus
-    /// the same game as `.tkn`, both under a shared, timestamped name. Ends
-    /// the session (the whole point is to close out one real, external game;
-    /// `result` is what Gonza declares it ended as, see [`ExternalResult`]'s
-    /// own doc comment for why that can never be inferred here).
+    /// the same game as `.tkn`, both under a shared, timestamped name (with
+    /// `name`, Gonza's own name for the session, appended when given: the
+    /// report already carries the rival, the platform and the declared
+    /// result, so a blank `name` still leaves a perfectly identifiable file).
+    /// Ends the session (the whole point is to close out one real, external
+    /// game; `result` is what Gonza declares it ended as, see
+    /// [`ExternalResult`]'s own doc comment for why that can never be
+    /// inferred here).
+    ///
+    /// Only allowed once the session is actually over: either our own copy
+    /// of the game already ended on its own (a real termination or an
+    /// adjudication), or Gonza declares a definitive `result`
+    /// (win/loss/draw) -- [`ExternalResult::Unfinished`] on a game that is
+    /// not over yet is rejected, exactly like [`Session::save_game`] rejects
+    /// saving before an ordinary game is over.
     ///
     /// # Errors
     ///
     /// A string error if there is no game in progress, if it is not an
     /// external session (`new_game` was never given an
-    /// [`NewGameRequest::external`]), or if the report cannot be written to
-    /// disk.
+    /// [`NewGameRequest::external`]), if `result` is
+    /// [`ExternalResult::Unfinished`] and the session is not actually over,
+    /// or if the report cannot be written to disk.
     pub fn save_external(
         &mut self,
         result: ExternalResult,
+        name: &str,
     ) -> Result<SavedExternalSession, String> {
         let active = self.active()?;
         let external = active
             .external
             .clone()
             .ok_or_else(|| "esta partida no es una sesión externa".to_string())?;
+        if result == ExternalResult::Unfinished && !game_is_over(active) {
+            return Err(
+                "solo puedes archivar una sesión sin terminar cuando ya ha terminado, o \
+                 declarando un resultado definitivo (gané/perdí/tablas)"
+                    .to_string(),
+            );
+        }
 
         let rs = active.rs;
         let pos = *active.game.position();
@@ -824,7 +1000,12 @@ impl Session {
         let dir = self.root.join("experiments").join("results").join("manual");
         std::fs::create_dir_all(&dir)
             .map_err(|e| format!("no se pudo crear {}: {e}", dir.display()))?;
-        let base = manual_session_base_name(report.now, &external.rival);
+        let mut base = manual_session_base_name(report.now, &external.rival);
+        let sanitized_name = sanitize_name(name);
+        if !sanitized_name.is_empty() {
+            base = format!("{base}_{sanitized_name}");
+        }
+        let base = unique_shared_base(&dir, &base, &["md", "tkn"]);
         let md_path = dir.join(format!("{base}.md"));
         let tkn_path = dir.join(format!("{base}.tkn"));
 
@@ -856,6 +1037,12 @@ impl Session {
                 human_color: Color::White,
                 engine_name: String::new(),
                 rival_label: String::new(),
+                rival_level: String::new(),
+                rival_file: None,
+                rival_book: None,
+                rival_has_tablebase: false,
+                tc_label: String::new(),
+                total_stones: 0,
                 legal_moves: Vec::new(),
                 terminal: false,
                 termination: None,
@@ -870,16 +1057,7 @@ impl Session {
 
         let rs = active.rs;
         let pos = *active.game.position();
-        let p = rs.pits_per_side as usize;
-        let white_pits: Vec<u8> = (0..p).map(|i| pos.row_pit(&rs, Color::White, i)).collect();
-        let black_pits: Vec<u8> = (0..p).map(|i| pos.row_pit(&rs, Color::Black, i)).collect();
-
-        let mut tuzdiks = Vec::new();
-        for owner in [Color::White, Color::Black] {
-            if let Some(pit) = pos.tuzdik_index(&rs, owner) {
-                tuzdiks.push(TuzdikInfo { owner, pit });
-            }
-        }
+        let board = board_snapshot(&rs, &pos);
 
         let outcome = pos.is_terminal(&rs);
         let legal_moves = if outcome.is_none() && pos.side() == active.human_color {
@@ -929,16 +1107,22 @@ impl Session {
             has_game: true,
             ruleset: ruleset_name(&rs),
             pits_per_side: rs.pits_per_side,
-            white_pits,
-            black_pits,
-            white_kazan: pos.kazan(Color::White),
-            black_kazan: pos.kazan(Color::Black),
-            tuzdiks,
+            white_pits: board.white_pits,
+            black_pits: board.black_pits,
+            white_kazan: board.white_kazan,
+            black_kazan: board.black_kazan,
+            tuzdiks: board.tuzdiks,
             side: pos.side(),
             ply: pos.ply(),
             human_color: active.human_color,
             engine_name: active.engine.name().to_string(),
             rival_label: active.rival_label.clone(),
+            rival_level: active.level.as_str().to_string(),
+            rival_file: active.file.clone(),
+            rival_book: active.book.clone(),
+            rival_has_tablebase: matches!(active.level, RivalLevel::NetTb),
+            tc_label: tc_label(active.tc),
+            total_stones: rs.total_stones(),
             legal_moves,
             terminal,
             termination,
@@ -1128,17 +1312,99 @@ fn slugify(s: &str) -> String {
     }
 }
 
+/// `now`, as `YYYY-MM-DD_HHMMSS` (UTC): the timestamp prefix shared by every
+/// file this module saves, so two saves in the same session sort next to
+/// each other and never collide down to the second.
+fn timestamp_prefix(now: SystemTime) -> String {
+    let (year, month, day, hour, minute, second) = civil_from_unix(unix_secs(now));
+    format!("{year:04}-{month:02}-{day:02}_{hour:02}{minute:02}{second:02}")
+}
+
 /// The shared file stem (no extension) for one archived external session's
 /// report and `.tkn`, unique enough that two sessions saved the same second
 /// against a differently-named rival never collide, and that even the same
 /// rival twice in one second (unlikely outside a test) still gets distinct
 /// names via the full timestamp.
 fn manual_session_base_name(now: SystemTime, rival: &str) -> String {
-    let (year, month, day, hour, minute, second) = civil_from_unix(unix_secs(now));
-    format!(
-        "{year:04}-{month:02}-{day:02}_{hour:02}{minute:02}{second:02}_vs-{}",
-        slugify(rival)
-    )
+    format!("{}_vs-{}", timestamp_prefix(now), slugify(rival))
+}
+
+/// A filesystem-safe rendering of a free-text name Gonza chooses for a saved
+/// game or session, kept readable rather than turned into a slug (case and
+/// spaces survive; only characters invalid as a filename on Windows or
+/// POSIX -- and control characters -- are replaced, and a leading/trailing
+/// space or dot is trimmed, a Windows quirk). May return an empty string
+/// (e.g. for `""` or `"   "`); callers decide their own fallback for that
+/// case, since it means something different for [`Session::save_game`]
+/// (a name is mandatory, so falls back to `"partida"`) than for
+/// [`Session::save_external`] (a name is optional, so an empty one is left
+/// out of the file name entirely rather than replaced).
+#[must_use]
+fn sanitize_name(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for c in raw.trim().chars() {
+        if c.is_control() {
+            continue;
+        }
+        if "<>:\"/\\|?*".contains(c) {
+            out.push('_');
+        } else {
+            out.push(c);
+        }
+    }
+    let trimmed = out.trim_matches(|c: char| c == ' ' || c == '.');
+    trimmed.chars().take(80).collect()
+}
+
+/// `dir/<base>.<ext>`, or `dir/<base>-2.<ext>`, `-3`, ... if that already
+/// exists: an existing file is never overwritten.
+#[must_use]
+fn unique_path(dir: &Path, base: &str, ext: &str) -> PathBuf {
+    let first = dir.join(format!("{base}.{ext}"));
+    if !first.exists() {
+        return first;
+    }
+    let mut n = 2u32;
+    loop {
+        let candidate = dir.join(format!("{base}-{n}.{ext}"));
+        if !candidate.exists() {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
+/// Like [`unique_path`], but for a base name shared by more than one
+/// extension at once (an external session's `.md` and `.tkn`): resolves one
+/// disambiguated base that is free under *every* extension in `exts`, so the
+/// report and the game never end up under mismatched suffixes.
+#[must_use]
+fn unique_shared_base(dir: &Path, base: &str, exts: &[&str]) -> String {
+    let taken = |candidate: &str| {
+        exts.iter()
+            .any(|ext| dir.join(format!("{candidate}.{ext}")).exists())
+    };
+    if !taken(base) {
+        return base.to_string();
+    }
+    let mut n = 2u32;
+    loop {
+        let candidate = format!("{base}-{n}");
+        if !taken(&candidate) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
+/// Whether `active`'s game is over: a real termination or an in-session
+/// adjudication (resignation, timeout) -- exactly [`StateSnapshot::terminal`]
+/// without building a whole snapshot for it, used to gate
+/// [`Session::save_game`]/[`Session::save_external`] (only savable once the
+/// game has actually ended, per the task this gate was added for).
+#[must_use]
+fn game_is_over(active: &Active) -> bool {
+    active.game.winner().is_some()
 }
 
 /// A small non-cryptographic randomiser for temp-dir names in tests, so
@@ -1327,6 +1593,74 @@ mod tests {
         assert_eq!(slugify("Toguz Arena (web)"), "toguz-arena-web");
         assert_eq!(slugify("   "), "rival");
         assert_eq!(slugify(""), "rival");
+    }
+
+    #[test]
+    fn sanitize_name_keeps_case_and_spaces_but_replaces_invalid_characters() {
+        assert_eq!(
+            sanitize_name("Mi partida buena"),
+            "Mi partida buena",
+            "case and spaces are legible and valid in a filename, so both survive"
+        );
+        assert_eq!(
+            sanitize_name("¿ganada? 3/4 <final>"),
+            "¿ganada_ 3_4 _final_",
+            "only characters actually invalid in a filename are replaced"
+        );
+        assert_eq!(sanitize_name("   "), "", "blank input has no fallback here");
+        assert_eq!(sanitize_name(""), "");
+        assert_eq!(
+            sanitize_name("  .partida.  "),
+            "partida",
+            "boundary spaces and dots are trimmed (a Windows filename quirk)"
+        );
+    }
+
+    #[test]
+    fn unique_path_disambiguates_an_existing_file_without_touching_it() {
+        let root = tempfile_root::TempRoot::new();
+        let dir = root.path();
+        std::fs::write(dir.join("partida.tkn"), b"original").unwrap();
+
+        let path = unique_path(dir, "partida", "tkn");
+        assert_eq!(path, dir.join("partida-2.tkn"));
+        assert!(!path.exists(), "must not create or touch anything itself");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("partida.tkn")).unwrap(),
+            "original",
+            "the original file must be untouched"
+        );
+
+        // A second existing file bumps the counter again.
+        std::fs::write(dir.join("partida-2.tkn"), b"also there").unwrap();
+        assert_eq!(
+            unique_path(dir, "partida", "tkn"),
+            dir.join("partida-3.tkn")
+        );
+    }
+
+    #[test]
+    fn unique_path_leaves_a_free_name_alone() {
+        let root = tempfile_root::TempRoot::new();
+        assert_eq!(
+            unique_path(root.path(), "fresh", "tkn"),
+            root.path().join("fresh.tkn")
+        );
+    }
+
+    #[test]
+    fn unique_shared_base_avoids_either_extension_colliding() {
+        let root = tempfile_root::TempRoot::new();
+        let dir = root.path();
+        // Only the `.md` half of the pair exists yet: the shared base must
+        // still move on to `-2`, or the `.tkn` write would be fine but the
+        // `.md` write would clobber this file.
+        std::fs::write(dir.join("sesion.md"), b"old report").unwrap();
+
+        assert_eq!(
+            unique_shared_base(dir, "sesion", &["md", "tkn"]),
+            "sesion-2"
+        );
     }
 
     #[test]

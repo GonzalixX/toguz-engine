@@ -18,30 +18,65 @@
     --pit-bg: #2c313c;
     --pit-hover: #3a4256;
     --kazan-bg: #232833;
+    --white-side: #e9ebf1;
+    --black-side: #191d24;
+    /* The board is the protagonist of this page: the pit size is whatever
+       makes the board fill the width actually left for it, instead of a
+       fixed small size with half the screen unused. The subtracted constant
+       is everything else on the row (page padding, sidebar, the evaluation
+       column and the gaps between pits) and the divisor is the 9 pits plus
+       the 1.2-wide kazan. Three tiers: with sidebar, without it (the
+       sidebar drops below at 980px) and without the evaluation text too
+       (it is hidden under 620px). */
+    --pit-size: clamp(30px, calc((100vw - 445px) / 10.2), 88px);
+    /* The board is only two rows tall, so on a normal laptop window the
+       width runs out long before the height does. Rather than leave that
+       height dead, the pits take as much of it as is going: taller than
+       they are wide, up to 1.3x, and only while the rest of the screen
+       (cards, controls, header) still fits -- on a short window they fall
+       back to square. `max()` keeps them from ever being shorter than
+       wide. The 380px budget leaves room for the end-of-game banner, so
+       finishing a game never makes the page start scrolling. */
+    --pit-h: max(var(--pit-size), min(calc(var(--pit-size) * 1.45), calc((100vh - 380px) / 2)));
+    --pit-gap: .3rem;
+  }
+  @media (max-width: 980px) {
+    :root { --pit-size: clamp(26px, calc((100vw - 225px) / 10.2), 82px); }
+  }
+  @media (max-width: 620px) {
+    :root { --pit-size: clamp(20px, calc((100vw - 115px) / 10.2), 70px); }
   }
   * { box-sizing: border-box; }
+  html, body { max-width: 100%; overflow-x: hidden; }
   body {
     margin: 0;
     background: var(--bg);
     color: var(--text);
     font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    line-height: 1.4;
+    line-height: 1.35;
   }
   header {
-    padding: 1rem 1.5rem;
+    padding: .45rem 1rem;
     border-bottom: 1px solid var(--border);
     display: flex;
     align-items: baseline;
-    gap: .75rem;
+    gap: .6rem;
   }
-  header h1 { font-size: 1.15rem; margin: 0; }
-  header .subtitle { color: var(--muted); font-size: .85rem; }
+  header h1 { font-size: 1rem; margin: 0; }
+  header .subtitle { color: var(--muted); font-size: .8rem; }
   main {
-    max-width: 1000px;
+    max-width: 1500px;
     margin: 0 auto;
-    padding: 1.25rem;
+    padding: .7rem 1rem 1.2rem;
     display: grid;
-    gap: 1rem;
+    gap: .6rem;
+    /* Whatever height is still left over after the board has taken its
+       share is split above and below instead of piling up at the bottom,
+       so the page never looks like it stopped half way down. `safe` keeps
+       the top from being clipped when the content is taller than the
+       window (narrow layouts, where the sidebar stacks underneath). */
+    min-height: calc(100vh - 2.6rem);
+    align-content: safe center;
   }
   .panel {
     background: var(--panel);
@@ -49,15 +84,16 @@
     border-radius: 10px;
     padding: 1rem 1.25rem;
   }
+  .panel.compact { padding: .6rem .75rem; }
   .panel h2 {
-    margin: 0 0 .75rem;
-    font-size: .95rem;
+    margin: 0 0 .5rem;
+    font-size: .8rem;
     color: var(--muted);
     text-transform: uppercase;
     letter-spacing: .04em;
   }
   label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: .25rem; }
-  select, input[type=number] {
+  select, input[type=number], input[type=text] {
     background: var(--panel-2);
     color: var(--text);
     border: 1px solid var(--border);
@@ -69,6 +105,7 @@
   .row { display: flex; gap: 1rem; flex-wrap: wrap; margin-bottom: .75rem; }
   .field { flex: 1; min-width: 160px; }
   .inline { display: flex; align-items: center; gap: .4rem; }
+  .hint-text { font-size: .76rem; color: var(--muted); margin-top: .25rem; }
   fieldset { border: 1px solid var(--border); border-radius: 8px; margin: 0 0 .75rem; padding: .6rem .8rem; }
   legend { color: var(--muted); font-size: .8rem; padding: 0 .3rem; }
   button {
@@ -76,31 +113,28 @@
     color: #0c1420;
     border: none;
     border-radius: 6px;
-    padding: .55rem 1rem;
-    font-size: .9rem;
+    padding: .45rem .9rem;
+    font-size: .88rem;
     font-weight: 600;
     cursor: pointer;
   }
   button.secondary { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
   button.danger { background: var(--danger); color: #250909; }
   button:disabled { opacity: .45; cursor: not-allowed; }
-  button + button { margin-left: .5rem; }
-  a.button {
-    display: inline-block;
-    background: var(--panel-2);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: .55rem 1rem;
-    font-size: .9rem;
-    text-decoration: none;
-  }
   #error-banner {
     display: none;
     background: #3a1414;
     border: 1px solid var(--danger);
     color: #ffb4b4;
-    padding: .6rem .9rem;
+    padding: .5rem .8rem;
+    border-radius: 8px;
+  }
+  #notice-banner {
+    display: none;
+    background: #16321f;
+    border: 1px solid var(--accent-2);
+    color: #cdf7dc;
+    padding: .5rem .8rem;
     border-radius: 8px;
   }
   #end-banner {
@@ -108,47 +142,102 @@
     background: #16321f;
     border: 1px solid var(--accent-2);
     color: #cdf7dc;
-    padding: .7rem .9rem;
+    padding: .5rem .8rem;
     border-radius: 8px;
     font-weight: 600;
+    font-size: .9rem;
+    margin-bottom: .5rem;
   }
-  .board-wrap { display: flex; flex-direction: column; align-items: center; gap: .3rem; }
-  .pit-labels, .pit-row {
+  #end-banner.savable { cursor: pointer; }
+
+  /* ---- Game screen layout ------------------------------------------
+     One column for the game itself (opponent card on top, board with its
+     evaluation bar glued to it, own card underneath, controls right
+     below) and a narrow secondary column for history and analysis. The
+     whole thing is sized to fit a laptop window without scrolling: every
+     control must be reachable without moving the page. ---- */
+  .game-layout {
     display: grid;
-    gap: .4rem;
-    grid-auto-flow: column;
+    grid-template-columns: minmax(0, 1fr) minmax(180px, 220px);
+    gap: .8rem;
+    align-items: start;
   }
-  .pit-labels div { text-align: center; color: var(--muted); font-size: .8rem; width: 52px; }
-  .side-row { display: flex; align-items: center; gap: .6rem; }
-  .side-name { width: 64px; font-size: .85rem; color: var(--muted); text-align: right; }
-  .pit {
-    width: 52px;
-    height: 52px;
+  .game-main { min-width: 0; display: grid; gap: .5rem; }
+  .game-side { display: grid; gap: .5rem; align-content: start; min-width: 0; }
+
+  /* ---- Player cards: one per side, same shape for both, the opponent's
+     above the board and your own below it (the board is always oriented
+     with your own row at the bottom). Whose turn it is and which colour
+     you play are part of these cards, not loose labels. ---- */
+  .player-card {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    background: var(--panel);
+    border: 1px solid var(--border);
     border-radius: 10px;
+    padding: .4rem .7rem;
+  }
+  .player-card.to-move { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(77, 163, 255, .35); }
+  .pc-disc {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    flex: none;
+    border: 1px solid #55607a;
+  }
+  .pc-disc.white { background: var(--white-side); }
+  .pc-disc.black { background: var(--black-side); }
+  .pc-main { min-width: 0; flex: 1; }
+  .pc-name { font-size: .95rem; font-weight: 700; line-height: 1.2; }
+  .pc-badges { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .2rem; }
+  .pc-right { text-align: right; flex: none; max-width: 42%; }
+  .pc-clock { font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .pc-live { font-size: .74rem; color: var(--muted); line-height: 1.25; }
+  .badge {
+    display: inline-block;
+    padding: .1rem .45rem;
+    border-radius: 999px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    font-size: .72rem;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .badge.turn { border-color: var(--accent); color: var(--accent); }
+  .badge.you { border-color: var(--accent-2); color: var(--accent-2); }
+
+  /* ---- Board + evaluation bar, glued together ---------------------- */
+  .board-and-eval { display: flex; gap: .45rem; align-items: stretch; justify-content: center; }
+  .board-wrap { position: relative; display: flex; justify-content: center; }
+  .board-grid { display: grid; gap: var(--pit-gap); }
+  .pit-label { text-align: center; color: var(--muted); font-size: .72rem; line-height: 1.1; }
+  .pit {
+    height: var(--pit-h);
+    border-radius: 12px;
     background: var(--pit-bg);
     border: 1px solid var(--border);
     display: flex;
-    flex-direction: column;
     align-items: center;
     justify-content: center;
-    font-size: 1rem;
+    font-size: calc(var(--pit-size) * .34);
     font-weight: 600;
     position: relative;
+    transition: background-color .12s ease, transform .12s ease;
   }
-  .pit .count { font-size: 1.05rem; }
   .pit .tuzdik-mark {
     position: absolute;
-    top: 2px;
-    right: 4px;
-    font-size: .65rem;
+    top: 1px;
+    right: 3px;
+    font-size: .6rem;
     color: var(--accent-2);
   }
   .pit.clickable { background: var(--pit-hover); cursor: pointer; border-color: var(--accent); }
   .pit.clickable:hover { outline: 2px solid var(--accent); }
-  .pit.hinted { outline: 2px solid var(--accent-2); }
+  /* The pit that has just received a stone during the sowing animation:
+     a short flash so the stone-by-stone hand-out is actually visible. */
+  .pit.sowing { background: #4a5878; transform: scale(1.06); }
   .kazan {
-    width: 60px;
-    height: 108px;
     border-radius: 12px;
     background: var(--kazan-bg);
     border: 1px solid var(--border);
@@ -156,69 +245,184 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    font-size: 1.2rem;
+    font-size: calc(var(--pit-size) * .32);
     font-weight: 700;
   }
-  .kazan .label { font-size: .65rem; color: var(--muted); font-weight: 400; }
-  .status-line { display: flex; justify-content: space-between; align-items: center; margin-top: .5rem; flex-wrap: wrap; gap: .5rem; }
-  .badge {
-    display: inline-block;
-    padding: .2rem .55rem;
-    border-radius: 999px;
-    background: var(--panel-2);
+  .kazan .label { font-size: .58rem; color: var(--muted); font-weight: 400; }
+
+  /* The "click to skip" layer: invisible until an animation is running,
+     then covers the board so a click during it skips straight to the
+     authoritative position instead of hitting a (possibly stale) pit. */
+  #anim-skip-overlay {
+    display: none;
+    position: absolute;
+    inset: -4px;
+    z-index: 5;
+    cursor: pointer;
+    border-radius: 10px;
+  }
+  /* The hint lives on a line of its own that is always in the layout (just
+     invisible when idle), so it never covers the pit labels and nothing
+     jumps when an animation starts. */
+  #anim-hint {
+    height: 1.05rem;
+    line-height: 1.05rem;
+    text-align: center;
+    font-size: .72rem;
+    color: var(--muted);
+    visibility: hidden;
+    cursor: pointer;
+  }
+  #anim-hint.on { visibility: visible; }
+
+  /* ---- Evaluation bar: reads like a chess engine's. Glued to the
+     board's right edge (where Gonza asked for it), with a centre mark, an
+     end label per side and its own figure right beside it, never below the
+     board. The fill is the bottom side's share; the bar is a proportion of
+     advantage, never a stone count -- see `updateEvalBar`. ---- */
+  .eval-col { display: flex; gap: .45rem; align-items: stretch; flex: none; }
+  .eval-text {
+    width: 96px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    text-align: left;
+    gap: .1rem;
+  }
+  .eval-head {
+    font-size: .64rem;
+    text-transform: uppercase;
+    letter-spacing: .05em;
+    color: var(--muted);
+  }
+  .eval-num { font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .eval-caption { font-size: .68rem; color: var(--muted); line-height: 1.2; }
+  .eval-track-col { display: flex; flex-direction: column; align-items: center; gap: .15rem; width: 26px; }
+  .eval-end { font-size: .6rem; color: var(--muted); line-height: 1; }
+  .eval-bar {
+    flex: 1;
+    width: 100%;
+    position: relative;
+    background: var(--black-side);
     border: 1px solid var(--border);
+    border-radius: 5px;
+    overflow: hidden;
+  }
+  .eval-fill {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: var(--white-side);
+    height: 50%;
+    transition: height .35s ease;
+  }
+  .eval-mid {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 0;
+    border-top: 1px dashed #8d97a8;
+    opacity: .85;
+  }
+  .eval-col.eval-stale { opacity: .6; }
+
+  .controls-row { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
+  .controls-row .spacer { flex: 1; }
+
+  #history-list {
+    max-height: 30vh;
+    overflow-y: auto;
     font-size: .8rem;
+    display: grid;
+    /* Fixed, narrow columns hugging the left: with one move per side a
+       stretched `1fr 1fr` left the two halves of the move marooned at
+       opposite ends of the panel. */
+    grid-template-columns: 2.2em 2.8em 2.8em;
+    justify-content: start;
+    gap: .05rem .45rem;
+    font-variant-numeric: tabular-nums;
   }
-  .badge.turn { border-color: var(--accent); color: var(--accent); }
-  #controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .75rem; }
-  #hint-result, #engine-result { font-size: .88rem; color: var(--muted); margin-top: .5rem; }
-  #history-list { max-height: 220px; overflow-y: auto; font-size: .88rem; column-width: 140px; }
-  #history-list div { padding: .1rem 0; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
-  @media (max-width: 700px) {
-    .grid2 { grid-template-columns: 1fr; }
-    .pit, .pit-labels div { width: 34px; }
-    .pit { height: 40px; font-size: .82rem; }
-    .kazan { width: 42px; height: 84px; font-size: .95rem; }
+  #history-list .hn { color: var(--muted); }
+  #history-list .empty { grid-column: 1 / -1; color: var(--muted); }
+
+  /* The analysis panel says three things and is never empty: what the
+     evaluation is, what the engine just played, and what it would play in
+     Gonza's place (that last one only once he asks for a hint). */
+  .an-row { margin-bottom: .45rem; }
+  .an-row:last-child { margin-bottom: 0; }
+  .an-label {
+    font-size: .64rem;
+    text-transform: uppercase;
+    letter-spacing: .05em;
+    color: var(--muted);
   }
-  #thinking-overlay {
-    display: none;
-    font-size: .85rem;
-    color: var(--accent);
-    margin-top: .4rem;
-  }
-  .experimental { font-size: .78rem; color: var(--muted); }
-  #notice-banner {
-    display: none;
-    background: #16321f;
-    border: 1px solid var(--accent-2);
-    color: #cdf7dc;
-    padding: .6rem .9rem;
-    border-radius: 8px;
-  }
+  .an-value { font-size: .82rem; }
+  .an-value.dim { color: var(--muted); }
+  .an-value .an-strong { font-weight: 700; color: var(--text); }
+  .an-detail { font-size: .7rem; color: var(--muted); }
+  #analysis-body .thinking { color: var(--accent); font-size: .82rem; }
+
   #external-banner {
     display: none;
     background: var(--panel-2);
     border: 2px solid var(--accent);
     border-radius: 10px;
-    padding: .9rem 1.1rem;
-    margin-bottom: .75rem;
+    padding: .6rem .9rem;
+    margin-bottom: .5rem;
   }
-  #external-banner .ext-subtitle { color: var(--muted); font-size: .82rem; margin-bottom: .3rem; }
+  #external-banner .ext-subtitle { color: var(--muted); font-size: .78rem; margin-bottom: .2rem; }
   #external-banner .ext-move {
-    font-size: 2.1rem;
+    font-size: 1.7rem;
     font-weight: 800;
     color: var(--accent);
     line-height: 1.15;
   }
-  #external-banner .ext-move-detail { color: var(--muted); font-size: .82rem; margin-top: .2rem; }
-  #external-banner .ext-input-hint {
-    margin-top: .6rem;
-    font-size: .92rem;
-    font-weight: 600;
-  }
-  #external-save-row { margin-top: .75rem; display: none; align-items: center; gap: .5rem; flex-wrap: wrap; }
+  #external-banner .ext-move-detail { color: var(--muted); font-size: .78rem; margin-top: .15rem; }
+  #external-banner .ext-input-hint { margin-top: .4rem; font-size: .88rem; font-weight: 600; }
+  #external-save-row { margin-top: .6rem; display: none; align-items: center; gap: .5rem; flex-wrap: wrap; }
+  #external-save-row label { margin: 0; }
   #external-save-row select { width: auto; }
+  #external-save-row input[type=text] { width: 190px; }
+
+  /* ---- Own dialogs. The page never calls `window.confirm` or
+     `window.prompt`: a native modal freezes the renderer (screenshots and
+     any scripted interaction stop responding) and looks nothing like the
+     rest of the page. Everything that needs an answer uses this. ---- */
+  #dialog-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    background: rgba(9, 11, 15, .72);
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+  }
+  #dialog-backdrop.open { display: flex; }
+  .dialog {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, .55);
+    padding: 1rem 1.15rem;
+    width: min(440px, 100%);
+  }
+  .dialog h3 { margin: 0 0 .4rem; font-size: 1.02rem; }
+  .dialog .dialog-body { color: var(--muted); font-size: .88rem; margin-bottom: .7rem; }
+  .dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; flex-wrap: wrap; }
+  #dialog-input { margin-bottom: .8rem; }
+
+  @media (max-width: 980px) {
+    .game-layout { grid-template-columns: 1fr; }
+    .eval-text { width: 76px; }
+    .pc-right { max-width: 50%; }
+  }
+  @media (max-width: 620px) {
+    .board-and-eval { gap: .3rem; }
+    .eval-text { display: none; }
+  }
 </style>
 </head>
 <body>
@@ -276,12 +480,13 @@
     </div>
     <div class="row">
       <div class="field">
-        <label for="f-level">Rival</label>
+        <label for="f-level">Nivel del rival</label>
         <select id="f-level"></select>
       </div>
       <div class="field" id="f-file-row">
-        <label for="f-file">Fichero</label>
+        <label for="f-file" id="f-file-label">Red</label>
         <select id="f-file"></select>
+        <div class="hint-text" id="f-file-hint"></div>
       </div>
     </div>
     <div class="row" id="f-book-row" style="display:none">
@@ -322,7 +527,7 @@
     <button id="f-submit">Empezar partida</button>
   </section>
 
-  <section id="game" class="panel" style="display:none">
+  <section id="game" style="display:none">
     <div id="end-banner"></div>
     <div id="external-banner">
       <div class="ext-subtitle" id="external-subtitle"></div>
@@ -330,68 +535,128 @@
       <div class="ext-move-detail" id="external-move-detail"></div>
       <div class="ext-input-hint" id="external-input-hint"></div>
     </div>
-    <div class="board-wrap">
-      <div class="pit-labels" id="labels-top"></div>
-      <div class="side-row">
-        <span class="side-name">negras</span>
-        <div class="pit-row" id="row-black"></div>
-        <div class="kazan"><span class="label">kazán</span><span id="kazan-black">0</span></div>
-      </div>
-      <div class="side-row">
-        <span class="side-name">blancas</span>
-        <div class="pit-row" id="row-white"></div>
-        <div class="kazan"><span class="label">kazán</span><span id="kazan-white">0</span></div>
-      </div>
-      <div class="pit-labels" id="labels-bottom"></div>
-    </div>
-    <div class="status-line">
-      <span id="badge-turn" class="badge turn"></span>
-      <span id="badge-color" class="badge"></span>
-      <span id="badge-rival" class="badge"></span>
-      <span id="badge-clock" class="badge" style="display:none"></span>
-    </div>
-    <div id="controls">
-      <button id="btn-hint" class="secondary">Pista</button>
-      <button id="btn-resign" class="danger">Rendirse</button>
-      <a id="btn-save" class="button" href="/api/tkn" download="partida.tkn">Guardar .tkn</a>
-      <button id="btn-newgame" class="secondary">Nueva partida</button>
-    </div>
-    <div id="external-save-row">
-      <label for="external-result" style="margin:0">Resultado para archivar:</label>
-      <select id="external-result">
-        <option value="unfinished">Sin terminar</option>
-        <option value="win">Gané yo</option>
-        <option value="loss">Perdí yo</option>
-        <option value="draw">Tablas</option>
-      </select>
-      <button id="btn-save-external" class="secondary">Guardar sesión externa y terminar</button>
-    </div>
-    <div id="thinking-overlay">El motor está pensando…</div>
-    <div id="hint-result"></div>
-    <div id="engine-result"></div>
-  </section>
 
-  <div class="grid2">
-    <section class="panel">
-      <h2>Historial</h2>
-      <div id="history-list"></div>
-    </section>
-    <section class="panel">
-      <h2>Nota</h2>
-      <p class="experimental" id="side-note">
-        Un solo fichero, sin conexión a internet ni CDN. Los rivales se han
-        detectado escaneando el disco al arrancar el servidor.
-      </p>
-    </section>
-  </div>
+    <div class="game-layout">
+      <div class="game-main">
+        <div class="player-card" id="card-top">
+          <div class="pc-disc" id="pc-top-disc"></div>
+          <div class="pc-main">
+            <div class="pc-name" id="pc-top-name">—</div>
+            <div class="pc-badges" id="pc-top-badges"></div>
+          </div>
+          <div class="pc-right">
+            <div class="pc-clock" id="pc-top-clock" style="display:none"></div>
+            <div class="pc-live" id="pc-top-live"></div>
+          </div>
+        </div>
+
+        <div class="board-and-eval">
+          <div class="board-wrap" id="board-wrap">
+            <div id="anim-skip-overlay"></div>
+            <div class="board-grid" id="board-grid"></div>
+          </div>
+          <div class="eval-col" id="eval-col">
+            <div class="eval-track-col">
+              <div class="eval-end" id="eval-end-top">·</div>
+              <div class="eval-bar" id="eval-bar">
+                <div class="eval-fill" id="eval-fill"></div>
+                <div class="eval-mid"></div>
+              </div>
+              <div class="eval-end" id="eval-end-bottom">·</div>
+            </div>
+            <div class="eval-text">
+              <div class="eval-head" id="eval-head">evaluación</div>
+              <div class="eval-num" id="eval-num">—</div>
+              <div class="eval-caption" id="eval-caption">sin evaluación</div>
+            </div>
+          </div>
+        </div>
+        <div id="anim-hint">clic en el tablero para saltar la animación</div>
+
+        <div class="player-card" id="card-bottom">
+          <div class="pc-disc" id="pc-bottom-disc"></div>
+          <div class="pc-main">
+            <div class="pc-name" id="pc-bottom-name">—</div>
+            <div class="pc-badges" id="pc-bottom-badges"></div>
+          </div>
+          <div class="pc-right">
+            <div class="pc-clock" id="pc-bottom-clock" style="display:none"></div>
+            <div class="pc-live" id="pc-bottom-live"></div>
+          </div>
+        </div>
+
+        <div class="controls-row">
+          <button id="btn-hint" class="secondary">Pista</button>
+          <button id="btn-resign" class="danger">Rendirse</button>
+          <span class="spacer"></span>
+          <button id="btn-newgame" class="secondary">Nueva partida</button>
+        </div>
+
+        <div id="external-save-row">
+          <label for="external-result">Resultado para archivar:</label>
+          <select id="external-result">
+            <option value="unfinished">Sin terminar</option>
+            <option value="win">Gané yo</option>
+            <option value="loss">Perdí yo</option>
+            <option value="draw">Tablas</option>
+          </select>
+          <input type="text" id="external-name" placeholder="nombre para esta sesión (opcional)">
+          <button id="btn-save-external" class="secondary" disabled>Guardar sesión externa y terminar</button>
+        </div>
+      </div>
+
+      <aside class="game-side">
+        <section class="panel compact">
+          <h2>Historial</h2>
+          <div id="history-list"></div>
+        </section>
+        <section class="panel compact">
+          <h2>Análisis</h2>
+          <div id="analysis-body">—</div>
+        </section>
+      </aside>
+    </div>
+  </section>
 </main>
+
+<div id="dialog-backdrop">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+    <h3 id="dialog-title"></h3>
+    <div class="dialog-body" id="dialog-body"></div>
+    <input type="text" id="dialog-input" style="display:none">
+    <div class="dialog-actions" id="dialog-actions"></div>
+  </div>
+</div>
 
 <script>
 (function () {
   'use strict';
 
+  // =====================================================================
+  // REDES POR DEFECTO DEL PROYECTO -- cambia SOLO estas dos líneas cuando
+  // haya una campeona nueva. Es lo único que decide qué fichero aparece
+  // preseleccionado en el formulario de nueva partida.
+  const DEFAULT_NET = 'az-gen7';   // campeona de la Fase 5 (SPRT, +97,1 Elo sobre ab-nnue)
+  const DEFAULT_NNUE = 'nnue-v3';  // campeona de la Fase 4 (SPRT, +194,3 Elo sobre ab-classic)
+  // =====================================================================
+
   let discovery = null;
   let state = null;
+  let currentBoard = null; // the board actually on screen right now, server-confirmed
+  let lastEval = null; // { scoreStones, mover, level, fresh }
+  let busy = false; // a request (and/or its animation) is in flight
+  let animationToken = 0; // bumped to invalidate any in-flight animation's scheduled steps
+  let pendingAnimationDone = null;
+  let skipRequested = false; // set by a click during an animation, cleared per move
+  let thinking = false; // the engine is computing right now
+  let lastHint = null; // the last hint, with the ply it belongs to
+  let evalSummary = null; // { head, num, caption }, the words `updateEvalBar` settled on
+  let saveOffered = false; // the end-of-game save has already been offered for this game
+  // Board orientation: the bottom row is always the side Gonza himself
+  // plays, so the two player cards read like any chess interface (rival
+  // on top, you at the bottom). Set by `render`, used by every painter.
+  let bottomColor = 'white';
+  let topColor = 'black';
 
   const $ = (id) => document.getElementById(id);
 
@@ -408,6 +673,79 @@
     el.style.display = 'block';
     window.setTimeout(() => { el.style.display = 'none'; }, 8000);
   }
+
+  // ---- Own dialogs (no window.confirm / window.prompt anywhere) --------
+
+  let dialogResolve = null;
+  let dialogCancelValue = null;
+
+  function closeDialog(value) {
+    if (!dialogResolve) return;
+    const resolve = dialogResolve;
+    dialogResolve = null;
+    $('dialog-backdrop').classList.remove('open');
+    $('dialog-actions').innerHTML = '';
+    $('dialog-input').style.display = 'none';
+    resolve(value);
+  }
+
+  /// Opens the page's own modal and resolves with the value of whichever
+  /// action was pressed, or with `cancelValue` for Escape / a click on the
+  /// backdrop. `input` (optional) adds a text field whose contents are
+  /// passed to `actions[i].withInput` entries instead of their `value`.
+  function openDialog(opts) {
+    closeDialog(dialogCancelValue);
+    dialogCancelValue = 'cancelValue' in opts ? opts.cancelValue : null;
+    $('dialog-title').textContent = opts.title;
+    $('dialog-body').textContent = opts.body || '';
+    $('dialog-body').style.display = opts.body ? '' : 'none';
+
+    const input = $('dialog-input');
+    if (opts.input) {
+      input.style.display = '';
+      input.placeholder = opts.input.placeholder || '';
+      input.value = opts.input.value || '';
+    } else {
+      input.style.display = 'none';
+    }
+
+    const actions = $('dialog-actions');
+    actions.innerHTML = '';
+    for (const a of opts.actions) {
+      const btn = document.createElement('button');
+      btn.textContent = a.label;
+      if (a.kind) btn.className = a.kind;
+      btn.addEventListener('click', () => {
+        closeDialog(a.withInput ? input.value : a.value);
+      });
+      actions.appendChild(btn);
+    }
+
+    $('dialog-backdrop').classList.add('open');
+    window.setTimeout(() => {
+      if (opts.input) {
+        input.focus();
+        input.select();
+      } else {
+        const first = actions.querySelector('button');
+        if (first) first.focus();
+      }
+    }, 0);
+
+    return new Promise((resolve) => { dialogResolve = resolve; });
+  }
+
+  $('dialog-backdrop').addEventListener('mousedown', (ev) => {
+    if (ev.target === $('dialog-backdrop')) closeDialog(dialogCancelValue);
+  });
+  $('dialog-input').addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter') return;
+    const primary = $('dialog-actions').querySelector('button:not(.secondary):not(.danger)');
+    if (primary) primary.click();
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && dialogResolve) closeDialog(dialogCancelValue);
+  });
 
   async function call(method, path, form) {
     const opts = { method };
@@ -442,10 +780,29 @@
     await refreshStateAfterError();
   }
 
-  function setThinking(on) {
-    $('thinking-overlay').style.display = on ? 'block' : 'none';
-    $('btn-hint').disabled = on;
-    $('btn-resign').disabled = on;
+  /// Disables (or re-enables) every action that changes the game while a
+  /// request -- and, for a move, its animation -- is in flight, and blocks
+  /// clicking a pit meanwhile (`onPitClick`'s own check). Every board-state
+  /// mutating action reads `busy` before starting and calls this again once
+  /// it (and any animation) is fully settled: `render` itself calls
+  /// `setBusy(false)` as its last step, so any handler that ends in a
+  /// `render` call does not need to call this a second time.
+  function setBusy(on) {
+    busy = on;
+    const noGame = !state || !state.hasGame;
+    $('btn-hint').disabled = on || noGame || state.terminal || state.side !== state.humanColor;
+    $('btn-resign').disabled = on || noGame || !!state.external || state.terminal;
+    updateExternalSaveButtonEnabled();
+  }
+
+  function updateExternalSaveButtonEnabled() {
+    const btn = $('btn-save-external');
+    if (!state || !state.hasGame || !state.external) {
+      btn.disabled = true;
+      return;
+    }
+    const resultVal = $('external-result').value;
+    btn.disabled = busy || (!state.terminal && resultVal === 'unfinished');
   }
 
   // ---- Setup screen -------------------------------------------------
@@ -454,20 +811,49 @@
     return discovery.rulesets.find((r) => r.name === name);
   }
 
+  // `az-gen7` must sort before `az-gen10`, which a plain string sort does
+  // not do: the menu is read by a human, so it is ordered like a human
+  // reads generation numbers.
+  function naturalSort(names) {
+    return names.slice().sort((a, b) =>
+      a.localeCompare(b, 'es', { numeric: true, sensitivity: 'base' }));
+  }
+
   function updateFileOptions() {
     const rs = rulesetInfo($('f-ruleset').value);
     const level = $('f-level').value;
     let files = [];
-    if (level === 'nnue') files = rs.nnue;
-    else if (level === 'net' || level === 'net_tb') files = rs.nets;
+    let champion = '';
+    let labelText = 'Fichero';
+    let hint = '';
+    if (level === 'nnue') {
+      files = rs.nnue;
+      champion = DEFAULT_NNUE;
+      labelText = 'Red NNUE';
+      hint = `por defecto ${DEFAULT_NNUE}, la campeona de la Fase 4`;
+    } else if (level === 'net' || level === 'net_tb') {
+      files = rs.nets;
+      champion = DEFAULT_NET;
+      labelText = 'Red neuronal';
+      hint = `por defecto ${DEFAULT_NET}, la campeona de la Fase 5`;
+    }
     const row = $('f-file-row');
-    if (files.length > 0) {
-      row.style.display = '';
-      $('f-file').innerHTML = files.map((f) => `<option value="${f}">${f}</option>`).join('');
-    } else {
+    if (files.length === 0) {
       row.style.display = 'none';
       $('f-file').innerHTML = '';
+      $('f-file-hint').textContent = '';
+      return;
     }
+    row.style.display = '';
+    $('f-file-label').textContent = labelText;
+    const hasChampion = files.indexOf(champion) >= 0;
+    $('f-file').innerHTML = naturalSort(files)
+      .map((f) => `<option value="${f}">${f}${f === champion ? ' — campeona' : ''}</option>`)
+      .join('');
+    // The champion is what a fresh form offers; every other file stays one
+    // click away in the same list.
+    $('f-file').value = hasChampion ? champion : files[0];
+    $('f-file-hint').textContent = hasChampion ? hint : '';
   }
 
   function updateLevelOptions() {
@@ -500,9 +886,8 @@
 
   // The strongest rival buildable for the current ruleset, in the same
   // order the level select itself offers them (weakest to strongest): used
-  // as the default the moment Gonza switches to an external anchor session,
-  // per the task's own requirement (an ordinary game still defaults to
-  // 'classic', unchanged).
+  // as the default the moment Gonza switches to an external anchor session
+  // (an ordinary game still defaults to 'classic', unchanged).
   function selectStrongestLevel() {
     const rs = rulesetInfo($('f-ruleset').value);
     let level = 'classic';
@@ -573,6 +958,13 @@
     try {
       $('f-submit').disabled = true;
       const s = await call('POST', '/api/new', form);
+      saveOffered = false;
+      lastEval = null;
+      lastHint = null;
+      // The very first move of a fresh game (the engine opening when Gonza
+      // plays Black) is not animated: there is no board on screen yet to
+      // animate from, and building one just for this is not worth it for a
+      // move Gonza did not just make himself. Every later move is animated.
       render(s);
     } catch (e) {
       showError(e.message || String(e));
@@ -581,7 +973,242 @@
     }
   });
 
-  // ---- Board rendering ------------------------------------------------
+  // ---- Board geometry helpers (also used by the move animation) --------
+
+  function absIndex(color, pit1, pitsPerSide) {
+    return color === 'white' ? pit1 - 1 : pitsPerSide + pit1 - 1;
+  }
+
+  function colorAndPit1FromAbs(idx, pitsPerSide) {
+    return idx < pitsPerSide ? ['white', idx + 1] : ['black', idx - pitsPerSide + 1];
+  }
+
+  function boardPitAt(board, idx) {
+    const [color, pit1] = colorAndPit1FromAbs(idx, board.pitsPerSide);
+    return color === 'white' ? board.whitePits[pit1 - 1] : board.blackPits[pit1 - 1];
+  }
+
+  function setBoardPitAt(board, idx, value) {
+    const [color, pit1] = colorAndPit1FromAbs(idx, board.pitsPerSide);
+    if (color === 'white') board.whitePits[pit1 - 1] = value;
+    else board.blackPits[pit1 - 1] = value;
+  }
+
+  function tuzdikOwnerAt(board, idx) {
+    const t = board.tuzdiks.find((t) => t.pit === idx);
+    return t ? t.owner : null;
+  }
+
+  function cloneBoard(board) {
+    return {
+      pitsPerSide: board.pitsPerSide,
+      whitePits: board.whitePits.slice(),
+      blackPits: board.blackPits.slice(),
+      whiteKazan: board.whiteKazan,
+      blackKazan: board.blackKazan,
+      tuzdiks: board.tuzdiks.slice(),
+    };
+  }
+
+  function boardFromState(s) {
+    return {
+      pitsPerSide: s.pitsPerSide,
+      whitePits: s.whitePits.slice(),
+      blackPits: s.blackPits.slice(),
+      whiteKazan: s.whiteKazan,
+      blackKazan: s.blackKazan,
+      tuzdiks: s.tuzdiks.slice(),
+    };
+  }
+
+  function boardFromMid(pitsPerSide, mid) {
+    return {
+      pitsPerSide,
+      whitePits: mid.whitePits.slice(),
+      blackPits: mid.blackPits.slice(),
+      whiteKazan: mid.whiteKazan,
+      blackKazan: mid.blackKazan,
+      tuzdiks: mid.tuzdiks.slice(),
+    };
+  }
+
+  // The first digit of the project's own two-digit move notation is always
+  // the 1-based source pit in the mover's own row (`Position::move_to_notation`
+  // in `tk-core`); every rule set this page offers has 9 pits per side or
+  // fewer, so it is always exactly one digit.
+  function parseSourcePit(notation) {
+    return Number(notation[0]);
+  }
+
+  // The deterministic sowing this rule set always performs, stopping one
+  // stone short of the last one: that last stone is where a capture or a
+  // tuzdik can happen, which depends on ruleset flags this page does not
+  // (and should not) reimplement, so it is never animated -- the caller
+  // paints the real, server-confirmed board the moment the animation ends
+  // instead (`animateSowing`'s own doc comment).
+  function sowingSteps(board, moverColor, sourcePit1) {
+    const p = board.pitsPerSide;
+    const ring = p * 2;
+    const srcAbs = absIndex(moverColor, sourcePit1, p);
+    const n = boardPitAt(board, srcAbs);
+    if (!n || n <= 1) return [];
+    const steps = [];
+    for (let j = 0; j < n - 1; j += 1) steps.push((srcAbs + j) % ring);
+    return steps;
+  }
+
+  function pitCellAt(idx, pitsPerSide) {
+    const [color, pit1] = colorAndPit1FromAbs(idx, pitsPerSide);
+    return document.querySelector(`#board-grid .pit[data-row="${color}"][data-pit="${pit1}"]`);
+  }
+
+  function paintCounts(board) {
+    document.querySelectorAll('#board-grid .pit').forEach((cell) => {
+      const row = cell.dataset.row;
+      const pit1 = Number(cell.dataset.pit);
+      const value = row === 'white' ? board.whitePits[pit1 - 1] : board.blackPits[pit1 - 1];
+      const countEl = cell.querySelector('.count');
+      if (countEl) countEl.textContent = String(value);
+    });
+    document.querySelectorAll('#board-grid .kazan').forEach((cell) => {
+      const value = cell.dataset.side === 'white' ? board.whiteKazan : board.blackKazan;
+      cell.querySelector('.count').textContent = String(value);
+    });
+  }
+
+  // ---- Move animation ---------------------------------------------------
+
+  /// Turns the "an animation is running" affordances on or off together:
+  /// the transparent click-catcher over the board and the hint line under
+  /// it (which is also clickable, and keeps its space in the layout when
+  /// hidden so nothing jumps).
+  function showSkipUi(on) {
+    document.body.classList.toggle('animating', on);
+    $('anim-skip-overlay').style.display = on ? 'block' : 'none';
+    $('anim-hint').classList.toggle('on', on);
+  }
+
+  /// Animates one sowing from `prevBoard` (the last board Gonza actually saw
+  /// confirmed, or the exact midpoint the server reported), stone by stone,
+  /// skippable by clicking `#anim-skip-overlay`. Always stops one stone
+  /// short of the last (see `sowingSteps`) and never claims to be the final
+  /// truth: `onDone` is the caller's job to paint that from the server's own
+  /// response. Fast by design (well under a second even for a full lap
+  /// around the board): this must never get in the way of playing quickly.
+  function animateSowing(prevBoard, moverColor, sourcePit1, onDone) {
+    // One click skips the whole reply, not just the leg that happened to be
+    // running: a move animates Gonza's own sowing and then the engine's,
+    // and being asked twice to skip the same move would be silly.
+    if (skipRequested) {
+      onDone();
+      return;
+    }
+    const steps = sowingSteps(prevBoard, moverColor, sourcePit1);
+    const p = prevBoard.pitsPerSide;
+    const srcAbs = absIndex(moverColor, sourcePit1, p);
+    const anim = cloneBoard(prevBoard);
+    setBoardPitAt(anim, srcAbs, 0);
+    paintCounts(anim);
+
+    if (steps.length === 0) {
+      onDone();
+      return;
+    }
+
+    animationToken += 1;
+    const myToken = animationToken;
+    pendingAnimationDone = onDone;
+    showSkipUi(true);
+
+    const clearFlash = () => {
+      document.querySelectorAll('#board-grid .pit.sowing').forEach((c) => c.classList.remove('sowing'));
+    };
+    const finish = () => {
+      clearFlash();
+      showSkipUi(false);
+      pendingAnimationDone = null;
+      onDone();
+    };
+
+    // Driven by the wall clock, not by a stone per timer tick: a tab in the
+    // background has its timers throttled to one per second by the browser,
+    // and a 15-stone sowing would otherwise crawl for a quarter of a minute
+    // (and leave the page `busy` all that while). Each tick hands out every
+    // stone the elapsed time is owed, so the whole sowing always lasts
+    // `totalMs` of real time whatever the browser does with the timer.
+    const totalMs = Math.min(820, Math.max(240, steps.length * 62));
+    const stepMs = Math.max(20, Math.round(totalMs / steps.length));
+    const startedAt = performance.now();
+    let placed = 0;
+    const tick = () => {
+      if (animationToken !== myToken) return; // superseded or skipped
+      const elapsed = performance.now() - startedAt;
+      const target = Math.min(steps.length, Math.max(placed + 1, Math.ceil((elapsed / totalMs) * steps.length)));
+      let last = -1;
+      while (placed < target) {
+        const idx = steps[placed];
+        const owner = tuzdikOwnerAt(anim, idx);
+        if (owner === 'white') anim.whiteKazan += 1;
+        else if (owner === 'black') anim.blackKazan += 1;
+        else setBoardPitAt(anim, idx, boardPitAt(anim, idx) + 1);
+        last = idx;
+        placed += 1;
+      }
+      paintCounts(anim);
+      clearFlash();
+      const cell = last >= 0 ? pitCellAt(last, p) : null;
+      if (cell) cell.classList.add('sowing');
+      if (placed < steps.length) {
+        window.setTimeout(tick, stepMs);
+      } else {
+        window.setTimeout(finish, Math.min(stepMs, 90));
+      }
+    };
+    window.setTimeout(tick, stepMs);
+  }
+
+  function skipAnimation() {
+    if (!document.body.classList.contains('animating')) return;
+    skipRequested = true; // also short-circuits the engine reply's own sowing
+    animationToken += 1; // invalidates the running animation's own ticks
+    document.querySelectorAll('#board-grid .pit.sowing').forEach((c) => c.classList.remove('sowing'));
+    showSkipUi(false);
+    const fn = pendingAnimationDone;
+    pendingAnimationDone = null;
+    if (fn) fn();
+  }
+
+  $('anim-skip-overlay').addEventListener('click', skipAnimation);
+  $('anim-hint').addEventListener('click', skipAnimation);
+
+  /// Animates Gonza's own move, then the engine's reply if the server made
+  /// one for this exact request (compared by ply count, not just whether
+  /// `lastEngineMove` is present -- that field keeps its last value once
+  /// set, so it can be stale, e.g. when Gonza's own move ended the game).
+  function applyMoveResult(prevBoard, moverColor, sourcePit1, priorPly, res) {
+    skipRequested = false;
+    if (!prevBoard || !res.afterHumanMove) {
+      // No known previous board (should not happen once a game is showing),
+      // or no move was actually applied (a clock timeout): just show the
+      // truth.
+      render(res);
+      return;
+    }
+    const midBoard = boardFromMid(prevBoard.pitsPerSide, res.afterHumanMove);
+    const engineAlsoMoved = res.ply === priorPly + 2 && !!res.lastEngineMove;
+    animateSowing(prevBoard, moverColor, sourcePit1, () => {
+      if (!engineAlsoMoved) {
+        render(res);
+        return;
+      }
+      paintCounts(midBoard);
+      const engineColor = moverColor === 'white' ? 'black' : 'white';
+      const engineSourcePit1 = parseSourcePit(res.lastEngineMove.notation);
+      animateSowing(midBoard, engineColor, engineSourcePit1, () => render(res));
+    });
+  }
+
+  // ---- Board rendering (authoritative) ---------------------------------
 
   function fmtClock(ms) {
     const total = Math.max(0, Math.round(ms / 1000));
@@ -591,19 +1218,16 @@
   }
 
   function tuzdikAt(row, pit1) {
-    // `row`/`pit1` describe one board cell (1-based pit number within `row`);
-    // `state.tuzdiks` gives absolute pit indices, converted here the same
-    // way `tk_core::Position::tuzdik_index` builds them.
-    const p = state.pitsPerSide;
-    return state.tuzdiks.find((t) => {
-      const side = t.pit < p ? 'white' : 'black';
-      const local = (t.pit < p ? t.pit : t.pit - p) + 1;
-      return side === row && local === pit1;
-    });
+    const idx = absIndex(row, pit1, state.pitsPerSide);
+    return state.tuzdiks.find((t) => t.pit === idx);
   }
 
   function legalMovesFor(pit1) {
     return state.legalMoves.filter((m) => m.source === pit1);
+  }
+
+  function pitsOf(color) {
+    return color === 'white' ? state.whitePits : state.blackPits;
   }
 
   function makePitCell(row, pit1, count) {
@@ -635,78 +1259,120 @@
     return cell;
   }
 
+  function makeKazanCell(color) {
+    const cell = document.createElement('div');
+    cell.className = 'kazan';
+    cell.dataset.side = color;
+    const label = document.createElement('span');
+    label.className = 'label';
+    label.textContent = 'kazán';
+    const count = document.createElement('span');
+    count.className = 'count';
+    count.textContent = String(color === 'white' ? state.whiteKazan : state.blackKazan);
+    cell.appendChild(label);
+    cell.appendChild(count);
+    return cell;
+  }
+
+  function makeLabelCell(text) {
+    const d = document.createElement('div');
+    d.className = 'pit-label';
+    d.textContent = text;
+    return d;
+  }
+
   async function onPitClick(moves) {
+    if (busy) return;
     let chosen = moves[0];
     if (moves.length > 1) {
       const acceptsTuzdik = moves.find((m) => !m.declines);
       const declines = moves.find((m) => m.declines);
-      const wantsTuzdik = window.confirm(
-        'Esta jugada puede crear un tuzdik. Aceptar = OK, declinar = Cancelar.'
-      );
-      chosen = wantsTuzdik ? acceptsTuzdik : declines;
+      const answer = await openDialog({
+        title: 'Esta jugada puede crear un tuzdik',
+        body: 'Puedes quedarte el hoyo como tuzdik o declinarlo y capturar sin más.',
+        actions: [
+          { label: 'Aceptar el tuzdik', value: 'accept' },
+          { label: 'Declinarlo', value: 'decline', kind: 'secondary' },
+          { label: 'Cancelar', value: null, kind: 'secondary' },
+        ],
+      });
+      if (answer === null) return;
+      chosen = answer === 'accept' ? acceptsTuzdik : declines;
     }
     await doMove(chosen.source, chosen.declines);
   }
 
   async function doMove(source, decline) {
-    try {
-      setThinking(true);
-      const s = await call('POST', '/api/move', { source: String(source), decline: decline ? 'true' : 'false' });
-      render(s);
-    } catch (e) {
-      await handleApiError(e);
-    } finally {
-      setThinking(false);
+    if (busy) return;
+    setBusy(true);
+    setThinking(true);
+    const prevBoard = currentBoard;
+    const moverColor = state.humanColor;
+    const priorPly = state.ply;
+    if (lastEval) {
+      lastEval.fresh = false;
+      updateEvalBar();
     }
-  }
-
-  function labelRow(el, indices) {
-    el.innerHTML = '';
-    el.style.gridTemplateColumns = `repeat(${indices.length}, 52px)`;
-    for (const i of indices) {
-      const d = document.createElement('div');
-      d.textContent = String(i);
-      el.appendChild(d);
+    try {
+      const res = await call('POST', '/api/move', { source: String(source), decline: decline ? 'true' : 'false' });
+      setThinking(false);
+      applyMoveResult(prevBoard, moverColor, source, priorPly, res);
+    } catch (e) {
+      setThinking(false);
+      setBusy(false);
+      await handleApiError(e);
     }
   }
 
   function renderBoard() {
     const p = state.pitsPerSide;
-    const descending = [];
-    for (let i = p; i >= 1; i -= 1) descending.push(i);
-    const ascending = [];
-    for (let i = 1; i <= p; i += 1) ascending.push(i);
+    const grid = $('board-grid');
+    grid.innerHTML = '';
+    grid.style.gridTemplateColumns = `repeat(${p}, var(--pit-size)) calc(var(--pit-size) * 1.2)`;
 
-    labelRow($('labels-top'), descending);
-    labelRow($('labels-bottom'), ascending);
+    // Sowing runs 1 -> p along the mover's own row, so the bottom row reads
+    // left to right and the top row (the opponent's, sown in the opposite
+    // visual direction) reads right to left. One extra column holds each
+    // side's kazan, and the two label rows carry a spacer so every column
+    // stays aligned with the pits above it.
+    const topOrder = [];
+    const bottomOrder = [];
+    for (let i = p; i >= 1; i -= 1) topOrder.push(i);
+    for (let i = 1; i <= p; i += 1) bottomOrder.push(i);
 
-    const rowBlack = $('row-black');
-    rowBlack.innerHTML = '';
-    rowBlack.style.gridTemplateColumns = `repeat(${p}, 52px)`;
-    for (const i of descending) {
-      rowBlack.appendChild(makePitCell('black', i, state.blackPits[i - 1]));
-    }
-
-    const rowWhite = $('row-white');
-    rowWhite.innerHTML = '';
-    rowWhite.style.gridTemplateColumns = `repeat(${p}, 52px)`;
-    for (const i of ascending) {
-      rowWhite.appendChild(makePitCell('white', i, state.whitePits[i - 1]));
-    }
-
-    $('kazan-black').textContent = String(state.blackKazan);
-    $('kazan-white').textContent = String(state.whiteKazan);
+    for (const i of topOrder) grid.appendChild(makeLabelCell(String(i)));
+    grid.appendChild(makeLabelCell(''));
+    for (const i of topOrder) grid.appendChild(makePitCell(topColor, i, pitsOf(topColor)[i - 1]));
+    grid.appendChild(makeKazanCell(topColor));
+    for (const i of bottomOrder) grid.appendChild(makePitCell(bottomColor, i, pitsOf(bottomColor)[i - 1]));
+    grid.appendChild(makeKazanCell(bottomColor));
+    for (const i of bottomOrder) grid.appendChild(makeLabelCell(String(i)));
+    grid.appendChild(makeLabelCell(''));
   }
 
   function renderHistory() {
     const list = $('history-list');
     list.innerHTML = '';
-    state.history.forEach((notation, i) => {
-      const mover = i % 2 === 0 ? 'B' : 'N';
-      const div = document.createElement('div');
-      div.textContent = `${i + 1}. ${mover}: ${notation}`;
-      list.appendChild(div);
-    });
+    if (state.history.length === 0) {
+      const d = document.createElement('div');
+      d.className = 'empty';
+      d.textContent = 'todavía sin jugadas';
+      list.appendChild(d);
+      return;
+    }
+    for (let i = 0; i < state.history.length; i += 2) {
+      const n = document.createElement('div');
+      n.className = 'hn';
+      n.textContent = `${i / 2 + 1}.`;
+      list.appendChild(n);
+      const w = document.createElement('div');
+      w.textContent = state.history[i];
+      list.appendChild(w);
+      const b = document.createElement('div');
+      b.textContent = state.history[i + 1] || '';
+      list.appendChild(b);
+    }
+    list.scrollTop = list.scrollHeight;
   }
 
   function colorLabel(c) {
@@ -725,6 +1391,265 @@
     return known[t] || t;
   }
 
+  // The Gumbel AlphaZero agent does not report a uniform depth (its search
+  // is a tree of simulations, not an iterative deepening), so it always
+  // says 0: a meaningless number that is simply left out rather than shown.
+  function engineMoveDetail(m) {
+    const parts = [`${m.nodes} nodos`];
+    if (m.depth > 0) parts.push(`profundidad ${m.depth}`);
+    parts.push(`${m.timeMs} ms`);
+    return parts.join(' · ');
+  }
+
+  // ---- Player cards -------------------------------------------------
+
+  function badgeList(container, badges) {
+    container.innerHTML = '';
+    for (const b of badges) {
+      const span = document.createElement('span');
+      span.className = b.kind ? `badge ${b.kind}` : 'badge';
+      span.textContent = b.text;
+      container.appendChild(span);
+    }
+  }
+
+  function setThinking(on) {
+    thinking = on;
+    renderAnalysis();
+  }
+
+  function analysisRow(label, value, detail, dim) {
+    const row = document.createElement('div');
+    row.className = 'an-row';
+    const l = document.createElement('div');
+    l.className = 'an-label';
+    l.textContent = label;
+    row.appendChild(l);
+    const v = document.createElement('div');
+    v.className = dim ? 'an-value dim' : 'an-value';
+    if (typeof value === 'string') {
+      v.textContent = value;
+    } else {
+      const strong = document.createElement('span');
+      strong.className = 'an-strong';
+      strong.textContent = value.strong;
+      v.appendChild(strong);
+      if (value.rest) v.appendChild(document.createTextNode(` ${value.rest}`));
+    }
+    row.appendChild(v);
+    if (detail) {
+      const d = document.createElement('div');
+      d.className = 'an-detail';
+      d.textContent = detail;
+      row.appendChild(d);
+    }
+    return row;
+  }
+
+  /// The side panel's analysis: the evaluation in words, the engine's last
+  /// move and -- once Gonza asks for a hint -- what the engine would play
+  /// in his place. A hint belongs to the position it was computed for, so
+  /// it is dropped as soon as the ply moves on rather than shown stale.
+  function renderAnalysis() {
+    const body = $('analysis-body');
+    body.innerHTML = '';
+    if (thinking) {
+      const span = document.createElement('span');
+      span.className = 'thinking';
+      span.textContent = 'El motor está pensando…';
+      body.appendChild(span);
+      return;
+    }
+    if (!state || !state.hasGame) {
+      body.appendChild(analysisRow('Evaluación', 'sin partida en curso', '', true));
+      return;
+    }
+
+    body.appendChild(evalSummary
+      ? analysisRow('Evaluación', { strong: evalSummary.num, rest: `· ${evalSummary.head}` }, evalSummary.caption)
+      : analysisRow('Evaluación', 'sin evaluación todavía', 'aparece en cuanto el motor mueve o pides una pista', true));
+
+    body.appendChild(state.lastEngineMove
+      ? analysisRow('Última del motor', { strong: state.lastEngineMove.notation }, engineMoveDetail(state.lastEngineMove))
+      : analysisRow('Última del motor', 'todavía no ha movido', '', true));
+
+    if (lastHint && lastHint.ply === state.ply) {
+      body.appendChild(analysisRow(
+        'El motor jugaría',
+        { strong: lastHint.notation, rest: `· valor ${lastHint.scoreStones.toFixed(2)}` },
+        engineMoveDetail(lastHint)));
+    } else if (!state.terminal && state.side === state.humanColor) {
+      body.appendChild(analysisRow('El motor jugaría', 'pulsa «Pista» para preguntárselo', '', true));
+    }
+  }
+
+  /// The two cards, opponent above the board and Gonza below it, built from
+  /// the same shape: a colour disc, a name, the badges that describe that
+  /// side (its settings for the engine, whose turn it is and which colour
+  /// for Gonza) and, on the right, the clock and the live line.
+  function renderPlayerCards(s) {
+    const engineColor = s.humanColor === 'white' ? 'black' : 'white';
+    const gonzaColor = s.external ? s.external.gonzaColor : s.humanColor;
+
+    // Top card: the rival. In an external session the real rival is the
+    // person/engine on the other side, so ours is described as the
+    // assistant that suggests moves.
+    $('pc-top-disc').className = `pc-disc ${topColor}`;
+    $('pc-bottom-disc').className = `pc-disc ${bottomColor}`;
+
+    $('pc-top-name').textContent = s.external
+      ? `${s.external.rival} (${s.external.platform})`
+      : s.rivalLabel;
+    const topBadges = [{ text: colorLabel(topColor) }];
+    if (s.external) topBadges.push({ text: `motor asistente: ${s.rivalLabel}` });
+    if (s.rivalFile) topBadges.push({ text: `fichero: ${s.rivalFile}` });
+    topBadges.push({ text: s.rivalHasTablebase ? 'tablas de finales: sí' : 'tablas de finales: no' });
+    topBadges.push({ text: s.rivalBook ? `libro: ${s.rivalBook}` : 'libro: no' });
+    topBadges.push({ text: `tiempo: ${s.tcLabel}` });
+    if (!s.terminal && s.side === topColor) topBadges.push({ text: 'mueve', kind: 'turn' });
+    badgeList($('pc-top-badges'), topBadges);
+
+    $('pc-bottom-name').textContent = s.external ? 'Tú (jugando online)' : 'Tú';
+    const bottomBadges = [{ text: `juegas con ${colorLabel(gonzaColor)}`, kind: 'you' }];
+    if (!s.terminal) {
+      const yourTurn = s.side === s.humanColor;
+      if (s.external) {
+        bottomBadges.push(yourTurn
+          ? { text: 'introduce la jugada del rival', kind: 'turn' }
+          : { text: 'calculando tu jugada online' });
+      } else if (yourTurn) {
+        bottomBadges.push({ text: 'te toca a ti', kind: 'turn' });
+      } else {
+        bottomBadges.push({ text: 'el motor está pensando' });
+      }
+    } else {
+      bottomBadges.push({ text: 'partida terminada' });
+    }
+    badgeList($('pc-bottom-badges'), bottomBadges);
+
+    $('card-top').classList.toggle('to-move', !s.terminal && s.side === topColor);
+    $('card-bottom').classList.toggle('to-move', !s.terminal && s.side === bottomColor);
+
+    if (s.clockMs) {
+      $('pc-top-clock').style.display = '';
+      $('pc-bottom-clock').style.display = '';
+      $('pc-top-clock').textContent = fmtClock(s.clockMs[topColor]);
+      $('pc-bottom-clock').textContent = fmtClock(s.clockMs[bottomColor]);
+    } else {
+      $('pc-top-clock').style.display = 'none';
+      $('pc-bottom-clock').style.display = 'none';
+    }
+
+    const topLive = $('pc-top-live');
+    const bottomLive = $('pc-bottom-live');
+    const engineLive = s.lastEngineMove
+      ? `última: ${s.lastEngineMove.notation} · ${engineMoveDetail(s.lastEngineMove)}`
+      : 'todavía no ha movido';
+    if (s.external) {
+      topLive.textContent = '';
+      bottomLive.textContent = engineLive;
+    } else if (engineColor === topColor) {
+      topLive.textContent = engineLive;
+      bottomLive.textContent = `${pitsOf(bottomColor).reduce((a, b) => a + b, 0)} piedras en tu fila`;
+    } else {
+      bottomLive.textContent = engineLive;
+      topLive.textContent = '';
+    }
+  }
+
+  // ---- Evaluation bar ------------------------------------------------
+
+  // Converts a mover-relative score into a White-relative proportion in
+  // [-1, 1]. For `net`/`net_tb` (the `az` agent) `scoreStones` is already
+  // an outcome estimate rescaled by the total stones in play to look like a
+  // margin (it is not one: its value head learns the game's result, not the
+  // margin -- ADR 0016's own addendum), so dividing back by `totalStones`
+  // recovers that estimate directly. For `classic`/`nnue`, `scoreStones` is
+  // a genuine expected stone margin; there is no measured stones-to-win-rate
+  // mapping for this project (unlike, say, a chess engine's own centipawn
+  // curve), so it is squashed with a fixed, approximate scale instead --
+  // picked so that a small material lead reads as a small tilt and a
+  // double-digit one reads as clearly won, not a precise calibration. Either
+  // way the bar is a proportion, never a stone count: the figure beside it
+  // says which of the two it is.
+  function normalizedAdvantageForWhite(scoreStones, mover, level, totalStones) {
+    let value;
+    if (level === 'net' || level === 'net_tb') {
+      value = totalStones > 0 ? scoreStones / totalStones : 0;
+    } else {
+      value = Math.tanh(scoreStones / 12);
+    }
+    value = Math.max(-1, Math.min(1, value));
+    return mover === 'white' ? value : -value;
+  }
+
+  // The evaluation only ever reflects the position right after the engine
+  // last moved, or a hint for the position right now: it does not exist in
+  // between, and is marked obsolete (not silently presented as current) the
+  // moment Gonza starts a move of his own, until the next engine move or
+  // hint refreshes it.
+  function updateEvalBar() {
+    const fill = $('eval-fill');
+    const bar = $('eval-bar');
+    const col = $('eval-col');
+    // The bar turns with the board: its fill is always the bottom side's
+    // share, drawn in that side's own colour, over the top side's.
+    const colourOf = (c) => (c === 'white' ? 'var(--white-side)' : 'var(--black-side)');
+    bar.style.background = colourOf(topColor);
+    fill.style.background = colourOf(bottomColor);
+    $('eval-end-top').textContent = topColor === 'white' ? 'B' : 'N';
+    $('eval-end-bottom').textContent = bottomColor === 'white' ? 'B' : 'N';
+
+    if (!lastEval) {
+      fill.style.height = '50%';
+      $('eval-head').textContent = 'evaluación';
+      $('eval-num').textContent = '—';
+      $('eval-caption').textContent = 'pide una pista o deja que el motor mueva';
+      col.classList.remove('eval-stale');
+      col.title = 'Ventaja estimada por el motor. Todavía no hay ninguna.';
+      evalSummary = null;
+      return;
+    }
+    const totalStones = state && state.totalStones ? state.totalStones : 162;
+    const whiteAdv = normalizedAdvantageForWhite(lastEval.scoreStones, lastEval.mover, lastEval.level, totalStones);
+    const bottomAdv = bottomColor === 'white' ? whiteAdv : -whiteAdv;
+    const pct = Math.max(0, Math.min(100, Math.round((bottomAdv + 1) * 50)));
+    fill.style.height = `${pct}%`;
+
+    const stale = !lastEval.fresh && !(state && state.terminal);
+    col.classList.toggle('eval-stale', stale);
+
+    const leader = whiteAdv >= 0 ? 'blancas' : 'negras';
+    const magnitude = Math.round(Math.abs(whiteAdv) * 100);
+    const byNet = lastEval.level === 'net' || lastEval.level === 'net_tb';
+    $('eval-head').textContent = `${leader} mejor`;
+    if (byNet) {
+      $('eval-num').textContent = `${magnitude} %`;
+      $('eval-caption').textContent = stale
+        ? 'resultado esperado · obsoleta'
+        : 'resultado esperado, no piedras';
+    } else {
+      // Shown White-relative, like a chess engine's own score and like the
+      // "blancas mejor" heading right above it: `scoreStones` itself is
+      // relative to whoever moved, so a black-to-move score has to be
+      // negated or the sign would contradict the heading.
+      const whiteStones = lastEval.mover === 'white' ? lastEval.scoreStones : -lastEval.scoreStones;
+      const sign = whiteStones >= 0 ? '+' : '';
+      $('eval-num').textContent = `${sign}${whiteStones.toFixed(1)}`;
+      $('eval-caption').textContent = stale
+        ? 'piedras (clásica) · obsoleta'
+        : 'piedras (estimación clásica)';
+    }
+    col.title = stale
+      ? 'Evaluación obsoleta: es de antes de tu última jugada.'
+      : `Ventaja estimada: ${magnitude} % a favor de las ${leader}.`;
+    evalSummary = {
+      head: $('eval-head').textContent,
+      num: $('eval-num').textContent,
+      caption: $('eval-caption').textContent,
+    };
+  }
+
   // Picks the `<option>` of `#external-result` that matches how the game
   // stands right now, so the default reflects reality; Gonza can always
   // override it (e.g. the external platform reported something our own copy
@@ -740,6 +1665,7 @@
     if (!s.external) {
       banner.style.display = 'none';
       $('external-save-row').style.display = 'none';
+      $('btn-resign').style.display = '';
       return;
     }
     banner.style.display = 'block';
@@ -753,7 +1679,7 @@
       const m = s.lastEngineMove;
       $('external-move').textContent = `Juega esto online: ${m.notation}`;
       $('external-move-detail').textContent =
-        `valor ${m.scoreStones.toFixed(2)} · ${m.nodes} nodos · profundidad ${m.depth} · ${m.timeMs} ms`;
+        `valor ${m.scoreStones.toFixed(2)} · ${engineMoveDetail(m)}`;
     } else {
       $('external-move').textContent = 'Esperando la jugada del rival';
       $('external-move-detail').textContent = '';
@@ -766,6 +1692,7 @@
         : 'Calculando tu próxima jugada online…');
 
     $('external-result').value = defaultExternalResult(s);
+    updateExternalSaveButtonEnabled();
   }
 
   function render(s) {
@@ -773,83 +1700,151 @@
     if (!s.hasGame) {
       $('setup').style.display = '';
       $('game').style.display = 'none';
+      currentBoard = null;
+      lastEval = null;
+      lastHint = null;
+      saveOffered = false;
+      updateEvalBar();
+      renderAnalysis();
+      setBusy(false);
       return;
     }
     $('setup').style.display = 'none';
     $('game').style.display = '';
 
+    bottomColor = s.external ? s.external.gonzaColor : s.humanColor;
+    topColor = bottomColor === 'white' ? 'black' : 'white';
+
     renderBoard();
     renderHistory();
     renderExternalBanner(s);
-
-    if (s.external) {
-      $('badge-color').textContent =
-        `tú juegas ${colorLabel(s.external.gonzaColor)} online · ${s.external.rival} juega ${colorLabel(s.humanColor)}`;
-    } else {
-      $('badge-color').textContent = `juegas con ${colorLabel(s.humanColor)}`;
-    }
-    $('badge-rival').textContent = `rival: ${s.rivalLabel} (${s.engineName})`;
-
-    if (s.clockMs) {
-      $('badge-clock').style.display = '';
-      $('badge-clock').textContent = `blancas ${fmtClock(s.clockMs.white)} · negras ${fmtClock(s.clockMs.black)}`;
-    } else {
-      $('badge-clock').style.display = 'none';
-    }
+    renderPlayerCards(s);
 
     const endBanner = $('end-banner');
     if (s.terminal) {
       const winnerText = s.winner === 'draw' ? 'empate' : `ganan las ${colorLabel(s.winner)}`;
-      endBanner.textContent = `Partida terminada: ${winnerText} — ${terminationLabel(s.termination)} — marcador ${s.score[0]}:${s.score[1]}`;
+      const savable = !s.external;
+      endBanner.textContent =
+        `Partida terminada: ${winnerText} — ${terminationLabel(s.termination)} — marcador ${s.score[0]}:${s.score[1]}`
+        + (savable ? ' · clic aquí para guardarla' : '');
+      endBanner.classList.toggle('savable', savable);
       endBanner.style.display = 'block';
-      $('badge-turn').textContent = 'partida terminada';
-      $('badge-turn').classList.remove('turn');
     } else {
       endBanner.style.display = 'none';
-      const yourTurn = s.side === s.humanColor;
-      if (s.external) {
-        $('badge-turn').textContent = yourTurn ? 'toca introducir la jugada del rival' : 'calculando tu jugada online';
-      } else {
-        $('badge-turn').textContent = yourTurn ? 'te toca a ti' : 'el motor está pensando';
-      }
-      $('badge-turn').classList.toggle('turn', yourTurn);
+      endBanner.classList.remove('savable');
     }
 
-    $('btn-hint').disabled = s.terminal || s.side !== s.humanColor;
-    $('btn-resign').disabled = s.terminal;
-    if (!s.external) {
-      $('btn-resign').style.display = '';
-    }
-
+    currentBoard = boardFromState(s);
     if (s.lastEngineMove) {
-      const m = s.lastEngineMove;
-      $('engine-result').textContent =
-        `el motor jugó ${m.notation} · valor ${m.scoreStones.toFixed(2)} · ${m.nodes} nodos · profundidad ${m.depth} · ${m.timeMs} ms`;
-    } else {
-      $('engine-result').textContent = '';
+      lastEval = {
+        scoreStones: s.lastEngineMove.scoreStones,
+        mover: s.side === 'white' ? 'black' : 'white',
+        level: s.rivalLevel,
+        fresh: true,
+      };
+    }
+    updateEvalBar();
+    renderAnalysis();
+
+    // Recomputes every button's disabled state from this fresh `state`, and
+    // clears `busy`: every handler that ends by calling `render` relies on
+    // this instead of touching button state itself.
+    setBusy(false);
+
+    // The end of an ordinary game offers to archive it, once, with the
+    // page's own dialog -- saying no is a normal answer and leaves the
+    // button there for later.
+    if (s.terminal && !s.external && !saveOffered) {
+      saveOffered = true;
+      window.setTimeout(offerSave, 150);
+    }
+  }
+
+  // ---- Saving -------------------------------------------------------
+
+  function suggestedGameName() {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
+    const rival = (state && state.rivalFile) || (state && state.rivalLevel) || 'motor';
+    return `${state ? state.ruleset : 'partida'}-${rival}-${stamp}`;
+  }
+
+  /// Asks for a name with the page's own dialog and saves, or does nothing
+  /// at all if Gonza says no: saving is a decision he makes explicitly, and
+  /// the server enforces the same rule (`Session::save_game` refuses to
+  /// archive a game that is not over).
+  async function offerSave() {
+    if (!state || !state.hasGame || !state.terminal || state.external) return;
+    const name = await openDialog({
+      title: 'Partida terminada',
+      body: 'Puedes archivarla como .tkn con el nombre que quieras, o dejarlo para luego.',
+      input: { placeholder: 'nombre para esta partida', value: suggestedGameName() },
+      actions: [
+        { label: 'Guardar partida', withInput: true },
+        { label: 'Ahora no', value: null, kind: 'secondary' },
+      ],
+      cancelValue: null,
+    });
+    if (name === null) return;
+    if (!name.trim()) {
+      showError('hace falta un nombre para guardar la partida');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await call('POST', '/api/save', { name: name.trim() });
+      showNotice(`Partida guardada en ${res.savedTkn}`);
+      render(res.state);
+    } catch (e) {
+      setBusy(false);
+      await handleApiError(e);
     }
   }
 
   $('btn-hint').addEventListener('click', async () => {
+    if (busy) return;
+    setBusy(true);
+    setThinking(true);
     try {
-      setThinking(true);
       const res = await call('POST', '/api/hint');
       const h = res.hint;
-      $('hint-result').textContent =
-        `pista: ${h.notation} · valor ${h.scoreStones.toFixed(2)} · ${h.nodes} nodos · profundidad ${h.depth} · ${h.timeMs} ms`;
+      lastHint = {
+        notation: h.notation,
+        scoreStones: h.scoreStones,
+        nodes: h.nodes,
+        depth: h.depth,
+        timeMs: h.timeMs,
+        ply: state.ply,
+      };
+      lastEval = { scoreStones: h.scoreStones, mover: state.side, level: state.rivalLevel, fresh: true };
+      updateEvalBar();
     } catch (e) {
       await handleApiError(e);
     } finally {
+      setBusy(false);
       setThinking(false);
     }
   });
 
   $('btn-resign').addEventListener('click', async () => {
-    if (!window.confirm('¿Rendirte de verdad?')) return;
+    if (busy) return;
+    const yes = await openDialog({
+      title: '¿Rendirte?',
+      body: 'La partida terminará ahora mismo y se anotará como rendición tuya.',
+      actions: [
+        { label: 'Sí, me rindo', value: true, kind: 'danger' },
+        { label: 'Seguir jugando', value: false, kind: 'secondary' },
+      ],
+      cancelValue: false,
+    });
+    if (!yes) return;
+    setBusy(true);
     try {
       const s = await call('POST', '/api/resign');
       render(s);
     } catch (e) {
+      setBusy(false);
       await handleApiError(e);
     }
   });
@@ -858,13 +1853,38 @@
     render({ hasGame: false, ok: true });
   });
 
+  // There is no "save" button any more: archiving is offered by the
+  // end-of-game dialog and nothing else. Clicking the end banner asks again,
+  // so answering "Ahora no" is not a one-way door.
+  $('end-banner').addEventListener('click', () => {
+    if (busy) return;
+    offerSave();
+  });
+
+  $('external-result').addEventListener('change', updateExternalSaveButtonEnabled);
+
   $('btn-save-external').addEventListener('click', async () => {
-    if (!window.confirm('¿Archivar esta sesión externa y darla por terminada?')) return;
+    if (busy || $('btn-save-external').disabled) return;
+    const yes = await openDialog({
+      title: '¿Archivar esta sesión externa?',
+      body: 'Se guardará el cuaderno .md y el .tkn, y la sesión se dará por terminada.',
+      actions: [
+        { label: 'Archivar y terminar', value: true },
+        { label: 'Cancelar', value: false, kind: 'secondary' },
+      ],
+      cancelValue: false,
+    });
+    if (!yes) return;
+    setBusy(true);
     try {
-      const res = await call('POST', '/api/external/save', { result: $('external-result').value });
+      const res = await call('POST', '/api/external/save', {
+        result: $('external-result').value,
+        name: $('external-name').value,
+      });
       showNotice(`Sesión guardada en ${res.savedMd} (y ${res.savedTkn})`);
       render(res.state);
     } catch (e) {
+      setBusy(false);
       await handleApiError(e);
     }
   });
@@ -876,6 +1896,9 @@
       discovery = await call('GET', '/api/opponents');
       populateSetup();
       const s = await call('GET', '/api/state');
+      // A game already in progress when the page loads has not just ended
+      // under Gonza's nose: do not pop the save dialog at him on boot.
+      saveOffered = !!s.terminal;
       render(s);
     } catch (e) {
       showError('no se pudo contactar con el servidor: ' + (e.message || String(e)));
