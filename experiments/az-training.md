@@ -477,6 +477,80 @@ Consecuencias reales, para que nadie lea esos números sin la advertencia:
 no quedan procesos vivos de la sesión anterior, y anotar en el diario la tarea,
 no solo el comando. Y nunca dos escritores sobre la misma ruta de dataset.
 
+## Ronda 10 — Campaña generacional contra un ancla fija (generaciones 4 a 11)
+
+**Hipótesis.** Con el hueco medido en ~154 Elo (ronda 9) y el bucle generacional
+valorado en +126,9 Elo por vuelta (ronda 2), una campaña de ocho generaciones
+debería cruzar el cero contra `ab-nnue` y seguir subiendo hasta aplanarse.
+
+**Cambio de método, adoptado antes de empezar.** Hasta aquí cada generación se
+medía contra la anterior. Eso responde a "¿ha subido?" pero no a "¿cuánto
+falta?", y una cadena de comparaciones relativas no se puede sumar: cada eslabón
+trae su propio error, del tamaño del suelo de ruido de la regla 7. Se cambia
+`experiments/az-campaign.sh` para que cada generación juegue contra un **ancla
+fija**, `ab-nnue:nnue=nnue-v3.safetensors`, que es exactamente el rival del
+criterio de la fase. La columna del CSV se lee entonces directa: cuando cruza el
+cero, el criterio está cumplido. Cuesta lo mismo.
+
+**Configuración.** Ocho generaciones, semilla inicial `az-v3rm-sims64.onnx`.
+Cada una: 18.000 partidas de autojuego guiadas por la red anterior a 64
+simulaciones (~2,2 M posiciones), entrenamiento de 16 épocas con parada temprana
+y `--w-result 1.0 --w-margin 0.01`, tronco 256×256, y 32 pares contra el ancla a
+`movetime=100`. Registro completo en `experiments/az-campaign-kazakh.csv` y un
+JSON de arena por generación en `experiments/results/az-genN-vs-abnnue.json`.
+Coste medido: 642-715 s por generación, 1 h 32 min las ocho.
+
+**Observación.**
+
+| Gen | Posiciones | `val_loss` | Marcador vs `ab-nnue` | Elo vs `ab-nnue` | IC 95 % |
+| --- | --- | --- | --- | --- | --- |
+| (partida) | — | — | +13 =2 −33 | −154,1 | [−303,7, −45,4] |
+| 4 | 2.181.802 | 2,868 | +31 =4 −29 | +10,9 | [−75,3, +98,4] |
+| 5 | 2.230.463 | 3,098 | +36 =7 −21 | +83,0 | [+1,8, +174,3] |
+| 6 | 2.487.847 | 2,600 | +40 =2 −22 | +100,4 | [+5,0, +213,9] |
+| **7** | 2.296.610 | 2,658 | **+42 =2 −20** | **+124,5** | **[+35,2, +233,6]** |
+| 8 | 2.160.709 | 2,767 | +35 =5 −24 | +60,3 | [−11,8, +138,1] |
+| 9 | 2.297.235 | 3,049 | +32 =6 −26 | +32,7 | [−56,2, +126,1] |
+| 10 | 2.270.549 | 2,996 | +32 =3 −29 | +16,3 | [−66,0, +100,5] |
+| 11 | 2.207.324 | 2,713 | +36 =5 −23 | +71,6 | [+7,0, +141,5] |
+
+Cuatro de las ocho generaciones (5, 6, 7 y 11) tienen el intervalo entero por
+encima de cero: ganan al ancla con significación propia, cada una por separado.
+
+Dos cosas, y la segunda importa más que la primera:
+
+1. **El bucle cruza el cero en la primera vuelta y se queda arriba.** De −154,1
+   a +10,9 en una sola generación (~165 Elo), y las ocho generaciones acaban por
+   encima del ancla. Ninguna pierde.
+2. **A partir de la generación 7 no sube: oscila.** +124,5 → +60,3 → +32,7 →
+   +16,3 → +71,6. Parte de eso es ruido (32 pares son ±75 Elo por la regla 7),
+   pero el recorrido de 108 Elo entre la 7 y la 10 es más de lo que el ruido
+   explica cómodamente, y el orden no es aleatorio: baja tres veces seguidas y
+   luego rebota.
+
+**Lectura de la oscilación.** Cada generación se entrena **desde cero y solo con
+su propio dataset**, y ese dataset lo genera la red anterior. Es el bucle
+cerrado clásico: si una generación sale algo peor, genera datos algo peores, y
+la siguiente hereda el bache. AlphaZero no entrena así — entrena sobre una
+ventana de las últimas generaciones, precisamente para amortiguar esto. La
+ventana de repetición estaba en la lista de ideas no probadas del diario como
+segunda por interés; esta ronda la asciende a la primera, con un síntoma
+concreto que explicar y no solo por analogía con la literatura.
+
+**Decisión.**
+
+- Parar la campaña en la generación 11: la señal de mejora se agotó en la 7 y
+  seguir añadiendo vueltas del mismo bucle solo compra más oscilación.
+- No elegir "la mejor" leyendo el máximo de la columna. Con ±75 de ruido,
+  quedarse con la generación 7 porque marcó +124,5 es exactamente el sesgo de
+  selección que la regla 7 avisa: el máximo de ocho estimaciones ruidosas está
+  inflado por construcción. Las candidatas van a una eliminatoria aparte, con
+  más pares y datos independientes (ronda 12).
+- Probar la ventana de repetición como ronda propia (ronda 11), que es la única
+  hipótesis con la que este patrón tiene arreglo.
+
+---
+
 ## Estado de la campaña y siguientes pasos
 
 Resumen para quien retome esto. **Todo lo de abajo está medido, no supuesto.**
