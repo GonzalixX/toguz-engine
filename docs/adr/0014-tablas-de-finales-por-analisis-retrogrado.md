@@ -552,3 +552,34 @@ defecto de la cota binomial encontrado en esta misma ronda) son requisito
 directo de ese objetivo — decisión de Gonza (2026-09-17) de calcular tablas
 del juego real "sin exagerar, solo unas capas y siendo eficiente con la
 simetría" — no una mejora incremental opcional.
+
+## Addendum (2026-09-17, cierre de la Fase 6) — la lectura desde disco queda adoptada pero sin implementar, y por qué
+
+El addendum anterior de esta misma fecha declaró **adoptadas** las dos
+optimizaciones. Solo una se implementó: la simetría de turno. La lectura de
+capas inferiores desde disco **no**, y el motivo no es un olvido sino que el
+criterio que la justificaba dejó de aplicarse a mitad de camino.
+
+El razonamiento era: el techo de la generación es la RAM, no el disco, porque
+`tk-tbgen` no libera nunca ningún sub-grafo ya resuelto. Eso sigue siendo
+cierto. Lo que cambió es que **la simetría sola bastó para el objetivo de esta
+fase**: con la mitad de entradas por fichero, la capa `s = 7` del juego real
+pasó a caber con 7,65 GiB de pico contra el presupuesto de 8 GiB, medido en
+vivo, no estimado. Y el objetivo declarado por Gonza al abrir la fase era
+"unas pocas capas sin exagerar", no llegar al límite de la máquina.
+
+Implementar el *streaming* habría abierto `s = 8` y quizá `s = 9`, pero con un
+coste de cómputo que crece por un factor de entre 3 y 4,4 por capa (medido:
+`s = 5` 24,5 s, `s = 6` 108 s, y el rango completo hasta `s = 7` unos 10
+minutos) y, sobre todo, con el mismo tipo de riesgo de índice que esta ADR
+lleva siete addenda pagando. No compensaba dentro de esta fase.
+
+**Queda adoptada como decisión y pendiente como implementación**, con su
+criterio de reapertura explícito: el día que se quiera pasar de `s = 7` en el
+juego completo, es lo primero que hay que hacer, porque el presupuesto de
+disco (50 GiB) está muy lejos de agotarse —`s = 0..7` ocupan 5,75 GiB— y el de
+RAM ya está al borde. Mientras no se quiera esa capa, no hay nada que ganar.
+
+Nota para quien lea el código: el doc comment de `bins/tk-tbgen/src/main.rs`
+dice que no está implementada. No es una contradicción con el addendum
+anterior, es este addendum: decidida sí, escrita no.
