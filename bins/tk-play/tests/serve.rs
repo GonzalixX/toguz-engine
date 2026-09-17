@@ -1,0 +1,294 @@
+//! Integration tests for `tk-play serve`: a real HTTP client (raw
+//! `std::net::TcpStream`, no HTTP crate — the task's own dependency ban
+//! applies to test code too) talking to a real spawned `tk-play serve`
+//! process, which in turn talks TKP to `tk-play`'s own minimal test engine
+//! (`src/bin/fake_engine.rs`, not the real `tk-engine`: see that file's own
+//! doc comment for why).
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::process::{Child, Command, Stdio};
+
+/// A `tk-play serve` process bound to an OS-assigned port, killed on drop.
+struct TestServer {
+    child: Child,
+    port: u16,
+}
+
+impl TestServer {
+    /// Spawns `tk-play serve --engine <fake_engine> --port 0` with `cwd` as
+    /// its current directory (so [`crate::discovery`]'s scan is hermetic),
+    /// and waits for its startup line to learn the assigned port.
+    fn start(cwd: &std::path::Path) -> Self {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_tk-play"))
+            .args([
+                "serve",
+                "--engine",
+                env!("CARGO_BIN_EXE_fake_engine"),
+                "--port",
+                "0",
+            ])
+            .current_dir(cwd)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .expect("spawn tk-play serve");
+
+        let stdout = child.stdout.take().expect("piped stdout");
+        let mut reader = BufReader::new(stdout);
+        let mut line = String::new();
+        reader.read_line(&mut line).expect("read startup line");
+        let after = line
+            .split("127.0.0.1:")
+            .nth(1)
+            .unwrap_or_else(|| panic!("unexpected startup line: {line:?}"));
+        let port_text: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+        let port: u16 = port_text
+            .parse()
+            .unwrap_or_else(|_| panic!("could not parse port from {line:?}"));
+
+        TestServer { child, port }
+    }
+
+    /// Sends one request and returns `(status, body)`. Every request gets
+    /// its own connection (the server always closes after replying).
+    fn request(&self, method: &str, path: &str, form: Option<&str>) -> (u16, String) {
+        let mut stream =
+            TcpStream::connect(("127.0.0.1", self.port)).expect("connect to tk-play serve");
+        let body = form.unwrap_or("");
+        let mut req = format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\n");
+        req.push_str("Content-Type: application/x-www-form-urlencoded\r\n");
+        req.push_str(&format!("Content-Length: {}\r\n", body.len()));
+        req.push_str("Connection: close\r\n\r\n");
+        req.push_str(body);
+        stream.write_all(req.as_bytes()).expect("write request");
+        stream.shutdown(std::net::Shutdown::Write).ok();
+
+        let mut response = String::new();
+        stream.read_to_string(&mut response).expect("read response");
+        let status: u16 = response
+            .lines()
+            .next()
+            .and_then(|line| line.split_whitespace().nth(1))
+            .and_then(|code| code.parse().ok())
+            .unwrap_or_else(|| panic!("no status line in response: {response:?}"));
+        let body = response
+            .split_once("\r\n\r\n")
+            .map(|(_, b)| b.to_string())
+            .unwrap_or_default();
+        (status, body)
+    }
+
+    fn get(&self, path: &str) -> (u16, String) {
+        self.request("GET", path, None)
+    }
+
+    fn post(&self, path: &str, form: &str) -> (u16, String) {
+        self.request("POST", path, Some(form))
+    }
+}
+
+impl Drop for TestServer {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// A field lookup crude enough for this test file's own hand-written JSON:
+/// finds `"key":` and returns the raw value that follows — a quoted string,
+/// a flat `[...]` array (none of the arrays this file inspects nest another
+/// array or object inside), or a bare number/`true`/`false`. Not a JSON
+/// parser (matching the server's own choice not to add one), just enough to
+/// assert on specific fields.
+fn field(json: &str, key: &str) -> String {
+    let needle = format!("\"{key}\":");
+    let start = json
+        .find(&needle)
+        .unwrap_or_else(|| panic!("key {key:?} not found in {json}"))
+        + needle.len();
+    let rest = &json[start..];
+    if let Some(stripped) = rest.strip_prefix('"') {
+        let end = stripped.find('"').expect("closing quote");
+        stripped[..end].to_string()
+    } else if let Some(stripped) = rest.strip_prefix('[') {
+        let end = stripped.find(']').expect("closing bracket");
+        format!("[{}]", &stripped[..end])
+    } else {
+        let end = rest
+            .find([',', '}'])
+            .unwrap_or_else(|| panic!("no terminator after {key:?} in {json}"));
+        rest[..end].to_string()
+    }
+}
+
+fn new_classic_game(server: &TestServer, color: &str) -> String {
+    let (status, body) = server.post(
+        "/api/new",
+        &format!("ruleset=kazakh&color={color}&level=classic&tc=movetime&movetime_ms=200"),
+    );
+    assert_eq!(status, 200, "body: {body}");
+    assert_eq!(field(&body, "ok"), "true", "body: {body}");
+    body
+}
+
+#[test]
+fn serves_the_page_at_root() {
+    let dir = std::env::temp_dir().join("tk-play-serve-root");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+    let (status, body) = server.get("/");
+    assert_eq!(status, 200);
+    assert!(body.contains("<html"), "body: {body}");
+    assert!(body.contains("tk-play"), "body: {body}");
+}
+
+#[test]
+fn unknown_route_is_a_404() {
+    let dir = std::env::temp_dir().join("tk-play-serve-404");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+    let (status, _) = server.get("/nope");
+    assert_eq!(status, 404);
+}
+
+/// The board test: a freshly started game must report exactly the known
+/// values of the initial position, not just "some" state.
+#[test]
+fn state_of_a_freshly_started_game_matches_the_initial_position() {
+    let dir = std::env::temp_dir().join("tk-play-serve-board");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+
+    let body = new_classic_game(&server, "white");
+    assert_eq!(field(&body, "hasGame"), "true", "body: {body}");
+    assert_eq!(field(&body, "pitsPerSide"), "9", "body: {body}");
+    assert_eq!(
+        field(&body, "whitePits"),
+        "[9,9,9,9,9,9,9,9,9]",
+        "body: {body}"
+    );
+    assert_eq!(
+        field(&body, "blackPits"),
+        "[9,9,9,9,9,9,9,9,9]",
+        "body: {body}"
+    );
+    assert_eq!(field(&body, "whiteKazan"), "0", "body: {body}");
+    assert_eq!(field(&body, "blackKazan"), "0", "body: {body}");
+    assert_eq!(field(&body, "side"), "white", "body: {body}");
+    assert_eq!(field(&body, "ply"), "0", "body: {body}");
+    assert_eq!(field(&body, "humanColor"), "white", "body: {body}");
+    assert_eq!(field(&body, "terminal"), "false", "body: {body}");
+    assert_eq!(field(&body, "tuzdiks"), "[]", "body: {body}");
+    assert_eq!(field(&body, "history"), "[]", "body: {body}");
+    // Every one of the 9 starting pits has a legal move.
+    assert_eq!(body.matches("\"source\":").count(), 9, "body: {body}");
+}
+
+#[test]
+fn an_illegal_move_is_rejected_without_breaking_the_game() {
+    let dir = std::env::temp_dir().join("tk-play-serve-illegal");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+    new_classic_game(&server, "white");
+
+    // No move creates a tuzdik from the initial position, so declining one
+    // is illegal for every source pit.
+    let (status, body) = server.post("/api/move", "source=1&decline=true");
+    assert_eq!(status, 400, "body: {body}");
+    assert_eq!(field(&body, "ok"), "false", "body: {body}");
+
+    // The game itself must be untouched: still move 0, still White to move.
+    let (status, body) = server.get("/api/state");
+    assert_eq!(status, 200);
+    assert_eq!(field(&body, "ply"), "0", "body: {body}");
+    assert_eq!(field(&body, "side"), "white", "body: {body}");
+    assert_eq!(field(&body, "terminal"), "false", "body: {body}");
+}
+
+#[test]
+fn starting_as_black_lets_the_engine_open_automatically() {
+    let dir = std::env::temp_dir().join("tk-play-serve-black-opens");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+    // Gonza plays Black: White (the engine) must open on its own inside
+    // `new_game`, before any `/api/move` is ever sent.
+    new_classic_game(&server, "black");
+    let (status, body) = server.get("/api/state");
+    assert_eq!(status, 200);
+    assert_eq!(field(&body, "side"), "black", "body: {body}");
+    assert_eq!(field(&body, "ply"), "1", "body: {body}");
+    assert!(body.contains("\"lastEngineMove\":{"), "body: {body}");
+}
+
+#[test]
+fn hint_returns_a_legal_move_without_playing_it() {
+    let dir = std::env::temp_dir().join("tk-play-serve-hint");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+    new_classic_game(&server, "white");
+
+    let (status, body) = server.post("/api/hint", "");
+    assert_eq!(status, 200, "body: {body}");
+    let hint_notation = field(&body, "notation");
+    assert!(!hint_notation.is_empty());
+
+    // A hint must not have played anything.
+    let (_, state) = server.get("/api/state");
+    assert_eq!(field(&state, "ply"), "0", "state: {state}");
+}
+
+/// Plays a short game end to end through the HTTP API only, against
+/// `fake_engine` (always the first legal move): the manual acceptance
+/// check's automated counterpart.
+#[test]
+fn plays_a_short_game_entirely_through_the_api() {
+    let dir = std::env::temp_dir().join("tk-play-serve-shortgame");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+    let mut body = new_classic_game(&server, "white");
+
+    for expected_ply in [2u32, 4, 6, 8] {
+        assert_eq!(field(&body, "terminal"), "false", "body: {body}");
+        // Always play the first legal move offered, exactly like
+        // `fake_engine` itself does.
+        let source_marker = "\"source\":";
+        let idx = body.find(source_marker).expect("at least one legal move") + source_marker.len();
+        let source: String = body[idx..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+
+        let (status, next) = server.post("/api/move", &format!("source={source}&decline=false"));
+        assert_eq!(status, 200, "next: {next}");
+        assert_eq!(
+            field(&next, "ply"),
+            expected_ply.to_string(),
+            "next: {next}"
+        );
+        body = next;
+    }
+
+    let (status, tkn) = server.get("/api/tkn");
+    assert_eq!(status, 200);
+    assert!(tkn.contains("Event"), "tkn: {tkn}");
+}
+
+#[test]
+fn discovery_only_offers_files_that_were_actually_created() {
+    let dir = std::env::temp_dir().join("tk-play-serve-discovery");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("experiments/nets/kazakh")).unwrap();
+    std::fs::write(dir.join("experiments/nets/kazakh/az-int-test.onnx"), b"").unwrap();
+
+    let server = TestServer::start(&dir);
+    let (status, body) = server.get("/api/opponents");
+    assert_eq!(status, 200);
+    assert!(body.contains("az-int-test"), "body: {body}");
+    // Nothing else was created: no NNUE files, no tablebase, no books.
+    assert!(!body.contains(".safetensors"), "body: {body}");
+    assert!(body.contains("\"hasTablebase\":false"), "body: {body}");
+    assert_eq!(field(&body, "books"), "[]", "body: {body}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

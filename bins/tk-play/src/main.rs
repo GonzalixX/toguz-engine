@@ -1,17 +1,28 @@
 //! `tk-play`: a minimal command-line interface to play a game against a TKP
-//! engine and to analyse a `.tkn` game of Gonza's own (Fase 6 Paso 6).
+//! engine and to analyse a `.tkn` game of Gonza's own (Fase 6 Paso 6), plus a
+//! graphical, browser-based version of `play` (`serve`, a later task).
 //!
-//! Deliberately not a graphical or terminal-UI application (no `ratatui`, no
-//! `crossterm`): a text board and a line-based prompt are enough, and no new
-//! dependency is warranted for this. All game and search logic is delegated:
-//! `tk-core` for the rules and notation, `tk_protocol::ProcessAgent` for
-//! talking to the engine over TKP (ADR 0013). This binary never re-implements
-//! either.
+//! `play`/`analyse` are deliberately not a graphical or terminal-UI
+//! application (no `ratatui`, no `crossterm`): a text board and a line-based
+//! prompt are enough, and no new dependency is warranted for this. `serve`
+//! is graphical, but still without a new dependency: a bare
+//! `std::net::TcpListener` HTTP server (`http.rs`/`serve.rs`) and a
+//! hand-written JSON layer (`json.rs`/`api.rs`) serve one embedded page
+//! (`web/index.html`) to a browser. In every mode, all game and search logic
+//! is delegated: `tk-core` for the rules and notation,
+//! `tk_protocol::ProcessAgent` for talking to the engine over TKP (ADR
+//! 0013). This binary never re-implements either.
 
 mod analyse;
+mod api;
 mod board;
+mod discovery;
 mod engine;
+mod http;
+mod json;
 mod play;
+mod serve;
+mod session;
 mod tc;
 
 use std::path::PathBuf;
@@ -35,6 +46,24 @@ enum Command {
     Play(PlayArgs),
     /// Replay a `.tkn` game, showing what the engine prefers at each move.
     Analyse(AnalyseArgs),
+    /// Serve a graphical, browser-based version of `play`.
+    Serve(ServeArgs),
+}
+
+#[derive(Args)]
+struct ServeArgs {
+    /// Path to the TKP engine binary (or command) spawned for each new game.
+    #[arg(long)]
+    engine: String,
+    /// Port to listen on, on `127.0.0.1` only (never `0.0.0.0`: this is a
+    /// local tool for one person, not a service). `0` picks a free port,
+    /// printed at startup.
+    #[arg(long, default_value_t = 8080)]
+    port: u16,
+    /// Milliseconds to wait for the engine's handshake and moves beyond its
+    /// own time budget (same meaning as `play`/`analyse`'s own flag).
+    #[arg(long = "timeout-ms")]
+    timeout_ms: Option<u64>,
 }
 
 /// Options shared by `play` and `analyse` to reach the engine process.
@@ -128,6 +157,7 @@ fn main() {
     let result = match cli.command {
         Command::Play(args) => run_play(args),
         Command::Analyse(args) => run_analyse(args),
+        Command::Serve(args) => serve::run(args.engine, args.port, args.timeout_ms),
     };
     if let Err(err) = result {
         eprintln!("tk-play: {err}");
