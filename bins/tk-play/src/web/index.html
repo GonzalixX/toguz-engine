@@ -70,6 +70,10 @@
       <div class="field">
         <label class="inline"><input type="checkbox" id="f-book-enable"> Libro de aperturas</label>
         <select id="f-book" disabled></select>
+        <div class="under-field">
+          <label class="inline"><input type="checkbox" id="f-vary"> Variar aperturas: reparte entre jugadas que el motor considera peores</label>
+          <button id="btn-book-open" class="secondary">Ver el libro</button>
+        </div>
       </div>
     </div>
     <div class="group">
@@ -100,6 +104,23 @@
       </div>
     </div>
     <button id="f-submit">Empezar partida</button>
+  </section>
+
+  <section id="book" style="display:none">
+    <div class="book-head">
+      <div>
+        <div class="book-title" id="book-title"></div>
+        <div class="book-facts" id="book-facts"></div>
+      </div>
+      <span class="spacer"></span>
+      <button id="btn-book-close" class="secondary">Volver</button>
+    </div>
+    <div id="book-line"></div>
+    <div class="book-body">
+      <div id="book-board"></div>
+      <div id="book-moves"></div>
+    </div>
+    <div id="book-note"></div>
   </section>
 
   <section id="game" style="display:none">

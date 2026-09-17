@@ -55,6 +55,7 @@ const ASSETS: &[Asset] = assets! {
     "/js/bus.js" => JS,
     "/js/view/analysis.js" => JS,
     "/js/view/banners.js" => JS,
+    "/js/view/book.js" => JS,
     "/js/view/board.js" => JS,
     "/js/view/cards.js" => JS,
     "/js/view/controls.js" => JS,
@@ -158,6 +159,7 @@ fn handle_connection(session: &mut Session, stream: &TcpStream) {
         ("POST", "/api/external/save") => {
             dispatch(stream, request_save_external(session, &request))
         }
+        ("POST", "/api/book") => dispatch(stream, request_book(session, &request)),
         ("GET", "/api/tkn") => reply_tkn(stream, session),
         ("GET", path) => match ASSETS.iter().find(|(p, _, _)| *p == path) {
             Some((_, content_type, body)) => reply_asset(stream, content_type, body),
@@ -224,6 +226,18 @@ fn dispatch_move(stream: &TcpStream, result: Result<String, MoveError>) {
         Err(MoveError::Rejected(e)) => reply_error(stream, &e),
         Err(MoveError::Stale(e)) => reply_json(stream, 409, "Conflict", &api::error_json(&e)),
     }
+}
+
+/// The opening-book explorer (`POST /api/book`): read-only, and pointedly
+/// **not** about the game in progress. It takes a book and a line of moves,
+/// not a position from the session, so it can be opened and navigated with
+/// no game started at all -- which is how a reference tool has to work.
+fn request_book(session: &Session, request: &Request) -> Result<String, String> {
+    let form = request.form();
+    let (stem, line) = api::parse_book_request(&form)?;
+    let path = session.book_path(&stem)?;
+    let view = crate::book_view::view(&stem, &path, &line)?;
+    Ok(api::book_view_json(&view))
 }
 
 fn request_save_game(session: &mut Session, request: &Request) -> Result<String, String> {

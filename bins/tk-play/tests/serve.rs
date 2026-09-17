@@ -268,6 +268,117 @@ fn a_move_for_a_position_that_has_moved_on_is_rejected_as_a_conflict() {
     assert_eq!(field(&body, "ply"), "4", "body: {body}");
 }
 
+/// Writes a two-move opening book for the initial Kazakh position into
+/// `dir`, where `tk-play`'s own discovery will find it, and returns the two
+/// moves it recorded in notation.
+fn write_test_book(dir: &std::path::Path, name: &str) -> (String, String) {
+    let rs = tk_core::Ruleset::kazakh();
+    let pos = tk_core::Position::initial(&rs);
+    let legal = pos.legal_move_list(&rs);
+    let (best, second) = (legal[0], legal[1]);
+    let books = dir.join("data").join("books");
+    std::fs::create_dir_all(&books).expect("create data/books");
+    tk_book::write_book(
+        books.join(format!("{name}.tkb")),
+        tk_book::RulesetTag::Kazakh,
+        1,
+        &[
+            tk_book::Entry {
+                key: pos.zobrist(),
+                mv: best,
+                weight: 100,
+            },
+            tk_book::Entry {
+                key: pos.zobrist(),
+                mv: second,
+                weight: 75,
+            },
+        ],
+    )
+    .expect("write the test book");
+    (
+        pos.move_to_notation(&rs, best),
+        pos.move_to_notation(&rs, second),
+    )
+}
+
+/// The opening-book explorer: it reports what the book records, and -- just
+/// as importantly -- what it does not.
+///
+/// A book file holds a handful of moves per position, not all of them, so
+/// the explorer lists every legal move and marks the ones the book has no
+/// opinion about as exactly that: `null` weight and `null` probability, not
+/// a zero that would read as a measured judgement. The recorded ones carry
+/// the probability the engine's own lottery would play them with.
+#[test]
+fn the_book_explorer_reports_recorded_moves_and_marks_the_rest_as_absent() {
+    let dir = std::env::temp_dir().join("tk-play-serve-book-explorer");
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::create_dir_all(&dir);
+    let (best, second) = write_test_book(&dir, "test-book");
+    let server = TestServer::start(&dir);
+
+    let (status, body) = server.post("/api/book", "book=test-book");
+    assert_eq!(status, 200, "body: {body}");
+    assert_eq!(field(&body, "inBook"), "true", "body: {body}");
+    assert_eq!(field(&body, "recorded"), "2", "body: {body}");
+    assert_eq!(field(&body, "ruleset"), "kazakh", "body: {body}");
+    assert_eq!(field(&body, "ply"), "0", "body: {body}");
+    // All nine first moves are listed, not just the two recorded ones.
+    assert_eq!(body.matches("\"notation\":").count(), 9, "body: {body}");
+    // Seven of them have nothing recorded, and say so with `null`.
+    assert_eq!(body.matches("\"weight\":null").count(), 7, "body: {body}");
+    // The best-weighted move comes first and carries a real probability.
+    let first = body
+        .split("\"moves\":[")
+        .nth(1)
+        .expect("a moves array")
+        .to_string();
+    assert_eq!(field(&first, "notation"), best, "body: {body}");
+    assert_eq!(field(&first, "weight"), "100", "body: {body}");
+    // The fixture's two weights are exactly one temperature apart (0.25
+    // stone), so the softmax ratio is e:1 and the better move is played
+    // 73.1% of the time -- the arithmetic, not a guess.
+    assert!(
+        field(&first, "probability").starts_with("0.731"),
+        "one temperature of gap gives e:1, i.e. 73.1%: {body}"
+    );
+
+    // Walking down the line the book covers and then past it: one ply in,
+    // this one-position book has nothing more to say, and says so rather
+    // than pretending.
+    let (status, body) = server.post("/api/book", &format!("book=test-book&line={second}"));
+    assert_eq!(status, 200, "body: {body}");
+    assert_eq!(field(&body, "inBook"), "false", "body: {body}");
+    assert_eq!(field(&body, "recorded"), "0", "body: {body}");
+    assert_eq!(field(&body, "ply"), "1", "body: {body}");
+
+    // A book nobody has heard of is refused, rather than turned into a path.
+    let (status, _) = server.post("/api/book", "book=../../etc/passwd");
+    assert_eq!(status, 400);
+}
+
+/// A game started with a book asks the engine for a seed of its own, so that
+/// two games with the same settings are not condemned to the same opening,
+/// and only asks it to widen the choice when that was explicitly requested.
+#[test]
+fn a_game_with_a_book_is_accepted_with_and_without_varied_openings() {
+    let dir = std::env::temp_dir().join("tk-play-serve-book-seed");
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::create_dir_all(&dir);
+    write_test_book(&dir, "test-book");
+    let server = TestServer::start(&dir);
+
+    for form in [
+        "ruleset=kazakh&color=white&level=classic&tc=movetime&movetime_ms=200&book=test-book",
+        "ruleset=kazakh&color=white&level=classic&tc=movetime&movetime_ms=200&book=test-book&vary=true",
+    ] {
+        let (status, body) = server.post("/api/new", form);
+        assert_eq!(status, 200, "body: {body}");
+        assert_eq!(field(&body, "rivalBook"), "test-book", "body: {body}");
+    }
+}
+
 #[test]
 fn starting_as_black_lets_the_engine_open_automatically() {
     let dir = std::env::temp_dir().join("tk-play-serve-black-opens");

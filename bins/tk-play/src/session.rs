@@ -102,6 +102,16 @@ pub struct NewGameRequest {
     /// (fixed in commit `092efa4`) had made a book built against it measure
     /// −272 Elo instead.
     pub book: Option<String>,
+    /// Widen the opening book's own weighted choice for this game
+    /// (`BookTemperature`), so that a repeated pairing is not certain to
+    /// replay the same opening.
+    ///
+    /// Off by default and deliberately never the default: the book's +372,2
+    /// Elo was measured at `tk_book::DEFAULT_TEMPERATURE_STONES`, so turning
+    /// this on is a decision about one human's own games, not about what the
+    /// engine is. What it buys is spread onto moves the search rated *worse*
+    /// -- see `tk_book::VARIED_TEMPERATURE_STONES`.
+    pub vary_openings: bool,
     /// Time control.
     pub tc: TimeControl,
     /// Set when this game is an external anchor session (brief §7.5): Gonza
@@ -255,7 +265,7 @@ pub struct BoardSnapshot {
 /// Builds the board-only part of a snapshot (used by both
 /// [`Session::snapshot`] and the mid-move capture in
 /// [`Session::play_human_move`]).
-fn board_snapshot(rs: &Ruleset, pos: &Position) -> BoardSnapshot {
+pub fn board_snapshot(rs: &Ruleset, pos: &Position) -> BoardSnapshot {
     let p = rs.pits_per_side as usize;
     let white_pits: Vec<u8> = (0..p).map(|i| pos.row_pit(rs, Color::White, i)).collect();
     let black_pits: Vec<u8> = (0..p).map(|i| pos.row_pit(rs, Color::Black, i)).collect();
@@ -470,6 +480,18 @@ fn build_options(
     Ok(opts)
 }
 
+/// A seed no two games share, taken from the clock.
+///
+/// Not reproducible on purpose: reproducibility is what the arena needs and
+/// what `BookSeed`'s own default (0) still gives anyone who sets nothing.
+/// What a person sitting at the board needs is the opposite.
+fn fresh_book_seed() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as u64)
+        % (i64::MAX as u64)
+}
+
 fn rival_label(level: RivalLevel, file: Option<&str>, book: Option<&str>) -> String {
     let base = match (level, file) {
         (RivalLevel::Classic, _) => "clásico".to_string(),
@@ -539,6 +561,24 @@ impl Session {
         &self.discovery
     }
 
+    /// Where an opening book lives, given its file stem, refusing any stem
+    /// that was not discovered at startup.
+    ///
+    /// The page only ever asks for a book it was itself offered, but the
+    /// stem arrives over HTTP and turns into a path, so this is the one
+    /// place that has to say no -- and it says no by allow-list, not by
+    /// inspecting the string for anything clever.
+    ///
+    /// # Errors
+    ///
+    /// A string error if `stem` is not one of the discovered books.
+    pub fn book_path(&self, stem: &str) -> Result<std::path::PathBuf, String> {
+        if !self.discovery.books.iter().any(|b| b == stem) {
+            return Err(format!("libro {stem:?} no está entre los detectados"));
+        }
+        Ok(discovery::book_path(&self.root, stem))
+    }
+
     /// Starts a new game, replacing any game in progress (its engine
     /// process, if any, is dropped, which sends it `quit`).
     ///
@@ -555,7 +595,7 @@ impl Session {
             .for_ruleset(&req.ruleset)
             .cloned()
             .unwrap_or_default();
-        let options = build_options(
+        let mut options = build_options(
             &self.root,
             &req.ruleset,
             &files,
@@ -564,6 +604,19 @@ impl Session {
             req.book.as_deref(),
             &self.discovery,
         )?;
+        if req.book.is_some() {
+            // A seed of this game's own. Without it every game of every
+            // session starts from seed 0 and the book replays the same
+            // opening, which is exactly what made a human playing twice in a
+            // row conclude the variety was not there.
+            options.push(("BookSeed".to_string(), fresh_book_seed().to_string()));
+            if req.vary_openings {
+                options.push((
+                    "BookTemperature".to_string(),
+                    ((tk_book::VARIED_TEMPERATURE_STONES * 100.0).round() as i64).to_string(),
+                ));
+            }
+        }
         let opts_strings: Vec<String> = options.iter().map(|(k, v)| format!("{k}={v}")).collect();
 
         // Drop any previous game's engine process first (its `Drop` sends

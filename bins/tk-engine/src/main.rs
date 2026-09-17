@@ -60,6 +60,16 @@ struct TkEngine {
     net_agent: Option<Box<dyn Agent>>,
     book_path: String,
     book: Option<tk_book::Book>,
+    /// What `new_game` reseeds `book_rng` from (`BookSeed`). Without it every
+    /// game of a session replays the same opening, which is what made the
+    /// book look deterministic to a human playing twice in a row.
+    book_seed: u64,
+    /// Temperature of the book's own weighted choice (`BookTemperature`, in
+    /// hundredths of a stone over the wire). Defaults to the value the book's
+    /// +372,2 Elo was measured with; raising it spreads the choice onto moves
+    /// the search rated worse, which is a thing a human may want for his own
+    /// games and never something a measurement should get by accident.
+    book_temperature: f32,
     /// Reset every `new_game` (ADR 0018 D3): TKP has no per-game seed option
     /// of its own, so this is a fixed constant rather than user-configurable
     /// -- the same book file always makes the same sequence of weighted
@@ -95,9 +105,10 @@ fn build_net_agent(
     build(&spec, 0).map_err(|e| e.to_string())
 }
 
-/// Seed [`TkEngine::new_game`] resets `book_rng` from. TKP has no seed
-/// option (unlike `tk-agents::AgentSpec`'s `seed=`), so this is a fixed
-/// constant, not user-configurable.
+/// Seed [`TkEngine::new_game`] resets `book_rng` from unless `BookSeed` says
+/// otherwise. Zero, and unchanged, so that every measurement taken before
+/// that option existed still reproduces byte for byte: an arena match that
+/// sets nothing gets exactly the sequence of openings it always did.
 const BOOK_SEED: u64 = 0;
 
 impl TkEngine {
@@ -119,6 +130,8 @@ impl TkEngine {
             net_agent: None,
             book_path: String::new(),
             book: None,
+            book_seed: BOOK_SEED,
+            book_temperature: tk_book::DEFAULT_TEMPERATURE_STONES,
             book_rng: tk_agents::Rng::new(BOOK_SEED),
             rs: Ruleset::kazakh(),
         }
@@ -171,6 +184,22 @@ impl Engine for TkEngine {
                 name: "BookFile".to_string(),
                 kind: OptionKind::Str {
                     default: String::new(),
+                },
+            },
+            OptionDesc {
+                name: "BookSeed".to_string(),
+                kind: OptionKind::Spin {
+                    default: BOOK_SEED as i64,
+                    min: 0,
+                    max: i64::MAX,
+                },
+            },
+            OptionDesc {
+                name: "BookTemperature".to_string(),
+                kind: OptionKind::Spin {
+                    default: (tk_book::DEFAULT_TEMPERATURE_STONES * 100.0) as i64,
+                    min: 1,
+                    max: 10_000,
                 },
             },
             OptionDesc {
@@ -277,6 +306,23 @@ impl Engine for TkEngine {
                 self.book_path = value.to_string();
                 Ok(())
             }
+            "BookSeed" => {
+                self.book_seed = value
+                    .parse()
+                    .map_err(|_| format!("bad BookSeed value {value:?}"))?;
+                self.book_rng = tk_agents::Rng::new(self.book_seed);
+                Ok(())
+            }
+            "BookTemperature" => {
+                let hundredths: i64 = value
+                    .parse()
+                    .map_err(|_| format!("bad BookTemperature value {value:?}"))?;
+                if !(1..=10_000).contains(&hundredths) {
+                    return Err(format!("BookTemperature out of range: {hundredths}"));
+                }
+                self.book_temperature = hundredths as f32 / 100.0;
+                Ok(())
+            }
             "Threads" => {
                 if value == "1" {
                     Ok(())
@@ -294,7 +340,7 @@ impl Engine for TkEngine {
         if let Some(agent) = &mut self.net_agent {
             agent.new_game(rs);
         }
-        self.book_rng = tk_agents::Rng::new(BOOK_SEED);
+        self.book_rng = tk_agents::Rng::new(self.book_seed);
     }
 
     fn search(
@@ -312,7 +358,11 @@ impl Engine for TkEngine {
             let hits = book.moves(pos.zobrist());
             if !hits.is_empty() {
                 let owned: Vec<tk_book::Entry> = hits.to_vec();
-                let mv = tk_agents::book::pick(&owned, &mut self.book_rng);
+                let mv = tk_agents::book::pick_with_temperature(
+                    &owned,
+                    &mut self.book_rng,
+                    self.book_temperature,
+                );
                 let weight = owned.iter().find(|e| e.mv == mv).map_or(0, |e| e.weight);
                 let report = AgentReport {
                     best_move: mv,

@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use tk_core::Color;
 
+use crate::book_view::BookViewSnapshot;
 use crate::discovery::Discovery;
 use crate::json;
 use crate::session::{
@@ -151,7 +152,7 @@ pub fn state_json(s: &StateSnapshot) -> String {
 /// A [`BoardSnapshot`] as its own JSON object: the midpoint the embedded
 /// page's move animation settles into before animating the engine's reply,
 /// if any (see [`move_result_json`]).
-fn board_snapshot_json(b: &BoardSnapshot) -> String {
+pub fn board_snapshot_json(b: &BoardSnapshot) -> String {
     let tuzdiks: Vec<String> = b
         .tuzdiks
         .iter()
@@ -256,6 +257,7 @@ pub fn parse_new_game_request(form: &HashMap<String, String>) -> Result<NewGameR
     let level = RivalLevel::parse(get(form, "level")?)?;
     let file = form.get("file").filter(|s| !s.is_empty()).cloned();
     let book = form.get("book").filter(|s| !s.is_empty()).cloned();
+    let vary_openings = matches!(form.get("vary").map(String::as_str), Some("true" | "1"));
 
     let mode = form.get("mode").map_or("normal", String::as_str);
     let (human_color, external) = match mode {
@@ -300,9 +302,84 @@ pub fn parse_new_game_request(form: &HashMap<String, String>) -> Result<NewGameR
         level,
         file,
         book,
+        vary_openings,
         tc,
         external,
     })
+}
+
+/// A [`BookViewSnapshot`] as `{"ok":true,...}`: what the opening book has to
+/// say about one position.
+///
+/// `moves` lists **every legal move**, not only the recorded ones, because
+/// "this move is legal and the book does not have it" is exactly the fact
+/// the explorer exists to make visible. A move the book does not record has
+/// `weight`, `probability` and `variedProbability` all `null` -- not a zero
+/// weight, which would read as a measured opinion, and not an invented one.
+#[must_use]
+pub fn book_view_json(v: &BookViewSnapshot) -> String {
+    let moves: Vec<String> = v
+        .moves
+        .iter()
+        .map(|m| {
+            format!(
+                "{{\"notation\":{},\"source\":{},\"declines\":{},\"weight\":{},\
+                 \"weightStones\":{},\"probability\":{},\"variedProbability\":{}}}",
+                json::string(&m.notation),
+                m.source,
+                m.declines,
+                m.weight.map_or("null".to_string(), |w| w.to_string()),
+                m.weight.map_or("null".to_string(), |w| format!(
+                    "{:.2}",
+                    f64::from(w) / f64::from(tk_core::Score::PER_STONE)
+                )),
+                m.probability
+                    .map_or("null".to_string(), |p| format!("{p:.10}")),
+                m.varied_probability
+                    .map_or("null".to_string(), |p| format!("{p:.10}")),
+            )
+        })
+        .collect();
+    let line: Vec<String> = v.line.iter().map(|m| json::string(m)).collect();
+    format!(
+        "{{\"ok\":true,\"book\":{},\"ruleset\":{},\"maxPly\":{},\"positions\":{},\
+         \"entries\":{},\"line\":[{}],\"ply\":{},\"side\":{},\"inBook\":{},\
+         \"recorded\":{},\"pitsPerSide\":{},\"board\":{},\"moves\":[{}]}}",
+        json::string(&v.book),
+        json::string(&v.ruleset),
+        v.max_ply,
+        v.positions,
+        v.entries,
+        line.join(","),
+        v.ply,
+        json::string(color_str(v.side)),
+        v.in_book,
+        v.recorded,
+        v.pits_per_side,
+        board_snapshot_json(&v.board),
+        moves.join(","),
+    )
+}
+
+/// Parses `/api/book`'s form: `book` (file stem, required) and `line` (the
+/// moves played from the start, comma-separated notation, optional).
+///
+/// # Errors
+///
+/// A string error if `book` is missing.
+pub fn parse_book_request(form: &HashMap<String, String>) -> Result<(String, Vec<String>), String> {
+    let book = get(form, "book")?.to_string();
+    let line = form
+        .get("line")
+        .map(|s| {
+            s.split(',')
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok((book, line))
 }
 
 /// Parses `/api/move`'s form: `source` (1-based pit number) and an optional

@@ -14,3 +14,10 @@ tk-core = { path = "../../crates/tk-core" }
 tk-protocol = { path = "../../crates/tk-protocol" }
 tk-book = { path = "../../crates/tk-book" }
 clap = { workspace = true }
+
+# Only so that `tests/serve.rs` can write a real book file to exercise the
+# explorer against: both are already dependencies of the binary itself, and
+# an integration test of a crate with no library target cannot borrow those.
+[dev-dependencies]
+tk-core = { path = "../../crates/tk-core" }
+tk-book = { path = "../../crates/tk-book" }

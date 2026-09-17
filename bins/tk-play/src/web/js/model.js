@@ -49,7 +49,15 @@ export const state = {
   /// no previous board to work it out from, and the page does not invent
   /// one).
   lastMove: null,
+  /// The opening-book explorer's own state: which book, the line walked into
+  /// it, and the server's answer for that position. A reference tool with no
+  /// game behind it, so it lives beside the game rather than inside it.
+  book: { name: '', line: [], view: null, error: null },
   ui: {
+    /// Which of the three screens is showing. `'game'` is not a value here:
+    /// whether a game is on is the server's business, not a preference (see
+    /// `screen()`).
+    screen: 'setup',
     busy: false,
     thinking: false,
     animating: false,
@@ -71,6 +79,7 @@ export const state = {
       file: '',
       bookEnabled: false,
       book: '',
+      varyOpenings: false,
       tcMode: 'movetime',
       movetimeMs: '1000',
       clockBaseMin: '5',
@@ -115,6 +124,13 @@ export function orientation() {
 
 export function hasGame() {
   return !!(state.server && state.server.hasGame);
+}
+
+/// Which screen the page is on. The book explorer wins when it is open --
+/// it is a reference tool, and closing it puts back whatever was there.
+export function screen() {
+  if (state.ui.screen === 'book') return 'book';
+  return hasGame() ? 'game' : 'setup';
 }
 
 export function pitsOf(color) {
@@ -368,7 +384,12 @@ export function newGameForm() {
     form.platform = platform;
   }
   if (fileSpec(f.ruleset, f.level).options.length > 0) form.file = f.file;
-  if (f.bookEnabled) form.book = f.book;
+  if (f.bookEnabled) {
+    form.book = f.book;
+    // Only ever sent when it was asked for: the default is what the book's
+    // strength was measured with.
+    if (f.varyOpenings) form.vary = 'true';
+  }
   if (f.tcMode === 'clock') {
     form.tc = 'clock';
     form.base_ms = String(Number(f.clockBaseMin) * 60 * 1000);
@@ -469,6 +490,41 @@ export function applyNewGame(s) {
 /// behind it, so it does not repaint.
 export function markSaveOffered() {
   state.ui.saveOffered = true;
+}
+
+// ---- The book explorer -----------------------------------------------
+
+export function openBookExplorer(name) {
+  state.ui.screen = 'book';
+  state.book = { name, line: [], view: null, error: null };
+  notify();
+}
+
+export function closeBookExplorer() {
+  state.ui.screen = 'setup';
+  notify();
+}
+
+/// The line about to be asked for. Set before the request so the screen
+/// shows where it is going, not where it was.
+export function setBookLine(line) {
+  state.book.line = line;
+  state.book.view = null;
+  state.book.error = null;
+  notify();
+}
+
+export function setBookView(view) {
+  state.book.view = view;
+  state.book.line = view.line;
+  state.book.error = null;
+  notify();
+}
+
+export function setBookError(message) {
+  state.book.view = null;
+  state.book.error = message;
+  notify();
 }
 
 export function setSubmitting(on) {
