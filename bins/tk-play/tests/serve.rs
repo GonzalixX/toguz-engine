@@ -460,3 +460,152 @@ fn saving_an_ordinary_game_as_an_external_session_is_rejected() {
     assert_eq!(status, 400, "body: {body}");
     assert!(body.contains("sesión externa"), "body: {body}");
 }
+
+/// The state a fresh game exposes must include the rival's own concrete
+/// settings and the time control label, exactly what the embedded page's
+/// opponent card needs to show without Gonza having to open anything (the
+/// redesigned UI's own requirement).
+#[test]
+fn state_exposes_the_rivals_settings_for_the_opponent_card() {
+    let dir = std::env::temp_dir().join("tk-play-serve-rival-settings");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+    new_classic_game(&server, "white");
+
+    let (_, state) = server.get("/api/state");
+    assert_eq!(field(&state, "rivalLevel"), "classic", "state: {state}");
+    assert_eq!(field(&state, "rivalFile"), "null", "state: {state}");
+    assert_eq!(field(&state, "rivalBook"), "null", "state: {state}");
+    assert_eq!(
+        field(&state, "rivalHasTablebase"),
+        "false",
+        "state: {state}"
+    );
+    assert_eq!(
+        field(&state, "tcLabel"),
+        "200 ms por jugada",
+        "state: {state}"
+    );
+    assert_eq!(field(&state, "totalStones"), "162", "state: {state}");
+}
+
+/// `/api/move`'s response carries the board right after Gonza's own move,
+/// before the engine's reply (`afterHumanMove`), for the embedded page's own
+/// move animation.
+#[test]
+fn move_response_carries_the_board_right_after_the_human_move() {
+    let dir = std::env::temp_dir().join("tk-play-serve-after-human-move");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+    new_classic_game(&server, "white");
+
+    let (status, body) = server.post("/api/move", "source=1&decline=false");
+    assert_eq!(status, 200, "body: {body}");
+    assert!(
+        body.contains("\"afterHumanMove\":{\"whitePits\":"),
+        "body: {body}"
+    );
+    // The final state (after the engine's own reply) must still be present
+    // at the top level, unchanged, alongside `afterHumanMove`.
+    assert_eq!(field(&body, "ply"), "2", "body: {body}");
+}
+
+/// Trying to save an ordinary game before it is over is rejected; the
+/// button-level gate this backs must never be trusted client-side alone.
+#[test]
+fn saving_an_ordinary_game_is_rejected_before_it_is_over() {
+    let dir = std::env::temp_dir().join("tk-play-serve-save-not-over");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+    new_classic_game(&server, "white");
+
+    let (status, body) = server.post("/api/save", "name=mi+partida");
+    assert_eq!(status, 400, "body: {body}");
+    assert!(body.contains("no ha terminado"), "body: {body}");
+}
+
+/// Once a game is over (here, by resignation), it can be saved under
+/// `experiments/results/games/`, with Gonza's own chosen name -- spaces and
+/// case kept, per `sanitize_name` -- embedded in the file name, and the
+/// session ends. Saving again under the very same name later must not
+/// clobber the first file.
+#[test]
+fn saving_a_resigned_game_writes_a_named_file_and_never_clobbers_one() {
+    let dir = std::env::temp_dir().join("tk-play-serve-save-ok");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let server = TestServer::start(&dir);
+
+    new_classic_game(&server, "white");
+    let (status, resigned) = server.post("/api/resign", "");
+    assert_eq!(status, 200, "resigned: {resigned}");
+    assert_eq!(field(&resigned, "terminal"), "true", "resigned: {resigned}");
+
+    let (status, saved) = server.post("/api/save", "name=Mi+Partida+Buena");
+    assert_eq!(status, 200, "saved: {saved}");
+    assert_eq!(field(&saved, "ok"), "true", "saved: {saved}");
+    let path = field(&saved, "savedTkn");
+    assert!(path.ends_with(".tkn"), "{path}");
+    assert!(path.contains("Mi Partida Buena"), "{path}");
+    let tkn = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("could not read {path} ({e}); saved was: {saved}"));
+    assert!(tkn.contains("Event"), "{tkn}");
+    // Saving ends the session, exactly like an external session's own save.
+    assert!(
+        saved.contains("\"state\":{\"ok\":true,\"hasGame\":false}"),
+        "saved: {saved}"
+    );
+
+    // A second game, resigned and saved under the very same name, must not
+    // overwrite the first file: both must exist, at two different paths.
+    new_classic_game(&server, "white");
+    server.post("/api/resign", "");
+    let (status2, saved2) = server.post("/api/save", "name=Mi+Partida+Buena");
+    assert_eq!(status2, 200, "saved2: {saved2}");
+    let path2 = field(&saved2, "savedTkn");
+    assert_ne!(
+        path, path2,
+        "the second save must not collide with the first"
+    );
+    assert!(std::fs::metadata(&path).is_ok(), "{path} must still exist");
+    assert!(std::fs::metadata(&path2).is_ok(), "{path2} must exist too");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An external session's own save also accepts a `name`, embedded in both
+/// archived files.
+#[test]
+fn external_save_with_a_name_embeds_it_in_the_filename() {
+    let dir = std::env::temp_dir().join("tk-play-serve-external-save-name");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+    new_external_game(&server, "white", "Shambayev", "Android");
+
+    let (status, saved) = server.post("/api/external/save", "result=win&name=Amistosa");
+    assert_eq!(status, 200, "saved: {saved}");
+    let md_path = field(&saved, "savedMd");
+    let tkn_path = field(&saved, "savedTkn");
+    assert!(md_path.contains("Amistosa"), "{md_path}");
+    assert!(tkn_path.contains("Amistosa"), "{tkn_path}");
+}
+
+/// Declaring an external session `unfinished` before it is actually over is
+/// rejected: only a definitive result (win/loss/draw), or the session
+/// actually having ended already, may archive it (same "only once it is
+/// over" rule as an ordinary game's own save).
+#[test]
+fn external_save_of_an_unfinished_session_before_it_is_over_is_rejected() {
+    let dir = std::env::temp_dir().join("tk-play-serve-external-save-unfinished");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+    new_external_game(&server, "white", "Shambayev", "Android");
+
+    let (status, body) = server.post("/api/external/save", "result=unfinished");
+    assert_eq!(status, 400, "body: {body}");
+    assert!(body.contains("terminado"), "body: {body}");
+
+    // The session must still be intact (not accidentally ended).
+    let (_, state) = server.get("/api/state");
+    assert_eq!(field(&state, "hasGame"), "true", "state: {state}");
+}

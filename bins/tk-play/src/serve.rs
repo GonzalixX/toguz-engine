@@ -99,6 +99,7 @@ fn handle_connection(session: &mut Session, stream: &TcpStream) {
         ("POST", "/api/move") => dispatch(stream, request_move(session, &request)),
         ("POST", "/api/hint") => dispatch_hint(stream, session),
         ("POST", "/api/resign") => dispatch(stream, session.resign().map(|s| api::state_json(&s))),
+        ("POST", "/api/save") => dispatch(stream, request_save_game(session, &request)),
         ("POST", "/api/external/save") => {
             dispatch(stream, request_save_external(session, &request))
         }
@@ -127,15 +128,22 @@ fn request_new_game(session: &mut Session, request: &Request) -> Result<String, 
 fn request_move(session: &mut Session, request: &Request) -> Result<String, String> {
     let form = request.form();
     let (source, decline) = api::parse_move_request(&form)?;
-    session
-        .play_human_move(source, decline)
-        .map(|s| api::state_json(&s))
+    let (mid, state) = session.play_human_move(source, decline)?;
+    Ok(api::move_result_json(mid.as_ref(), &state))
+}
+
+fn request_save_game(session: &mut Session, request: &Request) -> Result<String, String> {
+    let form = request.form();
+    let name = api::parse_save_game_request(&form)?;
+    let path = session.save_game(&name)?;
+    let state = session.snapshot();
+    Ok(api::save_game_json(&path, &state))
 }
 
 fn request_save_external(session: &mut Session, request: &Request) -> Result<String, String> {
     let form = request.form();
-    let result = api::parse_save_external_request(&form)?;
-    let saved = session.save_external(result)?;
+    let (result, name) = api::parse_save_external_request(&form)?;
+    let saved = session.save_external(result, &name)?;
     let state = session.snapshot();
     Ok(api::save_external_json(&saved, &state))
 }

@@ -9,8 +9,8 @@ use tk_core::Color;
 use crate::discovery::Discovery;
 use crate::json;
 use crate::session::{
-    color_str, EngineMoveInfo, ExternalMeta, ExternalResult, LegalMoveInfo, NewGameRequest,
-    RivalLevel, SavedExternalSession, StateSnapshot,
+    color_str, BoardSnapshot, EngineMoveInfo, ExternalMeta, ExternalResult, LegalMoveInfo,
+    NewGameRequest, RivalLevel, SavedExternalSession, StateSnapshot,
 };
 use crate::tc::TimeControl;
 
@@ -112,7 +112,9 @@ pub fn state_json(s: &StateSnapshot) -> String {
     format!(
         "{{\"ok\":true,\"hasGame\":true,\"ruleset\":{},\"pitsPerSide\":{},\"whitePits\":{},\
          \"blackPits\":{},\"whiteKazan\":{},\"blackKazan\":{},\"tuzdiks\":[{}],\"side\":{},\
-         \"ply\":{},\"humanColor\":{},\"engineName\":{},\"rivalLabel\":{},\"legalMoves\":[{}],\
+         \"ply\":{},\"humanColor\":{},\"engineName\":{},\"rivalLabel\":{},\"rivalLevel\":{},\
+         \"rivalFile\":{},\"rivalBook\":{},\"rivalHasTablebase\":{},\"tcLabel\":{},\
+         \"totalStones\":{},\"legalMoves\":[{}],\
          \"terminal\":{},\"termination\":{},\"winner\":{},\"score\":[{},{}],\"history\":{},\
          \"lastEngineMove\":{},\"clockMs\":{},\"external\":{}}}",
         json::string(&s.ruleset),
@@ -127,6 +129,12 @@ pub fn state_json(s: &StateSnapshot) -> String {
         json::string(color_str(s.human_color)),
         json::string(&s.engine_name),
         json::string(&s.rival_label),
+        json::string(&s.rival_level),
+        json::opt_string(s.rival_file.as_deref()),
+        json::opt_string(s.rival_book.as_deref()),
+        s.rival_has_tablebase,
+        json::string(&s.tc_label),
+        s.total_stones,
         legal_moves.join(","),
         s.terminal,
         json::opt_string(s.termination.as_deref()),
@@ -137,6 +145,60 @@ pub fn state_json(s: &StateSnapshot) -> String {
         last_engine_move,
         clock_ms,
         external,
+    )
+}
+
+/// A [`BoardSnapshot`] as its own JSON object: the midpoint the embedded
+/// page's move animation settles into before animating the engine's reply,
+/// if any (see [`move_result_json`]).
+fn board_snapshot_json(b: &BoardSnapshot) -> String {
+    let tuzdiks: Vec<String> = b
+        .tuzdiks
+        .iter()
+        .map(|t| {
+            format!(
+                "{{\"owner\":{},\"pit\":{}}}",
+                json::string(color_str(t.owner)),
+                t.pit
+            )
+        })
+        .collect();
+    format!(
+        "{{\"whitePits\":{},\"blackPits\":{},\"whiteKazan\":{},\"blackKazan\":{},\"tuzdiks\":[{}]}}",
+        json::u8_array(&b.white_pits),
+        json::u8_array(&b.black_pits),
+        b.white_kazan,
+        b.black_kazan,
+        tuzdiks.join(","),
+    )
+}
+
+/// The response to `/api/move`: every field [`state_json`] already produces,
+/// unchanged and at the same top level (so any existing consumer of a plain
+/// state object keeps working), plus `afterHumanMove` -- the board right
+/// after Gonza's own move and before the engine's reply, `null` if no move
+/// was actually applied (a clock timeout). The embedded page uses it to
+/// animate Gonza's own sowing, then the engine's, instead of jumping
+/// straight from the pre-move board to the fully-resolved final one.
+#[must_use]
+pub fn move_result_json(mid: Option<&BoardSnapshot>, state: &StateSnapshot) -> String {
+    let mid_json = mid.map_or_else(|| "null".to_string(), board_snapshot_json);
+    let state_body = state_json(state);
+    debug_assert!(
+        state_body.starts_with('{'),
+        "state_json always opens with '{{'"
+    );
+    format!("{{\"afterHumanMove\":{mid_json},{}", &state_body[1..])
+}
+
+/// A saved ordinary (non-external) game's path plus the (now game-less)
+/// state that followed it, as `{"ok":true,"savedTkn":"...","state":{...}}`.
+#[must_use]
+pub fn save_game_json(path: &std::path::Path, state: &StateSnapshot) -> String {
+    format!(
+        "{{\"ok\":true,\"savedTkn\":{},\"state\":{}}}",
+        json::string(&path.to_string_lossy()),
+        state_json(state)
     )
 }
 
@@ -259,15 +321,35 @@ pub fn parse_move_request(form: &HashMap<String, String>) -> Result<(u8, bool), 
 }
 
 /// Parses `/api/external/save`'s form: `result`
-/// (`win`/`loss`/`draw`/`unfinished`, see [`ExternalResult::parse`]).
+/// (`win`/`loss`/`draw`/`unfinished`, see [`ExternalResult::parse`]) and an
+/// optional free-text `name` for the archived files (defaults to `""`: a
+/// blank name is valid here, see [`crate::session::Session::save_external`]).
 ///
 /// # Errors
 ///
 /// A string error if `result` is missing or not one of those four values.
 pub fn parse_save_external_request(
     form: &HashMap<String, String>,
-) -> Result<ExternalResult, String> {
-    ExternalResult::parse(get(form, "result")?)
+) -> Result<(ExternalResult, String), String> {
+    let result = ExternalResult::parse(get(form, "result")?)?;
+    let name = form.get("name").cloned().unwrap_or_default();
+    Ok((result, name))
+}
+
+/// Parses `/api/save`'s form: a mandatory, non-blank free-text `name` for
+/// the saved game (unlike `/api/external/save`'s own `name`, this one is
+/// required: an ordinary game's file has nothing else identifying enough to
+/// fall back to, see [`crate::session::Session::save_game`]).
+///
+/// # Errors
+///
+/// A string error if `name` is missing or blank.
+pub fn parse_save_game_request(form: &HashMap<String, String>) -> Result<String, String> {
+    let name = get(form, "name")?;
+    if name.trim().is_empty() {
+        return Err("hace falta un nombre para guardar la partida".to_string());
+    }
+    Ok(name.to_string())
 }
 
 #[cfg(test)]
@@ -372,6 +454,12 @@ mod tests {
             human_color: Color::White,
             engine_name: String::new(),
             rival_label: String::new(),
+            rival_level: String::new(),
+            rival_file: None,
+            rival_book: None,
+            rival_has_tablebase: false,
+            tc_label: String::new(),
+            total_stones: 0,
             legal_moves: Vec::new(),
             terminal: false,
             termination: None,
@@ -422,11 +510,33 @@ mod tests {
     }
 
     #[test]
-    fn parses_a_save_external_result() {
-        assert!(matches!(
-            parse_save_external_request(&form(&[("result", "win")])),
-            Ok(ExternalResult::GonzaWin)
-        ));
+    fn parses_a_save_external_result_and_defaults_the_name_to_blank() {
+        let (result, name) = parse_save_external_request(&form(&[("result", "win")])).unwrap();
+        assert!(matches!(result, ExternalResult::GonzaWin));
+        assert_eq!(name, "");
         assert!(parse_save_external_request(&form(&[("result", "bogus")])).is_err());
+    }
+
+    #[test]
+    fn parses_a_save_external_request_with_a_name() {
+        let (result, name) =
+            parse_save_external_request(&form(&[("result", "draw"), ("name", "mi sesión")]))
+                .unwrap();
+        assert!(matches!(result, ExternalResult::Draw));
+        assert_eq!(name, "mi sesión");
+    }
+
+    #[test]
+    fn parses_a_save_game_request() {
+        assert_eq!(
+            parse_save_game_request(&form(&[("name", "mi partida buena")])).unwrap(),
+            "mi partida buena"
+        );
+    }
+
+    #[test]
+    fn rejects_a_blank_or_missing_save_game_name() {
+        assert!(parse_save_game_request(&form(&[])).is_err());
+        assert!(parse_save_game_request(&form(&[("name", "   ")])).is_err());
     }
 }
