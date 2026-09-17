@@ -39,7 +39,6 @@ export function renderSetup() {
   if (hasFiles) {
     setText($('f-file-label'), spec.label);
     setOptions($('f-file'), spec.options, f.file);
-    setText($('f-file-hint'), spec.hint);
   }
 
   const books = model.bookOptions();

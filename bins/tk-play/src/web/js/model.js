@@ -174,10 +174,20 @@ function normalizedAdvantageForWhite(scoreStones, mover, level, totalStones) {
   return mover === 'white' ? value : -value;
 }
 
-/// Everything the evaluation reads as, in words and in a percentage: the
-/// bar, the figure beside it and the analysis panel's first row are three
-/// views of this one derivation, which is why it lives in the model rather
-/// than in whichever of them happened to compute it first.
+/// Everything the evaluation reads as, in one place: the bar's fill, the
+/// side it leans to and the figure beside it are three views of this one
+/// derivation.
+///
+/// The figure is **always the same quantity**: how far towards winning, from
+/// 0 to 100 %, for whichever side is ahead. It has to be, because what is
+/// behind it is not the same thing for every rival -- the neural agent's
+/// value head learns the game's *result*, the classic search estimates a
+/// *stone margin* -- and a number that silently changes meaning with the
+/// opponent would be worse than no number. The bar has always drawn that
+/// single proportion; now the figure says the same thing, and exactly how it
+/// was arrived at (including the classic search's stone margin to one
+/// decimal) goes in `title`, where it is there when wanted and in the way
+/// never.
 ///
 /// The evaluation only ever reflects the position right after the engine
 /// last moved, or a hint for the position right now: it does not exist in
@@ -192,10 +202,9 @@ export function evalPresentation() {
       has: false,
       pct: 50,
       stale: false,
-      head: 'evaluación',
+      head: '',
       num: '—',
-      caption: 'pide una pista o deja que el motor mueva',
-      title: 'Ventaja estimada por el motor. Todavía no hay ninguna.',
+      title: 'Sin evaluación todavía: pide una pista o deja que el motor mueva.',
     };
   }
   const totalStones = s && s.totalStones ? s.totalStones : 162;
@@ -208,31 +217,25 @@ export function evalPresentation() {
   const magnitude = Math.round(Math.abs(whiteAdv) * 100);
   const byNet = ev.level === 'net' || ev.level === 'net_tb';
 
-  let num;
-  let caption;
+  let basis;
   if (byNet) {
-    num = `${magnitude} %`;
-    caption = stale ? 'resultado esperado · obsoleta' : 'resultado esperado, no piedras';
+    basis = `Resultado esperado por la red: ${magnitude} % a favor de las ${leader}.`;
   } else {
-    // Shown White-relative, like a chess engine's own score and like the
-    // "blancas mejor" heading right above it: `scoreStones` itself is
-    // relative to whoever moved, so a black-to-move score has to be
-    // negated or the sign would contradict the heading.
+    // The stone margin is shown White-relative, like a chess engine's own
+    // score: `scoreStones` is relative to whoever moved, so a black-to-move
+    // score has to be negated or its sign would contradict the heading.
     const whiteStones = ev.mover === 'white' ? ev.scoreStones : -ev.scoreStones;
     const sign = whiteStones >= 0 ? '+' : '';
-    num = `${sign}${whiteStones.toFixed(1)}`;
-    caption = stale ? 'piedras (clásica) · obsoleta' : 'piedras (estimación clásica)';
+    basis = `Búsqueda clásica: ${magnitude} % a favor de las ${leader}`
+      + ` (${sign}${whiteStones.toFixed(1)} piedras en la escala de las blancas).`;
   }
   return {
     has: true,
     pct,
     stale,
     head: `${leader} mejor`,
-    num,
-    caption,
-    title: stale
-      ? 'Evaluación obsoleta: es de antes de tu última jugada.'
-      : `Ventaja estimada: ${magnitude} % a favor de las ${leader}.`,
+    num: `${magnitude} %`,
+    title: stale ? `${basis} Obsoleta: es de antes de tu última jugada.` : basis,
   };
 }
 
@@ -268,34 +271,33 @@ export function levelOptions(rulesetName) {
 }
 
 /// The file menu for a level: which files there are, which of them is the
-/// project's champion, and the words that go around the menu. An empty
-/// `options` means the whole row is hidden and no file is sent.
+/// project's champion, and the label on the menu. An empty `options` means
+/// the whole row is hidden and no file is sent.
+///
+/// There is no explanatory line under the menu any more: the champion is
+/// marked as such in the list and is what a fresh form already offers, so a
+/// sentence saying so again told nobody anything.
 export function fileSpec(rulesetName, level) {
   const rs = rulesetInfo(rulesetName);
-  const empty = { options: [], files: [], champion: '', label: 'Fichero', hint: '' };
+  const empty = { options: [], files: [], champion: '', label: 'Fichero' };
   if (!rs) return empty;
   let files = [];
   let champion = '';
   let label = 'Fichero';
-  let hint = '';
   if (level === 'nnue') {
     files = rs.nnue;
     champion = DEFAULT_NNUE;
     label = 'Red NNUE';
-    hint = `por defecto ${DEFAULT_NNUE}, la campeona de la Fase 4`;
   } else if (level === 'net' || level === 'net_tb') {
     files = rs.nets;
     champion = DEFAULT_NET;
     label = 'Red neuronal';
-    hint = `por defecto ${DEFAULT_NET}, la campeona de la Fase 5`;
   }
   if (files.length === 0) return empty;
-  const hasChampion = files.indexOf(champion) >= 0;
   return {
     files,
     champion,
     label,
-    hint: hasChampion ? hint : '',
     options: naturalSort(files).map((f) => ({
       value: f,
       label: `${f}${f === champion ? ' — campeona' : ''}`,

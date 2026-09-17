@@ -2,13 +2,17 @@
 //! board and the archiving row under the controls. Both are hidden outright
 //! in an ordinary game, which is also when "Rendirse" exists at all.
 
-import { $, setText, setValue, setDisplay } from '../dom.js';
+import { $, setText, setValue, setDisplay, setClass } from '../dom.js';
 import { state } from '../model.js';
-import { colorLabel, engineMoveDetail } from './labels.js';
+import { engineMoveDetail } from './labels.js';
 
 export function renderExternal() {
   const s = state.server;
   const banner = $('external-banner');
+  // The banner and the archiving row are two more rows of page, which the
+  // board's height budget has to know about or the window stops being
+  // enough (`app.css`, `#game.external`).
+  setClass($('game'), 'external', !!s.external);
   if (!s.external) {
     setDisplay(banner, false);
     setDisplay($('external-save-row'), false);
@@ -19,9 +23,8 @@ export function renderExternal() {
   setDisplay($('external-save-row'), true, 'flex');
   setDisplay($('btn-resign'), false);
 
-  setText($('external-subtitle'),
-    `Sesión externa contra ${s.external.rival} (${s.external.platform}) · tú juegas ${colorLabel(s.external.gonzaColor)} online`);
-
+  // No subtitle: the rival, the platform and the colour Gonza plays are
+  // already the two player lines right under this banner.
   if (s.lastEngineMove) {
     const m = s.lastEngineMove;
     setText($('external-move'), `Juega esto online: ${m.notation}`);

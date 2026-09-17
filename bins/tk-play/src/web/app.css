@@ -19,25 +19,25 @@
      is everything else on the row (page padding, sidebar, the evaluation
      column and the gaps between pits) and the divisor is the 9 pits plus
      the 1.2-wide kazan. Three tiers: with sidebar, without it (the
-     sidebar drops below at 980px) and without the evaluation text too
-     (it is hidden under 620px). */
-  --pit-size: clamp(30px, calc((100vw - 445px) / 10.2), 88px);
+     sidebar drops below at 980px) and with the evaluation figure narrower
+     (under 620px). */
+  --pit-size: clamp(30px, calc((100vw - 425px) / 10.2), 88px);
   /* The board is only two rows tall, so on a normal laptop window the
      width runs out long before the height does. Rather than leave that
      height dead, the pits take as much of it as is going: taller than
-     they are wide, up to 1.3x, and only while the rest of the screen
-     (cards, controls, header) still fits -- on a short window they fall
-     back to square. `max()` keeps them from ever being shorter than
-     wide. The 380px budget leaves room for the end-of-game banner, so
-     finishing a game never makes the page start scrolling. */
-  --pit-h: max(var(--pit-size), min(calc(var(--pit-size) * 1.45), calc((100vh - 380px) / 2)));
+     they are wide, up to 1.45x, and only while the rest of the screen
+     (cards, move list, controls, header) still fits -- on a short window
+     they fall back to square. `max()` keeps them from ever being shorter
+     than wide. The 400px budget leaves room for the end-of-game banner,
+     so finishing a game never makes the page start scrolling. */
+  --pit-h: max(var(--pit-size), min(calc(var(--pit-size) * 1.45), calc((100vh - 400px) / 2)));
   --pit-gap: .3rem;
 }
 @media (max-width: 980px) {
-  :root { --pit-size: clamp(26px, calc((100vw - 225px) / 10.2), 82px); }
+  :root { --pit-size: clamp(26px, calc((100vw - 205px) / 10.2), 82px); }
 }
 @media (max-width: 620px) {
-  :root { --pit-size: clamp(20px, calc((100vw - 115px) / 10.2), 70px); }
+  :root { --pit-size: clamp(20px, calc((100vw - 175px) / 10.2), 70px); }
 }
 * { box-sizing: border-box; }
 html, body { max-width: 100%; overflow-x: hidden; }
@@ -56,7 +56,6 @@ header {
   gap: .6rem;
 }
 header h1 { font-size: 1rem; margin: 0; }
-header .subtitle { color: var(--muted); font-size: .8rem; }
 main {
   max-width: 1500px;
   margin: 0 auto;
@@ -71,20 +70,10 @@ main {
   min-height: calc(100vh - 2.6rem);
   align-content: safe center;
 }
-.panel {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 1rem 1.25rem;
-}
-.panel.compact { padding: .6rem .75rem; }
-.panel h2 {
-  margin: 0 0 .5rem;
-  font-size: .8rem;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: .04em;
-}
+/* The setup form is the only thing on screen when it is on screen, so it
+   needs no frame to tell it apart from anything: a readable column width
+   and the spacing between its rows are enough. */
+#setup { max-width: 820px; width: 100%; }
 label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: .25rem; }
 select, input[type=number], input[type=text] {
   background: var(--panel-2);
@@ -98,9 +87,12 @@ select, input[type=number], input[type=text] {
 .row { display: flex; gap: 1rem; flex-wrap: wrap; margin-bottom: .75rem; }
 .field { flex: 1; min-width: 160px; }
 .inline { display: flex; align-items: center; gap: .4rem; }
-.hint-text { font-size: .76rem; color: var(--muted); margin-top: .25rem; }
-fieldset { border: 1px solid var(--border); border-radius: 8px; margin: 0 0 .75rem; padding: .6rem .8rem; }
-legend { color: var(--muted); font-size: .8rem; padding: 0 .3rem; }
+/* What a `fieldset` used to draw a box around: a couple of choices that
+   belong together, now held together by the space around them instead. */
+.group { margin: 0 0 1.1rem; }
+/* A menu no wider than the answers it holds ("1 s"): stretching it across
+   the whole form only made it look like it was missing something. */
+#f-movetime-row .field { max-width: 220px; }
 button {
   background: var(--accent);
   color: #0c1420;
@@ -130,13 +122,14 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   padding: .5rem .8rem;
   border-radius: 8px;
 }
+/* The end of a game is a message, not a region of the page: a tinted strip
+   with the accent down its left edge says so without another framed box. */
 #end-banner {
   display: none;
-  background: #16321f;
-  border: 1px solid var(--accent-2);
+  background: rgba(107, 227, 154, .08);
+  border-left: 3px solid var(--accent-2);
   color: #cdf7dc;
-  padding: .5rem .8rem;
-  border-radius: 8px;
+  padding: .45rem .7rem;
   font-weight: 600;
   font-size: .9rem;
   margin-bottom: .5rem;
@@ -145,9 +138,9 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 
 /* ---- Game screen layout ------------------------------------------
    One column for the game itself (opponent card on top, board with its
-   evaluation bar glued to it, own card underneath, controls right
-   below) and a narrow secondary column for history and analysis. The
-   whole thing is sized to fit a laptop window without scrolling: every
+   evaluation bar glued to it, own card underneath, the move list and the
+   controls right below) and a narrow secondary column for the analysis.
+   The whole thing is sized to fit a laptop window without scrolling: every
    control must be reachable without moving the page. ---- */
 .game-layout {
   display: grid;
@@ -156,22 +149,29 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   align-items: start;
 }
 .game-main { min-width: 0; display: grid; gap: .5rem; }
+/* An external session puts two more rows on the page -- the big "play this
+   online" banner and the archiving row -- so the board's share of the height
+   has to be that much smaller for the window to still be enough. */
+#game.external {
+  --pit-h: max(var(--pit-size), min(calc(var(--pit-size) * 1.45), calc((100vh - 530px) / 2)));
+}
 .game-side { display: grid; gap: .5rem; align-content: start; min-width: 0; }
 
-/* ---- Player cards: one per side, same shape for both, the opponent's
+/* ---- Player lines: one per side, same shape for both, the opponent's
    above the board and your own below it (the board is always oriented
-   with your own row at the bottom). Whose turn it is and which colour
-   you play are part of these cards, not loose labels. ---- */
+   with your own row at the bottom). Whose turn it is and which colour you
+   play are part of these lines, not loose labels. No frame: the board
+   between them already separates the two, and the side to move is marked
+   by the accent down its edge. ---- */
 .player-card {
   display: flex;
   align-items: center;
   gap: .6rem;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: .4rem .7rem;
+  padding: .3rem .7rem;
+  border-left: 3px solid transparent;
 }
-.player-card.to-move { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(77, 163, 255, .35); }
+.player-card.to-move { border-left-color: var(--accent); }
+.player-card.to-move .pc-name { color: var(--accent); }
 .pc-disc {
   width: 26px;
   height: 26px;
@@ -183,22 +183,16 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .pc-disc.black { background: var(--black-side); }
 .pc-main { min-width: 0; flex: 1; }
 .pc-name { font-size: .95rem; font-weight: 700; line-height: 1.2; }
-.pc-badges { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .2rem; }
+.pc-badges { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .1rem; }
 .pc-right { text-align: right; flex: none; max-width: 42%; }
 .pc-clock { font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .pc-live { font-size: .74rem; color: var(--muted); line-height: 1.25; }
-.badge {
-  display: inline-block;
-  padding: .1rem .45rem;
-  border-radius: 999px;
-  background: var(--panel-2);
-  border: 1px solid var(--border);
-  font-size: .72rem;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.badge.turn { border-color: var(--accent); color: var(--accent); }
-.badge.you { border-color: var(--accent-2); color: var(--accent-2); }
+/* Not chips: a run of small muted facts, told apart by a separator rather
+   than by a pill around each one. */
+.badge { font-size: .72rem; color: var(--muted); white-space: nowrap; }
+.badge + .badge::before { content: "·"; color: #5c6575; margin-right: .5rem; }
+.badge.turn { color: var(--accent); }
+.badge.you { color: var(--accent-2); }
 
 /* ---- Board + evaluation bar, glued together ---------------------- */
 .board-and-eval { display: flex; gap: .45rem; align-items: stretch; justify-content: center; }
@@ -268,14 +262,17 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 }
 #anim-hint.on { visibility: visible; }
 
-/* ---- Evaluation bar: reads like a chess engine's. Glued to the
-   board's right edge (where Gonza asked for it), with a centre mark, an
-   end label per side and its own figure right beside it, never below the
-   board. The fill is the bottom side's share; the bar is a proportion of
-   advantage, never a stone count -- see `updateEvalBar`. ---- */
+/* ---- Evaluation bar: reads like a chess engine's. Glued to the board's
+   right edge (where Gonza asked for it), with a centre mark and its own
+   figure right beside it, never below the board. The fill is the bottom
+   side's share, drawn in that side's own colour over the other's, which is
+   what the two ends of the bar say without needing a letter on them. The
+   figure is always the same thing -- how far towards winning, 0 to 100 %,
+   never a stone count -- and exactly how it was arrived at is in the
+   column's `title`; see `model.js::evalPresentation`. ---- */
 .eval-col { display: flex; gap: .45rem; align-items: stretch; flex: none; }
 .eval-text {
-  width: 96px;
+  width: 74px;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -283,15 +280,13 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   gap: .1rem;
 }
 .eval-head {
-  font-size: .64rem;
+  font-size: .62rem;
   text-transform: uppercase;
   letter-spacing: .05em;
   color: var(--muted);
 }
 .eval-num { font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
-.eval-caption { font-size: .68rem; color: var(--muted); line-height: 1.2; }
 .eval-track-col { display: flex; flex-direction: column; align-items: center; gap: .15rem; width: 26px; }
-.eval-end { font-size: .6rem; color: var(--muted); line-height: 1; }
 .eval-bar {
   flex: 1;
   width: 100%;
@@ -324,25 +319,29 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .controls-row { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
 .controls-row .spacer { flex: 1; }
 
+/* The move list runs along under the board, on one line that scrolls
+   sideways as the game grows: below the board it does not compete with the
+   game for attention, and one line means the page never gets taller as
+   moves are played. The strip scrolls, not the page -- `overflow-x` here is
+   what keeps `html`'s own horizontal scrollbar away. */
 #history-list {
-  max-height: 30vh;
-  overflow-y: auto;
+  display: flex;
+  gap: .9rem;
+  overflow-x: auto;
+  scrollbar-width: thin;
   font-size: .8rem;
-  display: grid;
-  /* Fixed, narrow columns hugging the left: with one move per side a
-     stretched `1fr 1fr` left the two halves of the move marooned at
-     opposite ends of the panel. */
-  grid-template-columns: 2.2em 2.8em 2.8em;
-  justify-content: start;
-  gap: .05rem .45rem;
+  line-height: 1.5;
   font-variant-numeric: tabular-nums;
+  padding-bottom: .1rem;
+  min-height: 1.5em;
 }
+#history-list .hmove { display: flex; gap: .35rem; white-space: nowrap; }
 #history-list .hn { color: var(--muted); }
-#history-list .empty { grid-column: 1 / -1; color: var(--muted); }
 
-/* The analysis panel says three things and is never empty: what the
-   evaluation is, what the engine just played, and what it would play in
-   Gonza's place (that last one only once he asks for a hint). */
+/* The analysis column: what the engine just played, and what it would play
+   in Gonza's place once he asks for a hint. Empty until there is something
+   to say -- a row that only says there is nothing yet is not worth the
+   space. */
 .an-row { margin-bottom: .45rem; }
 .an-row:last-child { margin-bottom: 0; }
 .an-label {
@@ -352,7 +351,6 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   color: var(--muted);
 }
 .an-value { font-size: .82rem; }
-.an-value.dim { color: var(--muted); }
 .an-value .an-strong { font-weight: 700; color: var(--text); }
 .an-detail { font-size: .7rem; color: var(--muted); }
 #analysis-body .thinking { color: var(--accent); font-size: .82rem; }
@@ -365,7 +363,6 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   padding: .6rem .9rem;
   margin-bottom: .5rem;
 }
-#external-banner .ext-subtitle { color: var(--muted); font-size: .78rem; margin-bottom: .2rem; }
 #external-banner .ext-move {
   font-size: 1.7rem;
   font-weight: 800;
@@ -409,10 +406,15 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 
 @media (max-width: 980px) {
   .game-layout { grid-template-columns: 1fr; }
-  .eval-text { width: 76px; }
+  .eval-text { width: 66px; }
   .pc-right { max-width: 50%; }
 }
 @media (max-width: 620px) {
   .board-and-eval { gap: .3rem; }
-  .eval-text { display: none; }
+  /* Narrower, but still there: with the caption gone the figure is two
+     short lines, and it is now the only place the evaluation is written
+     down. */
+  .eval-text { width: 52px; }
+  .eval-head { font-size: .56rem; }
+  .eval-num { font-size: .9rem; }
 }
