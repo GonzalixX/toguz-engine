@@ -165,12 +165,21 @@ TKP: protocolo de texto entre un árbitro y un motor de Toguz Korgool
 `python/alphazero-bridge/tkp_bridge.py` es un motor TKP de terceros (no
 Rust) usado como ancla externa del criterio 5 de la Fase 2.
 
-## `tk-tablebase`, `bins/tk-tbgen`, `bins/tk-tools tablebase-stats` (Fase 3, ADR 0014, cerrada)
+## `tk-tablebase`, `bins/tk-tbgen`, `bins/tk-tools tablebase-stats` (Fase 3, ADR 0014, cerrada; ampliado a tuzdik en Fase 6 Paso 3)
 
 Fase 3 cerrada el 2026-09-16 con el alcance descrito abajo (Bestemshi
 generado y verificado hasta `s = 20`; Kozdatu solo medido, no generado);
 detalle completo y mapa de los tres criterios del brief en
 `docs/plans/fase-3.md` §Cierre.
+
+**El generador ya no es "solo Bestemshi".** Fase 6 Paso 3 (ADR 0014, addendum
+2026-09-17) extiende `solve_layer`/`format`/`tk-tbgen` a reglamentos con
+tuzdik (kazakh, kyrgyz, Kozdatu), con generación real ya ejecutada para el
+juego real (`kazakh`, `s = 0..7`, 5,75 GiB en disco, 7,65 GiB de pico de RAM,
+~10 min). El formato de fichero de tres niveles y la simetría de turno que
+lo hace posible están en `docs/tablebase-format.md`, que es ahora la
+referencia completa (tres formatos de fichero, no uno); esta sección se
+queda en la estructura del código, sin repetir ese detalle.
 
 Tablas de finales por análisis retrógrado. Depende solo de `tk-core` (sin
 ciclos, igual que `tk-protocol`); desde Fase 3 Paso 4, `tk-search` importa
@@ -190,11 +199,16 @@ cargada, igual que sin `EvalFile`).
   `tuzdik_key_index`, `layer_len_for_ruleset` y `max_tuzdik_key_layer_len`
   (ADR 0014, addendum 2026-09-15 "`TuzdikKey` no trivial", Fase 3 Paso 5)
   implementan el diseño del `TuzdikKey` no trivial para reglamentos con
-  tuzdik (Kozdatu, juego completo) — de momento solo para *medir* el
-  tamaño real de una capa sin generar nada (`tablebase-stats` ya los usa
-  para cualquier ruleset); `index`/`decode`/`layer_len` y `solve_layer`
-  siguen sin generalizarse a tuzdik, Bestemshi sigue siendo el único
-  reglamento que este crate genera de verdad.
+  tuzdik. Desde Fase 6 Paso 3 ya no son solo de medición: `index_with_tuzdik_key`/
+  `decode_with_tuzdik_key` (la variante de `index`/`decode` que excluye los
+  hoyos de tuzdik de la composición) y `mirror_hoyos`/`mirror_tuzdik_key`/
+  `layer_len_for_tuzdik_key_symmetric` (la simetría de turno, ADR 0014
+  addendum 2026-09-17) son los que usa `solve_layer` para generar de verdad.
+  `MAX_K` subió de 15 a 17 en la misma ronda (Fase 6 Paso 3a): con 15, toda
+  capa de kazakh/kyrgyz (18 hoyos, incluida `s = 0`) reportaba "no
+  representable" por un límite mecánico de la tabla precalculada, no por el
+  tamaño real de la capa — bug encontrado al medir `kazakh` con
+  `tablebase-stats` por primera vez.
 - `fixpoint` (privado): motor de punto fijo **abstracto**, sin ninguna
   referencia a `tk-core`/`Position`/`Ruleset` — solo un grafo genérico de
   nodos con contribuciones fijas y aristas. Componentes fuertemente
@@ -207,35 +221,53 @@ cargada, igual que sin `EvalFile`).
 - `solve`: `solve_layer`, la conexión de `fixpoint` con el juego real
   (`tk-core`). Corregido (ADR 0014, addendum 2026-09-15, "la solución real es
   más simple"): dentro de una capa `s`, `solve_layer(rs, s, kazan_blanco,
-  lower_layers)` resuelve un único sub-problema independiente por
-  `kazan_blanco` exacto (`kazan_negro` determinado por `total_stones - s -
-  kazan_blanco`), ya que una jugada sin captura nunca toca los kazanes y por
-  tanto ningún sub-grafo con distinto `kazan_blanco` está conectado con otro.
-  Cuando `kazan_blanco` o `kazan_negro` ya alcanzan `win_threshold`, el
-  sub-grafo entero es terminal por umbral para cualquier tablero (ADR 0005) y
-  se devuelve directamente todo ceros, sin construir grafo. `lower_layers` es
-  ahora `&[Vec<Vec<i16>>]` (capa → `kazan_blanco` → valores). Verificado
-  contra un ruleset de juguete con `win_threshold` alcanzable dentro de sus
-  capas (hand-derivado, `solve.rs::tests`) y por verificación cruzada contra
-  `tk-tools solve` sobre Bestemshi real: 0 discrepancias (antes, con el
-  reparto arbitrario, había un 1,2 % de discrepancias en `s = 6`).
-- `format`: `Header` (versión, `RulesetTag`, `s`, número de entradas,
-  checksum CRC32), `read_layer`/`write_layer` — un fichero binario por
-  `(ruleset, capa s, kazan_blanco)`, vector plano de `i16` indexado por la
-  función de índice canónica (no `HashMap`), acceso O(1) sin asignación; el
-  formato del fichero en sí no cambia, solo la ruta (ver más abajo).
+  tuzdik_key, lower_layers)` resuelve un único sub-problema independiente por
+  `(kazan_blanco, TuzdikKey)` exacto (`kazan_negro` determinado por
+  `total_stones - s - kazan_blanco`; para Bestemshi, `!tuzdik_enabled`,
+  `tuzdik_key` es siempre el único valor `TuzdikKey(None, None)`), ya que una
+  arista sin captura nunca cambia esa clave — se clasifica cada arista por la
+  posición **hija** que produce, no por si el que mueve capturó (con tuzdik,
+  una jugada puede acreditar piedras a un kazán sin ser una captura clásica,
+  ADR 0014 addendum 2026-09-15 "`TuzdikKey` no trivial"). Cuando
+  `kazan_blanco` o `kazan_negro` ya alcanzan `win_threshold`, el sub-grafo
+  entero es terminal por umbral para cualquier tablero (ADR 0005) y se
+  devuelve directamente todo ceros, sin construir grafo. `lower_layers` es
+  `&[Vec<Vec<Vec<i16>>>]` (capa → `kazan_blanco` → `TuzdikKey` → valores).
+  Verificado contra un ruleset de juguete con `win_threshold` alcanzable
+  dentro de sus capas (hand-derivado, `solve.rs::tests`) y por verificación
+  cruzada contra `tk-tools solve` sobre Bestemshi real: 0 discrepancias
+  (antes, con el reparto arbitrario, había un 1,2 % de discrepancias en
+  `s = 6`).
+- `format`: tres formatos de fichero conviviendo, distinguidos por el campo
+  `version` de la cabecera al leer — `Header`/`FORMAT_VERSION = 1`
+  (Bestemshi, plano, sin cambios desde la Fase 3), `TuzdikHeader`/
+  `TUZDIK_FORMAT_VERSION = 1` (con tuzdik, ambos turnos) y `TuzdikHeader`/
+  `TUZDIK_FORMAT_VERSION_SYMMETRIC = 2` (con tuzdik, solo la mitad
+  "blancas al mover", el que escribe `tk-tbgen` hoy). `read_layer`/
+  `write_layer` siguen sirviendo solo al primero; `read_tuzdik_layer`/
+  `write_tuzdik_layer` a los otros dos, cada uno en su propio espacio de
+  numeración de versión (`TuzdikHeader` no cabe en un `Header` de 21 bytes).
+  Detalle byte a byte, el layout de directorios de dos/tres niveles y la
+  simetría de turno en `docs/tablebase-format.md`.
 - `bins/tk-tbgen`: generación offline de una capa o rango de capas; dentro de
-  cada capa, itera `kazan_blanco` y resuelve/persiste cada sub-grafo antes de
-  pasar al siguiente. La memoria pico **no** está acotada a un solo
-  sub-grafo: cada sub-grafo ya resuelto (de toda capa inferior y de la
-  propia capa) se queda en RAM sin liberarse nunca (2 B/entrada, `i16`),
-  porque una captura puede alcanzar cualquier capa inferior, no solo la
-  adyacente; solo el sub-grafo que se está resolviendo ahora mismo usa
-  además la estructura más pesada del motor de punto fijo (~230
-  B/entrada). Un generador que leyera las capas inferiores de disco bajo
-  demanda en vez de cachearlas todas en RAM haría cierta la promesa
-  original de "coste de disco, no de RAM de pico"; esta ronda no lo
-  implementa (trabajo futuro, ver `bins/tk-tbgen`'s propios doc comments).
+  cada capa, itera `kazan_blanco` y, para reglamentos con tuzdik, `TuzdikKey`
+  dentro de eso, resolviendo/persistiendo cada sub-grafo antes de pasar al
+  siguiente. La memoria pico **no** está acotada a un solo sub-grafo: cada
+  sub-grafo ya resuelto (de toda capa inferior y de la propia capa) se queda
+  en RAM sin liberarse nunca (2 B/entrada, `i16`), porque una captura puede
+  alcanzar cualquier capa inferior, no solo la adyacente; solo el sub-grafo
+  que se está resolviendo ahora mismo usa además la estructura más pesada del
+  motor de punto fijo (~230 B/entrada). Un generador que leyera las capas
+  inferiores de disco bajo demanda en vez de cachearlas todas en RAM haría
+  cierta la promesa original de "coste de disco, no de RAM de pico" —
+  **adoptada como decisión de diseño** (ADR 0014 addendum 2026-09-17) pero
+  **no implementada todavía** (trabajo futuro, ver `bins/tk-tbgen`'s propios
+  doc comments). `--from-layer` (reanudar entre invocaciones) deja de
+  funcionar cuando las capas por debajo ya están en disco en el formato con
+  simetría de turno: el chequeo de reanudación exige el número de entradas de
+  **ambos** turnos, que un fichero simétrico ya no tiene — falla con error
+  explícito, nunca en silencio; la salida es regenerar el rango completo
+  desde `s = 0` en una sola invocación.
 - `bins/tk-tools tablebase-stats`: cota combinatoria cerrada por capa (vía
   `layer_len_for_ruleset`, cualquier ruleset, tuzdik incluido), multiplicador
   de repartos (`total_stones - s + 1` valores de `kazan_blanco`, cruzados con
@@ -251,13 +283,22 @@ cargada, igual que sin `EvalFile`).
   clave válida, p. ej. Kozdatu) — no solo el sub-grafo activo, que
   subestimaría el pico real de una capa profunda. El presupuesto de disco es
   la suma de todos los repartos de la capa (2 B/entrada). Paso obligatorio
-  antes de generar cualquier capa (ADR 0014 D6). Medido para Kozdatu
-  (`--ruleset kozdatu`): `s = 0..9` cabe, `s = 10` en adelante no
-  (`docs/plans/fase-3.md` §Paso 5); la generación real no está implementada
-  todavía (`solve_layer` sigue sin tuzdik).
+  antes de generar cualquier capa (ADR 0014 D6). **El modelo no contempla la
+  simetría de turno** (Fase 6 Paso 3b): para `kazakh` `s = 7` predijo
+  ~5,8 GiB de pico de RAM y la medición real dio 7,65 GiB — sus cifras para
+  formatos con simetría son aproximaciones, no mediciones. Medido para
+  Kozdatu (`--ruleset kozdatu`, sin la simetría todavía en el modelo): `s =
+  0..9` cabe, `s = 10` en adelante no (`docs/plans/fase-3.md` §Paso 5); la
+  generación real de Kozdatu no está implementada todavía (`solve_layer` sí
+  soporta tuzdik desde Fase 6 Paso 3; es cuestión de lanzar `tk-tbgen`, no de
+  código pendiente).
 - Los ficheros de capas van a
-  `experiments/tablebases/<ruleset>/<s>/<kazan_blanco>.tbz`, no versionados
-  (`.gitignore`); ver `docs/tablebase-format.md` para el formato exacto.
+  `experiments/tablebases/<ruleset>/<s>/<kazan_blanco>.tbz` (Bestemshi,
+  formato plano) o
+  `experiments/tablebases/<ruleset>/<s>/<kazan_blanco>/<tuzdik_key_ordinal>.tbz`
+  (reglamentos con tuzdik), no versionados (`.gitignore`); ver
+  `docs/tablebase-format.md` para el formato exacto y qué hay generado de
+  verdad hoy (Bestemshi `s = 0..20`, kazakh `s = 0..7`).
 
 ## `tk-nnue`, `python/nnue`, `ab-nnue` (Fase 4, cerrada, ADR 0015)
 
