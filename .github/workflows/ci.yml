@@ -27,3 +27,47 @@ jobs:
 
       - name: cargo bench --no-run
         run: cargo bench --workspace --no-run
+
+      - name: install uv
+        run: curl -LsSf https://astral.sh/uv/install.sh | sh
+
+      # Brief §8 requires pytest in CI. Four Python projects have tests
+      # (python/az, python/nnue, python/tuning, python/alphazero-bridge);
+      # all four run here, CPU-only, no GPU and no repo-external heavy
+      # artifacts:
+      #   - tk-az-train (python/az) and tk-nnue-train (python/nnue) pin
+      #     CUDA wheels (`pytorch-cu126`, training needs a real GPU per the
+      #     brief), but a CUDA build of torch installs and runs fine on a
+      #     CPU-only runner -- it just can't use `.cuda()`, and every test
+      #     that touches a device forces `device="cpu"` explicitly. `tk-tools`
+      #     is built above by `cargo test`, so `tk-nnue-train`'s dataset
+      #     fixture test (which shells out to it) runs for real here instead
+      #     of self-skipping.
+      #   - tk-tuning (python/tuning) is pure numpy/scipy, no torch, no
+      #     binaries.
+      #   - tk-alphazero-bridge (python/alphazero-bridge) is CPU-only
+      #     (`pytorch-cpu` index) and already self-skips what it cannot run
+      #     without repo-external state cloned locally: `test_bridge.py`
+      #     skips when `third_party/alpha_zero_toguz_Qumalaq` (709 MiB,
+      #     gitignored, never checked out here) is absent. `-m "not
+      #     local_tkn"` deselects `test_every_local_tkn_replays_exactly`,
+      #     which replays `experiments/results/*.tkn` (gitignored, local-only
+      #     experiment output) -- it already self-skips when that directory
+      #     has no `.tkn` files, which is always true on a fresh checkout,
+      #     but deselecting it here is explicit instead of relying on
+      #     whatever happens to be lying around on the runner.
+      - name: pytest tk-az-train
+        working-directory: python/az
+        run: ~/.local/bin/uv run pytest -q
+
+      - name: pytest tk-nnue-train
+        working-directory: python/nnue
+        run: ~/.local/bin/uv run pytest -q
+
+      - name: pytest tk-tuning
+        working-directory: python/tuning
+        run: ~/.local/bin/uv run pytest -q
+
+      - name: pytest tk-alphazero-bridge
+        working-directory: python/alphazero-bridge
+        run: ~/.local/bin/uv run pytest -q -m "not local_tkn"
