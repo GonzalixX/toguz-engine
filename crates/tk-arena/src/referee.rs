@@ -12,10 +12,19 @@ use crate::stats::GamePoints;
 
 /// Which per-move time manager a [`TimeControl::Clock`] uses (ADR 0017 D5).
 ///
-/// [`ClockManager::Adaptive`] is the default for every new [`TimeControl`]
-/// parsed or constructed without saying otherwise; [`ClockManager::Trivial`]
-/// exists only so the old manager stays reachable to measure the new one
-/// against by SPRT, not because it is expected to keep winning.
+/// [`ClockManager::Trivial`] is the default again for every new
+/// [`TimeControl`] parsed or constructed without saying otherwise. It was
+/// replaced by [`ClockManager::Adaptive`] when ADR 0017 D5 landed, but the
+/// two were then measured directly against each other by SPRT with the same
+/// agent on both sides and [`ClockManager::Adaptive`] did not distinguish
+/// itself from the trivial manager it was meant to improve on: −2,2 Elo
+/// [−23,0, +18,6], 400 pairs at `clock=8000+80`, no SPRT decision
+/// (`experiments/ELO.md` §"Fase 6"). Per the brief §7.1 rule that no
+/// improvement enters without a passing SPRT, the default reverted.
+/// [`ClockManager::Adaptive`] stays implemented and selectable — its
+/// calibration on ~600 real self-play games per rule set
+/// (`crates/tk-arena/examples/time_calibration.rs`) is valid work that can
+/// be revisited — it simply is not what runs unless asked for by name.
 ///
 /// [`TimeControl::Clock`] carries one of these per colour
 /// (`white_manager`/`black_manager`), not one shared by both sides: this is
@@ -32,11 +41,14 @@ use crate::stats::GamePoints;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ClockManager {
     /// [`clock_budget`]: estimates moves left from stones still on the
-    /// board (ADR 0017 D5).
-    #[default]
+    /// board (ADR 0017 D5). Calibrated on real self-play data, but measured
+    /// to not distinguish itself from [`ClockManager::Trivial`] by direct
+    /// SPRT (see this enum's doc comment); not the default.
     Adaptive,
     /// [`clock_budget_trivial`]: `remaining / 20 + inc / 2`, regardless of
-    /// the position (ADR 0013).
+    /// the position (ADR 0013). The default again (see this enum's doc
+    /// comment).
+    #[default]
     Trivial,
 }
 
@@ -91,7 +103,7 @@ pub enum TimeControl {
         grace: Duration,
         /// Which per-move time manager decides the white player's budget
         /// from `base`/`inc` and the position (ADR 0017 D5). Defaults to
-        /// [`ClockManager::Adaptive`] unless given explicitly
+        /// [`ClockManager::Trivial`] unless given explicitly
         /// (`clock=<base>[+<inc>][,manager=<white>[:<black>]]`); see
         /// [`ClockManager`]'s doc comment for why this is per colour here
         /// and per agent one level up, in
@@ -214,7 +226,7 @@ impl TimeControl {
                     format!("clock={}+{}", base.as_millis(), inc.as_millis())
                 };
                 match (white_manager, black_manager) {
-                    (ClockManager::Adaptive, ClockManager::Adaptive) => {}
+                    (ClockManager::Trivial, ClockManager::Trivial) => {}
                     (w, b) if w == b => {
                         label.push_str(",manager=");
                         label.push_str(w.token());
@@ -863,6 +875,14 @@ mod tests {
 
     #[test]
     fn time_control_parse_and_label_roundtrip() {
+        // `clock=<base>[+<inc>]` alone now canonicalises to
+        // `ClockManager::Trivial` on both sides (the default per the doc
+        // comment on `ClockManager`), the same value `manager=trivial`
+        // spells out explicitly; a literal `,manager=trivial` string cannot
+        // round-trip to itself once it collides with the bare form's
+        // canonical label, so it is not in this list (unlike
+        // `,manager=adaptive`, which stays distinct from the bare form and
+        // does round-trip).
         let cases = [
             "movetime=100",
             "movetime=100+20",
@@ -871,8 +891,8 @@ mod tests {
             "unlimited",
             "clock=60000+1000",
             "clock=5000",
-            "clock=60000+1000,manager=trivial",
-            "clock=5000,manager=trivial",
+            "clock=60000+1000,manager=adaptive",
+            "clock=5000,manager=adaptive",
             "clock=60000+1000,manager=trivial:adaptive",
             "clock=60000+1000,manager=adaptive:trivial",
         ];

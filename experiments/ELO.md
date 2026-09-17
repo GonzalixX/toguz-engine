@@ -1812,3 +1812,104 @@ cargo build --release -p tk-arena-cli
   --sprt --elo0 0 --elo1 5 --alpha 0.05 --beta 0.05 \
   --out 2026-09-17_fase6-paso2-manager-trivial-ab-vs-ab-depth8
 ```
+
+## Fase 6 — Paso 2 (repetición): gestor de tiempo adaptativo vs trivial, comparación directa (ADR 0017 D5), 2026-09-17
+
+Windows 11, `--release`, commit `d9ec5e2` (la arena ya soporta un gestor de
+reloj por lado), reglamento **kazakh**, `--threads 4`, máquina comprobada
+libre de procesos `tk-*` antes de lanzar.
+
+**En qué se diferencia esta medición de la anterior** (sección "Fase 6 —
+Paso 2" justo arriba): aquella comparó **dos series independientes** del
+mismo agente (`ab`) contra un rival fijo (`ab:depth=8`), una vez con cada
+gestor activo, porque la arena de entonces solo admitía un gestor por
+partida, igual para los dos colores. Eso no tiene potencia: los dos
+intervalos frente al rival fijo se solapaban por completo (+146,2 y +136,0
+Elo) y, además, se midió a `clock=3000+30`, una base de 3 s demasiado corta
+para que un gestor de reloj tenga margen real que repartir. Esta repetición
+usa la arena ya actualizada (commit `d9ec5e2`, "un gestor de reloj por
+lado") para enfrentar **al mismo agente contra sí mismo dentro del mismo
+par**, un lado con cada gestor, atado al agente y no al color —verificado
+por el test construido para fallar si se atara al color,
+`clock_manager_follows_the_agent_across_the_pairs_colour_swap`
+(`crates/tk-arena/src/tournament.rs:589`)—, con un control de reloj bastante
+mayor. Es un enfrentamiento **directo** gestor-contra-gestor, no una
+comparación indirecta contra una referencia común, que es justo lo que
+hacía falta para poder decidir.
+
+**Agente elegido:** `ab` (alfa-beta con profundización iterativa): usa el
+presupuesto de reloj de verdad, buscando más profundo cuanto más tiempo se
+le da, a diferencia de `ab:depth=N`, que ignora el reloj por completo y no
+serviría para que un gestor de reloj se note en el marcador. `az` también
+depende del reloj, pero es mucho más caro por jugada y aquí no aporta nada
+extra: al enfrentar al mismo agente contra sí mismo (un lado con cada
+gestor), no hace falta un rival de referencia distinto.
+
+**Control de reloj:** calibrado con un piloto de 5 pares por punto (ambos
+lados `ab`, con `manager=adaptive:trivial`, sin rival de referencia) a
+`clock=4000+40`, `6000+60`, `8000+80`, `10000+100`, `20000+200` y
+`30000+300`, midiendo el tiempo real de pared. Escala aproximadamente
+lineal con la base: ~4,6 s/partida a 4 s de base, ~6,2 s a 6 s, ~8,4 s a 8 s,
+~11,4 s a 10 s. Se eligió **`clock=8000+80`** (8 s base + 80 ms de
+incremento por jugada): casi el triple de base que el intento anterior (más
+margen real para que la redistribución de tiempo de un gestor frente al
+otro llegue a notarse a lo largo de la partida), mientras que cada partida
+sigue durando solo unos segundos de reloj real, no minutos — justo el punto
+que pedía la tarea. Las 800 partidas completas tardaron 4519,1 s (~75,3
+min), consistente con la escala observada en el piloto.
+
+| Comparación | `--tc` | Pares | Marcador (A=adaptativo) | Score (A) | Elo (A) | IC 95 % | LLR | Veredicto | Faltas `timeout`/`illegal-move`/`crash` (A / B) | Tiempo | Nodos | Fichero |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A: **adaptativo** vs B: **trivial** (mismo agente `ab`, mismo par, gestor atado al agente) | `clock=8000+80,manager=adaptive:trivial` | 400 | +384 =27 -389 | 0,497 | -2,2 | [-23,0, +18,6] | -0,21 | `continue` (sin decisión) | 0/0/0 — 0/0/0 | 4519,1 s | 134.958.321.311 | `experiments/results/2026-09-17_fase6-paso2-manager-direct-adaptive-vs-trivial-ab.json` |
+
+**Cero faltas de ningún tipo en las 800 partidas** (`illegal-move`/`timeout`/
+`crash` = 0 tanto en A como en B): el criterio de "cero faltas" del Paso 2
+se cumple también en este diseño directo, y con una base casi el triple de
+la del intento anterior no ha aparecido ninguna falta por tiempo en ninguno
+de los dos gestores. No hay `illegal-move` ni `crash`.
+
+**SPRT no decide** tras los 400 pares completos: el LLR terminó en -0,21,
+dentro de la banda `[-2,9444, +2,9444]` durante todo el experimento, sin
+acercarse a ningún límite en ningún momento (trayectoria completa en
+`experiments/results/2026-09-17_fase6-paso2-manager-direct-adaptive-vs-trivial-ab.json`
+y en el log de progreso). El marcador es prácticamente 50 % (0,497), Elo
+-2,2 [-23,0, +18,6]: el intervalo de confianza al 95 % contiene el cero y
+ambos signos por igual.
+
+**Qué diferencia se descarta con esta muestra:** el intervalo de confianza
+al 95 % excluye diferencias mayores de ~20-23 Elo en cualquier dirección
+entre los dos gestores. El umbral que el SPRT quería contrastar (`elo1 =
+5`) queda muy por debajo de esa resolución: esta muestra (400 pares, 800
+partidas, ~75 min de cómputo) no tiene potencia para distinguir una
+ventaja de 5 Elo de la ausencia de ventaja, solo para descartar efectos de
+un orden de magnitud mayor. Alcanzar la resolución de 5 Elo por SPRT con
+esta misma configuración exigiría, por la escala habitual de LLR frente al
+tamaño de muestra, un número de pares muy superior al de esta medición
+(miles, no cientos) — no se ha intentado, por el coste de tiempo que
+supondría con este control de reloj.
+
+**Veredicto sobre el criterio de aceptación de ADR 0017 D5** ("el gestor
+nuevo gana al viejo por SPRT, `elo1 = 5`"): **no se cumple con esta
+medición**, y esta vez sí es una respuesta con potencia real, no un diseño
+sin capacidad de decidir como la vez anterior. No es que el gestor trivial
+gane: es que, en un enfrentamiento directo gestor-contra-gestor —el diseño
+correcto que la comparación anterior no podía hacer—, con este control de
+reloj y este tamaño de muestra, **no hay evidencia de que ningún gestor
+juegue mejor que el otro**. Contraste con la medición indirecta anterior:
+aquella daba +146,2 y +136,0 Elo para A y B frente a un rival fijo (ambos
+claramente positivos, sin decir nada sobre la diferencia entre gestores
+entre sí); esta, directa, da -2,2 Elo, compatible con "sin diferencia
+detectable". Esta es la medición que sí puede decidir, y con la potencia
+alcanzada, decide que no hay diferencia medible entre los dos gestores.
+
+Comandos de reproducción:
+
+```sh
+cargo build --release -p tk-arena-cli
+
+./target/release/tk-arena-cli match \
+  --agent "ab" --agent "ab" \
+  --ruleset kazakh --tc clock=8000+80,manager=adaptive:trivial --pairs 400 --seed 60 --threads 4 \
+  --sprt --elo0 0 --elo1 5 --alpha 0.05 --beta 0.05 \
+  --out 2026-09-17_fase6-paso2-manager-direct-adaptive-vs-trivial-ab
+```

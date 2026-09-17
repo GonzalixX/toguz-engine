@@ -636,12 +636,21 @@ pub fn ruleset_name(rs: &Ruleset) -> Option<&'static str> {
     }
 }
 
-/// The trivial time manager of ADR 0013, kept only so the estimator below
-/// can be measured against it by SPRT (ADR 0017 D5): allots
-/// `remaining / 20 + increment / 2` milliseconds, capped so at least a 30 ms
-/// safety margin is left on the clock, and never less than one millisecond.
-/// It assumes exactly 20 moves are always left, regardless of the position —
-/// the flaw [`clock_budget`] fixes.
+/// The trivial time manager of ADR 0013: allots `remaining / 20 +
+/// increment / 2` milliseconds, capped so at least a 30 ms safety margin is
+/// left on the clock, and never less than one millisecond. It assumes
+/// exactly 20 moves are always left, regardless of the position — the flaw
+/// [`clock_budget`] (ADR 0017 D5) was meant to fix.
+///
+/// It is the default again (`crates/tk-protocol/src/server.rs`,
+/// `tk_arena::referee::ClockManager::default`) after the two were measured
+/// directly against each other by SPRT, same agent on both sides, and
+/// [`clock_budget`] did not distinguish itself from this one: −2,2 Elo
+/// [−23,0, +18,6], 400 pairs at `clock=8000+80`, no SPRT decision
+/// (`experiments/ELO.md` §"Fase 6"). [`clock_budget`] stays implemented and
+/// reachable by name (`ClockManager::Adaptive`) because its calibration on
+/// real self-play data is still valid work, not because it is expected to
+/// win a rematch.
 #[must_use]
 pub fn clock_budget_trivial(remaining_ms: u64, inc_ms: u64) -> u64 {
     let share = remaining_ms / 20 + inc_ms / 2;
@@ -729,15 +738,21 @@ fn estimate_moves_left(stones_on_board: u16, total_stones: u16) -> u64 {
 /// assumes a constant regardless of the position.
 ///
 /// Uses the increment in full, not halved as [`clock_budget_trivial`] did
-/// for no documented reason: the caller (`tk-arena`'s `play_game`, or
-/// `tk-protocol`'s own [`crate::server`]) credits `inc_ms` back to the clock
-/// after the move regardless of how much of the budget was spent, so
-/// spending it as part of this move's thinking time costs nothing beyond
-/// what [`MARGIN_MS`] and [`MAX_SHARE_DEN`] already guard against.
+/// for no documented reason: the caller (`tk-arena`'s `play_game`) credits
+/// `inc_ms` back to the clock after the move regardless of how much of the
+/// budget was spent, so spending it as part of this move's thinking time
+/// costs nothing beyond what [`MARGIN_MS`] and [`MAX_SHARE_DEN`] already
+/// guard against.
 ///
 /// Capped so at least [`MARGIN_MS`] worth of margin is left on the clock,
 /// never more than `remaining_ms / MAX_SHARE_DEN` regardless of the
 /// estimate, and never less than one millisecond.
+///
+/// No longer the default anywhere (see [`clock_budget_trivial`]'s doc
+/// comment for the SPRT result that reverted it): `tk-protocol`'s own
+/// [`crate::server`] went back to [`clock_budget_trivial`], and
+/// `tk_arena::referee::ClockManager::Adaptive` — the only way to still
+/// select this estimator — is opt-in.
 #[must_use]
 pub fn clock_budget(
     remaining_ms: u64,
