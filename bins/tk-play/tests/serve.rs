@@ -132,6 +132,28 @@ fn new_classic_game(server: &TestServer, color: &str) -> String {
     body
 }
 
+/// Starts an external anchor session (Fase 6 Paso 5): `gonza_color` is the
+/// colour Gonza declares he plays in the real, external game -- our own
+/// engine automatically takes that colour, exactly like
+/// [`crate::session::ExternalMeta`]'s own doc comment describes.
+fn new_external_game(
+    server: &TestServer,
+    gonza_color: &str,
+    rival: &str,
+    platform: &str,
+) -> String {
+    let (status, body) = server.post(
+        "/api/new",
+        &format!(
+            "ruleset=kazakh&color={gonza_color}&level=classic&tc=movetime&movetime_ms=200\
+             &mode=external&rival={rival}&platform={platform}"
+        ),
+    );
+    assert_eq!(status, 200, "body: {body}");
+    assert_eq!(field(&body, "ok"), "true", "body: {body}");
+    body
+}
+
 #[test]
 fn serves_the_page_at_root() {
     let dir = std::env::temp_dir().join("tk-play-serve-root");
@@ -291,4 +313,150 @@ fn discovery_only_offers_files_that_were_actually_created() {
     assert_eq!(field(&body, "books"), "[]", "body: {body}");
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The external anchor mode's whole point: when Gonza declares he plays
+/// White in the real game, our own engine must play White automatically,
+/// exactly like it would if Gonza had asked for White directly -- no manual
+/// inversion needed any more.
+#[test]
+fn external_session_with_gonza_white_makes_the_engine_open() {
+    let dir = std::env::temp_dir().join("tk-play-serve-external-white");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+
+    let body = new_external_game(&server, "white", "Shambayev", "Android");
+    assert_eq!(field(&body, "hasGame"), "true", "body: {body}");
+    // The engine (Gonza's own declared colour) already moved.
+    assert_eq!(field(&body, "ply"), "1", "body: {body}");
+    assert!(body.contains("\"lastEngineMove\":{"), "body: {body}");
+    // The manual-entry colour (`humanColor`, internally the rival's) is the
+    // opposite of what Gonza declared.
+    assert_eq!(field(&body, "humanColor"), "black", "body: {body}");
+    assert!(
+        body.contains("\"external\":{\"rival\":\"Shambayev\",\"platform\":\"Android\",\"gonzaColor\":\"white\"}"),
+        "body: {body}"
+    );
+}
+
+/// The other half of the same requirement: when Gonza declares he plays
+/// Black, the session must wait for the rival's own (White) opening move to
+/// be entered first, not call the engine.
+#[test]
+fn external_session_with_gonza_black_waits_for_the_rivals_move() {
+    let dir = std::env::temp_dir().join("tk-play-serve-external-black");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+
+    let body = new_external_game(&server, "black", "Shambayev", "Android");
+    assert_eq!(field(&body, "ply"), "0", "body: {body}");
+    assert_eq!(field(&body, "lastEngineMove"), "null", "body: {body}");
+    assert_eq!(field(&body, "humanColor"), "white", "body: {body}");
+    assert_eq!(field(&body, "side"), "white", "body: {body}");
+    // Nine clickable pits waiting for the rival's move, same as any other
+    // fresh game where White is to move.
+    assert_eq!(body.matches("\"source\":").count(), 9, "body: {body}");
+}
+
+/// An illegal move entered for the external rival must be rejected without
+/// harming the session, exactly like an illegal move from a human opponent
+/// would be in the ordinary (non-external) mode.
+#[test]
+fn an_illegal_rival_move_is_rejected_without_breaking_the_external_session() {
+    let dir = std::env::temp_dir().join("tk-play-serve-external-illegal");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+    // Gonza plays Black online, so White's opening move is the rival's,
+    // entered manually.
+    new_external_game(&server, "black", "Shambayev", "Android");
+
+    // No move creates a tuzdik from the initial position, so declining one
+    // is illegal for every source pit.
+    let (status, body) = server.post("/api/move", "source=1&decline=true");
+    assert_eq!(status, 400, "body: {body}");
+    assert_eq!(field(&body, "ok"), "false", "body: {body}");
+
+    let (status, body) = server.get("/api/state");
+    assert_eq!(status, 200);
+    assert_eq!(field(&body, "ply"), "0", "body: {body}");
+    assert_eq!(field(&body, "side"), "white", "body: {body}");
+    assert_eq!(field(&body, "terminal"), "false", "body: {body}");
+}
+
+/// Saving an external session must write both the Markdown report and the
+/// `.tkn` under `experiments/results/manual/`, with the content the task
+/// requires: date, rival, platform, Gonza's colour, ruleset, time control,
+/// our own engine's configuration, the full game and the declared result.
+/// Also checks that saving ends the session (the whole point of "closing
+/// out" a real, external game).
+#[test]
+fn saving_an_external_session_writes_the_expected_report() {
+    let dir = std::env::temp_dir().join("tk-play-serve-external-save");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let server = TestServer::start(&dir);
+
+    // Gonza plays White online: the engine opens automatically (ply 1), then
+    // Gonza (as messenger) enters two of the rival's replies.
+    let mut body = new_external_game(&server, "white", "Motor+de+Shambayev", "Android");
+    for _ in 0..2 {
+        let source_marker = "\"source\":";
+        let idx = body.find(source_marker).expect("at least one legal move") + source_marker.len();
+        let source: String = body[idx..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        let (status, next) = server.post("/api/move", &format!("source={source}&decline=false"));
+        assert_eq!(status, 200, "next: {next}");
+        body = next;
+    }
+
+    let (status, saved) = server.post("/api/external/save", "result=win");
+    assert_eq!(status, 200, "saved: {saved}");
+    assert_eq!(field(&saved, "ok"), "true", "saved: {saved}");
+    let md_path = field(&saved, "savedMd");
+    let tkn_path = field(&saved, "savedTkn");
+    assert!(md_path.ends_with(".md"), "{md_path}");
+    assert!(tkn_path.ends_with(".tkn"), "{tkn_path}");
+    // The nested state confirms the session has ended.
+    assert!(
+        saved.contains("\"state\":{\"ok\":true,\"hasGame\":false}"),
+        "saved: {saved}"
+    );
+
+    let md = std::fs::read_to_string(&md_path)
+        .unwrap_or_else(|e| panic!("could not read {md_path} ({e}); saved response was: {saved}"));
+    assert!(md.contains("Motor de Shambayev"), "{md}");
+    assert!(md.contains("Android"), "{md}");
+    assert!(md.contains("Reglamento: kazakh"), "{md}");
+    assert!(md.contains("200 ms por jugada"), "{md}");
+    assert!(md.contains("Gonza jugó con blancas"), "{md}");
+    assert!(md.contains("ganó Gonza"), "{md}");
+    assert!(md.contains("## Partida"), "{md}");
+    assert!(md.contains("1. B:"), "{md}");
+    assert!(md.contains("## Notas"), "{md}");
+
+    let tkn = std::fs::read_to_string(&tkn_path).unwrap();
+    assert!(tkn.contains("Event"), "{tkn}");
+
+    // The session really did end: a fresh /api/state has no game.
+    let (_, state) = server.get("/api/state");
+    assert_eq!(field(&state, "hasGame"), "false", "state: {state}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Trying to save an ordinary (non-external) game is rejected: the archive
+/// under `experiments/results/manual/` only ever holds real external
+/// sessions.
+#[test]
+fn saving_an_ordinary_game_as_an_external_session_is_rejected() {
+    let dir = std::env::temp_dir().join("tk-play-serve-save-ordinary");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+    new_classic_game(&server, "white");
+
+    let (status, body) = server.post("/api/external/save", "result=unfinished");
+    assert_eq!(status, 400, "body: {body}");
+    assert!(body.contains("sesión externa"), "body: {body}");
 }

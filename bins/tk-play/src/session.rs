@@ -10,7 +10,7 @@
 //! return values instead of printing lines.
 
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use tk_core::{Agent, Budget, Color, Game, Move, Ruleset};
 use tk_protocol::ProcessAgent;
@@ -86,6 +86,92 @@ pub struct NewGameRequest {
     pub book: Option<String>,
     /// Time control.
     pub tc: TimeControl,
+    /// Set when this game is an external anchor session (brief §7.5): Gonza
+    /// is relaying moves to and from a real game played on another platform
+    /// (Shambayev's Android engine, Toguz Arena, a human on PlayOK...), not
+    /// playing against our own engine directly. `None` is an ordinary game.
+    pub external: Option<ExternalMeta>,
+}
+
+/// Everything an external anchor session needs beyond an ordinary game: who
+/// Gonza is actually playing against out there, and which colour he plays it
+/// with.
+///
+/// The one piece of bookkeeping this whole mode exists to get right: in
+/// [`NewGameRequest`]/[`Active`]/[`StateSnapshot`], `human_color` still means
+/// exactly what it always has -- the colour whose moves arrive over
+/// `/api/move` -- but in an external session that is **the external rival's**
+/// colour (Gonza relays what he sees online into the pit-click UI), while
+/// [`ExternalMeta::gonza_color`] is the colour Gonza plays online himself,
+/// automatically played by our own engine. The inversion between the two
+/// used to be something Gonza had to do in his own head before this mode
+/// existed; now it happens once, here, at request-parsing time
+/// (`api::parse_new_game_request`), not at the board every move.
+#[derive(Debug, Clone)]
+pub struct ExternalMeta {
+    /// Free-text name of the external rival (a person, or another engine).
+    pub rival: String,
+    /// Free-text description of where the game is being played.
+    pub platform: String,
+    /// The colour Gonza plays in the real, external game -- played
+    /// automatically by our own engine, the opposite of `human_color`.
+    pub gonza_color: Color,
+}
+
+/// The result Gonza declares when archiving an external anchor session,
+/// since an online game can end for reasons `tk_core::Game` never sees (an
+/// opponent's resignation on a platform we do not talk to, a dropped
+/// connection): it is always asserted explicitly, never inferred.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExternalResult {
+    /// Gonza won the external game.
+    GonzaWin,
+    /// Gonza lost the external game.
+    GonzaLoss,
+    /// The external game was drawn.
+    Draw,
+    /// The external game was interrupted before a result (a dropped
+    /// connection, a session Gonza wants to pause and resume later offline).
+    Unfinished,
+}
+
+impl ExternalResult {
+    /// Parses the web form's own result names.
+    ///
+    /// # Errors
+    ///
+    /// A string error if `s` is none of `win`/`loss`/`draw`/`unfinished`.
+    pub fn parse(s: &str) -> Result<Self, String> {
+        match s {
+            "win" => Ok(ExternalResult::GonzaWin),
+            "loss" => Ok(ExternalResult::GonzaLoss),
+            "draw" => Ok(ExternalResult::Draw),
+            "unfinished" => Ok(ExternalResult::Unfinished),
+            other => Err(format!(
+                "resultado desconocido {other:?}, se esperaba win/loss/draw/unfinished"
+            )),
+        }
+    }
+
+    /// A short Spanish label for the archived report.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            ExternalResult::GonzaWin => "ganó Gonza",
+            ExternalResult::GonzaLoss => "perdió Gonza",
+            ExternalResult::Draw => "tablas",
+            ExternalResult::Unfinished => "partida sin terminar (interrumpida)",
+        }
+    }
+}
+
+/// Where an external anchor session's archive ended up.
+#[derive(Debug, Clone)]
+pub struct SavedExternalSession {
+    /// The human-readable Markdown report.
+    pub md_path: PathBuf,
+    /// The same game, as `.tkn`, for `tk-play analyse`.
+    pub tkn_path: PathBuf,
 }
 
 /// One legal move available from the current position, for the web page to
@@ -177,6 +263,9 @@ pub struct StateSnapshot {
     /// Remaining clock, `(white_ms, black_ms)`, only under
     /// [`TimeControl::Clock`].
     pub clock_ms: Option<(u64, u64)>,
+    /// Set when this is an external anchor session (see [`ExternalMeta`]);
+    /// `None` for an ordinary game.
+    pub external: Option<ExternalMeta>,
 }
 
 /// Lower-case English name of `c`, for JSON responses.
@@ -327,6 +416,8 @@ struct Active {
     /// game: how long they take to answer is charged against their clock
     /// exactly like the engine's own thinking time is.
     human_turn_started: Instant,
+    /// Set when this is an external anchor session.
+    external: Option<ExternalMeta>,
 }
 
 /// Drives one game at a time between Gonza (through the HTTP API) and a TKP
@@ -399,9 +490,18 @@ impl Session {
 
         let mut game = Game::new(rs);
         let human_name = "Gonza".to_string();
-        let (white_name, black_name) = match req.human_color {
-            Color::White => (human_name, engine_name.clone()),
-            Color::Black => (engine_name.clone(), human_name),
+        // In an external session `human_color` is the *rival's* colour (see
+        // `ExternalMeta`'s own doc comment), so the TKN headers name Gonza by
+        // his real, declared colour (`gonza_color`), not by `human_color`.
+        let (white_name, black_name) = match req.external.as_ref() {
+            Some(ext) => match ext.gonza_color {
+                Color::White => (human_name, ext.rival.clone()),
+                Color::Black => (ext.rival.clone(), human_name),
+            },
+            None => match req.human_color {
+                Color::White => (human_name, engine_name.clone()),
+                Color::Black => (engine_name.clone(), human_name),
+            },
         };
         game.set_header("Event", "tk-play serve");
         game.set_header("White", white_name);
@@ -422,6 +522,7 @@ impl Session {
             rival_label: rival_label(req.level, req.file.as_deref(), req.book.as_deref()),
             last_engine_move: None,
             human_turn_started: Instant::now(),
+            external: req.external,
         });
 
         // The initial position always has White to move (`Position::initial`),
@@ -662,6 +763,80 @@ impl Session {
             .map_err(|e| e.to_string())
     }
 
+    /// Archives the current external anchor session (brief §7.5) to
+    /// `experiments/results/manual/`: a human-readable Markdown report plus
+    /// the same game as `.tkn`, both under a shared, timestamped name. Ends
+    /// the session (the whole point is to close out one real, external game;
+    /// `result` is what Gonza declares it ended as, see [`ExternalResult`]'s
+    /// own doc comment for why that can never be inferred here).
+    ///
+    /// # Errors
+    ///
+    /// A string error if there is no game in progress, if it is not an
+    /// external session (`new_game` was never given an
+    /// [`NewGameRequest::external`]), or if the report cannot be written to
+    /// disk.
+    pub fn save_external(
+        &mut self,
+        result: ExternalResult,
+    ) -> Result<SavedExternalSession, String> {
+        let active = self.active()?;
+        let external = active
+            .external
+            .clone()
+            .ok_or_else(|| "esta partida no es una sesión externa".to_string())?;
+
+        let rs = active.rs;
+        let pos = *active.game.position();
+        let history = history_notations(&rs, &active.game);
+        let tkn = active
+            .game
+            .to_tkn(&tk_core::TknWriteOptions::default())
+            .map_err(|e| e.to_string())?;
+        let internal_outcome = pos.is_terminal(&rs).map_or_else(
+            || {
+                active
+                    .game
+                    .adjudication()
+                    .map(|(w, why)| (why.to_string(), winner_str(w).to_string()))
+            },
+            |o| {
+                Some((
+                    termination_str(o.termination).to_string(),
+                    winner_str(o.winner).to_string(),
+                ))
+            },
+        );
+
+        let report = ManualReport {
+            now: SystemTime::now(),
+            external: &external,
+            ruleset: ruleset_name(&rs),
+            tc_label: tc_label(active.tc),
+            engine_config: active.rival_label.clone(),
+            engine_name: active.engine.name().to_string(),
+            history: &history,
+            score: (pos.kazan(Color::White), pos.kazan(Color::Black)),
+            internal_outcome,
+            declared_result: result,
+        };
+
+        let dir = self.root.join("experiments").join("results").join("manual");
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| format!("no se pudo crear {}: {e}", dir.display()))?;
+        let base = manual_session_base_name(report.now, &external.rival);
+        let md_path = dir.join(format!("{base}.md"));
+        let tkn_path = dir.join(format!("{base}.tkn"));
+
+        std::fs::write(&md_path, report.render())
+            .map_err(|e| format!("no se pudo escribir {}: {e}", md_path.display()))?;
+        std::fs::write(&tkn_path, tkn)
+            .map_err(|e| format!("no se pudo escribir {}: {e}", tkn_path.display()))?;
+
+        self.active = None;
+        Ok(SavedExternalSession { md_path, tkn_path })
+    }
+
     /// A snapshot of the current state, or of "no game in progress" if
     /// `new_game` was never called (or the last game's engine crashed).
     #[must_use]
@@ -689,6 +864,7 @@ impl Session {
                 history: Vec::new(),
                 last_engine_move: None,
                 clock_ms: None,
+                external: None,
             };
         };
 
@@ -771,6 +947,7 @@ impl Session {
             history: history_notations(&rs, &active.game),
             last_engine_move: active.last_engine_move.clone(),
             clock_ms,
+            external: active.external.clone(),
         }
     }
 }
@@ -785,12 +962,190 @@ fn ruleset_name(rs: &Ruleset) -> String {
         .unwrap_or_else(|| "unknown".to_string())
 }
 
+/// A short Spanish description of `tc`, for the archived report (not a
+/// machine format: `tc.rs`'s own `FromStr`/`Debug` already cover that).
+fn tc_label(tc: TimeControl) -> String {
+    match tc {
+        TimeControl::MoveTime { per_move, .. } => format!("{} ms por jugada", per_move.as_millis()),
+        TimeControl::Clock { base, inc } => format!(
+            "reloj de {} s + {} s de incremento",
+            base.as_secs(),
+            inc.as_secs()
+        ),
+        TimeControl::Nodes(n) => format!("{n} nodos por jugada"),
+        TimeControl::Depth(d) => format!("profundidad {d}"),
+    }
+}
+
+fn color_label_es(c: Color) -> &'static str {
+    match c {
+        Color::White => "blancas",
+        Color::Black => "negras",
+    }
+}
+
+/// Everything [`Session::save_external`] needs to render one archived
+/// report; bundled into one type rather than a long argument list.
+struct ManualReport<'a> {
+    now: SystemTime,
+    external: &'a ExternalMeta,
+    ruleset: String,
+    tc_label: String,
+    engine_config: String,
+    engine_name: String,
+    history: &'a [String],
+    score: (u8, u8),
+    /// What `tk_core`/`Game` itself thinks happened, if anything: `(reason,
+    /// winner)`, either a real termination (`termination_str`) or an
+    /// in-session adjudication (`resign`/`timeout`). `None` if the session
+    /// was still open, from `tk_core`'s own point of view, when it was
+    /// archived (the ordinary case for `ExternalResult::Unfinished`, but also
+    /// possible if Gonza declares a result the external platform reported
+    /// before our own copy of the game ever reached one).
+    internal_outcome: Option<(String, String)>,
+    declared_result: ExternalResult,
+}
+
+impl ManualReport<'_> {
+    fn render(&self) -> String {
+        let (year, month, day, hour, minute, _second) = civil_from_unix(unix_secs(self.now));
+        let gonza_color = self.external.gonza_color;
+        let rival_color = gonza_color.opponent();
+
+        let mut out = String::new();
+        out.push_str(&format!(
+            "# Sesión externa: {} ({})\n\n",
+            self.external.rival, self.external.platform
+        ));
+        out.push_str(&format!(
+            "Fecha: {year:04}-{month:02}-{day:02} {hour:02}:{minute:02} UTC. \
+             Reglamento: {}. Control de tiempo: {}.\n\n",
+            self.ruleset, self.tc_label
+        ));
+        out.push_str(&format!(
+            "Gonza jugó con {} en la partida real, contra {} ({}), que llevó \
+             {}. Rival nuestro: {} (el motor reportó su nombre como «{}»).\n\n",
+            color_label_es(gonza_color),
+            self.external.rival,
+            self.external.platform,
+            color_label_es(rival_color),
+            self.engine_config,
+            self.engine_name,
+        ));
+
+        out.push_str("## Resultado\n\n");
+        out.push_str(&format!(
+            "Declarado por Gonza al archivar la sesión: {}.\n",
+            self.declared_result.label()
+        ));
+        match &self.internal_outcome {
+            Some((reason, winner)) => out.push_str(&format!(
+                "Nuestra propia copia de la partida también la daba por terminada: \
+                 gana(n) {winner} ({reason}).\n"
+            )),
+            None => out.push_str(
+                "Nuestra propia copia de la partida seguía abierta cuando se archivó \
+                 (normal si se interrumpió, o si el resultado llegó por la plataforma \
+                 externa antes que por aquí).\n",
+            ),
+        }
+        out.push_str(&format!(
+            "Marcador final en los kazanes: blancas {}, negras {}.\n\n",
+            self.score.0, self.score.1
+        ));
+
+        out.push_str("## Partida\n\n");
+        if self.history.is_empty() {
+            out.push_str("(sin jugadas)\n\n");
+        } else {
+            for (i, notation) in self.history.iter().enumerate() {
+                let mover = if i % 2 == 0 { "B" } else { "N" };
+                out.push_str(&format!("{}. {mover}: {notation}\n", i + 1));
+            }
+            out.push('\n');
+        }
+
+        out.push_str("## Notas\n\n(espacio para que Gonza añada sus propias notas)\n");
+        out
+    }
+}
+
+/// Seconds since the Unix epoch, UTC (negative if `t` is somehow before it --
+/// not expected in practice, just not a reason to panic in a report writer).
+fn unix_secs(t: SystemTime) -> i64 {
+    match t.duration_since(UNIX_EPOCH) {
+        Ok(d) => d.as_secs() as i64,
+        Err(e) => -(e.duration().as_secs() as i64),
+    }
+}
+
+/// Converts a Unix timestamp into `(year, month, day, hour, minute, second)`,
+/// UTC, proleptic Gregorian. The civil-calendar algorithm is Howard
+/// Hinnant's (public domain,
+/// <http://howardhinnant.github.io/date_algorithms.html>), reimplemented
+/// here rather than pulling in `chrono`/`time` for one report's timestamp.
+fn civil_from_unix(secs: i64) -> (i64, u32, u32, u32, u32, u32) {
+    let days = secs.div_euclid(86_400);
+    let time_of_day = secs.rem_euclid(86_400);
+    let hour = (time_of_day / 3600) as u32;
+    let minute = ((time_of_day / 60) % 60) as u32;
+    let second = (time_of_day % 60) as u32;
+
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let year = if month <= 2 { y + 1 } else { y };
+    (year, month, day, hour, minute, second)
+}
+
+/// A filesystem- and Markdown-friendly slug of `s` (lower-case ASCII
+/// alphanumerics, runs of anything else collapsed to one `-`), never empty.
+fn slugify(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut last_dash = false;
+    for c in s.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+            last_dash = false;
+        } else if !last_dash && !out.is_empty() {
+            out.push('-');
+            last_dash = true;
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    if out.is_empty() {
+        "rival".to_string()
+    } else {
+        out
+    }
+}
+
+/// The shared file stem (no extension) for one archived external session's
+/// report and `.tkn`, unique enough that two sessions saved the same second
+/// against a differently-named rival never collide, and that even the same
+/// rival twice in one second (unlikely outside a test) still gets distinct
+/// names via the full timestamp.
+fn manual_session_base_name(now: SystemTime, rival: &str) -> String {
+    let (year, month, day, hour, minute, second) = civil_from_unix(unix_secs(now));
+    format!(
+        "{year:04}-{month:02}-{day:02}_{hour:02}{minute:02}{second:02}_vs-{}",
+        slugify(rival)
+    )
+}
+
 /// A small non-cryptographic randomiser for temp-dir names in tests, so
 /// parallel test runs never collide (`std::process::id()` alone is
 /// constant across a run's own several tests).
 #[cfg(test)]
 fn rand_suffix() -> u64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.subsec_nanos() as u64)
@@ -931,5 +1286,87 @@ mod tests {
         assert!(matches!(RivalLevel::parse("net"), Ok(RivalLevel::Net)));
         assert!(matches!(RivalLevel::parse("net_tb"), Ok(RivalLevel::NetTb)));
         assert!(RivalLevel::parse("bogus").is_err());
+    }
+
+    #[test]
+    fn external_result_parses_the_four_names() {
+        assert!(matches!(
+            ExternalResult::parse("win"),
+            Ok(ExternalResult::GonzaWin)
+        ));
+        assert!(matches!(
+            ExternalResult::parse("loss"),
+            Ok(ExternalResult::GonzaLoss)
+        ));
+        assert!(matches!(
+            ExternalResult::parse("draw"),
+            Ok(ExternalResult::Draw)
+        ));
+        assert!(matches!(
+            ExternalResult::parse("unfinished"),
+            Ok(ExternalResult::Unfinished)
+        ));
+        assert!(ExternalResult::parse("bogus").is_err());
+    }
+
+    #[test]
+    fn civil_from_unix_matches_two_well_known_anchors() {
+        // 1970-01-01T00:00:00Z, the epoch itself.
+        assert_eq!(civil_from_unix(0), (1970, 1, 1, 0, 0, 0));
+        // 2000-01-01T00:00:00Z, a commonly cited round-number anchor.
+        assert_eq!(civil_from_unix(946_684_800), (2000, 1, 1, 0, 0, 0));
+        // 2026-09-17T12:34:56Z, an arbitrary later date with a non-zero time
+        // of day, to exercise the hour/minute/second decomposition too
+        // (epoch value cross-checked against `date -u -d ... +%s`).
+        assert_eq!(civil_from_unix(1_789_648_496), (2026, 9, 17, 12, 34, 56));
+    }
+
+    #[test]
+    fn slugify_lowercases_and_collapses_separators() {
+        assert_eq!(slugify("Motor de Shambayev"), "motor-de-shambayev");
+        assert_eq!(slugify("Toguz Arena (web)"), "toguz-arena-web");
+        assert_eq!(slugify("   "), "rival");
+        assert_eq!(slugify(""), "rival");
+    }
+
+    #[test]
+    fn manual_session_base_name_embeds_date_time_and_slug() {
+        let now = UNIX_EPOCH + std::time::Duration::from_secs(946_684_800);
+        assert_eq!(
+            manual_session_base_name(now, "Motor de Shambayev"),
+            "2000-01-01_000000_vs-motor-de-shambayev"
+        );
+    }
+
+    #[test]
+    fn manual_report_renders_the_expected_sections() {
+        let external = ExternalMeta {
+            rival: "Motor de Shambayev".to_string(),
+            platform: "Android".to_string(),
+            gonza_color: Color::White,
+        };
+        let report = ManualReport {
+            now: UNIX_EPOCH + std::time::Duration::from_secs(946_684_800),
+            external: &external,
+            ruleset: "kazakh".to_string(),
+            tc_label: "1000 ms por jugada".to_string(),
+            engine_config: "red neuronal + tablas (az-gen7)".to_string(),
+            engine_name: "tk-engine az-gen7".to_string(),
+            history: &["76".to_string(), "34".to_string()],
+            score: (5, 3),
+            internal_outcome: None,
+            declared_result: ExternalResult::GonzaWin,
+        };
+        let text = report.render();
+        assert!(text.starts_with("# Sesión externa: Motor de Shambayev (Android)\n"));
+        assert!(text.contains("Fecha: 2000-01-01 00:00 UTC"), "{text}");
+        assert!(text.contains("Reglamento: kazakh"), "{text}");
+        assert!(text.contains("1000 ms por jugada"), "{text}");
+        assert!(text.contains("Gonza jugó con blancas"), "{text}");
+        assert!(text.contains("red neuronal + tablas (az-gen7)"), "{text}");
+        assert!(text.contains("ganó Gonza"), "{text}");
+        assert!(text.contains("blancas 5, negras 3"), "{text}");
+        assert!(text.contains("1. B: 76\n2. N: 34\n"), "{text}");
+        assert!(text.contains("## Notas"), "{text}");
     }
 }

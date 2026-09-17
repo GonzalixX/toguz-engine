@@ -9,7 +9,8 @@ use tk_core::Color;
 use crate::discovery::Discovery;
 use crate::json;
 use crate::session::{
-    color_str, EngineMoveInfo, LegalMoveInfo, NewGameRequest, RivalLevel, StateSnapshot,
+    color_str, EngineMoveInfo, ExternalMeta, ExternalResult, LegalMoveInfo, NewGameRequest,
+    RivalLevel, SavedExternalSession, StateSnapshot,
 };
 use crate::tc::TimeControl;
 
@@ -48,6 +49,16 @@ fn legal_move_json(m: &LegalMoveInfo) -> String {
         m.source,
         m.declines,
         json::string(&m.notation)
+    )
+}
+
+/// An [`ExternalMeta`], as its own JSON object.
+fn external_json(e: &ExternalMeta) -> String {
+    format!(
+        "{{\"rival\":{},\"platform\":{},\"gonzaColor\":{}}}",
+        json::string(&e.rival),
+        json::string(&e.platform),
+        json::string(color_str(e.gonza_color))
     )
 }
 
@@ -93,13 +104,17 @@ pub fn state_json(s: &StateSnapshot) -> String {
         || "null".to_string(),
         |(w, b)| format!("{{\"white\":{w},\"black\":{b}}}"),
     );
+    let external = s
+        .external
+        .as_ref()
+        .map_or_else(|| "null".to_string(), external_json);
 
     format!(
         "{{\"ok\":true,\"hasGame\":true,\"ruleset\":{},\"pitsPerSide\":{},\"whitePits\":{},\
          \"blackPits\":{},\"whiteKazan\":{},\"blackKazan\":{},\"tuzdiks\":[{}],\"side\":{},\
          \"ply\":{},\"humanColor\":{},\"engineName\":{},\"rivalLabel\":{},\"legalMoves\":[{}],\
          \"terminal\":{},\"termination\":{},\"winner\":{},\"score\":[{},{}],\"history\":{},\
-         \"lastEngineMove\":{},\"clockMs\":{}}}",
+         \"lastEngineMove\":{},\"clockMs\":{},\"external\":{}}}",
         json::string(&s.ruleset),
         s.pits_per_side,
         json::u8_array(&s.white_pits),
@@ -121,6 +136,19 @@ pub fn state_json(s: &StateSnapshot) -> String {
         history,
         last_engine_move,
         clock_ms,
+        external,
+    )
+}
+
+/// A [`SavedExternalSession`] plus the (now game-less) state that followed
+/// it, as `{"ok":true,"savedMd":"...","savedTkn":"...","state":{...}}`.
+#[must_use]
+pub fn save_external_json(saved: &SavedExternalSession, state: &StateSnapshot) -> String {
+    format!(
+        "{{\"ok\":true,\"savedMd\":{},\"savedTkn\":{},\"state\":{}}}",
+        json::string(&saved.md_path.to_string_lossy()),
+        json::string(&saved.tkn_path.to_string_lossy()),
+        state_json(state)
     )
 }
 
@@ -146,18 +174,48 @@ fn parse_ms(s: &str, what: &str) -> Result<u64, String> {
 
 /// Parses `/api/new`'s form: `ruleset`, `color` (`white`/`black`), `level`
 /// (`classic`/`nnue`/`net`/`net_tb`), `file` (optional), `book` (optional),
-/// `tc` (`movetime` or `clock`), and either `movetime_ms` or
-/// (`base_ms`, `inc_ms`).
+/// `tc` (`movetime` or `clock`), either `movetime_ms` or (`base_ms`,
+/// `inc_ms`), and an optional `mode` (`normal`, the default if absent, or
+/// `external`, which also requires `rival` and `platform` -- see
+/// [`crate::session::ExternalMeta`]).
+///
+/// In `mode=external`, `color` means something different from `mode=normal`:
+/// the colour Gonza plays in the real, external game, not the colour whose
+/// moves arrive over `/api/move` (that is the external rival's colour, the
+/// opposite one, computed here so nobody has to invert it by hand at every
+/// move -- exactly the trick this mode exists to remove).
 ///
 /// # Errors
 ///
 /// A string error naming the first missing or malformed field.
 pub fn parse_new_game_request(form: &HashMap<String, String>) -> Result<NewGameRequest, String> {
     let ruleset = get(form, "ruleset")?.to_string();
-    let human_color = parse_color(get(form, "color")?)?;
+    let declared_color = parse_color(get(form, "color")?)?;
     let level = RivalLevel::parse(get(form, "level")?)?;
     let file = form.get("file").filter(|s| !s.is_empty()).cloned();
     let book = form.get("book").filter(|s| !s.is_empty()).cloned();
+
+    let mode = form.get("mode").map_or("normal", String::as_str);
+    let (human_color, external) = match mode {
+        "normal" => (declared_color, None),
+        "external" => {
+            let rival = get(form, "rival")?.to_string();
+            let platform = get(form, "platform")?.to_string();
+            (
+                declared_color.opponent(),
+                Some(ExternalMeta {
+                    rival,
+                    platform,
+                    gonza_color: declared_color,
+                }),
+            )
+        }
+        other => {
+            return Err(format!(
+                "modo desconocido {other:?}, se esperaba normal/external"
+            ))
+        }
+    };
 
     let tc = match get(form, "tc")? {
         "movetime" => TimeControl::MoveTime {
@@ -181,6 +239,7 @@ pub fn parse_new_game_request(form: &HashMap<String, String>) -> Result<NewGameR
         file,
         book,
         tc,
+        external,
     })
 }
 
@@ -197,6 +256,18 @@ pub fn parse_move_request(form: &HashMap<String, String>) -> Result<(u8, bool), 
         .map_err(|_| "'source' debe ser un número de hoyo".to_string())?;
     let decline = matches!(form.get("decline").map(String::as_str), Some("true" | "1"));
     Ok((source, decline))
+}
+
+/// Parses `/api/external/save`'s form: `result`
+/// (`win`/`loss`/`draw`/`unfinished`, see [`ExternalResult::parse`]).
+///
+/// # Errors
+///
+/// A string error if `result` is missing or not one of those four values.
+pub fn parse_save_external_request(
+    form: &HashMap<String, String>,
+) -> Result<ExternalResult, String> {
+    ExternalResult::parse(get(form, "result")?)
 }
 
 #[cfg(test)]
@@ -309,7 +380,53 @@ mod tests {
             history: Vec::new(),
             last_engine_move: None,
             clock_ms: None,
+            external: None,
         };
         assert_eq!(state_json(&s), "{\"ok\":true,\"hasGame\":false}");
+    }
+
+    #[test]
+    fn parses_an_external_session_request_and_inverts_the_manual_colour() {
+        let req = parse_new_game_request(&form(&[
+            ("ruleset", "kazakh"),
+            ("color", "white"),
+            ("level", "classic"),
+            ("tc", "movetime"),
+            ("movetime_ms", "200"),
+            ("mode", "external"),
+            ("rival", "Motor de Shambayev"),
+            ("platform", "Android"),
+        ]))
+        .unwrap();
+        // Gonza declared White as his own online colour, so the manual-entry
+        // colour (the rival's) must be the opposite one.
+        assert_eq!(req.human_color, Color::Black);
+        let external = req.external.expect("external metadata");
+        assert_eq!(external.gonza_color, Color::White);
+        assert_eq!(external.rival, "Motor de Shambayev");
+        assert_eq!(external.platform, "Android");
+    }
+
+    #[test]
+    fn external_session_requires_rival_and_platform() {
+        let err = parse_new_game_request(&form(&[
+            ("ruleset", "kazakh"),
+            ("color", "white"),
+            ("level", "classic"),
+            ("tc", "movetime"),
+            ("movetime_ms", "200"),
+            ("mode", "external"),
+        ]))
+        .unwrap_err();
+        assert!(err.contains("rival"), "{err}");
+    }
+
+    #[test]
+    fn parses_a_save_external_result() {
+        assert!(matches!(
+            parse_save_external_request(&form(&[("result", "win")])),
+            Ok(ExternalResult::GonzaWin)
+        ));
+        assert!(parse_save_external_request(&form(&[("result", "bogus")])).is_err());
     }
 }
