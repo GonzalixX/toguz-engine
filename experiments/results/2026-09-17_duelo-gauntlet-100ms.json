@@ -1,0 +1,253 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "gauntlet",
+    "agents": [
+      "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "random",
+      "greedy-capture",
+      "greedy-eval",
+      "uct",
+      "ab-classic",
+      "ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=100",
+    "pairs": 24,
+    "opening_plies": 4,
+    "seed": 601,
+    "threads": 10,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "b": "random",
+      "pairs": 24,
+      "games": 48,
+      "pentanomial": [
+        0,
+        0,
+        0,
+        0,
+        24
+      ],
+      "wins": 48,
+      "draws": 0,
+      "losses": 0,
+      "score": 0.999895855030202,
+      "elo": null,
+      "elo_ci95": null,
+      "elo_infinite": true,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 243923979,
+      "elapsed_s": 31.9351228,
+      "games_per_s": 1.5030472968777813
+    },
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "b": "greedy-capture",
+      "pairs": 24,
+      "games": 48,
+      "pentanomial": [
+        0,
+        0,
+        1,
+        0,
+        23
+      ],
+      "wins": 47,
+      "draws": 0,
+      "losses": 1,
+      "score": 0.9790668610706103,
+      "elo": null,
+      "elo_ci95": null,
+      "elo_infinite": true,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 215013246,
+      "elapsed_s": 38.0437659,
+      "games_per_s": 1.2617047462170405
+    },
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "b": "greedy-eval",
+      "pairs": 24,
+      "games": 48,
+      "pentanomial": [
+        0,
+        0,
+        0,
+        0,
+        24
+      ],
+      "wins": 48,
+      "draws": 0,
+      "losses": 0,
+      "score": 0.999895855030202,
+      "elo": null,
+      "elo_ci95": null,
+      "elo_infinite": true,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 225494660,
+      "elapsed_s": 35.0826613,
+      "games_per_s": 1.3681972296668383
+    },
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "b": "uct",
+      "pairs": 24,
+      "games": 48,
+      "pentanomial": [
+        0,
+        0,
+        11,
+        3,
+        10
+      ],
+      "wins": 34,
+      "draws": 3,
+      "losses": 11,
+      "score": 0.7395334305353051,
+      "elo": 181.282328367297,
+      "elo_ci95": [
+        104.52405062069059,
+        279.2017323556684
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 431986775,
+      "elapsed_s": 75.8566013,
+      "games_per_s": 0.6327728790559458
+    },
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "b": "ab-classic",
+      "pairs": 24,
+      "games": 48,
+      "pentanomial": [
+        3,
+        6,
+        5,
+        1,
+        9
+      ],
+      "wins": 24,
+      "draws": 7,
+      "losses": 17,
+      "score": 0.5729166666666666,
+      "elo": 51.031533109803306,
+      "elo_ci95": [
+        -52.98116876892258,
+        165.35909960281344
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 1776537964,
+      "elapsed_s": 88.0545123,
+      "games_per_s": 0.5451168684742123
+    },
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "b": "ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors",
+      "pairs": 24,
+      "games": 48,
+      "pentanomial": [
+        1,
+        3,
+        11,
+        2,
+        7
+      ],
+      "wins": 27,
+      "draws": 5,
+      "losses": 16,
+      "score": 0.6145833333333334,
+      "elo": 81.0601150300597,
+      "elo_ci95": [
+        -0.5806059091942546,
+        172.78559939870598
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 93483708,
+      "elapsed_s": 75.0949704,
+      "games_per_s": 0.6391906108268471
+    }
+  ],
+  "games_file": "2026-09-17_duelo-gauntlet-100ms.tkn",
+  "elapsed_s": 344.1498626,
+  "games_per_s": 0.8368447333501855
+}

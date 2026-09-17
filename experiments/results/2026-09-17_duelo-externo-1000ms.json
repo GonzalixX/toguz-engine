@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "tkp:cmd=uv,args=run;--project;python/alphazero-bridge;python;python/alphazero-bridge/tkp_bridge.py,Checkpoint=third_party/alpha_zero_toguz_Qumalaq/checkpoints/training_steps_4800.ckpt,Rules=kazakh,timeout=30000"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=1000",
+    "pairs": 8,
+    "opening_plies": 4,
+    "seed": 611000,
+    "threads": 2,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "b": "tkp:cmd=uv,args=run;--project;python/alphazero-bridge;python;python/alphazero-bridge/tkp_bridge.py,Checkpoint=third_party/alpha_zero_toguz_Qumalaq/checkpoints/training_steps_4800.ckpt,Rules=kazakh,timeout=30000",
+      "pairs": 8,
+      "games": 16,
+      "pentanomial": [
+        0,
+        0,
+        1,
+        0,
+        7
+      ],
+      "wins": 15,
+      "draws": 0,
+      "losses": 1,
+      "score": 0.9372267332916927,
+      "elo": null,
+      "elo_ci95": null,
+      "elo_infinite": true,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 1002682087,
+      "elapsed_s": 1042.1400113,
+      "games_per_s": 0.015353023419608532
+    }
+  ],
+  "games_file": "2026-09-17_duelo-externo-1000ms.tkn",
+  "elapsed_s": 1045.3919545,
+  "games_per_s": 0.015305264146262374
+}

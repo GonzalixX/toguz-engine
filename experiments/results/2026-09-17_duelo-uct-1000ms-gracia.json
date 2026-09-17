@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "uct"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=1000+3000",
+    "pairs": 8,
+    "opening_plies": 4,
+    "seed": 701,
+    "threads": 8,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "b": "uct",
+      "pairs": 8,
+      "games": 16,
+      "pentanomial": [
+        0,
+        0,
+        0,
+        1,
+        7
+      ],
+      "wins": 15,
+      "draws": 1,
+      "losses": 0,
+      "score": 0.9684572142410993,
+      "elo": null,
+      "elo_ci95": null,
+      "elo_infinite": true,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 2601389614,
+      "elapsed_s": 635.8119671,
+      "games_per_s": 0.025164672620079098
+    }
+  ],
+  "games_file": "2026-09-17_duelo-uct-1000ms-gracia.tkn",
+  "elapsed_s": 635.8555497,
+  "games_per_s": 0.02516294779144239
+}
