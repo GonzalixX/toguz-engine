@@ -870,6 +870,19 @@ cambiar la derivación de semillas de la arena cambiaría la reproducción de to
 los experimentos ya registrados en `experiments/ELO.md`, que es una decisión de
 Gonza y no de una sesión de trabajo.
 
+**Addendum (2026-09-17) — arreglado al abrir la Fase 6.** La campaña terminó, así
+que el motivo para no tocarlo (no romper la comparabilidad a mitad de tanda)
+dejó de aplicar. La derivación pasa a ser
+`mix(mix(cfg.seed) ^ i as u64)`: la semilla base se mezcla **antes** de
+combinarla con el índice, y el índice `i` entra exactamente igual que antes, que
+es lo que mantiene el fichero byte a byte idéntico con 1 hilo y con N. Hay test
+de regresión (`different_base_seeds_produce_independent_games_not_a_reshuffle`)
+que comprueba lo que un `!=` a secas no distingue: que el multiconjunto de
+longitudes de partida también cambia, no solo el orden. **Consecuencia para
+quien compare datos:** los datasets generados antes de este arreglo y los
+generados después **no son comparables a igualdad de semilla** — las quince
+generaciones de esta campaña son todas anteriores.
+
 ---
 
 
@@ -924,9 +937,10 @@ queda decidido por el SPRT registrado en `experiments/ELO.md`.
 
 1. **`--seed` de `tk-selfplay` no genera datos independientes** (§Hallazgo más
    arriba): `mix(cfg.seed ^ i)` hace que semillas base distintas recorran el
-   mismo conjunto de partidas en otro orden. Es el primer arreglo pendiente. No
-   se tocó en esta sesión para no romper la comparabilidad de una campaña a
-   medio correr.
+   mismo conjunto de partidas en otro orden. No se tocó en esta sesión para no
+   romper la comparabilidad de una campaña a medio correr. **Arreglado al abrir
+   la Fase 6** (addendum del §Hallazgo): los datasets de esta campaña son todos
+   anteriores al arreglo.
 2. **La ventana de repetición está limitada por memoria**, no por criterio: dos
    generaciones son ~4,5 GB de arrays decodificados en una máquina de 15,3 GB.
    Las implementaciones de referencia usan ventanas más largas, y la ronda 13
