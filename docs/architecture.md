@@ -653,3 +653,134 @@ contrato D3-D4: entrada `"input"` `[batch, 237]`, salidas `"policy"`
 - `README.md` de este directorio documenta instalación, generación de
   dataset, entrenamiento, exportación y uso con el agente `az`; no se
   repite aquí.
+
+## `tk-book`, `bins/tk-tools book`, `bins/tk-engine` (`BookFile`), `ab`/`az` (`book=`) (Fase 6, ADR 0018)
+
+Libro de aperturas. Depende solo de `tk-core` (mismo criterio que
+`tk-tablebase` y `tk-nnue`, ADR 0018 D1): la construcción *best-first* con un
+agente real vive en `bins/tk-tools` (`book build`, más abajo), que sí puede
+depender de todo; este crate solo sabe guardar y consultar lo que esa
+construcción produjo.
+
+- `format`: `Header` (versión, `RulesetTag`, `max_ply`, número de entradas,
+  checksum CRC-32), `Entry` (clave Zobrist `u64`, `tk_core::Move` empaquetada,
+  `weight: i16`), `ENTRY_LEN = 11` bytes, `HEADER_LEN = 21` bytes,
+  `read_book`/`write_book` — mismo patrón de fichero binario propio que
+  `tk-tablebase::format` y `tk-nnue::dataset` (cabecera de longitud fija +
+  cuerpo con CRC-32 propio, sin `serde`). `write_book` ordena una copia local
+  por clave Zobrist (empates por `weight` descendente) antes de escribir, así
+  que el fichero en disco siempre admite búsqueda binaria sin importar el
+  orden de construcción.
+- `book::Book`: vista en memoria lista para consultar — `Book::load`/
+  `Book::save` (fichero), `Book::from_entries` (en memoria, mismo orden que
+  `write_book` para que la consulta se comporte igual recién construido que
+  recién cargado), `Book::moves(key) -> &[Entry]` (búsqueda binaria por clave
+  Zobrist más un barrido lineal de las pocas entradas que comparten posición,
+  no un barrido lineal del libro entero), `Book::entries()` (todo el
+  contenido, en orden de fichero, lo usa `book stat` para resumir sin
+  rederivar los límites de cada posición a mano).
+- `weight` es un margen con signo, misma escala que `tk_core::Score` (más alto
+  es mejor para quien mueve), no una probabilidad: `Book::moves` devuelve
+  todas las entradas de una posición tal cual están, y convertirlas en una
+  elección aleatoria ponderada es cosa de quien consulta (`tk_agents::book::pick`,
+  más abajo) — mismo reparto de responsabilidad que `tk-tablebase`/`tk-nnue`.
+- Ruta prevista para los ficheros: `experiments/books/<ruleset>/*.tkbk`, no
+  versionados (mismo criterio que tablas de finales y datasets — se
+  regeneran con `book build`, no se commitean).
+- `bins/tk-tools book build`: expansión *best-first* del árbol desde la
+  posición inicial, con un agente real (misma sintaxis de `AgentSpec` que
+  `tk-arena-cli --agent`, típicamente `az:net=<ruta.onnx>` o `ab:depth=N`) y
+  presupuesto fijo por posición (`--tc`, misma sintaxis que
+  `tk-arena-cli --tc`). Cola de prioridad (`BinaryHeap`) ordenada por la
+  evaluación de cada posición desde la perspectiva de quien mueve ahí: una
+  posición fuerte para su propio mover es una rama que cualquiera de los dos
+  bandos jugaría de verdad, así que se explora antes. Por posición no
+  terminal ni ya visitada (por clave Zobrist) con `ply < --depth`: cada
+  jugada legal se puntúa buscando la posición resultante (o, si esa posición
+  ya es terminal, con `tk_eval::terminal_score` exacto, sin buscar), se
+  quedan las `--moves-per-position` mejores como entradas del libro, y sus
+  posiciones resultantes vuelven a la cola si no exceden `--depth`. Escribe
+  con `tk_book::write_book`.
+- `bins/tk-tools book stat`: recuento de posiciones distintas y entradas
+  totales, profundidad máxima, y las jugadas registradas para la posición
+  inicial del reglamento del propio libro, con su peso.
+- `crates/tk-agents::book::pick(entries, rng) -> Move`: elección aleatoria
+  ponderada entre las jugadas registradas para una posición — el peso más
+  bajo del grupo conserva siempre una fracción de probabilidad no nula (nunca
+  cero). La usan `AbAgent`/`AzAgent` cuando un libro cargado cubre la
+  posición que se les pide elegir.
+- `crates/tk-agents`: `ab`/`ab-classic`/`ab-nnue` y `az`/`gumbel-az` aceptan
+  el parámetro opcional `book=<ruta>` (`AbAgent::with_book`/
+  `AzAgent::with_book`), mismo criterio de fallo rápido en construcción que
+  `tb=`/`nnue=`/`net=`: si la posición pedida está cubierta, el agente juega
+  una jugada del libro sin buscar en absoluto. `AbAgent::with_book` recibe
+  además una semilla propia para su RNG del libro (independiente de la
+  semilla de búsqueda); `AzAgent::with_book` reutiliza el RNG del propio
+  agente. `Agent::new_game` reinicia ese RNG desde la semilla guardada, para
+  que la misma semilla reproduzca siempre la misma secuencia de elecciones
+  del libro en una partida nueva.
+- `bins/tk-engine` gana la opción TKP `BookFile` (ADR 0018, Fase 6 Paso 6):
+  se antepone a los dos caminos de búsqueda (clásico y `NetFile`, ver más
+  abajo) — una posición cubierta por el libro se juega directamente,
+  independientemente de si `NetFile` está activo o no. Vacía por defecto, sin
+  efecto observable sobre el comportamiento anterior a esta opción.
+
+## `bins/tk-engine`: opción `NetFile` (Fase 6, ADR 0017)
+
+`bins/tk-engine` gana la opción TKP `NetFile` (string, vacía por defecto):
+con valor, el motor construye y juega con el agente Gumbel AlphaZero de
+`tk-agents` (`az:net=<ruta>`) en vez del `Searcher` alfa-beta clásico; vacía,
+el motor se comporta exactamente como antes de que la opción existiera.
+`NetFile` tiene prioridad exclusiva sobre `EvalFile`/`NnueFile`/`TbPath`: esas
+opciones siguen siendo aceptadas y se siguen aplicando al `Searcher` interno,
+pero no afectan a lo que el motor juega de verdad mientras `NetFile` tenga
+valor (los dos evaluadores son excluyentes, no se combinan). Si la red no
+carga, el motor falla con el error real (`NetError`/`BuildError`) en vez de
+degradar en silencio a alfa-beta — mismo criterio que `net=` en el agente
+`az` y que `tb=`/`nnue=`.
+
+Consecuencia aceptada de esta opción (ADR 0017 D3): `bins/tk-engine` pasa a
+depender de `tk-agents` como dependencia normal, no solo de desarrollo, y por
+tanto arrastra transitivamente `tk-net` y `ort` (ONNX Runtime) al binario del
+motor — la primera vez que esa dependencia nativa sale de `tk-net` hacia un
+binario, no un accidente. Con `NetFile` vacío, el comportamiento del motor no
+cambia; se documenta como riesgo (con una *feature* de Cargo para compilar
+sin la rama de red como salida posible, no implementada) en
+`docs/plans/fase-6.md`.
+
+## `bins/tk-play` (Fase 6 Paso 6)
+
+Interfaz mínima de línea de órdenes para jugar contra el motor y para
+analizar una partida propia ya jugada, sin ninguna dependencia nueva más
+allá de `clap` (ya usada en el resto del workspace): ni interfaz gráfica ni
+de terminal (`ratatui`/`crossterm` descartados, un tablero de texto y un
+prompt lineal bastan). Depende solo de `tk-core` y `tk-protocol`: habla TKP
+con `tk-engine` (o cualquier motor TKP) como proceso externo vía
+`tk_protocol::ProcessAgent`, sin duplicar lógica de juego ni de búsqueda —
+la legalidad, el tuzdik y la terminación vienen siempre de `tk_core::Game`,
+la jugada del motor viene siempre de `ProcessAgent`.
+
+- `play`: partida completa entre Gonza (por `stdin`/`stdout`) y un motor TKP,
+  con control de reloj (`--tc movetime=<ms>[+<gracia>]` o
+  `--tc clock=<base_ms>[+<inc_ms>]`; `nodes=`/`depth=` se rechazan aquí
+  porque no tiene sentido un reloj de partida real con ellos, ver
+  `docs/cli.md`) y guardado de la partida terminada en `.tkn`
+  (`tk_core::Game::to_tkn`). Reconoce `resign`/`quit` como rendición.
+- `analyse`: recorre un `.tkn` propio jugada a jugada, preguntando al motor
+  qué prefiere en cada posición (`--tc movetime=`/`nodes=`/`depth=`; un
+  `clock=<base>` se trata como un `movetime=<base>` plano por posición, sin
+  incremento, porque no hay un reloj corriendo entre análisis
+  independientes) y marca con "revisar" las jugadas donde la jugada realmente
+  jugada difiere de la preferida por el motor y el "swing" (`V_i + V_{i+1}`,
+  el margen que la jugada jugada le regaló al rival más allá de lo
+  inevitable) supera `--threshold` piedras.
+- `board`/`engine`/`tc`: módulos de apoyo — render de tablero en texto,
+  arranque del proceso motor (reutiliza `ProcessAgent::from_params` con los
+  mismos parámetros `cmd=`/`args=`/`timeout=` más cualquier `--opt Name=Value`
+  como `setoption`, igual que `tkp:` en `tk-arena-cli`) y parseo de `--tc` en
+  la misma sintaxis que `tk-arena-cli` (reimplementado en vez de reutilizar
+  `tk_arena::TimeControl`, para no arrastrar `tk-agents`/`tk-net`/`ort` a este
+  binario solo por parsear una opción de línea de órdenes). El presupuesto
+  por jugada bajo reloj sale del mismo estimador adaptativo que usan la arena
+  y el protocolo (`clock_budget`, ADR 0017 D5), al que `tk-play` le pasa las
+  piedras en juego de la posición real en cada turno.
