@@ -16,6 +16,19 @@ use crate::stats::GamePoints;
 /// parsed or constructed without saying otherwise; [`ClockManager::Trivial`]
 /// exists only so the old manager stays reachable to measure the new one
 /// against by SPRT, not because it is expected to keep winning.
+///
+/// [`TimeControl::Clock`] carries one of these per colour
+/// (`white_manager`/`black_manager`), not one shared by both sides: this is
+/// what lets a [`crate::tournament::Tournament`] pit the two managers
+/// against each other directly, agent against agent, rather than only by
+/// comparing two separate matches against a common opponent (addendum to
+/// ADR 0017 D5, "un gestor por lado"). A single game's `TimeControl` only
+/// ever talks about colours, because by the time [`play_game`] sees it the
+/// colours for that particular game are already fixed; it is
+/// [`crate::tournament::run_pair`] that keeps a manager attached to the same
+/// *agent* across the pair's colour swap, by swapping
+/// `white_manager`/`black_manager` between the pair's two games
+/// ([`TimeControl::with_swapped_managers`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ClockManager {
     /// [`clock_budget`]: estimates moves left from stones still on the
@@ -25,6 +38,25 @@ pub enum ClockManager {
     /// [`clock_budget_trivial`]: `remaining / 20 + inc / 2`, regardless of
     /// the position (ADR 0013).
     Trivial,
+}
+
+impl ClockManager {
+    /// The token used for this manager in [`TimeControl`]'s CLI syntax.
+    const fn token(self) -> &'static str {
+        match self {
+            ClockManager::Adaptive => "adaptive",
+            ClockManager::Trivial => "trivial",
+        }
+    }
+
+    /// Parses one manager token (`"adaptive"` or `"trivial"`).
+    fn parse_token(s: &str) -> Result<Self, String> {
+        match s {
+            "adaptive" => Ok(ClockManager::Adaptive),
+            "trivial" => Ok(ClockManager::Trivial),
+            other => Err(format!("unknown clock manager {other:?}")),
+        }
+    }
 }
 
 /// How much time, node budget or depth an agent gets for each move
@@ -57,10 +89,19 @@ pub enum TimeControl {
         inc: Duration,
         /// Extra time tolerated before a move counts as a timeout.
         grace: Duration,
-        /// Which per-move time manager decides the budget from `base`/`inc`
-        /// and the position (ADR 0017 D5). Not part of the CLI syntax
-        /// unless given explicitly (`clock=<base>[+<inc>][,manager=trivial]`).
-        manager: ClockManager,
+        /// Which per-move time manager decides the white player's budget
+        /// from `base`/`inc` and the position (ADR 0017 D5). Defaults to
+        /// [`ClockManager::Adaptive`] unless given explicitly
+        /// (`clock=<base>[+<inc>][,manager=<white>[:<black>]]`); see
+        /// [`ClockManager`]'s doc comment for why this is per colour here
+        /// and per agent one level up, in
+        /// [`crate::tournament::run_pair`].
+        white_manager: ClockManager,
+        /// Which per-move time manager decides the black player's budget.
+        /// Same default and CLI syntax as `white_manager`; a bare
+        /// `manager=<m>` sets both sides to `<m>` (unchanged from before
+        /// per-side managers existed).
+        black_manager: ClockManager,
     },
 }
 
@@ -117,7 +158,11 @@ impl TimeControl {
     /// board (there is no actual position to consult here); [`play_game`]
     /// does not use it and instead tracks each player's actual remaining
     /// time and the real position, calling [`clock_budget`] or
-    /// [`clock_budget_trivial`] (per `manager`) on every move.
+    /// [`clock_budget_trivial`] (per that colour's manager) on every move.
+    /// `white_manager` is used for this reference value; with two different
+    /// managers configured the two colours' real budgets differ once the
+    /// game actually starts, but there is no colour to prefer here, only a
+    /// number to show before any game has been set up.
     #[must_use]
     pub fn budget(&self) -> Budget {
         match self {
@@ -126,8 +171,11 @@ impl TimeControl {
             TimeControl::Depth(d) => Budget::depth(*d),
             TimeControl::Unlimited => Budget::UNLIMITED,
             TimeControl::Clock {
-                base, inc, manager, ..
-            } => Budget::time(match manager {
+                base,
+                inc,
+                white_manager,
+                ..
+            } => Budget::time(match white_manager {
                 // `stones_on_board == total_stones` (any equal pair works,
                 // only their ratio matters) stands for a full board, the
                 // same "as if the player still had their full base"
@@ -154,18 +202,62 @@ impl TimeControl {
             TimeControl::Depth(d) => format!("depth={d}"),
             TimeControl::Unlimited => "unlimited".to_string(),
             TimeControl::Clock {
-                base, inc, manager, ..
+                base,
+                inc,
+                white_manager,
+                black_manager,
+                ..
             } => {
                 let mut label = if inc.is_zero() {
                     format!("clock={}", base.as_millis())
                 } else {
                     format!("clock={}+{}", base.as_millis(), inc.as_millis())
                 };
-                if *manager == ClockManager::Trivial {
-                    label.push_str(",manager=trivial");
+                match (white_manager, black_manager) {
+                    (ClockManager::Adaptive, ClockManager::Adaptive) => {}
+                    (w, b) if w == b => {
+                        label.push_str(",manager=");
+                        label.push_str(w.token());
+                    }
+                    (w, b) => {
+                        label.push_str(",manager=");
+                        label.push_str(w.token());
+                        label.push(':');
+                        label.push_str(b.token());
+                    }
                 }
                 label
             }
+        }
+    }
+
+    /// This time control with its two [`ClockManager`]s swapped: what was
+    /// `white_manager` becomes `black_manager` and vice versa. Every other
+    /// variant, and every other field of [`TimeControl::Clock`], is
+    /// returned unchanged.
+    ///
+    /// [`crate::tournament::run_pair`] uses this to build the pair's second
+    /// game's time control from its first: a manager stays with the same
+    /// *agent* across the pair's colour swap, not with a colour, by
+    /// swapping here exactly when the colours themselves swap (ADR 0017 D5
+    /// addendum, "un gestor por lado").
+    #[must_use]
+    pub fn with_swapped_managers(self) -> TimeControl {
+        match self {
+            TimeControl::Clock {
+                base,
+                inc,
+                grace,
+                white_manager,
+                black_manager,
+            } => TimeControl::Clock {
+                base,
+                inc,
+                grace,
+                white_manager: black_manager,
+                black_manager: white_manager,
+            },
+            other => other,
         }
     }
 }
@@ -183,6 +275,12 @@ impl FromStr for TimeControl {
     /// (milliseconds plus grace in milliseconds), `"nodes=N"`, `"depth=D"`,
     /// `"unlimited"`, or `"clock=60000+1000"` (milliseconds of base time plus
     /// milliseconds of increment; `"clock=60000"` means no increment).
+    /// A clock optionally takes a `,manager=<m>` or `,manager=<w>:<b>`
+    /// suffix (`m`/`w`/`b` each `"adaptive"` or `"trivial"`,
+    /// [`ClockManager`]): the one-token form sets both sides to `<m>`
+    /// (unchanged since ADR 0017 D5); the two-token form sets the white
+    /// side to `<w>` and the black side to `<b>`, e.g.
+    /// `"clock=60000+1000,manager=trivial:adaptive"`.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         if s == "unlimited" {
             return Ok(TimeControl::Unlimited);
@@ -250,18 +348,33 @@ impl FromStr for TimeControl {
                         (base_ms, 0)
                     }
                 };
-                let mut manager = ClockManager::default();
+                let mut white_manager = ClockManager::default();
+                let mut black_manager = ClockManager::default();
                 for param in parts {
                     let (key, val) = param
                         .split_once('=')
                         .ok_or_else(|| format!("malformed clock parameter {param:?}"))?;
                     match key {
                         "manager" => {
-                            manager = match val {
-                                "adaptive" => ClockManager::Adaptive,
-                                "trivial" => ClockManager::Trivial,
-                                other => return Err(format!("unknown clock manager {other:?}")),
-                            };
+                            match val.split_once(':') {
+                                // `manager=<white>:<black>`: one manager per
+                                // side (this is `MatchConfig::tc`'s
+                                // "unswapped" convention, agent A = white:
+                                // `<white>` is A's manager, `<black>` is
+                                // B's; see `crate::tournament::run_pair`).
+                                Some((w, b)) => {
+                                    white_manager = ClockManager::parse_token(w)?;
+                                    black_manager = ClockManager::parse_token(b)?;
+                                }
+                                // `manager=<m>` (no `:`): both sides get
+                                // `<m>`, unchanged from before per-side
+                                // managers existed.
+                                None => {
+                                    let m = ClockManager::parse_token(val)?;
+                                    white_manager = m;
+                                    black_manager = m;
+                                }
+                            }
                         }
                         other => return Err(format!("unknown clock parameter {other:?}")),
                     }
@@ -270,7 +383,8 @@ impl FromStr for TimeControl {
                     base: Duration::from_millis(base_ms),
                     inc: Duration::from_millis(inc_ms),
                     grace: Self::DEFAULT_GRACE,
-                    manager,
+                    white_manager,
+                    black_manager,
                 })
             }
             other => Err(format!("unknown time control kind {other:?}")),
@@ -439,7 +553,16 @@ pub fn play_game(
             Color::Black => 1,
         };
         let budget = match setup.tc {
-            TimeControl::Clock { inc, manager, .. } => {
+            TimeControl::Clock {
+                inc,
+                white_manager,
+                black_manager,
+                ..
+            } => {
+                let manager = match mover {
+                    Color::White => white_manager,
+                    Color::Black => black_manager,
+                };
                 let stones_on_board = pos.stones_on_board(&rs);
                 let total_stones = rs.total_stones();
                 let ms = match manager {
@@ -750,6 +873,8 @@ mod tests {
             "clock=5000",
             "clock=60000+1000,manager=trivial",
             "clock=5000,manager=trivial",
+            "clock=60000+1000,manager=trivial:adaptive",
+            "clock=60000+1000,manager=adaptive:trivial",
         ];
         for text in cases {
             let tc: TimeControl = text.parse().unwrap();
@@ -757,6 +882,39 @@ mod tests {
             assert_eq!(tc.to_string(), text);
         }
         assert!("foo".parse::<TimeControl>().is_err());
+    }
+
+    #[test]
+    fn a_bare_manager_still_sets_both_sides_the_same_way_as_before() {
+        // `manager=<m>` (no `:`) predates per-side managers; it must still
+        // mean exactly what it always meant, or every match already
+        // recorded in `experiments/ELO.md` using it would silently stop
+        // being reproducible.
+        let tc: TimeControl = "clock=60000+1000,manager=trivial".parse().unwrap();
+        assert_eq!(
+            tc,
+            TimeControl::Clock {
+                base: Duration::from_millis(60_000),
+                inc: Duration::from_millis(1_000),
+                grace: TimeControl::DEFAULT_GRACE,
+                white_manager: ClockManager::Trivial,
+                black_manager: ClockManager::Trivial,
+            }
+        );
+    }
+
+    #[test]
+    fn swapping_managers_twice_is_the_identity() {
+        let tc: TimeControl = "clock=60000+1000,manager=trivial:adaptive".parse().unwrap();
+        let once = tc.with_swapped_managers();
+        assert_eq!(once.label(), "clock=60000+1000,manager=adaptive:trivial");
+        assert_eq!(once.with_swapped_managers(), tc);
+
+        // Non-`Clock` variants are untouched.
+        assert_eq!(
+            TimeControl::Depth(3).with_swapped_managers(),
+            TimeControl::Depth(3)
+        );
     }
 
     #[test]
@@ -871,7 +1029,8 @@ mod tests {
                 base: Duration::from_millis(200),
                 inc: Duration::ZERO,
                 grace: TimeControl::DEFAULT_GRACE,
-                manager: ClockManager::Adaptive,
+                white_manager: ClockManager::Adaptive,
+                black_manager: ClockManager::Adaptive,
             },
             headers: Vec::new(),
         };
@@ -891,7 +1050,32 @@ mod tests {
                 base: Duration::from_millis(200),
                 inc: Duration::ZERO,
                 grace: TimeControl::DEFAULT_GRACE,
-                manager: ClockManager::Trivial,
+                white_manager: ClockManager::Trivial,
+                black_manager: ClockManager::Trivial,
+            },
+            headers: Vec::new(),
+        };
+        let record = play_game(&setup, white.as_mut(), black.as_mut()).unwrap();
+        assert_eq!(record.forfeit, None);
+    }
+
+    #[test]
+    fn random_vs_random_survives_a_tight_clock_with_different_managers_per_side() {
+        // The criterion this test exists for: a full clock game with two
+        // different managers, one per side, finishes without either side
+        // ever overrunning its own clock.
+        let rs = Ruleset::kazakh();
+        let mut white = random_agent(1);
+        let mut black = random_agent(2);
+        let setup = GameSetup {
+            rs,
+            opening: &[],
+            tc: TimeControl::Clock {
+                base: Duration::from_millis(200),
+                inc: Duration::ZERO,
+                grace: TimeControl::DEFAULT_GRACE,
+                white_manager: ClockManager::Adaptive,
+                black_manager: ClockManager::Trivial,
             },
             headers: Vec::new(),
         };
@@ -911,7 +1095,8 @@ mod tests {
                 base: Duration::from_millis(150),
                 inc: Duration::ZERO,
                 grace: TimeControl::DEFAULT_GRACE,
-                manager: ClockManager::Adaptive,
+                white_manager: ClockManager::Adaptive,
+                black_manager: ClockManager::Adaptive,
             },
             headers: Vec::new(),
         };
