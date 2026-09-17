@@ -307,13 +307,15 @@ fn sigma(q: f32, max_n: u32, c_visit: f32, c_scale: f32) -> f32 {
 }
 
 /// A [`MctsSearcher::search_gumbel`] policy target paired with its raw
-/// visit counts, both over every root child (`policy_target`, `visits` of
-/// [`GumbelReport`]).
-type GumbelSnapshot = (Vec<(Move, f32)>, Vec<(Move, u32)>);
+/// visit counts and the search value of the surviving candidate, all three
+/// over/derived from every root child (`policy_target`, `visits`,
+/// `best_value` of [`GumbelReport`]).
+type GumbelSnapshot = (Vec<(Move, f32)>, Vec<(Move, u32)>, f32);
 
-/// Builds [`MctsSearcher::search_gumbel`]'s `policy_target` and `visits`
-/// outputs (over *every* root child, ADR 0016 addendum "Paso 4") from the
-/// current state of `nodes`, for the round that survived down to
+/// Builds [`MctsSearcher::search_gumbel`]'s `policy_target`, `visits` and
+/// `best_value` outputs (the first two over *every* root child, ADR 0016
+/// addendum "Paso 4"; `best_value` for `root_children[best_idx]` only) from
+/// the current state of `nodes`, for the round that survived down to
 /// `best_idx`.
 ///
 /// Called once per completed round rather than once at the very end of the
@@ -333,6 +335,7 @@ fn gumbel_policy_snapshot(
     logits: &[f32],
     v_root: f32,
     opts: &GumbelOptions,
+    best_idx: usize,
 ) -> GumbelSnapshot {
     let max_n = root_children
         .iter()
@@ -361,7 +364,8 @@ fn gumbel_policy_snapshot(
         .iter()
         .map(|&(mv, child)| (mv, nodes[child].visits))
         .collect();
-    (policy_target, visits)
+    let best_value = completed_q(nodes, root_children[best_idx].1, v_root);
+    (policy_target, visits, best_value)
 }
 
 /// Picks the child of `parent` that maximises `selection`'s formula. Ties
@@ -464,7 +468,22 @@ pub struct GumbelReport {
     pub policy_target: Vec<(Move, f32)>,
     /// Root value, from `pos.side()`'s point of view: the network's (or
     /// evaluator's) own value at the root, not a visit-weighted average.
+    /// Copied once from the root's own evaluation before the first
+    /// simulation and never updated by any round; see [`GumbelReport::best_value`]
+    /// for a value that actually reflects the search.
     pub root_value: f32,
+    /// `completedQ(best_move)` (ADR 0016 addendum "Paso 4"): the search's own
+    /// value for the surviving candidate, from `pos.side()`'s point of view
+    /// (negamax already applied), at the last *completed* round — unlike
+    /// [`GumbelReport::root_value`], this changes as the search budget
+    /// grows, since it reflects `best_move`'s own average backpropagated
+    /// value once visited, falling back to `root_value` only if `best_move`
+    /// itself was never visited (forced-move case, `m_initial < 2`). This is
+    /// the field a caller that wants "how good does the search think this
+    /// move is" should read; `root_value` is for callers that specifically
+    /// want the evaluator's raw opinion of the position itself (e.g. a
+    /// tablebase-probe sanity check), not the search's refinement of it.
+    pub best_value: f32,
     /// Visit count of every root move, in [`Position::legal_move_list`]
     /// order (`0` for a move never sampled by Gumbel top-*k* or dropped by
     /// an earlier halving phase), same convention as [`MctsReport::visits`].
@@ -831,10 +850,12 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         // mirrors `search`'s own degrade-to-`Move::NONE` outcome instead of
         // panicking on an out-of-range slice index.
         if let Some(outcome) = pos.is_terminal(rs) {
+            let value = outcome_value(rs, pos, &outcome);
             return GumbelReport {
                 best_move: Move::NONE,
                 policy_target: Vec::new(),
-                root_value: outcome_value(rs, pos, &outcome),
+                root_value: value,
+                best_value: value,
                 visits: Vec::new(),
                 nodes: 0,
             };
@@ -905,11 +926,13 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
 
         let start = Instant::now();
         let mut total_simulated: u64 = 0;
-        // `(best_idx, policy_target, visits)` frozen at the end of the last
-        // *completed* round (ADR 0016 addendum "Paso 4 (corrección)"): a
-        // round the clock cuts short is discarded wholesale, not just its
-        // `best_move`, so a lopsided halving schedule from an aborted round
-        // can never skew what this call reports.
+        // `(best_idx, policy_target, visits, best_value)` frozen at the end
+        // of the last *completed* round (ADR 0016 addendum "Paso 4
+        // (corrección)", extended to `best_value` by the "el Score de az no
+        // depende del presupuesto" fix): a round the clock cuts short is
+        // discarded wholesale, not just its `best_move`, so a lopsided
+        // halving schedule from an aborted round can never skew what this
+        // call reports.
         let mut result: Option<(usize, GumbelSnapshot)> = None;
 
         if m_initial < 2 {
@@ -925,7 +948,8 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             // `movetime`). Skip the round mechanism outright: the sole
             // candidate wins without playing a simulation.
             let idx = order[0];
-            let snapshot = gumbel_policy_snapshot(&nodes, &root_children, &logits, v_root, opts);
+            let snapshot =
+                gumbel_policy_snapshot(&nodes, &root_children, &logits, v_root, opts, idx);
             result = Some((idx, snapshot));
         } else {
             loop {
@@ -954,8 +978,14 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                     break;
                 }
 
-                let snapshot =
-                    gumbel_policy_snapshot(&nodes, &root_children, &logits, v_root, opts);
+                let snapshot = gumbel_policy_snapshot(
+                    &nodes,
+                    &root_children,
+                    &logits,
+                    v_root,
+                    opts,
+                    outcome.best_idx,
+                );
                 result = Some((outcome.best_idx, snapshot));
 
                 if single_round || outcome.time_cut {
@@ -970,7 +1000,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             }
         }
 
-        let (best_idx, (policy_target, visits)) =
+        let (best_idx, (policy_target, visits, best_value)) =
             result.expect("either branch above always produces a result");
         let best_move = root_children[best_idx].0;
 
@@ -982,11 +1012,16 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             (-1.0..=1.0).contains(&v_root),
             "root value must stay within [-1, 1]"
         );
+        debug_assert!(
+            (-1.0..=1.0).contains(&best_value),
+            "best value must stay within [-1, 1]"
+        );
 
         GumbelReport {
             best_move,
             policy_target,
             root_value: v_root,
+            best_value,
             visits,
             nodes: total_simulated,
         }
@@ -2023,6 +2058,173 @@ mod tests {
              visit-weighted average",
             report.root_value
         );
+    }
+
+    #[test]
+    fn search_gumbel_best_value_moves_with_the_search_budget_unlike_root_value() {
+        // The fix this test guards: before it, `AzAgent`'s reported `Score`
+        // came straight from `root_value`, which is fixed the moment the
+        // root is expanded and never touched by any simulation -- the same
+        // position at `movetime=20` and `movetime=2000` (115x the nodes)
+        // reported the identical score. `root_value` must keep doing that
+        // (it has its own test and its own real consumer, the tablebase
+        // probe); `best_value` is the new field that must not.
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let opts = gumbel_opts(4096, 9);
+
+        let mut small = MctsSearcher::for_gumbel(UniformRollout::new(1));
+        let small_report = small.search_gumbel(&pos, &rs, Budget::nodes(8), &opts, 1);
+
+        let mut large = MctsSearcher::for_gumbel(UniformRollout::new(1));
+        let large_report = large.search_gumbel(&pos, &rs, Budget::nodes(4096), &opts, 1);
+
+        assert!(
+            (small_report.root_value - large_report.root_value).abs() < 1e-6,
+            "root_value must stay the evaluator's own root value regardless of the node \
+             budget: {} at 8 nodes vs {} at 4096 nodes",
+            small_report.root_value,
+            large_report.root_value
+        );
+        assert!(
+            (small_report.best_value - large_report.best_value).abs() > 1e-3,
+            "best_value should be refined by real simulations and so differ between a search \
+             given 8 nodes and one given 4096, got {} vs {}",
+            small_report.best_value,
+            large_report.best_value
+        );
+    }
+
+    #[test]
+    fn search_gumbel_best_value_freezes_at_the_last_completed_round_not_a_later_one() {
+        // Regression test for `GumbelReport::best_value`'s round-freezing
+        // rule (ADR 0016 addendum "Paso 4 (corrección)", now covering this
+        // field too via the same `GumbelSnapshot` tuple as `policy_target`
+        // and `visits`): the value reported must come from the snapshot
+        // taken at the end of the last *completed* round, not from the tree
+        // after a later round that the clock cut short.
+        //
+        // Exercised directly against the private round machinery
+        // `search_gumbel` itself composes (`MctsSearcher::run_gumbel_round`,
+        // `gumbel_policy_snapshot`) with a deliberately backdated `Instant`
+        // in place of a real `Budget::time` race: an `Instant` an hour in
+        // the past against a 1 ms limit is never, on any machine or under
+        // any load, going to fail to register as "cut", so which round gets
+        // cut is fully deterministic here -- unlike racing the real wall
+        // clock the way `search_gumbel_discards_a_clock_cut_rounds_simulations_from_policy_target_and_visits`
+        // does for the same rule on `policy_target`/`visits`.
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let opts = gumbel_opts(8, 4);
+
+        let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(3));
+        let mut nodes = vec![Node::new(pos, None, 1.0, &rs)];
+        let v_root = searcher.expand(&mut nodes, 0, &rs);
+        let root_children = nodes[0].children;
+        let num_legal = root_children.len();
+
+        let mut grng = Xorshift64::new(11);
+        let gumbel_noise: Vec<f32> = (0..num_legal).map(|_| grng.gumbel()).collect();
+        let logits: Vec<f32> = root_children
+            .iter()
+            .map(|&(_, child)| nodes[child].prior.max(1e-9).ln())
+            .collect();
+        let m_initial = opts.m.min(num_legal).max(1);
+        let mut order: Vec<usize> = (0..num_legal).collect();
+        order.sort_by(|&a, &b| {
+            (gumbel_noise[b] + logits[b])
+                .partial_cmp(&(gumbel_noise[a] + logits[a]))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let num_fases: u32 = if m_initial <= 1 {
+            1
+        } else {
+            (m_initial as f64).log2().ceil() as u32
+        };
+        let start = Instant::now();
+        let mut total_simulated: u64 = 0;
+
+        // Round 1: no time limit at all, so it always runs to completion.
+        let outcome1 = searcher.run_gumbel_round(
+            &mut nodes,
+            &rs,
+            &root_children,
+            &gumbel_noise,
+            &logits,
+            &order,
+            m_initial,
+            num_fases,
+            8,
+            &opts,
+            v_root,
+            None,
+            start,
+            &mut total_simulated,
+        );
+        assert!(
+            !outcome1.time_cut,
+            "round 1 must complete for this test to mean anything"
+        );
+        let (_, _, best_value_1) = gumbel_policy_snapshot(
+            &nodes,
+            &root_children,
+            &logits,
+            v_root,
+            &opts,
+            outcome1.best_idx,
+        );
+
+        // Round 2: shares the same tree (rounds always do) but is forced to
+        // be cut on its very first simulation by a backdated clock --
+        // deterministic, not a race.
+        let backdated = Instant::now() - Duration::from_secs(3600);
+        let outcome2 = searcher.run_gumbel_round(
+            &mut nodes,
+            &rs,
+            &root_children,
+            &gumbel_noise,
+            &logits,
+            &order,
+            m_initial,
+            num_fases,
+            16,
+            &opts,
+            v_root,
+            Some(Duration::from_millis(1)),
+            backdated,
+            &mut total_simulated,
+        );
+        assert!(
+            outcome2.time_cut,
+            "round 2 must be cut for this test to exercise the discard path"
+        );
+        let (_, _, best_value_2) = gumbel_policy_snapshot(
+            &nodes,
+            &root_children,
+            &logits,
+            v_root,
+            &opts,
+            outcome2.best_idx,
+        );
+
+        // The two must actually differ: round 2 forced a few more
+        // simulations through the tree before being cut. If it did not move
+        // `best_value` at all, this test would pass even against the bug it
+        // exists to catch (reading `best_value` from whatever the tree looks
+        // like when the call returns, rather than from the frozen snapshot
+        // of the last completed round).
+        assert!(
+            (best_value_1 - best_value_2).abs() > 1e-6,
+            "round 2 must move best_value for this fixture, or this test does not exercise the \
+             freeze rule at all: {best_value_1} vs {best_value_2}"
+        );
+
+        // What `search_gumbel`'s own loop does when a round's outcome has
+        // `time_cut == true` and a previous round already completed is
+        // `if outcome.time_cut && result.is_some() { break; }`: `best_value_2`
+        // and the rest of its snapshot are simply never looked at again, and
+        // the call reports `best_value_1` -- exactly the value captured
+        // above, before round 2 ran at all.
     }
 
     #[test]
