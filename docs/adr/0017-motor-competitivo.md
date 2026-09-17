@@ -121,3 +121,37 @@ riesgos importan más, no menos.
   una se mide por separado (SPRT para D5, `criterion` para D6) y ninguna
   entra sin pasar su propio criterio, siguiendo la regla general del
   proyecto de que nada de fuerza entra sin medir.
+
+## Addendum (2026-09-17) — D6 medido: la cadencia del reloj no era la causa dominante
+
+D6 daba por hecho que el exceso de reloj que tumbó a `uct` a `movetime=1000`
+(19 `timeout` sobre 24 partidas, `experiments/ELO.md` §"Anomalía") venía de que
+`mcts` solo miraba el reloj cada 32 simulaciones. Medido con `criterion` antes
+de tocar nada, como el propio D6 exigía, **esa hipótesis era incompleta**, y
+conviene dejar escrito por qué para que nadie la reabra por el mismo camino:
+
+- Una llamada a `Instant::now()` cuesta unos **40 ns**, tres órdenes de
+  magnitud por debajo de una simulación (decenas de µs). Bajar `CHECK_EVERY`
+  de 32 a 1 no cuesta nodos por segundo medibles, pero **por sí solo tampoco
+  arregla el exceso**: 16,6 ms → 13,8 ms de media, sin significación
+  estadística.
+- La causa real es que cada nodo del árbol tenía su lista de hijos asignada en
+  el montón. Soltar un arena de ~850.000 nodos —el tamaño real de una búsqueda
+  de un segundo con *rollout*— costaba unos **16 ms** en liberaciones
+  individuales, y ese coste caía **dentro** de la llamada cronometrada, después
+  de que la búsqueda ya hubiera decidido parar. Con los hijos en un array de
+  capacidad fija, `Node` deja de necesitar `Drop` y soltar la arena entera pasa
+  a ser prácticamente gratis.
+- Resultado: exceso medio de **16,6 ms a 5,7 ms** con *rollout* y **4,3 ms**
+  con evaluación por red, contra un margen de gracia por defecto de 50 ms.
+  `CHECK_EVERY = 1` se mantiene porque es gratis y elimina un contribuyente
+  residual, pero **no es lo que arregló el problema**.
+- Techo residual conocido y no atacado: los ~5 ms que quedan son la
+  desasignación del propio buffer del arena al final de la llamada. Quitarlo
+  exigiría reutilizar el arena entre búsquedas; no se ha hecho porque ya está
+  siete veces por debajo del margen de gracia.
+
+Lección de método, que es lo que justifica este addendum: la explicación
+plausible y la causa medida no coincidieron, y el orden "medir antes de
+optimizar" del brief §8 es justamente lo que evitó cambiar la constante,
+declararlo arreglado y seguir perdiendo partidas por reloj.
