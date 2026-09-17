@@ -1510,3 +1510,305 @@ cargo build --release -p tk-engine -p tk-arena-cli
   --ruleset kazakh --pairs 150 --seed 1 --tc movetime=100 --threads 2 \
   --out 2026-09-17_fase6-paso1_tkp-vs-az-inproc-t2-clean
 ```
+
+## Fase 6 — Paso 4 (repetición): libro de aperturas tras el arreglo del `Score` de `az`, 2026-09-17
+
+Windows 11, `--release`, reglamento **kazakh**, red campeona
+`experiments/nets/kazakh/az-gen7.onnx`, commit `25eb52b` (incluye el arreglo
+`092efa4`: el `Score` que reporta `az` ahora sale de `best_value` de la
+búsqueda, no del valor estático anterior a buscar). Repite exactamente la
+medición de la sección "Fase 6 — Paso 4" de más arriba, que con el binario
+viejo había dado **−272,4 Elo** para el libro. Máquina comprobada libre de
+procesos `tk-*` antes de cada lanzamiento; `--threads 4` en las dos SPRT
+(pocos hilos, sin motores externos de por medio, mismo criterio que el resto
+de esta sesión).
+
+### 1. Comprobación de cordura: ¿los pesos cambian con el presupuesto?
+
+Libro diminuto, profundidad 1 (solo las 9 jugadas de la posición inicial),
+`--moves-per-position 9` para ver el ránking completo, a dos presupuestos
+muy distintos (30x):
+
+```sh
+./target/release/tk-tools book build --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --tc movetime=50 --depth 1 --moves-per-position 9 --seed 1 \
+  --out data/books/sanity-fast.tkb
+./target/release/tk-tools book build --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --tc movetime=1500 --depth 1 --moves-per-position 9 --seed 1 \
+  --out data/books/sanity-slow.tkb
+```
+
+| `movetime=50` | `movetime=1500` |
+| --- | --- |
+| 43 peso 2390 | 21 peso 3341 |
+| 21 peso 1601 | 43 peso 2082 |
+| 54 peso 224 | 54 peso 495 |
+| 98 peso 212 | 87 peso -624 |
+| 76 peso 132 | 98 peso -1567 |
+| 87 peso -964 | 65 peso -2097 |
+| 65 peso -3565 | 32 peso -3370 |
+| 19 peso -3853 | 76 peso -4107 |
+| 32 peso -6840 | 19 peso -5067 |
+
+**Los pesos ya no son idénticos entre presupuestos** (antes del arreglo, dos
+libros con presupuestos de órdenes de magnitud distintos salían cifra a cifra
+iguales) — el criterio de parada de esta comprobación no se disparó, se
+siguió adelante.
+
+Contraste con el conocimiento de maestros del brief §5 Fase 2 (`76` la
+mejor, también fuertes `43`/`87`/`21`, `19` pierde casi de inmediato), usando
+el presupuesto mayor (`movetime=1500`, más fiable): `19` queda **correctamente
+último** (peso más negativo, -5067). `21` y `43` quedan 1º y 2º, dentro del
+grupo "también fuerte". Pero `87` (4º, peso ya negativo) y sobre todo `76`
+—la jugada que el brief marca como la **mejor**— queda **8ª de 9, con peso
+muy negativo (-4107)**, casi tan mal valorada como `19`. El arreglo cambia
+los pesos de verdad, pero no corrige el desacuerdo de `76` con el
+conocimiento de maestros; queda anotado, sin tocar nada para "arreglarlo".
+
+### 2. Libro bueno
+
+Mismo mando que la vez anterior (`--depth 6 --tc movetime=800`, mismo orden
+de magnitud, ~39 min):
+
+```sh
+./target/release/tk-tools book build \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" --ruleset kazakh \
+  --tc movetime=800 --depth 6 --moves-per-position 3 --seed 1 \
+  --out data/books/kazakh-az-gen7-book-fixed.tkb
+```
+
+364 posiciones, 1092 entradas, profundidad máxima 5, **2365,6 s (39,4 min)**.
+
+```
+fichero: data/books/kazakh-az-gen7-book-fixed.tkb
+reglamento: Kazakh
+posiciones: 364
+entradas: 1092
+profundidad máxima: 5
+posición inicial:
+  43 peso 2082
+  21 peso 1768
+  54 peso 1113
+```
+
+Para contraste, el libro viejo (binario sin arreglar) tenía en la posición
+inicial `21` (3719), `76` (1323), `87` (621) — un conjunto y un orden
+completamente distintos del nuevo (`43`, `21`, `54`). `76` y `87`, que antes
+estaban en el top 3, ya no aparecen; `54` sí. Sigue sin aparecer `76` (la
+mejor jugada según el brief) en ningún top 3, ni antes ni ahora.
+
+### 3. SPRT (`elo0=0, elo1=5, α=β=0,05`, `--sprt-min-pairs 200`, `--opening-plies 0`, `movetime=100`)
+
+| Pregunta | Spec A vs B | Pares | Marcador | Elo relativo (A) | IC 95 % | LLR | Veredicto | Faltas | Tiempo | Fichero |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ¿el libro (arreglado) mejora >=5 Elo sobre sin libro? (A = con libro) | `az:…,book=…/kazakh-az-gen7-book-fixed.tkb` vs `az:net=…/az-gen7.onnx` | 200 | +349 =18 -33 | **+372,2** | [+326,9, +429,4] | +14,68 | **H1** | 0/0/0 | 1400,2 s | `experiments/results/2026-09-17_fase6-paso1-med1-az-book-fixed-vs-az-nobook.json` |
+| ¿sin libro mejora >=5 Elo sobre el libro? (confirmación, orden invertido, A = sin libro) | `az:net=…/az-gen7.onnx` vs `az:…,book=…/kazakh-az-gen7-book-fixed.tkb` | 200 | +29 =14 -357 | **-401,9** | [-463,1, -354,5] | -18,29 | **H0** (equivale a H1 para "el libro mejora") | 0/0/0 | 1456,2 s | `experiments/results/2026-09-17_fase6-paso1-med1-az-nobook-vs-az-book-fixed-confirmacion.json` |
+
+Cero `illegal-move`/`timeout`/`crash` en las 800 partidas de las dos
+corridas. Tiempo total de la medición (sanity + libro + dos SPRT):
+14,1 s + 2365,6 s + 1400,2 s + 1456,2 s ≈ **5236,1 s (~87,3 min)**.
+
+**Vuelco completo respecto a la medición anterior con el binario sin
+arreglar**: donde antes el libro perdía −272,4 Elo (H0 directo, confirmación
++242,2 a favor de jugar sin libro), ahora el libro **gana con la misma
+contundencia en la dirección opuesta**: +372,2 Elo en el match principal
+(H1 directo) y −401,9 Elo para "sin libro mejora" en la confirmación (H0,
+equivalente a H1 para el libro). Ambos matches decidieron en el mínimo de
+200 pares por la misma razón de siempre: la diferencia real es grande y
+unilateral (pentanomial `[1, 0, 31, 18, 150]` en el principal, totalmente
+sesgado hacia el libro).
+
+**Criterio de aceptación de la Fase 6 Paso 4 CUMPLIDO** con el binario
+arreglado: el motor con libro gana con claridad al motor sin libro por SPRT,
+en las dos direcciones de la comparación. La causa raíz que invalidaba la
+medición anterior (`Score` estático en vez de `best_value` de la búsqueda,
+commit `092efa4`) queda confirmada como la explicación: con el mismo tipo de
+libro, construido con el mismo procedimiento y presupuesto, el único cambio
+es el binario, y el resultado se invierte por completo.
+
+Sigue sin resolverse el desacuerdo puntual con el conocimiento de maestros
+sobre `76` (documentado en la sección 1 de arriba): el libro arreglado
+tampoco la elige, y aun así gana con claridad a jugar sin libro — la
+comparación que importa para el criterio de aceptación (libro vs. sin
+libro) es independiente de si el libro coincide con la teoría de maestros en
+el detalle de qué jugada exacta es la mejor.
+
+Comandos de reproducción:
+
+```sh
+cargo build --release -p tk-tools -p tk-arena-cli
+
+./target/release/tk-tools book build \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" --ruleset kazakh \
+  --tc movetime=800 --depth 6 --moves-per-position 3 --seed 1 \
+  --out data/books/kazakh-az-gen7-book-fixed.tkb
+
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx,book=data/books/kazakh-az-gen7-book-fixed.tkb" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --pairs 2000 --seed 9001 --tc movetime=100 --opening-plies 0 --threads 4 \
+  --sprt --elo0 0 --elo1 5 --alpha 0.05 --beta 0.05 \
+  --out 2026-09-17_fase6-paso1-med1-az-book-fixed-vs-az-nobook
+
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx,book=data/books/kazakh-az-gen7-book-fixed.tkb" \
+  --ruleset kazakh --pairs 2000 --seed 9002 --tc movetime=100 --opening-plies 0 --threads 4 \
+  --sprt --elo0 0 --elo1 5 --alpha 0.05 --beta 0.05 \
+  --out 2026-09-17_fase6-paso1-med1-az-nobook-vs-az-book-fixed-confirmacion
+```
+
+## Fase 6 — Paso 3e: sonda de tabla de finales en `az`, 2026-09-17
+
+Windows 11, `--release`, commit `25eb52b`, reglamento **kazakh** (tablas de
+`experiments/tablebases/kazakh/`, capas `s = 0..7`, verificadas en el paso
+previo). `--threads 4`, máquina comprobada libre antes de cada lanzamiento.
+
+- A: `az:net=experiments/nets/kazakh/az-gen7.onnx,tb=experiments/tablebases/kazakh`
+- B: `az:net=experiments/nets/kazakh/az-gen7.onnx`
+
+**Aviso de diseño, dicho antes del dato**: la sonda solo se activa con **7
+piedras en juego o menos** (final de la partida). El presupuesto de nodos de
+la Fase 3 para esta misma sonda en `ab` (`nodes=20000`) resultó impracticable
+para `az`: cada "nodo" de la búsqueda Gumbel/MCTS implica una evaluación de
+red (no una simple generación de jugadas como en alfa-beta), así que
+`nodes=20000` tardaba minutos por partida (una prueba de 15 pares a
+`nodes=20000` no había terminado a los 5 min y se abortó). Con un sondeo de
+velocidad (`nodes=1000` → 1,18 s/partida, `nodes=5000` → 6,6 s/partida,
+escala lineal, ~1,3 ms/nodo) se eligió **`nodes=1000`** para el régimen "a
+nodos fijos" de esta medición: un presupuesto muchas veces menor que el de
+Fase 3 en términos absolutos, pero el único orden de magnitud viable para
+`az` en un tiempo de sesión razonable. Esto se documenta como limitación de
+comparabilidad directa con la cifra de Fase 3, no se oculta.
+
+Dado que el tamaño de efecto esperado es pequeño (advertencia explícita de
+la tarea), se acotó cada régimen a **400 pares** en vez de perseguir la
+decisión SPRT a los 2000 pares por defecto.
+
+| Régimen | Spec A vs B | Pares | Marcador | Score (A) | Elo (A) | IC 95 % | LLR | Veredicto | Faltas | Tiempo | Fichero |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `nodes=1000` (nodos fijos) | `az:…,tb=…/kazakh` vs `az:net=…` | 400 | +395 =48 -357 | 0,524 | +16,5 | [-0,7, +33,9] | 0,90 | **sin decisión** (`continue`) | 0/0/0 | 880,4 s | `experiments/results/2026-09-17_fase6-paso3e-az-tb-vs-az-noctrl-nodes1000.json` |
+| `movetime=100` (reloj real) | `az:…,tb=…/kazakh` vs `az:net=…` | 400 | +390 =35 -375 | 0,509 | +6,5 | [-8,9, +22,0] | 0,32 | **sin decisión** (`continue`) | 0/0/0 | 2892,1 s | `experiments/results/2026-09-17_fase6-paso3e-az-tb-vs-az-noctrl-movetime100.json` |
+
+Cero `illegal-move`/`timeout`/`crash` en las 1600 partidas de los dos
+regímenes — el experimento no está invalidado por faltas. Tiempo total
+(sanity + dos regímenes): ~561,1 s + 880,4 s + 2892,1 s ≈ **4333,6 s
+(~72,2 min)**.
+
+**Lectura**: el efecto es pequeño y el SPRT no decide en ninguno de los dos
+regímenes dentro de los 400 pares acotados — exactamente el resultado que la
+tarea avisó como posible y pidió registrar igual, sin perseguirlo con más
+pares. El intervalo de confianza a nodos fijos (+16,5 [-0,7, +33,9]) apenas
+roza el cero por el lado inferior; el de reloj real (+6,5 [-8,9, +22,0]) lo
+cruza con margen. Ninguno de los dos regímenes muestra evidencia de que la
+sonda perjudique — ambos apuntan a un efecto positivo pequeño, no
+significativo con esta muestra —, pero tampoco hay evidencia estadística
+firme de mejora al nivel `elo1=5` de esta casa. Con el coste de leer las
+capas ya incluido (régimen de reloj), el punto central es incluso más
+próximo a cero que a nodos fijos, coherente con la intuición de que leer
+disco cuesta tiempo que en un régimen de reloj fijo se resta de la propia
+búsqueda.
+
+Comandos de reproducción:
+
+```sh
+cargo build --release -p tk-arena-cli
+
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx,tb=experiments/tablebases/kazakh" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --tc nodes=1000 --pairs 400 --seed 30 --threads 4 \
+  --sprt --elo0 0 --elo1 5 --alpha 0.05 --beta 0.05 \
+  --out 2026-09-17_fase6-paso3e-az-tb-vs-az-noctrl-nodes1000
+
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx,tb=experiments/tablebases/kazakh" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --tc movetime=100 --pairs 400 --seed 31 --threads 4 \
+  --sprt --elo0 0 --elo1 5 --alpha 0.05 --beta 0.05 \
+  --out 2026-09-17_fase6-paso3e-az-tb-vs-az-noctrl-movetime100
+```
+
+## Fase 6 — Paso 2: gestor de tiempo adaptativo vs trivial (ADR 0017 D5), 2026-09-17
+
+Windows 11, `--release`, commit `25eb52b`, reglamento **kazakh**,
+`--threads 4`, máquina comprobada libre antes de cada lanzamiento.
+
+**Cómo se montó, y por qué**: el gestor de reloj (`ClockManager::Adaptive`
+por defecto, o `Trivial` con `manager=trivial`) es una propiedad de
+`--tc clock=...` que se aplica **igual a los dos lados de una misma
+partida** — no existe forma de darle un gestor a cada lado dentro de un
+mismo match. Por tanto no se puede hacer una "partida espejo con un gestor
+por lado"; en su lugar se jugaron **dos series independientes**, siempre el
+mismo agente bajo prueba (A = `ab`, que usa de verdad el presupuesto que le
+da el reloj vía profundización iterativa) contra el mismo rival de
+referencia fijo (B = `ab:depth=8`, que **ignora el reloj**: su búsqueda para
+en profundidad 8 aunque le sobre tiempo, así que su fuerza no depende de qué
+gestor esté activo — verificado indirectamente: a este control de reloj
+corto, `ab:depth=8` nunca necesita cerca de todo su presupuesto para acabar
+la profundidad 8). Se usó la **misma semilla** (`--seed 50`) en las dos
+series para que las aperturas aleatorias sean idénticas entre series, y así
+la única diferencia entre "Serie A" y "Serie B" sea el gestor.
+
+`ab:depth=8` se eligió tras probar rivales más simples: `greedy-eval` (ab
+100 %-0 en 20 pares, techo saturado, sin sensibilidad), `ab:depth=3`
+(95 %) y `ab:depth=6` (77,5 %) — `depth=8` fue el primero con marcador
+lejos de los extremos (68,7 % en el sondeo de 20 pares) y con derrotas y
+tablas reales, es decir con margen para que un mejor o peor reparto de
+tiempo de A se note en el marcador.
+
+Control de reloj corto: `clock=3000+30` (Fischer, 3 s base + 30 ms de
+incremento por jugada) — partidas de segundos, no de minutos, tal como
+pedía la tarea.
+
+| Serie | `--tc` | Pares | Marcador (A=`ab`) | Score (A) | Elo (A) | IC 95 % | LLR | Veredicto | Faltas `timeout` (A/B) | Tiempo | Fichero |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A: gestor **adaptativo** (por defecto) | `clock=3000+30` | 200 | +269 =21 -110 | 0,699 | +146,2 | [+114,0, +180,8] | 3,32 | H1 | 0 / 0 | 469,9 s | `experiments/results/2026-09-17_fase6-paso2-manager-adaptive-ab-vs-ab-depth8.json` |
+| B: gestor **trivial** | `clock=3000+30,manager=trivial` | 200 | +268 =13 -119 | 0,686 | +136,0 | [+106,8, +167,0] | 3,66 | H1 | 0 / 0 | 486,4 s | `experiments/results/2026-09-17_fase6-paso2-manager-trivial-ab-vs-ab-depth8.json` |
+
+**Cero faltas por tiempo en las 1600 partidas de las dos series** (0
+`timeout` en A y B, en ambas series) — el criterio del Paso 2 de "cero
+faltas" se cumple en las dos. Tampoco hay `illegal-move` ni `crash`. Tiempo
+total: 469,9 s + 486,4 s ≈ 956,3 s, más ~160,5 s de sondeos de rival ≈
+**1116,8 s (~18,6 min)**.
+
+**Lectura**: cada serie por separado decide H1 con margen frente al rival
+fijo (`ab` gana claramente a `ab:depth=8` bajo cualquiera de los dos
+gestores, nada sorprendente dado que `ab` busca sin techo de profundidad).
+Pero la pregunta de esta medición no es esa — es si el **gestor adaptativo
+saca más partido al mismo presupuesto de reloj que el trivial**, comparando
+las dos series entre sí. Los dos intervalos se solapan ampliamente
+(A: [+114,0, +180,8]; B: [+106,8, +167,0]) y la diferencia entre los puntos
+centrales (146,2 frente a 136,0, ~10 Elo) es mucho menor que la anchura de
+cualquiera de los dos intervalos. **Con este diseño y este tamaño de
+muestra, no hay evidencia de que el gestor adaptativo juegue mejor que el
+trivial** frente al mismo rival fijo — el criterio de aceptación de ADR
+0017 D5 ("el gestor nuevo tiene que ganar al viejo por SPRT") **no queda
+demostrado por esta medición**: no es que el trivial gane, es que esta
+comparación indirecta (dos series contra una referencia común, no un
+enfrentamiento directo entre gestores) no tiene potencia suficiente para
+distinguirlos a este control de reloj y este tamaño de muestra. Nota de
+alcance: esta medición no puede sustituir a un enfrentamiento directo
+gestor-contra-gestor porque la herramienta no permite asignar un gestor por
+lado dentro de una misma partida; cualquier intento de comparación más fina
+necesitaría un rival de referencia con más partidas, un control de reloj
+distinto, o instrumentación nueva fuera del alcance de esta tarea (no se ha
+tocado código).
+
+Comandos de reproducción:
+
+```sh
+cargo build --release -p tk-arena-cli
+
+./target/release/tk-arena-cli match \
+  --agent "ab" --agent "ab:depth=8" \
+  --ruleset kazakh --tc clock=3000+30 --pairs 400 --seed 50 --threads 4 \
+  --sprt --elo0 0 --elo1 5 --alpha 0.05 --beta 0.05 \
+  --out 2026-09-17_fase6-paso2-manager-adaptive-ab-vs-ab-depth8
+
+./target/release/tk-arena-cli match \
+  --agent "ab" --agent "ab:depth=8" \
+  --ruleset kazakh --tc clock=3000+30,manager=trivial --pairs 400 --seed 50 --threads 4 \
+  --sprt --elo0 0 --elo1 5 --alpha 0.05 --beta 0.05 \
+  --out 2026-09-17_fase6-paso2-manager-trivial-ab-vs-ab-depth8
+```
