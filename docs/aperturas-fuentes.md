@@ -87,17 +87,42 @@ solo es posible si la semántica de siembra, captura y tuzdik es la misma.
 
 ## Contraste con nuestro libro
 
-| Jugada | Shambayev | `az-gen7`, orden completo |
-| --- | --- | --- |
-| `21` | fuerte («merece atención») | **1ª de 9** |
-| `43` | muy fuerte | 2ª |
-| `54` | **flojo** | **3ª** |
-| `87` | fuerte («merece atención») | 4ª |
-| `98` | flojo | 5ª |
-| `65` | flojo | 6ª |
-| `32` | flojo | 7ª |
-| `76` | **la mejor** | **8ª** |
-| `19` | **pierde casi de inmediato** | **9ª (la peor)** |
+| Jugada | Shambayev | `az-gen7`, valor | puesto |
+| --- | --- | ---: | --- |
+| `43` | muy fuerte | **+20,82** | 1ª de 9 |
+| `21` | fuerte («merece atención») | +17,68 | 2ª |
+| `54` | **flojo** | +11,13 | **3ª** |
+| `98` | flojo | −14,19 | 4ª |
+| `65` | flojo | −18,55 | 5ª |
+| `87` | fuerte («merece atención») | −25,24 | 6ª |
+| `76` | **la mejor** | **−28,40** | **7ª** |
+| `32` | flojo | −33,70 | 8ª |
+| `19` | **pierde casi de inmediato** | −47,21 | **9ª (la peor)** |
+
+Los valores son los del libro reconstruido guardando las nueve jugadas
+(`--save-per-position 9`, misma expansión y presupuesto que el libro medido:
+`--depth 6 --tc movetime=800`). Antes solo se guardaban tres, así que el valor
+que nuestra propia búsqueda le daba a `76` se calculaba y se descartaba.
+
+### Aviso de unidades, que cambia cómo se lee la tabla
+
+**Esas cifras no son piedras**, aunque la escala lo aparente. Las produce el
+agente `az`, cuya cabeza de valor aprende el **resultado de la partida**, no el
+margen material, reescalado luego por las piedras en juego (desviación de
+ADR 0016 D2, documentada en su addendum «Pasos 6 y 7»). Así que `−28,40` no
+significa «voy 28 piedras por debajo»: significa algo más parecido a **−17,5 %
+de resultado esperado**.
+
+Dos indicios de que la lectura material es imposible: entre la tercera (+11,13)
+y la cuarta (−14,19) hay 25 «piedras» de salto entre dos primeras jugadas, lo
+cual como margen material es absurdo; y ninguna primera jugada de un juego
+equilibrado pierde 47 piedras.
+
+Esto no resuelve la discrepancia, pero fija la unidad: lo que nuestro motor dice
+de `1.76` es «espero terminar peor», no «voy 28 piedras abajo». Cualquier
+contraste futuro con la literatura debería empezar por acordar en qué unidad se
+habla, porque la fuente no da ninguna cifra y nosotros damos una que no es la
+que parece.
 
 **Dónde coincidimos, y no es poco:** `19` es la peor para los dos. `43`, `21` y
 `87` están arriba en los dos. Que un motor neuronal entrenado por autojuego, que
