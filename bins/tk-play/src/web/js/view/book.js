@@ -140,8 +140,10 @@ export function renderBook() {
   renderMoves(view);
 
   const total = view.moves.length;
+  const missing = total - view.recorded;
   setText($('book-note'), view.inBook
     ? `Juegan ${colorLabel(view.side)}. El libro guarda ${view.recorded} de las ${total} jugadas`
-      + ` legales de esta posición; las demás son legales pero salen del libro.`
+      + ` legales de esta posición`
+      + (missing > 0 ? '; las demás son legales pero salen del libro.' : '.')
     : 'El libro no llega hasta aquí: a partir de esta posición el motor busca por su cuenta.');
 }

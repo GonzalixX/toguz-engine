@@ -53,12 +53,21 @@ impl Ord for Frontier {
 /// position with `budget` (or, if that position is itself terminal, with the
 /// exact `tk_eval::terminal_score`, no search needed) and negating the
 /// result to the mover's own perspective (standard negamax convention). The
-/// best `moves_per_position` (or fewer, if there are not that many legal
-/// moves) are written as book entries for this position, and their
-/// resulting positions are pushed back onto the frontier (unless doing so
-/// would exceed `depth`), each with its own (non-negated) evaluation as
-/// priority: a child ranked strong for its own mover is a branch either
-/// player would actually steer into, so it is explored first.
+/// best `save_per_position` (or fewer, if there are not that many legal
+/// moves) are written as book entries for this position, and the best
+/// `moves_per_position` of *those* have their resulting positions pushed
+/// back onto the frontier (unless doing so would exceed `depth`), each with
+/// its own (non-negated) evaluation as priority: a child ranked strong for
+/// its own mover is a branch either player would actually steer into, so it
+/// is explored first.
+///
+/// Saving more than is expanded costs almost nothing, which is the whole
+/// reason the two numbers are separate: every legal move has already been
+/// searched by the time either truncation happens, so the extra entries are
+/// weights that would otherwise be computed and discarded. Expanding more,
+/// on the other hand, is what makes the tree wide and the build long. The
+/// two used to be one number, and every book built before they were split
+/// behaves as `save_per_position == moves_per_position`.
 ///
 /// Prints progress every 20 positions processed, since this can take a
 /// while. Exits the process with status 1 (after printing to stderr) if the
@@ -71,6 +80,7 @@ pub fn run_build(
     tc: TimeControl,
     depth: u32,
     moves_per_position: usize,
+    save_per_position: usize,
     seed: u64,
     out: &Path,
 ) {
@@ -134,11 +144,13 @@ pub fn run_build(
         }
         // Best (highest weight for the mover at `node`) first.
         candidates.sort_by_key(|c| std::cmp::Reverse(c.1));
-        candidates.truncate(moves_per_position);
+        candidates.truncate(save_per_position);
 
-        for (mv, weight, child, child_priority) in candidates {
+        for (rank, (mv, weight, child, child_priority)) in candidates.into_iter().enumerate() {
             entries.push(tk_book::Entry { key, mv, weight });
-            if node.ply + 1 < depth {
+            // Only the best few are followed: the rest are recorded for what
+            // the search thought of them, not to be played on from.
+            if rank < moves_per_position && node.ply + 1 < depth {
                 frontier.push(Frontier {
                     priority: child_priority,
                     ply: node.ply + 1,
