@@ -2073,3 +2073,234 @@ cargo build --release -p tk-arena-cli -p tk-engine -p tk-tools
   --ruleset kazakh --pairs 30 --seed 950 --opening-plies 0 --tc movetime=100 --threads 2 \
   --out 2026-09-18_fase6-cierre-ancla-externa
 ```
+
+## Fase 7 — Bloque A: validación del instrumento (2026-09-18)
+
+Windows 11, 16 hilos lógicos, `--release`, reglamento kazakh, 12 hilos de
+arena (salvo donde se indica). Protocolo P7-SPRT completo en
+`docs/plans/fase-7.md` y ADR 0019. Objetivo del bloque: antes de medir
+ninguna candidata de esta fase, comprobar que el instrumento de medida (la
+propia arena, con las reglas de método nuevas) distingue de verdad ~20 Elo, y
+no solo lo parece. **Ninguna cifra de este bloque compara redes distintas**
+salvo A3 y A5, que comparan diferencias sintéticas o conocidas a propósito
+para calibrar, no candidatas reales de la fase.
+
+### A0 — Calibración de coste
+
+`az:net=experiments/nets/kazakh/az-gen7.onnx` contra sí misma, `nodes=1000`,
+12 hilos, 100 pares, semilla 1048576.
+
+| Pares | games/s | pares/min |
+| --- | --- | --- |
+| 100 | 2,2250 | **66,8** |
+
+Por debajo de los 75-85 pares/min extrapolados de una medición previa a 4
+hilos, pero muy por encima del umbral de aborto (50 pares/min, que habría
+obligado a recortar el resto del plan). Consecuencia: el Bloque A completo
+sale en ~67 min en vez de los ~62 presupuestados. Elo de esta propia corrida
+sobre verdad conocida 0: +13,9 [−16,4, +44,5] (100 pares, no es una medición
+del suelo de ruido, es un subproducto de la calibración — para eso está A1).
+
+### A1 — Control nulo A/A
+
+Misma red contra sí misma, `nodes=1000`, `--opening-plies 4`, cuatro corridas
+independientes de 400 pares con semillas `1048576*K` (K = 1..4, ADR 0019 D4).
+Verdad conocida: 0 Elo.
+
+| K | Semilla | Pares | Elo | IC 95 % | pares/min |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 1.048.576 | 400 | +0,43 | [−15,5, +16,3] | 61,1 |
+| 2 | 2.097.152 | 400 | −1,74 | [−18,3, +14,9] | 60,1 |
+| 3 | 3.145.728 | 400 | +2,17 | [−14,3, +18,6] | 58,9 |
+| 4 | 4.194.304 | 400 | −1,30 | [−17,0, +14,4] | 66,1 |
+
+Agregado de las 1600 pares (pentanomial sumado): `[163, 70, 1135, 69, 163]`,
+score 0,49984, varianza por par 0,05637, **Elo −0,11, IC 95 % [−8,19, +7,98]**,
+casilla central 0,709.
+
+**Criterio C1 cumplido** (`|Elo| ≤ 10` con el intervalo conteniendo el cero y
+semiancho ≤ 12). El titular: el suelo de ruido pasa de los **±91 Elo** del
+control nulo de la Fase 5 (ronda 8, dos redes byte a byte idénticas, 24
+pares, +29,0 [−60,6, +122,8]) a **±8,09 Elo** — factor 11.
+
+**Anomalía sin explicar, dejada como deuda abierta.** La desviación típica de
+los cuatro puntos es **1,79 Elo**, cuando cada corrida individual tiene un IC
+de ±16 y debería rondar 8,2 de dispersión entre sí. Es ~4,6× más consistente
+de lo que daría el azar (p ≈ 1,4 % con 3 grados de libertad). Las semillas
+son disjuntas por construcción (`1048576*K` con índices de par < 512 no
+puede solaparse en `mix(seed ^ index)`, comprobado) — o es casualidad con una
+muestra de cuatro, o las corridas están más correlacionadas de lo que
+aparentan, en cuyo caso el IC del agregado sería optimista. No invalida C1,
+que se juzga sobre el agregado, pero cualquiera que use esta cifra como
+suelo de ruido de referencia debe saber que el error real podría ser algo
+mayor que ±8,09.
+
+### A2 — El nulo pasado por la regla de decisión de etapa 1
+
+Mismo A/A, ahora bajo el SPRT de cribado completo (`--tc nodes=1000 --sprt
+--elo0 0 --elo1 20 --alpha 0.05 --beta 0.05 --sprt-min-pairs 100`, tope 600
+pares), semilla `1048576*6`.
+
+| Pares jugados | Veredicto | LLR | Elo | IC 95 % |
+| --- | --- | --- | --- | --- |
+| 330 (de 600, predicho ~456) | **H0** | −3,11 | −2,1 | [−19,4, +15,2] |
+
+Pentanomial `[33, 12, 242, 12, 31]`. **Criterio C2 cumplido**: la regla de
+decisión de la etapa 1 no dispara sobre un nulo real.
+
+### A3 — Control de potencia sintético
+
+Un nulo prueba que el instrumento no ve lo que no hay; hace falta además
+probar que ve lo que sí hay. Contendiente sintético con signo garantizado y
+sin entrenar nada: la misma red campeona con `simulations=64` contra
+`simulations=56`, `--tc unlimited` (para que `search_gumbel` use su propio
+presupuesto en vez del control externo), semilla `1048576*11`.
+
+**Comprobación previa obligatoria** de que el *sequential halving* no
+cuantiza los dos presupuestos a la misma búsqueda de hecho (si lo hiciera,
+el control mediría diferencia cero por construcción, no por falta de
+potencia del instrumento): 20 pares de 64-vs-64 dan 286.605 nodos y 20 de
+56-vs-56 dan 215.205 — difieren, el control vale.
+
+| Pares jugados | Veredicto | LLR | Elo | IC 95 % |
+| --- | --- | --- | --- | --- |
+| 223 (de 600, criterio: <400) | **H1** | 2,97 | **+37,5** | [+10,8, +64,7] |
+
+Pentanomial `[25, 12, 122, 18, 46]`. **Criterio C3 cumplido.**
+
+**Corrección honesta de la extrapolación del plan.** Se esperaban ~+70 Elo,
+extrapolando log-linealmente desde el +373,6 que la Ronda 5 de
+`experiments/az-training.md` midió al pasar el autojuego de 32 a 64
+simulaciones. Lo medido aquí es +37,5 Elo. La curva de simulaciones es más
+plana cerca de 64 de lo que aquel salto sugería, coherente con que la Ronda
+6 ya encontrara saturación entre 64 y 128 simulaciones. El control sirve
+igual, y de hecho mejor: demuestra que el instrumento resuelve un efecto de
+~37 Elo, que es justo la banda donde viven las mejoras que esta fase quiere
+medir — no una diferencia enorme y fácil.
+
+### A4 — Suelo de ruido en las condiciones de la etapa 2
+
+A/A a `movetime=100` (la etapa de decisión de verdad, no el cribado), 400
+pares, semilla `1048576*5`.
+
+| Pares | Elo | IC 95 % | var/par | casilla central | pares/min |
+| --- | --- | --- | --- | --- | --- |
+| 400 | −2,17 | [−17,6, +13,3] | 0,05140 | 0,725 | 24,9 |
+
+La varianza predicha por el plan era 0,051: clavada. Semianchos derivados de
+esta varianza real, para lo que la etapa 2 podrá afirmar en el resto de la
+fase:
+
+| Pares | Semiancho |
+| --- | --- |
+| 400 | ±15,45 Elo |
+| 600 | ±12,61 Elo |
+| 800 | ±10,92 Elo |
+
+### A5 — Barrido de `--opening-plies`
+
+`az:net=…/az-gen7.onnx` contra `az:net=…/az-gen11.onnx` (diferencia real
+fija, no sintética), 250 pares por celda, `nodes=1000`, `P ∈ {4, 6, 8}`,
+semillas `1048576*8`/`1048576*9`/`1048576*10`.
+
+La cantidad que se minimiza no es la varianza sola —minimizarla a secas
+lleva al caso degenerado del pentanomial colapsado— sino los pares
+esperados hasta decisión bajo el SPRT de etapa 1,
+`N = 2·2,944·var / [(s1−s0)(2s−s0−s1)]` con `elo1 = 20`:
+
+| `--opening-plies` | Elo | IC 95 % | casilla central | var/par | N esperado |
+| --- | --- | --- | --- | --- | --- |
+| 4 (defecto del proyecto) | +62,5 | [+37,0, +88,7] | 0,532 | 0,08433 | 116 |
+| 6 | +67,5 | [+42,8, +93,0] | 0,536 | 0,07828 | **98** |
+| 8 | +67,5 | [+42,2, +93,6] | 0,556 | 0,08228 | 103 |
+
+**El defecto del proyecto (`P = 4`) es el peor de los tres.** Ninguna celda
+se acerca al umbral de aborto (casilla central > 0,85 con varianza < 0,02),
+así que no hay degeneración del pentanomial en ningún punto barrido.
+
+**Decisión: `--opening-plies 8`**, por la regla de desempate declarada
+*antes* de medir (empate dentro del ruido → gana el `P` mayor, por el
+depósito de aperturas: `perft(4) = 5.199`, pequeño para 1600 pares, frente a
+`perft(8)` mucho mayor). Hay que decir con la misma franqueza que `P = 6`
+tiene la mejor estimación puntual de `N` (98 contra 103, un 5 %) y que con
+250 pares por celda el error típico de una `var` medida ronda el 9 % — 6 y 8
+son indistinguibles con esta muestra. Quedarse con el 6 *después* de ver los
+números habría sido exactamente el sesgo de selección que este protocolo
+existe para evitar; la regla se declaró antes y se aplica tal cual, aunque
+el resultado no sea el más limpio posible.
+
+### Veredicto del Bloque A
+
+**Criterios C1-C4 cumplidos.** El instrumento está validado con las cuatro
+piezas que el protocolo exigía (nulo agregado, nulo bajo la regla de
+decisión, control de potencia, elección de apertura medida) y ninguna
+candidata de la fase se ha medido todavía con él, que era el orden que el
+plan exigía explícitamente. El Bloque A no entra en la escalera de Elo del
+proyecto (ninguna de estas corridas compara agentes distintos con intención
+de decidir fuerza real, excepto A3 y A5, que son controles de calibración
+declarados como tales): se registra aquí por trazabilidad y para que
+cualquier medición futura de la fase pueda citar su propio suelo de ruido
+sin tener que repetirlo.
+
+Ficheros: `experiments/results/2026-09-18_fase7-A0-calibracion.json`,
+`experiments/results/2026-09-18_fase7-A1-aa-nodes1000-k{1,2,3,4}.json`,
+`experiments/results/2026-09-18_fase7-A2-aa-sprt.json`,
+`experiments/results/2026-09-18_fase7-A3b-sims64-vs-56.json`,
+`experiments/results/2026-09-18_fase7-A4-aa-movetime100.json`,
+`experiments/results/2026-09-18_fase7-A5-plies{4,6,8}.json`.
+
+Comandos de reproducción:
+
+```sh
+cargo build --release -p tk-arena-cli
+
+# A0 — calibración de coste
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --pairs 100 --seed 1048576 --opening-plies 4 \
+  --tc nodes=1000 --threads 12 --event fase7-calibracion \
+  --out 2026-09-18_fase7-A0-calibracion
+
+# A1 — control nulo A/A, K=1..4 (repetir con seed = 1048576*K)
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --pairs 400 --seed 1048576 --opening-plies 4 \
+  --tc nodes=1000 --threads 12 --event fase7-control-nulo \
+  --out 2026-09-18_fase7-A1-aa-nodes1000-k1
+
+# A2 — el nulo bajo el SPRT de etapa 1
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --pairs 600 --seed 6291456 --opening-plies 4 \
+  --tc nodes=1000 --threads 12 --sprt --elo0 0 --elo1 20 \
+  --alpha 0.05 --beta 0.05 --sprt-min-pairs 100 \
+  --event fase7-control-nulo-sprt --out 2026-09-18_fase7-A2-aa-sprt
+
+# A3 — control de potencia sintético
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx,simulations=64" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx,simulations=56" \
+  --ruleset kazakh --pairs 600 --seed 11534336 --opening-plies 4 \
+  --tc unlimited --threads 12 --sprt --elo0 0 --elo1 20 \
+  --alpha 0.05 --beta 0.05 --sprt-min-pairs 100 \
+  --event fase7-potencia-banda --out 2026-09-18_fase7-A3b-sims64-vs-56
+
+# A4 — suelo de ruido en condiciones de etapa 2
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --pairs 400 --seed 5242880 --opening-plies 4 \
+  --tc movetime=100 --threads 12 --event fase7-control-nulo-mt100 \
+  --out 2026-09-18_fase7-A4-aa-movetime100
+
+# A5 — barrido de --opening-plies (repetir con plies = 4, 6, 8 y su semilla)
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --agent "az:net=experiments/nets/kazakh/az-gen11.onnx" \
+  --ruleset kazakh --pairs 250 --seed 8388608 --opening-plies 4 \
+  --tc nodes=1000 --threads 12 --event fase7-barrido-aperturas \
+  --out 2026-09-18_fase7-A5-plies4
+```

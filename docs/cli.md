@@ -6,6 +6,7 @@ Para qué es cada binario y de qué fase salió, ver `docs/architecture.md` y
 
 - [`tk-tools`](#tk-tools)
 - [`tk-arena-cli`](#tk-arena-cli)
+- [`tk-selfplay`](#tk-selfplay)
 - [El motor de búsqueda (`ab`, Fase 2)](#el-motor-de-búsqueda-ab-fase-2)
 - [`tk-engine` y el protocolo TKP](#tk-engine-y-el-protocolo-tkp)
 - [`tk-tools solve`](#tk-tools-solve)
@@ -107,7 +108,7 @@ Opciones principales:
 
 | Opción | Significado | Por defecto |
 | --- | --- | --- |
-| `--agent NAME[:k=v,...]` (repetible) | Especificación de agente: `random`, `greedy-capture`, `greedy-eval`, `ab` (alias `ab-classic`; `ab-nnue` es el mismo agente con `nnue=<ruta>`), `uct` (alias `mcts`, línea base MCTS/UCT sin red, Fase 5), `az` (alias `gumbel-az`, agente Gumbel AlphaZero, requiere `net=<ruta.onnx>`, Fase 5) — lista real en `AGENT_NAMES`, `crates/tk-agents/src/spec.rs`. Admite `seed=`, y `greedy-eval`/`ab` además los pesos de evaluación (`greedy-eval` **no** acepta `tb=`/`nnue=`, solo `ab`). `tb=<ruta>` (tabla de finales, ADR 0014) y `book=<ruta>` (libro de aperturas, ADR 0018) los aceptan `ab` **y** `az`; `nnue=<ruta>` (red NNUE, ADR 0015) solo `ab`. También `tkp:cmd=<ruta>[,...]`: un motor externo que habla TKP (`crates/tk-protocol`, ADR 0013) por su entrada/salida estándar. Para `tkp`, `cmd` es obligatorio; `args=a;b` pasa argumentos al binario (separados por `;`); `timeout=<ms>` acota cuánto puede tardar cada respuesta; cualquier otra clave (`Hash=16`, `EvalFile=...`) se envía al motor como `setoption name <clave> value <valor>` | — |
+| `--agent NAME[:k=v,...]` (repetible) | Especificación de agente: `random`, `greedy-capture`, `greedy-eval`, `ab` (alias `ab-classic`; `ab-nnue` es el mismo agente con `nnue=<ruta>`), `uct` (alias `mcts`, línea base MCTS/UCT sin red, Fase 5), `az` (alias `gumbel-az`, agente Gumbel AlphaZero, requiere `net=<ruta.onnx>`, Fase 5) — lista real en `AGENT_NAMES`, `crates/tk-agents/src/spec.rs`. Admite `seed=`, y `greedy-eval`/`ab` además los pesos de evaluación (`greedy-eval` **no** acepta `tb=`/`nnue=`, solo `ab`). `tb=<ruta>` (tabla de finales, ADR 0014) y `book=<ruta>` (libro de aperturas, ADR 0018) los aceptan `ab` **y** `az`; `nnue=<ruta>` (red NNUE, ADR 0015) solo `ab`. `az`/`gumbel-az` también acepta `simulations=`, `m=`, `c_visit=`, `c_scale=`, `c_puct=` (hiperparámetros de Gumbel top-*k* + *sequential halving*, ADR 0016 D7) y `normalise_q=true\|false` (defecto `false`, Fase 7, ADR 0016 addendum 2026-09-18 — reescala `completedQ` a `[0,1]` antes de `sigma`, matemáticamente equivalente a un `c_scale` adaptativo, **sin efecto por defecto** hasta que pase su propio SPRT). También `tkp:cmd=<ruta>[,...]`: un motor externo que habla TKP (`crates/tk-protocol`, ADR 0013) por su entrada/salida estándar. Para `tkp`, `cmd` es obligatorio; `args=a;b` pasa argumentos al binario (separados por `;`); `timeout=<ms>` acota cuánto puede tardar cada respuesta; cualquier otra clave (`Hash=16`, `EvalFile=...`) se envía al motor como `setoption name <clave> value <valor>` | — |
 | `--ruleset` | `kazakh`, `kyrgyz`, `kozdatu`, `bestemshi` | `kazakh` |
 | `--pairs` | Número de pares por emparejamiento (cada apertura se juega dos veces, colores intercambiados) | 100 |
 | `--opening-plies` | Semijugadas de la apertura aleatoria | 4 |
@@ -120,6 +121,14 @@ Opciones principales:
 | `--results-dir` | Carpeta de salida | `experiments/results` |
 | `--quiet` | Sin progreso por `stderr` | apagado |
 
+> **Trampa con los defectos de `--sprt`**: `--pairs` por defecto es **100**,
+> pero `--sprt-min-pairs` por defecto es **200**. Un `--sprt` lanzado con los
+> dos valores por defecto **no puede decidir nunca** — el emparejamiento se
+> queda sin pares antes de que el SPRT tenga permiso para dar un veredicto.
+> Si se pide `--sprt` sin más, hay que subir `--pairs` por encima de
+> `--sprt-min-pairs` (o del tope que se espere necesitar), o bajar
+> `--sprt-min-pairs` explícitamente si el caso lo justifica.
+
 Salida: una tabla resumen por `stdout` siempre; si se da `--out`, además
 `experiments/results/<nombre>.json` (config completa, pentanomial, Elo con
 IC, SPRT si se pidió: formato en ADR 0010) y
@@ -127,6 +136,41 @@ IC, SPRT si se pidió: formato en ADR 0010) y
 que `tk-tools tkn check` valida). Los `.tkn` grandes van a `.gitignore`; los
 `.json` se versionan. `experiments/ELO.md` se actualiza a mano con cada
 resultado que cambie la escalera.
+
+**Regla de la Fase 7 (ADR 0019 D3): el SPRT decide, un partido de N fijo
+estima.** El Elo de una corrida que termina porque el SPRT alcanzó su
+frontera está sesgado por parada opcional y su intervalo de confianza no
+tiene la cobertura que aparenta. Desde `experiments/ELO.md` §"Fase 7", toda
+cifra de Elo que se publica sale de una corrida **sin** `--sprt` (N fijo);
+`--sprt` se usa para decidir si una candidata pasa un cribado, no para
+producir el número final.
+
+## `tk-selfplay`
+
+Autojuego paralelo con Gumbel top-*k* + *sequential halving* que genera el
+dataset de entrenamiento de `az` (ADR 0016 D5, `docs/plans/fase-5.md` Paso 5;
+comandos completos en `CLAUDE.md` §Comandos y `experiments/az-training.md`
+§"Cómo se generan los datos"). Comparte los hiperparámetros de Gumbel con el
+agente `az` de `tk-arena-cli`/`tk-agents` (`--simulations`, `--m`,
+`--c-visit`, `--c-scale`, `--c-puct`), más dos banderas propias de este
+binario:
+
+- **`--normalise-q`** (defecto: apagada). Reescala `completedQ` a `[0, 1]`
+  con el mínimo/máximo de las jugadas candidatas (incluyendo el valor de la
+  raíz) antes de aplicar la transformación `sigma` de Gumbel, en vez de usar
+  `q` cruda en `[-1, 1]` como hace el proyecto desde la Fase 5. Corresponde
+  bit a bit a `tk_search::mcts::GumbelOptions::normalise_q` (Fase 7, ADR
+  0016 addendum 2026-09-18): matemáticamente equivalente a un `c_scale`
+  adaptativo por posición (`c_scale / den`, con `den` el rango real de `q`
+  en esa posición), no un cambio cualitativo de la fórmula. El defecto es
+  `false` porque activar esto cambia la fuerza de juego (y el objetivo de
+  política que se guarda en el dataset), y la regla del proyecto es que un
+  cambio de fuerza se mueve solo detrás de un SPRT — activarlo sin medir
+  volvería irreproducibles, sin aviso, los datasets y redes ya entrenados.
+- **`--stats`**: estadísticas de tiempo extra (posiciones/segundo, reparto
+  entre tiempo de búsqueda y tiempo de evaluación de hoja), sin relación con
+  la Fase 7 — documentada aquí solo porque comparte fila de CLI con las
+  anteriores.
 
 ## El motor de búsqueda (`ab`, Fase 2)
 

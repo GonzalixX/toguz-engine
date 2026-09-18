@@ -346,3 +346,135 @@ reciente; el arreglo de la semilla de `bins/tk-selfplay` está y no queda
 ningún otro sitio con el patrón defectuoso; y la cuantización NNUE tiene
 margen de sobra en el acumulador `i32` (cota real medida ≈ 7,8·10⁷ frente a
 2,1·10⁹).
+
+## Addendum 2026-09-18 — Cierra el §1 del addendum anterior: el álgebra de normalizar `q`
+
+El addendum 2026-09-18 "Dos hallazgos de la auditoría del entrenamiento" (§1,
+más arriba) dejó registrada la saturación del objetivo de política a un
+*one-hot* y apuntó, sin desarrollarlo, a normalizar `q` como primera
+hipótesis dirigida. Esto cierra esa hipótesis con el álgebra completa y su
+implementación (Fase 7, commit `d326257`, `crates/tk-search/src/mcts.rs`).
+
+**El resultado central**: normalizar `q` con el min-max del artículo
+(Danihelka et al., ICLR 2022; `mctx/_src/qtransforms.py`,
+`rescale_values=True`) es **exactamente equivalente** a usar `sigma` con un
+`c_scale` adaptativo por posición igual a `c_scale/den`, donde
+`den = max(max(q) - min(q), [`Q_RANGE_EPSILON`])` es el rango de
+`completedQ` (junto con `v_root`) en esa posición concreta. La prueba es
+directa desde la definición: sea
+`apply(q) = (q - min) / den` el reescalado y `sigma(q) = (c_visit + max_n) ·
+c_scale · q` la transformación monótona de D7/addendum "Paso 4". Entonces
+
+```
+sigma(apply(q)) = (c_visit + max_n) · c_scale · (q - min) / den
+                 = (c_visit + max_n) · (c_scale / den) · q  −  (c_visit + max_n) · c_scale · min / den
+                 =        sigma con c_scale' = c_scale/den        −         término constante en q
+```
+
+El término `-(c_visit + max_n) · c_scale · min / den` no depende de `q`
+(depende solo de `min`, `den`, `max_n`, que son los mismos para todas las
+jugadas candidatas evaluadas con el mismo `QScale`), así que es un
+desplazamiento aditivo común. Dos de los tres sitios donde `sigma` se usa son
+invariantes a un desplazamiento aditivo común por construcción:
+
+- **El softmax de `gumbel_policy_snapshot`** (`policy_target =
+  softmax(logit_a + sigma(completedQ(a)))`): sumar la misma constante a todos
+  los argumentos de un softmax no cambia el resultado (`softmax(x + c) =
+  softmax(x)`).
+- **El argmax/ranking de `MctsSearcher::run_gumbel_round`** (qué candidatas
+  sobreviven cada fase de *sequential halving*, ordenadas por
+  `gumbel_a + logit_a + sigma(completedQ(a))`): sumar la misma constante a
+  todas las candidatas no cambia su orden relativo.
+
+Por eso normalizar no es un cambio cualitativo de la fórmula: es, bit por
+bit salvo error de redondeo de punto flotante, un `c_scale` que en vez de ser
+fijo (`1.0`) se adapta a la dispersión real de `q` en cada posición. La
+implementación (`QScale`, `crates/tk-search/src/mcts.rs`) lo codifica así de
+forma literal: `QScale::IDENTITY` (`min = 0.0, inv_den = 1.0`) reproduce el
+comportamiento anterior a esta fase bit a bit, y el test
+`normalisation_is_an_adaptive_c_scale` comprueba la equivalencia completa
+(normalizar con `c_scale = c` da el mismo resultado, salvo el desplazamiento
+aditivo ya cancelado, que no normalizar con `c_scale = c / den`).
+
+**Consecuencia numérica con los valores reales del proyecto.** Con 64
+simulaciones de autojuego, ~9 jugadas legales, `max_n ≈ 17` y `c_visit = 50`
+(los mismos que el addendum 2026-09-18 §1 ya usó), el margen típico entre
+`sigma` de dos hermanos pasa de **~134 nats sin normalizar** (`den` implícito
+= 2, el rango completo de `q ∈ [-1, 1]`) a **~67 nats normalizando** (`den`
+real, típicamente menor que 2 porque `q` no cubre todo `[-1, 1]` en una
+posición concreta). El cambio basta para que **dejen de aparecer ceros
+exactos en `f32`** (el umbral de subdesbordamiento de `exp(-x)` está
+alrededor de `x ≈ 88`, y 67 queda por debajo mientras que 134 lo supera con
+margen) — el test
+`a_raw_target_underflows_to_exact_zeros_and_a_normalised_one_does_not` lo
+comprueba con un caso concreto. Pero **el objetivo sigue siendo un one-hot a
+efectos prácticos de gradiente**: un margen de 67 nats entre la mejor
+jugada y el resto sigue concentrando el softmax en un solo componente hasta
+la última cifra representable de un `f32` normal, muy lejos de "reparto de
+masa entre jugadas casi equivalentes". Normalizar resuelve el síntoma exacto
+(ceros duros en el objetivo guardado) pero no el problema de fondo (dureza
+del objetivo).
+
+**Lo que de verdad desatura** el objetivo, según esta misma álgebra, es bajar
+el producto `(c_visit + max_n) · c_scale` un orden de magnitud completo, no
+reescalar `q` a `[0, 1]`. Y `--c-scale` ya es una bandera de CLI
+(`bins/tk-selfplay/src/main.rs`, `crates/tk-agents/src/spec.rs` para el
+agente `az`/`gumbel-az`), disponible para medirse por SPRT sin tocar ninguna
+línea de código adicional — la vía de menor coste para explorar esta
+hipótesis, señalada como tal en `docs/plans/fase-7.md` §"Fuera de alcance".
+
+**Corolario incómodo, que hay que decir sin suavizarlo.** Con los valores
+publicados para juegos de tablero (`c_visit = 50`, `c_scale = 1.0`) aplicados
+sobre una `q` **ya normalizada** a `[0, 1]` — que es justamente lo que hace
+la implementación de referencia de DeepMind —, el objetivo de Gumbel
+AlphaZero **también** resulta casi *greedy*, por el mismo argumento de orden
+de magnitud de arriba. La desviación real de este proyecto frente al
+artículo es más estrecha de lo que el addendum anterior daba a entender: no
+es que este proyecto normalice mal o de más, es que al no normalizar,
+`c_scale = 1.0` deja de estar en las unidades que los valores publicados dan
+por supuestas (`q` en `[-1, 1]` en vez de en `[0, 1]`), y la dureza del
+objetivo quedó atada a la escala de `q` sin que nadie lo revisara — que es
+exactamente lo que cambió, sin que nadie lo revisara tampoco, cuando
+`--w-result` pasó de `0.0` a `1.0` en la Ronda 3 de `experiments/az-training.md`
+(ADR 0016 addendum "Pasos 6 y 7"): `|q|` pasó de vivir en `[0,05, 0,2]`
+(margen normalizado) a acercarse a `±1` (resultado de la partida), y el
+producto `(c_visit + max_n) · Δq` cruzó el umbral de subdesbordamiento de
+`f32` como consecuencia colateral de una decisión sobre otra cabeza de la
+red por completo.
+
+**Efecto contraintuitivo, también registrado y con test.** Normalizar
+**endurece**, no ablanda, las posiciones tranquilas — aquellas donde `den`
+(el rango real de `q` entre las candidatas) es pequeño. Con `den` pequeño,
+`inv_den = 1/den` es grande, así que el `c_scale` efectivo (`c_scale/den`)
+se dispara precisamente donde las diferencias de `q` son más finas y
+merecerían más matiz, no menos. El test
+`normalisation_raises_the_max_probability_when_the_range_is_small` lo
+codifica con `den = 0.1 < 1`: normalizar sube la probabilidad máxima del
+objetivo en vez de bajarla. Es el motivo por el que el defecto de
+`normalise_q` queda en `false` incluso conociendo la equivalencia: no es una
+mejora garantizada, es un cambio de comportamiento con un efecto que varía
+de signo según la posición.
+
+**Qué se implementó y por qué el defecto sigue en `false`.** `normalise_q`
+entra como campo booleano de `GumbelOptions` (Fase 7, commit `d326257`),
+opt-in en los dos puntos donde `search_gumbel` llama a `sigma` — el cálculo
+del *ranking* de cada fase de *sequential halving*
+(`MctsSearcher::run_gumbel_round`) y el `policy_target`/`policy_logits` que
+se guardan en el dataset (`gumbel_policy_snapshot`) — obligados a compartir
+la misma `QScale` por llamada a `search_gumbel`, para que el objetivo
+guardado y la jugada realmente elegida por la búsqueda vengan siempre de la
+misma fórmula (la misma asimetría deliberada que D7 ya fija para `max_n`:
+todas las jugadas de la raíz en un sitio, solo las candidatas vivas en el
+otro — documentada para que nadie la "corrija" pensando que es un
+descuido). El defecto es `false` por la misma regla que rige todo el
+proyecto: un cambio de fuerza de juego se mueve solo detrás de un SPRT
+(`CLAUDE.md` "Reglas de trabajo"), y activarlo sin medir habría hecho
+irreproducibles, con el mismo comando y sin ningún aviso, todas las cifras
+de `experiments/ELO.md` anteriores a esta fase. El test
+`normalise_q_false_reproduces_the_pre_fase_7_target` ancla esta garantía:
+compara bit a bit el resultado con `normalise_q = false` frente al
+comportamiento previo a la Fase 7. Sigue pendiente, como estaba antes de
+este addendum, medir `normalise_q = true` (y el barrido de `c_scale` que es
+la alternativa de coste más bajo) por SPRT contra la campeona vigente —
+`docs/plans/fase-7.md` §"Fuera de alcance" registra por qué no entra en el
+Bloque A de esta fase.
