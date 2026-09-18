@@ -219,3 +219,17 @@ tener forma de medir a un control realista, no otra ronda al mismo.
 Consecuencia menor anotada: `bins/tk-play` llama directamente al estimador
 adaptativo, así que de momento no sigue este defecto. Es inconsistente y hay
 que alinearlo.
+
+## Nota de cierre (2026-09-18) — la inconsistencia de `tk-play` queda alineada
+
+El addendum anterior dejó anotado que `bins/tk-play` llamaba directamente al
+estimador adaptativo y por tanto no seguía la reversión al gestor trivial. Ya
+está alineado: usa `clock_budget_trivial`, el mismo que el servidor del
+protocolo y el gestor por defecto de la arena.
+
+**No se le ha añadido un selector de gestor** como el que tiene la arena, y es
+una decisión, no un olvido: `tk-play` es una herramienta interactiva para jugar
+contra el motor, no un banco de medición, y el caso de uso que justificaría el
+selector —comparar los dos gestores o recalibrar uno— ya vive en
+`tk-arena-cli`, que es donde se midieron. Duplicar esa superficie aquí no
+tendría consumidor.
