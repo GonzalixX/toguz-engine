@@ -256,9 +256,114 @@ un fichero fuera del repositorio, no.
   (temperatura + apertura aleatoria) tendrán que duplicarse con esas dos
   piezas activas, no solo con el comportamiento por defecto.
 
-## Estado de la fase
+## Cierre (2026-09-18)
 
-**Bloque A cerrado (2026-09-18).** Instrumento validado, criterios C1-C4
-cumplidos. Bloques B, C (parcial: C1 y C4 hechos; C2/C3/C5 pendientes), D y E
-quedan abiertos para continuar dentro del presupuesto de 6-8 h de máquina
-fijado en el contexto. Ningún criterio C5-C8 se ha medido todavía.
+Fase 7 cerrada. De los ocho criterios de aceptación (C1-C8), los ocho están
+cumplidos y medidos, no supuestos — con cifras en `experiments/ELO.md` y en
+`experiments/az-p7-campaign-kazakh.csv`.
+
+| # | Criterio | Resultado |
+| --- | --- | --- |
+| C1 | Nulo A/A agregado, `\|Elo\| ≤ 10`, IC con el cero, semiancho ≤ 12 | **Cumplido.** −0,11 Elo, IC 95 % [−8,19, +7,98], semiancho 8,09 (Bloque A, A1). |
+| C2 | El mismo nulo, bajo la regla de decisión de etapa 1, da `H0` | **Cumplido.** `H0` en 330 de 600 pares (Bloque A, A2). |
+| C3 | Control de potencia sintético decide `H1` en menos de 400 pares | **Cumplido.** `H1` en 223 de 600 pares, +37,5 Elo [+10,8, +64,7] (Bloque A, A3). |
+| C4 | `--opening-plies` elegido con la tabla medida, no con el defecto sin comprobar | **Cumplido.** `P = 8` adoptado; el defecto del proyecto (`P = 4`) resultó ser el peor de los tres barridos (Bloque A, A5). |
+| C5 | La campeona de la fase gana a `az-gen7` en la etapa 2 con `elo_ci95[0] > 0` | **Cumplido.** E1: `az-p7-gen6` gana a `az-gen7` por **+162,28 Elo [+144,89, +180,47]**, 600 pares, `movetime=100`, N fijo (Bloque E). |
+| C6 | Falsabilidad declarada por adelantado | **Cumplido, sin activarse en su forma literal.** La fase sí produjo una campeona nueva, así que la cláusula de resultado negativo del bucle no se disparó — pero el mecanismo de falsabilidad **funcionó de verdad en otro sitio**: `normalise_q` pasó el cribado de etapa 1 (Bloque B, B2, H1) y no pasó la decisión de etapa 2 (Bloque E, E3), y se queda desactivada por defecto. Y el propio bucle del Bloque D se detuvo por una regla de parada declarada antes de medir la generación 8, no por agotar las doce planificadas. |
+| C7 | El script de campaña lee del JSON, ninguna celda vacía | **Cumplido.** `experiments/az-p7-campaign-kazakh.csv`, 8 generaciones, 17 columnas, ninguna celda vacía ni descolocada. Una pasada de humo de dos generaciones, antes de lanzar la campaña completa, cazó un fallo real: un Elo infinito (pentanomial con algún cubo a cero) dejaba `elo_ci95` a `null` en el JSON y tumbaba el parseo del script — encontrado y corregido **antes** de gastar las ~3 h 45 min que las ocho vueltas reales acabaron costando. |
+| C8 | Ninguna cifra de `ELO.md` sale de una corrida con `--sprt` | **Cumplido.** Los Bloques A (salvo A3/A5, controles de calibración declarados como tales), B y D están marcados explícitamente como cribado no publicable; solo las tres cifras del Bloque E (E1, E2, E3), las tres a N fijo y sin `--sprt`, entran en la escalera de Elo del proyecto. |
+
+**Cifra de coronación de la fase**: `az` con la campeona `az-p7-gen6` gana a
+`ab-nnue:nnue=nnue-v3.safetensors` por **+131,61 Elo [+112,44, +151,58]**,
+600 pares, `movetime=100`, N fijo, sin `--sprt` (Bloque E, E2) — la primera
+medición de esta magnitud en el proyecto que cumple el criterio de
+publicación C8 desde el primer partido, sin ninguna comparación heredada de
+una corrida con `--sprt` (ADR 0019 D3).
+
+### Lo que hay que saber para tocar este código después
+
+1. **La diversidad del autojuego fue la palanca, no el tamaño de la red ni
+   las épocas de entrenamiento.** El contraste entre B3b y la generación 1
+   del Bloque D es el hallazgo central de la fase: `az-p7b-long` (48 épocas,
+   recocido coseno, entrenada desde cero sobre una **sola** generación de
+   datos **sin diversidad** — apertura fija, argmax) perdió contra
+   `az-gen7` por **−66,8 Elo** (Bloque B, B3b). La generación 1 del bucle
+   del Bloque D — **misma arquitectura, mismas 48 épocas con recocido
+   coseno**, y de hecho **menos** datos (1.825.742 posiciones frente a
+   2.165.446) — **ganó** a `az-gen7` por **+48,8 Elo**. Lo único que cambió
+   entre los dos experimentos fue la diversidad del autojuego (apertura
+   aleatoria real y temperatura, Bloque C) más la ventana de repetición de 2
+   generaciones: un vuelco de **~115,6 Elo** (48,8 − (−66,8)) atribuible a
+   esas dos palancas, no a las épocas, que ya estaban presentes en los dos
+   experimentos por igual.
+2. **El objetivo de política no satura como decía el diagnóstico de
+   apertura de la fase.** El diagnóstico que abre este plan (punto 2 del
+   contexto) afirmaba que "el objetivo de política satura a un *one-hot*
+   exacto" sin más matiz. Medido sobre 2.165.446 posiciones reales del
+   dataset del Bloque B: **2,38 %** de *one-hot* exacto en todo el dataset,
+   **0,00 %** en apertura y medio juego — un fenómeno de final de partida,
+   no la degeneración general que la fase daba por hecha al arrancar. La
+   propia fase corrigió su propia premisa de partida con datos, antes de
+   gastar presupuesto en una solución para un problema del tamaño
+   equivocado. Esto explica por qué `c_scale` dio `H0` en las dos
+   direcciones medidas (0,5 y 2,0, Bloque B, B1a/B1b): sin una masa ya
+   concentrada en un único punto en la inmensa mayoría de posiciones, no
+   hay nada que el escalado de `c_scale` tenga que repartir o comprimir.
+3. **El infra-entrenamiento era real.** 48 épocas con recocido coseno ganan
+   a las 16 de siempre sobre los mismos datos (Bloque B, B3a: `H1`,
+   +29,0 Elo [+6,7, +51,5]), confirmando el punto 1 del diagnóstico de
+   apertura. Pero **la mejor época sigue siendo la última incluso con 48**
+   (`val_loss` mínimo en la época 48 de 48, ni con recocido coseno la red
+   llega a sobreajustar sobre este dataset, Bloque B). El problema está
+   aliviado, no resuelto: la campaña no sabe todavía cuántas épocas bastan,
+   solo que 16 no bastaban.
+4. **La meseta del bucle generacional.** Los pares hasta decidir crecen
+   conforme la mejora por vuelta encoge (129, 100, 279, 476, 600, 370, 557,
+   431 — Bloque D), la firma de acercarse al umbral de 20 Elo del cribado.
+   La regla de parada de dos rechazos consecutivos (generaciones 7 y 8,
+   ambas `H0`) se declaró **antes** de medir la generación 8, no después de
+   verla, y cerró el bucle en la vuelta 8 de un máximo planificado de 12
+   (ver ADR 0019, addendum de cierre de la Fase 7).
+5. **Deuda viva.** La anomalía de dispersión del Bloque A (A1: las cuatro
+   corridas del control nulo son ~4,6× más consistentes entre sí de lo que
+   predice el ancho de sus propios intervalos individuales) sigue sin
+   explicar. La anomalía de **+62,0 Elo** del motor TKP frente al agente en
+   proceso, heredada de la Fase 6 (`docs/plans/fase-6.md` §Cierre, hallazgo
+   3), **sigue abierta** — y esta fase añadió una razón nueva para no
+   agravarla por accidente, no una explicación: `tk_agents::build_az` (ADR
+   0016 addendum de cierre de la Fase 7) unifica la construcción del agente
+   `az` entre la fábrica `build()` y `bins/tk-engine` precisamente para que
+   una segunda ruta de construcción divergente no sea el sitio donde la
+   anomalía crece sin que nadie lo note. Las palancas de datos se están
+   agotando (diversidad ya explotada, ventana de repetición ya en su límite
+   de memoria, épocas ya subidas y con la última todavía ganando): lo
+   siguiente que tendría sentido medir es una **red mayor** — descartada de
+   esta fase por presupuesto y por falta de red de seguridad numérica
+   PyTorch↔Rust (ADR 0016, addendum "Bloque A"), y con más justificación
+   ahora que antes, precisamente porque las palancas más baratas ya se
+   están agotando. Y queda la **mezcla resultado/búsqueda del objetivo de
+   valor**, la palanca más prometedora sin tocar, con su campo `root_value`
+   del `.tkds` v2 ya esperando en disco sin que nada lo lea todavía (ADR
+   0016, addendum "Bloque C").
+6. **Presupuesto real por bloque**, frente al presupuesto planificado más
+   arriba:
+
+   | Bloque | Presupuesto | Coste real |
+   | --- | --- | --- |
+   | Compilación + A0 | 15 min | incluido en la cifra de A de abajo |
+   | A — Instrumento (A0-A5) | 62 min | **~67 min** (`experiments/ELO.md` §"Fase 7 — Bloque A", A0) |
+   | Punto de control C1-C4 | 8 min | — |
+   | B — Épocas, `weight_decay`, `c_scale` | 80 min | sin agregado propio en `ELO.md` (seis corridas de arena a `nodes=1000` más dos entrenamientos de red; ver comandos de reproducción de la sección) |
+   | C — Cambios de código | tiempo de desarrollo | completado: C1-C5, más el trabajo no presupuestado de `bins/tk-play`/`tk-protocol` (búsqueda no bloqueante, `Info::policy`) que se hizo en el mismo tramo de la fase |
+   | D — Bucle con puerta, 8 de 12 vueltas planificadas | 90-135 min (puerta) | puerta sola: **≈2757 s (~46 min)**, ocho puertas; autojuego + entrenamiento + puerta de las ocho vueltas completas: **≈13.513 s (~3 h 45 min)** (`experiments/az-p7-campaign-kazakh.csv`, columna `segundos`) |
+   | E — Las tres mediciones publicables | 45 min | **≈4297,5 s (~71,6 min)**: 1554,7 s (E1) + 1342,5 s (E2) + 1400,3 s (E3) (`experiments/ELO.md` §"Fase 7 — Bloque E") |
+   | Reserva | 40 min | — |
+   | Cierre documental | 40 min | este lote |
+
+   Solo con A + D + E ya medidos, el coste real (~67 min + ~225 min +
+   ~71,6 min ≈ **6 h 04 min**) iguala el extremo inferior del presupuesto de
+   6-8 h de máquina fijado en el contexto, sin contar el Bloque B (sin
+   cifra agregada de tiempo en `ELO.md`) ni el tiempo de desarrollo del
+   Bloque C (que incluyó
+   trabajo de interfaz no presupuestado explícitamente en este plan). La
+   fase se cerró dentro de rango, pero sin margen ocioso.
