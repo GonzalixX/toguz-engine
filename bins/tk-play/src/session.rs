@@ -362,7 +362,9 @@ pub fn board_snapshot(rs: &Ruleset, pos: &Position) -> BoardSnapshot {
 
 /// What playing one of Gonza's moves produced: the board right after his own
 /// sowing (`None` if no move was actually applied), which pits that sowing
-/// took stones from, and the state once the engine has answered.
+/// took stones from, and the state at that same point -- *before* the
+/// engine has been asked to reply (see [`Session::play_human_move`]'s own
+/// doc comment for why the two are no longer one call).
 pub type MoveOutcome = (
     Option<BoardSnapshot>,
     Vec<crate::gains::Gain>,
@@ -1016,21 +1018,35 @@ impl Session {
         Ok(())
     }
 
-    /// Plays Gonza's move `source` (1-based, own row), then the engine's
-    /// reply if the game did not just end.
+    /// Plays Gonza's move `source` (1-based, own row). Does **not** ask the
+    /// engine to reply -- that is [`Session::play_engine_reply`]'s own job,
+    /// a separate call the embedded page makes right after this one answers.
     ///
-    /// Returns the board immediately after Gonza's own move, before the
-    /// engine's reply (`None` if no move was actually applied, i.e. a clock
-    /// timeout), which pits that move took stones from ([`crate::gains`]),
-    /// and the usual final snapshot: the embedded page uses
-    /// the midpoint to animate Gonza's own sowing before animating the
-    /// engine's reply, instead of jumping straight from the pre-move board
-    /// to the fully-resolved final one.
+    /// The two used to be one call, with the engine's reply computed (and
+    /// its own per-move budget spent) before either the board or a move
+    /// history entry for Gonza's own move ever reached the page. That left
+    /// the pit his move actually landed in showing one stone short on
+    /// screen for however long the engine took to think -- up to its whole
+    /// budget, worse under a loaded machine -- because the confirmed board
+    /// only ever arrived bundled with the engine's own answer
+    /// (`docs/plans/fase-7.md`'s task for this file, the bug it exists to
+    /// close). Splitting the two calls means the truth about Gonza's own
+    /// move reaches the page the moment it is known, not whenever the
+    /// engine happens to finish.
+    ///
+    /// Returns the board immediately after Gonza's own move (`None` if no
+    /// move was actually applied, i.e. a clock timeout), which pits that
+    /// move took stones from ([`crate::gains`]), and the snapshot of the
+    /// game at that same point: the embedded page uses the midpoint to
+    /// paint Gonza's own sowing as soon as this answers, then separately
+    /// asks for and animates the engine's reply, instead of jumping straight
+    /// from the pre-move board to a fully-resolved final one only once the
+    /// engine is done thinking.
     ///
     /// # Errors
     ///
     /// A string error if there is no game in progress, it is not Gonza's
-    /// turn, the move is illegal, or the engine crashes answering.
+    /// turn, or the move is illegal.
     pub fn play_human_move(&mut self, source: u8, decline: bool) -> Result<MoveOutcome, String> {
         let mut timed_out = false;
         let mut mid = None;
@@ -1086,14 +1102,40 @@ impl Session {
             return Ok((None, Vec::new(), self.snapshot()));
         }
 
+        Ok((mid, human_gains, self.snapshot()))
+    }
+
+    /// Asks the engine to answer the move [`Session::play_human_move`] just
+    /// applied, and plays it -- the second half of what used to be one call
+    /// (that method's own doc comment explains why they were split).
+    ///
+    /// Does nothing but return the current snapshot when the game already
+    /// ended on Gonza's own move: there is nothing left for the engine to
+    /// answer.
+    ///
+    /// # Errors
+    ///
+    /// A string error if there is no game in progress, if it is not
+    /// actually the engine's turn to move (the game is not terminal and the
+    /// side to move is still Gonza's own -- this was called out of order),
+    /// or if the engine crashes answering.
+    pub fn play_engine_reply(&mut self) -> Result<StateSnapshot, String> {
         let terminal = {
             let active = self.active()?;
             active.game.position().is_terminal(&active.rs).is_some()
+                || active.game.winner().is_some()
         };
         if !terminal {
+            let engine_turn = {
+                let active = self.active()?;
+                active.game.position().side() != active.human_color
+            };
+            if !engine_turn {
+                return Err("no le toca mover al motor todavía".to_string());
+            }
             self.run_engine_move()?;
         }
-        Ok((mid, human_gains, self.snapshot()))
+        Ok(self.snapshot())
     }
 
     /// Asks the engine what it would play in the current position, without

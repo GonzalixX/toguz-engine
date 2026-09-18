@@ -532,7 +532,10 @@ pub fn parse_move_request(form: &HashMap<String, String>) -> Result<(u8, bool), 
 }
 
 /// Parses `/api/move`'s optional `from_ply`: the ply the caller believed the
-/// game was at when it chose this move.
+/// game was at when it chose this move. Also used, with the same meaning, by
+/// `/api/engine-move`'s own `from_ply` (the ply `/api/move` just reported
+/// after Gonza's own move), since that request is guarded against a
+/// duplicate the exact same way.
 ///
 /// Optimistic concurrency control, and optional on purpose. The page now
 /// animates Gonza's sowing the instant he clicks, in parallel with the

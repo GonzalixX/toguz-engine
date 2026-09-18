@@ -154,6 +154,9 @@ fn handle_connection(session: &mut Session, stream: &TcpStream) {
         ("POST", "/api/new") => dispatch(stream, request_new_game(session, &request)),
         ("POST", "/api/resume") => dispatch(stream, request_resume_game(session, &request)),
         ("POST", "/api/move") => dispatch_move(stream, request_move(session, &request)),
+        ("POST", "/api/engine-move") => {
+            dispatch_move(stream, request_engine_move(session, &request))
+        }
         ("POST", "/api/hint") => dispatch_hint(stream, session),
         ("POST", "/api/resign") => dispatch(stream, session.resign().map(|s| api::state_json(&s))),
         ("POST", "/api/save") => dispatch(stream, request_save_game(session, &request)),
@@ -195,12 +198,19 @@ fn request_resume_game(session: &mut Session, request: &Request) -> Result<Strin
     session.resume_game(req).map(|s| api::state_json(&s))
 }
 
-/// Why a move was not played, which is not the same question as what went
-/// wrong. "That move is not legal" and "that move was legal, but for a
-/// position that is no longer the current one" are different enough that the
-/// page has to be able to tell them apart without reading Spanish: the first
-/// is something to show Gonza, the second is something to quietly resync
-/// from. They go out as `400` and `409` respectively.
+/// Why an action against the current game was not applied, which is not the
+/// same question as what went wrong. "That move is not legal" and "that
+/// request was legal, but for a position that is no longer the current one"
+/// are different enough that the page has to be able to tell them apart
+/// without reading Spanish: the first is something to show Gonza, the second
+/// is something to quietly resync from. They go out as `400` and `409`
+/// respectively.
+///
+/// Shared by `/api/move` and `/api/engine-move`: splitting Gonza's own move
+/// from the engine's reply (`Session::play_human_move`'s own doc comment)
+/// still leaves both as one kind of request from the page's point of view --
+/// something that can be rejected outright or found to be stale -- so one
+/// error type and one `dispatch_move` serve both.
 enum MoveError {
     Rejected(String),
     Stale(String),
@@ -225,6 +235,31 @@ fn request_move(session: &mut Session, request: &Request) -> Result<String, Move
         .play_human_move(source, decline)
         .map_err(MoveError::Rejected)?;
     Ok(api::move_result_json(mid.as_ref(), &gains, &state))
+}
+
+/// Asks the engine to answer the move `/api/move` just confirmed
+/// (`Session::play_engine_reply`) -- a request of its own, so the page never
+/// has to wait for the engine to finish thinking before it can trust the
+/// board `/api/move` just handed it (`docs/plans/fase-7.md`'s task for this
+/// file).
+///
+/// `from_ply` guards this exactly like `/api/move`'s own does: the ply the
+/// page believed the position was at (the ply `/api/move` just reported,
+/// i.e. right after Gonza's own move), so a duplicated request cannot make
+/// the engine answer twice.
+fn request_engine_move(session: &mut Session, request: &Request) -> Result<String, MoveError> {
+    let form = request.form();
+    if let Some(from_ply) = api::parse_from_ply(&form).map_err(MoveError::Rejected)? {
+        let current = session.snapshot().ply;
+        if current != from_ply {
+            return Err(MoveError::Stale(format!(
+                "esta petición de respuesta del motor iba para una posición que ya no es la \
+                 actual (iba tras {from_ply} jugadas y la partida va por {current})"
+            )));
+        }
+    }
+    let state = session.play_engine_reply().map_err(MoveError::Rejected)?;
+    Ok(api::state_json(&state))
 }
 
 fn dispatch_move(stream: &TcpStream, result: Result<String, MoveError>) {

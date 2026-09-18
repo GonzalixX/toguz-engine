@@ -38,13 +38,22 @@ export const api = {
   newGame: (form) => call('POST', '/api/new', form),
   resumeGame: (form) => call('POST', '/api/resume', form),
   /// `fromPly` is the ply the move was chosen for: the server plays it only
-  /// if the game is still there (`api.rs::parse_from_ply`).
+  /// if the game is still there (`api.rs::parse_from_ply`). Answers with
+  /// Gonza's own move alone, confirmed -- the engine's reply, if any, is a
+  /// separate request (`api.engineMove`), not bundled into this one.
   move: (source, decline, fromPly) =>
     call('POST', '/api/move', {
       source: String(source),
       decline: decline ? 'true' : 'false',
       from_ply: String(fromPly),
     }),
+  /// Asks the engine to answer the move `api.move` just confirmed, as a
+  /// request of its own: the board after Gonza's own move is already true
+  /// and on screen by the time this is called, so however long the engine
+  /// takes to think here never holds that up. `fromPly` is the ply the reply
+  /// is being asked for (the `ply` `api.move` just reported), the same
+  /// optimistic-concurrency guard `api.move`'s own `fromPly` gives.
+  engineMove: (fromPly) => call('POST', '/api/engine-move', { from_ply: String(fromPly) }),
   hint: () => call('POST', '/api/hint'),
   /// Read-only, and not about the game in progress: a book and a line of
   /// moves are all it takes, so the explorer works with nothing started.
