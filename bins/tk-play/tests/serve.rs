@@ -984,6 +984,18 @@ fn unlimited_time_control_never_adjudicates_the_human_on_time() {
     assert_eq!(field(&body, "ply"), "2", "body: {body}");
 }
 
+/// The real, interrupted game these resume tests replay.
+///
+/// It lives in this crate's own `tests/fixtures/`, not under
+/// `experiments/results/manual/` where it was recorded. The first version of
+/// these tests reached across the repository for the recorded file directly,
+/// and that file was never committed -- so the whole suite passed on the
+/// machine that produced it and failed in CI, which is the one place where
+/// "works here" is worth nothing. Test data belongs next to its tests.
+fn interrupted_game_fixture() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/partida-interrumpida.tkn")
+}
+
 /// Copies the fixture `.tkn` at `src` into `dir/experiments/results/manual/`
 /// under the same file name, so [`crate::discovery`]'s scan finds it, and
 /// returns its file stem (the identifier `/api/resume`'s own `tkn` field
@@ -1143,9 +1155,7 @@ fn gonzas_own_saved_game_resumes_at_the_correct_score() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
 
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../experiments/results/manual")
-        .join("2026-09-18_152116_vs-hard-bot_hard bot app Togyz Qumalaq.tkn");
+    let fixture = interrupted_game_fixture();
     assert!(
         fixture.exists(),
         "fixture not found at {}; is the repository layout as expected?",
@@ -1192,9 +1202,7 @@ fn gonzas_own_saved_game_without_a_companion_proposes_a_guessed_rival_only() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
 
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../experiments/results/manual")
-        .join("2026-09-18_152116_vs-hard-bot_hard bot app Togyz Qumalaq.tkn");
+    let fixture = interrupted_game_fixture();
     assert!(
         fixture.exists(),
         "fixture not found at {}",
@@ -1245,9 +1253,7 @@ fn gonzas_own_saved_game_resumes_in_external_mode_at_the_same_position() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
 
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../experiments/results/manual")
-        .join("2026-09-18_152116_vs-hard-bot_hard bot app Togyz Qumalaq.tkn");
+    let fixture = interrupted_game_fixture();
     assert!(
         fixture.exists(),
         "fixture not found at {}",
