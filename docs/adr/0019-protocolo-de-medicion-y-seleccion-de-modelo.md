@@ -197,3 +197,46 @@ con una muestra que quepa en el presupuesto de la fase (6-8 h de máquina).
   barrer por SPRT bajo este protocolo; solo `c_scale` tiene una hipótesis
   dirigida y una bandera de CLI lista para medirse (ADR 0016, addendum
   2026-09-18).
+
+## Addendum (2026-09-18) — Cierre de la Fase 7: el protocolo se validó a sí mismo en producción
+
+Dos confirmaciones, ninguna de las dos previstas en el texto original de
+este ADR, ambas con cifras en `experiments/ELO.md` §§"Fase 7 — Bloque B",
+"Bloque D" y "Bloque E", y con el detalle completo en
+`docs/plans/fase-7.md` §Cierre.
+
+**1. `normalise_q` es el caso real que D1 y D3 predecían en abstracto, ahora
+con números propios de este proyecto.** Pasa la etapa 1 de cribado
+(`experiments/ELO.md` §"Fase 7 — Bloque B", B2: H1, +18,0 Elo
+[+3,6, +32,4], 464 de 600 pares) y no pasa la etapa 2 de decisión
+(`experiments/ELO.md` §"Fase 7 — Bloque E", E3: −2,32 Elo, IC 95 %
+[−13,76, +9,12], el cero dentro). Con el criterio de una sola etapa que
+regía el proyecto antes de esta fase — cribar por SPRT y publicar sin más —,
+`normalise_q` estaría **activada por defecto hoy**, cambiando en silencio
+todas las cifras de Elo de `az` que se midan de aquí en adelante, sin haber
+aportado ninguna mejora que la segunda etapa pueda confirmar. Es la mejor
+justificación posible de D1 (dos etapas) y D3 (el SPRT decide, un partido de
+N fijo estima) que se podía pedir: no es un argumento hipotético sobre la
+varianza medida en el Bloque A, es un caso concreto, con nombre de opción y
+número de commit, donde el protocolo antiguo habría publicado algo que el
+protocolo nuevo dice que no hay. Detalle completo (incluido el matiz de que
+las dos etapas cambian método *y* control de tiempo a la vez, así que la
+explicación por sesgo de parada opcional es la más probable pero no está
+probada con lo medido aquí) en `docs/adr/0016-mcts-gumbel-alphazero.md`,
+addendum "Cierre de la Fase 7".
+
+**2. La regla de parada del Bloque D (dos rechazos consecutivos cierran el
+bucle) se declaró antes de medir la generación 8, coherente con D7 y con
+`docs/plans/fase-7.md` §"Punto de honestidad sobre el orden de los
+criterios".** El bucle generacional corrió ocho vueltas de un máximo
+planificado de doce (`experiments/az-p7-campaign-kazakh.csv`); las
+generaciones 7 y 8 dieron H0 en la puerta de etapa 1, y el bloque se cerró
+ahí, no en la generación 12. Los pares hasta decidir crecieron
+monótonamente a lo largo de las ocho vueltas (129, 100, 279, 476, 600, 370,
+557, 431) — la firma de acercarse al umbral de 20 Elo del cribado, que
+anunció el final del bucle antes de que ocurriera. Seguir tirando
+generaciones hasta que una pasara por azar habría sido exactamente el sesgo
+de selección estructural que D7 ya identificó en la campaña de la Fase 5
+(coger la mejor de N estimaciones ruidosas); la regla de parada de dos
+rechazos, fijada antes de ver el dato que la disparó, es la aplicación
+directa de D7 al bucle real de esta fase, no una decisión nueva.

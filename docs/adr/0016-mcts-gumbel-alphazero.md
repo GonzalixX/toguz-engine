@@ -655,3 +655,72 @@ generado con la red campeona, el objetivo *one-hot* exacto aparece en el
 juego. La saturación es real, pero es un fenómeno de final de partida, no la
 degeneración general del objetivo de política que el diagnóstico de apertura
 daba por hecho.
+
+## Addendum 2026-09-18 — Cierre de la Fase 7: `normalise_q` medido, `c_scale` falsado en las dos direcciones, y `search_gumbel_watched`
+
+Cierra las dos preguntas que el addendum anterior dejó explícitamente
+pendientes ("sigue pendiente ... medir `normalise_q = true` ... por SPRT") y
+añade un gancho de código que no existía cuando se escribió: la búsqueda
+observable y cancelable que usa la interfaz. Cifras y comandos completos en
+`experiments/ELO.md` §§"Fase 7 — Bloque B" y "Bloque D"; veredicto del plan
+en `docs/plans/fase-7.md` §Cierre.
+
+**1. `normalise_q`: pasa el cribado, no pasa la decisión.** Bajo el
+protocolo P7-SPRT de dos etapas (ADR 0019 D1): etapa 1 (`nodes=1000`, SPRT
+`[0, 20]`) da **H1, +18,0 Elo [+3,6, +32,4]**, 464 de 600 pares
+(`experiments/ELO.md` §"Fase 7 — Bloque B", B2); etapa 2 (`movetime=100`, N
+fijo, 600 pares, sin `--sprt`) da **−2,32 Elo, IC 95 % [−13,76, +9,12]**
+(`experiments/ELO.md` §"Fase 7 — Bloque E", E3), con el cero dentro del
+intervalo. `normalise_q` **se queda en `false`**, la misma decisión que ya
+regía por defecto — pero ahora es una decisión medida, no una espera. Matiz
+que hay que dejar sin resolver de más: las dos etapas difieren en **dos**
+cosas a la vez, el método de parada (SPRT frente a N fijo) y el control de
+tiempo (`nodes=1000` frente a `movetime=100`), así que el sesgo de parada
+opcional del SPRT de cribado (D3 de ADR 0019) es la explicación más
+probable del vuelco — `normalise_q` es una reescala aritmética sobre valores
+ya calculados, no debería costar tiempo medible por nodo — pero no está
+probada con lo medido aquí; separar las dos causas exigiría otra corrida que
+esta fase no lanzó (por ejemplo, repetir B2 a `movetime=100`, o E3 a
+`nodes=1000`).
+
+**2. `c_scale`, la única de las cuatro constantes de D7 con una hipótesis
+dirigida (el addendum anterior, §"El corolario incómodo"), queda falsada en
+las dos direcciones.** `c_scale = 0,5` da H0 (−4,1 Elo [−23,1, +14,9], 254
+de 600 pares) y `c_scale = 2,0` da también H0 (−14,7 Elo [−39,7, +10,2], 166
+de 600 pares) — ni reducir a la mitad ni doblar el valor por defecto (`1.0`)
+cambia la fuerza de forma que el cribado detecte
+(`experiments/ELO.md` §"Fase 7 — Bloque B", B1a/B1b). La explicación no es
+que el instrumento carezca de potencia (el mismo cribado sí detecta el
+control sintético de simulaciones del Bloque A, +37,5 Elo, y la propia
+`normalise_q` de arriba, +18,0 Elo): es que la premisa que motivó medir
+`c_scale` —que el objetivo de política satura a un *one-hot* general— es
+más estrecha de lo que este ADR daba a entender. El diagnóstico offline del
+Bloque B (`python/az/diagnose.py` sobre 2.165.446 posiciones reales) mide
+**2,38 %** de *one-hot* exacto en todo el dataset y **0,00 %** en apertura y
+medio juego (`experiments/ELO.md` §"Fase 7 — Bloque B", B0): si no hay una
+masa ya concentrada en un único punto en la inmensa mayoría de posiciones,
+no hay nada que el escalado de `c_scale` tenga que repartir o comprimir, y
+el resultado deja de ser sorprendente. Los otros tres candidatos de D7
+(`c_visit`, `c_puct`, `m`) siguen sin una hipótesis dirigida ni medirse.
+
+**3. `MctsSearcher::search_gumbel_watched` (Fase 7, `crates/tk-search/src/mcts.rs`).**
+Mismo cálculo que `search_gumbel`, con dos añadidos aditivos: una bandera
+`&AtomicBool` de cancelación, comprobada a la misma cadencia que
+`Budget::time` (cada `CHECK_EVERY` simulaciones, más una vez entre rondas
+*anytime*), y un `on_progress: &mut dyn FnMut(&GumbelProgress)` invocado una
+vez por ronda completada. **La cancelación no es una heurística**: no
+cambia qué jugada se elige si la búsqueda se deja terminar — corta la ronda
+en curso exactamente igual que ya hace un vencimiento de `Budget::time`
+(candidata a mano en ese punto, o la última ronda *completa* si la hubo),
+solo permite a quien llama dejar de esperar antes. El callback es
+puramente observacional (sin acceso `&mut self`, los valores que recibe ya
+estaban calculados para la propia contabilidad de la búsqueda, no se
+derivan aparte): llamar a esta función en vez de a `search_gumbel` cambia
+qué se reporta y cuándo se puede parar, nunca qué se busca ni qué se
+devuelve si se deja terminar. Único llamador:
+`tk_agents::az::AzAgent::choose_with_insight`, que a su vez alimenta el
+campo `policy` del protocolo TKP (ADR 0013, addendum de cierre de la
+Fase 7) — el dato que convierte el tablero de `bins/tk-play` en una
+herramienta de experimentación, no solo de juego. `search_gumbel` (la
+versión sin *watched*) sigue siendo la que usan `bins/tk-selfplay` y la
+arena, sin el coste extra de comprobar `cancel`.
