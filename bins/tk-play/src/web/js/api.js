@@ -36,6 +36,7 @@ export const api = {
   opponents: () => call('GET', '/api/opponents'),
   state: () => call('GET', '/api/state'),
   newGame: (form) => call('POST', '/api/new', form),
+  resumeGame: (form) => call('POST', '/api/resume', form),
   /// `fromPly` is the ply the move was chosen for: the server plays it only
   /// if the game is still there (`api.rs::parse_from_ply`).
   move: (source, decline, fromPly) =>

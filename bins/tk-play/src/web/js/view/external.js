@@ -1,13 +1,41 @@
-//! The external-session strip: the big "play this online" banner above the
-//! board and the archiving row under the controls. Both are hidden outright
-//! in an ordinary game, which is also when "Rendirse" exists at all.
+//! The permanent mode strip (every game), the external-session "play this
+//! online" banner above the board, and the archiving row under the
+//! controls. The latter two are hidden outright in an ordinary game, which
+//! is also when "Rendirse" exists at all.
 
 import { $, setText, setValue, setDisplay, setClass } from '../dom.js';
 import { state } from '../model.js';
-import { engineMoveDetail } from './labels.js';
+import { colorLabel, engineMoveDetail } from './labels.js';
+
+/// A permanent, one-line strip saying which mode this game is in, shown for
+/// *every* game -- not just external sessions, unlike everything else in
+/// this file -- so it is never a question of remembering
+/// (`docs/plans/fase-7.md`'s task for this file, prompted by Gonza asking
+/// "how do I know if I'm in normal mode or the external one" while
+/// resuming). The server already sends `external` inside every `/api/state`
+/// answer; this is the one unambiguous place on screen that reads it for
+/// this purpose, rather than leaving it half-said across the player cards
+/// and the external banner below.
+function renderModeBanner() {
+  const s = state.server;
+  const banner = $('mode-banner');
+  if (!s.external) {
+    setText(
+      banner,
+      `Partida normal — juegas con ${colorLabel(s.humanColor)} contra ${s.rivalLabel}.`,
+    );
+    return;
+  }
+  setText(
+    banner,
+    `Sesión externa — transcribes a ${s.external.rival} (${s.external.platform}); tú juegas ` +
+      `con ${colorLabel(s.external.gonzaColor)} allí y el motor te aconseja.`,
+  );
+}
 
 export function renderExternal() {
   const s = state.server;
+  renderModeBanner();
   const banner = $('external-banner');
   // The banner and the archiving row are two more rows of page, which the
   // board's height budget has to know about or the window stops being

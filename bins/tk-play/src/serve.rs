@@ -152,6 +152,7 @@ fn handle_connection(session: &mut Session, stream: &TcpStream) {
         }
         ("GET", "/api/state") => reply_ok_json(stream, &api::state_json(&session.snapshot())),
         ("POST", "/api/new") => dispatch(stream, request_new_game(session, &request)),
+        ("POST", "/api/resume") => dispatch(stream, request_resume_game(session, &request)),
         ("POST", "/api/move") => dispatch_move(stream, request_move(session, &request)),
         ("POST", "/api/hint") => dispatch_hint(stream, session),
         ("POST", "/api/resign") => dispatch(stream, session.resign().map(|s| api::state_json(&s))),
@@ -186,6 +187,12 @@ fn request_new_game(session: &mut Session, request: &Request) -> Result<String, 
     let form = request.form();
     let req = api::parse_new_game_request(&form)?;
     session.new_game(req).map(|s| api::state_json(&s))
+}
+
+fn request_resume_game(session: &mut Session, request: &Request) -> Result<String, String> {
+    let form = request.form();
+    let req = api::parse_resume_game_request(&form)?;
+    session.resume_game(req).map(|s| api::state_json(&s))
 }
 
 /// Why a move was not played, which is not the same question as what went
