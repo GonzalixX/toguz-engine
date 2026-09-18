@@ -70,7 +70,7 @@ async function fetchAndAnimateEngineReply(
     : null;
   let res2;
   try {
-    const enginePromise = api.engineMove(afterHumanPly);
+    const enginePromise = api.engineMove(afterHumanPly, model.setThinkingProgress);
     [res2] = beat ? await Promise.all([enginePromise, beat]) : [await enginePromise];
   } catch (e) {
     if (!model.isCurrent(token)) {
@@ -437,25 +437,49 @@ function wireGameControls() {
     if (state.ui.busy) return;
     model.setBusy(true);
     model.setThinking(true);
+    model.setHintPending(true);
     try {
-      const h = (await api.hint()).hint;
-      model.setHint(
-        {
-          notation: h.notation,
-          scoreStones: h.scoreStones,
-          nodes: h.nodes,
-          depth: h.depth,
-          timeMs: h.timeMs,
-          ply: state.server.ply,
-        },
-        state.server.side,
-        state.server.rivalLevel,
-      );
+      const h = await api.hint(model.setThinkingProgress);
+      // `null` means the hint was cancelled (`btn-thinking-cancel`, wired
+      // below) before the engine answered -- nothing to show, and not an
+      // error to report.
+      if (h) {
+        model.setHint(
+          {
+            notation: h.notation,
+            scoreStones: h.scoreStones,
+            nodes: h.nodes,
+            depth: h.depth,
+            timeMs: h.timeMs,
+            policy: h.policy,
+            ply: state.server.ply,
+          },
+          state.server.side,
+          state.server.rivalLevel,
+        );
+      }
     } catch (e) {
       await handleApiError(e);
     } finally {
       model.setBusy(false);
       model.setThinking(false);
+      model.setHintPending(false);
+    }
+  });
+
+  // A hint in flight can be abandoned (Fase 7 Bloque 1): the button only
+  // exists while `state.ui.hintPending` is true (`view/analysis.js`'s own
+  // `renderAnalysis`), built there rather than in `index.html` because
+  // nothing else on this page needs to react to it -- same pattern as a pit
+  // cell or a dialog action (`bus.js`'s own doc comment).
+  on('cancelThinking', async () => {
+    try {
+      await api.cancelThinking();
+    } catch (e) {
+      // Nothing to abandon (the search had already finished by the time the
+      // click landed) is not worth bothering Gonza about; anything else
+      // still is.
+      if (!/en curso/.test(e.message || '')) await handleApiError(e);
     }
   });
 

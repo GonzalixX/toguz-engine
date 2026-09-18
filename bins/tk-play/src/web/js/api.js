@@ -32,6 +32,28 @@ async function call(method, path, form) {
   return data;
 }
 
+/// How often `pollUntilDone` re-asks `POST /api/thinking/poll` while a
+/// search is still `"busy"` (Fase 7 Bloque 1). Short enough that live
+/// progress and a cancellation both feel immediate; the request itself is
+/// cheap (no `go` runs inside it, `bins/tk-play/src/serve.rs`'s own doc
+/// comment on the worker thread explains why).
+const POLL_INTERVAL_MS = 80;
+
+/// Polls `POST /api/thinking/poll` until it stops reporting `"busy"`,
+/// calling `onProgress` (if given) with each `"busy"` answer's own
+/// `progress` object along the way. Returns the final, non-`"busy"` answer
+/// (`{status: 'idle'}` or `{status: 'done', kind, hint|state}`) --
+/// `api.engineMove`/`api.hint` are what turn that into the shape their own
+/// callers already expect.
+async function pollUntilDone(onProgress) {
+  for (;;) {
+    const res = await call('POST', '/api/thinking/poll');
+    if (res.status !== 'busy') return res;
+    if (onProgress) onProgress(res.progress);
+    await new Promise((resolve) => { window.setTimeout(resolve, POLL_INTERVAL_MS); });
+  }
+}
+
 export const api = {
   opponents: () => call('GET', '/api/opponents'),
   state: () => call('GET', '/api/state'),
@@ -53,8 +75,44 @@ export const api = {
   /// takes to think here never holds that up. `fromPly` is the ply the reply
   /// is being asked for (the `ply` `api.move` just reported), the same
   /// optimistic-concurrency guard `api.move`'s own `fromPly` gives.
-  engineMove: (fromPly) => call('POST', '/api/engine-move', { from_ply: String(fromPly) }),
-  hint: () => call('POST', '/api/hint'),
+  ///
+  /// Since Fase 7 Bloque 1, `POST /api/engine-move` itself only *starts* the
+  /// search (`bins/tk-play/src/session.rs::start_thinking`'s own doc
+  /// comment: the actual `go` runs on a worker thread, never inside a
+  /// request); this polls it to completion and returns the same
+  /// state-shaped object the single synchronous call used to, so every
+  /// existing caller keeps working unchanged. `onProgress`, if given, is
+  /// called with each live progress report along the way (see
+  /// `pollUntilDone`).
+  engineMove: async (fromPly, onProgress) => {
+    await call('POST', '/api/engine-move', { from_ply: String(fromPly) });
+    const res = await pollUntilDone(onProgress);
+    // `res.status` is always `'done'` with `kind: 'engineMove'` here in the
+    // ordinary case: nothing in this module ever cancels an engine-move
+    // search (`model.js`'s own note on why only a hint offers that), so
+    // `'idle'` would mean a *different* client cancelled it from under this
+    // one -- not expected, but `res.state` would then be `undefined`, which
+    // `model.applyServerState` already treats as "no game" rather than
+    // crashing.
+    return res.state;
+  },
+  /// Since Fase 7 Bloque 1, starts the search and polls it to completion
+  /// (`onProgress`, if given, sees live progress along the way), returning
+  /// the same [`EngineMoveInfo`]-shaped object the single synchronous call
+  /// used to return as its own `.hint` field -- unwrapped here so callers
+  /// read it directly. Returns `null` when the hint was cancelled
+  /// (`api.cancelThinking`) before it finished: there is nothing to show.
+  hint: async (onProgress) => {
+    await call('POST', '/api/hint');
+    const res = await pollUntilDone(onProgress);
+    return res.status === 'done' ? res.hint : null;
+  },
+  /// Abandons whatever search is currently running
+  /// (`session.rs::cancel_thinking`'s own doc comment on exactly what this
+  /// can and cannot guarantee): the `pollUntilDone` loop already in flight
+  /// for it resolves to `{status: 'idle'}` shortly after, which `api.hint`
+  /// turns into `null`.
+  cancelThinking: () => call('POST', '/api/thinking/cancel'),
   /// Read-only, and not about the game in progress: a book and a line of
   /// moves are all it takes, so the explorer works with nothing started.
   book: (name, line) => call('POST', '/api/book', { book: name, line: line.join(',') }),

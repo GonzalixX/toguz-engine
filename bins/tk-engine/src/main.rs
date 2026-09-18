@@ -10,11 +10,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tk_agents::{build, AgentSpec};
+use tk_agents::{build_az, AgentSpec, AzAgent};
 use tk_core::{Agent, AgentReport, Budget, Position, Ruleset};
 use tk_eval::{Weights, WeightsError};
-use tk_protocol::message::{Info, OptionDesc, OptionKind};
+use tk_protocol::message::{Info, OptionDesc, OptionKind, PolicyEntry};
 use tk_protocol::{serve, Engine};
+use tk_search::mcts::GumbelProgress;
 use tk_search::{Iteration, Options, Searcher};
 
 /// How often the watcher thread polls the server's stop flag.
@@ -23,7 +24,8 @@ const POLL_INTERVAL: Duration = Duration::from_millis(1);
 /// The `tk-search` / `tk-eval` engine, exposed over TKP.
 ///
 /// `NetFile` (Fase 6 Paso 1, ADR 0017) switches the engine from the classic
-/// `Searcher` to the Gumbel AlphaZero agent (`tk_agents::build("az:net=…")`).
+/// `Searcher` to the Gumbel AlphaZero agent (`tk_agents::build_az`, Fase 7
+/// Bloque 2 -- the concrete-type sibling of `tk_agents::build("az:net=…")`).
 /// Left empty, `net_agent` stays `None` and every search goes through
 /// `searcher` exactly as before this option existed: `NetFile` has no
 /// observable effect on the classic path. When set, `NetFile` takes priority
@@ -57,7 +59,14 @@ struct TkEngine {
     tb_path: String,
     nnue_path: String,
     net_path: String,
-    net_agent: Option<Box<dyn Agent>>,
+    /// Concrete [`AzAgent`], not a boxed [`Agent`] (Fase 7 Bloque 2): this is
+    /// what lets [`TkEngine::search`] reach
+    /// [`tk_agents::az::AzAgent::choose_with_insight`] for live progress and
+    /// the root policy, neither of which is part of the [`Agent`] trait.
+    /// `NetFile` only ever builds `az`, never any other agent kind, so this
+    /// was never really generic in spirit -- just in the type it happened to
+    /// be stored as, before this addendum.
+    net_agent: Option<AzAgent>,
     book_path: String,
     book: Option<tk_book::Book>,
     /// What `new_game` reseeds `book_rng` from (`BookSeed`). Without it every
@@ -89,11 +98,7 @@ struct TkEngine {
 /// regardless of when it arrived relative to `NetFile` itself. Fails the
 /// same way [`tk_agents::build`] does: eagerly, with an error naming the
 /// offending path, never a silent fallback.
-fn build_net_agent(
-    net_path: &str,
-    tb_path: &str,
-    book_path: &str,
-) -> Result<Box<dyn Agent>, String> {
+fn build_net_agent(net_path: &str, tb_path: &str, book_path: &str) -> Result<AzAgent, String> {
     let mut text = format!("az:net={net_path}");
     if !tb_path.is_empty() {
         text.push_str(&format!(",tb={tb_path}"));
@@ -102,7 +107,14 @@ fn build_net_agent(
         text.push_str(&format!(",book={book_path}"));
     }
     let spec = AgentSpec::parse(&text).map_err(|e| e.to_string())?;
-    build(&spec, 0).map_err(|e| e.to_string())
+    // `build_az`, not `tk_agents::build` (Fase 7 Bloque 2): the concrete
+    // `AzAgent` this returns is what `net_agent` actually stores now, and
+    // `build_az` is guaranteed to decide `az`'s defaults/seed the exact same
+    // way `build` itself would for this spec -- the two share the same
+    // parsing/construction code (`tk_agents::spec::parse_params`/
+    // `construct_az`), on purpose, so this can never quietly diverge from
+    // what `tk_agents::build("az:net=…")` would have built.
+    build_az(&spec, 0).map_err(|e| e.to_string())
 }
 
 /// Seed [`TkEngine::new_game`] resets `book_rng` from unless `BookSeed` says
@@ -371,31 +383,40 @@ impl Engine for TkEngine {
                     nodes: 0,
                     depth: 0,
                 };
-                info(report_to_info(pos, rs, &report, Duration::from_millis(0)));
+                info(report_to_info(
+                    pos,
+                    rs,
+                    &report,
+                    Duration::from_millis(0),
+                    None,
+                ));
                 return report;
             }
         }
 
         if let Some(agent) = &mut self.net_agent {
-            // `Agent::choose` has no external stop channel the way
-            // `Searcher::search` does (ADR 0016/0017): `search_gumbel`
-            // already self-bounds through `Budget::time`/`nodes`/`depth` via
-            // its own anytime rounds (`crates/tk-search/src/mcts.rs:598`),
-            // so `stop` has nothing to feed here. `go infinite` (an
-            // unbounded `Budget`) runs the agent's default single root
-            // round and returns quickly rather than spinning until
-            // interrupted.
+            // Fase 7 Bloque 1+2: `choose_with_insight` gives this path what
+            // `Agent::choose` alone cannot -- `stop` now has somewhere to
+            // feed (`search_gumbel_watched`'s own `cancel`, checked inside
+            // the simulation loop itself, not just between anytime rounds
+            // the way `budget.time` alone was already self-bounding this
+            // before), and every completed round gets its own `info` line
+            // instead of just one at the very end. `go infinite` (an
+            // unbounded `Budget`) still runs the agent's default single
+            // root round and returns quickly rather than spinning until
+            // interrupted, unchanged from before this addendum.
             let start = Instant::now();
-            let report = agent.choose(pos, budget);
-            // `AzAgent::choose` has no per-iteration callback the way
-            // `Searcher` reports one `Info` per completed depth (Fase 6
-            // Paso 1): the call is a single search, not a loop of
-            // deepening iterations, so there is nothing to report until it
-            // is done. Emitting one `Info` line here, after the fact, is
-            // the best this agent can offer without inventing a new
-            // reporting channel — at least the move and its value reach an
-            // interface, which is what the task asks for.
-            info(report_to_info(pos, rs, &report, start.elapsed()));
+            let (report, insight) =
+                agent.choose_with_insight(pos, budget, stop.as_ref(), &mut |progress| {
+                    info(gumbel_progress_to_info(pos, rs, progress));
+                });
+            info(report_to_info(
+                pos,
+                rs,
+                &report,
+                start.elapsed(),
+                insight.as_ref(),
+            ));
             return report;
         }
 
@@ -455,6 +476,7 @@ fn iteration_to_info(pos: &Position, rs: &Ruleset, it: &Iteration) -> Info {
         nps,
         score: Some(it.score.raw()),
         hashfull: Some(it.hashfull),
+        policy: Vec::new(),
         pv,
         string: None,
     }
@@ -464,7 +486,18 @@ fn iteration_to_info(pos: &Position, rs: &Ruleset, it: &Iteration) -> Info {
 /// (Fase 6 Paso 1), the same shape as [`iteration_to_info`] but built once,
 /// after the search returned, since [`tk_core::Agent::choose`] has no
 /// per-iteration callback to hook into.
-fn report_to_info(pos: &Position, rs: &Ruleset, report: &AgentReport, elapsed: Duration) -> Info {
+///
+/// `insight` (Fase 7 Bloque 2) becomes the line's own `policy` field when
+/// given -- `None` for a book move (nothing was searched, `report.nodes ==
+/// 0`, [`tk_agents::az::AzAgent::choose_with_insight`]'s own doc comment on
+/// why that case reports no insight at all rather than an empty one).
+fn report_to_info(
+    pos: &Position,
+    rs: &Ruleset,
+    report: &AgentReport,
+    elapsed: Duration,
+    insight: Option<&tk_agents::az::GumbelInsight>,
+) -> Info {
     let mut replay = *pos;
     let mut pv = Vec::with_capacity(report.pv.len());
     for &m in &report.pv {
@@ -473,6 +506,9 @@ fn report_to_info(pos: &Position, rs: &Ruleset, report: &AgentReport, elapsed: D
     }
     let time_ms = elapsed.as_millis() as u64;
     let nps = report.nodes.saturating_mul(1000).checked_div(time_ms);
+    let policy = insight.map_or_else(Vec::new, |insight| {
+        policy_entries(pos, rs, &insight.policy_target, &insight.policy_logits)
+    });
     Info {
         depth: Some(report.depth),
         nodes: Some(report.nodes),
@@ -480,9 +516,61 @@ fn report_to_info(pos: &Position, rs: &Ruleset, report: &AgentReport, elapsed: D
         nps,
         score: Some(report.score.raw()),
         hashfull: None,
+        policy,
         pv,
         string: None,
     }
+}
+
+/// Converts one completed *anytime round* of `az`'s own search
+/// ([`tk_search::mcts::GumbelProgress`], Fase 7 Bloque 1+2) into a TKP
+/// [`Info`] line: nodes/simulations so far and the candidate currently
+/// preferred, in notation. No `score` on purpose -- rescaling
+/// `GumbelProgress::root_value` into stones is
+/// [`tk_agents::az::AzAgent::choose_with_insight`]'s own arithmetic
+/// (`root_value * total_stones * Score::PER_STONE`, rounded), and
+/// duplicating it here risks exactly the kind of silent drift Fase 7
+/// Bloque 2's `build`/`build_az` refactor exists to avoid elsewhere — an
+/// honestly absent `score` beats a second, maybe-not-quite-the-same copy of
+/// that formula.
+fn gumbel_progress_to_info(pos: &Position, rs: &Ruleset, progress: &GumbelProgress) -> Info {
+    let notation = pos.move_to_notation(rs, progress.best_move);
+    Info {
+        nodes: Some(progress.nodes),
+        pv: vec![notation],
+        ..Info::default()
+    }
+}
+
+/// Builds [`PolicyEntry`] pairs from `target`/`logits` (same order, both
+/// `tk_search::mcts::GumbelReport::policy_target`/`policy_logits`, one entry
+/// per legal move): the wire format's own `mv`/`target`/`logit` shape, with
+/// moves converted to notation the same way `pv` already is.
+///
+/// # Panics
+/// Debug builds assert `target`/`logits` name the exact same moves in the
+/// same order -- true by construction (both come from the same
+/// `GumbelReport`, built over the same root-children order), never
+/// something a caller chooses independently.
+fn policy_entries(
+    pos: &Position,
+    rs: &Ruleset,
+    target: &[(tk_core::Move, f32)],
+    logits: &[(tk_core::Move, f32)],
+) -> Vec<PolicyEntry> {
+    debug_assert_eq!(target.len(), logits.len());
+    target
+        .iter()
+        .zip(logits)
+        .map(|(&(mv, t), &(logit_mv, logit))| {
+            debug_assert_eq!(mv, logit_mv, "policy_target/policy_logits order must match");
+            PolicyEntry {
+                mv: pos.move_to_notation(rs, mv),
+                target: t,
+                logit,
+            }
+        })
+        .collect()
 }
 
 fn main() {

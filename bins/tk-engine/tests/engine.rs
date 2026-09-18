@@ -196,6 +196,49 @@ fn netfile_agent_plays_a_legal_move() {
     assert!(pos.legal_move_list(&rs).contains(report.best_move));
 }
 
+/// Fase 7 Bloque 1+2 regression, end to end through the real `tk-engine`
+/// process: `az`'s own `info` lines never set `depth` (no uniform tree
+/// depth to report), which is exactly the case that silently dropped every
+/// one of them before `ProcessAgent::choose_watched`'s own fix
+/// (`crates/tk-protocol/src/client.rs`, "used to check `info.depth.is_some()`
+/// instead"). Also checks that the final line carries the root's own
+/// policy (`Info::policy`, ADR 0013 addendum "Bloque 2") -- the diagnostic
+/// this whole task was written to surface.
+#[test]
+fn netfile_agent_streams_progress_and_policy_over_tkp() {
+    let mut agent = ProcessAgent::spawn(
+        &engine_cmd(),
+        &[],
+        &[("NetFile".to_string(), dummy_net_path())],
+        Some(Duration::from_secs(30)),
+    )
+    .expect("spawn tk-engine");
+
+    let rs = Ruleset::kazakh();
+    agent.new_game(&rs);
+    let pos = Position::initial(&rs);
+
+    let mut progress_calls = 0u32;
+    let mut saw_policy = false;
+    let never_cancel = std::sync::atomic::AtomicBool::new(false);
+    let report = agent.choose_watched(&pos, Budget::nodes(64), &never_cancel, &mut |info| {
+        progress_calls += 1;
+        if !info.policy.is_empty() {
+            saw_policy = true;
+        }
+    });
+
+    assert!(pos.legal_move_list(&rs).contains(report.best_move));
+    assert!(
+        progress_calls > 0,
+        "az's own progress/final info line(s) must reach `on_info`, not just the final bestmove"
+    );
+    assert!(
+        saw_policy,
+        "the final info line must carry the root's own policy target/logits"
+    );
+}
+
 /// `setoption name NetFile value <ruta inexistente>` must fail loudly, with
 /// an error that names the offending path, rather than leaving the engine
 /// quietly playing alpha-beta (Fase 6 Paso 1, same fail-fast criterion as

@@ -8,6 +8,7 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -53,6 +54,13 @@ fn go_wait(budget_time: Option<Duration>, timeout: Option<Duration>) -> Duration
     let by_budget = budget_time.map_or(NO_TIMEOUT, |t| t + TIME_BUDGET_GRACE);
     by_budget.max(timeout.unwrap_or(Duration::ZERO))
 }
+
+/// How often [`ProcessAgent::choose_watched`]'s wait loop wakes up to check
+/// `cancel` and report progress, instead of sleeping for the whole remaining
+/// wait in one [`Receiver::recv_timeout`] call the way [`ProcessAgent::wait_for`]
+/// does. Short enough that a cancellation or a fresh `info` line is picked up
+/// promptly; long enough not to spin.
+const WATCH_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 /// An [`Agent`] that drives an external process speaking TKP.
 pub struct ProcessAgent {
@@ -299,6 +307,59 @@ impl Agent for ProcessAgent {
     }
 
     fn choose(&mut self, pos: &Position, budget: Budget) -> AgentReport {
+        // The trait's own synchronous contract, unwatched and uncancellable:
+        // a fresh flag that is never set reproduces exactly the previous
+        // behaviour (wait out the full `go_wait`, report nothing along the
+        // way) -- see [`ProcessAgent::choose_watched`]'s own doc comment for
+        // what this delegates to and why it is safe to.
+        self.choose_watched(pos, budget, &AtomicBool::new(false), &mut |_| {})
+    }
+}
+
+impl ProcessAgent {
+    /// Like [`Agent::choose`], but polls `cancel` every
+    /// [`WATCH_POLL_INTERVAL`] instead of sleeping for the whole wait in one
+    /// call, and reports every `info` line seen (not just the last one) to
+    /// `on_info` as it arrives.
+    ///
+    /// `cancel` is a **request to give up waiting for this specific `go`**,
+    /// not a guarantee the engine actually stops computing early: the first
+    /// time it is observed set, this sends TKP's own `stop` command once
+    /// (`crates/tk-protocol/src/server.rs` already honours it for the
+    /// classical search path) and then keeps waiting, unchanged, for
+    /// whatever `bestmove` eventually arrives within the *original*
+    /// `go_wait` deadline -- never a shorter one. Shrinking the deadline
+    /// after sending `stop` was tried and rejected: an engine that does not
+    /// actually act on `stop` for a given search path (as of Fase 7 Bloque 1,
+    /// `bins/tk-engine`'s `NetFile`/`az` path does not -- see the Bloque 1
+    /// report) would then panic on a false timeout instead of returning the
+    /// legal move it was always going to return anyway. So today, cancelling
+    /// a `go` against that path does not make it finish any sooner; it only
+    /// lets the *caller* stop waiting on the semantics `cancel` promises
+    /// beyond "best-effort `stop` sent" being up to the caller (`tk-play`'s
+    /// session treats the whole call as abandoned and does not wait on it
+    /// further, reclaiming this `ProcessAgent` once it does return).
+    ///
+    /// `on_info` is called for every `info` line that is not a bare
+    /// `info string ...` diagnostic (Fase 7 Bloque 2 fix: this used to
+    /// require `depth` specifically, which silently dropped every progress
+    /// report from the `az`/`NetFile` path, none of which ever set one --
+    /// there is no uniform tree depth for that agent to report). Such a
+    /// diagnostic must not overwrite the caller's last real progress report
+    /// either.
+    ///
+    /// # Panics
+    ///
+    /// Same as [`Agent::choose`]: any I/O failure, a wait that exhausts
+    /// `go_wait` (`cancel` does not shorten it, see above), or an illegal or
+    /// missing `bestmove` panics with the engine's own diagnosis.
+    pub fn choose_watched(
+        &mut self,
+        pos: &Position,
+        budget: Budget,
+        cancel: &AtomicBool,
+        on_info: &mut dyn FnMut(&Info),
+    ) -> AgentReport {
         let name = self.name.clone();
         let rs = self
             .rs
@@ -323,26 +384,67 @@ impl Agent for ProcessAgent {
         self.send(&go)
             .unwrap_or_else(|e| panic!("tkp engine {name}: {e}"));
 
-        let wait = go_wait(budget.time, self.timeout);
-
+        let deadline = Instant::now() + go_wait(budget.time, self.timeout);
+        let mut stop_sent = false;
         let mut last_info: Option<Info> = None;
         let mut best_text: Option<String> = None;
-        self.wait_for(wait, |resp| match resp {
-            Response::Info(info) => {
-                // `info string ...` diagnostics carry no `depth`; they must
-                // not overwrite the last real progress report.
-                if info.depth.is_some() {
-                    last_info = Some(info);
+
+        loop {
+            let now = Instant::now();
+            if now >= deadline {
+                panic!("tkp engine {name}: {}", ProtocolError::Timeout);
+            }
+            if !stop_sent && cancel.load(Ordering::Relaxed) {
+                // Best-effort: see this method's own doc comment for why a
+                // failure to send it here is not fatal (the deadline above
+                // still applies exactly as if `cancel` had never been set),
+                // and why observing `stop_sent` does not shrink `deadline`.
+                stop_sent = self.send("stop").is_ok();
+            }
+            let slice = (deadline - now).min(WATCH_POLL_INTERVAL);
+            match self.lines.recv_timeout(slice) {
+                Ok(line) => {
+                    if let Ok(resp) = line.parse::<Response>() {
+                        match resp {
+                            Response::Info(info) => {
+                                // A bare `info string ...` diagnostic (no
+                                // other field set, `info.depth` included)
+                                // must not overwrite the last real progress
+                                // report or be forwarded as one. This used
+                                // to check `info.depth.is_some()` instead,
+                                // which happened to be an equivalent test
+                                // only because every real progress line the
+                                // classical search path emits always sets
+                                // `depth` -- `az`'s own progress lines
+                                // (Fase 7 Bloque 2) never do (there is no
+                                // uniform tree depth to report, same reason
+                                // `AgentReport::depth` is always `0` for
+                                // this agent), so that old test silently
+                                // dropped every one of them.
+                                if info.string.is_none() {
+                                    on_info(&info);
+                                    last_info = Some(info);
+                                }
+                            }
+                            Response::BestMove(text) => {
+                                best_text = Some(text);
+                            }
+                            _ => {}
+                        }
+                    }
                 }
-                false
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => {
+                    panic!(
+                        "tkp engine {name}: {}",
+                        ProtocolError::Exited("the engine's stdout closed".to_string())
+                    );
+                }
             }
-            Response::BestMove(text) => {
-                best_text = Some(text);
-                true
+            if best_text.is_some() {
+                break;
             }
-            _ => false,
-        })
-        .unwrap_or_else(|e| panic!("tkp engine {name}: {e}"));
+        }
 
         let text = best_text.unwrap_or_else(|| panic!("tkp engine {name}: no bestmove received"));
         if text == "none" {

@@ -68,6 +68,20 @@ export const state = {
     screen: 'setup',
     busy: false,
     thinking: false,
+    /// Live progress reported while `thinking` is true (Fase 7 Bloque 1):
+    /// `{depth, nodes, scoreStones, pv}`, every field nullable -- a search
+    /// still in flight may not have reported anything at all yet (`az`'s
+    /// `NetFile` path never does until Bloque 2 gives `search_gumbel` a
+    /// progress hook of its own). `null` whenever nothing is running.
+    thinkingProgress: null,
+    /// Whether the search currently in flight is a `/api/hint` request
+    /// specifically, as opposed to the engine thinking about its own real
+    /// move (`beginMove`'s own `thinking`, spanning both halves of a human
+    /// move -- see that transition's own doc comment). Only a hint offers a
+    /// "cancelar" affordance (Fase 7 Bloque 1): abandoning the engine's own
+    /// move would leave the game without one, which is not what the actual
+    /// motivating case (idle time on a saturated evaluation) is about.
+    hintPending: false,
     animating: false,
     skipRequested: false,
     saveOffered: false,
@@ -701,6 +715,25 @@ export function setBusy(on) {
 
 export function setThinking(on) {
   state.ui.thinking = on;
+  if (!on) {
+    // Stale progress from the search that just ended must not linger into
+    // whatever comes on screen next.
+    state.ui.thinkingProgress = null;
+  }
+  notify();
+}
+
+/// Live progress from the search currently in flight (Fase 7 Bloque 1),
+/// `null` to clear it. Does not imply `thinking` either way -- callers set
+/// both together when starting a search.
+export function setThinkingProgress(progress) {
+  state.ui.thinkingProgress = progress;
+  notify();
+}
+
+/// See `ui.hintPending`'s own doc comment.
+export function setHintPending(on) {
+  state.ui.hintPending = on;
   notify();
 }
 
@@ -719,6 +752,8 @@ export function beginMove(trace) {
   const token = nextRequest();
   state.ui.busy = true;
   state.ui.thinking = true;
+  state.ui.thinkingProgress = null;
+  state.ui.hintPending = false;
   state.ui.animating = true;
   state.ui.skipRequested = false;
   state.lastMove = trace;

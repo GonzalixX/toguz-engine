@@ -156,10 +156,39 @@ fn new_external_game(
     body
 }
 
+/// Polls `POST /api/thinking/poll` until it reports anything other than
+/// `"busy"` (Fase 7 Bloque 1: `/api/engine-move`/`/api/hint` only *start* a
+/// search now, `session.rs::start_thinking`'s own doc comment). Returns the
+/// poll response itself, still wrapped in its own `"status"`/`"kind"`
+/// envelope (`{"...,"state":{...}}"` for a finished engine move) -- every
+/// field this test file's own crude `field()` helper looks up is unique
+/// enough across that envelope that reading straight through it works the
+/// same as reading the unwrapped state used to.
+///
+/// The fake engine this test file talks to (`tests/support/fake_engine.rs`)
+/// answers within a handful of milliseconds, so this loop is only ever a few
+/// iterations in practice; the deadline below is a generous ceiling against
+/// a genuine hang, not a budget this is expected to spend.
+fn poll_thinking_until_done(server: &TestServer) -> (u16, String) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let (status, body) = server.post("/api/thinking/poll", "");
+        if status != 200 || field(&body, "status") != "busy" {
+            return (status, body);
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the fake engine never finished thinking: last poll body {body}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
 /// Plays `form` through `/api/move`, then immediately asks the engine to
-/// reply through `/api/engine-move`, and returns the final `(status, body)`
-/// -- mirroring the single round trip `/api/move` itself used to be before
-/// the two were split (`docs/plans/fase-7.md`'s task for this file). Most of
+/// reply through `/api/engine-move` and polls until it is done
+/// ([`poll_thinking_until_done`]), returning the final `(status, body)` --
+/// mirroring the single round trip `/api/move` itself used to be before the
+/// two were split (`docs/plans/fase-7.md`'s task for this file). Most of
 /// this test file's own game-flow tests only care about the state once both
 /// have happened, not about the intermediate one `/api/move` alone now
 /// answers with (covered on its own by
@@ -170,7 +199,11 @@ fn play_move_and_engine_reply(server: &TestServer, form: &str) -> (u16, String) 
         return (status, body);
     }
     let ply = field(&body, "ply");
-    server.post("/api/engine-move", &format!("from_ply={ply}"))
+    let (status, body) = server.post("/api/engine-move", &format!("from_ply={ply}"));
+    if status != 200 {
+        return (status, body);
+    }
+    poll_thinking_until_done(server)
 }
 
 #[test]
@@ -272,6 +305,8 @@ fn a_move_for_a_position_that_has_moved_on_is_rejected_as_a_conflict() {
     assert_eq!(field(&body, "ply"), "1", "body: {body}");
     let (status, body) = server.post("/api/engine-move", "from_ply=1");
     assert_eq!(status, 200, "body: {body}");
+    let (status, body) = poll_thinking_until_done(&server);
+    assert_eq!(status, 200, "body: {body}");
     assert_eq!(field(&body, "ply"), "2", "body: {body}");
 
     // The very same request again -- exactly what a retry looks like from
@@ -292,6 +327,8 @@ fn a_move_for_a_position_that_has_moved_on_is_rejected_as_a_conflict() {
     assert_eq!(field(&body, "ply"), "3", "body: {body}");
     let (status, body) = server.post("/api/engine-move", "from_ply=3");
     assert_eq!(status, 200, "body: {body}");
+    let (status, body) = poll_thinking_until_done(&server);
+    assert_eq!(status, 200, "body: {body}");
     assert_eq!(field(&body, "ply"), "4", "body: {body}");
 }
 
@@ -311,6 +348,8 @@ fn an_engine_move_request_for_a_position_that_has_moved_on_is_rejected_as_a_conf
     assert_eq!(field(&body, "ply"), "1", "body: {body}");
 
     let (status, body) = server.post("/api/engine-move", "from_ply=1");
+    assert_eq!(status, 200, "body: {body}");
+    let (status, body) = poll_thinking_until_done(&server);
     assert_eq!(status, 200, "body: {body}");
     assert_eq!(field(&body, "ply"), "2", "body: {body}");
 
@@ -462,10 +501,14 @@ fn starting_as_black_lets_the_engine_open_automatically() {
     let _ = std::fs::create_dir_all(&dir);
     let server = TestServer::start(&dir);
     // Gonza plays Black: White (the engine) must open on its own inside
-    // `new_game`, before any `/api/move` is ever sent.
-    new_classic_game(&server, "black");
-    let (status, body) = server.get("/api/state");
-    assert_eq!(status, 200);
+    // `new_game`, before any `/api/move` is ever sent -- `new_game` itself
+    // only *starts* that search now (Fase 7 Bloque 1), so this polls it to
+    // completion before reading the board.
+    let body = new_classic_game(&server, "black");
+    assert_eq!(field(&body, "thinking"), "true", "body: {body}");
+    let (status, body) = poll_thinking_until_done(&server);
+    assert_eq!(status, 200, "body: {body}");
+    assert_eq!(field(&body, "status"), "done", "body: {body}");
     assert_eq!(field(&body, "side"), "black", "body: {body}");
     assert_eq!(field(&body, "ply"), "1", "body: {body}");
     assert!(body.contains("\"lastEngineMove\":{"), "body: {body}");
@@ -480,6 +523,11 @@ fn hint_returns_a_legal_move_without_playing_it() {
 
     let (status, body) = server.post("/api/hint", "");
     assert_eq!(status, 200, "body: {body}");
+    assert_eq!(field(&body, "thinking"), "true", "body: {body}");
+    let (status, body) = poll_thinking_until_done(&server);
+    assert_eq!(status, 200, "body: {body}");
+    assert_eq!(field(&body, "status"), "done", "body: {body}");
+    assert_eq!(field(&body, "kind"), "hint", "body: {body}");
     let hint_notation = field(&body, "notation");
     assert!(!hint_notation.is_empty());
 
@@ -556,7 +604,12 @@ fn external_session_with_gonza_white_makes_the_engine_open() {
 
     let body = new_external_game(&server, "white", "Shambayev", "Android");
     assert_eq!(field(&body, "hasGame"), "true", "body: {body}");
-    // The engine (Gonza's own declared colour) already moved.
+    assert_eq!(field(&body, "thinking"), "true", "body: {body}");
+    // The engine (Gonza's own declared colour) already moved -- `new_game`
+    // only *starts* that search (Fase 7 Bloque 1), so poll it to completion
+    // first.
+    let (status, body) = poll_thinking_until_done(&server);
+    assert_eq!(status, 200, "body: {body}");
     assert_eq!(field(&body, "ply"), "1", "body: {body}");
     assert!(body.contains("\"lastEngineMove\":{"), "body: {body}");
     // The manual-entry colour (`humanColor`, internally the rival's) is the
@@ -626,8 +679,13 @@ fn saving_an_external_session_writes_the_expected_report() {
     let server = TestServer::start(&dir);
 
     // Gonza plays White online: the engine opens automatically (ply 1), then
-    // Gonza (as messenger) enters two of the rival's replies.
-    let mut body = new_external_game(&server, "white", "Motor+de+Shambayev", "Android");
+    // Gonza (as messenger) enters two of the rival's replies. `new_game`
+    // only *starts* the engine's opening search (Fase 7 Bloque 1), so poll
+    // it to completion before reading the position it left.
+    let started = new_external_game(&server, "white", "Motor+de+Shambayev", "Android");
+    assert_eq!(field(&started, "thinking"), "true", "started: {started}");
+    let (status, mut body) = poll_thinking_until_done(&server);
+    assert_eq!(status, 200, "body: {body}");
     for _ in 0..2 {
         let source_marker = "\"source\":";
         let idx = body.find(source_marker).expect("at least one legal move") + source_marker.len();
@@ -744,8 +802,12 @@ fn move_response_carries_the_board_right_after_the_human_move() {
     assert_eq!(field(&body, "side"), "black", "body: {body}");
     assert_eq!(field(&body, "lastEngineMove"), "null", "body: {body}");
 
-    // Only `/api/engine-move` advances it the rest of the way.
-    let (status, next) = server.post("/api/engine-move", "from_ply=1");
+    // Only `/api/engine-move` advances it the rest of the way -- and, since
+    // Fase 7 Bloque 1, only *starts* that search: poll it to completion.
+    let (status, started) = server.post("/api/engine-move", "from_ply=1");
+    assert_eq!(status, 200, "started: {started}");
+    assert_eq!(field(&started, "thinking"), "true", "started: {started}");
+    let (status, next) = poll_thinking_until_done(&server);
     assert_eq!(status, 200, "next: {next}");
     assert_eq!(field(&next, "ply"), "2", "next: {next}");
     assert!(next.contains("\"lastEngineMove\":{"), "next: {next}");
