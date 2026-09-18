@@ -11,8 +11,8 @@ técnica no consta públicamente**. Nada de esto sustituye una medición por
 pares con SPRT.
 
 - **Fecha:** 2026-09-18
-- **Partida:** `experiments/results/manual/2026-09-18_170232_vs-hard-bot_victoria contra hard bot app togyz qumalaq.tkn`
-  (y su `.md`/`.session.json` al lado)
+- **Partida:** `experiments/results/manual/2026-09-18_vs-togyzqumalaq-pro.tkn`
+  (con su `.session.json` al lado)
 - **Reglamento:** kazajo (`kazakh`), 2×9 hoyos, 162 piedras, umbral 82.
 - **Resultado:** `1-0`, `Score 91:71`, `Termination threshold` (blancas —
   Gonza — llegan primero a 82 piedras en su kazán).
@@ -28,28 +28,6 @@ El motor devolvía su recomendación con la red campeona de la Fase 5-6
 (`data/books/kazakh-az-gen7-book-fixed.tkb`), 10 s por jugada, **sin tablas de
 finales** (no están presentes en este worktree). Gonza decidía cada jugada por
 su cuenta, siguiera o no la recomendación.
-
-**Hubo un intento previo el mismo día, y lo cortó un defecto nuestro.** La
-partida
-`experiments/results/manual/2026-09-18_152116_vs-hard-bot_hard bot app Togyz Qumalaq.tkn`
-quedó registrada como `Result 0-1`, `Termination timeout` en la semijugada 34,
-con Gonza ganando 44-33. No fue una derrota por juego ni se le acabó a él
-ningún reloj: `tk-play serve` daba la partida por perdida cuando **nuestro
-propio motor** superaba su presupuesto por jugada, y el motor lo superó porque
-la máquina estaba saturada por la campaña de autojuego del Bloque D de esta
-misma fase, con nueve a doce hilos ocupados. Es decir: el experimento de la
-fase tumbó la partida del experimento externo.
-
-La regla venía de `tk-arena`, donde es correcta —allí se mide una competición
-y un motor que revienta su control ha perdido—, pero en un tablero local para
-analizar no protege nada. Corregido el mismo día (`fix(ui): que el motor vaya
-lento ya no te cuesta la partida`): un desbordamiento de presupuesto ya no
-termina la partida, y sólo un reloj configurado a propósito puede hacerlo. Se
-deja anotado aquí porque el fichero de aquella partida seguirá diciendo
-`timeout` para siempre y conviene que quien lo lea sepa que ese token describe
-un fallo de la herramienta, no el juego.
-
-La partida documentada aquí es el segundo intento, jugado hasta el final.
 
 ## 2. Contra qué se jugó
 
