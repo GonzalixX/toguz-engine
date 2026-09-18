@@ -219,6 +219,9 @@ pub struct LegalMoveInfo {
 /// suggest without playing (`hint`).
 #[derive(Debug, Clone)]
 pub struct EngineMoveInfo {
+    /// Which pits gave their stones to a kazan on this move (see
+    /// [`crate::gains`]). Empty for a hint, which plays nothing.
+    pub gains: Vec<crate::gains::Gain>,
     /// The move, in the project's own two-digit notation.
     pub notation: String,
     /// Expected final margin, in stones, from the engine's own perspective.
@@ -283,6 +286,15 @@ pub fn board_snapshot(rs: &Ruleset, pos: &Position) -> BoardSnapshot {
         tuzdiks,
     }
 }
+
+/// What playing one of Gonza's moves produced: the board right after his own
+/// sowing (`None` if no move was actually applied), which pits that sowing
+/// took stones from, and the state once the engine has answered.
+pub type MoveOutcome = (
+    Option<BoardSnapshot>,
+    Vec<crate::gains::Gain>,
+    StateSnapshot,
+);
 
 /// A full snapshot of the current game, everything the web page needs to
 /// redraw the board and its side panels.
@@ -758,7 +770,15 @@ impl Session {
             .game
             .play(report.best_move)
             .map_err(|e| format!("el motor devolvió una jugada ilegal ({notation}): {e}"))?;
+        let gains = crate::gains::of_move(
+            &active.rs,
+            &pos,
+            active.game.position(),
+            mover,
+            report.best_move.source() as usize,
+        );
         active.last_engine_move = Some(EngineMoveInfo {
+            gains,
             notation,
             score_stones: report.score.stones(),
             nodes: report.nodes,
@@ -774,7 +794,8 @@ impl Session {
     ///
     /// Returns the board immediately after Gonza's own move, before the
     /// engine's reply (`None` if no move was actually applied, i.e. a clock
-    /// timeout), alongside the usual final snapshot: the embedded page uses
+    /// timeout), which pits that move took stones from ([`crate::gains`]),
+    /// and the usual final snapshot: the embedded page uses
     /// the midpoint to animate Gonza's own sowing before animating the
     /// engine's reply, instead of jumping straight from the pre-move board
     /// to the fully-resolved final one.
@@ -783,13 +804,10 @@ impl Session {
     ///
     /// A string error if there is no game in progress, it is not Gonza's
     /// turn, the move is illegal, or the engine crashes answering.
-    pub fn play_human_move(
-        &mut self,
-        source: u8,
-        decline: bool,
-    ) -> Result<(Option<BoardSnapshot>, StateSnapshot), String> {
+    pub fn play_human_move(&mut self, source: u8, decline: bool) -> Result<MoveOutcome, String> {
         let mut timed_out = false;
         let mut mid = None;
+        let mut human_gains = Vec::new();
         {
             let active = self.active_mut()?;
             if active.game.position().is_terminal(&active.rs).is_some()
@@ -822,15 +840,23 @@ impl Session {
                 } else {
                     Move::new(source - 1)
                 };
+                let before = *active.game.position();
                 active
                     .game
                     .play(m)
                     .map_err(|_| "jugada ilegal".to_string())?;
                 mid = Some(board_snapshot(&active.rs, active.game.position()));
+                human_gains = crate::gains::of_move(
+                    &active.rs,
+                    &before,
+                    active.game.position(),
+                    active.human_color,
+                    usize::from(source - 1),
+                );
             }
         }
         if timed_out {
-            return Ok((None, self.snapshot()));
+            return Ok((None, Vec::new(), self.snapshot()));
         }
 
         let terminal = {
@@ -840,7 +866,7 @@ impl Session {
         if !terminal {
             self.run_engine_move()?;
         }
-        Ok((mid, self.snapshot()))
+        Ok((mid, human_gains, self.snapshot()))
     }
 
     /// Asks the engine what it would play in the current position, without
@@ -879,6 +905,8 @@ impl Session {
         };
         let notation = pos.move_to_notation(&self.active()?.rs, report.best_move);
         Ok(EngineMoveInfo {
+            // A hint plays nothing, so nothing was taken.
+            gains: Vec::new(),
             notation,
             score_stones: report.score.stones(),
             nodes: report.nodes,

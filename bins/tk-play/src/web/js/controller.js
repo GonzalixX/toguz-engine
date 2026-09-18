@@ -15,32 +15,20 @@ import * as model from './model.js';
 import { state } from './model.js';
 import { on } from './bus.js';
 import { $ } from './dom.js';
-import { boardFromMid, boardFromState, boardPitAt, parseSourcePit, sowingPath } from './board.js';
+import { boardFromMid, parseSourcePit, sowingPath } from './board.js';
 import { playLeg, endSession, skipAnimation } from './animation.js';
 import { paintCounts } from './view/board.js';
+import { renderLastMove } from './view/lastmove.js';
 import { openDialog, cancelDialog, dialogIsOpen, takePrimaryAction } from './dialogs.js';
 import { externalNameValue } from './view/external.js';
 
 // ---- Playing a move --------------------------------------------------
 
-/// Which kazan, if either, took the stones that were on the pit where the
-/// last stone landed -- which is the only place a capture can happen.
-///
-/// Two conditions, and both are needed. The landing pit ending up empty is
-/// what says the stones left *from there*; a kazan growing is what says
-/// where they went. Asking only the second would draw a leader from the
-/// landing pit every time a stone fell into a tuzdik somewhere along the
-/// way, which is a different thing and would be pointing at the wrong pit.
-///
-/// Nothing here decides the rule -- the two boards being compared are both
-/// the server's -- it only reads what happened off them.
-function captureAt(before, after, dest) {
-  if (boardPitAt(after, dest) !== 0) return null;
-  const white = after.whiteKazan - before.whiteKazan;
-  const black = after.blackKazan - before.blackKazan;
-  if (white <= 0 && black <= 0) return null;
-  return white >= black ? 'white' : 'black';
-}
+/// How long the board pauses on Gonza's own sowing when it took stones, so
+/// that the marks saying which pits they came from are actually seen before
+/// the engine's reply replaces them. Short enough not to feel like waiting,
+/// and only ever spent on a move that took something.
+const GAIN_BEAT_MS = 320;
 
 function totalStones(board) {
   const sum = (a, b) => a + b;
@@ -79,6 +67,24 @@ async function finishMove(before, mover, source, priorPly, res, token) {
   paintCounts(mid);
 
   const engineAlsoMoved = res.ply === priorPly + 2 && !!res.lastEngineMove;
+  const humanNotation = res.history[res.history.length - (engineAlsoMoved ? 2 : 1)] || null;
+  const humanGains = res.humanGains || [];
+
+  if (engineAlsoMoved && humanGains.length > 0) {
+    // Gonza's own move took stones off the board, and the engine's reply is
+    // about to take the marker over. Show where they left from, on the board
+    // as it stood right after his own sowing, and hold it for a beat -- this
+    // is the one thing that happens on his turn that he cannot read off the
+    // board afterwards, because by then the pits are empty and the reply has
+    // been played on top. The beat costs nothing on the moves that took
+    // nothing, and a click to skip skips it like everything else.
+    model.setLastMove({ ...state.lastMove, notation: humanNotation, gains: humanGains });
+    renderLastMove();
+    if (!state.ui.skipRequested) {
+      await new Promise((resolve) => { window.setTimeout(resolve, GAIN_BEAT_MS); });
+    }
+  }
+
   if (engineAlsoMoved) {
     const engineColor = mover === 'white' ? 'black' : 'white';
     const engineSource = parseSourcePit(res.lastEngineMove.notation);
@@ -88,19 +94,17 @@ async function finishMove(before, mover, source, priorPly, res, token) {
       source: engineSource,
       ...path,
       notation: res.lastEngineMove.notation,
-      capturedInto: captureAt(mid, boardFromState(res), path.dest),
+      // Which pits gave stones is the server's answer, not a deduction: what
+      // a tuzdik collected mid-sowing is invisible in the boards.
+      gains: res.lastEngineMove.gains || [],
     };
     model.setLastMove(trace);
     await playLeg({ board: mid, mover: engineColor, source: engineSource, trace });
   } else if (state.lastMove) {
     // Gonza's own move is the last one on the board after all, so it keeps
-    // the marker -- now with the notation and the capture the server
+    // the marker -- now with the notation and the gains the server
     // confirmed, which the optimistic trace could not know.
-    model.setLastMove({
-      ...state.lastMove,
-      notation: res.history[res.history.length - 1] || null,
-      capturedInto: captureAt(before, mid, state.lastMove.dest),
-    });
+    model.setLastMove({ ...state.lastMove, notation: humanNotation, gains: humanGains });
   }
   endSession();
   model.applyServerState(res, token);
@@ -121,7 +125,9 @@ async function doMove(source, decline) {
     source,
     ...sowingPath(before, mover, source),
     notation: null,
-    capturedInto: null,
+    // Not known yet, and not guessed: the server says which pits gave stones
+    // when it answers, and until then the move simply has no such mark.
+    gains: [],
   };
   const token = model.beginMove(trace);
   const leg = playLeg({ board: before, mover, source, trace });

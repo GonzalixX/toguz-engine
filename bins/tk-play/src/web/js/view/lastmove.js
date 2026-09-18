@@ -24,15 +24,21 @@
 //!   stones ended -- and the source ring still marks where it started, which
 //!   on a sowing that long is on the path anyway. How many laps there were
 //!   goes in the layer's tooltip.
-//! * **Landing on a tuzdik.** The mark for "the stones went to that kazan"
-//!   is drawn whenever the pit the last stone landed on ends up empty and a
-//!   kazan has grown, which covers a capture and a stone dropped straight
-//!   into a tuzdik alike. Both are the same thing to look at: the last stone
-//!   did not stay on the board.
-//! * **Captures.** When the last stone takes a pit, the stones leave the
-//!   board, and a path that just stops there would be telling half the
-//!   story: a dotted leader runs from the landing pit to the kazan that got
-//!   them, both ends ringed, and both blink once as it happens.
+//! * **Stones leaving the board.** A path that just stops would be telling
+//!   half the story, so every pit that gave its stones to a kazan is
+//!   labelled with how many left it: `−12`, small, in the corner of the pit
+//!   where nothing else is. There can be **several in one move** -- the
+//!   landing pit if it was captured, and either tuzdik, which collects
+//!   whatever falls into it as the sowing goes past -- which is why this is
+//!   a mark per pit and not one line to one kazan. Which of the two
+//!   mechanisms it was, and whose kazan got them, is in each label's own
+//!   tooltip: on the board they look the same because they are the same
+//!   thing to look at.
+//!
+//!   The numbers come from the server (`gains.rs`), never from the browser:
+//!   what a tuzdik took mid-sowing is not visible in the before and after
+//!   boards at all, and guessing it would be exactly the kind of rule this
+//!   page does not implement.
 
 import { $ } from '../dom.js';
 import { state } from '../model.js';
@@ -45,6 +51,10 @@ const FLASH_MS = 700;
 /// because it sits in a corner where it covers nothing.
 const INK = 0.42;
 const LABEL_INK = 0.8;
+/// The "so many stones left this pit" labels are the one part of this layer
+/// that is news rather than context, so they are the one part drawn to be
+/// read at a glance.
+const GAIN_INK = 0.95;
 
 /// What is currently drawn, so an unrelated repaint does not rebuild it (and
 /// in particular does not reset a stroke that is halfway through).
@@ -150,20 +160,26 @@ export function renderLastMove() {
     stroke: line, 'stroke-width': width * 1.6, 'stroke-opacity': INK,
   }));
 
-  // Where the stones went, when they left the board.
-  if (trace.capturedInto) {
-    const kazan = document.querySelector(`#board-grid .kazan[data-side="${trace.capturedInto}"]`);
-    if (kazan) {
-      const [kx, ky] = centreOf(kazan, gridRect);
-      svg.appendChild(el('line', {
-        x1: dx, y1: dy, x2: kx, y2: ky, stroke: line, 'stroke-width': width,
-        'stroke-opacity': INK, 'stroke-dasharray': '1 5', 'stroke-linecap': 'round',
-      }));
-      svg.appendChild(el('circle', {
-        cx: kx, cy: ky, r: pit * 0.31, fill: 'none',
-        stroke: line, 'stroke-width': width, 'stroke-opacity': INK,
-      }));
-    }
+  // Every pit the stones left from, and how many left it.
+  for (const gain of trace.gains || []) {
+    const cell = pitCell(gain.pit, p);
+    if (!cell) continue;
+    const r = cell.getBoundingClientRect();
+    const label = el('text', {
+      x: r.left - gridRect.left + r.width * 0.16,
+      y: r.top - gridRect.top + r.height * 0.3,
+      'font-size': Math.max(9, pit * 0.17),
+      'font-weight': 700,
+      fill: 'var(--accent-2)',
+      'fill-opacity': GAIN_INK,
+    });
+    label.textContent = `−${gain.stones}`;
+    const title = el('title', {});
+    title.textContent = gain.kind === 'tuzdik'
+      ? `${gain.stones} al kazán de las ${gain.into === 'white' ? 'blancas' : 'negras'} por su tuzdik`
+      : `captura: ${gain.stones} al kazán de las ${gain.into === 'white' ? 'blancas' : 'negras'}`;
+    label.appendChild(title);
+    svg.appendChild(label);
   }
 
   // The notation goes under the landing pit's own number, not over it, and
@@ -213,15 +229,14 @@ export function setHandIndex(index) {
   stroke.path.setAttribute('stroke-dashoffset', offset.toFixed(2));
 }
 
-/// A capture takes stones off the board, which is worth a blink at both
-/// ends. Once per move: the layer is rebuilt on every repaint, and a mark
-/// that blinked again each time would be noise.
+/// Stones leaving the board is worth a blink on every pit they left from.
+/// Once per move: the layer is rebuilt on every repaint, and a mark that
+/// blinked again each time would be noise.
 function flashCapture(trace) {
-  if (!trace.capturedInto || flashed === trace) return;
+  if (!trace.gains || trace.gains.length === 0 || flashed === trace) return;
   flashed = trace;
-  const pit = pitCell(trace.dest, state.server.pitsPerSide);
-  const kazan = document.querySelector(`#board-grid .kazan[data-side="${trace.capturedInto}"]`);
-  for (const node of [pit, kazan]) {
+  for (const gain of trace.gains) {
+    const node = pitCell(gain.pit, state.server.pitsPerSide);
     if (!node) continue;
     node.classList.add('captured');
     window.setTimeout(() => node.classList.remove('captured'), FLASH_MS);

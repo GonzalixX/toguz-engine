@@ -44,7 +44,7 @@ export const state = {
   /// The last hint, with the ply it belongs to, or `null`.
   hint: null,
   /// What the last move drawn on the board was, for the marker over it:
-  /// `{ mover, source, points, dest, laps, notation, capturedInto }`, or
+  /// `{ mover, source, points, dest, laps, notation, gains }`, or
   /// `null` when nothing is known (a game in progress found on page load has
   /// no previous board to work it out from, and the page does not invent
   /// one).

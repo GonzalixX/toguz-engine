@@ -63,17 +63,39 @@ fn external_json(e: &ExternalMeta) -> String {
     )
 }
 
+/// The pits a move took stones from, as a JSON array (see
+/// [`crate::gains`]). Empty for a move that took nothing, and also empty
+/// when the server could not account for every stone -- silence rather than
+/// a mark that might be on the wrong pit.
+#[must_use]
+pub fn gains_json(gains: &[crate::gains::Gain]) -> String {
+    let items: Vec<String> = gains
+        .iter()
+        .map(|g| {
+            format!(
+                "{{\"pit\":{},\"stones\":{},\"into\":{},\"kind\":{}}}",
+                g.pit,
+                g.stones,
+                json::string(color_str(g.into)),
+                json::string(g.kind.as_str()),
+            )
+        })
+        .collect();
+    format!("[{}]", items.join(","))
+}
+
 /// An [`EngineMoveInfo`], as its own JSON object (used both embedded in a
 /// state snapshot and standalone for `/api/hint`).
 #[must_use]
 pub fn engine_move_json(m: &EngineMoveInfo) -> String {
     format!(
-        "{{\"notation\":{},\"scoreStones\":{:.2},\"nodes\":{},\"depth\":{},\"timeMs\":{}}}",
+        "{{\"notation\":{},\"scoreStones\":{:.2},\"nodes\":{},\"depth\":{},\"timeMs\":{},         \"gains\":{}}}",
         json::string(&m.notation),
         m.score_stones,
         m.nodes,
         m.depth,
-        m.time_ms
+        m.time_ms,
+        gains_json(&m.gains),
     )
 }
 
@@ -178,18 +200,28 @@ pub fn board_snapshot_json(b: &BoardSnapshot) -> String {
 /// unchanged and at the same top level (so any existing consumer of a plain
 /// state object keeps working), plus `afterHumanMove` -- the board right
 /// after Gonza's own move and before the engine's reply, `null` if no move
-/// was actually applied (a clock timeout). The embedded page uses it to
+/// was actually applied (a clock timeout), and `humanGains` -- which pits
+/// that move took stones from. The embedded page uses the midpoint to
 /// animate Gonza's own sowing, then the engine's, instead of jumping
-/// straight from the pre-move board to the fully-resolved final one.
+/// straight from the pre-move board to the fully-resolved final one, and the
+/// gains to mark the pits the stones left from.
 #[must_use]
-pub fn move_result_json(mid: Option<&BoardSnapshot>, state: &StateSnapshot) -> String {
+pub fn move_result_json(
+    mid: Option<&BoardSnapshot>,
+    human_gains: &[crate::gains::Gain],
+    state: &StateSnapshot,
+) -> String {
     let mid_json = mid.map_or_else(|| "null".to_string(), board_snapshot_json);
     let state_body = state_json(state);
     debug_assert!(
         state_body.starts_with('{'),
         "state_json always opens with '{{'"
     );
-    format!("{{\"afterHumanMove\":{mid_json},{}", &state_body[1..])
+    format!(
+        "{{\"afterHumanMove\":{mid_json},\"humanGains\":{},{}",
+        gains_json(human_gains),
+        &state_body[1..]
+    )
 }
 
 /// A saved ordinary (non-external) game's path plus the (now game-less)

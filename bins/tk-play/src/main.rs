@@ -19,6 +19,7 @@ mod board;
 mod book_view;
 mod discovery;
 mod engine;
+mod gains;
 mod http;
 mod json;
 mod play;
