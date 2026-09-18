@@ -94,3 +94,49 @@ historia que no toca al protocolo).
   `info.string.is_none()` (un `info string ...` puro, sin ningún otro campo,
   es justo lo único que de verdad hay que descartar). El test que lo sujeta
   corre contra el binario `tk-engine` real, no contra un doble.
+
+## Addendum (2026-09-19): el canal de devolución del motor no es una señal de terminación
+
+Un test del propio `crates/tk-protocol` empezó a fallar en CI de forma
+intermitente —el mismo commit fallaba en una corrida y pasaba en otra— sin
+reproducirse en la máquina de desarrollo ni en 60 repeticiones seguidas. La
+causa no era el test ni nada de lo añadido ese día: era una **carrera real en
+el código de producción**, presente desde el 2026-09-13 (commit `fc81963`).
+
+`serve` lanzaba la búsqueda en un hilo y **descartaba su `JoinHandle`**,
+usando el canal por el que ese hilo devuelve el motor como si fuera la señal
+de «búsqueda terminada». No lo es. El hilo hace dos cosas, y en este orden:
+
+1. devuelve el motor por el canal,
+2. escribe la línea `bestmove`.
+
+Ese orden es deliberado y sigue siendo el correcto: lo fijó `fc81963` para que
+un `position`/`go` enviado nada más ver el `bestmove` no se contestara `busy`.
+Lo que estaba mal era tratar el paso 1 como si implicara el paso 2. Al
+recibir `quit` (o al llegar a EOF), `serve` esperaba en el canal y retornaba
+—en el paso 1— **con el `bestmove` todavía sin escribir**. El comentario que
+afirmaba «so the worker thread never outlives `serve`» era literalmente falso.
+
+**No era solo fragilidad de test.** `bins/tk-engine` llama a `serve` y su
+`main` retorna justo después: un `go` seguido de cierre de la entrada estándar
+podía matar el proceso con su última jugada sin escribir, y el árbitro lo
+vería como una sesión truncada. Medido con un arnés de 20.000 sesiones: se
+perdía el `bestmove` en **21**, un 0,1 %. Es una tasa lo bastante baja como
+para no haber aparecido nunca en una medición del proyecto —los cierres de
+fase reportan cero faltas en miles de partidas— y lo bastante alta como para
+tumbar CI de vez en cuando.
+
+Arreglo: `serve` conserva el `JoinHandle` en una variable propia, separada del
+canal, y hace `join()` en los tres puntos donde una búsqueda termina o se
+reemplaza (`quit`, EOF, y el `go` siguiente). El orden `send` → `bestmove` del
+trabajador no se toca. Con el arreglo: **0 pérdidas en 400.000 sesiones**,
+incluidas 100.000 con la CPU saturada.
+
+La lección, que es la razón de este addendum: **un canal que transporta un
+recurso de vuelta no sirve como señal de que el trabajo ha terminado**, salvo
+que sea lo último que hace el productor. Aquí no lo era, por una escritura.
+Los dos tests de regresión (`quit_right_after_go_waits_for_bestmove` y
+`eof_right_after_go_waits_for_bestmove`) fuerzan la ventana con un escritor
+que retrasa 50 ms **solo** la línea `bestmove`: sin el `join` fallan de forma
+determinista y con el síntoma exacto de CI; con él, esos 50 ms transcurren
+dentro de `serve`.

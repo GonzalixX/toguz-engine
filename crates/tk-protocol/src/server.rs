@@ -133,6 +133,10 @@ pub fn serve<R: BufRead, W: Write + Send + 'static>(
     let mut engine: Option<Box<dyn Engine>> = Some(engine);
     let mut pending: Option<Receiver<Box<dyn Engine>>> = None;
     let mut stop: Option<Arc<AtomicBool>> = None;
+    // Handle on the search thread, kept beyond `pending`: the worker outlives
+    // the engine handoff by one `bestmove` write, so the channel alone is not
+    // a completion signal (see `drain_worker`).
+    let mut worker: Option<std::thread::JoinHandle<()>> = None;
 
     for line in reader.lines() {
         let line = line.map_err(|e| ProtocolError::Io(e.to_string()))?;
@@ -168,10 +172,14 @@ pub fn serve<R: BufRead, W: Write + Send + 'static>(
                 }
             }
             Command::Quit => {
-                if let (Some(flag), Some(rx)) = (&stop, &pending) {
+                // Joining (not just `rx.recv()`) is what makes `bestmove`
+                // reach the arbiter: the worker hands the engine back
+                // *before* it writes that line, so the channel fires one
+                // write too early. See `drain_worker`.
+                if let Some(flag) = &stop {
                     flag.store(true, Ordering::SeqCst);
-                    let _ = rx.recv();
                 }
+                drain_worker(&mut worker);
                 return Ok(());
             }
             _ if busy => {
@@ -280,7 +288,12 @@ pub fn serve<R: BufRead, W: Write + Send + 'static>(
                 let search_pos = pos;
                 let search_rs = rs;
                 let search_writer = writer.clone();
-                std::thread::spawn(move || {
+                // The previous search, if any, already handed its engine
+                // back, but may still be writing its `bestmove`. Let it
+                // finish before this one starts emitting `info`: otherwise
+                // the stale `bestmove` lands *after* the new search's lines.
+                drain_worker(&mut worker);
+                worker = Some(std::thread::spawn(move || {
                     let report: AgentReport = eng.search(
                         &search_pos,
                         &search_rs,
@@ -299,18 +312,38 @@ pub fn serve<R: BufRead, W: Write + Send + 'static>(
                     // `busy`.
                     let _ = tx.send(eng);
                     let _ = search_writer.line(&Response::BestMove(text).to_string());
-                });
+                }));
             }
         }
     }
     // EOF on the reader with a search in flight is treated like `quit`: ask
-    // the search to stop and wait for the engine to come back on the
-    // channel before returning, so the worker thread never outlives `serve`.
-    if let (Some(flag), Some(rx)) = (&stop, &pending) {
+    // the search to stop, then wait for the whole worker, so the thread never
+    // outlives `serve` and its `bestmove` is on the wire before we return.
+    if let Some(flag) = &stop {
         flag.store(true, Ordering::SeqCst);
-        let _ = rx.recv();
     }
+    drain_worker(&mut worker);
     Ok(())
+}
+
+/// Waits for the search thread, if there is one, to run to completion.
+///
+/// Not the same as taking the engine back off `pending`'s channel. The worker
+/// sends the engine *first* and writes `bestmove` *second* (so that a command
+/// the arbiter fires the instant it sees `bestmove` is never answered
+/// `busy`), which leaves a window where the engine is home but the line is
+/// not out yet. Anything that ends or restarts a search has to close that
+/// window by joining, or the last `bestmove` of the session can be lost:
+/// `serve` would return, its caller would drop the writer or exit the
+/// process, and the detached thread would write into the void.
+///
+/// A worker that panicked is reaped the same way; the panic is not
+/// propagated, exactly as the dropped `Result` of the old `rx.recv()` was
+/// not.
+fn drain_worker(worker: &mut Option<std::thread::JoinHandle<()>>) {
+    if let Some(handle) = worker.take() {
+        let _ = handle.join();
+    }
 }
 
 #[cfg(test)]
@@ -404,6 +437,69 @@ mod tests {
         let text = pos.to_tkfen(&rs);
         let out = run(&format!("tkp\nposition tkfen {text}\ngo depth 1\nquit\n"));
         assert!(out.lines().any(|l| l == "bestmove none"));
+    }
+
+    /// How long [`StallingWriter`] holds the `bestmove` line hostage.
+    const BESTMOVE_STALL: Duration = Duration::from_millis(50);
+
+    /// Like [`SinkWriter`], but slow for exactly one line: `bestmove`.
+    ///
+    /// The search thread hands the engine back over the channel *before* it
+    /// writes `bestmove` (so that a command the arbiter fires the instant it
+    /// sees that line is never answered `busy`). A `serve` that mistook the
+    /// handoff for "the search is over" — as it did until the `drain_worker`
+    /// join existed — returned with the write still in flight, the caller
+    /// dropped the writer, and the session lost its last line. That was a
+    /// genuine race, not a test artefact, but a rare one: 21 losses in
+    /// 20 000 `go`+`quit` sessions here, which is why it only ever showed up
+    /// on CI, and only sometimes.
+    ///
+    /// The stall turns those nanoseconds into 50 ms so the assertions below
+    /// fail every single time when the join is missing. It is *not* a wait
+    /// for the engine to catch up: with the join in place the stall elapses
+    /// inside `serve`, so the test never observes a half-written session, and
+    /// removing the join makes it red again.
+    #[derive(Clone)]
+    struct StallingWriter(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for StallingWriter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            if buf.windows(8).any(|w| w == b"bestmove") {
+                std::thread::sleep(BESTMOVE_STALL);
+            }
+            self.0.lock().unwrap().write(buf)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            self.0.lock().unwrap().flush()
+        }
+    }
+
+    fn run_stalling(input: &str) -> String {
+        let out = Arc::new(Mutex::new(Vec::new()));
+        let writer = StallingWriter(Arc::clone(&out));
+        let reader = Cursor::new(input.as_bytes().to_vec());
+        serve(reader, writer, Box::new(FirstMoveEngine)).unwrap();
+        let bytes = out.lock().unwrap().clone();
+        String::from_utf8(bytes).unwrap()
+    }
+
+    #[test]
+    fn quit_right_after_go_waits_for_bestmove() {
+        let out = run_stalling("tkp\ngo depth 1\nquit\n");
+        assert!(
+            out.lines().any(|l| l.starts_with("bestmove")),
+            "`quit` returned before the search thread wrote `bestmove`: {out:?}"
+        );
+    }
+
+    #[test]
+    fn eof_right_after_go_waits_for_bestmove() {
+        // Same window, reached without `quit`: the reader just ends.
+        let out = run_stalling("tkp\ngo depth 1\n");
+        assert!(
+            out.lines().any(|l| l.starts_with("bestmove")),
+            "EOF returned before the search thread wrote `bestmove`: {out:?}"
+        );
     }
 
     #[test]
