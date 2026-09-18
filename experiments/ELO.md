@@ -2805,3 +2805,49 @@ cargo build --release -p tk-arena-cli
   --tc movetime=100 --threads 12 --event fase7-E3 \
   --out 2026-09-18_fase7-E3-normaliseq
 ```
+
+## Fase 7 — F: la parada por saturación, medida bajo reloj (2026-09-18)
+
+Posterior al cierre de la fase. Sale de una observación de Gonza jugando: al
+final de la partida, con la posición ya decidida, el motor seguía gastando sus
+10 s por jugada. El análisis de la partida contra TogyzQumalaq Pro lo confirmó
+con número: el valor de la búsqueda estaba saturado (|valor| ≥ 161 sobre 162)
+desde el ply 63, el **44 %** de la partida.
+
+**El control de tiempo correcto para esto no es `movetime=`.** Bajo tiempo por
+jugada, parar antes no puede dar Elo por construcción: se gasta menos de lo
+concedido y se juega la misma jugada. El ahorro solo puede convertirse en
+fuerza **bajo reloj**, donde el tiempo no gastado en una posición decidida
+queda para las demás. Por eso esta celda se mide con `--tc clock=10000+100` y
+no con el control de la etapa 2.
+
+`az:net=…/az-p7-gen6.onnx,early_stop_rounds=3` contra la misma red sin la
+opción, SPRT de cribado, semilla `1048576*34`.
+
+| Pares jugados | Veredicto | LLR | Elo | IC 95 % | pares/min |
+| --- | --- | --- | --- | --- | --- |
+| 122 (de 600) | **H0** | −3,12 | −11,4 | [−34,4, +11,5] | 10,5 |
+
+Pentanomial `[10, 2, 102, 2, 6]`, cero faltas en las 244 partidas.
+
+**Veredicto: la parada se queda apagada, y ahora eso es una decisión medida y
+no una precaución.** La hipótesis que se pone a prueba —que el tiempo gastado
+de más en posiciones decididas le estaba costando fuerza al motor— queda
+falsada en este control: recuperarlo no se convierte en Elo, y el punto
+estimado se inclina en contra, coherente con el riesgo que su propio doc
+comment declara (el *sequential halving* puede voltear el ganador en una ronda
+que la heurística ya no llega a correr).
+
+Lo que el resultado **no** dice: que el ahorro de tiempo no sirva para nada. El
+motor sí devuelve antes, y para una persona analizando en el tablero eso es
+mejor aunque valgan lo mismo en Elo. La opción sigue existiendo para ese uso,
+con su coste ya acotado en [−34,4, +11,5] Elo bajo este reloj.
+
+Cifra de cribado, con `--sprt` activo: no entra en la escalera de Elo del
+proyecto (criterio C8).
+
+Fichero: `experiments/results/2026-09-18_fase7-F-earlystop-clock.json`.
+
+```sh
+./target/release/tk-arena-cli match   --agent "az:net=experiments/nets/kazakh/az-p7-gen6.onnx,early_stop_rounds=3"   --agent "az:net=experiments/nets/kazakh/az-p7-gen6.onnx"   --ruleset kazakh --pairs 600 --seed 35651584 --opening-plies 8   --tc clock=10000+100 --threads 12 --sprt --elo0 0 --elo1 20   --alpha 0.05 --beta 0.05 --sprt-min-pairs 100   --event fase7-F-parada-heuristica --out 2026-09-18_fase7-F-earlystop-clock
+```
