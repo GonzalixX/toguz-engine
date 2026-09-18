@@ -2,7 +2,7 @@ Actualiza este archivo y la documentación del repositorio según avance el proy
 
 # Qué es esto
 
-Motor de IA para Toguz Korgool / Togyzkumalak (mancala, 2x9 + 2 kazanes, 162 piedras). Visión, decisiones cerradas y plan por fases: `PROJECT_BRIEF.md`. Decisiones de diseño: `docs/adr/`. Arquitectura por crate: `docs/architecture.md`. Dudas de reglas: `docs/rules-open-questions.md`. Planes de fase: `docs/plans/fase-N.md`.
+Motor de IA para Toguz Korgool / Togyzkumalak (mancala, 2x9 + 2 kazanes, 162 piedras). Visión, decisiones cerradas y plan por fases: `PROJECT_BRIEF.md`. Decisiones de diseño: `docs/adr/`. Arquitectura por crate: `docs/architecture.md`. Dudas de reglas: `docs/rules-open-questions.md`. Planes de fase: `docs/plans/fase-N.md`. Estado del arte externo y qué anclas de medición existen: `docs/contendientes-externos.md`.
 
 Fases 0, 1 y 2 completadas. Fase 2 (motor clásico de búsqueda: `tk-search`, `tk-eval` por rasgos, protocolo TKP, `tk-engine`) cerrada con los cinco criterios del brief §5 medidos — el criterio 5 (ancla externa) con una desviación aprobada: Fairy-Stockfish no implementa `togyzkumalak`, se sustituyó por el motor AlphaZero de terceros vía el puente TKP `python/alphazero-bridge/`, **superado en los tres controles de tiempo** (`ab` gana con margen aplastante a `movetime=100/500`, 200/200 pares; `movetime=1000` con resultado parcial suficiente, 112/200 pares, tendencia inequívoca, detenido por decisión, no por fallo; modo `Rules=native` pendiente) — detalle en `docs/plans/fase-2.md` §Cierre y §Desviaciones, cifras en `experiments/ELO.md`.
 
