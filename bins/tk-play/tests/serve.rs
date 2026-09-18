@@ -156,6 +156,23 @@ fn new_external_game(
     body
 }
 
+/// Plays `form` through `/api/move`, then immediately asks the engine to
+/// reply through `/api/engine-move`, and returns the final `(status, body)`
+/// -- mirroring the single round trip `/api/move` itself used to be before
+/// the two were split (`docs/plans/fase-7.md`'s task for this file). Most of
+/// this test file's own game-flow tests only care about the state once both
+/// have happened, not about the intermediate one `/api/move` alone now
+/// answers with (covered on its own by
+/// `move_response_carries_the_board_right_after_the_human_move`).
+fn play_move_and_engine_reply(server: &TestServer, form: &str) -> (u16, String) {
+    let (status, body) = server.post("/api/move", form);
+    if status != 200 {
+        return (status, body);
+    }
+    let ply = field(&body, "ply");
+    server.post("/api/engine-move", &format!("from_ply={ply}"))
+}
+
 #[test]
 fn serves_the_page_at_root() {
     let dir = std::env::temp_dir().join("tk-play-serve-root");
@@ -247,8 +264,13 @@ fn a_move_for_a_position_that_has_moved_on_is_rejected_as_a_conflict() {
     let server = TestServer::start(&dir);
     new_classic_game(&server, "white");
 
-    // Sent for the position it is actually at: played.
+    // Sent for the position it is actually at: played, then the engine
+    // answers it (`/api/move` alone only ever advances the game by Gonza's
+    // own move now, `docs/plans/fase-7.md`'s task for this file).
     let (status, body) = server.post("/api/move", "source=1&decline=false&from_ply=0");
+    assert_eq!(status, 200, "body: {body}");
+    assert_eq!(field(&body, "ply"), "1", "body: {body}");
+    let (status, body) = server.post("/api/engine-move", "from_ply=1");
     assert_eq!(status, 200, "body: {body}");
     assert_eq!(field(&body, "ply"), "2", "body: {body}");
 
@@ -267,7 +289,60 @@ fn a_move_for_a_position_that_has_moved_on_is_rejected_as_a_conflict() {
     // A move sent without `from_ply` at all still works, unchanged.
     let (status, body) = server.post("/api/move", "source=2&decline=false");
     assert_eq!(status, 200, "body: {body}");
+    assert_eq!(field(&body, "ply"), "3", "body: {body}");
+    let (status, body) = server.post("/api/engine-move", "from_ply=3");
+    assert_eq!(status, 200, "body: {body}");
     assert_eq!(field(&body, "ply"), "4", "body: {body}");
+}
+
+/// The same optimistic-concurrency guard as `/api/move`'s own, but for its
+/// second half: a duplicated `/api/engine-move` request (the same retry a
+/// browser's own `POST` could produce under the page) must not make the
+/// engine answer twice.
+#[test]
+fn an_engine_move_request_for_a_position_that_has_moved_on_is_rejected_as_a_conflict() {
+    let dir = std::env::temp_dir().join("tk-play-serve-engine-move-stale-ply");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+    new_classic_game(&server, "white");
+
+    let (status, body) = server.post("/api/move", "source=1&decline=false&from_ply=0");
+    assert_eq!(status, 200, "body: {body}");
+    assert_eq!(field(&body, "ply"), "1", "body: {body}");
+
+    let (status, body) = server.post("/api/engine-move", "from_ply=1");
+    assert_eq!(status, 200, "body: {body}");
+    assert_eq!(field(&body, "ply"), "2", "body: {body}");
+
+    // The very same request again: the position has moved on since, so it
+    // must be rejected as a conflict rather than making the engine answer a
+    // second time.
+    let (status, body) = server.post("/api/engine-move", "from_ply=1");
+    assert_eq!(status, 409, "body: {body}");
+    assert_eq!(field(&body, "ok"), "false", "body: {body}");
+
+    let (status, body) = server.get("/api/state");
+    assert_eq!(status, 200);
+    assert_eq!(field(&body, "ply"), "2", "body: {body}");
+}
+
+/// Asking the engine to reply when it is not actually its turn -- nothing
+/// has been played through `/api/move` yet for it to answer -- is rejected
+/// outright, not silently accepted (which would otherwise let the engine
+/// play twice in a row for the same side).
+#[test]
+fn engine_move_out_of_turn_is_rejected() {
+    let dir = std::env::temp_dir().join("tk-play-serve-engine-move-out-of-turn");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+    new_classic_game(&server, "white");
+
+    let (status, body) = server.post("/api/engine-move", "");
+    assert_eq!(status, 400, "body: {body}");
+    assert_eq!(field(&body, "ok"), "false", "body: {body}");
+
+    let (_, state) = server.get("/api/state");
+    assert_eq!(field(&state, "ply"), "0", "state: {state}");
 }
 
 /// Writes a two-move opening book for the initial Kazakh position into
@@ -434,7 +509,8 @@ fn plays_a_short_game_entirely_through_the_api() {
             .take_while(|c| c.is_ascii_digit())
             .collect();
 
-        let (status, next) = server.post("/api/move", &format!("source={source}&decline=false"));
+        let (status, next) =
+            play_move_and_engine_reply(&server, &format!("source={source}&decline=false"));
         assert_eq!(status, 200, "next: {next}");
         assert_eq!(
             field(&next, "ply"),
@@ -559,7 +635,8 @@ fn saving_an_external_session_writes_the_expected_report() {
             .chars()
             .take_while(|c| c.is_ascii_digit())
             .collect();
-        let (status, next) = server.post("/api/move", &format!("source={source}&decline=false"));
+        let (status, next) =
+            play_move_and_engine_reply(&server, &format!("source={source}&decline=false"));
         assert_eq!(status, 200, "next: {next}");
         body = next;
     }
@@ -644,7 +721,12 @@ fn state_exposes_the_rivals_settings_for_the_opponent_card() {
 
 /// `/api/move`'s response carries the board right after Gonza's own move,
 /// before the engine's reply (`afterHumanMove`), for the embedded page's own
-/// move animation.
+/// move animation -- and, since the two are now separate requests
+/// (`docs/plans/fase-7.md`'s task for this file, closing the bug where the
+/// landing pit stayed wrong on screen for however long the engine took to
+/// think), the top-level state alongside it is *also* only that far: the
+/// engine has not been asked to reply yet, and only `/api/engine-move`
+/// advances the game the rest of the way.
 #[test]
 fn move_response_carries_the_board_right_after_the_human_move() {
     let dir = std::env::temp_dir().join("tk-play-serve-after-human-move");
@@ -658,9 +740,15 @@ fn move_response_carries_the_board_right_after_the_human_move() {
         body.contains("\"afterHumanMove\":{\"whitePits\":"),
         "body: {body}"
     );
-    // The final state (after the engine's own reply) must still be present
-    // at the top level, unchanged, alongside `afterHumanMove`.
-    assert_eq!(field(&body, "ply"), "2", "body: {body}");
+    assert_eq!(field(&body, "ply"), "1", "body: {body}");
+    assert_eq!(field(&body, "side"), "black", "body: {body}");
+    assert_eq!(field(&body, "lastEngineMove"), "null", "body: {body}");
+
+    // Only `/api/engine-move` advances it the rest of the way.
+    let (status, next) = server.post("/api/engine-move", "from_ply=1");
+    assert_eq!(status, 200, "next: {next}");
+    assert_eq!(field(&next, "ply"), "2", "next: {next}");
+    assert!(next.contains("\"lastEngineMove\":{"), "next: {next}");
 }
 
 /// Trying to save an ordinary game before it is over is rejected; the
@@ -797,7 +885,7 @@ fn unlimited_time_control_never_adjudicates_the_human_on_time() {
     // under a real clock this would already be a timeout several times over.
     std::thread::sleep(std::time::Duration::from_millis(300));
 
-    let (status, body) = server.post("/api/move", "source=1&decline=false");
+    let (status, body) = play_move_and_engine_reply(&server, "source=1&decline=false");
     assert_eq!(status, 200, "body: {body}");
     assert_eq!(field(&body, "terminal"), "false", "body: {body}");
     assert_eq!(field(&body, "ply"), "2", "body: {body}");
