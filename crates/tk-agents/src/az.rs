@@ -27,6 +27,11 @@ pub const DEFAULT_C_SCALE: f32 = 1.0;
 /// Default PUCT exploration constant used at non-root nodes.
 pub const DEFAULT_C_PUCT: f32 = 1.5;
 
+/// Default for [`tk_search::mcts::GumbelOptions::normalise_q`]: `false`
+/// everywhere in this codebase (see that field's own doc comment for why —
+/// in short, an SPRT must clear before this moves).
+pub const DEFAULT_NORMALISE_Q: bool = false;
+
 /// Gumbel AlphaZero agent: a loaded policy/value network plus Gumbel top-*k*
 /// + *sequential halving* at the root (ADR 0016 D7-D8, Fase 5 Paso 4).
 ///
@@ -202,6 +207,7 @@ mod tests {
             c_visit: DEFAULT_C_VISIT,
             c_scale: DEFAULT_C_SCALE,
             c_puct: DEFAULT_C_PUCT,
+            normalise_q: DEFAULT_NORMALISE_Q,
         }
     }
 

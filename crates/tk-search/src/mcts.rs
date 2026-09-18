@@ -306,17 +306,87 @@ fn sigma(q: f32, max_n: u32, c_visit: f32, c_scale: f32) -> f32 {
     (c_visit + max_n as f32) * c_scale * q
 }
 
-/// A [`MctsSearcher::search_gumbel`] policy target paired with its raw
-/// visit counts and the search value of the surviving candidate, all three
-/// over/derived from every root child (`policy_target`, `visits`,
-/// `best_value` of [`GumbelReport`]).
-type GumbelSnapshot = (Vec<(Move, f32)>, Vec<(Move, u32)>, f32);
+/// Lower bound on a [`QScale`]'s denominator (`max - min` of the values it
+/// was built from): a position where every `completedQ` and `v_root` happen
+/// to coincide (a common case — an untouched round, or a position with no
+/// signal at all) would otherwise divide by zero.
+const Q_RANGE_EPSILON: f32 = 1e-6;
 
-/// Builds [`MctsSearcher::search_gumbel`]'s `policy_target`, `visits` and
-/// `best_value` outputs (the first two over *every* root child, ADR 0016
-/// addendum "Paso 4"; `best_value` for `root_children[best_idx]` only) from
-/// the current state of `nodes`, for the round that survived down to
-/// `best_idx`.
+/// An affine rescaling of `completedQ` values applied before
+/// [`sigma`] (Fase 7 Paso… "normalización de q", `docs/adr/0016-*.md`
+/// addendum): `apply(q) = (q - min) / den`, `den = max(max - min,
+/// [`Q_RANGE_EPSILON`])`.
+///
+/// This is deliberately **not** a cosmetic change to `sigma`'s output range:
+/// per this module's top-level doc comment on `normalise_q`
+/// (see [`GumbelOptions::normalise_q`]), rescaling `q` into `[0, 1]` before
+/// `sigma` is exactly equivalent to using `sigma` with an adaptive `c_scale`
+/// of `c_scale / den` — the `-min/den` shift cancels inside the softmax
+/// ([`gumbel_policy_snapshot`]) and inside the argmax
+/// ([`MctsSearcher::run_gumbel_round`]), since both only ever compare
+/// `sigma`'s output across candidates scored with the same `QScale`, never
+/// against an absolute threshold.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct QScale {
+    min: f32,
+    inv_den: f32,
+}
+
+impl QScale {
+    /// The identity: `apply(q)` returns `q` **bit for bit**, for every
+    /// finite `q`. This is what [`GumbelOptions::normalise_q`]`== false`
+    /// uses, so that turning normalisation on/off never perturbs a single
+    /// bit of the pre-Fase-7 output (a hard requirement: an Elo comparison
+    /// or an SPRT run under the old behaviour must stay reproducible).
+    const IDENTITY: QScale = QScale {
+        min: 0.0,
+        inv_den: 1.0,
+    };
+
+    /// Builds the min-max scale over every value in `qs` together with
+    /// `v_root`, which is *always* folded into the range regardless of
+    /// whether any candidate happens to be unvisited (unlike `completedQ`'s
+    /// own fallback to `v_root` only for unvisited children): omitting it
+    /// would let the scale collapse to a single point whenever every
+    /// candidate has been visited at least once, even though the root's own
+    /// value is exactly what an unvisited candidate would have contributed.
+    fn from_values(qs: impl IntoIterator<Item = f32>, v_root: f32) -> Self {
+        let mut min = v_root;
+        let mut max = v_root;
+        for q in qs {
+            min = min.min(q);
+            max = max.max(q);
+        }
+        let den = (max - min).max(Q_RANGE_EPSILON);
+        QScale {
+            min,
+            inv_den: 1.0 / den,
+        }
+    }
+
+    /// Rescales `q` into (approximately) `[0, 1]`.
+    fn apply(self, q: f32) -> f32 {
+        (q - self.min) * self.inv_den
+    }
+}
+
+/// [`MctsSearcher::search_gumbel`]'s `policy_target`, `policy_logits`, raw
+/// visit counts and the search value of the surviving candidate, all
+/// derived from every root child except `best_value`
+/// (`policy_target`/`policy_logits`/`visits`/`best_value` of
+/// [`GumbelReport`]).
+struct GumbelSnapshot {
+    policy_target: Vec<(Move, f32)>,
+    policy_logits: Vec<(Move, f32)>,
+    visits: Vec<(Move, u32)>,
+    best_value: f32,
+}
+
+/// Builds [`MctsSearcher::search_gumbel`]'s `policy_target`, `policy_logits`,
+/// `visits` and `best_value` outputs (the first three over *every* root
+/// child, ADR 0016 addendum "Paso 4"; `best_value` for
+/// `root_children[best_idx]` only) from the current state of `nodes`, for
+/// the round that survived down to `best_idx`.
 ///
 /// Called once per completed round rather than once at the very end of the
 /// call (ADR 0016 addendum "Paso 4 (corrección)"): the tree keeps growing
@@ -329,6 +399,15 @@ type GumbelSnapshot = (Vec<(Move, f32)>, Vec<(Move, u32)>, f32);
 /// most a few dozen even for the largest ruleset), so this is a handful of
 /// allocations per round, not per simulation: cheap next to the simulations
 /// themselves.
+///
+/// When `opts.normalise_q` is set, the [`QScale`] applied here is built over
+/// *every* root child — unlike [`MctsSearcher::run_gumbel_round`]'s own
+/// scale, built only over the live candidate set of that round's halving
+/// step. This mirrors the asymmetry ADR 0016 D7 already fixes for `max_n`
+/// (every child here, only the survivors there): deliberate, so that this
+/// function's `policy_target` always reflects the full root, while
+/// `run_gumbel_round`'s ranking reflects only the candidates it is actually
+/// choosing among.
 fn gumbel_policy_snapshot(
     nodes: &[Node],
     root_children: &[(Move, usize)],
@@ -342,13 +421,30 @@ fn gumbel_policy_snapshot(
         .map(|&(_, child)| nodes[child].visits)
         .max()
         .unwrap_or(0);
+    // Scale over every root child; see this function's doc comment for why
+    // that differs from `run_gumbel_round`'s own scale.
+    let scale = if opts.normalise_q {
+        QScale::from_values(
+            root_children
+                .iter()
+                .map(|&(_, child)| completed_q(nodes, child, v_root)),
+            v_root,
+        )
+    } else {
+        QScale::IDENTITY
+    };
     let target_logits: Vec<f32> = root_children
         .iter()
         .zip(logits.iter())
         .map(|(&(_, child), &logit)| {
             let q = completed_q(nodes, child, v_root);
-            logit + sigma(q, max_n, opts.c_visit, opts.c_scale)
+            logit + sigma(scale.apply(q), max_n, opts.c_visit, opts.c_scale)
         })
+        .collect();
+    let policy_logits: Vec<(Move, f32)> = root_children
+        .iter()
+        .zip(target_logits.iter())
+        .map(|(&(mv, _), &l)| (mv, l))
         .collect();
     let max_logit = target_logits
         .iter()
@@ -365,7 +461,12 @@ fn gumbel_policy_snapshot(
         .map(|&(mv, child)| (mv, nodes[child].visits))
         .collect();
     let best_value = completed_q(nodes, root_children[best_idx].1, v_root);
-    (policy_target, visits, best_value)
+    GumbelSnapshot {
+        policy_target,
+        policy_logits,
+        visits,
+        best_value,
+    }
 }
 
 /// Picks the child of `parent` that maximises `selection`'s formula. Ties
@@ -453,6 +554,20 @@ pub struct GumbelOptions {
     /// PUCT exploration constant used at every non-root node (plain
     /// [`Selection::Puct`], no Gumbel noise there).
     pub c_puct: f32,
+    /// Whether to rescale `completedQ` into (approximately) `[0, 1]`
+    /// ([`QScale`]) before [`sigma`], matching the Gumbel MuZero paper
+    /// (Danihelka et al., ICLR 2022) and DeepMind's reference implementation
+    /// (`mctx/_src/qtransforms.py`, `rescale_values=True`) — this project's
+    /// engine omitted that step (ADR 0016 addendum "Paso 4").
+    ///
+    /// Defaults to `false` everywhere in this codebase, and that default is
+    /// deliberate, not merely unreviewed: normalising is mathematically an
+    /// adaptive `c_scale` (see [`QScale`]'s doc comment), i.e. a real change
+    /// of search behaviour, and this project's rule is that a change of
+    /// playing strength moves only behind an SPRT (`CLAUDE.md` "Reglas de
+    /// trabajo"). Flipping this default without one would silently make
+    /// every existing `experiments/ELO.md` measurement irreproducible.
+    pub normalise_q: bool,
 }
 
 /// What [`MctsSearcher::search_gumbel`] reports.
@@ -466,6 +581,20 @@ pub struct GumbelReport {
     /// addendum "Paso 4") — the improved policy target `bins/tk-selfplay`
     /// (a later phase step) will train against.
     pub policy_target: Vec<(Move, f32)>,
+    /// `logit_a + sigma(completedQ(a))` over *every* legal move at the root,
+    /// in the same order as `policy_target` — the exact pre-softmax values
+    /// `policy_target` is computed from.
+    ///
+    /// Exists because `policy_target` itself underflows to an exact one-hot
+    /// distribution (some entries land on `0.0_f32` exactly) with this
+    /// project's default Gumbel parameters (`c_visit = 50`, `c_scale = 1.0`,
+    /// `completedQ` in `[-1, 1]`, a margin around 134 nats between the best
+    /// and second-best logit): a caller that wants to sample from the policy
+    /// at some temperature `tau` cannot start from `policy_target`, because
+    /// `target.powf(1.0 / tau)` can never give a nonzero entry back its mass
+    /// once it has already rounded to `0.0`. `policy_logits` lets such a
+    /// caller redo the softmax at whatever temperature it needs instead.
+    pub policy_logits: Vec<(Move, f32)>,
     /// Root value, from `pos.side()`'s point of view: the network's (or
     /// evaluator's) own value at the root, not a visit-weighted average.
     /// Copied once from the root's own evaluation before the first
@@ -854,6 +983,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             return GumbelReport {
                 best_move: Move::NONE,
                 policy_target: Vec::new(),
+                policy_logits: Vec::new(),
                 root_value: value,
                 best_value: value,
                 visits: Vec::new(),
@@ -1000,8 +1130,15 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             }
         }
 
-        let (best_idx, (policy_target, visits, best_value)) =
-            result.expect("either branch above always produces a result");
+        let (
+            best_idx,
+            GumbelSnapshot {
+                policy_target,
+                policy_logits,
+                visits,
+                best_value,
+            },
+        ) = result.expect("either branch above always produces a result");
         let best_move = root_children[best_idx].0;
 
         debug_assert!(
@@ -1020,6 +1157,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         GumbelReport {
             best_move,
             policy_target,
+            policy_logits,
             root_value: v_root,
             best_value,
             visits,
@@ -1106,6 +1244,19 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                 .map(|&idx| nodes[root_children[idx].1].visits)
                 .max()
                 .unwrap_or(0);
+            // Scale over the *live* candidate set of this halving step, not
+            // every root child (`gumbel_policy_snapshot`'s own scale) — the
+            // same ADR 0016 D7 asymmetry `max_n` above already follows.
+            let scale = if opts.normalise_q {
+                QScale::from_values(
+                    candidates
+                        .iter()
+                        .map(|&idx| completed_q(nodes, root_children[idx].1, v_root)),
+                    v_root,
+                )
+            } else {
+                QScale::IDENTITY
+            };
             let mut scored: Vec<(usize, f32)> = candidates
                 .iter()
                 .map(|&idx| {
@@ -1113,7 +1264,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                     let q = completed_q(nodes, child, v_root);
                     let s = gumbel_noise[idx]
                         + logits[idx]
-                        + sigma(q, max_n, opts.c_visit, opts.c_scale);
+                        + sigma(scale.apply(q), max_n, opts.c_visit, opts.c_scale);
                     (idx, s)
                 })
                 .collect();
@@ -1702,6 +1853,330 @@ mod tests {
             c_visit: 50.0,
             c_scale: 1.0,
             c_puct: 1.5,
+            normalise_q: false,
+        }
+    }
+
+    /// Builds a bare root node plus one child per `entries[i] = (q, visits)`,
+    /// for tests that need to feed [`gumbel_policy_snapshot`] specific
+    /// `completedQ` values directly instead of growing a real tree. `visits
+    /// == 0` produces an unvisited child (`completed_q` then falls back to
+    /// whatever `v_root` the caller passes to `gumbel_policy_snapshot`,
+    /// ignoring `q`); `visits > 0` picks `value_sum` so that
+    /// `completed_q(&nodes, child, _)` returns exactly `q`.
+    fn synthetic_root_children(
+        rs: &Ruleset,
+        pos: &Position,
+        entries: &[(f32, u32)],
+    ) -> (Vec<Node>, Vec<(Move, usize)>) {
+        let legal = pos.legal_move_list(rs);
+        assert!(
+            entries.len() <= legal.len(),
+            "synthetic_root_children needs at most as many entries as legal moves"
+        );
+        let mut nodes = vec![Node::new(*pos, None, 1.0, rs)];
+        let mut root_children = Vec::new();
+        let uniform_prior = 1.0 / entries.len() as f32;
+        for (i, &mv) in legal.iter().enumerate().take(entries.len()) {
+            let (q, visits) = entries[i];
+            let mut child_pos = *pos;
+            let _ = child_pos.make_move(rs, mv);
+            let mut node = Node::new(child_pos, Some(0), uniform_prior, rs);
+            if visits > 0 {
+                node.visits = visits;
+                // completed_q(...) = -(value_sum / visits); solved for
+                // value_sum so completed_q comes out to exactly `q`.
+                node.value_sum = -q * visits as f32;
+            }
+            let idx = nodes.len();
+            nodes.push(node);
+            root_children.push((mv, idx));
+        }
+        (nodes, root_children)
+    }
+
+    #[test]
+    fn q_scale_identity_is_bit_identical() {
+        for q in [-1.0f32, -0.0, 0.0, 1e-9, 0.5, 1.0] {
+            assert_eq!(
+                QScale::IDENTITY.apply(q).to_bits(),
+                q.to_bits(),
+                "QScale::IDENTITY must reproduce {q} bit for bit"
+            );
+        }
+    }
+
+    #[test]
+    fn q_scale_maps_the_extremes_to_zero_and_one() {
+        let scale = QScale::from_values([0.2, -0.4, 0.9], 0.9);
+        assert!(
+            (scale.apply(-0.4) - 0.0).abs() < 1e-6,
+            "the minimum must map to 0.0"
+        );
+        assert!(
+            (scale.apply(0.9) - 1.0).abs() < 1e-6,
+            "the maximum must map to 1.0"
+        );
+    }
+
+    #[test]
+    fn q_scale_includes_the_root_value_in_the_range() {
+        // Every child's completedQ is 0.5, but v_root = -0.5 must still
+        // widen the range to den = 0.5 - (-0.5) = 1.0: omitting v_root from
+        // the range here would instead collapse it to a single point.
+        let scale = QScale::from_values([0.5, 0.5], -0.5);
+        assert!(
+            (scale.inv_den - 1.0).abs() < 1e-6,
+            "den must be 1.0 (root value widens the range), got den = {}",
+            1.0 / scale.inv_den
+        );
+    }
+
+    #[test]
+    fn q_scale_degenerate_range_never_divides_by_zero() {
+        let scale = QScale::from_values([0.3, 0.3, 0.3], 0.3);
+        let applied = scale.apply(0.3);
+        assert!(
+            applied.is_finite(),
+            "a degenerate (zero-width) range must not produce NaN/Inf, got {applied}"
+        );
+
+        // With every candidate unvisited (completedQ falls back to v_root
+        // for all of them, so the range is degenerate) and equal priors,
+        // the resulting policy_target must still come out uniform.
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let legal = pos.legal_move_list(&rs);
+        let entries = vec![(0.0, 0); legal.len()];
+        let (nodes, root_children) = synthetic_root_children(&rs, &pos, &entries);
+        let logits = vec![0.0f32; legal.len()];
+        let opts = GumbelOptions {
+            normalise_q: true,
+            ..gumbel_opts(1, legal.len())
+        };
+        let snapshot = gumbel_policy_snapshot(&nodes, &root_children, &logits, 0.3, &opts, 0);
+        let uniform = 1.0 / legal.len() as f32;
+        for &(mv, p) in &snapshot.policy_target {
+            assert!(
+                (p - uniform).abs() < 1e-4,
+                "expected a uniform target ({uniform}), got {p} for {mv:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn normalisation_is_an_adaptive_c_scale() {
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        // A mix of visited (real completedQ) and unvisited (falls back to
+        // v_root) candidates, so the range calculation exercises both.
+        let entries = vec![(0.6, 5), (0.1, 3), (-0.4, 1), (0.0, 0)];
+        let (nodes, root_children) = synthetic_root_children(&rs, &pos, &entries);
+        let logits: Vec<f32> = (0..entries.len()).map(|i| i as f32 * 0.1).collect();
+        let v_root = 0.2f32;
+
+        // `den` computed by hand, the same definition `QScale::from_values`
+        // uses, to keep this test independent of `QScale`'s own
+        // implementation.
+        let mut min = v_root;
+        let mut max = v_root;
+        for &(q, visits) in &entries {
+            let completed = if visits > 0 { q } else { v_root };
+            min = min.min(completed);
+            max = max.max(completed);
+        }
+        let den = (max - min).max(Q_RANGE_EPSILON);
+
+        let c = 1.3f32;
+        let opts_norm = GumbelOptions {
+            c_scale: c,
+            normalise_q: true,
+            ..gumbel_opts(1, entries.len())
+        };
+        let opts_raw = GumbelOptions {
+            c_scale: c / den,
+            normalise_q: false,
+            ..gumbel_opts(1, entries.len())
+        };
+
+        let snap_norm =
+            gumbel_policy_snapshot(&nodes, &root_children, &logits, v_root, &opts_norm, 0);
+        let snap_raw =
+            gumbel_policy_snapshot(&nodes, &root_children, &logits, v_root, &opts_raw, 0);
+
+        for (&(mv_norm, p_norm), &(mv_raw, p_raw)) in snap_norm
+            .policy_target
+            .iter()
+            .zip(snap_raw.policy_target.iter())
+        {
+            assert_eq!(mv_norm, mv_raw);
+            assert!(
+                (p_norm - p_raw).abs() < 1e-5,
+                "normalise_q=true with c_scale={c} must match normalise_q=false with \
+                 c_scale={}: got {p_norm} vs {p_raw} for {mv_norm:?}",
+                c / den
+            );
+        }
+    }
+
+    #[test]
+    fn a_raw_target_underflows_to_exact_zeros_and_a_normalised_one_does_not() {
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        // Δq = 2 (the widest possible span, completedQ in [-1, 1]), max_n =
+        // 17: with the default c_visit = 50, the raw sigma gap is
+        // (50 + 17) * 1.0 * 2 = 134 nats, which subdesborda (underflows) to
+        // an exact 0.0 in f32 (exp(-134) is far below the smallest
+        // subnormal); normalising rescales the gap down to (50 + 17) * 1.0 *
+        // 1.0 = 67 nats, and exp(-67) is still representable.
+        let entries = vec![(1.0, 17), (-1.0, 1)];
+        let (nodes, root_children) = synthetic_root_children(&rs, &pos, &entries);
+        let logits = vec![0.0f32, 0.0f32];
+        let v_root = 0.0f32;
+
+        let opts_raw = GumbelOptions {
+            normalise_q: false,
+            ..gumbel_opts(1, 2)
+        };
+        let opts_norm = GumbelOptions {
+            normalise_q: true,
+            ..gumbel_opts(1, 2)
+        };
+
+        let snap_raw =
+            gumbel_policy_snapshot(&nodes, &root_children, &logits, v_root, &opts_raw, 0);
+        let snap_norm =
+            gumbel_policy_snapshot(&nodes, &root_children, &logits, v_root, &opts_norm, 0);
+
+        let raw_min = snap_raw
+            .policy_target
+            .iter()
+            .map(|&(_, p)| p)
+            .fold(f32::INFINITY, f32::min);
+        assert_eq!(
+            raw_min, 0.0,
+            "the raw (non-normalised) target must underflow to an exact zero"
+        );
+
+        let norm_min = snap_norm
+            .policy_target
+            .iter()
+            .map(|&(_, p)| p)
+            .fold(f32::INFINITY, f32::min);
+        assert!(
+            norm_min > 0.0,
+            "the normalised target must not underflow to zero, got {norm_min}"
+        );
+    }
+
+    #[test]
+    fn normalisation_raises_the_max_probability_when_the_range_is_small() {
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        // den = 0.6 - 0.5 = 0.1 < 1: normalising should sharpen (not
+        // flatten) the target, since it is equivalent to a 10x larger
+        // c_scale here.
+        let entries = vec![(0.6, 4), (0.5, 4)];
+        let (nodes, root_children) = synthetic_root_children(&rs, &pos, &entries);
+        let logits = vec![0.0f32, 0.0f32];
+        let v_root = 0.55f32;
+
+        let opts_raw = GumbelOptions {
+            normalise_q: false,
+            ..gumbel_opts(1, 2)
+        };
+        let opts_norm = GumbelOptions {
+            normalise_q: true,
+            ..gumbel_opts(1, 2)
+        };
+
+        let snap_raw =
+            gumbel_policy_snapshot(&nodes, &root_children, &logits, v_root, &opts_raw, 0);
+        let snap_norm =
+            gumbel_policy_snapshot(&nodes, &root_children, &logits, v_root, &opts_norm, 0);
+
+        let max_raw = snap_raw
+            .policy_target
+            .iter()
+            .map(|&(_, p)| p)
+            .fold(f32::NEG_INFINITY, f32::max);
+        let max_norm = snap_norm
+            .policy_target
+            .iter()
+            .map(|&(_, p)| p)
+            .fold(f32::NEG_INFINITY, f32::max);
+
+        assert!(
+            max_norm > max_raw,
+            "normalising a small range should raise the max probability: raw={max_raw}, \
+             norm={max_norm}"
+        );
+    }
+
+    #[test]
+    fn normalise_q_false_reproduces_the_pre_fase_7_target() {
+        // Reference values captured from the implementation exactly as it
+        // stood immediately before this module gained `QScale`/
+        // `normalise_q` (Fase 7): same scenario as
+        // `search_gumbel_policy_target_is_a_distribution_over_every_legal_move`
+        // for `kazakh` -- `UniformRollout::new(3)`, `Position::initial`,
+        // `Budget::nodes(64)`, `gumbel_opts(64, 4)`, move seed `5`. Captured
+        // by temporarily restoring the pre-change file and printing
+        // `to_bits()` for every field checked here (see this task's
+        // hand-off report for how). This is the test that stands for the
+        // hard requirement that `normalise_q = false` behaves byte for byte
+        // like the code before it existed.
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let legal = pos.legal_move_list(&rs);
+        let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(3));
+        let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(64), &gumbel_opts(64, 4), 5);
+
+        assert_eq!(report.best_move, legal.as_slice()[8]);
+        assert_eq!(report.best_value.to_bits(), 1_026_482_548u32);
+        assert_eq!(report.root_value.to_bits(), 1_050_129_446u32);
+        assert_eq!(report.nodes, 64);
+
+        let expected_policy_bits: [u32; 9] = [
+            1_045_220_557,
+            1_045_220_557,
+            792_011_690,
+            1_045_220_557,
+            1_045_220_557,
+            748_217_256,
+            798_081_509,
+            1_045_220_557,
+            818_054_564,
+        ];
+        let expected_visits: [u32; 9] = [0, 0, 24, 0, 0, 8, 8, 0, 24];
+
+        assert_eq!(report.policy_target.len(), 9);
+        assert_eq!(report.visits.len(), 9);
+        for (i, (&(mv_p, p), &(mv_v, v))) in report
+            .policy_target
+            .iter()
+            .zip(report.visits.iter())
+            .enumerate()
+        {
+            assert_eq!(
+                mv_p,
+                legal.as_slice()[i],
+                "policy_target move order mismatch at {i}"
+            );
+            assert_eq!(
+                mv_v,
+                legal.as_slice()[i],
+                "visits move order mismatch at {i}"
+            );
+            assert_eq!(
+                p.to_bits(),
+                expected_policy_bits[i],
+                "policy_target[{i}] diverges from the pre-Fase-7 reference"
+            );
+            assert_eq!(
+                v, expected_visits[i],
+                "visits[{i}] diverges from the pre-Fase-7 reference"
+            );
         }
     }
 
@@ -2165,14 +2640,15 @@ mod tests {
             !outcome1.time_cut,
             "round 1 must complete for this test to mean anything"
         );
-        let (_, _, best_value_1) = gumbel_policy_snapshot(
+        let best_value_1 = gumbel_policy_snapshot(
             &nodes,
             &root_children,
             &logits,
             v_root,
             &opts,
             outcome1.best_idx,
-        );
+        )
+        .best_value;
 
         // Round 2: shares the same tree (rounds always do) but is forced to
         // be cut on its very first simulation by a backdated clock --
@@ -2198,14 +2674,15 @@ mod tests {
             outcome2.time_cut,
             "round 2 must be cut for this test to exercise the discard path"
         );
-        let (_, _, best_value_2) = gumbel_policy_snapshot(
+        let best_value_2 = gumbel_policy_snapshot(
             &nodes,
             &root_children,
             &logits,
             v_root,
             &opts,
             outcome2.best_idx,
-        );
+        )
+        .best_value;
 
         // The two must actually differ: round 2 forced a few more
         // simulations through the tree before being cut. If it did not move

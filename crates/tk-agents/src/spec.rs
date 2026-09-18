@@ -15,7 +15,8 @@ use tk_search::{Algo, Options};
 
 use crate::ab::AbAgent;
 use crate::az::{
-    AzAgent, DEFAULT_C_PUCT, DEFAULT_C_SCALE, DEFAULT_C_VISIT, DEFAULT_M, DEFAULT_ROOT_SIMULATIONS,
+    AzAgent, DEFAULT_C_PUCT, DEFAULT_C_SCALE, DEFAULT_C_VISIT, DEFAULT_M, DEFAULT_NORMALISE_Q,
+    DEFAULT_ROOT_SIMULATIONS,
 };
 use crate::greedy::{GreedyCapture, GreedyEval};
 use crate::mcts::{MctsAgent, DEFAULT_C, DEFAULT_SIMULATIONS};
@@ -235,10 +236,12 @@ impl std::error::Error for BuildError {}
 /// [`crate::az::DEFAULT_M`], must be at least `2`: ADR 0016 addendum "Paso
 /// 4" fixes `m = min(16, legal_moves)`, and `m < 2` builds an agent that
 /// searches nothing), `c_visit` (default [`crate::az::DEFAULT_C_VISIT`]),
-/// `c_scale` (default [`crate::az::DEFAULT_C_SCALE`]) and `c_puct` (PUCT
-/// constant at non-root nodes, default [`crate::az::DEFAULT_C_PUCT`]). They
-/// also accept `book=<path>` (see above), loaded via
-/// [`crate::az::AzAgent::with_book`].
+/// `c_scale` (default [`crate::az::DEFAULT_C_SCALE`]), `c_puct` (PUCT
+/// constant at non-root nodes, default [`crate::az::DEFAULT_C_PUCT`]) and
+/// `normalise_q` (`true`/`false`, default
+/// [`crate::az::DEFAULT_NORMALISE_Q`]; see
+/// [`tk_search::mcts::GumbelOptions::normalise_q`]). They also accept
+/// `book=<path>` (see above), loaded via [`crate::az::AzAgent::with_book`].
 ///
 /// # Errors
 ///
@@ -279,6 +282,7 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
     let mut az_c_visit = DEFAULT_C_VISIT;
     let mut az_c_scale = DEFAULT_C_SCALE;
     let mut az_c_puct = DEFAULT_C_PUCT;
+    let mut az_normalise_q = DEFAULT_NORMALISE_Q;
 
     for (key, value) in &spec.params {
         match key.as_str() {
@@ -329,6 +333,12 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
             }
             "c_puct" if is_az => {
                 az_c_puct = value.parse::<f32>().map_err(|_| BuildError::BadValue {
+                    param: key.clone(),
+                    value: value.clone(),
+                })?;
+            }
+            "normalise_q" if is_az => {
+                az_normalise_q = value.parse::<bool>().map_err(|_| BuildError::BadValue {
                     param: key.clone(),
                     value: value.clone(),
                 })?;
@@ -481,6 +491,7 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
                 c_visit: az_c_visit,
                 c_scale: az_c_scale,
                 c_puct: az_c_puct,
+                normalise_q: az_normalise_q,
             };
             let mut agent = AzAgent::new(net, gumbel, effective_seed);
             if let Some(path) = tb_path {
@@ -800,7 +811,7 @@ mod tests {
     fn az_accepts_the_gumbel_params() {
         let net = dummy_net_path();
         let spec = AgentSpec::parse(&format!(
-            "az:net={net},simulations=16,m=4,c_visit=10.0,c_scale=0.5,c_puct=2.0"
+            "az:net={net},simulations=16,m=4,c_visit=10.0,c_scale=0.5,c_puct=2.0,normalise_q=true"
         ))
         .unwrap();
         let agent = build(&spec, 0).unwrap();
