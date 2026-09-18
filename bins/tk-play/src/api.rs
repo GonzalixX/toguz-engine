@@ -7,11 +7,11 @@ use std::time::Duration;
 use tk_core::Color;
 
 use crate::book_view::BookViewSnapshot;
-use crate::discovery::Discovery;
+use crate::discovery::{Discovery, ExternalHint};
 use crate::json;
 use crate::session::{
     color_str, BoardSnapshot, EngineMoveInfo, ExternalMeta, ExternalResult, LegalMoveInfo,
-    NewGameRequest, RivalLevel, SavedExternalSession, StateSnapshot,
+    NewGameRequest, ResumeGameRequest, RivalLevel, SavedExternalSession, StateSnapshot,
 };
 use crate::tc::TimeControl;
 
@@ -37,10 +37,23 @@ pub fn discovery_json(d: &Discovery) -> String {
             )
         })
         .collect();
+    let resumable_games: Vec<String> = d
+        .resumable_games
+        .iter()
+        .map(|g| {
+            format!(
+                "{{\"stem\":{},\"ruleset\":{},\"externalHint\":{}}}",
+                json::string(&g.stem),
+                json::string(&g.ruleset),
+                external_hint_json(&g.external_hint),
+            )
+        })
+        .collect();
     format!(
-        "{{\"ok\":true,\"rulesets\":[{}],\"books\":{}}}",
+        "{{\"ok\":true,\"rulesets\":[{}],\"books\":{},\"resumableGames\":[{}]}}",
         rulesets.join(","),
-        json::string_array(&d.books)
+        json::string_array(&d.books),
+        resumable_games.join(","),
     )
 }
 
@@ -60,6 +73,24 @@ fn external_json(e: &ExternalMeta) -> String {
         json::string(&e.rival),
         json::string(&e.platform),
         json::string(color_str(e.gonza_color))
+    )
+}
+
+/// A [`discovery::ExternalHint`], as its own JSON object: what the resume
+/// form can propose about one saved game's own external-session metadata
+/// before Gonza submits anything. `rival`/`platform`/`gonzaColor` are `null`
+/// whenever the corresponding [`ExternalHint`] field is `None` -- never
+/// invented, matching the same "say what could not be recovered instead of
+/// guessing silently" rule [`ExternalHint::recorded`]'s own doc comment
+/// spells out.
+fn external_hint_json(h: &ExternalHint) -> String {
+    format!(
+        "{{\"recorded\":{},\"rival\":{},\"platform\":{},\"gonzaColor\":{}}}",
+        h.recorded,
+        json::opt_string(h.rival.as_deref()),
+        json::opt_string(h.platform.as_deref()),
+        h.gonza_color
+            .map_or_else(|| "null".to_string(), |c| json::string(color_str(c))),
     )
 }
 
@@ -236,13 +267,15 @@ pub fn save_game_json(path: &std::path::Path, state: &StateSnapshot) -> String {
 }
 
 /// A [`SavedExternalSession`] plus the (now game-less) state that followed
-/// it, as `{"ok":true,"savedMd":"...","savedTkn":"...","state":{...}}`.
+/// it, as
+/// `{"ok":true,"savedMd":"...","savedTkn":"...","savedSession":"...","state":{...}}`.
 #[must_use]
 pub fn save_external_json(saved: &SavedExternalSession, state: &StateSnapshot) -> String {
     format!(
-        "{{\"ok\":true,\"savedMd\":{},\"savedTkn\":{},\"state\":{}}}",
+        "{{\"ok\":true,\"savedMd\":{},\"savedTkn\":{},\"savedSession\":{},\"state\":{}}}",
         json::string(&saved.md_path.to_string_lossy()),
         json::string(&saved.tkn_path.to_string_lossy()),
+        json::string(&saved.session_path.to_string_lossy()),
         state_json(state)
     )
 }
@@ -267,54 +300,21 @@ fn parse_ms(s: &str, what: &str) -> Result<u64, String> {
     s.parse().map_err(|_| format!("{what} inválido: {s:?}"))
 }
 
-/// Parses `/api/new`'s form: `ruleset`, `color` (`white`/`black`), `level`
-/// (`classic`/`nnue`/`net`/`net_tb`), `file` (optional), `book` (optional),
-/// `tc` (`movetime` or `clock`), either `movetime_ms` or (`base_ms`,
-/// `inc_ms`), and an optional `mode` (`normal`, the default if absent, or
-/// `external`, which also requires `rival` and `platform` -- see
-/// [`crate::session::ExternalMeta`]).
-///
-/// In `mode=external`, `color` means something different from `mode=normal`:
-/// the colour Gonza plays in the real, external game, not the colour whose
-/// moves arrive over `/api/move` (that is the external rival's colour, the
-/// opposite one, computed here so nobody has to invert it by hand at every
-/// move -- exactly the trick this mode exists to remove).
+/// Parses the `tc`/`movetime_ms`/`base_ms`/`inc_ms` fields both `/api/new`
+/// and `/api/resume` accept: `tc` is `movetime`, `clock`, or `none` (the web
+/// form's "sin límite" choice -- still needs `movetime_ms`, since the engine
+/// always needs a per-move budget, see
+/// [`crate::session::NewGameRequest::no_human_clock`]'s own doc comment).
+/// Returns the resulting [`TimeControl`] plus whether `none` was chosen.
 ///
 /// # Errors
 ///
 /// A string error naming the first missing or malformed field.
-pub fn parse_new_game_request(form: &HashMap<String, String>) -> Result<NewGameRequest, String> {
-    let ruleset = get(form, "ruleset")?.to_string();
-    let declared_color = parse_color(get(form, "color")?)?;
-    let level = RivalLevel::parse(get(form, "level")?)?;
-    let file = form.get("file").filter(|s| !s.is_empty()).cloned();
-    let book = form.get("book").filter(|s| !s.is_empty()).cloned();
-    let vary_openings = matches!(form.get("vary").map(String::as_str), Some("true" | "1"));
-
-    let mode = form.get("mode").map_or("normal", String::as_str);
-    let (human_color, external) = match mode {
-        "normal" => (declared_color, None),
-        "external" => {
-            let rival = get(form, "rival")?.to_string();
-            let platform = get(form, "platform")?.to_string();
-            (
-                declared_color.opponent(),
-                Some(ExternalMeta {
-                    rival,
-                    platform,
-                    gonza_color: declared_color,
-                }),
-            )
-        }
-        other => {
-            return Err(format!(
-                "modo desconocido {other:?}, se esperaba normal/external"
-            ))
-        }
-    };
-
-    let tc = match get(form, "tc")? {
-        "movetime" => TimeControl::MoveTime {
+fn parse_tc(form: &HashMap<String, String>) -> Result<(TimeControl, bool), String> {
+    let tc_mode = get(form, "tc")?;
+    let no_human_clock = tc_mode == "none";
+    let tc = match tc_mode {
+        "movetime" | "none" => TimeControl::MoveTime {
             per_move: Duration::from_millis(parse_ms(get(form, "movetime_ms")?, "movetime_ms")?),
             grace: crate::tc::DEFAULT_GRACE,
         },
@@ -327,6 +327,73 @@ pub fn parse_new_game_request(form: &HashMap<String, String>) -> Result<NewGameR
         },
         other => return Err(format!("control de tiempo desconocido {other:?}")),
     };
+    Ok((tc, no_human_clock))
+}
+
+/// Parses the `mode`/`color`/`rival`/`platform` fields shared by `/api/new`
+/// and `/api/resume`: `mode` is `normal` (the default if absent) or
+/// `external`, which also requires `rival` and `platform` (see
+/// [`crate::session::ExternalMeta`]). Returns the resulting `human_color`
+/// (the colour whose moves arrive over `/api/move`) and the
+/// [`ExternalMeta`] to record, if any.
+///
+/// In `mode=external`, `color` means something different from `mode=normal`:
+/// the colour Gonza plays in the real, external game, not the colour whose
+/// moves arrive over `/api/move` (that is the external rival's colour, the
+/// opposite one, computed here so nobody has to invert it by hand at every
+/// move -- exactly the trick this mode exists to remove).
+///
+/// Shared by [`parse_new_game_request`] and [`parse_resume_game_request`]
+/// rather than duplicated between them, so a resumed external session is
+/// validated exactly like a fresh one (`docs/plans/fase-7.md`'s task for
+/// this file).
+///
+/// # Errors
+///
+/// A string error naming the first missing or malformed field, or if `mode`
+/// is neither `normal` nor `external`.
+fn parse_mode_and_color(
+    form: &HashMap<String, String>,
+) -> Result<(Color, Option<ExternalMeta>), String> {
+    let declared_color = parse_color(get(form, "color")?)?;
+    let mode = form.get("mode").map_or("normal", String::as_str);
+    match mode {
+        "normal" => Ok((declared_color, None)),
+        "external" => {
+            let rival = get(form, "rival")?.to_string();
+            let platform = get(form, "platform")?.to_string();
+            Ok((
+                declared_color.opponent(),
+                Some(ExternalMeta {
+                    rival,
+                    platform,
+                    gonza_color: declared_color,
+                }),
+            ))
+        }
+        other => Err(format!(
+            "modo desconocido {other:?}, se esperaba normal/external"
+        )),
+    }
+}
+
+/// Parses `/api/new`'s form: `ruleset`, `color` (`white`/`black`), `level`
+/// (`classic`/`nnue`/`net`/`net_tb`), `file` (optional), `book` (optional),
+/// `tc` (`movetime`, `clock` or `none`, see [`parse_tc`]), either
+/// `movetime_ms` or (`base_ms`, `inc_ms`), and `mode`/`rival`/`platform` (see
+/// [`parse_mode_and_color`]).
+///
+/// # Errors
+///
+/// A string error naming the first missing or malformed field.
+pub fn parse_new_game_request(form: &HashMap<String, String>) -> Result<NewGameRequest, String> {
+    let ruleset = get(form, "ruleset")?.to_string();
+    let (human_color, external) = parse_mode_and_color(form)?;
+    let level = RivalLevel::parse(get(form, "level")?)?;
+    let file = form.get("file").filter(|s| !s.is_empty()).cloned();
+    let book = form.get("book").filter(|s| !s.is_empty()).cloned();
+    let vary_openings = matches!(form.get("vary").map(String::as_str), Some("true" | "1"));
+    let (tc, no_human_clock) = parse_tc(form)?;
 
     Ok(NewGameRequest {
         ruleset,
@@ -336,6 +403,41 @@ pub fn parse_new_game_request(form: &HashMap<String, String>) -> Result<NewGameR
         book,
         vary_openings,
         tc,
+        no_human_clock,
+        external,
+    })
+}
+
+/// Parses `/api/resume`'s form: `tkn` (the saved game's own file stem,
+/// required), plus everything a fresh game also needs -- `color`, `level`,
+/// `file`, `book`, `vary`, `tc`/`movetime_ms`/`base_ms`/`inc_ms` (see
+/// [`parse_tc`]) and `mode`/`rival`/`platform` (see [`parse_mode_and_color`])
+/// -- except `ruleset` (the saved file's own header decides that,
+/// [`ResumeGameRequest`]'s own doc comment).
+///
+/// # Errors
+///
+/// A string error naming the first missing or malformed field.
+pub fn parse_resume_game_request(
+    form: &HashMap<String, String>,
+) -> Result<ResumeGameRequest, String> {
+    let tkn_stem = get(form, "tkn")?.to_string();
+    let (human_color, external) = parse_mode_and_color(form)?;
+    let level = RivalLevel::parse(get(form, "level")?)?;
+    let file = form.get("file").filter(|s| !s.is_empty()).cloned();
+    let book = form.get("book").filter(|s| !s.is_empty()).cloned();
+    let vary_openings = matches!(form.get("vary").map(String::as_str), Some("true" | "1"));
+    let (tc, no_human_clock) = parse_tc(form)?;
+
+    Ok(ResumeGameRequest {
+        tkn_stem,
+        human_color,
+        level,
+        file,
+        book,
+        vary_openings,
+        tc,
+        no_human_clock,
         external,
     })
 }
@@ -517,6 +619,31 @@ mod tests {
                 grace: crate::tc::DEFAULT_GRACE,
             }
         );
+        assert!(!req.no_human_clock);
+    }
+
+    /// The "sin límite" time control (`tc=none`) still needs `movetime_ms`
+    /// (the engine's own per-move budget), but flags `no_human_clock` so the
+    /// session never checks Gonza's own clock -- see
+    /// [`crate::session::NewGameRequest::no_human_clock`]'s own doc comment.
+    #[test]
+    fn parses_an_unlimited_new_game_request() {
+        let req = parse_new_game_request(&form(&[
+            ("ruleset", "kazakh"),
+            ("color", "white"),
+            ("level", "classic"),
+            ("tc", "none"),
+            ("movetime_ms", "1000"),
+        ]))
+        .unwrap();
+        assert_eq!(
+            req.tc,
+            TimeControl::MoveTime {
+                per_move: Duration::from_millis(1000),
+                grace: crate::tc::DEFAULT_GRACE,
+            }
+        );
+        assert!(req.no_human_clock);
     }
 
     #[test]
@@ -641,6 +768,61 @@ mod tests {
         ]))
         .unwrap_err();
         assert!(err.contains("rival"), "{err}");
+    }
+
+    #[test]
+    fn parses_a_resume_game_request() {
+        let req = parse_resume_game_request(&form(&[
+            ("tkn", "2026-09-18_vs-hard-bot"),
+            ("color", "white"),
+            ("level", "classic"),
+            ("tc", "none"),
+            ("movetime_ms", "500"),
+        ]))
+        .unwrap();
+        assert_eq!(req.tkn_stem, "2026-09-18_vs-hard-bot");
+        assert_eq!(req.human_color, Color::White);
+        assert!(matches!(req.level, RivalLevel::Classic));
+        assert!(req.no_human_clock);
+        assert!(req.external.is_none(), "mode defaults to normal");
+    }
+
+    /// The whole point of this task: resuming also accepts `mode=external`,
+    /// validated and inverted exactly like `/api/new` does
+    /// ([`parse_mode_and_color`]).
+    #[test]
+    fn parses_a_resume_game_request_in_external_mode() {
+        let req = parse_resume_game_request(&form(&[
+            ("tkn", "2026-09-18_vs-hard-bot"),
+            ("color", "black"),
+            ("level", "classic"),
+            ("tc", "none"),
+            ("movetime_ms", "500"),
+            ("mode", "external"),
+            ("rival", "hard bot"),
+            ("platform", "app Togyz Qumalaq"),
+        ]))
+        .unwrap();
+        // Gonza declared Black as his own online colour, so the manual-entry
+        // colour (the rival's) must be the opposite one, exactly like
+        // starting a fresh external session.
+        assert_eq!(req.human_color, Color::White);
+        let external = req.external.expect("external metadata");
+        assert_eq!(external.gonza_color, Color::Black);
+        assert_eq!(external.rival, "hard bot");
+        assert_eq!(external.platform, "app Togyz Qumalaq");
+    }
+
+    #[test]
+    fn resume_game_request_requires_the_tkn_stem() {
+        let err = parse_resume_game_request(&form(&[
+            ("color", "white"),
+            ("level", "classic"),
+            ("tc", "none"),
+            ("movetime_ms", "500"),
+        ]))
+        .unwrap_err();
+        assert!(err.contains("tkn"), "{err}");
     }
 
     #[test]

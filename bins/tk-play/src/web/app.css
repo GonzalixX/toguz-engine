@@ -136,6 +136,21 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 }
 #end-banner.savable { cursor: pointer; }
 
+/* A permanent, unambiguous strip saying which mode this game is in --
+   ordinary or external -- so it is never a question of remembering: unlike
+   `#external-banner` below (which only exists at all in an external
+   session), this one shows in every game, one line, always the same place.
+   Muted rather than accented: it is a fact about the session, not something
+   that needs Gonza's attention the way `#end-banner`/`#external-banner` do. */
+#mode-banner {
+  background: rgba(255, 255, 255, .04);
+  border-left: 3px solid var(--muted);
+  color: var(--muted);
+  padding: .35rem .7rem;
+  font-size: .82rem;
+  margin-bottom: .5rem;
+}
+
 /* ---- Game screen layout ------------------------------------------
    One column for the game itself (opponent card on top, board with its
    evaluation bar glued to it, own card underneath, the move list and the
@@ -186,6 +201,12 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .pc-badges { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .1rem; }
 .pc-right { text-align: right; flex: none; max-width: 42%; }
 .pc-clock { font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* Under 30 seconds on a real clock (`model.LOW_TIME_MS`): a pulse, not just
+   a colour change, so it reads as urgent even out of the corner of an eye --
+   the whole point of this being visible at all is that nobody should find
+   out their clock ran out only once it already has. */
+.pc-clock.low-time { color: var(--danger); animation: pc-clock-pulse 1s ease-in-out infinite; }
+@keyframes pc-clock-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 .pc-live { font-size: .74rem; color: var(--muted); line-height: 1.25; }
 /* Not chips: a run of small muted facts, told apart by a separator rather
    than by a pill around each one. */

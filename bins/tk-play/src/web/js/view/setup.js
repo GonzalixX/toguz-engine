@@ -19,17 +19,57 @@ function setRadio(name, value) {
 export function renderSetup() {
   if (!state.discovery) return;
   const f = state.ui.setup;
-  const external = f.mode === 'external';
+  const resuming = f.mode === 'resume';
+  // Two independent things named "external": starting a *fresh* session as
+  // external (`f.mode === 'external'`) and continuing a *resumed* one as
+  // external (`resuming && f.resumeExternal`, its own nested choice --
+  // `docs/plans/fase-7.md`'s task for this file). Both show the very same
+  // rival/platform fields and the very same colour explanation, so `external`
+  // below means "either of those", and only `resuming` on its own decides
+  // whether the nested selector itself is shown.
+  const resumingExternal = resuming && f.resumeExternal;
+  const external = f.mode === 'external' || resumingExternal;
 
   setRadio('f-mode', f.mode);
   setDisplay($('f-external-row'), external);
-  setText($('f-color-label'), external
-    ? 'Tu color en la partida real (el que tú juegas online, directamente)'
-    : 'Tu color');
+  setDisplay($('f-resume-row'), resuming);
+  if (resuming) {
+    const games = state.discovery.resumableGames || [];
+    setOptions(
+      $('f-resume-tkn'),
+      games.map((g) => ({ value: g.stem, label: `${g.stem} (${g.ruleset})` })),
+      f.resumeStem,
+    );
+    setText(
+      $('f-resume-note'),
+      games.length === 0
+        ? 'No se ha encontrado ninguna partida guardada en experiments/results/manual/.'
+        : '',
+    );
+    setRadio('f-resume-external', f.resumeExternal ? 'external' : 'normal');
+    setText(
+      $('f-resume-hint-note'),
+      f.resumeHintRecorded
+        ? 'Modo, rival, plataforma y color propuestos desde el fichero guardado de esta sesión.'
+        : (f.rival
+          ? `Esta partida no guarda su propio modo: se propone «${f.rival}» como rival (deducido de los nombres de la partida), pero la plataforma no se pudo recuperar del fichero -- escríbela si continúas en modo externo.`
+          : 'Esta partida no guarda su propio modo ni rival/plataforma; complétalos tú si continúas en modo externo.'),
+    );
+  }
+  setText($('f-color-label'), external ? 'Tu color en la partida real' : 'Tu color');
+  setText(
+    $('f-color-note'),
+    external
+      ? 'El color con el que tú juegas online, directamente -- no el que aparece en el tablero de aquí, que es el del rival (tú lo transcribes).'
+      : 'El color con el que juegas tú en el tablero.',
+  );
   setValue($('f-rival'), f.rival);
   setValue($('f-platform'), f.platform);
 
   setOptions($('f-ruleset'), model.rulesetOptions(), f.ruleset);
+  // The saved game's own header decides the ruleset while resuming; the menu
+  // still shows it (so Gonza can see which one it is), just not as a choice.
+  setDisabled($('f-ruleset'), resuming);
   setValue($('f-color'), f.color);
   setOptions($('f-level'), model.levelOptions(f.ruleset), f.level);
 
@@ -55,12 +95,19 @@ export function renderSetup() {
   }
 
   const clock = f.tcMode === 'clock';
+  const unlimited = f.tcMode === 'none';
   setRadio('f-tc-mode', f.tcMode);
   setDisplay($('f-movetime-row'), !clock);
   setDisplay($('f-clock-row'), clock);
   setValue($('f-movetime'), f.movetimeMs);
   setValue($('f-clock-base'), f.clockBaseMin);
   setValue($('f-clock-inc'), f.clockIncSec);
+  setText(
+    $('f-tc-note'),
+    unlimited
+      ? 'El motor sigue usando este tiempo por jugada; tu propio reloj no existe, así que nunca puedes perder por tiempo.'
+      : '',
+  );
 
-  setDisabled($('f-submit'), state.ui.submitting);
+  setDisabled($('f-submit'), state.ui.submitting || (resuming && !f.resumeStem));
 }

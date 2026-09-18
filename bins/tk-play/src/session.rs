@@ -17,6 +17,7 @@ use tk_protocol::ProcessAgent;
 
 use crate::discovery::{self, Discovery};
 use crate::engine;
+use crate::session_meta;
 use crate::tc::{ClockState, TimeControl, DEFAULT_GRACE};
 
 /// The strength level a rival is chosen from, from weakest to strongest
@@ -85,7 +86,12 @@ impl RivalLevel {
 pub struct NewGameRequest {
     /// Rule set name (`tk_core::RULESET_NAMES`).
     pub ruleset: String,
-    /// Which colour Gonza plays.
+    /// Which colour's moves arrive over `/api/move`. Under an ordinary game
+    /// this is simply "which colour Gonza plays"; under `external` it is the
+    /// external rival's colour instead -- see [`ExternalMeta`]'s own doc
+    /// comment for the inversion, computed once at request-parsing time
+    /// (`crate::api::parse_mode_and_color`) so nothing downstream has to
+    /// redo it.
     pub human_color: Color,
     /// Rival strength level.
     pub level: RivalLevel,
@@ -114,10 +120,74 @@ pub struct NewGameRequest {
     pub vary_openings: bool,
     /// Time control.
     pub tc: TimeControl,
+    /// True for the web form's third time-control choice, "sin límite": `tc`
+    /// is still a [`TimeControl::MoveTime`] (the engine always needs a
+    /// per-move budget, or it would never return), but Gonza's own clock
+    /// simply does not exist under this mode, so [`Session::play_human_move`]
+    /// can never adjudicate a loss against him on time -- the bug this field
+    /// exists to make impossible again (a human game lost by timeout under a
+    /// forgotten 5-minute clock default, `docs/plans/fase-7.md`'s task for
+    /// this file). In practice this only ever changes the time-control
+    /// label's own wording (`tc_label`): whenever this is `true`, `tc` is
+    /// already
+    /// [`TimeControl::MoveTime`] by construction
+    /// ([`crate::api::parse_new_game_request`]), and
+    /// [`Session::play_human_move`]'s clock check only ever fires for
+    /// [`TimeControl::Clock`] in the first place, so no clock ever exists to
+    /// check.
+    pub no_human_clock: bool,
     /// Set when this game is an external anchor session (brief §7.5): Gonza
     /// is relaying moves to and from a real game played on another platform
     /// (Shambayev's Android engine, Toguz Arena, a human on PlayOK...), not
     /// playing against our own engine directly. `None` is an ordinary game.
+    pub external: Option<ExternalMeta>,
+}
+
+/// What the web page asked for when resuming a previously saved game
+/// (`docs/plans/fase-7.md`'s task for this file): the saved game's own file
+/// stem, plus everything a fresh [`NewGameRequest`] also needs -- Gonza's
+/// colour, the rival, the book, the time control -- since a `.tkn` file
+/// records only a position and a move history, none of that.
+///
+/// `ruleset` is deliberately not a field here: it comes from the saved
+/// game's own `[Ruleset ...]` header ([`Session::resume_game`] would not
+/// even be able to replay its moves under a different one). `external` *is*
+/// a field, unlike an earlier version of this type: resuming into an
+/// external anchor session was out of scope when this type was first
+/// written, and no longer is (`docs/plans/fase-7.md`'s task for this file,
+/// prompted by Gonza's own real archived session being exactly this case).
+#[derive(Debug)]
+pub struct ResumeGameRequest {
+    /// File stem of the saved `.tkn` under `experiments/results/manual/`
+    /// (one of [`crate::discovery::Discovery::resumable_games`]).
+    pub tkn_stem: String,
+    /// Which colour's moves arrive over `/api/move` going forward.
+    /// Independent of the file: a `.tkn`'s `White`/`Black` headers are free
+    /// text (typically real names, see the sample this task was written
+    /// against), not a machine-readable claim about who plays which side
+    /// from here on, so this is asked for again exactly like starting a
+    /// fresh game asks for it. See [`NewGameRequest::human_color`]'s own doc
+    /// comment for what this means under `external` -- the same inversion
+    /// applies here, computed the same way
+    /// ([`crate::api::parse_resume_game_request`]).
+    pub human_color: Color,
+    /// Rival strength level. See [`NewGameRequest::level`].
+    pub level: RivalLevel,
+    /// See [`NewGameRequest::file`].
+    pub file: Option<String>,
+    /// See [`NewGameRequest::book`].
+    pub book: Option<String>,
+    /// See [`NewGameRequest::vary_openings`].
+    pub vary_openings: bool,
+    /// Time control for the game going forward.
+    pub tc: TimeControl,
+    /// See [`NewGameRequest::no_human_clock`].
+    pub no_human_clock: bool,
+    /// See [`NewGameRequest::external`]. Never written into the `.tkn`
+    /// itself (that file is nothing but the game's own standard notation,
+    /// `crate::session_meta`'s own doc comment); only used to build this
+    /// session's [`Active::external`] going forward, exactly like
+    /// [`Session::new_game`] uses [`NewGameRequest::external`].
     pub external: Option<ExternalMeta>,
 }
 
@@ -200,6 +270,9 @@ pub struct SavedExternalSession {
     pub md_path: PathBuf,
     /// The same game, as `.tkn`, for `tk-play analyse`.
     pub tkn_path: PathBuf,
+    /// The companion file recording this session's own rival/platform/
+    /// colour, for a later resume to propose back (`crate::session_meta`).
+    pub session_path: PathBuf,
 }
 
 /// One legal move available from the current position, for the web page to
@@ -524,6 +597,12 @@ struct Active {
     game: Game,
     human_color: Color,
     tc: TimeControl,
+    /// See [`NewGameRequest::no_human_clock`]. Always paired with `clock ==
+    /// None` (checked by a `debug_assert!` wherever `Active` is built): the
+    /// two are set from the very same `tc`/`no_human_clock` pair, and
+    /// [`TimeControl::MoveTime`] never builds a [`ClockState`] in the first
+    /// place.
+    no_human_clock: bool,
     clock: Option<ClockState>,
     engine: ProcessAgent,
     rival_label: String,
@@ -664,12 +743,17 @@ impl Session {
             TimeControl::Clock { base, inc } => Some(ClockState::new(base, inc)),
             _ => None,
         };
+        debug_assert!(
+            !(req.no_human_clock && clock.is_some()),
+            "'sin límite' (no_human_clock) must never coexist with a real clock"
+        );
 
         self.active = Some(Active {
             rs,
             game,
             human_color: req.human_color,
             tc: req.tc,
+            no_human_clock: req.no_human_clock,
             clock,
             engine: agent,
             rival_label: rival_label(req.level, req.file.as_deref(), req.book.as_deref()),
@@ -684,6 +768,136 @@ impl Session {
         // The initial position always has White to move (`Position::initial`),
         // so the engine opens exactly when Gonza plays Black.
         if req.human_color == Color::Black {
+            self.run_engine_move()?;
+        }
+        Ok(self.snapshot())
+    }
+
+    /// Resumes a previously saved game from `experiments/results/manual/`
+    /// (`req.tkn_stem`, one of [`crate::discovery::Discovery::resumable_games`]):
+    /// replays it internally with [`Game::from_tkn`] (the same reader
+    /// [`Session::save_tkn`]'s output round-trips through) to reach the
+    /// position it left off at, then continues play with a freshly spawned
+    /// engine and rival exactly as [`Session::new_game`] would build one for
+    /// a fresh game -- only the position and move history are inherited from
+    /// the file; the rival, the book and the time control are asked for
+    /// again in `req`, exactly like starting a new game.
+    ///
+    /// The ruleset comes from the saved file's own `[Ruleset ...]` header,
+    /// never from `req`: the file's moves were played under that rule set,
+    /// and there is no `req.ruleset` field to disagree with it in the first
+    /// place ([`ResumeGameRequest`]'s own doc comment).
+    ///
+    /// Any adjudication the file records (a resignation, a timeout, ...) is
+    /// deliberately discarded before play resumes: it is typically this same
+    /// interface's own earlier bookkeeping for a session that is being
+    /// reopened precisely because that bookkeeping should not have ended it,
+    /// and either way nothing about *why* a game was set aside should keep
+    /// it from continuing. Only a real termination by the rule engine itself
+    /// (threshold, atsyrau, an empty board, `max_plies`) blocks a resume.
+    ///
+    /// Resuming into an external anchor session (`req.external`) is
+    /// supported like [`Session::new_game`] supports starting one
+    /// (`docs/plans/fase-7.md`'s task for this file): `req.external` becomes
+    /// this session's own [`Active::external`] going forward, exactly like a
+    /// fresh game. Nothing about it is read from or written to the `.tkn`
+    /// itself here -- see `crate::session_meta`'s own doc comment for why,
+    /// and [`Session::save_external`] for where the companion file that
+    /// *does* record it gets (re)written.
+    ///
+    /// # Errors
+    ///
+    /// A string error if `req.tkn_stem` is not one of the discovered,
+    /// parseable games, if the file cannot be read after all, if the saved
+    /// position is already terminal by the rule engine itself (as opposed to
+    /// merely adjudicated), if `req.file`/`req.book` does not name a
+    /// discovered file, or if the engine process fails to spawn or
+    /// handshake.
+    pub fn resume_game(&mut self, req: ResumeGameRequest) -> Result<StateSnapshot, String> {
+        if !self
+            .discovery
+            .resumable_games
+            .iter()
+            .any(|g| g.stem == req.tkn_stem)
+        {
+            return Err(format!(
+                "la partida {:?} no está entre las partidas guardadas detectadas",
+                req.tkn_stem
+            ));
+        }
+        let path = discovery::manual_game_path(&self.root, &req.tkn_stem);
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| format!("no se pudo leer {}: {e}", path.display()))?;
+        let mut saved = Game::from_tkn(&text).map_err(|e| e.to_string())?;
+        if saved.outcome().is_some() {
+            return Err(
+                "esa partida ya terminó por las reglas del juego; no se puede reanudar".to_string(),
+            );
+        }
+        saved.clear_adjudication();
+
+        let rs = *saved.ruleset();
+        let ruleset = ruleset_name(&rs);
+        let files = self
+            .discovery
+            .for_ruleset(&ruleset)
+            .cloned()
+            .unwrap_or_default();
+        let mut options = build_options(
+            &self.root,
+            &ruleset,
+            &files,
+            req.level,
+            req.file.as_deref(),
+            req.book.as_deref(),
+            &self.discovery,
+        )?;
+        if req.book.is_some() {
+            options.push(("BookSeed".to_string(), fresh_book_seed().to_string()));
+            if req.vary_openings {
+                options.push((
+                    "BookTemperature".to_string(),
+                    ((tk_book::VARIED_TEMPERATURE_STONES * 100.0).round() as i64).to_string(),
+                ));
+            }
+        }
+        let opts_strings: Vec<String> = options.iter().map(|(k, v)| format!("{k}={v}")).collect();
+
+        self.active = None;
+
+        let mut agent =
+            engine::spawn(&self.engine_cmd, &[], &opts_strings, self.engine_timeout_ms)?;
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| agent.new_game(&rs)))
+            .map_err(|_| "el motor no respondió al iniciar la partida".to_string())?;
+
+        let clock = match req.tc {
+            TimeControl::Clock { base, inc } => Some(ClockState::new(base, inc)),
+            _ => None,
+        };
+        debug_assert!(
+            !(req.no_human_clock && clock.is_some()),
+            "'sin límite' (no_human_clock) must never coexist with a real clock"
+        );
+
+        let side_to_move = saved.position().side();
+        self.active = Some(Active {
+            rs,
+            game: saved,
+            human_color: req.human_color,
+            tc: req.tc,
+            no_human_clock: req.no_human_clock,
+            clock,
+            engine: agent,
+            rival_label: rival_label(req.level, req.file.as_deref(), req.book.as_deref()),
+            level: req.level,
+            file: req.file.clone(),
+            book: req.book.clone(),
+            last_engine_move: None,
+            human_turn_started: Instant::now(),
+            external: req.external,
+        });
+
+        if side_to_move != req.human_color {
             self.run_engine_move()?;
         }
         Ok(self.snapshot())
@@ -996,15 +1210,17 @@ impl Session {
     }
 
     /// Archives the current external anchor session (brief §7.5) to
-    /// `experiments/results/manual/`: a human-readable Markdown report plus
-    /// the same game as `.tkn`, both under a shared, timestamped name (with
-    /// `name`, Gonza's own name for the session, appended when given: the
-    /// report already carries the rival, the platform and the declared
-    /// result, so a blank `name` still leaves a perfectly identifiable file).
-    /// Ends the session (the whole point is to close out one real, external
-    /// game; `result` is what Gonza declares it ended as, see
-    /// [`ExternalResult`]'s own doc comment for why that can never be
-    /// inferred here).
+    /// `experiments/results/manual/`: a human-readable Markdown report, the
+    /// same game as `.tkn`, and the [`session_meta`] companion file that
+    /// records this session's own rival/platform/colour for a later resume
+    /// to propose back ([`crate::discovery::ExternalHint`]) -- all three
+    /// under a shared, timestamped name (with `name`, Gonza's own name for
+    /// the session, appended when given: the report already carries the
+    /// rival, the platform and the declared result, so a blank `name` still
+    /// leaves a perfectly identifiable file). Ends the session (the whole
+    /// point is to close out one real, external game; `result` is what
+    /// Gonza declares it ended as, see [`ExternalResult`]'s own doc comment
+    /// for why that can never be inferred here).
     ///
     /// Only allowed once the session is actually over: either our own copy
     /// of the game already ended on its own (a real termination or an
@@ -1064,7 +1280,7 @@ impl Session {
             now: SystemTime::now(),
             external: &external,
             ruleset: ruleset_name(&rs),
-            tc_label: tc_label(active.tc),
+            tc_label: tc_label(active.tc, active.no_human_clock),
             engine_config: active.rival_label.clone(),
             engine_name: active.engine.name().to_string(),
             history: &history,
@@ -1081,7 +1297,7 @@ impl Session {
         if !sanitized_name.is_empty() {
             base = format!("{base}_{sanitized_name}");
         }
-        let base = unique_shared_base(&dir, &base, &["md", "tkn"]);
+        let base = unique_shared_base(&dir, &base, &["md", "tkn", "session.json"]);
         let md_path = dir.join(format!("{base}.md"));
         let tkn_path = dir.join(format!("{base}.tkn"));
 
@@ -1089,9 +1305,23 @@ impl Session {
             .map_err(|e| format!("no se pudo escribir {}: {e}", md_path.display()))?;
         std::fs::write(&tkn_path, tkn)
             .map_err(|e| format!("no se pudo escribir {}: {e}", tkn_path.display()))?;
+        session_meta::write(
+            &dir,
+            &base,
+            &session_meta::SessionMeta {
+                rival: external.rival.clone(),
+                platform: external.platform.clone(),
+                gonza_color: external.gonza_color,
+            },
+        )?;
+        let session_path = session_meta::path_for(&dir, &base);
 
         self.active = None;
-        Ok(SavedExternalSession { md_path, tkn_path })
+        Ok(SavedExternalSession {
+            md_path,
+            tkn_path,
+            session_path,
+        })
     }
 
     /// A snapshot of the current state, or of "no game in progress" if
@@ -1197,7 +1427,7 @@ impl Session {
             rival_file: active.file.clone(),
             rival_book: active.book.clone(),
             rival_has_tablebase: matches!(active.level, RivalLevel::NetTb),
-            tc_label: tc_label(active.tc),
+            tc_label: tc_label(active.tc, active.no_human_clock),
             total_stones: rs.total_stones(),
             legal_moves,
             terminal,
@@ -1222,10 +1452,14 @@ fn ruleset_name(rs: &Ruleset) -> String {
         .unwrap_or_else(|| "unknown".to_string())
 }
 
-/// A short Spanish description of `tc`, for the archived report (not a
-/// machine format: `tc.rs`'s own `FromStr`/`Debug` already cover that).
-fn tc_label(tc: TimeControl) -> String {
-    match tc {
+/// A short Spanish description of `tc`, for both the state snapshot's own
+/// `tcLabel` and the archived report (not a machine format: `tc.rs`'s own
+/// `FromStr`/`Debug` already cover that). When `no_human_clock` is set (the
+/// web form's "sin límite" choice, [`NewGameRequest::no_human_clock`]), the
+/// label says so explicitly instead of reading like a real per-move deadline
+/// for Gonza too -- the confusion the whole feature exists to remove.
+fn tc_label(tc: TimeControl, no_human_clock: bool) -> String {
+    let base = match tc {
         TimeControl::MoveTime { per_move, .. } => format!("{} ms por jugada", per_move.as_millis()),
         TimeControl::Clock { base, inc } => format!(
             "reloj de {} s + {} s de incremento",
@@ -1234,6 +1468,11 @@ fn tc_label(tc: TimeControl) -> String {
         ),
         TimeControl::Nodes(n) => format!("{n} nodos por jugada"),
         TimeControl::Depth(d) => format!("profundidad {d}"),
+    };
+    if no_human_clock {
+        format!("sin límite para ti (el motor usa {base})")
+    } else {
+        base
     }
 }
 

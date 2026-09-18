@@ -56,11 +56,18 @@ export function renderPlayerCards() {
   setClass($('card-top'), 'to-move', !s.terminal && s.side === top);
   setClass($('card-bottom'), 'to-move', !s.terminal && s.side === bottom);
 
-  if (s.clockMs) {
+  // `model.liveClockMs()`, not `s.clockMs` directly: the side to move keeps
+  // counting down by real elapsed time between server answers, so the panel
+  // actually shows Gonza a clock running, not one that only ever moves when
+  // the server happens to reply (the whole point of this task).
+  const live = model.liveClockMs();
+  if (live) {
     setDisplay($('pc-top-clock'), true);
     setDisplay($('pc-bottom-clock'), true);
-    setText($('pc-top-clock'), fmtClock(s.clockMs[top]));
-    setText($('pc-bottom-clock'), fmtClock(s.clockMs[bottom]));
+    setText($('pc-top-clock'), fmtClock(live[top]));
+    setText($('pc-bottom-clock'), fmtClock(live[bottom]));
+    setClass($('pc-top-clock'), 'low-time', live[top] < model.LOW_TIME_MS);
+    setClass($('pc-bottom-clock'), 'low-time', live[bottom] < model.LOW_TIME_MS);
   } else {
     setDisplay($('pc-top-clock'), false);
     setDisplay($('pc-bottom-clock'), false);

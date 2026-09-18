@@ -51,14 +51,29 @@ function squaresWith(before, mid) {
 async function finishMove(before, mover, source, priorPly, res, token) {
   if (!res.afterHumanMove) {
     // No move was actually applied (a clock timeout): just show the truth.
-    endSession();
+    // The server's own state is applied *before* the animation session ends,
+    // not after: `endSession` flips `ui.animating` to `false`, which is
+    // exactly the flag that lets the next repaint rebuild the board grid
+    // (`view.js`'s own `if (!state.ui.animating) renderBoard()`), so ending
+    // the session first would let that rebuild run once against whatever
+    // `state.server` still held from *before* this move -- stale data --
+    // before a second repaint corrected it. Applying first removes the
+    // stale rebuild instead of merely hoping the browser never paints
+    // between the two.
     model.applyServerState(res, token);
+    endSession();
     return;
   }
   const mid = boardFromMid(before.pitsPerSide, res.afterHumanMove);
   if (!squaresWith(before, mid)) {
-    endSession();
+    // `resync` itself calls `applyServerState` (after a real network round
+    // trip, unlike the rest of this function), so the same "state before
+    // ending the session" ordering applies here too, and matters even more:
+    // the `await` inside `resync` is a genuine yield to the browser, so a
+    // stale board painted by ending the session first could actually be
+    // seen, not just theoretically raceable.
     await resync();
+    endSession();
     return;
   }
   // The server's board at the midpoint, not the one the animation painted:
@@ -106,8 +121,18 @@ async function finishMove(before, mover, source, priorPly, res, token) {
     // confirmed, which the optimistic trace could not know.
     model.setLastMove({ ...state.lastMove, notation: humanNotation, gains: humanGains });
   }
-  endSession();
+  // Same ordering as the two early returns above, and the one place it
+  // actually mattered: `playLeg`'s own `complete()` never paints the
+  // engine's true destination pit (by design -- it stops one stone short),
+  // so between it resolving and this point the grid still shows the
+  // mid-animation guess. Ending the session *before* applying `res` used to
+  // let the very next repaint rebuild the whole board from whatever
+  // `state.server` held before this move even started -- a full grid worth
+  // of stale numbers -- for however long it took the following statement to
+  // correct it. Applying first means the repaint `endSession` triggers is
+  // already reading the right numbers the one time it actually runs.
   model.applyServerState(res, token);
+  endSession();
 }
 
 async function doMove(source, decline) {
@@ -137,17 +162,29 @@ async function doMove(source, decline) {
     res = await api.move(source, decline, priorPly);
   } catch (e) {
     await leg;
-    endSession();
-    if (!model.isCurrent(token)) return;
+    // `endSession` moves after whatever, if anything, repaints the board
+    // below -- same reasoning as `finishMove`'s own ordering: ending the
+    // session first would let the very next repaint rebuild the grid from
+    // whatever `state.server` still held before this move, not from the
+    // resync's own answer. It still runs on every exit from this block, so
+    // a superseded request's own session never leaves `ui.animating` stuck
+    // (which would otherwise skip every later repaint's own board rebuild
+    // forever).
+    if (!model.isCurrent(token)) {
+      endSession();
+      return;
+    }
     model.setThinking(false);
     if (e.stale) {
       // The position this move was for is gone. Not something Gonza did:
       // put the truth on screen and say nothing.
       await resync();
+      endSession();
       return;
     }
     model.setBusy(false);
     await handleApiError(e);
+    endSession();
     return;
   }
   // The engine has answered; if his own sowing is still running it simply
@@ -243,6 +280,10 @@ function wireSetupForm() {
   field('f-movetime', 'movetimeMs');
   $('f-rival').addEventListener('input', (ev) => model.setSetupField('rival', ev.target.value));
   $('f-platform').addEventListener('input', (ev) => model.setSetupField('platform', ev.target.value));
+  $('f-resume-tkn').addEventListener('change', (ev) => model.setSetupResumeStem(ev.target.value));
+  document.querySelectorAll('input[name=f-resume-external]').forEach((r) => {
+    r.addEventListener('change', () => model.setSetupResumeExternal(r.value === 'external'));
+  });
   $('f-clock-base').addEventListener('input', (ev) => model.setSetupField('clockBaseMin', ev.target.value));
   $('f-clock-inc').addEventListener('input', (ev) => model.setSetupField('clockIncSec', ev.target.value));
 
@@ -254,6 +295,31 @@ function wireSetupForm() {
   });
 
   $('f-submit').addEventListener('click', async () => {
+    const f = state.ui.setup;
+    if (f.mode === 'resume') {
+      const form = model.resumeGameForm();
+      if (!form) {
+        model.showError(
+          f.resumeStem
+            ? 'faltan el rival externo o la plataforma'
+            : 'elige qué partida reanudar',
+        );
+        return;
+      }
+      model.setSubmitting(true);
+      try {
+        // A resumed game's own history is already on the board the moment
+        // this answers, unlike a fresh game's empty start -- nothing here to
+        // animate from either way, so it is treated exactly like the fresh
+        // game's own opening reply below.
+        model.applyNewGame(await api.resumeGame(form));
+      } catch (e) {
+        model.showError(e.message || String(e));
+      } finally {
+        model.setSubmitting(false);
+      }
+      return;
+    }
     const form = model.newGameForm();
     if (!form) {
       model.showError('faltan el rival externo o la plataforma');

@@ -25,6 +25,7 @@ mod json;
 mod play;
 mod serve;
 mod session;
+mod session_meta;
 mod tc;
 
 use std::path::PathBuf;
