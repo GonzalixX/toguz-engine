@@ -9,15 +9,21 @@ repository.workspace = true
 name = "tk-play"
 path = "src/main.rs"
 
+# `tk-play`'s own minimal test-only TKP engine (Fase 6 Paso 6): lives under
+# `tests/support/`, not `src/bin/`, and is gated behind `test-engine` so that
+# a plain `cargo build --release -p tk-play` (no `--features`) never builds
+# it alongside the product binary. `tests/support/mod.rs` builds it on demand
+# with the feature enabled and locates the result; see its doc comment.
+[[bin]]
+name = "fake_engine"
+path = "tests/support/fake_engine.rs"
+required-features = ["test-engine"]
+
+[features]
+test-engine = []
+
 [dependencies]
 tk-core = { path = "../../crates/tk-core" }
 tk-protocol = { path = "../../crates/tk-protocol" }
 tk-book = { path = "../../crates/tk-book" }
 clap = { workspace = true }
-
-# Only so that `tests/serve.rs` can write a real book file to exercise the
-# explorer against: both are already dependencies of the binary itself, and
-# an integration test of a crate with no library target cannot borrow those.
-[dev-dependencies]
-tk-core = { path = "../../crates/tk-core" }
-tk-book = { path = "../../crates/tk-book" }

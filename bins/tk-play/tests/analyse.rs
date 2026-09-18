@@ -1,11 +1,13 @@
 //! Integration test for `tk-play analyse`: runs the real binary against a
 //! real TKP subprocess (`fake_engine`, `tk-play`'s own minimal test-only
-//! engine, see `src/bin/fake_engine.rs`) over a small game fabricated with
-//! `tk-core` (Fase 6 Paso 6).
+//! engine, see `tests/support/fake_engine.rs`) over a small game fabricated
+//! with `tk-core` (Fase 6 Paso 6).
 
 use std::process::Command;
 
 use tk_core::{Game, Ruleset, TknWriteOptions};
+
+mod support;
 
 /// Builds a short, valid, fully-played `.tkn` game (always the first legal
 /// move for each side) and writes it to `path`.
@@ -44,7 +46,7 @@ fn analyse_produces_one_line_per_played_move() {
             "--tkn",
             tkn_path.to_str().unwrap(),
             "--engine",
-            env!("CARGO_BIN_EXE_fake_engine"),
+            support::fake_engine_path().to_str().expect("utf-8 path"),
             "--tc",
             "depth=1",
         ])
@@ -94,7 +96,7 @@ fn analyse_rejects_an_out_of_range_game_index() {
             "--tkn",
             tkn_path.to_str().unwrap(),
             "--engine",
-            env!("CARGO_BIN_EXE_fake_engine"),
+            support::fake_engine_path().to_str().expect("utf-8 path"),
             "--game",
             "2",
         ])
