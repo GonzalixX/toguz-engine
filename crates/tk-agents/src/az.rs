@@ -4,12 +4,32 @@
 //! ([`tk_search::mcts::MctsSearcher::search_gumbel`], Fase 5 Paso 4, ADR
 //! 0016 D7-D8).
 
-use tk_core::{Agent, AgentReport, Budget, Position, Ruleset, Score};
+use std::sync::atomic::AtomicBool;
+
+use tk_core::{Agent, AgentReport, Budget, Move, Position, Ruleset, Score};
 use tk_net::PolicyValueNet;
-use tk_search::mcts::{GumbelOptions, MctsSearcher};
+use tk_search::mcts::{GumbelOptions, GumbelProgress, MctsSearcher};
 
 use crate::net_eval::NetworkEvaluator;
 use crate::rng::Rng;
+
+/// The root's own policy distribution and prior logits, alongside the value
+/// the search settled on (Fase 7 Bloque 2, ADR 0016 addendum "Bloque 2"):
+/// what the network proposed (`policy_logits`) against what the search ended
+/// up preferring after simulating (`policy_target`), hoyo por hoyo -- the
+/// diagnostic `docs/plans/fase-7.md`'s task singles out as its highest
+/// value. `None` from [`AzAgent::choose_with_insight`] exactly when no
+/// search actually ran (a book hit, `AgentReport::nodes == 0`): there is
+/// nothing to build this from in that case, not an omission.
+#[derive(Debug, Clone)]
+pub struct GumbelInsight {
+    /// [`tk_search::mcts::GumbelReport::policy_target`], unchanged.
+    pub policy_target: Vec<(Move, f32)>,
+    /// [`tk_search::mcts::GumbelReport::policy_logits`], unchanged.
+    pub policy_logits: Vec<(Move, f32)>,
+    /// [`tk_search::mcts::GumbelReport::root_value`], unchanged.
+    pub root_value: f32,
+}
 
 /// Default root simulation budget `N` (ADR 0016 addendum "Paso 4"), used
 /// when the caller's [`Budget`] does not itself bound the search.
@@ -112,21 +132,24 @@ impl AzAgent {
     }
 }
 
-impl Agent for AzAgent {
-    fn name(&self) -> &str {
-        "az"
-    }
-
-    fn new_game(&mut self, rs: &Ruleset) {
-        self.rs = *rs;
-        // Rebuilds the per-move seed generator from the agent's own base
-        // seed, so the same seed always plays the same game regardless of
-        // how many moves a previous game asked this agent to choose (same
-        // criterion as `MctsAgent::new_game`).
-        self.rng = Rng::new(self.seed);
-    }
-
-    fn choose(&mut self, pos: &Position, budget: Budget) -> AgentReport {
+impl AzAgent {
+    /// Same as [`Agent::choose`], plus the root's own policy insight
+    /// ([`GumbelInsight`], `None` exactly when [`Agent::choose`] would also
+    /// have skipped searching -- a book hit), a cancellation flag and a
+    /// live-progress callback invoked once per completed anytime round
+    /// ([`tk_search::mcts::MctsSearcher::search_gumbel_watched`], Fase 7
+    /// Bloque 1+2 -- see that method's own doc comment for exactly what
+    /// `cancel` guarantees). [`Agent::choose`] is a thin wrapper over this
+    /// method that discards all three (a fresh, never-set flag and a no-op
+    /// callback), so the two paths can never drift apart -- this is the
+    /// *only* place `AzAgent` actually searches.
+    pub fn choose_with_insight(
+        &mut self,
+        pos: &Position,
+        budget: Budget,
+        cancel: &AtomicBool,
+        on_progress: &mut dyn FnMut(&GumbelProgress),
+    ) -> (AgentReport, Option<GumbelInsight>) {
         if let Some(book) = &self.book {
             let hits = book.moves(pos.zobrist());
             if !hits.is_empty() {
@@ -140,13 +163,16 @@ impl Agent for AzAgent {
                 // book that fails to load at all.
                 if pos.legal_move_list(&self.rs).contains(mv) {
                     let weight = owned.iter().find(|e| e.mv == mv).map_or(0, |e| e.weight);
-                    return AgentReport {
-                        best_move: mv,
-                        score: Score(weight),
-                        pv: vec![mv],
-                        nodes: 0,
-                        depth: 0,
-                    };
+                    return (
+                        AgentReport {
+                            best_move: mv,
+                            score: Score(weight),
+                            pv: vec![mv],
+                            nodes: 0,
+                            depth: 0,
+                        },
+                        None,
+                    );
                 }
             }
         }
@@ -157,7 +183,15 @@ impl Agent for AzAgent {
         };
         let mut searcher = MctsSearcher::for_gumbel(evaluator);
         let move_seed = self.rng.next_u64();
-        let report = searcher.search_gumbel(pos, &self.rs, budget, &self.opts, move_seed);
+        let report = searcher.search_gumbel_watched(
+            pos,
+            &self.rs,
+            budget,
+            &self.opts,
+            move_seed,
+            cancel,
+            on_progress,
+        );
 
         // `best_value`, not `root_value`: the latter is frozen the instant
         // the root is expanded and never updated by a single simulation
@@ -170,7 +204,7 @@ impl Agent for AzAgent {
             (report.best_value * f32::from(self.rs.total_stones()) * f32::from(Score::PER_STONE))
                 .round() as i16,
         );
-        AgentReport {
+        let agent_report = AgentReport {
             best_move: report.best_move,
             score,
             // Gumbel's sequential halving does not produce a multi-move
@@ -187,7 +221,33 @@ impl Agent for AzAgent {
             // visit-count PV walk here to measure one from. `0` documents
             // "not applicable" rather than claiming a specific number.
             depth: 0,
-        }
+        };
+        let insight = GumbelInsight {
+            policy_target: report.policy_target,
+            policy_logits: report.policy_logits,
+            root_value: report.root_value,
+        };
+        (agent_report, Some(insight))
+    }
+}
+
+impl Agent for AzAgent {
+    fn name(&self) -> &str {
+        "az"
+    }
+
+    fn new_game(&mut self, rs: &Ruleset) {
+        self.rs = *rs;
+        // Rebuilds the per-move seed generator from the agent's own base
+        // seed, so the same seed always plays the same game regardless of
+        // how many moves a previous game asked this agent to choose (same
+        // criterion as `MctsAgent::new_game`).
+        self.rng = Rng::new(self.seed);
+    }
+
+    fn choose(&mut self, pos: &Position, budget: Budget) -> AgentReport {
+        self.choose_with_insight(pos, budget, &AtomicBool::new(false), &mut |_| {})
+            .0
     }
 }
 
@@ -362,6 +422,81 @@ mod tests {
             report_small.score, report_large.score,
             "score must depend on the search budget: got {:?} at 8 nodes and {:?} at 4096 nodes",
             report_small.score, report_large.score
+        );
+    }
+
+    // ---- `choose_with_insight` (Fase 7 Bloque 2) ---------------------
+
+    #[test]
+    fn choose_with_insight_reports_an_insight_covering_every_legal_move_when_it_searches() {
+        let rs = Ruleset::kazakh();
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let mut agent = AzAgent::new(net, default_opts(), 1);
+        agent.new_game(&rs);
+        let pos = Position::initial(&rs);
+
+        let (report, insight) = agent.choose_with_insight(
+            &pos,
+            Budget::nodes(32),
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
+        let insight = insight.expect("a real search always reports an insight");
+        let legal = pos.legal_move_list(&rs);
+        assert_eq!(insight.policy_target.len(), legal.len());
+        assert_eq!(insight.policy_logits.len(), legal.len());
+        assert!(legal.contains(report.best_move));
+    }
+
+    #[test]
+    fn choose_with_insight_reports_no_insight_for_a_book_hit() {
+        // A book hit plays nothing searched at all (`AgentReport::nodes ==
+        // 0`), so there is nothing `GumbelInsight` could honestly report --
+        // `None`, not an empty/zeroed one.
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let legal = pos.legal_move_list(&rs);
+        let book_move = legal[0];
+        let path = write_single_move_book(&rs, book_move, 55);
+
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let mut agent = AzAgent::new(net, default_opts(), 1)
+            .with_book(&path)
+            .expect("book should load");
+        agent.new_game(&rs);
+
+        let (report, insight) = agent.choose_with_insight(
+            &pos,
+            Budget::nodes(32),
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
+        assert_eq!(report.best_move, book_move);
+        assert_eq!(report.nodes, 0);
+        assert!(insight.is_none());
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn choose_with_insight_reports_progress_for_a_real_search() {
+        let rs = Ruleset::kazakh();
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let mut agent = AzAgent::new(net, default_opts(), 1);
+        agent.new_game(&rs);
+        let pos = Position::initial(&rs);
+
+        let mut calls = 0u32;
+        let (_, insight) = agent.choose_with_insight(
+            &pos,
+            Budget::nodes(32),
+            &AtomicBool::new(false),
+            &mut |_progress| calls += 1,
+        );
+        assert!(insight.is_some());
+        assert!(
+            calls > 0,
+            "a real search must report progress at least once (a single-round call reports \
+             exactly once, at the end)"
         );
     }
 }

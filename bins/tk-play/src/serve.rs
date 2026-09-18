@@ -5,9 +5,31 @@
 //! own dependency ban): one embedded page (`web/index.html` and the
 //! stylesheet and ES modules beside it, all `include_str!`) talks to a small
 //! JSON API over `application/x-www-form-urlencoded` requests. One game at a
-//! time, no sessions, no concurrency: requests are handled one connection
-//! after another on the same thread that accepts them, exactly like the task
-//! asks. All game and engine logic is delegated to [`crate::session`]; this
+//! time, no sessions.
+//!
+//! **Request handling itself is still single-threaded and un-concurrent**,
+//! exactly as the Fase 6 task that wrote this file originally asked:
+//! requests are handled one connection after another on the same thread that
+//! accepts them, below, and that has not changed. What changed in Fase 7
+//! Bloque 1, as a **new** decision on top of that one (not a reopening of
+//! it -- Gonza approved this framing explicitly): a `go` against the engine
+//! no longer runs *inside* a request at all. [`crate::session::Session`]
+//! hands it to a dedicated worker thread (`spawn_thinking_worker`) and
+//! returns immediately, so every request this loop handles -- including the
+//! one that starts a search -- is short again, the same "no concurrency in
+//! request handling" property the original design meant to protect. Before
+//! this change, one long `go` held the *entire* server hostage for its whole
+//! budget (up to 10s observed in practice): no other request, not even
+//! `GET /api/state`, could be answered until it returned. A short-lived
+//! `POST /api/thinking/poll`, called in a loop, is how the page now watches
+//! a search in flight and learns when it is done -- see
+//! [`crate::session::Session::start_thinking`]/`poll_thinking`/
+//! `cancel_thinking` for where the actual state lives. So the invariant this
+//! comment used to describe is not just preserved, it holds *better* than
+//! before: a busy engine can no longer starve every other request the way it
+//! used to.
+//!
+//! All game and engine logic is delegated to [`crate::session`]; this
 //! module only routes HTTP requests to it and serialises the result.
 
 use std::net::{TcpListener, TcpStream};
@@ -158,6 +180,18 @@ fn handle_connection(session: &mut Session, stream: &TcpStream) {
             dispatch_move(stream, request_engine_move(session, &request))
         }
         ("POST", "/api/hint") => dispatch_hint(stream, session),
+        ("POST", "/api/thinking/poll") => dispatch(
+            stream,
+            session
+                .poll_thinking()
+                .map(|s| api::thinking_status_json(&s)),
+        ),
+        ("POST", "/api/thinking/cancel") => dispatch(
+            stream,
+            session
+                .cancel_thinking()
+                .map(|()| api::state_json(&session.snapshot())),
+        ),
         ("POST", "/api/resign") => dispatch(stream, session.resign().map(|s| api::state_json(&s))),
         ("POST", "/api/save") => dispatch(stream, request_save_game(session, &request)),
         ("POST", "/api/external/save") => {
@@ -305,12 +339,12 @@ fn dispatch(stream: &TcpStream, result: Result<String, String>) {
     }
 }
 
+/// Starts a hint search and returns the current snapshot (`thinking: true`)
+/// -- the actual report comes later, from `POST /api/thinking/poll`
+/// (Fase 7 Bloque 1: `Session::hint` no longer waits for the engine).
 fn dispatch_hint(stream: &TcpStream, session: &mut Session) {
     match session.hint() {
-        Ok(info) => reply_ok_json(
-            stream,
-            &format!("{{\"ok\":true,\"hint\":{}}}", api::engine_move_json(&info)),
-        ),
+        Ok(()) => reply_ok_json(stream, &api::state_json(&session.snapshot())),
         Err(e) => reply_error(stream, &e),
     }
 }

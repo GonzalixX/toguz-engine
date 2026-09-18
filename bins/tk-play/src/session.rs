@@ -10,10 +10,12 @@
 //! return values instead of printing lines.
 
 use std::path::{Path, PathBuf};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use tk_core::{Agent, Budget, Color, Game, Move, Position, Ruleset};
-use tk_protocol::ProcessAgent;
+use tk_core::{Agent, AgentReport, Budget, Color, Game, Move, Position, Ruleset, Score};
+use tk_protocol::{Info, ProcessAgent};
 
 use crate::discovery::{self, Discovery};
 use crate::engine;
@@ -305,6 +307,14 @@ pub struct EngineMoveInfo {
     pub depth: u8,
     /// Wall-clock time actually spent.
     pub time_ms: u64,
+    /// The root's own policy distribution against the network's prior, one
+    /// entry per legal move (`(move notation, policy target, prior logit)`,
+    /// Fase 7 Bloque 2): only `az` ever sets this (`ThinkingProgress::policy`'s
+    /// own doc comment), carried over from the last progress line
+    /// [`Session::poll_thinking`] saw before the search finished -- the
+    /// engine's *final* info line is itself one more progress report, the
+    /// one with the complete policy, not a separate message.
+    pub policy: Vec<(String, f32, f32)>,
 }
 
 /// One tuzdik on the board, for rendering.
@@ -445,6 +455,12 @@ pub struct StateSnapshot {
     /// Set when this is an external anchor session (see [`ExternalMeta`]);
     /// `None` for an ordinary game.
     pub external: Option<ExternalMeta>,
+    /// Whether a background search ([`Session::start_thinking`]) is running
+    /// right now (Fase 7 Bloque 1). The page polls
+    /// `POST /api/thinking/poll` while this is `true`; it never carries the
+    /// live progress itself (that answer is per-poll, not part of a
+    /// snapshot that many other routes also return).
+    pub thinking: bool,
 }
 
 /// Lower-case English name of `c`, for JSON responses.
@@ -593,6 +609,198 @@ fn rival_label(level: RivalLevel, file: Option<&str>, book: Option<&str>) -> Str
     }
 }
 
+/// Which kind of background search is running against
+/// [`Active::engine`], and what finishing one means for the session
+/// (Fase 7 Bloque 1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThinkingKind {
+    /// The engine's own turn: `Session::poll_thinking` plays the move once
+    /// it finishes.
+    EngineMove,
+    /// Gonza asked "what would you play here" without playing it:
+    /// `Session::poll_thinking` only reports, the game is untouched.
+    Hint,
+}
+
+/// What the page can show live while a search is in flight, translated from
+/// whatever [`tk_protocol::Info`] lines the engine emits. Independent of
+/// which search path produced it: the classical iterative deepening reports
+/// one per completed depth; `az`'s `NetFile` path (Fase 6, given a progress
+/// hook of its own in Fase 7 Bloque 1+2) reports once per completed anytime
+/// round, without ever setting `depth` -- there is no uniform tree depth for
+/// that agent to report, the same reason `depth` is always `0` in its
+/// finished [`EngineMoveInfo`] too.
+#[derive(Debug, Clone, Default)]
+pub struct ThinkingProgress {
+    /// Depth reached, in plies (classical path only; `az` never sets this).
+    pub depth: Option<u8>,
+    /// Nodes/simulations searched so far.
+    pub nodes: Option<u64>,
+    /// The engine's own score, in stones, from its perspective. Not set on
+    /// `az`'s own progress lines (`bins/tk-engine`'s own
+    /// `gumbel_progress_to_info` doc comment explains why: rescaling
+    /// `root_value` into stones is `AzAgent::choose_with_insight`'s own
+    /// arithmetic, not duplicated here).
+    pub score_stones: Option<f32>,
+    /// Principal variation reported so far, in notation (`az`'s own progress
+    /// lines report only the currently preferred move, length 1, same
+    /// convention as its finished report).
+    pub pv: Vec<String>,
+    /// The root's own policy distribution against the network's prior, one
+    /// entry per legal move (Fase 7 Bloque 2): `(move notation, policy
+    /// target, prior logit)`. Only ever set on `az`'s own *final* info line
+    /// (`tk_agents::az::AzAgent::choose_with_insight`'s own `GumbelInsight`
+    /// is only available once the search is done); empty on every progress
+    /// line before that and on the classical search path entirely.
+    pub policy: Vec<(String, f32, f32)>,
+}
+
+impl ThinkingProgress {
+    fn from_info(info: &Info) -> Self {
+        ThinkingProgress {
+            depth: info.depth,
+            nodes: info.nodes,
+            score_stones: info.score.map(|raw| Score(raw).stones()),
+            pv: info.pv.clone(),
+            policy: info
+                .policy
+                .iter()
+                .map(|e| (e.mv.clone(), e.target, e.logit))
+                .collect(),
+        }
+    }
+}
+
+/// What a finished background search resolves to: the [`ProcessAgent`] handed
+/// back so the session can reclaim it, or word that it crashed (same
+/// contract [`Session`]'s old synchronous `run_engine_move`/`hint` methods
+/// had: any protocol failure ends the game, `crates/tk-protocol/src/client.rs`'s
+/// own doc comment explains why every such failure is a panic here).
+enum ThinkingOutcome {
+    /// The engine, its report, and how long the call actually took
+    /// (measured around the call itself, not around however long a later
+    /// poll took to notice it was done).
+    Done(ProcessAgent, AgentReport, Duration),
+    /// The worker thread's call into the engine panicked; the [`ProcessAgent`]
+    /// is gone (dropped at the panic boundary, which still runs its own
+    /// `Drop` -- sends `quit` -- same as before).
+    Crashed,
+}
+
+/// Shared between [`Session`]'s request-handling thread and the worker
+/// thread a [`ThinkingJob`] owns: the only state either one touches without
+/// going through [`Active::engine`] directly, and the only concurrency this
+/// module has (`bins/tk-play/src/serve.rs`'s own doc comment on why request
+/// handling itself stays single-threaded, Fase 7 Bloque 1).
+#[derive(Default)]
+struct ThinkingSlot {
+    progress: ThinkingProgress,
+    /// `Some` once the worker is done. `Session::poll_thinking` takes it,
+    /// never just reads it, so it is only ever observed once.
+    finished: Option<ThinkingOutcome>,
+}
+
+/// Locks `slot`, recovering from poisoning instead of panicking a second
+/// time on top of whatever already panicked while holding it (the worker
+/// thread's own `catch_unwind` already turns that into
+/// [`ThinkingOutcome::Crashed`] before it could ever poison this lock in
+/// practice, but recovering here costs nothing and avoids a second, less
+/// informative panic if that assumption is ever wrong).
+fn lock_slot(slot: &Mutex<ThinkingSlot>) -> MutexGuard<'_, ThinkingSlot> {
+    slot.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// One background search in flight against `Active::engine`, and the shared
+/// state its worker thread reports through.
+struct ThinkingJob {
+    kind: ThinkingKind,
+    /// The position this search was asked about, captured at
+    /// `Session::start_thinking` time: by the time it finishes, `active.game`
+    /// may already have moved on for a [`ThinkingKind::Hint`] (Gonza played
+    /// while it was thinking), which is exactly why [`ThinkingKind::Hint`]
+    /// never touches `active.game` at all.
+    pos: Position,
+    /// Set by [`Session::cancel_thinking`]: the caller no longer wants this
+    /// job's result. Independent of `cancel` below -- see that field's own
+    /// doc comment for why the two are not the same promise.
+    abandoned: bool,
+    /// Best-effort request to the engine process itself, via TKP's own
+    /// `stop`. See [`ProcessAgent::choose_watched`]'s doc comment for
+    /// exactly what this can and cannot guarantee -- in short, `bins/tk-engine`'s
+    /// `NetFile`/`az` path does not act on it yet (Fase 7 Bloque 1 finding),
+    /// so today this mostly matters for the classical search path.
+    cancel: Arc<AtomicBool>,
+    slot: Arc<Mutex<ThinkingSlot>>,
+}
+
+/// `Active::engine`'s own state machine: idle and available, or lent to a
+/// worker thread for the duration of one [`ThinkingJob`].
+enum EngineHandle {
+    Idle(ProcessAgent),
+    Busy(ThinkingJob),
+    /// Transient: only observed between taking the engine out of `Idle` to
+    /// hand it to a new worker and immediately replacing it with `Busy`,
+    /// never left set once a [`Session`] method returns.
+    Taken,
+}
+
+impl EngineHandle {
+    /// Whether a [`ThinkingJob`] currently owns the engine.
+    fn is_busy(&self) -> bool {
+        matches!(self, EngineHandle::Busy(_))
+    }
+}
+
+/// Runs one [`ThinkingJob`]'s search to completion on its own thread, moving
+/// `engine` in for the duration and reporting through `slot`/`cancel` -- the
+/// two the job keeps a handle to so `Session::poll_thinking`/`cancel_thinking`
+/// can watch and interrupt it without touching `engine` itself while it is
+/// lent out.
+fn spawn_thinking_worker(
+    mut engine: ProcessAgent,
+    pos: Position,
+    budget: Budget,
+    cancel: Arc<AtomicBool>,
+    slot: Arc<Mutex<ThinkingSlot>>,
+) {
+    std::thread::spawn(move || {
+        let start = Instant::now();
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            engine.choose_watched(&pos, budget, &cancel, &mut |info: &Info| {
+                lock_slot(&slot).progress = ThinkingProgress::from_info(info);
+            })
+        }));
+        let mut guard = lock_slot(&slot);
+        guard.finished = Some(match outcome {
+            Ok(report) => ThinkingOutcome::Done(engine, report, start.elapsed()),
+            Err(_) => ThinkingOutcome::Crashed,
+        });
+    });
+}
+
+/// What [`Session::poll_thinking`] answers.
+pub enum ThinkingStatus {
+    /// No background search running.
+    Idle,
+    /// Still working; the best progress reported so far, if any.
+    Busy(ThinkingProgress),
+    /// Just finished, and already applied/resolved.
+    Done(ThinkingDone),
+}
+
+/// The payload of a [`ThinkingStatus::Done`].
+pub enum ThinkingDone {
+    /// A [`ThinkingKind::Hint`]'s own report; the game is untouched.
+    Hint(EngineMoveInfo),
+    /// A [`ThinkingKind::EngineMove`]'s move, already played: the full
+    /// snapshot right after it. Boxed: `StateSnapshot` is large enough on
+    /// its own (many `Vec`/`String`/`Option` fields) that clippy's own
+    /// `large_enum_variant` flags leaving it inline, which would otherwise
+    /// size every [`ThinkingStatus`]/[`ThinkingDone`] value -- including the
+    /// common, cheap `Idle`/`Busy` cases -- to fit the biggest variant.
+    EngineMove(Box<StateSnapshot>),
+}
+
 /// One game in progress.
 struct Active {
     rs: Ruleset,
@@ -606,7 +814,11 @@ struct Active {
     /// place.
     no_human_clock: bool,
     clock: Option<ClockState>,
-    engine: ProcessAgent,
+    engine: EngineHandle,
+    /// The engine's own name, cached once at spawn time: see
+    /// [`EngineHandle::is_busy`]'s own doc comment for why nothing reads it
+    /// off `engine` itself.
+    engine_name: String,
     rival_label: String,
     /// Kept alongside `rival_label` for [`StateSnapshot`]'s own
     /// machine-readable rival fields (`rival_label` is free text, built once
@@ -757,7 +969,8 @@ impl Session {
             tc: req.tc,
             no_human_clock: req.no_human_clock,
             clock,
-            engine: agent,
+            engine: EngineHandle::Idle(agent),
+            engine_name,
             rival_label: rival_label(req.level, req.file.as_deref(), req.book.as_deref()),
             level: req.level,
             file: req.file.clone(),
@@ -768,9 +981,13 @@ impl Session {
         });
 
         // The initial position always has White to move (`Position::initial`),
-        // so the engine opens exactly when Gonza plays Black.
+        // so the engine opens exactly when Gonza plays Black. Starts the
+        // search and returns without waiting on it (Fase 7 Bloque 1): the
+        // snapshot below reports `thinking: true`, and the caller polls
+        // `Session::poll_thinking` the same way it would after any other
+        // engine turn.
         if req.human_color == Color::Black {
-            self.run_engine_move()?;
+            self.start_thinking(ThinkingKind::EngineMove)?;
         }
         Ok(self.snapshot())
     }
@@ -871,6 +1088,7 @@ impl Session {
             engine::spawn(&self.engine_cmd, &[], &opts_strings, self.engine_timeout_ms)?;
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| agent.new_game(&rs)))
             .map_err(|_| "el motor no respondió al iniciar la partida".to_string())?;
+        let engine_name = agent.name().to_string();
 
         let clock = match req.tc {
             TimeControl::Clock { base, inc } => Some(ClockState::new(base, inc)),
@@ -889,7 +1107,8 @@ impl Session {
             tc: req.tc,
             no_human_clock: req.no_human_clock,
             clock,
-            engine: agent,
+            engine: EngineHandle::Idle(agent),
+            engine_name,
             rival_label: rival_label(req.level, req.file.as_deref(), req.book.as_deref()),
             level: req.level,
             file: req.file.clone(),
@@ -900,7 +1119,7 @@ impl Session {
         });
 
         if side_to_move != req.human_color {
-            self.run_engine_move()?;
+            self.start_thinking(ThinkingKind::EngineMove)?;
         }
         Ok(self.snapshot())
     }
@@ -933,89 +1152,226 @@ impl Session {
         }
     }
 
-    /// Asks the engine to move in the current position and plays it.
+    /// Starts a background search of `kind` against the position the active
+    /// game is at right now, and returns immediately (Fase 7 Bloque 1): the
+    /// actual `go` runs on a worker thread ([`spawn_thinking_worker`]),
+    /// never inside this call or any other request-handling call --
+    /// `bins/tk-play/src/serve.rs`'s own doc comment explains why that
+    /// matters. [`Session::poll_thinking`] is how a caller later learns what
+    /// happened and, for [`ThinkingKind::EngineMove`], is also where the
+    /// move actually gets played.
     ///
-    /// On a timeout, adjudicates the game to Gonza instead of playing
-    /// anything. On a crashed/unresponsive engine, the game is abandoned
-    /// (the caller must start a new one).
-    fn run_engine_move(&mut self) -> Result<(), String> {
+    /// # Errors
+    ///
+    /// A string error if there is no game in progress, the game is already
+    /// over, it is not the right side's turn for `kind` (the engine's own
+    /// for [`ThinkingKind::EngineMove`], Gonza's for [`ThinkingKind::Hint`]),
+    /// or a search is already running.
+    fn start_thinking(&mut self, kind: ThinkingKind) -> Result<(), String> {
         let active = self.active_mut()?;
+        if active.game.position().is_terminal(&active.rs).is_some()
+            || active.game.winner().is_some()
+        {
+            return Err("la partida ya ha terminado".to_string());
+        }
         let pos = *active.game.position();
-        let mover = pos.side();
-        let budget = Self::budget_for(active, mover);
+        match kind {
+            ThinkingKind::EngineMove if pos.side() == active.human_color => {
+                return Err("no le toca mover al motor todavía".to_string());
+            }
+            ThinkingKind::Hint if pos.side() != active.human_color => {
+                return Err("no es tu turno".to_string());
+            }
+            ThinkingKind::EngineMove | ThinkingKind::Hint => {}
+        }
 
-        let start = Instant::now();
-        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            active.engine.choose(&pos, budget)
-        }));
-        let elapsed = start.elapsed();
-        let report = match outcome {
-            Ok(r) => r,
-            Err(_) => {
+        let engine = match std::mem::replace(&mut active.engine, EngineHandle::Taken) {
+            EngineHandle::Idle(engine) => engine,
+            busy @ EngineHandle::Busy(_) => {
+                active.engine = busy;
+                return Err("el motor sigue ocupado con una petición anterior".to_string());
+            }
+            EngineHandle::Taken => {
+                unreachable!("EngineHandle::Taken is never observed between calls")
+            }
+        };
+        let budget = Self::budget_for(active, pos.side());
+        let cancel = Arc::new(AtomicBool::new(false));
+        let slot = Arc::new(Mutex::new(ThinkingSlot::default()));
+        spawn_thinking_worker(engine, pos, budget, Arc::clone(&cancel), Arc::clone(&slot));
+        active.engine = EngineHandle::Busy(ThinkingJob {
+            kind,
+            pos,
+            abandoned: false,
+            cancel,
+            slot,
+        });
+        Ok(())
+    }
+
+    /// The status of whatever background search [`Session::start_thinking`]
+    /// last started, if any -- and, when one has just finished, this is also
+    /// where it gets applied ([`ThinkingKind::EngineMove`] plays the move;
+    /// [`ThinkingKind::Hint`] leaves the game untouched) and the engine
+    /// reclaimed back to idle. The embedded page calls this in a short poll
+    /// loop after starting a search (`docs/plans/fase-7.md`'s Bloque 1 task).
+    ///
+    /// A search abandoned by [`Session::cancel_thinking`] is reclaimed the
+    /// same way once its worker thread actually finishes, but resolves to
+    /// [`ThinkingStatus::Idle`] instead of [`ThinkingStatus::Done`]: whatever
+    /// it returned is discarded, never applied or shown.
+    ///
+    /// # Errors
+    ///
+    /// A string error if there is no game in progress, or if the search
+    /// crashed (the game is abandoned, same as before Bloque 1: the caller
+    /// must start a new one).
+    pub fn poll_thinking(&mut self) -> Result<ThinkingStatus, String> {
+        let active = self.active_mut()?;
+        let (kind, pos, abandoned, slot) = match &active.engine {
+            EngineHandle::Idle(_) => return Ok(ThinkingStatus::Idle),
+            EngineHandle::Busy(job) => (job.kind, job.pos, job.abandoned, Arc::clone(&job.slot)),
+            EngineHandle::Taken => {
+                unreachable!("EngineHandle::Taken is never observed between calls")
+            }
+        };
+
+        let Some(outcome) = lock_slot(&slot).finished.take() else {
+            return Ok(ThinkingStatus::Busy(lock_slot(&slot).progress.clone()));
+        };
+
+        let (engine, report, elapsed) = match outcome {
+            ThinkingOutcome::Crashed => {
                 self.active = None;
                 return Err(
                     "el motor ha fallado o no responde; empieza una partida nueva".to_string(),
                 );
             }
+            ThinkingOutcome::Done(engine, report, elapsed) => (engine, report, elapsed),
         };
+        // The engine's own *final* info line is itself one more progress
+        // report -- the one `ThinkingProgress::policy`'s own doc comment
+        // says carries the complete policy -- so whatever `on_info` last
+        // wrote into `slot.progress` (untouched by `finished.take()` above)
+        // is exactly what a finished report should carry forward too.
+        let policy = lock_slot(&slot).progress.policy.clone();
 
         let active = self.active_mut()?;
-        // Overrunning a per-move budget does **not** end the game here, and
-        // that is a deliberate difference from `tk-arena`.
-        //
-        // In the arena, an engine that blows its budget has forfeited: the
-        // whole point of the measurement is that both sides answer within
-        // the control they were given. In this UI there is no competition to
-        // protect -- there is one human analysing one position against an
-        // assistant that runs on the same laptop. Adjudicating the game
-        // against the side the engine just moved for means a busy machine
-        // can take a game away from Gonza while he is winning it, which is
-        // exactly what happened on 2026-09-18: a training campaign was
-        // saturating all twelve threads, the engine overran its 10 s budget,
-        // and a 34-ply game he was leading 44-33 was handed to the opponent
-        // with `Termination "timeout"`.
-        //
-        // A real clock is different, and still enforced below: if the game
-        // was *set up* as a clock game, running out of time is the result,
-        // not an accident of machine load.
-        let timed_out = match (active.tc, active.clock.as_mut()) {
-            (TimeControl::MoveTime { .. }, _) => false,
-            (TimeControl::Clock { .. }, Some(c)) => !c.apply(mover, elapsed, DEFAULT_GRACE),
-            _ => false,
-        };
-        if timed_out {
-            active.game.set_adjudication(
-                match mover {
-                    Color::White => tk_core::Winner::Black,
-                    Color::Black => tk_core::Winner::White,
-                },
-                "timeout",
-            );
-            return Ok(());
+        active.engine = EngineHandle::Idle(engine);
+        if abandoned {
+            return Ok(ThinkingStatus::Idle);
         }
 
-        let notation = pos.move_to_notation(&active.rs, report.best_move);
-        active
-            .game
-            .play(report.best_move)
-            .map_err(|e| format!("el motor devolvió una jugada ilegal ({notation}): {e}"))?;
-        let gains = crate::gains::of_move(
-            &active.rs,
-            &pos,
-            active.game.position(),
-            mover,
-            report.best_move.source() as usize,
-        );
-        active.last_engine_move = Some(EngineMoveInfo {
-            gains,
-            notation,
-            score_stones: report.score.stones(),
-            nodes: report.nodes,
-            depth: report.depth,
-            time_ms: elapsed.as_millis() as u64,
-        });
-        active.human_turn_started = Instant::now();
-        Ok(())
+        match kind {
+            ThinkingKind::Hint => {
+                let notation = pos.move_to_notation(&active.rs, report.best_move);
+                Ok(ThinkingStatus::Done(ThinkingDone::Hint(EngineMoveInfo {
+                    // A hint plays nothing, so nothing was taken.
+                    gains: Vec::new(),
+                    notation,
+                    score_stones: report.score.stones(),
+                    nodes: report.nodes,
+                    depth: report.depth,
+                    time_ms: elapsed.as_millis() as u64,
+                    policy,
+                })))
+            }
+            ThinkingKind::EngineMove => {
+                let mover = pos.side();
+                // Overrunning a per-move budget does **not** end the game
+                // here, and that is a deliberate difference from `tk-arena`.
+                //
+                // In the arena, an engine that blows its budget has
+                // forfeited: the whole point of the measurement is that both
+                // sides answer within the control they were given. In this
+                // UI there is no competition to protect -- there is one
+                // human analysing one position against an assistant that
+                // runs on the same laptop. Adjudicating the game against the
+                // side the engine just moved for means a busy machine can
+                // take a game away from Gonza while he is winning it, which
+                // is exactly what happened on 2026-09-18: a training
+                // campaign was saturating all twelve threads, the engine
+                // overran its 10 s budget, and a 34-ply game he was leading
+                // 44-33 was handed to the opponent with `Termination
+                // "timeout"`.
+                //
+                // A real clock is different, and still enforced below: if
+                // the game was *set up* as a clock game, running out of time
+                // is the result, not an accident of machine load.
+                let timed_out = match (active.tc, active.clock.as_mut()) {
+                    (TimeControl::MoveTime { .. }, _) => false,
+                    (TimeControl::Clock { .. }, Some(c)) => !c.apply(mover, elapsed, DEFAULT_GRACE),
+                    _ => false,
+                };
+                if timed_out {
+                    active.game.set_adjudication(
+                        match mover {
+                            Color::White => tk_core::Winner::Black,
+                            Color::Black => tk_core::Winner::White,
+                        },
+                        "timeout",
+                    );
+                    return Ok(ThinkingStatus::Done(ThinkingDone::EngineMove(Box::new(
+                        self.snapshot(),
+                    ))));
+                }
+
+                let notation = pos.move_to_notation(&active.rs, report.best_move);
+                active.game.play(report.best_move).map_err(|e| {
+                    format!("el motor devolvió una jugada ilegal ({notation}): {e}")
+                })?;
+                let gains = crate::gains::of_move(
+                    &active.rs,
+                    &pos,
+                    active.game.position(),
+                    mover,
+                    report.best_move.source() as usize,
+                );
+                active.last_engine_move = Some(EngineMoveInfo {
+                    gains,
+                    notation,
+                    score_stones: report.score.stones(),
+                    nodes: report.nodes,
+                    depth: report.depth,
+                    time_ms: elapsed.as_millis() as u64,
+                    policy,
+                });
+                active.human_turn_started = Instant::now();
+                Ok(ThinkingStatus::Done(ThinkingDone::EngineMove(Box::new(
+                    self.snapshot(),
+                ))))
+            }
+        }
+    }
+
+    /// Abandons whatever background search is running: a best-effort TKP
+    /// `stop` reaches the engine process, and [`Session::poll_thinking`]
+    /// will report [`ThinkingStatus::Idle`] once it reclaims the engine,
+    /// discarding whatever that search returns instead of applying or
+    /// showing it. See [`ProcessAgent::choose_watched`]'s own doc comment
+    /// for exactly what the `stop` part can and cannot guarantee -- as of
+    /// Fase 7 Bloque 1, `bins/tk-engine`'s `NetFile`/`az` path does not act
+    /// on it, so cancelling a search on that path stops the *session* from
+    /// waiting on it, not necessarily the engine process from computing it
+    /// (bounded by its own budget regardless).
+    ///
+    /// # Errors
+    ///
+    /// A string error if there is no game in progress, or nothing is
+    /// currently running.
+    pub fn cancel_thinking(&mut self) -> Result<(), String> {
+        let active = self.active_mut()?;
+        match &mut active.engine {
+            EngineHandle::Busy(job) => {
+                job.abandoned = true;
+                job.cancel.store(true, Ordering::Relaxed);
+                Ok(())
+            }
+            EngineHandle::Idle(_) => Err("no hay ninguna búsqueda en curso".to_string()),
+            EngineHandle::Taken => {
+                unreachable!("EngineHandle::Taken is never observed between calls")
+            }
+        }
     }
 
     /// Plays Gonza's move `source` (1-based, own row). Does **not** ask the
@@ -1105,9 +1461,12 @@ impl Session {
         Ok((mid, human_gains, self.snapshot()))
     }
 
-    /// Asks the engine to answer the move [`Session::play_human_move`] just
-    /// applied, and plays it -- the second half of what used to be one call
-    /// (that method's own doc comment explains why they were split).
+    /// Starts the engine thinking about its own reply to the move
+    /// [`Session::play_human_move`] just applied -- the second half of what
+    /// used to be one call (that method's own doc comment explains why they
+    /// were split), and, since Fase 7 Bloque 1, no longer waits for the
+    /// engine either: the caller polls [`Session::poll_thinking`] for the
+    /// answer, the same way it would for a [`Session::hint`] request.
     ///
     /// Does nothing but return the current snapshot when the game already
     /// ended on Gonza's own move: there is nothing left for the engine to
@@ -1115,10 +1474,9 @@ impl Session {
     ///
     /// # Errors
     ///
-    /// A string error if there is no game in progress, if it is not
+    /// A string error if there is no game in progress, or if it is not
     /// actually the engine's turn to move (the game is not terminal and the
-    /// side to move is still Gonza's own -- this was called out of order),
-    /// or if the engine crashes answering.
+    /// side to move is still Gonza's own -- this was called out of order).
     pub fn play_engine_reply(&mut self) -> Result<StateSnapshot, String> {
         let terminal = {
             let active = self.active()?;
@@ -1126,62 +1484,22 @@ impl Session {
                 || active.game.winner().is_some()
         };
         if !terminal {
-            let engine_turn = {
-                let active = self.active()?;
-                active.game.position().side() != active.human_color
-            };
-            if !engine_turn {
-                return Err("no le toca mover al motor todavía".to_string());
-            }
-            self.run_engine_move()?;
+            self.start_thinking(ThinkingKind::EngineMove)?;
         }
         Ok(self.snapshot())
     }
 
-    /// Asks the engine what it would play in the current position, without
-    /// playing it.
+    /// Starts the engine thinking about what it would play in the current
+    /// position, without playing it. Since Fase 7 Bloque 1, returns
+    /// immediately; the caller polls [`Session::poll_thinking`] for the
+    /// report.
     ///
     /// # Errors
     ///
     /// A string error if there is no game in progress, the game is over, it
-    /// is not Gonza's turn, or the engine crashes answering.
-    pub fn hint(&mut self) -> Result<EngineMoveInfo, String> {
-        let active = self.active_mut()?;
-        if active.game.position().is_terminal(&active.rs).is_some()
-            || active.game.winner().is_some()
-        {
-            return Err("la partida ya ha terminado".to_string());
-        }
-        if active.game.position().side() != active.human_color {
-            return Err("no es tu turno".to_string());
-        }
-        let pos = *active.game.position();
-        let mover = pos.side();
-        let budget = Self::budget_for(active, mover);
-        let start = Instant::now();
-        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            active.engine.choose(&pos, budget)
-        }));
-        let elapsed = start.elapsed();
-        let report = match outcome {
-            Ok(r) => r,
-            Err(_) => {
-                self.active = None;
-                return Err(
-                    "el motor ha fallado o no responde; empieza una partida nueva".to_string(),
-                );
-            }
-        };
-        let notation = pos.move_to_notation(&self.active()?.rs, report.best_move);
-        Ok(EngineMoveInfo {
-            // A hint plays nothing, so nothing was taken.
-            gains: Vec::new(),
-            notation,
-            score_stones: report.score.stones(),
-            nodes: report.nodes,
-            depth: report.depth,
-            time_ms: elapsed.as_millis() as u64,
-        })
+    /// is not Gonza's turn, or a search is already running.
+    pub fn hint(&mut self) -> Result<(), String> {
+        self.start_thinking(ThinkingKind::Hint)
     }
 
     /// Gonza resigns; the engine (or, in a two-human sense, the opponent)
@@ -1342,7 +1660,7 @@ impl Session {
             ruleset: ruleset_name(&rs),
             tc_label: tc_label(active.tc, active.no_human_clock),
             engine_config: active.rival_label.clone(),
-            engine_name: active.engine.name().to_string(),
+            engine_name: active.engine_name.clone(),
             history: &history,
             score: (pos.kazan(Color::White), pos.kazan(Color::Black)),
             internal_outcome,
@@ -1418,6 +1736,7 @@ impl Session {
                 last_engine_move: None,
                 clock_ms: None,
                 external: None,
+                thinking: false,
             };
         };
 
@@ -1481,7 +1800,7 @@ impl Session {
             side: pos.side(),
             ply: pos.ply(),
             human_color: active.human_color,
-            engine_name: active.engine.name().to_string(),
+            engine_name: active.engine_name.clone(),
             rival_label: active.rival_label.clone(),
             rival_level: active.level.as_str().to_string(),
             rival_file: active.file.clone(),
@@ -1498,6 +1817,7 @@ impl Session {
             last_engine_move: active.last_engine_move.clone(),
             clock_ms,
             external: active.external.clone(),
+            thinking: active.engine.is_busy(),
         }
     }
 }

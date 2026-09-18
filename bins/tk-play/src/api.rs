@@ -12,6 +12,7 @@ use crate::json;
 use crate::session::{
     color_str, BoardSnapshot, EngineMoveInfo, ExternalMeta, ExternalResult, LegalMoveInfo,
     NewGameRequest, ResumeGameRequest, RivalLevel, SavedExternalSession, StateSnapshot,
+    ThinkingDone, ThinkingProgress, ThinkingStatus,
 };
 use crate::tc::TimeControl;
 
@@ -120,14 +121,77 @@ pub fn gains_json(gains: &[crate::gains::Gain]) -> String {
 #[must_use]
 pub fn engine_move_json(m: &EngineMoveInfo) -> String {
     format!(
-        "{{\"notation\":{},\"scoreStones\":{:.2},\"nodes\":{},\"depth\":{},\"timeMs\":{},         \"gains\":{}}}",
+        "{{\"notation\":{},\"scoreStones\":{:.2},\"nodes\":{},\"depth\":{},\"timeMs\":{},\
+         \"gains\":{},\"policy\":{}}}",
         json::string(&m.notation),
         m.score_stones,
         m.nodes,
         m.depth,
         m.time_ms,
         gains_json(&m.gains),
+        policy_json(&m.policy),
     )
+}
+
+/// `(move notation, policy target, prior logit)` triples (Fase 7 Bloque 2,
+/// shared by [`engine_move_json`] and [`thinking_progress_json`] so the two
+/// read the same field names) as a JSON array of
+/// `{"mv":...,"target":...,"logit":...}` objects.
+fn policy_json(policy: &[(String, f32, f32)]) -> String {
+    let entries: Vec<String> = policy
+        .iter()
+        .map(|(mv, target, logit)| {
+            format!(
+                "{{\"mv\":{},\"target\":{target:.6},\"logit\":{logit:.6}}}",
+                json::string(mv),
+            )
+        })
+        .collect();
+    format!("[{}]", entries.join(","))
+}
+
+/// A [`ThinkingProgress`], as its own JSON object: whatever live progress a
+/// background search has reported so far (Fase 7 Bloque 1+2). Every field
+/// is nullable/emptyable -- unlike [`EngineMoveInfo`]'s own fields, which a
+/// finished search always fills in one way or another, a search still in
+/// flight may not have reported anything at all yet (before its first
+/// completed depth/round), and `policy` specifically is only ever set once
+/// `az`'s search is done (`ThinkingProgress::policy`'s own doc comment).
+#[must_use]
+pub fn thinking_progress_json(p: &ThinkingProgress) -> String {
+    format!(
+        "{{\"depth\":{},\"nodes\":{},\"scoreStones\":{},\"pv\":{},\"policy\":{}}}",
+        p.depth.map_or("null".to_string(), |d| d.to_string()),
+        p.nodes.map_or("null".to_string(), |n| n.to_string()),
+        p.score_stones
+            .map_or("null".to_string(), |s| format!("{s:.2}")),
+        json::string_array(&p.pv),
+        policy_json(&p.policy),
+    )
+}
+
+/// A [`ThinkingStatus`] (the answer to `POST /api/thinking/poll`), as
+/// `{"ok":true,"status":"idle"|"busy"|"done",...}`. The `"done"` case also
+/// carries `"kind"` (`"hint"`/`"engineMove"`) so the page knows which of
+/// `"hint"` (an [`EngineMoveInfo`], game untouched) or `"state"` (a full
+/// [`StateSnapshot`], the move already applied) to read.
+#[must_use]
+pub fn thinking_status_json(s: &ThinkingStatus) -> String {
+    match s {
+        ThinkingStatus::Idle => "{\"ok\":true,\"status\":\"idle\"}".to_string(),
+        ThinkingStatus::Busy(progress) => format!(
+            "{{\"ok\":true,\"status\":\"busy\",\"progress\":{}}}",
+            thinking_progress_json(progress)
+        ),
+        ThinkingStatus::Done(ThinkingDone::Hint(info)) => format!(
+            "{{\"ok\":true,\"status\":\"done\",\"kind\":\"hint\",\"hint\":{}}}",
+            engine_move_json(info)
+        ),
+        ThinkingStatus::Done(ThinkingDone::EngineMove(state)) => format!(
+            "{{\"ok\":true,\"status\":\"done\",\"kind\":\"engineMove\",\"state\":{}}}",
+            state_json(state)
+        ),
+    }
 }
 
 /// A full [`StateSnapshot`] as `{"ok":true,...}`.
@@ -170,7 +234,7 @@ pub fn state_json(s: &StateSnapshot) -> String {
          \"rivalFile\":{},\"rivalBook\":{},\"rivalHasTablebase\":{},\"tcLabel\":{},\
          \"totalStones\":{},\"legalMoves\":[{}],\
          \"terminal\":{},\"termination\":{},\"winner\":{},\"score\":[{},{}],\"history\":{},\
-         \"lastEngineMove\":{},\"clockMs\":{},\"external\":{}}}",
+         \"lastEngineMove\":{},\"clockMs\":{},\"external\":{},\"thinking\":{}}}",
         json::string(&s.ruleset),
         s.pits_per_side,
         json::u8_array(&s.white_pits),
@@ -199,6 +263,7 @@ pub fn state_json(s: &StateSnapshot) -> String {
         last_engine_move,
         clock_ms,
         external,
+        s.thinking,
     )
 }
 
@@ -733,6 +798,7 @@ mod tests {
             last_engine_move: None,
             clock_ms: None,
             external: None,
+            thinking: false,
         };
         assert_eq!(state_json(&s), "{\"ok\":true,\"hasGame\":false}");
     }

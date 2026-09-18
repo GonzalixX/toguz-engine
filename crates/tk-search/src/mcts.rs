@@ -12,6 +12,7 @@
 //! baseline ([`UniformRollout`] + [`Selection::Uct`]) and, from a later
 //! phase step, a network-backed evaluator with [`Selection::Puct`].
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use tk_core::{Budget, Color, Move, MoveList, Outcome, Position, Ruleset, MAX_PITS_PER_SIDE};
@@ -629,6 +630,23 @@ pub struct GumbelReport {
     pub nodes: u64,
 }
 
+/// What [`MctsSearcher::search_gumbel_watched`] reports once per completed
+/// anytime round (Fase 7 Bloque 2): a live snapshot of the same bookkeeping
+/// [`GumbelReport`] is eventually built from, not a separate computation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GumbelProgress {
+    /// Simulations run across every round so far, including the one that
+    /// just completed -- same accounting as [`GumbelReport::nodes`].
+    pub nodes: u64,
+    /// The evaluator's own value at the root, unchanged between rounds; see
+    /// [`GumbelReport::root_value`]'s own doc comment.
+    pub root_value: f32,
+    /// The candidate this round's own *sequential halving* is currently
+    /// preferring -- what [`GumbelReport::best_move`] would be if the search
+    /// stopped right now.
+    pub best_move: Move,
+}
+
 /// What [`MctsSearcher::run_gumbel_round`] returns: the surviving root
 /// candidate and whether the wall clock (as opposed to the round's own
 /// simulation budget) is what cut the round short.
@@ -958,6 +976,9 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// (an [`tk_core::Agent`] implementation) guarantees this by contract.
     /// Release builds degrade instead, the same way `search` does: see the
     /// early return below.
+    ///
+    /// Reports no progress along the way and cannot be cancelled early: see
+    /// [`MctsSearcher::search_gumbel_watched`] for a version that does both.
     pub fn search_gumbel(
         &mut self,
         pos: &Position,
@@ -965,6 +986,63 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         budget: Budget,
         opts: &GumbelOptions,
         seed: u64,
+    ) -> GumbelReport {
+        self.search_gumbel_watched(
+            pos,
+            rs,
+            budget,
+            opts,
+            seed,
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
+    }
+
+    /// Same as [`MctsSearcher::search_gumbel`], plus a cancellation flag and
+    /// a callback invoked once per completed *anytime round* (Fase 7 Bloque
+    /// 1+2, ADR 0016 addendum "Bloque 1+2").
+    ///
+    /// `cancel`, checked at the same cadence as [`Budget::time`] (every
+    /// [`CHECK_EVERY`] simulations, plus once between rounds): once
+    /// observed set, the round in progress is cut short exactly the way a
+    /// `Budget::time` deadline already cuts one short (best-effort
+    /// candidate at that point, previous *completed* round kept instead if
+    /// there was one) — **this is not a heuristic**: it cannot change which
+    /// move gets returned when the search is left to run to completion, it
+    /// only lets a caller stop waiting for that early. Unlike
+    /// [`tk_protocol::ProcessAgent::choose_watched`]'s own `cancel` (which
+    /// can only ask the far side of a pipe to stop and otherwise keeps
+    /// waiting for it regardless), this one reaches all the way into the
+    /// simulation loop, so a caller inside the same process actually gets a
+    /// shorter search, not just a shorter wait.
+    ///
+    /// `on_progress` reports the only granularity this search actually has
+    /// to offer: a single-round call (`Budget::nodes`, or no time/node
+    /// budget at all) reports at most once, at/near the very end -- there
+    /// is no meaningful "in progress" to report before that, and this does
+    /// not invent one. This callback is purely observational: it cannot
+    /// influence the search (no `&mut self` access), and the value it is
+    /// handed (`GumbelProgress`) is copied out of state the search already
+    /// computed for its own bookkeeping, not derived specially for this
+    /// purpose -- calling this instead of `search_gumbel` changes what gets
+    /// reported/how early the search can stop, never what gets searched or
+    /// returned when it is left to finish.
+    ///
+    /// `tk_agents::az::AzAgent::choose_with_insight` (in `tk-agents`,
+    /// additive alongside [`tk_core::Agent::choose`]) is the only caller;
+    /// `bins/tk-engine`'s `NetFile` path calls that in turn, so a `movetime`-
+    /// bounded `go` on that path now has real progress to stream back over
+    /// TKP (Fase 7 Bloque 1+2 report).
+    #[allow(clippy::too_many_arguments)]
+    pub fn search_gumbel_watched(
+        &mut self,
+        pos: &Position,
+        rs: &Ruleset,
+        budget: Budget,
+        opts: &GumbelOptions,
+        seed: u64,
+        cancel: &AtomicBool,
+        on_progress: &mut dyn FnMut(&GumbelProgress),
     ) -> GumbelReport {
         debug_assert!(
             pos.is_terminal(rs).is_none(),
@@ -1096,6 +1174,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                     opts,
                     v_root,
                     budget.time,
+                    cancel,
                     start,
                     &mut total_simulated,
                 );
@@ -1117,8 +1196,20 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                     outcome.best_idx,
                 );
                 result = Some((outcome.best_idx, snapshot));
+                on_progress(&GumbelProgress {
+                    nodes: total_simulated,
+                    root_value: v_root,
+                    best_move: root_children[outcome.best_idx].0,
+                });
 
                 if single_round || outcome.time_cut {
+                    break;
+                }
+                if cancel.load(Ordering::Relaxed) {
+                    // Same treatment as a `Budget::time` deadline crossed
+                    // right between two rounds (the check below): stop
+                    // starting new work, report the last *completed*
+                    // round's own result -- never a partial one.
                     break;
                 }
                 if let Some(limit) = budget.time {
@@ -1180,9 +1271,11 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// introduction of rounds.
     ///
     /// Returns the surviving candidate (an index into `root_children`) and
-    /// whether the round was cut short by `time_limit` (as opposed to simply
-    /// running out of its own `round_n` budget, which is a normal way for a
-    /// round to end and is not reported as a cut).
+    /// whether the round was cut short by `time_limit` or `cancel` (Fase 7
+    /// Bloque 1+2: the two are checked together, at the same cadence, and
+    /// reported the same way) as opposed to simply running out of its own
+    /// `round_n` budget, which is a normal way for a round to end and is not
+    /// reported as a cut.
     #[allow(clippy::too_many_arguments)]
     fn run_gumbel_round(
         &mut self,
@@ -1198,6 +1291,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         opts: &GumbelOptions,
         v_root: f32,
         time_limit: Option<Duration>,
+        cancel: &AtomicBool,
         start: Instant,
         total_simulated: &mut u64,
     ) -> RoundOutcome {
@@ -1217,10 +1311,15 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                         round_budget_hit = true;
                         break 'candidate_loop;
                     }
-                    if let Some(limit) = time_limit {
-                        if (*total_simulated + 1).is_multiple_of(u64::from(CHECK_EVERY))
-                            && start.elapsed() > limit
-                        {
+                    if (*total_simulated + 1).is_multiple_of(u64::from(CHECK_EVERY)) {
+                        let timed_out = time_limit.is_some_and(|limit| start.elapsed() > limit);
+                        // Fase 7 Bloque 1+2: `cancel` is checked at exactly
+                        // the same cadence as the wall clock and treated
+                        // identically (`time_cut` covers both from here on)
+                        // -- see `run_gumbel_round`'s own doc comment for
+                        // why folding the two together is deliberate, not a
+                        // naming shortcut.
+                        if timed_out || cancel.load(Ordering::Relaxed) {
                             time_cut = true;
                             break 'candidate_loop;
                         }
@@ -2633,6 +2732,7 @@ mod tests {
             &opts,
             v_root,
             None,
+            &AtomicBool::new(false),
             start,
             &mut total_simulated,
         );
@@ -2667,6 +2767,7 @@ mod tests {
             &opts,
             v_root,
             Some(Duration::from_millis(1)),
+            &AtomicBool::new(false),
             backdated,
             &mut total_simulated,
         );
@@ -2702,6 +2803,64 @@ mod tests {
         // and the rest of its snapshot are simply never looked at again, and
         // the call reports `best_value_1` -- exactly the value captured
         // above, before round 2 ran at all.
+    }
+
+    // ---- `search_gumbel_watched`'s `cancel` (Fase 7 Bloque 1+2) ------
+
+    #[test]
+    fn search_gumbel_watched_with_a_flag_never_set_matches_search_gumbel() {
+        // The conservatism property `search_gumbel_watched`'s own doc
+        // comment claims for `cancel`: a flag that is never observed set
+        // must produce byte-for-byte the same report as `search_gumbel`
+        // itself -- exactly what `search_gumbel` delegates to internally,
+        // so this is also a regression test for that wrapper.
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let opts = gumbel_opts(64, 4);
+
+        let mut plain = MctsSearcher::for_gumbel(UniformRollout::new(3));
+        let report_plain = plain.search_gumbel(&pos, &rs, Budget::nodes(64), &opts, 5);
+
+        let mut watched = MctsSearcher::for_gumbel(UniformRollout::new(3));
+        let never_cancel = AtomicBool::new(false);
+        let report_watched = watched.search_gumbel_watched(
+            &pos,
+            &rs,
+            Budget::nodes(64),
+            &opts,
+            5,
+            &never_cancel,
+            &mut |_| {},
+        );
+
+        assert_eq!(report_plain, report_watched);
+    }
+
+    #[test]
+    fn search_gumbel_watched_cancelled_before_it_starts_still_returns_a_legal_move() {
+        // Not a heuristic (this is the whole point, see
+        // `search_gumbel_watched`'s own doc comment): a `cancel` observed
+        // immediately does not skip the search outright, it just cuts the
+        // first round short exactly the way a `Budget::time` deadline
+        // already does -- there is always a real, legal move to report
+        // (the best-effort candidate of whatever the aborted round managed
+        // to rank), never a missing one.
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let legal = pos.legal_move_list(&rs);
+        let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(3));
+        let opts = gumbel_opts(64, 4);
+        let already_cancelled = AtomicBool::new(true);
+        let report = searcher.search_gumbel_watched(
+            &pos,
+            &rs,
+            Budget::nodes(64),
+            &opts,
+            5,
+            &already_cancelled,
+            &mut |_| {},
+        );
+        assert!(legal.contains(report.best_move));
     }
 
     #[test]
