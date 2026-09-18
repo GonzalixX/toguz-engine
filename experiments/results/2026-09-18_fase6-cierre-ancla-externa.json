@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=experiments/nets/kazakh/az-gen7.onnx,tb=experiments/tablebases/kazakh,book=data/books/kazakh-az-gen7-book-fixed.tkb",
+      "tkp:cmd=uv,args=run;--project;python/alphazero-bridge;python;python/alphazero-bridge/tkp_bridge.py,Checkpoint=third_party/alpha_zero_toguz_Qumalaq/checkpoints/training_steps_4800.ckpt,Rules=kazakh,timeout=30000"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=100",
+    "pairs": 30,
+    "opening_plies": 0,
+    "seed": 950,
+    "threads": 2,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen7.onnx,tb=experiments/tablebases/kazakh,book=data/books/kazakh-az-gen7-book-fixed.tkb",
+      "b": "tkp:cmd=uv,args=run;--project;python/alphazero-bridge;python;python/alphazero-bridge/tkp_bridge.py,Checkpoint=third_party/alpha_zero_toguz_Qumalaq/checkpoints/training_steps_4800.ckpt,Rules=kazakh,timeout=30000",
+      "pairs": 30,
+      "games": 60,
+      "pentanomial": [
+        0,
+        0,
+        1,
+        0,
+        29
+      ],
+      "wins": 59,
+      "draws": 0,
+      "losses": 1,
+      "score": 0.9832527912014664,
+      "elo": null,
+      "elo_ci95": null,
+      "elo_infinite": true,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 1,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 89622234,
+      "elapsed_s": 367.4186647,
+      "games_per_s": 0.1633014480878113
+    }
+  ],
+  "games_file": "2026-09-18_fase6-cierre-ancla-externa.tkn",
+  "elapsed_s": 374.2905092,
+  "games_per_s": 0.16030328989170106
+}

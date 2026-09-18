@@ -1913,3 +1913,161 @@ cargo build --release -p tk-arena-cli
   --sprt --elo0 0 --elo1 5 --alpha 0.05 --beta 0.05 \
   --out 2026-09-17_fase6-paso2-manager-direct-adaptive-vs-trivial-ab
 ```
+
+## Fase 6 — Cierre: retrato de fuerza final, campeón completo (red + tablas de finales + libro), 2026-09-18
+
+Windows 11, 16 hilos lógicos, `--release`, commit `768100f` (el árbol de
+trabajo avanzó cuatro commits más durante la ejecución de este experimento
+—`67cf264`, `bins/tk-play`, `bins/tk-tools/book.rs`/`main.rs`, docs—; ninguno
+toca `crates/`, `bins/tk-arena-cli` ni `bins/tk-engine`, verificado con `git
+diff --stat 768100f..67cf264 -- crates/ bins/tk-arena-cli bins/tk-engine`
+sin salida, así que los binarios usados aquí no cambian). Reglamento
+**kazakh**. Máquina comprobada antes de lanzar: sin más procesos `tk-*` que
+`tk-play.exe` y un `tk-engine.exe` hijo suyo con 1,4 s de CPU acumulados
+(sesión de UI inactiva, no interfiere).
+
+**Qué se mide, por primera vez todo junto**: el agente campeón del proyecto
+tras la Fase 6 —red Gumbel AlphaZero (`az-gen7`) + sonda de tabla de finales
+del juego real (`experiments/tablebases/kazakh`, capas `s = 0..7`) + libro
+de aperturas (`kazakh-az-gen7-book-fixed.tkb`)— contra el panel completo del
+proyecto y contra el ancla externa. Hasta ahora cada pieza se había medido
+por separado contra su propio control (Fase 3 §Paso 4 para la sonda en `ab`,
+Fase 6 §Paso 3e para la sonda en `az` en solitario, Fase 6 §Paso 1/Paso 4
+para el libro en solitario).
+
+**Decisión de diseño — aperturas, tomada y declarada antes del dato**: se
+usó `--opening-plies 0` (arranque siempre desde la posición inicial real),
+no aperturas balanceadas. La razón: el libro solo se activa exactamente en
+la posición inicial, así que aperturas aleatorias de varios semimovimientos
+lo dejarían sin ejercer ni una sola vez y este experimento dejaría de medir
+lo que dice medir. El riesgo que esto trae — partidas deterministas
+repetidas dentro de un mismo emparejamiento si todos los agentes fueran
+deterministas — no aplica aquí: `az` deriva su semilla de exploración
+Gumbel del par (`AgentSpec::build`, `effective_seed = mix(spec_seed ^ seed)`,
+`crates/tk-agents/src/spec.rs:411`) y la arena da a cada par y cada asiento
+una semilla propia e independiente (`pair_seed = mix(cfg.seed ^ index)`,
+`crates/tk-arena/src/tournament.rs:261`, con `seed_w0`/`seed_b0`/`seed_w1`/
+`seed_b1` derivadas aparte), no una reutilizada — es el mismo mecanismo que
+ya usaron los pasos 1 y 4 de esta fase para medir el libro en solitario.
+Confirmado en la práctica: las 2800 partidas de este cierre no son 14
+aperturas repetidas, tienen longitudes y desenlaces distintos en el
+`.tkn`. Consecuencia declarada de esta elección: la comparación aísla lo
+que suman **tabla + libro juntos** frente a la red pelada, no lo que sumaría
+un libro nunca invocado — que es exactamente la pregunta de esta medición
+("todo junto", pide la tarea), no la del gauntlet de aperturas balanceadas
+del cierre de Fase 5.
+
+**Pares**: 200 por rival (el mínimo de SPRT, `--sprt-min-pairs` por
+defecto), tope 300. Se mantiene la regla de método del proyecto presente:
+24 pares no distinguen nada por debajo de ~100 Elo; con 200 el intervalo
+más ajustado de esta tabla (`ab-classic`, [+47,2, +115,2]) ya excluye el
+cero con margen y resuelve una diferencia bastante menor que 100 Elo — la
+potencia buscada.
+
+### Gauntlet contra el panel
+
+`az:net=experiments/nets/kazakh/az-gen7.onnx,tb=experiments/tablebases/kazakh,book=data/books/kazakh-az-gen7-book-fixed.tkb`
+(challenger) vs panel, `--tc movetime=100`, `--threads 10`, `--seed 900`,
+`--sprt --elo0 0 --elo1 20 --alpha 0.05 --beta 0.05`.
+
+| Rival | Pares | Marcador | Score | Elo | IC 95 % | LLR | Veredicto | Faltas (`timeout`/`illegal-move`/`crash`, campeón / rival) | Tiempo | Nodos |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `az:net=…/az-gen7.onnx` (campeona pelada) | 200 | +346 =14 −40 | 0,882 | **+350,3** | [+307,6, +402,8] | 52,17 | H1 | 0/0/0 — 0/0/0 | 602,4 s | 1.184.126.857 |
+| `ab-nnue:nnue=…/nnue-v3.safetensors` | 200 | +254 =32 −114 | 0,675 | **+127,0** | [+97,3, +158,6] | 11,92 | H1 | 0/0/0 — 0/0/0 | 639,1 s | 555.736.875 |
+| `ab-classic` | 200 | +234 =23 −143 | 0,614 | **+80,4** | [+47,2, +115,2] | 5,14 | H1 | 0/0/0 — 0/0/0 | 653,5 s | 17.839.727.084 |
+| `uct` | 200 | +362 =20 −18 | 0,930 | **+449,4** | [+395,1, +523,9] | 84,67 | H1 | 0/0/0 — 0/0/0 | 648,2 s | 2.787.428.444 |
+| `greedy-eval` | 200 | +399 =1 −0 | 0,999 | **+1159,3** | [+970,1, +inf] | 8696,13 | H1 | 0/0/0 — 0/0/0 | 178,4 s | 644.383.464 |
+| `greedy-capture` | 200 | +400 =0 −0 | 1,000 | **+1961,2**¹ | [+1343,8, +inf] | 297860,41 | H1 | 0/0/0 — 0/0/0 | 293,0 s | 1.070.870.482 |
+| `random` | 200 | +400 =0 −0 | 1,000 | **+1961,2**¹ | [+1343,8, +inf] | 297860,41 | H1 | 0/0/0 — 0/0/0 | 240,6 s | 692.562.740 |
+
+¹ Barrido perfecto (0 derrotas, 0 tablas): el estimador satura igual que en
+mediciones anteriores del proyecto con el mismo patrón (ver Fase 5 §Paso 7
+y §"Duelo").
+
+**Cero faltas de cualquier tipo en las 2800 partidas del gauntlet** —
+`illegal-move`/`timeout`/`crash` = 0 en los dos lados, en los siete
+emparejamientos. En particular, **`uct` no se pasó de reloj ninguna vez** a
+`movetime=100` (el defecto conocido de la Fase 5, `CHECK_EVERY` cada 32
+simulaciones de `MctsSearcher::search`, solo se manifestó a `movetime=1000`
+en aquella medición). Tiempo del gauntlet: 3255,3 s (~54,3 min).
+
+### Ancla externa: motor AlphaZero de terceros (puente TKP)
+
+Mismo campeón vs `alpha_zero_toguz_Qumalaq` (`training_steps_4800.ckpt`,
+`Rules=kazakh`), `--tc movetime=100`, `--threads 2` (Python, un proceso por
+partida, contención con más hilos ya documentada en la Fase 2 y en el
+duelo de Fase 5), `--seed 950`, `--pairs 30`.
+
+| Rival | Pares | Marcador | Score | Elo | IC 95 % | Faltas (campeón / rival) | Tiempo |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `alpha_zero_toguz_Qumalaq` (ancla externa) | 30 | +59 =0 −1 | 0,983 | **+707,5**¹ | [+515,3, +inf] | 1 `timeout` / 0/0/0 — 0/0/0 | 374,3 s |
+
+¹ Mismo caso de saturación del estimador que arriba (solo 1 derrota sobre
+60 partidas).
+
+**Una falta, no invalida**: el campeón perdió una partida por `timeout` de
+su propio lado (0 `illegal-move`, 0 `crash`, en ambos lados). Con
+`movetime=100` el presupuesto es apretado y el campeón carga libro y sonda
+de tabla además de la red — más trabajo por jugada que la red pelada de la
+Fase 5, que a este mismo control y con este mismo puente no tuvo ninguna
+falta en 16 partidas. No se repite el experimento por esto (el criterio del
+proyecto es que solo `crash`/`illegal-move` invalidan), pero queda anotado
+como el único defecto observado en las 2860 partidas de este cierre.
+
+### Lectura
+
+- **El campeón completo gana a los seis agentes del proyecto y al ancla
+  externa, sin excepción**, y en los siete emparejamientos el SPRT decide
+  H1 frente a `elo1 = 20` con el mínimo de 200 pares — ninguno se queda
+  "sin decisión".
+- **El efecto de tabla + libro juntos frente a la red pelada es grande y
+  claro**: +350,3 Elo [+307,6, +402,8], con `--opening-plies 0` (libro
+  ejercido de verdad). El punto central coincide, dentro del margen de
+  ruido de una muestra distinta, con el +372,2 Elo que midió el libro *solo*
+  en el Paso 1 de esta fase — coherente con que la sonda de tabla, medida
+  en solitario en el Paso 3e de esta misma fase, no llegó a una mejora
+  estadísticamente significativa por sí sola (+6,5 a +16,5 Elo, intervalos
+  que casi tocan el cero). **Esta medición no separa cuánto pone cada pieza
+  por separado** — no era su diseño, mide el conjunto — pero es consistente
+  con que el libro es quien hace casi todo el trabajo y la sonda aporta,
+  como mucho, un margen pequeño encima.
+- **El orden interno del panel se mantiene y se estrecha frente a los
+  rivales fuertes**: +127,0 Elo sobre `ab-nnue`, +80,4 sobre `ab-classic`,
+  ambos con intervalos que excluyen el cero con margen cómodo pese a que son
+  los más cercanos del panel. `uct` (+449,4) y el resto de la escalera
+  (`greedy-eval`, `greedy-capture`, `random`) confirman que la escalera de
+  fuerza sigue conectada de punta a punta, sin sorpresas.
+- **Lo que esta muestra no puede afirmar**: no separa la contribución de la
+  sonda de tabla de la del libro dentro del efecto de +350,3 Elo (ver arriba);
+  tampoco dice nada sobre otros controles de reloj (todo se midió a
+  `movetime=100`, el "control de reloj razonable" elegido, sin barrer la
+  curva completa como sí se hizo en la Fase 5).
+
+Ficheros:
+`experiments/results/2026-09-18_fase6-cierre-gauntlet-campeon-vs-panel.json`,
+`experiments/results/2026-09-18_fase6-cierre-ancla-externa.json`.
+
+Comandos de reproducción:
+
+```sh
+cargo build --release -p tk-arena-cli -p tk-engine -p tk-tools
+
+./target/release/tk-arena-cli gauntlet \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx,tb=experiments/tablebases/kazakh,book=data/books/kazakh-az-gen7-book-fixed.tkb" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --agent "ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors" \
+  --agent ab-classic \
+  --agent uct \
+  --agent greedy-eval \
+  --agent greedy-capture \
+  --agent random \
+  --ruleset kazakh --pairs 300 --seed 900 --opening-plies 0 --tc movetime=100 --threads 10 \
+  --sprt --elo0 0 --elo1 20 --alpha 0.05 --beta 0.05 \
+  --out 2026-09-18_fase6-cierre-gauntlet-campeon-vs-panel
+
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx,tb=experiments/tablebases/kazakh,book=data/books/kazakh-az-gen7-book-fixed.tkb" \
+  --agent "tkp:cmd=uv,args=run;--project;python/alphazero-bridge;python;python/alphazero-bridge/tkp_bridge.py,Checkpoint=third_party/alpha_zero_toguz_Qumalaq/checkpoints/training_steps_4800.ckpt,Rules=kazakh,timeout=30000" \
+  --ruleset kazakh --pairs 30 --seed 950 --opening-plies 0 --tc movetime=100 --threads 2 \
+  --out 2026-09-18_fase6-cierre-ancla-externa
+```

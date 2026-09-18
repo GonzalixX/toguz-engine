@@ -1,0 +1,334 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "gauntlet",
+    "agents": [
+      "az:net=experiments/nets/kazakh/az-gen7.onnx,tb=experiments/tablebases/kazakh,book=data/books/kazakh-az-gen7-book-fixed.tkb",
+      "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors",
+      "ab-classic",
+      "uct",
+      "greedy-eval",
+      "greedy-capture",
+      "random"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=100",
+    "pairs": 300,
+    "opening_plies": 0,
+    "seed": 900,
+    "threads": 10,
+    "sprt": {
+      "elo0": 0,
+      "elo1": 20,
+      "alpha": 0.05,
+      "beta": 0.05,
+      "min_pairs": 200
+    },
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen7.onnx,tb=experiments/tablebases/kazakh,book=data/books/kazakh-az-gen7-book-fixed.tkb",
+      "b": "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        0,
+        0,
+        40,
+        14,
+        146
+      ],
+      "wins": 346,
+      "draws": 14,
+      "losses": 40,
+      "score": 0.8824904377390566,
+      "elo": 350.254719922072,
+      "elo_ci95": [
+        307.6423494255247,
+        402.78540081409176
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": 52.16830057566886,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H1"
+      },
+      "nodes": 1184126857,
+      "elapsed_s": 602.4414276,
+      "games_per_s": 0.6639649626910884
+    },
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen7.onnx,tb=experiments/tablebases/kazakh,book=data/books/kazakh-az-gen7-book-fixed.tkb",
+      "b": "ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        9,
+        6,
+        91,
+        24,
+        70
+      ],
+      "wins": 254,
+      "draws": 32,
+      "losses": 114,
+      "score": 0.675,
+      "elo": 126.96816474086026,
+      "elo_ci95": [
+        97.25555263473849,
+        158.57797424011846
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": 11.917551533123362,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H1"
+      },
+      "nodes": 555736875,
+      "elapsed_s": 639.1389948,
+      "games_per_s": 0.6258419580942145
+    },
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen7.onnx,tb=experiments/tablebases/kazakh,book=data/books/kazakh-az-gen7-book-fixed.tkb",
+      "b": "ab-classic",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        28,
+        3,
+        85,
+        18,
+        66
+      ],
+      "wins": 234,
+      "draws": 23,
+      "losses": 143,
+      "score": 0.61375,
+      "elo": 80.44920507925356,
+      "elo_ci95": [
+        47.22714518159619,
+        115.18746067544188
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": 5.142172065517403,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H1"
+      },
+      "nodes": 17839727084,
+      "elapsed_s": 653.4557532,
+      "games_per_s": 0.6121301986265839
+    },
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen7.onnx,tb=experiments/tablebases/kazakh,book=data/books/kazakh-az-gen7-book-fixed.tkb",
+      "b": "uct",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        1,
+        1,
+        16,
+        17,
+        165
+      ],
+      "wins": 362,
+      "draws": 20,
+      "losses": 18,
+      "score": 0.93,
+      "elo": 449.3539634158715,
+      "elo_ci95": [
+        395.0655971940854,
+        523.9027574612531
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": 84.67277244721954,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H1"
+      },
+      "nodes": 2787428444,
+      "elapsed_s": 648.1724045,
+      "games_per_s": 0.6171197619999881
+    },
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen7.onnx,tb=experiments/tablebases/kazakh,book=data/books/kazakh-az-gen7-book-fixed.tkb",
+      "b": "greedy-eval",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        0,
+        0,
+        0,
+        1,
+        199
+      ],
+      "wins": 399,
+      "draws": 1,
+      "losses": 0,
+      "score": 0.998737531561711,
+      "elo": null,
+      "elo_ci95": null,
+      "elo_infinite": true,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": 8696.132544792352,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H1"
+      },
+      "nodes": 644383464,
+      "elapsed_s": 178.4119217,
+      "games_per_s": 2.2420026430330187
+    },
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen7.onnx,tb=experiments/tablebases/kazakh,book=data/books/kazakh-az-gen7-book-fixed.tkb",
+      "b": "greedy-capture",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        0,
+        0,
+        0,
+        0,
+        200
+      ],
+      "wins": 400,
+      "draws": 0,
+      "losses": 0,
+      "score": 0.9999875003124922,
+      "elo": null,
+      "elo_ci95": null,
+      "elo_infinite": true,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": 297860.41278127156,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H1"
+      },
+      "nodes": 1070870482,
+      "elapsed_s": 293.0036166,
+      "games_per_s": 1.3651708625360361
+    },
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen7.onnx,tb=experiments/tablebases/kazakh,book=data/books/kazakh-az-gen7-book-fixed.tkb",
+      "b": "random",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        0,
+        0,
+        0,
+        0,
+        200
+      ],
+      "wins": 400,
+      "draws": 0,
+      "losses": 0,
+      "score": 0.9999875003124922,
+      "elo": null,
+      "elo_ci95": null,
+      "elo_infinite": true,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": 297860.41278127156,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H1"
+      },
+      "nodes": 692562740,
+      "elapsed_s": 240.5920919,
+      "games_per_s": 1.662565036286631
+    }
+  ],
+  "games_file": "2026-09-18_fase6-cierre-gauntlet-campeon-vs-panel.tkn",
+  "elapsed_s": 3255.3212127,
+  "games_per_s": 0.8601301736603892
+}
