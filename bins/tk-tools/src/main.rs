@@ -222,9 +222,23 @@ enum BookCommand {
         /// Book depth ceiling, in half-moves (plies) from the root.
         #[arg(long, default_value_t = 6)]
         depth: u32,
-        /// Number of candidate moves saved per position.
+        /// Number of candidate moves **expanded** per position: how wide the
+        /// tree gets, and so most of what the build costs.
         #[arg(long = "moves-per-position", default_value_t = 3)]
         moves_per_position: usize,
+        /// Number of candidate moves **saved** per position, if more than are
+        /// expanded. Defaults to saving exactly what is expanded, which is
+        /// what this command has always done.
+        ///
+        /// Saving more is close to free: every legal move is searched anyway
+        /// to decide which ones to expand, so the extra entries are weights
+        /// that were computed and then thrown away. What it buys is being
+        /// able to ask the book later what the search thought of the moves it
+        /// did *not* pick -- which is a question about the engine's opening
+        /// judgement that cannot be answered from a book that only kept its
+        /// own favourites.
+        #[arg(long = "save-per-position")]
+        save_per_position: Option<usize>,
         /// Seed for the agent (determinism: same seed, same book).
         #[arg(long, default_value_t = 1)]
         seed: u64,
@@ -424,6 +438,7 @@ fn main() {
                 tc,
                 depth,
                 moves_per_position,
+                save_per_position,
                 seed,
                 out,
             } => {
@@ -442,6 +457,13 @@ fn main() {
                     eprintln!("--moves-per-position must be at least 1");
                     std::process::exit(2);
                 }
+                let save_per_position = save_per_position.unwrap_or(moves_per_position);
+                if save_per_position < moves_per_position {
+                    eprintln!(
+                        "--save-per-position ({save_per_position}) cannot be smaller than                          --moves-per-position ({moves_per_position}): a move that is expanded                          has to be in the book"
+                    );
+                    std::process::exit(2);
+                }
                 let tc = tc
                     .parse::<tk_arena::referee::TimeControl>()
                     .unwrap_or_else(|e| {
@@ -455,6 +477,7 @@ fn main() {
                     tc,
                     depth,
                     moves_per_position,
+                    save_per_position,
                     seed,
                     &out,
                 );
