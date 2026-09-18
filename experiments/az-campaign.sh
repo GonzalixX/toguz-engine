@@ -195,7 +195,23 @@ with open(sys.argv[2], encoding="utf-8") as fh:
 m = run["matches"][0]
 sprt = m.get("sprt") or {}
 decision = sprt.get("decision") or "indeciso"
-lo, hi = m["elo_ci95"]
+# `elo_ci95` llega a `null` cuando el marcador es tan extremo que el Elo se
+# va a infinito (una candidata rota contra la campeona lo produce sin
+# esfuerzo). No es un caso de laboratorio: lo destapo la pasada de humo de
+# este mismo script. La fila del CSV tiene que salir igual, con la celda
+# marcada, en vez de tumbar la campana entera a mitad de una vuelta.
+ci = m.get("elo_ci95") or [None, None]
+lo, hi = ci[0], ci[1]
+
+
+def num(x, digits=2):
+    """Redondea si es un numero de verdad; si no, deja constancia."""
+    if x is None:
+        return "n/d"
+    try:
+        return round(x, digits)
+    except TypeError:
+        return "n/d"
 # Dos cifras, no una: cuantas posiciones aporto esta generacion sola
 # (el ultimo fichero de la ventana) y cuantas vio el entrenamiento en total
 # (la ventana entera, hoy WINDOW ficheros). Antes solo se guardaba la
@@ -207,14 +223,14 @@ positions_window = train["metadata"]["dataset"]["record_count"]
 print(",".join(str(x) for x in [
     positions_gen,
     positions_window,
-    round(train["best_epoch"]["val_loss"], 6),
+    num(train["best_epoch"]["val_loss"], 6),
     train["best_epoch"]["epoch"],
     m["pairs"],
     decision,
-    round(sprt.get("llr", float("nan")), 4),
-    round(m["elo"], 2),
-    round(lo, 2),
-    round(hi, 2),
+    num(sprt.get("llr"), 4),
+    num(m["elo"]),
+    num(lo),
+    num(hi),
     "\"" + " ".join(str(x) for x in m["pentanomial"]) + "\"",
 ]))
 PY

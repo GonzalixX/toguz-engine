@@ -2304,3 +2304,244 @@ cargo build --release -p tk-arena-cli
   --tc nodes=1000 --threads 12 --event fase7-barrido-aperturas \
   --out 2026-09-18_fase7-A5-plies4
 ```
+
+## Fase 7 — Bloque B: diagnóstico offline y reentrenamiento sin tocar código (2026-09-18)
+
+Windows 11, 16 hilos lógicos, `--release`, reglamento kazakh, 12 hilos de
+arena. Mismo protocolo P7-SPRT de la etapa 1 (`docs/plans/fase-7.md`, ADR
+0019): `--tc nodes=1000`, SPRT `[0, 20]`, `α = β = 0,05`,
+`--sprt-min-pairs 100`, tope 600 pares, `--opening-plies 8` (la política de
+la fase desde el cierre del Bloque A). Semillas `1048576*K` con K = 21..25,
+disjuntas de las K = 1..11 ya gastadas por el Bloque A. Todas las corridas
+de arena parten de `az-gen7.onnx` o de redes entrenadas sobre el mismo
+dataset del bloque, `experiments/datasets/kazakh/selfplay-p7b.tkds`
+(2.165.446 posiciones, generado con `az-gen7.onnx`, 64 simulaciones,
+semilla 20260918).
+
+**Todo lo que sigue es cribado de etapa 1.** Ninguna cifra de este bloque es
+publicable como Elo del proyecto (criterio C8, ADR 0019 D3): lo que decide
+es el **veredicto** del SPRT (H0/H1), no el punto estimado, que se da solo
+para orientar la lectura de cada resultado y queda sujeto al sesgo de
+parada opcional propio de una corrida detenida por SPRT. Las cifras que sí
+entrarán en la escalera de Elo del proyecto saldrán del Bloque E, con N
+fijo, `movetime=100` y sin `--sprt`.
+
+### B0 — Diagnóstico offline del dataset
+
+`python/az/diagnose.py` sobre `selfplay-p7b.tkds`, sin lanzar ninguna
+partida.
+
+| Tramo | n | entropía media (nats) | soporte medio (de 9) | one-hot exacto |
+| --- | --- | --- | --- | --- |
+| Total | 2.165.446 | 0,62 | 6,1 | 2,38 % |
+| Apertura (ply < 10) | 180.000 | 0,18 | 8,1 | 0,00 % |
+| Medio juego (10 ≤ ply < 30) | 359.972 | 0,58 | 7,6 | 0,00 % |
+| Final (ply ≥ 30) | 1.625.474 | 0,68 | 5,6 | 3,17 % |
+
+El punto 2 del diagnóstico que abre `docs/plans/fase-7.md` afirma que "el
+objetivo de política satura a un *one-hot* exacto". Medido sobre las
+2.165.446 posiciones reales del dataset de la fase, eso es **falso tal como
+está enunciado**: el *one-hot* exacto aparece en el 2,38 % de las
+posiciones, y en el 0,00 % de las de apertura y medio juego — es un
+fenómeno de **final de partida** (3,17 % con ply ≥ 30), no una degeneración
+general. La entropía media del objetivo es 0,62 nats sobre un máximo de
+log 9 = 2,20, con soporte medio de 6,1 casillas de 9. **Esto no invalida la
+observación original**: la saturación existe y es real donde existe, y es
+la razón de que el muestreo por temperatura tenga que partir de
+`policy_logits` y no del objetivo ya normalizado — pero sí invalida el
+tamaño del problema que la fase le suponía.
+
+La segunda mitad del diagnóstico va en el otro sentido y **confirma** el
+punto 3 del plan: la entropía del objetivo en apertura es de solo 0,18
+nats (mediana 0,014 nats: la mayoría de posiciones de apertura son
+prácticamente deterministas, con una cola de unas pocas que suben la
+media), o sea que jugar por argmax reproduce casi siempre la misma
+partida. La diversidad no se consigue con temperatura sobre un objetivo
+tan picudo, se consigue con apertura aleatoria real — la palanca que
+implementó el Bloque C.
+
+### B1 — `c_scale`, falsado en las dos direcciones
+
+Única de las cuatro constantes de Gumbel de ADR 0016 D7 con una hipótesis
+dirigida detrás (las otras tres, `c_visit`, `c_puct` y `m`, quedaron fuera
+de alcance por inertes o casi redundantes — adenda de ADR 0016 de
+2026-09-18, tabla de `docs/plans/fase-7.md`). Dos corridas de `az-gen7` con
+`c_scale` modificado contra `az-gen7` sin tocar (valor por defecto).
+
+**B1a — `c_scale = 0,5` (semilla 22.020.096):**
+
+| Pares jugados | Veredicto | LLR | Elo | IC 95 % |
+| --- | --- | --- | --- | --- |
+| 254 (de 600) | **H0** | −3,01 | −4,1 | [−23,1, +14,9] |
+
+Pentanomial `[23, 12, 189, 8, 22]`.
+
+**B1b — `c_scale = 2,0` (semilla 23.068.672):**
+
+| Pares jugados | Veredicto | LLR | Elo | IC 95 % |
+| --- | --- | --- | --- | --- |
+| 166 (de 600) | **H0** | −3,06 | −14,7 | [−39,7, +10,2] |
+
+Pentanomial `[19, 9, 120, 3, 15]`.
+
+Las dos direcciones dan H0: ni reducir a la mitad ni doblar `c_scale`
+cambia la fuerza de forma que este cribado detecte. Encaja con B0: si el
+objetivo de política no está saturado como suponía la premisa de la fase
+(2,38 % de one-hot exacto en todo el dataset, no una degeneración general),
+`c_scale` no es la restricción que está atando la búsqueda — no hay una
+masa concentrada en un único punto que su escalado tenga que repartir o
+comprimir — y eso explica el resultado en vez de solo describirlo.
+
+### B2 — `normalise_q`, la primera candidata que pasa el cribado
+
+`az-gen7` con `normalise_q=true` (opción que entró desactivada por defecto
+con el Bloque A, adenda de ADR 0016 de 2026-09-18, a la espera justamente
+de este SPRT) contra `az-gen7` sin tocar, semilla 24.117.248.
+
+| Pares jugados | Veredicto | LLR | Elo | IC 95 % |
+| --- | --- | --- | --- | --- |
+| 464 (de 600) | **H1** | +2,97 | +18,0 | [+3,6, +32,4] |
+
+Pentanomial `[33, 18, 334, 26, 53]`. Es la primera candidata de la fase que
+pasa el cribado. **El cribado no basta para activarla por defecto**: es
+barato y determinista pero, por C8, no publicable — falta la medición de
+etapa 2 del Bloque E, a `movetime=100`, N fijo y sin `--sprt`, antes de
+tocar el valor por defecto de `tk-search`.
+
+### B3 — Las épocas
+
+Dos redes entrenadas sobre el mismo dataset (`selfplay-p7b.tkds`, ventana
+de repetición 1, sin generar autojuego nuevo): `az-p7b-base` (16 épocas,
+tasa de aprendizaje constante, igual que las 12 generaciones anteriores de
+la campaña) y `az-p7b-long` (48 épocas, `--lr-schedule cosine --patience
+48`, es decir, sin parada temprana real).
+
+| Red | Épocas | Mejor época | `val_loss` en la mejor época |
+| --- | --- | --- | --- |
+| `az-p7b-base` | 16 | 16 de 16 | 2,6985 |
+| `az-p7b-long` | 48 | 48 de 48 | 2,6347 |
+
+En las dos corridas la mejor época es la última: **ni con 48 épocas y
+recocido coseno la red llega a sobreajustar** sobre este dataset.
+
+**B3a — `az-p7b-long` contra `az-p7b-base` (semilla 25.165.824):**
+
+| Pares jugados | Veredicto | LLR | Elo | IC 95 % |
+| --- | --- | --- | --- | --- |
+| 240 (de 600) | **H1** | +2,95 | +29,0 | [+6,7, +51,5] |
+
+Pentanomial `[19, 8, 168, 4, 41]`. 48 épocas con recocido coseno gana a las
+16 de hoy **sobre los mismos datos**, lo que confirma el punto 1 del
+diagnóstico de apertura de la fase (infra-entrenamiento): no es un defecto
+de esta ronda concreta, las 12 generaciones anteriores de la campaña
+agotaron igualmente sus 16 épocas sin parada temprana.
+
+**B3b — `az-p7b-long` contra `az-gen7` (semilla 26.214.400):**
+
+| Pares jugados | Veredicto | LLR | Elo | IC 95 % |
+| --- | --- | --- | --- | --- |
+| 100 (de 600, mínimo del protocolo) | **H0** | −3,88 | −66,8 | [−108,1, −27,3] |
+
+Pentanomial `[23, 13, 52, 3, 9]`. Es el hallazgo caro del bloque: esa misma
+red, mejor entrenada, pero desde cero sobre **una sola generación** de
+datos, se queda muy por debajo de `az-gen7` — el producto de siete vueltas
+del bucle generacional de la Fase 5 con ventana de repetición de 2
+(+55,5 Elo [+7,9, +105,2] medido en su momento contra su propio control,
+Fase 5 ronda 11). Entrenar mejor sobre poco no sustituye a entrenar sobre
+más generaciones: es lo que fija la configuración del Bloque D, que no
+puede saltarse la ventana de repetición.
+
+### Veredicto del Bloque B
+
+De las tres candidatas cribadas: `c_scale` queda **descartada en las dos
+direcciones** (B1a y B1b, ambas H0); `normalise_q` queda **aceptada en
+cribado y pendiente de etapa 2** (B2, H1, +18,0 Elo estimado); y el barrido
+de épocas deja dos lecturas con signos opuestos que juntas fijan una
+decisión de diseño: más épocas sobre los mismos datos ayuda (B3a, H1,
++29,0 Elo estimado) pero no sustituye a más datos de más generaciones
+(B3b, H0, −66,8 Elo estimado) — el Bloque D reentrena con más épocas **y**
+mantiene la ventana de repetición de 2, no una cosa en vez de la otra. El
+diagnóstico offline (B0) revisa a la baja el tamaño del problema de
+saturación de política que motivó parte de esta fase (2,38 % de one-hot
+exacto medido, no una degeneración general, y 0,00 % en apertura y medio
+juego) sin invalidar la observación que sí motiva el resto de la fase: la
+entropía del objetivo en apertura es de solo 0,18 nats, por lo que jugar
+por argmax en apertura reproduce casi siempre la misma partida, y la
+diversidad tiene que venir de apertura aleatoria real — la palanca que
+implementó el Bloque C — y no de temperatura sobre un objetivo tan picudo.
+
+Ficheros: `experiments/results/2026-09-18_fase7-B0-diagnostico.json`,
+`experiments/results/2026-09-18_fase7-B1a-cscale0.5.json`,
+`experiments/results/2026-09-18_fase7-B1b-cscale2.0.json`,
+`experiments/results/2026-09-18_fase7-B2-normaliseq.json`,
+`experiments/results/2026-09-18_fase7-B3a-long-vs-base.json`,
+`experiments/results/2026-09-18_fase7-B3b-long-vs-gen7.json`,
+`experiments/nets/kazakh/az-p7b-base.train.json`,
+`experiments/nets/kazakh/az-p7b-long.train.json`.
+
+Comandos de reproducción:
+
+```sh
+cargo build --release -p tk-arena-cli -p tk-selfplay
+
+# B0 — dataset del bloque, y el diagnóstico offline sobre él
+./target/release/tk-selfplay --net experiments/nets/kazakh/az-gen7.onnx --ruleset kazakh \
+  --games 18000 --threads 12 --seed 20260918 --simulations 64 --stats \
+  --out experiments/datasets/kazakh/selfplay-p7b.tkds
+
+(cd python/az && uv run python diagnose.py \
+  --dataset ../../experiments/datasets/kazakh/selfplay-p7b.tkds)
+
+# B1a/B1b — c_scale, en las dos direcciones
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx,c_scale=0.5" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --pairs 600 --seed 22020096 --opening-plies 8 \
+  --tc nodes=1000 --threads 12 --sprt --elo0 0 --elo1 20 \
+  --alpha 0.05 --beta 0.05 --sprt-min-pairs 100 \
+  --event fase7-B-cribado --out 2026-09-18_fase7-B1a-cscale0.5
+
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx,c_scale=2.0" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --pairs 600 --seed 23068672 --opening-plies 8 \
+  --tc nodes=1000 --threads 12 --sprt --elo0 0 --elo1 20 \
+  --alpha 0.05 --beta 0.05 --sprt-min-pairs 100 \
+  --event fase7-B-cribado --out 2026-09-18_fase7-B1b-cscale2.0
+
+# B2 — normalise_q
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx,normalise_q=true" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --pairs 600 --seed 24117248 --opening-plies 8 \
+  --tc nodes=1000 --threads 12 --sprt --elo0 0 --elo1 20 \
+  --alpha 0.05 --beta 0.05 --sprt-min-pairs 100 \
+  --event fase7-B-cribado --out 2026-09-18_fase7-B2-normaliseq
+
+# Las dos redes de B3, entrenadas sobre el mismo dataset
+(cd python/az && uv run python train_az.py \
+  --dataset ../../experiments/datasets/kazakh/selfplay-p7b.tkds \
+  --out ../../experiments/nets/kazakh/az-p7b-base --epochs 16)
+(cd python/az && uv run python train_az.py \
+  --dataset ../../experiments/datasets/kazakh/selfplay-p7b.tkds \
+  --out ../../experiments/nets/kazakh/az-p7b-long \
+  --epochs 48 --lr-schedule cosine --patience 48)
+
+# B3a — más épocas, mismos datos
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-p7b-long.onnx" \
+  --agent "az:net=experiments/nets/kazakh/az-p7b-base.onnx" \
+  --ruleset kazakh --pairs 600 --seed 25165824 --opening-plies 8 \
+  --tc nodes=1000 --threads 12 --sprt --elo0 0 --elo1 20 \
+  --alpha 0.05 --beta 0.05 --sprt-min-pairs 100 \
+  --event fase7-B-cribado --out 2026-09-18_fase7-B3a-long-vs-base
+
+# B3b — más épocas no sustituye a más generaciones
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-p7b-long.onnx" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --pairs 600 --seed 26214400 --opening-plies 8 \
+  --tc nodes=1000 --threads 12 --sprt --elo0 0 --elo1 20 \
+  --alpha 0.05 --beta 0.05 --sprt-min-pairs 100 \
+  --event fase7-B-cribado --out 2026-09-18_fase7-B3b-long-vs-gen7
+```
