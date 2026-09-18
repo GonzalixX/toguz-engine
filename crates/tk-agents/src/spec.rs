@@ -10,13 +10,13 @@ use std::str::FromStr;
 use tk_core::Agent;
 use tk_eval::Weights;
 use tk_net::PolicyValueNet;
-use tk_search::mcts::GumbelOptions;
+use tk_search::mcts::{EarlyStopHeuristic, GumbelOptions};
 use tk_search::{Algo, Options};
 
 use crate::ab::AbAgent;
 use crate::az::{
-    AzAgent, DEFAULT_C_PUCT, DEFAULT_C_SCALE, DEFAULT_C_VISIT, DEFAULT_M, DEFAULT_NORMALISE_Q,
-    DEFAULT_ROOT_SIMULATIONS,
+    AzAgent, DEFAULT_C_PUCT, DEFAULT_C_SCALE, DEFAULT_C_VISIT, DEFAULT_EARLY_STOP_SATURATION,
+    DEFAULT_M, DEFAULT_NORMALISE_Q, DEFAULT_ROOT_SIMULATIONS,
 };
 use crate::greedy::{GreedyCapture, GreedyEval};
 use crate::mcts::{MctsAgent, DEFAULT_C, DEFAULT_SIMULATIONS};
@@ -194,6 +194,12 @@ struct ParsedSpec {
     az_c_scale: f32,
     az_c_puct: f32,
     az_normalise_q: bool,
+    /// `Some(n)` when `early_stop_rounds=n` was given (`n > 0`); `None`
+    /// (the default, matching [`tk_search::mcts::GumbelOptions::early_stop`])
+    /// otherwise. See [`parse_params`]'s own handling of `early_stop_rounds`/
+    /// `early_stop_saturation` for exactly how the two combine.
+    az_early_stop_rounds: Option<u32>,
+    az_early_stop_saturation: f32,
     /// `mix(spec_seed ^ seed)`: `spec_seed` is the spec's own `seed=`
     /// parameter (default `0`), `seed` is the caller-supplied one — the
     /// same combination every agent kind uses, computed exactly once here.
@@ -245,6 +251,8 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
     let mut az_c_scale = DEFAULT_C_SCALE;
     let mut az_c_puct = DEFAULT_C_PUCT;
     let mut az_normalise_q = DEFAULT_NORMALISE_Q;
+    let mut az_early_stop_rounds: Option<u32> = None;
+    let mut az_early_stop_saturation = DEFAULT_EARLY_STOP_SATURATION;
 
     for (key, value) in &spec.params {
         match key.as_str() {
@@ -304,6 +312,31 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
                     param: key.clone(),
                     value: value.clone(),
                 })?;
+            }
+            "early_stop_rounds" if is_az => {
+                let rounds = value.parse::<u32>().map_err(|_| BuildError::BadValue {
+                    param: key.clone(),
+                    value: value.clone(),
+                })?;
+                if rounds == 0 {
+                    // `0` stable rounds is not "always stop instantly" by
+                    // this crate's own convention, it is "not set" (`None`)
+                    // spelled out explicitly and wrong either way it might
+                    // be read: reject it rather than silently reinterpreting
+                    // it as `1`.
+                    return Err(BuildError::BadValue {
+                        param: key.clone(),
+                        value: value.clone(),
+                    });
+                }
+                az_early_stop_rounds = Some(rounds);
+            }
+            "early_stop_saturation" if is_az => {
+                az_early_stop_saturation =
+                    value.parse::<f32>().map_err(|_| BuildError::BadValue {
+                        param: key.clone(),
+                        value: value.clone(),
+                    })?;
             }
             "eval" if is_ab => {
                 // Already handled above.
@@ -396,6 +429,8 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
         az_c_scale,
         az_c_puct,
         az_normalise_q,
+        az_early_stop_rounds,
+        az_early_stop_saturation,
         effective_seed: mix(spec_seed ^ seed),
     })
 }
@@ -475,6 +510,22 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
 /// [`crate::az::DEFAULT_NORMALISE_Q`]; see
 /// [`tk_search::mcts::GumbelOptions::normalise_q`]). They also accept
 /// `book=<path>` (see above), loaded via [`crate::az::AzAgent::with_book`].
+///
+/// `early_stop_rounds=<n>` (Fase 7 Bloque 4, ADR 0016 addendum "Bloque 4")
+/// turns on [`tk_search::mcts::GumbelOptions::early_stop`] — off
+/// ([`None`]) unless given, `n = 0` rejected outright (see this function's
+/// own handling in [`parse_params`]) — with
+/// [`tk_search::mcts::EarlyStopHeuristic::stable_rounds`] set to `n`.
+/// `early_stop_saturation=<f32>` sets
+/// [`tk_search::mcts::EarlyStopHeuristic::saturation`], default
+/// [`crate::az::DEFAULT_EARLY_STOP_SATURATION`] when `early_stop_rounds` is
+/// given without it; given without `early_stop_rounds`, it parses but has
+/// no effect, same as any other unused knob of a feature that is off. See
+/// [`tk_search::mcts::EarlyStopHeuristic`]'s own doc comment before turning
+/// this on: it is a heuristic, not a proof, and this project's rule is that
+/// a change of playing strength moves only behind an SPRT — nothing in this
+/// crate has run one for this yet.
+///
 /// See [`build_az`] for a sibling of this function that returns the
 /// concrete [`AzAgent`] instead of a boxed [`Agent`], for a caller that
 /// needs more than the trait gives access to.
@@ -570,6 +621,12 @@ fn construct_az(spec: &AgentSpec, p: ParsedSpec) -> Result<AzAgent, BuildError> 
         c_scale: p.az_c_scale,
         c_puct: p.az_c_puct,
         normalise_q: p.az_normalise_q,
+        early_stop: p
+            .az_early_stop_rounds
+            .map(|stable_rounds| EarlyStopHeuristic {
+                stable_rounds,
+                saturation: p.az_early_stop_saturation,
+            }),
     };
     let mut agent = AzAgent::new(net, gumbel, p.effective_seed);
     if let Some(path) = p.tb_path {
@@ -917,6 +974,85 @@ mod tests {
         .unwrap();
         let agent = build(&spec, 0).unwrap();
         assert_eq!(agent.name(), "az");
+    }
+
+    #[test]
+    fn az_accepts_early_stop_rounds_and_saturation() {
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!(
+            "az:net={net},early_stop_rounds=3,early_stop_saturation=0.9"
+        ))
+        .unwrap();
+        let agent = build(&spec, 0).unwrap();
+        assert_eq!(agent.name(), "az");
+    }
+
+    #[test]
+    fn az_accepts_early_stop_rounds_alone_and_falls_back_to_the_default_saturation() {
+        // No `early_stop_saturation=`: `DEFAULT_EARLY_STOP_SATURATION`
+        // applies. There is no way to read `GumbelOptions::early_stop` back
+        // out of a built `Box<dyn Agent>` (it is private to `AzAgent`, same
+        // as every other Gumbel parameter this module's own tests already
+        // only check "builds without error" for), so this checks exactly
+        // that, matching `az_accepts_the_gumbel_params`'s own style.
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},early_stop_rounds=3")).unwrap();
+        let agent = build(&spec, 0).unwrap();
+        assert_eq!(agent.name(), "az");
+    }
+
+    #[test]
+    fn az_early_stop_saturation_without_rounds_is_accepted_but_inert() {
+        // Documented in `build`'s own doc comment: parses fine, but with no
+        // `early_stop_rounds=` the heuristic itself never turns on
+        // (`GumbelOptions::early_stop` stays `None`).
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},early_stop_saturation=0.9")).unwrap();
+        let agent = build(&spec, 0).unwrap();
+        assert_eq!(agent.name(), "az");
+    }
+
+    #[test]
+    fn az_rejects_early_stop_rounds_of_zero() {
+        // `0` is not "always stop instantly", it is a value this crate's
+        // own convention reserves to mean "not set" -- rejected outright
+        // rather than silently reinterpreted (`parse_params`'s own comment
+        // on this arm).
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},early_stop_rounds=0")).unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::BadValue {
+                param: "early_stop_rounds".to_string(),
+                value: "0".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn az_rejects_a_non_numeric_early_stop_rounds() {
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},early_stop_rounds=abc")).unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::BadValue {
+                param: "early_stop_rounds".to_string(),
+                value: "abc".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn az_rejects_a_non_numeric_early_stop_saturation() {
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},early_stop_saturation=abc")).unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::BadValue {
+                param: "early_stop_saturation".to_string(),
+                value: "abc".to_string(),
+            }
+        );
     }
 
     #[test]
