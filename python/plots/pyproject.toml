@@ -1,0 +1,10 @@
+[project]
+name = "tk-plots"
+version = "0.1.0"
+description = "Graficas de la documentacion a partir de los datos de experiments/ (Fase 5: campana de autojuego AlphaZero)"
+requires-python = ">=3.11"
+license = "GPL-3.0-only"
+dependencies = [
+    "matplotlib>=3.8",
+]
+

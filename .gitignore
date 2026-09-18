@@ -2,6 +2,9 @@ target/
 data/**
 !data/**/
 !data/**/.gitkeep
+# Excepcion: el libro de aperturas del campeon (12 KiB), medido en el cierre
+# de la Fase 6. Sin el, el nivel con libro no existe en un clon recien hecho.
+!data/books/kazakh-az-gen7-book-fixed.tkb
 *.log
 .DS_Store
 experiments/results/*.tkn
@@ -14,5 +17,26 @@ experiments/corpus/
 experiments/tablebases/
 # Datasets etiquetados de NNUE generados por tk-tools nnue-dataset (ADR 0015 D1), regenerables
 experiments/datasets/
-# Pesos NNUE entrenados por python/nnue (Fase 4, Paso 3), regenerables
-experiments/nets/
+# Redes entrenadas (Fases 4 y 5), regenerables. Se exceptuan la red campeona
+# del proyecto y la NNUE que usa `ab-nnue`: son pequenas (~510 KiB cada una) y
+# sin ellas un clon no puede jugar al nivel medido en experiments/ELO.md.
+experiments/nets/**
+!experiments/nets/**/
+!experiments/nets/kazakh/az-gen7.onnx
+!experiments/nets/kazakh/nnue-v3.safetensors
+# ...y la linea generacional completa de la campana (gen 4..15, ~510 KiB cada
+# una), que es la serie que dibuja docs/img/az-campana-elo-*.svg y la que
+# permite reproducir la curva de Elo sin volver a entrenar nada.
+!experiments/nets/kazakh/az-gen[4-9].onnx
+!experiments/nets/kazakh/az-gen1[0-5].onnx
+!experiments/nets/kazakh/az-gen[4-9].train.json
+!experiments/nets/kazakh/az-gen1[0-5].train.json
+
+# Libros construidos en la ruta que la documentacion antigua sugeria; la ruta
+# efectiva es data/books/*.tkb (ADR 0018, addendum 2026-09-18)
+experiments/books/
+# Configuracion local de Claude Code y worktrees de trabajo
+.claude/settings.local.json
+.claude/worktrees/
+# Entornos virtuales de los proyectos de python/
+.venv/
