@@ -3,6 +3,7 @@ name = "tk-alphazero-bridge"
 version = "0.1.0"
 description = "Puente TKP para enfrentar el motor AlphaZero de alpha_zero_toguz_Qumalaq en tk-arena"
 requires-python = ">=3.14"
+license = "GPL-3.0-only"
 dependencies = [
     "torch",
     "torchvision",

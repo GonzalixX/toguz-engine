@@ -5,8 +5,8 @@ members = ["crates/*", "bins/*", "tests", "benches"]
 [workspace.package]
 edition = "2021"
 version = "0.0.1"
-license = "MIT OR Apache-2.0"
-repository = ""
+license = "GPL-3.0-only"
+repository = "https://github.com/GonzalixX/toguz-engine"
 
 [workspace.dependencies]
 rand = "0.9"
