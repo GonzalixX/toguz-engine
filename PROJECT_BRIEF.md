@@ -106,6 +106,19 @@ Define además:
 
 ## 3. Estructura del repositorio
 
+> **Nota de desviación (2026-09-18):** el árbol de abajo es el documento de
+> visión original y no se reescribe como si siempre hubiera dicho otra cosa,
+> pero ya no describe el repositorio construido. La estructura viva está en
+> `docs/architecture.md`. Lo que cambió: `tk-tb/` se llamó finalmente
+> `tk-tablebase`; `tk-py` (ligaduras PyO3) **nunca se creó** — no hay
+> dependencia PyO3 en el workspace; `python/toguz_train/` se convirtió en
+> cuatro proyectos `uv` independientes sin paquete común
+> (`python/az`, `python/nnue`, `python/tuning`, `python/alphazero-bridge`);
+> la NNUE no vive dentro de `tk-eval` sino en el crate aparte `tk-nnue`
+> (Fase 4, ADR 0015), que este árbol no menciona; y `tk-net` no carga
+> `safetensors` — es inferencia ONNX únicamente (Fase 5, ADR 0016), los
+> pesos `safetensors` de NNUE los carga `tk_nnue::quant`.
+
 ```
 toguz/
 ├── Cargo.toml                    # workspace de Cargo

@@ -8,7 +8,7 @@ Una decisión por fichero, numeradas `NNNN-titulo.md`. Formato: contexto, opcion
 | [0002](0002-reglamento-como-parametro.md) | El reglamento es un valor en tiempo de ejecución, no un parámetro de tipo | Aceptado | 0 |
 | [0003](0003-representacion-de-posicion-y-undo.md) | `Position` compacta (33 bytes) y `Undo` como instantánea completa | Aceptado | 0 |
 | [0004](0004-zobrist.md) | Clave Zobrist: qué se hashea, tablas generadas en compilación, actualización incremental | Aceptado | 0 |
-| [0005](0005-final-de-partida-y-marcador.md) | Semántica de fin de partida, atsyrau, marcador y límite de jugadas | Aceptado, con dudas abiertas | 0 |
+| [0005](0005-final-de-partida-y-marcador.md) | Semántica de fin de partida, atsyrau, marcador y límite de jugadas | Aceptado, con dudas abiertas (ver `docs/rules-open-questions.md`, Q2–Q5) | 0 |
 | [0006](0006-codificacion-de-move.md) | `Move` de 1 byte con bit opcional para rechazar tuzdik; `MoveList` sin heap | Aceptado | 0 |
 | [0007](0007-verificacion-por-perft.md) | Perft de Shambayev como especificación ejecutable; qué hacer si no cuadra | Aceptado | 0 |
 | [0008](0008-notacion-tkn-y-tkfen.md) | Decisiones concretas de TK-FEN y TKN | Aceptado | 0 |

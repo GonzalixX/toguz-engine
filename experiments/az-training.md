@@ -18,6 +18,28 @@ Aquí va el razonamiento: qué se probó, qué se observó y **por qué** se dec
 lo siguiente. Nada de esto se puede reconstruir después leyendo solo los
 números.
 
+## La campaña de un vistazo
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../docs/img/az-campana-elo-dark.svg">
+  <img alt="Elo de cada generación de la campaña de autojuego contra el ancla fija ab-nnue, con intervalo de confianza del 95 %. La red de partida está en -154,1; el bucle cruza el cero en la primera vuelta y se queda arriba. az-gen7, la campeona, sube de +124,5 a +164,8 al repetir la medición con datos nuevos, mientras que az-gen13 cae de +190,8 a +46,6." src="../docs/img/az-campana-elo-light.svg">
+</picture>
+
+La serie azul es la columna `elo_vs_ancla` de
+[`az-campaign-kazakh.csv`](az-campaign-kazakh.csv) (32 pares por generación); la
+naranja son las dos repeticiones con 60 pares y datos nuevos de las rondas 12 y
+14, y el punto de partida sale de la ronda 9. Se regenera con
+`cd python/plots && uv run python az_campaign.py` (ver
+[`docs/img/README.md`](../docs/img/README.md)).
+
+Las tres cosas que esta figura enseña y que el resto del cuaderno desarrolla:
+el bucle generacional **cruza el cero en la primera vuelta y se queda arriba**;
+los intervalos de confianza de 32 pares son **anchísimos**, tanto que casi
+ningún par de generaciones consecutivas es distinguible entre sí; y la marca
+más alta de toda la campaña (`az-gen13`, +190,8) **se desinfló al repetirla**
+mientras que la de `az-gen7` se reforzó, que es exactamente por qué la campeona
+es `az-gen7` y no la mejor cifra suelta.
+
 ## Reglas de método que sigue esta campaña
 
 1. **Decide la arena, no la pérdida de validación.** Es la lección cara de la
@@ -72,9 +94,12 @@ cd python/az && uv run python train_az.py \
   --out ../../experiments/nets/kazakh/az-vN --epochs 12
 ```
 
-Los datasets y las redes están en `.gitignore` (pesan GB, son regenerables con
-las semillas de arriba). Lo que se versiona es este diario, los `.train.json`
-y los resultados de arena.
+Los datasets están en `.gitignore` (pesan GB, son regenerables con las
+semillas de arriba). Desde la Fase 6, las redes de la línea generacional
+(`az-gen4.onnx` a `az-gen15.onnx`) sí se versionan, para que un clon pueda
+jugar y reproducir la curva de Elo sin entrenar; la red de partida de la
+campaña, `az-v3rm-sims64.onnx`, sigue sin versionarse. Lo que siempre se
+versionó es este diario, los `.train.json` y los resultados de arena.
 
 ## Coste real de cada pieza (máquina de referencia: 16 hilos, RTX 4060 Laptop)
 

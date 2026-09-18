@@ -254,3 +254,95 @@ replicar. No se arregló durante la campaña para no romper su comparabilidad
 interna. `tk-arena` **no** tiene este problema: sus aperturas salen de un flujo
 único sembrado con `mix(seed)` (`openings.rs:14`) y dos semillas dan aperturas
 genuinamente distintas.
+
+---
+
+## Addendum 2026-09-18 — Dos hallazgos de la auditoría del entrenamiento, registrados sin tocar nada
+
+Auditoría de corrección de todo el conducto de entrenamiento (`python/az`,
+`bins/tk-selfplay`, `crates/tk-net`, `crates/tk-nnue`) hecha al preparar el
+repositorio para publicarse. No se ha cambiado ningún hiperparámetro ni
+ninguna constante: los dos hallazgos de abajo tocan decisiones medidas de este
+ADR, y la regla del proyecto es que eso se mueve con un SPRT delante, no con
+un razonamiento. Quedan escritos aquí para que quien retome el trabajo no
+tenga que volver a encontrarlos.
+
+### 1. `sigma` satura el objetivo de política a un *one-hot* en todos los presupuestos, no solo en los grandes
+
+D7 fija `sigma(q) = (c_visit + max_n) · c_scale · q` con `c_visit = 50` y
+`c_scale = 1.0`, y el `policy_target` que se guarda en el dataset es
+`softmax(logit + sigma(completedQ))` sobre todas las jugadas legales
+(`crates/tk-search/src/mcts.rs`, `sigma` y `search_gumbel`).
+
+El addendum "Paso 4" ya registró la saturación a *one-hot* como "propiedad
+conocida, no defecto", pero **la midió en otras condiciones**: con
+`UniformRollout` y `LeafEval::value = margen / total_stones`, donde `|q| ≈
+0,05–0,2` y el rango de `sigma` entre hermanos se quedaba en unidades. El
+addendum "Pasos 6 y 7" cambió después el objetivo de la cabeza de valor al
+**resultado** de la partida (`--w-result 1.0`), con lo que `|q|` se acerca a 1
+y la diferencia típica entre hermanos pasa a `(50 + max_n) · Δq` ≈ 30–120,
+por encima del umbral en el que `f32` subdesborda a cero exacto. **La
+interacción entre las dos decisiones no estaba registrada en ninguna parte.**
+
+No es una conjetura: el propio fixture de contrato del repositorio, generado
+con `--rollout --simulations 8 --m 4` sobre bestemshi, ya guarda un
+`policy = [2,7e-17, 1,0, 6,2e-10, 2,2e-16, 1,0e-8, 0, 0, 0, 0]`
+(`bins/tk-selfplay/src/dataset.rs`, test del fixture compartido). Con la red
+campeona y valores cercanos a ±1 la degeneración es mayor, no menor.
+
+Consecuencia sobre el producto de datos: la cabeza de política se entrena
+contra un **argmax duro**, no contra la política mejorada de Gumbel. Se pierde
+el reparto de masa entre jugadas casi equivalentes, que es justamente lo que
+`--w-policy` pretendía destilar. Dicho de otro modo: la campaña que produjo
+`az-gen7` funcionó **a pesar** de esto, no gracias a ello, y aquí hay margen
+sin explorar.
+
+**Qué hacer, y en qué orden.** No cambiar `c_scale` a ojo. D7 ya se
+comprometió a un barrido por SPRT de `c_visit`/`c_scale`/`c_puct`/`m` que
+sigue **sin hacer**; este hallazgo le da su primera hipótesis concreta y
+dirigida: bajar `c_scale` (el artículo original lo aplica sobre una `Q` ya
+reescalada) o normalizar `q` al rango observado antes de `sigma`, midiendo
+contra la campeona actual. Es también la "pista concreta sobre `c_visit`" que
+`experiments/az-training.md` dejó abierta.
+
+### 2. La Fase 5 no tiene el ancla numérica entre PyTorch y la inferencia en Rust que sí tiene la Fase 4
+
+`python/az/export.py` asigna `output_names = ["policy", "value", "margin"]`
+**por posición** sobre la tupla que devuelve `PolicyValueMarginNet.forward`, y
+nada comprueba después que cada nombre lleve el tensor que dice llevar.
+Escenario que lo dispara: alguien reordena ese `return` o inserta una cabeza
+nueva en medio. Entonces el `.onnx` etiqueta el margen como `"value"`; como
+ambos son `[batch, 1]` de `f32`, **pasan** `onnx.checker`, el test de contrato
+de `python/az`, la validación de forma y tipo de `tk_net::PolicyValueNet::load`
+y la evaluación de hoja — que se limita a hacer `clamp(-1, 1)`, con lo que un
+margen en piedras se satura en silencio a ±1 y se usa como valor. El motor
+seguiría jugando jugadas legales y solo perdería fuerza: exactamente el modo
+de fallo silencioso que este ADR quiso evitar en su addendum "Paso 2".
+
+La Fase 4 **sí** tiene la red de seguridad equivalente
+(`crates/tk-nnue/tests/correspondence.rs`: 300 casos reales de PyTorch
+contrastados contra la inferencia en Rust, con fixture versionado). La Fase 5
+no: los tests de `crates/tk-net` comprueban finitud y consistencia entre lote
+e individual, no valores.
+
+**Qué hacer.** El análogo de `correspondence.rs` para `tk-net`: una red
+pequeña exportada de verdad más un fichero de N entradas con sus
+`(policy, value, margin)` calculados en PyTorch, y un test que compare
+`PolicyValueNet::evaluate` contra esos valores con tolerancia estrecha. Es
+trabajo acotado y no depende de ninguna decisión pendiente.
+
+### Lo que la auditoría comprobó y estaba bien
+
+Para que no se vuelva a mirar: el índice de la cabeza de política es el mismo
+(`Move::source()`) en el generador, en el entrenamiento y en el enmascarado de
+legales en inferencia; el signo y la perspectiva de `result`/`margin` son
+coherentes entre `.tkds`, la codificación canonicalizada a quien mueve, el
+negamax del árbol y la sonda NNUE, sin ningún signo dependiente del turno
+fuera de sitio; el layout del registro `.tkds` coincide byte a byte entre el
+escritor en Rust y el lector en Python, con el fixture compartido anclando
+`result`/`margin`; la ventana de repetición corta cada fichero por separado
+antes de concatenar, así que la validación no cae entera en la generación más
+reciente; el arreglo de la semilla de `bins/tk-selfplay` está y no queda
+ningún otro sitio con el patrón defectuoso; y la cuantización NNUE tiene
+margen de sobra en el acumulador `i32` (cota real medida ≈ 7,8·10⁷ frente a
+2,1·10⁹).

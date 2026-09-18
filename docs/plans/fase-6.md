@@ -438,12 +438,12 @@ números de la tabla de criterios:
 - **El gestor de tiempo adaptativo, sin adoptar.** Implementado, medido dos
   veces, sin ganar por SPRT en ninguna (ver criterio 2). Sigue seleccionable
   por nombre (`manager=adaptive`/`manager=trivial` en `--tc clock=`). Nota de
-  higiene detectada al escribir este cierre, **no corregida aquí**:
-  `bins/tk-play` (`tc.rs`) sigue llamando directamente al estimador
-  adaptativo (`clock_budget`) para el presupuesto por jugada bajo reloj,
-  mientras que `crates/tk-arena` y `bins/tk-engine` ya volvieron al trivial
-  por defecto — la misma inconsistencia que el propio addendum de ADR 0017
-  ya señaló como pendiente de alinear.
+  higiene detectada al escribir este cierre: en su momento `bins/tk-play`
+  (`tc.rs`) seguía llamando directamente al estimador adaptativo
+  (`clock_budget`) para el presupuesto por jugada bajo reloj, mientras que
+  `crates/tk-arena` y `bins/tk-engine` ya habían vuelto al trivial por
+  defecto. **Ya alineado** (2026-09-18): `tc.rs` usa `clock_budget_trivial`,
+  ver ADR 0017 §"Nota de cierre".
 - **La anomalía del +62 Elo del Paso 1**, sin explicación de código
   confirmada (ver hallazgos, punto que falta por instrumentar es tiempo/nodos
   por color, no por partida).

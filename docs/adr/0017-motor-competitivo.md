@@ -233,3 +233,18 @@ contra el motor, no un banco de medición, y el caso de uso que justificaría el
 selector —comparar los dos gestores o recalibrar uno— ya vive en
 `tk-arena-cli`, que es donde se midieron. Duplicar esa superficie aquí no
 tendría consumidor.
+
+## Addendum (2026-09-18) — D3 no era la primera vez que `ort` salía de `tk-net`
+
+D3 decía que `bins/tk-engine` arrastrando ONNX Runtime era "la primera vez
+que esa dependencia nativa sale de `tk-net` hacia un binario". Es falso desde
+la Fase 5: `bins/tk-selfplay` ya depende de `tk-net` directamente, y
+`bins/tk-arena-cli`/`bins/tk-tools` ya la arrastraban transitivamente vía
+`tk-agents`. Con la incorporación de `tk-engine` en esta fase, **cuatro de los
+seis binarios del workspace enlazan ONNX Runtime** (`tk-tools`,
+`tk-arena-cli`, `tk-engine` y `tk-selfplay`); los dos que no lo hacen son
+`bins/tk-tbgen` —solo `tk-core` y `tk-tablebase`— y `bins/tk-play`.
+Comprobado con `cargo tree -p <binario> -e normal | grep tk-net`.
+El riesgo que D3 describía —coste de compilación y
+enlazado nativo— sigue siendo real, pero no era nuevo de la Fase 6: ya se
+había aceptado en la Fase 5 al introducir `tk-net`/`ort` (ADR 0016).

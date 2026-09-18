@@ -60,7 +60,7 @@ Cada paso termina con fmt, clippy `-D warnings`, tests verdes y un commit conven
 
 - `tk-agents`: `AbAgent` (`ab:depth=D,hash=MB,eval=ruta`), `new_game` limpia TT y killers (envejece la TT entre jugadas de una misma partida). Registrar en `AGENT_NAMES`.
 - Criterio 2: `ab:depth=4` (o el presupuesto por nodos equivalente) contra `greedy-eval`, ≥ 1.000 pares → `experiments/ELO.md`.
-- Criterio 3: escalera de profundidad `ab:depth=n` contra `ab:depth=n-1`, `n = 2..8`, ≥ 500 pares cada una, todas con Elo positivo y significativo → `experiments/ELO.md` (sección "Escalabilidad de profundidad").
+- Criterio 3: escalera de profundidad `ab:depth=n` contra `ab:depth=n-1`, `n = 2..8`, ≥ 500 pares cada una, todas con Elo positivo y significativo → `experiments/ELO.md` (§"Criterio 3 (escalera de profundidad, n vs n−1)").
 
 ### Paso 4 — Rendimiento (`perf:`)
 
@@ -113,7 +113,7 @@ Sustituye el "salvo que sobre tiempo" de D5: el ajuste de uno en uno por SPRT es
 | --- | --- | --- |
 | 1 | Resuelve Bestemshi (coincidirá con la Fase 3) | Paso 8, `experiments/results/fase2-bestemshi-solve.json` |
 | 2 | > 400 Elo sobre `greedy-eval` | Paso 3, `experiments/ELO.md` |
-| 3 | Cada profundidad aporta Elo medible (n vs n−1) | Paso 3, `experiments/ELO.md` §Escalabilidad de profundidad |
+| 3 | Cada profundidad aporta Elo medible (n vs n−1) | Paso 3, `experiments/ELO.md` §"Criterio 3 (escalera de profundidad, n vs n−1)" |
 | 4 | > 2 M nodos/s por núcleo en el juego completo | Paso 4, `benches/RESULTS.md` |
 | 5 | Gana a un ancla externa a igualdad de tiempo (Fairy-Stockfish sustituido, ver §Desviaciones) | Paso 7, `experiments/ELO.md` |
 | — | Protocolo TKP documentado y motor que lo habla (brief §4.3) | Paso 6, `docs/tkp-protocol.md`, `bins/tk-engine/tests/engine.rs`, `bins/tk-engine/tests/arena.rs` |

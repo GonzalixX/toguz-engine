@@ -11,12 +11,13 @@ Para qué es cada binario y de qué fase salió, ver `docs/architecture.md` y
 - [`tk-tools solve`](#tk-tools-solve)
 - [`tk-tools book`: libro de aperturas](#tk-tools-book-libro-de-aperturas)
 - [`tk-play`: jugar y analizar partidas propias](#tk-play-jugar-y-analizar-partidas-propias)
+  - [`tk-play serve`: tablero en el navegador](#tk-play-serve-tablero-en-el-navegador)
 - [Ancla externa: puente AlphaZero (`python/alphazero-bridge/`)](#ancla-externa-puente-alphazero-pythonalphazero-bridge)
 
 ## `tk-tools`
 
 Subcomandos: `perft`, `tkfen`, `tkn check`, `solve`, `dataset`,
-`tablebase-stats`, `nnue-dataset`, `book build`/`book stat`
+`tablebase-stats`, `nnue-dataset`, `book build`/`book stat`, `version`
 (`bins/tk-tools/src/main.rs`).
 
 Ejemplos reales, ejecutados contra este repositorio:
@@ -106,14 +107,15 @@ Opciones principales:
 
 | Opción | Significado | Por defecto |
 | --- | --- | --- |
-| `--agent NAME[:k=v,...]` (repetible) | Especificación de agente: `random`, `greedy-capture`, `greedy-eval`, `ab` (alias `ab-classic`; `ab-nnue` es el mismo agente con `nnue=<ruta>`), `uct` (alias `mcts`, línea base MCTS/UCT sin red, Fase 5), `az` (alias `gumbel-az`, agente Gumbel AlphaZero, requiere `net=<ruta.onnx>`, Fase 5) — lista real en `AGENT_NAMES`, `crates/tk-agents/src/spec.rs`. Admite `seed=`, y `greedy-eval`/`ab` además los pesos de evaluación, `tb=<ruta>` (tabla de finales, ADR 0014) y `nnue=<ruta>` (red NNUE, ADR 0015). También `tkp:cmd=<ruta>[,...]`: un motor externo que habla TKP (`crates/tk-protocol`, ADR 0013) por su entrada/salida estándar. Para `tkp`, `cmd` es obligatorio; `args=a;b` pasa argumentos al binario (separados por `;`); `timeout=<ms>` acota cuánto puede tardar cada respuesta; cualquier otra clave (`Hash=16`, `EvalFile=...`) se envía al motor como `setoption name <clave> value <valor>` | — |
+| `--agent NAME[:k=v,...]` (repetible) | Especificación de agente: `random`, `greedy-capture`, `greedy-eval`, `ab` (alias `ab-classic`; `ab-nnue` es el mismo agente con `nnue=<ruta>`), `uct` (alias `mcts`, línea base MCTS/UCT sin red, Fase 5), `az` (alias `gumbel-az`, agente Gumbel AlphaZero, requiere `net=<ruta.onnx>`, Fase 5) — lista real en `AGENT_NAMES`, `crates/tk-agents/src/spec.rs`. Admite `seed=`, y `greedy-eval`/`ab` además los pesos de evaluación (`greedy-eval` **no** acepta `tb=`/`nnue=`, solo `ab`). `tb=<ruta>` (tabla de finales, ADR 0014) y `book=<ruta>` (libro de aperturas, ADR 0018) los aceptan `ab` **y** `az`; `nnue=<ruta>` (red NNUE, ADR 0015) solo `ab`. También `tkp:cmd=<ruta>[,...]`: un motor externo que habla TKP (`crates/tk-protocol`, ADR 0013) por su entrada/salida estándar. Para `tkp`, `cmd` es obligatorio; `args=a;b` pasa argumentos al binario (separados por `;`); `timeout=<ms>` acota cuánto puede tardar cada respuesta; cualquier otra clave (`Hash=16`, `EvalFile=...`) se envía al motor como `setoption name <clave> value <valor>` | — |
 | `--ruleset` | `kazakh`, `kyrgyz`, `kozdatu`, `bestemshi` | `kazakh` |
 | `--pairs` | Número de pares por emparejamiento (cada apertura se juega dos veces, colores intercambiados) | 100 |
 | `--opening-plies` | Semijugadas de la apertura aleatoria | 4 |
 | `--seed` | Semilla base; la de cada par se deriva determinista de `(seed, índice)` | 1 |
 | `--threads` | Hilos trabajadores; el resultado es idéntico con cualquier número | núcleos disponibles |
-| `--tc` | `movetime=<ms>[+<gracia_ms>]`, `nodes=<n>`, `depth=<d>`, `unlimited` o `clock=<base_ms>[+<inc_ms>]` (reloj Fischer: cada jugador empieza la partida con `base_ms` y gana `inc_ms` tras cada jugada propia) | `depth=1` |
+| `--tc` | `movetime=<ms>[+<gracia_ms>]`, `nodes=<n>`, `depth=<d>`, `unlimited` o `clock=<base_ms>[+<inc_ms>][,manager=<m>\|<blancas>:<negras>]` (reloj Fischer: cada jugador empieza la partida con `base_ms` y gana `inc_ms` tras cada jugada propia; `manager=` elige el gestor de presupuesto por jugada, `trivial` por defecto o `adaptive`, ADR 0017 D5 — un valor por cada color, o uno solo para los dos) | `depth=1` |
 | `--sprt` (+ `--elo0`, `--elo1`, `--alpha`, `--beta`, `--sprt-min-pairs`) | Para el emparejamiento en cuanto el SPRT decide; `--sprt-min-pairs` (defecto 200) evita que decida con una muestra minúscula, donde el LLR puede explotar por varianza casi nula (ADR 0010, addendum) | apagado; `elo0=0, elo1=5, α=β=0,05, sprt-min-pairs=200` |
+| `--event` | Cabecera `Event` escrita en cada partida del `.tkn` | `tk-arena` |
 | `--out NOMBRE` | Escribe `<NOMBRE>.json` y `<NOMBRE>.tkn` en `--results-dir` | no escribe fichero |
 | `--results-dir` | Carpeta de salida | `experiments/results` |
 | `--quiet` | Sin progreso por `stderr` | apagado |
@@ -152,10 +154,10 @@ mismos parámetros que acepta `tk-arena-cli --agent`:
 --agent ab:eval=experiments/configs/eval-tuzdik-uniform.yaml,algo=mtdf
 
 # con sonda de tabla de finales y red NNUE cargadas
---agent ab:tb=data/tablebases/bestemshi,nnue=experiments/nnue/red.safetensors
+--agent ab:tb=experiments/tablebases/bestemshi,nnue=experiments/nets/kazakh/red.safetensors
 
 # con libro de aperturas (ADR 0018): jugadas del libro sin buscar mientras cubra la posición
---agent ab:book=experiments/books/kazakh/az-gen7.tkbk
+--agent ab:book=data/books/kazakh-az-gen7-book-fixed.tkb
 ```
 
 Parámetros de `ab`: `depth` (tope de profundidad, combinado con el
@@ -200,6 +202,8 @@ option name TbPath type string default <empty>
 option name NnueFile type string default <empty>
 option name NetFile type string default <empty>
 option name BookFile type string default <empty>
+option name BookSeed type spin default 0 min 0 max 9223372036854775807
+option name BookTemperature type spin default 25 min 1 max 10000
 option name Threads type spin default 1 min 1 max 1
 tkpok
 info depth 1 nodes ... time ... nps ... score ... pv 76
@@ -207,29 +211,37 @@ info depth 1 nodes ... time ... nps ... score ... pv 76
 bestmove 76
 ```
 
+`Ruleset` la sirve `crates/tk-protocol/src/server.rs` (el servidor, no el
+motor); las demás las anuncia `bins/tk-engine`. `BookSeed` es la semilla del
+generador aleatorio con el que el motor elige entre jugadas del libro con
+igual peso; `BookTemperature` está en centésimas de piedra (el valor por
+defecto, `25`, es `tk_book::DEFAULT_TEMPERATURE_STONES * 100`).
+
 Un test de integración comprueba que `tk-engine` a profundidad fija produce
 exactamente las mismas jugadas que el agente `ab` en proceso: el protocolo
 no cambia nada de la búsqueda.
 
 `NetFile` (Fase 6 Paso 1, ADR 0017) hace que el motor juegue con el agente
 Gumbel AlphaZero (`az:net=<ruta>`) en vez de con `Searcher` alfa-beta;
-prioridad exclusiva sobre `EvalFile`/`NnueFile`/`TbPath` (esas opciones se
+prioridad exclusiva solo sobre `EvalFile`/`NnueFile` (esas dos opciones se
 siguen aceptando y aplicando al buscador clásico, pero no afectan a lo que el
 motor juega mientras `NetFile` tenga valor), y falla con el error real si la
-red no carga, en vez de degradar en silencio a alfa-beta. `BookFile` (Fase 6
-Paso 4, ADR 0018) se antepone a los dos caminos de búsqueda: una posición
-cubierta por el libro se juega directamente, con o sin `NetFile` activo.
-Ambas vacías por defecto, sin efecto sobre el comportamiento previo a su
-existencia:
+red no carga, en vez de degradar en silencio a alfa-beta. `TbPath` y
+`BookFile` no son exclusivas con `NetFile`: se combinan con ella, en
+cualquier orden en que lleguen los tres `setoption` (`build_net_agent`,
+`bins/tk-engine/src/main.rs`). `BookFile` (Fase 6 Paso 4, ADR 0018) se
+antepone además a los dos caminos de búsqueda: una posición cubierta por el
+libro se juega directamente, con o sin `NetFile` activo. Las tres vacías por
+defecto, sin efecto sobre el comportamiento previo a su existencia:
 
 ```sh
-printf 'tkp\nnewgame\nposition startpos\nsetoption name NetFile value experiments/nets/kazakh/az-gen7.onnx\nsetoption name BookFile value experiments/books/kazakh/az-gen7.tkbk\ngo movetime 500\nquit\n' \
+printf 'tkp\nnewgame\nposition startpos\nsetoption name NetFile value experiments/nets/kazakh/az-gen7.onnx\nsetoption name BookFile value data/books/kazakh-az-gen7-book-fixed.tkb\ngo movetime 500\nquit\n' \
   | ./target/release/tk-engine
 ```
 
 ## `tk-tools solve`
 
-Resolución exacta por búsqueda alfa-beta en modo `prove` (ADR 0011 D9):
+Resolución exacta por búsqueda alfa-beta en modo `prove` (`docs/plans/fase-2.md` §Decisiones consultadas, D9):
 profundidad ilimitada, ventana completa, se para en cuanto una iteración
 completa no ha necesitado evaluar estáticamente ninguna hoja (todas las
 líneas terminaron en una posición terminal real, así que el valor de la
@@ -254,13 +266,13 @@ ADR 0018 D2) y `book stat` (inspección de un libro ya construido).
 ```sh
 $ ./target/release/tk-tools book build --agent ab:depth=2 --ruleset kazakh \
   --tc depth=2 --depth 2 --moves-per-position 2 --seed 1 \
-  --out experiments/books/kazakh/prueba.tkbk
-3 posición(es), 6 entrada(s), profundidad máxima 1 escritas en experiments/books/kazakh/prueba.tkbk
+  --out data/books/prueba.tkb
+3 posición(es), 6 entrada(s), profundidad máxima 1 escritas en data/books/prueba.tkb
 ```
 
 ```sh
-$ ./target/release/tk-tools book stat experiments/books/kazakh/prueba.tkbk
-fichero: experiments/books/kazakh/prueba.tkbk
+$ ./target/release/tk-tools book stat data/books/prueba.tkb
+fichero: data/books/prueba.tkb
 reglamento: Kazakh
 posiciones: 3
 entradas: 6
@@ -276,11 +288,16 @@ o `ab:depth=8`), `--ruleset` (`kazakh` por defecto), `--tc` (presupuesto de
 búsqueda por posición evaluada, misma sintaxis que `tk-arena-cli --tc`;
 `movetime=200` por defecto), `--depth` (techo de profundidad del libro, en
 semijugadas desde la raíz; `6` por defecto), `--moves-per-position` (jugadas
-candidatas guardadas por posición; `3` por defecto), `--seed` (semilla del
-agente, determinismo: misma semilla, mismo libro; `1` por defecto), `--out`
+candidatas guardadas por posición y **expandidas**; `3` por defecto),
+`--save-per-position` (jugadas por posición **guardadas** como entradas del
+libro, de las ya puntuadas; igual a `--moves-per-position` por defecto, no
+puede ser menor — ADR 0018 addendum 2026-09-18, es como se construyó la
+tabla de `docs/aperturas-fuentes.md`), `--seed` (semilla del agente,
+determinismo: misma semilla, mismo libro; `1` por defecto), `--out`
 (obligatoria, ruta de salida en formato `tk_book`, típicamente
-`experiments/books/<ruleset>/*.tkbk`, no versionado). `book stat` solo toma
-la ruta del fichero.
+`data/books/*.tkb`, no versionado por defecto — excepción: el libro del
+campeón, `data/books/kazakh-az-gen7-book-fixed.tkb`, sí está versionado).
+`book stat` solo toma la ruta del fichero.
 
 El libro construido se consulta desde `bins/tk-engine` (`BookFile`, más
 arriba) o desde los agentes `ab`/`az` (`book=<ruta>`, ver
@@ -290,8 +307,9 @@ arriba) o desde los agentes `ab`/`az` (`book=<ruta>`, ver
 
 `bins/tk-play` (Fase 6 Paso 6) habla TKP con un motor externo (`tk-engine` u
 otro) igual que `tk-arena-cli --agent tkp:...`, pero para uso interactivo,
-sin arena ni estadística: subcomandos `play` (una partida contra el motor) y
-`analyse` (revisar una partida propia ya jugada).
+sin arena ni estadística: subcomandos `play` (una partida contra el motor),
+`analyse` (revisar una partida propia ya jugada) y `serve` (tablero jugable
+en el navegador, ver [más abajo](#tk-play-serve-tablero-en-el-navegador)).
 
 ```sh
 cargo build --release -p tk-play -p tk-engine
@@ -331,6 +349,39 @@ partida analizar si el fichero tiene varias, 1-based), `--all-games`
 jugada se marca como "revisar"; `1.0` por defecto), `--out` (fichero
 adicional donde también escribir el informe; siempre se imprime por
 `stdout`).
+
+### `tk-play serve`: tablero en el navegador
+
+Tablero jugable en el navegador, versión gráfica de `play` (misma Fase 6
+Paso 6, tarea posterior). Servidor HTTP propio, sin dependencias nuevas.
+
+```sh
+cargo build --release -p tk-play -p tk-engine
+
+./target/release/tk-play serve --engine target/release/tk-engine
+```
+
+Opciones: `--engine` (ruta o comando del motor TKP lanzado para cada partida
+nueva, obligatoria), `--port` (puerto donde escuchar, solo en `127.0.0.1`;
+`8080` por defecto; `0` elige un puerto libre y lo imprime al arrancar),
+`--timeout-ms` (mismo significado que en `play`/`analyse`).
+
+Al arrancar imprime por `stdout` la URL a abrir
+(`tk-play serve: abre http://127.0.0.1:<puerto> en tu navegador`). Escucha
+solo en `127.0.0.1` (nunca en `0.0.0.0`): es una herramienta de una sola
+persona, no un servicio expuesto. Hay que lanzarlo **desde la raíz del
+repositorio**: el descubrimiento de qué redes/NNUE/tablas de finales/libros
+hay disponibles para ofrecer en la interfaz escanea
+`experiments/nets/<ruleset>/`, `experiments/tablebases/<ruleset>/` y
+`data/books/*.tkb` a partir del directorio de trabajo actual
+(`std::env::current_dir()`); no hay ninguna opción para apuntar a otra raíz.
+
+La página ofrece: tablero jugable, barra de evaluación, historial de
+jugadas, pista (pide al motor su jugada preferida sin jugarla), rendirse,
+descarga de la partida en curso en `.tkn`, un explorador del libro de
+aperturas cargado (qué jugadas registra y con qué peso en cada posición de
+la línea) y un modo de sesión externa para registrar a mano una partida
+jugada fuera de `tk-play` (p. ej. en otra plataforma).
 
 ## Ancla externa: puente AlphaZero (`python/alphazero-bridge/`)
 

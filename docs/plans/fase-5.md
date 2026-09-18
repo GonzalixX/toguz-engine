@@ -137,7 +137,11 @@ resumen de lo que de verdad condiciona el trabajo posterior:
 5. **Defecto conocido y no arreglado: `--seed` de `bins/tk-selfplay` no genera
    datos independientes**, solo permuta las mismas partidas
    (`mix(cfg.seed ^ i)`, `selfplay.rs:203`). Es el primer arreglo pendiente de
-   la fase siguiente. `tk-arena` no tiene este problema.
+   la fase siguiente. `tk-arena` no tiene este problema. **Arreglado al abrir
+   la Fase 6** (`mix(mix(cfg.seed) ^ i)`, con test de regresión); los
+   datasets generados antes y después de ese cambio no son comparables a
+   igualdad de semilla (`experiments/az-training.md` lleva el addendum del
+   arreglo).
 6. **La comprobación de determinismo que el Paso 5 dejó pendiente está hecha**:
    con red entrenada de verdad, `tk-selfplay` a 1, 4 y 12 hilos produce ficheros
    byte a byte idénticos. No hay que fijar los hilos *intra-op* de `tk-net`.

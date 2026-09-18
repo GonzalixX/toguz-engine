@@ -57,17 +57,29 @@ option name Ruleset type combo default kazakh var kazakh var kyrgyz var kozdatu 
 ### El reloj: `wtime`/`btime`
 
 Cuando `go` no trae `movetime` ni `infinite`, el motor convierte el reloj del
-jugador que mueve en un presupuesto de tiempo con un gestor trivial
-(`clock_budget`, ADR 0013):
+jugador que mueve en un presupuesto de tiempo con el gestor trivial
+(`clock_budget_trivial`, ADR 0013; `crates/tk-protocol/src/server.rs`):
 
 ```
 presupuesto = min(restante / 20 + incremento / 2, restante - 30 ms), con mínimo 1 ms
 ```
 
-Ejemplos: `clock_budget(60000, 1000) == 3500`, `clock_budget(20, 0) == 1`. Si
-tampoco hay reloj, el motor busca sin límite (`go infinite`), y solo termina
-por `stop` o por el límite interno de profundidad del buscador
-(`tk_search::MAX_PLY`).
+Ejemplos: `clock_budget_trivial(60000, 1000) == 3500`,
+`clock_budget_trivial(20, 0) == 1`. Si tampoco hay reloj, el motor busca sin
+límite (`go infinite`), y solo termina por `stop` o por el límite interno de
+profundidad del buscador (`tk_search::MAX_PLY`).
+
+Existe además `clock_budget` (cuatro argumentos: tiempo restante, incremento,
+piedras en el tablero y piedras totales del reglamento), el estimador
+adaptativo de ADR 0017 D5 que tiene en cuenta la posición en vez de asumir
+siempre 20 jugadas restantes (`clock_budget(60_000, 1_000, 162, 162) ==
+2_500`, distinto del trivial). No es el que usa `bins/tk-engine` por
+defecto: se midió por SPRT directamente contra `clock_budget_trivial`, mismo
+agente a los dos lados, y no se distinguió de él (−2,2 Elo [−23,0, +18,6],
+sin decisión, `experiments/ELO.md` §"Fase 6"), así que el servidor TKP
+volvió al trivial y ahí se quedó. `clock_budget` sigue implementado y
+alcanzable (`tk_arena::referee::ClockManager::Adaptive`), solo que no es el
+defecto de ningún consumidor.
 
 ## 2. Respuestas del motor al árbitro
 
@@ -120,7 +132,10 @@ espacio en vez de una sola cadena citada.
 
 - `message`: `Command`/`Response` y sus tipos auxiliares (`GoParams`,
   `Start`, `Info`, `OptionDesc`, `OptionKind`), con `FromStr`/`Display` que
-  hacen ida y vuelta exacta; `ruleset_name`, `clock_budget`.
+  hacen ida y vuelta exacta; `ruleset_name`, `clock_budget_trivial` (el
+  gestor trivial de ADR 0013, el que usa `server` por defecto) y
+  `clock_budget` (el estimador adaptativo de ADR 0017 D5, opt-in — ver
+  arriba).
 - `server::serve(reader, writer, engine)`: el bucle anterior, para cualquier
   tipo que implemente `server::Engine`. La búsqueda corre en un hilo aparte;
   el bucle principal sigue atendiendo `isready`/`stop`/`quit` mientras tanto.
@@ -168,23 +183,37 @@ espera hasta 30 s el saludo, aplica `setoption name Hash value 128` y espera
 `isready`/`readyok`.
 
 Para cada jugada, si el control de tiempo es `TimeControl::Clock`, la arena
-calcula ella misma el presupuesto (con su propio `clock_budget` de
-`tk-arena::referee`, matemáticamente idéntico al de `tk_protocol::clock_budget`
--- ver el test `clock_budget_agrees_with_tk_protocol` en
-`crates/tk-arena/src/referee.rs`) y envía `go movetime <ms>`, nunca
-`go wtime/btime`: el motor externo no necesita llevar su propio reloj de
-partida, solo responder a `movetime`. Con `TimeControl::MoveTime` la arena
+calcula ella misma el presupuesto con el `ClockManager` puesto para ese lado
+(`ClockManager::Trivial` por defecto, que envuelve
+`tk_protocol::clock_budget_trivial`; `ClockManager::Adaptive`, opt-in, que
+envuelve `tk_protocol::clock_budget` — ver el test
+`clock_budget_agrees_with_tk_protocol` en `crates/tk-arena/src/referee.rs`
+para la equivalencia matemática de cada uno con su homónimo de
+`tk-protocol`) y envía `go movetime <ms>`, nunca `go wtime/btime`: el motor
+externo no necesita llevar su propio reloj de partida, solo responder a
+`movetime`. Con `TimeControl::MoveTime` la arena
 envía igualmente `movetime`; con `Nodes`/`Depth`/`Unlimited` envía
 `nodes`/`depth`/`infinite` en su lugar (`ProcessAgent::choose`,
 `crates/tk-protocol/src/client.rs`).
 
 ## 6. `bins/tk-engine`
 
-El motor de referencia: `tk-search` + `tk-eval` detrás de `tk-protocol`.
-Opciones: `Ruleset` (servida por el servidor, no por el motor), `Hash` (MB,
-`spin default 256 min 1 max 65536`), `EvalFile` (`string`, ruta a un fichero
-de pesos `Weights::load`), `TbPath` (`string`, ruta a un directorio de capas
-de tablebase — mismo patrón que `EvalFile`, Fase 3 Paso 4, ADR 0014,
-opcional), `Threads` (`spin default 1 min 1 max 1`, solo admite `1`).
+El motor de referencia: `tk-search` + `tk-eval` detrás de `tk-protocol`, con
+el agente Gumbel AlphaZero de `tk-agents` como camino alternativo desde la
+Fase 6 (`NetFile`). Opciones: `Ruleset` (servida por el servidor, no por el
+motor), `Hash` (MB, `spin default 256 min 1 max 65536`), `EvalFile`
+(`string`, ruta a un fichero de pesos `Weights::load`), `TbPath` (`string`,
+ruta a un directorio de capas de tablebase — mismo patrón que `EvalFile`,
+Fase 3 Paso 4, ADR 0014, opcional), `NnueFile` (`string`, ruta a una red
+NNUE cuantizada, ADR 0015, Fase 4), `NetFile` (`string`, ruta a una red
+Gumbel AlphaZero `.onnx`; con valor, el motor juega con `az:net=<ruta>` en
+vez del `Searcher` clásico, ADR 0017, Fase 6 Paso 1), `BookFile` (`string`,
+ruta a un libro de aperturas `.tkb`; una posición cubierta se juega
+directamente sin buscar, con o sin `NetFile`, ADR 0018, Fase 6 Paso 4),
+`BookSeed` (`spin default 0 min 0 max 9223372036854775807`, semilla del RNG
+del libro) y `BookTemperature` (`spin default 25 min 1 max 10000`, en
+centésimas de piedra), `Threads` (`spin default 1 min 1 max 1`, solo admite
+`1`). Todas las cadenas vacías por defecto, sin efecto sobre el
+comportamiento anterior a su existencia hasta que se les da un valor.
 
 Ver también: ADR 0013, `docs/notation.md`.
