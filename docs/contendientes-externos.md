@@ -17,9 +17,13 @@ aparecen abajo tal cual.
 
 ## Resumen
 
-1. **No existe ningún rival de código abierto más fuerte que el ancla actual.**
-   Nada con pesos entrenados y fuerza demostrable, ni en GitHub, ni en
-   literatura académica, ni en motores genéricos.
+1. ~~No existe ningún rival de código abierto más fuerte que el ancla
+   actual.~~ **Matizado el 2026-09-19: ya no es del todo cierto.** Apareció
+   un candidato de código abierto con fuerza demostrada contra terceros
+   (Zhussupova 2026), aunque no se sabe si publica pesos entrenados ni si es
+   automatizable hoy. Sigue siendo cierto que, en GitHub, en literatura
+   académica y en motores genéricos, no había nada con pesos entrenados y
+   fuerza demostrable hasta esta fecha. Ver apartado 8.1.
 2. **Fairy-Stockfish sigue sin implementar el juego, ahora con doble
    verificación.** Ni el upstream oficial ni el fork de Mind Sports Games. La
    decisión de la Fase 2 (ADR 0013) queda reforzada, no desmentida.
@@ -32,6 +36,11 @@ aparecen abajo tal cual.
    medido; el resto es prensa generalista.
 5. **A falta de fuente que lo contradiga, `tk-tablebase` es la única tabla de
    finales documentada que existe para esta familia de juegos.**
+6. **Actualización 2026-09-19: ya hay una victoria verificada contra un
+   rival externo fuerte, pero manual, no automatizable.** El motor ganó una
+   partida completa al bot de nivel más alto de la app comercial
+   TogyzQumalaq Pro. No sustituye a un ancla con SPRT: es una partida suelta,
+   sin Elo ni intervalo. Ver apartado 8.2.
 
 ## 1. Lo que es automatizable hoy
 
@@ -271,3 +280,97 @@ ellas hace falta **el nombre del desarrollador** de su ficha, no el título.
 - **Fichas de Google Play** de las apps del campeón: bloqueo de lectura
   automatizada.
 - **Resultado real del torneo de Kyzylorda** del 6 de marzo de 2026.
+
+## 8. Actualización 2026-09-19
+
+El cuerpo de este documento es la foto del 2026-09-18. Dos hallazgos del día
+siguiente lo dejan desactualizado en dos puntos concretos del resumen
+(corregidos arriba, apartados 1 y 6). Este apartado no reescribe lo anterior,
+lo complementa, igual que un addendum de ADR.
+
+### 8.1 Un rival de código abierto con fuerza demostrada: Zhussupova (2026)
+
+El 2026-09-19 se localizó y verificó un candidato que, en parte, contradice
+el punto 1 del resumen original.
+
+- **Cita**: Dinara Zhussupova (2026), «Applying Self-Play Reinforcement
+  Learning to Kazakh National Board Games: A Case Study on Togyzkumalak»,
+  *Journal of Problems in Computer Science and Information Technologies*,
+  vol. 4, nº 2, pp. 3-13. DOI `https://doi.org/10.26577/jpcsit4220261`.
+  Ficha: `https://jpcsit.kaznu.kz/index.php/kaznu/article/view/198`. Autora
+  del Institute of Mathematics and Mathematical Modeling, Astaná.
+- **Código abierto**: `https://github.com/zhus-dika/togyz-qumalaq-agent`.
+- **Arquitectura**: AlphaZero sobre la librería
+  `suragnair/alpha-zero-general`; red convolucional de 30 bloques
+  residuales y 256 canales, **41.100.362 parámetros entrenables**,
+  `numMCTSSims = 300`, búfer de repetición de 200.000 ejemplos, arena de
+  promoción de 40 partidas con umbral ≥60 %. **172 horas** de entrenamiento
+  en una GeForce RTX 4060 Max-Q/Mobile.
+- **Fuerza demostrada**, cita textual del PDF (sección 6.2): «The MCTS agent
+  consistently defeated levels 1–3 (as Bastaushy), while level 4 remains an
+  open challenge. For context, the best DQN baseline reliably beats only
+  levels 1–2, reflecting the limits of a flat MLP without spatial inductive
+  bias.» Traducido: «El agente MCTS derrotó de forma consistente a los
+  niveles 1-3 (jugando como Bastaushy), mientras que el nivel 4 sigue siendo
+  un reto abierto. Como referencia, la mejor línea base DQN solo vence de
+  forma fiable a los niveles 1-2, lo que refleja los límites de un MLP plano
+  sin sesgo inductivo espacial.»
+
+Lo que **no** se ha podido comprobar, con la misma franqueza que el resto de
+este documento:
+
+- **Si el repositorio publica pesos entrenados utilizables**, o solo el
+  código de entrenamiento. No verificado. Sin pesos, no es automatizable
+  como ancla aunque el código esté completo.
+- **Si tiene, o se le puede poner, una interfaz tipo TKP** para enchufarlo a
+  `tk-arena-cli`. No investigado.
+- **Contra qué midió exactamente.** El artículo no identifica la app: dice
+  «The Togyz Qumalaq mobile app» y nada más. Tampoco da niveles de
+  dificultad propios, solo los de esa app de terceros.
+- **Solo probaron jugando de primeros** («as Bastaushy» es el rol de quien
+  abre la partida, no un nivel de dificultad).
+- **Su afirmación de fuerza no trae ni una cifra**: ni número de partidas
+  jugadas contra cada nivel, ni tasa de victorias, ni control de tiempo.
+
+**Evaluación como candidato a ancla, con el mismo criterio que la sección 1
+de este documento** (¿automatizable?, ¿fuerza medible?, ¿para qué serviría?):
+es el **primer rival de código abierto con fuerza demostrada contra un
+tercero** que aparece en todo este inventario — supera holgadamente a Ludii
+(sin fuerza medida) y a `alpha_zero_toguz_Qumalaq` (agotado, 2/48). Pero
+mientras no se sepa si publica pesos y cómo se le habla, **no es
+automatizable hoy** y no entra en la tabla de la sección 1. Si se confirmara
+que publica pesos, el trabajo pendiente sería exactamente el mismo patrón
+que Ludii: escribir un puente hacia `tk-arena-cli` (o adaptar el suyo, si
+`alpha-zero-general` ya expone algo reutilizable) y medir por SPRT antes de
+prometer nada sobre su fuerza real.
+
+### 8.2 Ancla externa nueva: ganada, pero no automatizable
+
+La Fase 6 cerró su criterio de ancla externa manual **sin cumplir**
+(`experiments/results/manual/2026-09-18_ancla-externa-toguz-arena.md`). El
+2026-09-18, jugando de forma autónoma con la red `az-gen7` y el libro
+versionado, el motor ganó una partida completa al bot de nivel más alto de
+la app comercial **TogyzQumalaq Pro** (`com.togyzqumalaq.mobile`, editor
+Temir Dyussebayev, también en iOS). Notación y detalle completos en
+`experiments/results/manual/2026-09-18_victoria-vs-togyzqumalaq-pro.md`.
+
+Valorado con las dos caras, igual que el resto de candidatos de este
+documento:
+
+- **A favor**: es un rival fuerte de verdad — más fuerte, por lo que se
+  puede juzgar, que el techo del trabajo académico del apartado 8.1, que no
+  pasa de su nivel 3 — y está disponible para cualquiera por unos euros, sin
+  necesidad de contactar a nadie ni conseguir acceso especial.
+- **En contra**: **no es automatizable**. Cada partida exige que una
+  persona transcriba jugada a jugada entre la app y el motor, así que no se
+  puede montar un SPRT de cientos de pares con esto. Sirve para partidas
+  sueltas verificables — exactamente el mismo tipo de evidencia que el 2:0
+  de la IA de Abylai Nurske en la sección 3.3, o el candidato del apartado
+  8.1 antes de que alguien mida su fuerza con cifras — no para estimar Elo
+  con intervalo de confianza.
+
+No cambia la tabla de la sección 1 (sigue siendo la lista de lo
+automatizable), pero sí cambia el balance del documento: a fecha de
+2026-09-19, el proyecto ya tiene al menos una victoria verificada contra un
+rival externo comercial de fuerza no trivial, algo que no existía cuando se
+escribió el cuerpo de este documento el día anterior.
