@@ -214,10 +214,10 @@ fn request_move(session: &mut Session, request: &Request) -> Result<String, Move
             )));
         }
     }
-    let (mid, state) = session
+    let (mid, gains, state) = session
         .play_human_move(source, decline)
         .map_err(MoveError::Rejected)?;
-    Ok(api::move_result_json(mid.as_ref(), &state))
+    Ok(api::move_result_json(mid.as_ref(), &gains, &state))
 }
 
 fn dispatch_move(stream: &TcpStream, result: Result<String, MoveError>) {
