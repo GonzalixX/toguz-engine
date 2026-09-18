@@ -631,6 +631,64 @@ pub struct GumbelOptions {
     /// trabajo"). Flipping this default without one would silently make
     /// every existing `experiments/ELO.md` measurement irreproducible.
     pub normalise_q: bool,
+    /// Heuristic early-stop for the anytime round loop (Fase 7 Bloque 4, ADR
+    /// 0016 addendum "Bloque 4"): `None` disables it, which is what every
+    /// construction site in this codebase's own agents/tools uses — see
+    /// [`EarlyStopHeuristic`]'s own doc comment for why turning it on needs
+    /// its own SPRT first, not just a flag flip.
+    pub early_stop: Option<EarlyStopHeuristic>,
+}
+
+/// Heuristic early-stop for [`MctsSearcher::search_gumbel`]'s anytime round
+/// loop (Fase 7 Bloque 4, ADR 0016 addendum "Bloque 4"): once the winning
+/// candidate has held for `stable_rounds` consecutive *completed* rounds
+/// (a round the clock or `cancel` cut short never counts, same rule
+/// [`RoundOutcome::time_cut`] already applies to whether a round's own
+/// result is kept at all), with `completedQ` for that candidate saturated
+/// past `±saturation` in every one of those rounds, the round loop stops
+/// asking for another one instead of spending the rest of the budget on a
+/// position the search already treats as settled.
+///
+/// **This is a heuristic, not a proof, and nothing in this codebase may
+/// describe it as conservative.** A saturated, stable value is strong
+/// evidence the position is effectively decided, not a certificate of it:
+/// nothing here checks that against a tablebase or an exhaustive search,
+/// and a further round remains free, in principle, to change the winning
+/// candidate — *sequential halving* is exactly the mechanism that could do
+/// that, by spending simulations on a candidate this heuristic had already
+/// stopped looking at. Contrast [`MctsSearcher::search_gumbel_resumable`]'s
+/// own `cancel` flag, which is documented as *not* a heuristic because it
+/// provably cannot change which move a completed search would have
+/// returned; this can.
+///
+/// Motivated by a real analysed game where the search's own value stayed
+/// saturated (`|best_value| >= 161/162` once rescaled to stones,
+/// `tk_agents::az::report_and_insight`'s own scale) from ply 63 onward —
+/// 44% of the game — while the engine kept spending its full 10s budget on
+/// every one of those plies regardless.
+///
+/// `None` by default everywhere ([`GumbelOptions::early_stop`]'s own doc
+/// comment) and **must stay off by default until an SPRT says it does not
+/// cost playing strength** (`CLAUDE.md` "Reglas de trabajo": a change of
+/// playing strength moves only behind one) — enabling it trades some amount
+/// of search depth for search time on the positions it triggers on, and
+/// nothing in this module measures how much that costs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EarlyStopHeuristic {
+    /// Number of consecutive completed, saturated rounds (same winning
+    /// candidate throughout) required before the round loop stops early.
+    /// Clamped to at least `1` (a single saturated round is then enough).
+    /// Reset to `0` by any round that changes the winner or is not
+    /// saturated; also reset at the start of every call to
+    /// [`MctsSearcher::search_gumbel_resumable`]/[`MctsSearcher::continue_gumbel_session`]
+    /// — a "think more" call re-establishes stability on its own rounds
+    /// rather than trusting a count carried over from before it, since the
+    /// larger round sizes a continuation runs can behave differently from
+    /// the smaller ones that came before it.
+    pub stable_rounds: u32,
+    /// Saturation threshold on `completedQ`'s own `[-1, 1]` scale: a round
+    /// counts as saturated when `completedQ(best_move).abs() >= saturation`.
+    pub saturation: f32,
 }
 
 /// What [`MctsSearcher::search_gumbel`] reports.
@@ -1529,6 +1587,11 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     ) {
         let single_round = budget.nodes.is_some() || budget.time.is_none();
         let start = Instant::now();
+        // Early-stop bookkeeping (Fase 7 Bloque 4, only touched when
+        // `opts.early_stop.is_some()`): starts fresh on every call, on
+        // purpose (`EarlyStopHeuristic::stable_rounds`'s own doc comment).
+        let mut stable_idx: Option<usize> = None;
+        let mut stable_rounds_seen: u32 = 0;
         loop {
             let outcome = self.run_gumbel_round(
                 nodes,
@@ -1564,6 +1627,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                 opts,
                 outcome.best_idx,
             );
+            let best_value = snapshot.best_value;
             *result = Some((outcome.best_idx, snapshot));
             on_progress(&GumbelProgress {
                 nodes: *total_simulated,
@@ -1583,6 +1647,25 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             }
             if let Some(limit) = budget.time {
                 if start.elapsed() >= limit {
+                    break;
+                }
+            }
+            if let Some(stop) = opts.early_stop {
+                // Only a real, *completed* round updates this (the
+                // `outcome.time_cut` branch above already returned before
+                // reaching here) — see `EarlyStopHeuristic::stable_rounds`'s
+                // own doc comment for why a cut-short round must not count.
+                if Some(outcome.best_idx) == stable_idx && best_value.abs() >= stop.saturation {
+                    stable_rounds_seen += 1;
+                } else {
+                    stable_idx = Some(outcome.best_idx);
+                    stable_rounds_seen = 1;
+                }
+                if stable_rounds_seen >= stop.stable_rounds.max(1) {
+                    // Heuristic stop (`EarlyStopHeuristic`'s own doc
+                    // comment): this is not the same as the `cancel`/clock
+                    // breaks above, which cannot change the move a
+                    // completed search would have returned. This one can.
                     break;
                 }
             }
@@ -2287,6 +2370,7 @@ mod tests {
             c_scale: 1.0,
             c_puct: 1.5,
             normalise_q: false,
+            early_stop: None,
         }
     }
 
@@ -3438,6 +3522,141 @@ mod tests {
             saw_a_real_discard,
             "none of the 40 seeds showed a discarded round's simulations excluded from \
              report.visits -- the scenario needs adjusting to actually exercise the discard path"
+        );
+    }
+
+    // ---- `EarlyStopHeuristic` (Fase 7 Bloque 4) -----------------------
+
+    /// A `LeafEvaluator` test double returning the same value (already in
+    /// `[-1, 1]`) and uniform priors for every position, regardless of who
+    /// is to move or how deep the simulation is. Unlike [`UniformRollout`],
+    /// this makes `completedQ` saturate immediately and identically on
+    /// every round, which is exactly what a test of the early-stop
+    /// heuristic itself needs: something to trigger on deterministically,
+    /// without depending on the heuristic's own target scenario (a real,
+    /// decided middlegame position) to reproduce reliably under a rollout.
+    struct ConstEval {
+        value: f32,
+    }
+
+    impl LeafEvaluator for ConstEval {
+        fn evaluate(&mut self, _rs: &Ruleset, _pos: &Position, legal: &MoveList) -> LeafEval {
+            let uniform = 1.0 / legal.len().max(1) as f32;
+            LeafEval {
+                priors: legal.iter().map(|&mv| (mv, uniform)).collect(),
+                value: self.value,
+            }
+        }
+    }
+
+    #[test]
+    fn early_stop_is_off_by_default_and_none_matches_the_pre_bloque_4_behaviour() {
+        // `GumbelOptions::early_stop: None` (`gumbel_opts`'s own default)
+        // must behave exactly like `search_gumbel` did before this option
+        // existed: spend the whole time budget across anytime rounds. This
+        // is the same scenario/assertions as
+        // `search_gumbel_time_budget_spends_across_multiple_root_candidates_via_anytime_rounds`,
+        // restated here so a future change to the early-stop code path
+        // cannot silently affect the `None` case without a local test
+        // failing right next to it.
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let mut searcher = MctsSearcher::for_gumbel(ConstEval { value: 0.3 });
+        let opts = gumbel_opts(8, 8);
+        assert!(opts.early_stop.is_none());
+        let report = searcher.search_gumbel(
+            &pos,
+            &rs,
+            Budget::time(std::time::Duration::from_millis(40)),
+            &opts,
+            1,
+        );
+        assert!(
+            report.nodes > u64::from(opts.root_simulations) * 4,
+            "nodes ({}) should far exceed a single round's root_simulations ({}) when \
+             early_stop is None, same as before this option existed",
+            report.nodes,
+            opts.root_simulations
+        );
+    }
+
+    #[test]
+    fn early_stop_spends_far_fewer_nodes_than_an_equivalent_search_without_it() {
+        // The whole point of the heuristic: on a position the search
+        // considers thoroughly decided from the very first round (constant
+        // `value = 1.0`, so `completedQ` saturates to `1.0` immediately and
+        // never changes), stop asking for more rounds instead of spending
+        // the rest of a generous time budget on it.
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let budget = Budget::time(std::time::Duration::from_millis(60));
+
+        let mut without_stop = MctsSearcher::for_gumbel(ConstEval { value: 1.0 });
+        let opts_without = gumbel_opts(4, 8);
+        let report_without = without_stop.search_gumbel(&pos, &rs, budget, &opts_without, 1);
+
+        let mut with_stop = MctsSearcher::for_gumbel(ConstEval { value: 1.0 });
+        let opts_with = GumbelOptions {
+            early_stop: Some(EarlyStopHeuristic {
+                stable_rounds: 2,
+                saturation: 0.5,
+            }),
+            ..gumbel_opts(4, 8)
+        };
+        let report_with = with_stop.search_gumbel(&pos, &rs, budget, &opts_with, 1);
+
+        assert!(
+            report_with.nodes < report_without.nodes,
+            "early_stop should have cut the search well short of the {}ms budget: without it \
+             spent {} nodes, with it spent {}",
+            budget
+                .time
+                .expect("this test sets a time budget")
+                .as_millis(),
+            report_without.nodes,
+            report_with.nodes
+        );
+        assert!(pos.legal_move_list(&rs).contains(report_with.best_move));
+    }
+
+    #[test]
+    fn early_stop_with_an_unreachable_target_never_fires() {
+        // A `stable_rounds` target far beyond what a 60ms budget could ever
+        // accumulate must behave exactly like `early_stop` being off: the
+        // search keeps spending its whole time budget across anytime
+        // rounds instead of stopping early. This checks the same "spent
+        // far more than one round's worth" property
+        // `early_stop_is_off_by_default_and_none_matches_the_pre_bloque_4_behaviour`
+        // checks for `None`, rather than comparing node counts against a
+        // second, independently-timed run: wall-clock-bound searches do
+        // not reproduce an exact node count run to run, so an equality
+        // assertion between two separate `Budget::time` calls is
+        // inherently flaky (found by running this suite: an earlier
+        // version of this test asserted exactly that and failed under
+        // ordinary system jitter, not because the code was wrong).
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let mut searcher = MctsSearcher::for_gumbel(ConstEval { value: 1.0 });
+        let opts = GumbelOptions {
+            early_stop: Some(EarlyStopHeuristic {
+                stable_rounds: 1_000_000,
+                saturation: 0.5,
+            }),
+            ..gumbel_opts(4, 8)
+        };
+        let report = searcher.search_gumbel(
+            &pos,
+            &rs,
+            Budget::time(std::time::Duration::from_millis(60)),
+            &opts,
+            1,
+        );
+        assert!(
+            report.nodes > u64::from(opts.root_simulations) * 4,
+            "nodes ({}) should far exceed a single round's root_simulations ({}) when \
+             early_stop's own target is unreachable in the time given",
+            report.nodes,
+            opts.root_simulations
         );
     }
 }

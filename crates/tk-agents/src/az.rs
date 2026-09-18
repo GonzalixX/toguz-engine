@@ -52,6 +52,17 @@ pub const DEFAULT_C_PUCT: f32 = 1.5;
 /// in short, an SPRT must clear before this moves).
 pub const DEFAULT_NORMALISE_Q: bool = false;
 
+/// Default `saturation` used when `early_stop_rounds=` is given without its
+/// own `early_stop_saturation=` (`tk_agents::spec::parse_params`): `0.98` on
+/// `completedQ`'s `[-1, 1]` scale, comfortably inside the `161/162 ≈ 0.994`
+/// saturation the motivating game actually reached
+/// ([`tk_search::mcts::EarlyStopHeuristic`]'s own doc comment) without
+/// requiring a position to be *that* extreme before the heuristic can ever
+/// trigger. Unused, like every other Gumbel default here, unless the
+/// heuristic is explicitly turned on — [`tk_search::mcts::GumbelOptions::early_stop`]
+/// is `None` by default.
+pub const DEFAULT_EARLY_STOP_SATURATION: f32 = 0.98;
+
 /// Gumbel AlphaZero agent: a loaded policy/value network plus Gumbel top-*k*
 /// + *sequential halving* at the root (ADR 0016 D7-D8, Fase 5 Paso 4).
 ///
@@ -371,6 +382,7 @@ mod tests {
             c_scale: DEFAULT_C_SCALE,
             c_puct: DEFAULT_C_PUCT,
             normalise_q: DEFAULT_NORMALISE_Q,
+            early_stop: None,
         }
     }
 

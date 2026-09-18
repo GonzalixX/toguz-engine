@@ -604,6 +604,7 @@ mod tests {
             c_scale: 1.0,
             c_puct: 1.5,
             normalise_q: false,
+            early_stop: None,
         }
     }
 
