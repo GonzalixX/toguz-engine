@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "az:net=experiments/nets/kazakh/az-gen11.onnx"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=1000",
+    "pairs": 250,
+    "opening_plies": 6,
+    "seed": 9437184,
+    "threads": 12,
+    "sprt": null,
+    "event": "fase7-barrido-aperturas"
+  },
+  "matches": [
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "b": "az:net=experiments/nets/kazakh/az-gen11.onnx",
+      "pairs": 250,
+      "games": 500,
+      "pentanomial": [
+        17,
+        15,
+        134,
+        23,
+        61
+      ],
+      "wins": 279,
+      "draws": 38,
+      "losses": 183,
+      "score": 0.596,
+      "elo": 67.54595785185258,
+      "elo_ci95": [
+        42.82262298365556,
+        92.96508260431081
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 76991953,
+      "elapsed_s": 255.4552132,
+      "games_per_s": 1.9572902574062638
+    }
+  ],
+  "games_file": "2026-09-18_fase7-A5-plies6.tkn",
+  "elapsed_s": 255.499406,
+  "games_per_s": 1.9569517120521212
+}
