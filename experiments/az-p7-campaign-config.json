@@ -1,0 +1,39 @@
+{
+  "date": "2026-09-18T16:47:09.952098+00:00",
+  "generations": {
+    "first": 7,
+    "last": 12
+  },
+  "seed_net": "experiments/nets/kazakh/az-p7-gen6.onnx",
+  "ruleset": "kazakh",
+  "selfplay": {
+    "games": 15000,
+    "simulations": 64,
+    "threads": 9,
+    "window": 2,
+    "opening_plies": 4,
+    "temperature": 1.0,
+    "temperature_plies": 12,
+    "seed_formula": "20260918 + gen * 7919"
+  },
+  "gate": {
+    "pairs": 600,
+    "tc": "nodes=1000",
+    "opening_plies": 8,
+    "min_pairs": 100,
+    "threads": 9,
+    "elo0": 0.0,
+    "elo1": 20.0,
+    "alpha": 0.05,
+    "beta": 0.05,
+    "seed_formula": "1048576 * (100 + gen)"
+  },
+  "train_args": [
+    "--epochs",
+    "48",
+    "--lr-schedule",
+    "cosine",
+    "--patience",
+    "48"
+  ]
+}
