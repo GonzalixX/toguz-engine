@@ -33,6 +33,22 @@ const DEFAULT_C_PUCT: f32 = 1.5;
 /// Default for `--normalise-q`, matching `az`
 /// (`crates/tk-agents/src/az.rs::DEFAULT_NORMALISE_Q`).
 const DEFAULT_NORMALISE_Q: bool = false;
+/// Default for `--opening-plies`: no random opening, bit-for-bit the
+/// behaviour before this option existed (Fase 7, Bloque C, sub-paso C2).
+const DEFAULT_OPENING_PLIES: u16 = 0;
+/// Default for `--temperature`: `0.0` means argmax, bit-for-bit the
+/// behaviour before this option existed.
+const DEFAULT_TEMPERATURE: f32 = 0.0;
+/// Default for `--temperature-plies`: `0` means temperature sampling never
+/// applies, regardless of `--temperature`.
+const DEFAULT_TEMPERATURE_PLIES: u16 = 0;
+/// Ceiling on `--opening-plies`. Not a rules limit -- `kazakh` has no short
+/// games -- but a sanity cap: a "random opening" of hundreds of half-moves
+/// is not an opening, it is most of a game with no search signal in it, and
+/// every opening length this project has actually measured or used is
+/// 4-8 plies (Fase 7, Bloque A/C). Chosen generously above that so it never
+/// gets in the way of a legitimate experiment, only a mistyped flag.
+const MAX_OPENING_PLIES: u16 = 40;
 
 /// CLI arguments for `tk-selfplay`.
 #[derive(Parser)]
@@ -97,6 +113,33 @@ struct Cli {
     /// strength moves only behind an SPRT.
     #[arg(long, default_value_t = DEFAULT_NORMALISE_Q)]
     normalise_q: bool,
+    /// Number of half-moves to play uniformly at random from the legal
+    /// moves, with no search, at the start of every game; none of them are
+    /// recorded in the dataset. `0` (the default) reproduces today's
+    /// behaviour bit for bit: every game in a run starting from the exact
+    /// same position was the diagnosed lack of opening diversity this option
+    /// exists to fix (Fase 7, Bloque C, sub-paso C2, `docs/plans/fase-7.md`).
+    /// Rejected above `MAX_OPENING_PLIES` (see that constant's doc comment
+    /// for why).
+    #[arg(long, default_value_t = DEFAULT_OPENING_PLIES)]
+    opening_plies: u16,
+    /// Softmax temperature for move choice after the opening
+    /// (`selfplay::SelfplayConfig::temperature`). `0.0` (the default) means
+    /// argmax, i.e. `report.best_move`, exactly like before this option
+    /// existed. `> 0.0` samples from `softmax(policy_logits / temperature)`
+    /// instead; the recorded policy target is unaffected either way.
+    /// Rejected if negative or non-finite (`NaN`/`±inf`): both would
+    /// silently be treated as "no temperature" by the `> 0.0` check in
+    /// `selfplay::play_game` otherwise, and a misspelled flag deserves a
+    /// clear error, not a run that quietly ignores it.
+    #[arg(long, default_value_t = DEFAULT_TEMPERATURE)]
+    temperature: f32,
+    /// Ply ceiling (absolute ply of the game, counting any random opening
+    /// plies) under which `--temperature` sampling applies; argmax always
+    /// applies from this ply onward. `0` (the default) means temperature
+    /// sampling never applies, regardless of `--temperature`.
+    #[arg(long, default_value_t = DEFAULT_TEMPERATURE_PLIES)]
+    temperature_plies: u16,
     /// Print extra timing statistics (positions/second, share of time spent
     /// inside the leaf evaluator -- the network, or `UniformRollout` with
     /// `--rollout` --, mean time per evaluation): the measurement
@@ -133,6 +176,42 @@ fn eval_source_from_cli(
     }
 }
 
+/// Validates `--opening-plies` against [`MAX_OPENING_PLIES`] (see that
+/// constant's doc comment for why the cap exists).
+///
+/// # Errors
+///
+/// A human-readable message naming both the value received and the limit,
+/// if `plies` exceeds [`MAX_OPENING_PLIES`].
+fn validate_opening_plies(plies: u16) -> Result<(), String> {
+    if plies > MAX_OPENING_PLIES {
+        Err(format!(
+            "--opening-plies debe ser <= {MAX_OPENING_PLIES}, se recibió {plies}: una apertura \
+             aleatoria más larga que eso no es una apertura"
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+/// Validates `--temperature`: it feeds a `> 0.0` check
+/// (`selfplay::play_game`) that silently treats a negative or non-finite
+/// value as "no temperature", so both are rejected here instead, loudly.
+///
+/// # Errors
+///
+/// A human-readable message naming the value received, if `temperature` is
+/// negative or not finite (`NaN`/`±inf`).
+fn validate_temperature(temperature: f32) -> Result<(), String> {
+    if !temperature.is_finite() || temperature < 0.0 {
+        Err(format!(
+            "--temperature debe ser un número finito >= 0.0, se recibió {temperature}"
+        ))
+    } else {
+        Ok(())
+    }
+}
+
 fn main() {
     let cli = Cli::parse();
 
@@ -156,6 +235,21 @@ fn main() {
 
     if cli.games == 0 {
         eprintln!("--games debe ser mayor que 0: un dataset vacío nunca es lo que se pidió");
+        std::process::exit(2);
+    }
+
+    // Both checks below exist so a mistyped flag fails fast and loudly
+    // instead of quietly doing something other than what was asked --
+    // Fase 7, Bloque C revisión: `--temperature` accepted negative and
+    // `NaN` values and treated them as "no temperature" in silence (the
+    // `> 0.0` check in `selfplay::play_game`), and `--opening-plies` had no
+    // ceiling at all.
+    if let Err(msg) = validate_opening_plies(cli.opening_plies) {
+        eprintln!("{msg}");
+        std::process::exit(2);
+    }
+    if let Err(msg) = validate_temperature(cli.temperature) {
+        eprintln!("{msg}");
         std::process::exit(2);
     }
 
@@ -208,6 +302,9 @@ fn main() {
             c_puct: cli.c_puct,
             normalise_q: cli.normalise_q,
         },
+        opening_plies: cli.opening_plies,
+        temperature: cli.temperature,
+        temperature_plies: cli.temperature_plies,
     };
 
     let wall_start = Instant::now();
@@ -263,6 +360,32 @@ fn main() {
 mod tests {
     use super::*;
 
+    /// Field-by-field comparison of a `write_dataset`/`read_dataset` round
+    /// trip, tolerant of [`dataset::Record::root_value`]'s quantization
+    /// ([`dataset::ROOT_VALUE_SCALE`]): every other field must match exactly.
+    /// A blanket `assert_eq!(read_records, records)` would be wrong now that
+    /// `root_value` round-trips through a lossy fixed-point encoding by
+    /// design, not by bug -- `dataset`'s own tests already check that
+    /// `<= 1e-4` tolerance directly.
+    fn assert_round_trip_matches(records: &[dataset::Record], read_records: &[dataset::Record]) {
+        assert_eq!(records.len(), read_records.len());
+        for (orig, back) in records.iter().zip(read_records.iter()) {
+            assert_eq!(orig.input, back.input);
+            assert_eq!(orig.policy, back.policy);
+            assert_eq!(orig.result, back.result);
+            assert_eq!(orig.margin, back.margin);
+            assert_eq!(orig.ply, back.ply);
+            assert_eq!(orig.game_id, back.game_id);
+            assert_eq!(orig.flags, back.flags);
+            assert!(
+                (orig.root_value - back.root_value).abs() <= 1e-4,
+                "root_value round trip error too big: {} vs {}",
+                orig.root_value,
+                back.root_value
+            );
+        }
+    }
+
     fn fixture_path() -> PathBuf {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../crates/tk-net/tests/fixtures/dummy.onnx")
@@ -292,6 +415,9 @@ mod tests {
                 c_puct: 1.5,
                 normalise_q: false,
             },
+            opening_plies: 0,
+            temperature: 0.0,
+            temperature_plies: 0,
         };
 
         let (records, stats) = selfplay::run(&cfg);
@@ -307,7 +433,7 @@ mod tests {
         let (header, read_records) = dataset::read_dataset(&out).expect("read");
 
         assert_eq!(header.record_count as usize, records.len());
-        assert_eq!(read_records, records);
+        assert_round_trip_matches(&records, &read_records);
 
         std::fs::remove_file(&out).ok();
     }
@@ -333,6 +459,9 @@ mod tests {
                 c_puct: 1.5,
                 normalise_q: false,
             },
+            opening_plies: 0,
+            temperature: 0.0,
+            temperature_plies: 0,
         };
 
         let (records, stats) = selfplay::run(&cfg);
@@ -348,7 +477,7 @@ mod tests {
         let (header, read_records) = dataset::read_dataset(&out).expect("read");
 
         assert_eq!(header.record_count as usize, records.len());
-        assert_eq!(read_records, records);
+        assert_round_trip_matches(&records, &read_records);
 
         std::fs::remove_file(&out).ok();
     }
@@ -378,5 +507,30 @@ mod tests {
     #[test]
     fn eval_source_from_cli_rejects_both() {
         assert!(eval_source_from_cli(Some(fixture_path()), true).is_err());
+    }
+
+    #[test]
+    fn validate_opening_plies_accepts_the_default_and_the_cap() {
+        assert!(validate_opening_plies(DEFAULT_OPENING_PLIES).is_ok());
+        assert!(validate_opening_plies(MAX_OPENING_PLIES).is_ok());
+    }
+
+    #[test]
+    fn validate_opening_plies_rejects_above_the_cap() {
+        assert!(validate_opening_plies(MAX_OPENING_PLIES + 1).is_err());
+    }
+
+    #[test]
+    fn validate_temperature_accepts_zero_and_positive_finite_values() {
+        assert!(validate_temperature(DEFAULT_TEMPERATURE).is_ok());
+        assert!(validate_temperature(1.0).is_ok());
+    }
+
+    #[test]
+    fn validate_temperature_rejects_negative_nan_and_infinite() {
+        assert!(validate_temperature(-1.0).is_err());
+        assert!(validate_temperature(f32::NAN).is_err());
+        assert!(validate_temperature(f32::INFINITY).is_err());
+        assert!(validate_temperature(f32::NEG_INFINITY).is_err());
     }
 }
