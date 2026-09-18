@@ -30,6 +30,9 @@ const DEFAULT_C_VISIT: f32 = 50.0;
 const DEFAULT_C_SCALE: f32 = 1.0;
 /// Default PUCT exploration constant at non-root nodes, matching `az`.
 const DEFAULT_C_PUCT: f32 = 1.5;
+/// Default for `--normalise-q`, matching `az`
+/// (`crates/tk-agents/src/az.rs::DEFAULT_NORMALISE_Q`).
+const DEFAULT_NORMALISE_Q: bool = false;
 
 /// CLI arguments for `tk-selfplay`.
 #[derive(Parser)]
@@ -88,6 +91,12 @@ struct Cli {
     /// PUCT exploration constant used at non-root nodes.
     #[arg(long, default_value_t = DEFAULT_C_PUCT)]
     c_puct: f32,
+    /// Rescale `completedQ` into `[0, 1]` before Gumbel's `sigma` transform
+    /// (`tk_search::mcts::GumbelOptions::normalise_q`; see that field's doc
+    /// comment). Off by default, same criterion: a change of playing
+    /// strength moves only behind an SPRT.
+    #[arg(long, default_value_t = DEFAULT_NORMALISE_Q)]
+    normalise_q: bool,
     /// Print extra timing statistics (positions/second, share of time spent
     /// inside the leaf evaluator -- the network, or `UniformRollout` with
     /// `--rollout` --, mean time per evaluation): the measurement
@@ -197,6 +206,7 @@ fn main() {
             c_visit: cli.c_visit,
             c_scale: cli.c_scale,
             c_puct: cli.c_puct,
+            normalise_q: cli.normalise_q,
         },
     };
 
@@ -280,6 +290,7 @@ mod tests {
                 c_visit: 50.0,
                 c_scale: 1.0,
                 c_puct: 1.5,
+                normalise_q: false,
             },
         };
 
@@ -320,6 +331,7 @@ mod tests {
                 c_visit: 50.0,
                 c_scale: 1.0,
                 c_puct: 1.5,
+                normalise_q: false,
             },
         };
 

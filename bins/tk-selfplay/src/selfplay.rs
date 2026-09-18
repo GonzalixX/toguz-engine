@@ -411,6 +411,7 @@ mod tests {
             c_visit: 50.0,
             c_scale: 1.0,
             c_puct: 1.5,
+            normalise_q: false,
         }
     }
 
