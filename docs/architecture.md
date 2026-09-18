@@ -868,16 +868,14 @@ la jugada del motor viene siempre de `ProcessAgent`.
   la misma sintaxis que `tk-arena-cli` (reimplementado en vez de reutilizar
   `tk_arena::TimeControl`, para no arrastrar `tk-agents`/`tk-net`/`ort` a este
   binario solo por parsear una opción de línea de órdenes). El presupuesto por
-  jugada bajo reloj sale del estimador `clock_budget` (ADR 0017 D5, el que
-  estima jugadas restantes a partir de las piedras en juego), al que
-  `tk-play` le pasa las piedras en juego de la posición real en cada turno.
-  **Inconsistencia conocida, sin corregir**: `clock_budget` es el gestor
-  *adaptativo* que, medido después por SPRT en un enfrentamiento directo, no
-  ganó al trivial (`clock_budget_trivial`, −2,2 Elo [−23,0, +18,6], sin
-  decisión, `experiments/ELO.md` §"Fase 6 — Paso 2 (repetición)") y por el
-  que `crates/tk-arena`/`bins/tk-engine` volvieron al trivial como
-  comportamiento por defecto (ADR 0017, addendum "D5 medido"). `tk-play`
-  nunca se alineó con esa reversión y sigue llamando al adaptativo sin
-  parámetro para elegir otra cosa — señalado como pendiente en el propio
-  addendum de ADR 0017 y en `docs/plans/fase-6.md` §Cierre, no arreglado en
-  esta fase.
+  jugada bajo reloj sale de `clock_budget_trivial` (ADR 0013), **el mismo
+  gestor que usan por defecto `crates/tk-protocol/src/server.rs` y
+  `tk_arena::referee::ClockManager`**. No el adaptativo de ADR 0017 D5: los dos
+  se enfrentaron directamente por SPRT, mismo agente a los dos lados, y el
+  adaptativo no se distinguió del trivial (−2,2 Elo [−23,0, +18,6], sin
+  decisión, `experiments/ELO.md` §"Fase 6 — Paso 2 (repetición)"), así que el
+  trivial siguió siendo el defecto en todas partes y `tk-play` lo sigue aquí
+  también. `tk-play` **no** ofrece elegir gestor, a diferencia de la arena: es
+  una herramienta interactiva para jugar, no un banco de medición, y el caso de
+  uso que justifica el selector —comparar o recalibrar— vive en
+  `tk-arena-cli`.

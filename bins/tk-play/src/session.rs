@@ -706,14 +706,9 @@ impl Session {
     /// use the same time control, just one plays the result and the other
     /// does not.
     fn budget_for(active: &Active, mover: Color) -> Budget {
-        let pos = *active.game.position();
         match (active.tc, active.clock.as_ref()) {
             (TimeControl::MoveTime { per_move, .. }, _) => Budget::time(per_move),
-            (TimeControl::Clock { .. }, Some(c)) => c.budget(
-                mover,
-                pos.stones_on_board(&active.rs),
-                active.rs.total_stones(),
-            ),
+            (TimeControl::Clock { .. }, Some(c)) => c.budget(mover),
             (TimeControl::Clock { .. }, None) => {
                 unreachable!("a Clock time control always carries a ClockState")
             }

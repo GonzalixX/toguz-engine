@@ -177,9 +177,7 @@ fn engine_turn(
 
     let budget = match (tc, clock.as_ref()) {
         (TimeControl::MoveTime { per_move, .. }, _) => Budget::time(per_move),
-        (TimeControl::Clock { .. }, Some(c)) => {
-            c.budget(mover, pos.stones_on_board(&rs), rs.total_stones())
-        }
+        (TimeControl::Clock { .. }, Some(c)) => c.budget(mover),
         (TimeControl::Clock { .. }, None) => {
             unreachable!("a Clock time control always carries a ClockState")
         }
