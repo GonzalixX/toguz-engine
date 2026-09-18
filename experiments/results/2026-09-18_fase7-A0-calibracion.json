@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "az:net=experiments/nets/kazakh/az-gen7.onnx"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=1000",
+    "pairs": 100,
+    "opening_plies": 4,
+    "seed": 1048576,
+    "threads": 12,
+    "sprt": null,
+    "event": "fase7-calibracion"
+  },
+  "matches": [
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "b": "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "pairs": 100,
+      "games": 200,
+      "pentanomial": [
+        7,
+        4,
+        74,
+        4,
+        11
+      ],
+      "wins": 100,
+      "draws": 8,
+      "losses": 92,
+      "score": 0.52,
+      "elo": 13.904842503684808,
+      "elo_ci95": [
+        -16.446861605710044,
+        44.47071127676466
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 26618269,
+      "elapsed_s": 89.7982001,
+      "games_per_s": 2.2272161332552143
+    }
+  ],
+  "games_file": "2026-09-18_fase7-A0-calibracion.tkn",
+  "elapsed_s": 89.888275,
+  "games_per_s": 2.2249842930015067
+}
