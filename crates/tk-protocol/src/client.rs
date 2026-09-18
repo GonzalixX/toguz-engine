@@ -312,7 +312,7 @@ impl Agent for ProcessAgent {
         // behaviour (wait out the full `go_wait`, report nothing along the
         // way) -- see [`ProcessAgent::choose_watched`]'s own doc comment for
         // what this delegates to and why it is safe to.
-        self.choose_watched(pos, budget, &AtomicBool::new(false), &mut |_| {})
+        self.choose_watched(pos, budget, false, &AtomicBool::new(false), &mut |_| {})
     }
 }
 
@@ -348,6 +348,13 @@ impl ProcessAgent {
     /// diagnostic must not overwrite the caller's last real progress report
     /// either.
     ///
+    /// `continue_thinking` becomes `go`'s own `continue` flag
+    /// ([`GoParams::continue_thinking`], Fase 7 Bloque 3): a request, not a
+    /// promise, that the engine resume whatever it was searching last on
+    /// this exact position instead of starting fresh -- see that field's
+    /// own doc comment, and [`Info::resumed`] for how a caller learns which
+    /// one actually happened from the lines `on_info` receives.
+    ///
     /// # Panics
     ///
     /// Same as [`Agent::choose`]: any I/O failure, a wait that exhausts
@@ -357,6 +364,7 @@ impl ProcessAgent {
         &mut self,
         pos: &Position,
         budget: Budget,
+        continue_thinking: bool,
         cancel: &AtomicBool,
         on_info: &mut dyn FnMut(&Info),
     ) -> AgentReport {
@@ -380,6 +388,9 @@ impl ProcessAgent {
         }
         if go == "go" {
             go.push_str(" infinite");
+        }
+        if continue_thinking {
+            go.push_str(" continue");
         }
         self.send(&go)
             .unwrap_or_else(|e| panic!("tkp engine {name}: {e}"));

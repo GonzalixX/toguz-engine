@@ -180,6 +180,7 @@ fn handle_connection(session: &mut Session, stream: &TcpStream) {
             dispatch_move(stream, request_engine_move(session, &request))
         }
         ("POST", "/api/hint") => dispatch_hint(stream, session),
+        ("POST", "/api/think-more") => dispatch_think_more(stream, session),
         ("POST", "/api/thinking/poll") => dispatch(
             stream,
             session
@@ -344,6 +345,17 @@ fn dispatch(stream: &TcpStream, result: Result<String, String>) {
 /// (Fase 7 Bloque 1: `Session::hint` no longer waits for the engine).
 fn dispatch_hint(stream: &TcpStream, session: &mut Session) {
     match session.hint() {
+        Ok(()) => reply_ok_json(stream, &api::state_json(&session.snapshot())),
+        Err(e) => reply_error(stream, &e),
+    }
+}
+
+/// Starts "pensar más" and returns the current snapshot (`thinking: true`)
+/// -- same pattern as [`dispatch_hint`], the actual (larger, possibly
+/// resumed) report comes later from `POST /api/thinking/poll` (Fase 7
+/// Bloque 3).
+fn dispatch_think_more(stream: &TcpStream, session: &mut Session) {
+    match session.think_more() {
         Ok(()) => reply_ok_json(stream, &api::state_json(&session.snapshot())),
         Err(e) => reply_error(stream, &e),
     }

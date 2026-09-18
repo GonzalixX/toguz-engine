@@ -315,6 +315,13 @@ pub struct EngineMoveInfo {
     /// engine's *final* info line is itself one more progress report, the
     /// one with the complete policy, not a separate message.
     pub policy: Vec<(String, f32, f32)>,
+    /// Whether this actually resumed a previous search's tree instead of
+    /// starting a fresh one (Fase 7 Bloque 3, [`ThinkingKind::ThinkMore`]'s
+    /// own doc comment): `false` for an ordinary [`ThinkingKind::Hint`]/
+    /// [`ThinkingKind::EngineMove`] (`continue` was never requested for
+    /// those) and, honestly, also `false` for a [`ThinkingKind::ThinkMore`]
+    /// that asked to resume but had nothing cached to resume onto.
+    pub resumed: bool,
 }
 
 /// One tuzdik on the board, for rendering.
@@ -611,7 +618,7 @@ fn rival_label(level: RivalLevel, file: Option<&str>, book: Option<&str>) -> Str
 
 /// Which kind of background search is running against
 /// [`Active::engine`], and what finishing one means for the session
-/// (Fase 7 Bloque 1).
+/// (Fase 7 Bloque 1, extended in Bloque 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThinkingKind {
     /// The engine's own turn: `Session::poll_thinking` plays the move once
@@ -620,6 +627,19 @@ pub enum ThinkingKind {
     /// Gonza asked "what would you play here" without playing it:
     /// `Session::poll_thinking` only reports, the game is untouched.
     Hint,
+    /// "Pensar más" (Fase 7 Bloque 3): the same as [`ThinkingKind::Hint`] --
+    /// the game is untouched -- but with a larger budget
+    /// (`Session::think_more_budget`) and `continue_thinking: true` on the
+    /// `go` this sends, asking the engine to resume the previous search's
+    /// tree instead of starting a fresh one. A *request*, not a promise:
+    /// the engine only actually resumes when it has something cached for
+    /// this exact position (`bins/tk-engine`'s own `net_session` doc
+    /// comment) and always says which one happened honestly
+    /// (`EngineMoveInfo::resumed`) -- never claims a continuation that did
+    /// not happen. Only ever meaningful against `az`/`NetFile`: the
+    /// classical search path never builds anything resumable, so this
+    /// always falls back to an ordinary, if larger, fresh search there.
+    ThinkMore,
 }
 
 /// What the page can show live while a search is in flight, translated from
@@ -653,6 +673,9 @@ pub struct ThinkingProgress {
     /// is only available once the search is done); empty on every progress
     /// line before that and on the classical search path entirely.
     pub policy: Vec<(String, f32, f32)>,
+    /// [`Info::resumed`], unchanged (Fase 7 Bloque 3): whether this line's
+    /// own round is genuinely a continuation of a previous search.
+    pub resumed: bool,
 }
 
 impl ThinkingProgress {
@@ -667,6 +690,7 @@ impl ThinkingProgress {
                 .iter()
                 .map(|e| (e.mv.clone(), e.target, e.logit))
                 .collect(),
+            resumed: info.resumed,
         }
     }
 }
@@ -760,15 +784,22 @@ fn spawn_thinking_worker(
     mut engine: ProcessAgent,
     pos: Position,
     budget: Budget,
+    continue_thinking: bool,
     cancel: Arc<AtomicBool>,
     slot: Arc<Mutex<ThinkingSlot>>,
 ) {
     std::thread::spawn(move || {
         let start = Instant::now();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            engine.choose_watched(&pos, budget, &cancel, &mut |info: &Info| {
-                lock_slot(&slot).progress = ThinkingProgress::from_info(info);
-            })
+            engine.choose_watched(
+                &pos,
+                budget,
+                continue_thinking,
+                &cancel,
+                &mut |info: &Info| {
+                    lock_slot(&slot).progress = ThinkingProgress::from_info(info);
+                },
+            )
         }));
         let mut guard = lock_slot(&slot);
         guard.finished = Some(match outcome {
@@ -1152,6 +1183,40 @@ impl Session {
         }
     }
 
+    /// How much bigger [`ThinkingKind::ThinkMore`]'s own budget is than an
+    /// ordinary move's -- the whole point of the button is to spend past
+    /// what real play affords.
+    const THINK_MORE_MULTIPLIER: u32 = 4;
+
+    /// The fixed reference [`Session::think_more_budget`] scales instead of
+    /// the live clock, under [`TimeControl::Clock`] (see that method's own
+    /// doc comment for why it does not touch the clock at all).
+    const THINK_MORE_CLOCK_REFERENCE: Duration = Duration::from_secs(2);
+
+    /// The budget [`ThinkingKind::ThinkMore`] spends: `Session::budget_for`'s
+    /// own figure, scaled up by [`Session::THINK_MORE_MULTIPLIER`] --
+    /// deliberately decoupled from a live [`TimeControl::Clock`]'s own
+    /// remaining time (an analysis click must never cost Gonza's or the
+    /// engine's own clock anything, so this reads `active.tc` directly
+    /// rather than going through `budget_for`, which would ask
+    /// `ClockState` for a real, clock-backed figure). `Budget::depth` is
+    /// left unscaled: `az` -- the only agent [`ThinkingKind::ThinkMore`]
+    /// is ever meaningful against, `ThinkingKind::ThinkMore`'s own doc
+    /// comment -- ignores `budget.depth` entirely, so there is nothing
+    /// real to multiply there.
+    fn think_more_budget(active: &Active) -> Budget {
+        match active.tc {
+            TimeControl::MoveTime { per_move, .. } => {
+                Budget::time(per_move * Self::THINK_MORE_MULTIPLIER)
+            }
+            TimeControl::Clock { .. } => {
+                Budget::time(Self::THINK_MORE_CLOCK_REFERENCE * Self::THINK_MORE_MULTIPLIER)
+            }
+            TimeControl::Nodes(n) => Budget::nodes(n * u64::from(Self::THINK_MORE_MULTIPLIER)),
+            TimeControl::Depth(d) => Budget::depth(d),
+        }
+    }
+
     /// Starts a background search of `kind` against the position the active
     /// game is at right now, and returns immediately (Fase 7 Bloque 1): the
     /// actual `go` runs on a worker thread ([`spawn_thinking_worker`]),
@@ -1179,10 +1244,10 @@ impl Session {
             ThinkingKind::EngineMove if pos.side() == active.human_color => {
                 return Err("no le toca mover al motor todavía".to_string());
             }
-            ThinkingKind::Hint if pos.side() != active.human_color => {
+            ThinkingKind::Hint | ThinkingKind::ThinkMore if pos.side() != active.human_color => {
                 return Err("no es tu turno".to_string());
             }
-            ThinkingKind::EngineMove | ThinkingKind::Hint => {}
+            ThinkingKind::EngineMove | ThinkingKind::Hint | ThinkingKind::ThinkMore => {}
         }
 
         let engine = match std::mem::replace(&mut active.engine, EngineHandle::Taken) {
@@ -1195,10 +1260,24 @@ impl Session {
                 unreachable!("EngineHandle::Taken is never observed between calls")
             }
         };
-        let budget = Self::budget_for(active, pos.side());
+        let budget = match kind {
+            ThinkingKind::ThinkMore => Self::think_more_budget(active),
+            ThinkingKind::EngineMove | ThinkingKind::Hint => Self::budget_for(active, pos.side()),
+        };
+        // Only `ThinkMore` ever asks the engine to resume (`ThinkingKind::ThinkMore`'s
+        // own doc comment): an ordinary move or hint always searches fresh,
+        // exactly as before Fase 7 Bloque 3 existed.
+        let continue_thinking = kind == ThinkingKind::ThinkMore;
         let cancel = Arc::new(AtomicBool::new(false));
         let slot = Arc::new(Mutex::new(ThinkingSlot::default()));
-        spawn_thinking_worker(engine, pos, budget, Arc::clone(&cancel), Arc::clone(&slot));
+        spawn_thinking_worker(
+            engine,
+            pos,
+            budget,
+            continue_thinking,
+            Arc::clone(&cancel),
+            Arc::clone(&slot),
+        );
         active.engine = EngineHandle::Busy(ThinkingJob {
             kind,
             pos,
@@ -1253,8 +1332,12 @@ impl Session {
         // report -- the one `ThinkingProgress::policy`'s own doc comment
         // says carries the complete policy -- so whatever `on_info` last
         // wrote into `slot.progress` (untouched by `finished.take()` above)
-        // is exactly what a finished report should carry forward too.
-        let policy = lock_slot(&slot).progress.policy.clone();
+        // is exactly what a finished report should carry forward too. Same
+        // reasoning for `resumed` (Fase 7 Bloque 3).
+        let (policy, resumed) = {
+            let progress = &lock_slot(&slot).progress;
+            (progress.policy.clone(), progress.resumed)
+        };
 
         let active = self.active_mut()?;
         active.engine = EngineHandle::Idle(engine);
@@ -1263,10 +1346,17 @@ impl Session {
         }
 
         match kind {
-            ThinkingKind::Hint => {
+            // `ThinkMore` reports exactly like `Hint` -- neither touches the
+            // game -- distinguished from an ordinary hint only by having
+            // asked for a bigger, possibly-resumed search
+            // (`ThinkingKind::ThinkMore`'s own doc comment); the caller
+            // reads `resumed` to tell which one actually happened, the same
+            // way it would for a plain hint that (today) never resumes.
+            ThinkingKind::Hint | ThinkingKind::ThinkMore => {
                 let notation = pos.move_to_notation(&active.rs, report.best_move);
                 Ok(ThinkingStatus::Done(ThinkingDone::Hint(EngineMoveInfo {
-                    // A hint plays nothing, so nothing was taken.
+                    // Neither a hint nor thinking more plays anything, so
+                    // nothing was taken.
                     gains: Vec::new(),
                     notation,
                     score_stones: report.score.stones(),
@@ -1274,6 +1364,7 @@ impl Session {
                     depth: report.depth,
                     time_ms: elapsed.as_millis() as u64,
                     policy,
+                    resumed,
                 })))
             }
             ThinkingKind::EngineMove => {
@@ -1335,6 +1426,7 @@ impl Session {
                     depth: report.depth,
                     time_ms: elapsed.as_millis() as u64,
                     policy,
+                    resumed,
                 });
                 active.human_turn_started = Instant::now();
                 Ok(ThinkingStatus::Done(ThinkingDone::EngineMove(Box::new(
@@ -1500,6 +1592,22 @@ impl Session {
     /// is not Gonza's turn, or a search is already running.
     pub fn hint(&mut self) -> Result<(), String> {
         self.start_thinking(ThinkingKind::Hint)
+    }
+
+    /// "Pensar más" (Fase 7 Bloque 3): asks the engine to spend
+    /// [`Session::think_more_budget`] -- larger than an ordinary hint's own
+    /// budget -- on the current position, requesting that it resume its
+    /// previous search's tree rather than start fresh
+    /// ([`ThinkingKind::ThinkMore`]'s own doc comment covers exactly what
+    /// this can and cannot guarantee). Returns immediately, same as
+    /// [`Session::hint`]; the caller polls [`Session::poll_thinking`] for
+    /// the report, which carries `resumed` honestly either way.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Session::hint`].
+    pub fn think_more(&mut self) -> Result<(), String> {
+        self.start_thinking(ThinkingKind::ThinkMore)
     }
 
     /// Gonza resigns; the engine (or, in a two-human sense, the opponent)

@@ -122,7 +122,7 @@ pub fn gains_json(gains: &[crate::gains::Gain]) -> String {
 pub fn engine_move_json(m: &EngineMoveInfo) -> String {
     format!(
         "{{\"notation\":{},\"scoreStones\":{:.2},\"nodes\":{},\"depth\":{},\"timeMs\":{},\
-         \"gains\":{},\"policy\":{}}}",
+         \"gains\":{},\"policy\":{},\"resumed\":{}}}",
         json::string(&m.notation),
         m.score_stones,
         m.nodes,
@@ -130,6 +130,7 @@ pub fn engine_move_json(m: &EngineMoveInfo) -> String {
         m.time_ms,
         gains_json(&m.gains),
         policy_json(&m.policy),
+        m.resumed,
     )
 }
 
@@ -160,13 +161,14 @@ fn policy_json(policy: &[(String, f32, f32)]) -> String {
 #[must_use]
 pub fn thinking_progress_json(p: &ThinkingProgress) -> String {
     format!(
-        "{{\"depth\":{},\"nodes\":{},\"scoreStones\":{},\"pv\":{},\"policy\":{}}}",
+        "{{\"depth\":{},\"nodes\":{},\"scoreStones\":{},\"pv\":{},\"policy\":{},\"resumed\":{}}}",
         p.depth.map_or("null".to_string(), |d| d.to_string()),
         p.nodes.map_or("null".to_string(), |n| n.to_string()),
         p.score_stones
             .map_or("null".to_string(), |s| format!("{s:.2}")),
         json::string_array(&p.pv),
         policy_json(&p.policy),
+        p.resumed,
     )
 }
 

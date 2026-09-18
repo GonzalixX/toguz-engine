@@ -536,6 +536,37 @@ fn hint_returns_a_legal_move_without_playing_it() {
     assert_eq!(field(&state, "ply"), "0", "state: {state}");
 }
 
+/// "Pensar más" (Fase 7 Bloque 3): the endpoint starts, polls, and finishes
+/// like a hint (nothing played, `kind=hint`), and carries a `resumed` field.
+/// `fake_engine` (`tests/support/fake_engine.rs`) ignores `continue_thinking`
+/// and never sets `Info::resumed`, so this only exercises the wiring end to
+/// end (the route exists, the bigger budget reaches the engine without
+/// crashing) -- whether resuming actually happens against a real `az`
+/// search is `bins/tk-engine/tests/engine.rs`'s own job
+/// (`netfile_agent_resumes_a_previous_search_when_asked_to_continue`), not
+/// this test double's.
+#[test]
+fn think_more_returns_a_legal_move_without_playing_it() {
+    let dir = std::env::temp_dir().join("tk-play-serve-think-more");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+    new_classic_game(&server, "white");
+
+    let (status, body) = server.post("/api/think-more", "");
+    assert_eq!(status, 200, "body: {body}");
+    assert_eq!(field(&body, "thinking"), "true", "body: {body}");
+    let (status, body) = poll_thinking_until_done(&server);
+    assert_eq!(status, 200, "body: {body}");
+    assert_eq!(field(&body, "status"), "done", "body: {body}");
+    assert_eq!(field(&body, "kind"), "hint", "body: {body}");
+    assert_eq!(field(&body, "resumed"), "false", "body: {body}");
+    let notation = field(&body, "notation");
+    assert!(!notation.is_empty());
+
+    let (_, state) = server.get("/api/state");
+    assert_eq!(field(&state, "ply"), "0", "state: {state}");
+}
+
 /// Plays a short game end to end through the HTTP API only, against
 /// `fake_engine` (always the first legal move): the manual acceptance
 /// check's automated counterpart.

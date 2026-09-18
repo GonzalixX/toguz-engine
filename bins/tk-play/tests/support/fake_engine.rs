@@ -62,6 +62,7 @@ impl Engine for FirstMoveEngine {
         pos: &Position,
         rs: &Ruleset,
         _budget: Budget,
+        _continue_thinking: bool,
         _stop: Arc<AtomicBool>,
         info: &mut dyn FnMut(Info),
     ) -> AgentReport {
