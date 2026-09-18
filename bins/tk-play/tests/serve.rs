@@ -2,12 +2,14 @@
 //! `std::net::TcpStream`, no HTTP crate — the task's own dependency ban
 //! applies to test code too) talking to a real spawned `tk-play serve`
 //! process, which in turn talks TKP to `tk-play`'s own minimal test engine
-//! (`src/bin/fake_engine.rs`, not the real `tk-engine`: see that file's own
-//! doc comment for why).
+//! (`tests/support/fake_engine.rs`, not the real `tk-engine`: see that
+//! file's own doc comment for why).
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
+
+mod support;
 
 /// A `tk-play serve` process bound to an OS-assigned port, killed on drop.
 struct TestServer {
@@ -24,7 +26,7 @@ impl TestServer {
             .args([
                 "serve",
                 "--engine",
-                env!("CARGO_BIN_EXE_fake_engine"),
+                support::fake_engine_path().to_str().expect("utf-8 path"),
                 "--port",
                 "0",
             ])

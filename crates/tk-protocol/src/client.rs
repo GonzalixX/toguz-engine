@@ -80,7 +80,8 @@ impl ProcessAgent {
     /// [`ProtocolError::Io`] if the process cannot be spawned or its stdio
     /// cannot be piped, [`ProtocolError::Timeout`] if the handshake does not
     /// complete in time, [`ProtocolError::Exited`] if the process ends
-    /// during the handshake.
+    /// during the handshake, [`ProtocolError::Engine`] if the engine rejects
+    /// one or more `setoption`s (its text is the engine's own, verbatim).
     pub fn spawn(
         cmd: &str,
         args: &[String],
@@ -149,7 +150,7 @@ impl ProcessAgent {
         }
 
         agent.send("isready")?;
-        agent.wait_for(wait, |resp| matches!(resp, Response::ReadyOk))?;
+        agent.wait_for_ready(wait)?;
 
         Ok(agent)
     }
@@ -201,6 +202,42 @@ impl ProcessAgent {
         self.stdin
             .flush()
             .map_err(|e| ProtocolError::Io(e.to_string()))
+    }
+
+    /// Waits for `readyok`, collecting every `info string error: ...`
+    /// diagnostic seen along the way.
+    ///
+    /// A rejected `setoption` surfaces this way
+    /// (`crates/tk-protocol/src/server.rs`), never as a distinct TKP
+    /// response; the engine still answers `readyok` regardless. Collecting
+    /// every such diagnostic seen before `readyok` and failing with all of
+    /// them avoids silently proceeding with an option the engine did not
+    /// actually apply. Non-error `info string` diagnostics, if any, are left
+    /// alone.
+    ///
+    /// # Errors
+    ///
+    /// Whatever [`ProcessAgent::wait_for`] returns, plus
+    /// [`ProtocolError::Engine`] (joining every collected diagnostic) if at
+    /// least one `error:` diagnostic was seen before `readyok`.
+    fn wait_for_ready(&mut self, total: Duration) -> Result<(), ProtocolError> {
+        let mut errors: Vec<String> = Vec::new();
+        self.wait_for(total, |resp| match resp {
+            Response::Info(info) => {
+                if let Some(text) = info.string.as_deref() {
+                    if let Some(msg) = text.strip_prefix("error:") {
+                        errors.push(msg.trim().to_string());
+                    }
+                }
+                false
+            }
+            Response::ReadyOk => true,
+            _ => false,
+        })?;
+        if !errors.is_empty() {
+            return Err(ProtocolError::Engine(errors.join("; ")));
+        }
+        Ok(())
     }
 
     /// Reads lines up to `total` in the aggregate, calling `on_line` with
@@ -256,7 +293,7 @@ impl Agent for ProcessAgent {
         self.send("isready")
             .unwrap_or_else(|e| panic!("tkp engine {name}: {e}"));
         let wait = self.timeout.unwrap_or(DEFAULT_HANDSHAKE_TIMEOUT);
-        self.wait_for(wait, |resp| matches!(resp, Response::ReadyOk))
+        self.wait_for_ready(wait)
             .unwrap_or_else(|e| panic!("tkp engine {name}: {e}"));
         self.rs = Some(*rs);
     }
