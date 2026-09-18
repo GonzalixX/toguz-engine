@@ -253,10 +253,20 @@ ausencia sí podría costar precisión.
 
 ## 5. Qué haría falta para que esto demostrara algo
 
-Varias partidas, no una; alternar colores (aquí Gonza jugó siempre con
-blancas); partidas con y sin asistencia, para separar la fuerza del motor de
-la de Gonza ayudado; a ser posible el motor jugando solo, sin transcripción
-manual jugada a jugada (no se ha investigado si la app admite algún canal
-programático); y una captura del selector de niveles para saber con qué nivel
-se jugó, no solo con qué nombre. Nada de esto está planificado ni prometido:
-queda anotado como lo que haría falta, no como trabajo comprometido.
+Varias partidas, no una; alternar colores (aquí el motor jugó siempre con
+blancas, porque así lo declaró Gonza al abrir la sesión, §1); a ser posible
+sin transcripción manual jugada a jugada (no se ha investigado si la app
+admite algún canal programático, lo que quitaría a Gonza de en medio como
+intermediario); y una captura del selector de niveles para saber con qué
+nivel se jugó, no solo con qué nombre.
+
+Además, ahora hay una comparación obvia sin hacer: esta partida se ganó con
+`az-gen7`, la campeona de la Fase 6. La Fase 7 produjo `az-p7-gen6`, que le
+gana a `az-gen7` por **+162,3 Elo [+144,9, +180,5]** con N fijo
+(`experiments/ELO.md` §"Fase 7 — Bloque E"). El resultado de esta partida se
+consiguió con la red **antigua**; repetir el experimento con `az-p7-gen6`,
+varias veces y alternando color, es el siguiente experimento obvio y es lo
+que convertiría esto en una medición y no en una partida.
+
+Nada de esto está planificado ni prometido: queda anotado como lo que haría
+falta, no como trabajo comprometido.
