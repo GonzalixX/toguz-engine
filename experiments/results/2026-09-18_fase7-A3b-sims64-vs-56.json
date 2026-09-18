@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=experiments/nets/kazakh/az-gen7.onnx,simulations=64",
+      "az:net=experiments/nets/kazakh/az-gen7.onnx,simulations=56"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "unlimited",
+    "pairs": 600,
+    "opening_plies": 4,
+    "seed": 11534336,
+    "threads": 12,
+    "sprt": {
+      "elo0": 0,
+      "elo1": 20,
+      "alpha": 0.05,
+      "beta": 0.05,
+      "min_pairs": 100
+    },
+    "event": "fase7-potencia-banda"
+  },
+  "matches": [
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen7.onnx,simulations=64",
+      "b": "az:net=experiments/nets/kazakh/az-gen7.onnx,simulations=56",
+      "pairs": 223,
+      "games": 446,
+      "pentanomial": [
+        25,
+        12,
+        122,
+        18,
+        46
+      ],
+      "wins": 230,
+      "draws": 34,
+      "losses": 182,
+      "score": 0.5538116591928252,
+      "elo": 37.537550739983644,
+      "elo_ci95": [
+        10.788684047296018,
+        64.7380832854863
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": 2.9708028246835974,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H1"
+      },
+      "nodes": 2941122,
+      "elapsed_s": 10.5377919,
+      "games_per_s": 42.32385723995935
+    }
+  ],
+  "games_file": "2026-09-18_fase7-A3b-sims64-vs-56.tkn",
+  "elapsed_s": 10.5811827,
+  "games_per_s": 42.15029762221193
+}
