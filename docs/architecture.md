@@ -695,6 +695,24 @@ contrato D3-D4: entrada `"input"` `[batch, 237]`, salidas `"policy"`
   dataset, entrenamiento, exportación y uso con el agente `az`; no se
   repite aquí.
 
+## Fase 6 — Consolidación competitiva (cerrada, ADR 0017, ADR 0018)
+
+Fase 6 cerrada el 2026-09-18, última fase del brief (`PROJECT_BRIEF.md` §5 no
+define ninguna posterior). De los seis criterios de aceptación, cuatro se
+cumplen con margen (motor TKP sin pérdida de fuerza — con una anomalía de
+signo sin explicar del todo; cero faltas por tiempo; tablas del juego real
+medidas, generadas y con sonda medida; libro que gana por SPRT tras
+corregir una causa raíz ajena al propio libro), uno no se cumple (el gestor
+de tiempo nuevo no gana por SPRT, se revierte al trivial) y uno queda
+incompleto por límites de la plataforma externa usada como ancla manual, no
+del proyecto. Detalle completo, cifras y hallazgos que condicionan tocar
+este código después en `docs/plans/fase-6.md` §Cierre; cifras en
+`experiments/ELO.md` (secciones "Fase 6 —…" y "Fase 6 — Cierre"). Las tres
+secciones siguientes (`tk-book`, la opción `NetFile` de `tk-engine`,
+`bins/tk-play`) y las partes ya integradas en las secciones de `tk-search`,
+`tk-tablebase` y `tk-arena`/`tk-protocol` de más arriba cubren la estructura
+del código; esta nota cubre solo el estado de la fase.
+
 ## `tk-book`, `bins/tk-tools book`, `bins/tk-engine` (`BookFile`), `ab`/`az` (`book=`) (Fase 6, ADR 0018)
 
 Libro de aperturas. Depende solo de `tk-core` (mismo criterio que
@@ -723,8 +741,19 @@ construcción produjo.
 - `weight` es un margen con signo, misma escala que `tk_core::Score` (más alto
   es mejor para quien mueve), no una probabilidad: `Book::moves` devuelve
   todas las entradas de una posición tal cual están, y convertirlas en una
-  elección aleatoria ponderada es cosa de quien consulta (`tk_agents::book::pick`,
-  más abajo) — mismo reparto de responsabilidad que `tk-tablebase`/`tk-nnue`.
+  elección aleatoria ponderada es cosa de quien consulta — mismo reparto de
+  responsabilidad que `tk-tablebase`/`tk-nnue`.
+- `choice`: `shares`/`probabilities(entries, temperature_stones) -> Vec<u32>`/
+  `Vec<f64>`, la aritmética de pesos a probabilidades (*softmax* sobre
+  `Entry::weight`), y las dos temperaturas con nombre,
+  `DEFAULT_TEMPERATURE_STONES = 0.25` (la medida, la que pasó el SPRT) y
+  `VARIED_TEMPERATURE_STONES` (para quien quiera variedad explícita). Vive
+  aquí, no en `tk-agents`, desde el addendum de ADR 0018 (2026-09-18): el
+  explorador de libro de `bins/tk-play` **no puede depender de `tk-agents`**
+  sin arrastrar `tk-search`/`tk-net`/`ort`, así que la aritmética que decide
+  "cuán probable era esta jugada" vive donde la puedan leer sin duplicarla
+  tanto el agente que juega como la pantalla que explica — un explicador con
+  su propia copia de la fórmula podría desmentir a lo que explica.
 - Ruta prevista para los ficheros: `experiments/books/<ruleset>/*.tkbk`, no
   versionados (mismo criterio que tablas de finales y datasets — se
   regeneran con `book build`, no se commitean).
@@ -739,16 +768,27 @@ construcción produjo.
   terminal ni ya visitada (por clave Zobrist) con `ply < --depth`: cada
   jugada legal se puntúa buscando la posición resultante (o, si esa posición
   ya es terminal, con `tk_eval::terminal_score` exacto, sin buscar), se
-  quedan las `--moves-per-position` mejores como entradas del libro, y sus
-  posiciones resultantes vuelven a la cola si no exceden `--depth`. Escribe
-  con `tk_book::write_book`.
+  quedan las `--moves-per-position` mejores **expandidas** (sus posiciones
+  resultantes vuelven a la cola si no exceden `--depth`); `--save-per-position`
+  (ADR 0018 addendum 2026-09-18, por defecto igual a `--moves-per-position`,
+  el comportamiento de siempre) decide cuántas de las nueve jugadas legales
+  ya puntuadas de cada posición se **guardan** como entradas del libro —
+  guardar más es casi gratis (todas se puntuaron igual para decidir cuáles
+  expandir) y permite consultar después qué le pareció al motor una jugada
+  que no era su favorita, pregunta que un libro que solo guarda sus
+  favoritas no puede contestar. Un libro con `--save-per-position` distinto
+  de `--moves-per-position` reparte la probabilidad sobre un conjunto de
+  jugadas distinto, así que es un libro distinto del medido por SPRT, no un
+  simple superconjunto equivalente. Escribe con `tk_book::write_book`.
 - `bins/tk-tools book stat`: recuento de posiciones distintas y entradas
   totales, profundidad máxima, y las jugadas registradas para la posición
   inicial del reglamento del propio libro, con su peso.
-- `crates/tk-agents::book::pick(entries, rng) -> Move`: elección aleatoria
-  ponderada entre las jugadas registradas para una posición — el peso más
-  bajo del grupo conserva siempre una fracción de probabilidad no nula (nunca
-  cero). La usan `AbAgent`/`AzAgent` cuando un libro cargado cubre la
+- `crates/tk-agents::book::pick`/`pick_with_temperature(entries, rng,
+  temperature_stones) -> Move`: la mitad de la elección aleatoria ponderada
+  que necesita un RNG (la aritmética de pesos a probabilidades es
+  `tk_book::shares`, ver arriba) — el peso más bajo del grupo conserva
+  siempre una fracción de probabilidad no nula (nunca cero). La usan
+  `AbAgent`/`AzAgent` cuando un libro cargado cubre la
   posición que se les pide elegir.
 - `crates/tk-agents`: `ab`/`ab-classic`/`ab-nnue` y `az`/`gumbel-az` aceptan
   el parámetro opcional `book=<ruta>` (`AbAgent::with_book`/
@@ -764,7 +804,13 @@ construcción produjo.
   se antepone a los dos caminos de búsqueda (clásico y `NetFile`, ver más
   abajo) — una posición cubierta por el libro se juega directamente,
   independientemente de si `NetFile` está activo o no. Vacía por defecto, sin
-  efecto observable sobre el comportamiento anterior a esta opción.
+  efecto observable sobre el comportamiento anterior a esta opción. Dos
+  opciones más, ambas con su valor por defecto igual al medido por SPRT
+  (ADR 0018, addendum 2026-09-18): `BookSeed` (antes una constante cableada;
+  ahora una configuración distinta juega una apertura distinta) y
+  `BookTemperature` (ensancha la elección hacia jugadas que el motor
+  considera peores; por defecto `tk_book::DEFAULT_TEMPERATURE_STONES`). El
+  defecto no cambia sin una medición nueva que lo respalde (brief §7.1).
 
 ## `bins/tk-engine`: opción `NetFile` (Fase 6, ADR 0017)
 
@@ -821,7 +867,17 @@ la jugada del motor viene siempre de `ProcessAgent`.
   como `setoption`, igual que `tkp:` en `tk-arena-cli`) y parseo de `--tc` en
   la misma sintaxis que `tk-arena-cli` (reimplementado en vez de reutilizar
   `tk_arena::TimeControl`, para no arrastrar `tk-agents`/`tk-net`/`ort` a este
-  binario solo por parsear una opción de línea de órdenes). El presupuesto
-  por jugada bajo reloj sale del mismo estimador adaptativo que usan la arena
-  y el protocolo (`clock_budget`, ADR 0017 D5), al que `tk-play` le pasa las
-  piedras en juego de la posición real en cada turno.
+  binario solo por parsear una opción de línea de órdenes). El presupuesto por
+  jugada bajo reloj sale del estimador `clock_budget` (ADR 0017 D5, el que
+  estima jugadas restantes a partir de las piedras en juego), al que
+  `tk-play` le pasa las piedras en juego de la posición real en cada turno.
+  **Inconsistencia conocida, sin corregir**: `clock_budget` es el gestor
+  *adaptativo* que, medido después por SPRT en un enfrentamiento directo, no
+  ganó al trivial (`clock_budget_trivial`, −2,2 Elo [−23,0, +18,6], sin
+  decisión, `experiments/ELO.md` §"Fase 6 — Paso 2 (repetición)") y por el
+  que `crates/tk-arena`/`bins/tk-engine` volvieron al trivial como
+  comportamiento por defecto (ADR 0017, addendum "D5 medido"). `tk-play`
+  nunca se alineó con esa reversión y sigue llamando al adaptativo sin
+  parámetro para elegir otra cosa — señalado como pendiente en el propio
+  addendum de ADR 0017 y en `docs/plans/fase-6.md` §Cierre, no arreglado en
+  esta fase.
