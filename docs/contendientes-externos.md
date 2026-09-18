@@ -137,6 +137,11 @@ Existe, y es el único torneo de *programas* documentado para este juego.
 
 ### 3.2 Toguz Kumalak Master / Master Pro — el programa campeón, cerrado
 
+**Decidido (2026-09-18): es contra este contra el que nos vamos a medir**, a
+mano, con Gonza haciendo de capa de transporte entre `tk-play` y la app.
+Protocolo, verificación previa de reglamento y resultados en
+`experiments/results/manual/master-pro-protocolo.md`.
+
 El autor ganador sigue activo comercialmente. Publica bajo `com.yernar.*` en
 Google Play: `mastertk` y `master2` (Toguz Kumalak Master y Master Pro, con
 niveles beginner→expert, análisis de posición, libro de aperturas y base de
