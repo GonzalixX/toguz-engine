@@ -50,9 +50,9 @@ Evaluación estática por rasgos lineales, no la evaluación mínima de la Fase
   (excepto `mobility`, que cuenta hoyos jugables en O(9) por lado, no
   jugadas). `terminal_score(&Outcome, Color) -> Score` para posiciones
   terminales (la evaluación en sí no comprueba terminalidad).
-- `features()`/`FEATURE_NAMES`: exporta los 15 rasgos ajustables como
-  vector `f64` para el ajuste automático (`python/tuning/`, Texel y SPSA,
-  Paso 9b).
+- `features()`/`FEATURE_NAMES`: exporta los `N_FEATURES = 16` rasgos
+  ajustables como vector `f64` para el ajuste automático (`python/tuning/`,
+  Texel y SPSA, Paso 9b).
 
 ## `tk-search` (Fase 2, ADR 0011)
 
@@ -63,9 +63,12 @@ jugadas "tranquilas" que saltar).
 
 - `search`: `Searcher` (mantiene la tabla de transposición, el historial y
   las estadísticas entre llamadas; `new_game()` los reinicia), `Options`
-  (`hash_mb`, `history: bool`, `extend_capture: u8` — extensión de dominio,
-  desactivada por defecto, `algo: Algo::{Pvs, Mtdf}`, ventana de
-  aspiración), `Iteration`, `Stats` (nodos, `hashfull`).
+  (`hash_mb`, `algo: Algo::{Pvs, Mtdf}`, `tt_move: bool`, `history: bool`,
+  `aspiration: bool` + `aspiration_window` — ventana de aspiración,
+  `extend_capture: u8` — extensión de dominio, desactivada por defecto,
+  `prove: bool` — modo prueba, cortes de TT solo desde subárboles enteramente
+  terminales, lo que sostiene `tk-tools solve`), `Iteration`, `Stats` (nodos,
+  `hashfull`).
 - `tt`: `TransTable` en cubos de 4 entradas (reemplazo por antigüedad/
   profundidad dentro del cubo), `Entry`, `Bound::{Exact, Lower, Upper}`.
 - Ordenación de jugadas: jugada de la TT primero, después historial. El
@@ -88,8 +91,8 @@ jugadas "tranquilas" que saltar).
 
 ## `tk-agents`
 
-`RandomAgent`, `GreedyCapture`, `GreedyEval` (Fase 1) y `AbClassic` (Fase 2,
-nombres `ab`/`ab-classic`, sobre `tk-search` + `tk-eval`) — los cuatro
+`RandomAgent`, `GreedyCapture`, `GreedyEval` (Fase 1) y `AbAgent` (Fase 2,
+nombres `ab`/`ab-classic`/`ab-nnue`, sobre `tk-search` + `tk-eval`) — los cuatro
 implementan `tk_core::Agent`. RNG propio determinista (`rng::{Rng, mix}`,
 sin dependencia externa). `AgentSpec::parse("nombre:clave=valor,...")` y
 `build(&AgentSpec, seed) -> Result<Box<dyn Agent>, BuildError>`; `seed` de
@@ -102,12 +105,18 @@ cualquier clave de `tk_eval::Weights` directamente (p. ej. `ab:kazan=120`).
 
 - `referee`: `play_game(setup) -> GameRecord`; controles de tiempo
   `TimeControl::{MoveTime{per_move, grace}, Nodes(u64), Depth(u8),
-  Unlimited, Clock{base, inc, grace}}` — `Clock` es un reloj estilo Fischer
-  (base + incremento por jugada) añadido con TKP/Fase 2 (ADR 0013); el
-  presupuesto que recibe cada agente, interno o externo, siempre se calcula
-  con el mismo gestor trivial de la arena y se entrega como `Budget::time`
-  (`go movetime`, nunca `go wtime/btime` — desviación documentada en ADR
-  0013 y `docs/plans/fase-2.md` §Desviaciones). Faltas
+  Unlimited, Clock{base, inc, grace, white_manager, black_manager}}` —
+  `Clock` es un reloj estilo Fischer (base + incremento por jugada) añadido
+  con TKP/Fase 2 (ADR 0013); desde ADR 0017 D5 cada lado lleva su propio
+  `ClockManager::{Trivial, Adaptive}` (no uno compartido por los dos
+  colores), y el presupuesto que recibe el agente de ese lado se calcula con
+  el gestor puesto para él y se entrega como `Budget::time` (`go movetime`,
+  nunca `go wtime/btime` — desviación documentada en ADR 0013 y
+  `docs/plans/fase-2.md` §Desviaciones). `ClockManager::Trivial` es el
+  defecto en todas partes tras la reversión de la Fase 6 (`Adaptive` no
+  ganó por SPRT); `ClockManager::Adaptive` sigue implementado y
+  seleccionable por `clock=<base>[+<inc>][,manager=<m>|<blancas>:<negras>]`.
+  Faltas
   `Forfeit::{IllegalMove, Timeout, Crash}` (captadas con `catch_unwind`
   para agentes internos, y sin abortar el torneo completo cuando falla el
   `spawn` de un agente externo a mitad de partida, ADR 0013 addendum
@@ -128,7 +137,8 @@ cualquier clave de `tk_eval::Weights` directamente (p. ej. `ab:kazan=120`).
 - `tk-arena-cli`: subcomandos `match`, `round-robin`, `gauntlet` (mismas
   opciones, `CommonArgs`); `--sprt` es una opción, no un cuarto subcomando
   (desviación respecto al plan original, ver `docs/plans/fase-1.md`
-  §Desviaciones). `--tc movetime=…|nodes=…|depth=…`, `--threads N`.
+  §Desviaciones). `--tc movetime=…|nodes=…|depth=…|unlimited|clock=…`,
+  `--threads N`.
 
 Contratos clave: el **par** (misma apertura, colores intercambiados) es la
 unidad estadística y de reproducibilidad, no la partida suelta; la semilla
@@ -148,7 +158,11 @@ TKP: protocolo de texto entre un árbitro y un motor de Toguz Korgool
   (`movetime`/`wtime`+`btime`+`winc`+`binc`/`nodes`/`depth`/`infinite`),
   `Start` (posición inicial o TK-FEN), `OptionDesc`/`OptionKind` (opciones
   que el motor anuncia, p. ej. `Hash`, `EvalFile`, `TbPath`).
-  `ProtocolError`.
+  `ProtocolError`. También aquí viven los dos gestores de reloj de
+  ADR 0013/ADR 0017 D5: `clock_budget_trivial` (el trivial, defecto) y
+  `clock_budget` (el adaptativo, opt-in) — ver `docs/tkp-protocol.md` para
+  sus fórmulas y `crates/tk-arena::referee::ClockManager` para cómo se
+  seleccionan desde fuera del motor.
 - `server`: `serve(engine: impl Engine, ...)`, el bucle de eventos del lado
   motor; `bins/tk-engine` lo instancia sobre `tk-search`/`tk-eval`.
 - `client`: `ProcessAgent`, un `tk_core::Agent` que lanza un proceso
@@ -446,8 +460,12 @@ usa MCTS: PVS/MTD(f), `tk-engine` clásico, benches existentes).
   - `budget.nodes = Some(n)`: tope duro que manda por sí solo (se satura a
     `u32::MAX`, no se recorta hacia `opts.simulations`).
   - `budget.nodes = None, budget.time = Some(t)`: sin tope de nodos salvo
-    `u32::MAX`; el único freno es el reloj, comprobado cada `CHECK_EVERY =
-    32` simulaciones. Esto es lo que hace que un control de tiempo real
+    `u32::MAX`; el único freno es el reloj, comprobado cada `CHECK_EVERY = 1`
+    simulaciones (subido desde `32` por el addendum "D6 medido" de ADR 0017:
+    el exceso de reloj medido no era la cadencia de este chequeo, sino la
+    liberación del árbol en el montón dentro de la llamada cronometrada;
+    comprobar cada simulación no tiene coste medible aparte). Esto es lo que
+    hace que un control de tiempo real
     (`movetime=1000`) gaste de verdad ese tiempo — criterio de aceptación
     del Paso 7 del plan — en vez de devolver siempre tras exactamente
     `opts.simulations` simulaciones.
@@ -514,9 +532,13 @@ coste de compilación/enlazado de `ort`.
   `evaluate_batch` son wrappers finos sobre ella que hacen `panic!` en el
   caso `Err`. `evaluate_batch` existe desde el primer día (no como
   optimización tardía): una sola llamada de inferencia sobre un tensor
-  `[N, INPUT_LEN]` apilado, no un bucle de `N` llamadas a `evaluate` — es
-  el mecanismo que hace barato el autojuego contra la GPU (brief, ADR 0016
-  D3).
+  `[N, INPUT_LEN]` apilado, no un bucle de `N` llamadas a `evaluate` — sería
+  el mecanismo que hace barato el autojuego contra la GPU si algo lo llamara
+  por lotes (brief, ADR 0016 D3). **Hoy no tiene ningún llamador** fuera de
+  los tests del propio crate: `bins/tk-selfplay` evalúa una hoja a la vez
+  con `evaluate` (más abajo, "inferencia por lotes contra GPU sigue
+  aplazada"), así que no es un camino caliente en uso hoy — el plan de
+  usarlo sigue vigente, solo que no se ha emprendido.
 - `NetEval { policy_logits: [f32; MAX_PITS_PER_SIDE], value: f32, margin: f32 }`.
   `policy_logits` no está enmascarado contra las jugadas legales de una
   posición concreta — `tk-net` no conoce `tk-search::mcts::MoveList`, eso
@@ -529,8 +551,12 @@ coste de compilación/enlazado de `ort`.
   `Mutex<Session>` y llamadas concurrentes se serializan en vez de que cada
   una tenga su propia sesión.
 - El Paso 6 entrenó redes reales (`python/az`, más abajo); las hay en
-  `experiments/nets/kazakh/az-gen*.onnx` (no versionadas, `.gitignore`, igual
-  criterio que los datasets). **Eso no cambia los tests de este crate**:
+  `experiments/nets/kazakh/az-gen*.onnx`. Desde la Fase 6, `az-gen4.onnx` a
+  `az-gen15.onnx` (con sus `.train.json`) están versionadas —excepción
+  explícita del `.gitignore`, para que un clon pueda jugar y reproducir la
+  curva de Elo sin entrenar—; el resto de redes de `experiments/nets/`, como
+  la red de partida de la campaña (`az-v3rm-sims64.onnx`), y los datasets
+  siguen fuera. **Eso no cambia los tests de este crate**:
   siguen usando la misma red mínima de pesos aleatorios generada a mano
   (`crates/tk-net/tests/fixtures/dummy.onnx`, por
   `crates/tk-net/tests/fixtures/gen_dummy_onnx.py`) y comprueban forma y
@@ -630,13 +656,16 @@ partida, y escritura de un dataset de entrenamiento propio.
   (`UniformRollout`, sin cargar ningún `.onnx`) son mutuamente excluyentes;
   `--rollout` es el arranque en frío para generar el primer dataset antes de
   que exista cualquier red entrenada.
-- **Defecto conocido, no arreglado**: `--seed` deriva la semilla de cada
-  partida con `mix(cfg.seed ^ i)` (`selfplay.rs:203`); como el XOR es una
-  biyección, dos semillas base que difieran en menos que el número de
-  partidas recorren el mismo conjunto de partidas, solo permutado a índices
-  distintos — no sirve para obtener un segundo lote de autojuego
-  independiente con la misma red. `tk-arena::openings` no tiene este
-  problema (siembra con `mix(seed)` sobre un flujo único, `openings.rs:14`).
+- **Defecto arreglado al abrir la Fase 6**: `--seed` derivaba la semilla de
+  cada partida con `mix(cfg.seed ^ i)`; como el XOR es una biyección, dos
+  semillas base que difirieran en menos que el número de partidas recorrían
+  el mismo conjunto de partidas, solo permutado a índices distintos — no
+  servía para obtener un segundo lote de autojuego independiente con la
+  misma red. Corregido a `mix(mix(cfg.seed) ^ i as u64)`, con test de
+  regresión (`selfplay.rs`); los datasets generados antes y después de la
+  corrección no son comparables a igualdad de semilla. `tk-arena::openings`
+  nunca tuvo este problema (siembra con `mix(seed)` sobre un flujo único,
+  `openings.rs:14`).
 - Dataset (`bins/tk-selfplay/src/dataset.rs`, formato `.tkds`, mismo
   directorio `experiments/datasets/<ruleset>/` que `tk-nnue::dataset` de
   Fase 4 pero formato distinto a propósito): magia `TKSP` de 4 bytes al
@@ -754,9 +783,15 @@ construcción produjo.
   "cuán probable era esta jugada" vive donde la puedan leer sin duplicarla
   tanto el agente que juega como la pantalla que explica — un explicador con
   su propia copia de la fórmula podría desmentir a lo que explica.
-- Ruta prevista para los ficheros: `experiments/books/<ruleset>/*.tkbk`, no
-  versionados (mismo criterio que tablas de finales y datasets — se
-  regeneran con `book build`, no se commitean).
+- Ruta real de los ficheros: `data/books/*.tkb` (no `experiments/books/`,
+  que no existe; extensión `.tkb`, no `.tkbk`), no versionados por defecto
+  (mismo criterio que tablas de finales y datasets — se regeneran con `book
+  build`, no se commitean), con una excepción: el libro del campeón,
+  `data/books/kazakh-az-gen7-book-fixed.tkb`, sí está versionado desde la
+  Fase 6, para que un clon pueda usar el nivel con libro sin construir uno.
+  No están agrupados por reglamento en el
+  directorio: un libro no es específico de un reglamento en su ruta, aunque
+  su cabecera sí declara el suyo (`bins/tk-play/src/discovery.rs`).
 - `bins/tk-tools book build`: expansión *best-first* del árbol desde la
   posición inicial, con un agente real (misma sintaxis de `AgentSpec` que
   `tk-arena-cli --agent`, típicamente `az:net=<ruta.onnx>` o `ab:depth=N`) y
@@ -818,34 +853,47 @@ construcción produjo.
 con valor, el motor construye y juega con el agente Gumbel AlphaZero de
 `tk-agents` (`az:net=<ruta>`) en vez del `Searcher` alfa-beta clásico; vacía,
 el motor se comporta exactamente como antes de que la opción existiera.
-`NetFile` tiene prioridad exclusiva sobre `EvalFile`/`NnueFile`/`TbPath`: esas
+`NetFile` tiene prioridad exclusiva solo sobre `EvalFile`/`NnueFile`: esas dos
 opciones siguen siendo aceptadas y se siguen aplicando al `Searcher` interno,
 pero no afectan a lo que el motor juega de verdad mientras `NetFile` tenga
-valor (los dos evaluadores son excluyentes, no se combinan). Si la red no
-carga, el motor falla con el error real (`NetError`/`BuildError`) en vez de
-degradar en silencio a alfa-beta — mismo criterio que `net=` en el agente
-`az` y que `tb=`/`nnue=`.
+valor (los dos evaluadores del `Searcher` clásico son excluyentes con el
+agente de red, no se combinan). `TbPath`/`BookFile` son distintos: no son
+exclusivos con `NetFile`, se combinan con él — `bins/tk-engine/src/main.rs`
+reconstruye el agente de red (`build_net_agent`) con la tabla de finales y el
+libro que estén cargados en ese momento cada vez que `NetFile`, `TbPath` o
+`BookFile` cambian, en cualquier orden en que lleguen esos tres `setoption`
+(TKP no garantiza ninguno). Si la red no carga, el motor falla con el error
+real (`NetError`/`BuildError`) en vez de degradar en silencio a alfa-beta —
+mismo criterio que `net=` en el agente `az` y que `tb=`/`nnue=`.
 
 Consecuencia aceptada de esta opción (ADR 0017 D3): `bins/tk-engine` pasa a
 depender de `tk-agents` como dependencia normal, no solo de desarrollo, y por
 tanto arrastra transitivamente `tk-net` y `ort` (ONNX Runtime) al binario del
-motor — la primera vez que esa dependencia nativa sale de `tk-net` hacia un
-binario, no un accidente. Con `NetFile` vacío, el comportamiento del motor no
-cambia; se documenta como riesgo (con una *feature* de Cargo para compilar
-sin la rama de red como salida posible, no implementada) en
-`docs/plans/fase-6.md`.
+motor. No es la primera vez que esa dependencia nativa sale de `tk-net` hacia
+un binario: desde la Fase 5, `bins/tk-selfplay` ya depende de `tk-net`
+directamente, y `tk-arena-cli`/`tk-tools` ya la arrastran vía `tk-agents`
+(`AzAgent`). Con `bins/tk-engine` son cuatro de los seis binarios del
+workspace los que enlazan ONNX Runtime hoy; los dos que no lo hacen son
+`bins/tk-play` y `bins/tk-tbgen` (ninguno depende de `tk-agents` ni de
+`tk-net`). Con `NetFile` vacío, el comportamiento del motor no cambia; se
+documenta como riesgo (con una *feature* de Cargo para compilar sin la rama
+de red como salida posible, no implementada) en `docs/plans/fase-6.md`.
 
 ## `bins/tk-play` (Fase 6 Paso 6)
 
-Interfaz mínima de línea de órdenes para jugar contra el motor y para
-analizar una partida propia ya jugada, sin ninguna dependencia nueva más
-allá de `clap` (ya usada en el resto del workspace): ni interfaz gráfica ni
-de terminal (`ratatui`/`crossterm` descartados, un tablero de texto y un
-prompt lineal bastan). Depende solo de `tk-core` y `tk-protocol`: habla TKP
-con `tk-engine` (o cualquier motor TKP) como proceso externo vía
-`tk_protocol::ProcessAgent`, sin duplicar lógica de juego ni de búsqueda —
-la legalidad, el tuzdik y la terminación vienen siempre de `tk_core::Game`,
-la jugada del motor viene siempre de `ProcessAgent`.
+Interfaz mínima para jugar contra el motor, para analizar una partida propia
+ya jugada, y para servir un tablero jugable en el navegador (`serve`, tarea
+posterior a `play`/`analyse` dentro de la misma Fase 6 Paso 6). Sin ninguna
+dependencia nueva de terceros más allá de `clap` (ya usada en el resto del
+workspace) y del propio servidor HTTP, escrito a mano: ni interfaz gráfica de
+escritorio ni de terminal (`ratatui`/`crossterm` descartados), ni framework
+web (`axum`/`actix` descartados también). Depende de `tk-core`, `tk-protocol`
+y `tk-book`: habla TKP con `tk-engine` (o cualquier motor TKP) como proceso
+externo vía `tk_protocol::ProcessAgent`, sin duplicar lógica de juego ni de
+búsqueda — la legalidad, el tuzdik y la terminación vienen siempre de
+`tk_core::Game`, la jugada del motor viene siempre de `ProcessAgent`;
+`tk-book` es para que el explorador de libro de `serve` pueda leer y mostrar
+un `.tkb` sin arrastrar `tk-agents`/`tk-net`/`ort`.
 
 - `play`: partida completa entre Gonza (por `stdin`/`stdout`) y un motor TKP,
   con control de reloj (`--tc movetime=<ms>[+<gracia>]` o
@@ -861,13 +909,35 @@ la jugada del motor viene siempre de `ProcessAgent`.
   jugada difiere de la preferida por el motor y el "swing" (`V_i + V_{i+1}`,
   el margen que la jugada jugada le regaló al rival más allá de lo
   inevitable) supera `--threshold` piedras.
-- `board`/`engine`/`tc`: módulos de apoyo — render de tablero en texto,
-  arranque del proceso motor (reutiliza `ProcessAgent::from_params` con los
-  mismos parámetros `cmd=`/`args=`/`timeout=` más cualquier `--opt Name=Value`
-  como `setoption`, igual que `tkp:` en `tk-arena-cli`) y parseo de `--tc` en
-  la misma sintaxis que `tk-arena-cli` (reimplementado en vez de reutilizar
-  `tk_arena::TimeControl`, para no arrastrar `tk-agents`/`tk-net`/`ort` a este
-  binario solo por parsear una opción de línea de órdenes). El presupuesto por
+- `serve`: tablero jugable en el navegador, versión gráfica de `play`. Un
+  `std::net::TcpListener` HTTP/1.1 propio (`http.rs`, sin framework), que
+  escucha **solo en `127.0.0.1`** (nunca `0.0.0.0`: herramienta de una sola
+  persona, no un servicio) en el puerto de `--port` (`8080` por defecto; `0`
+  elige un puerto libre y lo imprime por `stdout` junto con la URL). Sirve una
+  página embebida en el binario (`web/index.html` + `app.css` + módulos ES en
+  `web/js/`, todos `include_str!`, sin CDN ni bundler: funciona sin red) que
+  habla con el proceso por una API JSON hecha a mano (`api.rs`/`json.rs`)
+  sobre `session::Session` (una partida a la vez, sin concurrencia). La
+  página ofrece tablero jugable, barra de evaluación, historial de jugadas,
+  pista (`/api/hint`), rendirse (`/api/resign`), descarga de la partida en
+  `.tkn` (`/api/tkn`), un explorador del libro de aperturas cargado
+  (`book_view.rs`, `/api/book`) y un modo de "sesión externa" para registrar a
+  mano una partida jugada fuera del motor (`session.rs`). El descubrimiento de
+  qué redes/NNUE/tablas/libros hay disponibles para ofrecer en la interfaz
+  (`discovery.rs`) escanea `experiments/nets/<ruleset>/`,
+  `experiments/tablebases/<ruleset>/` y `data/books/*.tkb` a partir de
+  `std::env::current_dir()` — sin flag para cambiar la raíz, así que hay que
+  lanzar `tk-play serve` desde la raíz del repositorio.
+- `board`/`engine`/`tc`: módulos de apoyo comunes a `play`/`analyse` — render
+  de tablero en texto, arranque del proceso motor (reutiliza
+  `ProcessAgent::from_params` con los mismos parámetros `cmd=`/`args=`/
+  `timeout=` más cualquier `--opt Name=Value` como `setoption`, igual que
+  `tkp:` en `tk-arena-cli`) y parseo de `--tc` en la misma sintaxis que
+  `tk-arena-cli` (reimplementado en vez de reutilizar `tk_arena::TimeControl`,
+  para no arrastrar `tk-agents`/`tk-net`/`ort` a este binario solo por
+  parsear una opción de línea de órdenes). `api`/`book_view`/`discovery`/
+  `gains`/`http`/`json`/`serve`/`session` y `web/` son propios de `serve`, ver
+  arriba. El presupuesto por
   jugada bajo reloj sale de `clock_budget_trivial` (ADR 0013), **el mismo
   gestor que usan por defecto `crates/tk-protocol/src/server.rs` y
   `tk_arena::referee::ClockManager`**. No el adaptativo de ADR 0017 D5: los dos

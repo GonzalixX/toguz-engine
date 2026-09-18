@@ -1,6 +1,6 @@
 # Codificación de entrada de NNUE (Fase 4, Paso 2)
 
-Especifica el vector de entrada que produce `tk_nnue::encoding` a partir de una `(Position, Ruleset)`. Implementación única (ADR 0015 D1): la usan tanto el generador de datasets (`bins/tk-tools dataset`, Paso 1) como la inferencia (`tk_nnue::Network`, Paso 4). Python nunca la reimplementa — el dataset ya lleva estos vectores calculados.
+Especifica el vector de entrada que produce `tk_nnue::encoding` a partir de una `(Position, Ruleset)`. Implementación única (ADR 0015 D1): la usan tanto el generador de datasets (`bins/tk-tools nnue-dataset`, Paso 1) como la inferencia (`tk_nnue::quant::QuantizedNetwork`, Paso 4). Python nunca la reimplementa — el dataset ya lleva estos vectores calculados.
 
 ## Canonicalización: relativa a quien mueve, no blanco/negro absoluto
 

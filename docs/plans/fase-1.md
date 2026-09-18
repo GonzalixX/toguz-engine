@@ -85,9 +85,9 @@ Cada paso termina con fmt, clippy `-D warnings`, tests verdes y un commit conven
 | --- | --- | --- |
 | 1 | `greedy-capture` > `random` con Elo significativo e IC en el informe | `experiments/results/fase1-greedy-capture-vs-random.json`, `experiments/ELO.md` |
 | 2 | 10.000 partidas sin fugas ni bloqueos | Paso 7, anotado en `benches/RESULTS.md` |
-| 3 | Aperturas jugadas dos veces con colores intercambiados | `tests/arena.rs` |
+| 3 | Aperturas jugadas dos veces con colores intercambiados | `crates/tk-arena/src/tournament.rs` |
 | 4 | Pentanomial, Elo con IC, SPRT (`elo0=0, elo1=5, α=β=0,05`) | `tk-arena` unit tests, Paso 5 |
-| 5 | Concurrencia configurable, semillas deterministas, JSON en `experiments/results/` | `tests/arena.rs` (1 hilo ≡ 4 hilos), Paso 6 |
+| 5 | Concurrencia configurable, semillas deterministas, JSON en `experiments/results/` | `crates/tk-arena/src/tournament.rs` (1 hilo ≡ 4 hilos), Paso 6 |
 | 6 | Árbitro: reloj, ilegales, caídas, TKN | `tk-arena` unit tests, Paso 3 |
 
 ## Riesgos
@@ -105,7 +105,7 @@ Los seis criterios de aceptación del mapa §Criterios de aceptación están cum
 | --- | --- | --- | --- |
 | 1 | `greedy-capture` > `random` con Elo significativo e IC | Cumplido | `experiments/results/fase1-greedy-capture-vs-random.json` (Elo +647,4 [+615,7, +685,8], 2000 pares), `experiments/ELO.md` |
 | 2 | 10.000 partidas sin fugas ni bloqueos | Cumplido | `experiments/results/fase1-10k-random.json`, `benches/RESULTS.md` §Arena (Fase 1): 212.000 partidas/s, 168 MB de pico en 10.000 partidas, sin bloqueos |
-| 3 | Aperturas jugadas dos veces con colores intercambiados | Cumplido | `Pairing` en `crates/tk-arena/src/tournament.rs`, tests de `tests/arena.rs` |
+| 3 | Aperturas jugadas dos veces con colores intercambiados | Cumplido | `Pairing` en `crates/tk-arena/src/tournament.rs`, tests unitarios en ese mismo fichero |
 | 4 | Pentanomial, Elo con IC, SPRT (`elo0=0, elo1=5, α=β=0,05`) | Cumplido | `crates/tk-arena/src/stats.rs` (unit tests), `experiments/results/fase1-sprt-greedy-capture-vs-random.json` |
 | 5 | Concurrencia configurable, semillas deterministas, JSON en `experiments/results/` | Cumplido | `crates/tk-arena/src/tournament.rs` (1 hilo ≡ N hilos), `experiments/results/*.json` |
 | 6 | Árbitro: reloj, ilegales, caídas, TKN | Cumplido | `crates/tk-arena/src/referee.rs` (`Forfeit::{IllegalMove, Timeout, Crash}`), `experiments/results/*.tkn` |

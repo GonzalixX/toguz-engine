@@ -457,7 +457,7 @@ cada iteración habría usado por defecto todos los núcleos disponibles (16),
 compitiendo de lleno con el proceso de Criterio 5. Corregido sin tocar el
 algoritmo: `--threads` añadido como parámetro opcional en `_parse_args` y
 reenviado a `tk-arena-cli match` en `run_match` (`python/tuning/spsa.py`).
-`tests/test_spsa.py` (5 tests, matemática pura del update rule y los
+`python/tuning/tests/test_spsa.py` (5 tests, matemática pura del update rule y los
 gain schedules) sigue en verde tras el cambio.
 
 Traza de convergencia completa (40 filas) en
@@ -1918,7 +1918,7 @@ cargo build --release -p tk-arena-cli
 
 Windows 11, 16 hilos lógicos, `--release`, commit `768100f` (el árbol de
 trabajo avanzó cuatro commits más durante la ejecución de este experimento
-—`67cf264`, `bins/tk-play`, `bins/tk-tools/book.rs`/`main.rs`, docs—; ninguno
+—`67cf264`, `bins/tk-play`, `bins/tk-tools/src/book.rs`/`main.rs`, docs—; ninguno
 toca `crates/`, `bins/tk-arena-cli` ni `bins/tk-engine`, verificado con `git
 diff --stat 768100f..67cf264 -- crates/ bins/tk-arena-cli bins/tk-engine`
 sin salida, así que los binarios usados aquí no cambian). Reglamento
@@ -1987,9 +1987,11 @@ y §"Duelo").
 **Cero faltas de cualquier tipo en las 2800 partidas del gauntlet** —
 `illegal-move`/`timeout`/`crash` = 0 en los dos lados, en los siete
 emparejamientos. En particular, **`uct` no se pasó de reloj ninguna vez** a
-`movetime=100` (el defecto conocido de la Fase 5, `CHECK_EVERY` cada 32
-simulaciones de `MctsSearcher::search`, solo se manifestó a `movetime=1000`
-en aquella medición). Tiempo del gauntlet: 3255,3 s (~54,3 min).
+`movetime=100` (el defecto conocido de la Fase 5 solo se manifestó a
+`movetime=1000` en aquella medición; su causa real no era la cadencia de
+`CHECK_EVERY`, sino la liberación del árbol en el montón dentro de la
+llamada cronometrada — descartado por `criterion`, ver ADR 0017 addendum
+"D6 medido"). Tiempo del gauntlet: 3255,3 s (~54,3 min).
 
 ### Ancla externa: motor AlphaZero de terceros (puente TKP)
 

@@ -82,16 +82,27 @@ turno.index()` (blanco = 0, negro = 1); `layer_len(pits_per_side, s) = 2 ·
 C(s + N − 1, N − 1)`.
 
 Tabla de binomios: precalculada una vez (Pascal) hasta `MAX_N = 64` filas y
-`MAX_K = 15` columnas — cubre Bestemshi (`s` hasta 50, `N = 10`, por lo que el
-binomio más grande que aparece es `C(59, 9)`) y también Kozdatu, cuya clave
-"sin tuzdik todavía" necesita hasta `14` hoyos libres (`m + 1 <= 13`); `15`
-deja un poco de margen, y el coeficiente más grande que la tabla llega a
-almacenar en esa columna (`C(64, 15) = 159.518.999.862.720 ≈ 1,595×10¹⁴`)
-queda muy lejos de `u64::MAX` (`≈1,8×10¹⁹`), con margen de sobra. Ampliar el
-crate al juego completo 9×9 exige agrandar la
-tabla **y** comprobar que los valores siguen cabiendo en `u64` (la propia ADR
-0014 estima la capa mayor de ese juego en el orden de 10²⁵, que ya no cabe:
-queda fuera del alcance actual).
+`MAX_K = 17` columnas (subida desde `15` en la Fase 6 Paso 3a, ver más abajo)
+— cubre Bestemshi (`s` hasta 50, `N = 10`, por lo que el binomio más grande
+que aparece es `C(59, 9)`), Kozdatu, cuya clave "sin tuzdik todavía" necesita
+hasta `14` hoyos libres (`m + 1 <= 13`), y el juego real de 9×9 por lado
+(kazakh/kyrgyz), cuya clave "sin tuzdik todavía" necesita `2 · 9 = 18` hoyos
+libres (`m + 1 <= 17`) — el coeficiente más grande que la tabla llega a
+almacenar en esa columna, con `MAX_N` en `64`, es `C(64, 17) =
+1.379.370.175.283.520 ≈ 1,379×10¹⁵`, todavía cuatro órdenes de magnitud por
+debajo de `u64::MAX` (`≈1,845×10¹⁹`).
+
+Con `MAX_K = 15` (el valor original de la Fase 3), **toda** capa de
+kazakh/kyrgyz, incluida `s = 0` (una sola posición), reportaba "no
+representable": la clave más ancha de esas capas siempre desbordaba la
+columna, sin relación con `s`. El bug se encontró midiendo `kazakh` con
+`tablebase-stats` por primera vez (Fase 6 Paso 3a) y se corrigió subiendo
+`MAX_K` a `17`. `kazakh` `s = 0..7` está generado y verificado con esta
+corrección (más abajo, §Qué hay generado hoy). `MAX_N = 64` no se ha tocado:
+cubre con margen el rango de `s` que un generador real llega a alcanzar hoy
+(`bins/tk-tools tablebase-stats` corta antes por presupuesto de RAM/disco,
+no por este límite); subirlo más allá exigiría su propia comprobación de
+desbordamiento, igual que se hizo aquí para `MAX_K`.
 
 ### Ejemplo trabajado: `s = 2`, `pits_per_side = 1` (`N = 2` hoyos)
 

@@ -153,3 +153,14 @@ Nota de presentación, que parece menor y no lo es: las probabilidades se
 escriben con los decimales que hagan falta. Redondear `99,9995 %` a `100 %`
 convierte "astronómicamente improbable" en "imposible", y la diferencia entre
 esas dos cosas era exactamente lo que la pregunta original quería saber.
+
+## Addendum (2026-09-18) — la ruta y extensión efectivas no son las de D1
+
+D1 fijaba `experiments/books/<ruleset>/*.tkbk` como ruta prevista. El código
+construido no la sigue: `bins/tk-play/src/discovery.rs` solo reconoce la
+extensión `tkb` (no `tkbk`) y la ruta `data/books/<stem>.tkb`, y todos los
+comandos reales (`tk-tools book build`, `tk-play play`/`serve`) usan
+`data/books/…tkb`. `experiments/books/` no llegó a existir. El código manda:
+la ruta y extensión efectivas del libro de aperturas son `data/books/*.tkb`,
+no las de D1. La decisión de fondo de D1 — fichero binario propio, sin
+`serde`, gitignored, regenerado por herramienta — no cambia.
