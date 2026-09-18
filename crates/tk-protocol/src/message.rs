@@ -73,6 +73,19 @@ pub struct GoParams {
     pub binc: Option<u64>,
     /// Search until `stop`, ignoring every other limit.
     pub infinite: bool,
+    /// Resume the previous search on this exact position instead of
+    /// starting over, when the engine has something to resume onto (Fase 7
+    /// Bloque 3, ADR 0013 addendum "Bloque 3"): spends this `go`'s own
+    /// budget on top of whatever tree the last search already built,
+    /// instead of discarding it and building a fresh one. An engine with
+    /// nothing cached for the current position (a different position since
+    /// the last `go`, a classical-search-path engine that never builds a
+    /// resumable tree at all, or simply the very first `go` of a game)
+    /// falls back to an ordinary fresh search — this is a request, not a
+    /// guarantee, precisely so a caller never has to know in advance
+    /// whether resuming is even possible. See [`Info::resumed`] for how the
+    /// engine reports which one actually happened.
+    pub continue_thinking: bool,
 }
 
 /// A command sent by the arbiter to the engine.
@@ -233,6 +246,10 @@ impl FromStr for Command {
                             params.infinite = true;
                             i += 1;
                         }
+                        "continue" => {
+                            params.continue_thinking = true;
+                            i += 1;
+                        }
                         other => {
                             return Err(ProtocolError::Syntax(format!(
                                 "unknown 'go' token {other:?}"
@@ -291,6 +308,9 @@ impl fmt::Display for Command {
                 }
                 if p.infinite {
                     write!(f, " infinite")?;
+                }
+                if p.continue_thinking {
+                    write!(f, " continue")?;
                 }
                 Ok(())
             }
@@ -415,6 +435,18 @@ pub struct Info {
     pub pv: Vec<String>,
     /// A free-text diagnostic (`info string ...`).
     pub string: Option<String>,
+    /// Whether this `go` actually resumed a previous search's tree instead
+    /// of starting a fresh one (Fase 7 Bloque 3, ADR 0013 addendum "Bloque
+    /// 3"), in answer to [`GoParams::continue_thinking`] -- `false` both
+    /// when `continue_thinking` was never asked for and when it was asked
+    /// for but nothing was there to resume onto (that request's own doc
+    /// comment: falling back to a fresh search is not an error). A caller
+    /// that means to tell Gonza "sigo pensando" rather than "empiezo de
+    /// cero" needs this to say so honestly; guessing from context (e.g.
+    /// "the last thing I asked for was on the same position, so it must
+    /// have resumed") is exactly the assumption this field exists to
+    /// replace with a real answer from the engine that actually knows.
+    pub resumed: bool,
 }
 
 impl fmt::Display for Info {
@@ -437,6 +469,9 @@ impl fmt::Display for Info {
         }
         if let Some(v) = self.hashfull {
             write!(f, " hashfull {v}")?;
+        }
+        if self.resumed {
+            write!(f, " resumed")?;
         }
         if !self.policy.is_empty() {
             // A leading count, not "consume to the end of the line" like
@@ -614,6 +649,10 @@ impl FromStr for Response {
                         "hashfull" => {
                             info.hashfull = Some(parse_field(&tokens, i)?);
                             i += 2;
+                        }
+                        "resumed" => {
+                            info.resumed = true;
+                            i += 1;
                         }
                         "policy" => {
                             let n: usize = parse_field(&tokens, i)?;

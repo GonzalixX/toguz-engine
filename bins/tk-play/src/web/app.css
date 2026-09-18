@@ -434,6 +434,19 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   color: var(--text);
   border: 1px solid var(--border);
 }
+/* "Pensar más" (Fase 7 Bloque 3): same visual weight as "cancelar" above --
+   both are secondary actions attached to a result already on screen, not
+   the primary flow. */
+.an-row .think-more {
+  display: block;
+  margin-top: .4rem;
+  padding: .25rem .6rem;
+  font-size: .7rem;
+  font-weight: 600;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
 
 #external-banner {
   display: none;

@@ -107,6 +107,18 @@ export const api = {
     const res = await pollUntilDone(onProgress);
     return res.status === 'done' ? res.hint : null;
   },
+  /// "Pensar más" (Fase 7 Bloque 3): same shape and same `null`-on-cancel
+  /// contract as `api.hint`, over a bigger budget that asks the engine to
+  /// resume its previous search instead of starting fresh
+  /// (`Session::think_more_budget`/`ThinkingKind::ThinkMore`'s own doc
+  /// comments). The returned object's own `resumed` field says whether that
+  /// actually happened -- read it, do not assume it from having clicked the
+  /// button.
+  thinkMore: async (onProgress) => {
+    await call('POST', '/api/think-more');
+    const res = await pollUntilDone(onProgress);
+    return res.status === 'done' ? res.hint : null;
+  },
   /// Abandons whatever search is currently running
   /// (`session.rs::cancel_thinking`'s own doc comment on exactly what this
   /// can and cannot guarantee): the `pollUntilDone` loop already in flight

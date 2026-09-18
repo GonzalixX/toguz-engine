@@ -34,11 +34,22 @@ pub trait Engine: Send {
 
     /// Searches `pos` under `budget`, honouring `stop`, and reports every
     /// completed iteration through `info`.
+    ///
+    /// `continue_thinking` is `go`'s own `continue` flag
+    /// ([`GoParams::continue_thinking`], Fase 7 Bloque 3): a request, not a
+    /// guarantee, to resume whatever search this engine ran last instead of
+    /// starting a fresh one, when it has something to resume onto for this
+    /// exact `pos`. An engine with nothing to resume (or that never builds
+    /// anything resumable at all, like the classical search path) simply
+    /// searches fresh, same as if this were `false` — the engine itself, not
+    /// this trait, decides whether resuming is even possible and reports
+    /// which one happened via [`Info::resumed`] on the lines it emits.
     fn search(
         &mut self,
         pos: &Position,
         rs: &Ruleset,
         budget: Budget,
+        continue_thinking: bool,
         stop: Arc<AtomicBool>,
         info: &mut dyn FnMut(Info),
     ) -> AgentReport;
@@ -260,6 +271,7 @@ pub fn serve<R: BufRead, W: Write + Send + 'static>(
                     continue;
                 }
                 let budget = budget_from(&params, &pos);
+                let continue_thinking = params.continue_thinking;
                 let mut eng = engine.take().expect("engine present when not busy");
                 let flag = Arc::new(AtomicBool::new(false));
                 stop = Some(Arc::clone(&flag));
@@ -273,6 +285,7 @@ pub fn serve<R: BufRead, W: Write + Send + 'static>(
                         &search_pos,
                         &search_rs,
                         budget,
+                        continue_thinking,
                         Arc::clone(&flag),
                         &mut |info: Info| {
                             let _ = search_writer.line(&Response::Info(info).to_string());
@@ -337,6 +350,7 @@ mod tests {
             pos: &Position,
             rs: &Ruleset,
             _budget: Budget,
+            _continue_thinking: bool,
             _stop: Arc<AtomicBool>,
             info: &mut dyn FnMut(Info),
         ) -> AgentReport {

@@ -433,14 +433,21 @@ function wireGameControls() {
   $('anim-skip-overlay').addEventListener('click', skipAnimation);
   $('anim-hint').addEventListener('click', skipAnimation);
 
-  $('btn-hint').addEventListener('click', async () => {
+  /// Shared by the "Pista" button and "Pensar más" (Fase 7 Bloque 3): both
+  /// resolve to the same `EngineMoveInfo`-shaped object
+  /// (`api.hint`/`api.thinkMore`) and land in the very same model slot
+  /// (`state.hint`) -- "pensar más" is not a separate result, it is a
+  /// deeper look at the same one, and `h.resumed` (not the button that was
+  /// clicked) is what actually says whether it continued the previous
+  /// search or started fresh.
+  async function runThinking(apiCall) {
     if (state.ui.busy) return;
     model.setBusy(true);
     model.setThinking(true);
     model.setHintPending(true);
     try {
-      const h = await api.hint(model.setThinkingProgress);
-      // `null` means the hint was cancelled (`btn-thinking-cancel`, wired
+      const h = await apiCall(model.setThinkingProgress);
+      // `null` means the search was cancelled (`btn-thinking-cancel`, wired
       // below) before the engine answered -- nothing to show, and not an
       // error to report.
       if (h) {
@@ -452,6 +459,7 @@ function wireGameControls() {
             depth: h.depth,
             timeMs: h.timeMs,
             policy: h.policy,
+            resumed: h.resumed,
             ply: state.server.ply,
           },
           state.server.side,
@@ -465,9 +473,18 @@ function wireGameControls() {
       model.setThinking(false);
       model.setHintPending(false);
     }
-  });
+  }
 
-  // A hint in flight can be abandoned (Fase 7 Bloque 1): the button only
+  $('btn-hint').addEventListener('click', () => runThinking(api.hint));
+
+  // "Pensar más" (Fase 7 Bloque 3): built dynamically next to the hint
+  // result it applies to (`view/analysis.js`'s own `renderAnalysis`), same
+  // reason the cancel button below is built there instead of in
+  // `index.html` -- nothing else on this page needs to react to it
+  // (`bus.js`'s own doc comment).
+  on('thinkMore', () => runThinking(api.thinkMore));
+
+  // A search in flight can be abandoned (Fase 7 Bloque 1): the button only
   // exists while `state.ui.hintPending` is true (`view/analysis.js`'s own
   // `renderAnalysis`), built there rather than in `index.html` because
   // nothing else on this page needs to react to it -- same pattern as a pit

@@ -32,7 +32,7 @@ function thinkingProgressDetail(progress) {
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
-function analysisRow(label, value, detail, policy) {
+function analysisRow(label, value, detail, policy, extra) {
   const row = el('div', 'an-row');
   row.appendChild(el('div', 'an-label', label));
   const v = el('div', 'an-value');
@@ -41,6 +41,7 @@ function analysisRow(label, value, detail, policy) {
   row.appendChild(v);
   if (detail) row.appendChild(el('div', 'an-detail', detail));
   if (policy && policy.length > 0) row.appendChild(policyTable(policy));
+  if (extra) for (const node of extra) row.appendChild(node);
   return row;
 }
 
@@ -101,11 +102,30 @@ export function renderAnalysis() {
   // soon as the ply moves on rather than shown stale.
   const hint = state.hint;
   if (hint && hint.ply === s.ply) {
+    const extra = [];
+    // Honesty requirement (Fase 7 Bloque 3): never insinuate a continuation
+    // that did not happen. `hint.resumed` is the engine's own answer, not a
+    // guess from "a hint was already showing" -- the first "pensar más" of
+    // a position, or one against an engine that ignores `continue`
+    // entirely, is a fresh search like any other, and says so.
+    if (hint.resumed) {
+      extra.push(el('div', 'an-detail', 'Continuación de la búsqueda anterior'));
+    }
+    // Only offered against `az` (`net`/`net_tb`): the classical path never
+    // builds anything to resume, so the button would only ever restate the
+    // same short search under a different label.
+    if ((s.rivalLevel === 'net' || s.rivalLevel === 'net_tb') && !state.ui.busy) {
+      const thinkMore = el('button', 'think-more', 'Pensar más');
+      thinkMore.type = 'button';
+      thinkMore.addEventListener('click', () => emit('thinkMore'));
+      extra.push(thinkMore);
+    }
     rows.push(analysisRow(
       'El motor jugaría',
       { strong: hint.notation, rest: `· valor ${hint.scoreStones.toFixed(2)}` },
       engineMoveDetail(hint),
-      hint.policy));
+      hint.policy,
+      extra));
   }
 
   replaceChildren(body, rows);
