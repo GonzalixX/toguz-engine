@@ -1,107 +1,239 @@
 #!/usr/bin/env bash
-# Campana generacional de AlphaZero para el agente `az` (Fase 5, Paso 6).
+# Campana generacional con PUERTA para el agente `az` (Fase 7, Bloque D).
 #
-# Cada generacion: autojuego guiado por la mejor red actual -> entrenamiento ->
-# partido contra un ANCLA FIJA (`ab-nnue`, el campeon clasico de la Fase 4) ->
-# una linea en el registro. Pensado para dejarlo corriendo sin supervision; el
-# analisis se hace despues sobre `<red>.train.json` y sobre el CSV que escribe
-# aqui.
+# Reescrito el 2026-09-18. La version anterior (Fase 5, Paso 6) hacia una
+# vuelta por generacion contra un ANCLA FIJA (`ab-nnue`) y dejaba que la
+# campeona fuera "la mejor fila del CSV". ADR 0019 D7 explica por que eso es
+# un sesgo de seleccion estructural: `az-gen13` marco +190,8 Elo con 32 pares
+# y cayo a +46,6 al repetir con 60 pares nuevos, y la campeona real de la
+# campana, `az-gen7`, no era la cifra mas alta de la columna, era la que se
+# sostuvo al repetir.
 #
-# Por que contra un ancla fija y no contra la generacion anterior (cambiado el
-# 2026-09-17, ver `experiments/az-training.md` ronda 9): el criterio de la fase
-# se mide contra `ab-nnue`, y una cadena de comparaciones relativas acumula el
-# error de cada eslabon, asi que un +X Elo por vuelta no se puede sumar para
-# saber donde esta la campana. Contra un ancla fija la columna del CSV se lee
-# directamente: cuando cruza el cero, la fase esta ganada. Cuesta lo mismo.
+# Lo que hace esta version, y por que:
+#
+#   1. El autojuego de cada vuelta corre siempre con la **mejor red ya
+#      aceptada**, no con la ultima entrenada (ADR 0019 D7, punto 2). La
+#      explicacion mas simple de la oscilacion +190,8 -> +38,2 -> +83,0 de la
+#      campana anterior es que entrenaba la generacion g con datos generados
+#      por una red g-1 que en algun caso ya era peor que la campeona vigente.
+#   2. Cada candidata pasa una **puerta**: la etapa 1 del protocolo P7-SPRT
+#      (`--tc nodes=1000`, SPRT `[0, 20]`), contra la campeona vigente. Solo
+#      si el veredicto es `H1` la candidata se convierte en campeona (ADR
+#      0019 D7, punto 3). Un `H0` o un indeciso dejan la campeona como esta y
+#      la vuelta siguiente vuelve a intentarlo con datos nuevos.
+#   3. No hay un maximo de generaciones prefijado en el protocolo (ADR 0019
+#      D7, punto 1): el rango se pasa por linea de ordenes y se puede alargar
+#      sin que eso cambie el criterio de seleccion, porque la campeona no
+#      sale de un maximo sino de una cadena de puertas.
+#   4. Cada celda del CSV sale del **JSON** de la corrida
+#      (`experiments/results/<nombre>.json`), no de una traza de texto
+#      parseada con `sed` (criterio C7 de `docs/plans/fase-7.md`). La version
+#      anterior ya se habia dejado el intervalo de confianza a medias una vez
+#      por un `.*[` gloton que se comia el pentanomial.
+#
+# La cifra del CSV es de una corrida con `--sprt` activo y por tanto **no
+# puede publicarse** como Elo en `experiments/ELO.md` (criterio C8, ADR 0019
+# D3): es bookkeeping interno de la puerta. Las cifras publicables salen del
+# Bloque E, con N fijo y sin `--sprt`.
 #
 # Uso:
-#   experiments/az-campaign.sh <primera_gen> <ultima_gen> <red_inicial.onnx> [args de train_az.py...]
+#   experiments/az-campaign.sh <primera_gen> <ultima_gen> <campeona_inicial.onnx> [args de train_az.py...]
 #
 # Ejemplo:
-#   experiments/az-campaign.sh 3 12 experiments/nets/kazakh/az-v2.onnx \
-#       --w-result 1.0 --w-margin 0.01
+#   experiments/az-campaign.sh 1 8 experiments/nets/kazakh/az-gen7.onnx \
+#       --epochs 48 --lr-schedule cosine
 #
-# Los datasets pesan ~1,6 GB cada uno; solo se conservan los dos ultimos.
+# Los datasets pesan ~1,6 GB cada uno; solo se conservan los de la ventana.
 set -u
 
 FIRST_GEN="$1"; LAST_GEN="$2"; SEED_NET="$3"; shift 3
 TRAIN_ARGS=("$@")
 
 RULESET=kazakh
-GAMES=18000
-SIMS=64
-THREADS=12
-EPOCHS=16
-# Ventana de repeticion: con cuantos datasets consecutivos se entrena cada
-# generacion (1 = solo el suyo, como hasta la generacion 11). Medido el
-# 2026-09-17: la ventana de 2 gana +55,5 Elo [+7,9, +105,2] a su control en
-# comparacion directa -- ver `experiments/az-training.md` ronda 11.
-WINDOW=2
-PAIRS=32
-MOVETIME=100
-SEED_BASE=20260920
-ANCLA="ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors"
+GAMES=${GAMES:-18000}
+SIMS=${SIMS:-64}
+THREADS=${THREADS:-12}
+WINDOW=${WINDOW:-2}
+# Diversidad del autojuego (Fase 7, Bloque C2). El diagnostico que abre la
+# fase encontro que las 18.000 partidas de una corrida empezaban todas en la
+# misma posicion y se jugaban siempre con argmax.
+#
+# El 4 de aqui abajo no contradice el GATE_PLIES=8 de mas abajo: son dos
+# mandos distintos sobre dos procesos distintos. El Bloque A midio
+# `--opening-plies` de la ARENA (GATE_PLIES) y encontro que 4 era la peor de
+# tres candidatas, fijando 8 como politica de la fase para ese mando
+# concreto. OPENING_PLIES de aqui es la apertura aleatoria del AUTOJUEGO, un
+# mando distinto que el Bloque A nunca midio; su valor por defecto no sale de
+# esa medicion y no deberia leerse como si la contradijera.
+OPENING_PLIES=${OPENING_PLIES:-4}
+TEMPERATURE=${TEMPERATURE:-1.0}
+TEMPERATURE_PLIES=${TEMPERATURE_PLIES:-12}
+# Puerta: etapa 1 del protocolo P7-SPRT (`docs/plans/fase-7.md`).
+GATE_PAIRS=${GATE_PAIRS:-600}
+GATE_TC=${GATE_TC:-nodes=1000}
+GATE_PLIES=${GATE_PLIES:-8}
+GATE_MIN_PAIRS=${GATE_MIN_PAIRS:-100}
+GATE_THREADS=${GATE_THREADS:-12}
+# Umbral SPRT de la puerta (`--elo0`/`--elo1`/`--alpha`/`--beta` de
+# `tk-arena-cli match`, fijos, no configurables por variable de entorno hoy).
+GATE_ELO0=0
+GATE_ELO1=20
+GATE_ALPHA=0.05
+GATE_BETA=0.05
+PREFIX=${PREFIX:-az-p7}
 
 NETS="experiments/nets/$RULESET"
 DATA="experiments/datasets/$RULESET"
-LOG="experiments/az-campaign-$RULESET.csv"
+RESULTS=experiments/results
+LOG="experiments/${PREFIX}-campaign-$RULESET.csv"
+CONFIG="experiments/${PREFIX}-campaign-config.json"
 
 if [ ! -f "$LOG" ]; then
-    echo "gen,dataset,posiciones,red,val_loss,elo_vs_ancla,elo_lo,elo_hi,marcador,segundos" > "$LOG"
+    echo "gen,dataset,red,posiciones_gen,posiciones_ventana,val_loss,best_epoch,pares,veredicto,llr,elo,elo_lo,elo_hi,pentanomial,puerta,campeona,segundos" > "$LOG"
 fi
 
-prev_net="$SEED_NET"
+# Deja constancia de los parametros con los que arranca esta corrida: dos
+# campanas con, por ejemplo, TEMPERATURE distinta producian hasta ahora un
+# CSV indistinguible la una de la otra.
+python - "$CONFIG" "$FIRST_GEN" "$LAST_GEN" "$SEED_NET" "$RULESET" \
+    "$GAMES" "$SIMS" "$THREADS" "$WINDOW" "$OPENING_PLIES" "$TEMPERATURE" "$TEMPERATURE_PLIES" \
+    "$GATE_PAIRS" "$GATE_TC" "$GATE_PLIES" "$GATE_MIN_PAIRS" "$GATE_THREADS" \
+    "$GATE_ELO0" "$GATE_ELO1" "$GATE_ALPHA" "$GATE_BETA" \
+    "${TRAIN_ARGS[@]}" <<'PY'
+import json, sys
+from datetime import datetime, timezone
+
+(
+    path, first_gen, last_gen, seed_net, ruleset,
+    games, sims, threads, window, opening_plies, temperature, temperature_plies,
+    gate_pairs, gate_tc, gate_plies, gate_min_pairs, gate_threads,
+    gate_elo0, gate_elo1, gate_alpha, gate_beta,
+    *train_args
+) = sys.argv[1:]
+
+config = {
+    "date": datetime.now(timezone.utc).isoformat(),
+    "generations": {"first": int(first_gen), "last": int(last_gen)},
+    "seed_net": seed_net,
+    "ruleset": ruleset,
+    "selfplay": {
+        "games": int(games),
+        "simulations": int(sims),
+        "threads": int(threads),
+        "window": int(window),
+        "opening_plies": int(opening_plies),
+        "temperature": float(temperature),
+        "temperature_plies": int(temperature_plies),
+        "seed_formula": "20260918 + gen * 7919",
+    },
+    "gate": {
+        "pairs": int(gate_pairs),
+        "tc": gate_tc,
+        "opening_plies": int(gate_plies),
+        "min_pairs": int(gate_min_pairs),
+        "threads": int(gate_threads),
+        "elo0": float(gate_elo0),
+        "elo1": float(gate_elo1),
+        "alpha": float(gate_alpha),
+        "beta": float(gate_beta),
+        "seed_formula": "1048576 * (100 + gen)",
+    },
+    "train_args": train_args,
+}
+
+with open(path, "w", encoding="utf-8") as fh:
+    json.dump(config, fh, indent=2, ensure_ascii=False)
+    fh.write("\n")
+PY
+echo "parametros de la campana en $CONFIG"
+
+champion="$SEED_NET"
 
 for gen in $(seq "$FIRST_GEN" "$LAST_GEN"); do
     started=$(date +%s)
-    dataset="$DATA/selfplay-az-gen$gen.tkds"
-    net="$NETS/az-gen$gen"
+    dataset="$DATA/selfplay-$PREFIX-gen$gen.tkds"
+    net="$NETS/$PREFIX-gen$gen"
+    run="$(date +%Y-%m-%d)_fase7-D-gen$gen-vs-campeona"
 
-    echo "=== generacion $gen: autojuego con $(basename "$prev_net") ==="
-    ./target/release/tk-selfplay --net "$prev_net" --ruleset "$RULESET" \
-        --games "$GAMES" --threads "$THREADS" --seed $((SEED_BASE + gen)) \
-        --simulations "$SIMS" --stats --out "$dataset" || exit 1
-    positions=$(stat -c %s "$dataset")
-    positions=$(( (positions - 29) / 990 ))
+    echo "=== generacion $gen: autojuego con la campeona $(basename "$champion") ==="
+    ./target/release/tk-selfplay --net "$champion" --ruleset "$RULESET" \
+        --games "$GAMES" --threads "$THREADS" --seed $((20260918 + gen * 7919)) \
+        --simulations "$SIMS" --opening-plies "$OPENING_PLIES" \
+        --temperature "$TEMPERATURE" --temperature-plies "$TEMPERATURE_PLIES" \
+        --stats --out "$dataset" || exit 1
 
     echo "=== generacion $gen: entrenamiento ==="
-    # La ventana son los ultimos WINDOW datasets que sigan en disco. La
-    # retencion de mas abajo conserva justo esos, asi que en marcha normal
-    # la lista sale completa y solo se queda corta en la primera vuelta.
     window_args=()
     for w in $(seq $((gen - WINDOW + 1)) "$gen"); do
-        [ -f "$DATA/selfplay-az-gen$w.tkds" ] && window_args+=("../../$DATA/selfplay-az-gen$w.tkds")
+        [ -f "$DATA/selfplay-$PREFIX-gen$w.tkds" ] && window_args+=("../../$DATA/selfplay-$PREFIX-gen$w.tkds")
     done
     echo "    ventana de repeticion: ${#window_args[@]} dataset(s)"
     ( cd python/az && uv run python train_az.py \
         --dataset "${window_args[@]}" --out "../../$net" \
-        --epochs "$EPOCHS" "${TRAIN_ARGS[@]}" ) || exit 1
+        "${TRAIN_ARGS[@]}" ) || exit 1
 
-    val_loss=$(python -c "import json,sys; print(json.load(open(sys.argv[1],encoding='utf-8'))['best_epoch']['val_loss'])" "$net.train.json")
+    echo "=== generacion $gen: puerta contra la campeona vigente ==="
+    ./target/release/tk-arena-cli match \
+        --agent "az:net=$net.onnx" --agent "az:net=$champion" \
+        --ruleset "$RULESET" --pairs "$GATE_PAIRS" \
+        --seed $((1048576 * (100 + gen))) --opening-plies "$GATE_PLIES" \
+        --tc "$GATE_TC" --threads "$GATE_THREADS" \
+        --sprt --elo0 "$GATE_ELO0" --elo1 "$GATE_ELO1" --alpha "$GATE_ALPHA" --beta "$GATE_BETA" \
+        --sprt-min-pairs "$GATE_MIN_PAIRS" \
+        --event "fase7-puerta-gen$gen" --out "$run" || exit 1
 
-    echo "=== generacion $gen: arena contra el ancla fija ==="
-    result=$(./target/release/tk-arena-cli match \
-        --agent "az:net=$net.onnx" --agent "$ANCLA" \
-        --pairs "$PAIRS" --seed $((7 + gen)) --tc "movetime=$MOVETIME" \
-        --threads 10 --out "az-gen$gen-vs-abnnue" 2>&1 \
-        | grep -E "^az.*score" | tail -1)
+    # Toda la fila sale del JSON de la corrida y del JSON de entrenamiento:
+    # ninguna celda se reconstruye parseando la traza de texto (criterio C7).
+    row=$(python - "$RESULTS/$run.json" "$net.train.json" <<'PY'
+import json, sys
 
-    elo=$(echo "$result"  | sed -n 's/.*elo \([-+0-9.]*\) .*/\1/p')
-    # El corchete del intervalo va anclado a "elo <n> [": la linea trae
-    # despues un "pentanomial [a, b, c, d, e]" y un `.*[` gloton se quedaba
-    # con ese, asi que el CSV guardaba el pentanomico como intervalo.
-    lo=$(echo "$result"   | sed -n 's/.*elo [-+0-9.]* \[\([-+0-9.inf]*\), .*/\1/p')
-    hi=$(echo "$result"   | sed -n 's/.*elo [-+0-9.]* \[[-+0-9.inf]*, \([-+0-9.inf]*\)\].*/\1/p')
-    score=$(echo "$result"| sed -n 's/.*\(+[0-9]* =[0-9]* -[0-9]*\).*/\1/p')
+with open(sys.argv[1], encoding="utf-8") as fh:
+    run = json.load(fh)
+with open(sys.argv[2], encoding="utf-8") as fh:
+    train = json.load(fh)
 
-    echo "$gen,$(basename "$dataset"),$positions,$(basename "$net"),$val_loss,$elo,$lo,$hi,$score,$(( $(date +%s) - started ))" >> "$LOG"
-    echo "=== generacion $gen: $elo Elo [$lo, $hi] ($score) contra ab-nnue ==="
+m = run["matches"][0]
+sprt = m.get("sprt") or {}
+decision = sprt.get("decision") or "indeciso"
+lo, hi = m["elo_ci95"]
+# Dos cifras, no una: cuantas posiciones aporto esta generacion sola
+# (el ultimo fichero de la ventana) y cuantas vio el entrenamiento en total
+# (la ventana entera, hoy WINDOW ficheros). Antes solo se guardaba la
+# primera disfrazada de suma, lo que hacia parecer que se entreno con la
+# mitad de los datos reales.
+positions_gen = train["metadata"]["dataset"]["files"][-1]["record_count"]
+positions_window = train["metadata"]["dataset"]["record_count"]
 
-    # Solo se conservan los dos ultimos datasets: 1,6 GB cada uno.
+print(",".join(str(x) for x in [
+    positions_gen,
+    positions_window,
+    round(train["best_epoch"]["val_loss"], 6),
+    train["best_epoch"]["epoch"],
+    m["pairs"],
+    decision,
+    round(sprt.get("llr", float("nan")), 4),
+    round(m["elo"], 2),
+    round(lo, 2),
+    round(hi, 2),
+    "\"" + " ".join(str(x) for x in m["pentanomial"]) + "\"",
+]))
+PY
+) || exit 1
+
+    verdict=$(echo "$row" | cut -d, -f6)
+
+    if [ "$verdict" = "H1" ]; then
+        gate=aceptada
+        champion="$net.onnx"
+    else
+        gate=rechazada
+    fi
+
+    echo "$gen,$(basename "$dataset"),$(basename "$net"),$row,$gate,$(basename "$champion"),$(( $(date +%s) - started ))" >> "$LOG"
+    echo "=== generacion $gen: puerta $gate; campeona = $(basename "$champion") ==="
+
     old=$((gen - WINDOW))
-    [ -f "$DATA/selfplay-az-gen$old.tkds" ] && rm -f "$DATA/selfplay-az-gen$old.tkds"
-
-    prev_net="$net.onnx"
+    [ -f "$DATA/selfplay-$PREFIX-gen$old.tkds" ] && rm -f "$DATA/selfplay-$PREFIX-gen$old.tkds"
 done
 
-echo "campana terminada; registro en $LOG"
+echo "campana terminada; campeona final $(basename "$champion"); registro en $LOG"

@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=experiments/nets/kazakh/az-gen7.onnx,c_scale=2.0",
+      "az:net=experiments/nets/kazakh/az-gen7.onnx"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=1000",
+    "pairs": 600,
+    "opening_plies": 8,
+    "seed": 23068672,
+    "threads": 12,
+    "sprt": {
+      "elo0": 0,
+      "elo1": 20,
+      "alpha": 0.05,
+      "beta": 0.05,
+      "min_pairs": 100
+    },
+    "event": "fase7-B-cribado"
+  },
+  "matches": [
+    {
+      "a": "az:net=experiments/nets/kazakh/az-gen7.onnx,c_scale=2.0",
+      "b": "az:net=experiments/nets/kazakh/az-gen7.onnx",
+      "pairs": 166,
+      "games": 332,
+      "pentanomial": [
+        19,
+        9,
+        120,
+        3,
+        15
+      ],
+      "wins": 153,
+      "draws": 12,
+      "losses": 167,
+      "score": 0.4789156626506024,
+      "elo": -14.65959152333757,
+      "elo_ci95": [
+        -39.67575671258266,
+        10.205322340953348
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": -3.061494707154287,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H0"
+      },
+      "nodes": 45111762,
+      "elapsed_s": 176.5473021,
+      "games_per_s": 1.880515850714889
+    }
+  ],
+  "games_file": "2026-09-18_fase7-B1b-cscale2.0.tkn",
+  "elapsed_s": 176.5908065,
+  "games_per_s": 1.8800525722724981
+}

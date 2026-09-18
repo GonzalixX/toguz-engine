@@ -1,0 +1,75 @@
+{
+  "dataset": "..\\..\\experiments\\datasets\\kazakh\\selfplay-p7b.tkds",
+  "ruleset": "kazakh",
+  "records": 2165446,
+  "games": null,
+  "has_game_id": false,
+  "policy": {
+    "total": {
+      "n": 2165446,
+      "entropy_nats": 0.6199577450752258,
+      "entropy_p50": 0.5312827825546265,
+      "entropy_p90": 1.5157723426818848,
+      "support": 6.114672450848462,
+      "one_hot_share": 0.023780782342298076
+    },
+    "bins": {
+      "apertura (ply < 10)": {
+        "n": 180000,
+        "entropy_nats": 0.18022803962230682,
+        "entropy_p50": 0.013766178861260414,
+        "entropy_p90": 0.6911803483963013,
+        "support": 8.101933333333333,
+        "one_hot_share": 0.0
+      },
+      "medio juego (10 <= ply < 30)": {
+        "n": 359972,
+        "entropy_nats": 0.5804334282875061,
+        "entropy_p50": 0.44045335054397583,
+        "entropy_p90": 1.4600460529327393,
+        "support": 7.555384863267143,
+        "one_hot_share": 0.0
+      },
+      "final (ply >= 30)": {
+        "n": 1625474,
+        "entropy_nats": 0.6774049997329712,
+        "entropy_p50": 0.6278641223907471,
+        "entropy_p90": 1.5565298795700073,
+        "support": 5.575553961490617,
+        "one_hot_share": 0.03168060516501648
+      }
+    }
+  },
+  "value": {
+    "total": {
+      "n": 2165446,
+      "win_share": 0.46620788511927796,
+      "draw_share": 0.06804279580280459,
+      "loss_share": 0.46574931907791745,
+      "abs_margin_mean": 18.445213317871094
+    },
+    "bins": {
+      "apertura (ply < 10)": {
+        "n": 180000,
+        "win_share": 0.474,
+        "draw_share": 0.052,
+        "loss_share": 0.474,
+        "abs_margin_mean": 22.018388748168945
+      },
+      "medio juego (10 <= ply < 30)": {
+        "n": 359972,
+        "win_share": 0.47399797762048157,
+        "draw_share": 0.05200404475903681,
+        "loss_share": 0.47399797762048157,
+        "abs_margin_mean": 22.0162353515625
+      },
+      "final (ply >= 30)": {
+        "n": 1625474,
+        "win_share": 0.46361984258130245,
+        "draw_share": 0.07337121356601213,
+        "loss_share": 0.46300894385268543,
+        "abs_margin_mean": 17.258703231811523
+      }
+    }
+  }
+}
