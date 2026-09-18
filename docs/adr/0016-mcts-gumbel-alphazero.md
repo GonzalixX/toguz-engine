@@ -478,3 +478,180 @@ este addendum, medir `normalise_q = true` (y el barrido de `c_scale` que es
 la alternativa de coste más bajo) por SPRT contra la campeona vigente —
 `docs/plans/fase-7.md` §"Fuera de alcance" registra por qué no entra en el
 Bloque A de esta fase.
+
+## Addendum 2026-09-18 — Bloque C (sub-paso C3): el `.tkds` sube a la versión 2, ocho campos por registro
+
+Cuelga de D5 y de los dos addenda "Paso 5" de 2026-09-17, que fijaban el
+registro en 990 bytes y cinco campos (`input`, `policy`, `result`, `margin`,
+`ply`). La Fase 7, Bloque C, ha añadido diversidad al autojuego
+(`--opening-plies`, `--temperature`, `--temperature-plies`) y tres campos al
+registro; la documentación publicada hasta ahora (este ADR y
+`docs/architecture.md`) seguía describiendo la v1 y contradecía al código.
+Este addendum no reabre D5: registra lo que hay, con fuente en
+`bins/tk-selfplay/src/dataset.rs` y `python/az/dataset.py` (los dos lados
+duplican el contrato a mano, sin crate compartido, mismo criterio que
+`tk_nnue::dataset`).
+
+**1. Layout real de la versión 2, campo a campo.** La cabecera no cambia de
+forma, solo de valor: sigue siendo 29 bytes little-endian (magia `TKSP` (4) +
+`version: u32` (4, ahora `2`) + `ruleset: u8` (1) + `input_len: u32` (4) +
+`policy_len: u32` (4) + `record_count: u64` (8) + `checksum: u32` (4)). El
+registro crece de 990 a **997 bytes**: los cinco campos de la v1, en el mismo
+orden y con el mismo tamaño (`input: [f32; 237]`, `policy: [f32; 9]`,
+`result: i16`, `margin: i16`, `ply: u16`), seguidos de tres campos nuevos, en
+este orden exacto:
+
+- `game_id: u32` little-endian.
+- `root_value: i16` little-endian (cuantizado; ver punto 2).
+- `flags: u8`.
+
+`RECORD_LEN` en Rust es literalmente esa suma:
+`INPUT_LEN * 4 + MAX_PITS_PER_SIDE * 4 + 2 + 2 + 2 + 4 + 2 + 1` = 997
+(`bins/tk-selfplay/src/dataset.rs:65`). `FORMAT_VERSION = 2`
+(`dataset.rs:48`).
+
+**2. Para qué existe cada campo nuevo.**
+
+- `game_id`: el índice de la partida (dentro de la corrida de
+  `tk-selfplay` que escribió el fichero) de la que sale ese registro. Existe
+  para poder partir entrenamiento/validación por **partida completa**, no por
+  posición suelta: las posiciones de una misma partida están fuertemente
+  correlacionadas (comparten casi todo el tablero y, sobre todo, el mismo
+  resultado/margen final), y repartirlas entre los dos lados es fuga de
+  información que hace que la pérdida de validación parezca mejor de lo que
+  es. El diagnóstico que abre la Fase 7 apunta a que el hueco train/val del
+  2-6 % medido en la campaña anterior está subestimado precisamente por esto.
+  En Python, `train_val_split`/`train_val_split_many`
+  (`python/az/dataset.py`) usan `game_id` para cortar por el límite de
+  partida más cercano al `val_fraction` pedido cuando el fichero es v2
+  (`has_game_id = True`); con un fichero v1 caen al corte contiguo aproximado
+  de siempre.
+- `root_value`: guarda `GumbelReport::best_value` — el valor de la
+  **búsqueda** para la jugada superviviente (`completedQ(best_move)` en la
+  última ronda completada), no `GumbelReport::root_value` (que es un campo
+  distinto y real del mismo informe: la opinión cruda del evaluador en la
+  raíz, copiada una vez antes de la primera simulación y nunca actualizada;
+  ver el doc comment de ambos campos en `crates/tk-search/src/mcts.rs`).
+  **El nombre del campo del dataset desorienta** — se llama `root_value` pero
+  guarda `best_value` — y el propio doc comment de
+  `bins/tk-selfplay/src/dataset.rs::Record::root_value` lo dice explícitamente
+  ("despite the name, this is `GumbelReport::best_value`, not
+  `GumbelReport::root_value`"): ese comentario es la fuente de verdad, no el
+  nombre del campo. Se escribe desde `selfplay.rs::play_game`
+  (`root_value: report.best_value`, `selfplay.rs:519`). Cuantizado en disco
+  como `i16` a escala `ROOT_VALUE_SCALE = 10_000.0`
+  (`(v.clamp(-1.0, 1.0) * ROOT_VALUE_SCALE).round() as i16` al escribir,
+  `i16 as f32 / ROOT_VALUE_SCALE` al leer), con error de ida y vuelta
+  `<= 1e-4`. Existe para una futura mezcla resultado/búsqueda del objetivo de
+  valor, que D2 y su addendum "Pasos 6 y 7" dejan pendiente; nada lo lee
+  todavía.
+- `flags`: mapa de bits por posición, hoy siempre `0`. El bit 0
+  (`FLAG_PCR_LOW_PLAYOUTS`, `dataset.rs:228`) está **reservado** para
+  *playout cap randomization* (una fracción de jugadas buscadas con un
+  presupuesto de simulaciones mucho menor que el resto, para abaratar el
+  autojuego sin perder la búsqueda a plena fuerza que una red necesita para
+  aprender de vez en cuando) — fuera de alcance de la Fase 7 a propósito
+  (`docs/plans/fase-7.md`, tabla "Lo que queda fuera de alcance"). Se reserva
+  ahora para que adoptarla más adelante no cueste otra subida de versión de
+  formato.
+
+**3. Política de versiones, asimétrica a propósito.** El escritor y el
+lector de Rust solo entienden la versión 2: `FORMAT_VERSION = 2` es el único
+valor que `parse_header` acepta
+(`DatasetError::UnsupportedVersion` para cualquier otro), y
+`bins/tk-selfplay` en producción **solo escribe** — su lector
+(`read_dataset`) es `#[cfg(test)]`, no alcanzable desde `main`. El lector de
+Python (`python/az/dataset.py::read_tksp`/`read_tksp_header`) entiende la 1 y
+la 2 (`SUPPORTED_VERSIONS = (1, 2)`), porque es el único lado que de verdad
+tiene que poder leer ficheros viejos: los datasets generados antes de este
+Bloque C no van a regenerarse solo por el cambio de formato. Hay dos ficheros
+de contrato en `python/az/tests/fixtures/`: `selfplay-fixture.tkds` (v1) y
+`selfplay-fixture-v2.tkds` (v2), generados con el mismo comando, la misma
+semilla y los mismos parámetros. El de la versión 1 está **congelado a
+propósito** — no se regenera — porque es la única prueba real (no sintética,
+a diferencia de `test_dataset.py`, que fabrica sus propios ficheros v1 con un
+empaquetador de prueba) de que la compatibilidad hacia atrás del lector
+Python sigue funcionando contra un artefacto que ya no se puede volver a
+producir con el binario actual.
+
+**4. Los valores por defecto no cambiaron ni un bit.** Es lo más importante
+para quien toque esto después. El test
+`test_v2_conserva_bit_a_bit_los_campos_que_ya_existian_en_v1`
+(`python/az/tests/test_selfplay_fixture.py`) lee los dos fixtures anteriores
+y compara, registro a registro, los cinco campos que ya existían en la
+versión 1 (`inputs`, `policy`, `result`, `margin`, `ply`) con
+`np.array_equal` — exactos, no con tolerancia. No es un test unitario contra
+sí mismo: `selfplay-fixture.tkds` y `selfplay-fixture-v2.tkds` son dos
+artefactos reales, producidos por dos versiones distintas del binario
+`tk-selfplay`, con las opciones nuevas en su valor por defecto. Que el test
+esté en verde es la prueba de que subir de formato y añadir diversidad al
+autojuego son dos cambios independientes: el segundo no se coló de matute
+dentro del primero.
+
+**5. Opciones nuevas de `bins/tk-selfplay` y sus tres flujos de RNG por
+partida.**
+
+- `--opening-plies` (`u16`, defecto `0`): número de semijugadas que se
+  juegan al principio de cada partida uniformemente al azar entre las
+  jugadas legales, sin búsqueda, y sin registrarse en el dataset.
+- `--temperature` (`f32`, defecto `0.0`): temperatura del muestreo por
+  softmax que decide qué jugada se **juega** después de la apertura; `0.0`
+  significa argmax (`report.best_move`), igual que antes de que existiera
+  esta opción.
+- `--temperature-plies` (`u16`, defecto `0`): techo de ply (contando la
+  apertura aleatoria) por debajo del cual se aplica `--temperature`; `0`
+  significa que el muestreo por temperatura no se aplica nunca,
+  independientemente de `--temperature`.
+
+`play_game` (`bins/tk-selfplay/src/selfplay.rs`) deriva **tres** flujos de
+`tk_agents::Rng` independientes desde la semilla de la partida, no tres
+extracciones de un único generador:
+
+```
+rng             = Rng::new(seed)                    // búsqueda (sin cambios)
+opening_rng     = Rng::new(mix(seed))                // apertura aleatoria
+temperature_rng = Rng::new(mix(mix(seed)))           // muestreo por temperatura
+```
+
+El motivo de separarlos es que, con los valores por defecto
+(`opening_plies = 0`, `temperature = 0.0`), los dos flujos nuevos **no se
+consumen nunca** (el bucle de apertura no itera, la rama de temperatura no se
+toma) y la secuencia de llamadas al flujo de búsqueda queda idéntica a la de
+antes de este cambio — que es exactamente lo que el punto 4 verifica con los
+dos fixtures. Si los tres flujos compartieran un único `Rng`, activar
+`--opening-plies`/`--temperature` desplazaría qué números ve la búsqueda
+incluso en las partidas donde esas opciones no cambian ninguna jugada, y el
+test de conservación bit a bit no podría existir. La derivación usa
+`mix`/`mix∘mix` (`tk_agents::rng::mix`, SplitMix64), no XOR con una etiqueta
+de flujo, por el mismo motivo por el que la semilla por partida ya no es
+`mix(cfg.seed ^ i)`: el bug de independencia de semillas de la Fase 5
+(`mix(cfg.seed ^ i)` solo permutaba el mismo conjunto de partidas entre
+índices, XOR es una biyección — `experiments/az-training.md` §"Hallazgo —
+`--seed` de `tk-selfplay`...", ya citado en el addendum "Paso 5"). Aplicar
+XOR contra una etiqueta de flujo para separar `rng`/`opening_rng`/
+`temperature_rng` sería el mismo error con otro nombre: permutaría qué flujo
+ve qué estado sin darles trayectorias de verdad independientes.
+
+**6. El muestreo por temperatura parte de `GumbelReport::policy_logits`, no
+de `policy_target`.** `sample_by_temperature`
+(`bins/tk-selfplay/src/selfplay.rs`) hace `softmax(logit / temperature)`
+sobre `report.policy_logits`. El motivo está en el propio doc comment de
+`GumbelReport::policy_logits` (`crates/tk-search/src/mcts.rs`):
+`policy_target` puede saturar a un *one-hot* exacto en `f32` con los
+parámetros de Gumbel por defecto de este proyecto, y una vez una entrada ha
+redondeado a `0.0` ninguna temperatura le devuelve masa
+(`target.powf(1.0 / tau)` de un `0.0` sigue siendo `0.0`).
+`policy_target`/`policy_logits` son coherentes entre sí (mismo orden, uno es
+el softmax pre-normalización del otro), pero solo `policy_logits` conserva
+información suficiente para rehacer el softmax a otra temperatura. La
+jugada que se **registra** como objetivo de entrenamiento
+(`Record::policy`, vía `policy_from_target(&report.policy_target)`) no
+cambia con la temperatura; solo cambia qué jugada se **juega**.
+
+Matiz medido en esta fase, que corrige el alcance del diagnóstico de apertura
+con el que arrancó la Fase 7: sobre un dataset real de 2.165.446 posiciones
+generado con la red campeona, el objetivo *one-hot* exacto aparece en el
+**2,38 %** de las posiciones, y en **ninguna** posición de apertura o medio
+juego. La saturación es real, pero es un fenómeno de final de partida, no la
+degeneración general del objetivo de política que el diagnóstico de apertura
+daba por hecho.

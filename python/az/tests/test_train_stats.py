@@ -15,10 +15,11 @@ import zlib
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 import dataset
 import train_az
-from dataset import FORMAT_VERSION, HEADER_LEN, INPUT_LEN, MAGIC, POLICY_LEN, RECORD_LEN
+from dataset import FORMAT_VERSION_V1, HEADER_LEN, INPUT_LEN, MAGIC, POLICY_LEN, RECORD_LEN_V1
 from train_az import train
 
 _HEADER_STRUCT = struct.Struct("<4sIBIIQI")
@@ -39,7 +40,7 @@ def _pack_record(row: int) -> bytes:
     ply = _PLY_CYCLE[row % len(_PLY_CYCLE)]
     body = input_values.tobytes() + policy_values.tobytes()
     body += struct.pack("<hhH", result, margin, ply)
-    assert len(body) == RECORD_LEN
+    assert len(body) == RECORD_LEN_V1
     return body
 
 
@@ -47,7 +48,7 @@ def _write_tksp(path: Path, records: list[bytes]) -> None:
     body = b"".join(records)
     checksum = zlib.crc32(body) & 0xFFFFFFFF
     header = _HEADER_STRUCT.pack(
-        MAGIC, FORMAT_VERSION, _RULESET_TAG, INPUT_LEN, POLICY_LEN, len(records), checksum
+        MAGIC, FORMAT_VERSION_V1, _RULESET_TAG, INPUT_LEN, POLICY_LEN, len(records), checksum
     )
     assert len(header) == HEADER_LEN
     path.write_bytes(header + body)
@@ -75,6 +76,8 @@ def test_train_writes_structured_stats_json(tmp_path: Path) -> None:
         w_result=0.0,
         seed=0,
         device="cpu",
+        weight_decay=0.01,
+        lr_schedule="constant",
     )
 
     train(args)
@@ -209,6 +212,8 @@ def test_train_respects_custom_stats_path(tmp_path: Path) -> None:
         w_result=0.0,
         seed=1,
         device="cpu",
+        weight_decay=0.01,
+        lr_schedule="constant",
     )
 
     train(args)
@@ -247,6 +252,8 @@ def test_train_accepts_a_replay_window_of_several_datasets(tmp_path: Path) -> No
         w_result=0.0,
         seed=0,
         device="cpu",
+        weight_decay=0.01,
+        lr_schedule="constant",
     )
 
     train(args)
@@ -325,6 +332,8 @@ def test_train_reads_each_dataset_body_exactly_once(
         w_result=0.0,
         seed=0,
         device="cpu",
+        weight_decay=0.01,
+        lr_schedule="constant",
     )
 
     train(args)
@@ -340,3 +349,79 @@ def test_train_reads_each_dataset_body_exactly_once(
         "(~7 GB libres frente a ~9 GB necesarios con una ventana real) -- ver el "
         "comentario sobre `per_file_data` en train_az.py::train."
     )
+
+
+def test_train_lr_schedule_constant_keeps_lr_fixed(tmp_path: Path) -> None:
+    dataset_path = tmp_path / "toy.tkds"
+    n = 40
+    _write_tksp(dataset_path, [_pack_record(row) for row in range(n)])
+
+    out_prefix = tmp_path / "toy-net"
+    args = argparse.Namespace(
+        dataset=[str(dataset_path)],
+        out=str(out_prefix),
+        stats=None,
+        val_fraction=0.25,
+        epochs=4,
+        batch_size=1024,
+        lr=1e-2,
+        patience=10,  # mayor que epochs: nunca hay parada anticipada
+        hidden=[8, 8],
+        w_policy=1.0,
+        w_value=1.0,
+        w_margin=0.1,
+        w_result=0.0,
+        seed=0,
+        device="cpu",
+        weight_decay=0.01,
+        lr_schedule="constant",
+    )
+
+    train(args)
+
+    stats = json.loads(out_prefix.with_suffix(".train.json").read_text(encoding="utf-8"))
+    lrs = [e["lr"] for e in stats["epochs"]]
+    assert lrs == [1e-2, 1e-2, 1e-2, 1e-2]
+    assert stats["metadata"]["args"]["lr_schedule"] == "constant"
+    assert stats["metadata"]["args"]["weight_decay"] == 0.01
+
+
+def test_train_lr_schedule_cosine_decreases_lr_and_records_it(tmp_path: Path) -> None:
+    dataset_path = tmp_path / "toy.tkds"
+    n = 40
+    _write_tksp(dataset_path, [_pack_record(row) for row in range(n)])
+
+    out_prefix = tmp_path / "toy-net"
+    args = argparse.Namespace(
+        dataset=[str(dataset_path)],
+        out=str(out_prefix),
+        stats=None,
+        val_fraction=0.25,
+        epochs=4,
+        batch_size=1024,
+        lr=1e-2,
+        patience=10,  # mayor que epochs: nunca hay parada anticipada
+        hidden=[8, 8],
+        w_policy=1.0,
+        w_value=1.0,
+        w_margin=0.1,
+        w_result=0.0,
+        seed=0,
+        device="cpu",
+        weight_decay=0.01,
+        lr_schedule="cosine",
+    )
+
+    train(args)
+
+    stats = json.loads(out_prefix.with_suffix(".train.json").read_text(encoding="utf-8"))
+    lrs = [e["lr"] for e in stats["epochs"]]
+
+    assert len(lrs) == 4
+    assert lrs[0] == pytest.approx(1e-2)
+    # CosineAnnealingLR(T_max=epochs) decae de forma estrictamente monótona
+    # dentro de las primeras `epochs` épocas (t=0..epochs-1 sobre un periodo
+    # de medio coseno) -- cada época debe entrenar con un lr estrictamente
+    # menor que la anterior.
+    assert all(lrs[i] > lrs[i + 1] for i in range(len(lrs) - 1))
+    assert stats["metadata"]["args"]["lr_schedule"] == "cosine"

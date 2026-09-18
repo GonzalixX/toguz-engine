@@ -640,11 +640,20 @@ el árbol de Gumbel no se reutiliza entre jugadas de todas formas.
 - No es el agente por defecto de ningún binario (mismo criterio que
   `ab-nnue`, la sonda de tablas de finales y `uct`).
 
-### `bins/tk-selfplay` (Paso 5, ADR 0016 D5, addendum "Paso 5")
+### `bins/tk-selfplay` (Paso 5, ADR 0016 D5, addendum "Paso 5"; diversidad de autojuego en Fase 7, Bloque C, addendum "Bloque C")
 
 Autojuego paralelo en Rust, con `search_gumbel` en cada jugada de cada
 partida, y escritura de un dataset de entrenamiento propio.
 
+- **Diversidad de autojuego (Fase 7, Bloque C)**: `--opening-plies` (semijugadas
+  aleatorias sin búsqueda al principio de cada partida, no registradas),
+  `--temperature`/`--temperature-plies` (muestreo por softmax sobre
+  `GumbelReport::policy_logits`, no `policy_target`, que puede saturar a un
+  *one-hot* exacto — ver ADR 0016 addendum "Bloque C"). Los tres por defecto
+  en `0`/`0.0`, el comportamiento de siempre; derivados con tres flujos de
+  `tk_agents::Rng` independientes (`mix`/`mix∘mix` sobre la semilla de la
+  partida, no XOR) para que activarlos no desplace la secuencia de la
+  búsqueda cuando están en su valor por defecto.
 - Hilos: **no usa `rayon`** pese a que el plan lo pedía — usa
   `std::thread::scope` con un `AtomicUsize` de reparto y escritura por
   índice en `slots[i]`, el mismo patrón exacto que
@@ -671,13 +680,28 @@ partida, y escritura de un dataset de entrenamiento propio.
   Fase 4 pero formato distinto a propósito): magia `TKSP` de 4 bytes al
   principio (que `tk_nnue::dataset` no lleva, para no confundir los dos
   lectores), cabecera de 29 bytes (magia + versión + `ruleset` + longitudes
-  de entrada/política + número de registros + CRC-32), registros de 990
-  bytes (`input: [f32; 237]` de `tk_nnue::encoding::encode` + `policy: [f32;
-  9]` indexada por `Move::source()`, con las dos jugadas de un mismo hoyo
-  origen sumadas en la misma casilla en el caso `declining` + `result: i16`
-  + `margin: i16` + `ply: u16`). `ply` no estaba en D5 original: sin él no
-  se puede vigilar la pérdida por fase de partida (pendiente aplazado de
-  Fase 4) sin rejugar las partidas en Python.
+  de entrada/política + número de registros + CRC-32) sin cambios de forma
+  entre versiones. **Versión 2 desde la Fase 7, Bloque C** (detalle campo a
+  campo, política de versiones y las tres opciones nuevas de CLI que la
+  motivaron en ADR 0016 addendum 2026-09-18 "Bloque C"): registros de **997**
+  bytes, los cinco de la versión 1 (`input: [f32; 237]` de
+  `tk_nnue::encoding::encode` + `policy: [f32; 9]` indexada por
+  `Move::source()`, con las dos jugadas de un mismo hoyo origen sumadas en la
+  misma casilla en el caso `declining` + `result: i16` + `margin: i16` +
+  `ply: u16` — `ply` no estaba en D5 original, existe para vigilar la pérdida
+  por fase de partida sin rejugar las partidas en Python) más tres campos
+  nuevos: `game_id: u32` (partición entrenamiento/validación por partida
+  completa, no por posición suelta), `root_value: i16` cuantizado a
+  `ROOT_VALUE_SCALE = 10_000.0` (guarda `GumbelReport::best_value` pese al
+  nombre — el doc comment del campo en el código es la fuente de verdad, no
+  su nombre) y `flags: u8` (siempre `0` hoy; bit 0 reservado para *playout
+  cap randomization*, fuera de alcance de la Fase 7). El escritor y el lector
+  de prueba de Rust solo entienden la versión 2; el lector de
+  `python/az/dataset.py` entiende la 1 y la 2, con un fixture congelado por
+  versión en `python/az/tests/fixtures/` para probar la compatibilidad hacia
+  atrás contra un artefacto real. Los valores por defecto de las opciones
+  nuevas dejan la partida bit a bit igual que antes (verificado por test
+  cruzando los dos fixtures).
 - `--stats` mide el reparto de tiempo simulación/red antes de optimizar
   nada (brief §6). La inferencia por lotes contra GPU sigue **aplazada**,
   con criterio de reapertura medido dos veces y sin dispararse ninguna:

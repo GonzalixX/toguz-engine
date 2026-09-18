@@ -40,7 +40,12 @@ const MAGIC: [u8; 4] = *b"TKSP";
 /// change to the header or record layout (including a change to
 /// [`INPUT_LEN`] or [`MAX_PITS_PER_SIDE`] themselves, guarded by
 /// [`DatasetError::InputLenMismatch`] / [`DatasetError::PolicyLenMismatch`]).
-pub const FORMAT_VERSION: u32 = 1;
+///
+/// `2` (Fase 7, Bloque C, sub-paso C3, `docs/plans/fase-7.md`): the record
+/// grew three fields (`game_id`, `root_value`, `flags`, see [`Record`]'s doc
+/// comments) on top of version 1's `input`/`policy`/`result`/`margin`/`ply`.
+/// The header itself did not change shape, only this number.
+pub const FORMAT_VERSION: u32 = 2;
 
 /// Byte offset of the checksum field within the header: magic (4) + version
 /// (4) + ruleset tag (1) + input length (4) + policy length (4) + record
@@ -52,11 +57,20 @@ const CHECKSUM_OFFSET: usize = 4 + 4 + 1 + 4 + 4 + 8;
 /// (4) + record count (8) + checksum (4).
 pub const HEADER_LEN: usize = CHECKSUM_OFFSET + 4;
 
-/// Size in bytes of one on-disk record: `INPUT_LEN` little-endian `f32`
-/// input values, `MAX_PITS_PER_SIDE` little-endian `f32` policy values, then
-/// `result` and `margin` and `ply`, each little-endian (`i16`, `i16`,
-/// `u16`).
-const RECORD_LEN: usize = INPUT_LEN * 4 + MAX_PITS_PER_SIDE * 4 + 2 + 2 + 2;
+/// Size in bytes of one on-disk record (format version 2): `INPUT_LEN`
+/// little-endian `f32` input values, `MAX_PITS_PER_SIDE` little-endian `f32`
+/// policy values, then `result`, `margin`, `ply`, `game_id`, `root_value`
+/// (quantized, see [`Record::root_value`]) and `flags`, each little-endian
+/// (`i16`, `i16`, `u16`, `u32`, `i16`, `u8`), in that exact order.
+const RECORD_LEN: usize = INPUT_LEN * 4 + MAX_PITS_PER_SIDE * 4 + 2 + 2 + 2 + 4 + 2 + 1;
+
+/// Fixed-point scale [`Record::root_value`] is quantized at when written to
+/// disk as an `i16`: `(v.clamp(-1.0, 1.0) * ROOT_VALUE_SCALE).round() as i16`
+/// to write, `i16 as f32 / ROOT_VALUE_SCALE` to read back. `10_000.0` gives a
+/// resolution of `1e-4` over `[-1, 1]`, comfortably inside `i16`'s range
+/// (`+-32_767`) and matching the `<= 1e-4` round-trip error this format's
+/// tests check for.
+pub const ROOT_VALUE_SCALE: f32 = 10_000.0;
 
 /// Rule set a dataset was generated for, stored as a single byte in the
 /// header.
@@ -174,7 +188,44 @@ pub struct Record {
     /// `docs/plans/fase-5.md` §Riesgos's per-game-phase loss can be computed
     /// straight from the dataset in Python, without replaying every game.
     pub ply: u16,
+    /// Index of the game (within the `tk-selfplay` run that wrote this file)
+    /// this position was sampled from. Exists so training can split
+    /// train/validation by whole game rather than by loose position: the
+    /// positions of one game are strongly correlated, and scattering them
+    /// across both splits inflates the validation metric (Fase 7, Bloque C,
+    /// sub-paso C3, `docs/plans/fase-7.md`).
+    pub game_id: u32,
+    /// [`tk_search::mcts::GumbelReport::best_value`] at this position: the
+    /// search's own value for the surviving move, from the point of view of
+    /// whoever is to move, in `[-1, 1]`. Stored for a future blend of the
+    /// value target between the real game result and the search's own
+    /// estimate; not read by anything yet. Quantized on disk as an `i16` at
+    /// [`ROOT_VALUE_SCALE`] (see that constant's doc comment for the exact
+    /// round trip); despite the name, this is [`GumbelReport::best_value`],
+    /// not [`GumbelReport::root_value`] (the latter is the evaluator's raw,
+    /// pre-search opinion and never changes as the search budget grows --
+    /// the field name here follows this dataset's own naming, not
+    /// `tk-search`'s two similarly named fields).
+    pub root_value: f32,
+    /// Bits of per-position status. Always `0` today. See
+    /// [`FLAG_PCR_LOW_PLAYOUTS`].
+    pub flags: u8,
 }
+
+/// Reserved flag bit of [`Record::flags`] for a future *playout cap
+/// randomization* scheme (a fraction of moves searched with a much smaller
+/// simulation budget than the rest, to cut self-play cost without losing the
+/// occasional full-strength search a network needs to learn from): out of
+/// scope for Fase 7 (`docs/plans/fase-7.md`, table "Lo que queda fuera de
+/// alcance"). No writer in this codebase sets this bit yet; it exists so a
+/// future writer can start setting it without another format-version bump.
+///
+/// `#[allow(dead_code)]`: nothing in `bin/main`'s reachable code sets or
+/// reads this bit today (only this module's own tests exercise it), and
+/// `tk-selfplay` is a binary crate, so `pub` alone does not exempt an
+/// otherwise-unused item from `dead_code` the way it would in a library.
+#[allow(dead_code)]
+pub const FLAG_PCR_LOW_PLAYOUTS: u8 = 1 << 0;
 
 /// Why a dataset file could not be written or read.
 #[derive(Debug)]
@@ -268,6 +319,12 @@ impl fmt::Display for DatasetError {
 
 impl std::error::Error for DatasetError {}
 
+/// Quantizes a [`Record::root_value`] to the `i16` this format stores on
+/// disk (see [`ROOT_VALUE_SCALE`]'s doc comment for the exact formula).
+fn quantize_root_value(v: f32) -> i16 {
+    (v.clamp(-1.0, 1.0) * ROOT_VALUE_SCALE).round() as i16
+}
+
 /// Serialises one record into `out` (little-endian, [`RECORD_LEN`] bytes).
 fn write_record(out: &mut Vec<u8>, record: &Record) {
     for &x in &record.input {
@@ -279,6 +336,9 @@ fn write_record(out: &mut Vec<u8>, record: &Record) {
     out.extend_from_slice(&record.result.to_le_bytes());
     out.extend_from_slice(&record.margin.to_le_bytes());
     out.extend_from_slice(&record.ply.to_le_bytes());
+    out.extend_from_slice(&record.game_id.to_le_bytes());
+    out.extend_from_slice(&quantize_root_value(record.root_value).to_le_bytes());
+    out.push(record.flags);
 }
 
 /// Deserialises one record from a [`RECORD_LEN`]-byte slice. Test-only, like
@@ -300,12 +360,18 @@ fn read_record(bytes: &[u8]) -> Record {
     let result = i16::from_le_bytes(tail[0..2].try_into().expect("2 bytes"));
     let margin = i16::from_le_bytes(tail[2..4].try_into().expect("2 bytes"));
     let ply = u16::from_le_bytes(tail[4..6].try_into().expect("2 bytes"));
+    let game_id = u32::from_le_bytes(tail[6..10].try_into().expect("4 bytes"));
+    let root_value_raw = i16::from_le_bytes(tail[10..12].try_into().expect("2 bytes"));
+    let flags = tail[12];
     Record {
         input,
         policy,
         result,
         margin,
         ply,
+        game_id,
+        root_value: f32::from(root_value_raw) / ROOT_VALUE_SCALE,
+        flags,
     }
 }
 
@@ -643,6 +709,9 @@ mod tests {
             result: 1,
             margin: 12,
             ply,
+            game_id: 0,
+            root_value: 0.0,
+            flags: 0,
         }
     }
 
@@ -666,6 +735,36 @@ mod tests {
         assert_eq!(header.policy_len, MAX_PITS_PER_SIDE as u32);
         assert_eq!(header.record_count, records.len() as u64);
         assert_eq!(read_records, records);
+
+        std::fs::remove_file(&path).ok();
+    }
+
+    /// Fase 7, Bloque C, sub-paso C3: the three fields added in format
+    /// version 2 (`game_id`, `root_value`, `flags`) round-trip through disk,
+    /// and [`read_header`]/[`read_dataset`] both report `version == 2`.
+    #[test]
+    fn round_trip_preserves_the_new_v2_fields() {
+        let path = temp_path("v2-fields");
+        let mut records = vec![sample_record(1.0, 0), sample_record(-2.0, 1)];
+        records[0].game_id = 7;
+        records[0].root_value = 0.4321;
+        records[0].flags = FLAG_PCR_LOW_PLAYOUTS;
+        records[1].game_id = 7;
+        records[1].root_value = -1.0;
+        records[1].flags = 0;
+
+        write_dataset(&path, RulesetTag::Kazakh, &records).expect("write");
+        let (header, read_records) = read_dataset(&path).expect("read");
+        let header_only = read_header(&path).expect("read_header");
+
+        assert_eq!(header.version, 2);
+        assert_eq!(header_only.version, 2);
+        assert_eq!(read_records[0].game_id, 7);
+        assert_eq!(read_records[1].game_id, 7);
+        assert!((read_records[0].root_value - 0.4321).abs() <= 1e-4);
+        assert!((read_records[1].root_value - (-1.0)).abs() <= 1e-4);
+        assert_eq!(read_records[0].flags, FLAG_PCR_LOW_PLAYOUTS);
+        assert_eq!(read_records[1].flags, 0);
 
         std::fs::remove_file(&path).ok();
     }
@@ -824,15 +923,23 @@ mod tests {
     /// implementations (e.g. swapping `result`/`margin`, both `i16`) shows up
     /// as a concrete, wrong value here rather than as two readers each
     /// passing only against themselves.
+    /// The `.tkds` v2 fixture shared with the Python reader.
+    ///
+    /// Its v1 sibling (`selfplay-fixture.tkds`, same seed and parameters) is
+    /// deliberately kept next to it and frozen: `python/az/dataset.py` still
+    /// reads both versions, and that older file is the only real -- not
+    /// synthetic -- artefact proving it. This reader accepts `FORMAT_VERSION`
+    /// only, so the Rust side of the contract anchors on the v2 file.
     fn shared_fixture_path() -> std::path::PathBuf {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../python/az/tests/fixtures/selfplay-fixture.tkds")
+            .join("../../python/az/tests/fixtures/selfplay-fixture-v2.tkds")
     }
 
     #[test]
     fn the_shared_python_fixture_has_the_expected_shape() {
         let (header, records) = read_dataset(shared_fixture_path()).expect("read fixture");
 
+        assert_eq!(header.version, FORMAT_VERSION);
         assert_eq!(header.record_count, 156);
         assert_eq!(header.ruleset, RulesetTag::Bestemshi);
         assert_eq!(header.input_len, INPUT_LEN as u32);
@@ -869,6 +976,14 @@ mod tests {
         assert_eq!(record.result, -1);
         assert_eq!(record.margin, -6);
         assert_eq!(record.ply, 0);
+        // v2 fields. The first position of the first game: game 0, ply 0.
+        assert_eq!(record.game_id, 0);
+        assert_eq!(record.flags, 0);
+        assert!(
+            record.root_value.abs() <= 1.0,
+            "root_value out of range: {}",
+            record.root_value
+        );
     }
 
     #[test]
@@ -897,6 +1012,8 @@ mod tests {
         assert_eq!(record.result, 1);
         assert_eq!(record.margin, 6);
         assert_eq!(record.ply, 1);
+        assert_eq!(record.game_id, 0);
+        assert_eq!(record.flags, 0);
     }
 
     #[test]
@@ -925,6 +1042,9 @@ mod tests {
         assert_eq!(record.result, 1);
         assert_eq!(record.margin, 2);
         assert_eq!(record.ply, 66);
+        // The last position of the last of the three games in the fixture.
+        assert_eq!(record.game_id, 2);
+        assert_eq!(record.flags, 0);
     }
 
     #[test]
