@@ -958,8 +958,26 @@ impl Session {
         };
 
         let active = self.active_mut()?;
+        // Overrunning a per-move budget does **not** end the game here, and
+        // that is a deliberate difference from `tk-arena`.
+        //
+        // In the arena, an engine that blows its budget has forfeited: the
+        // whole point of the measurement is that both sides answer within
+        // the control they were given. In this UI there is no competition to
+        // protect -- there is one human analysing one position against an
+        // assistant that runs on the same laptop. Adjudicating the game
+        // against the side the engine just moved for means a busy machine
+        // can take a game away from Gonza while he is winning it, which is
+        // exactly what happened on 2026-09-18: a training campaign was
+        // saturating all twelve threads, the engine overran its 10 s budget,
+        // and a 34-ply game he was leading 44-33 was handed to the opponent
+        // with `Termination "timeout"`.
+        //
+        // A real clock is different, and still enforced below: if the game
+        // was *set up* as a clock game, running out of time is the result,
+        // not an accident of machine load.
         let timed_out = match (active.tc, active.clock.as_mut()) {
-            (TimeControl::MoveTime { per_move, grace }, _) => elapsed > per_move + grace,
+            (TimeControl::MoveTime { .. }, _) => false,
             (TimeControl::Clock { .. }, Some(c)) => !c.apply(mover, elapsed, DEFAULT_GRACE),
             _ => false,
         };
