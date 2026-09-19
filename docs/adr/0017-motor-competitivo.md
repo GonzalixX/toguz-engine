@@ -1,250 +1,259 @@
-# ADR 0017 — Motor competitivo: red neuronal en `tk-engine` y gestión de tiempo
+# ADR 0017 — Competitive engine: neural network in `tk-engine` and time management
 
-- **Estado:** Aceptado
-- **Fecha:** 2026-09-17
-- **Fase:** 6
+- **Status:** Accepted
+- **Date:** 2026-09-17
+- **Phase:** 6
 
-## Contexto
+## Context
 
-El agente más fuerte del proyecto (`az`, con la red campeona
-`experiments/nets/kazakh/az-gen7.onnx`) solo existe dentro de `tk-arena-cli`.
-`bins/tk-engine` construye un `Searcher` (alfa-beta, `tk-search`) y expone por
-TKP las opciones `Hash`, `EvalFile`, `TbPath` y `NnueFile`
-(`bins/tk-engine/src/main.rs`), pero no hay forma de que el motor que habla el
-protocolo juegue con la red. Todo lo demás de la Fase 6 (libro de aperturas,
-interfaz, análisis de partidas, anclas externas) pasa por este binario, así
-que va primero (`docs/plans/fase-6.md` §Paso 1).
+The project's strongest agent (`az`, with the champion network
+`experiments/nets/kazakh/az-gen7.onnx`) only exists inside `tk-arena-cli`.
+`bins/tk-engine` builds a `Searcher` (alpha-beta, `tk-search`) and exposes
+over TKP the options `Hash`, `EvalFile`, `TbPath` and `NnueFile`
+(`bins/tk-engine/src/main.rs`), but there is no way for the engine that
+speaks the protocol to play with the network. Everything else in Phase 6
+(opening book, interface, game analysis, external anchors) goes through this
+binary, so it comes first (`docs/plans/fase-6.md` §Paso 1).
 
-El mapeo de `go` a `Budget` ya existe y cubre `movetime`, `depth`, `nodes` y
-el reloj (`wtime`/`btime`/`winc`/`binc` vía `clock_budget`,
-`crates/tk-protocol/src/server.rs:78-86`); no hace falta tocarlo para que el
-motor tenga un agente nuevo detrás.
+The mapping from `go` to `Budget` already exists and covers `movetime`,
+`depth`, `nodes` and the clock (`wtime`/`btime`/`winc`/`binc` via
+`clock_budget`, `crates/tk-protocol/src/server.rs:78-86`); it doesn't need
+touching for the engine to have a new agent behind it.
 
-El gestor de tiempo bajo reloj (`clock_budget`,
-`crates/tk-arena/src/referee.rs:54`) es, por diseño de ADR 0013, un
-marcador de posición nunca medido: `remaining / 20 + inc / 2`. Aparte, la
-cadencia con la que `tk-search::mcts` consulta el reloj (`CHECK_EVERY = 32`
-simulaciones, `crates/tk-search/src/mcts.rs:370`) ya produjo 19 pérdidas por
-tiempo de `uct` sobre 24 partidas a `movetime=1000`
+The clock-based time manager (`clock_budget`,
+`crates/tk-arena/src/referee.rs:54`) is, by ADR 0013's design, a
+never-measured placeholder: `remaining / 20 + inc / 2`. Separately, the
+cadence at which `tk-search::mcts` checks the clock (`CHECK_EVERY = 32`
+simulations, `crates/tk-search/src/mcts.rs:370`) already produced 19 time
+losses for `uct` out of 24 games at `movetime=1000`
 (`experiments/ELO.md` §"Anomalía: `uct` se pasa de reloj a `movetime=1000`").
-Con controles de hasta 3 h por jugador y blitz de 7 min (brief §2.1), ambos
-riesgos importan más, no menos.
+With controls of up to 3 h per player and 7-minute blitz (brief §2.1), both
+risks matter more, not less.
 
-## Opciones
+## Options
 
-- **Cómo entra la red en `tk-engine`.** (a) Opción TKP nueva y exclusiva de
-  otro evaluador (`NetFile`), mismo patrón que `NnueFile`/`TbPath`/`EvalFile`.
-  (b) Reutilizar `NnueFile` para apuntar también a un `.onnx`, distinguiendo
-  por extensión. Se descarta (b): mezclaría dos formatos y dos crates
-  (`tk-nnue::quant` vs. `tk-net`) bajo un mismo nombre de opción, exactamente
-  lo que ADR 0016 (addendum "Paso 4") ya evitó al no llamar `nnue=` al
-  parámetro del agente `az`.
-- **Prioridad entre evaluadores si se configuran varios a la vez.** (a)
-  Combinarlos de algún modo (p. ej. NNUE de respaldo si la red no carga). (b)
-  Exclusión estricta: `NetFile` manda si tiene valor, y un fallo de carga es
-  un error duro, no una degradación silenciosa. Se elige (b), mismo criterio
-  que `tb=`/`nnue=`/`net=` en `tk-agents` (ADR 0014 Paso 4, ADR 0015 addendum
-  "Paso 5", ADR 0016 D8): la elección de evaluador es explícita, y un fallo
-  de carga nunca se convierte en jugar peor sin avisar.
-- **Dependencia de `ort` en el binario del motor.** (a) `tk-engine` enlaza
-  `tk-agents` (y transitivamente `tk-net`/`ort`) igual que cualquier otro
-  consumidor de agentes. (b) Una *feature* de Cargo que permita compilar
-  `tk-engine` sin la rama de red, para quien solo quiera alfa-beta sin la
-  dependencia nativa. Se elige (a) ahora; (b) queda anotada como salida
-  documentada, no como trabajo de esta ronda.
-- **Gestión de tiempo.** (a) Dejar `clock_budget` como está, confiando en el
-  margen de seguridad. (b) Un gestor que estime jugadas restantes a partir de
-  la posición, no de una constante. Se elige (b): en este juego las piedras
-  solo salen del tablero (nunca vuelven a los hoyos), así que las piedras en
-  juego son un estimador monótono y barato de cuánta partida queda.
-- **Cadencia de comprobación del reloj en `mcts`.** (a) Dejar `CHECK_EVERY`
-  constante y confiar en el margen de gracia. (b) Comprobar en cada
-  simulación. (c) Adaptar la cadencia al coste medido del último bloque. Se
-  aplaza la elección entre (b)/(c) a que exista un bench: es una ruta
-  caliente y CLAUDE.md exige medir con `criterion` antes de optimizar.
+- **How the network enters `tk-engine`.** (a) A new TKP option exclusive to
+  another evaluator (`NetFile`), same pattern as
+  `NnueFile`/`TbPath`/`EvalFile`. (b) Reuse `NnueFile` to also point to a
+  `.onnx`, distinguishing by extension. (b) is discarded: it would mix two
+  formats and two crates (`tk-nnue::quant` vs. `tk-net`) under a single
+  option name, exactly what ADR 0016 (addendum "Paso 4") already avoided by
+  not calling the `az` agent's parameter `nnue=`.
+- **Priority among evaluators if several are configured at once.** (a)
+  Combine them somehow (e.g. NNUE as fallback if the network fails to
+  load). (b) Strict exclusion: `NetFile` wins if it has a value, and a load
+  failure is a hard error, not a silent degradation. (b) is chosen, same
+  criterion as `tb=`/`nnue=`/`net=` in `tk-agents` (ADR 0014 Paso 4, ADR
+  0015 addendum "Paso 5", ADR 0016 D8): the evaluator choice is explicit,
+  and a load failure never turns into playing worse without warning.
+- **`ort` dependency in the engine binary.** (a) `tk-engine` links
+  `tk-agents` (and transitively `tk-net`/`ort`) just like any other agent
+  consumer. (b) A Cargo *feature* that allows building `tk-engine` without
+  the network branch, for anyone who only wants alpha-beta without the
+  native dependency. (a) is chosen now; (b) is noted as a documented escape
+  hatch, not as work for this round.
+- **Time management.** (a) Leave `clock_budget` as-is, relying on the
+  safety margin. (b) A manager that estimates remaining moves from the
+  position, not from a constant. (b) is chosen: in this game stones only
+  leave the board (they never return to the pits), so the stones still in
+  play are a cheap, monotonic estimator of how much game remains.
+- **Clock-check cadence in `mcts`.** (a) Leave `CHECK_EVERY` constant and
+  rely on the grace margin. (b) Check on every simulation. (c) Adapt the
+  cadence to the measured cost of the last block. The choice between
+  (b)/(c) is deferred until there is a bench: it is a hot path and
+  CLAUDE.md requires measuring with `criterion` before optimizing.
 
-## Decisión
+## Decision
 
-- **D1.** `tk-engine` gana la opción TKP `NetFile` (string, vacío por
-  defecto, mismo patrón de declaración que `NnueFile`). Con valor no vacío,
-  el motor construye y juega con el agente Gumbel AlphaZero de `tk-agents`
-  (`az:net=<ruta>`); con valor vacío, el motor se comporta exactamente como
-  hoy (`Searcher` alfa-beta). El comportamiento por defecto no cambia.
-- **D2.** `NetFile` tiene prioridad exclusiva sobre `NnueFile`/`EvalFile`: no
-  hay mezcla de evaluadores. Si `NetFile` tiene valor y la red no carga, el
-  motor falla con el error real (`NetError`/`BuildError` de `tk-agents`) en
-  vez de degradar en silencio a alfa-beta — mismo criterio que `net=` en el
-  agente `az` y que `tb=`/`nnue=`.
-- **D3.** `bins/tk-engine` pasa a depender de `tk-agents` (y por tanto,
-  transitivamente, de `tk-net` y `ort`) como dependencia normal, no solo de
-  desarrollo. Consecuencia aceptada: el binario del motor arrastra ONNX
-  Runtime, la primera vez que esa dependencia nativa sale de `tk-net` hacia
-  un binario (`docs/plans/fase-6.md` §Prerrequisitos). Opción de una
-  *feature* de Cargo para compilar el motor sin red queda documentada como
-  salida si la compilación multiplataforma se vuelve un problema práctico;
-  no se implementa ahora.
-- **D4.** El mapeo de `go` a `Budget` no se reescribe:
-  `crates/tk-protocol/src/server.rs` ya cubre `movetime`, `depth`, `nodes` y
-  el reloj (`wtime`/`btime`/`winc`/`binc` vía `clock_budget`). Lo único que
-  cambia con D1 es qué agente hay al otro lado.
-- **D5.** La gestión de tiempo deja de ser el marcador de posición
-  `remaining / 20 + inc / 2` de ADR 0013. El gestor nuevo estima cuántas
-  jugadas quedan **a partir de la posición**, usando las piedras en juego
-  como estimador monótono barato, en vez de asumir una constante. Mantiene
-  el margen de seguridad y el mínimo de 1 ms de `clock_budget` actual. No
-  entra sin ganar por SPRT al gestor trivial (`elo1 = 5`) a control de
-  reloj; si no gana, se revierte y el resultado negativo se registra igual
-  en `experiments/ELO.md` (brief §7.1).
-- **D6.** La cadencia de `CHECK_EVERY = 32` deja de ser una constante fija
-  sin medir. La decisión concreta — comprobar en cada simulación, o adaptar
-  la cadencia al coste medido del último bloque — se toma con `criterion`
-  delante, porque afecta a una ruta caliente de `tk-search::mcts`: el
-  criterio es "la que no pierda nodos por segundo medibles y garantice no
-  pasarse del margen de gracia", y el bench va antes que el cambio.
+- **D1.** `tk-engine` gains the TKP option `NetFile` (string, empty by
+  default, same declaration pattern as `NnueFile`). With a non-empty value,
+  the engine builds and plays with `tk-agents`' Gumbel AlphaZero agent
+  (`az:net=<path>`); with an empty value, the engine behaves exactly as
+  today (alpha-beta `Searcher`). The default behavior does not change.
+- **D2.** `NetFile` has exclusive priority over `NnueFile`/`EvalFile`:
+  there is no mixing of evaluators. If `NetFile` has a value and the
+  network fails to load, the engine fails with the real error
+  (`NetError`/`BuildError` from `tk-agents`) instead of silently degrading
+  to alpha-beta — same criterion as `net=` in the `az` agent and as
+  `tb=`/`nnue=`.
+- **D3.** `bins/tk-engine` starts depending on `tk-agents` (and therefore,
+  transitively, on `tk-net` and `ort`) as a normal dependency, not only a
+  development one. Accepted consequence: the engine binary drags in ONNX
+  Runtime, the first time that native dependency leaves `tk-net` towards a
+  binary (`docs/plans/fase-6.md` §Prerrequisitos). The option of a Cargo
+  *feature* to build the engine without the network stays documented as an
+  escape hatch if cross-platform compilation becomes a practical problem;
+  it is not implemented now.
+- **D4.** The mapping from `go` to `Budget` is not rewritten:
+  `crates/tk-protocol/src/server.rs` already covers `movetime`, `depth`,
+  `nodes` and the clock (`wtime`/`btime`/`winc`/`binc` via `clock_budget`).
+  The only thing D1 changes is which agent is on the other side.
+- **D5.** Time management stops being ADR 0013's placeholder
+  `remaining / 20 + inc / 2`. The new manager estimates how many moves
+  remain **from the position**, using the stones still in play as a cheap
+  monotonic estimator, instead of assuming a constant. It keeps the
+  current `clock_budget` safety margin and the 1 ms minimum. It does not
+  go in without beating the trivial manager by SPRT (`elo1 = 5`) at a
+  clock control; if it doesn't win, it is reverted and the negative result
+  is still recorded in `experiments/ELO.md` (brief §7.1).
+- **D6.** The `CHECK_EVERY = 32` cadence stops being a fixed, unmeasured
+  constant. The concrete decision — checking on every simulation, or
+  adapting the cadence to the measured cost of the last block — is made
+  with `criterion` in front, because it affects a hot path of
+  `tk-search::mcts`: the criterion is "the one that does not lose
+  measurable nodes per second and guarantees not exceeding the grace
+  margin", and the bench comes before the change.
 
-## Consecuencias
+## Consequences
 
-- El motor por protocolo pasa a jugar con la fuerza real del proyecto, no
-  solo con alfa-beta: desbloquea libro de aperturas, interfaz y anclas
-  externas de la Fase 6, todos apoyados en `tk-engine`.
-- Coste aceptado: `tk-engine` arrastra ONNX Runtime incluso cuando `NetFile`
-  se deja vacío. Mitigado por D1 (comportamiento por defecto sin cambios) y
-  documentado como riesgo con su salida (*feature* de Cargo) en
+- The protocol engine starts playing with the project's real strength, not
+  just alpha-beta: it unlocks the opening book, the interface and the
+  external anchors of Phase 6, all built on top of `tk-engine`.
+- Accepted cost: `tk-engine` drags in ONNX Runtime even when `NetFile` is
+  left empty. Mitigated by D1 (default behavior unchanged) and documented
+  as a risk with its escape hatch (Cargo *feature*) in
   `docs/plans/fase-6.md` §Riesgos.
-- Comprobación de que D1-D4 no introducen sobrecoste de protocolo: un match
-  de control de la arena entre `tkp:cmd=tk-engine,NetFile=…` y `az:net=…`
-  (mismo fichero de red, mismo control de reloj) no debe mostrar diferencia
-  de fuerza significativa. Si aparece diferencia, es sobrecoste de protocolo
-  (serialización, latencia de proceso) y hay que explicarlo antes de seguir
-  con el resto de la fase.
-- D5 y D6 son mejoras de fuerza y de robustez, no cambios de contrato: cada
-  una se mide por separado (SPRT para D5, `criterion` para D6) y ninguna
-  entra sin pasar su propio criterio, siguiendo la regla general del
-  proyecto de que nada de fuerza entra sin medir.
+- Check that D1-D4 do not introduce protocol overhead: an arena control
+  match between `tkp:cmd=tk-engine,NetFile=…` and `az:net=…` (same network
+  file, same clock control) should not show a significant strength
+  difference. If a difference appears, it is protocol overhead
+  (serialization, process latency) and it has to be explained before
+  continuing with the rest of the phase.
+- D5 and D6 are strength and robustness improvements, not contract
+  changes: each is measured separately (SPRT for D5, `criterion` for D6)
+  and neither goes in without passing its own criterion, following the
+  project's general rule that no strength change goes in without
+  measurement.
 
-## Addendum (2026-09-17) — D6 medido: la cadencia del reloj no era la causa dominante
+## Addendum (2026-09-17) — D6 measured: clock cadence was not the dominant cause
 
-D6 daba por hecho que el exceso de reloj que tumbó a `uct` a `movetime=1000`
-(19 `timeout` sobre 24 partidas, `experiments/ELO.md` §"Anomalía") venía de que
-`mcts` solo miraba el reloj cada 32 simulaciones. Medido con `criterion` antes
-de tocar nada, como el propio D6 exigía, **esa hipótesis era incompleta**, y
-conviene dejar escrito por qué para que nadie la reabra por el mismo camino:
+D6 assumed that the clock overrun that took down `uct` at `movetime=1000`
+(19 `timeout` out of 24 games, `experiments/ELO.md` §"Anomalía") came from
+`mcts` only checking the clock every 32 simulations. Measured with
+`criterion` before touching anything, as D6 itself required, **that
+hypothesis was incomplete**, and it's worth writing down why so nobody
+reopens it down the same path:
 
-- Una llamada a `Instant::now()` cuesta unos **40 ns**, tres órdenes de
-  magnitud por debajo de una simulación (decenas de µs). Bajar `CHECK_EVERY`
-  de 32 a 1 no cuesta nodos por segundo medibles, pero **por sí solo tampoco
-  arregla el exceso**: 16,6 ms → 13,8 ms de media, sin significación
-  estadística.
-- La causa real es que cada nodo del árbol tenía su lista de hijos asignada en
-  el montón. Soltar un arena de ~850.000 nodos —el tamaño real de una búsqueda
-  de un segundo con *rollout*— costaba unos **16 ms** en liberaciones
-  individuales, y ese coste caía **dentro** de la llamada cronometrada, después
-  de que la búsqueda ya hubiera decidido parar. Con los hijos en un array de
-  capacidad fija, `Node` deja de necesitar `Drop` y soltar la arena entera pasa
-  a ser prácticamente gratis.
-- Resultado: exceso medio de **16,6 ms a 5,7 ms** con *rollout* y **4,3 ms**
-  con evaluación por red, contra un margen de gracia por defecto de 50 ms.
-  `CHECK_EVERY = 1` se mantiene porque es gratis y elimina un contribuyente
-  residual, pero **no es lo que arregló el problema**.
-- Techo residual conocido y no atacado: los ~5 ms que quedan son la
-  desasignación del propio buffer del arena al final de la llamada. Quitarlo
-  exigiría reutilizar el arena entre búsquedas; no se ha hecho porque ya está
-  siete veces por debajo del margen de gracia.
+- A call to `Instant::now()` costs about **40 ns**, three orders of
+  magnitude below a simulation (tens of µs). Lowering `CHECK_EVERY` from
+  32 to 1 does not cost measurable nodes per second, but **on its own it
+  does not fix the overrun either**: 16.6 ms → 13.8 ms on average, without
+  statistical significance.
+- The real cause is that each tree node had its children list allocated on
+  the heap. Dropping an arena of ~850,000 nodes — the real size of a
+  one-second search with *rollout* — cost about **16 ms** in individual
+  deallocations, and that cost fell **inside** the timed call, after the
+  search had already decided to stop. With the children in a
+  fixed-capacity array, `Node` no longer needs `Drop` and dropping the
+  whole arena becomes practically free.
+- Result: average overrun of **16.6 ms to 5.7 ms** with *rollout* and
+  **4.3 ms** with network evaluation, against a default grace margin of
+  50 ms. `CHECK_EVERY = 1` is kept because it is free and removes a
+  residual contributor, but **it is not what fixed the problem**.
+- Known and unaddressed residual ceiling: the ~5 ms left over is the
+  deallocation of the arena's own buffer at the end of the call. Removing
+  it would require reusing the arena between searches; it hasn't been done
+  because it is already seven times below the grace margin.
 
-Lección de método, que es lo que justifica este addendum: la explicación
-plausible y la causa medida no coincidieron, y el orden "medir antes de
-optimizar" del brief §8 es justamente lo que evitó cambiar la constante,
-declararlo arreglado y seguir perdiendo partidas por reloj.
+Methodological lesson, which is what justifies this addendum: the
+plausible explanation and the measured cause did not coincide, and the
+"measure before optimizing" order from brief §8 is exactly what prevented
+changing the constant, declaring it fixed, and continuing to lose games on
+time.
 
-## Addendum (2026-09-17) — D2 se refería a los evaluadores, no a los complementos
+## Addendum (2026-09-17) — D2 referred to evaluators, not to complements
 
-D2 dice que `NetFile` tiene "prioridad exclusiva" sobre las demás opciones. La
-frase se escribió pensando en los **evaluadores**, que son alternativas entre
-sí: `EvalFile` (rasgos), `NnueFile` (red pequeña en la búsqueda clásica) y
-`NetFile` (red de política/valor con Gumbel). Elegir uno descarta a los otros,
-y eso sigue vigente.
+D2 says `NetFile` has "exclusive priority" over the other options. The
+phrase was written thinking about the **evaluators**, which are mutually
+exclusive alternatives: `EvalFile` (features), `NnueFile` (small network
+in classical search) and `NetFile` (policy/value network with Gumbel).
+Choosing one rules out the others, and that still holds.
 
-**`TbPath` y `BookFile` nunca estuvieron dentro de esa exclusividad**, y leerlo
-así tuvo consecuencias: el motor aplicaba `TbPath` solo al `Searcher` clásico,
-que con `NetFile` activo no se usa para nada, así que pedir "red neuronal más
-tablas de finales" daba exactamente lo mismo que pedir la red sola, **en
-silencio**. Eso vaciaba buena parte del sentido del Paso 1 —que el motor por
-protocolo juegue con la fuerza real del proyecto— y del Paso 3e, que existe
-precisamente para que las tablas del juego real lleguen al agente más fuerte.
-Se descubrió montando el tablero web, no midiendo: no había ninguna medición
-que lo hubiera cazado, porque las dos configuraciones jugaban igual.
+**`TbPath` and `BookFile` were never inside that exclusivity**, and
+reading it that way had consequences: the engine only applied `TbPath` to
+the classical `Searcher`, which with `NetFile` active is not used for
+anything, so asking for "neural network plus endgame tablebases" gave
+exactly the same result as asking for the network alone, **silently**.
+That emptied out much of the point of Paso 1 — that the protocol engine
+plays with the project's real strength — and of Paso 3e, which exists
+precisely so the real-game tablebases reach the strongest agent. It was
+discovered by setting up the web board, not by measuring: no measurement
+would have caught it, because both configurations played the same.
 
-Corregido: cuando `NetFile` tiene valor, el agente se construye con `tb=` y
-`book=` si esas opciones tienen valor. Como `setoption` puede llegar en
-cualquier orden por el protocolo, el agente se reconstruye cuando cambia
-cualquiera de las tres, y hay un test que exige que el orden de llegada no
-altere la jugada.
+Fixed: when `NetFile` has a value, the agent is built with `tb=` and
+`book=` if those options have a value. Since `setoption` can arrive in
+any order over the protocol, the agent is rebuilt whenever any of the
+three changes, and there is a test that requires the arrival order not to
+change the move chosen.
 
-La lectura correcta de D2, entonces: `EvalFile`, `NnueFile` y `NetFile` son
-**alternativas**; `TbPath` y `BookFile` son **complementos** que se suman a
-cualquiera de ellas.
+The correct reading of D2, then: `EvalFile`, `NnueFile` and `NetFile` are
+**alternatives**; `TbPath` and `BookFile` are **complements** that add
+onto any of them.
 
-## Addendum (2026-09-17) — D5 medido: el gestor adaptativo no pasa, y se revierte
+## Addendum (2026-09-17) — D5 measured: the adaptive manager doesn't pass, and is reverted
 
-D5 se puso a sí mismo la condición de ganar al gestor trivial de ADR 0013 por
-SPRT antes de adoptarse. Se midió dos veces.
+D5 set itself the condition of beating ADR 0013's trivial manager by SPRT
+before being adopted. It was measured twice.
 
-La primera no pudo decidir, y el motivo era de diseño: como el gestor era
-simétrico por partida, solo cabía comparar **dos series independientes** del
-mismo agente contra una referencia común (+146,2 y +136,0 Elo, intervalos muy
-solapados). Eso no tiene potencia para distinguir un reparto de reloj.
+The first could not decide, and the reason was one of design: since the
+manager was symmetric per game, it was only possible to compare **two
+independent series** of the same agent against a common reference (+146.2
+and +136.0 Elo, heavily overlapping intervals). That has no power to
+distinguish a clock allocation.
 
-Para poder decidirlo se implementó en la arena un gestor **por lado**, atado
-al agente y no al color, de modo que se intercambie junto con los colores en
-la segunda partida del par —si se atara al color, la ventaja de las blancas
-contaminaría la medición—. Con eso, la comparación directa: **−2,2 Elo
-[−23,0, +18,6]**, 400 pares a `clock=8000+80`, SPRT sin decisión, LLR −0,21,
-que nunca se acercó a ninguna cota. **Cero faltas por tiempo en las 800
-partidas con los dos gestores**, que es el criterio duro del Paso 2 y sí se
-cumple.
+To be able to decide it, the arena implemented a **per-side** manager,
+tied to the agent and not to the color, so it swaps together with the
+colors in the second game of the pair — if it were tied to the color, the
+white advantage would contaminate the measurement. With that, the direct
+comparison: **-2.2 Elo [-23.0, +18.6]**, 400 pairs at `clock=8000+80`,
+SPRT with no decision, LLR -0.21, which never got close to either bound.
+**Zero time forfeits in the 800 games with both managers**, which is
+Paso 2's hard criterion, and it is indeed met.
 
-**Decisión: el gestor por defecto vuelve a ser el trivial.** No porque gane
-—no gana—, sino porque el brief §7.1 dice que sin SPRT no entra y el titular
-se queda. El adaptativo sigue implementado, seleccionable y con su
-calibración documentada: no es trabajo tirado, es trabajo sin adoptar.
+**Decision: the default manager goes back to the trivial one.** Not
+because it wins — it doesn't — but because brief §7.1 says that without
+SPRT it doesn't go in, and the incumbent stays. The adaptive one remains
+implemented, selectable and with its calibration documented: it isn't
+wasted work, it's work not adopted.
 
-**Lo que esta medición no responde, y conviene no olvidarlo:** se midió a 8
-segundos de base. Los controles oficiales son de hasta 3 horas por jugador y
-blitz de 7 minutos, que es justo donde un estimador de jugadas restantes
-debería notarse. Una sola partida a ese control dura más que las 800 de esta
-medición juntas, así que la pregunta de si importa en torneo real sigue
-abierta y esta máquina no puede contestarla. El criterio de reapertura es
-tener forma de medir a un control realista, no otra ronda al mismo.
+**What this measurement does not answer, and is worth not forgetting:**
+it was measured at 8 seconds base. The official controls go up to 3 hours
+per player and 7-minute blitz, which is exactly where a remaining-moves
+estimator should show up. A single game at that control lasts longer than
+all 800 of this measurement combined, so the question of whether it
+matters in a real tournament remains open and this machine cannot answer
+it. The reopening criterion is having a way to measure at a realistic
+control, not another round at the same one.
 
-Consecuencia menor anotada: `bins/tk-play` llama directamente al estimador
-adaptativo, así que de momento no sigue este defecto. Es inconsistente y hay
-que alinearlo.
+Minor consequence noted: `bins/tk-play` calls the adaptive estimator
+directly, so for now it does not follow this default. It's inconsistent
+and needs aligning.
 
-## Nota de cierre (2026-09-18) — la inconsistencia de `tk-play` queda alineada
+## Closing note (2026-09-18) — the `tk-play` inconsistency is now aligned
 
-El addendum anterior dejó anotado que `bins/tk-play` llamaba directamente al
-estimador adaptativo y por tanto no seguía la reversión al gestor trivial. Ya
-está alineado: usa `clock_budget_trivial`, el mismo que el servidor del
-protocolo y el gestor por defecto de la arena.
+The previous addendum noted that `bins/tk-play` called the adaptive
+estimator directly and therefore did not follow the reversion to the
+trivial manager. It is now aligned: it uses `clock_budget_trivial`, the
+same one used by the protocol server and the arena's default manager.
 
-**No se le ha añadido un selector de gestor** como el que tiene la arena, y es
-una decisión, no un olvido: `tk-play` es una herramienta interactiva para jugar
-contra el motor, no un banco de medición, y el caso de uso que justificaría el
-selector —comparar los dos gestores o recalibrar uno— ya vive en
-`tk-arena-cli`, que es donde se midieron. Duplicar esa superficie aquí no
-tendría consumidor.
+**No manager selector has been added** like the one the arena has, and
+that is a decision, not an oversight: `tk-play` is an interactive tool
+for playing against the engine, not a measurement bench, and the use
+case that would justify the selector — comparing the two managers or
+recalibrating one — already lives in `tk-arena-cli`, which is where they
+were measured. Duplicating that surface here would have no consumer.
 
-## Addendum (2026-09-18) — D3 no era la primera vez que `ort` salía de `tk-net`
+## Addendum (2026-09-18) — D3 was not the first time `ort` left `tk-net`
 
-D3 decía que `bins/tk-engine` arrastrando ONNX Runtime era "la primera vez
-que esa dependencia nativa sale de `tk-net` hacia un binario". Es falso desde
-la Fase 5: `bins/tk-selfplay` ya depende de `tk-net` directamente, y
-`bins/tk-arena-cli`/`bins/tk-tools` ya la arrastraban transitivamente vía
-`tk-agents`. Con la incorporación de `tk-engine` en esta fase, **cuatro de los
-seis binarios del workspace enlazan ONNX Runtime** (`tk-tools`,
-`tk-arena-cli`, `tk-engine` y `tk-selfplay`); los dos que no lo hacen son
-`bins/tk-tbgen` —solo `tk-core` y `tk-tablebase`— y `bins/tk-play`.
-Comprobado con `cargo tree -p <binario> -e normal | grep tk-net`.
-El riesgo que D3 describía —coste de compilación y
-enlazado nativo— sigue siendo real, pero no era nuevo de la Fase 6: ya se
-había aceptado en la Fase 5 al introducir `tk-net`/`ort` (ADR 0016).
+D3 said that `bins/tk-engine` dragging in ONNX Runtime was "the first
+time that native dependency leaves `tk-net` towards a binary". That's
+false since Phase 5: `bins/tk-selfplay` already depends on `tk-net`
+directly, and `bins/tk-arena-cli`/`bins/tk-tools` already dragged it in
+transitively via `tk-agents`. With `tk-engine` added in this phase,
+**four of the workspace's six binaries link ONNX Runtime** (`tk-tools`,
+`tk-arena-cli`, `tk-engine` and `tk-selfplay`); the two that don't are
+`bins/tk-tbgen` — only `tk-core` and `tk-tablebase` — and `bins/tk-play`.
+Checked with `cargo tree -p <binary> -e normal | grep tk-net`. The risk
+D3 described — compilation cost and native linking — is still real, but
+it wasn't new to Phase 6: it had already been accepted in Phase 5 when
+`tk-net`/`ort` was introduced (ADR 0016).
