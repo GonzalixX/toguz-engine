@@ -1,12 +1,12 @@
 //! The companion file archived next to an external anchor session's own
 //! `.tkn` (and `.md`) under `experiments/results/manual/`
-//! (`Session::save_external`, `<stem>.session.json`): who Gonza was actually
+//! (`Session::save_external`, `<stem>.session.json`): who the human player was actually
 //! relaying moves for, on which platform, and which colour he played there.
 //!
 //! Deliberately its own file, never headers inside the `.tkn`: a `.tkn` is
 //! the game's own standard notation and nothing else, shared with every
 //! other tool that reads or writes it (`tk-tools tkn check`, `tk-engine`,
-//! Gonza's own archive); the mode of one particular session, its rival and
+//! the human player's own archive); the mode of one particular session, its rival and
 //! its platform are a fact about *this application*, not about the game, so
 //! they do not belong inside a format other tools have to keep parsing
 //! (`docs/plans/fase-7.md`'s addendum for this task, reversing an earlier
@@ -35,8 +35,8 @@ pub struct SessionMeta {
     pub rival: String,
     /// Free-text description of where the game was played.
     pub platform: String,
-    /// The colour Gonza played in the real, external game.
-    pub gonza_color: Color,
+    /// The colour the human player played in the real, external game.
+    pub human_color: Color,
 }
 
 /// The companion path for a saved game's own file stem `stem` under `dir`
@@ -56,10 +56,10 @@ pub fn path_for(dir: &Path, stem: &str) -> PathBuf {
 /// A string error if the file cannot be written.
 pub fn write(dir: &Path, stem: &str, meta: &SessionMeta) -> Result<(), String> {
     let text = format!(
-        "{{\"rival\":{},\"platform\":{},\"gonzaColor\":{}}}\n",
+        "{{\"rival\":{},\"platform\":{},\"humanColor\":{}}}\n",
         crate::json::string(&meta.rival),
         crate::json::string(&meta.platform),
-        crate::json::string(color_token(meta.gonza_color)),
+        crate::json::string(color_token(meta.human_color)),
     );
     let path = path_for(dir, stem);
     std::fs::write(&path, text).map_err(|e| format!("no se pudo escribir {}: {e}", path.display()))
@@ -69,7 +69,7 @@ pub fn write(dir: &Path, stem: &str, meta: &SessionMeta) -> Result<(), String> {
 ///
 /// `None` for a missing file -- the ordinary case: a saved game that was
 /// never an external session, or one archived before this companion file
-/// existed, Gonza's own real archived session among them -- or for one that
+/// existed, the human player's own real archived session among them -- or for one that
 /// exists but does not parse (treated the same as missing, never an error:
 /// [`crate::discovery::ExternalHint`]'s own fallback covers both alike).
 #[must_use]
@@ -89,7 +89,7 @@ fn color_token(c: Color) -> &'static str {
 fn parse(text: &str) -> Option<SessionMeta> {
     let rival = extract_string(text, "rival")?;
     let platform = extract_string(text, "platform")?;
-    let gonza_color = match extract_string(text, "gonzaColor")?.as_str() {
+    let human_color = match extract_string(text, "humanColor")?.as_str() {
         "white" => Color::White,
         "black" => Color::Black,
         _ => return None,
@@ -97,7 +97,7 @@ fn parse(text: &str) -> Option<SessionMeta> {
     Some(SessionMeta {
         rival,
         platform,
-        gonza_color,
+        human_color,
     })
 }
 
@@ -161,7 +161,7 @@ mod tests {
         let meta = SessionMeta {
             rival: "hard bot".to_string(),
             platform: "app Togyz Qumalaq".to_string(),
-            gonza_color: Color::White,
+            human_color: Color::White,
         };
         write(&dir, "my-session", &meta).unwrap();
         assert_eq!(read(&dir, "my-session"), Some(meta));
@@ -174,7 +174,7 @@ mod tests {
         let meta = SessionMeta {
             rival: "el \"motor\" de Shambayev \\ v2".to_string(),
             platform: "línea 1\nlínea 2".to_string(),
-            gonza_color: Color::Black,
+            human_color: Color::Black,
         };
         write(&dir, "tricky", &meta).unwrap();
         assert_eq!(read(&dir, "tricky"), Some(meta));
