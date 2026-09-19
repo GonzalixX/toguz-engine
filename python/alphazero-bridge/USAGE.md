@@ -1,94 +1,94 @@
-# Puente TKP para alpha_zero_toguz_Qumalaq
+# TKP bridge for alpha_zero_toguz_Qumalaq
 
-Servidor TKP (`docs/tkp-protocol.md`) que envuelve el motor AlphaZero de terceros clonado en
-`third_party/alpha_zero_toguz_Qumalaq`, un fork de Eraly-ml
+TKP server (`docs/tkp-protocol.md`) that wraps the third-party AlphaZero engine cloned at
+`third_party/alpha_zero_toguz_Qumalaq`, a fork of Eraly-ml
 (`https://github.com/Eraly-ml/alpha_zero_toguz_Qumalaq`, commit
-`1c4faac94d4d936dfb9b728d9c5021b50753825c`, 2026-02-18) cuyo `LICENSE` es MIT con copyright
-"(c) 2023 Michael Hu" (atribución completa en `THIRD_PARTY_NOTICES.md`), para enfrentarlo a
-nuestros agentes en `tk-arena-cli`. No se modifica ningún fichero del autor: el puente importa sus módulos desde el
-clon, reconstruye el estado de su entorno a partir de la posición TKP en cada `go` y usa
-`kazakh_rules.py` como fuente de verdad para legalidad, notación y posición tras su jugada.
+`1c4faac94d4d936dfb9b728d9c5021b50753825c`, 2026-02-18) whose `LICENSE` is MIT with copyright
+"(c) 2023 Michael Hu" (full attribution in `THIRD_PARTY_NOTICES.md`), to pit it against
+our agents in `tk-arena-cli`. No file of the author's is modified: the bridge imports its modules from the
+clone, rebuilds its environment's state from the TKP position on every `go`, and uses
+`kazakh_rules.py` as the source of truth for legality, notation, and the position after its move.
 
-Requisitos: el clon en `third_party/alpha_zero_toguz_Qumalaq` (con
-`checkpoints/training_steps_4800.ckpt`) y [uv](https://docs.astral.sh/uv/).
+Requirements: the clone at `third_party/alpha_zero_toguz_Qumalaq` (with
+`checkpoints/training_steps_4800.ckpt`) and [uv](https://docs.astral.sh/uv/).
 
-## Ficheros
+## Files
 
-| Fichero | Qué es |
+| File | What it is |
 | ------- | ------ |
-| `kazakh_rules.py` | Traducción literal de `tk-core` para `Ruleset::kazakh()` sin dependencias: `Position` (`board`, `kazan`, `tuzdik`, `side`, `ply`), `from_tkfen`/`to_tkfen`, `legal_moves`, `apply`, `is_terminal` (orden de ADR 0005), `move_to_notation`, `parse_move`. |
-| `tkp_bridge.py` | El servidor TKP y la subclase `KazakhToguzEnv` (dinámica de `kazakh_rules` dentro del MCTS del autor). |
-| `tests/test_rules.py` | Valida `kazakh_rules` reproduciendo partidas TKN de nuestro núcleo (fixture versionado y todos los `experiments/results/*.tkn` locales si existen) y posiciones de pizarra. |
-| `tests/test_bridge.py` | Mapeo de estado, `KazakhToguzEnv` ≡ `kazakh_rules` tras jugadas aleatorias, historial y una sesión TKP real por subproceso. |
-| `tests/data/fixture-games.tkn.gz` | 588 partidas (226 `board-empty` y 200 por umbral de `fase1-10k-random`, 159 de `fase2-ab-d4-vs-greedy-eval` con tuzdiks, 3 adjudicadas por tiempo). Se regenera con `uv run python tests/make_fixture.py`. |
+| `kazakh_rules.py` | Literal translation of `tk-core` for `Ruleset::kazakh()` with no dependencies: `Position` (`board`, `kazan`, `tuzdik`, `side`, `ply`), `from_tkfen`/`to_tkfen`, `legal_moves`, `apply`, `is_terminal` (ADR 0005 order), `move_to_notation`, `parse_move`. |
+| `tkp_bridge.py` | The TKP server and the `KazakhToguzEnv` subclass (`kazakh_rules` dynamics inside the author's MCTS). |
+| `tests/test_rules.py` | Validates `kazakh_rules` by replaying TKN games from our core (versioned fixture plus all local `experiments/results/*.tkn` if present) and scripted positions. |
+| `tests/test_bridge.py` | State mapping, `KazakhToguzEnv` ≡ `kazakh_rules` after random moves, history, and a real TKP session over a subprocess. |
+| `tests/data/fixture-games.tkn.gz` | 588 games (226 `board-empty` and 200 by threshold from `fase1-10k-random`, 159 from `fase2-ab-d4-vs-greedy-eval` with tuzdiks, 3 adjudicated by time). Regenerated with `uv run python tests/make_fixture.py`. |
 
-## Entorno
+## Environment
 
 ```bash
 cd python/alphazero-bridge
-uv sync                     # torch/torchvision CPU desde el índice de PyTorch, gym 0.25.2, numpy...
-uv run pytest -q            # incluye la reproducción de todos los .tkn locales (~30 s con 8 procesos)
-uv run pytest -q -m "not local_tkn"   # sin los .tkn locales
+uv sync                     # CPU torch/torchvision from the PyTorch index, gym 0.25.2, numpy...
+uv run pytest -q            # includes replaying all local .tkn files (~30 s with 8 processes)
+uv run pytest -q -m "not local_tkn"   # without the local .tkn files
 ```
 
-Desde la raíz del repo hay que pasar la ruta (o usar `--directory`): sin argumentos, pytest toma la
-raíz como `rootdir`, no encuentra la configuración de este `pyproject.toml` y se pone a recolectar
-los tests del clon de terceros.
+From the repo root you need to pass the path (or use `--directory`): with no arguments, pytest takes the
+root as `rootdir`, does not find this `pyproject.toml`'s configuration, and starts collecting
+the tests from the third-party clone.
 
 ```bash
 uv run --project python/alphazero-bridge pytest -q python/alphazero-bridge
 uv run --directory python/alphazero-bridge pytest -q
 ```
 
-`TK_TEST_WORKERS=N` limita los procesos del test de `.tkn` locales (por defecto `min(8, núcleos)`).
+`TK_TEST_WORKERS=N` limits the processes for the local `.tkn` test (default `min(8, cores)`).
 
-## Lanzarlo a mano
+## Running it by hand
 
-Desde la raíz del repo (las rutas por defecto se resuelven respecto a la ubicación del script, no
-del directorio de trabajo):
+From the repo root (the default paths are resolved relative to the script's location, not
+the working directory):
 
 ```bash
 printf 'tkp\nnewgame\nisready\nposition startpos\ngo movetime 200\nquit\n' \
   | uv run --project python/alphazero-bridge python python/alphazero-bridge/tkp_bridge.py
 ```
 
-`--log` escribe diagnósticos en stderr (tiempo de arranque, simulaciones, ms por simulación, rootQ
-por jugada); sin él, stdout solo lleva líneas del protocolo y stderr queda en silencio salvo errores.
+`--log` writes diagnostics to stderr (startup time, simulations, ms per simulation, rootQ
+per move); without it, stdout only carries protocol lines and stderr stays silent except for errors.
 
-### Opciones (`setoption name <N> value <V>`)
+### Options (`setoption name <N> value <V>`)
 
-| Opción | Tipo | Defecto | Efecto |
+| Option | Type | Default | Effect |
 | ------ | ---- | ------- | ------ |
-| `Ruleset` | combo | `kazakh` | Solo acepta `kazakh`; cualquier otro valor responde `info string error: ...`. |
-| `Checkpoint` | string | ruta absoluta de `third_party/alpha_zero_toguz_Qumalaq/checkpoints/training_steps_4800.ckpt` | Carga otro checkpoint (red fija 6 bloques / 128 filtros / FC 256, sin SE). |
-| `Simulations` | spin 1..100000 | 200 | Simulaciones con `go depth`, `go infinite` o `go` sin límites. |
-| `ParallelLeaves` | spin 1..256 | 4 | Hojas por lote de red (`--num_parallel` del script del autor); 1 usa `uct_search`. |
+| `Ruleset` | combo | `kazakh` | Only accepts `kazakh`; any other value responds `info string error: ...`. |
+| `Checkpoint` | string | absolute path of `third_party/alpha_zero_toguz_Qumalaq/checkpoints/training_steps_4800.ckpt` | Loads a different checkpoint (fixed network: 6 blocks / 128 filters / FC 256, no SE). |
+| `Simulations` | spin 1..100000 | 200 | Simulations for `go depth`, `go infinite`, or `go` with no limits. |
+| `ParallelLeaves` | spin 1..256 | 4 | Leaves per network batch (the author's script's `--num_parallel`); 1 uses `uct_search`. |
 | `Threads` | spin 1..64 | 1 | `torch.set_num_threads`. |
-| `Rules` | combo `native`/`kazakh` | `native` | `native`: su entorno tal cual en las simulaciones. `kazakh`: `KazakhToguzEnv`, con nuestras reglas. |
-| `Seed` | spin | 1 | `set_seed` del autor (al fijarla y en cada `newgame`); la elección es voraz y sin ruido, así que apenas influye. |
+| `Rules` | combo `native`/`kazakh` | `native` | `native`: its own environment as-is during simulations. `kazakh`: `KazakhToguzEnv`, with our rules. |
+| `Seed` | spin | 1 | The author's `set_seed` (when set and on every `newgame`); move selection is greedy and noise-free, so it barely matters. |
 
 ### `go`
 
-- `nodes n` → gasta `n` (o `n + ParallelLeaves` con `ParallelLeaves > 1`, por cómo itera
-  `parallel_uct_search`) visitas de la raíz; `depth d`, `infinite` o nada → `Simulations`. Con
-  `ParallelLeaves = 1` se exige un mínimo de 2 simulaciones reales (ver «Desviaciones»).
-- `movetime T` → `clamp(floor((0,85·T − overhead) / ms_por_sim), 1, Simulations·50)` simulaciones,
-  con `ms_por_sim` como EMA de la sesión (sembrada con una calibración de 32/192 simulaciones al
-  arrancar). Además, la búsqueda se ejecuta en tramos de 16 simulaciones y se corta si el siguiente
-  tramo no cabe en 0,85·T (ver «Desviaciones»).
-- `wtime/btime [winc/binc]` sin `movetime` → presupuesto `min(restante/20 + inc/2, restante − 30)`
-  como `movetime`.
-- Salida: `info depth 1 nodes <visitas de la raíz> time <ms> nps <n> score <rootQ·1000> pv <jugada>`
-  y `bestmove <jugada>`; `bestmove none` si la posición es terminal o no hay jugadas. El `score` es
-  el valor de la red/MCTS en [-1000, 1000] desde el lado que mueve, **no** centésimas de piedra.
+- `nodes n` → spends `n` (or `n + ParallelLeaves` with `ParallelLeaves > 1`, due to how
+  `parallel_uct_search` iterates) root visits; `depth d`, `infinite`, or nothing → `Simulations`. With
+  `ParallelLeaves = 1` a minimum of 2 real simulations is enforced (see "Deviations").
+- `movetime T` → `clamp(floor((0.85·T − overhead) / ms_per_sim), 1, Simulations·50)` simulations,
+  with `ms_per_sim` as a session EMA (seeded with a 32/192-simulation calibration at
+  startup). In addition, the search runs in chunks of 16 simulations and is cut short if the next
+  chunk would not fit within 0.85·T (see "Deviations").
+- `wtime/btime [winc/binc]` without `movetime` → budget `min(remaining/20 + inc/2, remaining − 30)`
+  used as `movetime`.
+- Output: `info depth 1 nodes <root visits> time <ms> nps <n> score <rootQ·1000> pv <move>`
+  and `bestmove <move>`; `bestmove none` if the position is terminal or there are no moves. `score` is
+  the network/MCTS value in [-1000, 1000] from the side to move's perspective, **not** hundredths of a stone.
 
-## Uso en la arena
+## Use in the arena
 
-Cada partida arranca un proceso nuevo (`tk-arena` construye los agentes por partida), así que
-conviene `timeout=30000` para el saludo (el arranque en caliente son ~3–4 s; el primero en frío tras
-`uv sync` llegó a ~10,6 s, por encima de los 10 s por defecto del cliente).
+Each game starts a fresh process (`tk-arena` builds the agents per game), so
+`timeout=30000` is advisable for the handshake (warm startup is ~3-4 s; the first cold one after
+`uv sync` reached ~10.6 s, above the client's default of 10 s).
 
-Línea probada (desde la raíz del repo), invocando directamente el Python del entorno:
+Tested line (from the repo root), invoking the environment's Python directly:
 
 ```bash
 ./target/release/tk-arena-cli match \
@@ -96,50 +96,50 @@ Línea probada (desde la raíz del repo), invocando directamente el Python del e
   --agent ab:hash=16 --tc movetime=200 --pairs 2 --seed 1 --threads 2
 ```
 
-Alternativa con uv (también probada; añade ~0,1 s de arranque):
+Alternative with uv (also tested; adds ~0.1 s of startup):
 
 ```bash
 --agent "tkp:cmd=uv,args=run;--project;python/alphazero-bridge;python;python/alphazero-bridge/tkp_bridge.py,timeout=30000,Rules=kazakh"
 ```
 
-Notas del spec `tkp:`: los parámetros se separan por `,`; `args` separa argumentos por `;`; cualquier
-clave distinta de `cmd`/`args`/`timeout` se envía como `setoption` (p. ej. `Simulations=400`,
-`Rules=kazakh`). Ningún valor puede contener `,`; las rutas relativas con `/` funcionan en Windows.
-En Linux/macOS el Python del entorno está en `.venv/bin/python`.
+Notes on the `tkp:` spec: parameters are separated by `,`; `args` separates arguments by `;`; any
+key other than `cmd`/`args`/`timeout` is sent as a `setoption` (e.g. `Simulations=400`,
+`Rules=kazakh`). No value can contain `,`; relative paths with `/` work on Windows.
+On Linux/macOS the environment's Python is at `.venv/bin/python`.
 
-## Correspondencia de estado con su entorno
+## State mapping to its environment
 
-- Nuestro blanco (mueve primero) = su P1/"black" (fila 0, `black_player`); nuestro negro = su P2.
-- `board[0]` = hoyos del blanco en orden de siembra, `board[1]` = hoyos del negro.
-- `tuzduks[c]` = índice 0-based del tuzdik de `c` en la fila rival (`-1` si no tiene) = nuestro
-  `tuzdik[c] − 1`. `kazans` igual; `steps = ply`; `winner = None`; `legal_actions` recalculadas.
-- `board_history` (4 fotogramas, el más reciente en el índice 0): el puente guarda las posiciones
-  recibidas y la resultante de cada `bestmove`; los fotogramas de semijugada ≤ 0 van a cero (como su
-  `reset`), los desconocidos repiten el conocido más antiguo, y si la posición recibida no se sigue
-  del historial (ply no creciente o hueco de más de dos semijugadas) se reinicia.
+- Our white (moves first) = its P1/"black" (row 0, `black_player`); our black = its P2.
+- `board[0]` = white's pits in sowing order, `board[1]` = black's.
+- `tuzduks[c]` = 0-based index of `c`'s tuzdik in the opponent's row (`-1` if it has none) = our
+  `tuzdik[c] − 1`. `kazans` likewise; `steps = ply`; `winner = None`; `legal_actions` recomputed.
+- `board_history` (4 frames, the most recent at index 0): the bridge keeps the positions
+  received and the one resulting from each `bestmove`; frames at half-move ≤ 0 go to zero (as its
+  `reset` does), unknown ones repeat the oldest known frame, and if the received position does not follow
+  from the history (non-increasing ply or a gap of more than two half-moves) it resets.
 
-Diferencias de reglas del entorno del autor frente a las nuestras (relevantes con `Rules=native`):
-las piedras sembradas en un tuzdik se quedan en el hoyo en vez de ir al kazan del dueño, y si el
-siguiente jugador no tiene jugadas cada uno se lleva su fila (en vez de nuestro atsyrau). Con
-`Rules=kazakh` las simulaciones siguen `kazakh_rules`; la red se entrenó con su dinámica.
+Rule differences between the author's environment and ours (relevant with `Rules=native`):
+stones sown into a tuzdik stay in the pit instead of going to the owner's kazan, and if the
+next player has no moves each side takes its own row (instead of our atsyrau). With
+`Rules=kazakh` the simulations follow `kazakh_rules`; the network was trained with its dynamics.
 
-## Desviaciones y detalles de implementación
+## Deviations and implementation details
 
-- **Corte por tiempo en `movetime`.** El árbitro declara `timeout` si una jugada supera
-  `movetime + 50 ms` (gracia por defecto de `--tc movetime`, medida alrededor de todo el intercambio).
-  En la primera prueba, solo con la fórmula de la EMA, una jugada de final de partida tardó 252 ms con
-  `movetime=200` (el coste por simulación cambia mucho entre posiciones). Por eso la búsqueda con
-  `movetime` se ejecuta en tramos sobre una raíz que conservamos (`parallel_uct_search` del autor con
-  `root_node`; su bucle solo depende del árbol, así que el árbol es el mismo que en una llamada única)
-  y se corta si el siguiente tramo no cabe. Con `nodes`/`depth` es una única llamada.
-- **Mínimo de simulaciones con `ParallelLeaves = 1`.** `_search` hace un `expand`+`backup` inicial en
-  la raíz antes de llamar a la búsqueda del autor, así que `root.N == 1` ya al entrar. Con
-  `ParallelLeaves = 1` se usa `mcts.uct_search`, cuyo bucle es `while root.N < sims`: con `sims == 1`
-  eso es `1 < 1` (falso), no corre ninguna simulación real y `np.argmax(root.child_N)` elige la
-  acción 0 sobre un vector de ceros, sin mirar legalidad (con `ParallelLeaves > 1`,
-  `mcts.parallel_uct_search` compara contra `sims + ParallelLeaves`, que con `ParallelLeaves >= 2`
-  siempre supera 1, así que no hace falta el mínimo ahí). Por eso, con `ParallelLeaves = 1`, `_search`
-  eleva `sims` a un mínimo de 2 antes de buscar.
-- La función de evaluación es exactamente el `eval_position` de `create_mcts_player` del autor
-  (se extrae de su closure); el `device` se pasa como `torch.device('cpu')`.
-- La búsqueda es síncrona: `stop` se ignora e `isready` durante un `go` se responde al terminar.
+- **Time cutoff in `movetime`.** The arbiter declares `timeout` if a move exceeds
+  `movetime + 50 ms` (default grace period for `--tc movetime`, measured around the whole exchange).
+  In the first test, using only the EMA formula, an end-of-game move took 252 ms with
+  `movetime=200` (the cost per simulation varies a lot between positions). That's why the search with
+  `movetime` runs in chunks over a root we keep (the author's `parallel_uct_search` with
+  `root_node`; its loop only depends on the tree, so the tree is the same as in a single call)
+  and is cut short if the next chunk would not fit. With `nodes`/`depth` it is a single call.
+- **Minimum simulations with `ParallelLeaves = 1`.** `_search` does an initial `expand`+`backup` at
+  the root before calling the author's search, so `root.N == 1` already on entry. With
+  `ParallelLeaves = 1` it uses `mcts.uct_search`, whose loop is `while root.N < sims`: with `sims == 1`
+  that is `1 < 1` (false), no real simulation runs, and `np.argmax(root.child_N)` picks
+  action 0 over a vector of zeros, without checking legality (with `ParallelLeaves > 1`,
+  `mcts.parallel_uct_search` compares against `sims + ParallelLeaves`, which with `ParallelLeaves >= 2`
+  always exceeds 1, so the minimum is not needed there). That's why, with `ParallelLeaves = 1`, `_search`
+  raises `sims` to a minimum of 2 before searching.
+- The evaluation function is exactly the author's `eval_position` from `create_mcts_player`
+  (extracted from its closure); `device` is passed as `torch.device('cpu')`.
+- The search is synchronous: `stop` is ignored and `isready` during a `go` is answered once it finishes.

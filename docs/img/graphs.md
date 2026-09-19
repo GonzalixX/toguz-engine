@@ -1,37 +1,37 @@
-# Gráficas de la documentación
+# Documentation charts
 
-Todas se generan con código a partir de los datos de `experiments/`; ninguna se
-dibuja a mano ni se retoca después. El generador vive en `python/plots/`
-(proyecto `uv` propio, matplotlib) y se vuelve a ejecutar así:
+All of them are generated with code from the data in `experiments/`; none is
+drawn by hand or touched up afterward. The generator lives in `python/plots/`
+(its own `uv` project, matplotlib) and is re-run like this:
 
 ```sh
 cd python/plots && uv run python az_campaign.py
 ```
 
-Cada gráfica se emite en dos variantes, `-light` y `-dark`, pensadas para
-incrustarse con `<picture>` y `prefers-color-scheme` de modo que sean legibles
-con el tema claro y con el oscuro de GitHub. La variante oscura no es una
-inversión automática de la clara: son dos juegos de colores elegidos y
-validados por separado contra su propia superficie.
+Each chart is emitted in two variants, `-light` and `-dark`, meant to be
+embedded with `<picture>` and `prefers-color-scheme` so they stay legible
+under GitHub's light and dark themes. The dark variant is not an automatic
+inversion of the light one: they are two color sets chosen and
+validated separately against their own surface.
 
-| Fichero | Qué muestra | Datos |
+| File | What it shows | Data |
 | --- | --- | --- |
-| `az-campana-elo-{light,dark}.svg` | Elo de cada generación de la campaña de autojuego AlphaZero (Fase 5) contra el ancla fija `ab-nnue`, con intervalo de confianza del 95 %, más las dos repeticiones con datos nuevos que decidieron la campeona | `experiments/az-campaign-kazakh.csv` y las rondas 9, 12 y 14 de `experiments/az-training.md` |
+| `az-campana-elo-{light,dark}.svg` | Elo of each generation of the AlphaZero self-play campaign (Phase 5) against the fixed anchor `ab-nnue`, with 95% confidence interval, plus the two reruns with new data that decided the champion | `experiments/az-campaign-kazakh.csv` and rounds 9, 12, and 14 of `experiments/az-training.md` |
 
-El corte en la línea entre las generaciones 11 y 12 no es un hueco de datos:
-marca que las generaciones 12–15 no continúan el bucle 4–11, sino que son una
-segunda tanda arrancada de nuevo desde `az-gen7`, con ventana de repetición de
-dos generaciones (ronda 13 de `experiments/az-training.md`).
+The break in the line between generations 11 and 12 is not a data gap:
+it marks that generations 12-15 do not continue the 4-11 loop, but are a
+second batch started fresh from `az-gen7`, with a two-generation replay
+window (round 13 of `experiments/az-training.md`).
 
-## Colores
+## Colors
 
-La paleta categórica es azul `#2a78d6` / naranja `#eb6834` en claro y azul
-`#3987e5` / naranja `#d95926` en oscuro. El par pasa las seis comprobaciones
-de la guía de visualización en los dos modos y con todos los pares en juego:
-banda de luminosidad, suelo de croma, separación bajo daltonismo (ΔE 24,7
-protan en claro, 26,8 en oscuro; el objetivo es ≥ 8), suelo de visión normal
-(ΔE 33,6 y 31,8; el suelo es 15) y contraste ≥ 3:1 contra la superficie.
+The categorical palette is blue `#2a78d6` / orange `#eb6834` in light mode and
+blue `#3987e5` / orange `#d95926` in dark mode. The pair passes the six checks
+in the visualization guide in both modes and across all pairings in play:
+luminosity band, chroma floor, color-blindness separation (ΔE 24.7
+protan in light mode, 26.8 in dark; the target is ≥ 8), normal-vision floor
+(ΔE 33.6 and 31.8; the floor is 15), and contrast ≥ 3:1 against the surface.
 
-La identidad de las series nunca depende solo del color: la leyenda está
-siempre presente y la campeona lleva además un anillo alrededor de su punto,
-que es codificación secundaria y no un matiz distinto.
+Series identity never depends on color alone: the legend is
+always present, and the champion also carries a ring around its point,
+which is secondary encoding, not just a different hue.

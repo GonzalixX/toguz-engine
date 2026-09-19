@@ -1,13 +1,13 @@
-# `python/tuning` — Texel tuning y SPSA para `tk-eval` (Fase 2, Paso 9b)
+# `python/tuning` — Texel tuning and SPSA for `tk-eval` (Phase 2, Step 9b)
 
-Proyecto `uv` (mismo estilo que `python/alphazero-bridge/`) para ajustar
-automáticamente los pesos lineales de `tk_eval::Weights`: primero por
-regresión logística (Texel tuning) sobre un dataset de posiciones jugadas,
-después opcionalmente por SPSA jugando partidas cabeza a cabeza con
-`tk-arena-cli`. Ver `docs/plans/fase-2.md` §Step 9b para el plan completo y
-`docs/adr/` (ADR 0012) para las decisiones de diseño de la evaluación.
+`uv` project (same style as `python/alphazero-bridge/`) to automatically tune
+the linear weights of `tk_eval::Weights`: first by logistic
+regression (Texel tuning) over a dataset of played positions,
+then optionally by SPSA playing head-to-head games with
+`tk-arena-cli`. See `docs/plans/fase-2.md` §Step 9b for the full plan and
+`docs/adr/` (ADR 0012) for the evaluation's design decisions.
 
-## Instalación
+## Installation
 
 ```
 cd python/tuning
@@ -15,110 +15,111 @@ uv sync
 uv run pytest -q
 ```
 
-Dependencias: `numpy` (álgebra vectorizada) y `scipy` (`scipy.optimize.minimize`
-con L-BFGS-B, `minimize_scalar` para `K`). **No se usa `pandas`**: el CSV de
-`tk-tools dataset` es puramente numérico, con cabecera fija y como mucho
-unas pocas decenas de miles de filas — no hace falta ni el índice ni el
-álgebra de `pandas` para eso, así que se lee con el módulo `csv` estándar y
-se pasa a `numpy` directamente, evitando una dependencia pesada más en el
-árbol (mismo criterio que ya sigue `python/alphazero-bridge`).
+Dependencies: `numpy` (vectorized algebra) and `scipy` (`scipy.optimize.minimize`
+with L-BFGS-B, `minimize_scalar` for `K`). **`pandas` is not used**: the CSV from
+`tk-tools dataset` is purely numeric, with a fixed header and at most a
+few tens of thousands of rows — it needs neither `pandas`'s index nor its
+algebra for that, so it is read with the standard `csv` module and
+passed to `numpy` directly, avoiding one more heavy dependency in the
+tree (the same criterion `python/alphazero-bridge` already follows).
 
-## Ficheros
+## Files
 
-- `weights_io.py`: lee y escribe el formato plano `key: value` que usa
-  `crates/tk-eval/src/weights.rs` (`Weights::from_yaml` / `to_yaml`). No es
-  YAML real (no hay anidamiento, listas, etc.), así que este módulo replica
-  esa gramática concreta en vez de tirar de un parser YAML de verdad.
-- `synthetic.py`: generador de un CSV sintético con la misma cabecera que
+- `weights_io.py`: reads and writes the flat `key: value` format used by
+  `crates/tk-eval/src/weights.rs` (`Weights::from_yaml` / `to_yaml`). It is not
+  real YAML (no nesting, lists, etc.), so this module replicates
+  that specific grammar instead of pulling in a real YAML parser.
+- `synthetic.py`: generator of a synthetic CSV with the same header as
   `tk-tools dataset` (`game,ply,result,margin,static_eval,search_score,
   kazan,row_stones,tuzdik_pit_1..9,parity,mobility,atsyrau,transit,big_pit`),
-  a partir de unos pesos y una `K` de sigmoide conocidos más ruido. Solo se
-  usa en los tests (para comprobar que `texel.py` recupera esos pesos) y
-  como demo manual; no forma parte del pipeline de ajuste real.
-- `texel.py`: el ajuste Texel. Ver su docstring para el algoritmo completo.
-  Uso:
+  from known weights and sigmoid `K` plus noise. Only used in the tests
+  (to check that `texel.py` recovers those weights) and as a manual
+  demo; it is not part of the real tuning pipeline.
+- `texel.py`: the Texel fit. See its docstring for the full algorithm.
+  Usage:
 
   ```
   uv run python texel.py --csv experiments/corpus/algo.csv --out mi-sufijo
-  # escribe experiments/configs/eval-texel-mi-sufijo.yaml
+  # writes experiments/configs/eval-texel-mi-sufijo.yaml
   ```
 
-  `--base-weights` (por defecto `experiments/configs/eval-default.yaml`) da
-  el punto de partida del ajuste y, sobre todo, los 3 umbrales enteros
-  (`atsyrau_threshold`, `transit_pits`, `big_pit_threshold`) que este script
-  **nunca** optimiza (D5: no son pesos lineales, definen cómo se calculan
-  los rasgos `atsyrau`/`transit`/`big_pit`, y se barren aparte). `kazan`
-  tampoco se optimiza: se deja fijo a 100, la escala de la evaluación.
+  `--base-weights` (default `experiments/configs/eval-default.yaml`) gives
+  the fit's starting point and, above all, the 3 integer thresholds
+  (`atsyrau_threshold`, `transit_pits`, `big_pit_threshold`) that this script
+  **never** optimizes (D5: they are not linear weights, they define how the
+  `atsyrau`/`transit`/`big_pit` features are computed, and are swept separately).
+  `kazan` is not optimized either: it is left fixed at 100, the evaluation's
+  scale.
 
-- `spsa.py`: implementación de SPSA clásico (Spall 1998) sobre partidas
-  `tk-arena-cli match` cabeza a cabeza (θ⁺ contra θ⁻), con la variante que
-  usan los tuners SPSA de motores de ajedrez (p. ej. fishtest de
-  Stockfish): en vez de evaluar un objetivo absoluto en θ⁺ y θ⁻ por
-  separado, se enfrentan directamente y se usa el resultado relativo como
-  proxy del gradiente. Uso (una iteración real tarda lo que tarde
-  `tk-arena-cli match` con `--pairs-per-iter` pares a `--nodes` nodos por
-  jugada, multiplicado por `--iterations`):
+- `spsa.py`: implementation of classic SPSA (Spall 1998) over head-to-head
+  `tk-arena-cli match` games (θ⁺ against θ⁻), with the variant used by
+  chess engine SPSA tuners (e.g. Stockfish's
+  fishtest): instead of evaluating an absolute objective at θ⁺ and θ⁻
+  separately, they are matched directly and the relative result is used as
+  a proxy for the gradient. Usage (one real iteration takes however long
+  `tk-arena-cli match` takes with `--pairs-per-iter` pairs at `--nodes` nodes per
+  move, multiplied by `--iterations`):
 
   ```
   uv run python spsa.py --start-weights experiments/configs/eval-texel-mi-sufijo.yaml \
       --iterations 200 --pairs-per-iter 300 --nodes 20000 --threads 6 --out mi-sufijo
-  # escribe experiments/configs/eval-spsa-mi-sufijo.yaml
-  # y experiments/results/spsa-mi-sufijo-trace.csv (traza de convergencia)
+  # writes experiments/configs/eval-spsa-mi-sufijo.yaml
+  # and experiments/results/spsa-mi-sufijo-trace.csv (convergence trace)
   ```
 
-  `--threads` (opcional, por defecto todos los núcleos disponibles) se
-  reenvía a `tk-arena-cli match` (`spsa.py:169`) para no competir con otros
-  procesos en la misma máquina.
+  `--threads` (optional, default all available cores) is forwarded
+  to `tk-arena-cli match` (`spsa.py:169`) so as not to compete with other
+  processes on the same machine.
 
-  **Se ejecutó de verdad sobre los pesos Texel del Paso 9b** (commit
-  `9a6f943`, 40 iteraciones × 150 pares, `--nodes 20000 --threads 6`):
-  resultado negativo — con las constantes de ganancia por defecto
-  (`a=2.0, c=10.0`), el paso efectivo por iteración fue demasiado pequeño
-  frente al ruido de una partida cabeza a cabeza a 150 pares, y el candidato
-  final resultó idéntico a los pesos de partida tras redondear. No se toca
-  `Weights::default()`. `tests/test_spsa.py` cubre la regla de actualización
-  y los calendarios de `a_k`/`c_k` con un `run_match` simulado, no con un
-  subproceso real. Las constantes de paso (`a`, `c`, `alpha=0.602`,
-  `gamma=0.101`) están documentadas en el docstring del módulo — los
-  exponentes son los recomendados por Spall, pero `a` y `c` son solo un
-  orden de magnitud plausible relativo a la escala de `Weights::default()`
-  y, según este resultado, demasiado conservadoras: necesitan ajuste real
-  contra SPRT/Elo antes de otra tanda. Detalle completo en
-  `experiments/ELO.md` §"Paso 9b — SPSA sobre los pesos Texel" y ADR 0012,
+  **It was actually run on the Texel weights from Step 9b** (commit
+  `9a6f943`, 40 iterations × 150 pairs, `--nodes 20000 --threads 6`):
+  negative result — with the default gain constants
+  (`a=2.0, c=10.0`), the effective step per iteration was too small
+  against the noise of a head-to-head match at 150 pairs, and the final candidate
+  came out identical to the starting weights after rounding. `Weights::default()`
+  is not touched. `tests/test_spsa.py` covers the update rule
+  and the `a_k`/`c_k` schedules with a simulated `run_match`, not a
+  real subprocess. The step constants (`a`, `c`, `alpha=0.602`,
+  `gamma=0.101`) are documented in the module's docstring — the
+  exponents are the ones Spall recommends, but `a` and `c` are only a
+  plausible order of magnitude relative to `Weights::default()`'s scale
+  and, per this result, too conservative: they need real tuning
+  against SPRT/Elo before another round. Full detail in
+  `experiments/ELO.md` §"Paso 9b — SPSA sobre los pesos Texel" and ADR 0012,
   addendum 2026-09-15.
 
-## Limitación conocida: barrido de umbrales (`--grid-*`)
+## Known limitation: threshold sweep (`--grid-*`)
 
-`texel.py` acepta `--grid-atsyrau-threshold`, `--grid-big-pit-threshold` y
-`--grid-transit-pits`, pero **no hacen un barrido real sobre un único CSV**:
-las columnas `atsyrau`, `transit` y `big_pit` del CSV ya vienen calculadas
-por `tk-tools dataset` con un umbral fijo (son rasgos derivados del tablero,
-no estado crudo — D5), así que no hay forma de recalcularlas para otro
-umbral sin volver a generar el dataset. Pasar cualquiera de estos flags hace
-que el script imprima esta misma explicación por `stderr` y termine con
-código 2, en vez de fingir un barrido reutilizando las mismas columnas bajo
-una etiqueta de umbral distinta. Para barrer de verdad:
+`texel.py` accepts `--grid-atsyrau-threshold`, `--grid-big-pit-threshold`, and
+`--grid-transit-pits`, but **they do not do a real sweep over a single CSV**:
+the `atsyrau`, `transit`, and `big_pit` columns of the CSV already come computed
+by `tk-tools dataset` with a fixed threshold (they are board-derived features,
+not raw state — D5), so there is no way to recompute them for another
+threshold without regenerating the dataset. Passing any of these flags makes
+the script print this same explanation to `stderr` and exit with
+code 2, instead of faking a sweep by reusing the same columns under
+a different threshold label. To sweep for real:
 
-1. Para cada combinación candidata de umbrales, regenerar el CSV:
+1. For each candidate threshold combination, regenerate the CSV:
    `tk-tools dataset --tkn <partidas.tkn> --out <csv-N> --atsyrau-threshold N ...`
-2. Ejecutar `texel.py --csv <csv-N> --out <sufijo-N>` una vez por CSV.
-3. Comparar a mano la log-loss final que imprime cada ejecución.
+2. Run `texel.py --csv <csv-N> --out <sufijo-N>` once per CSV.
+3. Compare the final log-loss each run prints by hand.
 
 ## Tests
 
-`uv run pytest -q` desde este directorio. Cubren:
+`uv run pytest -q` from this directory. Covers:
 
-- `test_weights_io.py`: ida y vuelta del formato de pesos (tipos `int`,
-  claves desconocidas o valores fuera de rango rechazados, comentarios y
-  líneas en blanco ignorados, y que el `eval-default.yaml` real del
-  repositorio se parsea igual que en Rust).
-- `test_texel.py`: sobre un CSV sintético de `synthetic.py`, que `fit_k`
-  recupera el orden de magnitud correcto de `K`, que `fit_weights` recupera
-  los pesos usados para generar los datos dentro de una tolerancia amplia
-  (es un ajuste con ruido, no una solución exacta), que el YAML de salida
-  tiene el formato esperado y deja los umbrales intactos, y que los flags
-  `--grid-*` rechazan ejecutar en vez de fingir un barrido.
-- `test_spsa.py`: la regla de actualización SPSA y los calendarios de
-  ganancia, más una prueba de convergencia sobre un objetivo cuadrático
-  sintético (sin subprocesos, ver el docstring del test para las
-  constantes usadas y por qué no son las del CLI real).
+- `test_weights_io.py`: round-trip of the weights format (`int` types,
+  unknown keys or out-of-range values rejected, comments and
+  blank lines ignored, and that the repository's real `eval-default.yaml`
+  parses the same as in Rust).
+- `test_texel.py`: on a synthetic CSV from `synthetic.py`, that `fit_k`
+  recovers the correct order of magnitude of `K`, that `fit_weights` recovers
+  the weights used to generate the data within a wide tolerance
+  (it is a fit with noise, not an exact solution), that the output YAML
+  has the expected format and leaves the thresholds untouched, and that the
+  `--grid-*` flags refuse to run instead of faking a sweep.
+- `test_spsa.py`: the SPSA update rule and the gain schedules, plus a
+  convergence test on a synthetic quadratic objective (no
+  subprocesses, see the test's docstring for the constants
+  used and why they are not the real CLI's).
