@@ -22,7 +22,7 @@ window.addEventListener('resize', render);
 /// has passed since the server's last answer. Nothing about this interacts
 /// with the game itself -- it never calls the API -- it only forces the
 /// figures `model.liveClockMs` computes to actually reach the screen between
-/// answers, and checks whether Gonza's own clock has just crossed the
+/// answers, and checks whether the human player's own clock has just crossed the
 /// "less than 30 seconds" warning threshold. Skips the work entirely once
 /// there is no clock to tick (`model.liveClockMs()` is `null` whenever the
 /// time control is not "reloj", or there is no game at all).
@@ -38,7 +38,7 @@ window.setInterval(() => {
     model.setDiscovery(await api.opponents());
     const s = await api.state();
     // A game already in progress when the page loads has not just ended
-    // under Gonza's nose: do not pop the save dialog at him on boot.
+    // under the human player's nose: do not pop the save dialog at him on boot.
     if (s.terminal) model.markSaveOffered();
     model.applyServerState(s);
   } catch (e) {

@@ -1,32 +1,37 @@
+[![CI](https://github.com/GonzalixX/toguz-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/GonzalixX/toguz-engine/actions/workflows/ci.yml)
+
 # Toguz Korgooly
 
-A rules engine, search engine, and learning pipeline for Toguz Korgool
-(Kyrgyz) / Togyzqumalaq (Kazakh), a traditional Central Asian mancala game.
+A rules, search and learning engine for Toguz Korgool (Kyrgyz) /
+Togyzqumalaq (Kazakh), a traditional Central Asian mancala game.
 
-## About the game
+## The game
 
-It is played on a board of two rows of 9 pits ("otau") plus two stores
-("kazan"), with seeds or pebbles ("kumalak"/"korgool"). Each player empties
-one of their pits and sows the stones one by one counter-clockwise;
-capturing the opponent's stones and creating a "tuzdik" (a sacred pit that
-collects stones every turn) are the two ways to score. Whoever collects
-**82 stones or more out of the 162** in play wins (81–81 is a draw). The
-project also implements two reduced variants, `kozdatu` (7×7) and
-`bestemshi` (5×5, no tuzdik, fully solvable).
+Two rows of 9 pits ("otau") plus two stores ("kazan"), played with seeds or
+small stones ("kumalak"/"korgool"). Each player empties one of their pits
+and sows counter-clockwise, one stone per pit; capturing the opponent's
+stones and creating a "tuzdik" (a sacred pit that collects stones every
+turn) are the two ways to score. Whoever collects **82 or more of the 162**
+stones in play wins (81–81 is a draw). The project also implements two
+reduced variants, `kozdatu` (7×7) and `bestemshi` (5×5, no tuzdik, solvable
+in principle — 21 of its 51 layers are currently solved).
 
-Rules as implemented, with their configuration options:
+Rules as actually implemented, with their configuration knobs:
 [`docs/rules-kazakh.md`](docs/rules-kazakh.md),
-[`docs/rules-kyrgyz.md`](docs/rules-kyrgyz.md). Open rules questions
-(default implementation documented, resolution pending from the
-federations): [`docs/rules-open-questions.md`](docs/rules-open-questions.md).
+[`docs/rules-kyrgyz.md`](docs/rules-kyrgyz.md) (`Ruleset::kyrgyz()` is
+field-for-field identical to `kazakh()` today). Open rules questions,
+each implemented with a documented default pending a federation ruling:
+[`docs/rules-open-questions.md`](docs/rules-open-questions.md) — eight of
+nine are still open, and two of them would force redoing perft, tablebases,
+the network, and the book if closed the other way from today's default.
 
 ## Project direction
 
 Goal: the **strongest open engine in the world** for this game. Full
 vision, decisions already made, and the phase-by-phase plan are in
-[`PROJECT_BRIEF.md`](PROJECT_BRIEF.md).
+[`PROJECT_BRIEF.md`](PROJECT_BRIEF.md) (Spanish).
 
-Principles that explain how work happens here:
+Working principles:
 
 - Core in Rust, with no heavy dependencies and no `unsafe` except a
   measured, justified hot spot benchmarked with `criterion`.
@@ -44,31 +49,39 @@ Eight phases (0–7) are closed; none is currently open. Per-phase criteria,
 figures, and reproduction commands: [`docs/plans/`](docs/plans) and
 [`experiments/ELO.md`](experiments/ELO.md).
 
-The champion agent is `az` running the Gumbel AlphaZero network
-`experiments/nets/kazakh/az-p7-gen6.onnx`, with the real-game endgame
-tables (`kazakh`, `s = 0..7`) and an opening book. It beats `ab-nnue` (the
-classic alpha-beta engine with an NNUE evaluation) by **+131,6 Elo**
-[+112,4, +151,6] at `movetime=100`, decided with a fixed number of pairs
-(no early stopping) — the measurement protocol used for every headline
-figure from this point on (ADR 0019). Full architecture, per-crate
-contracts, and current invariants: [`docs/architecture.md`](docs/architecture.md).
+The current champion network is `experiments/nets/kazakh/az-p7-gen6.onnx`,
+run by the `az` agent. It beats the previous champion (`az-gen7`) by
+**+162.3 Elo** [+144.9, +180.5] and `ab-nnue` (the classic alpha-beta engine
+with an NNUE evaluation) by **+131.6 Elo** [+112.4, +151.6], both at 600
+pairs, `movetime=100`, fixed pair count, no `--sprt` — the measurement
+protocol used for every headline figure from this point on (ADR 0019: a
+cheap SPRT screening stage, then a fixed-N decision stage; only the second
+is published). The opening book and endgame tables currently ship for
+`az-gen7`, not yet rebuilt against `az-p7-gen6`. Full architecture,
+per-crate contracts, and current invariants:
+[`docs/architecture.md`](docs/architecture.md).
 
-### Where the champion network comes from
+## Known limitations
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/az-campana-elo-dark.svg">
-  <img alt="Elo of each generation of the self-play campaign against the fixed ab-nnue anchor, with a 95% confidence interval. The champion, az-gen7, is the base for a second batch of generations (12-15) with a two-generation replay window." src="docs/img/az-campana-elo-light.svg">
-</picture>
-
-The network is the result of a generational self-play campaign: each
-generation trains on the games produced by the previous one and is
-measured against a fixed anchor. Full lab notebook, round by round:
-[`experiments/az-training.md`](experiments/az-training.md); the chart is
-regenerated with `cd python/plots && uv run python az_campaign.py`.
+- No measurement at an official clock control (hours per player, or 7-min
+  blitz) — everything is measured at seconds or milliseconds per move.
+- Endgame tables aren't published; regenerate them locally with `tk-tbgen`
+  (see below).
+- The Kyrgyz ruleset (`Ruleset::kyrgyz()`, identical to `kazakh()` today)
+  hasn't been measured on its own.
+- No games or Elo against human players, beyond a single hand-played win
+  against a strong commercial app
+  ([`docs/contendientes-externos.md`](docs/contendientes-externos.md),
+  Spanish).
+- Experiments aren't versioned as one-command-reproducible YAML files.
+- The engine searches single-threaded per game, with no batched GPU
+  inference and no pondering.
+- A **+62.0 Elo anomaly** of the TKP engine over the in-process agent, same
+  network, same control, remains unexplained.
 
 ## Getting started
 
-Rust stable via `rustup` (`rust-toolchain.toml` pins the `stable` channel +
+Rust via `rustup` (`rust-toolchain.toml` pins `1.98.1` +
 `rustfmt`/`clippy`); [`uv`](https://docs.astral.sh/uv/) for the `python/`
 projects (training and the AlphaZero bridge).
 
@@ -160,7 +173,7 @@ And the bare engine, over the TKP protocol, with no interface around it:
 printf 'tkp\nnewgame\nposition startpos\ngo depth 6\nquit\n' | ./target/release/tk-engine
 ```
 
-### Published models
+### Models included
 
 Trained models ship **inside the repository**, so right after cloning you
 can already pick "Neural network (Gumbel AlphaZero)" or "NNUE" in
@@ -168,15 +181,19 @@ can already pick "Neural network (Gumbel AlphaZero)" or "NNUE" in
 
 | File | What it is |
 | --- | --- |
-| `experiments/nets/kazakh/az-gen7.onnx`, `az-p7-gen1..8.onnx` | The self-play campaign's network generations, including the champion `az-p7-gen6.onnx` (~510 KiB each) |
-| `experiments/nets/kazakh/az-gen4..az-gen15.onnx` | The first campaign's full generational line, to reproduce the Elo curve without retraining (the starting network, `az-v3rm-sims64.onnx`, is not versioned) |
+| `experiments/nets/kazakh/az-p7-gen6.onnx` | **Current champion network** |
+| `experiments/nets/kazakh/az-gen7.onnx` | Previous champion; still the network behind the current opening book |
+| `experiments/nets/kazakh/az-gen4..az-gen15.onnx` | First self-play campaign's generational line (12 generations) |
+| `experiments/nets/kazakh/az-p7-gen1..az-p7-gen8.onnx` | Second campaign's generational line (8 generations, including gated rejects) |
 | `experiments/nets/kazakh/*.train.json` | Raw training log for each run: resolved hyperparameters, dataset checksum, and per-epoch series |
-| `experiments/nets/kazakh/nnue-v3.safetensors` | The NNUE network used by the `ab-nnue` agent (545 KiB) |
-| `data/books/kazakh-az-gen7-book-fixed.tkb` | The champion's opening book (12 KiB) |
+| `experiments/nets/kazakh/nnue-v3.safetensors` | The NNUE network used by the `ab-nnue` agent |
+| `data/books/kazakh-az-gen7-book-fixed.tkb` | The opening book, built on `az-gen7` |
 
 The **self-play datasets** that produced those networks are not versioned:
 they run ~1.6 to ~2.5 GB per generation and are regenerated with
-`tk-selfplay`.
+`tk-selfplay`. Full campaign notebook, with every decision explained:
+[`experiments/az-training.md`](experiments/az-training.md); the generation
+chart is regenerated with `cd python/plots && uv run python az_campaign.py`.
 
 ### What is not in the repository
 
@@ -195,8 +212,7 @@ If you also want to train your own network or your own book from scratch
 —not needed to play, the network and the book already ship included—:
 `python/az` (network training) requires an **NVIDIA GPU with CUDA** and
 stops with a clear error if it can't find one. Building the book requires
-having the network first: `tk-tools book build`. Full campaign notebook,
-with every decision explained: [`experiments/az-training.md`](experiments/az-training.md).
+having the network first: `tk-tools book build`.
 
 ## Repository layout
 
@@ -236,6 +252,9 @@ Per-crate detail, kept up to date: [`docs/architecture.md`](docs/architecture.md
 
 ## Where things are documented
 
+Project documentation is written in Spanish; code and doc comments are in
+English.
+
 | Document | Content |
 | --- | --- |
 | [`PROJECT_BRIEF.md`](PROJECT_BRIEF.md) | Full vision, decisions already made, phase-by-phase plan with acceptance criteria |
@@ -249,7 +268,9 @@ Per-crate detail, kept up to date: [`docs/architecture.md`](docs/architecture.md
 | [`docs/nnue-encoding.md`](docs/nnue-encoding.md) | NNUE input encoding |
 | [`docs/evaluation-features.md`](docs/evaluation-features.md) | Features and weights of the classic evaluation |
 | [`docs/aperturas-fuentes.md`](docs/aperturas-fuentes.md) | Cross-check of the opening book against public sources |
+| [`docs/contendientes-externos.md`](docs/contendientes-externos.md) | Inventory of external rivals: what's automatable today, what has proven strength but isn't measurable |
 | [`docs/img/graphs.md`](docs/img/graphs.md) | Documentation charts: what each one shows, with what data, and how to regenerate them |
+| [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | Attribution and license for the third-party engine used as an external anchor |
 | [`experiments/ELO.md`](experiments/ELO.md) | Live Elo ladder, with every SPRT result |
 | [`experiments/az-training.md`](experiments/az-training.md) | Notebook of the self-play campaign that trained the champion network; required reading before touching training |
 | [`CLAUDE.md`](CLAUDE.md) | Commands and high-level architecture for working in this repository |
@@ -258,6 +279,11 @@ Per-crate detail, kept up to date: [`docs/architecture.md`](docs/architecture.md
 
 This project is published under **GPL-3.0-only**; the full text is in
 [`LICENSE`](LICENSE). The third-party AlphaZero engine used as an external
-anchor (`third_party/alpha_zero_toguz_Qumalaq`, by Eraly-ml, MIT) is not
-redistributed here: anyone who wants to reproduce those measurements clones
-it by hand.
+strength anchor is cloned separately, in
+`third_party/alpha_zero_toguz_Qumalaq`, and is **not** redistributed in
+this repository: anyone who wants to reproduce those measurements clones
+it by hand. It's a fork of Eraly-ml
+(`https://github.com/Eraly-ml/alpha_zero_toguz_Qumalaq`, commit
+`1c4faac94d4d936dfb9b728d9c5021b50753825c`), MIT-licensed, copyright (c)
+2023 Michael Hu. Full attribution in
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

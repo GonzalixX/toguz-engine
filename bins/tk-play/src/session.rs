@@ -1,4 +1,4 @@
-//! One game between Gonza and an engine process, driven by `tk-play serve`'s
+//! One game between the human player and an engine process, driven by `tk-play serve`'s
 //! HTTP API.
 //!
 //! Only one game at a time (the task's own requirement): [`Session`] owns a
@@ -89,7 +89,7 @@ pub struct NewGameRequest {
     /// Rule set name (`tk_core::RULESET_NAMES`).
     pub ruleset: String,
     /// Which colour's moves arrive over `/api/move`. Under an ordinary game
-    /// this is simply "which colour Gonza plays"; under `external` it is the
+    /// this is simply "which colour the human player plays"; under `external` it is the
     /// external rival's colour instead -- see [`ExternalMeta`]'s own doc
     /// comment for the inversion, computed once at request-parsing time
     /// (`crate::api::parse_mode_and_color`) so nothing downstream has to
@@ -124,7 +124,7 @@ pub struct NewGameRequest {
     pub tc: TimeControl,
     /// True for the web form's third time-control choice, "sin límite": `tc`
     /// is still a [`TimeControl::MoveTime`] (the engine always needs a
-    /// per-move budget, or it would never return), but Gonza's own clock
+    /// per-move budget, or it would never return), but the human player's own clock
     /// simply does not exist under this mode, so [`Session::play_human_move`]
     /// can never adjudicate a loss against him on time -- the bug this field
     /// exists to make impossible again (a human game lost by timeout under a
@@ -138,7 +138,7 @@ pub struct NewGameRequest {
     /// [`TimeControl::Clock`] in the first place, so no clock ever exists to
     /// check.
     pub no_human_clock: bool,
-    /// Set when this game is an external anchor session (brief §7.5): Gonza
+    /// Set when this game is an external anchor session (brief §7.5): the human player
     /// is relaying moves to and from a real game played on another platform
     /// (Shambayev's Android engine, Toguz Arena, a human on PlayOK...), not
     /// playing against our own engine directly. `None` is an ordinary game.
@@ -147,7 +147,7 @@ pub struct NewGameRequest {
 
 /// What the web page asked for when resuming a previously saved game
 /// (`docs/plans/fase-7.md`'s task for this file): the saved game's own file
-/// stem, plus everything a fresh [`NewGameRequest`] also needs -- Gonza's
+/// stem, plus everything a fresh [`NewGameRequest`] also needs -- the human player's
 /// colour, the rival, the book, the time control -- since a `.tkn` file
 /// records only a position and a move history, none of that.
 ///
@@ -157,7 +157,7 @@ pub struct NewGameRequest {
 /// a field, unlike an earlier version of this type: resuming into an
 /// external anchor session was out of scope when this type was first
 /// written, and no longer is (`docs/plans/fase-7.md`'s task for this file,
-/// prompted by Gonza's own real archived session being exactly this case).
+/// prompted by the human player's own real archived session being exactly this case).
 #[derive(Debug)]
 pub struct ResumeGameRequest {
     /// File stem of the saved `.tkn` under `experiments/results/manual/`
@@ -194,17 +194,17 @@ pub struct ResumeGameRequest {
 }
 
 /// Everything an external anchor session needs beyond an ordinary game: who
-/// Gonza is actually playing against out there, and which colour he plays it
+/// the human player is actually playing against out there, and which colour he plays it
 /// with.
 ///
 /// The one piece of bookkeeping this whole mode exists to get right: in
 /// [`NewGameRequest`]/[`Active`]/[`StateSnapshot`], `human_color` still means
 /// exactly what it always has -- the colour whose moves arrive over
 /// `/api/move` -- but in an external session that is **the external rival's**
-/// colour (Gonza relays what he sees online into the pit-click UI), while
-/// [`ExternalMeta::gonza_color`] is the colour Gonza plays online himself,
+/// colour (the human player relays what he sees online into the pit-click UI), while
+/// [`ExternalMeta::human_color`] is the colour the human player plays online himself,
 /// automatically played by our own engine. The inversion between the two
-/// used to be something Gonza had to do in his own head before this mode
+/// used to be something the human player had to do in his own head before this mode
 /// existed; now it happens once, here, at request-parsing time
 /// (`api::parse_new_game_request`), not at the board every move.
 #[derive(Debug, Clone)]
@@ -213,25 +213,25 @@ pub struct ExternalMeta {
     pub rival: String,
     /// Free-text description of where the game is being played.
     pub platform: String,
-    /// The colour Gonza plays in the real, external game -- played
+    /// The colour the human player plays in the real, external game -- played
     /// automatically by our own engine, the opposite of `human_color`.
-    pub gonza_color: Color,
+    pub human_color: Color,
 }
 
-/// The result Gonza declares when archiving an external anchor session,
+/// The result the human player declares when archiving an external anchor session,
 /// since an online game can end for reasons `tk_core::Game` never sees (an
 /// opponent's resignation on a platform we do not talk to, a dropped
 /// connection): it is always asserted explicitly, never inferred.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExternalResult {
-    /// Gonza won the external game.
-    GonzaWin,
-    /// Gonza lost the external game.
-    GonzaLoss,
+    /// The human player won the external game.
+    HumanWin,
+    /// The human player lost the external game.
+    HumanLoss,
     /// The external game was drawn.
     Draw,
     /// The external game was interrupted before a result (a dropped
-    /// connection, a session Gonza wants to pause and resume later offline).
+    /// connection, a session the human player wants to pause and resume later offline).
     Unfinished,
 }
 
@@ -243,8 +243,8 @@ impl ExternalResult {
     /// A string error if `s` is none of `win`/`loss`/`draw`/`unfinished`.
     pub fn parse(s: &str) -> Result<Self, String> {
         match s {
-            "win" => Ok(ExternalResult::GonzaWin),
-            "loss" => Ok(ExternalResult::GonzaLoss),
+            "win" => Ok(ExternalResult::HumanWin),
+            "loss" => Ok(ExternalResult::HumanLoss),
             "draw" => Ok(ExternalResult::Draw),
             "unfinished" => Ok(ExternalResult::Unfinished),
             other => Err(format!(
@@ -257,8 +257,8 @@ impl ExternalResult {
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
-            ExternalResult::GonzaWin => "ganó Gonza",
-            ExternalResult::GonzaLoss => "perdió Gonza",
+            ExternalResult::HumanWin => "ganaste tú",
+            ExternalResult::HumanLoss => "perdiste tú",
             ExternalResult::Draw => "tablas",
             ExternalResult::Unfinished => "partida sin terminar (interrumpida)",
         }
@@ -335,7 +335,7 @@ pub struct TuzdikInfo {
 
 /// Just the board (no turn, no history, no engine bookkeeping): what the
 /// embedded page's move animation needs as a midpoint between the position
-/// before Gonza's own move and the final position after any engine reply
+/// before the human player's own move and the final position after any engine reply
 /// (`Session::play_human_move`'s own doc comment). A subset of
 /// [`StateSnapshot`], not a wrapper around it: the fields a mid-move
 /// snapshot has no use for (legal moves, termination, clock, ...) would only
@@ -377,7 +377,7 @@ pub fn board_snapshot(rs: &Ruleset, pos: &Position) -> BoardSnapshot {
     }
 }
 
-/// What playing one of Gonza's moves produced: the board right after his own
+/// What playing one of the human player's moves produced: the board right after his own
 /// sowing (`None` if no move was actually applied), which pits that sowing
 /// took stones from, and the state at that same point -- *before* the
 /// engine has been asked to reply (see [`Session::play_human_move`]'s own
@@ -411,7 +411,7 @@ pub struct StateSnapshot {
     pub side: Color,
     /// Plies played so far.
     pub ply: u16,
-    /// Which colour Gonza plays.
+    /// Which colour the human player plays.
     pub human_color: Color,
     /// The name the engine reported at the handshake.
     pub engine_name: String,
@@ -437,7 +437,7 @@ pub struct StateSnapshot {
     /// an outcome estimate rescaled to look like a stone margin, not one
     /// (see [`RivalLevel::as_str`]'s own doc comment).
     pub total_stones: u16,
-    /// Legal moves for the side to move, non-empty only when it is Gonza's
+    /// Legal moves for the side to move, non-empty only when it is the human player's
     /// turn (the page only needs to know its own clickable pits; the
     /// engine's own move is chosen by `tk-play serve` itself, not offered
     /// for the page to pick from).
@@ -624,7 +624,7 @@ pub enum ThinkingKind {
     /// The engine's own turn: `Session::poll_thinking` plays the move once
     /// it finishes.
     EngineMove,
-    /// Gonza asked "what would you play here" without playing it:
+    /// The human player asked "what would you play here" without playing it:
     /// `Session::poll_thinking` only reports, the game is untouched.
     Hint,
     /// "Pensar más" (Fase 7 Bloque 3): the same as [`ThinkingKind::Hint`] --
@@ -740,7 +740,7 @@ struct ThinkingJob {
     kind: ThinkingKind,
     /// The position this search was asked about, captured at
     /// `Session::start_thinking` time: by the time it finishes, `active.game`
-    /// may already have moved on for a [`ThinkingKind::Hint`] (Gonza played
+    /// may already have moved on for a [`ThinkingKind::Hint`] (the human player played
     /// while it was thinking), which is exactly why [`ThinkingKind::Hint`]
     /// never touches `active.game` at all.
     pos: Position,
@@ -858,7 +858,7 @@ struct Active {
     file: Option<String>,
     book: Option<String>,
     last_engine_move: Option<EngineMoveInfo>,
-    /// When control last passed to Gonza, for a [`TimeControl::Clock`]
+    /// When control last passed to the human player, for a [`TimeControl::Clock`]
     /// game: how long they take to answer is charged against their clock
     /// exactly like the engine's own thinking time is.
     human_turn_started: Instant,
@@ -866,7 +866,7 @@ struct Active {
     external: Option<ExternalMeta>,
 }
 
-/// Drives one game at a time between Gonza (through the HTTP API) and a TKP
+/// Drives one game at a time between the human player (through the HTTP API) and a TKP
 /// engine process.
 pub struct Session {
     root: PathBuf,
@@ -966,12 +966,12 @@ impl Session {
         let engine_name = agent.name().to_string();
 
         let mut game = Game::new(rs);
-        let human_name = "Gonza".to_string();
+        let human_name = "Jugador".to_string();
         // In an external session `human_color` is the *rival's* colour (see
-        // `ExternalMeta`'s own doc comment), so the TKN headers name Gonza by
-        // his real, declared colour (`gonza_color`), not by `human_color`.
+        // `ExternalMeta`'s own doc comment), so the TKN headers name the human player by
+        // his real, declared colour (`human_color`), not by `human_color`.
         let (white_name, black_name) = match req.external.as_ref() {
-            Some(ext) => match ext.gonza_color {
+            Some(ext) => match ext.human_color {
                 Color::White => (human_name, ext.rival.clone()),
                 Color::Black => (ext.rival.clone(), human_name),
             },
@@ -1012,7 +1012,7 @@ impl Session {
         });
 
         // The initial position always has White to move (`Position::initial`),
-        // so the engine opens exactly when Gonza plays Black. Starts the
+        // so the engine opens exactly when the human player plays Black. Starts the
         // search and returns without waiting on it (Fase 7 Bloque 1): the
         // snapshot below reports `thinking: true`, and the caller polls
         // `Session::poll_thinking` the same way it would after any other
@@ -1196,7 +1196,7 @@ impl Session {
     /// The budget [`ThinkingKind::ThinkMore`] spends: `Session::budget_for`'s
     /// own figure, scaled up by [`Session::THINK_MORE_MULTIPLIER`] --
     /// deliberately decoupled from a live [`TimeControl::Clock`]'s own
-    /// remaining time (an analysis click must never cost Gonza's or the
+    /// remaining time (an analysis click must never cost the human player's or the
     /// engine's own clock anything, so this reads `active.tc` directly
     /// rather than going through `budget_for`, which would ask
     /// `ClockState` for a real, clock-backed figure). `Budget::depth` is
@@ -1230,7 +1230,7 @@ impl Session {
     ///
     /// A string error if there is no game in progress, the game is already
     /// over, it is not the right side's turn for `kind` (the engine's own
-    /// for [`ThinkingKind::EngineMove`], Gonza's for [`ThinkingKind::Hint`]),
+    /// for [`ThinkingKind::EngineMove`], the human player's for [`ThinkingKind::Hint`]),
     /// or a search is already running.
     fn start_thinking(&mut self, kind: ThinkingKind) -> Result<(), String> {
         let active = self.active_mut()?;
@@ -1379,7 +1379,7 @@ impl Session {
                 // human analysing one position against an assistant that
                 // runs on the same laptop. Adjudicating the game against the
                 // side the engine just moved for means a busy machine can
-                // take a game away from Gonza while he is winning it, which
+                // take a game away from the human player while he is winning it, which
                 // is exactly what happened on 2026-09-18: a training
                 // campaign was saturating all twelve threads, the engine
                 // overran its 10 s budget, and a 34-ply game he was leading
@@ -1466,34 +1466,34 @@ impl Session {
         }
     }
 
-    /// Plays Gonza's move `source` (1-based, own row). Does **not** ask the
+    /// Plays the human player's move `source` (1-based, own row). Does **not** ask the
     /// engine to reply -- that is [`Session::play_engine_reply`]'s own job,
     /// a separate call the embedded page makes right after this one answers.
     ///
     /// The two used to be one call, with the engine's reply computed (and
     /// its own per-move budget spent) before either the board or a move
-    /// history entry for Gonza's own move ever reached the page. That left
+    /// history entry for the human player's own move ever reached the page. That left
     /// the pit his move actually landed in showing one stone short on
     /// screen for however long the engine took to think -- up to its whole
     /// budget, worse under a loaded machine -- because the confirmed board
     /// only ever arrived bundled with the engine's own answer
     /// (`docs/plans/fase-7.md`'s task for this file, the bug it exists to
-    /// close). Splitting the two calls means the truth about Gonza's own
+    /// close). Splitting the two calls means the truth about the human player's own
     /// move reaches the page the moment it is known, not whenever the
     /// engine happens to finish.
     ///
-    /// Returns the board immediately after Gonza's own move (`None` if no
+    /// Returns the board immediately after the human player's own move (`None` if no
     /// move was actually applied, i.e. a clock timeout), which pits that
     /// move took stones from ([`crate::gains`]), and the snapshot of the
     /// game at that same point: the embedded page uses the midpoint to
-    /// paint Gonza's own sowing as soon as this answers, then separately
+    /// paint the human player's own sowing as soon as this answers, then separately
     /// asks for and animates the engine's reply, instead of jumping straight
     /// from the pre-move board to a fully-resolved final one only once the
     /// engine is done thinking.
     ///
     /// # Errors
     ///
-    /// A string error if there is no game in progress, it is not Gonza's
+    /// A string error if there is no game in progress, it is not the human player's
     /// turn, or the move is illegal.
     pub fn play_human_move(&mut self, source: u8, decline: bool) -> Result<MoveOutcome, String> {
         let mut timed_out = false;
@@ -1561,14 +1561,14 @@ impl Session {
     /// answer, the same way it would for a [`Session::hint`] request.
     ///
     /// Does nothing but return the current snapshot when the game already
-    /// ended on Gonza's own move: there is nothing left for the engine to
+    /// ended on the human player's own move: there is nothing left for the engine to
     /// answer.
     ///
     /// # Errors
     ///
     /// A string error if there is no game in progress, or if it is not
     /// actually the engine's turn to move (the game is not terminal and the
-    /// side to move is still Gonza's own -- this was called out of order).
+    /// side to move is still the human player's own -- this was called out of order).
     pub fn play_engine_reply(&mut self) -> Result<StateSnapshot, String> {
         let terminal = {
             let active = self.active()?;
@@ -1589,7 +1589,7 @@ impl Session {
     /// # Errors
     ///
     /// A string error if there is no game in progress, the game is over, it
-    /// is not Gonza's turn, or a search is already running.
+    /// is not the human player's turn, or a search is already running.
     pub fn hint(&mut self) -> Result<(), String> {
         self.start_thinking(ThinkingKind::Hint)
     }
@@ -1610,7 +1610,7 @@ impl Session {
         self.start_thinking(ThinkingKind::ThinkMore)
     }
 
-    /// Gonza resigns; the engine (or, in a two-human sense, the opponent)
+    /// The human player resigns; the engine (or, in a two-human sense, the opponent)
     /// wins.
     ///
     /// # Errors
@@ -1651,7 +1651,7 @@ impl Session {
 
     /// Saves the current **ordinary** (non-external) game as `.tkn` under
     /// `experiments/results/games/`, once it is actually over (a real
-    /// termination or an adjudication, e.g. resignation): Gonza chooses the
+    /// termination or an adjudication, e.g. resignation): the human player chooses the
     /// file's own name, sanitised for the filesystem but kept readable
     /// (`sanitize_name`); a name that would collide with an existing file is
     /// disambiguated (`unique_path`), never overwritten. Ends the session,
@@ -1700,17 +1700,17 @@ impl Session {
     /// same game as `.tkn`, and the [`session_meta`] companion file that
     /// records this session's own rival/platform/colour for a later resume
     /// to propose back ([`crate::discovery::ExternalHint`]) -- all three
-    /// under a shared, timestamped name (with `name`, Gonza's own name for
+    /// under a shared, timestamped name (with `name`, the human player's own name for
     /// the session, appended when given: the report already carries the
     /// rival, the platform and the declared result, so a blank `name` still
     /// leaves a perfectly identifiable file). Ends the session (the whole
     /// point is to close out one real, external game; `result` is what
-    /// Gonza declares it ended as, see [`ExternalResult`]'s own doc comment
+    /// the human player declares it ended as, see [`ExternalResult`]'s own doc comment
     /// for why that can never be inferred here).
     ///
     /// Only allowed once the session is actually over: either our own copy
     /// of the game already ended on its own (a real termination or an
-    /// adjudication), or Gonza declares a definitive `result`
+    /// adjudication), or the human player declares a definitive `result`
     /// (win/loss/draw) -- [`ExternalResult::Unfinished`] on a game that is
     /// not over yet is rejected, exactly like [`Session::save_game`] rejects
     /// saving before an ordinary game is over.
@@ -1797,7 +1797,7 @@ impl Session {
             &session_meta::SessionMeta {
                 rival: external.rival.clone(),
                 platform: external.platform.clone(),
-                gonza_color: external.gonza_color,
+                human_color: external.human_color,
             },
         )?;
         let session_path = session_meta::path_for(&dir, &base);
@@ -1945,7 +1945,7 @@ fn ruleset_name(rs: &Ruleset) -> String {
 /// `FromStr`/`Debug` already cover that). When `no_human_clock` is set (the
 /// web form's "sin límite" choice, [`NewGameRequest::no_human_clock`]), the
 /// label says so explicitly instead of reading like a real per-move deadline
-/// for Gonza too -- the confusion the whole feature exists to remove.
+/// for the human player too -- the confusion the whole feature exists to remove.
 fn tc_label(tc: TimeControl, no_human_clock: bool) -> String {
     let base = match tc {
         TimeControl::MoveTime { per_move, .. } => format!("{} ms por jugada", per_move.as_millis()),
@@ -1987,7 +1987,7 @@ struct ManualReport<'a> {
     /// in-session adjudication (`resign`/`timeout`). `None` if the session
     /// was still open, from `tk_core`'s own point of view, when it was
     /// archived (the ordinary case for `ExternalResult::Unfinished`, but also
-    /// possible if Gonza declares a result the external platform reported
+    /// possible if the human player declares a result the external platform reported
     /// before our own copy of the game ever reached one).
     internal_outcome: Option<(String, String)>,
     declared_result: ExternalResult,
@@ -1996,8 +1996,8 @@ struct ManualReport<'a> {
 impl ManualReport<'_> {
     fn render(&self) -> String {
         let (year, month, day, hour, minute, _second) = civil_from_unix(unix_secs(self.now));
-        let gonza_color = self.external.gonza_color;
-        let rival_color = gonza_color.opponent();
+        let human_color = self.external.human_color;
+        let rival_color = human_color.opponent();
 
         let mut out = String::new();
         out.push_str(&format!(
@@ -2010,9 +2010,9 @@ impl ManualReport<'_> {
             self.ruleset, self.tc_label
         ));
         out.push_str(&format!(
-            "Gonza jugó con {} en la partida real, contra {} ({}), que llevó \
+            "Jugaste con {} en la partida real, contra {} ({}), que llevó \
              {}. Rival nuestro: {} (el motor reportó su nombre como «{}»).\n\n",
-            color_label_es(gonza_color),
+            color_label_es(human_color),
             self.external.rival,
             self.external.platform,
             color_label_es(rival_color),
@@ -2022,7 +2022,7 @@ impl ManualReport<'_> {
 
         out.push_str("## Resultado\n\n");
         out.push_str(&format!(
-            "Declarado por Gonza al archivar la sesión: {}.\n",
+            "Declarado por ti al archivar la sesión: {}.\n",
             self.declared_result.label()
         ));
         match &self.internal_outcome {
@@ -2052,7 +2052,7 @@ impl ManualReport<'_> {
             out.push('\n');
         }
 
-        out.push_str("## Notas\n\n(espacio para que Gonza añada sus propias notas)\n");
+        out.push_str("## Notas\n\n(espacio para tus propias notas)\n");
         out
     }
 }
@@ -2132,7 +2132,7 @@ fn manual_session_base_name(now: SystemTime, rival: &str) -> String {
     format!("{}_vs-{}", timestamp_prefix(now), slugify(rival))
 }
 
-/// A filesystem-safe rendering of a free-text name Gonza chooses for a saved
+/// A filesystem-safe rendering of a free-text name the human player chooses for a saved
 /// game or session, kept readable rather than turned into a slug (case and
 /// spaces survive; only characters invalid as a filename on Windows or
 /// POSIX -- and control characters -- are replaced, and a leading/trailing
@@ -2361,11 +2361,11 @@ mod tests {
     fn external_result_parses_the_four_names() {
         assert!(matches!(
             ExternalResult::parse("win"),
-            Ok(ExternalResult::GonzaWin)
+            Ok(ExternalResult::HumanWin)
         ));
         assert!(matches!(
             ExternalResult::parse("loss"),
-            Ok(ExternalResult::GonzaLoss)
+            Ok(ExternalResult::HumanLoss)
         ));
         assert!(matches!(
             ExternalResult::parse("draw"),
@@ -2480,7 +2480,7 @@ mod tests {
         let external = ExternalMeta {
             rival: "Motor de Shambayev".to_string(),
             platform: "Android".to_string(),
-            gonza_color: Color::White,
+            human_color: Color::White,
         };
         let report = ManualReport {
             now: UNIX_EPOCH + std::time::Duration::from_secs(946_684_800),
@@ -2492,16 +2492,16 @@ mod tests {
             history: &["76".to_string(), "34".to_string()],
             score: (5, 3),
             internal_outcome: None,
-            declared_result: ExternalResult::GonzaWin,
+            declared_result: ExternalResult::HumanWin,
         };
         let text = report.render();
         assert!(text.starts_with("# Sesión externa: Motor de Shambayev (Android)\n"));
         assert!(text.contains("Fecha: 2000-01-01 00:00 UTC"), "{text}");
         assert!(text.contains("Reglamento: kazakh"), "{text}");
         assert!(text.contains("1000 ms por jugada"), "{text}");
-        assert!(text.contains("Gonza jugó con blancas"), "{text}");
+        assert!(text.contains("Jugaste con blancas"), "{text}");
         assert!(text.contains("red neuronal + tablas (az-gen7)"), "{text}");
-        assert!(text.contains("ganó Gonza"), "{text}");
+        assert!(text.contains("ganaste tú"), "{text}");
         assert!(text.contains("blancas 5, negras 3"), "{text}");
         assert!(text.contains("1. B: 76\n2. N: 34\n"), "{text}");
         assert!(text.contains("## Notas"), "{text}");

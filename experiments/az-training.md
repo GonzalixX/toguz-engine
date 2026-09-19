@@ -18,6 +18,32 @@ Aquí va el razonamiento: qué se probó, qué se observó y **por qué** se dec
 lo siguiente. Nada de esto se puede reconstruir después leyendo solo los
 números.
 
+## Índice
+
+- [La campaña de un vistazo](#la-campaña-de-un-vistazo)
+- [Reglas de método que sigue esta campaña](#reglas-de-método-que-sigue-esta-campaña)
+- [Cómo se generan los datos](#cómo-se-generan-los-datos)
+- [Coste real de cada pieza (máquina de referencia: 16 hilos, RTX 4060 Laptop)](#coste-real-de-cada-pieza-máquina-de-referencia-16-hilos-rtx-4060-laptop)
+- [Ronda 1 — `az-v1`: arranque en frío por *rollout*](#ronda-1--az-v1-arranque-en-frío-por-rollout)
+- [Ronda 2 — `az-v2`: primera iteración guiada por red](#ronda-2--az-v2-primera-iteración-guiada-por-red)
+- [Ronda 3 — Experimento factorial sobre el reparto de gradiente](#ronda-3--experimento-factorial-sobre-el-reparto-de-gradiente)
+- [Ronda 4 — Tamaño de la red: 128×128 contra 256×256](#ronda-4--tamaño-de-la-red-128128-contra-256256)
+- [Ronda 5 — Simulaciones de autojuego: 32 contra 64](#ronda-5--simulaciones-de-autojuego-32-contra-64)
+- [Ronda 6 — Simulaciones de autojuego: 64 contra 128 (la palanca grande satura)](#ronda-6--simulaciones-de-autojuego-64-contra-128-la-palanca-grande-satura)
+- [Ronda 7 — Tamaño de la red, desempate a 60 pares (dos veces)](#ronda-7--tamaño-de-la-red-desempate-a-60-pares-dos-veces)
+- [Ronda 8 — Épocas: una no-palanca, y el control nulo que salió de ella](#ronda-8--épocas-una-no-palanca-y-el-control-nulo-que-salió-de-ella)
+- [Ronda 9 — Calibración: ¿a qué distancia está `az` de `ab-nnue`?](#ronda-9--calibración-a-qué-distancia-está-az-de-ab-nnue)
+- [Nota de método — dos procesos midiendo a la vez](#nota-de-método--dos-procesos-midiendo-a-la-vez)
+- [Ronda 10 — Campaña generacional contra un ancla fija (generaciones 4 a 11)](#ronda-10--campaña-generacional-contra-un-ancla-fija-generaciones-4-a-11)
+- [Ronda 11 — Ventana de repetición (*replay buffer*)](#ronda-11--ventana-de-repetición-replay-buffer)
+- [Ronda 12 — Eliminatoria: elegir la campeona sin caer en el sesgo de selección](#ronda-12--eliminatoria-elegir-la-campeona-sin-caer-en-el-sesgo-de-selección)
+- [Ronda 13 — Segunda campaña, con ventana de repetición, desde la misma red de partida](#ronda-13--segunda-campaña-con-ventana-de-repetición-desde-la-misma-red-de-partida)
+- [Ronda 14 — Final: `az-gen7` contra `az-gen13`](#ronda-14--final-az-gen7-contra-az-gen13)
+- [Ronda 15 — La curva completa a igualdad de tiempo real, y el diagnóstico a igualdad de nodos](#ronda-15--la-curva-completa-a-igualdad-de-tiempo-real-y-el-diagnóstico-a-igualdad-de-nodos)
+- [Hallazgo — `--seed` de `tk-selfplay` no genera datos independientes, solo los baraja](#hallazgo----seed-de-tk-selfplay-no-genera-datos-independientes-solo-los-baraja)
+- [Ronda 16 — El instrumento antes que las candidatas](#ronda-16--el-instrumento-antes-que-las-candidatas)
+- [Estado de la campaña y siguientes pasos](#estado-de-la-campaña-y-siguientes-pasos)
+
 ## La campaña de un vistazo
 
 <picture>
@@ -39,6 +65,15 @@ ningún par de generaciones consecutivas es distinguible entre sí; y la marca
 más alta de toda la campaña (`az-gen13`, +190,8) **se desinfló al repetirla**
 mientras que la de `az-gen7` se reforzó, que es exactamente por qué la campeona
 es `az-gen7` y no la mejor cifra suelta.
+
+Nota sobre las filas de las generaciones 8 y 12 de `az-campaign-kazakh.csv`:
+comparten marcador (75/128 contra `ab-nnue`, con pentanomiales distintos,
+`experiments/results/az-gen8-vs-abnnue.json` y `az-gen12-vs-abnnue.json`) y
+recuento de posiciones de su propio dataset generacional (2.160.709, verificado
+por aritmética contra `az-gen11.train.json` y `az-gen12.train.json`, que para
+la generación 12 registran el total de la ventana de repetición de dos
+generaciones, no el dataset propio por separado). Las dos coincidencias están
+comprobadas, no son un error de copiado.
 
 ## Reglas de método que sigue esta campaña
 
@@ -125,8 +160,15 @@ versionó es este diario, los `.train.json` y los resultados de arena.
 | --- | --- |
 | Autojuego por *rollout*, 18.000 partidas (1,50 M posiciones) | 40 s |
 | Autojuego guiado por red, 18.000 partidas a 32 simulaciones (1,65 M posiciones) | 2 min 37 s |
-| Entrenamiento, 12 épocas sobre 1,5 M posiciones | 50 s (3,1 s/época) |
+| Entrenamiento, 12 épocas sobre 1,5 M posiciones | ≈50 s¹ |
 | Partido de arena, 24 pares a `movetime=100`, 10 hilos | ≈ 2 min |
+
+¹ Cifra aproximada de la Ronda 1: 12 épocas × 3,1 s/época ≈ 37 s de cómputo
+puro más carga del dataset y exportación a ONNX. El desglose exacto no está
+disponible (`az-v1.train.json` no se versionó, ver "Modelos versionados" en
+`CLAUDE.md`), pero el patrón de sobrecoste fijo (7-9 s por entrenamiento,
+fuera de las épocas) se repite en los `.train.json` sí versionados
+(`az-gen4` a `az-gen7`), lo que hace plausible el total de ≈50 s.
 
 El autojuego **no** es el cuello de botella que el brief §6 anticipaba: una
 generación completa (datos + entrenamiento) cabe en unos minutos. Esto es lo
@@ -1015,7 +1057,7 @@ queda decidido por el SPRT registrado en `experiments/ELO.md`.
 | Simulaciones de autojuego, 32 → 64 | +373,6 Elo [+257,0, +651,6] | Adoptado (ronda 5) |
 | Reequilibrio de pérdidas (`--w-result 1.0 --w-margin 0.01`) | +221,1 Elo [+124,6, +364,1] | Adoptado (ronda 3) |
 | Bucle generacional, primera vuelta | ~+165 Elo (−154,1 → +10,9) | Adoptado (ronda 10) |
-| Bucle generacional, vueltas 2ª a 7ª | hasta +124,5 contra el ancla, luego oscila | Agotado en la 7ª |
+| Bucle generacional, vueltas 2ª a 4ª (gen 5 a 7) | hasta +124,5 contra el ancla, luego oscila | Agotado en la 4ª |
 | Ventana de repetición de 2 generaciones | **+55,5 Elo [+7,9, +105,2]** | **Adoptado** (rondas 11 y 13) |
 | Simulaciones de autojuego, 64 → 128 | ≈ 0 (60 pares, +58 =4 −58) | **Descartado** (ronda 6) |
 | Red 128×128 frente a 256×256 | +20 a +23, IC cruzando cero dos veces | **Descartado** (ronda 7) |
@@ -1071,3 +1113,10 @@ queda decidido por el SPRT registrado en `experiments/ELO.md`.
 - **Simulaciones del agente en juego** (`simulations=`, hoy 32) frente al
   presupuesto de reloj: con reloj el agente usa rondas dobladas, así que este
   parámetro solo fija la primera.
+
+La Fase 7 (`docs/plans/fase-7.md`) midió que el objetivo de política solo
+satura a one-hot en el 2,38 % del dataset (0,00 % en apertura y en medio
+juego), así que el punto de "saturación a one-hot" de la Ronda 6 de este
+diario queda matizado, no confirmado como causa general. La campeona vigente
+del proyecto ya no es `az-gen7` sino `az-p7-gen6`
+(`experiments/ELO.md` §"Fase 7 — Bloque E: las tres mediciones publicables").

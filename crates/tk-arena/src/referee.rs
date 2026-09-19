@@ -34,7 +34,7 @@ use crate::stats::GamePoints;
 /// ADR 0017 D5, "un gestor por lado"). A single game's `TimeControl` only
 /// ever talks about colours, because by the time [`play_game`] sees it the
 /// colours for that particular game are already fixed; it is
-/// [`crate::tournament::run_pair`] that keeps a manager attached to the same
+/// `crate::tournament::run_pair` that keeps a manager attached to the same
 /// *agent* across the pair's colour swap, by swapping
 /// `white_manager`/`black_manager` between the pair's two games
 /// ([`TimeControl::with_swapped_managers`]).
@@ -107,7 +107,7 @@ pub enum TimeControl {
         /// (`clock=<base>[+<inc>][,manager=<white>[:<black>]]`); see
         /// [`ClockManager`]'s doc comment for why this is per colour here
         /// and per agent one level up, in
-        /// [`crate::tournament::run_pair`].
+        /// `crate::tournament::run_pair`.
         white_manager: ClockManager,
         /// Which per-move time manager decides the black player's budget.
         /// Same default and CLI syntax as `white_manager`; a bare
@@ -248,7 +248,7 @@ impl TimeControl {
     /// variant, and every other field of [`TimeControl::Clock`], is
     /// returned unchanged.
     ///
-    /// [`crate::tournament::run_pair`] uses this to build the pair's second
+    /// `crate::tournament::run_pair` uses this to build the pair's second
     /// game's time control from its first: a manager stays with the same
     /// *agent* across the pair's colour swap, not with a colour, by
     /// swapping here exactly when the colours themselves swap (ADR 0017 D5

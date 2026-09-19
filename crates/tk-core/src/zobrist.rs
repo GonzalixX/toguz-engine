@@ -35,15 +35,6 @@ pub struct ZobristTables {
     pub side: u64,
 }
 
-/// One step of SplitMix64.
-const fn splitmix64(state: &mut u64) -> u64 {
-    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    let mut z = *state;
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
-}
-
 /// Fills the tables in a fixed order: pits, kazans, tuzdiks, side.
 const fn build_tables() -> ZobristTables {
     let mut state = ZOBRIST_SEED;
@@ -52,7 +43,7 @@ const fn build_tables() -> ZobristTables {
     while i < MAX_PITS {
         let mut c = 0;
         while c < MAX_COUNT {
-            pit[i][c] = splitmix64(&mut state);
+            pit[i][c] = crate::rng::splitmix64(&mut state);
             c += 1;
         }
         i += 1;
@@ -62,7 +53,7 @@ const fn build_tables() -> ZobristTables {
     while s < 2 {
         let mut c = 0;
         while c < MAX_COUNT {
-            kazan[s][c] = splitmix64(&mut state);
+            kazan[s][c] = crate::rng::splitmix64(&mut state);
             c += 1;
         }
         s += 1;
@@ -72,12 +63,12 @@ const fn build_tables() -> ZobristTables {
     while s < 2 {
         let mut c = 0;
         while c < TUZDIK_STATES {
-            tuzdik[s][c] = splitmix64(&mut state);
+            tuzdik[s][c] = crate::rng::splitmix64(&mut state);
             c += 1;
         }
         s += 1;
     }
-    let side = splitmix64(&mut state);
+    let side = crate::rng::splitmix64(&mut state);
     ZobristTables {
         pit,
         kazan,

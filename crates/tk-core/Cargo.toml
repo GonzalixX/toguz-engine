@@ -1,8 +1,14 @@
 [package]
 name = "tk-core"
+description = "Core rules engine for Toguz Korgool/Togyzkumalak: position, moves, Zobrist hashing, perft, notation, and the `Agent` trait."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 repository.workspace = true
+keywords = ["mancala", "togyzkumalak", "toguz-korgool", "game-engine"]
+categories = ["games"]
+
+[lints]
+workspace = true
 
 [dependencies]

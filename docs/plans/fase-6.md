@@ -338,8 +338,8 @@ El brief §5 Fase 6 enumera entregables, no criterios medibles. Se fijan aquí:
 Fase 6 cerrada. Es **la última fase del brief** (`PROJECT_BRIEF.md` §5 no
 define ninguna fase posterior). De los seis criterios de aceptación fijados
 más arriba, cuatro se cumplen con margen, uno se mide y no se cumple (con una
-anomalía y un hallazgo de causa raíz de por medio) y uno se cumple solo a
-medias por límites de la plataforma externa, no del proyecto. Los seis están
+anomalía y un hallazgo de causa raíz de por medio) y uno no se cumple por
+límites de la plataforma externa, no del proyecto. Los seis están
 medidos, no supuestos, con cifras en `experiments/ELO.md`.
 
 | # | Criterio | Resultado |
@@ -353,7 +353,7 @@ medidos, no supuestos, con cifras en `experiments/ELO.md`.
 
 **Medición de cierre, campeón completo (red + tablas + libro) contra todo el
 panel y el ancla externa**, `experiments/ELO.md` §"Fase 6 — Cierre": gana a
-los seis agentes del proyecto y al motor AlphaZero de terceros por SPRT
+los siete agentes del proyecto y al motor AlphaZero de terceros por SPRT
 (`elo1 = 20`) sin excepción — **+350,3 Elo [+307,6, +402,8]** sobre la red
 pelada (`az` sin tablas ni libro) y **+707,5 Elo** sobre el ancla externa,
 **cero faltas en las 2800 partidas del gauntlet** (una única falta por

@@ -1,9 +1,15 @@
 [package]
 name = "tk-agents"
+description = "Game-playing agents (random, greedy, alpha-beta, MCTS/UCT, Gumbel AlphaZero) and a name-based factory implementing the `tk-core` `Agent` trait."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 repository.workspace = true
+keywords = ["mancala", "togyzkumalak", "toguz-korgool", "game-engine"]
+categories = ["games"]
+
+[lints]
+workspace = true
 
 [dependencies]
 tk-book = { path = "../tk-book" }
