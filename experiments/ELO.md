@@ -2895,3 +2895,113 @@ Fichero: `experiments/results/2026-09-18_fase7-F-earlystop-clock.json`.
 ```sh
 ./target/release/tk-arena-cli match   --agent "az:net=experiments/nets/kazakh/az-p7-gen6.onnx,early_stop_rounds=3"   --agent "az:net=experiments/nets/kazakh/az-p7-gen6.onnx"   --ruleset kazakh --pairs 600 --seed 35651584 --opening-plies 8   --tc clock=10000+100 --threads 12 --sprt --elo0 0 --elo1 20   --alpha 0.05 --beta 0.05 --sprt-min-pairs 100   --event fase7-F-parada-heuristica --out 2026-09-18_fase7-F-earlystop-clock
 ```
+
+## Cierre del ítem 2.1 de la hoja de ruta — la anomalía del `+62,0` Elo no se reproduce, 2026-09-19
+
+Windows 11, `--release`, commit `afa0f6f`. Repite **exactamente** los parámetros
+de la corrida "buena" de Fase 6 Paso 1 (reglamento kazakh, aperturas
+aleatorias de 4 semijugadas, `movetime=100`, semilla `1`, red
+`experiments/nets/kazakh/az-gen7.onnx` en los dos lados, 150 pares), con una
+diferencia: ahora el JSON del match lleva atribución de tiempo/nodos/
+semijugadas por lado (`totals.a` / `totals.b`, commit `794cc2a`), que en
+Fase 6 no existía. Máquina comprobada libre de `cargo`/`rustc`/`tk-*`/
+`python`/`uv` antes de cada corrida.
+
+- A: `tkp:cmd=./target/release/tk-engine,NetFile=experiments/nets/kazakh/az-gen7.onnx,Ruleset=kazakh`
+- B: `az:net=experiments/nets/kazakh/az-gen7.onnx`
+
+Dos corridas, en este orden:
+
+1. **`--threads 1` (la decisiva)**: a un solo hilo la arena lleva una sola
+   partida a la vez, y dentro de una partida los dos agentes alternan — nunca
+   piensan a la vez. No puede haber contención de CPU entre los dos canales,
+   ni siquiera en principio.
+2. **`--threads 2` (la réplica del número histórico)**: mismos parámetros
+   que la corrida "buena" de Fase 6 Paso 1, que midió `+62,0` Elo.
+
+### Resultado por corrida
+
+| Hilos | Pares | Partidas | Marcador | Score (A) | Elo (A) | IC 95 % | Faltas `timeout` (A/B) | `illegal-move` (A/B) | `crash` (A/B) | Tiempo total | Fichero |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 150 | 300 | +158 =16 −126 | 0,553 | **+37,2** | [+8,4, +66,5] | 0 / 0 | 0 / 0 | 0 / 0 | 4307,4 s | `experiments/results/2026-09-19_roadmap-2.1_tkp-vs-az-inproc-t1.json` |
+| 2 | 150 | 300 | +146 =13 −141 | 0,508 | **+5,8** | [−24,9, +36,6] | 0 / 0 | 0 / 0 | 0 / 0 | 2243,1 s | `experiments/results/2026-09-19_roadmap-2.1_tkp-vs-az-inproc-t2.json` |
+
+Cero faltas de cualquier tipo (`illegal-move`, `timeout`, `crash`) en las 600
+partidas de las dos corridas. Sin `--sprt` en ninguna de las dos: es una
+medición a N fijo (ADR 0019) y entra en la escalera de Elo del proyecto.
+
+Tabla final tal como la imprime `tk-arena-cli` (`summary_table`):
+
+```
+tkp:cmd=./target/release/tk-engine,NetFile=experiments/nets/kazakh/az-gen7.onnx,Ruleset=kazakh vs az:net=experiments/nets/kazakh/az-gen7.onnx: +158 =16 -126  score 0.553  elo +37.2 [+8.4, +66.5]  pentanomial [12, 5, 98, 9, 26]  sprt n/a   # --threads 1
+tkp:cmd=./target/release/tk-engine,NetFile=experiments/nets/kazakh/az-gen7.onnx,Ruleset=kazakh vs az:net=experiments/nets/kazakh/az-gen7.onnx: +146 =13 -141  score 0.508  elo +5.8 [-24.9, +36.6]  pentanomial [21, 4, 96, 7, 22]  sprt n/a   # --threads 2
+```
+
+Comparación con la medición histórica de Fase 6 Paso 1 (misma configuración,
+`--threads 2`, commit `092efa4`):
+
+| Corrida | Commit | Hilos | Elo (A) | IC 95 % | Fichero |
+| --- | --- | --- | --- | --- | --- |
+| Fase 6 Paso 1 (histórica) | `092efa4` | 2 | **+62,0** | [+33,3, +91,6] | `experiments/results/2026-09-17_fase6-paso1_tkp-vs-az-inproc-t2-clean.json` |
+| Cierre 2.1 (esta sección) | `afa0f6f` | 1 | **+37,2** | [+8,4, +66,5] | `experiments/results/2026-09-19_roadmap-2.1_tkp-vs-az-inproc-t1.json` |
+| Cierre 2.1 (esta sección) | `afa0f6f` | 2 | **+5,8** | [−24,9, +36,6] | `experiments/results/2026-09-19_roadmap-2.1_tkp-vs-az-inproc-t2.json` |
+
+**El `+62,0` histórico no se reproduce con los mismos parámetros.** A
+`--threads 2`, la réplica exacta de la medición de Fase 6, el intervalo pasa
+a `[−24,9, +36,6]` — incluye el cero, y su límite superior (`+36,6`) queda
+por debajo del punto estimado histórico (`+62,0`). A `--threads 1`, donde la
+contención de CPU entre los dos canales queda excluida por construcción, el
+intervalo sigue sin tocar el cero (`+37,2` [`+8,4`, `+66,5`]) pero también
+por debajo del histórico, y con solapamiento parcial con el intervalo de
+Fase 6 (`[+33,3, +66,5]` en común). Con muestras de 150 pares los intervalos
+son anchos; los tres puntos (`+62,0`, `+37,2`, `+5,8`) son compatibles con
+alta varianza de corrida a corrida más que con un sesgo fijo de magnitud
+estable — pero eso es una lectura de varianza, no una explicación de causa.
+
+### Atribución por lado (`totals.a` / `totals.b`)
+
+| Corrida | Lado | Agente | ms/semijugada | nodos/semijugada | nodos/s |
+| --- | --- | --- | --- | --- | --- |
+| `--threads 1` | A | tkp (proceso `tk-engine`) | 98,39 | 23.065,3 | 234.437 |
+| `--threads 1` | B | az (en proceso) | 97,08 | 21.925,5 | 225.859 |
+| `--threads 2` | A | tkp (proceso `tk-engine`) | 98,03 | 27.515,9 | 280.694 |
+| `--threads 2` | B | az (en proceso) | 97,20 | 26.763,7 | 275.358 |
+
+Las dos lecturas posibles del diseño del experimento, evaluadas:
+
+- **Reparto de tiempo asimétrico** (A gasta más ms/semijugada que B): **no
+  aparece de forma relevante.** La diferencia es de 1,3 ms (1,3 %) a 1 hilo y
+  de 0,8 ms (0,85 %) a 2 hilos; los dos lados rondan los ~100 ms del
+  `movetime` concedido, como se esperaba, sin desviación sistemática que
+  pudiera explicar 37–62 Elo.
+- **Rendimiento del camino en proceso** (mismo tiempo, A saca más nodos/s):
+  **sí aparece, en las dos corridas**, aunque de magnitud modesta: A saca un
+  3,8 % más nodos/s que B a 1 hilo y un 1,9 % más a 2 hilos (nodos/semijugada:
+  +5,2 % y +2,8 % respectivamente). Es el patrón que se observa con
+  consistencia, pero su magnitud (2–5 % más rendimiento) es pequeña frente al
+  tamaño del efecto en Elo que se busca explicar (37–62 puntos) — no basta
+  por sí sola como explicación completa.
+
+Ninguna de las dos lecturas, sola, da cuenta del tamaño completo del efecto
+histórico; la que sí aparece de forma consistente en ambas corridas es la
+segunda (rendimiento de nodos/s), no la primera (reparto de reloj). No se
+interpreta más allá de esto: la causa raíz queda para que la decida el
+coordinador con estos números.
+
+Comandos de reproducción (literales, ambas corridas):
+
+```sh
+./target/release/tk-arena-cli match \
+  --agent "tkp:cmd=./target/release/tk-engine,NetFile=experiments/nets/kazakh/az-gen7.onnx,Ruleset=kazakh" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --pairs 150 --seed 1 --tc movetime=100 --threads 1 \
+  --event roadmap-2.1-anomalia-62elo \
+  --out 2026-09-19_roadmap-2.1_tkp-vs-az-inproc-t1
+
+./target/release/tk-arena-cli match \
+  --agent "tkp:cmd=./target/release/tk-engine,NetFile=experiments/nets/kazakh/az-gen7.onnx,Ruleset=kazakh" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --pairs 150 --seed 1 --tc movetime=100 --threads 2 \
+  --event roadmap-2.1-anomalia-62elo \
+  --out 2026-09-19_roadmap-2.1_tkp-vs-az-inproc-t2
+```
