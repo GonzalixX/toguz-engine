@@ -56,7 +56,7 @@ La serie azul es la columna `elo_vs_ancla` de
 naranja son las dos repeticiones con 60 pares y datos nuevos de las rondas 12 y
 14, y el punto de partida sale de la ronda 9. Se regenera con
 `cd python/plots && uv run python az_campaign.py` (ver
-[`docs/img/README.md`](../docs/img/README.md)).
+[`docs/img/graphs.md`](../docs/img/graphs.md)).
 
 Las tres cosas que esta figura enseña y que el resto del cuaderno desarrolla:
 el bucle generacional **cruza el cero en la primera vuelta y se queda arriba**;
