@@ -1,7 +1,7 @@
-# Reglas: toguz korgool (kirguís)
+# Rules: toguz korgool (Kyrgyz)
 
-`Ruleset::kyrgyz()` (`crates/tk-core/src/ruleset.rs`) es hoy, campo a
-campo, una copia de `Ruleset::kazakh()`:
+`Ruleset::kyrgyz()` (`crates/tk-core/src/ruleset.rs`) is today, field by
+field, a copy of `Ruleset::kazakh()`:
 
 ```rust
 pub const fn kyrgyz() -> Self {
@@ -12,22 +12,22 @@ pub const fn kyrgyz() -> Self {
 }
 ```
 
-La única diferencia declarada en el código es el campo
-`capture_leaves_one`, y en ambos reglamentos vale `false`. Por eso
+The only difference declared in the code is the `capture_leaves_one`
+field, and in both rulesets it is `false`. That is why
 `Ruleset::kyrgyz() == Ruleset::kazakh()` (test
-`kyrgyz_matches_kazakh_until_q6_is_closed` en `ruleset.rs`) y el perft de
-`kyrgyz` reproduce exactamente el árbol de `kazakh` (test
-`kyrgyz_matches_kazakh_while_q6_is_open` en `tests/perft.rs`, profundidades
-1–6). Todas las reglas de `docs/rules-kazakh.md` aplican tal cual.
+`kyrgyz_matches_kazakh_until_q6_is_closed` in `ruleset.rs`) and the
+perft of `kyrgyz` reproduces exactly the tree of `kazakh` (test
+`kyrgyz_matches_kazakh_while_q6_is_open` in `tests/perft.rs`, depths
+1–6). All rules in `docs/rules-kazakh.md` apply as they are.
 
-## Qué cambiaría si `capture_leaves_one = true`
+## What would change if `capture_leaves_one = true`
 
-Es la respuesta a
-[Q6](rules-open-questions.md#q6--regla-kirguisa-una-piedra-permanece), la
-frase de la Wikipedia en inglés "al capturar piedras de un hoyo, una piedra
-permanece". Si se activara, en `make_move` (`crates/tk-core/src/rules.rs`)
-una captura dejaría **una piedra** en el hoyo capturado en vez de vaciarlo
-del todo:
+This is the answer to
+[Q6](rules-open-questions.md#q6--kyrgyz-rule-one-stone-remains), the
+phrase from the English Wikipedia "when capturing stones from a pit, one
+stone remains". If it were enabled, in `make_move`
+(`crates/tk-core/src/rules.rs`) a capture would leave **one stone** in
+the captured pit instead of emptying it completely:
 
 ```rust
 if rs.capture_leaves_one {
@@ -39,31 +39,33 @@ if rs.capture_leaves_one {
 }
 ```
 
-Es decir, de un hoyo con `n` piedras (par) se capturarían `n - 1`, no `n`, y
-el hoyo quedaría con 1 en vez de 0. Ya está implementado y probado (test
-`capture_leaves_one_when_the_option_is_set` en `rules.rs`); lo único que
-falta para activarlo por defecto es confirmación documental de la
-federación. El brief sospecha que la frase original describe en realidad la
-regla de siembra común a ambos reglamentos (la primera piedra vuelve al
-hoyo vaciado, `docs/rules-kazakh.md` §Siembra), no una regla de captura
-distinta — no se ha implementado como tal sin esa confirmación.
+That is, from a pit with `n` (even) stones, `n - 1` would be captured,
+not `n`, and the pit would be left with 1 instead of 0. It is already
+implemented and tested (test `capture_leaves_one_when_the_option_is_set`
+in `rules.rs`); the only thing missing to enable it by default is
+documentary confirmation from the federation. The brief suspects that
+the original phrase actually describes the sowing rule common to both
+rulesets (the first stone returns to the emptied pit,
+`docs/rules-kazakh.md` §Sowing), not a distinct capture rule — it has
+not been implemented as such without that confirmation.
 
-## Formato de competición
+## Competition format
 
-Bajo el reglamento kirguís, la competición se disputa por sistema suizo, en
-equipos de 5 personas (2 hombres, 2 mujeres, 1 entrenador), a 7 rondas
-(federación kirguisa de Toguz Korgool, `docs/rules-open-questions.md`).
+Under the Kyrgyz ruleset, competition is held under the Swiss system, in
+teams of 5 people (2 men, 2 women, 1 coach), over 7 rounds (Kyrgyz
+Toguz Korgool federation, `docs/rules-open-questions.md`).
 
-## Notación: por qué las partidas kirguisas se escriben `[Ruleset "kazakh"]`
+## Notation: why Kyrgyz games are written as `[Ruleset "kazakh"]`
 
-`Game::to_tkn` deriva la cabecera `Ruleset` buscando, en el orden de
-`RULESET_NAMES` (`["kazakh", "kyrgyz", "kozdatu", "bestemshi"]`), el primer
-nombre cuyo `Ruleset::by_name` sea igual **por valor** al de la partida
-(`crates/tk-core/src/game.rs`, función `ruleset_name`). Como
-`Ruleset::kyrgyz() == Ruleset::kazakh()` mientras Q6 siga abierta, una
-partida jugada con `Ruleset::kyrgyz()` se escribe con `[Ruleset "kazakh"]`,
-no `[Ruleset "kyrgyz"]` — es el primer nombre que coincide, no una pérdida
-de información deliberada. En cuanto Q6 se cierre con `capture_leaves_one =
-true` para el kirguís, los dos reglamentos dejan de ser iguales por valor y
-`to_tkn` volverá a escribir `[Ruleset "kyrgyz"]` para esas partidas sin
-ningún cambio de código. Ver `docs/notation.md` §3.1 y ADR 0008.
+`Game::to_tkn` derives the `Ruleset` header by looking, in the order of
+`RULESET_NAMES` (`["kazakh", "kyrgyz", "kozdatu", "bestemshi"]`), for the
+first name whose `Ruleset::by_name` is equal **by value** to that of the
+game (`crates/tk-core/src/game.rs`, function `ruleset_name`). Since
+`Ruleset::kyrgyz() == Ruleset::kazakh()` while Q6 remains open, a game
+played with `Ruleset::kyrgyz()` is written with `[Ruleset "kazakh"]`,
+not `[Ruleset "kyrgyz"]` — it is the first name that matches, not a
+deliberate loss of information. As soon as Q6 is closed with
+`capture_leaves_one = true` for Kyrgyz, the two rulesets stop being
+equal by value and `to_tkn` will go back to writing
+`[Ruleset "kyrgyz"]` for those games without any code change. See
+`docs/notation.md` §3.1 and ADR 0008.
