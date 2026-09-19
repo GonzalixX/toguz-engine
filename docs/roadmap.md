@@ -216,6 +216,13 @@ Full analysis and the four-step plan: `docs/time-management-plan.md`.
 - **Approach.** One file (or a small batch) per session via `docs-writer`;
   `git mv` and translation in the same commit so history stays attached to
   content; never two language copies of one document, even mid-migration.
+- **Cross-references.** When a translated document quotes a section
+  heading of one that has not migrated yet ("section 'Paso 9 — ajuste de
+  la evaluación'" in `experiments/ELO.md`), translate the quote like any
+  other prose. It dangles until that document's own batch lands, which is
+  the cheaper of the two transients: the alternative leaves Spanish
+  headings quoted inside English prose permanently, since nobody goes back
+  to fix them afterwards.
 - **Non-goal.** No rule, number or technical claim changes. If a
   translation surfaces a real inconsistency, that is a separate fix.
 
