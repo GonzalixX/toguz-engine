@@ -1,8 +1,11 @@
 # Puente TKP para alpha_zero_toguz_Qumalaq
 
 Servidor TKP (`docs/tkp-protocol.md`) que envuelve el motor AlphaZero de terceros clonado en
-`third_party/alpha_zero_toguz_Qumalaq` (MIT, Eraly-ml) para enfrentarlo a nuestros agentes en
-`tk-arena-cli`. No se modifica ningún fichero del autor: el puente importa sus módulos desde el
+`third_party/alpha_zero_toguz_Qumalaq`, un fork de Eraly-ml
+(`https://github.com/Eraly-ml/alpha_zero_toguz_Qumalaq`, commit
+`1c4faac94d4d936dfb9b728d9c5021b50753825c`, 2026-02-18) cuyo `LICENSE` es MIT con copyright
+"(c) 2023 Michael Hu" (atribución completa en `THIRD_PARTY_NOTICES.md`), para enfrentarlo a
+nuestros agentes en `tk-arena-cli`. No se modifica ningún fichero del autor: el puente importa sus módulos desde el
 clon, reconstruye el estado de su entorno a partir de la posición TKP en cada `go` y usa
 `kazakh_rules.py` como fuente de verdad para legalidad, notación y posición tras su jugada.
 
