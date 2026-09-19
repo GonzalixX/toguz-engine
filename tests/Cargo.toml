@@ -1,5 +1,6 @@
 [package]
 name = "tk-tests"
+description = "Integration tests for the Toguz Korgool workspace (smoke, perft, invariants, notation, evaluation, search)."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -7,6 +8,9 @@ repository.workspace = true
 publish = false
 autotests = false
 autobins = false
+
+[lints]
+workspace = true
 
 # Cargo requires at least one build target for a package to build; a package
 # with only [[test]] targets and no lib/bin fails. The empty `lib.rs` below

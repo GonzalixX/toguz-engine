@@ -2,15 +2,36 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+  # Guarda contra el óxido silencioso: dependencias que se rompen sin que
+  # nadie haya tocado el repo entre medias.
+  schedule:
+    - cron: "0 3 * * 1" # lunes 03:00 UTC
+
+# Cancela una ejecución en curso de la misma rama/PR cuando llega un push
+# nuevo, y evita la doble ejecución de `push`+`pull_request` sobre el mismo
+# commit dentro de un PR.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@stable
+      # Sin `@stable`: lee `rust-toolchain.toml` y usa el canal fijado ahí
+      # (CI corre con `-D warnings`; un canal flotante rompe con cada
+      # release de Rust).
+      - uses: dtolnay/rust-toolchain@master
         with:
           components: rustfmt, clippy
 
@@ -20,16 +41,38 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: cargo clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked --message-format=short -- -D warnings
 
       - name: cargo test
-        run: cargo test --workspace
+        run: cargo test --workspace --locked
 
       - name: cargo bench --no-run
-        run: cargo bench --workspace --no-run
+        run: cargo bench --workspace --locked --no-run
 
-      - name: install uv
-        run: curl -LsSf https://astral.sh/uv/install.sh | sh
+      - name: cargo doc
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --workspace --no-deps
+
+  python:
+    # El job de Python se queda solo en ubuntu: `python/az` y `python/nnue`
+    # fijan ruedas de PyTorch con CUDA (`pytorch-cu126`) porque el
+    # entrenamiento de verdad exige GPU (brief §8), y esa combinación no
+    # tiene una rueda de Windows equivalente en el índice que usan estos
+    # proyectos. Una rueda CUDA de todas formas instala y corre en un runner
+    # sin GPU -- solo no puede usar `.cuda()` -- y todos los tests que tocan
+    # un dispositivo fuerzan `device="cpu"` explícitamente.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: cargo build (tk-tools, para el fixture de dataset de tk-nnue-train)
+        run: cargo build --locked -p tk-tools
 
       # Brief §8 requires pytest in CI. Four Python projects have tests
       # (python/az, python/nnue, python/tuning, python/alphazero-bridge);
@@ -40,9 +83,8 @@ jobs:
       #     brief), but a CUDA build of torch installs and runs fine on a
       #     CPU-only runner -- it just can't use `.cuda()`, and every test
       #     that touches a device forces `device="cpu"` explicitly. `tk-tools`
-      #     is built above by `cargo test`, so `tk-nnue-train`'s dataset
-      #     fixture test (which shells out to it) runs for real here instead
-      #     of self-skipping.
+      #     is built above, so `tk-nnue-train`'s dataset fixture test (which
+      #     shells out to it) runs for real here instead of self-skipping.
       #   - tk-tuning (python/tuning) is pure numpy/scipy, no torch, no
       #     binaries.
       #   - tk-alphazero-bridge (python/alphazero-bridge) is CPU-only
@@ -56,18 +98,56 @@ jobs:
       #     has no `.tkn` files, which is always true on a fresh checkout,
       #     but deselecting it here is explicit instead of relying on
       #     whatever happens to be lying around on the runner.
+      - name: uv sync tk-az-train
+        working-directory: python/az
+        run: uv sync --locked
+
       - name: pytest tk-az-train
         working-directory: python/az
-        run: ~/.local/bin/uv run pytest -q
+        run: uv run --locked pytest -q
+
+      - name: uv sync tk-nnue-train
+        working-directory: python/nnue
+        run: uv sync --locked
 
       - name: pytest tk-nnue-train
         working-directory: python/nnue
-        run: ~/.local/bin/uv run pytest -q
+        run: uv run --locked pytest -q
+
+      - name: uv sync tk-tuning
+        working-directory: python/tuning
+        run: uv sync --locked
 
       - name: pytest tk-tuning
         working-directory: python/tuning
-        run: ~/.local/bin/uv run pytest -q
+        run: uv run --locked pytest -q
+
+      - name: uv sync tk-alphazero-bridge
+        working-directory: python/alphazero-bridge
+        run: uv sync --locked
 
       - name: pytest tk-alphazero-bridge
         working-directory: python/alphazero-bridge
-        run: ~/.local/bin/uv run pytest -q -m "not local_tkn"
+        run: uv run --locked pytest -q -m "not local_tkn"
+
+  # Perft e invariantes a escala completa, marcados `#[ignore]` porque tardan
+  # minutos en vez de segundos. Solo corren bajo demanda o en el cron
+  # semanal, nunca en cada push/PR. Excluidos deliberadamente los `#[ignore]`
+  # de `tk-tablebase`/`tk-tools`/`tk-engine`: exigen capas ya generadas en
+  # `experiments/tablebases/`, que no existen en un runner limpio.
+  slow-tests:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@master
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: cargo test -p tk-tests --test perft -- --ignored
+        run: cargo test -p tk-tests --release --locked --test perft -- --ignored
+
+      - name: cargo test -p tk-tests --test invariants -- --ignored
+        run: cargo test -p tk-tests --release --locked --test invariants -- --ignored

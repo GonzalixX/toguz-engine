@@ -25,7 +25,7 @@ las mismas posiciones.
 | CPU | AMD Ryzen 7 8845HS w/ Radeon 780M (8 núcleos / 16 hilos, 3,80 GHz nominal) |
 | Sistema | Windows 11 Pro 10.0.26100 |
 | Toolchain | `rustc 1.98.1 (48a229cea 2026-09-01)`, host `x86_64-pc-windows-msvc`, LLVM 22.1.8 |
-| Perfil | `bench` (hereda `release`: `lto = "thin"`, `codegen-units = 1`, `debug = 1`) |
+| Perfil | `bench` (hereda `release`: `lto = "thin"`, `codegen-units = 1`; el perfil `profiling` añade `debug = 1`) |
 | Criterion | 0.5.1, 100 muestras, 3 s de calentamiento, ~5 s de medición por bench |
 | Commit de `tk-core` medido | `27fa69d` (`fix(core): atsyrau adjudication outside make_move…`) |
 | Estado del árbol | limpio salvo `crates/tk-core/src/notation.rs` (trabajo en curso de otro agente, fuera del camino caliente) |

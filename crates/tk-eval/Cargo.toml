@@ -1,9 +1,15 @@
 [package]
 name = "tk-eval"
+description = "Linear-feature static evaluation for Toguz Korgool positions, with weights loaded from a plain text format."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 repository.workspace = true
+keywords = ["mancala", "togyzkumalak", "toguz-korgool", "game-engine"]
+categories = ["games"]
+
+[lints]
+workspace = true
 
 [dependencies]
 tk-core = { path = "../tk-core" }
