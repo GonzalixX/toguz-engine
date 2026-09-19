@@ -473,3 +473,63 @@ def test_past_tk_core_ply_cap_the_bot_keeps_playing_legal_moves(monkeypatch):
     game.on_event(started_state("e1f2"))
     assert client.moves == [("abcd1234", "i2i1")]
     assert engine.calls == []  # the engine was not asked: it would refuse the position
+
+
+class RecordingStop:
+    """A ``threading.Event`` stand-in that records every wait and stops the
+    loop once it has been asked to wait ``limit`` times."""
+
+    def __init__(self, limit: int) -> None:
+        self.waits: list[float] = []
+        self.limit = limit
+
+    def is_set(self) -> bool:
+        return len(self.waits) >= self.limit
+
+    def wait(self, timeout: float) -> bool:
+        self.waits.append(timeout)
+        return self.is_set()
+
+
+def test_idle_event_stream_backs_off_instead_of_reconnecting_every_second(tmp_path):
+    # PlayStrategy closes an idle event stream in well under a second. A fixed
+    # reconnection pace would be tens of thousands of requests a day, which its
+    # terms of service forbid, so an empty stream has to back off.
+    class EmptyStreamClient(FakeClient):
+        def __init__(self) -> None:
+            super().__init__()
+            self.connections = 0
+
+        def stream_events(self):
+            self.connections += 1
+            return iter(())
+
+    client = EmptyStreamClient()
+    stop = RecordingStop(limit=6)
+    make_bot(client, tmp_path).run(stop)
+
+    assert stop.waits == [1, 2, 4, 8, 10, 10]  # doubling, capped
+    assert client.connections == 6
+
+
+def test_an_event_resets_the_reconnection_backoff(tmp_path):
+    # A stream that actually carried something is not an idle stream: the next
+    # reconnection must be immediate again, or the bot would grow sluggish
+    # exactly while it is busy.
+    class OneEventThenEmpty(FakeClient):
+        def __init__(self) -> None:
+            super().__init__()
+            self.connections = 0
+
+        def stream_events(self):
+            self.connections += 1
+            if self.connections == 3:
+                return iter([{"type": "challengeCanceled", "challenge": {"id": "x"}}])
+            return iter(())
+
+    client = OneEventThenEmpty()
+    stop = RecordingStop(limit=5)
+    make_bot(client, tmp_path).run(stop)
+
+    # 1, 2 while idle; the third stream carries an event and resets it to 1.
+    assert stop.waits == [1, 2, 1, 2, 4]

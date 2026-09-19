@@ -42,6 +42,9 @@ DEFAULT_ENGINE = REPO / "target" / "release" / ("tk-engine.exe" if os.name == "n
 DEFAULT_NET = REPO / "experiments" / "nets" / "kazakh" / "az-p7-gen6.onnx"
 DEFAULT_BOOK = REPO / "data" / "books" / "kazakh-az-gen7-book-fixed.tkb"
 DEFAULT_GAMES_DIR = HERE / "games"
+# Longest pause between reconnections to an event stream that keeps closing
+# empty. Bounded from above by how long a challenge waits to be answered.
+IDLE_RECONNECT_CAP_S = 10
 DEFAULT_STATE = HERE / "state.json"
 
 
@@ -448,20 +451,28 @@ class Bot:
 
     def run(self, stop: threading.Event) -> None:
         backoff = 1
+        idle_backoff = 1
         while not stop.is_set():
             try:
                 log.info("listening for events as %s", self.me)
                 for event in self.client.stream_events():
                     backoff = 1
+                    idle_backoff = 1
                     self.handle(event)
                     if stop.is_set():
                         break
                 else:
-                    # The stream closed cleanly (no exception): pace the
-                    # reconnection instead of hammering the endpoint.
+                    # The stream closed cleanly (no exception). PlayStrategy
+                    # ends an idle event stream after well under a second, so a
+                    # fixed pace here is ~86k requests a day against a server
+                    # whose terms forbid unreasonable load. Back off while the
+                    # stream carries nothing; any event resets it. The cap stays
+                    # low because an incoming challenge is only seen on
+                    # reconnect, and challenges expire.
                     if not stop.is_set():
-                        log.info("event stream closed cleanly, reconnecting")
-                        stop.wait(1)
+                        log.info("event stream closed cleanly, reconnecting in %d s", idle_backoff)
+                        stop.wait(idle_backoff)
+                        idle_backoff = min(IDLE_RECONNECT_CAP_S, idle_backoff * 2)
             except (ApiError, OSError) as exc:
                 log.warning("event stream error: %s (retry in %d s)", exc, backoff)
                 stop.wait(backoff)

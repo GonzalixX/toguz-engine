@@ -99,3 +99,35 @@ partida y ganador en ambas.
   contesta `bestmove none` con la partida aún viva para PlayStrategy
   (`Game.choose`, `python/playstrategy-bot/bot.py`); no se ha observado en
   ninguna partida real hasta ahora.
+
+## Addendum (2026-09-19): el flujo de eventos de PlayStrategy se cierra solo
+
+Primera verificación en vivo de la cuenta `Priapo`. Lo que funciona quedó
+confirmado: el token autentica con permiso `bot:play`, el motor arranca con
+`az-p7-gen6.onnx` y el libro, y el emparejamiento localiza rivales reales.
+
+Lo que no se esperaba: **`GET /api/stream/event` no es un flujo de larga
+duración en PlayStrategy**. Responde `200` con `Transfer-Encoding: chunked` y
+cierra la conexión con el cuerpo vacío en unos 0,7 s. Comprobado con `curl`
+directamente contra la API, fuera del bot, para descartar que fuera cosa de
+nuestro cliente: no lo es. `PsClient._stream` ya trata bien las líneas de
+keep-alive; sencillamente no llega ninguna.
+
+Consecuencia sobre la decisión D4: el bucle de `Bot.run` reconectaba a ritmo
+fijo de 1 s, lo que contra un flujo que muere solo son unas 86.000 peticiones
+diarias. Los términos de PlayStrategy prohíben expresamente imponer una carga
+irrazonable sobre su infraestructura, así que el ritmo fijo pasa a ser
+**retroceso exponencial mientras el flujo venga vacío** (1, 2, 4, 8… segundos),
+que cualquier evento recibido reinicia a 1 s.
+
+El tope es `IDLE_RECONNECT_CAP_S = 10` y no más, y la razón es que el cierre
+del flujo invierte de dónde viene la información: un reto entrante **solo se ve
+al reconectar**, no mientras se escucha. Un tope alto rebajaría la carga pero
+dejaría retos sin contestar antes de que expiren. Diez segundos es el punto
+intermedio elegido, con regresión en
+`python/playstrategy-bot/tests/test_bot.py`.
+
+Queda sin averiguar por qué el flujo se cierra: puede ser diseño de
+PlayStrategy, o un `proxy_read_timeout` de su nginx. No se ha preguntado a sus
+mantenedores. Si algún día el flujo pasa a mantenerse abierto, este retroceso
+no estorba: el primer evento lo reinicia.
