@@ -4,7 +4,7 @@
 - **Fecha:** 2026-09-14
 - **Fase:** 3
 
-**Estado vigente (2026-09-15):** el motor de punto fijo por componentes
+**Estado vigente (2026-09-18):** el motor de punto fijo por componentes
 fuertemente conexas (`crates/tk-tablebase/src/fixpoint.rs`) está verificado
 de forma independiente y se da por **correcto y cerrado** (addendum "quinta
 ronda", 2026-09-14, sin cambios en esta ronda). La conexión de ese motor con
@@ -53,6 +53,13 @@ la mitad cómputo y almacenamiento, queda documentada como trabajo futuro
 explícito en el addendum 2026-09-15 "simetría de turno no aprovechada" (el
 último de este documento), no implementada por decisión expresa (invalidaría
 las 21 capas ya generadas y verificadas).
+
+`MAX_K` vigente es 17 (subido de 15 en la Fase 6, `canonical_index.rs`,
+documentado en `docs/tablebase-format.md`). Las capas realmente generadas en
+disco son Bestemshi `s = 0..20` (de sus 51 capas) y `kazakh` (juego real)
+`s = 0..7` (con tuzdik y simetría de turno, Fase 6); los valores de 12 y 15
+que aparecen más abajo en este ADR son históricos, de antes de esas dos
+ampliaciones.
 
 ## Contexto
 

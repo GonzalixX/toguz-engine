@@ -11,6 +11,50 @@ Metodología en todos los resultados: `tk-arena-cli`, pares con colores
 intercambiados (ADR 0010), pentanomial, IC 95 % por aproximación normal.
 Reproducción exacta en cada fila con el comando de la columna correspondiente.
 
+## Índice
+
+Marca de vigencia: `[vigente]` (la cifra sigue siendo la lectura correcta),
+`[superado por §…]` (una sección posterior repite la misma medición con un
+resultado distinto y mejor fundamentado) o `[invalidado]` (el propio texto de
+la sección la descarta). Si una sección no aparece marcada de otro modo, es
+`[vigente]`.
+
+- [Primera escalera (Fase 1, 2026-09-13)](#primera-escalera-fase-1-2026-09-13) `[vigente]`
+- [Fase 2 — `ab` (búsqueda clásica), 2026-09-13](#fase-2--ab-búsqueda-clásica-2026-09-13) `[vigente]`
+- [Criterio 5 — AlphaZero (ancla externa), 2026-09-14](#criterio-5--alphazero-ancla-externa-2026-09-14) `[vigente]`
+- [Fase 3 — Paso 4: sonda de tabla de finales en la búsqueda (SPRT a nodos fijos), 2026-09-15](#fase-3--paso-4-sonda-de-tabla-de-finales-en-la-búsqueda-sprt-a-nodos-fijos-2026-09-15) `[vigente]`
+- [Resultados negativos / notas](#resultados-negativos--notas) `[vigente]`
+- [Fase 4 — Paso 7: `ab-nnue` vs `ab-classic` (SPRT a nodos fijos), 2026-09-16](#fase-4--paso-7-ab-nnue-vs-ab-classic-sprt-a-nodos-fijos-2026-09-16) `[vigente]`
+- [Fase 5 — Paso 7: `az` (gen7) vs `ab-nnue` (SPRT a igualdad de reloj), 2026-09-17](#fase-5--paso-7-az-gen7-vs-ab-nnue-sprt-a-igualdad-de-reloj-2026-09-17) `[vigente]`
+- [Duelo de la red campeona contra todo el panel, 2026-09-17](#duelo-de-la-red-campeona-contra-todo-el-panel-2026-09-17) `[vigente]`
+- [Fase 6 — Paso 4: libro de aperturas (ADR 0018), 2026-09-17](#fase-6--paso-4-libro-de-aperturas-adr-0018-2026-09-17) `[superado por §Fase 6 — Paso 4 (repetición)]`
+- [Fase 6 — Paso 1: motor TKP vs agente en proceso, misma red, 2026-09-17](#fase-6--paso-1-motor-tkp-vs-agente-en-proceso-misma-red-2026-09-17) `[vigente]`
+- [Fase 6 — Paso 4 (repetición): libro de aperturas tras el arreglo del `Score` de `az`, 2026-09-17](#fase-6--paso-4-repetición-libro-de-aperturas-tras-el-arreglo-del-score-de-az-2026-09-17) `[vigente]`
+- [Fase 6 — Paso 3e: sonda de tabla de finales en `az`, 2026-09-17](#fase-6--paso-3e-sonda-de-tabla-de-finales-en-az-2026-09-17) `[vigente]`
+- [Fase 6 — Paso 2: gestor de tiempo adaptativo vs trivial (ADR 0017 D5), 2026-09-17](#fase-6--paso-2-gestor-de-tiempo-adaptativo-vs-trivial-adr-0017-d5-2026-09-17) `[superado por §Fase 6 — Paso 2 (repetición)]`
+- [Fase 6 — Paso 2 (repetición): gestor de tiempo adaptativo vs trivial, comparación directa (ADR 0017 D5), 2026-09-17](#fase-6--paso-2-repetición-gestor-de-tiempo-adaptativo-vs-trivial-comparación-directa-adr-0017-d5-2026-09-17) `[vigente]`
+- [Fase 6 — Cierre: retrato de fuerza final, campeón completo (red + tablas de finales + libro), 2026-09-18](#fase-6--cierre-retrato-de-fuerza-final-campeón-completo-red--tablas-de-finales--libro-2026-09-18) `[vigente]`
+- [Fase 7 — Bloque A: validación del instrumento (2026-09-18)](#fase-7--bloque-a-validación-del-instrumento-2026-09-18) `[vigente]`
+- [Fase 7 — Bloque B: diagnóstico offline y reentrenamiento sin tocar código (2026-09-18)](#fase-7--bloque-b-diagnóstico-offline-y-reentrenamiento-sin-tocar-código-2026-09-18) `[vigente]`
+- [Fase 7 — Bloque D: bucle generacional con puerta (2026-09-18)](#fase-7--bloque-d-bucle-generacional-con-puerta-2026-09-18) `[vigente]`
+- [Fase 7 — Bloque E: las tres mediciones publicables (2026-09-18)](#fase-7--bloque-e-las-tres-mediciones-publicables-2026-09-18) `[vigente]`
+- [Fase 7 — F: la parada por saturación, medida bajo reloj (2026-09-18)](#fase-7--f-la-parada-por-saturación-medida-bajo-reloj-2026-09-18) `[vigente]`
+
+## Máquina de referencia
+
+- **CPU**: AMD Ryzen 7 8845HS w/ Radeon 780M (8 núcleos / 16 hilos, 3,80 GHz
+  nominal). **SO**: Windows 11 Pro 10.0.26100. Fuente: `benches/RESULTS.md`
+  (tabla "2026-09-13 — línea base de la Fase 0").
+- **GPU**: RTX 4060 Laptop. **RAM**: 15,3 GB. Fuente: `experiments/az-training.md`
+  (tabla "Coste real de cada pieza" y nota de la ventana de repetición en
+  "Estado de la campaña y siguientes pasos").
+- **Toolchain**: Rust 1.98.1 (`rustc 1.98.1 (48a229cea 2026-09-01)`). Fuente:
+  `benches/RESULTS.md`.
+
+Las anotaciones de "Windows 11, 16 hilos lógicos" repetidas en el cuerpo de
+este documento no se han tocado: describen la misma máquina de referencia,
+repetirlas en cada sección deja cada medición autocontenida.
+
 ## Primera escalera (Fase 1, 2026-09-13)
 
 Windows 11, 16 hilos lógicos, `--release`, reglamento kazakh, aperturas
@@ -1766,7 +1810,7 @@ pedía la tarea.
 | A: gestor **adaptativo** (por defecto) | `clock=3000+30` | 200 | +269 =21 -110 | 0,699 | +146,2 | [+114,0, +180,8] | 3,32 | H1 | 0 / 0 | 469,9 s | `experiments/results/2026-09-17_fase6-paso2-manager-adaptive-ab-vs-ab-depth8.json` |
 | B: gestor **trivial** | `clock=3000+30,manager=trivial` | 200 | +268 =13 -119 | 0,686 | +136,0 | [+106,8, +167,0] | 3,66 | H1 | 0 / 0 | 486,4 s | `experiments/results/2026-09-17_fase6-paso2-manager-trivial-ab-vs-ab-depth8.json` |
 
-**Cero faltas por tiempo en las 1600 partidas de las dos series** (0
+**Cero faltas por tiempo en las 800 partidas de las dos series** (0
 `timeout` en A y B, en ambas series) — el criterio del Paso 2 de "cero
 faltas" se cumple en las dos. Tampoco hay `illegal-move` ni `crash`. Tiempo
 total: 469,9 s + 486,4 s ≈ 956,3 s, más ~160,5 s de sondeos de rival ≈
@@ -2018,7 +2062,7 @@ como el único defecto observado en las 2860 partidas de este cierre.
 
 ### Lectura
 
-- **El campeón completo gana a los seis agentes del proyecto y al ancla
+- **El campeón completo gana a los siete agentes del proyecto y al ancla
   externa, sin excepción**, y en los siete emparejamientos el SPRT decide
   H1 frente a `elo1 = 20` con el mínimo de 200 pares — ninguno se queda
   "sin decisión".
