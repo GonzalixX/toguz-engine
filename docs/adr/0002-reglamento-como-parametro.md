@@ -1,36 +1,60 @@
-# ADR 0002 — El reglamento es un valor en tiempo de ejecución, no un parámetro de tipo
+# ADR 0002 — The ruleset is a runtime value, not a type parameter
 
-- **Estado:** Aceptado
-- **Fecha:** 2026-09-13
-- **Fase:** 0
+- **Status:** Accepted
+- **Date:** 2026-09-13
+- **Phase:** 0
 
-## Contexto
+## Context
 
-Hay cuatro reglamentos (togyzqumalaq, toguz korgool, kozdatu, bestemshi) con distinto número de hoyos (9/7/5), piedras iniciales y activación del tuzdik, además de opciones `[VERIFICAR]` que deben poder cambiarse por configuración. Todo el motor, la arena, las tablas de finales y las redes tienen que funcionar con cualquiera de ellos.
+There are four rulesets (togyzqumalaq, toguz korgool, kozdatu,
+bestemshi) with different numbers of pits (9/7/5), starting stones, and
+tuzdik activation, plus `[VERIFY]` options that must be changeable via
+configuration. The whole engine, the arena, the endgame tables, and the
+networks all have to work with any of them.
 
-## Opciones consideradas
+## Options considered
 
-1. **Genéricos constantes** (`Position<const P: usize>`): tamaño de tablero conocido en compilación, módulos y bucles desenrollables, máximo rendimiento. Coste: todo el código aguas arriba (agentes, protocolo, PyO3, arena) se vuelve genérico o necesita un `enum` de despacho por variante; y las opciones booleanas del reglamento seguirían siendo de ejecución igualmente.
-2. **`Ruleset` como valor**, pasado por referencia (`&Ruleset`) a cada operación, con `Position` de capacidad fija para el tablero mayor (9 hoyos por lado, 18 en total). Es el contrato que fija el brief (§4.1).
-3. **Objeto de rasgo** (`dyn Ruleset`) con despacho dinámico: flexible pero con llamada indirecta en el camino caliente y sin ganar nada sobre la opción 2.
+1. **Const generics** (`Position<const P: usize>`): board size known at
+   compile time, unrollable modules and loops, maximum performance.
+   Cost: all downstream code (agents, protocol, PyO3, arena) becomes
+   generic or needs a dispatch `enum` per variant; and the ruleset's
+   boolean options would still be runtime values regardless.
+2. **`Ruleset` as a value**, passed by reference (`&Ruleset`) to every
+   operation, with `Position` sized for the largest board (9 pits per
+   side, 18 total). This is the contract the brief fixes (§4.1).
+3. **Trait object** (`dyn Ruleset`) with dynamic dispatch: flexible but
+   with indirect calls on the hot path and no gain over option 2.
 
-## Decisión
+## Decision
 
-Opción 2. `Ruleset` es una `struct` `Copy` con exactamente los campos del brief más los derivados (`total_stones()`, `win_threshold()`), y constructores con nombre: `Ruleset::kazakh()`, `kyrgyz()`, `kozdatu()`, `bestemshi()`, `by_name(&str)`. `Position` guarda `[u8; 18]` y usa `rs.pits_per_side` para saber cuántos hoyos están activos.
+Option 2. `Ruleset` is a `Copy` `struct` with exactly the fields from
+the brief plus the derived ones (`total_stones()`,
+`win_threshold()`), and named constructors: `Ruleset::kazakh()`,
+`kyrgyz()`, `kozdatu()`, `bestemshi()`, `by_name(&str)`. `Position`
+stores `[u8; 18]` and uses `rs.pits_per_side` to know how many pits are
+active.
 
-## Consecuencias
+## Consequences
 
-- Un único camino de código para las cuatro variantes; los tests de invariantes corren sobre todas.
-- La siembra usa aritmética con `2 * pits_per_side` en ejecución. Si el benchmark de la Fase 0 no alcanza los 20 M make/unmake por segundo, la primera optimización a medir es monomorfizar la siembra internamente (`fn sow<const N: usize>`) manteniendo la API pública sin genéricos.
-- `Position` no conoce su reglamento: es responsabilidad del llamador pasar siempre el mismo `&Ruleset`. En modo depuración se comprueba la invariante de conservación (`suma = initial_stones * 2 * pits_per_side`) tras cada jugada, lo que detecta una mezcla accidental de reglamentos.
+- A single code path for the four variants; invariant tests run over
+  all of them.
+- Sowing uses runtime arithmetic with `2 * pits_per_side`. If Phase 0's
+  benchmark does not reach 20 M make/unmake per second, the first
+  optimization to measure is monomorphizing sowing internally
+  (`fn sow<const N: usize>`) while keeping the public API generic-free.
+- `Position` does not know its ruleset: it is the caller's
+  responsibility to always pass the same `&Ruleset`. In debug mode the
+  conservation invariant (`sum = initial_stones * 2 * pits_per_side`)
+  is checked after every move, which catches an accidental mix of
+  rulesets.
 
-## Addendum (2026-09-19) — el único objetivo de entrenamiento y medición es `kazakh`
+## Addendum (2026-09-19) — the sole training and measurement target is `kazakh`
 
-El reglamento sigue siendo un valor en tiempo de ejecución tal como decide
-esta ADR: nada de esto lo reabre. Lo que se fija ahora, en ADR 0021 D6, es
-una política de proyecto ajena al diseño de `Ruleset`: las campañas de
-entrenamiento y medición de fuerza tienen como único objetivo el reglamento
-`kazakh`. `Ruleset::kyrgyz()` sigue disponible en `tk-core` para perft y
-tests, sin cambios; simplemente no es destino de ninguna campaña de
-autojuego o medición. Detalle y motivo en
+The ruleset remains a runtime value exactly as this ADR decides: none
+of this reopens it. What is fixed now, in ADR 0021 D6, is a project
+policy unrelated to `Ruleset`'s design: training and strength
+measurement campaigns have the `kazakh` ruleset as their sole target.
+`Ruleset::kyrgyz()` remains available in `tk-core` for perft and tests,
+unchanged; it simply is not the target of any self-play or measurement
+campaign. Detail and rationale in
 `docs/adr/0021-convenciones-de-documentacion-y-repositorio.md`.

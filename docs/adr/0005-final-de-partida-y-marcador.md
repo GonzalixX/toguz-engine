@@ -1,37 +1,82 @@
-# ADR 0005 — Semántica de fin de partida, atsyrau, marcador y límite de jugadas
+# ADR 0005 — End-of-game semantics, atsyrau, score, and move limit
 
-- **Estado:** Aceptado, con dudas abiertas (ver `docs/rules-open-questions.md`, Q2–Q5)
-- **Fecha:** 2026-09-13
-- **Fase:** 0
+- **Status:** Accepted, with open questions (see `docs/rules-open-questions.md`, Q2–Q5)
+- **Date:** 2026-09-13
+- **Phase:** 0
 
-## Contexto
+## Context
 
-El brief describe tres formas de acabar (≥ 82 piedras, 81–81, atsyrau) y pide una regla configurable `max_plies` y detección de repeticiones. No dice explícitamente en qué orden se evalúan, si al llegar a 82 se reparten las piedras restantes, ni qué resultado tiene una repetición. Los tests de la Fase 0 fijan parte de la respuesta: "4 partidas acaban 88:10 en 11 semijugadas" solo es posible si el marcador registrado son los kazanes tal cual en el momento de alcanzar 82, sin adjudicar las 64 piedras que quedan en el tablero.
+The brief describes three ways a game can end (≥ 82 stones, 81–81,
+atsyrau) and asks for a configurable `max_plies` rule and repetition
+detection. It does not explicitly state the order in which these are
+evaluated, whether the remaining stones are distributed on reaching 82,
+or what result a repetition produces. Phase 0's tests fix part of the
+answer: "4 games end 88:10 in 11 half-moves" is only possible if the
+recorded score is the kazans exactly as they stand at the moment 82 is
+reached, without awarding the 64 stones still on the board.
 
-## Decisión
+## Decision
 
-Tras `make_move`, en este orden:
+After `make_move`, in this order:
 
-1. **Umbral de victoria.** `win_threshold = total_stones / 2 + 1` (82, 50 y 26 para 162, 98 y 50 piedras). Si **cualquiera** de los dos kazanes alcanza el umbral, la posición es terminal. Se comprueban ambos porque, al sembrar sobre el tuzdik del rival, el rival gana piedras durante mi jugada. No se hace ningún reparto adicional.
-2. **Atsyrau.** Si la posición no es terminal y el jugador al que le toca mover no tiene piedras en su fila, el jugador que acaba de mover recoge en su kazan todas las piedras que quedan en el tablero. Esto se aplica **dentro de `make_move`** (mutando la posición) para que `unmake_move` por instantánea (ADR 0003) lo deshaga sin lógica extra. El tablero queda vacío.
-3. **Tablero vacío.** Si no queda ninguna piedra en el tablero, la posición es terminal; el resultado se decide comparando kazanes (81–81 es tablas).
-4. **Límite de jugadas.** Si `ply >= max_plies`, la posición es terminal y se adjudica **virtualmente** (sin mutar) a cada jugador las piedras de su propia fila; el resultado se decide comparando esas sumas.
+1. **Win threshold.** `win_threshold = total_stones / 2 + 1` (82, 50,
+   and 26 for 162, 98, and 50 stones). If **either** of the two kazans
+   reaches the threshold, the position is terminal. Both are checked
+   because, when sowing into the opponent's tuzdik, the opponent gains
+   stones during my move. No additional distribution takes place.
+2. **Atsyrau.** If the position is not terminal and the player to move
+   has no stones in their row, the player who just moved collects into
+   their kazan every stone remaining on the board. This is applied
+   **inside `make_move`** (mutating the position) so that snapshot-based
+   `unmake_move` (ADR 0003) undoes it without extra logic. The board
+   ends up empty.
+3. **Empty board.** If no stone remains on the board, the position is
+   terminal; the result is decided by comparing kazans (81–81 is a
+   draw).
+4. **Move limit.** If `ply >= max_plies`, the position is terminal and
+   is awarded **virtually** (without mutating) to each player based on
+   the stones in their own row; the result is decided by comparing
+   those sums.
 
-`is_terminal(&self, rs) -> Option<Outcome>` solo lee estado; no muta. `Outcome` lleva el ganador (o tablas) y el marcador final `(white, black)` tal como se registra en TKN.
+`is_terminal(&self, rs) -> Option<Outcome>` only reads state; it does
+not mutate. `Outcome` carries the winner (or draw) and the final score
+`(white, black)` exactly as recorded in TKN.
 
-**Repeticiones.** `Position` no guarda historia. Un tipo `Game` (posición + reglamento + historial de jugadas y claves Zobrist) ofrece `repetition_count()`. Por defecto **no** existe regla de tablas por repetición; `max_plies` es el único cortafuegos contra bucles. Cuando se resuelva la duda Q5 se añadirá `repetition_rule` al `Ruleset` sin cambiar el contrato.
+**Repetitions.** `Position` does not store history. A `Game` type
+(position + ruleset + move history and Zobrist keys) offers
+`repetition_count()`. By default there is **no** draw-by-repetition
+rule; `max_plies` is the only firewall against loops. Once question Q5
+is resolved, a `repetition_rule` will be added to `Ruleset` without
+changing the contract.
 
-## Consecuencias
+## Consequences
 
-- El marcador registrado de una partida terminada por umbral no suma 162. Los agentes que optimicen "margen esperado de piedras" (brief §4.2) tienen que decidir cómo valorar las piedras que quedan en el tablero al acabar; es una decisión de la Fase 2 (evaluación), no del núcleo. Queda registrada en Q3.
-- Como el atsyrau muta dentro de `make_move`, la invariante de conservación sigue cumpliéndose en todo momento y `Position` es siempre un estado "consistente" sin banderas de "partida acabada".
-- El orden 1 → 2 significa que si un jugador alcanza el umbral y simultáneamente deja al rival sin piedras, **no** recoge las restantes. Es la lectura literal del reglamento (la partida ya ha terminado). Los recuentos de la Fase 0 (1.391 y 4) lo contrastarán; si no cuadran, se revisa aquí y se documenta (ADR 0007).
+- The recorded score of a game ended by threshold does not add up to
+  162. Agents that optimize "expected stone margin" (brief §4.2) have
+  to decide how to value the stones still on the board at the end; that
+  is a Phase 2 decision (evaluation), not the core's. It is recorded
+  in Q3.
+- Since atsyrau mutates inside `make_move`, the conservation invariant
+  holds at all times, and `Position` is always a "consistent" state
+  with no "game over" flags.
+- The order 1 → 2 means that if a player reaches the threshold and
+  simultaneously leaves the opponent with no stones, they do **not**
+  also collect the remainder. This is the literal reading of the rules
+  (the game has already ended). Phase 0's counts (1,391 and 4) will be
+  checked against it; if they do not match, this is revisited and
+  documented (ADR 0007).
 
-## Addendum (2026-09-13) — revisión de código
+## Addendum (2026-09-13) — code review
 
-Paso 2 queda redactado con más precisión: "el jugador al que le toca mover **no tiene ninguna jugada legal** (ningún hoyo propio con piedras que no sea el tuzdik del rival)" en vez de "no tiene piedras en su fila". La diferencia importa solo cuando `tuzdik_captures_on_creation = false`: entonces un hoyo propio puede quedar con piedras atrapadas dentro del tuzdik del rival para siempre (nadie puede sembrar desde un tuzdik ajeno, y el tuzdik nunca las libera), de modo que "fila vacía" y "sin jugada legal" dejan de coincidir.
+Step 2 is reworded with more precision: "the player to move has **no
+legal move at all** (no own pit with stones other than the opponent's
+tuzdik)" instead of "has no stones in their row". The difference only
+matters when `tuzdik_captures_on_creation = false`: in that case an own
+pit can end up with stones trapped forever inside the opponent's tuzdik
+(nobody can sow from someone else's tuzdik, and the tuzdik never
+releases them), so "empty row" and "no legal move" stop coinciding.
 
-Dos consecuencias, ambas ya implementadas y con test:
+Two consequences, both already implemented and tested:
 
-1. **Adjudicación virtual de atsyrau fuera de `make_move`.** `is_terminal(&self, rs) -> Option<Outcome>` detecta también, sin mutar, el caso en que una posición construida desde fuera (por ejemplo una futura `from_tkfen`, o cualquier posición de prueba) tiene al jugador que mueve sin ninguna jugada legal mientras aún quedan piedras en el tablero. En ese caso se adjudica con una nueva variante `Termination::Atsyrau`: todas las piedras del tablero pasan al rival del jugador atascado, salvo las que estén dentro de un tuzdik, que van a su propietario (ver punto 2). Esto solo es distinguible de `BoardEmpty` cuando el tablero **no** está vacío; si el barrido de `make_move` ya vació el tablero, `is_terminal` informa `BoardEmpty` como hasta ahora, porque `Position` no guarda memoria de *por qué* está vacío (ADR 0003: sin banderas de estado) y las dos situaciones son indistinguibles una vez ocurrido el barrido.
-2. **Piedras atrapadas en un tuzdik durante un barrido.** Tanto el barrido de atsyrau dentro de `make_move` como las dos adjudicaciones virtuales de `is_terminal` (`Termination::Atsyrau` y `Termination::MaxPlies`) reparten el tablero hoyo a hoyo: si un hoyo está dentro de un tuzdik, sus piedras van a **su propietario**, nunca a quien barre ni al dueño de la fila donde físicamente se encuentra. Ver también la entrada de Q2 en `docs/rules-open-questions.md`, que documenta esta convención con su caso de prueba.
+1. **Virtual atsyrau adjudication outside `make_move`.** `is_terminal(&self, rs) -> Option<Outcome>` also detects, without mutating, the case where a position built from outside (for example a future `from_tkfen`, or any test position) has the player to move with no legal move while stones remain on the board. In that case it is adjudicated with a new `Termination::Atsyrau` variant: all stones on the board go to the stuck player's opponent, except those inside a tuzdik, which go to its owner (see point 2). This is only distinguishable from `BoardEmpty` when the board is **not** empty; if `make_move`'s sweep already emptied the board, `is_terminal` reports `BoardEmpty` as before, because `Position` keeps no memory of *why* it is empty (ADR 0003: no state flags) and the two situations are indistinguishable once the sweep has happened.
+2. **Stones trapped in a tuzdik during a sweep.** Both the atsyrau sweep inside `make_move` and the two virtual adjudications of `is_terminal` (`Termination::Atsyrau` and `Termination::MaxPlies`) distribute the board pit by pit: if a pit is inside a tuzdik, its stones go to **its owner**, never to whoever is sweeping nor to the owner of the row where it physically sits. See also the Q2 entry in `docs/rules-open-questions.md`, which documents this convention with its test case.

@@ -1,76 +1,127 @@
-# ADR 0012 — Evaluación por rasgos lineales, pesos en fichero y valor de las posiciones terminales
+# ADR 0012 — Linear-feature evaluation, file-based weights, and terminal-position value
 
-- **Estado:** Aceptado
-- **Fecha:** 2026-09-13
-- **Fase:** 2
+- **Status:** Accepted
+- **Date:** 2026-09-13
+- **Phase:** 2
 
-## Contexto
+## Context
 
-La evaluación de la Fase 1 (`tk-eval`, material + tuzdik) era un mínimo para `greedy-eval`. El brief §5 Fase 2 enumera los rasgos iniciales, exige documentarlos en `docs/evaluation-features.md` con pesos ajustables desde fichero, y señala dos hechos de dominio: el valor del tuzdik depende del hoyo (maestros: 5-6-7 > 3-4 > 2-8 > 1; Toguz Arena: el 3 es el óptimo) y el final es de *zugzwang*, con el tempo como rasgo de primer orden. Además queda por decidir cómo valora la búsqueda las piedras que siguen en el tablero cuando una partida termina por umbral (duda Q3 de `docs/rules-open-questions.md`). Brief §7.6 pide que toda configuración de experimento sea un fichero YAML versionado; ADR 0010 D3 evitó `serde` mientras solo hubiera que escribir JSON.
+Phase 1's evaluation (`tk-eval`, material + tuzdik) was a minimum for
+`greedy-eval`. Brief §5, Phase 2 lists the initial features, requires
+documenting them in `docs/evaluation-features.md` with weights
+adjustable from a file, and points out two domain facts: the tuzdik's
+value depends on the pit (masters: 5-6-7 > 3-4 > 2-8 > 1; Toguz Arena:
+3 is optimal) and the endgame is a *zugzwang* one, with tempo as a
+first-order feature. It also remains to be decided how the search
+should value stones still on the board when a game ends by threshold
+(open question Q3 in `docs/rules-open-questions.md`). Brief §7.6
+requires every experiment configuration to be a versioned YAML file;
+ADR 0010 D3 avoided `serde` while only JSON needed to be written.
 
-## Opciones
+## Options
 
-Rasgos: (1) lineales con pesos enteros, (2) tabla de valores por hoyo y fase, (3) ajuste automático desde el inicio (Texel/SPSA). Fichero de pesos: (a) `serde` + `serde_yaml`/`toml`, (b) subconjunto plano de YAML `clave: valor` con parser propio, (c) argumentos de línea de comandos. Valor terminal por umbral: (i) kazanes tal cual (lo que registra el núcleo y la arena), (ii) repartir cada fila a su dueño, (iii) repartir todo al ganador.
+Features: (1) linear with integer weights, (2) a value table per pit
+and phase, (3) automatic tuning from the start (Texel/SPSA). Weights
+file: (a) `serde` + `serde_yaml`/`toml`, (b) a flat `key: value` YAML
+subset with an in-house parser, (c) command-line arguments. Terminal
+value on threshold: (i) kazans as-is (what the core and the arena
+record), (ii) distribute each row to its owner, (iii) distribute
+everything to the winner.
 
-## Decisión
+## Decision
 
-- **Rasgos lineales**, todos desde el punto de vista de quien mueve, antisimétricos (`evaluate(p) == -evaluate(espejo de p)`), calculados en una pasada sobre los 18 hoyos sin asignación de memoria. Pesos `i16` en centésimas de piedra. Lista inicial (definiciones exactas en `docs/evaluation-features.md`):
-  - diferencia de kazanes; diferencia de piedras en la fila propia;
-  - tuzdik: **un peso por hoyo** (`tuzdik_pit_1..9`) aplicado al propio y restado al rival, para poder medir la jerarquía de los maestros frente a la de Toguz Arena;
-  - paridad: número de hoyos rivales con cantidad impar (objetivo de captura) menos hoyos propios impares;
-  - movilidad: jugadas legales propias menos rivales (el rival evaluado como si le tocara mover);
-  - proximidad al atsyrau del rival: bono creciente cuando las piedras en la fila rival caen por debajo de un umbral;
-  - piedras en tránsito: piedras en los `k` últimos hoyos propios (las que sembrarán en campo rival);
-  - hoyos rivales grandes: hoyos rivales con ≥ `t` piedras (amenaza de vaciado sobre nuestro campo), y su simétrico.
-- Los umbrales (`k`, `t`, umbral de atsyrau) también son pesos del fichero. Pesos iniciales fijados a mano; ajuste por SPRT. Texel/SPSA no entra en esta fase.
-- **Fichero de pesos**: formato plano `clave: valor` (enteros), comentarios con `#`, líneas vacías permitidas; claves desconocidas o valores fuera de rango son error. Es un subconjunto de YAML, así que los ficheros de `experiments/configs/*.yaml` son legibles por cualquier herramienta y cumplen el brief §7.6 sin añadir `serde`. `Weights::default()` y `experiments/configs/eval-default.yaml` deben coincidir (test). Si una fase posterior necesita YAML anidado, se añade `serde` con su ADR.
-- **Valor terminal (cierra Q3 para la Fase 2)**: `terminal_score(outcome, side)` = `Outcome::margin` del núcleo. Al terminar por umbral, los kazanes **tal cual**, sin repartir el tablero. Razón: es exactamente el marcador que registra la arena y sobre el que se calcula el Elo; valorar las posiciones terminales con otro reparto desalinearía la búsqueda de lo que se optimiza. La adjudicación por `max_plies` y el atsyrau ya reparten en el núcleo (ADR 0005). La Fase 3 puede reabrir Q3 si las tablas de finales necesitan separar marcador y posición.
-- La evaluación **no** comprueba si la posición es terminal: la búsqueda llama antes a `is_terminal` (mismo contrato que en la Fase 1).
+- **Linear features**, all from the mover's point of view,
+  antisymmetric (`evaluate(p) == -evaluate(mirror of p)`), computed in
+  a single pass over the 18 pits with no memory allocation. `i16`
+  weights in hundredths of a stone. Initial list (exact definitions in
+  `docs/evaluation-features.md`):
+  - kazan difference; own-row stone difference;
+  - tuzdik: **one weight per pit** (`tuzdik_pit_1..9`) applied to one's
+    own and subtracted for the opponent's, so as to measure the
+    hierarchy from masters against Toguz Arena's;
+  - parity: number of opponent pits with an odd count (capture target)
+    minus own odd pits;
+  - mobility: own legal moves minus the opponent's (the opponent
+    evaluated as if it were their turn);
+  - proximity to the opponent's atsyrau: growing bonus as stones in the
+    opponent's row fall below a threshold;
+  - stones in transit: stones in the last `k` own pits (those about to
+    sow into the opponent's side);
+  - large opponent pits: opponent pits with ≥ `t` stones (threat of
+    emptying onto our side), and its mirror.
+- The thresholds (`k`, `t`, atsyrau threshold) are also weights in the
+  file. Initial weights set by hand; tuned by SPRT. Texel/SPSA is not
+  part of this phase.
+- **Weights file**: flat `key: value` format (integers), comments with
+  `#`, blank lines allowed; unknown keys or out-of-range values are an
+  error. It is a subset of YAML, so `experiments/configs/*.yaml` files
+  are readable by any tool and satisfy brief §7.6 without adding
+  `serde`. `Weights::default()` and `experiments/configs/eval-default.yaml`
+  must match (test). If a later phase needs nested YAML, `serde` is
+  added with its own ADR.
+- **Terminal value (closes Q3 for Phase 2)**: `terminal_score(outcome, side)`
+  = the core's `Outcome::margin`. On ending by threshold, kazans
+  **as-is**, with no distribution of the board. Reason: it is exactly
+  the score the arena records and on which Elo is computed; valuing
+  terminal positions with a different split would misalign the search
+  from what is being optimized. Adjudication by `max_plies` and
+  atsyrau already distribute in the core (ADR 0005). Phase 3 may reopen
+  Q3 if the endgame tables need to separate score and position.
+- Evaluation does **not** check whether the position is terminal: the
+  search calls `is_terminal` first (same contract as in Phase 1).
 
-## Consecuencias
+## Consequences
 
-- `tk-eval` pasa de 3 pesos a ~25, todos documentados y versionados con la configuración del experimento que los usó.
-- La antisimetría hace que un único `evaluate` sirva a ambos colores y permite un test de espejo automático sobre posiciones aleatorias.
-- Medir la movilidad exige generar las jugadas legales del rival: ≈ dos generaciones por evaluación. Si el bench del Paso 4 lo señala como cuello de botella, se sustituye por un recuento de hoyos no vacíos (aproximación) y se mide la pérdida de Elo.
-- Q3 queda **cerrada para la Fase 2** con la opción (i); la entrada de `docs/rules-open-questions.md` se actualiza sin borrarse.
+- `tk-eval` goes from 3 weights to ~25, all documented and versioned
+  with the experiment configuration that used them.
+- Antisymmetry lets a single `evaluate` serve both colors and enables an
+  automatic mirror test on random positions.
+- Measuring mobility requires generating the opponent's legal moves: ≈
+  two generations per evaluation. If Step 4's benchmark flags it as a
+  bottleneck, it is replaced with a count of non-empty pits
+  (approximation) and the Elo loss is measured.
+- Q3 is **closed for Phase 2** with option (i); the
+  `docs/rules-open-questions.md` entry is updated, not deleted.
 
-## Addendum (2026-09-14) — pesos ajustados por Texel (Paso 9b)
+## Addendum (2026-09-14) — weights tuned via Texel (Step 9b)
 
-El "ajuste por SPRT, salvo que sobre tiempo" de la sección Decisión sí se
-acometió: Paso 9b del plan (`docs/plans/fase-2.md`), aprobado por Gonza el
-2026-09-13. El ajuste componente a componente por SPRT (Paso 9) mide un peso
-a la vez y no ve interacciones entre rasgos; se sustituye, para esta
-iteración, por un ajuste conjunto de los 15 pesos libres (`kazan` fijo a 100
-como escala) mediante regresión logística sobre datos de autojuego (Texel
-tuning).
+The "SPRT tuning, unless time allows" from the Decision section was
+indeed carried out: plan Step 9b (`docs/plans/fase-2.md`), approved by
+Gonza on 2026-09-13. Component-by-component SPRT tuning (Step 9) tunes
+one weight at a time and does not see interactions between features;
+for this iteration it is replaced with a joint tuning of the 15 free
+weights (`kazan` fixed at 100 as the scale) via logistic regression on
+self-play data (Texel tuning).
 
-**Metodología.** `tk-tools dataset` genera un CSV a partir de partidas TKN de
-autojuego: por cada posición tras la apertura se hace una búsqueda corta y se
-toma la **hoja de la PV** (la posición "tranquila" cuya evaluación estática
-coincide con el valor devuelto por la búsqueda), junto con el resultado de la
-partida y los rasgos exportables de `tk_eval::features` (`features(pos, rs,
-&Weights) -> Features`, con `evaluate == Σ peso·rasgo` exacto). `python/
-tuning/texel.py` ajusta primero la escala `K` de la sigmoide con los pesos
-vigentes y después los 15 pesos libres por L-BFGS-B, minimizando el
-log-loss de `σ(K·eval)` contra el resultado. Validación: SPRT a nodos fijos
-más confirmación a tiempo fijo contra los pesos vigentes, tal como exige el
-plan antes de tocar `Weights::default()`.
+**Methodology.** `tk-tools dataset` generates a CSV from self-play TKN
+games: for every position after the opening, a short search is run and
+the **PV leaf** is taken (the "quiet" position whose static evaluation
+matches the value returned by the search), together with the game's
+result and the exportable features from `tk_eval::features`
+(`features(pos, rs, &Weights) -> Features`, with
+`evaluate == Σ weight·feature` exactly). `python/tuning/texel.py`
+first fits the sigmoid scale `K` with the current weights and then the
+15 free weights via L-BFGS-B, minimizing the log-loss of `σ(K·eval)`
+against the result. Validation: fixed-node SPRT plus fixed-time
+confirmation against the current weights, as the plan requires before
+touching `Weights::default()`.
 
-**Datos y resultado del ajuste.** Corpus `experiments/corpus/texel-{a,b,c}.tkn`
-(~512k posiciones), log-loss 0,4949 → 0,4267
-(`experiments/configs/eval-texel-paso9b.yaml`). Validación registrada en
-`experiments/ELO.md` §Paso 9b: SPRT a nodos fijos (LLR +2,95, H1 equivalente
-tras corregir la orientación del match) y confirmación a tiempo fijo
-(+36,6 Elo, IC 95 % [+21,6, +51,7], 839 pares, H1 directo) del candidato
-Texel sobre los pesos vigentes del Paso 9. Ambos controles a favor del
-candidato: cumple el criterio de validación del plan.
+**Data and tuning result.** Corpus
+`experiments/corpus/texel-{a,b,c}.tkn` (~512k positions), log-loss
+0.4949 → 0.4267 (`experiments/configs/eval-texel-paso9b.yaml`).
+Validation recorded in `experiments/ELO.md` §Step 9b: fixed-node SPRT
+(LLR +2.95, H1-equivalent after correcting the match orientation) and
+fixed-time confirmation (+36.6 Elo, 95% CI [+21.6, +51.7], 839 pairs,
+H1 direct) of the Texel candidate over Step 9's weights. Both controls
+favor the candidate: it meets the plan's validation criterion.
 
-Nuevos valores por defecto (`Weights::default()` en
-`crates/tk-eval/src/weights.rs` y `experiments/configs/eval-default.yaml`;
-idénticos, salvo redondeo a `i16`, a los de
+New default values (`Weights::default()` in
+`crates/tk-eval/src/weights.rs` and
+`experiments/configs/eval-default.yaml`; identical, aside from `i16`
+rounding, to those in
 `experiments/configs/eval-texel-paso9b.yaml`)[^paso9b-pendiente]:
 
-| Peso | Paso 9 (anterior) | Paso 9b (Texel) |
+| Weight | Step 9 (previous) | Step 9b (Texel) |
 | --- | --- | --- |
 | `row_stones` | 10 | 33 |
 | `tuzdik_pit_1` | 280 | 1088 |
@@ -81,79 +132,81 @@ idénticos, salvo redondeo a `i16`, a los de
 | `tuzdik_pit_6` | 280 | 276 |
 | `tuzdik_pit_7` | 280 | 412 |
 | `tuzdik_pit_8` | 280 | 32 |
-| `tuzdik_pit_9` | 280 | 280 (sin cambio, ver nota) |
+| `tuzdik_pit_9` | 280 | 280 (unchanged, see note) |
 | `parity` | 0 | 65 |
 | `mobility` | 20 | 380 |
 | `atsyrau` | 30 | 91 |
-| `atsyrau_threshold` | 12 | 12 (sin cambio) |
+| `atsyrau_threshold` | 12 | 12 (unchanged) |
 | `transit` | 5 | **−11** |
-| `transit_pits` | 3 | 3 (sin cambio) |
+| `transit_pits` | 3 | 3 (unchanged) |
 | `big_pit` | 10 | **−335** |
-| `big_pit_threshold` | 12 | 12 (sin cambio) |
+| `big_pit_threshold` | 12 | 12 (unchanged) |
 
-El Paso 9 había dejado el tuzdik uniforme (280 en los nueve hoyos) y la
-paridad desactivada (peso 0) por falta de evidencia SPRT de mejora al
-activarla; Texel sí encuentra señal para diferenciar el tuzdik por hoyo y
-para activar `parity`, `mobility`, `atsyrau`, `transit` y `big_pit` con
-valores no triviales, todos ajustados a la vez.
+Step 9 had left the tuzdik uniform (280 across all nine pits) and
+parity disabled (weight 0) for lack of SPRT evidence of an improvement
+on activating it; Texel does find signal to differentiate the tuzdik
+per pit and to activate `parity`, `mobility`, `atsyrau`, `transit`, and
+`big_pit` with non-trivial values, all tuned jointly.
 
-Dos observaciones sobre el resultado, no sobre la metodología:
+Two observations about the result, not about the methodology:
 
-- **`transit` y `big_pit` salen negativos**, en el sentido contrario al que
-  describe la sección Decisión de este ADR (piedras en tránsito y hoyos
-  grandes propios como activo, con peso positivo) y al que fijó el Paso 9
-  por SPRT (ambos positivos, 5 y 10). El ajuste conjunto encuentra que, dado
-  el resto de rasgos ya en la evaluación, tener piedras concentradas en los
-  últimos hoyos propios o un hoyo grande propio se correlaciona con peor
-  resultado en los datos de autojuego, probablemente porque ambos son
-  también la señal que usa el rival para dirigir sus capturas contra
-  nosotros. La validación por SPRT y por tiempo fijo confirma la mejora de
-  Elo del vector de pesos en conjunto; no hay, de momento, una lectura
-  aislada de por qué cada signo concreto ayuda.
-- **`tuzdik_pit_9` no se movió del valor de referencia (280).**
-  `Ruleset::kazakh()` fija `forbid_last_pit_tuzdik: true`
-  (`crates/tk-core/src/ruleset.rs`), así que el hoyo 9 nunca es tuzdik en
-  ninguna posición del reglamento kazajo: el rasgo `tuzdik_pit_9` es siempre
-  cero en todo el corpus de autojuego y el ajuste no tiene información con
-  la que estimarlo. Es una limitación de los datos (el reglamento hace
-  inobservable ese peso), no un resultado sustantivo: no debe leerse como
-  que el hoyo 9 "no importa" para el tuzdik, solo que esta metodología no
-  puede decir nada sobre él bajo `kazakh()`.
+- **`transit` and `big_pit` come out negative**, in the opposite
+  direction from what this ADR's Decision section describes (stones in
+  transit and own large pits as an asset, with a positive weight) and
+  from what Step 9 set by SPRT (both positive, 5 and 10). The joint
+  tuning finds that, given the rest of the features already in the
+  evaluation, having stones concentrated in one's last pits or a large
+  own pit correlates with a worse outcome in the self-play data,
+  probably because both are also the signal the opponent uses to
+  direct their captures against us. SPRT and fixed-time validation
+  confirm the Elo improvement of the weight vector as a whole; there is
+  not, for now, an isolated reading of why each individual sign helps.
+- **`tuzdik_pit_9` did not move from the reference value (280).**
+  `Ruleset::kazakh()` sets `forbid_last_pit_tuzdik: true`
+  (`crates/tk-core/src/ruleset.rs`), so pit 9 is never a tuzdik in any
+  position of the Kazakh ruleset: the `tuzdik_pit_9` feature is always
+  zero throughout the self-play corpus, and tuning has no information
+  from which to estimate it. This is a limitation of the data (the
+  ruleset makes that weight unobservable), not a substantive result: it
+  should not be read as pit 9 "not mattering" for the tuzdik, only that
+  this methodology can say nothing about it under `kazakh()`.
 
-Los valores del Paso 9 (los que sustituye esta iteración) quedan
-preservados en `experiments/configs/eval-pre-paso9b.yaml`.
+Step 9's values (the ones this iteration replaces) are preserved in
+`experiments/configs/eval-pre-paso9b.yaml`.
 
-**Trabajo en curso, sin resultado todavía.** El plan (Paso 9b) prevé una
-iteración posterior con SPSA (`python/tuning/spsa.py`) que parte de estos
-mismos pesos de Texel y optimiza Elo directamente vía `tk-arena-cli match`
-a nodos fijos (θ⁺ contra θ⁻ por iteración), en vez de log-loss sobre
-autojuego. No se ha ejecutado todavía; su resultado, si mejora sobre estos
-pesos, será otro addendum a este mismo ADR.
+**Work in progress, no result yet.** The plan (Step 9b) foresees a
+later iteration with SPSA (`python/tuning/spsa.py`) that starts from
+these same Texel weights and optimizes Elo directly via
+`tk-arena-cli match` at fixed nodes (θ⁺ against θ⁻ per iteration),
+instead of log-loss on self-play. It has not been run yet; its result,
+if it improves on these weights, will be another addendum to this same
+ADR.
 
-[^paso9b-pendiente]: Al escribir este addendum, `experiments/configs/eval-default.yaml` y `crates/tk-eval/src/weights.rs` estaban siendo actualizados en paralelo; la tabla usa los valores de `experiments/configs/eval-texel-paso9b.yaml`, que son los que deben quedar también como valores por defecto.
+[^paso9b-pendiente]: When writing this addendum, `experiments/configs/eval-default.yaml` and `crates/tk-eval/src/weights.rs` were being updated in parallel; the table uses the values from `experiments/configs/eval-texel-paso9b.yaml`, which are the ones that must also end up as the default values.
 
-## Addendum (2026-09-15) — SPSA sobre los pesos Texel: resultado negativo
+## Addendum (2026-09-15) — SPSA on the Texel weights: negative result
 
-El "trabajo en curso" del addendum anterior se ejecutó (commit `9a6f943`):
-`python/tuning/spsa.py` partiendo de los pesos de Texel del Paso 9b, 40
-iteraciones × 150 pares (`--nodes 20000 --threads 6 --seed 21`, constantes
-de ganancia por defecto del script `a=2.0, c=10.0`). El candidato final,
-tras redondear a entero, resultó **exactamente igual** a los pesos de
-partida en las 19 claves — las constantes de ganancia por defecto son
-demasiado conservadoras para el rango de magnitudes de estos pesos (de 11 en
-`transit` a 1359 en `tuzdik_pit_2`) frente al ruido de una partida cabeza a
-cabeza a 150 pares por iteración. El SPRT de validación (test de
-equivalencia A=A, `elo0=0, elo1=5`) decide H0 (LLR muy extremo en el mínimo
-de 200 pares).
+The "work in progress" from the previous addendum was run (commit
+`9a6f943`): `python/tuning/spsa.py` starting from Step 9b's Texel
+weights, 40 iterations × 150 pairs (`--nodes 20000 --threads 6 --seed 21`,
+the script's default gain constants `a=2.0, c=10.0`). The final
+candidate, after rounding to integers, turned out **exactly equal** to
+the starting weights across all 19 keys — the default gain constants
+are too conservative for the magnitude range of these weights (from 11
+for `transit` to 1359 for `tuzdik_pit_2`) relative to the noise of a
+head-to-head game at 150 pairs per iteration. The validation SPRT
+(equivalence test A=A, `elo0=0, elo1=5`) decides H0 (very extreme LLR
+at the 200-pair minimum).
 
-Según el criterio del paso (D5): **no se toca `Weights::default()` ni
-`eval-default.yaml`**; los pesos vigentes siguen siendo los de Texel del
-Paso 9b. Esto no es evidencia de que SPSA "pierda" frente a Texel en sentido
-fuerte — no llegó a explorar el espacio de pesos con este presupuesto —,
-sino de que el experimento, tal como se lanzó, no tuvo margen para moverse.
-El YAML del intento se conserva en
-`experiments/configs/eval-spsa-paso9b.yaml` como registro del experimento
-negativo, brief §8. Relanzar con constantes `a`/`c` mayores queda pendiente
-de que el coordinador decida si merece la pena; no se ha hecho en esta
-sesión. Detalle completo, traza de convergencia y comandos de reproducción
-en `experiments/ELO.md` §"Paso 9b — SPSA sobre los pesos Texel".
+Per the step's criterion (D5): **`Weights::default()` and
+`eval-default.yaml` are not touched**; the current weights remain
+Step 9b's Texel ones. This is not evidence that SPSA "loses" to Texel
+in a strong sense — it never got to explore the weight space with this
+budget — but rather that the experiment, as launched, had no room to
+move. The attempt's YAML is kept at
+`experiments/configs/eval-spsa-paso9b.yaml` as a record of the negative
+experiment, brief §8. Relaunching with larger `a`/`c` constants remains
+pending the coordinator's decision on whether it is worth it; it has
+not been done in this session. Full detail, convergence trace, and
+reproduction commands in `experiments/ELO.md` §"Step 9b — SPSA on the
+Texel weights".

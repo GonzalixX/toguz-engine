@@ -1,27 +1,27 @@
 # Architecture Decision Records
 
-Una decisión por fichero, numeradas `NNNN-titulo.md`. Formato: contexto, opciones, decisión, consecuencias. Corto (media página). Un ADR no se edita para cambiar la decisión: se escribe uno nuevo que lo reemplaza y el viejo se marca como *Reemplazado por NNNN*. Sí se admiten addenda fechados con lo que se aprendió al aplicarlo.
+One decision per file, numbered `NNNN-titulo.md`. Format: context, options, decision, consequences. Short (half a page). An ADR is never edited to change the decision: a new one is written that replaces it and the old one is marked *Replaced by NNNN*. Dated addenda with what was learned while applying it are welcome.
 
-| Nº | Título | Estado | Fase |
+| No. | Title | Status | Phase |
 | --- | --- | --- | --- |
-| [0001](0001-rust-workspace-y-python.md) | Rust (workspace de Cargo) para el motor, Python/PyTorch para entrenar | Aceptado | 0 |
-| [0002](0002-reglamento-como-parametro.md) | El reglamento es un valor en tiempo de ejecución, no un parámetro de tipo | Aceptado | 0 |
-| [0003](0003-representacion-de-posicion-y-undo.md) | `Position` compacta (33 bytes) y `Undo` como instantánea completa | Aceptado | 0 |
-| [0004](0004-zobrist.md) | Clave Zobrist: qué se hashea, tablas generadas en compilación, actualización incremental | Aceptado | 0 |
-| [0005](0005-final-de-partida-y-marcador.md) | Semántica de fin de partida, atsyrau, marcador y límite de jugadas | Aceptado, con dudas abiertas (ver `docs/rules-open-questions.md`, Q2–Q5) | 0 |
-| [0006](0006-codificacion-de-move.md) | `Move` de 1 byte con bit opcional para rechazar tuzdik; `MoveList` sin heap | Aceptado | 0 |
-| [0007](0007-verificacion-por-perft.md) | Perft de Shambayev como especificación ejecutable; qué hacer si no cuadra | Aceptado | 0 |
-| [0008](0008-notacion-tkn-y-tkfen.md) | Decisiones concretas de TK-FEN y TKN | Aceptado | 0 |
-| [0009](0009-contrato-de-agente-y-score.md) | Contrato de agente (`Agent`, `Budget`, `AgentReport`) y `Score` en centésimas de piedra | Aceptado | 1 |
-| [0010](0010-arena-emparejamiento-y-estadistica.md) | Arena: árbitro, emparejamiento por pares, pentanomial, SPRT y formato de resultados | Aceptado | 1 |
-| [0011](0011-busqueda-pvs-tt-ordenacion.md) | Búsqueda clásica: PVS con profundización iterativa, tabla de transposición, ordenación y extensión de dominio | Aceptado | 2 |
-| [0012](0012-evaluacion-por-rasgos-y-pesos.md) | Evaluación por rasgos lineales, pesos en fichero y valor de las posiciones terminales | Aceptado | 2 |
-| [0013](0013-protocolo-tkp-y-motores-externos.md) | Protocolo TKP, binario `tk-engine` y motores externos en la arena | Aceptado | 2 |
-| [0014](0014-tablas-de-finales-por-analisis-retrogrado.md) | Tablas de finales por análisis retrógrado: índice, algoritmo y formato | Aceptado | 3 |
-| [0015](0015-nnue.md) | NNUE: dataset, abstracción de evaluador en `tk-search`, cuantización y formato de pesos | Aceptado | 4 |
-| [0016](0016-mcts-gumbel-alphazero.md) | Fase 5: MCTS/UCT, red de política/valor/margen y Gumbel AlphaZero | Aceptado | 5 |
-| [0017](0017-motor-competitivo.md) | Motor competitivo: red neuronal en `tk-engine` y gestión de tiempo | Aceptado | 6 |
-| [0018](0018-libro-de-aperturas.md) | Libro de aperturas | Aceptado | 6 |
-| [0019](0019-protocolo-de-medicion-y-seleccion-de-modelo.md) | Protocolo de medición y selección de modelo | Aceptado | 7 |
-| [0020](0020-bot-de-playstrategy.md) | Bot de PlayStrategy: puente TKP propio, gestión de retos y guardado de partidas | Aceptado | post-7 / explotación |
-| [0021](0021-convenciones-de-documentacion-y-repositorio.md) | Documentation and repository conventions | Aceptado | post-7 / repository health |
+| [0001](0001-rust-workspace-y-python.md) | Rust (Cargo workspace) for the engine, Python/PyTorch for training | Accepted | 0 |
+| [0002](0002-reglamento-como-parametro.md) | The ruleset is a runtime value, not a type parameter | Accepted | 0 |
+| [0003](0003-representacion-de-posicion-y-undo.md) | Compact `Position` (33 bytes) and `Undo` as a full snapshot | Accepted | 0 |
+| [0004](0004-zobrist.md) | Zobrist key: what gets hashed, compile-time-generated tables, incremental update | Accepted | 0 |
+| [0005](0005-final-de-partida-y-marcador.md) | End-of-game semantics, atsyrau, score, and move limit | Accepted, with open questions (see `docs/rules-open-questions.md`, Q2–Q5) | 0 |
+| [0006](0006-codificacion-de-move.md) | 1-byte `Move` with an optional bit to decline tuzdik; heap-free `MoveList` | Accepted | 0 |
+| [0007](0007-verificacion-por-perft.md) | Shambayev's perft as an executable specification; what to do if it does not match | Accepted | 0 |
+| [0008](0008-notacion-tkn-y-tkfen.md) | Concrete decisions for TK-FEN and TKN | Accepted | 0 |
+| [0009](0009-contrato-de-agente-y-score.md) | Agent contract (`Agent`, `Budget`, `AgentReport`) and `Score` in hundredths of a stone | Accepted | 1 |
+| [0010](0010-arena-emparejamiento-y-estadistica.md) | Arena: referee, pair-based scheduling, pentanomial, SPRT, and results format | Accepted | 1 |
+| [0011](0011-busqueda-pvs-tt-ordenacion.md) | Classical search: PVS with iterative deepening, transposition table, ordering, and domain extension | Accepted | 2 |
+| [0012](0012-evaluacion-por-rasgos-y-pesos.md) | Linear-feature evaluation, file-based weights, and terminal-position value | Accepted | 2 |
+| [0013](0013-protocolo-tkp-y-motores-externos.md) | TKP protocol, the `tk-engine` binary, and external engines in the arena | Accepted | 2 |
+| [0014](0014-tablas-de-finales-por-analisis-retrogrado.md) | Endgame tables via retrograde analysis: index, algorithm, and format | Accepted | 3 |
+| [0015](0015-nnue.md) | NNUE: dataset, evaluator abstraction in `tk-search`, quantization, and weights format | Accepted | 4 |
+| [0016](0016-mcts-gumbel-alphazero.md) | Phase 5: MCTS/UCT, policy/value/margin network, and Gumbel AlphaZero | Accepted | 5 |
+| [0017](0017-motor-competitivo.md) | Competitive engine: neural network in `tk-engine` and time management | Accepted | 6 |
+| [0018](0018-libro-de-aperturas.md) | Opening book | Accepted | 6 |
+| [0019](0019-protocolo-de-medicion-y-seleccion-de-modelo.md) | Measurement protocol and model selection | Accepted | 7 |
+| [0020](0020-bot-de-playstrategy.md) | PlayStrategy bot: dedicated TKP bridge, challenge management, and game saving | Accepted | post-7 / exploitation |
+| [0021](0021-convenciones-de-documentacion-y-repositorio.md) | Documentation and repository conventions | Accepted | post-7 / repository health |
