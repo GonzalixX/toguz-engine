@@ -124,8 +124,7 @@ No candidate gets measured until the instrument is validated. It's
 the investment the previous campaign didn't make (0% of the budget
 spent validating the instrument, result: a column of twelve Elo
 figures with half-widths of up to ±61, from which the maximum was
-picked — `experiments/az-training.md`, table "La campaña de un
-vistazo"). Here, 22% of the phase's budget goes into that.
+picked — `experiments/az-training.md`, table "The campaign at a glance"). Here, 22% of the phase's budget goes into that.
 
 Exact figures, reproduction commands and the full detail of each step
 (A0-A5) are in `experiments/ELO.md` §"Fase 7 — Bloque A: validación
