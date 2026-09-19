@@ -51,7 +51,7 @@ CHAMPION = "7"
 
 # Paleta validada con el script de la guia de visualizacion (seis
 # comprobaciones, modos claro y oscuro, todos los pares): ver
-# `docs/img/README.md`.
+# `docs/img/graphs.md`.
 THEMES = {
     "light": dict(
         surface="#fcfcfb", text="#0b0b0b", muted="#52514e",
