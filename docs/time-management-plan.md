@@ -4,6 +4,21 @@ Written 2026-09-19 after `Priapo`'s first live game on PlayStrategy
 (`gwb76iHJ`, 300+2, won by resignation), where a single move cost 16 s.
 This is a **plan, not a change**: nothing in the engine has been touched.
 
+**Current status (2026-09-19, later the same day).** Only step 0 of §4 is
+being carried out, and the rest is parked by Gonza's decision. Step 0 runs
+at `clock=60000+600` alone; the `clock=300000+2000` control is deliberately
+left unmeasured, because it costs ~5 h of machine time to refine the same
+one-line decision (which manager is the default). Steps 1-3 sit below the
+batched-inference work in `docs/roadmap.md` §6, for three reasons recorded
+there: the engine wins its current matches by +350 to +707 Elo, where clock
+policy cannot change a result; the safety case is closed with zero time
+forfeits in 2200 games; and the "stop early when decided" idea of step 2 —
+which is where Leela and KataGo get their extra Elo — was already measured
+here and failed (`early_stop_rounds=3`, H0, −11.4 Elo [−34.4, +11.5]),
+plausibly because `search_gumbel` is sequential halving and a cut round is
+exactly the one that could still flip the winner. §4 below is left as
+written; it is the analysis that led here, not a to-do list.
+
 ## 1. Why 16 seconds — the policy, confirmed from the live log
 
 The engine is not misbehaving. It is doing exactly what it is told.
