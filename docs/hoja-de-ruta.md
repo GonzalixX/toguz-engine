@@ -190,23 +190,7 @@ Full analysis and the four-step plan: `docs/time-management-plan.md`.
 
 ## 4. Repository health
 
-### 4.1 Record the 2026-09-19 decisions as an ADR addendum (S)
-
-These currently live **only in this file's git history** and need a
-permanent home before they are lost:
-
-- Documentation in English from now on; never two languages for one file.
-- File names in English going forward.
-- `.claude/` stays published as-is, commit-author hook included.
-- `.onnx`/`.safetensors` stay in git; revisit Releases/LFS only before a
-  campaign that adds meaningfully more permanent weight.
-- ADRs may carry a concise "Current status" section at the top (precedent:
-  ADR 0014); addenda are still dated and appended, never rewritten.
-- No outreach to federations; public regulations get searched online.
-  Training and measurement target `kazakh` only. `Ruleset::kyrgyz()` stays
-  available for perft/testing, not as a training target.
-
-### 4.2 Documentation and interface migration to English (background)
+### 4.1 Documentation and interface migration to English (background)
 
 - **Scope.** ADRs 0001-0020, `PROJECT_BRIEF.md`, `docs/architecture.md`,
   `docs/plans/fase-*.md`, `docs/rules-*.md`, `docs/tablebase-format.md`,
@@ -259,5 +243,5 @@ is the focus:
 6. 2.2 to validate the new campaign under realistic clocks; 1.5 once match
    play under a real clock matters; the rest of 1.6 alongside.
 7. 2.3 interleaved opportunistically; never blocks the above.
-8. 4.2 whenever a session has slack.
+8. 4.1 whenever a session has slack.
 9. 2.4 only if it falls out cheaply from other work.

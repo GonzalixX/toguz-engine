@@ -23,3 +23,14 @@ Opción 2. `Ruleset` es una `struct` `Copy` con exactamente los campos del brief
 - Un único camino de código para las cuatro variantes; los tests de invariantes corren sobre todas.
 - La siembra usa aritmética con `2 * pits_per_side` en ejecución. Si el benchmark de la Fase 0 no alcanza los 20 M make/unmake por segundo, la primera optimización a medir es monomorfizar la siembra internamente (`fn sow<const N: usize>`) manteniendo la API pública sin genéricos.
 - `Position` no conoce su reglamento: es responsabilidad del llamador pasar siempre el mismo `&Ruleset`. En modo depuración se comprueba la invariante de conservación (`suma = initial_stones * 2 * pits_per_side`) tras cada jugada, lo que detecta una mezcla accidental de reglamentos.
+
+## Addendum (2026-09-19) — el único objetivo de entrenamiento y medición es `kazakh`
+
+El reglamento sigue siendo un valor en tiempo de ejecución tal como decide
+esta ADR: nada de esto lo reabre. Lo que se fija ahora, en ADR 0021 D6, es
+una política de proyecto ajena al diseño de `Ruleset`: las campañas de
+entrenamiento y medición de fuerza tienen como único objetivo el reglamento
+`kazakh`. `Ruleset::kyrgyz()` sigue disponible en `tk-core` para perft y
+tests, sin cambios; simplemente no es destino de ninguna campaña de
+autojuego o medición. Detalle y motivo en
+`docs/adr/0021-convenciones-de-documentacion-y-repositorio.md`.
