@@ -226,7 +226,7 @@ there. Full detail (including the caveat that the two stages change
 both method *and* time control at once, so the optional-stopping bias
 explanation is the most likely one but is not proven by what was
 measured here) in `docs/adr/0016-mcts-gumbel-alphazero.md`, addendum
-"Cierre de la Fase 7".
+"Phase 7 closing".
 
 **2. Block D's stopping rule (two consecutive rejections close the
 loop) was declared before measuring generation 8, consistent with D7

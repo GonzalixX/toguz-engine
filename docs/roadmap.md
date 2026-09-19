@@ -220,14 +220,23 @@ Full analysis and the four-step plan: `docs/time-management-plan.md`.
   - A *name other files cite as an identifier* — an ADR addendum called
     `"Paso 4"`, quoted from other ADRs and from Rust comments — keeps its
     original spelling. Translating it breaks the citation.
-  - A *section heading of a document that has not migrated yet*
-    (`experiments/ELO.md` §"Paso 9 — ajuste de la evaluación",
-    `docs/plans/fase-6.md` §Closing) may be translated as prose or left
-    quoted in Spanish; batches so far have done both and neither is worth
-    redoing. What is **not** optional: when a document does migrate, `rg`
-    for citations of its old headings and update them in the same commit.
-    That check is what keeps either convention from leaving dead
-    references behind.
+  - A *section heading of a document that has not migrated yet* — today
+    that is only `experiments/ELO.md`, e.g. §"Paso 9 — ajuste de la
+    evaluación" — may be translated as prose or left quoted in Spanish;
+    batches so far have done both and neither is worth redoing. What is
+    **not** optional: when a document does migrate, `rg` for citations of
+    its old headings and update them in the same commit. That check is
+    what keeps either convention from leaving dead references behind.
+- **Citations left in code.** Rust and Python comments cite headings of
+  documents that have since migrated, and the batches so far could not
+  touch them (a code edit needs a compile, and the machine was measuring).
+  Known dangling ones: `crates/tk-agents/src/spec.rs` (`fase-6.md §Cierre`),
+  `crates/tk-arena/examples/time_calibration.rs` (`fase-6.md §"Paso 2"`),
+  `crates/tk-tablebase/tests/kazakh_layer_consistency.rs` and
+  `bins/tk-tbgen/src/main.rs` (`fase-3.md "Paso 3"`),
+  `bins/tk-selfplay/src/dataset.rs`, `python/az/train_az.py` and
+  `python/az/dataset.py` (`fase-5.md §Riesgos`). One commit with the whole
+  sweep, verified by `cargo check` and `pytest`.
 - **Non-goal.** No rule, number or technical claim changes. If a
   translation surfaces a real inconsistency, that is a separate fix.
 
