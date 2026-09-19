@@ -1,133 +1,384 @@
-# ADR 0014 — Tablas de finales por análisis retrógrado: índice, algoritmo y formato
+# ADR 0014 — Endgame tables via retrograde analysis: index, algorithm, and format
 
-- **Estado:** Aceptado
-- **Fecha:** 2026-09-14
-- **Fase:** 3
+- **Status:** Accepted
+- **Date:** 2026-09-14
+- **Phase:** 3
 
-**Estado vigente (2026-09-18):** el motor de punto fijo por componentes
-fuertemente conexas (`crates/tk-tablebase/src/fixpoint.rs`) está verificado
-de forma independiente y se da por **correcto y cerrado** (addendum "quinta
-ronda", 2026-09-14, sin cambios en esta ronda). La conexión de ese motor con
-el juego real (`solve_layer`) está **corregida** (commit `05bd91a`,
-2026-09-15): implementa la solución del addendum 2026-09-15 "la corrección de
-D2 propuesta arriba no ahorra lo que parecía; la solución real es más
-simple" — sub-problemas independientes por `kazan_blanco` exacto dentro de
-cada capa, cortando a cero sin construir ningún grafo en cuanto uno de los
-dos kazanes ya alcanza `win_threshold`. Verificado con (a) un `Ruleset` de
-juguete de umbral alcanzable dentro de sus capas pequeñas (hand-derivado,
+**Current status (2026-09-18):** the fixed-point engine based on
+strongly connected components
+(`crates/tk-tablebase/src/fixpoint.rs`) is independently verified and
+considered **correct and closed** (the "quinta ronda" addendum,
+2026-09-14, unchanged in this round). The connection between that
+engine and the real game (`solve_layer`) is **fixed** (commit
+`05bd91a`, 2026-09-15): it implements the solution from the
+2026-09-15 addendum "the D2 fix proposed above does not save what it
+looked like it would; the real solution is simpler" — independent
+sub-problems keyed by exact `kazan_blanco` within each layer, cutting
+to zero without building any graph as soon as either kazan already
+reaches `win_threshold`. Verified with (a) a toy `Ruleset` whose
+threshold is reachable within its small layers (hand-derived,
 `crates/tk-tablebase/src/solve.rs::tests::hand_verified_ground_truth_on_a_threshold_reachable_toy_ruleset`),
-(b) verificación cruzada contra `tk-tools solve` sobre Bestemshi real
-(`s = 0..6`, muestreando repartos de `kazan_blanco` cerca y lejos del
-umbral): 0 discrepancias sobre 35 muestras, pero de esas solo 2 se prueban de
-verdad por búsqueda exhaustiva (29 son terminales triviales, 4 quedan sin
-resolver dentro del presupuesto — `solve` no escala más allá de `s ≈ 6-7`),
-test `tablebase_layer_matches_tk_tools_solve_across_boundary_and_safe_splits`
-en `bins/tk-tools/tests/tablebase_cross_check.rs`, y (c) consistencia
-inter-capa contra jugadas legales reales de `tk-core` (sin búsqueda, escala a
-cualquier `s`; necesaria pero no suficiente por sí sola — no descarta un punto
-fijo espurio autoconsistente, eso ya lo descarta (a) sobre el motor genérico —
-pieza complementaria, no sustituta): 9.406/9.406 muestras correctas (9.036
-no terminales vía negamax de sucesores reales, 370 terminales vía
-`tk_eval::terminal_score`), 0 discrepancias, muestreo pseudoaleatorio de
-semilla fija (500 índices por sub-grafo, tras que una ronda de revisión
-encontrara sesgado el muestreo por cuartiles fijos inicial) en
+(b) cross-verification against `tk-tools solve` on real Bestemshi
+(`s = 0..6`, sampling `kazan_blanco` splits near and far from the
+threshold): 0 discrepancies across 35 samples, though only 2 of those
+are actually proven by exhaustive search (29 are trivial terminals, 4
+remain unsolved within budget — `solve` does not scale past
+`s ≈ 6-7`), test
+`tablebase_layer_matches_tk_tools_solve_across_boundary_and_safe_splits`
+in `bins/tk-tools/tests/tablebase_cross_check.rs`, and (c)
+inter-layer consistency against real legal moves from `tk-core`
+(without search, scales to any `s`; necessary but not sufficient on
+its own — it does not rule out a self-consistent spurious fixed
+point, which (a) already rules out for the generic engine — a
+complementary check, not a substitute): 9,406/9,406 correct samples
+(9,036 non-terminal via negamax over real successors, 370 terminal
+via `tk_eval::terminal_score`), 0 discrepancies, fixed-seed
+pseudo-random sampling (500 indices per sub-graph, after a review
+round found the initial fixed-quartile sampling biased) at
 `s ∈ {0,1,2,4,6,10,14,18,20}`, test
-`tablebase_layer_is_consistent_with_tk_core_successors` en
-`bins/tk-tools/tests/tablebase_layer_consistency.rs` (ambos tests ignorados
-por defecto, exigen capas ya generadas). `bins/tk-tools tablebase-stats` ya
-no subestima la RAM real: antes solo contaba el sub-grafo activo
-(~230 B/entrada de una capa), ahora también cuenta lo que `tk-tbgen` deja
-cacheado sin liberar (todas las capas inferiores y los `kazan_blanco` ya
-resueltos de la propia capa, 2 B/entrada cada uno) — con el presupuesto por
-defecto (8 GiB RAM / 50 GiB disco), Bestemshi da "cabe" hasta `s = 20`
-(7,93 GiB, cerca del límite) y "NO CABE" desde `s = 21` (11,35 GiB). El
-formato de fichero en disco no cambió en esta ronda (mismo
-`Header`/`FORMAT_VERSION = 1`, sin `kazan_blanco` en la cabecera; riesgo de
-robustez documentado en `docs/plans/fase-3.md` §Riesgos). **`s = 0..20` de
-Bestemshi está completo y verificado** en
-`experiments/tablebases/bestemshi/{0..20}` (gitignored, no comiteadas);
-`s = 21` en adelante no cabe en el presupuesto actual y queda como paso
-manual documentado, no generado (`docs/plans/fase-3.md` §Paso 3). Una
-simetría de turno no aprovechada en el índice canónico, que podría reducir a
-la mitad cómputo y almacenamiento, queda documentada como trabajo futuro
-explícito en el addendum 2026-09-15 "simetría de turno no aprovechada" (el
-último de este documento), no implementada por decisión expresa (invalidaría
-las 21 capas ya generadas y verificadas).
+`tablebase_layer_is_consistent_with_tk_core_successors` in
+`bins/tk-tools/tests/tablebase_layer_consistency.rs` (both tests
+ignored by default, they require already-generated layers).
+`bins/tk-tools tablebase-stats` no longer underestimates real RAM
+use: it used to count only the active sub-graph (~230 B/entry for one
+layer), and now also counts what `tk-tbgen` leaves cached without
+freeing (every lower layer and every already-solved `kazan_blanco` of
+the layer itself, 2 B/entry each) — with the default budget (8 GiB
+RAM / 50 GiB disk), Bestemshi "fits" up to `s = 20` (7.93 GiB, close
+to the limit) and "DOES NOT FIT" from `s = 21` on (11.35 GiB). The
+on-disk file format did not change in this round (same
+`Header`/`FORMAT_VERSION = 1`, no `kazan_blanco` in the header;
+robustness risk documented in `docs/plans/fase-3.md` §Risks).
+**Bestemshi's `s = 0..20` is complete and verified** in
+`experiments/tablebases/bestemshi/{0..20}` (gitignored, not
+committed); `s = 21` onward does not fit the current budget and
+remains a documented manual step, not generated (`docs/plans/fase-3.md`
+§Step 3). A turn symmetry not exploited in the canonical index, which
+could halve compute and storage, is documented as explicit future
+work in the 2026-09-15 addendum "turn symmetry not exploited" (the
+last one in this document), not implemented by explicit decision (it
+would invalidate the 21 layers already generated and verified).
 
-`MAX_K` vigente es 17 (subido de 15 en la Fase 6, `canonical_index.rs`,
-documentado en `docs/tablebase-format.md`). Las capas realmente generadas en
-disco son Bestemshi `s = 0..20` (de sus 51 capas) y `kazakh` (juego real)
-`s = 0..7` (con tuzdik y simetría de turno, Fase 6); los valores de 12 y 15
-que aparecen más abajo en este ADR son históricos, de antes de esas dos
-ampliaciones.
+The current `MAX_K` is 17 (raised from 15 in Phase 6,
+`canonical_index.rs`, documented in `docs/tablebase-format.md`). The
+layers actually generated on disk are Bestemshi `s = 0..20` (out of
+its 51 layers) and `kazakh` (the real game) `s = 0..7` (with tuzdik
+and turn symmetry, Phase 6); the values of 12 and 15 that appear
+further below in this ADR are historical, from before those two
+expansions.
 
-## Contexto
+## Context
 
-El brief §5 Fase 3 pide tablas de finales por análisis retrógrado, con el patrón de Awari (Romein & Bal 2003): capas por piedras en juego (monótonamente decreciente, ADR 0002/D5 de esta fase), marcador separado de posición, y una estimación de memoria/disco documentada **antes** de programar cada capa, parándose si no cabe. Orden de trabajo fijado por el brief: (1) Bestemshi entero, (2) Kozdatu acotado, (3) juego completo capa a capa según lo que aguante el hardware.
+The brief §5 Phase 3 asks for endgame tables via retrograde analysis,
+following the Awari pattern (Romein & Bal 2003): layers by stones in
+play (monotonically decreasing, ADR 0002/D5 of this phase), score
+kept separate from position, and a memory/disk estimate documented
+**before** programming each layer, stopping if it doesn't fit. Work
+order fixed by the brief: (1) all of Bestemshi, (2) bounded Kozdatu,
+(3) the full game layer by layer, as far as the hardware allows.
 
-Bestemshi (`Ruleset::bestemshi()`, `crates/tk-core/src/ruleset.rs`) tiene `tuzdik_enabled: false`: es el único reglamento sin tuzdik, lo que lo hace bastante más simple de indexar que Kozdatu o el juego completo. Aun así, la capa de más piedras en juego (50, la posición inicial) tiene una cota combinatoria `C(50+9, 9) ≈ 2,86·10¹⁰` distribuciones de piedras en 10 hoyos — del mismo orden de magnitud que las tablas de Awari (piedras reales de la partida completa, no solo la capa mayor de Bestemshi). "Bestemshi es el banco de pruebas de oro" (brief) es cierto en tamaño *relativo* al juego completo (9×9, cota de orden 10²⁵), no en tamaño absoluto: sus capas grandes no caben en RAM de un portátil sin ingeniería de disco. `tk-search::Searcher::probe_tablebase` ya existe como punto de sonda (stub, devuelve `None` siempre, comentario "Fase 3").
+Bestemshi (`Ruleset::bestemshi()`, `crates/tk-core/src/ruleset.rs`)
+has `tuzdik_enabled: false`: it is the only ruleset without tuzdik,
+which makes it noticeably simpler to index than Kozdatu or the full
+game. Even so, the layer with the most stones in play (50, the
+starting position) has a combinatorial bound of `C(50+9, 9) ≈
+2.86 · 10¹⁰` stone distributions across 10 pits — the same order of
+magnitude as Awari's tables (the real stone count of the full game,
+not just Bestemshi's largest layer). "Bestemshi is the gold-standard
+test bench" (brief) is true in size *relative* to the full game
+(9×9, a bound on the order of 10²⁵), not in absolute size: its large
+layers do not fit in a laptop's RAM without disk engineering.
+`tk-search::Searcher::probe_tablebase` already exists as a probe
+point (stub, always returns `None`, comment "Phase 3").
 
-`tk-core` no expone ninguna operación de "deshacer sembrado de forma inversa" (reconstruir predecesores a partir de un índice): solo `legal_moves`/`make_move`/`unmake_move` hacia delante. Añadir inversión de jugadas sería tocar un contrato nuevo de `tk-core` y CLAUDE.md pide preguntar antes; se evita.
+`tk-core` does not expose any "undo sowing in reverse" operation
+(reconstructing predecessors from an index): only forward
+`legal_moves`/`make_move`/`unmake_move`. Adding move inversion would
+touch a new `tk-core` contract, and CLAUDE.md asks to check first; it
+is avoided.
 
-## Opciones
+## Options
 
-Índice: (a) incluir los kazanes en la clave (como hace la zobrist del núcleo, ADR 0004), (b) separarlos como en Awari (clave = piedras restantes + estado + turno; valor = margen relativo, sin los kazanes) y sumar el marcador acumulado en la sonda. Algoritmo dentro de una capa (los movimientos que no capturan quedan en la misma capa y pueden ciclar): (i) construir listas de predecesores explícitas e iterar sobre ellas (clásico en ajedrez), (ii) barrido hacia delante con punto fijo: releer repetidamente las posiciones no resueltas de la capa y comprobar sus sucesores hasta que no cambie nada. Formato de fichero: (I) un `HashMap`/base de datos genérica, (II) un vector plano indexado por una función de índice canónica biyectiva (perfect hashing sobre composiciones), con fichero binario por capa y checksum.
+Index: (a) include the kazans in the key (like the core's Zobrist
+key, ADR 0004), (b) separate them as in Awari (key = remaining stones
++ state + turn; value = relative margin, without the kazans) and add
+the accumulated score back in at the probe. Algorithm within a layer
+(non-capturing moves stay in the same layer and can cycle): (i) build
+explicit predecessor lists and iterate over them (classic in chess),
+(ii) forward sweep with a fixed point: repeatedly re-read the layer's
+unsolved positions and check their successors until nothing changes.
+File format: (I) a generic `HashMap`/database, (II) a flat vector
+indexed by a bijective canonical index function (perfect hashing over
+compositions), with one binary file per layer and a checksum.
 
-## Decisión
+## Decision
 
-- **D1 — Crates.** `crates/tk-tablebase` nuevo, depende solo de `tk-core` (igual que `tk-protocol`, sin ciclos). Contiene el índice, el generador y el probador. `bins/tk-tbgen` (binario de generación offline, puede tardar horas/ejecutarse por capas) y `bins/tk-tools tablebase-stats` (mide sin generar, ver D6). `tk-search` importa `tk-tablebase` solo para `probe_tablebase`; sigue habiendo compilación sin tablas (todas son opcionales, cargadas por ruta como los pesos de `tk-eval`).
-- **D2 — Separación marcador/posición (Awari).** La clave de una posición dentro de una capa es `(hoyos: [u8; 2·pits_per_side], tuzdik: TuzdikKey, turno)`, **sin los kazanes**. `TuzdikKey` es `()` cuando `!Ruleset::tuzdik_enabled` (Bestemshi: la clave es solo hoyos + turno) y `(Option<u8>, Option<u8>)` (hoyo del tuzdik propio/rival, si existen) en reglamentos con tuzdik. El valor guardado es un **margen relativo** `i16` (piedras, no centésimas — distinto de `Score`, que sí las usa; conversión explícita en la frontera con `tk-eval`/`tk-search`): piedras netas que ganará el lado al mover desde aquí hasta el final con juego perfecto, sin contar lo ya capturado. Para usarlo como `Score` en la búsqueda: `Score::from_stones(kazan_propio - kazan_rival + valor_tabla)`. Cierra la reapertura de Q3 que dejó pendiente ADR 0012 D4 para tablas de finales: el valor terminal de una capa de tabla de finales es exacto por construcción, no hace falta ninguna otra convención de reparto.
-- **D3 — Capas.** Una capa = todas las posiciones con exactamente `s` piedras en juego (`s` de `0` a `total_stones(ruleset)`), calculado como `total_stones - kazan[0] - kazan[1]`. Se resuelven en orden **ascendente de piedras capturadas** (de `s` pequeño, cerca del final, hacia `s` grande, la posición inicial): una jugada que captura mueve a una capa con `s' < s` ya resuelta; una jugada que no captura se queda en la misma capa `s`.
-- **D4 — Algoritmo dentro de una capa: barrido hacia delante con punto fijo** (opción ii), no listas de predecesores. Para la capa `s`: (1) evaluar directamente con `Position::is_terminal`/`Outcome` toda posición ya terminal (umbral, atsyrau, tablero vacío — ADR 0005, orden ya implementado en `tk-core`; el análisis retrógrado nunca reimplementa esa lógica, la reutiliza); (2) para el resto, valor provisional "desconocido"; (3) iterar: para cada posición no resuelta, mirar sus jugadas legales — las que capturan usan el valor ya fijo de la capa inferior, las que no capturan usan el valor (si ya está resuelto) del sucesor en la misma capa — y fijar el máximo si mejora sobre lo ya probado; repetir hasta que una pasada completa no cambie ningún valor; (4) lo que sigue sin resolver al converger es un **ciclo sin progreso forzable por ninguno de los dos lados**: se fija a `0` (empate por repetición, igual que Awari con sus bucles de 11 y 13 piedras). Coste: varias pasadas por capa en vez de una propagación dirigida por predecesores; aceptado porque `tk-core` no ofrece inversión de jugadas y añadirla no entra en esta fase (contrato nuevo, se preguntaría primero). `[DECISIÓN A MEDIR]`: si el número de pasadas hasta converger resulta impracticable en las capas grandes, se reconsidera construir predecesores explícitos con un ADR nuevo.
-- **D5 — Formato de fichero.** Un fichero binario por `(ruleset, capa s)` en `experiments/tablebases/<ruleset>/<s>.tbz` (nombre provisional): cabecera (versión de formato, `ruleset`, `s`, número de entradas, checksum CRC32 del cuerpo) + vector plano de `i16` indexado por una función de índice canónica y biyectiva sobre "composiciones de `s` en `2·pits_per_side` partes" cruzada con `TuzdikKey` y turno (D2) — no un `HashMap`: acceso por índice calculado, no por hash, para que la sonda en `tk-search` sea O(1) sin asignación. La función de índice y su inversa (para depuración) viven en `tk-tablebase` y se documentan en `docs/tablebase-format.md` (a crear en el Paso 0 del plan de fase). Los ficheros no se commitean (pesan GB); van a `.gitignore` como `experiments/corpus/`, y se regeneran con `tk-tbgen`.
-- **D6 — Medir antes de generar (brief, obligatorio).** Antes de lanzar la generación real de cualquier capa, `bins/tk-tools tablebase-stats --ruleset <r> [--layer s]` calcula y **muestra sin generar nada**: la cota combinatoria de cada capa (fórmula cerrada), y por muestreo/BFS acotado una estimación del número de posiciones realmente alcanzables (la cota combinatoria sobrestima mucho: no toda distribución de piedras es alcanzable por sembrado legal desde la posición inicial). Si una capa estimada no cabe en el presupuesto de la máquina (por defecto 8 GB RAM / 50 GB disco, izquierda configurable), el generador se **niega a lanzarla** y lo reporta, tal como pide el brief; no hay bypass silencioso.
-- **D7 — Verificación.** El valor de cualquier posición ya resuelta por tabla de finales debe coincidir con `tk-tools solve` (búsqueda alfa-beta en modo `prove`, ADR existente D9 de la Fase 2) cuando este último termine en un tiempo razonable — se usa como validación cruzada independiente en un conjunto de posiciones de muestra, no como fuente de verdad (la tabla de finales es exacta por construcción; `solve` puede no terminar). Test de round-trip del formato de fichero (D5): escribir y releer una capa pequeña generada en memoria debe dar los mismos valores, y el checksum debe detectar corrupción.
+- **D1 — Crates.** New `crates/tk-tablebase`, depending only on
+  `tk-core` (same as `tk-protocol`, no cycles). Holds the index, the
+  generator, and the prober. `bins/tk-tbgen` (offline generation
+  binary, can take hours/run layer by layer) and
+  `bins/tk-tools tablebase-stats` (measures without generating, see
+  D6). `tk-search` imports `tk-tablebase` only for
+  `probe_tablebase`; it still compiles without tables (all of them
+  are optional, loaded by path like `tk-eval`'s weights).
+- **D2 — Score/position split (Awari).** The key for a position
+  within a layer is `(pits: [u8; 2·pits_per_side], tuzdik: TuzdikKey,
+  turn)`, **without the kazans**. `TuzdikKey` is `()` when
+  `!Ruleset::tuzdik_enabled` (Bestemshi: the key is just pits +
+  turn) and `(Option<u8>, Option<u8>)` (own/opponent tuzdik pit, if
+  any) in rulesets with tuzdik. The stored value is a **relative
+  margin** `i16` (stones, not centipawns — unlike `Score`, which does
+  use them; explicit conversion at the boundary with
+  `tk-eval`/`tk-search`): net stones the side to move will gain from
+  here to the end under perfect play, not counting what is already
+  captured. To use it as a `Score` in search:
+  `Score::from_stones(own_kazan - opponent_kazan + table_value)`.
+  Closes the Q3 reopening that ADR 0012 D4 left pending for endgame
+  tables: the terminal value of an endgame-table layer is exact by
+  construction, no other split convention is needed.
+- **D3 — Layers.** A layer = every position with exactly `s` stones
+  in play (`s` from `0` to `total_stones(ruleset)`), computed as
+  `total_stones - kazan[0] - kazan[1]`. They are solved in
+  **ascending order of captured stones** (from small `s`, close to
+  the end, toward large `s`, the starting position): a capturing move
+  goes to a layer with `s' < s` that is already solved; a
+  non-capturing move stays within the same layer `s`.
+- **D4 — Algorithm within a layer: forward sweep with a fixed
+  point** (option ii), not predecessor lists. For layer `s`: (1)
+  directly evaluate every already-terminal position with
+  `Position::is_terminal`/`Outcome` (threshold, atsyrau, empty
+  board — ADR 0005, ordering already implemented in `tk-core`;
+  retrograde analysis never reimplements that logic, it reuses it);
+  (2) everything else starts with a provisional "unknown" value; (3)
+  iterate: for each unsolved position, look at its legal moves —
+  capturing ones use the already-fixed value from the lower layer,
+  non-capturing ones use the value (if already solved) of the
+  successor in the same layer — and set the maximum if it improves on
+  what was already proven; repeat until a full pass changes no value;
+  (4) whatever is still unsolved once this converges is a **cycle
+  with no progress forceable by either side**: it is set to `0` (draw
+  by repetition, same as Awari with its 11- and 13-stone loops).
+  Cost: several passes per layer instead of a predecessor-driven
+  propagation; accepted because `tk-core` does not offer move
+  inversion and adding it is out of scope for this phase (a new
+  contract, to be checked first). `[DECISION TO BE MEASURED]`: if the
+  number of passes to converge turns out impractical on large layers,
+  building explicit predecessors is reconsidered with a new ADR.
+- **D5 — File format.** One binary file per `(ruleset, layer s)` at
+  `experiments/tablebases/<ruleset>/<s>.tbz` (provisional name):
+  header (format version, `ruleset`, `s`, entry count, CRC32
+  checksum of the body) + a flat vector of `i16` indexed by a
+  canonical, bijective index function over "compositions of `s` into
+  `2·pits_per_side` parts" crossed with `TuzdikKey` and turn (D2) —
+  not a `HashMap`: access by computed index, not by hash, so the
+  probe in `tk-search` is O(1) with no allocation. The index function
+  and its inverse (for debugging) live in `tk-tablebase` and are
+  documented in `docs/tablebase-format.md` (to be created in Step 0
+  of the phase plan). The files are not committed (they weigh GBs);
+  they go into `.gitignore` like `experiments/corpus/`, and are
+  regenerated with `tk-tbgen`.
+- **D6 — Measure before generating (brief, mandatory).** Before
+  launching real generation of any layer,
+  `bins/tk-tools tablebase-stats --ruleset <r> [--layer s]` computes
+  and **shows without generating anything**: the combinatorial bound
+  of each layer (closed formula), and, via bounded sampling/BFS, an
+  estimate of the number of positions actually reachable (the
+  combinatorial bound overestimates heavily: not every stone
+  distribution is reachable by legal sowing from the starting
+  position). If an estimated layer does not fit the machine's budget
+  (8 GB RAM / 50 GB disk by default, left configurable), the
+  generator **refuses to launch it** and reports so, as the brief
+  requires; there is no silent bypass.
+- **D7 — Verification.** The value of any position already solved by
+  an endgame table must match `tk-tools solve` (alpha-beta search in
+  `prove` mode, existing ADR D9 of Phase 2) whenever the latter
+  finishes in a reasonable time — used as independent cross-
+  validation on a sample set of positions, not as ground truth (the
+  endgame table is exact by construction; `solve` may never
+  terminate). Round-trip test of the file format (D5): writing and
+  re-reading a small layer generated in memory must give the same
+  values, and the checksum must detect corruption.
 
-## Addendum (2026-09-14) — D4 era incorrecto: el barrido "solo mejora" no converge a un valor bien definido
+## Addendum (2026-09-14) — D4 was incorrect: the "improve-only" sweep does not converge to a well-defined value
 
-Al implementar el Paso 3 del plan, un test de fuerza bruta (minimax exhaustivo independiente, sin poda, sobre un `Ruleset` de juguete de 2 hoyos por lado) demostró que el algoritmo de D4 tal como estaba escrito — "iterar: ... fijar el máximo si mejora sobre lo ya probado; repetir hasta que una pasada completa no cambie ningún valor" — **depende del orden de barrido** y puede converger a resultados mutuamente inconsistentes según se recorra la capa de forma ascendente o descendente. Con un solo hoyo por lado (sin alternativas reales dentro de un ciclo) el defecto nunca se manifiesta; con dos hoyos aparece de inmediato. Causa: la regla permite que una posición fije su valor a partir del valor **todavía provisional** de un sucesor de la misma capa, y esa "mejora" nunca se revisa cuando el sucesor mejora después — que es precisamente lo contrario de lo que necesita, porque la contribución de un movimiento sin captura es `-valor(sucesor)` (signo negamax): cuando el valor del sucesor **sube**, la contribución que ofrece **baja**, así que "solo mejorar, nunca revisar a la baja" dirige la actualización en el sentido equivocado justo en el caso que importa.
+While implementing Step 3 of the plan, a brute-force test
+(independent exhaustive minimax, no pruning, on a toy `Ruleset` with
+2 pits per side) showed that D4's algorithm as originally written —
+"iterate: ... set the maximum if it improves on what was already
+proven; repeat until a full pass changes no value" — **depends on
+sweep order** and can converge to mutually inconsistent results
+depending on whether the layer is traversed in ascending or
+descending order. With a single pit per side (no real alternatives
+within a cycle) the defect never shows up; with two pits it appears
+immediately. Cause: the rule lets a position fix its value from the
+**still-provisional** value of a same-layer successor, and that
+"improvement" is never revisited when the successor later improves —
+which is exactly the opposite of what's needed, because the
+contribution of a non-capturing move is `-value(successor)` (negamax
+sign): when the successor's value **goes up**, the contribution it
+offers **goes down**, so "only improve, never revise downward" drives
+the update in the wrong direction precisely in the case that matters.
 
-**Algoritmo corregido**, que sustituye a D4 en este punto (el resto de D4 — terminales primero, capas resueltas de abajo arriba, ciclos sin escapatoria a `0` — sigue vigente):
+**Fixed algorithm**, replacing D4 at this point (the rest of D4 —
+terminals first, layers solved bottom-up, cycles with no escape
+collapsing to `0` — remains in force):
 
-1. Terminales de la capa: valor exacto inmediato (`Outcome`/margen relativo, sin cambios).
-2. El resto empieza "sin resolver" (equivalente a `-∞`: no utilizable todavía como opción de ningún otro nodo).
-3. **Relajación a punto fijo por barridos completos, no un único paso "solo mejora":** en cada pasada, recalcular el valor de **toda** posición (resuelta o no) como el máximo entre (a) sus jugadas de captura (contribución fija, ya conocida por venir de una capa inferior ya resuelta) y (b) sus jugadas sin captura cuyo destino **ya tiene un valor actual** (usar ese valor actual, aunque no sea definitivo — es la mejor información disponible en esa pasada), ignorando los destinos aún sin resolver. Repetir pasadas completas mientras algún valor cambie (puede cambiar más de una vez, y puede *subir* en pasadas sucesivas a medida que sus sucesores mejoran — no se congela en la primera mejora).
-4. Cuando una pasada completa no cambia nada y quedan posiciones sin resolver, son un **componente sin escapatoria forzable** (D4 original): fijarlas a `0` de una vez, y **volver al paso 3** — el `0` recién asignado puede a su vez mejorar el valor de posiciones que ya tenían un valor fijado por otra vía (si `0` es mejor que lo que tenían), así que hace falta otra ronda completa de relajación, no basta con propagar el `0` una sola vez.
-5. Termina cuando una pasada completa no cambia nada y no queda ninguna posición sin resolver. Convergencia garantizada: cada cambio real o resuelve una posición antes desconocida (a lo sumo una vez por posición) o aumenta un valor ya entero dentro de un rango acotado (el margen no puede exceder las piedras de la capa), así que el número total de cambios está acotado.
+1. Layer terminals: immediate exact value (`Outcome`/relative margin,
+   unchanged).
+2. Everything else starts "unsolved" (equivalent to `-∞`: not yet
+   usable as an option for any other node).
+3. **Relaxation to a fixed point via full sweeps, not a single
+   "improve-only" step:** on each pass, recompute the value of
+   **every** position (solved or not) as the maximum between (a) its
+   capturing moves (fixed contribution, already known since it comes
+   from an already-solved lower layer) and (b) its non-capturing
+   moves whose destination **already has a current value** (use that
+   current value, even if not final — it is the best information
+   available in that pass), ignoring destinations still unsolved.
+   Repeat full passes while any value changes (it can change more
+   than once, and can *increase* in later passes as its successors
+   improve — it does not freeze at the first improvement).
+4. When a full pass changes nothing and unsolved positions remain,
+   they form an **inescapable component** (original D4): set them to
+   `0` all at once, and **go back to step 3** — the freshly assigned
+   `0` can in turn improve the value of positions that already had a
+   value fixed some other way (if `0` is better than what they had),
+   so another full relaxation round is needed; propagating the `0`
+   once is not enough.
+5. Ends when a full pass changes nothing and no position remains
+   unsolved. Convergence is guaranteed: every real change either
+   solves a previously unknown position (at most once per position)
+   or increases an already-set integer value within a bounded range
+   (the margin cannot exceed the layer's stones), so the total number
+   of changes is bounded.
 
-Es exactamente el mismo algoritmo que ya validó el propio test de fuerza bruta como oráculo independiente (propagación por punto fijo, sin listas de predecesores explícitas — D4 sigue evitándolas, ADR 0014 D1/§Contexto: `tk-core` no expone inversión de jugadas), pero **recalculando toda la capa en cada pasada en vez de congelar tras la primera mejora**, y con el paso 4 (colapsar a `0` y volver a relajar) explícito como parte del propio bucle, no como un paso final único.
+This is exactly the same algorithm the brute-force test itself
+already validated as an independent oracle (fixed-point propagation,
+without explicit predecessor lists — D4 still avoids them, ADR 0014
+D1/§Context: `tk-core` does not expose move inversion), but
+**recomputing the whole layer on every pass instead of freezing after
+the first improvement**, with step 4 (collapse to `0` and relax
+again) explicit as part of the loop itself, not as a single final
+step.
 
-Pendiente de reverificar contra el mismo test de fuerza bruta (y contra el nuevo test de independencia del orden de barrido, que se añade como regresión permanente, no solo diagnóstica) antes de generar ninguna capa real de Bestemshi.
+Still pending re-verification against the same brute-force test (and
+against the new sweep-order-independence test, added as a permanent
+regression, not just a diagnostic) before generating any real
+Bestemshi layer.
 
-## Addendum (2026-09-14) — el addendum anterior también era incorrecto; algoritmo correcto por iteración de valor síncrona
+## Addendum (2026-09-14) — the previous addendum was also incorrect; the correct algorithm is synchronous value iteration
 
-El algoritmo del addendum anterior (recalcular toda la capa cada pasada, permitiendo que un valor suba en pasadas sucesivas) **sí** resultó independiente del orden de barrido, pero converge a un punto fijo **distinto y equivocado**: en el mismo `Ruleset` de juguete de 2 hoyos, diverge ya en `s=3` frente al oráculo independiente de listas de predecesores (posición `[0,0,0,3]`, negras a mover: barrido da `-3`, el oráculo da `+3` — cambio de signo, no redondeo). Poner un "suelo" con el valor de la pasada anterior en cada recálculo (es decir, volver a la regla "solo mejora" pero conservando el paso de colapsar y volver a relajar) arregla `s=3` pero **reintroduce** la dependencia del orden en `s=4`. Ninguna de las dos variantes naturales del addendum anterior es simultáneamente independiente del orden y correcta.
+The previous addendum's algorithm (recomputing the whole layer every
+pass, letting a value rise across successive passes) **did** turn out
+to be independent of sweep order, but it converges to a **different,
+wrong** fixed point: on the same 2-pit toy `Ruleset`, it already
+diverges at `s=3` from the independent predecessor-list oracle
+(position `[0,0,0,3]`, black to move: the sweep gives `-3`, the
+oracle gives `+3` — a sign flip, not a rounding error). Putting a
+"floor" at the previous pass's value on every recomputation (that is,
+going back to the "improve-only" rule but keeping the
+collapse-and-relax-again step) fixes `s=3` but **reintroduces** order
+dependence at `s=4`. Neither of the previous addendum's two natural
+variants is simultaneously order-independent and correct.
 
-Causa de fondo (ahora sí identificada con precisión): esto no es un fallo de implementación, es que el punto fijo `valor(v) = máx(...)` de un grafo con ciclos **no tiene una única solución autoconsistente** en general — distintos esquemas de iteración pueden converger a puntos fijos distintos, todos "estables" pero solo uno es el valor de teoría de juegos correcto (el que corresponde a juego óptimo con la convención de que la partida infinita sin salida vale `0`). Encontrar ESE punto fijo concreto exige un esquema de iteración con la semántica correcta, no cualquier recorrido que converja.
+Root cause (now precisely identified): this is not an implementation
+bug, it's that the fixed point `value(v) = max(...)` of a graph with
+cycles **does not have a unique self-consistent solution** in general
+— different iteration schemes can converge to different fixed points,
+all "stable" but only one is the correct game-theoretic value (the
+one corresponding to optimal play under the convention that an
+infinite game with no way out is worth `0`). Finding THAT specific
+fixed point requires an iteration scheme with the right semantics,
+not just any traversal that converges.
 
-**Algoritmo correcto: iteración de valor síncrona (Jacobi), sembrada en `0`**, técnica estándar para juegos de recompensa terminal con una salida por defecto (equivalente a resolver la sucesión de "juegos truncados a `k` semijugadas de profundidad" y tomar el límite cuando `k → ∞`; converge en un número finito de iteraciones porque los valores son enteros acotados por las piedras de la capa):
+**Correct algorithm: synchronous (Jacobi) value iteration, seeded at
+`0`**, a standard technique for terminal-reward games with a default
+escape (equivalent to solving the sequence of "games truncated to `k`
+half-moves deep" and taking the limit as `k → ∞`; it converges in a
+finite number of iterations because the values are integers bounded
+by the layer's stones):
 
-1. Terminales de la capa: valor exacto fijo desde el principio, nunca se recalculan.
-2. **Todo el resto arranca en `0`** (no en "sin resolver"/`-∞` como proponían los dos intentos anteriores — sembrar en `0` es directamente la hipótesis "0 pasos de búsqueda más allá de aquí = empate", coherente con D4: una partida infinita sin salida vale `0`).
-3. Iterar por pasadas **síncronas** (Jacobi, no Gauss-Seidel): en la pasada `k+1`, calcular el valor de cada posición usando **únicamente los valores de la pasada `k` completa** (una foto fija de toda la capa antes de empezar la pasada) — nunca un valor ya actualizado dentro de la misma pasada `k+1`. `valor_{k+1}(v) = máx` entre sus jugadas de captura (contribución fija) y, para cada jugada sin captura a un sucesor `v'` de la misma capa, `-valor_k(v')`.
-4. Repetir hasta que una pasada no cambie ningún valor (`valor_{k+1} == valor_k` en toda la capa): ese es el punto fijo correcto.
+1. Layer terminals: exact value fixed from the start, never
+   recomputed.
+2. **Everything else starts at `0`** (not "unsolved"/`-∞` as the two
+   previous attempts proposed — seeding at `0` is directly the
+   hypothesis "0 search steps beyond here = draw", consistent with
+   D4: an infinite game with no way out is worth `0`).
+3. Iterate in **synchronous** passes (Jacobi, not Gauss-Seidel): in
+   pass `k+1`, compute each position's value using **only the values
+   from the complete pass `k`** (a frozen snapshot of the whole layer
+   before the pass starts) — never a value already updated within the
+   same pass `k+1`. `value_{k+1}(v) = max` between its capturing
+   moves (fixed contribution) and, for each non-capturing move to a
+   same-layer successor `v'`, `-value_k(v')`.
+4. Repeat until a pass changes no value (`value_{k+1} == value_k`
+   across the whole layer): that is the correct fixed point.
 
-Diferencia clave frente a los dos intentos previos: ninguno sembraba en `0` desde el principio (ambos trataban lo no resuelto como inutilizable hasta que algo lo "activara", y colapsaban a `0` solo al final como parche) y el intento anterior usaba recálculo Gauss-Seidel (cada posición veía valores ya actualizados de otras posiciones de la misma pasada, no una foto fija) — la combinación semilla-en-`0` + estrictamente síncrona es la que corresponde a la teoría de juegos terminal-reward estándar (Everett 1957, juegos recursivos; equivalente a la iteración de valor de una MDP con factor de descuento 1 y un estado absorbente de recompensa `0`).
+Key difference from the two previous attempts: neither seeded at `0`
+from the start (both treated unsolved values as unusable until
+something "activated" them, and collapsed to `0` only at the end as a
+patch), and the previous attempt used Gauss-Seidel recomputation
+(each position saw values already updated from other positions in
+the same pass, not a frozen snapshot) — the combination of
+seed-at-`0` plus strictly synchronous is what matches standard
+terminal-reward game theory (Everett 1957, recursive games;
+equivalent to value iteration for an MDP with discount factor 1 and
+an absorbing state of reward `0`).
 
-**Red de seguridad si esto también fallara contra el oráculo:** el propio test de fuerza bruta ya usa, como referencia independiente, propagación por listas de predecesores (construidas en memoria durante una pasada hacia delante sobre la capa — sin inversión de jugadas en `tk-core`, solo invertir el pequeño grafo de aristas "sin captura" ya enumerado, D1 no cambia) con una cola de propagación tipo Bellman-Ford. Esa técnica **ya está validada empíricamente en dos rondas de pruebas adversariales** (encontró los dos bugs anteriores) y es la que usan en la práctica los solucionadores reales de Awari/Kalah/tablas de ajedrez. Si la iteración síncrona de este addendum tampoco pasa el oráculo, la siguiente decisión no es intentar una cuarta variante por instinto: es adoptar directamente el algoritmo de predecesores del propio oráculo como el algoritmo de producción (dejaría de ser "el oráculo de test" y pasaría a ser D4), documentándolo con otro addendum.
+**Safety net if this also fails against the oracle:** the
+brute-force test itself already uses, as an independent reference,
+propagation over predecessor lists (built in memory during a forward
+pass over the layer — no move inversion in `tk-core`, just inverting
+the small "no-capture" edge graph already enumerated, D1 unchanged)
+with a Bellman-Ford-style propagation queue. That technique **is
+already empirically validated across two rounds of adversarial
+testing** (it found the two previous bugs) and is what real Awari/
+Kalah/chess-tablebase solvers use in practice. If this addendum's
+synchronous iteration also fails to pass the oracle, the next
+decision is not to try a fourth variant on instinct: it is to adopt
+the oracle's own predecessor algorithm directly as the production
+algorithm (it would stop being "the test oracle" and become D4),
+documented with another addendum.
 
-## Consecuencias
+## Consequences
 
-- Bestemshi puede quedar **parcialmente resuelto** en esta fase (las capas con pocas piedras en juego, cerca del final) si D6 determina que las capas grandes no caben; el brief lo permite explícitamente ("si una capa no cabe, párate y repórtalo"). El criterio de aceptación del brief ("Bestemshi resuelto y contrastado con búsqueda exhaustiva") se cumple capa a capa: se documenta hasta qué `s` está resuelto y verificado, y el resto queda como trabajo futuro con su estimación de recursos.
-- `probe_tablebase` en `tk-search` pasa de `None` fijo a cargar (opcionalmente, por ruta) los ficheros de capas resueltas y consultarlas en la búsqueda; se mide su ganancia de Elo por SPRT antes de activarla por defecto (criterio de aceptación del brief).
-- Kozdatu y el juego completo reabren D2 (`TuzdikKey` no trivial) y D6 (capas mucho mayores); esta ADR ya deja el diseño preparado para ambos, pero su generación real es trabajo posterior explícito en el plan, no de esta ADR.
-- Si D4 (barrido con punto fijo) resulta demasiado lento en la práctica, se sustituye por listas de predecesores explícitas con un addendum, lo que sí exigiría decidir si se añade inversión de jugadas a `tk-core` o se reconstruyen predecesores solo desde `tk-tablebase` reindexando hacia delante (sin tocar el contrato de `tk-core`).
+- Bestemshi may end up **partially solved** in this phase (the
+  layers with few stones in play, close to the end) if D6 determines
+  the large layers don't fit; the brief explicitly allows this ("if a
+  layer doesn't fit, stop and report it"). The brief's acceptance
+  criterion ("Bestemshi solved and cross-checked against exhaustive
+  search") is met layer by layer: it documents up to which `s` is
+  solved and verified, with the rest left as future work along with
+  its resource estimate.
+- `probe_tablebase` in `tk-search` moves from a fixed `None` to
+  optionally loading (by path) the files for solved layers and
+  querying them during search; its Elo gain is measured by SPRT
+  before it is enabled by default (brief acceptance criterion).
+- Kozdatu and the full game reopen D2 (non-trivial `TuzdikKey`) and D6
+  (much larger layers); this ADR already leaves the design ready for
+  both, but their actual generation is explicit follow-up work in the
+  plan, not part of this ADR.
+- If D4 (fixed-point sweep) turns out too slow in practice, it is
+  replaced with explicit predecessor lists via an addendum, which
+  would require deciding whether to add move inversion to `tk-core`
+  or to reconstruct predecessors only from `tk-tablebase` by
+  reindexing forward (without touching `tk-core`'s contract).
 
-## Addendum (2026-09-14) — corrección de la cota combinatoria de la capa mayor de Bestemshi
+## Addendum (2026-09-14) — correction to the combinatorial bound of Bestemshi's largest layer
 
-El §Contexto de esta ADR da la cota combinatoria de la capa de 50 piedras en juego (posición inicial de Bestemshi, `2·pits_per_side = 10` hoyos, sin tuzdik) como `C(50+9, 9) ≈ 2,86·10¹⁰`. Un reviewer independiente, verificando con `math.comb` en Python, encuentra que el cálculo correcto de "composiciones de 50 piedras en 10 hoyos" es `C(50+10-1, 10-1) = C(59,9) = 12.565.671.261 ≈ 1,26·10¹⁰` — la cifra original estaba mal por más del doble. No se corrige el texto original del §Contexto (los ADR no se reescriben); esta nota es la corrección autorizada.
+This ADR's §Context gives the combinatorial bound for the
+50-stones-in-play layer (Bestemshi's starting position,
+`2·pits_per_side = 10` pits, no tuzdik) as `C(50+9, 9) ≈ 2.86 · 10¹⁰`.
+An independent reviewer, checking with Python's `math.comb`, finds
+that the correct calculation for "compositions of 50 stones into 10
+pits" is `C(50+10-1, 10-1) = C(59,9) = 12,565,671,261 ≈ 1.26 · 10¹⁰` —
+the original figure was off by more than double. The original
+§Context text is not corrected (ADRs are not rewritten); this note is
+the authorized correction.
 
-Recálculo del tamaño de la capa completa según D5 (vector plano de `i16`, sin `TuzdikKey` no trivial en Bestemshi, D2) y D6 (presupuesto por defecto 8 GB RAM / 50 GB disco):
+Recalculation of the full layer's size per D5 (flat vector of `i16`,
+no non-trivial `TuzdikKey` in Bestemshi, D2) and D6 (default budget
+8 GB RAM / 50 GB disk):
 
 ```
 layer_len(pits_per_side=5, s=50) = 2 · C(59,9)   [factor 2 por el turno, D2]
@@ -136,21 +387,93 @@ tamaño en disco = layer_len · 2 bytes/entrada (i16)
                 ≈ 5,03·10¹⁰ bytes ≈ 50,3 GB
 ```
 
-Con la cifra original (`2,86·10¹⁰`) el tamaño resultante habría sido de ~114 GB, muy por encima del presupuesto por defecto de D6; con la cifra corregida (~50,3 GB) la capa mayor de Bestemshi queda **justo en el borde** del límite de disco de D6, no muy por encima como parecía antes. Esto no cambia ninguna decisión de esta ADR: D6 sigue exigiendo medir con `tablebase-stats` (Paso 2 del plan de fase) antes de generar nada, y el presupuesto por defecto de D6 no se toca. El mismo error aparecía en `docs/tablebase-format.md` (Paso 1 del plan), donde ya se ha corregido por separado.
+With the original figure (`2,86·10¹⁰`) the resulting size would have
+been ~114 GB, well above D6's default budget; with the corrected
+figure (~50.3 GB) Bestemshi's largest layer is **right at the edge**
+of D6's disk limit, not far above it as it seemed before. This does
+not change any decision in this ADR: D6 still requires measuring with
+`tablebase-stats` (Step 2 of the phase plan) before generating
+anything, and D6's default budget is not touched. The same error
+appeared in `docs/tablebase-format.md` (Step 1 of the plan), where it
+has already been corrected separately.
 
-## Addendum (2026-09-14) — el algoritmo de predecesores (el propio "oráculo") también depende del orden, y su respuesta ya usada dos veces como referencia era incorrecta
+## Addendum (2026-09-14) — the predecessor algorithm (the "oracle" itself) is also order-dependent, and the answer already used twice as a reference was wrong
 
-Siguiendo la "red de seguridad" del addendum anterior: la iteración síncrona (Jacobi) sembrada en `0` **también** falló contra el oráculo de listas de predecesores, exactamente en el mismo caso que los dos intentos previos (`s = 3`, `idx = 1`, posición `[0, 0, 0, 3]`, negras a mover, ruleset de juguete de 2 hoyos: Jacobi da `-3`, el oráculo da `+3`), y además en todas las demás posiciones de esa capa con alguna arista sin captura. Siguiendo la instrucción explícita de no improvisar una cuarta variante, `crates/tk-tablebase/src/solve.rs` adoptó el algoritmo de predecesores + cola de propagación (tipo Bellman-Ford) del propio oráculo como algoritmo de producción, tal como preveía el addendum anterior.
+Following the previous addendum's "safety net": synchronous (Jacobi)
+iteration seeded at `0` **also** failed against the predecessor-list
+oracle, in exactly the same case as the two previous attempts
+(`s = 3`, `idx = 1`, position `[0, 0, 0, 3]`, black to move, 2-pit toy
+ruleset: Jacobi gives `-3`, the oracle gives `+3`), and also at every
+other position in that layer with any non-capturing edge. Following
+the explicit instruction not to improvise a fourth variant,
+`crates/tk-tablebase/src/solve.rs` adopted the oracle's own
+predecessor + propagation-queue algorithm (Bellman-Ford-style) as the
+production algorithm, as the previous addendum anticipated.
 
-Al escribir el test de regresión obligatorio para esa promoción — comparar la cola procesada en orden FIFO (lo que pasa a ser producción) contra la misma cola procesada en orden LIFO — **las dos órdenes de la propia propagación por predecesores discrepan entre sí**, empezando también en `s = 3` (7 de las 40 entradas de esa capa difieren; la discrepancia crece con `s`: 72 de 240 en `s = 7`). Esto contradice directamente el argumento del segundo addendum de que la propagación por predecesores es "una computación de punto fijo mínimo textbook para una regla de actualización monótona" cuyo resultado no depende del orden: **no lo es**. La contribución que una posición ya resuelta `u` ofrece a su predecesor es `-valor(u)`, una función *decreciente* de `valor(u)`; un predecesor que fija su valor a partir de un `u` todavía no definitivo puede quedar con un valor demasiado optimista en cuanto `valor(u)` suba después, y esta regla de actualización ("solo sube, nunca se revisa a la baja") nunca lo corrige — es el mismo defecto de fondo que los dos intentos anteriores, disparado esta vez por el orden de la *cola de trabajo* en vez del orden del *barrido*.
+While writing the mandatory regression test for that promotion —
+comparing the queue processed in FIFO order (what becomes production)
+against the same queue processed in LIFO order — **the two orders of
+the predecessor propagation itself disagree with each other**,
+starting at `s = 3` as well (7 of that layer's 40 entries differ; the
+discrepancy grows with `s`: 72 of 240 at `s = 7`). This directly
+contradicts the second addendum's argument that predecessor
+propagation is "a textbook least-fixed-point computation for a
+monotone update rule" whose result does not depend on order: **it is
+not**. The contribution an already-solved position `u` offers its
+predecessor is `-value(u)`, a *decreasing* function of `value(u)`; a
+predecessor that fixes its value from a not-yet-final `u` can end up
+with a value that is too optimistic once `value(u)` improves later,
+and this update rule ("only goes up, never revised downward") never
+corrects it — the same underlying defect as the two previous
+attempts, triggered this time by the order of the *work queue*
+instead of the order of the *sweep*.
 
-Verificación independiente a mano (cota `|valor| ≤ s`, sustitución hacia atrás sobre las 9 posiciones completas de `s = 3`) mostró además que el valor que el oráculo llevaba dos rondas de tests dando por correcto en `idx = 1` (`+3`) **era el equivocado**: el valor real es `-3`, el mismo que daban los dos intentos ya descartados en esa posición concreta. Los cuatro algoritmos probados hasta ahora comparten el mismo defecto de fondo (dejan que una posición fije su valor a partir de un sucesor de la misma capa que todavía puede mejorar, sin volver atrás a corregirlo) por cuatro vías de implementación distintas (barrido, barrido con suelo, Jacobi de capa completa, predecesores/cola) — no es un accidente de cada implementación, es que **ninguna de las cuatro identifica primero qué posiciones son mutuamente interdependientes (forman un ciclo) antes de intentar darles un valor**.
+Independent manual verification (bound `|value| ≤ s`, back-
+substitution over the 9 full positions of `s = 3`) also showed that
+the value the oracle had been treating as correct for two rounds of
+tests at `idx = 1` (`+3`) **was the wrong one**: the real value is
+`-3`, the same one given by the two already-discarded attempts at
+that specific position. The four algorithms tried so far share the
+same underlying defect (they let a position fix its value from a
+same-layer successor that can still improve, without ever going back
+to correct it) across four different implementation routes (sweep,
+sweep with floor, whole-layer Jacobi, predecessors/queue) — it is not
+an accident of each implementation, it's that **none of the four
+first identifies which positions are mutually interdependent (form a
+cycle) before trying to give them a value**.
 
-## Addendum (2026-09-14) — algoritmo correcto: componentes fuertemente conexas primero, punto fijo solo dentro de cada una
+## Addendum (2026-09-14) — correct algorithm: strongly connected components first, fixed point only within each one
 
-El error de fondo común a los cuatro intentos anteriores: todos tratan la capa como un único problema de punto fijo homogéneo. Lo correcto es primero **descomponer el grafo de movimientos sin captura de la capa en componentes fuertemente conexas** (Tarjan o Kosaraju, hacia delante únicamente — no hace falta invertir jugadas, solo el pequeño grafo de aristas "sin captura" ya enumerado al generar la capa, D1 no cambia) y procesar el grafo de condensación (las CFC, como un grafo dirigido acíclico por construcción) en orden topológico inverso: una CFC solo se resuelve cuando **todas** las CFC a las que apunta ya están resueltas. Dentro de una CFC trivial (un único nodo sin autobucle) el valor es directo — todas sus aristas sin captura ya apuntan a CFC resueltas, sin ambigüedad. Dentro de una CFC con más de un nodo (o un nodo con autobucle), las aristas que **salen** de la CFC ya son constantes fijas (CFC resueltas antes) y solo las aristas **internas** son la incógnita real: se resuelven por iteración de valor síncrona (Jacobi) sembrada en `0`, pero restringida a los nodos de esa CFC — un sistema mucho más pequeño y ya aislado de cualquier interferencia con el resto de la capa.
+The underlying error common to the four previous attempts: all of
+them treat the layer as a single, homogeneous fixed-point problem.
+The correct approach is first to **decompose the layer's
+capture-free move graph into strongly connected components** (Tarjan
+or Kosaraju, forward only — no need to invert moves, just the small
+"no-capture" edge graph already enumerated while generating the
+layer, D1 unchanged) and process the condensation graph (the SCCs, a
+directed acyclic graph by construction) in reverse topological order:
+an SCC is only solved once **every** SCC it points to is already
+solved. Within a trivial SCC (a single node with no self-loop) the
+value is immediate — all its non-capturing edges already point to
+solved SCCs, with no ambiguity. Within an SCC with more than one node
+(or a node with a self-loop), edges that **leave** the SCC are
+already fixed constants (SCCs solved earlier) and only the
+**internal** edges are the real unknown: they are solved via
+synchronous (Jacobi) value iteration seeded at `0`, but restricted to
+that SCC's nodes — a much smaller system, already isolated from any
+interference with the rest of the layer.
 
-Verificado a mano, como comprobación mínima independiente de `tk-core` y de cualquier ruleset real (un sistema de solo dos ecuaciones, resoluble sin ambigüedad): sea A con una única jugada sin captura hacia B, y B con dos jugadas: una sin captura de vuelta a A, y una de captura con contribución fija `+5`. `{A, B}` es una única CFC (A→B y B→A). Las ecuaciones son `valor(A) = -valor(B)` y `valor(B) = máx(-valor(A), 5)`; sustituyendo, `valor(B) = máx(valor(B), 5)`, que admite espuriamente cualquier `valor(B) ≥ 5` por álgebra pura — la iteración de valor síncrona sembrada en `0`, restringida a `{A, B}`, converge a la solución correcta (la mínima, la única alcanzable por juego real) sin ambigüedad:
+Verified by hand, as a minimal check independent of `tk-core` and of
+any real ruleset (a system of just two equations, solvable with no
+ambiguity): let A have a single non-capturing move to B, and B have
+two moves: one non-capturing move back to A, and one capturing move
+with fixed contribution `+5`. `{A, B}` is a single SCC (A→B and
+B→A). The equations are `value(A) = -value(B)` and `value(B) =
+max(-value(A), 5)`; substituting, `value(B) = max(value(B), 5)`,
+which spuriously admits any `value(B) ≥ 5` by pure algebra —
+synchronous value iteration seeded at `0`, restricted to `{A, B}`,
+converges to the correct solution (the minimum one, the only one
+reachable by real play) with no ambiguity:
 
 ```
 pasada 0: valor(A)=0,  valor(B)=0
@@ -159,434 +482,672 @@ pasada 2: valor(A)=-valor(B)_1=-5       valor(B)=máx(-valor(A)_1,5)=5
 pasada 3: valor(A)=-valor(B)_2=-5       valor(B)=máx(-valor(A)_2,5)=5   (estable)
 ```
 
-`valor(A) = -5, valor(B) = 5`: B siempre puede capturar 5 garantizado, así que su valor no puede ser mayor que 5 (aunque el álgebra pura lo permitiera) ni menor (puede forzarlo); A, obligado a mover hacia B, le entrega esa posición. Este caso mínimo (sin ningún `Ruleset` de por medio, solo el álgebra del punto fijo) debe ser el primer test que se añada, antes de tocar el ruleset de juguete: si la implementación no reproduce exactamente `A=-5, B=5` en un sistema de dos nodos aislado, el bug está en el motor de punto fijo en sí, no en nada específico del juego.
+`value(A) = -5, value(B) = 5`: B can always capture a guaranteed 5,
+so its value cannot be more than 5 (even though pure algebra would
+allow it) nor less (it can force it); A, forced to move toward B,
+hands it that position. This minimal case (with no `Ruleset` involved
+at all, just the fixed-point algebra) should be the first test added,
+before touching the toy ruleset: if the implementation does not
+reproduce exactly `A=-5, B=5` on an isolated two-node system, the bug
+is in the fixed-point engine itself, not in anything game-specific.
 
-Esto obliga a reabrir una pregunta que los dos addenda anteriores daban por cerrada: si el propio oráculo (FIFO sobre listas de predecesores) es sensible al orden, su respuesta de referencia (`+3` en `idx = 1`) tampoco es de fiar sin más. Verificación independiente, por cálculo manual: el margen de cualquier posición de la capa `s` está acotado, `|valor(v)| ≤ s` (desde esa posición, como mucho cambian de manos las `s` piedras que quedan en juego), así que una jugada de captura cuya contribución ya alcanza `s` es óptima por construcción, sin necesidad de resolver nada más del grafo. En la capa `s = 3` del ruleset de juguete de 2 hoyos, los índices `23` y `30` capturan las tres piedras enteras (contribución `= 3 = s`), lo que ancla el resto del grafo por sustitución hacia atrás sin ambigüedad. Resolviendo así a mano nueve posiciones de esa capa (`idx` `1, 7, 11, 12, 14, 17, 18, 22, 25`), el valor correcto en `idx = 1` es `-3` — el valor que darían el primer addendum (barrido "recalcular desde cero") y el segundo (Jacobi sembrado en 0), no el `+3` que el oráculo FIFO llevaba dos rondas de pruebas dando por bueno. Las otras ocho posiciones confirman que ni Jacobi ni la propagación FIFO son correctos de forma general (cada uno acierta en unas y falla en otras, en sitios distintos); una función auxiliar de test independiente, `crates/tk-tablebase/src/solve.rs::tests::solve_layer_wait_for_all` (semántica AND: una posición solo se fija cuando *todos* sus sucesores dentro de la capa están resueltos, a diferencia de la regla de predecesores "se dispara en cuanto se conoce un valor"; con el mismo colapso-y-relaja-otra-vez para ciclos genuinos que ya proponía D4), coincide con las nueve posiciones resueltas a mano, pero **no se ha sometido a las mismas dos rondas de pruebas adversariales** que sí tuvo la propagación por predecesores antes de que este addendum encontrara que esa validación era insuficiente — así que tampoco se adopta como producción sin más.
+This forces reopening a question the two previous addenda considered
+closed: if the oracle itself (FIFO over predecessor lists) is
+order-sensitive, its reference answer (`+3` at `idx = 1`) cannot
+simply be trusted either. Independent verification, by manual
+calculation: the margin of any position in layer `s` is bounded,
+`|value(v)| ≤ s` (from that position, at most the `s` stones still in
+play can change hands), so a capturing move whose contribution
+already reaches `s` is optimal by construction, with no need to solve
+the rest of the graph. In layer `s = 3` of the 2-pit toy ruleset,
+indices `23` and `30` capture all three stones (contribution `= 3 =
+s`), which anchors the rest of the graph by unambiguous back-
+substitution. Solving nine positions of that layer by hand this way
+(`idx` `1, 7, 11, 12, 14, 17, 18, 22, 25`), the correct value at
+`idx = 1` is `-3` — the value the first addendum (the "recompute from
+scratch" sweep) and the second (Jacobi seeded at 0) would give, not
+the `+3` the FIFO oracle had been treating as correct for two rounds
+of tests. The other eight positions confirm that neither Jacobi nor
+FIFO propagation is correct in general (each gets some right and some
+wrong, at different spots); an independent auxiliary test function,
+`crates/tk-tablebase/src/solve.rs::tests::solve_layer_wait_for_all`
+(AND semantics: a position is only fixed once *all* its successors
+within the layer are solved, unlike the predecessor rule's "fires as
+soon as one value is known"; with the same collapse-and-relax-again
+step for genuine cycles that D4 already proposed), matches the nine
+hand-solved positions, but **has not been put through the same two
+rounds of adversarial testing** that predecessor propagation did
+undergo before this addendum found that validation insufficient — so
+it is not adopted as production either, without more.
 
-**Decisión de esta ronda:** siguiendo la instrucción original de no encadenar variantes sin parar a reportar, `crates/tk-tablebase/src/solve.rs` se deja en un estado explícitamente **bloqueado, no verificado**: `solve_layer` sigue implementando predecesores + cola FIFO (el candidato menos malo, que solo falla en un subconjunto de posiciones por capa, no en todas) pero su doc comment dice claramente que no está verificado y que no debe usarse para generar capas reales; los tests que antes afirmaban su corrección (`matches_wait_for_all_on_a_two_pit_toy_ruleset`, `worklist_processing_order_does_not_affect_the_result`) se marcan `#[ignore]` con el fallo documentado en vez de borrarse o forzarse a pasar. Quedan bloqueados por esto: el resto del Paso 3 del plan de Fase 3 (`bins/tk-tbgen`, generación real de Bestemshi `s = 0..40`, verificación cruzada D7) — ninguno se ha intentado en esta ronda.
+**Decision for this round:** following the original instruction not
+to chain variants without stopping to report,
+`crates/tk-tablebase/src/solve.rs` is left in an explicitly
+**blocked, unverified** state: `solve_layer` still implements
+predecessors + FIFO queue (the least-bad candidate, which only fails
+on a subset of positions per layer, not all of them), but its doc
+comment clearly states it is unverified and must not be used to
+generate real layers; the tests that used to assert its correctness
+(`matches_wait_for_all_on_a_two_pit_toy_ruleset`,
+`worklist_processing_order_does_not_affect_the_result`) are marked
+`#[ignore]` with the failure documented, instead of being deleted or
+forced to pass. Blocked by this: the rest of Step 3 of the Phase 3
+plan (`bins/tk-tbgen`, real generation of Bestemshi `s = 0..40`, D7
+cross-verification) — none of it has been attempted this round.
 
-**Recomendación para la siguiente ronda** (no ejecutada aquí, para no encadenar una quinta variante sin revisión): implementar formalmente el algoritmo de semántica AND (`solve_layer_wait_for_all` de `crates/tk-tablebase/src/solve.rs::tests` como punto de partida, con un contador de sucesores-pendientes por posición en vez de recorrer la lista de sucesores en cada pasada, para que sea `O(aristas)` y no `O(pasadas · aristas)`) como candidato de producción, y someterlo a las mismas dos rondas de pruebas adversariales (fuerza bruta exhaustiva independiente + test de independencia de orden, esta vez sobre el orden de *qué contador llega a cero primero*, no solo FIFO/LIFO de una cola) antes de confiar en él. Esto es exactamente el algoritmo estándar de análisis retrógrado con empates (usado en damas, Awari y tablas de ajedrez, generalizado de WIN/LOSS/DRAW binario a un margen entero): una posición solo se fija cuando **todas** sus opciones están resueltas (nodo AND, a diferencia de un nodo OR en un juego binario donde una sola jugada ganadora basta), precisamente porque necesitamos el máximo verdadero, no cualquier valor que resulte "suficientemente bueno".
+**Recommendation for the next round** (not carried out here, to avoid
+chaining a fifth variant without review): formally implement the
+AND-semantics algorithm (`solve_layer_wait_for_all` from
+`crates/tk-tablebase/src/solve.rs::tests` as a starting point, with a
+pending-successors counter per position instead of walking the
+successor list on every pass, so it is `O(edges)` rather than
+`O(passes · edges)`) as the production candidate, and put it through
+the same two rounds of adversarial testing (independent exhaustive
+brute force + order-independence test, this time over the order of
+*which counter reaches zero first*, not just FIFO/LIFO of a queue)
+before trusting it. This is exactly the standard retrograde-analysis-
+with-draws algorithm (used in checkers, Awari, and chess tablebases,
+generalized from binary WIN/LOSS/DRAW to an integer margin): a
+position is only fixed once **all** its options are solved (an AND
+node, unlike an OR node in a binary game where a single winning move
+is enough), precisely because we need the true maximum, not just any
+value that turns out "good enough".
 
-**Nota (2026-09-14): esta recomendación quedó superada por la quinta ronda** (siguiente addendum) — no se implementó la semántica AND/contador; el motor de producción es componentes fuertemente conexas + Jacobi local. Este párrafo se deja tal cual (no se reescriben los ADR) como registro de lo que se pensó en su momento.
+**Note (2026-09-14): this recommendation was superseded by the fifth
+round** (next addendum) — the AND/counter semantics was not
+implemented; the production engine is strongly connected components +
+local Jacobi. This paragraph is left as is (ADRs are not rewritten)
+as a record of what was thought at the time.
 
-## Addendum (2026-09-14) — quinta ronda: el motor de punto fijo por fin verificado correcto; el juego real necesita algo que el motor no tenía
+## Addendum (2026-09-14) — quinta ronda: the fixed-point engine finally verified correct; the real game needs something the engine didn't have
 
-Siguiendo la recomendación del addendum anterior (aunque no la ruta AND/contador, sino la de componentes fuertemente conexas ya descrita en el addendum "algoritmo correcto" de más arriba, que hasta esta ronda no se había implementado ni verificado más allá del caso de dos nodos a mano): `crates/tk-tablebase/src/fixpoint.rs` implementa un motor de punto fijo **abstracto** (sin ninguna referencia a `tk-core`/`Position`/`Ruleset`, solo un grafo genérico de nodos con contribuciones fijas y aristas) — Tarjan iterativo (sin recursión) para las componentes fuertemente conexas, procesadas en el orden en que el propio Tarjan las emite (que ya es el orden topológico inverso de la condensación, sin paso de ordenación aparte), Jacobi sembrado en `0` restringido a los nodos de cada componente no trivial.
+Following the previous addendum's recommendation (though not the
+AND/counter route, but the strongly-connected-components one already
+described in the "correct algorithm" addendum above, which until this
+round had not been implemented or verified beyond the two-node
+hand-worked case): `crates/tk-tablebase/src/fixpoint.rs` implements
+an **abstract** fixed-point engine (with no reference at all to
+`tk-core`/`Position`/`Ruleset`, just a generic graph of nodes with
+fixed contributions and edges) — iterative Tarjan (no recursion) for
+the strongly connected components, processed in the order Tarjan
+itself emits them (already the condensation's reverse topological
+order, with no separate sorting step), Jacobi seeded at `0`
+restricted to the nodes of each non-trivial component.
 
-**Verificación independiente, esta vez sí exhaustiva y ajena al propio código:**
-- Tarjan contrastado contra Kosaraju (implementación de referencia externa) sobre 1.600 grafos aleatorios (`n = 2..12`, con autobucles): 0 particiones distintas.
-- La propiedad de orden topológico inverso: 0 violaciones en las aristas entre componentes, sobre los mismos 1.600 grafos.
-- El valor calculado por componente, contrastado contra un oráculo genuinamente distinto (juegos de alcanzabilidad por atractores, sin ninguna iteración de punto fijo de por medio) sobre los mismos 1.600 grafos: **0 discrepancias**.
-- Los cinco casos verificados a mano de rondas anteriores (el de dos nodos, uno con autobucle, una cadena de tres nodos, una componente de tres nodos con una única salida) reproducidos exactamente.
+**Independent verification, this time genuinely exhaustive and
+external to the code itself:**
+- Tarjan cross-checked against Kosaraju (an external reference
+  implementation) over 1,600 random graphs (`n = 2..12`, with
+  self-loops): 0 differing partitions.
+- The reverse-topological-order property: 0 violations on the edges
+  between components, over the same 1,600 graphs.
+- The value computed per component, cross-checked against a
+  genuinely different oracle (attractor-based reachability games,
+  with no fixed-point iteration involved at all) over the same 1,600
+  graphs: **0 discrepancies**.
+- The five hand-verified cases from previous rounds (the two-node
+  one, one with a self-loop, a three-node chain, a three-node
+  component with a single exit) reproduced exactly.
 
-**Esta parte queda cerrada: el motor de punto fijo (`fixpoint.rs`) es correcto**, con una verificación bastante más sólida que cualquiera de los cuatro intentos anteriores (que solo se contrastaban entre sí, nunca contra algo genuinamente independiente hasta este punto). Es infraestructura reutilizable de propósito general — no sabe nada de Toguz Korgool — y se comitea como tal.
+**This part is now closed: the fixed-point engine (`fixpoint.rs`) is
+correct**, with verification considerably more solid than any of the
+four previous attempts (which only checked against each other, never
+against anything genuinely independent until this point). It is
+reusable, general-purpose infrastructure — it knows nothing about
+Toguz Korgool — and is committed as such.
 
-**Lo que no está cerrado: la conexión de ese motor con el juego real tiene un defecto de diseño, no de implementación, que ADR 0014 D2 no prevé.** `solve_layer` construye cada posición sintética de una capa con un reparto de kazanes arbitrario (`kazan_split`, cualquier valor por debajo del umbral que sume `total_stones − s`), asumiendo — como dice D2 explícitamente — que la elección concreta del reparto no afecta al margen relativo calculado. **Esa asunción es falsa cuando el reparto elegido cruza el umbral de victoria de forma distinta a como lo haría el reparto real.** El umbral (`Termination::Threshold`, ADR 0005: se comprueba *antes* que el atsyrau) es una condición sobre el valor **absoluto** de un kazan, no sobre cuántas piedras cambian de manos desde ahora — así que si el reparto sintético dice `[24, 25]` con `s = 1` y la única piedra restante la captura el bando de 25, la partida termina ahí (25+1=26=umbral) en la realidad, pero *no* termina con el reparto sintético `[20, 29]` con la misma `s` (29 ya está sobre el umbral, la posición sintética ni siquiera sería legal) ni con `[10, 39]` (39 también ilegal) — el conjunto de repartos "por debajo del umbral" que `kazan_split` puede elegir arbitrariamente ya interactúa con el umbral de formas que cambian el resultado. Medido por un reviewer con un solucionador del juego real (kazanes dentro del estado, sin capas): las tablas generadas en esta ronda para Bestemshi (`s = 0..20`) discrepan del juego real desde `s = 3` (11 de 440 posiciones) creciendo con `s` (124 de 10.010 en `s = 6`, 1,2 %), con errores de hasta 2 piedras de margen. **Las tablas generadas hoy no son correctas y no deben tratarse como datos de partida para el Paso 4 (sonda en `tk-search`) ni para cerrar el criterio de aceptación del brief.**
+**What is not closed: the connection between that engine and the real
+game has a design defect, not an implementation one, that ADR 0014 D2
+does not anticipate.** `solve_layer` builds every synthetic position
+of a layer with an arbitrary kazan split (`kazan_split`, any
+below-threshold value that sums to `total_stones − s`), assuming — as
+D2 explicitly states — that the specific split chosen does not affect
+the computed relative margin. **That assumption is false when the
+chosen split crosses the winning threshold differently than the real
+split would.** The threshold (`Termination::Threshold`, ADR 0005:
+checked *before* atsyrau) is a condition on the **absolute** value of
+a kazan, not on how many stones change hands from now on — so if the
+synthetic split says `[24, 25]` with `s = 1` and the one remaining
+stone is captured by the side with 25, the game ends right there
+(25+1=26=threshold) in reality, but it does *not* end with the
+synthetic split `[20, 29]` at the same `s` (29 is already over the
+threshold, the synthetic position wouldn't even be legal) nor with
+`[10, 39]` (39 also illegal) — the set of "below threshold" splits
+that `kazan_split` can pick arbitrarily already interacts with the
+threshold in ways that change the result. Measured by a reviewer with
+a real-game solver (kazans inside the state, no layers): the tables
+generated this round for Bestemshi (`s = 0..20`) disagree with the
+real game from `s = 3` onward (11 of 440 positions), growing with `s`
+(124 of 10,010 at `s = 6`, 1.2%), with errors of up to 2 stones of
+margin. **The tables generated today are not correct and must not be
+treated as starting data for Step 4 (probe in `tk-search`) nor to
+close the brief's acceptance criterion.**
 
-**Corrección de diseño para D2 (a implementar en una ronda futura, no en esta):** el reparto de kazanes solo importa cuando está lo bastante cerca del umbral como para que las piedras que quedan en juego en esta capa (`s`) puedan cruzarlo. Formalmente: si `kazan_x + s < umbral`, el bando `x` no puede alcanzar el umbral jugando el resto de esta capa (como mucho captura las `s` piedras que quedan), así que todo reparto con `kazan_x` en esa situación es intercambiable entre sí ("seguro") de cara al valor — y esta propiedad se conserva en todas las capas inferiores (`s' < s`): si `x` era seguro en `s`, sigue siéndolo en `s'`, porque `kazan_x` como mucho puede haber crecido en `s − s'` piedras al bajar de capa, y `kazan_x + (s−s') + s' = kazan_x + s < umbral` sigue valiendo. La clave de una posición debe llevar, para cada bando, o bien su kazan exacto (si está "en riesgo": `kazan_x + s ≥ umbral`) o un único valor especial "SEGURO" (si no lo está) — acotado por el propio umbral (≤ 26 valores en riesgo por bando en Bestemshi), no por `total_stones` como sería llevar el kazan completo. Esto exige: (a) extender la clave canónica (`canonical_index.rs`) con esta dimensión acotada, además de hoyos y turno; (b) que `solve_layer` deje de usar un reparto arbitrario y en su lugar itere explícitamente sobre los estados "en riesgo" relevantes de cada capa (los "seguros" siguen resolviéndose con un único reparto representativo, ya que por definición el umbral no puede dispararse); (c) rehacer la generación de Bestemshi una vez esto esté implementado y verificado — los `.tbz` de esta ronda se descartan (ya están fuera de `git`, en `.gitignore`).
+**Design fix for D2 (to be implemented in a future round, not this
+one):** the kazan split only matters when it is close enough to the
+threshold that the stones still in play in this layer (`s`) can cross
+it. Formally: if `kazan_x + s < threshold`, side `x` cannot reach the
+threshold by playing out the rest of this layer (it can capture at
+most the `s` remaining stones), so every split with `kazan_x` in that
+situation is interchangeable ("safe") with respect to the value — and
+this property is preserved in every lower layer (`s' < s`): if `x`
+was safe at `s`, it remains safe at `s'`, because `kazan_x` can have
+grown by at most `s − s'` stones going down a layer, and `kazan_x +
+(s−s') + s' = kazan_x + s < threshold` still holds. A position's key
+should carry, for each side, either its exact kazan (if it is "at
+risk": `kazan_x + s ≥ threshold`) or a single special "SAFE" value (if
+it is not) — bounded by the threshold itself (≤ 26 at-risk values per
+side in Bestemshi), not by `total_stones` as carrying the full kazan
+would be. This requires: (a) extending the canonical key
+(`canonical_index.rs`) with this bounded dimension, in addition to
+pits and turn; (b) `solve_layer` no longer using an arbitrary split
+and instead explicitly iterating over each layer's relevant "at risk"
+states (the "safe" ones still get solved with a single representative
+split, since by definition the threshold cannot trigger); (c) redoing
+Bestemshi's generation once this is implemented and verified — this
+round's `.tbz` files are discarded (already outside `git`, in
+`.gitignore`).
 
-**Lo que sí se comitea de esta ronda:** el motor `fixpoint.rs` (verificado, reutilizable, sin cambios pendientes); el formato/generador (`bins/tk-tbgen`) y la estructura general de `solve_layer`, marcados con claridad en su doc de módulo como **pendientes de la corrección de reparto de kazanes de arriba** antes de que su salida sea de fiar; el test de verificación cruzada (`bins/tk-tools/tests/tablebase_cross_check.rs`) se deja pero señalado como insuficiente (muestra sesgada hacia posiciones triviales, no afirma sobre las posiciones sin resolver) — no debe leerse como confirmación de que las tablas actuales son correctas.
+**What this round does commit:** the `fixpoint.rs` engine (verified,
+reusable, no pending changes); the format/generator (`bins/tk-tbgen`)
+and `solve_layer`'s overall structure, clearly flagged in its module
+doc as **pending the kazan-split fix above** before its output can be
+trusted; the cross-verification test
+(`bins/tk-tools/tests/tablebase_cross_check.rs`) is kept but flagged
+as insufficient (sample biased toward trivial positions, makes no
+claim about unsolved positions) — it must not be read as confirmation
+that the current tables are correct.
 
-## Addendum (2026-09-15) — la corrección de D2 propuesta arriba no ahorra lo que parecía; la solución real es más simple
+## Addendum (2026-09-15) — the D2 fix proposed above does not save what it looked like it would; the real solution is simpler
 
-Al preparar la implementación del "bucket de riesgo" del addendum anterior, revisando la aritmética con calma: el ahorro que prometía (acotar por el umbral en vez de por `total_stones`) **no se cumple para la mayoría de las capas**. Un bando `x` con kazan `kazan_x` es "seguro" (no puede alcanzar el umbral jugando el resto de la capa) si `kazan_x + s < umbral`; el rival es seguro si `kazan_rival + s < umbral`, es decir `kazan_x > total_stones − umbral − s` (ya que `kazan_x + kazan_rival = total_stones − s` es fijo dentro de una capa). Para que **ambos** sean seguros a la vez hace falta `total_stones − umbral − s < kazan_x < umbral − s`, un rango de ancho `2·umbral − total_stones − 2s`. En Bestemshi (`total_stones = 50`, `umbral = 26`) ese ancho es `2 − 2s`: **ya es vacío para `s ≥ 1`**. Es decir, para casi cualquier capa real, no existe ningún reparto en el que ambos bandos sean simultáneamente "seguros" — el bucket colapsaría a un solo valor "seguro" con una frecuencia mucho menor de la que el addendum anterior asumía, y en la práctica habría que llevar el kazan casi exacto de todas formas. El bucket de riesgo no está mal como idea, pero no resuelve el problema de tamaño que se le pedía resolver.
+While preparing the implementation of the previous addendum's "risk
+bucket", a calm re-check of the arithmetic showed the promised saving
+(bounding by the threshold instead of by `total_stones`) **does not
+hold for most layers**. A side `x` with kazan `kazan_x` is "safe"
+(cannot reach the threshold by playing out the rest of the layer) if
+`kazan_x + s < threshold`; the opponent is safe if `kazan_opponent + s
+< threshold`, i.e. `kazan_x > total_stones − threshold − s` (since
+`kazan_x + kazan_opponent = total_stones − s` is fixed within a
+layer). For **both** to be safe at once requires `total_stones −
+threshold − s < kazan_x < threshold − s`, a range of width
+`2·threshold − total_stones − 2s`. In Bestemshi (`total_stones = 50`,
+`threshold = 26`) that width is `2 − 2s`: **already empty for `s ≥
+1`**. In other words, for almost any real layer, there is no split in
+which both sides are simultaneously "safe" — the bucket would
+collapse to a single "safe" value far less often than the previous
+addendum assumed, and in practice the kazan would have to be carried
+almost exactly anyway. The risk bucket is not a bad idea in itself,
+but it does not solve the size problem it was meant to solve.
 
-**La solución correcta es más simple y no necesita ningún bucket.** La observación clave: una jugada sin captura nunca toca los kazanes, así que dentro de una capa `s`, dos posiciones con el mismo tablero y turno pero **distinto** `kazan_blanco` (con `kazan_negro = total_stones − s − kazan_blanco` determinado) **nunca son adyacentes entre sí** — ninguna jugada conecta un sub-grafo `(s, kazan_blanco = a)` con otro `(s, kazan_blanco = b ≠ a)`, porque quedarse en la misma capa exige no capturar (kazanes fijos) y capturar exige bajar de capa. Por tanto, para una `s` dada, los distintos valores de `kazan_blanco` (a lo sumo `total_stones − s + 1` de ellos, aunque los que ya superan el umbral son triviales — terminales para todo el sub-grafo, sin resolver nada) son **sub-problemas completamente independientes**, cada uno del mismo tamaño (mismas composiciones de tablero) que la capa "sin kazanes" que ya se mide hoy. No hace falta guardarlos todos en memoria a la vez: se resuelven **uno detrás de otro, reutilizando la misma memoria**, y cada uno se escribe a su propio fichero en disco antes de pasar al siguiente. El coste que esto añade es de **disco** (un fichero más por cada `kazan_blanco` válido de cada capa, multiplicando el total por hasta `total_stones + 1`), no de **memoria de pico** (que se queda igual que hoy, un sub-problema a la vez) — y disco es un presupuesto mucho más holgado (D6: 50 GB) que RAM (8 GB).
+**The correct solution is simpler and needs no bucket at all.** The
+key observation: a non-capturing move never touches the kazans, so
+within a layer `s`, two positions with the same board and turn but
+**different** `kazan_blanco` (with `kazan_negro = total_stones − s −
+kazan_blanco` determined) are **never adjacent to each other** — no
+move connects a sub-graph `(s, kazan_blanco = a)` to another `(s,
+kazan_blanco = b ≠ a)`, because staying in the same layer requires not
+capturing (kazans fixed) and capturing requires dropping to a lower
+layer. Therefore, for a given `s`, the different values of
+`kazan_blanco` (at most `total_stones − s + 1` of them, though the
+ones already above the threshold are trivial — terminal for the whole
+sub-graph, nothing to solve) are **completely independent
+sub-problems**, each the same size (same board compositions) as the
+"kazan-less" layer already measured today. There is no need to keep
+them all in memory at once: they are solved **one after another,
+reusing the same memory**, and each is written to its own file on
+disk before moving on to the next. The cost this adds is on **disk**
+(one more file per valid `kazan_blanco` of each layer, multiplying
+the total by up to `total_stones + 1`), not on **peak memory** (which
+stays the same as today, one sub-problem at a time) — and disk is a
+much more generous budget (D6: 50 GB) than RAM (8 GB).
 
-Cambios que exige, ninguno de ellos un algoritmo nuevo (el motor de punto fijo no cambia en absoluto, solo qué posiciones se le pasan):
+Changes this requires, none of them a new algorithm (the fixed-point
+engine does not change at all, only which positions are fed to it):
 
-- **`canonical_index.rs`**: la clave de una posición pasa a ser `(hoyos, turno, kazan_blanco)` en vez de `(hoyos, turno)` — el índice ya biyectivo sobre hoyos/turno se puede dejar tal cual y anteponerle `kazan_blanco` como un factor más (`índice_final = kazan_blanco · layer_len(s) + índice_actual`), sin tocar la fórmula combinatoria existente.
-- **`solve_layer`**: dejar de llamar a `kazan_split` con un reparto arbitrario; en su lugar, para cada `s`, iterar `kazan_blanco` de `0` a `total_stones − s` (`kazan_negro` se deriva), saltando de forma barata los que ya son terminales para todo el sub-grafo (`kazan_blanco ≥ umbral` o `kazan_negro ≥ umbral`: guardar el valor terminal fijo sin construir ningún grafo), y resolver con el motor de punto fijo ya verificado solo los sub-grafos donde ninguno de los dos ha llegado al umbral.
-- **`format.rs`/`bins/tk-tbgen`**: el nombre de fichero por capa pasa a incluir `kazan_blanco` (p. ej. `experiments/tablebases/<ruleset>/<s>/<kazan_blanco>.tbz`); `tablebase-stats` (Paso 2) debe recalcular el presupuesto con el multiplicador real (hasta `total_stones + 1` ficheros por capa, la mayoría triviales/pequeños) en vez del `2 bytes/entrada` de una sola capa.
-- **Verificación**: repetir exactamente el mismo procedimiento que cerró el Paso 3 (fuerza bruta/hand-verified sobre un ruleset de juguete), pero esta vez con un ruleset de juguete que tenga un `win_threshold` bajo y alcanzable dentro de sus capas pequeñas (los rulesets de juguete usados hasta ahora en `fixpoint.rs`/`solve.rs` no ejercitaban el umbral en absoluto, por eso este defecto no lo cogió ninguna de las cinco rondas anteriores) — sin ese caso de prueba, un sexto intento podría "pasar todos los tests" y seguir estando mal exactamente en lo mismo.
+- **`canonical_index.rs`**: a position's key becomes `(pits, turn,
+  kazan_blanco)` instead of `(pits, turn)` — the index, already
+  bijective over pits/turn, can be left as is and have `kazan_blanco`
+  prepended as one more factor (`final_index = kazan_blanco ·
+  layer_len(s) + current_index`), without touching the existing
+  combinatorial formula.
+- **`solve_layer`**: stop calling `kazan_split` with an arbitrary
+  split; instead, for each `s`, iterate `kazan_blanco` from `0` to
+  `total_stones − s` (`kazan_negro` is derived), cheaply skipping
+  those that are already terminal for the whole sub-graph
+  (`kazan_blanco ≥ threshold` or `kazan_negro ≥ threshold`: store the
+  fixed terminal value without building any graph), and solve with
+  the already-verified fixed-point engine only the sub-graphs where
+  neither side has reached the threshold.
+- **`format.rs`/`bins/tk-tbgen`**: the per-layer file name comes to
+  include `kazan_blanco` (e.g.
+  `experiments/tablebases/<ruleset>/<s>/<kazan_blanco>.tbz`);
+  `tablebase-stats` (Step 2) must recompute the budget with the real
+  multiplier (up to `total_stones + 1` files per layer, most of them
+  trivial/small) instead of the `2 bytes/entry` of a single layer.
+- **Verification**: repeat exactly the same procedure that closed
+  Step 3 (brute force/hand-verified on a toy ruleset), but this time
+  with a toy ruleset whose `win_threshold` is low and reachable
+  within its small layers (the toy rulesets used so far in
+  `fixpoint.rs`/`solve.rs` never exercised the threshold at all,
+  which is why none of the five previous rounds caught this defect) —
+  without that test case, a sixth attempt could "pass every test" and
+  still be wrong in exactly the same way.
 
-**Nota (2026-09-15): la propuesta de "bucket de riesgo" de este párrafo
-("Corrección de diseño para D2...") quedó superada por el addendum del
-2026-09-15** (el último de este documento) — el ahorro que prometía no se
-cumplía en la práctica; la solución adoptada es sub-problemas independientes
-por `kazan_blanco` exacto. Este párrafo se deja tal cual (no se reescriben
-los ADR) como registro de lo que se pensó en su momento.
+**Note (2026-09-15): the "risk bucket" proposal from this paragraph
+("Design fix for D2...") was superseded by the 2026-09-15 addendum**
+(the last one in this document) — the saving it promised did not hold
+in practice; the adopted solution is independent sub-problems keyed
+by exact `kazan_blanco`. This paragraph is left as is (ADRs are not
+rewritten) as a record of what was thought at the time.
 
-## Addendum (2026-09-15) — simetría de turno no aprovechada, trabajo futuro explícito, no implementada por decisión expresa
+## Addendum (2026-09-15) — turn symmetry not exploited, explicit future work, not implemented by express decision
 
-Con `s = 0..20` de Bestemshi ya generado y verificado (`docs/plans/fase-3.md`
-§Paso 3) y `s = 20` en el borde del presupuesto por defecto (7,93 GiB de pico
-contra 8 GiB, `s = 21` ya no cabe), se ha identificado una simetría del
-índice canónico (`crates/tk-tablebase/src/canonical_index.rs`) que no se
-aprovecha y que, de aprovecharse, reduciría a la mitad el cómputo y el
-almacenamiento de cada capa.
+With Bestemshi's `s = 0..20` already generated and verified
+(`docs/plans/fase-3.md` §Step 3) and `s = 20` at the edge of the
+default budget (7.93 GiB peak against 8 GiB, `s = 21` no longer fits),
+a symmetry of the canonical index
+(`crates/tk-tablebase/src/canonical_index.rs`) has been identified
+that goes unexploited and that, if exploited, would halve each
+layer's compute and storage.
 
-El índice actual trata el turno (`Color`) como un factor multiplicativo
-independiente de la composición de piedras en los hoyos (D2/D5: la clave es
-`hoyos, turno` — o `hoyos, turno, kazan_blanco` desde el addendum anterior —
-y el turno solo entra como un bit adicional en el índice, sin ninguna
-relación explotada con el resto de la clave). Como las reglas son idénticas
-para ambos bandos, una posición con negras al turno es equivalente (mismo
-valor de margen, con las filas de hoyos intercambiadas entre bandos) a una
-posición con blancas al turno sobre el tablero reflejado. Cada posición se
-está calculando y almacenando dos veces sin necesidad: una vez por cada
-turno, cuando bastaría con una sola entrada y una regla de conversión barata
-en el lado de la consulta.
+The current index treats turn (`Color`) as a multiplicative factor
+independent of the stone composition in the pits (D2/D5: the key is
+`pits, turn` — or `pits, turn, kazan_blanco` since the previous
+addendum — and turn enters only as one extra bit in the index, with
+no relationship exploited with the rest of the key). Since the rules
+are identical for both sides, a position with black to move is
+equivalent (same margin value, with pit rows swapped between sides)
+to a position with white to move on the mirrored board. Every
+position is being computed and stored twice unnecessarily: once per
+turn, when a single entry plus a cheap conversion rule on the query
+side would be enough.
 
-No existe, en cambio, ninguna simetría de espejo izquierda-derecha *dentro*
-de una fila de hoyos: el sembrado en Toguz Korgool siempre avanza en un
-sentido fijo (nunca se invierte por bando), así que invertir el orden de los
-hoyos de una fila cambiaría la regla del juego, no daría una posición
-equivalente. La única simetría real disponible es la de turno, no la
-espacial dentro de una fila.
+There is, on the other hand, no left-right mirror symmetry *within* a
+pit row: sowing in Toguz Korgool always advances in a fixed direction
+(it is never reversed per side), so reversing the order of a row's
+pits would change the rules of the game, not give an equivalent
+position. The only real symmetry available is turn, not the spatial
+one within a row.
 
-Aprovechar esta simetría exigiría cambiar el índice canónico y, con él, el
-formato de fichero (D2/D5) — invalidando las 21 capas de Bestemshi ya
-generadas y verificadas (`s = 0..20`), que habría que regenerar desde cero.
-**Decisión de esta ronda: no se implementa ahora.** El coste de regenerar lo
-ya generado y verificado no compensa frente al beneficio, dado que Bestemshi
-ya tiene resuelto todo lo que cabe en el presupuesto actual y el siguiente
-paso real de la fase es el Paso 4 (sonda en `tk-search`), no ganar más margen
-de capas. Queda documentado como mejora futura explícita: relevante sobre
-todo si en algún momento se decide ampliar el presupuesto de máquina para
-intentar `s = 21` en adelante, o al diseñar el índice de Kozdatu/juego
-completo (Paso 5), donde el ahorro de la mitad puede ser la diferencia entre
-que una capa quepa o no.
+Exploiting this symmetry would require changing the canonical index
+and, with it, the file format (D2/D5) — invalidating the 21 Bestemshi
+layers already generated and verified (`s = 0..20`), which would have
+to be regenerated from scratch. **Decision for this round: not
+implemented now.** The cost of regenerating what is already generated
+and verified does not pay off against the benefit, given that
+Bestemshi already has everything solved that fits the current budget,
+and the phase's next real step is Step 4 (probe in `tk-search`), not
+squeezing out more layer headroom. It is documented as explicit
+future work: relevant above all if the machine budget is ever
+expanded to attempt `s = 21` onward, or when designing the
+Kozdatu/full-game index (Step 5), where halving the cost can be the
+difference between a layer fitting or not.
 
-## Addendum (2026-09-15) — Paso 4 implementado: sonda de tablebase en `tk-search`
+## Addendum (2026-09-15) — Step 4 implemented: tablebase probe in `tk-search`
 
-Con `s = 0..20` de Bestemshi generado y verificado (addendum anterior), el
-Paso 4 del plan (`docs/plans/fase-3.md` §Paso 4) — conectar esas tablas con
-la búsqueda real — está implementado y con tests en verde.
+With Bestemshi's `s = 0..20` generated and verified (previous
+addendum), Step 4 of the plan (`docs/plans/fase-3.md` §Step 4) —
+connecting those tables to real search — is implemented and its tests
+pass.
 
-**Diseño.** `tk_tablebase::Probe` (`crates/tk-tablebase/src/probe.rs`) carga
-capas de forma perezosa por `(s, kazan_blanco)` desde un directorio de
-ruleset, usando `crate::layer_file_path` — la misma función que ya usa
-`tk-tbgen` para escribir, única fuente de verdad del layout de rutas — y las
-guarda en una caché `HashMap` sin desalojo. `Searcher` (`tk-search`)
-mantiene un `Probe` opcional, cargado vía `load_tablebase(root)`; la
-conversión del margen guardado al `Score` de la posición sigue la fórmula de
-D2: `Score::from_stones(kazan_propio - kazan_rival + valor_tabla)`.
+**Design.** `tk_tablebase::Probe` (`crates/tk-tablebase/src/probe.rs`)
+lazily loads layers by `(s, kazan_blanco)` from a ruleset directory,
+using `crate::layer_file_path` — the same function `tk-tbgen` already
+uses to write, the sole source of truth for the path layout — and
+keeps them in a `HashMap` cache with no eviction. `Searcher`
+(`tk-search`) holds an optional `Probe`, loaded via
+`load_tablebase(root)`; converting the stored margin to the
+position's `Score` follows D2's formula:
+`Score::from_stones(own_kazan - opponent_kazan + table_value)`.
 
-**Bug encontrado y corregido (1): ruleset incompatible con los datos
-cargados.** Si el `Ruleset` de la partida tiene un `pits_per_side` distinto
-del que generó los datos apuntados por `TbPath`/`tb=` (por ejemplo, datos de
-Bestemshi mientras se juega Kozdatu), indexar directamente con
-`canonical_index::index` puede entrar en pánico — coeficiente binomial fuera
-de rango de la tabla precalculada del crate (`MAX_K = 12`) — o, en el peor
-caso, devolver un valor leído con el índice equivocado sin que nada lo
-detecte. Arreglado comprobando `layer_len(rs.pits_per_side, s)` contra la
-longitud real del fichero cargado antes de indexar: si no coincide (o
-`layer_len` da `None` porque `pits_per_side` ni siquiera cabe en la tabla),
-la sonda responde "no cubierto" en vez de arriesgarse. Test de regresión:
+**Bug found and fixed (1): ruleset incompatible with the loaded
+data.** If the game's `Ruleset` has a `pits_per_side` different from
+the one that generated the data pointed to by `TbPath`/`tb=` (for
+example, Bestemshi data while playing Kozdatu), indexing directly
+with `canonical_index::index` can panic — a binomial coefficient out
+of range of the crate's precomputed table (`MAX_K = 12`) — or, in the
+worst case, return a value read with the wrong index without anything
+detecting it. Fixed by checking `layer_len(rs.pits_per_side, s)`
+against the actually loaded file's length before indexing: if it does
+not match (or `layer_len` returns `None` because `pits_per_side`
+doesn't even fit the table), the probe answers "not covered" instead
+of taking the risk. Regression test:
 `crates/tk-tablebase/src/probe.rs::tests::a_ruleset_with_too_many_pits_for_this_crate_is_rejected_instead_of_panicking`.
 
-**Bug encontrado y corregido (2): corte de tablebase en la raíz de la
-búsqueda.** `Searcher::negamax` consultaba la sonda también en la propia
-posición raíz (`ply == 0`). Cuando la raíz de una partida real cae dentro de
-una capa cubierta, esto hacía que la búsqueda devolviera el valor exacto de
-tabla **sin recorrer ningún movimiento**, dejando `AgentReport::best_move`
-en `Move::NONE` — una jugada ilegal — en vez de una jugada real. Arreglado
-restringiendo el corte de tablebase a `ply > 0`: la raíz siempre explora al
-menos un ply real de movimientos, y sus hijos (ya en `ply >= 1`) cortan con
-el valor exacto de tabla si están cubiertos, así que el valor devuelto en la
-raíz sigue siendo exacto (el máximo de valores exactos de los hijos), solo
-que ahora con una jugada legal de verdad asociada. Test de regresión:
+**Bug found and fixed (2): tablebase cutoff at the search root.**
+`Searcher::negamax` also queried the probe at the root position
+itself (`ply == 0`). When a real game's root falls inside a covered
+layer, this made search return the exact table value **without
+walking any move**, leaving `AgentReport::best_move` at `Move::NONE`
+— an illegal move — instead of a real one. Fixed by restricting the
+tablebase cutoff to `ply > 0`: the root always explores at least one
+real ply of moves, and its children (already at `ply >= 1`) cut off
+with the exact table value if covered, so the value returned at the
+root is still exact (the maximum of the children's exact values),
+just now with a genuinely legal move attached. Regression test:
 `tests/search.rs::search_uses_a_loaded_tablebase_instead_of_evaluating`
-(el `assert!` sobre `legal_move_list`).
+(the `assert!` on `legal_move_list`).
 
-**Puntos de entrada**, mismo patrón que `EvalFile`/`Weights::load` en ambos
-casos: `ab:tb=<ruta>` en el agente `ab`/`ab-classic`
-(`crates/tk-agents/src/spec.rs`), que valida en el momento de construir el
-agente que el directorio existe — falla rápido, a diferencia de la carga
-perezosa de la propia sonda —; y la opción TKP `TbPath` de `bins/tk-engine`,
-recargada cuando el `Searcher` se recrea (p. ej. al cambiar `Hash`).
+**Entry points**, the same pattern as `EvalFile`/`Weights::load` in
+both cases: `ab:tb=<path>` on the `ab`/`ab-classic` agent
+(`crates/tk-agents/src/spec.rs`), which validates that the directory
+exists at agent construction time — failing fast, unlike the probe's
+own lazy loading —; and `bins/tk-engine`'s TKP option `TbPath`,
+reloaded whenever `Searcher` is recreated (e.g. when `Hash` changes).
 
-**Limitaciones conocidas, documentadas pero no resueltas en esta ronda**
-(mismo criterio que otros riesgos ya documentados en esta ADR y en el
-plan): la caché en memoria de la sonda no tiene límite ni desalojo — a la
-escala actual (Bestemshi `s <= 20`) no es un problema, revisar si esto
-cambia (detalle en el doc-comment del módulo,
-`crates/tk-tablebase/src/probe.rs`); y el valor de tabla asume profundidad
-de búsqueda ilimitada, así que puede no coincidir con el resultado real de
-una partida que solo terminase por `max_plies` en vez de por
-umbral/atsyrau/tablero vacío — astronómicamente improbable en la práctica
-para un `max_plies` en cientos y una capa cubierta tan pequeña, pero no algo
-que este módulo compruebe.
+**Known limitations, documented but not resolved this round** (same
+approach as other risks already documented in this ADR and in the
+plan): the probe's in-memory cache has no limit or eviction — at the
+current scale (Bestemshi `s <= 20`) this is not a problem, revisit if
+that changes (detail in the module's doc comment,
+`crates/tk-tablebase/src/probe.rs`); and the table value assumes
+unbounded search depth, so it may not match the real outcome of a
+game that only ended via `max_plies` instead of
+threshold/atsyrau/empty board — astronomically unlikely in practice
+for a `max_plies` in the hundreds and such a small covered layer, but
+not something this module checks.
 
-**Estado.** Implementado y con tests en verde. El criterio de aceptación
-del brief para activar la sonda por defecto (SPRT con Elo positivo y
-significativo, sonda activada vs. desactivada) está en curso de medición;
-resultado pendiente de registrar en `experiments/ELO.md`.
+**Status.** Implemented and passing tests. The brief's acceptance
+criterion for enabling the probe by default (SPRT with a positive,
+significant Elo gain, probe enabled vs. disabled) is being measured;
+the result is still to be recorded in `experiments/ELO.md`.
 
-## Addendum (2026-09-15) — `TuzdikKey` no trivial: diseño concreto para Kozdatu/juego completo (Paso 5)
+## Addendum (2026-09-15) — `TuzdikKey` not trivial: concrete design for Kozdatu/the full game (Step 5)
 
-D2 ya fijaba la forma del `TuzdikKey` (`()` sin tuzdik, `(Option<u8>, Option<u8>)` con
-tuzdik) pero no cómo entra en la función de índice canónica ni en el
-generador — lo que el plan de Fase 3 señalaba como pendiente de decidir
-antes de empezar el Paso 5. Diseño adoptado, generalizando el mismo patrón
-de "sub-problema independiente" que ya usa `kazan_blanco` (addendum
-2026-09-15 anterior) en vez de una función de índice combinada:
+D2 already fixed `TuzdikKey`'s shape (`()` without tuzdik,
+`(Option<u8>, Option<u8>)` with tuzdik) but not how it enters the
+canonical index function or the generator — which the Phase 3 plan
+flagged as pending a decision before starting Step 5. Design adopted,
+generalizing the same "independent sub-problem" pattern `kazan_blanco`
+already uses (previous 2026-09-15 addendum) instead of a combined
+index function:
 
-- **Semántica de la clave.** `TuzdikKey.0` = hoyo del tuzdik blanco (índice
-  `1..=pits_per_side` en la fila negra) o `None`; `.1` = análogo para el
-  tuzdik negro en la fila blanca (`Position::tuzdik`, `tk-core`). Un hoyo con
-  tuzdik vale siempre `0` en la composición: toda piedra que cae ahí pasa al
-  instante al kazan de su dueño (Q2), así que **no es un hoyo libre más** —
-  se excluye de la composición, no se fija a `0` dentro de ella.
-- **Enumeración de claves válidas.** Para un `Ruleset` con `tuzdik_enabled`,
-  `valid_tuzdik_keys(rs)` recorre `tw ∈ {None, 1..=P}` y, para cada uno,
-  `tb ∈ {None, 1..=P}`, descartando `tw == Some(P)` o `tb == Some(P)` si
-  `forbid_last_pit_tuzdik`, y `tw == tb` (ambos `Some`, mismo índice numérico)
-  si `forbid_symmetric_tuzdik` — el mismo criterio que ya aplica
-  `Position::from_parts`/TK-FEN (`crates/tk-core/src/notation.rs`), no una
-  regla nueva. El orden de enumeración (ese mismo recorrido) da el ordinal
-  `tuzdik_key_index`. Para Kozdatu (`P=7`, ambas restricciones activas):
-  `8×8 - 2×8 (por cada lado con tuzdik fijo, el otro lado recorre 8
-  candidatos: ninguno fijado o 1..=7) + 1 (ya restada dos veces) - 6
-  (simétricas restantes) = 43` claves válidas — número exacto que debe verificar el test
-  de conteo, no algo que se dé por bueno de memoria.
-- **Tamaño de capa por clave.** Con `activos(key)` = número de `Some` en la
-  clave, la composición de esa clave tiene `2·P - activos(key)` hoyos libres:
-  `layer_len_for_key(P, s, key) = composition_count(2P - activos(key), s) · 2`
-  (el `· 2` del turno, como hoy). El tamaño total de la capa `s` es la suma
-  sobre todas las claves válidas — **no** `composition_count(2P, s) · 2` como
-  calcula hoy `layer_len` sin tuzdik: esa fórmula solo es correcta cuando
-  `!tuzdik_enabled` (Bestemshi, el único caso que usa hoy) y subestimaría mal
-  para cualquier ruleset con tuzdik si se le aplicara sin más.
-- **Fichero por sub-grafo, generalizando el layout de `kazan_blanco`.**
-  Cuando `tuzdik_enabled`, cada `(s, kazan_blanco, tuzdik_key)` es su propio
-  sub-problema de punto fijo y su propio fichero
-  (`<s>/<kazan_blanco>/<tuzdik_key_ordinal>.tbz`); cuando no
-  (`!tuzdik_enabled`), el layout de hoy (`<s>/<kazan_blanco>.tbz`) no cambia
-  — las 21 capas ya generadas y verificadas de Bestemshi no se tocan ni se
-  invalidan. Justificación de por qué esta partición sigue siendo válida (no
-  solo cómoda): la clasificación de cada arista **no** es "captura / sin
-  captura" del que mueve — con tuzdik habilitado una jugada puede sembrar a
-  través del hoyo de tuzdik del rival a mitad de camino y acreditar piedras a
-  un kazan sin ser una jugada de captura clásica para el que mueve (ver el
-  comentario "This does not hold once tuzdik is enabled" en
-  `crates/tk-tablebase/src/lib.rs`), así que esa clasificación por sí sola no
-  basta para decidir a qué sub-grafo apunta la arista. El criterio correcto,
-  y el que de verdad usa la implementación, es la posición **hija** que la
-  jugada produce: cada arista se clasifica por `(s_child, kazan_blanco_child,
-  tuzdik_key_child)`, nunca por si el que mueve capturó o no. Con ese
-  criterio sigue siendo cierto que un tuzdik, una vez creado, no se destruye
-  ni cambia de hoyo (`Position::tuzdik` solo crece de `0` a `1..=P`, nunca al
-  revés), y que crearlo siempre coincide con una captura
-  (`tuzdik_captures_on_creation`, Q2) que baja de capa — así que dentro de un
-  sub-grafo `(s, kazan_blanco, tuzdik_key)` fijo, toda arista cuya hija
-  conserva `tuzdik_key_child = tuzdik_key` queda dentro del mismo sub-grafo, y
-  toda arista cuya hija cambia `tuzdik_key_child` apunta a una capa inferior
-  ya resuelta con su propio `tuzdik_key_child`, exactamente el mismo patrón
-  de corte que ya usa `kazan_blanco` contra el umbral, ahora aplicado por
-  posición hija en vez de por el tipo de jugada del que mueve. El motor de
-  punto fijo (`fixpoint.rs`) no cambia.
-- **Alcance de esta ronda.** Se implementa solo lo necesario para *medir*
-  (Paso 5, "repetir el Paso 2"): `valid_tuzdik_keys`/`tuzdik_key_count` y
-  `layer_len_for_ruleset(rs, s)` (suma por clave, cae exactamente en el
-  `layer_len` de hoy cuando `!tuzdik_enabled`) en `tk-tablebase`, más ampliar
-  la tabla de binomios (`MAX_N`/`MAX_K`, hoy dimensionada solo para
-  Bestemshi) lo justo para que las capas pequeñas de Kozdatu no reporten "no
-  representable" únicamente por el tamaño de la tabla en vez de por la
-  magnitud real. La generación real (formato de fichero de tres niveles,
-  `solve_layer` con la dimensión extra) es trabajo del propio Paso 5
-  posterior, condicionado a que la medición diga que cabe algo.
+- **Key semantics.** `TuzdikKey.0` = white's tuzdik pit (index
+  `1..=pits_per_side` in the black row) or `None`; `.1` = analogous
+  for black's tuzdik in the white row (`Position::tuzdik`, `tk-core`).
+  A pit with a tuzdik always counts as `0` in the composition: every
+  stone landing there instantly passes to its owner's kazan (Q2), so
+  it is **not just another free pit** — it is excluded from the
+  composition, not fixed to `0` within it.
+- **Enumerating valid keys.** For a `Ruleset` with `tuzdik_enabled`,
+  `valid_tuzdik_keys(rs)` walks `tw ∈ {None, 1..=P}` and, for each
+  one, `tb ∈ {None, 1..=P}`, discarding `tw == Some(P)` or `tb ==
+  Some(P)` if `forbid_last_pit_tuzdik`, and `tw == tb` (both `Some`,
+  same numeric index) if `forbid_symmetric_tuzdik` — the same
+  criterion already applied by `Position::from_parts`/TK-FEN
+  (`crates/tk-core/src/notation.rs`), not a new rule. The enumeration
+  order (that same walk) gives the `tuzdik_key_index` ordinal. For
+  Kozdatu (`P=7`, both restrictions active): `8×8 - 2×8 (for each
+  side with a fixed tuzdik, the other side walks 8 candidates: none
+  fixed or 1..=7) + 1 (already subtracted twice) - 6 (remaining
+  symmetric ones) = 43` valid keys — an exact number the counting
+  test must verify, not something taken on faith.
+- **Layer size per key.** With `active(key)` = the number of `Some`s
+  in the key, that key's composition has `2·P - active(key)` free
+  pits: `layer_len_for_key(P, s, key) = composition_count(2P -
+  active(key), s) · 2` (the turn's `· 2`, as today). The total size of
+  layer `s` is the sum over every valid key — **not**
+  `composition_count(2P, s) · 2` as today's `layer_len` computes
+  without tuzdik: that formula is only correct when `!tuzdik_enabled`
+  (Bestemshi, the only case it's used for today) and would badly
+  underestimate for any ruleset with tuzdik if applied as is.
+- **File per sub-graph, generalizing `kazan_blanco`'s layout.** When
+  `tuzdik_enabled`, each `(s, kazan_blanco, tuzdik_key)` is its own
+  fixed-point sub-problem and its own file
+  (`<s>/<kazan_blanco>/<tuzdik_key_ordinal>.tbz`); when not
+  (`!tuzdik_enabled`), today's layout (`<s>/<kazan_blanco>.tbz`) does
+  not change — the 21 Bestemshi layers already generated and verified
+  are neither touched nor invalidated. Justification for why this
+  partition remains valid (not just convenient): the classification
+  of each edge is **not** "capture / no capture" by the mover — with
+  tuzdik enabled a move can sow through the opponent's tuzdik pit
+  halfway through and credit stones to a kazan without being a
+  classic capturing move for the mover (see the comment "This does
+  not hold once tuzdik is enabled" in
+  `crates/tk-tablebase/src/lib.rs`), so that classification alone is
+  not enough to decide which sub-graph an edge points to. The correct
+  criterion, and the one the implementation actually uses, is the
+  **child** position the move produces: every edge is classified by
+  `(s_child, kazan_blanco_child, tuzdik_key_child)`, never by whether
+  the mover captured or not. Under that criterion it remains true
+  that a tuzdik, once created, is never destroyed or moved to another
+  pit (`Position::tuzdik` only grows from `0` to `1..=P`, never
+  back), and that creating one always coincides with a capture
+  (`tuzdik_captures_on_creation`, Q2) that drops to a lower layer —
+  so within a fixed sub-graph `(s, kazan_blanco, tuzdik_key)`, every
+  edge whose child keeps `tuzdik_key_child = tuzdik_key` stays inside
+  the same sub-graph, and every edge whose child changes
+  `tuzdik_key_child` points to an already-solved lower layer with its
+  own `tuzdik_key_child` — exactly the same cutoff pattern
+  `kazan_blanco` already uses against the threshold, now applied by
+  child position instead of by the mover's move type. The fixed-point
+  engine (`fixpoint.rs`) does not change.
+- **Scope of this round.** Only what's needed to *measure* is
+  implemented (Step 5, "repeat Step 2"): `valid_tuzdik_keys`/
+  `tuzdik_key_count` and `layer_len_for_ruleset(rs, s)` (sum per key,
+  falls back exactly to today's `layer_len` when `!tuzdik_enabled`) in
+  `tk-tablebase`, plus widening the binomial table (`MAX_N`/`MAX_K`,
+  today sized only for Bestemshi) just enough that Kozdatu's small
+  layers don't report "not representable" purely because of the
+  table's size rather than the real magnitude. Actual generation (the
+  three-level file format, `solve_layer` with the extra dimension) is
+  work for the later Step 5 itself, conditional on measurement saying
+  something fits.
 
-## Addendum (2026-09-16) — dos optimizaciones identificadas, no implementadas: simetría de turno y streaming inter-capa desde disco
+## Addendum (2026-09-16) — two optimizations identified, not implemented: turn symmetry and inter-layer streaming from disk
 
-Al cerrar la medición de Kozdatu de arriba, Gonza señaló dos ejes de mejora
-sobre el modelo de coste de `peak_ram_bytes`/`tk-tbgen` que ya estaban
-parcialmente anticipados en esta ADR y en el propio módulo de `tk-tbgen`,
-pero nunca cuantificados ni decididos. Se documentan aquí como trabajo
-futuro explícito, con su impacto estimado, **sin implementarlos en esta
-ronda** — la razón de fondo, en ambos casos, es que el retorno concreto
-sobre Kozdatu es modesto frente al riesgo de introducir el mismo tipo de
-bug sutil de índice/combinatoria que ya ha costado varias rondas en esta
-misma ADR, y Kozdatu es un banco de pruebas intermedio, no el objetivo
-final (brief §5: 9×9, cota de orden 10²⁵, donde ninguna de las dos
-optimizaciones cambia el orden de magnitud del problema).
+While closing out Kozdatu's measurement above, Gonza pointed out two
+improvement angles on the `peak_ram_bytes`/`tk-tbgen` cost model that
+were already partly anticipated in this ADR and in `tk-tbgen`'s own
+module, but never quantified or decided. They are documented here as
+explicit future work, with their estimated impact, **without
+implementing them this round** — the underlying reason, in both
+cases, is that the concrete payoff on Kozdatu is modest against the
+risk of introducing the same kind of subtle index/combinatorics bug
+that has already cost several rounds in this very ADR, and Kozdatu is
+an intermediate test bench, not the final goal (brief §5: 9×9, a
+bound on the order of 10²⁵, where neither optimization changes the
+problem's order of magnitude).
 
-- **Simetría de turno (ya prevista en el addendum "simetría de turno no
-  aprovechada", 2026-09-15, para cuando se diseñara el índice de Kozdatu —
-  es decir, ahora).** Una posición con negras al mover es estructuralmente
-  la misma posición que una con blancas al mover sobre el tablero espejado
-  (filas intercambiadas, y para `TuzdikKey`, `(tw, tb)` → `(tb, ta)`); como
-  el valor guardado ya es "piedras netas que ganará el lado *al mover*", no
-  "piedras netas de blancas", el valor de la posición espejada es
-  **idéntico, no el opuesto** — no hace falta ningún cambio de signo, solo
-  reconducir toda consulta con negras al mover a su espejo con blancas al
-  mover. Esto quitaría el factor `· 2` por turno de `layer_len`/
-  `layer_len_for_ruleset` casi en su totalidad (con cuidado en las
-  composiciones que son su propio espejo, un caso de punto fijo tipo
-  Burnside que hay que contar aparte, no ignorar). Impacto medido sobre el
-  corte real de Kozdatu (`docs/plans/fase-3.md` Paso 5): `s = 9` pasa de
-  5,48 a ~2,74 GiB, y `s = 10` de 12,22 a ~6,11 GiB — **suficiente para que
-  `s = 10` también quepa** en el presupuesto por defecto, pero `s = 11`
-  (siguiendo el mismo factor de crecimiento ×2,23 por capa observado entre
-  `s = 9` y `s = 10`) rondaría ~13,6 GiB tras la mejora, todavía por encima:
-  la ganancia práctica hoy es de **una capa más** (`s = 10`), no un cambio
-  de orden de magnitud. Se aplicaría igual de bien al juego completo el día
-  que se ataque, así que no es esfuerzo tirado — pero exige una función de
-  índice nueva, verificada con la misma rigurosidad que el resto de esta
-  ADR (bijección exhaustiva + fuerza bruta en un ruleset de juguete,
-  incluyendo el caso de punto fijo), y tocaría `index`/`decode`/
-  `layer_len` existentes de un modo que, a diferencia de la extensión de
-  `TuzdikKey` de más arriba, si se aplicase a Bestemshi invalidaría las 21
-  capas ya generadas (mismo motivo por el que ese addendum anterior ya
-  decidió no tocar Bestemshi).
-- **Streaming de capas inferiores desde disco en vez de caché permanente en
-  RAM (ya documentado como trabajo futuro en el propio módulo de
-  `bins/tk-tbgen/src/main.rs`, no un bug oculto).** Hoy `tk-tbgen` no libera
-  nunca ningún sub-grafo `(kazan_blanco, TuzdikKey)` ya resuelto de ninguna
-  capa inferior, así que el coste en RAM de las capas inferiores crece sin
-  límite con `s` aunque el coste en disco de cada una sea pequeño (2
-  B/entrada). Un generador que releyera de disco bajo demanda las capas
-  inferiores que una jugada de captura concreta necesita (en vez de
-  mantenerlas todas residentes) cumpliría la promesa original del addendum
-  "la solución real es más simple" (2026-09-15): coste real en disco, no en
-  RAM de pico. Relacionado con la observación de Gonza sobre "cómo se
-  relacionan de forma intercapa": dentro de un descenso desde `(s,
-  kazan_blanco)`, toda capa inferior alcanzable tiene `kazan_blanco' >=
-  kazan_blanco` (los kazanes son monótonos no decrecientes), así que ni
-  siquiera hace falta releer *toda* la capa inferior, solo el rango de
-  `kazan_blanco'` igual o mayor al de la capa que se está resolviendo — una
-  poda adicional sobre el propio streaming. Esto importaría mucho más al
-  atacar el juego completo (donde "nunca liberar nada" es estructuralmente
-  inviable) que a Kozdatu (donde a `s` pequeño el coste de las capas
-  inferiores, aunque creciente, todavía no domina el pico total medido). No
-  implementado en esta ronda: es un cambio de arquitectura del generador
-  (carga perezosa con reintento/reapertura de fichero, análogo a lo que ya
-  hace `probe.rs` para la sonda de búsqueda, pero para el propio generador),
-  con riesgo real de bugs de "usar una capa que se creía cargada y no lo
-  está" si no se verifica con el mismo cuidado que el resto de esta ADR.
+- **Turn symmetry (already anticipated in the "turn symmetry not
+  exploited" addendum, 2026-09-15, for when the Kozdatu index would
+  be designed — i.e. now).** A position with black to move is
+  structurally the same position as one with white to move on the
+  mirrored board (rows swapped, and for `TuzdikKey`, `(tw, tb)` →
+  `(tb, tw)`); since the stored value is already "net stones the side
+  *to move* will gain", not "net stones for white", the mirrored
+  position's value is **identical, not the opposite** — no sign
+  change is needed, just redirecting every query with black to move
+  to its mirror with white to move. This would remove the turn's
+  `· 2` factor from `layer_len`/`layer_len_for_ruleset` almost
+  entirely (with care around compositions that are their own mirror,
+  a Burnside-style fixed-point case that must be counted separately,
+  not ignored). Impact measured on Kozdatu's real cutoff
+  (`docs/plans/fase-3.md` Step 5): `s = 9` goes from 5.48 to
+  ~2.74 GiB, and `s = 10` from 12.22 to ~6.11 GiB — **enough for
+  `s = 10` to fit too** within the default budget, but `s = 11`
+  (following the same ×2.23 per-layer growth factor observed between
+  `s = 9` and `s = 10`) would come out at ~13.6 GiB after the
+  improvement, still over budget: the practical gain today is **one
+  more layer** (`s = 10`), not a change of order of magnitude. It
+  would apply equally well to the full game the day it is attacked,
+  so it is not wasted effort — but it requires a new index function,
+  verified with the same rigor as the rest of this ADR (exhaustive
+  bijection + brute force on a toy ruleset, including the fixed-point
+  case), and would touch the existing `index`/`decode`/`layer_len` in
+  a way that, unlike the `TuzdikKey` extension above, would invalidate
+  the 21 layers already generated if applied to Bestemshi (the same
+  reason that earlier addendum already decided not to touch
+  Bestemshi).
+- **Streaming lower layers from disk instead of a permanent RAM cache
+  (already documented as future work in
+  `bins/tk-tbgen/src/main.rs`'s own module, not a hidden bug).** Today
+  `tk-tbgen` never frees any already-solved `(kazan_blanco,
+  TuzdikKey)` sub-graph from any lower layer, so the RAM cost of
+  lower layers grows without bound as `s` grows even though each
+  one's disk cost is small (2 B/entry). A generator that re-read from
+  disk, on demand, the lower layers a specific capturing move needs
+  (instead of keeping them all resident) would fulfill the original
+  promise of the "the real solution is simpler" addendum (2026-09-15):
+  real cost on disk, not in peak RAM. Related to Gonza's observation
+  about "how they relate across layers": within a descent from `(s,
+  kazan_blanco)`, every reachable lower layer has `kazan_blanco' >=
+  kazan_blanco` (kazans are monotonically non-decreasing), so it is
+  not even necessary to re-read the *whole* lower layer, only the
+  range of `kazan_blanco'` equal to or greater than the layer being
+  solved — an additional pruning on top of the streaming itself. This
+  would matter far more when attacking the full game (where "never
+  freeing anything" is structurally unviable) than for Kozdatu (where
+  at small `s` the cost of lower layers, though growing, still doesn't
+  dominate the measured total peak). Not implemented this round: it is
+  an architectural change to the generator (lazy loading with
+  retry/file reopening, analogous to what `probe.rs` already does for
+  the search probe, but for the generator itself), with a real risk
+  of "using a layer that was thought loaded but isn't" bugs if not
+  verified with the same care as the rest of this ADR.
 
-**Sobre una tercera idea que se descartó en la misma conversación:**
-calcular el valor de una capa *una sola vez*, sin repartir por
-`kazan_blanco`, y determinar aparte la "situación límite" que cruza el
-umbral — es exactamente la aproximación que el addendum "quinta ronda"
-(2026-09-14/15) ya probó y encontró incorrecta: un reparto de kazanes
-arbitrario que ignora el umbral da valores que discrepan del juego real
-desde `s = 3` en adelante (11/440 posiciones, creciendo al 1,2% en `s = 6`,
-con errores de hasta 2 piedras), porque el umbral es una condición sobre el
-valor *absoluto* de un kazan, no algo que se pueda factorizar aparte del
-cálculo recursivo del margen. El margen relativo sin kazanes de D2 ya es la
-parte de la idea que sí funciona (es literalmente lo que se guarda); lo que
-no se puede quitar es el reparto exacto de kazanes dentro de cada
-sub-grafo, precisamente por esa interacción con el umbral. No se reabre.
+**On a third idea discarded in the same conversation:** computing a
+layer's value *just once*, without splitting by `kazan_blanco`, and
+determining the "boundary situation" that crosses the threshold
+separately — this is exactly the approach the "quinta ronda" addendum
+(2026-09-14/15) already tried and found incorrect: an arbitrary kazan
+split that ignores the threshold gives values that disagree with the
+real game from `s = 3` onward (11/440 positions, growing to 1.2% at
+`s = 6`, with errors of up to 2 stones), because the threshold is a
+condition on a kazan's *absolute* value, not something that can be
+factored out of the margin's recursive computation. D2's kazan-less
+relative margin is already the part of the idea that does work (it's
+literally what gets stored); what cannot be removed is the exact
+kazan split within each sub-graph, precisely because of that
+interaction with the threshold. Not reopened.
 
-## Addendum (2026-09-17) — de "trabajo futuro" a decidido: cota binomial, simetría de turno y streaming inter-capa; y un defecto nuevo que las precede a todas
+## Addendum (2026-09-17) — from "future work" to decided: binomial bound, turn symmetry, and inter-layer streaming; and a new defect that precedes them all
 
-Decisión de Gonza (2026-09-17), al revisar el cierre de la Fase 5: calcular
-tablas de finales del juego real (`kazakh`), "sin exagerar, solo unas capas y
-siendo eficiente con la simetría". El objetivo declarado no es resolver el
-juego ni acercarse: es que la ventaja competitiva declarada del proyecto
-("nadie ha publicado tablas de finales para este juego", brief §5 Fase 3) deje
-de existir solo en Bestemshi, donde hoy no aporta ni un Elo en una partida real
-de `kazakh`. Plan completo en `docs/plans/fase-6.md` §Paso 3; este addendum fija
-qué de lo ya identificado en los dos addenda anteriores (2026-09-15 "simetría
-de turno no aprovechada" y 2026-09-16 "dos optimizaciones identificadas") pasa
-de trabajo futuro a decidido, y añade un defecto nuevo encontrado al preparar
-esa medición.
+Gonza's decision (2026-09-17), while reviewing Phase 5's closeout:
+compute endgame tables for the real game (`kazakh`), "without
+overdoing it, just a few layers and being efficient with symmetry".
+The stated goal is not to solve the game or come close: it is for the
+project's stated competitive edge ("nobody has published endgame
+tables for this game", brief §5 Phase 3) to stop existing only in
+Bestemshi, where today it doesn't contribute a single Elo point in a
+real `kazakh` game. Full plan in `docs/plans/fase-6.md` §Step 3; this
+addendum fixes which of what was already identified in the two
+previous addenda (2026-09-15 "turn symmetry not exploited" and
+2026-09-16 "two optimizations identified") moves from future work to
+decided, and adds a new defect found while preparing that measurement.
 
-**Defecto nuevo, y va primero porque bloquea medir cualquier otra cosa: la cota
-binomial está rota para el juego completo, y no es un problema de
-combinatoria.** `tk-tools tablebase-stats --ruleset kazakh` responde hoy
-`no representable` y `NO CABE` en **todas** las capas, incluida `s = 0`, que es
-una sola posición (la posición inicial con todo ya capturado, trivialmente
-pequeña). La causa es `MAX_K = 15`
-(`crates/tk-tablebase/src/canonical_index.rs:77`) frente a los `k = pits - 1 =
-17` que necesita indexar el juego completo (18 hoyos): `binomial()` devuelve
-`None` para cualquier capa de `kazakh`, sin que el tamaño real de la capa entre
-en juego. El mensaje de ayuda del propio comando atribuye ese `no representable`
-a que las capas grandes son de orden 10²⁵, lo cual es cierto para las capas
-grandes y falso para `s = 0`, y por eso el defecto pasó desapercibido en las
-Fases 3 y 5: nadie había medido `kazakh` con `tablebase-stats` hasta ahora.
+**New defect, and it comes first because it blocks measuring anything
+else: the binomial bound is broken for the full game, and it is not a
+combinatorics problem.** `tk-tools tablebase-stats --ruleset kazakh`
+today answers `not representable` and `DOES NOT FIT` for **every**
+layer, including `s = 0`, which is a single position (the starting
+position with everything already captured, trivially small). The
+cause is `MAX_K = 15` (`crates/tk-tablebase/src/canonical_index.rs:77`)
+against the `k = pits - 1 = 17` needed to index the full game (18
+pits): `binomial()` returns `None` for any `kazakh` layer, with the
+layer's actual size never coming into play. The command's own help
+message attributes that `not representable` to large layers being on
+the order of 10²⁵, which is true for large layers and false for
+`s = 0`, and that is why the defect went unnoticed in Phases 3 and 5:
+nobody had measured `kazakh` with `tablebase-stats` until now.
 
-**Decisión:** subir `MAX_K` a 17 (y `MAX_N` en la medida que exija, revisando
-que los coeficientes resultantes sigan lejos de desbordar) para que el juego
-completo sea medible — `C(64, 17) ≈ 1,38e15`, cuatro órdenes de magnitud por
-debajo de `u64::MAX ≈ 1,8e19`, así que no hace falta cambiar el tipo de
-`binomial_table`. Y corregir el texto de ayuda de `tablebase-stats` para que
-distinga explícitamente "fuera de la tabla precomputada de este crate" (arreglo
-mecánico, no dice nada sobre si la capa cabe) de "demasiado grande para caber
-en el presupuesto de memoria/disco" (lo que D6 sí decide). Sin esto, el paso
-obligatorio del brief —medir antes de generar (D6 de esta ADR)— no se puede
-ejecutar para el juego real, y cualquier cifra publicada hasta ahora sobre
-cuántas capas de `kazakh` caben era una suposición sin medir, no un resultado.
+**Decision:** raise `MAX_K` to 17 (and `MAX_N` as much as that
+requires, checking that the resulting coefficients stay well clear of
+overflow) so the full game becomes measurable — `C(64, 17) ≈ 1.38e15`,
+four orders of magnitude below `u64::MAX ≈ 1.8e19`, so there is no
+need to change `binomial_table`'s type. And fix `tablebase-stats`'s
+help text so it explicitly distinguishes "outside this crate's
+precomputed table" (a mechanical fix, says nothing about whether the
+layer fits) from "too large to fit the memory/disk budget" (what D6
+actually decides). Without this, the brief's mandatory step — measure
+before generating (this ADR's D6) — cannot be carried out for the real
+game, and any figure published so far about how many `kazakh` layers
+fit was an unmeasured guess, not a result.
 
-**Simetría de turno: adoptada.** Recoge lo que los addenda de 2026-09-15 y
-2026-09-16 ya razonaron y cuantificaron: el valor guardado es "piedras netas
-del lado que mueve" (D2), así que la posición espejo (filas de hoyos
-intercambiadas, turno invertido, y en `TuzdikKey`, `(tw, tb)` → `(tb, tw)`) vale
-**lo mismo, no lo opuesto** — no hace falta ningún cambio de signo en la sonda,
-solo reconducir toda consulta con negras al mover a su espejo con blancas al
-mover. Esto quita el factor `· 2` por turno de `layer_len`/
-`layer_len_for_ruleset` casi en su totalidad. Se implementa, y entra como
-**versión nueva del formato de fichero** (`FORMAT_VERSION` incrementado),
-conviviendo con la versión actual, de modo que las 21 capas de Bestemshi ya
-generadas y verificadas (`s = 0..20`, `FORMAT_VERSION = 1`) se siguen leyendo
-tal cual y no se invalidan ni se regeneran.
+**Turn symmetry: adopted.** Picks up what the 2026-09-15 and
+2026-09-16 addenda already reasoned through and quantified: the
+stored value is "net stones for the side to move" (D2), so the mirror
+position (pit rows swapped, turn flipped, and in `TuzdikKey`, `(tw,
+tb)` → `(tb, tw)`) is worth **the same, not the opposite** — no sign
+change is needed in the probe, just redirecting every query with black
+to move to its mirror with white to move. This removes the turn's
+`· 2` factor from `layer_len`/`layer_len_for_ruleset` almost entirely.
+It is implemented, and enters as a **new file format version**
+(`FORMAT_VERSION` incremented), coexisting with the current version,
+so that the 21 Bestemshi layers already generated and verified
+(`s = 0..20`, `FORMAT_VERSION = 1`) keep being read as is and are
+neither invalidated nor regenerated.
 
-Plan de verificación no negociable, dada la historia de esta ADR (cinco
-rondas de bugs sutiles de índice/algoritmo antes de llegar a un motor de punto
-fijo correcto): (1) test de biyección exhaustivo sobre la nueva función de
-índice, contrastado contra la función actual allí donde ambas deban coincidir;
-(2) contraste contra fuerza bruta en un `Ruleset` de juguete, el mismo tipo de
-oráculo independiente que ya destapó los cinco bugs anteriores; (3) el caso de
-punto fijo (composiciones que son su propio espejo bajo la involución de
-turno, tipo Burnside) contado **explícitamente** dentro del índice, no
-ignorado ni asumido despreciable — es exactamente el tipo de caso límite que
-ya ha costado rondas enteras en esta misma ADR, y precedente directo de por
-qué un caso límite mal contado aquí produciría el mismo tipo de error
-silencioso que los cinco anteriores.
+Non-negotiable verification plan, given this ADR's history (five
+rounds of subtle index/algorithm bugs before reaching a correct
+fixed-point engine): (1) exhaustive bijection test on the new index
+function, cross-checked against the current function wherever both
+must agree; (2) cross-check against brute force on a toy `Ruleset`,
+the same kind of independent oracle that already exposed the five
+previous bugs; (3) the fixed-point case (compositions that are their
+own mirror under the turn involution, Burnside-style) counted
+**explicitly** within the index, not ignored or assumed negligible —
+it is exactly the kind of edge case that has already cost whole rounds
+in this very ADR, and direct precedent for why a mis-counted edge case
+here would produce the same kind of silent error as the five previous
+ones.
 
-**Lectura de capas inferiores desde disco: adoptada.** Hoy `tk-tbgen` no libera
-nunca ningún sub-grafo `(kazan_blanco, TuzdikKey)` ya resuelto de ninguna capa
-inferior, así que el techo real es la RAM (8 GiB por defecto) y no el disco (50
-GiB), aunque el coste en disco de cada capa sea mucho menor (2 B/entrada). Se
-adopta el atajo que el addendum de 2026-09-16 ya identificó: dentro de un
-descenso desde `(s, kazan_blanco)`, toda capa inferior alcanzable tiene
-`kazan_blanco' >= kazan_blanco` (los kazanes son monótonos no decrecientes), así
-que no hace falta releer la capa inferior entera, solo el rango de
-`kazan_blanco'` igual o mayor al de la capa que se está resolviendo — carga
-perezosa con reintento/reapertura de fichero, análogo a lo que ya hace
-`probe.rs` para la sonda de búsqueda, pero del lado del generador.
+**Reading lower layers from disk: adopted.** Today `tk-tbgen` never
+frees any already-solved `(kazan_blanco, TuzdikKey)` sub-graph from
+any lower layer, so the real ceiling is RAM (8 GiB by default), not
+disk (50 GiB), even though each layer's disk cost is much smaller
+(2 B/entry). The shortcut the 2026-09-16 addendum already identified
+is adopted: within a descent from `(s, kazan_blanco)`, every reachable
+lower layer has `kazan_blanco' >= kazan_blanco` (kazans are
+monotonically non-decreasing), so there is no need to re-read the
+whole lower layer, only the range of `kazan_blanco'` equal to or
+greater than that of the layer being solved — lazy loading with
+retry/file reopening, analogous to what `probe.rs` already does for
+the search probe, but on the generator's side.
 
-**Por qué ahora y no antes.** En las dos rondas anteriores (2026-09-15 y
-2026-09-16) ambas optimizaciones se dejaron sin implementar de forma deliberada
-porque el coste de invalidar Bestemshi no compensaba frente al beneficio
-mientras el siguiente paso real era el Paso 4 de la Fase 3 (sonda en
-`tk-search`), no ganar más margen de capas. Ese cálculo cambia en la Fase 6: el
-objetivo explícito ya no es Bestemshi, es que la ventaja competitiva del
-proyecto exista también en el juego real, y las dos optimizaciones (más el
-defecto de la cota binomial encontrado en esta misma ronda) son requisito
-directo de ese objetivo — decisión de Gonza (2026-09-17) de calcular tablas
-del juego real "sin exagerar, solo unas capas y siendo eficiente con la
-simetría" — no una mejora incremental opcional.
+**Why now and not before.** In the two previous rounds (2026-09-15 and
+2026-09-16) both optimizations were deliberately left unimplemented
+because the cost of invalidating Bestemshi did not pay off against the
+benefit while the next real step was Phase 3's Step 4 (probe in
+`tk-search`), not squeezing out more layer headroom. That calculation
+changes in Phase 6: the explicit goal is no longer Bestemshi, it is
+for the project's competitive edge to also exist in the real game, and
+the two optimizations (plus the binomial-bound defect found this same
+round) are a direct requirement of that goal — Gonza's decision
+(2026-09-17) to compute real-game tables "without overdoing it, just a
+few layers and being efficient with symmetry" — not an optional
+incremental improvement.
 
-## Addendum (2026-09-17, cierre de la Fase 6) — la lectura desde disco queda adoptada pero sin implementar, y por qué
+## Addendum (2026-09-17, Phase 6 closeout) — reading from disk stays adopted but unimplemented, and why
 
-El addendum anterior de esta misma fecha declaró **adoptadas** las dos
-optimizaciones. Solo una se implementó: la simetría de turno. La lectura de
-capas inferiores desde disco **no**, y el motivo no es un olvido sino que el
-criterio que la justificaba dejó de aplicarse a mitad de camino.
+The previous addendum from this same date declared both optimizations
+**adopted**. Only one was implemented: turn symmetry. Reading lower
+layers from disk was **not**, and the reason is not an oversight but
+that the criterion justifying it stopped applying partway through.
 
-El razonamiento era: el techo de la generación es la RAM, no el disco, porque
-`tk-tbgen` no libera nunca ningún sub-grafo ya resuelto. Eso sigue siendo
-cierto. Lo que cambió es que **la simetría sola bastó para el objetivo de esta
-fase**: con la mitad de entradas por fichero, la capa `s = 7` del juego real
-pasó a caber con 7,65 GiB de pico contra el presupuesto de 8 GiB, medido en
-vivo, no estimado. Y el objetivo declarado por Gonza al abrir la fase era
-"unas pocas capas sin exagerar", no llegar al límite de la máquina.
+The reasoning was: generation's ceiling is RAM, not disk, because
+`tk-tbgen` never frees any already-solved sub-graph. That remains
+true. What changed is that **symmetry alone was enough for this
+phase's goal**: with half the entries per file, the real game's layer
+`s = 7` came to fit with 7.65 GiB peak against the 8 GiB budget,
+measured live, not estimated. And the goal Gonza stated when opening
+the phase was "a few layers, without overdoing it", not reaching the
+machine's limit.
 
-Implementar el *streaming* habría abierto `s = 8` y quizá `s = 9`, pero con un
-coste de cómputo que crece por un factor de entre 3 y 4,4 por capa (medido:
-`s = 5` 24,5 s, `s = 6` 108 s, y el rango completo hasta `s = 7` unos 10
-minutos) y, sobre todo, con el mismo tipo de riesgo de índice que esta ADR
-lleva siete addenda pagando. No compensaba dentro de esta fase.
+Implementing *streaming* would have opened up `s = 8` and maybe
+`s = 9`, but at a compute cost that grows by a factor of between 3 and
+4.4 per layer (measured: `s = 5` 24.5 s, `s = 6` 108 s, and the full
+range up to `s = 7` about 10 minutes) and, above all, with the same
+kind of index risk this ADR has been paying for across seven addenda.
+It did not pay off within this phase.
 
-**Queda adoptada como decisión y pendiente como implementación**, con su
-criterio de reapertura explícito: el día que se quiera pasar de `s = 7` en el
-juego completo, es lo primero que hay que hacer, porque el presupuesto de
-disco (50 GiB) está muy lejos de agotarse —`s = 0..7` ocupan 5,75 GiB— y el de
-RAM ya está al borde. Mientras no se quiera esa capa, no hay nada que ganar.
+**It remains adopted as a decision and pending as an implementation**,
+with its explicit reopening criterion: the day `s = 7` needs to be
+exceeded in the full game, it is the first thing to do, because the
+disk budget (50 GiB) is nowhere near exhausted — `s = 0..7` take up
+5.75 GiB — and the RAM one is already at the edge. Until that layer is
+wanted, there is nothing to gain.
 
-Nota para quien lea el código: el doc comment de `bins/tk-tbgen/src/main.rs`
-dice que no está implementada. No es una contradicción con el addendum
-anterior, es este addendum: decidida sí, escrita no.
+Note for anyone reading the code: `bins/tk-tbgen/src/main.rs`'s doc
+comment says it is not implemented. That is not a contradiction with
+the previous addendum, it is this addendum: decided yes, written no.
