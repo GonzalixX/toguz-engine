@@ -85,8 +85,14 @@ def iter_games(path: Path) -> Iterator[TknGame]:
 
 def replay(game: TknGame) -> int:
     """Replays ``game`` with ``kazakh_rules`` and asserts every move, kazan
-    annotation and the final Score/Result/Termination. Returns the ply count."""
-    assert game.headers.get("Ruleset", "kazakh") == "kazakh", game.headers
+    annotation and the final Score/Result/Termination. Returns the ply count.
+
+    Games under any other ruleset (``bestemshi``, ``kozdatu``) are skipped and
+    count as zero plies: the bridge only implements ``kazakh``, and the local
+    ``experiments/results/*.tkn`` corpus legitimately contains arena games of
+    the reduced variants from earlier phases."""
+    if game.headers.get("Ruleset", "kazakh") != "kazakh":
+        return 0
     start = game.headers.get("TKFEN")
     pos = kr.Position.from_tkfen(start) if start else kr.Position.initial()
     for ply, (text, kazan) in enumerate(game.moves):
