@@ -1,30 +1,30 @@
-# ADR 0016 — Fase 5: MCTS/UCT, red de política/valor/margen y Gumbel AlphaZero
+# ADR 0016 — Phase 5: MCTS/UCT, policy/value/margin network, and Gumbel AlphaZero
 
-- **Estado:** Aceptado
-- **Fecha:** 2026-09-16
-- **Fase:** 5
+- **Status:** Accepted
+- **Date:** 2026-09-16
+- **Phase:** 5
 
-## Contexto
+## Context
 
-`docs/plans/fase-5.md` (Paso 0) deja abiertas las decisiones de implementación que el brief (§5 Fase 5, §3) no fija: el brief dice *qué* construir (línea base MCTS/UCT sin red, agente principal Gumbel AlphaZero, red con tres cabezas, autojuego paralelo en Rust con inferencia por lotes) pero no *cómo* encaja en el workspace ya existente (Fases 0-4 cerradas: `tk-core`, `tk-search` con PVS/MTD(f), `tk-eval`, `tk-tablebase`, `tk-nnue`, `tk-agents`).
+`docs/plans/fase-5.md` (Paso 0) leaves open the implementation decisions the brief (§5 Phase 5, §3) does not fix: the brief says *what* to build (a baseline MCTS/UCT with no network, the main Gumbel AlphaZero agent, a network with three heads, parallel self-play in Rust with batched inference) but not *how* it fits into the already-existing workspace (Phases 0-4 closed: `tk-core`, `tk-search` with PVS/MTD(f), `tk-eval`, `tk-tablebase`, `tk-nnue`, `tk-agents`).
 
-Restricción de partida importante: **una sesión paralela de Gonza está resolviendo, por su cuenta, qué librería de GPU usar para entrenar la red en Python** (elección de framework/backend de entrenamiento). Este ADR y el plan de Fase 5 no deciden nada sobre esa pieza: fijan el contrato de datos (formato del dataset de autojuego) y el contrato de pesos (ONNX) que la conectan con el lado Rust, para que ambas líneas de trabajo avancen sin bloquearse mutuamente ni pisarse los ficheros.
+Important starting constraint: **a parallel session of Gonza's is deciding, on its own, which GPU library to use to train the network in Python** (training framework/backend choice). This ADR and the Phase 5 plan decide nothing about that piece: they fix the data contract (self-play dataset format) and the weight contract (ONNX) that connect it to the Rust side, so both lines of work can move forward without blocking each other or stepping on each other's files.
 
-Dependencia pesada nueva: el brief (§1.1) ya autoriza `ort` (ligaduras de ONNX Runtime) para inferir en Rust las redes de política/valor — no es una decisión que este ADR reabra, solo decide **dónde** en el workspace se enlaza.
+New heavy dependency: the brief (§1.1) already authorizes `ort` (ONNX Runtime bindings) to run the policy/value networks in Rust — this is not a decision this ADR reopens, it only decides **where** in the workspace it is linked.
 
-## Opciones
+## Options
 
-- **Dónde vive el árbol de búsqueda MCTS/PUCT.** (a) Un crate nuevo (`tk-mcts`), aislado de `tk-search`. (b) Dentro de `tk-search`, como módulo nuevo junto a `search`/`tt` — el brief (§3) ya lo sitúa ahí explícitamente (`tk-search/ # alfa-beta (PVS), tabla de transposición, MCTS/PUCT`), y comparte `tk-core`/`tk-eval` con la búsqueda clásica sin ganar nada por separarlo.
-- **Cómo conviven MCTS/UCT (línea base, sin red) y PUCT/Gumbel (principal, con red).** (a) Dos implementaciones de árbol independientes, una por agente. (b) Un único motor de árbol genérico sobre una hoja evaluable (`LeafEvaluator`): la línea base usa *rollout* aleatorio uniforme + fórmula UCT clásica; el agente principal usa la red (política + valor, sin *rollout*) + selección PUCT/Gumbel. Comparten nodo, expansión, *backpropagation* y contabilidad de visitas.
-- **Dónde se enlaza `ort`.** (a) Directamente en `tk-search`, junto al árbol. (b) `tk-search` define el `trait LeafEvaluator` y el árbol genérico, sin depender de `ort` en absoluto; un crate nuevo `tk-net` (dependencia `ort` + `tk-nnue` para reutilizar `encoding::encode`) implementa el evaluador de red; `tk-agents` es quien conecta `tk-net` con `tk-search::mcts` al construir el agente `az`. `ort` es una dependencia bastante más pesada que `safetensors` (enlaza una biblioteca nativa de ONNX Runtime, no solo Rust puro) — mantenerla fuera de `tk-search` evita que todo binario que ya depende de `tk-search` hoy (benches, `tk-engine` sin red, tests de búsqueda clásica) arrastre esa biblioteca nativa sin necesitarla.
-- **Formato de entrada de la red.** (a) Especificar una codificación nueva desde cero para Fase 5. (b) Reutilizar `tk_nnue::encoding::encode` (237 valores, ADR 0015 D1) como entrada base, más planos de historia opcionales — evita divergencia entre lo que ya se verificó en Fase 4 y lo nuevo, y AlphaZero no necesita una entrada muy distinta de NNUE (ambas son "estado actual codificado", la diferencia está en las cabezas de salida, no en la entrada).
-- **Formato del dataset de autojuego.** (a) Formato columnar real (Arrow/Parquet), fiel a la letra del brief pero dependencia pesada nueva en un binario Rust solo para escribir. (b) Mismo espíritu que `tk_nnue::dataset` (ADR 0015 D1): fichero binario propio de registros de tamaño fijo, checksum CRC-32, sin dependencia nueva, leído desde Python con NumPy estructurado — precedente ya aceptado y ya escrito una vez en este mismo repositorio.
-- **Selección en la raíz de Gumbel AlphaZero.** (a) Implementar PUCT estándar de AlphaZero también en la raíz (ruido de Dirichlet clásico). (b) Gumbel top-*k* + *sequential halving* en la raíz (Danihelka et al., *Policy improvement by planning with Gumbel*, ICLR 2022) — es la pieza que el brief pide explícitamente porque funciona bien con pocas simulaciones (16-32), que es el caso de este juego (ramificación ≤ 9). Los nodos interiores (no raíz) usan PUCT determinista simple, sin ruido — el mecanismo de Gumbel del paper solo se aplica en la raíz.
+- **Where the MCTS/PUCT search tree lives.** (a) A new crate (`tk-mcts`), isolated from `tk-search`. (b) Inside `tk-search`, as a new module next to `search`/`tt` — the brief (§3) already places it there explicitly (`tk-search/ # alpha-beta (PVS), transposition table, MCTS/PUCT`), and it shares `tk-core`/`tk-eval` with the classic search without gaining anything from being separate.
+- **How MCTS/UCT (baseline, no network) and PUCT/Gumbel (main, with network) coexist.** (a) Two independent tree implementations, one per agent. (b) A single generic tree engine over an evaluable leaf (`LeafEvaluator`): the baseline uses a uniform random rollout + the classic UCT formula; the main agent uses the network (policy + value, no rollout) + PUCT/Gumbel selection. They share the node, expansion, backpropagation, and visit accounting.
+- **Where `ort` is linked.** (a) Directly in `tk-search`, next to the tree. (b) `tk-search` defines the `trait LeafEvaluator` and the generic tree, with no dependency on `ort` at all; a new crate `tk-net` (dependency on `ort` + `tk-nnue` to reuse `encoding::encode`) implements the network evaluator; `tk-agents` is the one that connects `tk-net` to `tk-search::mcts` when building the `az` agent. `ort` is a considerably heavier dependency than `safetensors` (it links a native ONNX Runtime library, not just pure Rust) — keeping it out of `tk-search` avoids every binary that already depends on `tk-search` today (benches, `tk-engine` with no network, classic search tests) dragging in that native library without needing it.
+- **Network input format.** (a) Specify a new encoding from scratch for Phase 5. (b) Reuse `tk_nnue::encoding::encode` (237 values, ADR 0015 D1) as the base input, plus optional history planes — this avoids divergence between what was already verified in Phase 4 and the new work, and AlphaZero does not need a very different input from NNUE (both are "current state encoded", the difference is in the output heads, not the input).
+- **Self-play dataset format.** (a) A real columnar format (Arrow/Parquet), faithful to the letter of the brief but a new heavy dependency in a Rust binary just to write it. (b) Same spirit as `tk_nnue::dataset` (ADR 0015 D1): a bespoke binary file of fixed-size records, CRC-32 checksum, no new dependency, read from Python with structured NumPy — an already-accepted precedent, already written once in this same repository.
+- **Root selection for Gumbel AlphaZero.** (a) Implement standard AlphaZero PUCT at the root too (classic Dirichlet noise). (b) Gumbel top-*k* + sequential halving at the root (Danihelka et al., *Policy improvement by planning with Gumbel*, ICLR 2022) — this is the piece the brief explicitly asks for because it works well with few simulations (16-32), which is this game's case (branching ≤ 9). Interior (non-root) nodes use simple deterministic PUCT, with no noise — the paper's Gumbel mechanism applies only at the root.
 
-## Decisión
+## Decision
 
-- **D1 — Ubicación del árbol.** Opción (b): nuevo módulo `crates/tk-search/src/mcts.rs`. `Position` se clona en cada nodo (33 bytes, ADR 0003 ya asume que copiar `Position` es barato — `Undo` ya es una instantánea completa) en vez de mantener una pila de `make_move`/`unmake_move` compartida entre ramas del árbol, que no encaja con exploración no lineal. No hay tabla de transposición compartida con PVS: MCTS mantiene su propio árbol en un `Vec` (arena de nodos por índice, sin `Rc`/`RefCell`, sin `unsafe`).
-- **D2 — Motor genérico + `LeafEvaluator`.** Opción (b):
+- **D1 — Tree location.** Option (b): a new module `crates/tk-search/src/mcts.rs`. `Position` is cloned at each node (33 bytes, ADR 0003 already assumes copying `Position` is cheap — `Undo` is already a full snapshot) instead of keeping a `make_move`/`unmake_move` stack shared across tree branches, which does not fit non-linear exploration. There is no transposition table shared with PVS: MCTS keeps its own tree in a `Vec` (an index-based node arena, no `Rc`/`RefCell`, no `unsafe`).
+- **D2 — Generic engine + `LeafEvaluator`.** Option (b):
 
   ```rust
   pub trait LeafEvaluator {
@@ -39,13 +39,13 @@ Dependencia pesada nueva: el brief (§1.1) ya autoriza `ort` (ligaduras de ONNX 
   pub struct LeafEval { pub priors: Vec<(Move, f32)>, pub value: f32 }
   ```
 
-  Dos implementaciones:
-  - `UniformRollout` (línea base, vive en `tk-search`, sin dependencias nuevas): `priors` uniformes (`1/n` sobre jugadas legales), `value` = resultado de un *rollout* aleatorio uniforme hasta posición terminal, usando un xorshift64 propio del módulo (mismo patrón que `tk_agents::rng`, duplicado deliberadamente en vez de compartido — `tk-search` no puede depender de `tk-agents`, que ya depende de `tk-search`, y una utilidad de 15 líneas no justifica tocar el contrato público de `tk-core` para centralizarla, ver ADR 0009).
-  - Evaluador de red: fuera de `tk-search` (D-ort más abajo), implementa el mismo `trait LeafEvaluator` pero sin *rollout* — usa directamente política y valor de la red.
-  - Selección de nodo: parametrizada por una `enum Selection { Uct { c: f32 }, Puct { c_puct: f32 } }`. `Uct` es la fórmula clásica `Q + c·√(ln(N_padre+1)/(n_hijo+1))` (línea base). `Puct` es la fórmula de AlphaZero `Q + c_puct·P(s,a)·√(N_padre)/(1+n_hijo)` (agente principal, nodos no raíz).
-  - Agente `mcts`/`uct` (línea base, `tk-agents`): `Selection::Uct` + `UniformRollout`, sin red, cero dependencia de `ort`/`tk-net`.
+  Two implementations:
+  - `UniformRollout` (baseline, lives in `tk-search`, no new dependencies): uniform `priors` (`1/n` over legal moves), `value` = the result of a uniform random rollout down to a terminal position, using a module-local xorshift64 (same pattern as `tk_agents::rng`, deliberately duplicated rather than shared — `tk-search` cannot depend on `tk-agents`, which already depends on `tk-search`, and a 15-line utility does not justify touching `tk-core`'s public contract to centralize it, see ADR 0009).
+  - Network evaluator: outside `tk-search` (D-ort below), implements the same `trait LeafEvaluator` but with no rollout — it uses the network's policy and value directly.
+  - Node selection: parameterized by an `enum Selection { Uct { c: f32 }, Puct { c_puct: f32 } }`. `Uct` is the classic formula `Q + c·√(ln(N_padre+1)/(n_hijo+1))` (baseline). `Puct` is AlphaZero's formula `Q + c_puct·P(s,a)·√(N_padre)/(1+n_hijo)` (main agent, non-root nodes).
+  - `mcts`/`uct` agent (baseline, `tk-agents`): `Selection::Uct` + `UniformRollout`, no network, zero dependency on `ort`/`tk-net`.
 
-- **D3 — `ort` aislado en `tk-net`.** Opción (b): crate nuevo `crates/tk-net`, dependencias `tk-core`, `tk-nnue` (solo por `encoding::encode`) y `ort`. Expone:
+- **D3 — `ort` isolated in `tk-net`.** Option (b): new crate `crates/tk-net`, dependencies `tk-core`, `tk-nnue` (only for `encoding::encode`) and `ort`. It exposes:
 
   ```rust
   pub struct PolicyValueNet { /* ort::Session */ }
@@ -57,555 +57,556 @@ Dependencia pesada nueva: el brief (§1.1) ya autoriza `ort` (ligaduras de ONNX 
   }
   ```
 
-  `evaluate_batch` existe desde el primer día (no como optimización tardía): el brief exige "inferencia por lotes contra la GPU" para que el autojuego en Rust sea barato, y diseñar la API sin *batching* obligaría a reescribirla después. `tk-search` no depende de `tk-net` ni de `ort`; `tk-agents` sí, y es quien implementa `LeafEvaluator` para `PolicyValueNet` (adaptador: interpreta `policy_logits` con la máscara de jugadas legales que sí tiene `tk-search::mcts`, hace softmax solo sobre esas y pasa `value` tal cual — `margin` de momento no lo usa el árbol, ver D6).
-- **D4 — Entrada de la red: reutiliza `tk_nnue::encoding`.** Opción (b): `PolicyValueNet` construye su entrada con `tk_nnue::encoding::encode` (237 valores, ya especificado en `docs/nnue-encoding.md` y verificado en Fase 4), sin duplicarla. Planos de historia (posiciones de jugadas anteriores) quedan como `[DECISIÓN A MEDIR]`: el Paso de entrenamiento mide si añaden Elo antes de comprometerse — si se añaden, es una extensión aditiva de `tk-nnue::encoding` (un nuevo `encode_with_history`), no una reescritura.
-- **D5 — Formato del dataset de autojuego.** Opción (b): mismo espíritu que `tk_nnue::dataset` (ADR 0015 D1), fichero binario propio con cabecera + registros de tamaño fijo + CRC-32. Vive en `bins/tk-selfplay` (no en un crate compartido: ni `tk-search` ni `tk-net` necesitan releerlo, solo Python lo consume, mismo criterio que `nnue-dataset` en `bins/tk-tools` no justificó un crate propio). Cada registro: vector de entrada ya codificado (237 valores, D4) + política objetivo mejorada por MCTS (`π` sobre hasta 9 jugadas, D7) + resultado real de la partida (`z`) + margen final (`m`) — mismo criterio de "tres objetivos" que el brief pide para las tres cabezas. Ruta: `experiments/datasets/<ruleset>/selfplay-az-*.tkds`, gitignored (mismo patrón que Fase 4).
-- **D6 — Tres cabezas y su uso en el árbol.** Política (≤ 9 logits, uno por hoyo posible, igual convención de índice que `tk_core::Move`) alimenta los *priors* de PUCT; valor (`[-1,1]`) es lo que retropropaga el árbol; margen (auxiliar, predice piedras exactas de diferencia final) es una señal de entrenamiento adicional que el árbol **no** consume directamente — solo mejora el gradiente de la red durante el entrenamiento (mismo rol que `eval_score`/`tablebase_value` en Fase 4: densifica la señal, no cambia la búsqueda). Esto es una decisión deliberadamente simple para la primera ronda; si se mide que mezclar `margin` en el valor retropropagado ayuda, es una extensión aditiva, no una reescritura.
-- **D7 — Gumbel en la raíz, PUCT simple en el resto.** Opción (b), siguiendo Danihelka et al. 2022: en la raíz, con presupuesto total de simulaciones `N` (16-32 por defecto) y `m = min(16, jugadas_legales)`, se muestrean `m` jugadas sin reemplazo vía el truco Gumbel-top-*k* sobre `logit_a + gumbel_a`, y se reparte `N` entre ellas por *sequential halving* (cada fase descarta la mitad peor por `completedQ`, dobla las simulaciones por jugada superviviente). `completedQ(a)` usa el valor medio del hijo si está visitado, o el valor de la red en `a` si no se ha visitado ninguna vez (evita simulación desperdiciada solo para "probar" cada jugada). La política objetivo que se guarda en el dataset (D5) es `softmax(logit_a + σ(completedQ(a)))` sobre **todas** las jugadas legales, no solo las `m` de la raíz — es el objetivo mejorado que el paper usa para entrenar la cabeza de política, y es lo que hace que 16-32 simulaciones basten. Los nodos no raíz usan `Selection::Puct` simple (sin Gumbel, sin ruido) — sería derrochar presupuesto de simulación en re-explorar profundidad con la misma técnica pensada solo para decidir entre pocas alternativas en la raíz.
-- **D8 — Agentes nuevos en `tk-agents`.** `mcts`/`uct` (línea base, D2, sin red) y `az`/`gumbel-az` (D3+D7, con red obligatoria por ruta — falla rápido en construcción si no carga, mismo criterio que `tb=`/`nnue=`). Ninguno es agente por defecto de ningún binario (mismo criterio que `ab-nnue` y la sonda de tablas de finales, Fases 3-4).
+  `evaluate_batch` exists from day one (not as a late optimization): the brief requires "batched inference against the GPU" for Rust self-play to be cheap, and designing the API without batching would force a rewrite later. `tk-search` does not depend on `tk-net` or `ort`; `tk-agents` does, and it is the one that implements `LeafEvaluator` for `PolicyValueNet` (adapter: it interprets `policy_logits` with the legal-move mask that `tk-search::mcts` does have, applies softmax only over those, and passes `value` through as is — `margin` is not used by the tree for now, see D6).
+- **D4 — Network input: reuses `tk_nnue::encoding`.** Option (b): `PolicyValueNet` builds its input with `tk_nnue::encoding::encode` (237 values, already specified in `docs/nnue-encoding.md` and verified in Phase 4), without duplicating it. History planes (positions from earlier moves) remain `[DECISIÓN A MEDIR]`: the training step measures whether they add Elo before committing to them — if added, it is an additive extension of `tk-nnue::encoding` (a new `encode_with_history`), not a rewrite.
+- **D5 — Self-play dataset format.** Option (b): same spirit as `tk_nnue::dataset` (ADR 0015 D1), a bespoke binary file with header + fixed-size records + CRC-32. It lives in `bins/tk-selfplay` (not in a shared crate: neither `tk-search` nor `tk-net` needs to read it back, only Python consumes it, same criterion by which `nnue-dataset` in `bins/tk-tools` did not justify its own crate). Each record: the already-encoded input vector (237 values, D4) + the MCTS-improved target policy (`π` over up to 9 moves, D7) + the game's real result (`z`) + the final margin (`m`) — same "three targets" criterion the brief asks for the three heads. Path: `experiments/datasets/<ruleset>/selfplay-az-*.tkds`, gitignored (same pattern as Phase 4).
+- **D6 — Three heads and how the tree uses them.** Policy (≤ 9 logits, one per possible pit, same index convention as `tk_core::Move`) feeds PUCT's priors; value (`[-1,1]`) is what the tree backpropagates; margin (auxiliary, predicts the exact final stone difference) is an additional training signal the tree does **not** consume directly — it only improves the network's gradient during training (same role as `eval_score`/`tablebase_value` in Phase 4: it densifies the signal, it does not change the search). This is deliberately a simple decision for the first round; if measurement shows that mixing `margin` into the backpropagated value helps, it is an additive extension, not a rewrite.
+- **D7 — Gumbel at the root, simple PUCT elsewhere.** Option (b), following Danihelka et al. 2022: at the root, with a total simulation budget `N` (16-32 by default) and `m = min(16, jugadas_legales)`, `m` moves are sampled without replacement via the Gumbel-top-*k* trick over `logit_a + gumbel_a`, and `N` is split among them by sequential halving (each phase discards the worse half by `completedQ`, doubling the simulations for each surviving move). `completedQ(a)` uses the child's mean value if it has been visited, or the network's value at `a` if it has never been visited (this avoids wasting a simulation just to "try" every move). The target policy saved in the dataset (D5) is `softmax(logit_a + σ(completedQ(a)))` over **all** legal moves, not just the root's `m` — this is the improved target the paper uses to train the policy head, and it is what makes 16-32 simulations enough. Non-root nodes use simple `Selection::Puct` (no Gumbel, no noise) — it would waste simulation budget re-exploring depth with a technique meant only to decide among a few root alternatives.
+- **D8 — New agents in `tk-agents`.** `mcts`/`uct` (baseline, D2, no network) and `az`/`gumbel-az` (D3+D7, network mandatory by path — fails fast at construction if it does not load, same criterion as `tb=`/`nnue=`). Neither is the default agent for any binary (same criterion as `ab-nnue` and the tablebase probe, Phases 3-4).
 
-## Consecuencias
+## Consequences
 
-- `tk-search` gana un módulo (`mcts`) y ninguna dependencia nueva: sigue compilando y pesando igual para todo lo que no usa MCTS (PVS/MTD(f), `tk-engine` clásico, benches existentes).
-- `tk-net` es el único crate del workspace que enlaza `ort`/ONNX Runtime; un `cargo build` que no toque `tk-agents:az` o `bins/tk-selfplay` no paga ese coste de compilación/enlazado.
-- `tk-agents` pasa a depender también de `tk-net` (antes solo de `tk-core`/`tk-search`/`tk-eval`/`tk-tablebase`/`tk-nnue`) — dependencia nueva, pero coherente con que `tk-agents` ya es el punto donde se ensamblan agentes a partir de piezas de crates más abajo en el grafo.
-- El contrato Python↔Rust queda fijado en dos puntos, independientes de qué librería de GPU se use para entrenar: (1) el dataset de autojuego (D5, formato de fichero) y (2) los pesos exportados a ONNX que `tk-net::PolicyValueNet::load` espera (forma de entrada = `tk_nnue::encoding::INPUT_LEN`, tres salidas nombradas política/valor/margen) — la sesión paralela que decide la librería de entrenamiento en Python solo necesita respetar estos dos contratos, no coordinar nada más con este ADR.
-- Riesgo de sobreajuste a finales (aviso del brief, literatura de Oware/Neumann y Gros): mismo mitigador que Fase 4 (usar tabla de finales como etiqueta en vez de resultado de partida donde exista) más vigilancia explícita de la pérdida por fase de partida — pendiente explícito de Fase 4 que esta fase sí debe comprobar antes de cerrar (no repetir el aplazamiento).
+- `tk-search` gains a module (`mcts`) and no new dependency: it keeps compiling and weighing the same for anything that does not use MCTS (PVS/MTD(f), classic `tk-engine`, existing benches).
+- `tk-net` is the only crate in the workspace that links `ort`/ONNX Runtime; a `cargo build` that does not touch `tk-agents:az` or `bins/tk-selfplay` does not pay that build/link cost.
+- `tk-agents` now also depends on `tk-net` (previously only on `tk-core`/`tk-search`/`tk-eval`/`tk-tablebase`/`tk-nnue`) — a new dependency, but consistent with `tk-agents` already being the point where agents are assembled from lower-level crate pieces.
+- The Python↔Rust contract is fixed at two points, independent of which GPU library is used for training: (1) the self-play dataset (D5, file format) and (2) the weights exported to ONNX that `tk-net::PolicyValueNet::load` expects (input shape = `tk_nnue::encoding::INPUT_LEN`, three named outputs policy/value/margin) — the parallel session deciding the training library in Python only needs to respect these two contracts, with nothing else to coordinate with this ADR.
+- Risk of overfitting to endgames (a warning from the brief, from the Oware/Neumann and Gros literature): same mitigator as Phase 4 (using the tablebase as the label instead of the game result where it exists) plus explicit vigilance on the loss by game phase — an explicit pending item from Phase 4 that this phase must actually check before closing (not repeat the postponement).
 
-## Addendum 2026-09-16 — Paso 1: presupuesto *anytime* en `MctsSearcher::search`
+## Addendum 2026-09-16 — Paso 1: *anytime* budget in `MctsSearcher::search`
 
-No estaba fijado en D2: la primera implementación dejaba que `budget.nodes`/`budget.time` solo **recortaran** por debajo de `MctsOptions::simulations`, nunca lo ampliaran — con un control de tiempo real (`movetime=1000`) el árbol paraba tras sus `simulations` por defecto (p. ej. 200) en microsegundos, sin gastar el tiempo disponible. Un `reviewer` lo señaló como incompatible con el criterio de aceptación del Paso 7 ("a igualdad de tiempo real"). Corregido: `budget.nodes = Some(n)` es ahora el tope real (saturado a `u32::MAX`, no recortado por `simulations`); con solo `budget.time = Some(t)` el tope de simulaciones es `u32::MAX` y el único freno es el reloj; solo `Budget::UNLIMITED` (o un presupuesto que MCTS ignora, como uno solo de profundidad) usa `opts.simulations` por defecto. Documentado en el doc comment de `MctsOptions::simulations` y en `docs/architecture.md`.
+Not fixed in D2: the first implementation let `budget.nodes`/`budget.time` only **trim** below `MctsOptions::simulations`, never extend it — with a real time control (`movetime=1000`) the tree stopped after its default `simulations` (e.g. 200) in microseconds, without spending the available time. A `reviewer` flagged it as incompatible with Paso 7's acceptance criterion ("at equal real time"). Fixed: `budget.nodes = Some(n)` is now the real cap (saturated at `u32::MAX`, not trimmed by `simulations`); with only `budget.time = Some(t)` the simulation cap is `u32::MAX` and the clock is the only brake; only `Budget::UNLIMITED` (or a budget MCTS ignores, such as one that is depth-only) uses `opts.simulations` by default. Documented in `MctsOptions::simulations`'s doc comment and in `docs/architecture.md`.
 
-## Addendum 2026-09-16 — Paso 2: `PolicyValueNet::evaluate`/`evaluate_batch` son infalibles por contrato, no degradan en silencio
+## Addendum 2026-09-16 — Paso 2: `PolicyValueNet::evaluate`/`evaluate_batch` are infallible by contract, they do not degrade silently
 
-D3 fijaba la firma de `evaluate`/`evaluate_batch` sin `Result`, pero no decía qué hacer si `ort::Session::run` fallara en tiempo real (no debería, si `load` validó bien las formas, pero sería posible ante un bug de validación). La primera implementación degradaba a un `NetEval` con todo a cero. Un `reviewer` lo señaló como el modo de fallo silencioso más peligroso posible para este agente: el árbol seguiría jugando jugadas legales y "razonables" con política uniforme y valor cero, indistinguible a simple vista de una red simplemente floja (mismo riesgo que `docs/plans/fase-5.md` ya anotaba para Gumbel mal implementado). Corregido: `evaluate`/`evaluate_batch` mantienen la firma sin `Result` pero `panic!` con el `NetError` real si la inferencia falla — es un error de programación (la validación de `load` debería haberlo impedido), no una condición esperable en uso normal, y así lo documenta su `# Panics`. Se añadió además `try_evaluate_batch(&self, rs, positions) -> Result<Vec<NetEval>, NetError>` como variante recuperable para quien la necesite. De paso, `load()` se hizo más estricto: la dimensión de lote debe ser dinámica (no un entero fijo) tanto en la entrada como en las tres salidas, y el grafo debe declarar exactamente una entrada — antes, un `.onnx` exportado con lote estático pasaba `load` y solo fallaba (en silencio, con el bug de arriba) en el primer `evaluate_batch` con más de una posición.
+D3 fixed the signature of `evaluate`/`evaluate_batch` with no `Result`, but did not say what to do if `ort::Session::run` failed at runtime (it should not, if `load` validated shapes correctly, but it would be possible in the face of a validation bug). The first implementation degraded to a `NetEval` with everything set to zero. A `reviewer` flagged it as the most dangerous kind of silent failure possible for this agent: the tree would keep playing legal and "reasonable" moves with a uniform policy and zero value, indistinguishable at a glance from a network that is simply weak (the same risk `docs/plans/fase-5.md` already noted for a poorly implemented Gumbel). Fixed: `evaluate`/`evaluate_batch` keep the `Result`-free signature but `panic!` with the real `NetError` if inference fails — it is a programming error (`load`'s validation should have prevented it), not an expected condition in normal use, and its `# Panics` documents this. `try_evaluate_batch(&self, rs, positions) -> Result<Vec<NetEval>, NetError>` was also added as a recoverable variant for whoever needs it. In passing, `load()` was made stricter: the batch dimension must be dynamic (not a fixed integer) in both the input and the three outputs, and the graph must declare exactly one input — before, an `.onnx` exported with a static batch size passed `load` and only failed (silently, with the bug above) on the first `evaluate_batch` call with more than one position.
 
-## Addendum 2026-09-16 — Paso 4: fórmulas exactas de Gumbel top-*k* + *sequential halving*
+## Addendum 2026-09-16 — Paso 4: exact formulas for Gumbel top-*k* + sequential halving
 
-D7 fijaba el mecanismo en prosa (Danihelka et al. 2022) pero no las fórmulas exactas necesarias para implementarlo sin ambigüedad. Esta es la especificación concreta que usa el Paso 4, con dos simplificaciones deliberadas respecto al paper original (documentadas como tales, no como transcripción literal):
+D7 fixed the mechanism in prose (Danihelka et al. 2022) but not the exact formulas needed to implement it unambiguously. This is the concrete specification Paso 4 uses, with two deliberate simplifications relative to the original paper (documented as such, not as a literal transcription):
 
-- **Logits de Gumbel a partir de `LeafEval.priors`, no de un logit crudo aparte**: el árbol genérico (`tk-search::mcts`) solo conoce `LeafEval.priors: Vec<(Move, f32)>` (ya restringido a jugadas legales y normalizado por el propio árbol, D2), nunca un logit sin normalizar. Se usa `logit_a := ln(max(prior_a, ε))` (`ε = 1e-9`, guarda contra `ln(0)`). Es matemáticamente equivalente a usar el logit real sin normalizar para todo lo que necesita Gumbel top-*k* y *sequential halving* (ranking y muestreo sin reemplazo vía `gumbel_a + logit_a`): ambos difieren solo en una constante aditiva independiente de `a` (la de la normalización softmax), y esa familia de algoritmos es invariante a un desplazamiento aditivo común. Consecuencia práctica: Gumbel no necesita ningún cambio en `tk-net`/`NetworkEvaluator`, es puramente un mecanismo de `tk-search::mcts` genérico sobre cualquier `LeafEvaluator` (aunque solo tiene sentido real con uno que dé prioridades informativas, no con `UniformRollout`).
-- **`completedQ(a)` para una jugada sin ninguna simulación asignada todavía**: `v_root` (el valor devuelto por el `LeafEval` de la propia raíz al expandirla), no una media ponderada de los valores de las jugadas ya visitadas (el `v_mix` exacto del paper). Simplificación deliberada — evita un segundo estado agregado por nodo sin cambiar el comportamiento cualitativo (favorecer jugadas con más simulaciones y mejor `Q` medido), verificada empíricamente en el Paso 4 contra las tablas de finales de Bestemshi antes de darla por buena.
-  - Jugada con `n(a) > 0`: `q_hat(a) = -(value_sum(a) / n(a))` (misma convención negamax que el resto del árbol, D2).
-  - Jugada con `n(a) = 0`: `q_hat(a) = v_root`.
-- **Transformación monótona**: `σ(q) = (c_visit + max_n) · c_scale · q`, con `max_n` = la visita máxima entre las jugadas del conjunto de candidatas vivo en ese momento (no de todas las jugadas legales de la raíz). Valores de partida del paper, expuestos como parámetros del agente, no cableados: `c_visit = 50.0`, `c_scale = 1.0` — punto de partida a medir/ajustar por SPRT como cualquier otro hiperparámetro de búsqueda del proyecto (ADR 0011 ya fija este mismo criterio para `window`/`extend`), no un valor final.
-- **Reparto de simulaciones por fase**: con `m` candidatas iniciales (`m = min(16, jugadas_legales)`) y presupuesto total `N` para la fase de la raíz, `num_fases = max(1, ⌈log2(m)⌉)`. En la fase `p` (0-indexada) con `current_m` candidatas vivas, cada una recibe `max(1, ⌊N / (num_fases · current_m)⌋)` simulaciones **nuevas** (una simulación = descender forzando la primera jugada de la raíz a esa candidata, luego `Selection::Puct` normal sin Gumbel en el resto del camino — mismo motor de expansión/*backprop* que el resto del árbol). Tras cada fase, se reordenan las candidatas vivas por `gumbel_a + logit_a + σ(completedQ(a))` y sobrevive la mitad mejor (`⌈current_m/2⌉`), hasta quedar 1 sola — esa es la jugada jugada. Si el presupuesto `N` se agota antes de completar todas las fases, se hace el corte final con los valores que haya en ese momento (mejor esfuerzo), no es un error.
-- **Objetivo de política para el dataset de autojuego** (Paso 5, `tk-selfplay` lo consume, Paso 4 solo lo calcula y lo expone): `softmax(logit_a + σ(completedQ(a)))` sobre **todas** las jugadas legales de la raíz, no solo las `m` candidatas — las jugadas fuera del muestreo de Gumbel nunca se visitan, así que su `completedQ` cae también en `v_root` (mismo valor para todas ellas, D7 ya lo preveía).
-- **Nombre de parámetro del agente**: el agente nuevo (`az`/`gumbel-az`) usa `net=<ruta.onnx>` para la red, no `nnue=<ruta>` como decía D8 literalmente — `nnue=` ya significa "pesos `safetensors` para `tk_nnue::quant`" en `ab`/`ab-classic`/`ab-nnue` (Fase 4); reutilizar el mismo nombre para un fichero `.onnx` de formato y crate distintos (`tk-net`) sería confuso aunque no fuera ambiguo en código, porque cada agente parsea sus propios parámetros por separado.
+- **Gumbel logits from `LeafEval.priors`, not a separate raw logit**: the generic tree (`tk-search::mcts`) only knows `LeafEval.priors: Vec<(Move, f32)>` (already restricted to legal moves and normalized by the tree itself, D2), never an unnormalized logit. `logit_a := ln(max(prior_a, ε))` is used (`ε = 1e-9`, a guard against `ln(0)`). This is mathematically equivalent to using the real unnormalized logit for everything Gumbel top-*k* and sequential halving need (ranking and sampling without replacement via `gumbel_a + logit_a`): the two differ only by an additive constant independent of `a` (the softmax normalization's), and that family of algorithms is invariant to a common additive shift. Practical consequence: Gumbel needs no change in `tk-net`/`NetworkEvaluator`, it is purely a mechanism of the generic `tk-search::mcts` over any `LeafEvaluator` (though it only makes real sense with one that gives informative priors, not with `UniformRollout`).
+- **`completedQ(a)` for a move with no simulation assigned yet**: `v_root` (the value returned by the root's own `LeafEval` when it is expanded), not a weighted average of the values of already-visited moves (the paper's exact `v_mix`). A deliberate simplification — it avoids a second aggregated state per node without changing the qualitative behavior (favoring moves with more simulations and a better measured `Q`), verified empirically in Paso 4 against Bestemshi's tablebases before being accepted.
+  - A move with `n(a) > 0`: `q_hat(a) = -(value_sum(a) / n(a))` (the same negamax convention as the rest of the tree, D2).
+  - A move with `n(a) = 0`: `q_hat(a) = v_root`.
+- **Monotonic transform**: `σ(q) = (c_visit + max_n) · c_scale · q`, with `max_n` = the maximum visit count among the moves in the currently live candidate set (not all of the root's legal moves). Starting values from the paper, exposed as agent parameters, not hardwired: `c_visit = 50.0`, `c_scale = 1.0` — a starting point to be measured/tuned by SPRT like any other search hyperparameter in the project (ADR 0011 already fixes this same criterion for `window`/`extend`), not a final value.
+- **Simulation split per phase**: with `m` initial candidates (`m = min(16, jugadas_legales)`) and a total budget `N` for the root phase, `num_fases = max(1, ⌈log2(m)⌉)`. In phase `p` (0-indexed) with `current_m` live candidates, each receives `max(1, ⌊N / (num_fases · current_m)⌋)` **new** simulations (one simulation = descending by forcing the root's first move to that candidate, then normal `Selection::Puct` with no Gumbel for the rest of the path — the same expansion/backprop engine as the rest of the tree). After each phase, the live candidates are reordered by `gumbel_a + logit_a + σ(completedQ(a))` and the better half survives (`⌈current_m/2⌉`), down to a single one — that is the move played. If the budget `N` runs out before all phases complete, the final cut is made with whatever values exist at that point (best effort), not an error.
+- **Policy target for the self-play dataset** (Paso 5, `tk-selfplay` consumes it, Paso 4 only computes and exposes it): `softmax(logit_a + σ(completedQ(a)))` over **all** legal root moves, not just the `m` candidates — moves outside the Gumbel sample are never visited, so their `completedQ` also falls back to `v_root` (the same value for all of them, D7 already anticipated this).
+- **Agent parameter name**: the new agent (`az`/`gumbel-az`) uses `net=<ruta.onnx>` for the network, not `nnue=<ruta>` as D8 literally said — `nnue=` already means "`safetensors` weights for `tk_nnue::quant`" in `ab`/`ab-classic`/`ab-nnue` (Phase 4); reusing the same name for an `.onnx` file of a different format and crate (`tk-net`) would be confusing even if it were not ambiguous in code, because each agent parses its own parameters separately.
 
-## Addendum 2026-09-17 — Ya no hay ninguna sesión paralela decidiendo la librería de GPU; el Paso 6 pasa a esta línea de trabajo
+## Addendum 2026-09-17 — There is no longer any parallel session deciding the GPU library; Paso 6 moves to this line of work
 
-La restricción de partida del §Contexto ("una sesión paralela de Gonza está resolviendo, por su cuenta, qué librería de GPU usar para entrenar la red en Python") ya no aplica: no existe tal sesión. El stack de entrenamiento para la red de política/valor/margen de esta fase es el mismo que ya decidió y documentó la Fase 4 para `python/nnue` (ADR 0015, addendum "el entrenamiento no usaba GPU, y el fallo no era el índice de PyPI"): PyTorch, resuelto contra un índice CUDA explícito de `uv` (`[[tool.uv.index]]`/`[tool.uv.sources]` en `python/nnue/pyproject.toml`, CUDA 12.6), mismo patrón `uv` que el resto de `python/`.
+The starting constraint from §Context ("a parallel session of Gonza's is deciding, on its own, which GPU library to use to train the network in Python") no longer applies: no such session exists. The training stack for this phase's policy/value/margin network is the same one Phase 4 already decided and documented for `python/nnue` (ADR 0015, addendum "el entrenamiento no usaba GPU, y el fallo no era el índice de PyPI"): PyTorch, resolved against an explicit CUDA index via `uv` (`[[tool.uv.index]]`/`[tool.uv.sources]` in `python/nnue/pyproject.toml`, CUDA 12.6), the same `uv` pattern as the rest of `python/`.
 
-**Matiz nuevo respecto a ADR 0015, adoptado deliberadamente solo para esta fase:** si CUDA no está disponible, el entrenamiento de esta fase avisa de forma bien visible y continúa en CPU, en vez de parar con un error como decide ADR 0015 (`resolve_device`, `python/nnue/train_nnue.py`) para `python/nnue`. El motivo de ADR 0015 se respeta igual — lo que no se tolera es que el entrenamiento corra en CPU sin que nadie se entere, como pasó sin aviso claro en las tres rondas de la Fase 4 — pero aquí el criterio adoptado es avisar de forma visible, no parar. Es una diferencia real de criterio entre fases, no una inconsistencia accidental: se deja constancia explícita para que quien retome cualquiera de los dos proyectos de entrenamiento no lo lea como un olvido.
+**New nuance relative to ADR 0015, deliberately adopted only for this phase:** if CUDA is not available, this phase's training warns very visibly and continues on CPU, instead of stopping with an error as ADR 0015 decides (`resolve_device`, `python/nnue/train_nnue.py`) for `python/nnue`. ADR 0015's underlying reason still holds — what is not tolerated is training running on CPU without anyone noticing, as happened with no clear warning in Phase 4's three rounds — but here the adopted criterion is to warn visibly, not to stop. It is a real difference in criteria between phases, not an accidental inconsistency: it is made explicit here so that whoever picks up either training project does not read it as an oversight.
 
-El Paso 6 del plan (`docs/plans/fase-5.md`: crear el proyecto de entrenamiento en `python/`, entrenar la primera red desde un dataset de `bins/tk-selfplay` y exportarla a ONNX) pasa a ser trabajo de esta misma línea de trabajo, no una entrega externa que se espera.
+Paso 6 of the plan (`docs/plans/fase-5.md`: create the training project in `python/`, train the first network from a `bins/tk-selfplay` dataset, and export it to ONNX) becomes work for this same line of work, not an external delivery being waited on.
 
-**Qué no cambia:** los dos contratos Python↔Rust fijados en este ADR — D5 (formato del fichero de dataset de autojuego) y D3/D4 (forma de entrada/salidas del `.onnx` que `tk-net::PolicyValueNet::load` valida) — siguen exactamente igual. Nada de lo ya implementado en los Pasos 1-5 (motor de árbol genérico, `tk-net`, adaptador `LeafEvaluator`, Gumbel top-*k* + *sequential halving*) se reabre por este cambio.
+**What does not change:** the two Python↔Rust contracts fixed in this ADR — D5 (self-play dataset file format) and D3/D4 (input/output shape of the `.onnx` that `tk-net::PolicyValueNet::load` validates) — stay exactly the same. Nothing already implemented in Pasos 1-5 (generic tree engine, `tk-net`, `LeafEvaluator` adapter, Gumbel top-*k* + sequential halving) is reopened by this change.
 
-## Addendum 2026-09-17 — Paso 4 (corrección): con solo reloj, el calendario de Gumbel va por rondas de presupuesto doblado
+## Addendum 2026-09-17 — Paso 4 (corrección): with only a clock, Gumbel's schedule proceeds in rounds of doubled budget
 
-El addendum "Paso 4" fija el reparto de simulaciones en función de un `N` **conocido de antemano**, y el addendum "Paso 1" dice que un presupuesto solo de tiempo equivale a un tope de `u32::MAX` simulaciones. Las dos reglas juntas son incompatibles: un `reviewer` lo detectó antes del commit. Con `budget.time = Some(t)` y `budget.nodes = None`, `sims_per_candidate = ⌊u32::MAX / (num_fases · current_m)⌋ ≈ 10⁸`, así que **toda la búsqueda se consumía dentro de la primera fase, sobre la primera candidata**: cero *sequential halving*, `policy_target` one-hot exacto y `best_move` degradado a una muestra de la política contrastada contra `v_root`. Medido antes del arreglo (kazakh, posición inicial, `UniformRollout`, `m = 16`): `movetime=1000` gastaba 131.488 nodos con **una sola** de las 9 jugadas de la raíz visitada. Es exactamente el modo de fallo que `docs/plans/fase-5.md` §Riesgos anticipa para Gumbel (juega legal y plausible, no se ve a simple vista) y afecta justo al control de tiempo con el que se mide el criterio de aceptación del brief en el Paso 7 ("a igualdad de tiempo real").
+Addendum "Paso 4" fixes the simulation split as a function of an `N` **known in advance**, and addendum "Paso 1" says that a time-only budget is equivalent to a cap of `u32::MAX` simulations. The two rules together are incompatible: a `reviewer` caught it before the commit. With `budget.time = Some(t)` and `budget.nodes = None`, `sims_per_candidate = ⌊u32::MAX / (num_fases · current_m)⌋ ≈ 10⁸`, so **the entire search was consumed within the first phase, on the first candidate**: zero sequential halving, an exact one-hot `policy_target`, and `best_move` degraded to a sample of the policy contrasted against `v_root`. Measured before the fix (kazakh, starting position, `UniformRollout`, `m = 16`): `movetime=1000` spent 131,488 nodes with only **one** of the root's 9 moves visited. This is exactly the failure mode `docs/plans/fase-5.md` §Riesgos anticipates for Gumbel (it plays legally and plausibly, it is not visible at a glance), and it affects precisely the time control used to measure the brief's acceptance criterion in Paso 7 ("at equal real time").
 
-La regla del addendum "Paso 1" no se puede trasladar aquí tal cual: `search` (UCT) no necesita conocer `N` por adelantado, cada simulación es independiente de las demás; el calendario de Gumbel, en cambio, **divide `N` por adelantado** entre candidatas y fases.
+Addendum "Paso 1"'s rule cannot be carried over here as is: `search` (UCT) does not need to know `N` in advance, each simulation is independent of the others; Gumbel's schedule, by contrast, **splits `N` in advance** among candidates and phases.
 
-**Decisión:** `N` deja de ser "el presupuesto total de la llamada" y pasa a ser "el presupuesto de **esta ronda**", con rondas *anytime* de presupuesto doblado.
+**Decision:** `N` stops being "the call's total budget" and becomes "the budget for **this round**", with *anytime* rounds of doubled budget.
 
-- `budget.nodes = Some(n)`: `N = n` saturado a `u32::MAX`, **una sola ronda** (sin cambio respecto a lo ya especificado). Si además hay reloj, el reloj sigue cortando.
-- `budget.nodes = None` y `budget.time = None` (`Budget::UNLIMITED`, o solo profundidad, que MCTS ignora): **una sola ronda** con `N = opts.root_simulations` (sin cambio).
-- `budget.nodes = None` y `budget.time = Some(t)`: rondas sucesivas. La primera con `N₁ = max(opts.root_simulations, m_inicial)`; cada ronda **completada** dobla `N` (`saturating_mul(2)`) mientras quede reloj.
-- **Qué se muestrea una sola vez para toda la llamada**: el árbol (las visitas y `value_sum` acumulados de rondas anteriores se conservan, que es lo que hace que cada ronda estime mejor que la anterior), el ruido de Gumbel y los logits — volver a muestrear el ruido a mitad de búsqueda cambiaría el conjunto de candidatas, y el ruido es *una* muestra de la política para *esta* posición. Lo que sí se reinicia en cada ronda es el conjunto de candidatas al top-*m* inicial, igual que la profundización iterativa reinicia desde la profundidad 1.
-- **Disciplina de ronda incompleta**, la misma que la profundización iterativa de `tk-search::search`: agotar el presupuesto *propio* de una ronda es un final normal y no descarta nada; un corte real del reloj a mitad de ronda **descarta esa ronda** y vale el resultado (`best_move`, `policy_target`, `root_value`) de la última completada. Excepción: si es la primera ronda la que no llega a completarse, se devuelve su mejor esfuerzo, como ya decía el addendum "Paso 4".
-- `report.nodes` acumula el trabajo real de todas las rondas, incluida una descartada.
+- `budget.nodes = Some(n)`: `N = n` saturated at `u32::MAX`, **a single round** (no change from what was already specified). If there is also a clock, it still cuts things short.
+- `budget.nodes = None` and `budget.time = None` (`Budget::UNLIMITED`, or depth-only, which MCTS ignores): **a single round** with `N = opts.root_simulations` (no change).
+- `budget.nodes = None` and `budget.time = Some(t)`: successive rounds. The first with `N₁ = max(opts.root_simulations, m_inicial)`; each **completed** round doubles `N` (`saturating_mul(2)`) while there is clock left.
+- **What is sampled only once for the whole call**: the tree (the visits and `value_sum` accumulated from earlier rounds are kept, which is what lets each round estimate better than the last), the Gumbel noise, and the logits — resampling the noise mid-search would change the candidate set, and the noise is *one* sample of the policy for *this* position. What does get reset each round is the candidate set back to the initial top-*m*, just as iterative deepening restarts from depth 1.
+- **Incomplete-round discipline**, the same as `tk-search::search`'s iterative deepening: running out of a round's *own* budget is a normal end and discards nothing; a real clock cutoff mid-round **discards that round**, and the result from the last completed one (`best_move`, `policy_target`, `root_value`) is used. Exception: if it is the first round that fails to complete, its best effort is returned, as addendum "Paso 4" already said.
+- `report.nodes` accumulates the real work of all rounds, including a discarded one.
 
-Medido después del arreglo (kazakh, posición inicial, `Budget::time(40 ms)`, `m = 8`): **4.351 nodos y 8 de 9 jugadas de la raíz visitadas**, frente a 1 de 9 antes. El test de regresión correspondiente está en el módulo de tests de `crates/tk-search/src/mcts.rs` y falla con la implementación anterior (comprobado forzando el comportamiento antiguo a propósito).
+Measured after the fix (kazakh, starting position, `Budget::time(40 ms)`, `m = 8`): **4,351 nodes and 8 of the 9 root moves visited**, versus 1 of 9 before. The corresponding regression test is in `crates/tk-search/src/mcts.rs`'s test module and fails with the previous implementation (checked by deliberately forcing the old behavior).
 
-**Decisiones acompañantes del mismo lote**, todas señaladas por la misma revisión:
+**Accompanying decisions from the same batch**, all flagged by the same review:
 
-- `GumbelReport` gana `visits: Vec<(Move, u32)>` (visitas de cada hijo de la raíz, misma convención que `MctsReport::visits`). Sin esto, el muestreo top-*k* y el calendario de halving son **inobservables desde fuera**: no se podían escribir los tests que comprueban que el recorte de candidatas ocurre de verdad, y el autojuego del Paso 5 se quedaba sin nada con lo que diagnosticar.
-- El agente `az` **rechaza** `m < 2` y `simulations = 0` en construcción (`BuildError::BadValue`). Estaban fuera de la especificación de D7 (`m = min(16, jugadas_legales)`) y producían en silencio un agente que no busca nada: `m_inicial = 1`, el bucle de fases no se ejecuta ni una vez, `nodes = 0` y la jugada sale de una muestra pura de la política.
-- `NetworkEvaluator::evaluate` **recorta** `value` a `[-1, 1]`. `tk-net` documenta que pasa el valor de la red sin recortar y `LeafEval::value` exige `[-1, 1]` (con `debug_assert` en el árbol): el adaptador de `tk-agents` es el punto exacto donde se cruzan los dos contratos, así que un `.onnx` exportado sin `tanh` en la cabeza de valor deja de romper todo en compilación *debug*. `tk-net` no se toca.
-- Con una raíz terminal (violación de contrato del llamador, ya cubierta por un `debug_assert`), `search_gumbel` degrada igual que `search` en release en vez de panicar por índice fuera de rango.
-- `MctsSearcher::for_gumbel(evaluator)` como constructor nuevo: `search_gumbel` no lee nunca `MctsOptions`, y obligar al llamador a fabricar uno ficticio era una verruga de API que además impedía detectar por tests si el motor lo usara por error. `MctsSearcher::new` no cambia.
+- `GumbelReport` gains `visits: Vec<(Move, u32)>` (visit counts for each root child, same convention as `MctsReport::visits`). Without this, the top-*k* sampling and the halving schedule are **unobservable from the outside**: the tests that check the candidate pruning actually happens could not be written, and Paso 5's self-play had nothing to diagnose with.
+- The `az` agent **rejects** `m < 2` and `simulations = 0` at construction (`BuildError::BadValue`). They were outside D7's specification (`m = min(16, jugadas_legales)`) and silently produced an agent that searches nothing: `m_inicial = 1`, the phase loop never runs even once, `nodes = 0`, and the move comes from a pure sample of the policy.
+- `NetworkEvaluator::evaluate` **clamps** `value` to `[-1, 1]`. `tk-net` documents that it passes the network's value unclamped, and `LeafEval::value` requires `[-1, 1]` (with a `debug_assert` in the tree): `tk-agents`'s adapter is the exact point where the two contracts meet, so an `.onnx` exported without a `tanh` on the value head no longer breaks everything at compile time in *debug*. `tk-net` is not touched.
+- With a terminal root (a caller contract violation, already covered by a `debug_assert`), `search_gumbel` degrades the same way `search` does in release, instead of panicking on an out-of-range index.
+- `MctsSearcher::for_gumbel(evaluator)` as a new constructor: `search_gumbel` never reads `MctsOptions`, and forcing the caller to build a dummy one was an API wart that also made it impossible to detect via tests if the engine used it by mistake. `MctsSearcher::new` does not change.
 
-**Dos aclaraciones del addendum "Paso 4"** que el texto original dejaba ambiguas y que la implementación resuelve así:
+**Two clarifications to addendum "Paso 4"** that the original text left ambiguous and that the implementation resolves as follows:
 
-- El `σ` del `policy_target` final usa `max_n` sobre **todas** las jugadas de la raíz, no sobre el conjunto vivo de candidatas. La frase original ("la visita máxima entre las jugadas del conjunto de candidatas vivo en ese momento") describe el uso de `σ` *dentro* del calendario; al calcular el objetivo de política el conjunto vivo tiene ya un solo elemento, así que no aplica. El valor elegido es el `max_b N(b)` del paper y en la práctica coincide, porque las jugadas no candidatas tienen siempre 0 visitas.
-- **Propiedad conocida, no defecto**: con `c_visit = 50` y presupuestos grandes, el `policy_target` satura a one-hot **exacto** en `f32` (en cuanto `(c_visit + max_n)·Δq` supera ≈ 88, los demás términos subdesbordan a cero; medido: con `N = 3000`, siete de nueve entradas salen exactamente `0.0`). Es fiel a la fórmula, y D7 ya dice que `c_visit`/`c_scale` son valores de partida a ajustar por SPRT — pero importa para el Paso 6: una divergencia KL contra un objetivo con ceros exactos no se comporta igual que una entropía cruzada, y la pérdida de la cabeza de política tiene que tenerlo en cuenta.
+- The final `policy_target`'s `σ` uses `max_n` over **all** of the root's moves, not over the live candidate set. The original phrase ("the maximum visit count among the moves in the currently live candidate set") describes `σ`'s use *within* the schedule; when computing the policy target, the live set already has a single element, so it does not apply. The value chosen is the paper's `max_b N(b)`, and in practice it coincides, because non-candidate moves always have 0 visits.
+- **A known property, not a defect**: with `c_visit = 50` and large budgets, the `policy_target` saturates to an **exact** one-hot in `f32` (as soon as `(c_visit + max_n)·Δq` exceeds ≈ 88, the other terms underflow to zero; measured: with `N = 3000`, seven of nine entries come out exactly `0.0`). This is faithful to the formula, and D7 already says `c_visit`/`c_scale` are starting values to be tuned by SPRT — but it matters for Paso 6: a KL divergence against a target with exact zeros does not behave the same as a cross-entropy, and the policy head's loss has to account for it.
 
-## Addendum 2026-09-17 — Paso 5: formato real del dataset, hilos, y por qué la inferencia por lotes se aplaza
+## Addendum 2026-09-17 — Paso 5: real dataset format, threads, and why batched inference is postponed
 
-D5 fija el formato del dataset de autojuego en prosa ("cabecera + registros de tamaño fijo + CRC-32, cada registro = entrada codificada + política mejorada + resultado + margen"). Esto es lo que quedó implementado en `bins/tk-selfplay`, con dos añadidos respecto a D5 que se documentan aquí porque tocan el contrato Python↔Rust:
+D5 fixes the self-play dataset format in prose ("header + fixed-size records + CRC-32, each record = encoded input + improved policy + result + margin"). This is what ended up implemented in `bins/tk-selfplay`, with two additions relative to D5 documented here because they touch the Python↔Rust contract:
 
-- **Magia `TKSP` de 4 bytes al principio**, que `tk_nnue::dataset` (ADR 0015 D1) no tiene. Los dos formatos comparten extensión (`.tkds`) y directorio (`experiments/datasets/<ruleset>/`), así que la magia convierte "alimentar un dataset de autojuego al lector de NNUE", o al revés, en un error ruidoso en vez de una lectura basura.
-- **Campo `ply: u16` por registro** (número de ply de la posición dentro de su partida, 0 = posición inicial), que D5 no preveía. Sin él, la **vigilancia de la pérdida por fase de partida** que `docs/plans/fase-5.md` §Riesgos exige para el Paso 6 —el pendiente que la Fase 4 aplazó y esta fase se comprometió a no repetir— no se puede calcular desde Python sin rejugar las partidas.
+- **A 4-byte `TKSP` magic number at the start**, which `tk_nnue::dataset` (ADR 0015 D1) does not have. The two formats share an extension (`.tkds`) and directory (`experiments/datasets/<ruleset>/`), so the magic number turns "feeding a self-play dataset to the NNUE reader", or the reverse, into a loud error instead of a garbage read.
+- **A `ply: u16` field per record** (the ply number of the position within its game, 0 = starting position), which D5 did not foresee. Without it, the **loss-by-game-phase vigilance** `docs/plans/fase-5.md` §Riesgos requires for Paso 6 — the pending item Phase 4 postponed and this phase committed to not repeating — cannot be computed from Python without replaying the games.
 
-Cabecera (29 bytes, *little-endian*): magia (4) + `version: u32` (1) + `ruleset: u8` + `input_len: u32` + `policy_len: u32` + `record_count: u64` + `checksum: u32` (CRC-32 IEEE 802.3 del cuerpo). Registro (990 bytes): `input: [f32; 237]` (`tk_nnue::encoding::encode`, D4) + `policy: [f32; 9]` + `result: i16` + `margin: i16` + `ply: u16`. La política se indexa por `Move::source()`, la misma convención con la que `NetworkEvaluator` lee `policy_logits`, y las probabilidades de dos jugadas legales que compartan hoyo de origen (el caso `declining` con `tuzdik_mandatory = false`) se **suman** en la misma casilla. `result` y `margin` van desde el punto de vista de quien mueve en esa posición, no desde blancas. `result ∈ {-1, 0, 1}` (resultado) y `margin` en piedras (margen final) son dos etiquetas separadas a propósito: D6 pide tres cabezas y deja a la fase de entrenamiento elegir qué mezcla usar como objetivo de valor, así que el dataset lleva ambas y no prejuzga.
+Header (29 bytes, little-endian): magic (4) + `version: u32` (1) + `ruleset: u8` + `input_len: u32` + `policy_len: u32` + `record_count: u64` + `checksum: u32` (CRC-32 IEEE 802.3 of the body). Record (990 bytes): `input: [f32; 237]` (`tk_nnue::encoding::encode`, D4) + `policy: [f32; 9]` + `result: i16` + `margin: i16` + `ply: u16`. The policy is indexed by `Move::source()`, the same convention `NetworkEvaluator` uses to read `policy_logits`, and the probabilities of two legal moves that share an origin pit (the `declining` case with `tuzdik_mandatory = false`) are **summed** into the same slot. `result` and `margin` are from the point of view of whoever moves in that position, not from White's. `result ∈ {-1, 0, 1}` (result) and `margin` in stones (final margin) are two separate labels on purpose: D6 asks for three heads and leaves it to the training phase to choose which mix to use as the value target, so the dataset carries both and does not prejudge.
 
-**Hilos: el plan decía `rayon`, la implementación usa `std::thread::scope`.** El plan pide "`rayon`, mismo patrón de hilos que la arena", pero la arena (`tk-arena::tournament::run_match`) no usa `rayon`: usa hilos con ámbito, un `AtomicUsize` de reparto y escritura de cada resultado en `slots[i]` por índice. Eso es lo que se ha copiado, porque es lo que de verdad garantiza el invariante innegociable del repositorio (la ejecución con `T` hilos y con 1 hilo produce exactamente las mismas partidas): la semilla de cada partida sale de su índice y el orden del fichero no depende de qué hilo termine antes. Verificado en ejecución real: los `.tkds` de `--threads 1` y `--threads 4` salen idénticos byte a byte. Efecto secundario bueno: un binario menos que arrastra `rayon`.
+**Threads: the plan said `rayon`, the implementation uses `std::thread::scope`.** The plan asks for "`rayon`, the same thread pattern as the arena", but the arena (`tk-arena::tournament::run_match`) does not use `rayon`: it uses scoped threads, an `AtomicUsize` for work distribution, and writes each result into `slots[i]` by index. That is what has been copied, because it is what actually guarantees the repository's non-negotiable invariant (running with `T` threads and with 1 thread produces exactly the same games): each game's seed comes from its index, and the file's order does not depend on which thread finishes first. Verified in a real run: the `.tkds` files from `--threads 1` and `--threads 4` come out byte-for-byte identical. Good side effect: one less binary dragging in `rayon`.
 
-**La inferencia por lotes se aplaza, con medición y criterio de reapertura explícito.** El plan la pide en el Paso 5 ("medir primero el reparto de tiempo simulación/inferencia, brief §6, antes de optimizar nada"), y `--stats` mide justo eso. Cifras reales (bestemshi, 4 partidas, red mínima de pesos aleatorios `crates/tk-net/tests/fixtures/dummy.onnx`, `--simulations 32`): **94,5 % del tiempo dentro de la red con 1 hilo y 98,2 % con 4**, ≈ 6,4 µs por evaluación, ≈ 4.900 posiciones/s por hilo. La decisión, con esos números delante:
+**Batched inference is postponed, with measurement and an explicit reopening criterion.** The plan asks for it in Paso 5 ("measure the simulation/inference time split first, brief §6, before optimizing anything"), and `--stats` measures exactly that. Real figures (bestemshi, 4 games, a minimal network with random weights `crates/tk-net/tests/fixtures/dummy.onnx`, `--simulations 32`): **94.5% of the time inside the network with 1 thread and 98.2% with 4**, ≈ 6.4 µs per evaluation, ≈ 4,900 positions/s per thread. The decision, with those numbers in front:
 
-- El eje de lote natural es **entre partidas**, no dentro de una: una búsqueda Gumbel evalúa una hoja cada vez y no tiene nada que agrupar consigo misma. Aprovecharlo exige que la búsqueda pueda **suspenderse en las hojas** (pérdida virtual + evaluaciones pendientes), lo que es un rediseño de `tk-search::mcts`, no una optimización local de `bins/tk-selfplay`.
-- Ese 94-98 % se mide contra una red de juguete con pesos aleatorios, donde lo que domina es el **coste por llamada**, no el cómputo. En términos absolutos el autojuego no es hoy el cuello de botella que el brief §6 anticipaba: generar el primer dataset de este tamaño son minutos, no horas.
-- Rediseñar el motor de árbol contra ese número sería optimizar contra un fantasma. **Criterio de reapertura**: se remide con la primera red real del Paso 6; si una ronda de generación de dataset deja de caber en un tiempo razonable, el rediseño entra en esta fase y no se empuja a la siguiente.
+- The natural batching axis is **between games**, not within one: a Gumbel search evaluates one leaf at a time and has nothing to group with itself. Exploiting this requires the search to be able to **suspend at the leaves** (virtual loss + pending evaluations), which is a redesign of `tk-search::mcts`, not a local optimization of `bins/tk-selfplay`.
+- That 94-98% is measured against a toy network with random weights, where **per-call cost** dominates, not computation. In absolute terms, self-play is not today the bottleneck the brief §6 anticipated: generating the first dataset of this size takes minutes, not hours.
+- Redesigning the tree engine against that number would be optimizing against a ghost. **Reopening criterion**: it is remeasured with Paso 6's first real network; if a dataset-generation round stops fitting in a reasonable time, the redesign enters this phase and is not pushed to the next one.
 
-**Comprobación pendiente, anotada para el Paso 6:** el determinismo frente al número de hilos está garantizado por el lado Rust, pero `PolicyValueNet` se comparte por referencia y varias llamadas a `Session::run` corren a la vez sobre la misma sesión de ONNX Runtime. Con la red mínima (GEMMs diminutos) los ficheros salen idénticos; con una red real, la partición *intra-op* de un matmul grande es donde podría aparecer una reducción en coma flotante dependiente del reparto de hilos. Hay que repetir la comparación byte a byte de `--threads 1` contra `--threads N` con la primera red entrenada y, si divergiera, fijar los hilos *intra-op* a 1 en `tk-net`.
+**Pending check, noted for Paso 6:** determinism with respect to thread count is guaranteed on the Rust side, but `PolicyValueNet` is shared by reference and several calls to `Session::run` run concurrently on the same ONNX Runtime session. With the minimal network (tiny GEMMs) the files come out identical; with a real network, the intra-op partitioning of a large matmul is where a thread-split-dependent floating-point reduction could appear. The byte-for-byte comparison of `--threads 1` against `--threads N` has to be repeated with the first trained network and, if it diverges, the intra-op threads need to be fixed to 1 in `tk-net`.
 
-**Lector Python del dataset**: no se entrega en este paso. La Fase 4 sí entregó el suyo (`python/nnue/dataset.py`) junto al proyecto de entrenamiento; aquí el formato queda especificado arriba y el lector vivirá en el proyecto de entrenamiento del Paso 6, que es su único consumidor.
+**Python dataset reader**: not delivered in this step. Phase 4 did deliver its own (`python/nnue/dataset.py`) alongside the training project; here the format is specified above and the reader will live in Paso 6's training project, its only consumer.
 
-## Addendum 2026-09-17 — Pasos 6 y 7: lo que la campaña de entrenamiento cambia respecto a lo decidido aquí
+## Addendum 2026-09-17 — Pasos 6 y 7: what the training campaign changes relative to what was decided here
 
-Cierre de los Pasos 6 y 7. El cuaderno de laboratorio completo, con las quince
-rondas y su razonamiento, está en `experiments/az-training.md`; aquí van solo
-las decisiones que tocan lo que este ADR fijó, más las que hay que dejar
-escritas porque condicionan cualquier trabajo posterior sobre este código.
+Closing of Pasos 6 y 7. The full lab notebook, with all fifteen
+rounds and their reasoning, is in `experiments/az-training.md`; here go
+only the decisions that touch what this ADR fixed, plus the ones that
+need to be written down because they condition any later work on this code.
 
-**Desviación de D2: el objetivo de la cabeza de valor deja de ser el margen
-normalizado y pasa a ser el resultado de la partida.** D2 define la semántica de
-`LeafEval::value` como "margen normalizado a `[-1, 1]` desde el punto de vista
-de quien mueve". El entrenamiento usa desde la ronda 3 `--w-result 1.0`, con lo
-que la cabeza de valor aprende el resultado `{-1, 0, 1}` en vez del margen. La
-razón está medida: con el objetivo derivado del margen, la cabeza de valor
-—la única que el árbol consume— recibía el **0,04 %** del gradiente, porque su
-MSE vivía en ≈ 0,0085 mientras el de la cabeza de margen vivía en ≈ 216; el
-cambio, junto con bajar `--w-margin` de 0,1 a 0,01, vale **+221,1 Elo**
-[+124,6, +364,1] en un experimento factorial sobre el mismo dataset.
+**Deviation from D2: the value head's target stops being the normalized
+margin and becomes the game result.** D2 defines `LeafEval::value`'s
+semantics as "margin normalized to `[-1, 1]` from the point of view of
+whoever moves". From round 3 onward, training uses `--w-result 1.0`, so the
+value head learns the `{-1, 0, 1}` result instead of the margin. The reason
+is measured: with the margin-derived target, the value head — the only one
+the tree consumes — received **0.04%** of the gradient, because its MSE
+lived around ≈ 0.0085 while the margin head's lived around ≈ 216; the
+change, together with lowering `--w-margin` from 0.1 to 0.01, is worth
+**+221.1 Elo** [+124.6, +364.1] in a factorial experiment on the same
+dataset.
 
-Qué cambia y qué no:
+What changes and what does not:
 
-- **El contrato de tipos no cambia.** Sigue siendo un escalar en `[-1, 1]` desde
-  la perspectiva de quien mueve, que es lo único que el árbol necesita para
-  retropropagar. `tk-search::mcts`, `tk-net` y `NetworkEvaluator` no se tocan.
-- **Lo que cambia es lo que el número significa.** La conversión a `Score` de
-  `AzAgent` (`root_value × total_stones × Score::PER_STONE`) ya no se puede leer
-  como "piedras de ventaja". Comprobado que el efecto es solo cosmético: la
-  arena no usa `AgentReport::score` para nada decisivo —ni adjudica, ni ordena,
-  ni entra en la estadística, que es su propio marcador pentanómico—, así que
-  afecta a los registros y al `info score` de TKP, y a nada más.
-- **D6 sigue en pie**: la cabeza de margen sigue siendo señal auxiliar que el
-  árbol no lee. Lo que se ha corregido es su **peso**, no su papel.
+- **The type contract does not change.** It is still a scalar in `[-1, 1]`
+  from the mover's perspective, which is all the tree needs to
+  backpropagate. `tk-search::mcts`, `tk-net`, and `NetworkEvaluator` are not
+  touched.
+- **What changes is what the number means.** `AzAgent`'s conversion to
+  `Score` (`root_value × total_stones × Score::PER_STONE`) can no longer be
+  read as "stones of advantage". It was checked that the effect is only
+  cosmetic: the arena does not use `AgentReport::score` for anything
+  decisive — it does not adjudicate with it, does not sort with it, and it
+  does not enter its statistics, which have their own pentanomial scoreboard
+  — so it affects only the logs and TKP's `info score`, and nothing else.
+- **D6 still stands**: the margin head remains an auxiliary signal the tree
+  does not read. What has been corrected is its **weight**, not its role.
 
-**La inferencia por lotes se mantiene aplazada, ahora con la medición contra
-red real que el addendum "Paso 5" exigía para reabrir el asunto.** Aquel
-addendum fijó el criterio: remedir con la primera red real y, si una ronda de
-generación de dataset dejaba de caber en un tiempo razonable, el rediseño entra
-en esta fase. Los números con red entrenada: **31,3 µs por evaluación de hoja,
-77 % del tiempo dentro de la red, ~5.150 posiciones/s con 12 hilos**, y una
-generación completa (18.000 partidas a 64 simulaciones, ~2,2 M posiciones, más
-el entrenamiento y el partido de arena) en **642-741 s**. Cabe de sobra, así que
-el criterio de reapertura no se dispara y el rediseño no entra. Además, el
-diagnóstico a igualdad de nodos del Paso 7 acota lo que hay ahí: `az` gana
-+154 a +168 Elo a igualdad de nodos frente a +73 a +142 a igualdad de reloj, así
-que el coste total de la inferencia vale del orden de 50-80 Elo. Es Elo real,
-pero **ya no es requisito para el criterio de la fase**, que se cumple pagando
-ese coste.
+**Batched inference remains postponed, now with the real-network
+measurement addendum "Paso 5" required to reopen the question.** That
+addendum fixed the criterion: remeasure with the first real network and,
+if a dataset-generation round stopped fitting in a reasonable time, the
+redesign would enter this phase. The figures with a trained network: **31.3
+µs per leaf evaluation, 77% of the time inside the network, ~5,150
+positions/s with 12 threads**, and a full generation run (18,000 games at
+64 simulations, ~2.2 M positions, plus training and the arena match) in
+**642-741 s**. It fits comfortably, so the reopening criterion is not
+triggered and the redesign does not enter. In addition, Paso 7's
+equal-nodes diagnostic bounds what is there: `az` wins by +154 to +168 Elo
+at equal nodes versus +73 to +142 at equal clock, so the total cost of
+inference is worth on the order of 50-80 Elo. It is real Elo, but **it is
+no longer a requirement for the phase's criterion**, which is met while
+paying that cost.
 
-**La comprobación de determinismo que el addendum "Paso 5" dejó pendiente está
-hecha y sale bien.** Aquel texto avisaba de que `PolicyValueNet` se comparte por
-referencia entre hilos y que, con una red real, la partición *intra-op* de un
-matmul grande podría introducir una reducción en coma flotante dependiente del
-reparto de hilos. Repetida la comparación byte a byte con una red entrenada
-(`az-gen11.onnx`, 200 partidas, 64 simulaciones): los ficheros de **1, 4 y 12
-hilos son idénticos** (mismo MD5). **No** hay que fijar los hilos *intra-op* a 1
-en `tk-net`, y el invariante del repositorio se sostiene también con red real.
+**The determinism check addendum "Paso 5" left pending is done, and it
+comes out fine.** That text warned that `PolicyValueNet` is shared by
+reference across threads and that, with a real network, the intra-op
+partitioning of a large matmul could introduce a thread-split-dependent
+floating-point reduction. The byte-for-byte comparison was repeated with a
+trained network (`az-gen11.onnx`, 200 games, 64 simulations): the files for
+**1, 4, and 12 threads are identical** (same MD5). Intra-op threads do
+**not** need to be fixed to 1 in `tk-net`, and the repository's invariant
+holds with a real network too.
 
-**Valores de partida de D7 que siguen sin barrer, y por qué importa decirlo.**
-`c_visit = 50`, `c_scale = 1`, `c_puct = 1,5` y `m = 16` se han usado tal cual
-durante toda la campaña; ninguno se ha ajustado por SPRT, que es lo que D7 y el
-addendum "Paso 4" decían que habría que hacer. No es un olvido sino una
-priorización: las palancas de datos (simulaciones de autojuego, reparto de
-gradiente, bucle generacional) resultaron valer cientos de Elo y se agotaron
-primero. Queda además una **pista concreta sobre `c_visit`**: subir las
-simulaciones de autojuego de 64 a 128 no aportó nada medible (60 pares, +58 =4
-−58), y la explicación que encaja es la que el addendum "Paso 4" ya anticipaba
-—con `c_visit = 50` el `policy_target` satura hacia one-hot cuanto mayor es el
-presupuesto—, de modo que más simulaciones mejoran el *orden* de las jugadas
-pero dejan de añadir información a la cabeza de política. Es hipótesis, no
-hecho, y es el primer sitio donde mirar si alguien vuelve a esa palanca.
+**D7's starting values that are still unswept, and why it matters to say
+so.** `c_visit = 50`, `c_scale = 1`, `c_puct = 1.5`, and `m = 16` have been
+used as is throughout the whole campaign; none has been tuned by SPRT, which
+is what D7 and addendum "Paso 4" said would need to happen. This is not an
+oversight but a prioritization: the data levers (self-play simulations,
+gradient weighting, the generational loop) turned out to be worth hundreds
+of Elo and were exhausted first. There is also a **concrete lead on
+`c_visit`**: raising self-play simulations from 64 to 128 did not add
+anything measurable (60 pairs, +58 =4 −58), and the explanation that fits
+is the one addendum "Paso 4" already anticipated — with `c_visit = 50` the
+`policy_target` saturates toward one-hot the larger the budget is — so more
+simulations improve the *ordering* of moves but stop adding information to
+the policy head. It is a hypothesis, not a fact, and it is the first place
+to look if anyone returns to that lever.
 
-**Decisiones de entrenamiento que no estaban en este ADR y quedan fijadas**
-(el detalle y las cifras, en `experiments/az-training.md`):
+**Training decisions that were not in this ADR and are now fixed**
+(detail and figures in `experiments/az-training.md`):
 
-- **64 simulaciones** de autojuego por posición. 32 → 64 vale +373,6 Elo;
-  64 → 128, nada.
-- **Tronco 256×256.** 128×128 se midió dos veces a 60 pares y las dos veces el
-  intervalo cruzó el cero. Importa que el partido es a igualdad de reloj, así
-  que la ventaja de velocidad de la red pequeña ya está contada dentro del
-  resultado.
-- **Ventana de repetición de 2 generaciones** en el entrenamiento (+55,5 Elo
-  [+7,9, +105,2] contra su control). Su límite hoy es la memoria de la máquina,
-  no el criterio: alargarla exige cargar por lotes desde disco.
-- **`--epochs 16` con parada temprana.** Subir el tope no cambia nada: la
-  parada temprana ya elegía el óptimo, y el `.onnx` de 30 épocas salió byte a
-  byte idéntico al de 12.
+- **64 self-play simulations** per position. 32 → 64 is worth +373.6 Elo;
+  64 → 128, nothing.
+- **A 256×256 trunk.** 128×128 was measured twice at 60 pairs and both
+  times the interval crossed zero. It matters that the match is at equal
+  clock time, so the small network's speed advantage is already priced
+  into the result.
+- **A 2-generation replay window** in training (+55.5 Elo
+  [+7.9, +105.2] against its control). Its limit today is machine memory,
+  not the criterion: extending it requires loading from disk in batches.
+- **`--epochs 16` with early stopping.** Raising the ceiling changes
+  nothing: early stopping already picked the optimum, and the 30-epoch
+  `.onnx` came out byte-for-byte identical to the 12-epoch one.
 
-**Defecto conocido de `bins/tk-selfplay`, no arreglado en esta fase.** La
-semilla por partida es `mix(cfg.seed ^ i)` (`selfplay.rs:203`), y como el XOR es
-una biyección, dos semillas base que difieran en menos que el número de partidas
-recorren **el mismo conjunto de partidas**, solo que asignado a índices
-distintos. Comprobado: tres autojuegos con semillas 778, 779 y 780 dan ficheros
-de exactamente el mismo tamaño, con las mismas longitudes de partida permutadas
-de dos en dos. Consecuencia práctica: no se puede obtener un segundo lote
-independiente de autojuego con la misma red cambiando la semilla. No invalida
-nada de lo medido —cada generación usa una red distinta, que es la fuente de
-variación que importa— pero sí invalida "repetir con otra semilla" como forma de
-replicar. No se arregló durante la campaña para no romper su comparabilidad
-interna. `tk-arena` **no** tiene este problema: sus aperturas salen de un flujo
-único sembrado con `mix(seed)` (`openings.rs:14`) y dos semillas dan aperturas
-genuinamente distintas.
+**A known defect in `bins/tk-selfplay`, not fixed this phase.** The
+per-game seed is `mix(cfg.seed ^ i)` (`selfplay.rs:203`), and since XOR is
+a bijection, two base seeds that differ by less than the number of games
+walk through **the same set of games**, just assigned to different indices.
+Checked: three self-play runs with seeds 778, 779, and 780 produce files of
+exactly the same size, with the same game lengths permuted two at a time.
+Practical consequence: a second, independent self-play batch cannot be
+obtained with the same network just by changing the seed. This does not
+invalidate anything measured — each generation uses a different network,
+which is the source of variation that matters — but it does invalidate
+"repeat with another seed" as a way to replicate. It was not fixed during
+the campaign so as not to break its internal comparability. `tk-arena`
+does **not** have this problem: its openings come from a single stream
+seeded with `mix(seed)` (`openings.rs:14`), and two seeds give genuinely
+different openings.
 
 ---
 
-## Addendum 2026-09-18 — Dos hallazgos de la auditoría del entrenamiento, registrados sin tocar nada
+## Addendum 2026-09-18 — Two findings from the training audit, recorded without touching anything
 
-Auditoría de corrección de todo el conducto de entrenamiento (`python/az`,
-`bins/tk-selfplay`, `crates/tk-net`, `crates/tk-nnue`) hecha al preparar el
-repositorio para publicarse. No se ha cambiado ningún hiperparámetro ni
-ninguna constante: los dos hallazgos de abajo tocan decisiones medidas de este
-ADR, y la regla del proyecto es que eso se mueve con un SPRT delante, no con
-un razonamiento. Quedan escritos aquí para que quien retome el trabajo no
-tenga que volver a encontrarlos.
+A correctness audit of the whole training pipeline (`python/az`,
+`bins/tk-selfplay`, `crates/tk-net`, `crates/tk-nnue`) done while preparing
+the repository for publication. No hyperparameter or constant was
+changed: the two findings below touch decisions this ADR measured, and the
+project's rule is that those move with an SPRT in front of them, not with
+reasoning alone. They are written down here so whoever picks this work back
+up does not have to find them again.
 
-### 1. `sigma` satura el objetivo de política a un *one-hot* en todos los presupuestos, no solo en los grandes
+### 1. `sigma` saturates the policy target to a one-hot at every budget, not just the large ones
 
-D7 fija `sigma(q) = (c_visit + max_n) · c_scale · q` con `c_visit = 50` y
-`c_scale = 1.0`, y el `policy_target` que se guarda en el dataset es
-`softmax(logit + sigma(completedQ))` sobre todas las jugadas legales
-(`crates/tk-search/src/mcts.rs`, `sigma` y `search_gumbel`).
+D7 fixes `sigma(q) = (c_visit + max_n) · c_scale · q` with `c_visit = 50`
+and `c_scale = 1.0`, and the `policy_target` saved to the dataset is
+`softmax(logit + sigma(completedQ))` over all legal moves
+(`crates/tk-search/src/mcts.rs`, `sigma` and `search_gumbel`).
 
-El addendum "Paso 4" ya registró la saturación a *one-hot* como "propiedad
-conocida, no defecto", pero **la midió en otras condiciones**: con
-`UniformRollout` y `LeafEval::value = margen / total_stones`, donde `|q| ≈
-0,05–0,2` y el rango de `sigma` entre hermanos se quedaba en unidades. El
-addendum "Pasos 6 y 7" cambió después el objetivo de la cabeza de valor al
-**resultado** de la partida (`--w-result 1.0`), con lo que `|q|` se acerca a 1
-y la diferencia típica entre hermanos pasa a `(50 + max_n) · Δq` ≈ 30–120,
-por encima del umbral en el que `f32` subdesborda a cero exacto. **La
-interacción entre las dos decisiones no estaba registrada en ninguna parte.**
+Addendum "Paso 4" already recorded the one-hot saturation as "a known
+property, not a defect", but **it measured it under different conditions**:
+with `UniformRollout` and `LeafEval::value = margin / total_stones`, where
+`|q| ≈ 0.05-0.2` and the range of `sigma` between siblings stayed in the
+units. Addendum "Pasos 6 y 7" later changed the value head's target to the
+game's **result** (`--w-result 1.0`), so `|q|` approaches 1 and the
+typical difference between siblings becomes `(50 + max_n) · Δq` ≈ 30-120,
+above the threshold where `f32` underflows to exact zero. **The interaction
+between the two decisions had not been recorded anywhere.**
 
-No es una conjetura: el propio fixture de contrato del repositorio, generado
-con `--rollout --simulations 8 --m 4` sobre bestemshi, ya guarda un
-`policy = [2,7e-17, 1,0, 6,2e-10, 2,2e-16, 1,0e-8, 0, 0, 0, 0]`
-(`bins/tk-selfplay/src/dataset.rs`, test del fixture compartido). Con la red
-campeona y valores cercanos a ±1 la degeneración es mayor, no menor.
+This is not a conjecture: the repository's own contract fixture, generated
+with `--rollout --simulations 8 --m 4` on bestemshi, already stores a
+`policy = [2.7e-17, 1.0, 6.2e-10, 2.2e-16, 1.0e-8, 0, 0, 0, 0]`
+(`bins/tk-selfplay/src/dataset.rs`, the shared-fixture test). With the
+champion network and values close to ±1 the degeneration is bigger, not
+smaller.
 
-Consecuencia sobre el producto de datos: la cabeza de política se entrena
-contra un **argmax duro**, no contra la política mejorada de Gumbel. Se pierde
-el reparto de masa entre jugadas casi equivalentes, que es justamente lo que
-`--w-policy` pretendía destilar. Dicho de otro modo: la campaña que produjo
-`az-gen7` funcionó **a pesar** de esto, no gracias a ello, y aquí hay margen
-sin explorar.
+Consequence for the data product: the policy head is trained against a
+**hard argmax**, not against Gumbel's improved policy. The mass split
+between near-equivalent moves is lost, which is exactly what `--w-policy`
+was meant to distill. Put another way: the campaign that produced
+`az-gen7` worked **despite** this, not because of it, and there is
+unexplored room here.
 
-**Qué hacer, y en qué orden.** No cambiar `c_scale` a ojo. D7 ya se
-comprometió a un barrido por SPRT de `c_visit`/`c_scale`/`c_puct`/`m` que
-sigue **sin hacer**; este hallazgo le da su primera hipótesis concreta y
-dirigida: bajar `c_scale` (el artículo original lo aplica sobre una `Q` ya
-reescalada) o normalizar `q` al rango observado antes de `sigma`, midiendo
-contra la campeona actual. Es también la "pista concreta sobre `c_visit`" que
-`experiments/az-training.md` dejó abierta.
+**What to do, and in what order.** Do not change `c_scale` by guesswork. D7
+already committed to an SPRT sweep of `c_visit`/`c_scale`/`c_puct`/`m` that
+is still **undone**; this finding gives it its first concrete, targeted
+hypothesis: lower `c_scale` (the original paper applies it on an already
+rescaled `Q`) or normalize `q` to the observed range before `sigma`,
+measured against the current champion. It is also the "concrete lead on
+`c_visit`" `experiments/az-training.md` left open.
 
-### 2. La Fase 5 no tiene el ancla numérica entre PyTorch y la inferencia en Rust que sí tiene la Fase 4
+### 2. Phase 5 does not have the PyTorch↔Rust numeric anchor Phase 4 does
 
-`python/az/export.py` asigna `output_names = ["policy", "value", "margin"]`
-**por posición** sobre la tupla que devuelve `PolicyValueMarginNet.forward`, y
-nada comprueba después que cada nombre lleve el tensor que dice llevar.
-Escenario que lo dispara: alguien reordena ese `return` o inserta una cabeza
-nueva en medio. Entonces el `.onnx` etiqueta el margen como `"value"`; como
-ambos son `[batch, 1]` de `f32`, **pasan** `onnx.checker`, el test de contrato
-de `python/az`, la validación de forma y tipo de `tk_net::PolicyValueNet::load`
-y la evaluación de hoja — que se limita a hacer `clamp(-1, 1)`, con lo que un
-margen en piedras se satura en silencio a ±1 y se usa como valor. El motor
-seguiría jugando jugadas legales y solo perdería fuerza: exactamente el modo
-de fallo silencioso que este ADR quiso evitar en su addendum "Paso 2".
+`python/az/export.py` assigns `output_names = ["policy", "value", "margin"]`
+**by position** over the tuple `PolicyValueMarginNet.forward` returns, and
+nothing checks afterward that each name carries the tensor it claims to.
+Scenario that triggers it: someone reorders that `return` or inserts a new
+head in the middle. Then the `.onnx` labels the margin as `"value"`; since
+both are `[batch, 1]` `f32` tensors, they **pass** `onnx.checker`,
+`python/az`'s contract test, `tk_net::PolicyValueNet::load`'s shape/type
+validation, and leaf evaluation — which just does `clamp(-1, 1)`, so a
+margin in stones is silently saturated to ±1 and used as the value. The
+engine would keep playing legal moves and only lose strength: exactly the
+kind of silent failure this ADR meant to avoid in its addendum "Paso 2".
 
-La Fase 4 **sí** tiene la red de seguridad equivalente
-(`crates/tk-nnue/tests/correspondence.rs`: 300 casos reales de PyTorch
-contrastados contra la inferencia en Rust, con fixture versionado). La Fase 5
-no: los tests de `crates/tk-net` comprueban finitud y consistencia entre lote
-e individual, no valores.
+Phase 4 **does** have the equivalent safety net
+(`crates/tk-nnue/tests/correspondence.rs`: 300 real cases from PyTorch
+checked against Rust inference, with a versioned fixture). Phase 5 does
+not: `crates/tk-net`'s tests check finiteness and batch-vs-individual
+consistency, not values.
 
-**Qué hacer.** El análogo de `correspondence.rs` para `tk-net`: una red
-pequeña exportada de verdad más un fichero de N entradas con sus
-`(policy, value, margin)` calculados en PyTorch, y un test que compare
-`PolicyValueNet::evaluate` contra esos valores con tolerancia estrecha. Es
-trabajo acotado y no depende de ninguna decisión pendiente.
+**What to do.** The `correspondence.rs` analog for `tk-net`: a small,
+really-exported network plus a file of N inputs with their
+`(policy, value, margin)` computed in PyTorch, and a test that compares
+`PolicyValueNet::evaluate` against those values within a tight tolerance.
+It is bounded work and does not depend on any pending decision.
 
-### Lo que la auditoría comprobó y estaba bien
+### What the audit checked and found fine
 
-Para que no se vuelva a mirar: el índice de la cabeza de política es el mismo
-(`Move::source()`) en el generador, en el entrenamiento y en el enmascarado de
-legales en inferencia; el signo y la perspectiva de `result`/`margin` son
-coherentes entre `.tkds`, la codificación canonicalizada a quien mueve, el
-negamax del árbol y la sonda NNUE, sin ningún signo dependiente del turno
-fuera de sitio; el layout del registro `.tkds` coincide byte a byte entre el
-escritor en Rust y el lector en Python, con el fixture compartido anclando
-`result`/`margin`; la ventana de repetición corta cada fichero por separado
-antes de concatenar, así que la validación no cae entera en la generación más
-reciente; el arreglo de la semilla de `bins/tk-selfplay` está y no queda
-ningún otro sitio con el patrón defectuoso; y la cuantización NNUE tiene
-margen de sobra en el acumulador `i32` (cota real medida ≈ 7,8·10⁷ frente a
-2,1·10⁹).
+So it does not need to be looked at again: the policy head's index is the
+same (`Move::source()`) in the generator, in training, and in masking
+legal moves at inference; the sign and perspective of `result`/`margin` are
+consistent across `.tkds`, the mover-canonicalized encoding, the tree's
+negamax, and the NNUE probe, with no turn-dependent sign out of place; the
+`.tkds` record layout matches byte-for-byte between the Rust writer and the
+Python reader, with the shared fixture anchoring `result`/`margin`; the
+replay window cuts each file separately before concatenating, so
+validation does not fall entirely on the most recent generation; the
+`bins/tk-selfplay` seed fix is in place and no other spot has the
+defective pattern left; and NNUE quantization has plenty of headroom in
+the `i32` accumulator (real measured bound ≈ 7.8·10⁷ against 2.1·10⁹).
 
-## Addendum 2026-09-18 — Cierra el §1 del addendum anterior: el álgebra de normalizar `q`
+## Addendum 2026-09-18 — Closes §1 of the previous addendum: the algebra of normalizing `q`
 
-El addendum 2026-09-18 "Dos hallazgos de la auditoría del entrenamiento" (§1,
-más arriba) dejó registrada la saturación del objetivo de política a un
-*one-hot* y apuntó, sin desarrollarlo, a normalizar `q` como primera
-hipótesis dirigida. Esto cierra esa hipótesis con el álgebra completa y su
-implementación (Fase 7, commit `d326257`, `crates/tk-search/src/mcts.rs`).
+Addendum 2026-09-18 "Two findings from the training audit, recorded
+without touching anything" (§1, above) recorded the policy target's
+saturation to a one-hot and pointed, without working it out, to
+normalizing `q` as the first targeted hypothesis. This closes that
+hypothesis with the complete algebra and its implementation (Phase 7,
+commit `d326257`, `crates/tk-search/src/mcts.rs`).
 
-**El resultado central**: normalizar `q` con el min-max del artículo
+**The central result**: normalizing `q` with the paper's min-max
 (Danihelka et al., ICLR 2022; `mctx/_src/qtransforms.py`,
-`rescale_values=True`) es **exactamente equivalente** a usar `sigma` con un
-`c_scale` adaptativo por posición igual a `c_scale/den`, donde
-`den = max(max(q) - min(q), [`Q_RANGE_EPSILON`])` es el rango de
-`completedQ` (junto con `v_root`) en esa posición concreta. La prueba es
-directa desde la definición: sea
-`apply(q) = (q - min) / den` el reescalado y `sigma(q) = (c_visit + max_n) ·
-c_scale · q` la transformación monótona de D7/addendum "Paso 4". Entonces
+`rescale_values=True`) is **exactly equivalent** to using `sigma` with a
+per-position adaptive `c_scale` equal to `c_scale/den`, where
+`den = max(max(q) - min(q), [`Q_RANGE_EPSILON`])` is the range of
+`completedQ` (together with `v_root`) at that specific position. The proof
+is direct from the definition: let
+`apply(q) = (q - min) / den` be the rescaling and `sigma(q) = (c_visit + max_n) ·
+c_scale · q` be D7/addendum "Paso 4"'s monotonic transform. Then
 
 ```
 sigma(apply(q)) = (c_visit + max_n) · c_scale · (q - min) / den
                  = (c_visit + max_n) · (c_scale / den) · q  −  (c_visit + max_n) · c_scale · min / den
-                 =        sigma con c_scale' = c_scale/den        −         término constante en q
+                 =        sigma with c_scale' = c_scale/den        −         a term constant in q
 ```
 
-El término `-(c_visit + max_n) · c_scale · min / den` no depende de `q`
-(depende solo de `min`, `den`, `max_n`, que son los mismos para todas las
-jugadas candidatas evaluadas con el mismo `QScale`), así que es un
-desplazamiento aditivo común. Dos de los tres sitios donde `sigma` se usa son
-invariantes a un desplazamiento aditivo común por construcción:
+The term `-(c_visit + max_n) · c_scale · min / den` does not depend on `q`
+(it depends only on `min`, `den`, `max_n`, which are the same for every
+candidate move evaluated with the same `QScale`), so it is a common
+additive shift. Two of the three places where `sigma` is used are
+invariant to a common additive shift by construction:
 
-- **El softmax de `gumbel_policy_snapshot`** (`policy_target =
-  softmax(logit_a + sigma(completedQ(a)))`): sumar la misma constante a todos
-  los argumentos de un softmax no cambia el resultado (`softmax(x + c) =
+- **The softmax in `gumbel_policy_snapshot`** (`policy_target =
+  softmax(logit_a + sigma(completedQ(a)))`): adding the same constant to
+  all of a softmax's arguments does not change the result (`softmax(x + c) =
   softmax(x)`).
-- **El argmax/ranking de `MctsSearcher::run_gumbel_round`** (qué candidatas
-  sobreviven cada fase de *sequential halving*, ordenadas por
-  `gumbel_a + logit_a + sigma(completedQ(a))`): sumar la misma constante a
-  todas las candidatas no cambia su orden relativo.
+- **The argmax/ranking in `MctsSearcher::run_gumbel_round`** (which
+  candidates survive each sequential-halving phase, ordered by
+  `gumbel_a + logit_a + sigma(completedQ(a))`): adding the same constant to
+  every candidate does not change their relative order.
 
-Por eso normalizar no es un cambio cualitativo de la fórmula: es, bit por
-bit salvo error de redondeo de punto flotante, un `c_scale` que en vez de ser
-fijo (`1.0`) se adapta a la dispersión real de `q` en cada posición. La
-implementación (`QScale`, `crates/tk-search/src/mcts.rs`) lo codifica así de
-forma literal: `QScale::IDENTITY` (`min = 0.0, inv_den = 1.0`) reproduce el
-comportamiento anterior a esta fase bit a bit, y el test
-`normalisation_is_an_adaptive_c_scale` comprueba la equivalencia completa
-(normalizar con `c_scale = c` da el mismo resultado, salvo el desplazamiento
-aditivo ya cancelado, que no normalizar con `c_scale = c / den`).
+That is why normalizing is not a qualitative change to the formula: it is,
+bit-for-bit aside from floating-point rounding error, a `c_scale` that
+instead of being fixed (`1.0`) adapts to `q`'s actual spread at each
+position. The implementation (`QScale`, `crates/tk-search/src/mcts.rs`)
+encodes this literally: `QScale::IDENTITY` (`min = 0.0, inv_den = 1.0`)
+reproduces the behavior from before this phase bit for bit, and the test
+`normalisation_is_an_adaptive_c_scale` checks the full equivalence
+(normalizing with `c_scale = c` gives the same result, aside from the
+already-cancelled shift, as not normalizing with `c_scale = c / den`).
 
-**Consecuencia numérica con los valores reales del proyecto.** Con 64
-simulaciones de autojuego, ~9 jugadas legales, `max_n ≈ 17` y `c_visit = 50`
-(los mismos que el addendum 2026-09-18 §1 ya usó), el margen típico entre
-`sigma` de dos hermanos pasa de **~134 nats sin normalizar** (`den` implícito
-= 2, el rango completo de `q ∈ [-1, 1]`) a **~67 nats normalizando** (`den`
-real, típicamente menor que 2 porque `q` no cubre todo `[-1, 1]` en una
-posición concreta). El cambio basta para que **dejen de aparecer ceros
-exactos en `f32`** (el umbral de subdesbordamiento de `exp(-x)` está
-alrededor de `x ≈ 88`, y 67 queda por debajo mientras que 134 lo supera con
-margen) — el test
-`a_raw_target_underflows_to_exact_zeros_and_a_normalised_one_does_not` lo
-comprueba con un caso concreto. Pero **el objetivo sigue siendo un one-hot a
-efectos prácticos de gradiente**: un margen de 67 nats entre la mejor
-jugada y el resto sigue concentrando el softmax en un solo componente hasta
-la última cifra representable de un `f32` normal, muy lejos de "reparto de
-masa entre jugadas casi equivalentes". Normalizar resuelve el síntoma exacto
-(ceros duros en el objetivo guardado) pero no el problema de fondo (dureza
-del objetivo).
+**Numeric consequence with the project's real values.** With 64 self-play
+simulations, ~9 legal moves, `max_n ≈ 17`, and `c_visit = 50` (the same
+values addendum 2026-09-18 §1 already used), the typical margin between
+`sigma` of two siblings goes from **~134 nats unnormalized** (implicit
+`den` = 2, `q`'s full `[-1, 1]` range) to **~67 nats when normalizing**
+(the real `den`, typically smaller than 2 because `q` does not cover all
+of `[-1, 1]` at a given position). The change is enough that **exact zeros
+in `f32` stop appearing** (`exp(-x)`'s underflow threshold sits around
+`x ≈ 88`, and 67 is below it while 134 exceeds it with margin) — the test
+`a_raw_target_underflows_to_exact_zeros_and_a_normalised_one_does_not`
+checks it with a concrete case. But **the target is still a one-hot for
+practical gradient purposes**: a margin of 67 nats between the best move
+and the rest still concentrates the softmax on a single component down to
+the last representable digit of a normal `f32`, far from "mass split
+between near-equivalent moves". Normalizing fixes the exact symptom
+(hard zeros in the saved target) but not the underlying problem (the
+target's hardness).
 
-**Lo que de verdad desatura** el objetivo, según esta misma álgebra, es bajar
-el producto `(c_visit + max_n) · c_scale` un orden de magnitud completo, no
-reescalar `q` a `[0, 1]`. Y `--c-scale` ya es una bandera de CLI
-(`bins/tk-selfplay/src/main.rs`, `crates/tk-agents/src/spec.rs` para el
-agente `az`/`gumbel-az`), disponible para medirse por SPRT sin tocar ninguna
-línea de código adicional — la vía de menor coste para explorar esta
-hipótesis, señalada como tal en `docs/plans/fase-7.md` §"Fuera de alcance".
+**What actually desaturates** the target, by this same algebra, is
+lowering the product `(c_visit + max_n) · c_scale` by a full order of
+magnitude, not rescaling `q` to `[0, 1]`. And `--c-scale` is already a CLI
+flag (`bins/tk-selfplay/src/main.rs`, `crates/tk-agents/src/spec.rs` for
+the `az`/`gumbel-az` agent), available to be measured by SPRT without
+touching a single extra line of code — the lowest-cost path to explore
+this hypothesis, flagged as such in `docs/plans/fase-7.md` §"Fuera de
+alcance".
 
-**Corolario incómodo, que hay que decir sin suavizarlo.** Con los valores
-publicados para juegos de tablero (`c_visit = 50`, `c_scale = 1.0`) aplicados
-sobre una `q` **ya normalizada** a `[0, 1]` — que es justamente lo que hace
-la implementación de referencia de DeepMind —, el objetivo de Gumbel
-AlphaZero **también** resulta casi *greedy*, por el mismo argumento de orden
-de magnitud de arriba. La desviación real de este proyecto frente al
-artículo es más estrecha de lo que el addendum anterior daba a entender: no
-es que este proyecto normalice mal o de más, es que al no normalizar,
-`c_scale = 1.0` deja de estar en las unidades que los valores publicados dan
-por supuestas (`q` en `[-1, 1]` en vez de en `[0, 1]`), y la dureza del
-objetivo quedó atada a la escala de `q` sin que nadie lo revisara — que es
-exactamente lo que cambió, sin que nadie lo revisara tampoco, cuando
-`--w-result` pasó de `0.0` a `1.0` en la Ronda 3 de `experiments/az-training.md`
-(ADR 0016 addendum "Pasos 6 y 7"): `|q|` pasó de vivir en `[0,05, 0,2]`
-(margen normalizado) a acercarse a `±1` (resultado de la partida), y el
-producto `(c_visit + max_n) · Δq` cruzó el umbral de subdesbordamiento de
-`f32` como consecuencia colateral de una decisión sobre otra cabeza de la
-red por completo.
+**An uncomfortable corollary, which has to be said without softening it.**
+With the values published for board games (`c_visit = 50`, `c_scale =
+1.0`) applied on a `q` that is **already normalized** to `[0, 1]` — which
+is exactly what DeepMind's reference implementation does —, Gumbel
+AlphaZero's target **also** ends up nearly greedy, by the same
+order-of-magnitude argument above. This project's real deviation from the
+paper is narrower than the previous addendum suggested: it is not that
+this project normalizes incorrectly or excessively, it is that by not
+normalizing, `c_scale = 1.0` stops being in the units the published values
+assume (`q` in `[-1, 1]` instead of `[0, 1]`), and the target's hardness
+ended up tied to `q`'s scale without anyone reviewing it — which is
+exactly what changed, also without anyone reviewing it, when `--w-result`
+went from `0.0` to `1.0` in Round 3 of `experiments/az-training.md`
+(ADR 0016 addendum "Pasos 6 y 7"): `|q|` went from living in `[0.05, 0.2]`
+(normalized margin) to approaching `±1` (game result), and the product
+`(c_visit + max_n) · Δq` crossed the `f32` underflow threshold as a side
+effect of a decision about a completely different head of the network.
 
-**Efecto contraintuitivo, también registrado y con test.** Normalizar
-**endurece**, no ablanda, las posiciones tranquilas — aquellas donde `den`
-(el rango real de `q` entre las candidatas) es pequeño. Con `den` pequeño,
-`inv_den = 1/den` es grande, así que el `c_scale` efectivo (`c_scale/den`)
-se dispara precisamente donde las diferencias de `q` son más finas y
-merecerían más matiz, no menos. El test
-`normalisation_raises_the_max_probability_when_the_range_is_small` lo
-codifica con `den = 0.1 < 1`: normalizar sube la probabilidad máxima del
-objetivo en vez de bajarla. Es el motivo por el que el defecto de
-`normalise_q` queda en `false` incluso conociendo la equivalencia: no es una
-mejora garantizada, es un cambio de comportamiento con un efecto que varía
-de signo según la posición.
+**A counterintuitive effect, also recorded and tested.** Normalizing
+**hardens**, rather than softens, quiet positions — the ones where `den`
+(the real range of `q` among the candidates) is small. With `den` small,
+`inv_den = 1/den` is large, so the effective `c_scale` (`c_scale/den`)
+spikes precisely where the differences in `q` are finest and would deserve
+more nuance, not less. The test
+`normalisation_raises_the_max_probability_when_the_range_is_small` encodes
+this with `den = 0.1 < 1`: normalizing raises the target's maximum
+probability instead of lowering it. This is why `normalise_q`'s default
+stays `false` even knowing the equivalence: it is not a guaranteed
+improvement, it is a change in behavior whose effect flips sign depending
+on the position.
 
-**Qué se implementó y por qué el defecto sigue en `false`.** `normalise_q`
-entra como campo booleano de `GumbelOptions` (Fase 7, commit `d326257`),
-opt-in en los dos puntos donde `search_gumbel` llama a `sigma` — el cálculo
-del *ranking* de cada fase de *sequential halving*
-(`MctsSearcher::run_gumbel_round`) y el `policy_target`/`policy_logits` que
-se guardan en el dataset (`gumbel_policy_snapshot`) — obligados a compartir
-la misma `QScale` por llamada a `search_gumbel`, para que el objetivo
-guardado y la jugada realmente elegida por la búsqueda vengan siempre de la
-misma fórmula (la misma asimetría deliberada que D7 ya fija para `max_n`:
-todas las jugadas de la raíz en un sitio, solo las candidatas vivas en el
-otro — documentada para que nadie la "corrija" pensando que es un
-descuido). El defecto es `false` por la misma regla que rige todo el
-proyecto: un cambio de fuerza de juego se mueve solo detrás de un SPRT
-(`CLAUDE.md` "Reglas de trabajo"), y activarlo sin medir habría hecho
-irreproducibles, con el mismo comando y sin ningún aviso, todas las cifras
-de `experiments/ELO.md` anteriores a esta fase. El test
-`normalise_q_false_reproduces_the_pre_fase_7_target` ancla esta garantía:
-compara bit a bit el resultado con `normalise_q = false` frente al
-comportamiento previo a la Fase 7. Sigue pendiente, como estaba antes de
-este addendum, medir `normalise_q = true` (y el barrido de `c_scale` que es
-la alternativa de coste más bajo) por SPRT contra la campeona vigente —
-`docs/plans/fase-7.md` §"Fuera de alcance" registra por qué no entra en el
-Bloque A de esta fase.
+**What was implemented, and why the default stays `false`.** `normalise_q`
+becomes a boolean field of `GumbelOptions` (Phase 7, commit `d326257`),
+opt-in at the two points where `search_gumbel` calls `sigma` — the ranking
+computation for each sequential-halving phase
+(`MctsSearcher::run_gumbel_round`) and the `policy_target`/`policy_logits`
+saved to the dataset (`gumbel_policy_snapshot`) — required to share the
+same `QScale` per `search_gumbel` call, so the saved target and the move
+actually chosen by the search always come from the same formula (the same
+deliberate asymmetry D7 already fixes for `max_n`: all of the root's moves
+in one place, only the live candidates in the other — documented so no one
+"fixes" it thinking it is an oversight). The default is `false` by the same
+rule that governs the whole project: a change in playing strength only
+moves behind an SPRT (`CLAUDE.md` "Reglas de trabajo"), and turning it on
+without measuring would have made every figure in `experiments/ELO.md`
+before this phase irreproducible, with the same command and no warning at
+all. The test `normalise_q_false_reproduces_the_pre_fase_7_target` anchors
+this guarantee: it compares bit for bit the result with `normalise_q =
+false` against the behavior before Phase 7. It remains pending, as it was
+before this addendum, to measure `normalise_q = true` (and the `c_scale`
+sweep, which is the lower-cost alternative) by SPRT against the current
+champion — `docs/plans/fase-7.md` §"Fuera de alcance" records why it does
+not enter this phase's Block A.
 
-## Addendum 2026-09-18 — Bloque C (sub-paso C3): el `.tkds` sube a la versión 2, ocho campos por registro
+## Addendum 2026-09-18 — Bloque C (sub-step C3): `.tkds` moves up to version 2, eight fields per record
 
-Cuelga de D5 y de los dos addenda "Paso 5" de 2026-09-17, que fijaban el
-registro en 990 bytes y cinco campos (`input`, `policy`, `result`, `margin`,
-`ply`). La Fase 7, Bloque C, ha añadido diversidad al autojuego
-(`--opening-plies`, `--temperature`, `--temperature-plies`) y tres campos al
-registro; la documentación publicada hasta ahora (este ADR y
-`docs/architecture.md`) seguía describiendo la v1 y contradecía al código.
-Este addendum no reabre D5: registra lo que hay, con fuente en
-`bins/tk-selfplay/src/dataset.rs` y `python/az/dataset.py` (los dos lados
-duplican el contrato a mano, sin crate compartido, mismo criterio que
-`tk_nnue::dataset`).
+This hangs off D5 and the two 2026-09-17 addenda titled "Paso 5", which
+fixed the record at 990 bytes and five fields (`input`, `policy`,
+`result`, `margin`, `ply`). Phase 7, Block C, has added diversity to
+self-play (`--opening-plies`, `--temperature`, `--temperature-plies`) and
+three fields to the record; the documentation published so far (this ADR
+and `docs/architecture.md`) still described v1 and contradicted the code.
+This addendum does not reopen D5: it records what is there, sourced from
+`bins/tk-selfplay/src/dataset.rs` and `python/az/dataset.py` (both sides
+duplicate the contract by hand, with no shared crate, the same criterion
+as `tk_nnue::dataset`).
 
-**1. Layout real de la versión 2, campo a campo.** La cabecera no cambia de
-forma, solo de valor: sigue siendo 29 bytes little-endian (magia `TKSP` (4) +
-`version: u32` (4, ahora `2`) + `ruleset: u8` (1) + `input_len: u32` (4) +
-`policy_len: u32` (4) + `record_count: u64` (8) + `checksum: u32` (4)). El
-registro crece de 990 a **997 bytes**: los cinco campos de la v1, en el mismo
-orden y con el mismo tamaño (`input: [f32; 237]`, `policy: [f32; 9]`,
-`result: i16`, `margin: i16`, `ply: u16`), seguidos de tres campos nuevos, en
-este orden exacto:
+**1. Version 2's real layout, field by field.** The header does not change
+shape, only value: it is still 29 bytes little-endian (magic `TKSP` (4) +
+`version: u32` (4, now `2`) + `ruleset: u8` (1) + `input_len: u32` (4) +
+`policy_len: u32` (4) + `record_count: u64` (8) + `checksum: u32` (4)). The
+record grows from 990 to **997 bytes**: v1's five fields, in the same
+order and with the same size (`input: [f32; 237]`, `policy: [f32; 9]`,
+`result: i16`, `margin: i16`, `ply: u16`), followed by three new fields,
+in this exact order:
 
 - `game_id: u32` little-endian.
-- `root_value: i16` little-endian (cuantizado; ver punto 2).
+- `root_value: i16` little-endian (quantized; see point 2).
 - `flags: u8`.
 
-`RECORD_LEN` en Rust es literalmente esa suma:
+`RECORD_LEN` in Rust is literally that sum:
 `INPUT_LEN * 4 + MAX_PITS_PER_SIDE * 4 + 2 + 2 + 2 + 4 + 2 + 1` = 997
 (`bins/tk-selfplay/src/dataset.rs:65`). `FORMAT_VERSION = 2`
 (`dataset.rs:48`).
 
-**2. Para qué existe cada campo nuevo.**
+**2. What each new field is for.**
 
-- `game_id`: el índice de la partida (dentro de la corrida de
-  `tk-selfplay` que escribió el fichero) de la que sale ese registro. Existe
-  para poder partir entrenamiento/validación por **partida completa**, no por
-  posición suelta: las posiciones de una misma partida están fuertemente
-  correlacionadas (comparten casi todo el tablero y, sobre todo, el mismo
-  resultado/margen final), y repartirlas entre los dos lados es fuga de
-  información que hace que la pérdida de validación parezca mejor de lo que
-  es. El diagnóstico que abre la Fase 7 apunta a que el hueco train/val del
-  2-6 % medido en la campaña anterior está subestimado precisamente por esto.
-  En Python, `train_val_split`/`train_val_split_many`
-  (`python/az/dataset.py`) usan `game_id` para cortar por el límite de
-  partida más cercano al `val_fraction` pedido cuando el fichero es v2
-  (`has_game_id = True`); con un fichero v1 caen al corte contiguo aproximado
-  de siempre.
-- `root_value`: guarda `GumbelReport::best_value` — el valor de la
-  **búsqueda** para la jugada superviviente (`completedQ(best_move)` en la
-  última ronda completada), no `GumbelReport::root_value` (que es un campo
-  distinto y real del mismo informe: la opinión cruda del evaluador en la
-  raíz, copiada una vez antes de la primera simulación y nunca actualizada;
-  ver el doc comment de ambos campos en `crates/tk-search/src/mcts.rs`).
-  **El nombre del campo del dataset desorienta** — se llama `root_value` pero
-  guarda `best_value` — y el propio doc comment de
-  `bins/tk-selfplay/src/dataset.rs::Record::root_value` lo dice explícitamente
-  ("despite the name, this is `GumbelReport::best_value`, not
-  `GumbelReport::root_value`"): ese comentario es la fuente de verdad, no el
-  nombre del campo. Se escribe desde `selfplay.rs::play_game`
-  (`root_value: report.best_value`, `selfplay.rs:519`). Cuantizado en disco
-  como `i16` a escala `ROOT_VALUE_SCALE = 10_000.0`
-  (`(v.clamp(-1.0, 1.0) * ROOT_VALUE_SCALE).round() as i16` al escribir,
-  `i16 as f32 / ROOT_VALUE_SCALE` al leer), con error de ida y vuelta
-  `<= 1e-4`. Existe para una futura mezcla resultado/búsqueda del objetivo de
-  valor, que D2 y su addendum "Pasos 6 y 7" dejan pendiente; nada lo lee
-  todavía.
-- `flags`: mapa de bits por posición, hoy siempre `0`. El bit 0
-  (`FLAG_PCR_LOW_PLAYOUTS`, `dataset.rs:228`) está **reservado** para
-  *playout cap randomization* (una fracción de jugadas buscadas con un
-  presupuesto de simulaciones mucho menor que el resto, para abaratar el
-  autojuego sin perder la búsqueda a plena fuerza que una red necesita para
-  aprender de vez en cuando) — fuera de alcance de la Fase 7 a propósito
-  (`docs/plans/fase-7.md`, tabla "Lo que queda fuera de alcance"). Se reserva
-  ahora para que adoptarla más adelante no cueste otra subida de versión de
-  formato.
+- `game_id`: the index (within the `tk-selfplay` run that wrote the file)
+  of the game that record comes from. It exists to split
+  training/validation by **whole game**, not by loose position: positions
+  from the same game are strongly correlated (they share almost all of the
+  board and, above all, the same final result/margin), and splitting them
+  across the two sides is information leakage that makes the validation
+  loss look better than it is. Phase 7's opening diagnosis points to the
+  2-6% train/val gap measured in the previous campaign being underestimated
+  precisely because of this. In Python, `train_val_split`/
+  `train_val_split_many` (`python/az/dataset.py`) use `game_id` to cut at
+  the game boundary closest to the requested `val_fraction` when the file
+  is v2 (`has_game_id = True`); with a v1 file they fall back to the
+  usual approximate contiguous cut.
+- `root_value`: stores `GumbelReport::best_value` — the **search's** value
+  for the surviving move (`completedQ(best_move)` in the last completed
+  round), not `GumbelReport::root_value` (a different, real field of the
+  same report: the raw evaluator opinion at the root, copied once before
+  the first simulation and never updated; see both fields' doc comments
+  in `crates/tk-search/src/mcts.rs`). **The dataset field's name is
+  misleading** — it is called `root_value` but stores `best_value` — and
+  `bins/tk-selfplay/src/dataset.rs::Record::root_value`'s own doc comment
+  says so explicitly ("despite the name, this is `GumbelReport::best_value`,
+  not `GumbelReport::root_value`"): that comment is the source of truth,
+  not the field's name. It is written from `selfplay.rs::play_game`
+  (`root_value: report.best_value`, `selfplay.rs:519`). Quantized on disk
+  as `i16` at scale `ROOT_VALUE_SCALE = 10_000.0`
+  (`(v.clamp(-1.0, 1.0) * ROOT_VALUE_SCALE).round() as i16` on write,
+  `i16 as f32 / ROOT_VALUE_SCALE` on read), with round-trip error
+  `<= 1e-4`. It exists for a future mix of result/search for the value
+  target, which D2 and its addendum "Pasos 6 y 7" leave pending; nothing
+  reads it yet.
+- `flags`: a per-position bitmap, always `0` today. Bit 0
+  (`FLAG_PCR_LOW_PLAYOUTS`, `dataset.rs:228`) is **reserved** for
+  playout cap randomization (a fraction of moves searched with a much
+  smaller simulation budget than the rest, to make self-play cheaper
+  without losing the full-strength search a network occasionally needs to
+  learn from) — deliberately out of scope for Phase 7
+  (`docs/plans/fase-7.md`, table "Lo que queda fuera de alcance"). It is
+  reserved now so adopting it later does not cost another format version
+  bump.
 
-**3. Política de versiones, asimétrica a propósito.** El escritor y el
-lector de Rust solo entienden la versión 2: `FORMAT_VERSION = 2` es el único
-valor que `parse_header` acepta
-(`DatasetError::UnsupportedVersion` para cualquier otro), y
-`bins/tk-selfplay` en producción **solo escribe** — su lector
-(`read_dataset`) es `#[cfg(test)]`, no alcanzable desde `main`. El lector de
-Python (`python/az/dataset.py::read_tksp`/`read_tksp_header`) entiende la 1 y
-la 2 (`SUPPORTED_VERSIONS = (1, 2)`), porque es el único lado que de verdad
-tiene que poder leer ficheros viejos: los datasets generados antes de este
-Bloque C no van a regenerarse solo por el cambio de formato. Hay dos ficheros
-de contrato en `python/az/tests/fixtures/`: `selfplay-fixture.tkds` (v1) y
-`selfplay-fixture-v2.tkds` (v2), generados con el mismo comando, la misma
-semilla y los mismos parámetros. El de la versión 1 está **congelado a
-propósito** — no se regenera — porque es la única prueba real (no sintética,
-a diferencia de `test_dataset.py`, que fabrica sus propios ficheros v1 con un
-empaquetador de prueba) de que la compatibilidad hacia atrás del lector
-Python sigue funcionando contra un artefacto que ya no se puede volver a
-producir con el binario actual.
+**3. Version policy, deliberately asymmetric.** The Rust writer and reader
+only understand version 2: `FORMAT_VERSION = 2` is the only value
+`parse_header` accepts (`DatasetError::UnsupportedVersion` for anything
+else), and `bins/tk-selfplay` in production **only writes** — its reader
+(`read_dataset`) is `#[cfg(test)]`, unreachable from `main`. The Python
+reader (`python/az/dataset.py::read_tksp`/`read_tksp_header`) understands
+both 1 and 2 (`SUPPORTED_VERSIONS = (1, 2)`), because it is the only side
+that genuinely needs to be able to read old files: datasets generated
+before this Block C are not going to be regenerated just because the
+format changed. There are two contract files in `python/az/tests/fixtures/`:
+`selfplay-fixture.tkds` (v1) and `selfplay-fixture-v2.tkds` (v2), generated
+with the same command, the same seed, and the same parameters. The version
+1 one is **deliberately frozen** — it is not regenerated — because it is
+the only real proof (not synthetic, unlike `test_dataset.py`, which builds
+its own v1 files with a test packer) that the Python reader's backward
+compatibility still works against an artifact that can no longer be
+produced again with the current binary.
 
-**4. Los valores por defecto no cambiaron ni un bit.** Es lo más importante
-para quien toque esto después. El test
+**4. The default values did not change by a single bit.** This is the most
+important part for whoever touches this later. The test
 `test_v2_conserva_bit_a_bit_los_campos_que_ya_existian_en_v1`
-(`python/az/tests/test_selfplay_fixture.py`) lee los dos fixtures anteriores
-y compara, registro a registro, los cinco campos que ya existían en la
-versión 1 (`inputs`, `policy`, `result`, `margin`, `ply`) con
-`np.array_equal` — exactos, no con tolerancia. No es un test unitario contra
-sí mismo: `selfplay-fixture.tkds` y `selfplay-fixture-v2.tkds` son dos
-artefactos reales, producidos por dos versiones distintas del binario
-`tk-selfplay`, con las opciones nuevas en su valor por defecto. Que el test
-esté en verde es la prueba de que subir de formato y añadir diversidad al
-autojuego son dos cambios independientes: el segundo no se coló de matute
-dentro del primero.
+(`python/az/tests/test_selfplay_fixture.py`) reads the two fixtures above
+and compares, record by record, the five fields that already existed in
+version 1 (`inputs`, `policy`, `result`, `margin`, `ply`) with
+`np.array_equal` — exact, no tolerance. It is not a unit test against
+itself: `selfplay-fixture.tkds` and `selfplay-fixture-v2.tkds` are two real
+artifacts, produced by two different versions of the `tk-selfplay` binary,
+with the new options at their default values. That the test is green is
+the proof that bumping the format and adding diversity to self-play are
+two independent changes: the second did not sneak in inside the first.
 
-**5. Opciones nuevas de `bins/tk-selfplay` y sus tres flujos de RNG por
-partida.**
+**5. New `bins/tk-selfplay` options and their three per-game RNG
+streams.**
 
-- `--opening-plies` (`u16`, defecto `0`): número de semijugadas que se
-  juegan al principio de cada partida uniformemente al azar entre las
-  jugadas legales, sin búsqueda, y sin registrarse en el dataset.
-- `--temperature` (`f32`, defecto `0.0`): temperatura del muestreo por
-  softmax que decide qué jugada se **juega** después de la apertura; `0.0`
-  significa argmax (`report.best_move`), igual que antes de que existiera
-  esta opción.
-- `--temperature-plies` (`u16`, defecto `0`): techo de ply (contando la
-  apertura aleatoria) por debajo del cual se aplica `--temperature`; `0`
-  significa que el muestreo por temperatura no se aplica nunca,
-  independientemente de `--temperature`.
+- `--opening-plies` (`u16`, default `0`): number of half-moves played at
+  the start of each game uniformly at random among the legal moves, with
+  no search, and not recorded in the dataset.
+- `--temperature` (`f32`, default `0.0`): the temperature of the softmax
+  sampling that decides which move is **played** after the opening; `0.0`
+  means argmax (`report.best_move`), the same as before this option
+  existed.
+- `--temperature-plies` (`u16`, default `0`): the ply ceiling (counting
+  the random opening) below which `--temperature` applies; `0` means
+  temperature sampling is never applied, regardless of `--temperature`.
 
-`play_game` (`bins/tk-selfplay/src/selfplay.rs`) deriva **tres** flujos de
-`tk_agents::Rng` independientes desde la semilla de la partida, no tres
-extracciones de un único generador:
+`play_game` (`bins/tk-selfplay/src/selfplay.rs`) derives **three**
+independent `tk_agents::Rng` streams from the game seed, not three draws
+from a single generator:
 
 ```
 rng             = Rng::new(seed)                    // búsqueda (sin cambios)
@@ -613,114 +614,114 @@ opening_rng     = Rng::new(mix(seed))                // apertura aleatoria
 temperature_rng = Rng::new(mix(mix(seed)))           // muestreo por temperatura
 ```
 
-El motivo de separarlos es que, con los valores por defecto
-(`opening_plies = 0`, `temperature = 0.0`), los dos flujos nuevos **no se
-consumen nunca** (el bucle de apertura no itera, la rama de temperatura no se
-toma) y la secuencia de llamadas al flujo de búsqueda queda idéntica a la de
-antes de este cambio — que es exactamente lo que el punto 4 verifica con los
-dos fixtures. Si los tres flujos compartieran un único `Rng`, activar
-`--opening-plies`/`--temperature` desplazaría qué números ve la búsqueda
-incluso en las partidas donde esas opciones no cambian ninguna jugada, y el
-test de conservación bit a bit no podría existir. La derivación usa
-`mix`/`mix∘mix` (`tk_agents::rng::mix`, SplitMix64), no XOR con una etiqueta
-de flujo, por el mismo motivo por el que la semilla por partida ya no es
-`mix(cfg.seed ^ i)`: el bug de independencia de semillas de la Fase 5
-(`mix(cfg.seed ^ i)` solo permutaba el mismo conjunto de partidas entre
-índices, XOR es una biyección — `experiments/az-training.md` §"Hallazgo —
-`--seed` de `tk-selfplay`...", ya citado en el addendum "Paso 5"). Aplicar
-XOR contra una etiqueta de flujo para separar `rng`/`opening_rng`/
-`temperature_rng` sería el mismo error con otro nombre: permutaría qué flujo
-ve qué estado sin darles trayectorias de verdad independientes.
+The reason to separate them is that, with the default values
+(`opening_plies = 0`, `temperature = 0.0`), the two new streams are
+**never consumed** (the opening loop does not iterate, the temperature
+branch is never taken) and the sequence of calls to the search stream
+stays identical to what it was before this change — which is exactly what
+point 4 verifies with the two fixtures. If the three streams shared a
+single `Rng`, turning on `--opening-plies`/`--temperature` would shift
+which numbers the search sees even in games where those options change no
+move, and the bit-for-bit preservation test could not exist. The
+derivation uses `mix`/`mix∘mix` (`tk_agents::rng::mix`, SplitMix64), not
+XOR with a stream tag, for the same reason the per-game seed is no longer
+`mix(cfg.seed ^ i)`: Phase 5's seed-independence bug
+(`mix(cfg.seed ^ i)` only permuted the same set of games across indices,
+since XOR is a bijection — `experiments/az-training.md` §"Hallazgo —
+`--seed` de `tk-selfplay`...", already cited in addendum "Paso 5").
+Applying XOR against a stream tag to separate `rng`/`opening_rng`/
+`temperature_rng` would be the same bug with a different name: it would
+permute which stream sees which state without giving them genuinely
+independent trajectories.
 
-**6. El muestreo por temperatura parte de `GumbelReport::policy_logits`, no
-de `policy_target`.** `sample_by_temperature`
-(`bins/tk-selfplay/src/selfplay.rs`) hace `softmax(logit / temperature)`
-sobre `report.policy_logits`. El motivo está en el propio doc comment de
-`GumbelReport::policy_logits` (`crates/tk-search/src/mcts.rs`):
-`policy_target` puede saturar a un *one-hot* exacto en `f32` con los
-parámetros de Gumbel por defecto de este proyecto, y una vez una entrada ha
-redondeado a `0.0` ninguna temperatura le devuelve masa
-(`target.powf(1.0 / tau)` de un `0.0` sigue siendo `0.0`).
-`policy_target`/`policy_logits` son coherentes entre sí (mismo orden, uno es
-el softmax pre-normalización del otro), pero solo `policy_logits` conserva
-información suficiente para rehacer el softmax a otra temperatura. La
-jugada que se **registra** como objetivo de entrenamiento
-(`Record::policy`, vía `policy_from_target(&report.policy_target)`) no
-cambia con la temperatura; solo cambia qué jugada se **juega**.
+**6. Temperature sampling starts from `GumbelReport::policy_logits`, not
+from `policy_target`.** `sample_by_temperature`
+(`bins/tk-selfplay/src/selfplay.rs`) computes `softmax(logit / temperature)`
+over `report.policy_logits`. The reason is in `GumbelReport::policy_logits`'s
+own doc comment (`crates/tk-search/src/mcts.rs`): `policy_target` can
+saturate to an exact one-hot in `f32` with this project's default Gumbel
+parameters, and once an entry has rounded to `0.0` no temperature gives it
+mass back (`target.powf(1.0 / tau)` of a `0.0` is still `0.0`).
+`policy_target`/`policy_logits` are consistent with each other (same
+order, one is the pre-normalization softmax of the other), but only
+`policy_logits` retains enough information to redo the softmax at another
+temperature. The move **recorded** as the training target
+(`Record::policy`, via `policy_from_target(&report.policy_target)`) does
+not change with temperature; only which move is **played** changes.
 
-Matiz medido en esta fase, que corrige el alcance del diagnóstico de apertura
-con el que arrancó la Fase 7: sobre un dataset real de 2.165.446 posiciones
-generado con la red campeona, el objetivo *one-hot* exacto aparece en el
-**2,38 %** de las posiciones, y en **ninguna** posición de apertura o medio
-juego. La saturación es real, pero es un fenómeno de final de partida, no la
-degeneración general del objetivo de política que el diagnóstico de apertura
-daba por hecho.
+A nuance measured this phase, which corrects the scope of the opening
+diagnosis Phase 7 started with: over a real dataset of 2,165,446 positions
+generated with the champion network, the exact one-hot target appears in
+**2.38%** of positions, and in **none** of the opening or middlegame
+positions. The saturation is real, but it is an endgame phenomenon, not the
+general policy-target degeneration the opening diagnosis assumed.
 
-## Addendum 2026-09-18 — Cierre de la Fase 7: `normalise_q` medido, `c_scale` falsado en las dos direcciones, y `search_gumbel_watched`
+## Addendum 2026-09-18 — Phase 7 closing: `normalise_q` measured, `c_scale` falsified in both directions, and `search_gumbel_watched`
 
-Cierra las dos preguntas que el addendum anterior dejó explícitamente
-pendientes ("sigue pendiente ... medir `normalise_q = true` ... por SPRT") y
-añade un gancho de código que no existía cuando se escribió: la búsqueda
-observable y cancelable que usa la interfaz. Cifras y comandos completos en
-`experiments/ELO.md` §§"Fase 7 — Bloque B" y "Bloque D"; veredicto del plan
-en `docs/plans/fase-7.md` §Cierre.
+This closes the two questions the previous addendum explicitly left
+pending ("it remains pending ... to measure `normalise_q = true` ... by
+SPRT") and adds a code hook that did not exist when it was written: the
+observable, cancellable search the interface uses. Full figures and
+commands are in `experiments/ELO.md` §§"Fase 7 — Bloque B" and "Bloque D";
+the plan's verdict is in `docs/plans/fase-7.md` §Cierre.
 
-**1. `normalise_q`: pasa el cribado, no pasa la decisión.** Bajo el
-protocolo P7-SPRT de dos etapas (ADR 0019 D1): etapa 1 (`nodes=1000`, SPRT
-`[0, 20]`) da **H1, +18,0 Elo [+3,6, +32,4]**, 464 de 600 pares
-(`experiments/ELO.md` §"Fase 7 — Bloque B", B2); etapa 2 (`movetime=100`, N
-fijo, 600 pares, sin `--sprt`) da **−2,32 Elo, IC 95 % [−13,76, +9,12]**
-(`experiments/ELO.md` §"Fase 7 — Bloque E", E3), con el cero dentro del
-intervalo. `normalise_q` **se queda en `false`**, la misma decisión que ya
-regía por defecto — pero ahora es una decisión medida, no una espera. Matiz
-que hay que dejar sin resolver de más: las dos etapas difieren en **dos**
-cosas a la vez, el método de parada (SPRT frente a N fijo) y el control de
-tiempo (`nodes=1000` frente a `movetime=100`), así que el sesgo de parada
-opcional del SPRT de cribado (D3 de ADR 0019) es la explicación más
-probable del vuelco — `normalise_q` es una reescala aritmética sobre valores
-ya calculados, no debería costar tiempo medible por nodo — pero no está
-probada con lo medido aquí; separar las dos causas exigiría otra corrida que
-esta fase no lanzó (por ejemplo, repetir B2 a `movetime=100`, o E3 a
-`nodes=1000`).
+**1. `normalise_q`: it passes the screening, it does not pass the
+decision.** Under the two-stage P7-SPRT protocol (ADR 0019 D1): stage 1
+(`nodes=1000`, SPRT `[0, 20]`) gives **H1, +18.0 Elo [+3.6, +32.4]**, 464
+of 600 pairs (`experiments/ELO.md` §"Fase 7 — Bloque B", B2); stage 2
+(`movetime=100`, fixed N, 600 pairs, no `--sprt`) gives **−2.32 Elo, 95%
+CI [−13.76, +9.12]** (`experiments/ELO.md` §"Fase 7 — Bloque E", E3), with
+zero inside the interval. `normalise_q` **stays at `false`**, the same
+decision already in force by default — but now it is a measured decision,
+not a wait. A nuance that has to be left unresolved: the two stages differ
+in **two** things at once, the stopping method (SPRT versus fixed N) and
+the time control (`nodes=1000` versus `movetime=100`), so the cheap
+screening SPRT's optional-stopping bias (D3 of ADR 0019) is the most
+likely explanation for the flip — `normalise_q` is an arithmetic rescale
+over already-computed values, it should not cost measurable time per node
+— but it is not proven with what was measured here; separating the two
+causes would require another run this phase did not launch (for example,
+repeating B2 at `movetime=100`, or E3 at `nodes=1000`).
 
-**2. `c_scale`, la única de las cuatro constantes de D7 con una hipótesis
-dirigida (el addendum anterior, §"El corolario incómodo"), queda falsada en
-las dos direcciones.** `c_scale = 0,5` da H0 (−4,1 Elo [−23,1, +14,9], 254
-de 600 pares) y `c_scale = 2,0` da también H0 (−14,7 Elo [−39,7, +10,2], 166
-de 600 pares) — ni reducir a la mitad ni doblar el valor por defecto (`1.0`)
-cambia la fuerza de forma que el cribado detecte
-(`experiments/ELO.md` §"Fase 7 — Bloque B", B1a/B1b). La explicación no es
-que el instrumento carezca de potencia (el mismo cribado sí detecta el
-control sintético de simulaciones del Bloque A, +37,5 Elo, y la propia
-`normalise_q` de arriba, +18,0 Elo): es que la premisa que motivó medir
-`c_scale` —que el objetivo de política satura a un *one-hot* general— es
-más estrecha de lo que este ADR daba a entender. El diagnóstico offline del
-Bloque B (`python/az/diagnose.py` sobre 2.165.446 posiciones reales) mide
-**2,38 %** de *one-hot* exacto en todo el dataset y **0,00 %** en apertura y
-medio juego (`experiments/ELO.md` §"Fase 7 — Bloque B", B0): si no hay una
-masa ya concentrada en un único punto en la inmensa mayoría de posiciones,
-no hay nada que el escalado de `c_scale` tenga que repartir o comprimir, y
-el resultado deja de ser sorprendente. Los otros tres candidatos de D7
-(`c_visit`, `c_puct`, `m`) siguen sin una hipótesis dirigida ni medirse.
+**2. `c_scale`, the only one of D7's four constants with a targeted
+hypothesis (the previous addendum, §"An uncomfortable corollary"), ends up
+falsified in both directions.** `c_scale = 0.5` gives H0 (−4.1 Elo
+[−23.1, +14.9], 254 of 600 pairs) and `c_scale = 2.0` also gives H0
+(−14.7 Elo [−39.7, +10.2], 166 of 600 pairs) — neither halving nor
+doubling the default value (`1.0`) changes the strength in a way the
+screening detects (`experiments/ELO.md` §"Fase 7 — Bloque B", B1a/B1b).
+The explanation is not that the instrument lacks power (the same screening
+does detect Block A's synthetic simulation control, +37.5 Elo, and
+`normalise_q`'s own +18.0 Elo above): it is that the premise that
+motivated measuring `c_scale` — that the policy target saturates to a
+one-hot in general — is narrower than this ADR led one to believe. Block
+B's offline diagnosis (`python/az/diagnose.py` over 2,165,446 real
+positions) measures **2.38%** exact one-hot over the whole dataset and
+**0.00%** in the opening and middlegame (`experiments/ELO.md` §"Fase 7 —
+Bloque B", B0): if there is no mass already concentrated on a single point
+in the vast majority of positions, there is nothing for `c_scale`'s
+scaling to spread out or compress, and the result stops being surprising.
+D7's other three candidates (`c_visit`, `c_puct`, `m`) still have no
+targeted hypothesis and remain unmeasured.
 
-**3. `MctsSearcher::search_gumbel_watched` (Fase 7, `crates/tk-search/src/mcts.rs`).**
-Mismo cálculo que `search_gumbel`, con dos añadidos aditivos: una bandera
-`&AtomicBool` de cancelación, comprobada a la misma cadencia que
-`Budget::time` (cada `CHECK_EVERY` simulaciones, más una vez entre rondas
-*anytime*), y un `on_progress: &mut dyn FnMut(&GumbelProgress)` invocado una
-vez por ronda completada. **La cancelación no es una heurística**: no
-cambia qué jugada se elige si la búsqueda se deja terminar — corta la ronda
-en curso exactamente igual que ya hace un vencimiento de `Budget::time`
-(candidata a mano en ese punto, o la última ronda *completa* si la hubo),
-solo permite a quien llama dejar de esperar antes. El callback es
-puramente observacional (sin acceso `&mut self`, los valores que recibe ya
-estaban calculados para la propia contabilidad de la búsqueda, no se
-derivan aparte): llamar a esta función en vez de a `search_gumbel` cambia
-qué se reporta y cuándo se puede parar, nunca qué se busca ni qué se
-devuelve si se deja terminar. Único llamador:
-`tk_agents::az::AzAgent::choose_with_insight`, que a su vez alimenta el
-campo `policy` del protocolo TKP (ADR 0013, addendum de cierre de la
-Fase 7) — el dato que convierte el tablero de `bins/tk-play` en una
-herramienta de experimentación, no solo de juego. `search_gumbel` (la
-versión sin *watched*) sigue siendo la que usan `bins/tk-selfplay` y la
-arena, sin el coste extra de comprobar `cancel`.
+**3. `MctsSearcher::search_gumbel_watched` (Phase 7, `crates/tk-search/src/mcts.rs`).**
+The same computation as `search_gumbel`, with two additive additions: an
+`&AtomicBool` cancellation flag, checked at the same cadence as
+`Budget::time` (every `CHECK_EVERY` simulations, plus once between
+*anytime* rounds), and an `on_progress: &mut dyn FnMut(&GumbelProgress)`
+called once per completed round. **Cancellation is not a heuristic**: it
+does not change which move is chosen if the search is left to finish — it
+cuts the in-progress round exactly the way a `Budget::time` expiration
+already does (the candidate on hand at that point, or the last *complete*
+round if there was one), it just lets the caller stop waiting sooner. The
+callback is purely observational (no `&mut self` access, the values it
+receives were already computed for the search's own bookkeeping, not
+derived separately): calling this function instead of `search_gumbel`
+changes what is reported and when it can be stopped, never what is
+searched or what is returned if left to finish. Its only caller:
+`tk_agents::az::AzAgent::choose_with_insight`, which in turn feeds the TKP
+protocol's `policy` field (ADR 0013, Phase-7-closing addendum) — the piece
+of data that turns `bins/tk-play`'s board into an experimentation tool,
+not just a playing one. `search_gumbel` (the non-*watched* version)
+remains what `bins/tk-selfplay` and the arena use, without the extra cost
+of checking `cancel`.
