@@ -48,7 +48,7 @@ aparecen abajo tal cual.
 | --- | --- | --- | --- |
 | `alpha_zero_toguz_Qumalaq` | puente TKP ya escrito | agotada (2/48) | ancla histórica, ya no discrimina |
 | Ludii | API Java headless | sin medir, previsiblemente baja | suelo de "IA general sin dominio" + tercera fuente de reglas |
-| playstrategy.org | Bot API HTTP (OAuth) | voraz a 4 jugadas | partidas contra humanos, no techo de fuerza |
+| playstrategy.org | Bot API HTTP (OAuth), puente propio (`python/playstrategy-bot/`, ADR 0020) | bots oficiales voraces, 1114-1839 Elo interno | partidas contra humanos, no techo de fuerza |
 
 ### Ludii — la segunda ancla de mejor relación coste/valor
 
@@ -98,6 +98,33 @@ conecta su motor.
 Utilidad real para este proyecto: canal para jugar partidas públicas contra
 humanos (brief §7.5) y tercera fuente de reglamento — su implementación de las
 reglas está escrita a mano en Scala en `Mind-Sports-Games/strategygames`.
+
+### Addendum (2026-09-19) — verificado en producción, puente propio escrito
+
+Lo que arriba estaba marcado "no verificado" ya no lo está: la Bot API sí
+acepta la variante `togyzkumalak` (comprobado con partidas reales de la Bot
+API, no solo lectura de spec) y sus reglas son equivalentes al reglamento
+`kazakh` salvo el tope de 500 medias jugadas de `tk-core`, que PlayStrategy
+no tiene. Detalle completo, con las dos partidas de referencia usadas para
+verificarlo, en `docs/adr/0020-bot-de-playstrategy.md`.
+
+Bots disponibles en Togyzqumalaq y su rating a fecha de esta nota:
+
+| Bot | Rating | Acepta retos |
+| --- | --- | --- |
+| `PS-Greedy-Two-Move` | 1839 | sí |
+| `PS-Greedy-Four-Move` | 1704 | sí |
+| `PS-Greedy-One-Move` | 1114 | sí |
+| `PST-Greedy-Tom` | 1606 | no (relleno de torneos) |
+
+Actividad humana medida el 2026-09-19: más de 200 jugadores con rating,
+~100 activos al mes, 10-15 partidas/día casi todo blitz 5+2 valorado, el
+top histórico (>2000) inactivo desde hace meses, y un jugador fuerte activo
+a diario, `mbappe29` (~1936).
+
+Puente propio construido en `python/playstrategy-bot/` (ADR 0020): acepta
+retos entrantes con `tk-engine` de motor, y opcionalmente reta a humanos
+conectados cuando está libre. Cuenta BOT del proyecto: `Priapo`.
 
 ## 2. Fairy-Stockfish: doblemente descartado
 

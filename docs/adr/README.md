@@ -23,3 +23,4 @@ Una decisión por fichero, numeradas `NNNN-titulo.md`. Formato: contexto, opcion
 | [0017](0017-motor-competitivo.md) | Motor competitivo: red neuronal en `tk-engine` y gestión de tiempo | Aceptado | 6 |
 | [0018](0018-libro-de-aperturas.md) | Libro de aperturas | Aceptado | 6 |
 | [0019](0019-protocolo-de-medicion-y-seleccion-de-modelo.md) | Protocolo de medición y selección de modelo | Aceptado | 7 |
+| [0020](0020-bot-de-playstrategy.md) | Bot de PlayStrategy: puente TKP propio, gestión de retos y guardado de partidas | Aceptado | post-7 / explotación |

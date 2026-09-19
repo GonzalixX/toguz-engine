@@ -1,0 +1,25 @@
+﻿{
+    "id":  "PBykA9XB",
+    "rated":  false,
+    "variant":  "togyzkumalak",
+    "speed":  "classical",
+    "status":  "variantEnd",
+    "winner":  "p2",
+    "moves":  "e1f2 i2a1 i1a2 g2e1 i1i2 g2f2 h1b2 h2e1 b1g2 a2g2 i1h2 a2a1 h1i2 b2g2 f1a2 f2a1 i1g2 d2g2 i1i2 a2a1 h1h2 h2d2 i1i2 h2g2 b1e1 c2e2 c1a1 a2b1 h1i2 a2a1 i1g2 h2f2 i1i2 g2g1 f1i2 b2e1 i1i2 e2d2 h1i2 f2a1 i1i2 c2b1 i1i2 a2d1",
+    "createdAt":  1789767576436,
+    "lastMoveAt":  1789767825429,
+    "players":  {
+                    "p1":  {
+                               "name":  "mankalacz",
+                               "rating":  1696
+                           },
+                    "p2":  {
+                               "name":  "PS-Greedy-Four-Move",
+                               "rating":  1704
+                           }
+                },
+    "clock":  {
+                  "initial":  1200,
+                  "increment":  10
+              }
+}

@@ -47,9 +47,16 @@ experiments/nets/**
 # Configuracion local del extension Kilo Code
 .kilo/
 
-# Comun a los cuatro proyectos de python/ (antes cuatro .gitignore
+# Comun a los cinco proyectos de python/ (antes cuatro .gitignore
 # identicos, uno por proyecto: python/az, python/nnue, python/tuning,
-# python/alphazero-bridge)
+# python/alphazero-bridge; python/playstrategy-bot llego despues)
 .venv/
 __pycache__/
 .pytest_cache/
+
+# Bot de PlayStrategy (python/playstrategy-bot): partidas jugadas en vivo,
+# memoria de quien rechazo retos y cualquier fichero de secretos. El token
+# OAuth vive solo en la variable de entorno PLAYSTRATEGY_TOKEN.
+python/playstrategy-bot/games/
+python/playstrategy-bot/state.json
+.env

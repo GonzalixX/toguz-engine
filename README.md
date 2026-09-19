@@ -317,6 +317,9 @@ Y el motor a pelo, por el protocolo TKP, sin ninguna interfaz alrededor:
 printf 'tkp\nnewgame\nposition startpos\ngo depth 6\nquit\n' | ./target/release/tk-engine
 ```
 
+To play public games against humans on [playstrategy.org](https://playstrategy.org)
+instead, see [`python/playstrategy-bot/README.md`](python/playstrategy-bot/README.md).
+
 ### Modelos publicados
 
 Los modelos entrenados vienen **incluidos en el repositorio**, así que en
@@ -389,6 +392,7 @@ toguz/
 │   └── tk-play/          # jugar contra el motor y analizar partidas propias (play/analyse/serve)
 ├── python/
 │   ├── alphazero-bridge/ # puente TKP hacia el motor AlphaZero de terceros (ancla externa)
+│   ├── playstrategy-bot/ # bot de PlayStrategy: juega con tk-engine sobre la Bot API (ADR 0020)
 │   ├── nnue/             # entrenamiento de la red NNUE
 │   ├── az/               # entrenamiento de la red de política/valor/margen (Gumbel AlphaZero)
 │   ├── tuning/           # ajuste automático de pesos de tk-eval (Texel, SPSA)

@@ -1,0 +1,22 @@
+[project]
+name = "tk-playstrategy-bot"
+version = "0.1.0"
+description = "Bot de PlayStrategy (Togyzqumalaq) que juega con tk-engine a traves del protocolo TKP"
+requires-python = ">=3.13"
+license = "GPL-3.0-only"
+dependencies = [
+    "requests>=2.32",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = [".", "tests", "../alphazero-bridge"]
+testpaths = ["tests"]
+markers = [
+    "engine: needs target/release/tk-engine built (skipped when absent)",
+]
