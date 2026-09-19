@@ -13,7 +13,7 @@ over TKP the options `Hash`, `EvalFile`, `TbPath` and `NnueFile`
 (`bins/tk-engine/src/main.rs`), but there is no way for the engine that
 speaks the protocol to play with the network. Everything else in Phase 6
 (opening book, interface, game analysis, external anchors) goes through this
-binary, so it comes first (`docs/plans/fase-6.md` §Paso 1).
+binary, so it comes first (`docs/plans/fase-6.md` §Step 1).
 
 The mapping from `go` to `Budget` already exists and covers `movetime`,
 `depth`, `nodes` and the clock (`wtime`/`btime`/`winc`/`binc` via
@@ -80,7 +80,7 @@ risks matter more, not less.
   transitively, on `tk-net` and `ort`) as a normal dependency, not only a
   development one. Accepted consequence: the engine binary drags in ONNX
   Runtime, the first time that native dependency leaves `tk-net` towards a
-  binary (`docs/plans/fase-6.md` §Prerrequisitos). The option of a Cargo
+  binary (`docs/plans/fase-6.md` §Prerequisites). The option of a Cargo
   *feature* to build the engine without the network stays documented as an
   escape hatch if cross-platform compilation becomes a practical problem;
   it is not implemented now.
@@ -112,7 +112,7 @@ risks matter more, not less.
 - Accepted cost: `tk-engine` drags in ONNX Runtime even when `NetFile` is
   left empty. Mitigated by D1 (default behavior unchanged) and documented
   as a risk with its escape hatch (Cargo *feature*) in
-  `docs/plans/fase-6.md` §Riesgos.
+  `docs/plans/fase-6.md` §Risks.
 - Check that D1-D4 do not introduce protocol overhead: an arena control
   match between `tkp:cmd=tk-engine,NetFile=…` and `az:net=…` (same network
   file, same clock control) should not show a significant strength

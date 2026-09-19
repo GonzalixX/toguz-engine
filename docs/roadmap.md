@@ -131,7 +131,7 @@ Full analysis and the four-step plan: `docs/time-management-plan.md`.
 ### 2.1 The +62 Elo anomaly (S-M) — do this first
 
 - **What.** The TKP engine beats the same in-process agent with the same
-  network and time control (`docs/plans/fase-6.md` §Cierre). Open since
+  network and time control (`docs/plans/fase-6.md` §Closing). Open since
   Phase 6.
 - **Why.** Affects confidence in every `az` measurement: either the
   in-process agent has a bug, or the arena isn't splitting time the way it
@@ -222,7 +222,7 @@ Full analysis and the four-step plan: `docs/time-management-plan.md`.
     original spelling. Translating it breaks the citation.
   - A *section heading of a document that has not migrated yet*
     (`experiments/ELO.md` §"Paso 9 — ajuste de la evaluación",
-    `docs/plans/fase-6.md` §Cierre) may be translated as prose or left
+    `docs/plans/fase-6.md` §Closing) may be translated as prose or left
     quoted in Spanish; batches so far have done both and neither is worth
     redoing. What is **not** optional: when a document does migrate, `rg`
     for citations of its old headings and update them in the same commit.
