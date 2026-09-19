@@ -1,39 +1,39 @@
-# Rasgos de evaluación (`tk-eval`, ADR 0012)
+# Evaluation features (`tk-eval`, ADR 0012)
 
-Definición exacta de cada rasgo de `tk_eval::evaluate`, su rango y su peso por defecto. Los pesos están en **centésimas de piedra por unidad** (`Score`, ADR 0009), salvo los umbrales y los recuentos de hoyos, que son piedras u hoyos. Todo rasgo se calcula como `f(nosotros) − f(rival)` con "nosotros" = quien mueve, así que la evaluación es antisimétrica: la misma posición con el turno cambiado da el valor opuesto, y la posición espejo (filas, kazanes, tuzdiks y turno intercambiados) da el mismo valor. `tests/eval.rs` lo comprueba sobre posiciones aleatorias de los cuatro reglamentos.
+Exact definition of each feature in `tk_eval::evaluate`, its range, and its default weight. Weights are in **hundredths of a stone per unit** (`Score`, ADR 0009), except for thresholds and pit counts, which are stones or pits. Every feature is computed as `f(us) − f(rival)` with "us" = the side to move, so the evaluation is antisymmetric: the same position with the turn swapped gives the opposite value, and the mirrored position (rows, kazans, tuzdiks, and turn swapped) gives the same value. `tests/eval.rs` checks this on random positions across the four rulesets.
 
-La evaluación **no** comprueba si la posición es terminal: la búsqueda llama antes a `is_terminal` y, si lo es, usa `terminal_score(outcome, side)` = margen de piedras de `Outcome` (kazanes tal cual al alcanzar el umbral; Q3 cerrada para la Fase 2 en el ADR 0012).
+The evaluation **does not** check whether the position is terminal: the search calls `is_terminal` beforehand and, if it is, uses `terminal_score(outcome, side)` = stone margin from `Outcome` (kazans as-is when the threshold is reached; Q3 closed for Phase 2 in ADR 0012).
 
-## Fichero de pesos
+## Weights file
 
-Formato plano `clave: valor`, una clave por línea, comentarios con `#`, líneas vacías y `---` ignorados. Es un subconjunto de YAML: cualquier herramienta YAML lo lee. Las claves que faltan conservan su valor por defecto; una clave desconocida o un valor fuera de rango es un error. `experiments/configs/eval-default.yaml` contiene exactamente `Weights::default()` (test `default_weights_file_matches_default`). API: `Weights::from_yaml`, `Weights::load(path)`, `Weights::to_yaml`, `Weights::set(clave, valor)` (acepta además los alias `row` = `row_stones` y `tuzdik` = las nueve `tuzdik_pit_*` a la vez), `Weights::get`.
+Flat `key: value` format, one key per line, comments with `#`, blank lines and `---` ignored. It is a subset of YAML: any YAML tool can read it. Missing keys keep their default value; an unknown key or an out-of-range value is an error. `experiments/configs/eval-default.yaml` contains exactly `Weights::default()` (test `default_weights_file_matches_default`). API: `Weights::from_yaml`, `Weights::load(path)`, `Weights::to_yaml`, `Weights::set(key, value)` (also accepts the aliases `row` = `row_stones` and `tuzdik` = all nine `tuzdik_pit_*` at once), `Weights::get`.
 
-Desde la arena: `greedy-eval:kazan=120,mobility=0` acepta cualquiera de estas claves; el agente `ab` acepta además `eval=<ruta>` para cargar un fichero completo.
+From the arena: `greedy-eval:kazan=120,mobility=0` accepts any of these keys; the `ab` agent also accepts `eval=<path>` to load a full file.
 
-## Rasgos
+## Features
 
-| Clave | Rasgo | Definición (`f`) | Rango de `f(nos) − f(rival)` | Defecto |
+| Key | Feature | Definition (`f`) | Range of `f(us) − f(rival)` | Default |
 | --- | --- | --- | --- | --- |
-| `kazan` | Diferencia de kazanes | Piedras en el kazan propio | −162 … +162 | 100 |
-| `row_stones` | Piedras en juego | Piedras en la fila propia | −162 … +162 | 33 |
-| `tuzdik_pit_1` … `tuzdik_pit_9` | Tuzdik por hoyo | Peso del hoyo `k` (1..9, numeración de la fila rival, la misma que en la notación de jugada y el TK-FEN) si tenemos tuzdik en él; 0 si no | ±max(peso) | 1088, 1359, 518, 189, 22, 276, 412, 32, 280 |
-| `parity` | Paridad | Número de hoyos **rivales** con cantidad impar menos hoyos propios impares (un hoyo rival impar es objetivo de captura: nuestra última piedra lo deja par) | −9 … +9 | 65 |
-| `mobility` | Movilidad / tempo | Hoyos propios jugables (no vacíos y que no sean el tuzdik rival) menos hoyos rivales jugables, evaluando al rival como si le tocara mover. Con tuzdik obligatorio coincide con el número de jugadas legales | −9 … +9 | 380 |
-| `atsyrau` | Proximidad al atsyrau del rival | `max(0, atsyrau_threshold − piedras en la fila rival)` menos el término simétrico para nuestra fila | −umbral … +umbral | 91 |
-| `atsyrau_threshold` | (umbral, piedras) | A partir de cuántas piedras en fila empieza a contar el término anterior | 0 … | 12 |
-| `transit` | Piedras en tránsito | Piedras en los últimos `transit_pits` hoyos de la fila propia (las que sembrarán en campo rival) menos las del rival | −162 … +162 | −11 |
-| `transit_pits` | (recuento, hoyos) | Cuántos hoyos finales cuentan como "en tránsito" | 0 … 9 | 3 |
-| `big_pit` | Hoyos grandes | Hoyos propios con ≥ `big_pit_threshold` piedras menos hoyos rivales grandes. Con peso positivo un hoyo grande propio es un activo (amenaza de vaciarlo sobre el campo rival); con peso negativo, un pasivo. El signo se decide midiendo (plan Fase 2 §Paso 9) | −9 … +9 | −335 |
-| `big_pit_threshold` | (umbral, piedras) | Desde cuántas piedras un hoyo es "grande" | 0 … | 12 |
+| `kazan` | Kazan difference | Stones in our own kazan | −162 … +162 | 100 |
+| `row_stones` | Stones in play | Stones in our own row | −162 … +162 | 33 |
+| `tuzdik_pit_1` … `tuzdik_pit_9` | Tuzdik per pit | Weight of pit `k` (1..9, numbered as the rival row, same numbering as in move notation and TK-FEN) if we have a tuzdik there; 0 otherwise | ±max(weight) | 1088, 1359, 518, 189, 22, 276, 412, 32, 280 |
+| `parity` | Parity | Number of **rival** pits with an odd count minus our own odd pits (an odd rival pit is a capture target: our last stone leaves it even) | −9 … +9 | 65 |
+| `mobility` | Mobility / tempo | Our own playable pits (non-empty and not the rival's tuzdik) minus the rival's playable pits, evaluating the rival as if it were their turn to move. With mandatory tuzdik this matches the number of legal moves | −9 … +9 | 380 |
+| `atsyrau` | Proximity to the rival's atsyrau | `max(0, atsyrau_threshold − stones in the rival's row)` minus the symmetric term for our own row | −threshold … +threshold | 91 |
+| `atsyrau_threshold` | (threshold, stones) | Row stone count at which the previous term starts counting | 0 … | 12 |
+| `transit` | Stones in transit | Stones in the last `transit_pits` pits of our own row (the ones that will sow onto the rival's side) minus the rival's | −162 … +162 | −11 |
+| `transit_pits` | (count, pits) | How many end pits count as "in transit" | 0 … 9 | 3 |
+| `big_pit` | Large pits | Our own pits with ≥ `big_pit_threshold` stones minus the rival's large pits. With a positive weight, a large pit of our own is an asset (threat to empty it onto the rival's side); with a negative weight, a liability. The sign is decided by measurement (Phase 2 plan §Step 9) | −9 … +9 | −335 |
+| `big_pit_threshold` | (threshold, stones) | Stone count from which a pit is "large" | 0 … | 12 |
 
-Notas:
+Notes:
 
-- **Tuzdik por hoyo.** El brief recoge la jerarquía de los maestros (5-6-7 > 3-4 > 2-8 > 1) y la discrepancia de Toguz Arena (el 3 es el óptimo por "tráfico"). El hoyo 9 nunca puede ser tuzdik en los reglamentos por defecto (`forbid_last_pit_tuzdik`), su peso solo se usa con reglamentos que lo permitan. El Paso 9 midió (SPRT) el peso uniforme como ganador frente a la jerarquía de maestros; desde el Paso 9b los nueve pesos están ajustados por Texel (`experiments/ELO.md` §Paso 9b) y ya no son uniformes entre sí. Los juegos de pesos previos siguen en `experiments/configs/eval-tuzdik-*.yaml` y `experiments/configs/eval-pre-paso9b.yaml`.
-- **Paridad** tiene el peso ajustado por Texel en el Paso 9b (`experiments/ELO.md` §Paso 9b); antes del ajuste había estado desactivada (peso 0) desde el Paso 9 por falta de evidencia de mejora vía SPRT.
-- **Movilidad** es el rasgo de tempo del brief ("quien se queda sin jugadas útiles pierde piedras"). Se cuenta por hoyos jugables, no generando jugadas: mismo valor con tuzdik obligatorio y O(9) por lado.
-- **Atsyrau.** Cuando la fila rival cae por debajo del umbral, cada piedra de menos vale `atsyrau` centésimas: acerca al rival a quedarse sin jugadas (atsyrau, ADR 0005) y refleja que las piedras que aún tiene irán a parar en buena parte a nuestro campo.
-- El resultado se **satura** en `±Score::MAX_MARGIN` (±162 piedras), así que ningún juego de pesos produce un valor fuera del rango de márgenes reales.
+- **Tuzdik per pit.** The brief records the masters' hierarchy (5-6-7 > 3-4 > 2-8 > 1) and Toguz Arena's discrepancy (pit 3 is optimal for "traffic"). Pit 9 can never be a tuzdik under the default rulesets (`forbid_last_pit_tuzdik`), its weight is only used with rulesets that allow it. Step 9 measured (SPRT) the uniform weight as the winner against the masters' hierarchy; since Step 9b the nine weights are Texel-tuned (`experiments/ELO.md` §Step 9b) and are no longer uniform among themselves. The previous weight sets remain in `experiments/configs/eval-tuzdik-*.yaml` and `experiments/configs/eval-pre-paso9b.yaml`.
+- **Parity** has its weight Texel-tuned in Step 9b (`experiments/ELO.md` §Step 9b); before the tuning it had been disabled (weight 0) since Step 9 due to lack of SPRT-proven improvement.
+- **Mobility** is the brief's tempo feature ("whoever runs out of useful moves loses stones"). It is counted by playable pits, without generating moves: same value with mandatory tuzdik and O(9) per side.
+- **Atsyrau.** When the rival's row falls below the threshold, each missing stone is worth `atsyrau` hundredths: it brings the rival closer to running out of moves (atsyrau, ADR 0005) and reflects that the stones it still has will largely end up on our side.
+- The result is **saturated** at `±Score::MAX_MARGIN` (±162 stones), so no weight set produces a value outside the range of real margins.
 
-## Coste
+## Cost
 
-Dos pasadas de 9 hoyos (una por lado), sin generación de jugadas ni asignación: `benches/eval.rs` (grupo `evaluate`) mide el coste por posición; resultado en `benches/RESULTS.md`.
+Two passes over 9 pits (one per side), with no move generation or allocation: `benches/eval.rs` (group `evaluate`) measures the cost per position; results in `benches/RESULTS.md`.
