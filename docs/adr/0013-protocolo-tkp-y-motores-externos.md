@@ -140,3 +140,20 @@ Los dos tests de regresión (`quit_right_after_go_waits_for_bestmove` y
 que retrasa 50 ms **solo** la línea `bestmove`: sin el `join` fallan de forma
 determinista y con el síntoma exacto de CI; con él, esos 50 ms transcurren
 dentro de `serve`.
+
+## Addendum (2026-09-19) — se retira la opción `Threads`
+
+La §Decisión listaba `Threads` entre las opciones de `bins/tk-engine` como
+"reservada, solo 1". Se retira: el motor es monohilo (no hay ninguna
+búsqueda paralela en `tk-search`) y anunciar una opción `Threads` con
+`min=max=1` inducía a error — sugería un ajuste real donde no lo hay. Un
+`setoption name Threads value <N>` responde ahora "unknown option", igual
+que cualquier otro nombre no reconocido. Volverá cuando exista búsqueda
+multihilo (`docs/hoja-de-ruta.md` §1.1); mientras tanto no es una opción del
+motor.
+
+Esto es asunto de `bins/tk-engine`, no del protocolo: `crates/tk-protocol`
+no impone qué opciones anuncia un motor. En particular,
+`python/alphazero-bridge/tkp_bridge.py` sigue anunciando `Threads` por su
+cuenta — es un motor de terceros hablando TKP, no `tk-engine`, y esta
+retirada no lo alcanza.

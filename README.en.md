@@ -21,9 +21,9 @@ below).
 
 Rules as actually implemented, with their configuration knobs:
 [`docs/rules-kazakh.md`](docs/rules-kazakh.md),
-[`docs/rules-kyrgyz.md`](docs/rules-kyrgyz.md) (today byte-for-byte
-identical to `kazakh`). Open rules questions, implemented with a documented
-default pending a federation ruling:
+[`docs/rules-kyrgyz.md`](docs/rules-kyrgyz.md) (`Ruleset::kyrgyz()` is
+field-for-field identical to `kazakh()` today). Open rules questions,
+implemented with a documented default pending a federation ruling:
 [`docs/rules-open-questions.md`](docs/rules-open-questions.md) — eight of
 nine are still open; two of them would force redoing perft, tablebases, the
 network and the book if closed the other way from today's default.
@@ -101,7 +101,7 @@ and has **not** been repeated with `az-p7-gen6`.
 
 ## Getting started
 
-Rust via `rustup` (`rust-toolchain.toml` pins `stable` + `rustfmt`/`clippy`);
+Rust via `rustup` (`rust-toolchain.toml` pins `1.98.1` + `rustfmt`/`clippy`);
 [`uv`](https://docs.astral.sh/uv/) for the `python/` projects (training and
 the AlphaZero bridge).
 
