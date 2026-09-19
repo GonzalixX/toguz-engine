@@ -1,21 +1,10 @@
 # Hoja de ruta: lo que queda después de la ronda de publicación
 
-Fecha: 2026-09-19. Estado de partida: Fases 0 a 7 cerradas (`docs/plans/`),
-`main` en el merge de la Fase 7, más la ronda de correcciones "fácil y medio"
-de la revisión externa de publicación (renombrado de `tk-play`, límites del
-servidor HTTP, opción `Threads` retirada, CRC-32 y `splitmix64` unificados en
-`tk-core`, metadatos de Cargo, CI en matriz, `CONTRIBUTING`/`CHANGELOG`,
-README corregido y en inglés, índice de `ELO.md` y de `experiments/results/`).
-
-Este documento lista **lo que esa ronda no tocó** y por qué, ordenado por lo
-que más acerca al objetivo del brief (el motor más fuerte posible). Cada
-punto lleva: qué es, por qué importa, cómo se sabe que está hecho, esfuerzo
-estimado, y de qué depende. Las dudas de reglas con las federaciones se
-listan aparte en §5 porque están fuera de nuestro control; lo que sí se puede
-hacer sin ellas está en §5 también.
+Este documento lista mejoras, ordenado por lo
+que más acerca al objetivo del brief (el motor más fuerte posible).
 
 Convención de esfuerzo: **S** = una sesión, **M** = varias sesiones,
-**L** = una fase con plan propio, ADR y criterios de aceptación medidos.
+**L** = una fase con plan propio
 
 ---
 
@@ -33,7 +22,7 @@ Convención de esfuerzo: **S** = una sesión, **M** = varias sesiones,
   atómicas (`AtomicU64` empaquetado, sin `unsafe`), `N` hilos con la misma
   raíz y profundidades desfasadas, parada por `AtomicBool` (ya existe). Para
   Gumbel: paralelismo por candidata en la raíz (cada hilo una candidata del
-  *sequential halving*) o *virtual loss* sobre el árbol en arena con
+  _sequential halving_) o _virtual loss_ sobre el árbol en arena con
   `Mutex` por nodo; medir cuál sale mejor a igualdad de tiempo.
 - **Hecho cuando.** `Threads=N` en TKP (la opción se retiró en la ronda de
   publicación precisamente para no anunciarla vacía); escalado de nodos/s
@@ -53,7 +42,7 @@ Convención de esfuerzo: **S** = una sesión, **M** = varias sesiones,
 - **Por qué.** ADR 0016 midió que el 94-98 % del tiempo de autojuego está
   dentro de la red. Agrupar 8-32 hojas por llamada multiplica las
   simulaciones por segundo, en CPU y más aún si algún día se despacha a GPU.
-- **Diseño mínimo.** Recoger hojas pendientes con *virtual loss*, evaluar en
+- **Diseño mínimo.** Recoger hojas pendientes con _virtual loss_, evaluar en
   lote, retropropagar. Cambia `LeafEvaluator` (añadir `evaluate_batch` con
   implementación por defecto que itera) sin romper `UniformRollout`.
 - **Hecho cuando.** Simulaciones/s medidas antes y después en
@@ -196,22 +185,22 @@ Convención de esfuerzo: **S** = una sesión, **M** = varias sesiones,
 
 ## 3. Código: lo medio-difícil que la ronda de publicación dejó fuera
 
-| Qué | Por qué se dejó | Hecho cuando | Esfuerzo |
-| --- | --- | --- | --- |
-| `ort`/`tk-net` opcional detrás de una *feature* en `tk-agents` (y `tk-net` con `default-features = false`) | Toca la fábrica `spec.rs` (600 líneas cambiadas en la Fase 7) y a cinco binarios; riesgo alto para un agente sin supervisión | `cargo build -p tk-arena-cli --no-default-features` compila sin descargar ONNX Runtime; CI lo comprueba | M |
-| Un solo `TimeControl` (hoy dos: `tk_arena::referee` y `bins/tk-play/src/tc.rs`) en un crate `tk-timecontrol` sin dependencias | Depende del punto anterior: `tk-play` duplicó el parser precisamente para no arrastrar `ort` | `DEFAULT_GRACE` declarado una vez; los tests de `tc.rs` pasan contra el tipo común | S tras el anterior |
-| Número mágico en los tres formatos que no lo tienen (`.tkb`, `.tkds` NNUE, `.tbz`) y un `tk-format` común con `{magic, version, len, crc32}` | Cambia el formato en disco: invalida 5,75 GiB de tablas y los datasets; exige versión 2 con lectura de la 1 | Cada formato rechaza un fichero de otro tipo con error claro; test cruzado | M |
-| Extensión distinta para los dos formatos que comparten `.tkds` (NNUE y autojuego, este ya con magia `TKSP` y v2) | Toca scripts, docs, fixtures y `az-campaign.sh` | `*.tksp` para autojuego; `python/az` rechaza `.tkds` por extensión antes de abrir | S |
-| `missing_docs = "warn"` a nivel de workspace para que los `bins/` queden cubiertos | Los binarios tienen ítems sin documentar; con `-D warnings` en CI rompe hasta documentarlos | `cargo clippy --workspace -- -D warnings` en verde con la lint activa | S-M |
-| `Game::clear_adjudication` (sin llamadas) y `Game::repetition_count` (solo diagnóstico) en la API pública de `tk-core` | Contrato público de `tk-core`: se pregunta antes de tocarlo (CLAUDE.md) | Decisión de Gonza: quitar, o marcar `#[doc(hidden)]`, o darle uso a `repetition_count` en Q5 | S |
-| Dividir `bins/tk-tools/src/main.rs` (~1.900 líneas, 9 subcomandos) en un módulo por subcomando, y `crates/tk-search/src/mcts.rs` (~3.800 tras la Fase 7) en `tree` / `gumbel` / `uct` | Mecánico pero grande; sin valor funcional | Ningún fichero `.rs` por encima de ~1.200 líneas | M |
-| `tk-play` como crate/repositorio aparte, o dejar de llamarlo "interfaz mínima" (6.100 líneas Rust + 2.850 de frontend); servidor HTTP con un hilo por conexión (hoy una `Session` global en serie) | Decisión de producto de Gonza | Decisión escrita en ADR; si se queda, `serve` atiende el CSS mientras el motor piensa | S para decidir |
-| Paquete común `python/common` para lo duplicado entre `python/az` y `python/nnue` (`train_val_split`, `export.py`, `iter_batches`, lectura de cabecera + CRC) | Exige convertir los cinco proyectos `uv` en un workspace | Cero funciones idénticas entre los dos; un solo `uv.lock` o workspace declarado | M |
-| `python/plots` sin tests ni CI, y con los puntos de repetición de gen7/gen13 escritos a mano en `az_campaign.py` (contradice `docs/img/README.md`) | Menor | Los dos puntos salen de un CSV; `pytest` en CI para `python/plots` | S |
-| Torch CPU para la CI (hoy instala la build CUDA de 2,5 GiB para correr en CPU) | El comentario del `ci.yml` explica la decisión; cambiarla es una prueba en Windows | Extra `[cpu]` en `pyproject.toml` con índice `pytorch-cpu`; CI en menos de la mitad de tiempo | S |
-| `uct` a `movetime=1000`: mejorado en la Fase 6, no re-verificado en el control original | Solo medición | 24 pares a `movetime=1000` con cero `timeout` registrados en `ELO.md` | S |
-| `tk-tools tablebase-stats` subestima el pico de RAM en formatos con simetría (5,8 predicho, 7,65 GiB real) | Modelo de coste | Predicción dentro del 10 % en `kazakh` `s = 7` | S |
-| Benchmarks que faltan: `tk_tablebase::Probe`, inferencia `tk-net`, `tk-book`; y `benches/RESULTS.md` sin una sola cifra de MCTS/Gumbel aunque `benches/mcts.rs` existe | Medición | Sección MCTS en `RESULTS.md` con la máquina de referencia | S |
+| Qué                                                                                                                                                                                                | Por qué se dejó                                                                                                              | Hecho cuando                                                                                            | Esfuerzo           |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------ |
+| `ort`/`tk-net` opcional detrás de una _feature_ en `tk-agents` (y `tk-net` con `default-features = false`)                                                                                         | Toca la fábrica `spec.rs` (600 líneas cambiadas en la Fase 7) y a cinco binarios; riesgo alto para un agente sin supervisión | `cargo build -p tk-arena-cli --no-default-features` compila sin descargar ONNX Runtime; CI lo comprueba | M                  |
+| Un solo `TimeControl` (hoy dos: `tk_arena::referee` y `bins/tk-play/src/tc.rs`) en un crate `tk-timecontrol` sin dependencias                                                                      | Depende del punto anterior: `tk-play` duplicó el parser precisamente para no arrastrar `ort`                                 | `DEFAULT_GRACE` declarado una vez; los tests de `tc.rs` pasan contra el tipo común                      | S tras el anterior |
+| Número mágico en los tres formatos que no lo tienen (`.tkb`, `.tkds` NNUE, `.tbz`) y un `tk-format` común con `{magic, version, len, crc32}`                                                       | Cambia el formato en disco: invalida 5,75 GiB de tablas y los datasets; exige versión 2 con lectura de la 1                  | Cada formato rechaza un fichero de otro tipo con error claro; test cruzado                              | M                  |
+| Extensión distinta para los dos formatos que comparten `.tkds` (NNUE y autojuego, este ya con magia `TKSP` y v2)                                                                                   | Toca scripts, docs, fixtures y `az-campaign.sh`                                                                              | `*.tksp` para autojuego; `python/az` rechaza `.tkds` por extensión antes de abrir                       | S                  |
+| `missing_docs = "warn"` a nivel de workspace para que los `bins/` queden cubiertos                                                                                                                 | Los binarios tienen ítems sin documentar; con `-D warnings` en CI rompe hasta documentarlos                                  | `cargo clippy --workspace -- -D warnings` en verde con la lint activa                                   | S-M                |
+| `Game::clear_adjudication` (sin llamadas) y `Game::repetition_count` (solo diagnóstico) en la API pública de `tk-core`                                                                             | Contrato público de `tk-core`: se pregunta antes de tocarlo (CLAUDE.md)                                                      | Decisión de Gonza: quitar, o marcar `#[doc(hidden)]`, o darle uso a `repetition_count` en Q5            | S                  |
+| Dividir `bins/tk-tools/src/main.rs` (~1.900 líneas, 9 subcomandos) en un módulo por subcomando, y `crates/tk-search/src/mcts.rs` (~3.800 tras la Fase 7) en `tree` / `gumbel` / `uct`              | Mecánico pero grande; sin valor funcional                                                                                    | Ningún fichero `.rs` por encima de ~1.200 líneas                                                        | M                  |
+| `tk-play` como crate/repositorio aparte, o dejar de llamarlo "interfaz mínima" (6.100 líneas Rust + 2.850 de frontend); servidor HTTP con un hilo por conexión (hoy una `Session` global en serie) | Decisión de producto de Gonza                                                                                                | Decisión escrita en ADR; si se queda, `serve` atiende el CSS mientras el motor piensa                   | S para decidir     |
+| Paquete común `python/common` para lo duplicado entre `python/az` y `python/nnue` (`train_val_split`, `export.py`, `iter_batches`, lectura de cabecera + CRC)                                      | Exige convertir los cinco proyectos `uv` en un workspace                                                                     | Cero funciones idénticas entre los dos; un solo `uv.lock` o workspace declarado                         | M                  |
+| `python/plots` sin tests ni CI, y con los puntos de repetición de gen7/gen13 escritos a mano en `az_campaign.py` (contradice `docs/img/README.md`)                                                 | Menor                                                                                                                        | Los dos puntos salen de un CSV; `pytest` en CI para `python/plots`                                      | S                  |
+| Torch CPU para la CI (hoy instala la build CUDA de 2,5 GiB para correr en CPU)                                                                                                                     | El comentario del `ci.yml` explica la decisión; cambiarla es una prueba en Windows                                           | Extra `[cpu]` en `pyproject.toml` con índice `pytorch-cpu`; CI en menos de la mitad de tiempo           | S                  |
+| `uct` a `movetime=1000`: mejorado en la Fase 6, no re-verificado en el control original                                                                                                            | Solo medición                                                                                                                | 24 pares a `movetime=1000` con cero `timeout` registrados en `ELO.md`                                   | S                  |
+| `tk-tools tablebase-stats` subestima el pico de RAM en formatos con simetría (5,8 predicho, 7,65 GiB real)                                                                                         | Modelo de coste                                                                                                              | Predicción dentro del 10 % en `kazakh` `s = 7`                                                          | S                  |
+| Benchmarks que faltan: `tk_tablebase::Probe`, inferencia `tk-net`, `tk-book`; y `benches/RESULTS.md` sin una sola cifra de MCTS/Gumbel aunque `benches/mcts.rs` existe                             | Medición                                                                                                                     | Sección MCTS en `RESULTS.md` con la máquina de referencia                                               | S                  |
 
 ---
 
