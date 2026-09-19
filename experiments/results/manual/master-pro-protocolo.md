@@ -1,7 +1,7 @@
 # Protocolo: medirse contra Toguz Kumalak Master Pro a mano
 
 Master Pro es el programa del equipo que ganó el Campeonato Mundial de
-programas de togyzkumalak (`docs/contendientes-externos.md` §3.1 y §3.2). Es
+programas de togyzkumalak (`docs/external-contenders.md` §3.1 y §3.2). Es
 app Android cerrada: sin API, sin protocolo, sin binario de torneo. La única
 forma de medirse contra él es **que Gonza haga de capa de transporte**: teclea
 en `tk-play` las jugadas que hace la app, y copia en la app las que responde
@@ -22,7 +22,7 @@ este mismo fichero según se vayan jugando.
   App Store, así que con el iPhone no basta: hace falta un dispositivo Android
   o un emulador en el PC.
 - **No existe APK de fuente oficial**: los que circulan son mirrors de terceros
-  (`docs/contendientes-externos.md` §3.2). La vía limpia es Google Play en un
+  (`docs/external-contenders.md` §3.2). La vía limpia es Google Play en un
   Android real. No se recomienda ningún mirror.
 - Anotar al empezar: versión de la app, nivel de dificultad elegido y si tiene
   libro de aperturas activable (su ficha dice que lo trae, y eso cambia el

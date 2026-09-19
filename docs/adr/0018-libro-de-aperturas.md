@@ -127,7 +127,7 @@ función, en el crate que define la unidad de los pesos.
 El constructor siempre evaluó las nueve jugadas legales de cada posición y luego
 se quedaba con las primeras, así que **los pesos de las seis descartadas se
 calculaban y se tiraban**. Eso tenía un coste que no se veía: cuando surgió la
-discrepancia con la literatura sobre `1.76` (`docs/aperturas-fuentes.md`),
+discrepancia con la literatura sobre `1.76` (`docs/opening-sources.md`),
 resultó que **la jugada que las fuentes dan por mejor ni siquiera estaba en el
 fichero**, y el número más relevante de toda la discusión —cuánto vale `76`
 según nuestra propia búsqueda— se había descartado en su día. Guardar las nueve

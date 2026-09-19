@@ -51,7 +51,7 @@ Dónde se usa en este repositorio:
   importa los módulos de ese clon sin modificarlos, para enfrentar el motor
   de terceros a los agentes de este proyecto en `tk-arena-cli`. Detalle en
   [`python/alphazero-bridge/README.md`](python/alphazero-bridge/README.md).
-- `docs/plans/fase-2.md`, `docs/contendientes-externos.md` y
+- `docs/plans/fase-2.md`, `docs/external-contenders.md` y
   `experiments/ELO.md`: mediciones de Elo del motor de este proyecto contra
   ese motor externo, usado como ancla de fuerza (brief §5, criterio de
   ancla externa).

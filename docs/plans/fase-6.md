@@ -411,7 +411,7 @@ números de la tabla de criterios:
    única fuente pública sobre aperturas de este juego (un artículo de
    Yernar Shambayev, autor del motor campeón del mundo, sin segunda fuente
    independiente) da `76` como "la mejor" y `54` como del grupo flojo.
-   Investigado a fondo en `docs/aperturas-fuentes.md`: no es un problema de
+   Investigado a fondo en `docs/opening-sources.md`: no es un problema de
    notación (comprobado explícitamente), la fuente es más débil de lo que
    el brief hacía parecer (una opinión matizada — "al parecer" — en un blog
    personal, no un análisis publicado ni un consenso), y la discrepancia es
@@ -479,7 +479,7 @@ números de la tabla de criterios:
 - **El Paso 5 (datos humanos) terminó en pregunta, tal como el brief exigía,
   y sin respuesta todavía dentro del alcance de esta fase.** El libro del
   Paso 4 se construyó solo con análisis propio y se contrastó contra el
-  conocimiento de maestros ya publicado (`docs/aperturas-fuentes.md`), como
+  conocimiento de maestros ya publicado (`docs/opening-sources.md`), como
   preveía el riesgo de este mismo plan.
 - **El Paso 7 solo cubrió una plataforma (Toguz Arena), no dos** (el plan
   mencionaba también el motor Android de Shambayev). No se intentó por

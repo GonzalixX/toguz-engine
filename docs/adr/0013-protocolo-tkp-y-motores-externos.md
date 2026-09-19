@@ -149,7 +149,7 @@ búsqueda paralela en `tk-search`) y anunciar una opción `Threads` con
 `min=max=1` inducía a error — sugería un ajuste real donde no lo hay. Un
 `setoption name Threads value <N>` responde ahora "unknown option", igual
 que cualquier otro nombre no reconocido. Volverá cuando exista búsqueda
-multihilo (`docs/hoja-de-ruta.md` §1.1); mientras tanto no es una opción del
+multihilo (`docs/roadmap.md` §1.1); mientras tanto no es una opción del
 motor.
 
 Esto es asunto de `bins/tk-engine`, no del protocolo: `crates/tk-protocol`

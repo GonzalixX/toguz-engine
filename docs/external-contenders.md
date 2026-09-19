@@ -1,0 +1,415 @@
+# External contenders: what this engine can be measured against
+
+Brief §5 requires beating an external anchor at equal time, and §7.5 also
+asks for a contrast against human players. The anchor in use since Phase 2
+(`third_party/alpha_zero_toguz_Qumalaq`, via `python/alphazero-bridge/`) has
+run out of discriminating power: in the Phase 5 champion-network duel it
+lost **46 of 48 games** (`experiments/ELO.md` §"External engine
+`alpha_zero_toguz_Qumalaq`"). This document inventories what else exists in
+the world today and which of it is usable for measurement. Investigated on
+2026-09-18, in Spanish, English, Russian, Kazakh and Kyrgyz.
+
+**This document proposes no decision and touches no code.** It's the
+material on which Gonza decides whether it's worth building a new anchor,
+and which one. Same criterion as
+`experiments/results/manual/adquisicion-datos-humanos.md`: "the source
+doesn't say" and "I couldn't read it" are different answers, and both show
+up below exactly as they are.
+
+## Summary
+
+1. ~~No open-source rival stronger than the current anchor exists.~~
+   **Qualified on 2026-09-19: no longer entirely true.** An open-source
+   candidate appeared with demonstrated strength against a third party
+   (Zhussupova 2026), though it's unknown whether it publishes trained
+   weights or is automatable today. It remains true that, across GitHub,
+   academic literature and generic engines, nothing with trained weights
+   and demonstrable strength existed before this date. See section 8.1.
+2. **Fairy-Stockfish still doesn't implement the game, now with double
+   verification.** Neither the official upstream nor the Mind Sports Games
+   fork. The Phase 2 decision (ADR 0013) is reinforced, not overturned.
+3. **The AIs that have demonstrated strength against strong humans are
+   closed and inaccessible.** None publishes Elo, games, a binary or an
+   API. There's nothing to automate an SPRT against.
+4. **All objective evidence of state-of-the-art strength fits in two
+   scorelines**: 6 points in a 2014-or-2015 program championship, and a
+   2:0 against two international masters in August 2025. Nothing else is
+   measured; the rest is general-audience press.
+5. **Absent a source that contradicts it, `tk-tablebase` is the only
+   documented endgame tablebase that exists for this game family.**
+6. **Update 2026-09-19: there's now a verified win against a strong
+   external rival, but manual, not automatable.** The engine won a
+   complete game against the top-level bot of the commercial app
+   TogyzQumalaq Pro. It doesn't replace an SPRT-capable anchor: it's a
+   single loose game, with no Elo or interval. See section 8.2.
+
+## 1. What's automatable today
+
+| Candidate | Automation path | Strength | What it's good for |
+| --- | --- | --- | --- |
+| `alpha_zero_toguz_Qumalaq` | TKP bridge already written | exhausted (2/48) | historical anchor, no longer discriminates |
+| Ludii | headless Java API | unmeasured, presumably low | floor of "general AI without domain knowledge" + third rules source |
+| playstrategy.org | HTTP Bot API (OAuth), own bridge (`python/playstrategy-bot/`, ADR 0020) | official bots are weak, 1114-1839 internal Elo | games against humans, not a strength ceiling |
+
+### Ludii — the second anchor with the best cost/value ratio
+
+Ludii (Digital Ludeme Project) **does have the game**, contrary to what an
+initial search suggested:
+`https://ludii.games/details.php?keyword=Toguz+Kumalak` describes the
+2x9 board with two kazans, parity capture and the one-tuzdyk-per-game
+rule, and offers the `Toguz Kumalak.lud` file. Verified first-hand while
+writing this document.
+
+It ships generic open-source agents with published papers: MCTS/UCT
+(with a PUCT variant) and alpha-beta with iterative deepening, runnable
+from its headless Java API (`https://github.com/Ludeme/LudiiAI`,
+`https://arxiv.org/pdf/1907.00246`), and it has its own annual competition
+(`https://github.com/Ludeme/LudiiAICompetition`).
+
+It's not expected to win: these are agents with no domain knowledge or
+trained network. Its value is elsewhere, and twofold — an **honest floor
+of "general AI, unspecialized"**, which lets us quantify how much this
+project's specialization is worth, and a **fourth independent rules
+implementation** to cross-check rules. Cost: a bridge similar to
+`alphazero-bridge`'s.
+
+No published strength measurement exists for Ludii's agent playing this
+specific game.
+
+### playstrategy.org — infrastructure yes, strength no
+
+Open-source fork of Lichess (AGPL) by Mind Sports Games, with
+Togyzqumalaq as a native variant of the Mancala family. It's **the most
+automatable platform of all** — documented Bot API
+(`https://playstrategy.org/api`) and a Python bridge
+`Mind-Sports-Games/playstrategy-bot`, a fork of `lichess-bot` — and its
+terms explicitly allow engine accounts labeled "Bot."
+
+But its AI is deliberately weak. The only bot that accepts togyzkumalak
+is **`PS-Greedy-Four-Move`**, a four-ply greedy heuristic
+(`https://playstrategy.org/player/bots`). The "Stockfish levels 1-8" on
+the same list are chess-only. A forum thread of theirs says the average
+player doesn't beat it at Togyzqumalaq, which says more about how strong
+greedy capture is in mancala against amateurs than about its level
+against a real engine.
+
+Unverified: whether the `/api/bot/*` endpoints actually accept the
+`togyzkumalak` variant parameter (the full API YAML couldn't be read).
+The bridge's `strategies.py` only ships trivial example strategies
+(`RandomMove`, `Alphabetical`, `FirstMove`): the intelligence is
+supplied by whoever plugs in their own engine.
+
+Real usefulness for this project: a channel for public games against
+humans (brief §7.5) and a third rules source — its rules implementation
+is hand-written in Scala in `Mind-Sports-Games/strategygames`.
+
+### Addendum (2026-09-19) — verified in production, own bridge written
+
+What was marked "unverified" above no longer is: the Bot API does accept
+the `togyzkumalak` variant (checked with real Bot API games, not just
+spec reading) and its rules are equivalent to the `kazakh` ruleset except
+for `tk-core`'s 500-half-move cap, which PlayStrategy doesn't have. Full
+detail, with the two reference games used to verify it, in
+`docs/adr/0020-bot-de-playstrategy.md`.
+
+Bots available in Togyzqumalaq and their rating as of this note:
+
+| Bot | Rating | Accepts challenges |
+| --- | --- | --- |
+| `PS-Greedy-Two-Move` | 1839 | yes |
+| `PS-Greedy-Four-Move` | 1704 | yes |
+| `PS-Greedy-One-Move` | 1114 | yes |
+| `PST-Greedy-Tom` | 1606 | no (tournament filler) |
+
+Human activity measured on 2026-09-19: more than 200 rated players,
+~100 active per month, 10-15 games/day, almost all rated 5+2 blitz, the
+historical top (>2000) inactive for months, and one strong player active
+daily, `mbappe29` (~1936).
+
+Own bridge built in `python/playstrategy-bot/` (ADR 0020): accepts
+incoming challenges with `tk-engine` as the engine, and optionally
+challenges connected humans when idle. Project's BOT account: `Priapo`.
+
+## 2. Fairy-Stockfish: doubly ruled out
+
+- **Official upstream**: the full `master` `variants.ini` was read
+  (`https://raw.githubusercontent.com/fairy-stockfish/Fairy-Stockfish/master/src/variants.ini`).
+  No `togyzkumalak`, `toguz`, `korgool`, `qumalaq` or `mancala` string.
+- **Mind Sports Games fork**: `Fairy-Stockfish-Lib` (and its Rust and
+  Java bindings) only exposes the Fairy-Stockfish API to other
+  languages. Its `src/` contains `fairystockfish.cpp`,
+  `fairystockfish.h` and `tabulate.hpp`; it adds no `variants.ini` of
+  its own nor mancala. PlayStrategy's Togyzqumalaq rules **do not go
+  through Fairy-Stockfish**: they live in the Scala rules engine
+  `strategygames`.
+
+The hypothesis that some fork did implement it was expressly
+investigated. It's ruled out. ADR 0013's conclusion stands.
+
+## 3. What has demonstrated strength but isn't measurable
+
+### 3.1 The world program championship (Pardubice)
+
+It exists, and it's the only documented tournament of *programs* for
+this game.
+
+- **III World Championship in togyzkumalak computer programs**,
+  Pardubice, organized by the World Federation and the Czech federation.
+  The Kazakh team from Pavlodar — **Yernar Shambayev, Diana Kenina and
+  Serik Aktayev** — won with **6 points**; second a Kyrgyz program,
+  third a Czech one (`https://azh.kz/en/news/view/6748`,
+  `https://forbes.kz/news/newsid_92105`).
+- **Unresolved date discrepancy.** The two press sources, both published
+  2015-07-20, place the tournament on **17-19 July 2015**. The Russian
+  Wikipedia places the computer-program category at the **2014** event,
+  with the same country podium. There's no third primary source to
+  decide. Recorded as a datum with one year of uncertainty.
+- **No edition IV, V or VI was found** despite targeted searches from
+  2016 to 2023. The *human* championship series does continue (the VII
+  was in Ankara, 9-16 November 2024), and Pardubice's Mancala Games
+  Festival is still alive every year inside the Czech Open (the 16th in
+  2025; the 2026 one is scheduled for 16 July-2 August, with a Mancala
+  category). But **no recent source mentions the program category**, and
+  the Czech Open results pages couldn't be read (the PDFs return 404 and
+  `old.czechopen.net` has a broken TLS certificate). Whether the category
+  still exists can neither be confirmed nor ruled out.
+- **Tournament rules: no evidence.** No source publishes time control,
+  number of games, nor which variant was played.
+- **Contact if anyone wanted to ask**: AVE CHESS z.s., the Czech Open
+  organizer — `office@avechess.cz`
+  (`https://www.czechopen.net/en/mancala/`).
+
+### 3.2 Toguz Kumalak Master / Master Pro — the champion program, closed
+
+**Decided (2026-09-18): this is what we're measuring against**, by hand,
+with Gonza acting as the transport layer between `tk-play` and the app.
+Protocol, prior rules verification and results in
+`experiments/results/manual/master-pro-protocolo.md`.
+
+The winning author remains commercially active. He publishes under
+`com.yernar.*` on Google Play: `mastertk` and `master2` (Toguz Kumalak
+Master and Master Pro, with beginner→expert levels, position analysis,
+opening book and game database), `opentk` (openings), `togfind2`
+(tactics puzzles), `ratings`, `toguzpod` and **`bestemsh`, an app to play
+Bestemshi against the computer** — a curiosity directly related to Phase
+3, though closed and therefore useless for cross-checking numbers.
+
+What is **not** available:
+
+- **No description of the algorithm**, anywhere. The author's two public
+  repos (`yernarsha/togyz_js`, `yernarsha/togyz_py`) are rules engines
+  only: `togyz.js` was read raw and contains no minimax, alpha-beta,
+  negamax nor evaluation function, only `init_board()`, `make_move()`
+  and `check_position()`. The tournament AI is proprietary.
+- **No iOS version** with any evidence (Android only).
+- **No official-source APK**: the ones in circulation are third-party
+  mirrors.
+- **No reliable download data**: Google Play blocked automated reading
+  and aggregators give contradictory figures (50,000+ installs, and
+  ratings of 2.0 / 3.0 / 4.0 depending on the site). None is taken at
+  face value; the listing needs opening by hand.
+- **No contact**: the author's personal website (`steveking.ru`) doesn't
+  resolve.
+
+### 3.3 Abylai Nurske's AI — the best result against humans that exists
+
+**This is the strongest datum in the whole inventory**, and still a
+fragile one.
+
+- **Astana, 7-8 August 2025**, Academy of Physical Culture and Sport,
+  for Abai's 180th anniversary. World champions **Asylkhan Kozhanasip**
+  and **Ayana Isahan**, both International Masters of Sport, lost **2:0**
+  against the AI, one classical game each. Reported by three independent
+  outlets (`https://rus.azattyq-ruhy.kz/news/91325-...`,
+  `https://informburo.kz/kaz/newskaz/togyzqumalaqtan-...`). The World
+  Federation's president, Alihan Baimenov, compared it to Kasparov in
+  1997.
+- **It's two games.** No published time control, no notation, no Elo,
+  no architecture beyond "learns the rules and responds dynamically."
+- **Kyzylorda, 5-6 March 2026**, "Champion" international tournament.
+  The article announcing it (`https://astanatimes.com/2026/03/...`) is
+  **prior to the event**: it describes the AI as "equivalent to
+  international master of sports" but gives no results. No later
+  coverage with the actual score was found.
+- **20 March 2026** (`https://24.kz/kz/.../759741-...`): state coach
+  Daulet Abdikarimov claims that "to this day, the AI has not been
+  defeated by any human player." The article adds that the system runs
+  **on PC**, no app, with plans to bring it to mobile, and that the
+  invention was "protected by the Ministry of Artificial Intelligence
+  and Digital Development" (a real ministry, created 18-9-2025) — which
+  looks like intellectual-property registration, not a technical audit.
+- **No public name, no website, no app, no repository, no verified
+  contact.** There is no way to play against this system nor to
+  replicate the experiment.
+
+### 3.4 The other three Kazakh 2026 initiatives
+
+All three deflate on reading the original source, and none is
+measurable:
+
+- **Almaty app** (Nurlykhan Kalzhanov, `almaty.tv`, 11-2-2026). The
+  headline says "grandmaster level"; the body says it was tested by
+  **Ayazhan Isabayeva, an 8th-grade student, candidate master of
+  sport** — junior level, well below international master. One month of
+  development, internally inconsistent figures (between "10,000 games"
+  and "tens of thousands of algorithms"), and the developers themselves
+  propose "robot vs. robot competitions" as future work: **not even they
+  have a strength measurement**. No app name, no listing on any store.
+- **kumalak.pro** (Alihan Zhumashev, Nazarbayev Intellectual School
+  Astana-Nura, `tv7.kz`): a school project. **The domain doesn't
+  resolve** as of 2026-09-18.
+- **"Digital platform"** presented by Akim Tursyn, president of the
+  Republican Federation (`astanatv.kz`, 10-2-2026), with no platform
+  name or developer name. Same date and city as the Almaty app:
+  probably the same event covered by two outlets, unconfirmed.
+
+## 4. Ruled out with evidence of absence
+
+- **Board Game Arena**: has Kalah and Bao la Kiswahili, **not**
+  togyzkumalak.
+- **PlayOK** (`playok.com/en/togyzkumalak/`): human vs. human only; no
+  computer mode found for this variant.
+- **gym-togyzkumalak** (`zhasulan/gym-togyzkumalak`, MIT): a Gym
+  environment, i.e. a rules engine for third parties to train against.
+  **Ships no trained agent or weights.** Side interest: its
+  128-dimension state encoding, inspired by TD-Gammon, is an alternative
+  to contrast against our own 237 values (`docs/nnue-encoding.md`).
+- **Hobby repos with greedy AI**: `Naharul98/Toguz-Korgol`,
+  `danilo-archive/toguz-korgol-java`. Zero value as a rival.
+- **Nazarbayev University undergraduate thesis (2024)**, "Creation of a
+  Mobile App: Kazakh National Game - Togyz Qumalaq": mentions
+  reinforcement learning and three difficulty levels, no algorithm, no
+  Elo, no code.
+- **App Store `id=1397053103`** ("ToguzKorgool"):
+  `itunes.apple.com/lookup` returns `resultCount: 0`. The app no longer
+  exists.
+- **Zillions of Games**: no ZRF for this game was found. Absence of
+  evidence, not evidence of absence.
+
+## 5. Is the game solved?
+
+There's no evidence of any published retrograde-analysis or
+endgame-tablebase work for togyzkumalak / toguz korgool outside this
+project. Searches for "retrograde analysis" + togyzkumalak only return
+general literature on the technique applied to other games. **Absent a
+source that contradicts it, `crates/tk-tablebase` (Bestemshi solved,
+Phase 3) is the only documented endgame tablebase for this game family.**
+
+## 6. Practical warning: four apps with the same name
+
+There are at least four apps with near-identical names, presumably with
+very different strengths: "TogyzQumalaq Pro" (Temir Dyussebayev,
+`com.prodeploy.togyzqumalaq`), "ToqyzQumalaq" (Zhanat Nurbekova,
+`com.enu.TogyzQumalaq`), "TogyzQumalaq Online" (Talgat Sabyrov, iOS
+`id6444885752`) and the one from `togyzkumalak.kz`. Identifying any of
+them requires **the developer name** from its listing, not the title.
+
+## 7. What couldn't be verified
+
+- **igGameCenter** (`iggamecenter.com`): a consistent 403 on every
+  attempt, across every path and language. A search snippet mentions an
+  "igBot" and a room filter with "all games playable against igBot," but
+  **whether togyzkumalak is on that list, and at what strength, could not
+  be confirmed**. Requires opening it by hand in a browser.
+- **KazNU paper** on selfplay for togyzkumalak, in the *Journal of
+  Problems in Computer Science and Information Technologies*
+  (`https://jpcsit.kaznu.kz/index.php/kaznu/article/download/230/82`):
+  the indexed abstract cites AlphaZero and claims "competitive level,"
+  but the PDF couldn't be opened. **Title, authors, year and any
+  strength figure remain unverified.**
+- **Czech Open / Mancala Games Festival results** for 2024-2026: 404 PDFs
+  and a broken TLS certificate on the old site.
+- **Google Play listings** of the champion's apps: automated reading
+  blocked.
+- **The actual result of the Kyzylorda tournament** of 6 March 2026.
+
+## 8. Update 2026-09-19
+
+The body of this document is the 2026-09-18 snapshot. Two findings from
+the following day leave it outdated on two specific points of the
+summary (fixed above, sections 1 and 6). This section doesn't rewrite
+the above, it complements it, the same way an ADR addendum does.
+
+### 8.1 An open-source rival with demonstrated strength: Zhussupova (2026)
+
+On 2026-09-19 a candidate was found and verified that partly contradicts
+point 1 of the original summary.
+
+- **Citation**: Dinara Zhussupova (2026), "Applying Self-Play
+  Reinforcement Learning to Kazakh National Board Games: A Case Study on
+  Togyzkumalak," *Journal of Problems in Computer Science and
+  Information Technologies*, vol. 4, no. 2, pp. 3-13. DOI
+  `https://doi.org/10.26577/jpcsit4220261`. Listing:
+  `https://jpcsit.kaznu.kz/index.php/kaznu/article/view/198`. Author
+  from the Institute of Mathematics and Mathematical Modeling, Astana.
+- **Open source**: `https://github.com/zhus-dika/togyz-qumalaq-agent`.
+- **Architecture**: AlphaZero on top of the `suragnair/alpha-zero-general`
+  library; convolutional network with 30 residual blocks and 256
+  channels, **41,100,362 trainable parameters**, `numMCTSSims = 300`, a
+  200,000-example replay buffer, a 40-game promotion arena with a ≥60%
+  threshold. **172 hours** of training on a GeForce RTX 4060 Max-Q/Mobile.
+- **Demonstrated strength**, verbatim quote from the PDF (section 6.2):
+  "The MCTS agent consistently defeated levels 1–3 (as Bastaushy), while
+  level 4 remains an open challenge. For context, the best DQN baseline
+  reliably beats only levels 1–2, reflecting the limits of a flat MLP
+  without spatial inductive bias."
+
+What **couldn't** be checked, with the same frankness as the rest of
+this document:
+
+- **Whether the repository publishes usable trained weights**, or only
+  the training code. Unverified. Without weights, it isn't automatable
+  as an anchor even if the code is complete.
+- **Whether it has, or can be given, a TKP-like interface** to plug into
+  `tk-arena-cli`. Not investigated.
+- **Exactly what it measured against.** The article doesn't identify the
+  app: it says "The Togyz Qumalaq mobile app" and nothing else. It also
+  gives no difficulty levels of its own, only that third-party app's.
+- **They only tested playing first** ("as Bastaushy" is the role of
+  whoever opens the game, not a difficulty level).
+- **Its strength claim carries no figure at all**: no number of games
+  played against each level, no win rate, no time control.
+
+**Evaluation as an anchor candidate, under the same criteria as section
+1 of this document** (automatable? measurable strength? what would it
+be good for?): it's the **first open-source rival with demonstrated
+strength against a third party** to appear in this entire inventory —
+comfortably ahead of Ludii (no measured strength) and
+`alpha_zero_toguz_Qumalaq` (exhausted, 2/48). But as long as it's unknown
+whether it publishes weights and how to talk to it, **it isn't
+automatable today** and doesn't enter section 1's table. If it were
+confirmed to publish weights, the remaining work would follow exactly
+the same pattern as Ludii: write a bridge to `tk-arena-cli` (or adapt
+theirs, if `alpha-zero-general` already exposes something reusable) and
+measure by SPRT before claiming anything about its real strength.
+
+### 8.2 New external anchor: won, but not automatable
+
+Phase 6 closed its manual external-anchor criterion **unmet**
+(`experiments/results/manual/2026-09-18_ancla-externa-toguz-arena.md`).
+On 2026-09-18, playing autonomously with the `az-gen7` network and the
+versioned book, the engine won a complete game against the top-level bot
+of the commercial app **TogyzQumalaq Pro** (`com.togyzqumalaq.mobile`,
+publisher Temir Dyussebayev, also on iOS). Full notation and detail in
+`experiments/results/manual/2026-09-18_victoria-vs-togyzqumalaq-pro.md`.
+
+Assessed from both sides, same as the rest of this document's
+candidates:
+
+- **For**: it's a genuinely strong rival — stronger, as far as it can be
+  judged, than the ceiling of section 8.1's academic work, which doesn't
+  get past its level 3 — and it's available to anyone for a few euros,
+  with no need to contact anyone or obtain special access.
+- **Against**: **it isn't automatable**. Every game requires a person to
+  transcribe moves one by one between the app and the engine, so no
+  SPRT of hundreds of pairs can be built on this. It's good for
+  verifiable one-off games — exactly the same kind of evidence as
+  Abylai Nurske's AI's 2:0 in section 3.3, or section 8.1's candidate
+  before someone measures its strength with figures — not for
+  estimating Elo with a confidence interval.
+
+This doesn't change section 1's table (which remains the list of what's
+automatable), but it does change the document's overall balance: as of
+2026-09-19, the project already has at least one verified win against a
+non-trivial commercial external rival, something that didn't exist when
+the body of this document was written the day before.

@@ -6,7 +6,7 @@
 
 ## Context
 
-Eight phases (0-7) are closed. `docs/hoja-de-ruta.md` (the roadmap for
+Eight phases (0-7) are closed. `docs/roadmap.md` (the roadmap for
 strengthening `az`) had accumulated six repository-convention decisions that
 were made in passing while writing that file, never in an ADR: they only
 existed in its git history, one commit apiece, with no permanent home. None
@@ -32,7 +32,7 @@ instead of leaving them scattered across roadmap commits.
 - **D1 — Documentation moves to English from now on; a document is never
   split across two languages.** Every new document is written in English.
   Existing Spanish-language documents migrate one at a time (tracked as the
-  roadmap's documentation-migration item, `docs/hoja-de-ruta.md` §4.1), each
+  roadmap's documentation-migration item, `docs/roadmap.md` §4.1), each
   migration a single commit that does `git mv` and translates in the same
   step, so history stays attached to content. At no point do two copies of
   the same document coexist in different languages, even mid-migration:
@@ -41,7 +41,7 @@ instead of leaving them scattered across roadmap commits.
   workspace were already in English before this ADR and are unaffected.
 - **D2 — File names move to English going forward.** New files get English
   names from the start. The concrete list of pending renames for existing
-  files lives in the roadmap, not here (`docs/hoja-de-ruta.md` §4.1), so it
+  files lives in the roadmap, not here (`docs/roadmap.md` §4.1), so it
   can be checked off incrementally without reopening this ADR.
 - **D3 — `.claude/` stays published as-is, including the commit-author
   hook.** The agent-configuration directory is version-controlled and
@@ -75,7 +75,7 @@ instead of leaving them scattered across roadmap commits.
 
 ## Consequences
 
-- `docs/hoja-de-ruta.md` no longer needs to carry these six decisions as a
+- `docs/roadmap.md` no longer needs to carry these six decisions as a
   pending item; the item that listed them is removed now that this ADR
   exists, since the roadmap only lists what remains to be done, not what has
   already been decided.
