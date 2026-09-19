@@ -1,187 +1,192 @@
-# Reglas: togyzqumalaq (kazajo)
+# Rules: togyzqumalaq (Kazakh)
 
-Reglas tal como las implementa `Ruleset::kazakh()` en `crates/tk-core/src/rules.rs`
-y `crates/tk-core/src/ruleset.rs` (brief §2.1, ADR 0002, ADR 0005, ADR 0006).
-Cada punto que depende de una fuente ambigua enlaza a su entrada en
-`docs/rules-open-questions.md`.
+Rules as implemented by `Ruleset::kazakh()` in
+`crates/tk-core/src/rules.rs` and `crates/tk-core/src/ruleset.rs` (brief
+§2.1, ADR 0002, ADR 0005, ADR 0006). Every point that depends on an
+ambiguous source links to its entry in `docs/rules-open-questions.md`.
 
-## Tablero e inicio
+## Board and starting position
 
-Dos filas de 9 hoyos (`pits_per_side = 9`), una por jugador, más un kazan
-("caldera") por jugador junto a la fila rival. `Position::initial` llena
-cada hoyo con 9 piedras (`initial_stones`), 162 en total
-(`Ruleset::total_stones`), kazanes a cero, blancas a mover, `ply = 0`.
+Two rows of 9 pits (`pits_per_side = 9`), one per player, plus a kazan
+("cauldron") per player next to the opponent's row. `Position::initial`
+fills each pit with 9 stones (`initial_stones`), 162 in total
+(`Ruleset::total_stones`), kazans at zero, White to move, `ply = 0`.
 
-## Siembra
+## Sowing
 
-`Position::make_move` vacía el hoyo de origen (que no puede ser el tuzdik del
-rival) y reparte sus piedras en sentido antihorario, una por hoyo, empezando
-por el propio hoyo vaciado:
+`Position::make_move` empties the source pit (which cannot be the
+opponent's tuzdik) and distributes its stones counter-clockwise, one per
+pit, starting with the pit just emptied:
 
-- **Excepción de una piedra.** Si el hoyo de origen tenía exactamente 1
-  piedra, esa piedra va al **siguiente** hoyo y el origen queda vacío (no se
-  siembra a sí mismo). Implementado en `make_move`: `start = src + 1` cuando
-  `n == 1`, `start = src` en cualquier otro caso.
-- **Vueltas completas.** Con `n ≥ 18` piedras (el anillo completo de
-  `2 · pits_per_side` hoyos), la siembra reparte `n / 18` piedras a **todos**
-  los hoyos del anillo (`laps`) y una piedra extra a los primeros `n % 18`
-  hoyos desde el origen (`rem`), incluido el propio hoyo de origen y
-  cualquier tuzdik que la vuelta atraviese. Un tuzdik nunca se salta: cada
-  vez que la vuelta pasa por él, su parte se desvía directamente al kazan de
-  su propietario en lugar de acumularse en el hoyo (tests
-  `a_full_lap_refills_the_source_and_feeds_a_tuzdik` y
-  `a_sowing_of_more_than_one_lap_still_feeds_two_live_tuzdiks` en
+- **One-stone exception.** If the source pit had exactly 1 stone, that
+  stone goes to the **next** pit and the source is left empty (it does
+  not sow itself). Implemented in `make_move`: `start = src + 1` when
+  `n == 1`, `start = src` in any other case.
+- **Full laps.** With `n ≥ 18` stones (the complete ring of
+  `2 · pits_per_side` pits), the sowing distributes `n / 18` stones to
+  **all** pits of the ring (`laps`) and one extra stone to the first
+  `n % 18` pits from the source (`rem`), including the source pit itself
+  and any tuzdik the lap passes through. A tuzdik is never skipped: every
+  time the lap passes over it, its share is diverted directly to its
+  owner's kazan instead of accumulating in the pit (tests
+  `a_full_lap_refills_the_source_and_feeds_a_tuzdik` and
+  `a_sowing_of_more_than_one_lap_still_feeds_two_live_tuzdiks` in
   `crates/tk-core/src/rules.rs`).
 
-## Captura
+## Capture
 
-Si la última piedra sembrada cae en un hoyo **del rival** (que no sea un
-tuzdik) y ese hoyo queda con un número **par** de piedras, todas esas
-piedras pasan al kazan de quien mueve y el hoyo queda a cero. Los hoyos
-propios nunca se capturan, sean pares o impares.
+If the last stone sown lands in a pit **belonging to the opponent** (not
+a tuzdik) and that pit ends up with an **even** number of stones, all of
+those stones pass to the mover's kazan and the pit is set to zero. A
+player's own pits are never captured, whether even or odd.
 
 ## Tuzdik
 
-Si la última piedra cae en un hoyo del rival (no tuzdik) que queda con
-exactamente `tuzdik_target_count` piedras (3 por defecto), ese hoyo puede
-convertirse en tuzdik del jugador que sembró, salvo que se incumpla alguna
-de las tres prohibiciones:
+If the last stone lands in an opponent's pit (not a tuzdik) that ends up
+with exactly `tuzdik_target_count` stones (3 by default), that pit can
+become the tuzdik of the player who sowed, unless one of the three
+prohibitions is violated:
 
-1. **Uno por jugador en toda la partida** (`self.tuzdik[mover] != 0` lo
-   impide).
-2. **El último hoyo de la fila rival nunca puede ser tuzdik**
-   (`forbid_last_pit_tuzdik = true`; en el juego completo es el noveno hoyo —
-   [Q8](rules-open-questions.md#q8--noveno-hoyo-en-variantes-reducidas)).
-3. **No puede ser simétrico al tuzdik del rival**: si el rival tiene su
-   tuzdik en el hoyo `k` de mi fila, yo no puedo crear el mío en el hoyo `k`
-   de la suya (`forbid_symmetric_tuzdik = true`).
+1. **One per player for the whole game** (`self.tuzdik[mover] != 0`
+   prevents it).
+2. **The last pit of the opponent's row can never be a tuzdik**
+   (`forbid_last_pit_tuzdik = true`; in the full game this is the ninth
+   pit —
+   [Q8](rules-open-questions.md#q8--ninth-pit-in-reduced-variants)).
+3. **It cannot be symmetric to the opponent's tuzdik**: if the opponent
+   has their tuzdik in pit `k` of my row, I cannot create mine in pit `k`
+   of theirs (`forbid_symmetric_tuzdik = true`).
 
-Si `tuzdik_mandatory = true` (el valor por defecto), la conversión es
-automática cuando se cumplen las condiciones —
-[Q1](rules-open-questions.md#q1--tuzdik-obligatorio-u-opcional). Con
-`false`, `legal_moves` genera dos jugadas desde el mismo origen: crear el
-tuzdik (`Move::new`) o declinarlo (`Move::declining`, sufijo ausente en la
-notación, ADR 0006); declinar no anula una captura que aplicase por
-separado si el hoyo queda con un número par de piedras distinto de 3 (test
+If `tuzdik_mandatory = true` (the default), the conversion is automatic
+when the conditions are met —
+[Q1](rules-open-questions.md#q1--mandatory-or-optional-tuzdik-conversion).
+With `false`, `legal_moves` generates two moves from the same source:
+create the tuzdik (`Move::new`) or decline it (`Move::declining`, suffix
+absent in the notation, ADR 0006); declining does not cancel a capture
+that would apply separately if the pit ends up with an even number of
+stones other than 3 (test
 `declining_a_tuzdik_still_captures_when_the_pit_is_even`).
 
-**Vuelta completa sobre el hoyo destino.** Solo importa el número de
-piedras del hoyo tras terminar toda la siembra, no si la vuelta pasó por él
-más de una vez —
-[Q7](rules-open-questions.md#q7--tuzdik-con-vuelta-completa).
+**Full lap over the destination pit.** Only the number of stones in the
+pit after the whole sowing finishes matters, not whether the lap passed
+over it more than once —
+[Q7](rules-open-questions.md#q7--tuzdik-with-a-full-lap).
 
-**Efecto.** Un tuzdik nunca se salta durante la siembra: toda piedra que le
-toque va directa al kazan de su propietario, nunca se acumula en el hoyo. No
-puede usarse como hoyo de origen (`legal_moves` excluye el tuzdik del
-rival). **Captura de las 3 piedras al crearlo:** con
-`tuzdik_captures_on_creation = true` (valor por defecto), las piedras que
-provocaron la creación pasan también al kazan del nuevo propietario en el
-mismo instante —
-[Q2](rules-open-questions.md#q2--captura-de-las-3-piedras-al-crear-el-tuzdik).
-Con `false`, esas piedras se quedan para siempre en el hoyo (nadie puede
-sembrar desde el tuzdik ajeno y un tuzdik nunca se vacía solo); si ese hoyo
-debe repartirse en un barrido posterior (atsyrau o `max_plies`), van siempre
-a su propietario, nunca a quien barre ni al dueño de la fila donde están
-físicamente (ver el addendum de Q2 y de ADR 0005).
+**Effect.** A tuzdik is never skipped during sowing: any stone that lands
+on it goes directly to its owner's kazan, never accumulating in the pit.
+It cannot be used as a source pit (`legal_moves` excludes the opponent's
+tuzdik). **Capture of the 3 stones on creation:** with
+`tuzdik_captures_on_creation = true` (default value), the stones that
+triggered the creation also pass to the new owner's kazan at the same
+instant —
+[Q2](rules-open-questions.md#q2--capture-of-the-3-stones-when-creating-the-tuzdik).
+With `false`, those stones stay in the pit forever (no one can sow from
+another player's tuzdik and a tuzdik never empties on its own); if that
+pit has to be distributed in a later sweep (atsyrau or `max_plies`), it
+always goes to its owner, never to whoever sweeps or to the owner of the
+row where it physically sits (see the addendum to Q2 and to ADR 0005).
 
 ## Atsyrau
 
-Si al jugador que le toca mover no le queda ninguna jugada legal (ningún
-hoyo propio con piedras que no sea el tuzdik del rival) mientras aún quedan
-piedras en el tablero, el jugador que **acaba de mover** recoge en su kazan
-todo lo que queda en el tablero, salvo las piedras aparcadas en un tuzdik
-ajeno, que van a su propietario. Dos caminos, mismo reparto:
+If the player to move has no legal move left (no own pit with stones
+that is not the opponent's tuzdik) while stones remain on the board, the
+player who **just moved** collects into their kazan everything left on
+the board, except for stones parked in an opponent's tuzdik, which go to
+its owner. Two paths, same outcome:
 
-- **Dentro de `make_move`** (ADR 0005 paso 2): el barrido muta la posición
-  inmediatamente después de la jugada que deja al rival sin jugada, así que
-  `unmake_move` (instantánea completa, ADR 0003) lo deshace sin lógica
-  adicional. El tablero queda vacío.
-- **Adjudicación virtual en `is_terminal`** (addendum de ADR 0005): una
-  posición construida desde fuera de `make_move` (por ejemplo una futura
-  `from_tkfen`) que ya está atascada se detecta sin mutar nada, y se le
-  asigna la variante `Termination::Atsyrau`.
+- **Inside `make_move`** (ADR 0005 step 2): the sweep mutates the
+  position immediately after the move that leaves the opponent without a
+  move, so `unmake_move` (a complete snapshot, ADR 0003) undoes it
+  without any additional logic. The board is left empty.
+- **Virtual adjudication in `is_terminal`** (addendum to ADR 0005): a
+  position built from outside `make_move` (for example a future
+  `from_tkfen`) that is already stuck is detected without mutating
+  anything, and is assigned the `Termination::Atsyrau` variant.
 
-Las dos situaciones son indistinguibles una vez que el barrido de
-`make_move` ya vació el tablero: `Position` no guarda ninguna bandera de "por
-qué" está vacío (ADR 0003), así que `is_terminal` informa `BoardEmpty` en
-ese caso, no `Atsyrau`.
+The two situations are indistinguishable once the sweep in `make_move`
+has already emptied the board: `Position` does not store any flag for
+"why" it is empty (ADR 0003), so `is_terminal` reports `BoardEmpty` in
+that case, not `Atsyrau`.
 
-## Fin de partida y orden de comprobación
+## End of game and check order
 
-`Position::is_terminal` evalúa, en este orden fijo (ADR 0005), sin mutar
-nunca la posición:
+`Position::is_terminal` evaluates, in this fixed order (ADR 0005),
+without ever mutating the position:
 
-1. **Umbral de victoria.** `win_threshold = total_stones / 2 + 1` (82 para
-   162 piedras). Se comprueban **ambos** kazanes, porque una siembra puede
-   hacer ganar al rival durante mi propia jugada (sembrando sobre su
-   tuzdik). Si se alcanza, `Termination::Threshold` y no se reparte nada
-   más, aunque la jugada también hubiera dejado al rival sin jugadas
-   ([Q4](rules-open-questions.md#q4--orden-umbral--atsyrau)).
-2. **Atsyrau** (adjudicación virtual, ver arriba): solo si aún quedan
-   piedras en el tablero. `Termination::Atsyrau`.
-3. **Tablero vacío.** Si no queda ninguna piedra, `Termination::BoardEmpty`;
-   el resultado compara los kazanes tal cual (82:80, 81:81 tablas, etc.).
-4. **Límite de jugadas.** Si `ply >= max_plies`
-   ([Q5](rules-open-questions.md#q5--repeticiones-ciclos-y-límite-de-jugadas)),
-   `Termination::MaxPlies`: cada hoyo se adjudica **virtualmente** (sin
-   mutar) a su propietario de fila, o al propietario del tuzdik si el hoyo
-   está dentro de uno.
+1. **Win threshold.** `win_threshold = total_stones / 2 + 1` (82 for 162
+   stones). **Both** kazans are checked, because a sowing can make the
+   opponent win during my own move (by sowing onto their tuzdik). If it
+   is reached, `Termination::Threshold` applies and nothing else is
+   distributed, even if the move would also have left the opponent
+   without moves
+   ([Q4](rules-open-questions.md#q4--threshold--atsyrau-order)).
+2. **Atsyrau** (virtual adjudication, see above): only if stones still
+   remain on the board. `Termination::Atsyrau`.
+3. **Empty board.** If no stones remain, `Termination::BoardEmpty`; the
+   result compares the kazans as they stand (82:80, 81:81 a draw, etc.).
+4. **Ply limit.** If `ply >= max_plies`
+   ([Q5](rules-open-questions.md#q5--repetitions-cycles-and-ply-limit)),
+   `Termination::MaxPlies`: each pit is adjudicated **virtually**
+   (without mutating) to its row owner, or to the tuzdik owner if the
+   pit is inside one.
 
-## Marcador
+## Score
 
-`Outcome::score` es siempre `(blancas, negras)`. Para `Threshold` son los
-kazanes tal cual en el momento de alcanzar el umbral — no suman
-necesariamente `total_stones`, porque las piedras que quedan en el tablero
-no se reparten
-([Q3](rules-open-questions.md#q3--marcador-al-alcanzar-el-umbral)). Para
-`BoardEmpty`, `Atsyrau` y `MaxPlies` sí suman el total, porque las tres
-terminaciones reparten (real o virtualmente) todo el tablero.
+`Outcome::score` is always `(White, Black)`. For `Threshold` it is the
+kazans as they stand at the moment the threshold is reached — they do
+not necessarily add up to `total_stones`, because the stones left on the
+board are not distributed
+([Q3](rules-open-questions.md#q3--score-when-the-threshold-is-reached)).
+For `BoardEmpty`, `Atsyrau` and `MaxPlies` they do add up to the total,
+because all three terminations distribute (actually or virtually) the
+whole board.
 
-## Tabla de campos de `Ruleset` (valores de `kazakh()`)
+## Table of `Ruleset` fields (values in `kazakh()`)
 
-| Campo | Valor en `kazakh()` | Significado |
+| Field | Value in `kazakh()` | Meaning |
 | --- | --- | --- |
-| `pits_per_side` | `9` | Hoyos por fila. |
-| `initial_stones` | `9` | Piedras por hoyo al empezar. |
-| `tuzdik_enabled` | `true` | El tuzdik existe en este reglamento. |
-| `tuzdik_mandatory` | `true` | Obligatorio si se cumplen las condiciones ([Q1](rules-open-questions.md#q1--tuzdik-obligatorio-u-opcional)). |
-| `tuzdik_target_count` | `3` | Piedras que debe tener el hoyo destino. |
-| `forbid_last_pit_tuzdik` | `true` | El último hoyo de la fila rival nunca es tuzdik. |
-| `forbid_symmetric_tuzdik` | `true` | Prohibido el tuzdik simétrico al del rival. |
-| `tuzdik_captures_on_creation` | `true` | Las piedras que crean el tuzdik van al kazan del nuevo dueño ([Q2](rules-open-questions.md#q2--captura-de-las-3-piedras-al-crear-el-tuzdik)). |
-| `capture_leaves_one` | `false` | Una captura vacía el hoyo entero, no deja ninguna piedra ([Q6](rules-open-questions.md#q6--regla-kirguisa-una-piedra-permanece)). |
-| `max_plies` | `500` | Límite de semijugadas antes de adjudicar por filas ([Q5](rules-open-questions.md#q5--repeticiones-ciclos-y-límite-de-jugadas)). |
+| `pits_per_side` | `9` | Pits per row. |
+| `initial_stones` | `9` | Stones per pit at the start. |
+| `tuzdik_enabled` | `true` | The tuzdik exists under this ruleset. |
+| `tuzdik_mandatory` | `true` | Mandatory if the conditions are met ([Q1](rules-open-questions.md#q1--mandatory-or-optional-tuzdik-conversion)). |
+| `tuzdik_target_count` | `3` | Stones the destination pit must have. |
+| `forbid_last_pit_tuzdik` | `true` | The last pit of the opponent's row is never a tuzdik. |
+| `forbid_symmetric_tuzdik` | `true` | The tuzdik symmetric to the opponent's is forbidden. |
+| `tuzdik_captures_on_creation` | `true` | The stones that create the tuzdik go to the new owner's kazan ([Q2](rules-open-questions.md#q2--capture-of-the-3-stones-when-creating-the-tuzdik)). |
+| `capture_leaves_one` | `false` | A capture empties the whole pit, it does not leave any stone behind ([Q6](rules-open-questions.md#q6--kyrgyz-rule-one-stone-remains)). |
+| `max_plies` | `500` | Ply limit before adjudicating by rows ([Q5](rules-open-questions.md#q5--repetitions-cycles-and-ply-limit)). |
 
-## Verificación aritmética de la apertura (brief §2.4)
+## Arithmetic verification of the opening (brief §2.4)
 
-Desde la posición inicial (9 piedras por hoyo), mover el hoyo propio `i`
-(`i = 1..9`) siembra sus 9 piedras dejando la primera en `i` y las 8
-restantes en `i+1 … i+8` (numeración dentro de la fila de quien mueve,
-envolviendo a la fila rival): la última cae en `i+8`.
+From the starting position (9 stones per pit), moving own pit `i`
+(`i = 1..9`) sows its 9 stones, leaving the first one in `i` and the
+remaining 8 in `i+1 … i+8` (numbering within the mover's row, wrapping
+into the opponent's row): the last one lands in `i+8`.
 
-- Para `i = 2..9`, `i+8` cae en un hoyo **rival** que tenía 9 piedras y pasa
-  a **10** (par) → captura de **10** piedras exactas.
-- Para `i = 1`, `i+8 = 9` cae en el **propio** hoyo 9, que pasa a tener 2
-  piedras: no hay captura (los hoyos propios nunca se capturan).
+- For `i = 2..9`, `i+8` lands in a **rival** pit that had 9 stones and
+  becomes **10** (even) → a capture of exactly **10** stones.
+- For `i = 1`, `i+8 = 9` lands in the mover's **own** pit 9, which ends
+  up with 2 stones: no capture (own pits are never captured).
 
-Por eso hay exactamente 9 jugadas legales en la apertura, ocho capturan
-exactamente 10 piedras y la jugada `19` no captura ninguna. Comprobado por
-el test `opening_move_count_and_captures` en `crates/tk-core/src/rules.rs` y
-por el perft (`docs/adr/0007-verificacion-por-perft.md`, addendum): `perft(1)
-= 9`, `perft(2) = 73 = 9 + 8·8` (cada una de las ocho jugadas que capturan
-deja al rival exactamente 8 orígenes con piedras).
+That is why there are exactly 9 legal moves in the opening, eight of
+them capture exactly 10 stones, and move `19` captures none. Verified by
+the test `opening_move_count_and_captures` in
+`crates/tk-core/src/rules.rs` and by perft
+(`docs/adr/0007-verificacion-por-perft.md`, addendum): `perft(1) = 9`,
+`perft(2) = 73 = 9 + 8·8` (each of the eight capturing moves leaves the
+opponent with exactly 8 sources that have stones).
 
-## Los cuatro reglamentos
+## The four rulesets
 
-| Reglamento | Hoyos/fila | Piedras/hoyo | Total | Tuzdik | Umbral de victoria |
+| Ruleset | Pits/row | Stones/pit | Total | Tuzdik | Win threshold |
 | --- | --- | --- | --- | --- | --- |
-| `kazakh` (togyzqumalaq) | 9 | 9 | 162 | sí | 82 |
-| `kyrgyz` (toguz korgool) | 9 | 9 | 162 | sí | 82 |
-| `kozdatu` | 7 | 7 | 98 | sí | 50 |
+| `kazakh` (togyzqumalaq) | 9 | 9 | 162 | yes | 82 |
+| `kyrgyz` (toguz korgool) | 9 | 9 | 162 | yes | 82 |
+| `kozdatu` | 7 | 7 | 98 | yes | 50 |
 | `bestemshi` | 5 | 5 | 50 | no | 26 |
 
-`kyrgyz` se documenta aparte en `docs/rules-kyrgyz.md`. `kozdatu` es
-`kazakh()` con `pits_per_side = initial_stones = 7` y el resto de campos
-sin cambiar (incluido el tuzdik). `bestemshi` además pone
-`tuzdik_enabled = false`; no tiene tuzdik en absoluto, así que las secciones
-de tuzdik y sus prohibiciones no aplican.
+`kyrgyz` is documented separately in `docs/rules-kyrgyz.md`. `kozdatu` is
+`kazakh()` with `pits_per_side = initial_stones = 7` and the rest of the
+fields unchanged (including the tuzdik). `bestemshi` additionally sets
+`tuzdik_enabled = false`; it has no tuzdik at all, so the tuzdik
+sections and their prohibitions do not apply.
