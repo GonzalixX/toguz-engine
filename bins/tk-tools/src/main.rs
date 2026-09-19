@@ -149,29 +149,29 @@ enum Command {
         #[arg(long, default_value_t = 30)]
         reachability_budget_secs: u64,
     },
-    /// Genera un dataset etiquetado para NNUE (Fase 4, Paso 1, ADR 0015 D1):
-    /// autojuego con `ab-classic`, posiciones intermedias evaluadas con una
-    /// búsqueda a profundidad fija independiente, resultado real de la partida
-    /// y sustitución por el valor exacto de tabla de finales donde `--tablebase`
-    /// la cubra.
+    /// Generates a labelled NNUE dataset (Fase 4, Paso 1, ADR 0015 D1):
+    /// self-play with `ab-classic`, intermediate positions labelled by an
+    /// independent fixed-depth search, the game's real result, and
+    /// substitution with the exact tablebase value where `--tablebase`
+    /// covers it.
     NnueDataset {
         /// Rule set to self-play under.
         #[arg(long, default_value = "kazakh")]
         ruleset: String,
-        /// Número de partidas de autojuego a generar.
+        /// Number of self-play games to generate.
         #[arg(long)]
         games: usize,
-        /// Plies de apertura aleatoria por partida (tk_arena::openings).
+        /// Random opening plies per game (`tk_arena::openings`).
         #[arg(long, default_value_t = 4)]
         opening_plies: usize,
-        /// Semilla de las aperturas y de los agentes de autojuego.
+        /// Seed for the openings and the self-play agents.
         #[arg(long, default_value_t = 1)]
         seed: u64,
-        /// Profundidad fija con la que `ab-classic` elige jugada en el autojuego.
+        /// Fixed depth `ab-classic` picks moves at during self-play.
         #[arg(long, default_value_t = 6)]
         play_depth: u8,
-        /// Profundidad fija de la búsqueda que etiqueta cada posición muestreada
-        /// (independiente de `play_depth`).
+        /// Fixed depth of the search that labels each sampled position
+        /// (independent of `play_depth`).
         #[arg(long, default_value_t = 6)]
         label_depth: u8,
         /// Semi-moves (plies) skipped at the start of every game.
@@ -184,14 +184,14 @@ enum Command {
         /// Transposition table size in MB, per game searcher.
         #[arg(long, default_value_t = 16)]
         hash: usize,
-        /// Directorio raíz de tablas de finales (ADR 0014 D5) para sustituir el
-        /// valor exacto donde `tk_tablebase::Probe` cubra la posición muestreada.
+        /// Tablebase root directory (ADR 0014 D5) to substitute the exact
+        /// value where `tk_tablebase::Probe` covers the sampled position.
         #[arg(long)]
         tablebase: Option<PathBuf>,
         /// Worker threads. Defaults to the number of available cores.
         #[arg(long)]
         threads: Option<usize>,
-        /// Dónde escribir el dataset (`tk_nnue::dataset`).
+        /// Where to write the dataset (`tk_nnue::dataset`).
         #[arg(long)]
         out: PathBuf,
     },
@@ -1859,7 +1859,7 @@ mod dataset_tests {
         Position::from_parts(&rs, &pits, [24, 0], [0, 0], Color::White, 0)
     }
 
-    /// Reproduces the CRÍTICO finding of Fase 2, Paso 9b's review: a PV that
+    /// Reproduces the critical finding of Fase 2, Paso 9b's review: a PV that
     /// reaches a terminal leaf must not turn into a `DatasetRow` at all,
     /// since `static_eval` (from [`tk_eval::evaluate`]) would not be a
     /// meaningful value for a terminal position. Uses

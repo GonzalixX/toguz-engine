@@ -700,6 +700,22 @@ mod tests {
         }
     }
 
+    /// A path inside the OS temp directory guaranteed not to exist, unique
+    /// per call: a literal `/no/existe...` is not portable (there is no
+    /// `/` root on Windows), and every call needs its own path so parallel
+    /// tests never collide. `tag` only has to distinguish call sites within
+    /// one test run, not be globally unique on its own.
+    fn missing_path(tag: &str) -> String {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock before UNIX_EPOCH")
+            .as_nanos();
+        std::env::temp_dir()
+            .join(format!("tk-missing-{tag}-{}-{nanos}", std::process::id()))
+            .display()
+            .to_string()
+    }
+
     #[test]
     fn build_rejects_unknown_agents() {
         let spec = AgentSpec::parse("nonexistent").unwrap();
@@ -805,12 +821,13 @@ mod tests {
 
     #[test]
     fn ab_rejects_a_missing_weights_file() {
-        let spec = AgentSpec::parse("ab:eval=/no/existe.yaml").unwrap();
+        let path = missing_path("eval.yaml");
+        let spec = AgentSpec::parse(&format!("ab:eval={path}")).unwrap();
         assert_eq!(
             expect_build_err(&spec),
             BuildError::BadValue {
                 param: "eval".to_string(),
-                value: "/no/existe.yaml".to_string(),
+                value: path,
             }
         );
     }
@@ -843,12 +860,13 @@ mod tests {
 
     #[test]
     fn ab_rejects_a_missing_tablebase_directory() {
-        let spec = AgentSpec::parse("ab:tb=/no/existe/directorio").unwrap();
+        let path = missing_path("ab-tb-dir");
+        let spec = AgentSpec::parse(&format!("ab:tb={path}")).unwrap();
         assert_eq!(
             expect_build_err(&spec),
             BuildError::BadValue {
                 param: "tb".to_string(),
-                value: "/no/existe/directorio".to_string(),
+                value: path,
             }
         );
     }
@@ -886,12 +904,13 @@ mod tests {
 
     #[test]
     fn ab_rejects_a_network_that_fails_to_load() {
-        let spec = AgentSpec::parse("ab:nnue=/no/existe.safetensors").unwrap();
+        let path = missing_path("nnue.safetensors");
+        let spec = AgentSpec::parse(&format!("ab:nnue={path}")).unwrap();
         assert_eq!(
             expect_build_err(&spec),
             BuildError::BadValue {
                 param: "nnue".to_string(),
-                value: "/no/existe.safetensors".to_string(),
+                value: path,
             }
         );
     }
@@ -955,12 +974,13 @@ mod tests {
 
     #[test]
     fn az_rejects_a_network_that_fails_to_load() {
-        let spec = AgentSpec::parse("az:net=/no/existe/red.onnx").unwrap();
+        let path = missing_path("az-net.onnx");
+        let spec = AgentSpec::parse(&format!("az:net={path}")).unwrap();
         assert_eq!(
             expect_build_err(&spec),
             BuildError::BadValue {
                 param: "net".to_string(),
-                value: "/no/existe/red.onnx".to_string(),
+                value: path,
             }
         );
     }
@@ -1115,12 +1135,13 @@ mod tests {
     #[test]
     fn az_rejects_a_missing_tablebase_directory() {
         let net = dummy_net_path();
-        let spec = AgentSpec::parse(&format!("az:net={net},tb=/no/existe/directorio")).unwrap();
+        let path = missing_path("az-tb-dir");
+        let spec = AgentSpec::parse(&format!("az:net={net},tb={path}")).unwrap();
         assert_eq!(
             expect_build_err(&spec),
             BuildError::BadValue {
                 param: "tb".to_string(),
-                value: "/no/existe/directorio".to_string(),
+                value: path,
             }
         );
     }
@@ -1173,12 +1194,13 @@ mod tests {
     #[test]
     fn build_az_reports_the_same_errors_as_build_for_the_same_spec() {
         let net = dummy_net_path();
+        let missing_net = missing_path("build-az-net.onnx");
         for (spec_text, expected) in [
             (
-                "az:net=/no/existe/red.onnx".to_string(),
+                format!("az:net={missing_net}"),
                 BuildError::BadValue {
                     param: "net".to_string(),
-                    value: "/no/existe/red.onnx".to_string(),
+                    value: missing_net.clone(),
                 },
             ),
             (

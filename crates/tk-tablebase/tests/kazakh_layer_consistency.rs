@@ -57,15 +57,8 @@ const MAX_S: u32 = 6;
 /// Bestemshi precedent (`tablebase_layer_consistency.rs`'s own
 /// `random_idx_picks` doc comment): fixed quartile picks are badly biased by
 /// `canonical_index`'s lexicographic enumeration, so this draws a
-/// deterministic pseudo-random spread instead.
-fn splitmix64(state: &mut u64) -> u64 {
-    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    let mut z = *state;
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
-}
-
+/// deterministic pseudo-random spread instead. The mixing step itself is
+/// `tk_core::rng::splitmix64`.
 fn random_idx_picks(len: usize, seed: u64, count: usize) -> Vec<usize> {
     if len == 0 {
         return Vec::new();
@@ -77,7 +70,7 @@ fn random_idx_picks(len: usize, seed: u64, count: usize) -> Vec<usize> {
         if picks.len() >= count || picks.len() >= len {
             break;
         }
-        let r = splitmix64(&mut state);
+        let r = tk_core::rng::splitmix64(&mut state);
         picks.insert((r % len as u64) as usize);
     }
     let mut picks: Vec<usize> = picks.into_iter().collect();

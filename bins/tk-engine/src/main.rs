@@ -224,14 +224,6 @@ impl Engine for TkEngine {
                     max: 10_000,
                 },
             },
-            OptionDesc {
-                name: "Threads".to_string(),
-                kind: OptionKind::Spin {
-                    default: 1,
-                    min: 1,
-                    max: 1,
-                },
-            },
         ]
     }
 
@@ -352,13 +344,6 @@ impl Engine for TkEngine {
                 }
                 self.book_temperature = hundredths as f32 / 100.0;
                 Ok(())
-            }
-            "Threads" => {
-                if value == "1" {
-                    Ok(())
-                } else {
-                    Err("only 1 thread is supported in this phase".to_string())
-                }
             }
             other => Err(format!("unknown option {other:?}")),
         }

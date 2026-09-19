@@ -212,8 +212,7 @@ ruta a un libro de aperturas `.tkb`; una posición cubierta se juega
 directamente sin buscar, con o sin `NetFile`, ADR 0018, Fase 6 Paso 4),
 `BookSeed` (`spin default 0 min 0 max 9223372036854775807`, semilla del RNG
 del libro) y `BookTemperature` (`spin default 25 min 1 max 10000`, en
-centésimas de piedra), `Threads` (`spin default 1 min 1 max 1`, solo admite
-`1`). Todas las cadenas vacías por defecto, sin efecto sobre el
+centésimas de piedra). Todas las cadenas vacías por defecto, sin efecto sobre el
 comportamiento anterior a su existencia hasta que se les da un valor.
 
 Ver también: ADR 0013, `docs/notation.md`.

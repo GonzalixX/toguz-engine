@@ -24,6 +24,20 @@ fn dummy_net_path() -> String {
     .to_string()
 }
 
+/// A path inside the OS temp directory guaranteed not to exist, unique per
+/// call: a literal `/no/existe...` is not portable (there is no `/` root on
+/// Windows).
+fn missing_path(tag: &str) -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock before UNIX_EPOCH")
+        .as_nanos();
+    std::env::temp_dir()
+        .join(format!("tk-missing-{tag}-{}-{nanos}", std::process::id()))
+        .display()
+        .to_string()
+}
+
 #[test]
 fn process_agent_plays_a_legal_move_at_fixed_depth() {
     let mut agent = ProcessAgent::spawn(
@@ -340,16 +354,21 @@ fn netfile_with_a_missing_network_reports_an_error_naming_the_path() {
         }
     }
 
-    let bad_path = "/no/existe/red-campeona.onnx";
+    let bad_path = missing_path("red-campeona.onnx");
     writeln!(stdin, "setoption name NetFile value {bad_path}").unwrap();
 
+    // `{bad_path:?}`, not `bad_path` itself: `AgentSpec`'s own error message
+    // names the path through `{value:?}` (`crates/tk-agents/src/spec.rs`),
+    // which escapes the backslashes a Windows path is full of -- comparing
+    // against the raw path would never match on this platform.
+    let bad_path_debug = format!("{bad_path:?}");
     let mut saw_error_with_path = false;
     writeln!(stdin, "isready").unwrap();
     for line in &mut lines {
         let line = line.unwrap();
         if line.starts_with("info string error") {
             assert!(
-                line.contains(bad_path),
+                line.contains(&bad_path_debug),
                 "error line does not name the path: {line:?}"
             );
             saw_error_with_path = true;
@@ -494,15 +513,18 @@ fn netfile_then_a_missing_tbpath_reports_an_error_naming_the_path() {
         }
     }
 
-    let bad_path = "/no/existe/tablas-bestemshi";
+    let bad_path = missing_path("tablas-bestemshi");
     writeln!(stdin, "setoption name TbPath value {bad_path}").unwrap();
+    // `{bad_path:?}`, not `bad_path` itself: see the comment above the first
+    // use of this pattern in this file.
+    let bad_path_debug = format!("{bad_path:?}");
     let mut saw_error_with_path = false;
     writeln!(stdin, "isready").unwrap();
     for line in &mut lines {
         let line = line.unwrap();
         if line.starts_with("info string error") {
             assert!(
-                line.contains(bad_path),
+                line.contains(&bad_path_debug),
                 "error line does not name the path: {line:?}"
             );
             saw_error_with_path = true;

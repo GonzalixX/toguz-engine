@@ -1,7 +1,9 @@
 //! A small, dependency-free pseudo-random generator (SplitMix64).
 //!
 //! Agents need reproducible randomness (same seed, same game -> same moves)
-//! without pulling in the `rand` crate as a runtime dependency.
+//! without pulling in the `rand` crate as a runtime dependency. The mixing
+//! step itself is `tk_core::rng::splitmix64`, shared with `tk-core`'s own
+//! Zobrist table generation.
 
 /// A SplitMix64 generator.
 ///
@@ -11,22 +13,12 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rng(u64);
 
-/// The SplitMix64 golden-ratio increment.
-const GOLDEN_GAMMA: u64 = 0x9E37_79B9_7F4A_7C15;
-
 /// One SplitMix64 mixing step, exposed so callers can derive fresh seeds from
 /// an existing one (e.g. `mix(spec_seed ^ game_seed)`).
 #[must_use]
 pub fn mix(x: u64) -> u64 {
-    finalize(x.wrapping_add(GOLDEN_GAMMA))
-}
-
-/// The SplitMix64 output function applied to a raw state word.
-fn finalize(state: u64) -> u64 {
-    let mut z = state;
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
+    let mut state = x;
+    tk_core::rng::splitmix64(&mut state)
 }
 
 impl Rng {
@@ -38,8 +30,7 @@ impl Rng {
 
     /// The next pseudo-random `u64`.
     pub fn next_u64(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(GOLDEN_GAMMA);
-        finalize(self.0)
+        tk_core::rng::splitmix64(&mut self.0)
     }
 
     /// A uniform value in `0..n`.
