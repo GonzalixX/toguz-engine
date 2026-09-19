@@ -216,13 +216,18 @@ Full analysis and the four-step plan: `docs/time-management-plan.md`.
 - **Approach.** One file (or a small batch) per session via `docs-writer`;
   `git mv` and translation in the same commit so history stays attached to
   content; never two language copies of one document, even mid-migration.
-- **Cross-references.** When a translated document quotes a section
-  heading of one that has not migrated yet ("section 'Paso 9 — ajuste de
-  la evaluación'" in `experiments/ELO.md`), translate the quote like any
-  other prose. It dangles until that document's own batch lands, which is
-  the cheaper of the two transients: the alternative leaves Spanish
-  headings quoted inside English prose permanently, since nobody goes back
-  to fix them afterwards.
+- **Cross-references.** Two cases, and they are not the same.
+  - A *name other files cite as an identifier* — an ADR addendum called
+    `"Paso 4"`, quoted from other ADRs and from Rust comments — keeps its
+    original spelling. Translating it breaks the citation.
+  - A *section heading of a document that has not migrated yet*
+    (`experiments/ELO.md` §"Paso 9 — ajuste de la evaluación",
+    `docs/plans/fase-6.md` §Cierre) may be translated as prose or left
+    quoted in Spanish; batches so far have done both and neither is worth
+    redoing. What is **not** optional: when a document does migrate, `rg`
+    for citations of its old headings and update them in the same commit.
+    That check is what keeps either convention from leaving dead
+    references behind.
 - **Non-goal.** No rule, number or technical claim changes. If a
   translation surfaces a real inconsistency, that is a separate fix.
 
