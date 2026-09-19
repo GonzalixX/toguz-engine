@@ -108,9 +108,10 @@ budget (6-8 h).
   less than the run's number of pairs traverse **the same set of
   pairs**, just permuted — the same mechanism, the same shape of bug,
   already found in `bins/tk-selfplay`
-  (`experiments/az-training.md` §"Hallazgo — `--seed` de `tk-selfplay`
-  no genera datos independientes"). Measured in practice on previous
-  project runs: seeds 8 and 9 of the self-play campaign share **32/32**
+  (`experiments/az-training.md` §"Finding — `--seed` in `tk-selfplay`
+  does not generate independent data, it only shuffles it"). Measured
+  in practice on previous project runs: seeds 8 and 9 of the self-play
+  campaign share **32/32**
   pair seeds, and 301 and 302 of Ronda 12's playoff, **60/60**. That
   playoff's "new seeds" were less new than their number suggested.
   `2^20` is larger than any pair count used in the project so far, so

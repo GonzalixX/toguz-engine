@@ -627,8 +627,9 @@ derivation uses `mix`/`mix∘mix` (`tk_agents::rng::mix`, SplitMix64), not
 XOR with a stream tag, for the same reason the per-game seed is no longer
 `mix(cfg.seed ^ i)`: Phase 5's seed-independence bug
 (`mix(cfg.seed ^ i)` only permuted the same set of games across indices,
-since XOR is a bijection — `experiments/az-training.md` §"Hallazgo —
-`--seed` de `tk-selfplay`...", already cited in addendum "Paso 5").
+since XOR is a bijection — `experiments/az-training.md` §"Finding —
+`--seed` in `tk-selfplay` does not generate independent data, it only
+shuffles it", already cited in addendum "Paso 5").
 Applying XOR against a stream tag to separate `rng`/`opening_rng`/
 `temperature_rng` would be the same bug with a different name: it would
 permute which stream sees which state without giving them genuinely

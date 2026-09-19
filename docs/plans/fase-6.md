@@ -25,7 +25,7 @@ Made while reviewing Phase 5's closing, before writing this plan:
   resolving Q6 (`docs/rules-open-questions.md`) against the default
   value, the cost is changing one configuration parameter and repeating
   the self-play campaign, not redesigning anything: a full generation
-  is 642-741 s (`experiments/az-training.md` §Coste real), so redoing
+  is 642-741 s (`experiments/az-training.md` §"Real cost of each piece"), so redoing
   the campaign's seven rounds is a couple of days of machine work, not
   a structural risk. **Risk explicitly accepted.** No phase is blocked
   waiting on the federations.
