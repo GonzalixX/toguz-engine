@@ -1,10 +1,16 @@
 [package]
 name = "tk-nnue"
+description = "NNUE-style position encoding, labeled dataset format, and quantized integer inference for Toguz Korgool."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 repository.workspace = true
+keywords = ["mancala", "togyzkumalak", "toguz-korgool", "game-engine"]
+categories = ["games"]
+
+[lints]
+workspace = true
 
 [dependencies]
-safetensors = "0.8.0"
+safetensors = { workspace = true }
 tk-core = { path = "../tk-core" }

@@ -3,7 +3,7 @@
 //! Every field is drawn from `state.ui.setup`, and nothing else: the form is
 //! not a second, hidden copy of the state that the submit handler goes
 //! digging through. That is what lets the page repaint at any moment --
-//! while an error banner appears, say -- without resetting a menu Gonza has
+//! while an error banner appears, say -- without resetting a menu the human player has
 //! just chosen. Menus are rebuilt only when the list of options itself
 //! changed, and text fields are only written when their value really
 //! differs, so neither an open dropdown nor a caret is ever disturbed.
@@ -68,7 +68,7 @@ export function renderSetup() {
 
   setOptions($('f-ruleset'), model.rulesetOptions(), f.ruleset);
   // The saved game's own header decides the ruleset while resuming; the menu
-  // still shows it (so Gonza can see which one it is), just not as a choice.
+  // still shows it (so the human player can see which one it is), just not as a choice.
   setDisabled($('f-ruleset'), resuming);
   setValue($('f-color'), f.color);
   setOptions($('f-level'), model.levelOptions(f.ruleset), f.level);

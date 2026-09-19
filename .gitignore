@@ -41,11 +41,15 @@ experiments/nets/**
 !experiments/nets/kazakh/az-p7-gen[1-8].onnx
 !experiments/nets/kazakh/az-p7-gen[1-8].train.json
 
-# Libros construidos en la ruta que la documentacion antigua sugeria; la ruta
-# efectiva es data/books/*.tkb (ADR 0018, addendum 2026-09-18)
-experiments/books/
 # Configuracion local de Claude Code y worktrees de trabajo
 .claude/settings.local.json
 .claude/worktrees/
-# Entornos virtuales de los proyectos de python/
+# Configuracion local del extension Kilo Code
+.kilo/
+
+# Comun a los cuatro proyectos de python/ (antes cuatro .gitignore
+# identicos, uno por proyecto: python/az, python/nnue, python/tuning,
+# python/alphazero-bridge)
 .venv/
+__pycache__/
+.pytest_cache/

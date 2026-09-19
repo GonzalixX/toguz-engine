@@ -1,11 +1,15 @@
 [package]
 name = "tk-benches"
+description = "Criterion benchmarks for the Toguz Korgool workspace (move generation, evaluation, search, NNUE, MCTS)."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
 autobenches = false
+
+[lints]
+workspace = true
 
 # Cargo requires at least one build target for a package to build; a package
 # with only [[bench]] targets and no lib/bin fails. The empty `lib.rs` below

@@ -207,6 +207,17 @@ fn progress_callback(quiet: bool) -> impl Fn(&Progress<'_>) + Sync {
     }
 }
 
+/// Resolves `--threads` against the number of cores the OS reports.
+///
+/// `None` (the flag was not given) falls back to `available`. Any `Some(n)`
+/// is used verbatim, including `0` (the underlying tournament runner clamps
+/// to at least one worker internally, see `run_pairing` in
+/// `crates/tk-arena/src/tournament.rs`) and values above `available` (no
+/// clamping: oversubscription is left to the caller).
+fn effective_threads(requested: Option<usize>, available: usize) -> usize {
+    requested.unwrap_or(available)
+}
+
 fn run() -> Result<(), String> {
     let cli = Cli::parse();
     let (common, tournament) = build_tournament(cli.command)?;
@@ -221,11 +232,10 @@ fn run() -> Result<(), String> {
 
     let tc: TimeControl = common.tc.parse()?;
 
-    let threads = common.threads.unwrap_or_else(|| {
-        std::thread::available_parallelism()
-            .map(std::num::NonZeroUsize::get)
-            .unwrap_or(1)
-    });
+    let available = std::thread::available_parallelism()
+        .map(std::num::NonZeroUsize::get)
+        .unwrap_or(1);
+    let threads = effective_threads(common.threads, available);
 
     let openings = random_openings(&rs, common.opening_plies, common.pairs, common.seed);
 
@@ -282,4 +292,250 @@ fn run() -> Result<(), String> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // ------------------------------------------------------- CLI parsing
+
+    /// `match` with two `--agent`, the time control, SPRT bounds and the
+    /// opening length all parse into the fields `run()` reads.
+    #[test]
+    fn match_parses_two_agents_and_common_options() {
+        let cli = Cli::try_parse_from([
+            "tk-arena-cli",
+            "match",
+            "--agent",
+            "random",
+            "--agent",
+            "greedy-capture",
+            "--pairs",
+            "50",
+            "--seed",
+            "7",
+            "--out",
+            "my-run",
+            "--tc",
+            "movetime=100",
+            "--sprt",
+            "--elo0",
+            "0",
+            "--elo1",
+            "20",
+            "--opening-plies",
+            "6",
+        ])
+        .expect("valid match invocation");
+        let Command::Match(common) = cli.command else {
+            panic!("expected Command::Match");
+        };
+        assert_eq!(common.agent, vec!["random", "greedy-capture"]);
+        assert_eq!(common.pairs, 50);
+        assert_eq!(common.seed, 7);
+        assert_eq!(common.out.as_deref(), Some("my-run"));
+        assert_eq!(common.tc, "movetime=100");
+        assert!(common.sprt);
+        assert_eq!(common.elo0, 0.0);
+        assert_eq!(common.elo1, 20.0);
+        assert_eq!(common.opening_plies, 6);
+    }
+
+    /// `gauntlet` accepts three or more `--agent` (challenger plus panel).
+    #[test]
+    fn gauntlet_parses_three_agents() {
+        let cli = Cli::try_parse_from([
+            "tk-arena-cli",
+            "gauntlet",
+            "--agent",
+            "greedy-capture",
+            "--agent",
+            "random",
+            "--agent",
+            "greedy-eval",
+        ])
+        .expect("valid gauntlet invocation");
+        let Command::Gauntlet(common) = cli.command else {
+            panic!("expected Command::Gauntlet");
+        };
+        assert_eq!(common.agent.len(), 3);
+    }
+
+    /// `round-robin` parses like the other two subcommands.
+    #[test]
+    fn round_robin_parses() {
+        let cli = Cli::try_parse_from([
+            "tk-arena-cli",
+            "round-robin",
+            "--agent",
+            "random",
+            "--agent",
+            "greedy-capture",
+        ])
+        .expect("valid round-robin invocation");
+        assert!(matches!(cli.command, Command::RoundRobin(_)));
+    }
+
+    /// A single `--agent` is accepted by `clap` (the flag is merely
+    /// repeatable, not bounded); the count is enforced afterwards by
+    /// [`build_tournament`], not by the parser.
+    #[test]
+    fn single_agent_parses_but_build_tournament_rejects_match() {
+        let cli = Cli::try_parse_from(["tk-arena-cli", "match", "--agent", "random"])
+            .unwrap_or_else(|e| panic!("clap does not bound --agent's repetitions: {e}"));
+        match build_tournament(cli.command) {
+            Err(err) => assert!(err.contains("exactly 2"), "unexpected message: {err}"),
+            Ok(_) => panic!("match with a single --agent should be rejected"),
+        }
+    }
+
+    /// `round-robin` and `gauntlet` need at least 2 agents too.
+    #[test]
+    fn single_agent_build_tournament_rejects_round_robin_and_gauntlet() {
+        let cli = Cli::try_parse_from(["tk-arena-cli", "round-robin", "--agent", "random"])
+            .unwrap_or_else(|e| panic!("clap does not bound --agent's repetitions: {e}"));
+        match build_tournament(cli.command) {
+            Err(err) => assert!(err.contains("at least 2"), "unexpected message: {err}"),
+            Ok(_) => panic!("round-robin with a single --agent should be rejected"),
+        }
+
+        let cli = Cli::try_parse_from(["tk-arena-cli", "gauntlet", "--agent", "random"])
+            .unwrap_or_else(|e| panic!("clap does not bound --agent's repetitions: {e}"));
+        match build_tournament(cli.command) {
+            Err(err) => assert!(err.contains("at least 2"), "unexpected message: {err}"),
+            Ok(_) => panic!("gauntlet with a single --agent should be rejected"),
+        }
+    }
+
+    /// Missing `--agent` entirely is rejected by `clap` itself
+    /// (`required = true`), before `build_tournament` ever runs.
+    #[test]
+    fn missing_agent_is_a_clap_error() {
+        match Cli::try_parse_from(["tk-arena-cli", "match"]) {
+            Err(err) => assert_eq!(err.kind(), clap::error::ErrorKind::MissingRequiredArgument),
+            Ok(_) => panic!("--agent is required"),
+        }
+    }
+
+    /// An unknown subcommand is rejected by `clap`.
+    #[test]
+    fn unknown_subcommand_is_a_clap_error() {
+        match Cli::try_parse_from(["tk-arena-cli", "swiss", "--agent", "random"]) {
+            Err(err) => assert_eq!(err.kind(), clap::error::ErrorKind::InvalidSubcommand),
+            Ok(_) => panic!("no such subcommand"),
+        }
+    }
+
+    /// `clap` happily parses `--pairs 0` (it is a plain `usize` with no
+    /// range validator); nothing downstream rejects it either — the
+    /// tournament would simply be scheduled with zero openings. Documented
+    /// here so a future range check is a deliberate, tested decision.
+    #[test]
+    fn pairs_zero_is_accepted_by_clap() {
+        let cli = Cli::try_parse_from([
+            "tk-arena-cli",
+            "match",
+            "--agent",
+            "random",
+            "--agent",
+            "greedy-capture",
+            "--pairs",
+            "0",
+        ])
+        .expect("clap does not reject --pairs 0");
+        let Command::Match(common) = cli.command else {
+            panic!("expected Command::Match");
+        };
+        assert_eq!(common.pairs, 0);
+    }
+
+    /// `--tc` is a plain string at the `clap` level: validation happens
+    /// later, in `TimeControl::from_str`, when `run()` calls
+    /// `common.tc.parse()`. So an "invalid" time control still parses fine
+    /// through `clap`, and only fails once actually parsed as a
+    /// `TimeControl`.
+    #[test]
+    fn invalid_tc_parses_through_clap_but_fails_as_a_time_control() {
+        let cli = Cli::try_parse_from([
+            "tk-arena-cli",
+            "match",
+            "--agent",
+            "random",
+            "--agent",
+            "greedy-capture",
+            "--tc",
+            "not-a-time-control",
+        ])
+        .expect("--tc is an untyped string at the clap level");
+        let Command::Match(common) = cli.command else {
+            panic!("expected Command::Match");
+        };
+        assert_eq!(common.tc, "not-a-time-control");
+        let parsed: Result<TimeControl, String> = common.tc.parse();
+        assert!(parsed.is_err(), "expected a parse error, got {parsed:?}");
+    }
+
+    /// Documented defaults (`docs/cli.md`), asserted straight from the
+    /// parser so a drifted default is caught here rather than only in the
+    /// docs.
+    #[test]
+    fn documented_defaults_match_the_code() {
+        let cli = Cli::try_parse_from([
+            "tk-arena-cli",
+            "match",
+            "--agent",
+            "random",
+            "--agent",
+            "greedy-capture",
+        ])
+        .expect("minimal valid match invocation");
+        let Command::Match(common) = cli.command else {
+            panic!("expected Command::Match");
+        };
+        assert_eq!(common.ruleset, "kazakh");
+        assert_eq!(common.pairs, 100);
+        assert_eq!(common.opening_plies, 4);
+        assert_eq!(common.seed, 1);
+        assert_eq!(common.threads, None);
+        assert_eq!(common.tc, "depth=1");
+        assert!(!common.sprt);
+        assert_eq!(common.elo0, 0.0);
+        assert_eq!(common.elo1, 5.0);
+        assert_eq!(common.alpha, 0.05);
+        assert_eq!(common.beta, 0.05);
+        assert_eq!(common.sprt_min_pairs, 200);
+        assert_eq!(common.event, "tk-arena");
+        assert_eq!(common.out, None);
+        assert_eq!(common.results_dir, "experiments/results");
+        assert!(!common.quiet);
+    }
+
+    // ------------------------------------------------------ thread count
+
+    #[test]
+    fn effective_threads_defaults_to_available_when_not_requested() {
+        assert_eq!(effective_threads(None, 8), 8);
+        assert_eq!(effective_threads(None, 1), 1);
+    }
+
+    #[test]
+    fn effective_threads_uses_the_requested_value_verbatim() {
+        assert_eq!(effective_threads(Some(4), 8), 4);
+    }
+
+    /// `Some(0)` is passed through unchanged today: nothing in this binary
+    /// clamps it. `crates/tk-arena::tournament::run_pairing` is the one
+    /// that guards against a zero-thread pool (`cfg.threads.max(1)`).
+    #[test]
+    fn effective_threads_passes_through_zero_unclamped() {
+        assert_eq!(effective_threads(Some(0), 8), 0);
+    }
+
+    /// A request above the available core count is honoured as-is: no
+    /// clamping to `available` either.
+    #[test]
+    fn effective_threads_does_not_clamp_to_available() {
+        assert_eq!(effective_threads(Some(64), 4), 64);
+    }
 }

@@ -334,7 +334,9 @@ una corrida con `--sprt` (ADR 0019 D3).
    0016 addendum de cierre de la Fase 7) unifica la construcción del agente
    `az` entre la fábrica `build()` y `bins/tk-engine` precisamente para que
    una segunda ruta de construcción divergente no sea el sitio donde la
-   anomalía crece sin que nadie lo note. Las palancas de datos se están
+   anomalía crece sin que nadie lo note (verificado con un test de
+   integración que juega **seis** jugadas con las dos rutas y compara
+   informe a informe, `crates/tk-agents/src/spec.rs`). Las palancas de datos se están
    agotando (diversidad ya explotada, ventana de repetición ya en su límite
    de memoria, épocas ya subidas y con la última todavía ganando): lo
    siguiente que tendría sentido medir es una **red mayor** — descartada de

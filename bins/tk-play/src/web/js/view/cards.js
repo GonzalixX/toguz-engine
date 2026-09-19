@@ -1,4 +1,4 @@
-//! The two player lines, opponent above the board and Gonza below it, built
+//! The two player lines, opponent above the board and the human player below it, built
 //! from the same shape: a colour disc, a name, the few facts that describe
 //! that side, and the clock on the right.
 //!
@@ -21,7 +21,7 @@ function badgeList(container, badges) {
 export function renderPlayerCards() {
   const s = state.server;
   const { top, bottom } = model.orientation();
-  const gonzaColor = s.external ? s.external.gonzaColor : s.humanColor;
+  const humanColor = s.external ? s.external.humanColor : s.humanColor;
 
   $('pc-top-disc').className = `pc-disc ${top}`;
   $('pc-bottom-disc').className = `pc-disc ${bottom}`;
@@ -40,7 +40,7 @@ export function renderPlayerCards() {
   badgeList($('pc-top-badges'), topBadges);
 
   setText($('pc-bottom-name'), s.external ? 'Tú (jugando online)' : 'Tú');
-  const bottomBadges = [{ text: colorLabel(gonzaColor), kind: 'you' }];
+  const bottomBadges = [{ text: colorLabel(humanColor), kind: 'you' }];
   if (!s.terminal) {
     const yourTurn = s.side === s.humanColor;
     if (s.external) {
@@ -58,7 +58,7 @@ export function renderPlayerCards() {
 
   // `model.liveClockMs()`, not `s.clockMs` directly: the side to move keeps
   // counting down by real elapsed time between server answers, so the panel
-  // actually shows Gonza a clock running, not one that only ever moves when
+  // actually shows the human player a clock running, not one that only ever moves when
   // the server happens to reply (the whole point of this task).
   const live = model.liveClockMs();
   if (live) {

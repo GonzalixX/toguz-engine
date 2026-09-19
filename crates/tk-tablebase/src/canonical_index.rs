@@ -210,7 +210,7 @@ fn composition_decode(mut idx: u64, mut s: u64, pits: usize) -> [u8; MAX_PITS] {
 /// `2 * pits_per_side` pits, both sides to move.
 ///
 /// `None` if the underlying binomial coefficient is out of
-/// [`binomial`]'s representable range (outside what the precomputed table
+/// `binomial`'s representable range (outside what the precomputed table
 /// covers, or too large to fit `u64` once doubled for the turn) — e.g. for
 /// rulesets and stone counts beyond Bestemshi. Callers that only need to
 /// measure a layer (such as a future `tablebase-stats` tool) should report
@@ -314,7 +314,7 @@ pub fn tuzdik_key_index(rs: &tk_core::Ruleset, key: TuzdikKey) -> Option<usize> 
 /// does not exclude any tuzdik pit from the composition).
 ///
 /// `None` if any term's underlying binomial coefficient is out of
-/// [`binomial`]'s representable range, or if the running sum overflows
+/// `binomial`'s representable range, or if the running sum overflows
 /// `u64` -- same "cannot be measured, not a bug" contract as [`layer_len`].
 #[must_use]
 pub fn layer_len_for_ruleset(rs: &tk_core::Ruleset, s: u32) -> Option<u64> {

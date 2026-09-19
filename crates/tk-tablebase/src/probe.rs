@@ -104,8 +104,8 @@ impl Probe {
     ///
     /// Bifurcates on `rs.tuzdik_enabled` (Fase 6 Paso 3e): Bestemshi
     /// (`!tuzdik_enabled`) reads the original two-level layout exactly as
-    /// before ([`Probe::margin_plain`]); a tuzdik-enabled ruleset reads the
-    /// three-level layout instead ([`Probe::margin_with_tuzdik`]).
+    /// before (`Probe::margin_plain`); a tuzdik-enabled ruleset reads the
+    /// three-level layout instead (`Probe::margin_with_tuzdik`).
     pub fn probe(&mut self, rs: &Ruleset, pos: &Position) -> Option<Score> {
         let s = u32::from(pos.stones_on_board(rs));
         let kazan_blanco = u16::from(pos.kazan(Color::White));

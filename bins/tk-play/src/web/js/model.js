@@ -93,7 +93,7 @@ export const state = {
     submitting: false,
     externalResult: 'unfinished',
     /// Whether the "less than 30 seconds left" notice has already been shown
-    /// for Gonza's own clock in the game currently on screen -- so it fires
+    /// for the human player's own clock in the game currently on screen -- so it fires
     /// once per dip below the threshold, not on every tick while it stays
     /// there. Reset whenever a game starts (`applyNewGame`).
     lowTimeWarned: false,
@@ -129,7 +129,7 @@ export const state = {
       bookEnabled: false,
       book: '',
       varyOpenings: false,
-      /// `'none'` (the default: no clock for Gonza at all, see
+      /// `'none'` (the default: no clock for the human player at all, see
       /// `newGameForm`'s own doc comment), `'movetime'` or `'clock'`.
       tcMode: 'none',
       movetimeMs: '1000',
@@ -164,12 +164,12 @@ function notify() {
 
 // ---- Derived values (pure functions of `state`) ----------------------
 
-/// The board is always drawn with the side Gonza himself plays at the
+/// The board is always drawn with the side the human player himself plays at the
 /// bottom, so the two player cards read like any chess interface.
 export function orientation() {
   const s = state.server;
   if (!s || !s.hasGame) return { bottom: 'white', top: 'black' };
-  const bottom = s.external ? s.external.gonzaColor : s.humanColor;
+  const bottom = s.external ? s.external.humanColor : s.humanColor;
   return { bottom, top: bottom === 'white' ? 'black' : 'white' };
 }
 
@@ -218,7 +218,7 @@ export function externalSaveDisabled() {
   return state.ui.busy || (!s.terminal && state.ui.externalResult === 'unfinished');
 }
 
-/// Whether the end-of-game archive dialog is owed to Gonza right now: an
+/// Whether the end-of-game archive dialog is owed to the human player right now: an
 /// ordinary game that has just ended and has not been offered yet.
 export function shouldOfferSave() {
   const s = state.server;
@@ -226,12 +226,12 @@ export function shouldOfferSave() {
 }
 
 /// Picks the result that matches how the game stands right now, so the
-/// archive menu of an external session defaults to reality; Gonza can always
+/// archive menu of an external session defaults to reality; the human player can always
 /// override it.
 export function defaultExternalResult(s) {
   if (!s.terminal) return 'unfinished';
   if (s.winner === 'draw') return 'draw';
-  return s.winner === s.external.gonzaColor ? 'win' : 'loss';
+  return s.winner === s.external.humanColor ? 'win' : 'loss';
 }
 
 // Converts a mover-relative score into a White-relative proportion in
@@ -276,7 +276,7 @@ function normalizedAdvantageForWhite(scoreStones, mover, level, totalStones) {
 /// The evaluation only ever reflects the position right after the engine
 /// last moved, or a hint for the position right now: it does not exist in
 /// between, and is marked obsolete (not silently presented as current) the
-/// moment Gonza starts a move of his own, until the next engine move or hint
+/// moment the human player starts a move of his own, until the next engine move or hint
 /// refreshes it.
 export function evalPresentation() {
   const s = state.server;
@@ -404,7 +404,7 @@ function defaultFileFor(rulesetName, level) {
 
 // The strongest rival buildable for a rule set, in the same order the level
 // menu itself offers them (weakest to strongest): the default the moment
-// Gonza switches to an external anchor session (an ordinary game still
+// the human player switches to an external anchor session (an ordinary game still
 // defaults to 'classic', unchanged).
 function strongestLevel(rulesetName) {
   const rs = rulesetInfo(rulesetName);
@@ -421,7 +421,7 @@ function strongestLevel(rulesetName) {
 /// fields to the very same server-side parser (`api::parse_tc`).
 ///
 /// `'none'` -- the default, "sin límite" -- still sends `movetime_ms`: the
-/// engine always needs a per-move budget to answer at all, only Gonza's own
+/// engine always needs a per-move budget to answer at all, only the human player's own
 /// clock stops existing under this mode
 /// (`session::NewGameRequest::no_human_clock`'s own doc comment).
 function fillTcFields(form, f) {
@@ -628,7 +628,7 @@ export function liveClockMs() {
 }
 
 /// Milliseconds under which a clock is shown as running low (`view/cards.js`)
-/// and Gonza is warned once (`checkLowTime`).
+/// and the human player is warned once (`checkLowTime`).
 export const LOW_TIME_MS = 30_000;
 
 /// Forces a repaint with no state of its own changing -- what the clock
@@ -639,7 +639,7 @@ export function pingClock() {
   notify();
 }
 
-/// Warns Gonza, once per dip, when his own clock (`server.humanColor`'s --
+/// Warns the human player, once per dip, when his own clock (`server.humanColor`'s --
 /// the side `/api/move` charges, see `ExternalMeta`'s own doc comment for
 /// why that is not always the side shown at the bottom of the board) drops
 /// under `LOW_TIME_MS`. Meant to be called on every tick alongside
@@ -662,7 +662,7 @@ export function checkLowTime() {
 
 /// The end-of-game archive dialog has been offered (or, at boot, is
 /// deliberately not going to be: a game already over when the page loads has
-/// not just ended under Gonza's nose). Bookkeeping with nothing on screen
+/// not just ended under the human player's nose). Bookkeeping with nothing on screen
 /// behind it, so it does not repaint.
 export function markSaveOffered() {
   state.ui.saveOffered = true;
@@ -737,7 +737,7 @@ export function setHintPending(on) {
   notify();
 }
 
-/// Gonza has just committed a move. One transition, because it is one event:
+/// The human player has just committed a move. One transition, because it is one event:
 /// the page goes busy, the engine is about to think, the animation of his
 /// own sowing starts *now* (in parallel with the request, not after it), the
 /// move it is going to draw is the one given, and whatever evaluation was on
@@ -763,7 +763,7 @@ export function beginMove(trace) {
 }
 
 /// The move now drawn on the board, as a trace the marker can be built from
-/// (see `board.js::sowingPath`). Set optimistically the instant Gonza clicks
+/// (see `board.js::sowingPath`). Set optimistically the instant the human player clicks
 /// -- the path of a sowing is arithmetic, not a rule -- and replaced by the
 /// confirmed one, notation and capture included, as soon as the server
 /// answers.
@@ -789,7 +789,7 @@ export function endAnimation() {
 }
 
 /// A click during an animation skips the whole reply, not just the leg that
-/// happened to be running: a move animates Gonza's own sowing and then the
+/// happened to be running: a move animates the human player's own sowing and then the
 /// engine's, and being asked twice to skip the same move would be silly.
 export function requestSkip() {
   state.ui.skipRequested = true;
@@ -893,7 +893,7 @@ function syncToResumedGame(f, stem) {
     f.resumeHintRecorded = true;
     f.rival = hint.rival || '';
     f.platform = hint.platform || '';
-    f.color = hint.gonzaColor || f.color;
+    f.color = hint.humanColor || f.color;
   } else {
     f.resumeExternal = false;
     f.resumeHintRecorded = false;
@@ -915,13 +915,13 @@ export function setSetupMode(mode) {
   notify();
 }
 
-/// Gonza picked a different saved game to resume from the menu.
+/// The human player picked a different saved game to resume from the menu.
 export function setSetupResumeStem(stem) {
   syncToResumedGame(state.ui.setup, stem);
   notify();
 }
 
-/// Gonza switched the resumed session's own mode by hand (the nested
+/// The human player switched the resumed session's own mode by hand (the nested
 /// selector inside `mode: 'resume'`, `docs/plans/fase-7.md`'s task for this
 /// file): once he has touched it, it is his own choice, not the hint's
 /// proposal any more -- `resumeHintRecorded` is left alone here on purpose,

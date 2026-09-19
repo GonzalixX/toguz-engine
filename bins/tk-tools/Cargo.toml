@@ -1,9 +1,14 @@
 [package]
 name = "tk-tools"
+description = "Command-line toolbox: perft, TK-FEN/TKN checks, endgame solving, dataset generation, tablebase stats, and opening book building."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
 
 [dependencies]
 tk-core = { path = "../../crates/tk-core" }

@@ -79,9 +79,9 @@ impl ProcessAgent {
     /// `timeout` bounds the handshake (`tkpok`/`readyok`) outright; for a
     /// `go` it is a floor under the time-based budget's own grace period
     /// rather than the whole wait, and the sole bound when the budget is
-    /// not time-based (see [`go_wait`]). `None` means no limit anywhere
+    /// not time-based (see `go_wait`). `None` means no limit anywhere
     /// except the handshake, which then falls back to
-    /// [`DEFAULT_HANDSHAKE_TIMEOUT`].
+    /// `DEFAULT_HANDSHAKE_TIMEOUT` (10 s).
     ///
     /// # Errors
     ///
@@ -169,7 +169,7 @@ impl ProcessAgent {
     ///
     /// `timeout` bounds the handshake outright, but for a `go` it is a
     /// *floor* under the time-based budget's own grace period rather than
-    /// the whole wait: see [`go_wait`].
+    /// the whole wait: see `go_wait`.
     ///
     /// # Errors
     ///
@@ -318,7 +318,7 @@ impl Agent for ProcessAgent {
 
 impl ProcessAgent {
     /// Like [`Agent::choose`], but polls `cancel` every
-    /// [`WATCH_POLL_INTERVAL`] instead of sleeping for the whole wait in one
+    /// `WATCH_POLL_INTERVAL` (50 ms) instead of sleeping for the whole wait in one
     /// call, and reports every `info` line seen (not just the last one) to
     /// `on_info` as it arrives.
     ///
@@ -349,7 +349,7 @@ impl ProcessAgent {
     /// either.
     ///
     /// `continue_thinking` becomes `go`'s own `continue` flag
-    /// ([`GoParams::continue_thinking`], Fase 7 Bloque 3): a request, not a
+    /// ([`crate::message::GoParams::continue_thinking`], Fase 7 Bloque 3): a request, not a
     /// promise, that the engine resume whatever it was searching last on
     /// this exact position instead of starting fresh -- see that field's
     /// own doc comment, and [`Info::resumed`] for how a caller learns which

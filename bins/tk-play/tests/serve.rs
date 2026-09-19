@@ -134,20 +134,20 @@ fn new_classic_game(server: &TestServer, color: &str) -> String {
     body
 }
 
-/// Starts an external anchor session (Fase 6 Paso 5): `gonza_color` is the
-/// colour Gonza declares he plays in the real, external game -- our own
+/// Starts an external anchor session (Fase 6 Paso 5): `human_color` is the
+/// colour the human player declares he plays in the real, external game -- our own
 /// engine automatically takes that colour, exactly like
 /// [`crate::session::ExternalMeta`]'s own doc comment describes.
 fn new_external_game(
     server: &TestServer,
-    gonza_color: &str,
+    human_color: &str,
     rival: &str,
     platform: &str,
 ) -> String {
     let (status, body) = server.post(
         "/api/new",
         &format!(
-            "ruleset=kazakh&color={gonza_color}&level=classic&tc=movetime&movetime_ms=200\
+            "ruleset=kazakh&color={human_color}&level=classic&tc=movetime&movetime_ms=200\
              &mode=external&rival={rival}&platform={platform}"
         ),
     );
@@ -288,7 +288,7 @@ fn an_illegal_move_is_rejected_without_breaking_the_game() {
 /// one way a duplicate can get through now that the page animates and
 /// requests at the same time. The retry has to be *rejected*, not replayed,
 /// and rejected in a way the page can tell apart from an illegal move: a
-/// `409`, not a `400`, so it can resync in silence instead of showing Gonza
+/// `409`, not a `400`, so it can resync in silence instead of showing the human player
 /// an error he did not make.
 #[test]
 fn a_move_for_a_position_that_has_moved_on_is_rejected_as_a_conflict() {
@@ -298,7 +298,7 @@ fn a_move_for_a_position_that_has_moved_on_is_rejected_as_a_conflict() {
     new_classic_game(&server, "white");
 
     // Sent for the position it is actually at: played, then the engine
-    // answers it (`/api/move` alone only ever advances the game by Gonza's
+    // answers it (`/api/move` alone only ever advances the game by the human player's
     // own move now, `docs/plans/fase-7.md`'s task for this file).
     let (status, body) = server.post("/api/move", "source=1&decline=false&from_ply=0");
     assert_eq!(status, 200, "body: {body}");
@@ -500,7 +500,7 @@ fn starting_as_black_lets_the_engine_open_automatically() {
     let dir = std::env::temp_dir().join("tk-play-serve-black-opens");
     let _ = std::fs::create_dir_all(&dir);
     let server = TestServer::start(&dir);
-    // Gonza plays Black: White (the engine) must open on its own inside
+    // The human player plays Black: White (the engine) must open on its own inside
     // `new_game`, before any `/api/move` is ever sent -- `new_game` itself
     // only *starts* that search now (Fase 7 Bloque 1), so this polls it to
     // completion before reading the board.
@@ -623,12 +623,12 @@ fn discovery_only_offers_files_that_were_actually_created() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The external anchor mode's whole point: when Gonza declares he plays
+/// The external anchor mode's whole point: when the human player declares he plays
 /// White in the real game, our own engine must play White automatically,
-/// exactly like it would if Gonza had asked for White directly -- no manual
+/// exactly like it would if the human player had asked for White directly -- no manual
 /// inversion needed any more.
 #[test]
-fn external_session_with_gonza_white_makes_the_engine_open() {
+fn external_session_with_human_white_makes_the_engine_open() {
     let dir = std::env::temp_dir().join("tk-play-serve-external-white");
     let _ = std::fs::create_dir_all(&dir);
     let server = TestServer::start(&dir);
@@ -636,7 +636,7 @@ fn external_session_with_gonza_white_makes_the_engine_open() {
     let body = new_external_game(&server, "white", "Shambayev", "Android");
     assert_eq!(field(&body, "hasGame"), "true", "body: {body}");
     assert_eq!(field(&body, "thinking"), "true", "body: {body}");
-    // The engine (Gonza's own declared colour) already moved -- `new_game`
+    // The engine (the human player's own declared colour) already moved -- `new_game`
     // only *starts* that search (Fase 7 Bloque 1), so poll it to completion
     // first.
     let (status, body) = poll_thinking_until_done(&server);
@@ -644,19 +644,19 @@ fn external_session_with_gonza_white_makes_the_engine_open() {
     assert_eq!(field(&body, "ply"), "1", "body: {body}");
     assert!(body.contains("\"lastEngineMove\":{"), "body: {body}");
     // The manual-entry colour (`humanColor`, internally the rival's) is the
-    // opposite of what Gonza declared.
+    // opposite of what the human player declared.
     assert_eq!(field(&body, "humanColor"), "black", "body: {body}");
     assert!(
-        body.contains("\"external\":{\"rival\":\"Shambayev\",\"platform\":\"Android\",\"gonzaColor\":\"white\"}"),
+        body.contains("\"external\":{\"rival\":\"Shambayev\",\"platform\":\"Android\",\"humanColor\":\"white\"}"),
         "body: {body}"
     );
 }
 
-/// The other half of the same requirement: when Gonza declares he plays
+/// The other half of the same requirement: when the human player declares he plays
 /// Black, the session must wait for the rival's own (White) opening move to
 /// be entered first, not call the engine.
 #[test]
-fn external_session_with_gonza_black_waits_for_the_rivals_move() {
+fn external_session_with_human_black_waits_for_the_rivals_move() {
     let dir = std::env::temp_dir().join("tk-play-serve-external-black");
     let _ = std::fs::create_dir_all(&dir);
     let server = TestServer::start(&dir);
@@ -679,7 +679,7 @@ fn an_illegal_rival_move_is_rejected_without_breaking_the_external_session() {
     let dir = std::env::temp_dir().join("tk-play-serve-external-illegal");
     let _ = std::fs::create_dir_all(&dir);
     let server = TestServer::start(&dir);
-    // Gonza plays Black online, so White's opening move is the rival's,
+    // The human player plays Black online, so White's opening move is the rival's,
     // entered manually.
     new_external_game(&server, "black", "Shambayev", "Android");
 
@@ -698,7 +698,7 @@ fn an_illegal_rival_move_is_rejected_without_breaking_the_external_session() {
 
 /// Saving an external session must write both the Markdown report and the
 /// `.tkn` under `experiments/results/manual/`, with the content the task
-/// requires: date, rival, platform, Gonza's colour, ruleset, time control,
+/// requires: date, rival, platform, the human player's colour, ruleset, time control,
 /// our own engine's configuration, the full game and the declared result.
 /// Also checks that saving ends the session (the whole point of "closing
 /// out" a real, external game).
@@ -709,8 +709,8 @@ fn saving_an_external_session_writes_the_expected_report() {
     std::fs::create_dir_all(&dir).unwrap();
     let server = TestServer::start(&dir);
 
-    // Gonza plays White online: the engine opens automatically (ply 1), then
-    // Gonza (as messenger) enters two of the rival's replies. `new_game`
+    // The human player plays White online: the engine opens automatically (ply 1), then
+    // the human player (as messenger) enters two of the rival's replies. `new_game`
     // only *starts* the engine's opening search (Fase 7 Bloque 1), so poll
     // it to completion before reading the position it left.
     let started = new_external_game(&server, "white", "Motor+de+Shambayev", "Android");
@@ -749,8 +749,8 @@ fn saving_an_external_session_writes_the_expected_report() {
     assert!(md.contains("Android"), "{md}");
     assert!(md.contains("Reglamento: kazakh"), "{md}");
     assert!(md.contains("200 ms por jugada"), "{md}");
-    assert!(md.contains("Gonza jugó con blancas"), "{md}");
-    assert!(md.contains("ganó Gonza"), "{md}");
+    assert!(md.contains("Jugaste con blancas"), "{md}");
+    assert!(md.contains("ganaste tú"), "{md}");
     assert!(md.contains("## Partida"), "{md}");
     assert!(md.contains("1. B:"), "{md}");
     assert!(md.contains("## Notas"), "{md}");
@@ -782,7 +782,7 @@ fn saving_an_ordinary_game_as_an_external_session_is_rejected() {
 
 /// The state a fresh game exposes must include the rival's own concrete
 /// settings and the time control label, exactly what the embedded page's
-/// opponent card needs to show without Gonza having to open anything (the
+/// opponent card needs to show without the human player having to open anything (the
 /// redesigned UI's own requirement).
 #[test]
 fn state_exposes_the_rivals_settings_for_the_opponent_card() {
@@ -808,7 +808,7 @@ fn state_exposes_the_rivals_settings_for_the_opponent_card() {
     assert_eq!(field(&state, "totalStones"), "162", "state: {state}");
 }
 
-/// `/api/move`'s response carries the board right after Gonza's own move,
+/// `/api/move`'s response carries the board right after the human player's own move,
 /// before the engine's reply (`afterHumanMove`), for the embedded page's own
 /// move animation -- and, since the two are now separate requests
 /// (`docs/plans/fase-7.md`'s task for this file, closing the bug where the
@@ -859,7 +859,7 @@ fn saving_an_ordinary_game_is_rejected_before_it_is_over() {
 }
 
 /// Once a game is over (here, by resignation), it can be saved under
-/// `experiments/results/games/`, with Gonza's own chosen name -- spaces and
+/// `experiments/results/games/`, with the human player's own chosen name -- spaces and
 /// case kept, per `sanitize_name` -- embedded in the file name, and the
 /// session ends. Saving again under the very same name later must not
 /// clobber the first file.
@@ -954,7 +954,7 @@ fn form_encode(s: &str) -> String {
 }
 
 /// The web form's third time-control choice: the engine still gets a
-/// per-move budget, but Gonza's own clock does not exist, so no amount of
+/// per-move budget, but the human player's own clock does not exist, so no amount of
 /// real wall-clock time spent before he submits a move can adjudicate a loss
 /// against him -- the bug (`docs/plans/fase-7.md`'s task for this file) this
 /// mode exists to make structurally impossible, not just less likely.
@@ -974,7 +974,7 @@ fn unlimited_time_control_never_adjudicates_the_human_on_time() {
         "body: {body}"
     );
 
-    // Gonza takes far longer than the engine's own 50 ms budget to answer;
+    // The human player takes far longer than the engine's own 50 ms budget to answer;
     // under a real clock this would already be a timeout several times over.
     std::thread::sleep(std::time::Duration::from_millis(300));
 
@@ -1027,7 +1027,7 @@ fn a_timed_out_game_is_offered_and_resumes_playable() {
     let rs = tk_core::Ruleset::kazakh();
     let mut seed_game = tk_core::Game::new(rs);
     seed_game.set_header("Event", "e");
-    seed_game.set_header("White", "Gonza");
+    seed_game.set_header("White", "Jugador");
     seed_game.set_header("Black", "bot");
     let m1 = seed_game.position().legal_move_list(&rs)[0];
     seed_game.play(m1).unwrap();
@@ -1067,9 +1067,9 @@ fn a_timed_out_game_is_offered_and_resumes_playable() {
     assert_eq!(status, 200, "body: {body}");
     assert_eq!(field(&body, "hasGame"), "true", "body: {body}");
     // Two plies were already played in the file; the side to move (White)
-    // is Gonza's own declared colour here, so nothing needs to reply
+    // is the human player's own declared colour here, so nothing needs to reply
     // automatically before it is his turn -- exactly like a fresh game only
-    // calls the engine first when Gonza plays Black.
+    // calls the engine first when the human player plays Black.
     assert_eq!(field(&body, "ply"), "2", "body: {body}");
     assert_eq!(field(&body, "side"), "white", "body: {body}");
     assert_eq!(field(&body, "terminal"), "false", "body: {body}");
@@ -1094,7 +1094,7 @@ fn resuming_a_game_already_terminal_by_the_rules_is_rejected() {
     let rs = tk_core::Ruleset::bestemshi();
     let mut game = tk_core::Game::new(rs);
     game.set_header("Event", "e");
-    game.set_header("White", "Gonza");
+    game.set_header("White", "Jugador");
     game.set_header("Black", "bot");
     loop {
         if game.outcome().is_some() {
@@ -1144,13 +1144,13 @@ fn resuming_an_undiscovered_stem_is_rejected() {
     assert!(field(&body, "ok") == "false", "body: {body}");
 }
 
-/// The acceptance check this whole task was written for: Gonza's own saved
+/// The acceptance check this whole task was written for: the human player's own saved
 /// game, adjudicated a loss on time at move 34 while he was actually ahead,
 /// resumes at exactly the position it left off at -- 44 stones in White's
 /// kazan (his own colour in that game) and 33 in Black's, the scoreline the
 /// timeout wrongly took away from him.
 #[test]
-fn gonzas_own_saved_game_resumes_at_the_correct_score() {
+fn the_humans_own_saved_game_resumes_at_the_correct_score() {
     let dir = std::env::temp_dir().join("tk-play-serve-resume-real-game");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -1188,16 +1188,16 @@ fn gonzas_own_saved_game_resumes_at_the_correct_score() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Gonza's own real archived session (see
-/// [`gonzas_own_saved_game_resumes_at_the_correct_score`]) predates the
+/// The human player's own real archived session (see
+/// [`the_humans_own_saved_game_resumes_at_the_correct_score`]) predates the
 /// `.session.json` companion file ([`crate::session_meta`]), so
 /// `/api/opponents` can only guess its external metadata from the `.tkn`'s
 /// own ordinary `White`/`Black` headers: the rival's name ("hard bot",
-/// `Black`, since `White` is the literal `"Gonza"`) is recoverable, the
+/// `Black`, since `White` is the literal `"Jugador"`) is recoverable, the
 /// platform is not and must read as `null` -- never invented, never silently
 /// dropped -- exactly what this task was written to fix.
 #[test]
-fn gonzas_own_saved_game_without_a_companion_proposes_a_guessed_rival_only() {
+fn the_humans_own_saved_game_without_a_companion_proposes_a_guessed_rival_only() {
     let dir = std::env::temp_dir().join("tk-play-serve-resume-real-game-hint");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -1219,7 +1219,7 @@ fn gonzas_own_saved_game_without_a_companion_proposes_a_guessed_rival_only() {
     );
     assert!(
         opponents.contains(
-            "\"externalHint\":{\"recorded\":false,\"rival\":\"hard bot\",\"platform\":null,\"gonzaColor\":null}"
+            "\"externalHint\":{\"recorded\":false,\"rival\":\"hard bot\",\"platform\":null,\"humanColor\":null}"
         ),
         "opponents: {opponents}"
     );
@@ -1228,19 +1228,19 @@ fn gonzas_own_saved_game_without_a_companion_proposes_a_guessed_rival_only() {
 }
 
 /// The acceptance check this task was actually written for (`docs/plans/
-/// fase-7.md`): resuming Gonza's own real, header-less external session
+/// fase-7.md`): resuming the human player's own real, header-less external session
 /// *in external mode* must land on exactly the same position his old,
 /// silently-normal-mode resume did not disturb --
-/// [`gonzas_own_saved_game_resumes_at_the_correct_score`]'s own 44/33 at ply
+/// [`the_humans_own_saved_game_resumes_at_the_correct_score`]'s own 44/33 at ply
 /// 34 -- while also carrying the external metadata forward correctly.
 ///
 /// `color=black` here, not the `white` the real game actually was played as
-/// (`White "Gonza"` in the file): [`ResumeGameRequest::human_color`] is
+/// (`White "Jugador"` in the file): [`ResumeGameRequest::human_color`] is
 /// asked for again independently of the file by design (its own doc
 /// comment), and White is on move at ply 34 in this file, so declaring
-/// White here would make it *our own engine's* turn to suggest Gonza's next
+/// White here would make it *our own engine's* turn to suggest the human player's next
 /// online move -- correct behaviour (see
-/// `external_session_with_gonza_white_makes_the_engine_open`), but it would
+/// `external_session_with_human_white_makes_the_engine_open`), but it would
 /// also play an extra ply, which is not what this test is checking.
 /// Declaring `black` instead makes the position-preserving case
 /// (`side_to_move == human_color`, no automatic move) the one under test,
@@ -1248,7 +1248,7 @@ fn gonzas_own_saved_game_without_a_companion_proposes_a_guessed_rival_only() {
 /// "does external mode auto-suggest on the human's own turn", already
 /// covered elsewhere.
 #[test]
-fn gonzas_own_saved_game_resumes_in_external_mode_at_the_same_position() {
+fn the_humans_own_saved_game_resumes_in_external_mode_at_the_same_position() {
     let dir = std::env::temp_dir().join("tk-play-serve-resume-real-game-external");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -1273,13 +1273,13 @@ fn gonzas_own_saved_game_resumes_in_external_mode_at_the_same_position() {
     assert_eq!(field(&body, "ply"), "34", "body: {body}");
     assert_eq!(field(&body, "whiteKazan"), "44", "body: {body}");
     assert_eq!(field(&body, "blackKazan"), "33", "body: {body}");
-    // Gonza declared Black as his own online colour, so the manual-entry
+    // The human player declared Black as his own online colour, so the manual-entry
     // colour (the rival's) is White here, matching White's own turn at ply
     // 34 -- the reason nothing else moved (see this test's own doc comment).
     assert_eq!(field(&body, "humanColor"), "white", "body: {body}");
     assert!(
         body.contains(
-            "\"external\":{\"rival\":\"hard bot\",\"platform\":\"app Togyz Qumalaq\",\"gonzaColor\":\"black\"}"
+            "\"external\":{\"rival\":\"hard bot\",\"platform\":\"app Togyz Qumalaq\",\"humanColor\":\"black\"}"
         ),
         "body: {body}"
     );
@@ -1291,7 +1291,7 @@ fn gonzas_own_saved_game_resumes_in_external_mode_at_the_same_position() {
 /// same one starting a fresh external session performs
 /// ([`new_external_game`]): the one piece of bookkeeping this whole task
 /// exists to get right, tested on a small synthetic save rather than
-/// Gonza's own real one, with the side to move chosen so the assertion is
+/// the human player's own real one, with the side to move chosen so the assertion is
 /// not also entangled with an automatic engine move.
 #[test]
 fn resuming_into_external_mode_inverts_the_colour_like_a_fresh_session() {
@@ -1302,7 +1302,7 @@ fn resuming_into_external_mode_inverts_the_colour_like_a_fresh_session() {
     let rs = tk_core::Ruleset::kazakh();
     let mut seed_game = tk_core::Game::new(rs);
     seed_game.set_header("Event", "e");
-    seed_game.set_header("White", "Gonza");
+    seed_game.set_header("White", "Jugador");
     seed_game.set_header("Black", "bot");
     let tkn = seed_game
         .to_tkn(&tk_core::TknWriteOptions::default())
@@ -1312,10 +1312,10 @@ fn resuming_into_external_mode_inverts_the_colour_like_a_fresh_session() {
     std::fs::write(manual.join("fresh.tkn"), tkn).unwrap();
 
     let server = TestServer::start(&dir);
-    // White is on move at the very start; declaring Black as Gonza's own
+    // White is on move at the very start; declaring Black as the human player's own
     // online colour makes the rival's colour (`humanColor`) White, matching
     // the side actually to move, so it is the rival's own turn and nothing
-    // moves automatically (mirrors `external_session_with_gonza_black_waits_
+    // moves automatically (mirrors `external_session_with_human_black_waits_
     // for_the_rivals_move`'s own fresh-game case).
     let (status, body) = server.post(
         "/api/resume",
@@ -1327,7 +1327,7 @@ fn resuming_into_external_mode_inverts_the_colour_like_a_fresh_session() {
     assert_eq!(field(&body, "ply"), "0", "body: {body}");
     assert_eq!(field(&body, "humanColor"), "white", "body: {body}");
     assert!(
-        body.contains("\"external\":{\"rival\":\"Shambayev\",\"platform\":\"Android\",\"gonzaColor\":\"black\"}"),
+        body.contains("\"external\":{\"rival\":\"Shambayev\",\"platform\":\"Android\",\"humanColor\":\"black\"}"),
         "body: {body}"
     );
 
@@ -1348,7 +1348,7 @@ fn archiving_an_external_session_writes_a_companion_file_and_resuming_recovers_i
 
     {
         let server = TestServer::start(&dir);
-        // Gonza plays Black online: it is the rival's move first, so Gonza
+        // The human player plays Black online: it is the rival's move first, so the human player
         // (as messenger) enters one of the rival's replies before archiving.
         let mut body = new_external_game(&server, "black", "hard+bot", "app+Togyz+Qumalaq");
         let source_marker = "\"source\":";
@@ -1381,7 +1381,7 @@ fn archiving_an_external_session_writes_a_companion_file_and_resuming_recovers_i
             "{session_json}"
         );
         assert!(
-            session_json.contains("\"gonzaColor\":\"black\""),
+            session_json.contains("\"humanColor\":\"black\""),
             "{session_json}"
         );
     }
@@ -1394,7 +1394,7 @@ fn archiving_an_external_session_writes_a_companion_file_and_resuming_recovers_i
     assert_eq!(status, 200, "opponents: {opponents}");
     assert!(
         opponents.contains(
-            "\"externalHint\":{\"recorded\":true,\"rival\":\"hard bot\",\"platform\":\"app Togyz Qumalaq\",\"gonzaColor\":\"black\"}"
+            "\"externalHint\":{\"recorded\":true,\"rival\":\"hard bot\",\"platform\":\"app Togyz Qumalaq\",\"humanColor\":\"black\"}"
         ),
         "opponents: {opponents}"
     );
@@ -1415,7 +1415,7 @@ fn archiving_an_external_session_writes_a_companion_file_and_resuming_recovers_i
     assert_eq!(field(&body, "hasGame"), "true", "body: {body}");
     assert!(
         body.contains(
-            "\"external\":{\"rival\":\"hard bot\",\"platform\":\"app Togyz Qumalaq\",\"gonzaColor\":\"black\"}"
+            "\"external\":{\"rival\":\"hard bot\",\"platform\":\"app Togyz Qumalaq\",\"humanColor\":\"black\"}"
         ),
         "body: {body}"
     );
@@ -1428,4 +1428,83 @@ fn archiving_an_external_session_writes_a_companion_file_and_resuming_recovers_i
 /// spaces.
 fn format_json_string(s: &str) -> String {
     format!("\"{s}\"")
+}
+
+/// Sends one `POST` carrying a caller-chosen `Origin` header and returns
+/// `(status, body)` -- the same shape as [`TestServer::request`], but that
+/// method's own fixed header set has no way to add one, and forging a
+/// hostile page's own `Origin` is exactly what
+/// [`a_post_from_a_foreign_origin_is_rejected`] needs.
+fn post_with_origin(server: &TestServer, path: &str, form: &str, origin: &str) -> (u16, String) {
+    let mut stream =
+        TcpStream::connect(("127.0.0.1", server.port)).expect("connect to tk-play serve");
+    let mut req = format!("POST {path} HTTP/1.1\r\nHost: localhost\r\n");
+    req.push_str(&format!("Origin: {origin}\r\n"));
+    req.push_str("Content-Type: application/x-www-form-urlencoded\r\n");
+    req.push_str(&format!("Content-Length: {}\r\n", form.len()));
+    req.push_str("Connection: close\r\n\r\n");
+    req.push_str(form);
+    stream.write_all(req.as_bytes()).expect("write request");
+    stream.shutdown(std::net::Shutdown::Write).ok();
+
+    let mut response = String::new();
+    stream.read_to_string(&mut response).expect("read response");
+    let status: u16 = response
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .and_then(|code| code.parse().ok())
+        .unwrap_or_else(|| panic!("no status line in response: {response:?}"));
+    let body = response
+        .split_once("\r\n\r\n")
+        .map(|(_, b)| b.to_string())
+        .unwrap_or_default();
+    (status, body)
+}
+
+/// A browser page open on a different origin can still reach this server
+/// (it only binds `127.0.0.1`, it does not authenticate anyone): a `POST`
+/// that carries an `Origin` header outside `http://127.0.0.1`/
+/// `http://localhost` must be refused with `403`, without ever reaching
+/// [`crate::session::Session`] -- `/api/new` is as good a route as any to
+/// check this on, since every `POST` route shares the same check
+/// (`serve.rs::origin_is_allowed`).
+#[test]
+fn a_post_from_a_foreign_origin_is_rejected() {
+    let dir = std::env::temp_dir().join("tk-play-serve-foreign-origin");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+
+    let (status, _body) = post_with_origin(
+        &server,
+        "/api/new",
+        "ruleset=kazakh&color=white&level=classic&tc=movetime&movetime_ms=200",
+        "http://evil.example",
+    );
+    assert_eq!(status, 403);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The other half of the same check: a `POST` whose `Origin` genuinely is
+/// this server's own page (`http://127.0.0.1:<port>`, the exact form a
+/// browser sends when the page itself was served from here) is accepted
+/// like any other request, port and all.
+#[test]
+fn a_post_from_the_servers_own_origin_is_accepted() {
+    let dir = std::env::temp_dir().join("tk-play-serve-own-origin");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+
+    let origin = format!("http://127.0.0.1:{}", server.port);
+    let (status, body) = post_with_origin(
+        &server,
+        "/api/new",
+        "ruleset=kazakh&color=white&level=classic&tc=movetime&movetime_ms=200",
+        &origin,
+    );
+    assert_eq!(status, 200, "body: {body}");
+    assert_eq!(field(&body, "ok"), "true", "body: {body}");
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

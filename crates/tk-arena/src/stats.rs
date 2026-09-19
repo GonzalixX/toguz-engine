@@ -184,7 +184,7 @@ pub fn score_from_elo(elo: f64) -> f64 {
 /// Builds an [`EloEstimate`] from a mean score `s`, a per-pair variance
 /// `var` and a number of pairs `n`: `s ± 1.96 * sqrt(var / n)`, the bounds
 /// clamped to `[0, 1]` before being transformed by [`elo_from_score`].
-pub fn elo_estimate(s: f64, var: f64, pairs: u64) -> EloEstimate {
+fn elo_estimate(s: f64, var: f64, pairs: u64) -> EloEstimate {
     let n = pairs as f64;
     let margin = 1.96 * (var / n).sqrt();
     let low_s = (s - margin).clamp(0.0, 1.0);
