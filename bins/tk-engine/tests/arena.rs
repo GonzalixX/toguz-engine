@@ -66,6 +66,106 @@ fn tkp_engine_matches_the_internal_ab_agent_move_for_move() {
     assert_eq!(mixed.game.moves(), internal.game.moves());
 }
 
+/// Path to the champion network (`experiments/nets/kazakh/az-gen7.onnx`),
+/// not committed (models are versioned but kept out of the tests' own tree),
+/// so callers must check [`std::path::Path::exists`] before using it and
+/// fail with a clear message rather than a raw `ort` error when it is
+/// missing.
+fn champion_net_path() -> String {
+    concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../experiments/nets/kazakh/az-gen7.onnx"
+    )
+    .to_string()
+}
+
+/// Closes roadmap anomaly 2.1 (`docs/roadmap.md`) by construction: does the
+/// `tkp` engine (`tkp:cmd=tk-engine,NetFile=…`) choose the exact same moves
+/// as the in-process `az:net=…` agent, given the same network? Today only
+/// statistics (a noisy `tk-arena-cli` match) answer that question; this is
+/// the deterministic version, mirroring
+/// [`tkp_engine_matches_the_internal_ab_agent_move_for_move`] above for the
+/// neural path instead of the classical one -- same structure, same
+/// mixed-then-internal comparison, same full-game `moves()` equality.
+///
+/// Determinism here rests on two things, both true today and both worth
+/// naming so a future failure is diagnosed correctly:
+///
+/// 1. **A node budget, not a clock.** With `budget.nodes` set,
+///    `search_gumbel_resumable` (`crates/tk-search/src/mcts.rs`) takes
+///    `single_round = true` and runs exactly `round_n = N` simulations, with
+///    no clock-dependent round schedule. This test uses
+///    `TimeControl::Nodes(1000)`; using `movetime` instead would make the
+///    search itself non-deterministic and the test flaky.
+/// 2. **The same effective seed on both sides.** `bins/tk-engine/src/main.rs`
+///    (`build_net_agent`) always builds `NetFile`'s agent with
+///    `build_az(&spec, 0)` -- the seed is hardcoded to `0`; TKP has no option
+///    to change it. The in-process side below is therefore built with
+///    `tk_agents::build(&az_spec, 0)`, that same literal `0`, so both sides
+///    mix `0 ^ 0`. **This is fragile**: if `tk-engine` ever stops hardcoding
+///    that seed, or the arena starts passing a nonzero one through, this
+///    test will fail for that reason alone, not because the two search paths
+///    actually diverged -- check `build_net_agent` in
+///    `bins/tk-engine/src/main.rs` and this test's own `seed` arguments
+///    before blaming the anomaly this test exists to close.
+///
+/// Ignored: needs `experiments/nets/kazakh/az-gen7.onnx`, which is a trained
+/// model and not committed (versioned models live under `experiments/nets/`
+/// but are kept out of git, same reason `tk-tablebase`'s generated-data tests
+/// are `#[ignore]`d, e.g.
+/// `crates/tk-tablebase/tests/kazakh_layer_consistency.rs`). Run with:
+///
+/// ```text
+/// cargo test -p tk-engine --test arena -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "requires experiments/nets/kazakh/az-gen7.onnx (a trained model, not committed); run \
+            with `cargo test -p tk-engine --test arena -- --ignored --nocapture`"]
+fn tkp_engine_matches_the_internal_az_agent_move_for_move() {
+    let net = champion_net_path();
+    assert!(
+        std::path::Path::new(&net).exists(),
+        "missing {net}: this test needs the trained champion network \
+         (experiments/nets/kazakh/az-gen7.onnx), which is not committed -- generate or fetch it \
+         before running this test with --ignored"
+    );
+
+    let rs = Ruleset::kazakh();
+    let tc = TimeControl::Nodes(1000);
+
+    let tkp_spec = AgentSpec::parse(&format!("tkp:cmd={},NetFile={net}", engine_cmd())).unwrap();
+    let az_spec = AgentSpec::parse(&format!("az:net={net}")).unwrap();
+
+    let mut tkp_white = build_agent(&tkp_spec, 0).expect("spawn tk-engine as tkp agent");
+    let mut az_black = tk_agents::build(&az_spec, 0).unwrap();
+    let setup_mixed = GameSetup {
+        rs,
+        opening: &[],
+        tc,
+        headers: Vec::new(),
+    };
+    let mixed = play_game(&setup_mixed, tkp_white.as_mut(), az_black.as_mut()).unwrap();
+
+    let mut az_white = tk_agents::build(&az_spec, 0).unwrap();
+    let mut az_black2 = tk_agents::build(&az_spec, 0).unwrap();
+    let setup_internal = GameSetup {
+        rs,
+        opening: &[],
+        tc,
+        headers: Vec::new(),
+    };
+    let internal = play_game(&setup_internal, az_white.as_mut(), az_black2.as_mut()).unwrap();
+
+    assert_eq!(
+        mixed.game.moves(),
+        internal.game.moves(),
+        "tkp NetFile and the in-process az agent diverged under the same network and node \
+         budget -- see the move lists above for the first semi-move where they disagree, and \
+         check this test's own doc comment for the seed/budget assumptions this depends on \
+         before concluding it is a search bug"
+    );
+}
+
 /// `build_agent` reports a `tkp` process that cannot even be spawned as an
 /// [`ArenaError::External`], not a panic or a [`ArenaError::Build`].
 #[test]
