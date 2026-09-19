@@ -874,7 +874,7 @@ struct RoundOutcome {
 /// re-derive this) found the real cause: individual calls to
 /// [`MctsSearcher::simulate`] occasionally take multiple milliseconds (up
 /// to ~13-19 ms observed) regardless of `CHECK_EVERY`, because the node
-/// arena (`Vec<Node>`, 104 bytes/node) occasionally has to grow past its
+/// arena (`Vec<Node>`, 232 bytes/node) occasionally has to grow past its
 /// current capacity mid-search, and a single `Vec` reallocation's cost is
 /// proportional to the arena's *entire* current size (every existing
 /// element has to move) — several hundred thousand nodes into a
@@ -899,8 +899,9 @@ const CHECK_EVERY: u32 = 1;
 /// [`MctsSearcher::search`] and [`MctsSearcher::search_gumbel`], however
 /// large a [`tk_core::Budget::time`]-derived estimate
 /// ([`ASSUMED_SIMS_PER_SEC`]) or a [`tk_core::Budget::nodes`] value would
-/// otherwise ask for: caps worst-case memory (`NODE_CAPACITY_CAP * 104`
-/// bytes, ~208 MiB at the value below) instead of eagerly reserving
+/// otherwise ask for: caps worst-case memory (`NODE_CAPACITY_CAP * 232`
+/// bytes, ~442 MiB at the value below -- per concurrent search, so ~5.3
+/// GiB reserved at `--threads 12`) instead of eagerly reserving
 /// gigabytes for a pathologically long control; beyond this the arena still
 /// grows correctly, just back to paying [`Vec`]'s normal amortised-doubling
 /// cost for it (see [`CHECK_EVERY`]'s doc comment for why that is a real,
@@ -908,6 +909,18 @@ const CHECK_EVERY: u32 = 1;
 /// ~80k-116k nodes a 1-second `UniformRollout` search on `kazakh` was
 /// measured to reach (`benches/mcts.rs`), the exact control that produced
 /// the arena's timeouts.
+///
+/// Re-measured 2026-09-20 against the champion network under a real time
+/// budget (`benches/RESULTS.md`): this cap never binds at the controls the
+/// project plays. Peak arena occupancy was 78.6% and **zero** reallocations
+/// happened across 231 searches; at the measured 7.13 nodes per simulation
+/// and ~42k simulations/s, 2,000,000 nodes is reached at a budget of about
+/// 6.7 s, well past the 3.3 s longest single budget of a `60000+600` game.
+/// The value stays as it is. What that measurement did expose is that
+/// [`ASSUMED_SIMS_PER_SEC`] overestimates the real rate by ~4x, so every
+/// short-budget search reserves about four times the arena it uses; that is
+/// a memory question, not a speed one, and it is filed in
+/// `docs/roadmap.md` rather than changed here.
 const NODE_CAPACITY_CAP: usize = 2_000_000;
 
 /// Conservative estimate of [`MctsSearcher::simulate`] calls per second,

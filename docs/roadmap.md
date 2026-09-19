@@ -58,39 +58,40 @@ Design and closing criteria: `docs/plans/search-speed.md`.
 - **Done when.** Simulations/s measured before/after in `benches/mcts.rs`;
   SPRT at equal time with batching vs without; `tk-selfplay --stats` shows
   the simulation/inference time split.
-- **Loose end this should explain, and it may be worth more than the
-  batching itself.** Measuring 1.6 step 0 turned up a non-linearity nobody
-  has accounted for: the same agent, same network, differing only in clock
-  manager, spent **2.2% more time per ply and got 32% more simulations for
-  it** (173,910 vs 131,798 nodes/ply; 134,962 vs 104,541 nodes/s,
-  `2026-09-19_roadmap-1.6-paso0_adaptive-vs-trivial-clock60000.json`).
-  Throughput cannot depend on clock policy — it is the same code — so
-  something makes a move's simulation rate depend on the *size* of its
-  budget.
+- **A measurement criterion this item has to respect.** Measuring 1.6
+  step 0 threw up what looked like a throughput difference — the same
+  agent, same network, differing only in clock manager, reporting 134,962
+  vs 104,541 nodes/s. It is not one. Benchmarked on 2026-09-20
+  (`benches/RESULTS.md`): the simulation rate does not depend on the time
+  budget at all (flat within 3% from 0.25 s to 4 s), but it depends on the
+  *position* by three orders of magnitude — 42k sim/s from the opening,
+  333k at `ply150`, **14.2M at `ply130`** — because a simulation that ends
+  on an already-expanded terminal node never calls the network. The two
+  managers spend their clock very differently across that divide, so the
+  32% is composition of the average, not speed.
 
-  The hypothesis to test first is `NODE_CAPACITY_CAP`:
+  > **Aggregate nodes/s over games is not a valid performance metric for
+  > this engine.** It is only comparable when both sides played the same
+  > positions with the same per-move budget — which holds under
+  > `movetime=`, and does not hold under `clock=`.
 
-  ```rust
-  const NODE_CAPACITY_CAP: usize = 2_000_000;
-  hint = min(ASSUMED_SIMS_PER_SEC · secs · pits_per_side, NODE_CAPACITY_CAP)
-  ```
-
-  With `ASSUMED_SIMS_PER_SEC = 200_000` and 9 pits, the cap binds above a
-  **1.11 s** budget, and from there the pre-sized arena stops growing with
-  the budget while the search does not. A 3.3 s move — which the trivial
-  manager hands out at the start of a `60000+600` game — runs ~350k
-  simulations, and at 9 children per expanded leaf that is ~3.1M nodes
-  against a 2M arena: one `Vec` doubling mid-search, copying hundreds of
-  MB. The adaptive manager's curve is much flatter (2100→975 ms, a factor
-  of 2.2) than the trivial one's (3300→600 ms, a factor of 5.5), so it
-  crosses the cap on fewer moves and by less.
-
-  If that is the cause, a flatter budget is not the fix — raising or
-  removing the cap is, and it gives the ~29% to **both** managers, making
-  the manager choice secondary. Measure it before touching anything: a
-  simulations/s curve against the time budget (0.5 s to 4 s) should show a
-  knee near 1.1 s, and no knee once the cap is raised. That bench is the
-  same one 1.2 needs anyway.
+  So `benches/mcts.rs`'s new `mcts_gumbel_time_budget` group, not arena
+  totals, is what measures this item's speedup: simulations/s at a fixed
+  budget on fixed positions, with the regimes kept apart.
+- **Two things that measurement exposed, neither urgent.**
+  - `ASSUMED_SIMS_PER_SEC = 200_000` against a measured ~42,000: every
+    short-budget search reserves about 4x the node arena it uses. With
+    `size_of::<Node>` at 232 bytes (the doc comments said 104 until
+    2026-09-20), `NODE_CAPACITY_CAP` reserves 442 MiB per concurrent
+    search, ~5.3 GiB at `--threads 12`. Nothing is slow because of it and
+    the cap itself never binds below a ~6.7 s budget, so this is a memory
+    question to settle alongside the batching work, not before it.
+  - At `ply130` a 4-second search runs 63M simulations on a tree that
+    stopped growing seconds earlier — 70,342 nodes, frozen. That is the
+    case `EarlyStopHeuristic` was written for, and it is still off by
+    default because it measured H0 (−11.4 Elo). Worth revisiting only with
+    the regime split above in hand, since the earlier measurement could not
+    see it.
 - **Depends on.** Nothing. The batch axis is the Gumbel candidate axis, so
   this is a single-threaded change that does not alter what the search
   visits: 28 network calls become 8 in a default `kazakh` round.
