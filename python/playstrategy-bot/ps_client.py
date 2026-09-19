@@ -146,11 +146,21 @@ class PlayStrategy:
         """``POST /api/challenge/{username}``. The spec's ``variant`` enum only
         lists chess variants (stale documentation); the server resolves the key
         across every game logic, and an unknown key silently falls back to
-        standard chess — hence the caller passes ``ps_moves.VARIANT_KEY``."""
+        standard chess — hence the caller passes ``ps_moves.VARIANT_KEY``.
+
+        PlayStrategy also runs byoyomi and delay clocks, which Lichess does not,
+        and its endpoint **requires** those three fields even for a plain
+        Fischer clock: leaving them out is an HTTP 400 listing them as missing,
+        not a default. ``periods`` is 1 rather than 0 because a clock always has
+        at least one period.
+        """
         data = {
             "rated": "true" if rated else "false",
             "clock.limit": str(limit_s),
             "clock.increment": str(increment_s),
+            "clock.byoyomi": "0",
+            "clock.periods": "1",
+            "clock.delay": "0",
             "variant": variant,
             "playerIndex": player_index,
         }

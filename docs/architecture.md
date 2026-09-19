@@ -122,20 +122,26 @@ cualquier clave de `tk_eval::Weights` directamente (p. ej. `ab:kazan=120`).
   `Forfeit::{IllegalMove, Timeout, Crash}` (captadas con `catch_unwind`
   para agentes internos, y sin abortar el torneo completo cuando falla el
   `spawn` de un agente externo a mitad de partida, ADR 0013), derrota del
-  infractor.
+  infractor. `GameRecord` also carries `elapsed_by`/`nodes_by`/`plies_by`,
+  each a `[_; 2]` indexed by the colour that actually spent it (not the
+  agent — colours swap sides across the two games of a pair).
 - `openings`: `random_openings(&Ruleset, plies, count, seed)`,
   `opening_notation`.
 - `tournament`: `Tournament::{Match, RoundRobin, Gauntlet}`,
   `run(&MatchConfig, &Tournament, Option<ProgressFn>) ->
   Result<TournamentResult, ArenaError>`, `run_match` para un solo
   emparejamiento; concurrencia con `--threads`, resultado idéntico para
-  cualquier número de hilos.
+  cualquier número de hilos. `MatchResult` also carries `totals_a`/`totals_b`
+  (public type `AgentTotals`: `elapsed`, `nodes`, `plies`), the per-colour
+  `GameRecord` counters re-summed *by agent* across every pair, so they
+  survive the colour swap between a pair's two games.
 - `stats`: pentanomial por par, `elo()` con IC 95 %, `Sprt {elo0, elo1,
   alpha, beta}` (LLR estilo Fishtest, regularización de cubos vacíos,
   `--sprt-min-pairs` como suelo de pares antes de dejar decidir al SPRT,
   para que el LLR no se dispare con muestras muy pequeñas — ADR 0010).
 - `report`: `to_json`/`to_tkn` (serializador propio, ADR 0010 D3),
-  `summary_table`.
+  `summary_table`. `to_json`'s output includes a `totals` object with
+  `MatchResult::totals_a`/`totals_b`.
 - `tk-arena-cli`: subcomandos `match`, `round-robin`, `gauntlet` (mismas
   opciones, `CommonArgs`); `--sprt` es una opción, no un subcomando aparte
   (`docs/plans/fase-1.md` §Desviaciones). `--tc movetime=…|nodes=…|depth=…|unlimited|clock=…`,

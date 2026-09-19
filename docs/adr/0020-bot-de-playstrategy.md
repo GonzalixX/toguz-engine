@@ -99,3 +99,69 @@ partida y ganador en ambas.
   contesta `bestmove none` con la partida aún viva para PlayStrategy
   (`Game.choose`, `python/playstrategy-bot/bot.py`); no se ha observado en
   ninguna partida real hasta ahora.
+
+## Addendum (2026-09-19): el flujo de eventos de PlayStrategy se cierra solo
+
+Primera verificación en vivo de la cuenta `Priapo`. Lo que funciona quedó
+confirmado: el token autentica con permiso `bot:play`, el motor arranca con
+`az-p7-gen6.onnx` y el libro, y el emparejamiento localiza rivales reales.
+
+Lo que no se esperaba: **`GET /api/stream/event` no es un flujo de larga
+duración en PlayStrategy**. Responde `200` con `Transfer-Encoding: chunked` y
+cierra la conexión con el cuerpo vacío en unos 0,7 s. Comprobado con `curl`
+directamente contra la API, fuera del bot, para descartar que fuera cosa de
+nuestro cliente: no lo es. `PsClient._stream` ya trata bien las líneas de
+keep-alive; sencillamente no llega ninguna.
+
+Consecuencia sobre la decisión D4: el bucle de `Bot.run` reconectaba a ritmo
+fijo de 1 s, lo que contra un flujo que muere solo son unas 86.000 peticiones
+diarias. Los términos de PlayStrategy prohíben expresamente imponer una carga
+irrazonable sobre su infraestructura, así que el ritmo fijo pasa a ser
+**retroceso exponencial mientras el flujo venga vacío** (1, 2, 4, 8… segundos),
+que cualquier evento recibido reinicia a 1 s.
+
+El tope es `IDLE_RECONNECT_CAP_S = 10` y no más, y la razón es que el cierre
+del flujo invierte de dónde viene la información: un reto entrante **solo se ve
+al reconectar**, no mientras se escucha. Un tope alto rebajaría la carga pero
+dejaría retos sin contestar antes de que expiren. Diez segundos es el punto
+intermedio elegido, con regresión en
+`python/playstrategy-bot/tests/test_bot.py`.
+
+Queda sin averiguar por qué el flujo se cierra: puede ser diseño de
+PlayStrategy, o un `proxy_read_timeout` de su nginx. No se ha preguntado a sus
+mantenedores. Si algún día el flujo pasa a mantenerse abierto, este retroceso
+no estorba: el primer evento lo reinicia.
+
+## Addendum (2026-09-19): los retos salientes nunca habían funcionado
+
+Segundo fallo encontrado en la misma verificación, y el que de verdad explicaba
+que la cuenta tuviera cero partidas: **todos los retos salientes fallaban con
+HTTP 400**. PlayStrategy corre relojes *byoyomi* y *delay*, que Lichess no
+tiene, y su endpoint exige `clock.byoyomi`, `clock.periods` y `clock.delay`
+**incluso para un reloj Fischer normal**; omitirlos no toma un valor por
+defecto. `PsClient.challenge` solo mandaba `clock.limit` y `clock.increment`.
+
+Ahora manda `0`, `1` y `0` respectivamente (`periods` es 1 y no 0 porque un
+reloj siempre tiene al menos un periodo), con un test que fija el *payload*
+exacto para que nadie los vuelva a quitar por parecer opcionales.
+
+Todo lo demás —autenticación, arranque del motor, red, libro y búsqueda de
+rivales— ya funcionaba antes de este arreglo.
+
+## Addendum (2026-09-19): primera partida en vivo, y ganada
+
+Tras los dos arreglos anteriores, `Priapo` jugó **su primera partida contra un
+humano y la ganó**: `gwb76iHJ`, 300+2 casual, abandono del rival en la
+semijugada 55. El rival, `mbappe29`, estaba ese día en el **puesto 18** de la
+tabla de togyzkumalak de PlayStrategy, con 1938 de valoración establecida sobre
+660 partidas.
+
+Vale como prueba de que la cadena completa funciona contra un rival vivo, y no
+vale como medida de fuerza: es una partida casual contra un solo rival. El
+detalle, la partida entera y las advertencias están en
+`experiments/playstrategy-games.md`; el registro validado, en
+`experiments/results/manual/playstrategy-gwb76iHJ.tkn`.
+
+De esa partida salió además el material para `docs/time-management-plan.md`: la
+evaluación quedó clavada desde la semijugada 25 mientras el motor seguía
+gastando entre 6 y 10 s por jugada en una posición ya decidida.
