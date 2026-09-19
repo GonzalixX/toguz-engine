@@ -257,3 +257,82 @@ Checked with `cargo tree -p <binary> -e normal | grep tk-net`. The risk
 D3 described — compilation cost and native linking — is still real, but
 it wasn't new to Phase 6: it had already been accepted in Phase 5 when
 `tk-net`/`ort` was introduced (ADR 0016).
+
+## Addendum (2026-09-19) — the `+62.0` Elo anomaly closes: measurement noise, not a divergence between the two paths
+
+Phase 6 Step 1 left it open that the TKP engine measured **`+62.0` Elo
+[`+33.3`, `+91.6`]** stronger than the in-process `az` agent with the same
+network and the same time control, with a standing hypothesis of asymmetric
+CPU sharing that the data of the time could neither confirm nor rule out.
+It was the roadmap's item 2.1 and it blocked trusting any new `az` number.
+It is now closed, and the answer is that there was nothing to explain.
+
+**Three measurements of the same comparison, same parameters:**
+
+| Run | Threads | Pairs | Elo (engine over in-process) | CI 95% |
+| --- | --- | --- | --- | --- |
+| Phase 6 Step 1 (2026-09-17) | 2 | 150 | **+62.0** | [+33.3, +91.6] |
+| Roadmap 2.1 (2026-09-19) | 1 | 150 | **+37.2** | [+8.4, +66.5] |
+| Roadmap 2.1 (2026-09-19) | 2 | 150 | **+5.8** | [−24.9, +36.6] |
+
+Zero forfeits of any kind in the 600 games of the two new runs. Detail and
+reproduction commands in `experiments/ELO.md`.
+
+**The CPU-sharing hypothesis is falsified, in both directions at once.** At
+`--threads 1` the arena runs one game at a time and the two agents alternate
+within it — they never think simultaneously, so contention between the two
+channels is impossible even in principle — and the effect is still there
+(`+37.2`, CI excluding zero). And the exact replica of the historical run,
+same threads and same seed, gives `+5.8` with the interval covering zero. A
+cause that survives where it cannot act, and vanishes where it supposedly
+acted, is not the cause.
+
+**Per-side attribution** (`GameRecord::{elapsed_by, nodes_by, plies_by}`,
+which Phase 6 did not have) rules out the other candidate:
+
+| Run | Side | ms/ply | nodes/ply | nodes/s |
+| --- | --- | --- | --- | --- |
+| `--threads 1` | engine (TKP) | 98.39 | 23,065 | 234,437 |
+| `--threads 1` | `az` in-process | 97.08 | 21,925 | 225,859 |
+| `--threads 2` | engine (TKP) | 98.03 | 27,516 | 280,694 |
+| `--threads 2` | `az` in-process | 97.20 | 26,764 | 275,358 |
+
+The clock is split symmetrically (1.3% and 0.85%): neither side is handed
+more thinking time than the other. What is consistent across both runs is
+that the subprocess path gets **2-4% more nodes per second** for the same
+budget — plausibly environmental (a `tk-engine` process is new for every
+game, while `tk-arena-cli` has spent over an hour allocating and freeing
+40-80 MiB node arenas and instantiating one ORT session per game), and worth
+a few Elo, not tens of them.
+
+**What actually closes it is not statistics.**
+`bins/tk-engine/tests/arena.rs::tkp_engine_matches_the_internal_az_agent_move_for_move`
+plays a full game with the engine as White over TKP against the in-process
+`az` as Black, and the same game entirely in-process, under
+`TimeControl::Nodes(1000)` — where `search_gumbel_resumable` runs a single
+round with no clock-dependent schedule — with seed `0` on both sides, which
+is the seed `bins/tk-engine` hardcodes. **The moves match, move for move.**
+Both paths reach the same `search_gumbel_resumable` with the same `Budget`
+and the same `GumbelOptions`; `search_gumbel` and `search_gumbel_watched`
+are wrappers over it. There is one engine and two entry points, not two
+engines.
+
+**Conclusion.** The anomaly was run-to-run variance of a time-budgeted
+comparison at 150 pairs, on top of a small real advantage from the 2-4%
+throughput difference. The nominal 95% intervals of a single 150-pair run
+understate that variance: three runs of the same comparison landed at
+`+62.0`, `+37.2` and `+5.8`. Elo figures measured with the in-process agent
+carry over to the engine that plays real games; no systematic correction is
+needed, and no code changed as a result of this.
+
+**One real defect found on the way, not fixed here.** `bins/tk-engine`
+builds its agent with `build_az(&spec, 0)` and exposes no TKP option to set
+the search seed (`BookSeed` only seeds the book's RNG), while
+`tk-arena::agents::build_agent` deliberately drops the per-seat seed for
+`tkp` agents because "external engines seed themselves". An external engine
+therefore cannot receive the per-seat seed that ADR 0010's addendum promises,
+and `tk-engine`'s `az` plays every game of a tournament with the same Gumbel
+noise stream. It does not explain this anomaly — the noise is symmetric and a
+game averages over ~145 independent draws — but it is a contract defect, it
+touches TKP's public surface, and it is filed in `docs/roadmap.md` rather
+than fixed in passing.
