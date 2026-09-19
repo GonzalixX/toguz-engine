@@ -1,292 +1,386 @@
-# Hoja de ruta: lo que queda después de la ronda de publicación
+# Roadmap: strengthening the AlphaZero agent (`az`)
 
-Fecha: 2026-09-19. Estado de partida: Fases 0 a 7 cerradas (`docs/plans/`),
-`main` en el merge de la Fase 7, más la ronda de correcciones "fácil y medio"
-de la revisión externa de publicación (renombrado de `tk-play`, límites del
-servidor HTTP, opción `Threads` retirada, CRC-32 y `splitmix64` unificados en
-`tk-core`, metadatos de Cargo, CI en matriz, `CONTRIBUTING`/`CHANGELOG`,
-README corregido y en inglés, índice de `ELO.md` y de `experiments/results/`).
+Rewritten 2026-09-19 on Gonza's direction. Previous version (Spanish,
+covering the full post-publication backlog) is in git history
+(`git log -- docs/hoja-de-ruta.md`); nothing there was deleted, this
+document narrows scope and reprioritizes.
 
-Este documento lista **lo que esa ronda no tocó** y por qué, ordenado por lo
-que más acerca al objetivo del brief (el motor más fuerte posible). Cada
-punto lleva: qué es, por qué importa, cómo se sabe que está hecho, esfuerzo
-estimado, y de qué depende. Las dudas de reglas con las federaciones se
-listan aparte en §5 porque están fuera de nuestro control; lo que sí se puede
-hacer sin ellas está en §5 también.
+**Scope decision (2026-09-19):** from now on, only two kinds of work get
+scheduled here: (a) anything that measurably strengthens `az` (the Gumbel
+AlphaZero agent — search, network, training), and (b) repository health
+work that doesn't compete with (a) for attention. Improvements that only
+help the classic engine (`ab`/`ab-classic`/`ab-nnue`) are out of scope for
+now — not deleted, just not worth spending sessions on while `az` is the
+target. See §3 for what that excludes explicitly.
 
-Convención de esfuerzo: **S** = una sesión, **M** = varias sesiones,
-**L** = una fase con plan propio, ADR y criterios de aceptación medidos.
+File name note: this file keeps its Spanish name (`hoja-de-ruta.md`) for
+now to avoid touching the several files that link to it
+(`docs/cli.md`, `docs/adr/0013-...md`, `docs/adr/0018-...md`,
+`docs/plans/fase-6.md`, `README.md`, `README.en.md`, `CLAUDE.md`,
+`THIRD_PARTY_NOTICES.md`, `experiments/results/manual/master-pro-protocolo.md`)
+while another change already in flight elsewhere touches several of those
+same files. The rename to `roadmap.md` is tracked in §6 and should happen
+together with those other pending edits, not as a one-off collision.
 
----
-
-## 1. Fuerza: las palancas grandes sin tocar
-
-### 1.1 Búsqueda en varios hilos (L)
-
-- **Qué.** `tk-search` es estrictamente monohilo: alfa-beta sin Lazy SMP
-  (`Options` no tiene `threads`, la TT no es concurrente) y `search_gumbel`
-  es un bucle secuencial. En la máquina de referencia (16 hilos) se usa 1.
-- **Por qué.** Es el mayor multiplicador de cómputo por jugada disponible y
-  no requiere entrenar nada. Un motor que aspira a competir con reloj de
-  horas no puede regalar 8-16× de nodos.
-- **Diseño mínimo.** Lazy SMP para alfa-beta: TT compartida con entradas
-  atómicas (`AtomicU64` empaquetado, sin `unsafe`), `N` hilos con la misma
-  raíz y profundidades desfasadas, parada por `AtomicBool` (ya existe). Para
-  Gumbel: paralelismo por candidata en la raíz (cada hilo una candidata del
-  *sequential halving*) o *virtual loss* sobre el árbol en arena con
-  `Mutex` por nodo; medir cuál sale mejor a igualdad de tiempo.
-- **Hecho cuando.** `Threads=N` en TKP (la opción se retiró en la ronda de
-  publicación precisamente para no anunciarla vacía); escalado de nodos/s
-  medido con `criterion` para 1, 2, 4, 8, 16; SPRT a igualdad de tiempo real
-  de `Threads=8` contra `Threads=1` con `elo1 = 20`; y la arena sigue dando
-  partidas idénticas con `T` hilos si cada agente usa 1 hilo (invariante de
-  `CLAUDE.md`; con agentes multihilo la reproducibilidad exacta se pierde y
-  hay que documentarlo en ADR 0010).
-- **Depende de.** Nada. Es lo primero que haría.
-
-### 1.2 Inferencia por lotes en `search_gumbel` (M)
-
-- **Qué.** `tk_net::PolicyValueNet::evaluate_batch` existe y está testeada;
-  nadie la llama. Cada simulación paga un `Session::run` con lote 1 detrás
-  de un `Mutex<Session>` (`crates/tk-net/src/lib.rs`,
-  `crates/tk-agents/src/net_eval.rs`).
-- **Por qué.** ADR 0016 midió que el 94-98 % del tiempo de autojuego está
-  dentro de la red. Agrupar 8-32 hojas por llamada multiplica las
-  simulaciones por segundo, en CPU y más aún si algún día se despacha a GPU.
-- **Diseño mínimo.** Recoger hojas pendientes con *virtual loss*, evaluar en
-  lote, retropropagar. Cambia `LeafEvaluator` (añadir `evaluate_batch` con
-  implementación por defecto que itera) sin romper `UniformRollout`.
-- **Hecho cuando.** Simulaciones/s medidas antes y después en
-  `benches/mcts.rs`; SPRT a igualdad de tiempo de `az` con lotes contra sin
-  lotes; `tk-selfplay --stats` muestra el reparto simulación/inferencia.
-- **Depende de.** Mejor después de 1.1, porque el diseño de hilos condiciona
-  cómo se recogen las hojas.
-
-### 1.3 Pondering (S-M)
-
-- **Qué.** Ni `tk-engine` ni el protocolo TKP (`crates/tk-protocol/src/message.rs`)
-  tienen `ponder`/`ponderhit`.
-- **Por qué.** Contra un rival con reloj es hasta la mitad del tiempo de
-  cálculo disponible.
-- **Hecho cuando.** ADR 0013 con addendum del comando; `tk-play` y
-  `tk-arena` lo usan bajo `clock=`; partido con reloj de partida (no
-  `movetime`) que mida la ganancia.
-- **Depende de.** 1.1 (pensar en el turno del rival solo sirve si hay hilos
-  libres o se acepta perder la respuesta inmediata).
-
-### 1.4 Red mayor y entrenamiento a escala (L)
-
-- **Qué.** La campeona `az-p7-gen6` es un perceptrón 237 → 256 → 256 con
-  tres cabezas (~130.000 parámetros), entrenado con unas horas de cómputo.
-  La Fase 7 cerró diciendo que "las palancas de datos se están agotando" y
-  que lo siguiente es "una red mayor", descartada por presupuesto y por falta
-  de red de seguridad numérica PyTorch↔Rust (ADR 0016, addendum "Bloque A").
-- **Por qué.** El estado del arte que el brief critica se entrenó con el
-  mismo orden de magnitud de datos que nosotros (216.000 partidas, 26 M de
-  posiciones en la primera campaña). No hay motivo para esperar ser "el más
-  fuerte" con ese presupuesto.
-- **Diseño mínimo.** (a) Test de equivalencia numérica PyTorch↔`ort` sobre
-  un fixture (mismo `input`, tolerancia `1e-5`) para poder cambiar la
-  arquitectura sin miedo. (b) Barrido de anchura/profundidad (512×512,
-  4 capas, bloques residuales) con el protocolo de dos etapas de ADR 0019.
-  (c) Ventana de repetición de 4-8 generaciones cargada desde disco en
-  lotes (`python/az/dataset.py`), que hoy está limitada a 2 por los 15,3 GB
-  de RAM. (d) Mezcla resultado/búsqueda en el objetivo de valor: el campo
-  `root_value` del `.tkds` v2 ya se escribe y nada lo lee (ADR 0016,
-  addendum "Bloque C"); es "la palanca más prometedora sin tocar" según el
-  cierre de la Fase 7.
-- **Hecho cuando.** Nueva campeona por el criterio de ADR 0019 (etapa 2,
-  N fijo, `elo_ci95[0] > 0` contra `az-p7-gen6`), y la curva de Elo por
-  generación regenerada con `python/plots`.
-- **Depende de.** 1.2 abarata cada generación; sin ella también se puede
-  hacer, más lento.
-
-### 1.5 Gumbel: `c_visit`, `c_puct`, `m` y simulaciones en juego (M)
-
-- **Qué.** La Fase 7 barrió `c_scale` (H0 en 0,5 y 2,0) y `normalise_q`
-  (H1 en cribado, H0 en etapa 2, queda apagada). `c_visit = 50`,
-  `c_puct = 1,5`, `m = 16` y `simulations = 32` siguen en los valores del
-  artículo, sin barrer (ADR 0016 D7).
-- **Hecho cuando.** Cada parámetro con su cribado de etapa 1 y, si pasa,
-  etapa 2, registrado en `ELO.md` según ADR 0019.
-- **Depende de.** Nada.
-
-### 1.6 Tablas de finales: decidir su destino (S para decidir, L para ampliar)
-
-- **Qué.** `kazakh` `s = 0..7` (7 o menos piedras en el tablero, de 162),
-  5,75 GiB. La sonda en `az` dio +6,5 y +16,5 Elo sin significación. No
-  existe ninguna estadística de cuántas veces la sonda acierta en partidas
-  reales.
-- **Por qué.** Sin tasa de acierto no se puede saber si ampliar a `s = 8..9`
-  (que exige la lectura desde disco decidida y no implementada, ADR 0014
-  addendum de cierre de la Fase 6) vale su coste, o si las tablas son un
-  resultado matemático que no toca al juego competitivo.
-- **Hecho cuando.** Contador de sondas/aciertos por partida en
-  `AgentReport` y en el informe de la arena; con ese dato, decisión escrita
-  como addendum de ADR 0014: ampliar, publicar como artefacto aparte
-  (GitHub Release, brief §10.2 las llamaba "aportación publicable"), o
-  congelar.
-- **Depende de.** Nada.
+Effort convention: **S** = one session, **M** = several sessions, **L** =
+big enough to warrant its own plan and closing criteria.
 
 ---
 
-## 2. Medición: lo que haría creíble "el más fuerte"
+## 0. Decisions Gonza made on 2026-09-19
 
-### 2.1 Controles de reloj largos (M)
+These resolve the open questions that used to live in old §4 ("decisiones
+que solo puede tomar Gonza") and the rules section (old §5). Recorded here
+as the source of truth for now; a couple of them still need a short ADR
+addendum once the concurrent `readme-cleanup` work lands (see §6) so they
+don't get lost — this file is not a substitute for that, just the record
+of what was decided and why.
 
-- **Qué.** Toda la escalera de `ELO.md` está a `movetime=100` salvo la
-  curva de la Fase 5 (hasta 2000 ms) y el gestor de tiempo (3 y 8 s de
-  base). Los controles oficiales son horas por jugador o 7 min en blitz.
-- **Por qué.** Un motor de búsqueda profunda y otro de 32 simulaciones
-  cambian de orden con el tiempo; el ranking actual no se puede extrapolar.
-- **Hecho cuando.** Al menos `movetime=5000` y `clock=420000+0` (blitz de
-  7 min) para `az` completo contra `ab-nnue` y `ab-classic`, con el protocolo
-  de ADR 0019, aunque sean 100 pares con `--threads` alto. Después, una
-  serie a `clock=3600000` con pocos pares solo para comprobar que no hay
-  faltas ni degradación.
-- **Depende de.** 1.1 y 1.3 cambian el resultado; medir antes y después.
-
-### 2.2 La anomalía del +62 Elo (S-M)
-
-- **Qué.** El motor por TKP gana al mismo agente en proceso con la misma
-  red y el mismo control (`docs/plans/fase-6.md` §Cierre). El protocolo
-  solo puede costar tiempo. Sigue abierta tras la Fase 7.
-- **Por qué.** Afecta a la confianza en todas las mediciones: o hay un bug
-  en el agente en proceso, o la arena no reparte el tiempo como cree.
-- **Hecho cuando.** La arena registra tiempo y nodos **por color** en cada
-  partida; se repite el experimento; se encuentra la causa y se cierra con
-  addendum en ADR 0017. La Fase 7 unificó `tk_agents::build_az` para que
-  no haya dos rutas de construcción divergentes; ese es el punto de partida.
-- **Depende de.** Nada. Debería ir antes de cualquier medición nueva.
-
-### 2.3 Anclas externas que anclen (M, en parte manual)
-
-- **Qué.** Inventario en `docs/contendientes-externos.md`. Hecho: motor
-  AlphaZero aficionado (automatizado) y una partida ganada a TogyzQumalaq
-  Pro (manual). No hecho: programa de Shambayev (Android), Toguz Arena con
-  cuenta, Master Pro (protocolo escrito en
-  `experiments/results/manual/master-pro-protocolo.md`, sin ejecutar).
-- **Hecho cuando.** Al menos 10 partidas registradas en `.tkn` contra cada
-  rival externo fuerte, con reloj declarado, en
-  `experiments/results/manual/`, y una fila en `ELO.md` §"Anclas externas"
-  con marcador e intervalo aunque sea ancho.
-- **Depende de.** Tiempo de Gonza; el motor ya juega sin estado por TKP y
-  `tk-play serve` tiene modo `external`.
-
-### 2.4 Puente a una escala humana (M, manual)
-
-- **Qué.** La escalera está anclada en `random = 0`. No hay ninguna cifra que
-  diga si el motor juega como principiante o como maestro.
-- **Hecho cuando.** Partidas contra jugadores con clasificación conocida
-  (federación kazaja o kirguisa, o plataformas con Elo) y una estimación,
-  aunque sea de ±200 Elo, escrita en `ELO.md`.
-- **Depende de.** 2.3 y de contactos externos.
-
-### 2.5 Reproducibilidad por YAML (M)
-
-- **Qué.** Brief §7.6: "cada experimento es un fichero YAML versionado".
-  Solo hay 10 YAML de la Fase 2 en `experiments/configs/`; el resto vive en
-  comandos dentro de `ELO.md` y en `experiments/az-campaign.sh`.
-- **Hecho cuando.** `tk-arena-cli run --config experiments/configs/<x>.yaml`
-  reproduce cualquier fila de `ELO.md` desde la Fase 3 en adelante, y el
-  índice de `experiments/results/README.md` enlaza el YAML de cada JSON.
-- **Depende de.** Nada; es trabajo mecánico.
+- **Language of documentation.** English from now on, and no document
+  gets maintained in two languages at once (this retires the
+  `README.md` (Spanish) / `README.en.md` (English) split — see §6; a
+  parallel in-flight change already touches both files, so this roadmap
+  doesn't duplicate that edit). Existing Spanish docs (ADRs 0001-0019,
+  `PROJECT_BRIEF.md`, `docs/architecture.md`, `docs/plans/fase-*.md`,
+  `docs/rules-*.md`, etc.) migrate opportunistically — see §6 — never by
+  keeping both a Spanish and an English copy of the same file.
+- **File names.** English going forward. `docs/aperturas-fuentes.md` →
+  `opening-sources.md`, `docs/contendientes-externos.md` →
+  `external-contenders.md`, this file → `roadmap.md`. Batched into §6,
+  `git mv` + translation in the same commit so blame/history stays
+  attached to content, not to a rename.
+- **`tk-play` interface.** Moves to English (frontend labels and the
+  Markdown report `session.rs` generates). Bundled into §6 since it's UI
+  copy, not engine logic, and touches the same "no bilingual docs" call.
+- **`.claude/` published.** Confirmed as-is; no change. The commit-author
+  hook stays in the committed `settings.json` rather than moving to
+  `settings.local.json` — publishing it is the point (it documents how
+  the project was built).
+- **Binaries in git (`.onnx`/`.safetensors`).** Left as-is for now (still
+  a handful of files). Revisit GitHub Releases/LFS only before a campaign
+  that would add meaningfully more permanent weight than the current two
+  campaigns.
+- **ADR format.** A concise "Current status" section at the top is
+  allowed for long, addended ADRs (precedent: ADR 0014), kept up to date
+  on each new addendum. The rest of the existing rule stands: addenda are
+  dated and appended, a decision is never rewritten in place.
+- **Rules.** No outreach to federations (drops old §5 option 1
+  entirely). Public regulations get searched online instead (old §5
+  option 2) — see §4 for what that turned up. Going forward, training and
+  measurement target **only the most widely played variant** in `az`;
+  no selfplay/training investment in alternate rulesets (`kyrgyz`, etc.)
+  until there's a concrete reason it would pay off. `Ruleset::kyrgyz()`
+  stays available for perft/testing purposes but is not a training target.
 
 ---
 
-## 3. Código: lo medio-difícil que la ronda de publicación dejó fuera
+## 1. Priority queue — strengthens `az` directly
 
-| Qué | Por qué se dejó | Hecho cuando | Esfuerzo |
-| --- | --- | --- | --- |
-| `ort`/`tk-net` opcional detrás de una *feature* en `tk-agents` (y `tk-net` con `default-features = false`) | Toca la fábrica `spec.rs` (600 líneas cambiadas en la Fase 7) y a cinco binarios; riesgo alto para un agente sin supervisión | `cargo build -p tk-arena-cli --no-default-features` compila sin descargar ONNX Runtime; CI lo comprueba | M |
-| Un solo `TimeControl` (hoy dos: `tk_arena::referee` y `bins/tk-play/src/tc.rs`) en un crate `tk-timecontrol` sin dependencias | Depende del punto anterior: `tk-play` duplicó el parser precisamente para no arrastrar `ort` | `DEFAULT_GRACE` declarado una vez; los tests de `tc.rs` pasan contra el tipo común | S tras el anterior |
-| Número mágico en los tres formatos que no lo tienen (`.tkb`, `.tkds` NNUE, `.tbz`) y un `tk-format` común con `{magic, version, len, crc32}` | Cambia el formato en disco: invalida 5,75 GiB de tablas y los datasets; exige versión 2 con lectura de la 1 | Cada formato rechaza un fichero de otro tipo con error claro; test cruzado | M |
-| Extensión distinta para los dos formatos que comparten `.tkds` (NNUE y autojuego, este ya con magia `TKSP` y v2) | Toca scripts, docs, fixtures y `az-campaign.sh` | `*.tksp` para autojuego; `python/az` rechaza `.tkds` por extensión antes de abrir | S |
-| `missing_docs = "warn"` a nivel de workspace para que los `bins/` queden cubiertos | Los binarios tienen ítems sin documentar; con `-D warnings` en CI rompe hasta documentarlos | `cargo clippy --workspace -- -D warnings` en verde con la lint activa | S-M |
-| `Game::clear_adjudication` (sin llamadas) y `Game::repetition_count` (solo diagnóstico) en la API pública de `tk-core` | Contrato público de `tk-core`: se pregunta antes de tocarlo (CLAUDE.md) | Decisión de Gonza: quitar, o marcar `#[doc(hidden)]`, o darle uso a `repetition_count` en Q5 | S |
-| Dividir `bins/tk-tools/src/main.rs` (~1.900 líneas, 9 subcomandos) en un módulo por subcomando, y `crates/tk-search/src/mcts.rs` (~3.800 tras la Fase 7) en `tree` / `gumbel` / `uct` | Mecánico pero grande; sin valor funcional | Ningún fichero `.rs` por encima de ~1.200 líneas | M |
-| `tk-play` como crate/repositorio aparte, o dejar de llamarlo "interfaz mínima" (6.100 líneas Rust + 2.850 de frontend); servidor HTTP con un hilo por conexión (hoy una `Session` global en serie) | Decisión de producto de Gonza | Decisión escrita en ADR; si se queda, `serve` atiende el CSS mientras el motor piensa | S para decidir |
-| Paquete común `python/common` para lo duplicado entre `python/az` y `python/nnue` (`train_val_split`, `export.py`, `iter_batches`, lectura de cabecera + CRC) | Exige convertir los cinco proyectos `uv` en un workspace | Cero funciones idénticas entre los dos; un solo `uv.lock` o workspace declarado | M |
-| `python/plots` sin tests ni CI, y con los puntos de repetición de gen7/gen13 escritos a mano en `az_campaign.py` (contradice `docs/img/README.md`) | Menor | Los dos puntos salen de un CSV; `pytest` en CI para `python/plots` | S |
-| Torch CPU para la CI (hoy instala la build CUDA de 2,5 GiB para correr en CPU) | El comentario del `ci.yml` explica la decisión; cambiarla es una prueba en Windows | Extra `[cpu]` en `pyproject.toml` con índice `pytorch-cpu`; CI en menos de la mitad de tiempo | S |
-| `uct` a `movetime=1000`: mejorado en la Fase 6, no re-verificado en el control original | Solo medición | 24 pares a `movetime=1000` con cero `timeout` registrados en `ELO.md` | S |
-| `tk-tools tablebase-stats` subestima el pico de RAM en formatos con simetría (5,8 predicho, 7,65 GiB real) | Modelo de coste | Predicción dentro del 10 % en `kazakh` `s = 7` | S |
-| Benchmarks que faltan: `tk_tablebase::Probe`, inferencia `tk-net`, `tk-book`; y `benches/RESULTS.md` sin una sola cifra de MCTS/Gumbel aunque `benches/mcts.rs` existe | Medición | Sección MCTS en `RESULTS.md` con la máquina de referencia | S |
+Ordered by dependency, not by document order. Effort estimates and "done
+when" criteria are unchanged from the previous version of this document
+(only the ordering and the framing changed) unless noted.
+
+### 1.1 Threads for `search_gumbel` only (L)
+
+Scope narrowed from the old item: **only** the Gumbel/AlphaZero side.
+Lazy SMP for plain alpha-beta (shared TT, atomic entries) is classic-engine
+work and is out of scope (§3).
+
+- **What.** `search_gumbel` is a sequential loop; the reference machine
+  has 16 threads and uses 1.
+- **Why first.** Old §1.2 (batching) explicitly works better designed
+  after this: "the thread design conditions how leaves get collected."
+  Doing this first avoids redesigning leaf collection twice.
+- **Minimal design.** Root-parallel Gumbel (each thread a candidate of
+  the sequential-halving round) or virtual loss over the arena tree with a
+  per-node `Mutex`; measure which wins at equal time.
+- **Done when.** `Threads=N` reachable through TKP for the `az` agent;
+  nodes/s scaling measured with `criterion` for 1, 2, 4, 8, 16 threads;
+  SPRT at equal wall-clock time for `Threads=8` vs `Threads=1`
+  (`elo1 = 20`); reproducibility note added to ADR 0010 addendum if
+  multi-threaded `az` breaks the arena's identical-games invariant.
+- **Depends on.** Nothing.
+
+### 1.2 Batched inference in `search_gumbel` (M)
+
+- **What.** `tk_net::PolicyValueNet::evaluate_batch` exists and is
+  tested; nothing calls it. Every simulation pays a batch-of-1
+  `Session::run` behind a `Mutex<Session>`
+  (`crates/tk-net/src/lib.rs`, `crates/tk-agents/src/net_eval.rs`).
+- **Why.** ADR 0016 measured 94-98% of selfplay time inside the network.
+  Batching 8-32 leaves per call multiplies simulations/second directly —
+  this is the single biggest lever for making every future `az`
+  generation (training or match play) cheaper.
+- **Minimal design.** Collect pending leaves with virtual loss, evaluate
+  as a batch, backpropagate. `LeafEvaluator` gains `evaluate_batch` with a
+  default impl that just iterates, so `UniformRollout` keeps working
+  unchanged.
+- **Done when.** Simulations/s measured before/after in `benches/mcts.rs`;
+  SPRT at equal time for `az` with batching vs without; `tk-selfplay
+  --stats` shows the simulation/inference time split.
+- **Depends on.** 1.1 (design leaf collection once, not twice).
+
+### 1.3 Gumbel hyperparameters: `c_visit`, `c_puct`, `m`, simulations (M)
+
+- **What.** Phase 7 swept `c_scale` and `normalise_q`; `c_visit = 50`,
+  `c_puct = 1.5`, `m = 16` and `simulations = 32` are still the paper's
+  defaults, never swept for this game.
+- **Why.** Cheap relative to a full training campaign, and a bad default
+  here silently caps every future generation regardless of network size.
+- **Done when.** Each parameter gets a stage-1 screen and, if it passes,
+  a stage-2 measurement, both logged in `ELO.md` under ADR 0019's
+  protocol.
+- **Depends on.** Benefits from 1.1+1.2 (cheaper to sweep once search is
+  faster) but doesn't strictly require them.
+
+### 1.4 Bigger network and training at scale (L)
+
+- **What.** The champion `az-p7-gen6` is a 237→256→256 perceptron with
+  three heads (~130k parameters). Phase 7 closed noting "the data levers
+  are running out" and that the next step is "a bigger network," shelved
+  for budget and for lack of a PyTorch↔Rust numerical safety net
+  (ADR 0016 addendum "Block A").
+- **Why.** The external state of the art the brief criticizes was trained
+  with the same order of magnitude of data we use. There's no reason to
+  expect to be "the strongest" at the current network size and budget.
+- **Minimal design.**
+  (a) PyTorch↔`ort` numerical equivalence test on a fixture (same
+      `input`, `1e-5` tolerance) so the architecture can change without
+      fear of a silent export bug.
+  (b) Width/depth sweep (512×512, 4 layers, residual blocks) under
+      ADR 0019's two-stage protocol.
+  (c) Replay window of 4-8 generations loaded from disk in batches
+      (`python/az/dataset.py`), currently capped at 2 by 15.3 GB of RAM.
+  (d) Mix result/search in the value target: the `.tkds` v2 `root_value`
+      field is already written and nothing reads it (ADR 0016 addendum
+      "Block C") — Phase 7's closeout called this "the most promising
+      untried lever."
+- **Done when.** New champion by ADR 0019's stage-2 criterion
+  (`elo_ci95[0] > 0` vs `az-p7-gen6`), Elo-by-generation curve regenerated
+  via `python/plots`.
+- **Depends on.** 1.2 makes every generation cheaper; not a hard
+  dependency, just makes this affordable sooner.
+
+### 1.5 Pondering for `az` match play (S-M)
+
+- **What.** Neither `tk-engine` nor the TKP protocol
+  (`crates/tk-protocol/src/message.rs`) have `ponder`/`ponderhit`.
+- **Why.** Up to half the available compute time against a clocked
+  opponent, for `az` specifically (this is scoped to match play, not the
+  classic engine).
+- **Done when.** ADR 0013 addendum with the command; `tk-play` and
+  `tk-arena` use it under `clock=`; a real-clock match (not `movetime`)
+  measures the gain for `az`.
+- **Depends on.** 1.1 (thinking on the opponent's turn only helps if
+  there are free threads, or the immediate-reply loss is accepted).
 
 ---
 
-## 4. Decisiones de repositorio que solo puede tomar Gonza
+## 2. Priority queue — measurement credibility for `az`
 
-- **Binarios en git.** Hay ~13 MiB de `.onnx`/`.safetensors` versionados (dos
-  campañas) y cada red nueva añade ~510 KiB permanentes. Como ya están en
-  el historial y publicados, quitarlos del árbol no reduce el clon; la
-  alternativa real es GitHub Releases o LFS **a partir de ahora**, dejando
-  en git solo la campeona vigente y la NNUE. Decidir antes de la siguiente
-  campaña.
-- **`.claude/` publicado.** Los nueve subagentes, la skill `cerrar-fase` y
-  `settings.json` (con el hook que bloquea la coautoría) están versionados.
-  Publicarlo cuenta cómo se construyó el proyecto; es legítimo, pero debe
-  ser una decisión, no inercia. Mínimo: el hook a `settings.local.json`.
-- **Idioma de la interfaz de `tk-play`.** Toda en español y sin i18n,
-  incluido el backend (`session.rs` genera etiquetas y un informe Markdown
-  en español). Si `tk-play` se publica como herramienta para otros, hace
-  falta inglés; si es la herramienta personal de Gonza, no.
-- **Nombres de fichero en dos idiomas.** `docs/aperturas-fuentes.md`,
-  `docs/contendientes-externos.md`, `docs/hoja-de-ruta.md`, `docs/plans/fase-N.md`
-  junto a `architecture.md`, `cli.md`, `notation.md`. Fijar un criterio en
-  `CLAUDE.md` §Reglas de trabajo (sugerido: nombres en inglés, contenido en
-  español) y renombrar una vez, o declarar lo contrario.
-- **ADR 0014 (585 líneas, ocho addenda, tres valores de `MAX_K` en el texto).**
-  La norma "no reescribir, solo addenda" está llevada al límite. Opción:
-  una sección "Estado vigente" al principio de cada ADR largo que se
-  reescriba en cada addendum (ya se hizo así en la ronda de publicación
-  para el 0014); o permitir una reescritura consolidada con el historial
-  intacto en git.
+A strength claim about `az` is only as good as the measurement under it.
+These come before or alongside §1 rather than after, because 2.2 in
+particular undermines trust in every existing `az` number.
+
+### 2.1 The +62 Elo anomaly (S-M) — do this first
+
+- **What.** The TKP engine beats the same in-process agent with the same
+  network and the same time control (`docs/plans/fase-6.md` §Cierre).
+  Still open after Phase 7.
+- **Why.** This affects confidence in every measurement of `az`: either
+  there's a bug in the in-process agent, or the arena isn't splitting
+  time the way it thinks it is.
+- **Done when.** The arena records time and nodes **per color** in every
+  game; the experiment repeats; the cause is found and closed with an
+  ADR 0017 addendum. Phase 7 already unified `tk_agents::build_az` so
+  there's a single construction path — that's the starting point.
+- **Depends on.** Nothing. Should happen before trusting any new `az`
+  measurement from §1.
+
+### 2.2 Long time controls for `az` (M)
+
+- **What.** Every rung of `ELO.md` is at `movetime=100` except the Phase
+  5 curve (up to 2000ms) and the time manager (3s/8s base). Real
+  competitive controls are hours per player or 7-minute blitz.
+- **Why.** A deep-search engine and a 32-simulation one swap rankings as
+  time changes; the current ladder doesn't extrapolate. This matters more
+  for `az` than for the classic engine since `az`'s per-simulation cost
+  profile is the one changing under §1.
+- **Done when.** At least `movetime=5000` and `clock=420000+0` (7-minute
+  blitz) for `az` (full pipeline) vs `ab-nnue`/`ab-classic`, ADR 0019
+  protocol, even at 100 pairs with high `--threads`. Then a small series
+  at `clock=3600000` just to confirm no timeouts or degradation.
+- **Depends on.** 1.1 and 1.5 change the result; measure before and
+  after.
+
+### 2.3 YAML reproducibility (M)
+
+- **What.** Brief §7.6: "every experiment is a versioned YAML file." Only
+  10 Phase-2 YAMLs exist in `experiments/configs/`; everything else lives
+  as commands inside `ELO.md` and `experiments/az-campaign.sh`.
+- **Why.** Cheap, mechanical, and makes every `az` campaign in §1
+  reproducible without hunting through `ELO.md` prose.
+- **Done when.** `tk-arena-cli run --config experiments/configs/<x>.yaml`
+  reproduces any `ELO.md` row from Phase 3 onward, and
+  `experiments/results/README.md`'s index links each JSON to its YAML.
+- **Depends on.** Nothing; mechanical work, good filler between the
+  bigger items above.
+
+### 2.4 Tablebase probe hit-rate for `az` (S to decide, only if cheap)
+
+- **What.** `kazakh s=0..7` (5.75 GiB). The probe gave `az` +6.5 and
+  +16.5 Elo without significance. There's no hit-rate statistic from real
+  games.
+- **Why.** Low priority: even a good hit rate mostly informs whether to
+  expand tablebase coverage (classic-engine-adjacent, expensive, §3), not
+  whether `az` itself gets stronger. Worth an S-sized instrumentation pass
+  only if it falls out cheaply from other work; not worth scheduling on
+  its own.
+- **Done when.** Probe/hit counters in `AgentReport` and the arena
+  report; decision written as an ADR 0014 addendum (expand, publish
+  separately, or freeze).
+- **Depends on.** Nothing, but deliberately low priority.
 
 ---
 
-## 5. Reglas: qué hacer mientras las federaciones no contestan
+## 3. Explicitly out of scope for now
 
-Ocho de nueve dudas de `docs/rules-open-questions.md` siguen abiertas. Dos
-(Q1, tuzdik obligatorio u opcional; Q6, regla kirguisa de captura) obligarían
-a rehacer perft, tablas, libro y red. Sin respuesta oficial se puede hacer
-esto:
+Kept here so it isn't silently forgotten, but none of this gets scheduled
+while `az` is the focus:
 
-1. **Contacto documentado (S, manual).** Un correo a la Federación de
-   Togyzkumalak de Kazajistán y a la de Toguz Korgool de Kirguistán con las
-   nueve preguntas tal como están redactadas, y la fecha de envío anotada en
-   `rules-open-questions.md`. Hoy no hay constancia de ningún contacto en
-   siete fases.
-2. **Reglamentos escritos (S, `rules-researcher`).** Buscar el reglamento
-   oficial publicado de cada federación y de los Juegos Mundiales Nómadas
-   (edición 2024 y 2026) y contrastar Q1, Q2, Q4, Q5, Q6 y Q9 contra el
-   texto, antes de preguntar. Puede cerrar varias sin correo.
-3. **Análisis de sensibilidad (M, automatizable).** Para Q1 y Q6, generar
-   las variantes (`tuzdik_mandatory = false`, `capture_leaves_one = true`),
-   pasar perft 1-8 en cada una y anotar cuánto cambian los recuentos y los
-   histogramas del brief; jugar 200 pares de `az` (entrenada en `kazakh`)
-   contra sí misma bajo cada variante para medir cuánto pierde una red
-   entrenada con las reglas equivocadas. Con eso se sabe el coste real de
-   equivocarse antes de que llegue la respuesta.
-4. **Q5 en la sonda de tablas (S).** Documentar en `docs/tablebase-format.md`
-   y en la salida de `tk-tools tablebase-stats` qué fracción de los valores
-   de cada capa proviene de la convención "ciclo = 0", para saber cuánto
-   de la tabla depende de una regla que el juego jugado no tiene.
-5. **`Ruleset::kyrgyz()` de verdad (S tras la respuesta).** Hoy es idéntico
-   a `kazakh()`. Cuando Q6 se cierre, si difiere, la campaña de autojuego
-   se repite con `--ruleset kyrgyz` con el mismo `az-campaign.sh`; si no
-   difiere, se documenta en `docs/rules-kyrgyz.md` que son el mismo juego y
-   se cierra la duda.
+- Lazy SMP / shared, atomic transposition table for plain alpha-beta —
+  classic-engine-only benefit.
+- Any `ab`/`ab-classic`/`ab-nnue`-only tuning or verification (e.g.
+  re-verifying `uct` at `movetime=1000`).
+- Tablebase expansion beyond `s=7` (disk-backed lower-layer reads,
+  Kozdatu/kyrgyz generation) — no ROI shown yet, and depends on §2.4
+  first.
+- Any `kyrgyz` (or other secondary ruleset) selfplay/training campaign —
+  explicit decision in §0: only the most widely played variant, for now.
+- The old §3 code-quality backlog (`ort`/`tk-net` feature-gating, merging
+  the two `TimeControl` implementations, magic numbers in `.tkb`/`.tkds`/
+  `.tbz`, `.tksp` extension split, `missing_docs` lint, splitting
+  `tk-tools`/`mcts.rs`, `tk-play` as its own crate, `python/common`,
+  `python/plots` tests, CPU-only Torch in CI, `tablebase-stats` RAM
+  model, missing MCTS/Gumbel benchmarks) — all real, none of it moves
+  `az`'s strength. Revisit opportunistically (e.g. as a warm-up task in a
+  session that's blocked on something else), never as a scheduled item
+  here.
+- External anchors and the human-scale bridge (old §2.3/§2.4) — need
+  Gonza's time and external contact/accounts either way; unaffected by
+  this reprioritization, just not something to plan sessions around.
 
 ---
 
-## 6. Orden sugerido
+## 4. Rules: research findings and decision (2026-09-19)
 
-1. 2.2 (anomalía del +62) y 5.2 (reglamentos escritos): baratos y condicionan
-   todo lo demás.
-2. 1.1 (hilos) → 1.3 (pondering) → 2.1 (controles largos): la fuerza real
-   bajo reloj de competición.
-3. 1.2 (lotes) → 1.4 (red mayor, `root_value`, ventana desde disco): la
-   siguiente campaña.
-4. 1.5, 1.6, 2.5 y la tabla de §3 según presupuesto.
-5. 2.3 y 2.4 en paralelo, manuales, cuando haya rival y tiempo.
+Researched online per §0 (no federation outreach), full findings and
+sources recorded as dated addenda in `docs/rules-open-questions.md`
+(Q1, Q2, Q4, Q5, Q6, Q9). Summary:
+
+- **Most widely played variant.** No primary regulation text from the
+  Kazakh federation, the World Togyzqumalaq Federation (WTF) or the
+  Kyrgyz federation was reachable (their own domains returned
+  404/403). The best available evidence — the WTF's biennial World
+  Championship since 2010 (14 countries in the first edition, a signed
+  2023 Almaty competition regulation that defers to the WTF as the
+  rules authority) and the fact that prior computational work on this
+  game (Shambayev's perft/engine work, already the project's own
+  reference) targeted the Kazakh variant — **corroborates, doesn't
+  contradict**, the project's existing choice of `kazakh` as the
+  reference ruleset. No player-count evidence was found to say it's
+  "the most played" in a demographic sense, only that it has the more
+  developed international competitive record. This confirms §0's
+  decision: `kazakh` stays the only training/measurement target.
+- **Q1 (tuzdik mandatory), Q2 (3 stones captured on creation), Q4
+  (threshold-before-atsyrau order):** secondary/tertiary sources
+  (Mind Sports Olympiad's published rules PDF, a Kyrgyz diaspora club's
+  ruleset) line up with the engine's current defaults. None is a
+  federation's primary text, so all three questions **stay open**, just
+  with stronger evidence behind the status quo. No code changes.
+- **Q6 (Kyrgyz "one stone remains" on capture):** reasonable
+  counter-evidence found (English Wikipedia's own detailed rule text
+  contradicts its summary sentence; a Kyrgyz-focused source describes
+  ordinary capture identically to Kazakh). Reinforces that
+  `capture_leaves_one = false` is right — and moot either way now that
+  only `kazakh` is a training target.
+- **Q5 (repetition/draw rule) — flagged, not acted on.** Two sources
+  (Mind Sports Olympiad §1.5.5, a Kazakh-oriented beginner's guide)
+  describe a **claimable threefold-repetition draw**, chess-style, that
+  the engine does not implement at all (`max_plies = 500` has no
+  repetition rule of any kind). This is secondary/tertiary evidence, not
+  a federation's primary text, so **nothing was implemented** — per
+  CLAUDE.md, a genuine rules question is recorded, never resolved
+  unilaterally. This is the one finding worth Gonza's explicit call:
+  whether it's worth implementing (touches the search's terminal
+  detection, the arena, and potentially the tablebase's cycle
+  convention from ADR 0014 D4) or worth waiting for a primary source
+  first. Not scheduled in §1/§2 either way until that call is made.
+- **Q9 (time-forfeit stone handling):** no new evidence either way;
+  unchanged.
+
+---
+
+## 5. Repository decisions log
+
+- **README duplication (`README.md` es / `README.en.md` en).** Not
+  touched in this document's edit — a concurrent, uncommitted change
+  already in another workspace (`worktree-readme-cleanup`) modifies both
+  `README.md` and `CLAUDE.md`. Resolving the duplication (single English
+  `README.md`, drop `README.en.md`, fix the cross-link) belongs with that
+  work or right after it lands, not as a second independent edit to the
+  same files.
+- **Everything else in old §4** is resolved by §0 above.
+
+---
+
+## 6. Documentation & interface migration to English (background workstream)
+
+Explicitly **not** an `az`-strength item — repo hygiene, scheduled around
+§1/§2, never ahead of them.
+
+- **Scope.** ADRs 0001-0019 content, `PROJECT_BRIEF.md`,
+  `docs/architecture.md`, `docs/plans/fase-*.md`, `docs/rules-*.md`,
+  `docs/tablebase-format.md`, `docs/tkp-protocol.md`, `docs/notation.md`,
+  `docs/cli.md`, `docs/aperturas-fuentes.md` (→ `opening-sources.md`),
+  `docs/contendientes-externos.md` (→ `external-contenders.md`), this
+  file (→ `roadmap.md`), `docs/evaluation-features.md`,
+  `docs/nnue-encoding.md`, the `README.md`/`README.en.md` merge, and
+  `tk-play`'s frontend copy + `session.rs`'s generated Markdown report.
+- **Approach.** One file (or a small batch of related ones) per session
+  via `docs-writer`, `git mv` and translation in the same commit so
+  history stays attached to content, reviewed for fidelity against the
+  current Spanish text before it's replaced — never leaves two language
+  copies of the same document even mid-migration (translate and replace
+  in one commit, don't add an English copy alongside the Spanish one).
+- **Non-goal.** No rule, number, or technical claim changes as part of
+  this — pure translation. If a translation pass surfaces an actual
+  inconsistency, that's a separate fix, flagged and done on its own.
+- **Coordination note.** `worktree-readme-cleanup` is already mid-flight
+  renaming several nested `README.md` files (to `index.md`/`USAGE.md`/
+  `NOTES.md`) and editing `README.md`, `CLAUDE.md`, `PROJECT_BRIEF.md`,
+  `docs/architecture.md`, `docs/cli.md`, `docs/rules-kyrgyz.md`,
+  `experiments/az-training.md`. Merge that first; don't redo it.
+
+---
+
+## 7. Suggested order
+
+1. §4 rules write-up + `docs/rules-open-questions.md` addendum — cheap,
+   resolves a standing decision, no code risk.
+2. 2.1 (the +62 Elo anomaly) — establishes trust before any new `az`
+   number gets produced.
+3. 1.1 (threads for `search_gumbel`) → 1.2 (batched inference) — the
+   search-speed foundation everything else in §1 rides on.
+4. 1.3 (Gumbel hyperparameter sweep) — cheap relative to §1.4, benefits
+   from the speedup in step 3.
+5. 1.4 (bigger network, `root_value` mixing, replay window from disk) —
+   the next training campaign proper.
+6. 2.2 (long time controls) to validate the new campaign under realistic
+   clocks; 1.5 (pondering) once match play under a real clock matters.
+7. 2.3 (YAML reproducibility) interleaved opportunistically — cheap,
+   mechanical, never blocks the above.
+8. §6 (documentation/interface migration to English), interleaved
+   whenever a session has slack, coordinated with (not duplicating)
+   `worktree-readme-cleanup`.
+9. 2.4 (tablebase hit-rate) only if it falls out cheaply from other work.
