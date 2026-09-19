@@ -248,7 +248,6 @@ option name NetFile type string default <empty>
 option name BookFile type string default <empty>
 option name BookSeed type spin default 0 min 0 max 9223372036854775807
 option name BookTemperature type spin default 25 min 1 max 10000
-option name Threads type spin default 1 min 1 max 1
 tkpok
 info depth 1 nodes ... time ... nps ... score ... pv 76
 ...

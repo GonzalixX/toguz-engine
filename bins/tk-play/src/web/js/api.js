@@ -23,7 +23,7 @@ async function call(method, path, form) {
   if (!data.ok) {
     const error = new Error(data.error || 'error desconocido');
     // `409 Conflict` is the server saying the move was fine but the position
-    // it was for is gone -- not something Gonza did wrong, so the caller
+    // it was for is gone -- not something the human player did wrong, so the caller
     // resyncs in silence instead of showing him an error. Anything else is a
     // real rejection.
     error.stale = res.status === 409;
@@ -61,7 +61,7 @@ export const api = {
   resumeGame: (form) => call('POST', '/api/resume', form),
   /// `fromPly` is the ply the move was chosen for: the server plays it only
   /// if the game is still there (`api.rs::parse_from_ply`). Answers with
-  /// Gonza's own move alone, confirmed -- the engine's reply, if any, is a
+  /// The human player's own move alone, confirmed -- the engine's reply, if any, is a
   /// separate request (`api.engineMove`), not bundled into this one.
   move: (source, decline, fromPly) =>
     call('POST', '/api/move', {
@@ -70,7 +70,7 @@ export const api = {
       from_ply: String(fromPly),
     }),
   /// Asks the engine to answer the move `api.move` just confirmed, as a
-  /// request of its own: the board after Gonza's own move is already true
+  /// request of its own: the board after the human player's own move is already true
   /// and on screen by the time this is called, so however long the engine
   /// takes to think here never holds that up. `fromPly` is the ply the reply
   /// is being asked for (the `ply` `api.move` just reported), the same

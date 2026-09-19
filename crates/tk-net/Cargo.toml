@@ -1,16 +1,17 @@
 [package]
 name = "tk-net"
+description = "ONNX Runtime inference for the Gumbel AlphaZero policy/value/margin network."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 repository.workspace = true
+keywords = ["mancala", "togyzkumalak", "toguz-korgool", "game-engine"]
+categories = ["games"]
+
+[lints]
+workspace = true
 
 [dependencies]
-ort = { version = "2.0.0-rc.13", default-features = false, features = [
-    "std",
-    "api-27",
-    "download-binaries",
-    "tls-rustls",
-] }
+ort = { workspace = true }
 tk-core = { path = "../tk-core" }
 tk-nnue = { path = "../tk-nnue" }

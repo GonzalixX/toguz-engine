@@ -479,7 +479,15 @@ mod tests {
     fn with_book_rejects_a_missing_file() {
         let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
         let agent = AzAgent::new(net, default_opts(), 1);
-        assert!(agent.with_book("/no/existe.tkb").is_err());
+        let missing = std::env::temp_dir().join(format!(
+            "tk-missing-{}-{}.tkb",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("system clock before UNIX_EPOCH")
+                .as_nanos()
+        ));
+        assert!(agent.with_book(&missing).is_err());
     }
 
     #[test]
