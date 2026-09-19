@@ -1,4 +1,4 @@
-//! Turns HTTP form fields into [`session`] requests, and [`session`] values
+//! Turns HTTP form fields into [`crate::session`] requests, and [`crate::session`] values
 //! into the hand-written JSON the embedded page reads.
 
 use std::collections::HashMap;
@@ -77,7 +77,7 @@ fn external_json(e: &ExternalMeta) -> String {
     )
 }
 
-/// A [`discovery::ExternalHint`], as its own JSON object: what the resume
+/// A [`crate::discovery::ExternalHint`], as its own JSON object: what the resume
 /// form can propose about one saved game's own external-session metadata
 /// before the human player submits anything. `rival`/`platform`/`humanColor` are `null`
 /// whenever the corresponding [`ExternalHint`] field is `None` -- never

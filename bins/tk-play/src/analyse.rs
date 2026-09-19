@@ -9,7 +9,7 @@
 //! creates nor destroys value. A positive `V_i + V_{i+1}` is exactly the
 //! margin the played move handed to the opponent beyond what was
 //! unavoidable. When move `i` is the last one analysed and the game actually
-//! ended there, `V_{i+1}` comes from the real [`Outcome`] instead of another
+//! ended there, `V_{i+1}` comes from the real [`tk_core::Outcome`] instead of another
 //! search: it is then exact, not an estimate.
 
 use std::fmt::Write as _;

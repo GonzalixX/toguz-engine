@@ -212,7 +212,7 @@ impl Searcher {
         self.history = [[0; 32]; 2];
     }
 
-    /// Loads tablebase layers from `root` for [`Searcher::probe_tablebase`]
+    /// Loads tablebase layers from `root` for `Searcher::probe_tablebase`
     /// (ADR 0014 Paso 4). Lazy: nothing is read from disk until a search
     /// actually visits a covered position.
     pub fn load_tablebase(&mut self, root: impl Into<std::path::PathBuf>) {

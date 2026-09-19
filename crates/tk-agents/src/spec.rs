@@ -2,7 +2,7 @@
 //!
 //! An [`AgentSpec`] is the parsed form of a command-line-style string such as
 //! `greedy-eval:seed=7,kazan=50`; [`build`] turns one into a boxed
-//! [`Agent`](tk_core::Agent).
+//! [`Agent`].
 
 use std::fmt;
 use std::str::FromStr;
@@ -436,7 +436,7 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
 }
 
 /// Builds an agent from `spec`, combining its `seed` parameter (default `0`)
-/// with the arena-provided `seed` via [`mix`]. See [`parse_params`] for what
+/// with the arena-provided `seed` via [`mix`]. See `parse_params` for what
 /// every parameter this recognises means; this function's own job is just
 /// turning the parsed result into the right concrete agent kind, boxed.
 ///
@@ -514,7 +514,7 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
 /// `early_stop_rounds=<n>` (Fase 7 Bloque 4, ADR 0016 addendum "Bloque 4")
 /// turns on [`tk_search::mcts::GumbelOptions::early_stop`] — off
 /// ([`None`]) unless given, `n = 0` rejected outright (see this function's
-/// own handling in [`parse_params`]) — with
+/// own handling in `parse_params`) — with
 /// [`tk_search::mcts::EarlyStopHeuristic::stable_rounds`] set to `n`.
 /// `early_stop_saturation=<f32>` sets
 /// [`tk_search::mcts::EarlyStopHeuristic::saturation`], default
@@ -647,7 +647,7 @@ fn construct_az(spec: &AgentSpec, p: ParsedSpec) -> Result<AzAgent, BuildError> 
 /// [`crate::az::AzAgent::choose_with_insight`], which is not part of the
 /// [`Agent`] trait and so unreachable through [`build`]'s `Box<dyn Agent>`.
 ///
-/// Calls the exact same [`parse_params`]/[`construct_az`] [`build`] itself
+/// Calls the exact same `parse_params`/`construct_az` [`build`] itself
 /// calls for this case — there is no second copy of `az`'s defaults or
 /// seed formula here, on purpose (Fase 7 Bloque 2 report: a second
 /// construction path for the same agent is exactly the kind of drift the

@@ -202,8 +202,8 @@ pub struct Record {
     /// value target between the real game result and the search's own
     /// estimate; not read by anything yet. Quantized on disk as an `i16` at
     /// [`ROOT_VALUE_SCALE`] (see that constant's doc comment for the exact
-    /// round trip); despite the name, this is [`GumbelReport::best_value`],
-    /// not [`GumbelReport::root_value`] (the latter is the evaluator's raw,
+    /// round trip); despite the name, this is [`tk_search::mcts::GumbelReport::best_value`],
+    /// not [`tk_search::mcts::GumbelReport::root_value`] (the latter is the evaluator's raw,
     /// pre-search opinion and never changes as the search budget grows --
     /// the field name here follows this dataset's own naming, not
     /// `tk-search`'s two similarly named fields).
@@ -384,7 +384,7 @@ fn io_err(e: std::io::Error) -> DatasetError {
 /// Parses and validates the fixed [`HEADER_LEN`]-byte header, without
 /// touching the body: magic, format version, [`RulesetTag`], and
 /// input/policy vector lengths. Shared by [`read_header`] and (in tests)
-/// [`read_dataset`] so the two agree on every header-level error by
+/// `read_dataset` so the two agree on every header-level error by
 /// construction.
 fn parse_header(bytes: &[u8; HEADER_LEN]) -> Result<Header, DatasetError> {
     if bytes[0..4] != MAGIC {
@@ -507,7 +507,7 @@ pub fn write_dataset(
 /// streaming the file in fixed-size chunks, so peak memory is one small
 /// buffer regardless of dataset size. This is the check `tk-selfplay`'s
 /// `main` runs on its own freshly written output (full record parsing is
-/// for Python, offline, and for [`read_dataset`] in tests).
+/// for Python, offline, and for `read_dataset` in tests).
 ///
 /// # Errors
 ///

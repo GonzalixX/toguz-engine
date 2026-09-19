@@ -1392,7 +1392,7 @@ fn format_bytes(bytes: u128) -> String {
     format!("{value:.2} {}", UNITS[unit])
 }
 
-/// Peak bytes [`tk_tablebase::fixpoint::Graph`] (private to that crate; this
+/// Peak bytes `tk_tablebase::fixpoint::Graph` (private to that crate; this
 /// is `tk-tools`' own estimate of it) needs in memory while solving *one*
 /// `(kazan_blanco, TuzdikKey)` sub-graph: measured empirically in an earlier
 /// round at roughly 230 bytes per composition/turn entry (a `Node` with its
@@ -1437,7 +1437,7 @@ fn kazan_blanco_repartos(total_stones: u16, s: u32) -> u128 {
 ///    flipping "cabe" into "NO CABE" for layers that do fit.
 /// 3. The one sub-graph being solved right now, at
 ///    [`GRAPH_BYTES_PER_ENTRY`] bytes/entry (the heavier
-///    [`tk_tablebase::fixpoint`] state, not yet collapsed to its final `i16`
+///    `tk_tablebase::fixpoint` state, not yet collapsed to its final `i16`
 ///    output) -- sized as [`tk_tablebase::max_tuzdik_key_layer_len`], the
 ///    single *largest* `TuzdikKey` sub-graph of the layer, a worst-case
 ///    upper bound on whichever one happens to be active (this function does
