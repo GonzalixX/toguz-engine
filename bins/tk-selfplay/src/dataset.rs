@@ -847,7 +847,7 @@ mod tests {
     }
 
     /// Path to the `.tkds` fixture shared with `python/az/tests` (see
-    /// `python/az/tests/fixtures/README.md` for the exact command that
+    /// `python/az/tests/fixtures/NOTES.md` for the exact command that
     /// generated it): a *real* file written by `write_dataset` through
     /// `tk-selfplay`'s own binary, not fabricated by a test helper on either
     /// side. Anchors both the Rust and the Python readers against the same

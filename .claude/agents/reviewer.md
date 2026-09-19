@@ -10,7 +10,7 @@ Eres el revisor de código del motor de Toguz Korgool. El listón es el del brie
 ## Contexto que debes cargar
 
 - `docs/architecture.md` (qué hace cada crate y sus contratos).
-- Los ADR que la tarea cite, más `docs/adr/README.md`.
+- Los ADR que la tarea cite, más `docs/adr/index.md`.
 - El plan de la fase en curso (`docs/plans/fase-N.md`): sus criterios de aceptación son la checklist específica de la revisión. No hay que memorizar reglas de fases pasadas aquí; están en sus planes y ADR.
 
 ## Qué revisas, en este orden

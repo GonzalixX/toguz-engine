@@ -14,6 +14,7 @@ Para qué es cada binario y de qué fase salió, ver `docs/architecture.md` y
 - [`tk-play`: jugar y analizar partidas propias](#tk-play-jugar-y-analizar-partidas-propias)
   - [`tk-play serve`: tablero en el navegador](#tk-play-serve-tablero-en-el-navegador)
 - [Ancla externa: puente AlphaZero (`python/alphazero-bridge/`)](#ancla-externa-puente-alphazero-pythonalphazero-bridge)
+- [Bot de PlayStrategy (`python/playstrategy-bot/`)](#bot-de-playstrategy-pythonplaystrategy-bot)
 
 ## `tk-tools`
 
@@ -436,7 +437,7 @@ motor AlphaZero de terceros `third_party/alpha_zero_toguz_Qumalaq`
 servidor TKP propio, `python/alphazero-bridge/tkp_bridge.py` (entorno
 [uv](https://docs.astral.sh/uv/); detalle completo, opciones y diferencias
 de reglas frente a `Ruleset::kazakh()` en
-[`python/alphazero-bridge/README.md`](../python/alphazero-bridge/README.md)).
+[`python/alphazero-bridge/USAGE.md`](../python/alphazero-bridge/USAGE.md)).
 Se usa en la arena como cualquier motor `tkp:`:
 
 ```sh
@@ -461,3 +462,26 @@ la partida ni el puente. El modo `Rules=native` queda pendiente de tiempo.
 esta cifra y la de `movetime=1000` (sin `.json`, match no completado)
 proceden del log de progreso de `tk-arena-cli`, no de un fichero JSON —
 detalle en `experiments/ELO.md` §"Criterio 5".
+
+## Bot de PlayStrategy (`python/playstrategy-bot/`)
+
+El cliente TKP del lado contrario al puente anterior: en vez de hacer de
+motor, lanza `tk-engine` como subproceso y lo conecta a la Bot API de
+[playstrategy.org](https://playstrategy.org) para jugar Togyzqumalaq contra
+humanos (ADR 0020). Requiere el token OAuth de la cuenta BOT en la variable
+de entorno `PLAYSTRATEGY_TOKEN` y `tk-engine` compilado en `release`. Manual
+completo, incluida la creación de la cuenta BOT, en
+[`python/playstrategy-bot/USAGE.md`](../python/playstrategy-bot/USAGE.md).
+
+```sh
+uv run --project python/playstrategy-bot python python/playstrategy-bot/bot.py whoami
+uv run --project python/playstrategy-bot python python/playstrategy-bot/bot.py play                          # solo acepta retos entrantes
+uv run --project python/playstrategy-bot python python/playstrategy-bot/bot.py play --matchmaking --dry-run  # dice a quién retaría, sin enviar nada
+uv run --project python/playstrategy-bot python python/playstrategy-bot/bot.py play --matchmaking            # reta a humanos conectados (casual, 5+2)
+```
+
+Por defecto usa `NetFile=az-p7-gen6.onnx` y `BookFile` del libro versionado,
+acepta solo la variante `togyzkumalak` con reloj real de al menos 180 s, una
+partida a la vez, y guarda cada partida como `.tkn` en
+`python/playstrategy-bot/games/` (fuera de git), revisable con `tk-play
+analyse`.
