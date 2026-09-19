@@ -7,7 +7,7 @@
 ## Contexto
 
 El brief §7.5 prevé partidas públicas contra humanos como parte de la
-metodología experimental, y `docs/contendientes-externos.md` ya identificaba
+metodología experimental, y `docs/external-contenders.md` ya identificaba
 playstrategy.org como "la plataforma más automatizable de todas" para este
 juego, con fuerza de IA propia irrelevante (§"playstrategy.org —
 infraestructura sí, fuerza no").

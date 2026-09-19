@@ -71,8 +71,7 @@ per-crate contracts, and current invariants:
   hasn't been measured on its own.
 - No games or Elo against human players, beyond a single hand-played win
   against a strong commercial app
-  ([`docs/contendientes-externos.md`](docs/contendientes-externos.md),
-  Spanish).
+  ([`docs/external-contenders.md`](docs/external-contenders.md)).
 - Experiments aren't versioned as one-command-reproducible YAML files.
 - The engine searches single-threaded per game, with no batched GPU
   inference and no pondering.
@@ -271,8 +270,8 @@ English.
 | [`docs/tablebase-format.md`](docs/tablebase-format.md) | Endgame table file format |
 | [`docs/nnue-encoding.md`](docs/nnue-encoding.md) | NNUE input encoding |
 | [`docs/evaluation-features.md`](docs/evaluation-features.md) | Features and weights of the classic evaluation |
-| [`docs/aperturas-fuentes.md`](docs/aperturas-fuentes.md) | Cross-check of the opening book against public sources |
-| [`docs/contendientes-externos.md`](docs/contendientes-externos.md) | Inventory of external rivals: what's automatable today, what has proven strength but isn't measurable |
+| [`docs/opening-sources.md`](docs/opening-sources.md) | Cross-check of the opening book against public sources |
+| [`docs/external-contenders.md`](docs/external-contenders.md) | Inventory of external rivals: what's automatable today, what has proven strength but isn't measurable |
 | [`docs/img/graphs.md`](docs/img/graphs.md) | Documentation charts: what each one shows, with what data, and how to regenerate them |
 | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | Attribution and license for the third-party engine used as an external anchor |
 | [`experiments/ELO.md`](experiments/ELO.md) | Live Elo ladder, with every SPRT result |

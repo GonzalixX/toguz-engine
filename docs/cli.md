@@ -336,7 +336,7 @@ candidatas guardadas por posición y **expandidas**; `3` por defecto),
 `--save-per-position` (jugadas por posición **guardadas** como entradas del
 libro, de las ya puntuadas; igual a `--moves-per-position` por defecto, no
 puede ser menor — ADR 0018 addendum 2026-09-18, es como se construyó la
-tabla de `docs/aperturas-fuentes.md`), `--seed` (semilla del agente,
+tabla de `docs/opening-sources.md`), `--seed` (semilla del agente,
 determinismo: misma semilla, mismo libro; `1` por defecto), `--out`
 (obligatoria, ruta de salida en formato `tk_book`, típicamente
 `data/books/*.tkb`, no versionado por defecto — excepción: el libro del

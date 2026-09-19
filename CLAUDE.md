@@ -2,7 +2,7 @@ Actualiza este archivo y la documentación del repositorio según avance el proy
 
 # Qué es esto
 
-Motor de IA para Toguz Korgool / Togyzkumalak (mancala, 2x9 + 2 kazanes, 162 piedras). Visión y decisiones: `PROJECT_BRIEF.md`. Decisiones de diseño: `docs/adr/`. Arquitectura por crate, al día: `docs/architecture.md`. Dudas de reglas: `docs/rules-open-questions.md`. Planes de fase: `docs/plans/fase-N.md`. Estado del arte externo: `docs/contendientes-externos.md`.
+Motor de IA para Toguz Korgool / Togyzkumalak (mancala, 2x9 + 2 kazanes, 162 piedras). Visión y decisiones: `PROJECT_BRIEF.md`. Decisiones de diseño: `docs/adr/`. Arquitectura por crate, al día: `docs/architecture.md`. Dudas de reglas: `docs/rules-open-questions.md`. Planes de fase: `docs/plans/fase-N.md`. Estado del arte externo: `docs/external-contenders.md`.
 
 Ocho fases (0-7) cerradas, ninguna abierta. Agente campeón: `az` con `experiments/nets/kazakh/az-p7-gen6.onnx`, tablas de finales del juego real (`kazakh`, `s = 0..7`) y libro de aperturas. Protocolo de medición vigente (ADR 0019): cribado barato con SPRT, decisión a N fijo sin `--sprt` — solo la decisión entra en `experiments/ELO.md`.
 
@@ -63,7 +63,7 @@ Manual completo de subcomandos y opciones de cada binario: `docs/cli.md`. CI eje
 - Preguntar antes de cambiar un contrato público de `tk-core`, añadir una dependencia pesada, o tocar algo de terceros.
 - Una duda de reglas genuina va a `docs/rules-open-questions.md`, nunca se resuelve por cuenta propia.
 - Commits convencionales en español (`feat(core):`, `fix:`, `perf:`, `test:`, `docs:`, `chore:`). Nunca poner a Claude como autor ni coautor.
-- Documentación de proyecto en inglés desde ADR 0021: código y doc comments ya estaban en inglés y no cambian. Los documentos nuevos nacen en inglés; los existentes migran de uno en uno (`docs/hoja-de-ruta.md` §4.1), nunca dos copias del mismo documento en idiomas distintos — migración en curso, no terminada. No reabrir decisiones del brief §1 ni de los ADR sin discutirlo con Gonza.
+- Documentación de proyecto en inglés desde ADR 0021: código y doc comments ya estaban en inglés y no cambian. Los documentos nuevos nacen en inglés; los existentes migran de uno en uno (`docs/roadmap.md` §4.1), nunca dos copias del mismo documento en idiomas distintos — migración en curso, no terminada. No reabrir decisiones del brief §1 ni de los ADR sin discutirlo con Gonza.
 
 # Subagentes
 

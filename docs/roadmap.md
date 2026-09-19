@@ -197,12 +197,6 @@ Full analysis and the four-step plan: `docs/time-management-plan.md`.
   `docs/tkp-protocol.md`, `docs/notation.md`, `docs/cli.md`,
   `docs/evaluation-features.md`, `docs/nnue-encoding.md`, and `tk-play`'s
   frontend copy plus the Markdown report `session.rs` generates.
-- **Renames.** `docs/aperturas-fuentes.md` → `opening-sources.md`,
-  `docs/contendientes-externos.md` → `external-contenders.md`, this file →
-  `roadmap.md`. Several files link to this one (`docs/cli.md`, ADR 0013,
-  ADR 0018, `docs/plans/fase-6.md`, `README.md`, `CLAUDE.md`,
-  `THIRD_PARTY_NOTICES.md`, `master-pro-protocolo.md`) — update them in the
-  same commit as the rename.
 - **Approach.** One file (or a small batch) per session via `docs-writer`;
   `git mv` and translation in the same commit so history stays attached to
   content; never two language copies of one document, even mid-migration.
