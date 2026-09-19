@@ -3,7 +3,7 @@
 Motor de IA para Toguz Korgool / Togyzkumalak. La visión del proyecto, las
 decisiones cerradas y el plan por fases están en `PROJECT_BRIEF.md`; la
 arquitectura por crate, en `docs/architecture.md`; las decisiones de diseño,
-en `docs/adr/` (empieza por `docs/adr/README.md`).
+en `docs/adr/` (empieza por `docs/adr/index.md`).
 
 ## Compilar
 

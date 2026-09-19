@@ -222,7 +222,7 @@ particular undermines trust in every existing `az` number.
   reproducible without hunting through `ELO.md` prose.
 - **Done when.** `tk-arena-cli run --config experiments/configs/<x>.yaml`
   reproduces any `ELO.md` row from Phase 3 onward, and
-  `experiments/results/README.md`'s index links each JSON to its YAML.
+  `experiments/results/index.md`'s index links each JSON to its YAML.
 - **Depends on.** Nothing; mechanical work, good filler between the
   bigger items above.
 

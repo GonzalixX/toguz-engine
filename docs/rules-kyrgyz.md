@@ -48,12 +48,11 @@ regla de siembra común a ambos reglamentos (la primera piedra vuelve al
 hoyo vaciado, `docs/rules-kazakh.md` §Siembra), no una regla de captura
 distinta — no se ha implementado como tal sin esa confirmación.
 
-## Contexto: Juegos Mundiales Nómadas
+## Formato de competición
 
-El reglamento kirguís es el que se juega en los Juegos Mundiales Nómadas
-(Kazán, 2028), el objetivo deportivo del proyecto (brief §0, §2.2). La
-competición se disputa por sistema suizo, en equipos de 5 personas (2
-hombres, 2 mujeres, 1 entrenador), a 7 rondas.
+Bajo el reglamento kirguís, la competición se disputa por sistema suizo, en
+equipos de 5 personas (2 hombres, 2 mujeres, 1 entrenador), a 7 rondas
+(federación kirguisa de Toguz Korgool, `docs/rules-open-questions.md`).
 
 ## Notación: por qué las partidas kirguisas se escriben `[Ruleset "kazakh"]`
 
