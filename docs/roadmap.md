@@ -89,7 +89,7 @@ Design and closing criteria: `docs/plans/search-speed.md`.
   (c) Replay window of 4-8 generations loaded from disk in batches
       (`python/az/dataset.py`), currently capped at 2 by 15.3 GB of RAM.
   (d) Mix result/search in the value target: the `.tkds` v2 `root_value`
-      field is written and nothing reads it (ADR 0016 addendum "Block C").
+      field is written and nothing reads it (ADR 0016 addendum "Bloque C").
 - **Done when.** New champion by ADR 0019's stage-2 criterion
   (`elo_ci95[0] > 0` vs `az-p7-gen6`), Elo-by-generation curve regenerated
   via `python/plots`.
