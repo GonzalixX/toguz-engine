@@ -1,9 +1,15 @@
 [package]
 name = "tk-book"
+description = "Opening book: binary file format, in-memory lookup by Zobrist key, and weight-to-probability arithmetic."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 repository.workspace = true
+keywords = ["mancala", "togyzkumalak", "toguz-korgool", "game-engine"]
+categories = ["games"]
+
+[lints]
+workspace = true
 
 [dependencies]
 tk-core = { path = "../tk-core" }

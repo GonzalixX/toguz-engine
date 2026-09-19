@@ -1,9 +1,15 @@
 [package]
 name = "tk-arena"
+description = "Referee, tournaments, statistics (Elo, SPRT) and reports for running matches between agents."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 repository.workspace = true
+keywords = ["mancala", "togyzkumalak", "toguz-korgool", "game-engine"]
+categories = ["games"]
+
+[lints]
+workspace = true
 
 [dependencies]
 tk-core = { path = "../tk-core" }
