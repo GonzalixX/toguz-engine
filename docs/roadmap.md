@@ -206,41 +206,48 @@ Full analysis and the four-step plan: `docs/time-management-plan.md`.
 
 ## 4. Repository health
 
-### 4.1 Documentation and interface migration to English (background)
+### 4.1 Finish the English migration: `experiments/ELO.md` and the code comments
 
-- **Scope.** ADRs 0001-0020, `PROJECT_BRIEF.md`, `docs/architecture.md`,
-  `docs/plans/fase-*.md`, `docs/rules-*.md`, `docs/tablebase-format.md`,
-  `docs/tkp-protocol.md`, `docs/notation.md`, `docs/cli.md`,
-  `docs/evaluation-features.md`, `docs/nnue-encoding.md`, and `tk-play`'s
-  frontend copy plus the Markdown report `session.rs` generates. Also the
-  Spanish strings the binaries print at run time — `tk-tools book
-  build`/`book stat` is the confirmed case, found while translating
-  `docs/cli.md`, whose examples quote that output verbatim and so stay
-  Spanish until the binary changes.
-- **Approach.** One file (or a small batch) per session via `docs-writer`;
-  `git mv` and translation in the same commit so history stays attached to
-  content; never two language copies of one document, even mid-migration.
-- **Cross-references.** Two cases, and they are not the same.
-  - A *name other files cite as an identifier* — an ADR addendum called
-    `"Paso 4"`, quoted from other ADRs and from Rust comments — keeps its
-    original spelling. Translating it breaks the citation.
-  - A *section heading of a document that has not migrated yet* — today
-    that is only `experiments/ELO.md`, e.g. §"Paso 9 — ajuste de la
-    evaluación" — may be translated as prose or left quoted in Spanish;
-    batches so far have done both and neither is worth redoing. What is
-    **not** optional: when a document does migrate, `rg` for citations of
-    its old headings and update them in the same commit. That check is
-    what keeps either convention from leaving dead references behind.
+Everything else migrated on 2026-09-19 (ADR 0021 D1/D2): all 21 ADRs and
+the index, the eight phase plans, `PROJECT_BRIEF.md`,
+`docs/architecture.md`, every other `docs/*.md`, `experiments/az-training.md`,
+`CHANGELOG.md`, the five `python/*/USAGE.md` and `docs/img/graphs.md`. What
+is left:
+
+- **`experiments/ELO.md`.** The last Spanish document, and the biggest.
+  Every ADR and plan cites its section headings, so migrating it means
+  updating those citations in the same commit.
+- **`experiments/results/index.md`** and the Markdown reports under
+  `experiments/results/`.
 - **Citations left in code.** Rust and Python comments cite headings of
-  documents that have since migrated, and the batches so far could not
-  touch them (a code edit needs a compile, and the machine was measuring).
-  Known dangling ones: `crates/tk-agents/src/spec.rs` (`fase-6.md §Cierre`),
+  documents that have since migrated; the doc batches could not touch them
+  (a code edit needs a compile, and the machine was measuring). Known
+  dangling ones: `bins/tk-selfplay/src/selfplay.rs` (three doc comments
+  citing `az-training.md` §"Hallazgo — `--seed` de `tk-selfplay`…"),
+  `crates/tk-agents/src/spec.rs` (`fase-6.md §Cierre`),
   `crates/tk-arena/examples/time_calibration.rs` (`fase-6.md §"Paso 2"`),
   `crates/tk-tablebase/tests/kazakh_layer_consistency.rs` and
   `bins/tk-tbgen/src/main.rs` (`fase-3.md "Paso 3"`),
   `bins/tk-selfplay/src/dataset.rs`, `python/az/train_az.py` and
   `python/az/dataset.py` (`fase-5.md §Riesgos`). One commit with the whole
   sweep, verified by `cargo check` and `pytest`.
+- **What the binaries print.** `tk-play`'s frontend copy, the Markdown
+  report `session.rs` generates, and the Spanish strings `tk-tools book
+  build`/`book stat` print — `docs/cli.md` quotes that output verbatim and
+  so stays Spanish until the binary changes.
+
+- **Approach.** `git mv` and translation in the same commit so history
+  stays attached to content; never two language copies of one document,
+  even mid-migration.
+- **Cross-references.** Two cases, and they are not the same.
+  - A *name other files cite as an identifier* — an ADR addendum called
+    `"Paso 4"`, quoted from other ADRs and from Rust comments — keeps its
+    original spelling. Translating it breaks the citation.
+  - A *section heading* may be translated as prose or left quoted in
+    Spanish; batches so far have done both and neither is worth redoing.
+    What is **not** optional: when a document migrates, `rg` for citations
+    of its old headings and update them in the same commit. That check is
+    what keeps either convention from leaving dead references behind.
 - **Non-goal.** No rule, number or technical claim changes. If a
   translation surfaces a real inconsistency, that is a separate fix.
 
