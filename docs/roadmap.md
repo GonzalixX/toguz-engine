@@ -17,12 +17,20 @@ plan and closing criteria.
 
 ### 1.1 Threads for `search_gumbel` only (L)
 
+Design and closing criteria, together with 1.2: `docs/plans/search-speed.md`.
+**That plan reverses the order below and runs 1.2 first**, because threads
+added on top of today's code serialise on `PolicyValueNet`'s single
+`Mutex<Session>` (`ort`'s `Session::run` needs `&mut Session`) and 94-98 %
+of the time is inside it. Per-thread sessions are a precondition for 1.1,
+and 1.1 gets re-costed once 1.2's benchmark says what is left to gain.
+
 - **What.** `search_gumbel` is a sequential loop; the reference machine has
   16 threads and uses 1. Gumbel/AlphaZero side only — Lazy SMP for plain
   alpha-beta is out of scope (§5).
-- **Why first.** 1.2 works better designed after this: the thread design
-  conditions how leaves get collected, and doing it first avoids
-  redesigning leaf collection twice.
+- **Why this was listed first.** So leaf collection would not be designed
+  twice. Still the right concern — and the plan satisfies it, because both
+  designs want the same collection (one descent per live Gumbel candidate),
+  so 1.2 builds the structure 1.1 needs rather than a throwaway one.
 - **Design.** Root-parallel Gumbel (each thread a candidate of the
   sequential-halving round) or virtual loss over the arena tree with a
   per-node `Mutex`; measure which wins at equal time.
@@ -33,7 +41,9 @@ plan and closing criteria.
   breaks the arena's identical-games invariant.
 - **Depends on.** Nothing.
 
-### 1.2 Batched inference in `search_gumbel` (M)
+### 1.2 Batched inference in `search_gumbel` (M) — do this before 1.1
+
+Design and closing criteria: `docs/plans/search-speed.md`.
 
 - **What.** `tk_net::PolicyValueNet::evaluate_batch` exists and is tested;
   nothing calls it. Every simulation pays a batch-of-1 `Session::run`
@@ -48,7 +58,9 @@ plan and closing criteria.
 - **Done when.** Simulations/s measured before/after in `benches/mcts.rs`;
   SPRT at equal time with batching vs without; `tk-selfplay --stats` shows
   the simulation/inference time split.
-- **Depends on.** 1.1.
+- **Depends on.** Nothing. The batch axis is the Gumbel candidate axis, so
+  this is a single-threaded change that does not alter what the search
+  visits: 28 network calls become 8 in a default `kazakh` round.
 
 ### 1.3 Gumbel hyperparameters: `c_visit`, `c_puct`, `m`, simulations (M)
 
@@ -231,7 +243,9 @@ is the focus:
    Establishes trust before any new `az` number gets produced.
 2. 1.6 step 0 — zero-code, just machine time, and it settles whether an
    existing time manager is already better at real controls.
-3. 1.1 → 1.2 — the search-speed foundation everything in §1 rides on.
+3. 1.2 → 1.1 — the search-speed foundation everything in §1 rides on. The
+   order is the reverse of the one these two items were first written in;
+   `docs/plans/search-speed.md` §3 is the argument.
 4. 1.3 — cheap relative to 1.4, benefits from the speedup in step 3.
 5. 1.4 — the next training campaign proper.
 6. 2.2 to validate the new campaign under realistic clocks; 1.5 once match
