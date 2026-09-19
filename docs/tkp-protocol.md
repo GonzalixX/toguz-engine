@@ -1,29 +1,29 @@
-# Protocolo TKP
+# TKP Protocol
 
-Especificación del protocolo de texto entre un árbitro y un motor de Toguz
-Korgool (brief §4.3, ADR 0013). Inspirado en UCI, con notación de jugada y de
-posición propias de `tk-core` (`docs/notation.md`). Lo implementan
-`crates/tk-protocol` (`message`, `server`, `client`) y `bins/tk-engine`; todos
-los ejemplos de este documento están tomados de los tests de esas dos
-piezas.
+Specification of the text protocol between an arbiter and a Toguz
+Korgool engine (brief §4.3, ADR 0013). Inspired by UCI, with `tk-core`'s
+own move and position notation (`docs/notation.md`). Implemented by
+`crates/tk-protocol` (`message`, `server`, `client`) and `bins/tk-engine`;
+all examples in this document are taken from the tests of those two
+pieces.
 
-Una sesión son líneas de texto por `stdin`/`stdout`, una por línea, ASCII,
-sin estado oculto entre líneas salvo el que documenta cada comando.
+A session is lines of text over `stdin`/`stdout`, one per line, ASCII,
+with no hidden state between lines except what each command documents.
 
-## 1. Comandos del árbitro al motor
+## 1. Commands from the arbiter to the engine
 
-| Comando | Sintaxis | Respuesta |
+| Command | Syntax | Response |
 | ------- | -------- | --------- |
-| Identificación | `tkp` | `id name <...>`, `id author <...>`, un `option ...` por opción, `tkpok` |
-| Sincronización | `isready` | `readyok` (también mientras el motor busca) |
-| Nueva partida | `newgame` | ninguna; el motor olvida el estado de la partida anterior y la posición vuelve a la inicial del reglamento en curso |
-| Opción | `setoption name <N> value <V>` | ninguna, o `info string error: ...` si `<V>` no es válido |
-| Posición | `position startpos \| tkfen <7 campos> [moves <m1> <m2> ...]` | ninguna, o `info string error: ...` si una jugada no es legal (la posición anterior se conserva íntegra) |
-| Buscar | `go [movetime <ms>] [nodes <n>] [depth <d>] [wtime <ms> btime <ms> [winc <ms>] [binc <ms>]] [infinite]` | una o más líneas `info`, luego `bestmove <jugada>` (o `bestmove none`) |
-| Abortar | `stop` | el motor cierra la búsqueda en curso con `bestmove` de la última iteración completa |
-| Salir | `quit` | ninguna; el motor termina |
+| Identification | `tkp` | `id name <...>`, `id author <...>`, one `option ...` per option, `tkpok` |
+| Synchronization | `isready` | `readyok` (also while the engine is searching) |
+| New game | `newgame` | none; the engine forgets the previous game's state and the position returns to the current ruleset's initial position |
+| Option | `setoption name <N> value <V>` | none, or `info string error: ...` if `<V>` is not valid |
+| Position | `position startpos \| tkfen <7 fields> [moves <m1> <m2> ...]` | none, or `info string error: ...` if a move is not legal (the previous position is kept intact) |
+| Search | `go [movetime <ms>] [nodes <n>] [depth <d>] [wtime <ms> btime <ms> [winc <ms>] [binc <ms>]] [infinite]` | one or more `info` lines, then `bestmove <move>` (or `bestmove none`) |
+| Abort | `stop` | the engine closes the ongoing search and returns `bestmove` from the last completed iteration |
+| Quit | `quit` | none; the engine terminates |
 
-Ejemplos (de `crates/tk-protocol/src/message.rs`, tests de ida y vuelta):
+Examples (from `crates/tk-protocol/src/message.rs`, round-trip tests):
 
 ```
 setoption name Hash value 128
@@ -34,185 +34,195 @@ go wtime 60000 btime 58000 winc 1000 binc 1000
 go infinite
 ```
 
-Las jugadas de `moves` usan la notación de dos dígitos de `docs/notation.md`
-§1 (sufijo `x` cuando la jugada crea un tuzdik). El campo `tkfen` son los
-siete campos de TK-FEN (`docs/notation.md` §2) tal cual, separados por
-espacio; el servidor los reúne para pasarlos a `Position::from_tkfen`.
+The `moves` moves use the two-digit notation from `docs/notation.md`
+§1 (suffix `x` when the move creates a tuzdik). The `tkfen` field is the
+seven TK-FEN fields (`docs/notation.md` §2) as-is, space-separated; the
+server joins them to pass to `Position::from_tkfen`.
 
-### La opción `Ruleset`
+### The `Ruleset` option
 
-El servidor mismo interpreta `setoption name Ruleset value <nombre>`, no el
-motor: si `<nombre>` es uno de `Ruleset::by_name` (`kazakh`, `kyrgyz`,
-`kozdatu`, `bestemshi`), cambia el reglamento en curso, la posición vuelve a
-la inicial de ese reglamento y el servidor llama a `Engine::new_game` con el
-nuevo reglamento (la tabla de transposición y cualquier otro estado del
-motor arrastraban valores del reglamento anterior); si no lo reconoce,
-responde `info string error: unknown ruleset "..."` y no cambia nada. `tkp`
-siempre anuncia esta opción antes de las propias del motor:
+The server itself interprets `setoption name Ruleset value <name>`, not
+the engine: if `<name>` is one of `Ruleset::by_name` (`kazakh`, `kyrgyz`,
+`kozdatu`, `bestemshi`), it changes the current ruleset, the position
+returns to that ruleset's initial position, and the server calls
+`Engine::new_game` with the new ruleset (the transposition table and any
+other engine state would otherwise carry values from the previous
+ruleset); if it doesn't recognize it, it responds
+`info string error: unknown ruleset "..."` and changes nothing. `tkp`
+always announces this option before the engine's own options:
 
 ```
 option name Ruleset type combo default kazakh var kazakh var kyrgyz var kozdatu var bestemshi
 ```
 
-### El reloj: `wtime`/`btime`
+### The clock: `wtime`/`btime`
 
-Cuando `go` no trae `movetime` ni `infinite`, el motor convierte el reloj del
-jugador que mueve en un presupuesto de tiempo con el gestor trivial
-(`clock_budget_trivial`, ADR 0013; `crates/tk-protocol/src/server.rs`):
+When `go` carries neither `movetime` nor `infinite`, the engine converts
+the clock of the player to move into a time budget with the trivial
+manager (`clock_budget_trivial`, ADR 0013; `crates/tk-protocol/src/server.rs`):
 
 ```
-presupuesto = min(restante / 20 + incremento / 2, restante - 30 ms), con mínimo 1 ms
+budget = min(remaining / 20 + increment / 2, remaining - 30 ms), with a minimum of 1 ms
 ```
 
-Ejemplos: `clock_budget_trivial(60000, 1000) == 3500`,
-`clock_budget_trivial(20, 0) == 1`. Si tampoco hay reloj, el motor busca sin
-límite (`go infinite`), y solo termina por `stop` o por el límite interno de
-profundidad del buscador (`tk_search::MAX_PLY`).
+Examples: `clock_budget_trivial(60000, 1000) == 3500`,
+`clock_budget_trivial(20, 0) == 1`. If there is no clock either, the
+engine searches without limit (`go infinite`), and only stops on `stop`
+or the searcher's internal depth limit (`tk_search::MAX_PLY`).
 
-Existe además `clock_budget` (cuatro argumentos: tiempo restante, incremento,
-piedras en el tablero y piedras totales del reglamento), el estimador
-adaptativo de ADR 0017 D5 que tiene en cuenta la posición en vez de asumir
-siempre 20 jugadas restantes (`clock_budget(60_000, 1_000, 162, 162) ==
-2_500`, distinto del trivial). No es el que usa `bins/tk-engine` por
-defecto: se midió por SPRT directamente contra `clock_budget_trivial`, mismo
-agente a los dos lados, y no se distinguió de él (−2,2 Elo [−23,0, +18,6],
-sin decisión, `experiments/ELO.md` §"Fase 6"), así que el servidor TKP
-volvió al trivial y ahí se quedó. `clock_budget` sigue implementado y
-alcanzable (`tk_arena::referee::ClockManager::Adaptive`), solo que no es el
-defecto de ningún consumidor.
+There is also `clock_budget` (four arguments: remaining time, increment,
+stones on the board, and total stones of the ruleset), the adaptive
+estimator from ADR 0017 D5 that takes the position into account instead
+of always assuming 20 moves remaining (`clock_budget(60_000, 1_000, 162,
+162) == 2_500`, different from the trivial one). It is not the one
+`bins/tk-engine` uses by default: it was measured by SPRT directly
+against `clock_budget_trivial`, the same agent on both sides, and was
+not distinguished from it (−2.2 Elo [−23.0, +18.6], no decision,
+`experiments/ELO.md` §Phase 6), so the TKP server went back to the
+trivial one and stayed there. `clock_budget` remains implemented and
+reachable (`tk_arena::referee::ClockManager::Adaptive`), it's just not
+the default for any consumer.
 
-## 2. Respuestas del motor al árbitro
+## 2. Responses from the engine to the arbiter
 
-| Respuesta | Sintaxis |
+| Response | Syntax |
 | --------- | -------- |
-| Identificación | `id name <texto>` / `id author <texto>` |
-| Opción | `option name <N> type combo default <D> var <v1> var <v2> ...` / `option name <N> type spin default <D> min <MIN> max <MAX>` / `option name <N> type string default <D o <empty>>` |
-| Fin de identificación | `tkpok` |
-| Listo | `readyok` |
-| Progreso de la búsqueda | `info depth <d> nodes <n> time <ms> nps <nps> score <centésimas> hashfull <‰> pv <m1> <m2> ...` |
-| Diagnóstico | `info string <texto>` (incluido `info string error: ...`) |
-| Jugada elegida | `bestmove <jugada>` o `bestmove none` |
+| Identification | `id name <text>` / `id author <text>` |
+| Option | `option name <N> type combo default <D> var <v1> var <v2> ...` / `option name <N> type spin default <D> min <MIN> max <MAX>` / `option name <N> type string default <D>` (the literal `<empty>` when the default is the empty string) |
+| End of identification | `tkpok` |
+| Ready | `readyok` |
+| Search progress | `info depth <d> nodes <n> time <ms> nps <nps> score <hundredths> hashfull <‰> pv <m1> <m2> ...` |
+| Diagnostic | `info string <text>` (including `info string error: ...`) |
+| Chosen move | `bestmove <move>` or `bestmove none` |
 
-Ejemplo real (`crates/tk-protocol` tests):
+Real example (`crates/tk-protocol` tests):
 
 ```
 info depth 6 nodes 4210 time 12 nps 350833 score 14 hashfull 3 pv 76 43 21
 bestmove 36x
 ```
 
-`score` son centésimas de piedra desde el punto de vista de quien mueve en
-la posición que se le pasó a `go` (`tk_core::Score`, brief/ADR 0009). `pv` es
-la variante principal completa, cada jugada en la notación de dos dígitos
-relativa a la posición en la que se juega (no todas relativas a la raíz).
-`bestmove none` se emite cuando la posición pasada a `position` ya es
-terminal o no tiene jugadas legales; el motor no llega a buscar.
+`score` is in hundredths of a stone from the point of view of the side
+to move in the position passed to `go` (`tk_core::Score`, brief/ADR
+0009). `pv` is the full principal variation, each move in two-digit
+notation relative to the position in which it is played (not all
+relative to the root). `bestmove none` is emitted when the position
+passed to `position` is already terminal or has no legal moves; the
+engine never gets to search.
 
-## 3. `isready` y `stop` durante la búsqueda
+## 3. `isready` and `stop` during search
 
-Mientras el motor busca (tras un `go`, antes de emitir `bestmove`):
+While the engine is searching (after a `go`, before emitting
+`bestmove`):
 
-- `isready` responde `readyok` de inmediato, sin esperar a que termine la
-  búsqueda.
-- `stop` pone la bandera de aborto; el motor cierra la iteración en curso y
-  emite `bestmove` con la mejor jugada de la última iteración completa (o de
-  una mejora parcial de la raíz, si la hubo antes del aborto).
-- `quit` equivale a `stop` seguido de esperar a que el motor termine antes de
-  cerrar la sesión.
-- Cualquier otro comando (`tkp`, `newgame`, `setoption`, `position`, `go`)
-  mientras se busca responde `info string error: busy` y no tiene efecto.
+- `isready` responds with `readyok` immediately, without waiting for the
+  search to finish.
+- `stop` sets the abort flag; the engine closes the ongoing iteration
+  and emits `bestmove` with the best move from the last completed
+  iteration (or a partial root improvement, if there was one before the
+  abort).
+- `quit` is equivalent to `stop` followed by waiting for the engine to
+  finish before closing the session.
+- Any other command (`tkp`, `newgame`, `setoption`, `position`, `go`)
+  while searching responds with `info string error: busy` and has no
+  effect.
 
-## 4. `docs/notation.md` y TK-FEN
+## 4. `docs/notation.md` and TK-FEN
 
-`docs/tkp-protocol.md` no repite la notación de jugada ni TK-FEN: son
-exactamente las de `docs/notation.md` §§1–2. El único añadido de TKP es que
-el TK-FEN de `position tkfen ...` viaja como siete tokens separados por
-espacio en vez de una sola cadena citada.
+`docs/tkp-protocol.md` does not repeat the move notation or TK-FEN: they
+are exactly those of `docs/notation.md` §§1–2. The only addition from
+TKP is that the TK-FEN of `position tkfen ...` travels as seven
+space-separated tokens instead of a single quoted string.
 
 ## 5. `crates/tk-protocol`
 
-- `message`: `Command`/`Response` y sus tipos auxiliares (`GoParams`,
-  `Start`, `Info`, `OptionDesc`, `OptionKind`), con `FromStr`/`Display` que
-  hacen ida y vuelta exacta; `ruleset_name`, `clock_budget_trivial` (el
-  gestor trivial de ADR 0013, el que usa `server` por defecto) y
-  `clock_budget` (el estimador adaptativo de ADR 0017 D5, opt-in — ver
-  arriba).
-- `server::serve(reader, writer, engine)`: el bucle anterior, para cualquier
-  tipo que implemente `server::Engine`. La búsqueda corre en un hilo aparte;
-  el bucle principal sigue atendiendo `isready`/`stop`/`quit` mientras tanto.
-- `client::ProcessAgent`: implementa `tk_core::Agent` lanzando un binario
-  externo y hablándole en TKP (`ProcessAgent::spawn`, `from_params`). Un
-  fallo de E/S, un `bestmove` ilegal o un tiempo de espera agotado son un
-  `panic!`; el árbitro de la arena lo recoge como `Forfeit::Crash` (ADR
-  0010).
+- `message`: `Command`/`Response` and their helper types (`GoParams`,
+  `Start`, `Info`, `OptionDesc`, `OptionKind`), with `FromStr`/`Display`
+  that round-trip exactly; `ruleset_name`, `clock_budget_trivial` (the
+  trivial manager from ADR 0013, the one `server` uses by default), and
+  `clock_budget` (the adaptive estimator from ADR 0017 D5, opt-in — see
+  above).
+- `server::serve(reader, writer, engine)`: the loop above, for any type
+  that implements `server::Engine`. The search runs on a separate
+  thread; the main loop keeps handling `isready`/`stop`/`quit` in the
+  meantime.
+- `client::ProcessAgent`: implements `tk_core::Agent` by spawning an
+  external binary and speaking TKP to it (`ProcessAgent::spawn`,
+  `from_params`). An I/O failure, an illegal `bestmove`, or a timed-out
+  wait are a `panic!`; the arena's arbiter catches it as
+  `Forfeit::Crash` (ADR 0010).
 
-### El saludo tiene un tiempo de espera por defecto
+### The greeting has a default timeout
 
-`ProcessAgent::spawn` y `Agent::new_game` esperan `tkpok` e `readyok`
-respectivamente con el `timeout` que se les pasó; si no se dio ninguno,
-esperan **10 s** en vez de indefinidamente (un motor mudo al arrancar o entre
-partidas casi seguro está colgado). `go`, en cambio, conserva el
-comportamiento anterior cuando no hay `timeout` explícito: si el presupuesto
-no es de tiempo, espera sin límite (para no cortar una búsqueda `depth`/`nodes`
-larga); si es de tiempo (`movetime`), espera `movetime` más 5 s de margen.
+`ProcessAgent::spawn` and `Agent::new_game` wait for `tkpok` and
+`readyok` respectively with the `timeout` passed to them; if none was
+given, they wait **10 s** instead of indefinitely (an engine that stays
+silent at startup or between games is almost certainly stuck). `go`, on
+the other hand, keeps the previous behavior when there is no explicit
+`timeout`: if the budget is not time-based, it waits with no limit (so
+as not to cut off a long `depth`/`nodes` search); if it is time-based
+(`movetime`), it waits `movetime` plus a 5 s margin.
 
-Cuando sí hay un `timeout` explícito, actúa como un **suelo** sobre esa
-espera de `go` (`ProcessAgent`'s `go_wait`, `crates/tk-protocol/src/client.rs`):
-`max(movetime + 5 s, timeout)` con presupuesto de tiempo, o directamente
-`timeout` cuando no lo hay. Antes de esto, un `timeout` grande no protegía en
-absoluto una jugada con `movetime` corto (p. ej. `movetime=1000`): la espera
-real era siempre `movetime + 5 s`, y un proceso externo que tardara en
-recibir CPU (el caso observado: el sistema operativo entrando en
-suspensión) podía disparar un `Forfeit::Timeout` espurio pese a un
-`timeout=15000` configurado.
+When there is an explicit `timeout`, it acts as a **floor** on that
+`go` wait (`ProcessAgent`'s `go_wait`, `crates/tk-protocol/src/client.rs`):
+`max(movetime + 5 s, timeout)` with a time-based budget, or directly
+`timeout` when there isn't one. Before this, a large `timeout` gave no
+protection at all to a move with a short `movetime` (e.g.,
+`movetime=1000`): the actual wait was always `movetime + 5 s`, and an
+external process that took a while to get CPU time (the observed case:
+the operating system entering suspend) could trigger a spurious
+`Forfeit::Timeout` despite a configured `timeout=15000`.
 
-## 5b. `tk-arena` como cliente TKP (agente `tkp:...`)
+## 5b. `tk-arena` as a TKP client (agent `tkp:...`)
 
-El nombre de agente `tkp` (`AgentSpec::parse("tkp:cmd=...,args=...,...")`,
-ver `crates/tk-arena/src/agents.rs`) construye un `ProcessAgent` con
-`ProcessAgent::from_params`, que interpreta los parámetros así:
+The agent name `tkp` (`AgentSpec::parse("tkp:cmd=...,args=...,...")`,
+see `crates/tk-arena/src/agents.rs`) builds a `ProcessAgent` with
+`ProcessAgent::from_params`, which interprets the parameters as
+follows:
 
-| Clave | Significado |
+| Key | Meaning |
 | ----- | ----------- |
-| `cmd` | Ruta del ejecutable (obligatoria). |
-| `args` | Argumentos de línea de comandos, separados por `;` (p. ej. `args=--foo;bar`). |
-| `timeout` | Tiempo de espera, en **milisegundos**. Acota el saludo (`tkpok`/`readyok`) sin más matices. Para un `go`, es un **suelo**, no un sustituto: si el presupuesto de la jugada es de tiempo (`movetime`), la espera real es `max(movetime + 5 s de margen, timeout)` — nunca menos que `timeout`, aunque `movetime` sea corto. Si el presupuesto no es de tiempo (`nodes`/`depth`/`infinite`), `timeout` no acota nada por sí solo: la espera es siempre indefinida (para no cortar una búsqueda larga), sea cual sea `timeout`. |
-| cualquier otra clave | Se envía como `setoption name <clave> value <valor>` tras el saludo. |
+| `cmd` | Path to the executable (required). |
+| `args` | Command-line arguments, `;`-separated (e.g., `args=--foo;bar`). |
+| `timeout` | Wait time, in **milliseconds**. Bounds the greeting (`tkpok`/`readyok`) with no further nuance. For a `go`, it is a **floor**, not a substitute: if the move's budget is time-based (`movetime`), the actual wait is `max(movetime + 5 s margin, timeout)` — never less than `timeout`, even if `movetime` is short. If the budget is not time-based (`nodes`/`depth`/`infinite`), `timeout` bounds nothing by itself: the wait is always unbounded (so as not to cut off a long search), whatever `timeout` is. |
+| any other key | Sent as `setoption name <key> value <value>` after the greeting. |
 
-Ejemplo: `tkp:cmd=./tk-engine,timeout=30000,Hash=128` lanza `./tk-engine`,
-espera hasta 30 s el saludo, aplica `setoption name Hash value 128` y espera
-`isready`/`readyok`.
+Example: `tkp:cmd=./tk-engine,timeout=30000,Hash=128` launches
+`./tk-engine`, waits up to 30 s for the greeting, applies
+`setoption name Hash value 128`, and waits for `isready`/`readyok`.
 
-Para cada jugada, si el control de tiempo es `TimeControl::Clock`, la arena
-calcula ella misma el presupuesto con el `ClockManager` puesto para ese lado
-(`ClockManager::Trivial` por defecto, que envuelve
-`tk_protocol::clock_budget_trivial`; `ClockManager::Adaptive`, opt-in, que
-envuelve `tk_protocol::clock_budget` — ver el test
-`clock_budget_agrees_with_tk_protocol` en `crates/tk-arena/src/referee.rs`
-para la equivalencia matemática de cada uno con su homónimo de
-`tk-protocol`) y envía `go movetime <ms>`, nunca `go wtime/btime`: el motor
-externo no necesita llevar su propio reloj de partida, solo responder a
-`movetime`. Con `TimeControl::MoveTime` la arena
-envía igualmente `movetime`; con `Nodes`/`Depth`/`Unlimited` envía
-`nodes`/`depth`/`infinite` en su lugar (`ProcessAgent::choose`,
-`crates/tk-protocol/src/client.rs`).
+For each move, if the time control is `TimeControl::Clock`, the arena
+itself computes the budget with the `ClockManager` set for that side
+(`ClockManager::Trivial` by default, which wraps
+`tk_protocol::clock_budget_trivial`; `ClockManager::Adaptive`, opt-in,
+which wraps `tk_protocol::clock_budget` — see the test
+`clock_budget_agrees_with_tk_protocol` in
+`crates/tk-arena/src/referee.rs` for the mathematical equivalence of
+each one with its `tk-protocol` counterpart) and sends `go movetime
+<ms>`, never `go wtime/btime`: the external engine doesn't need to
+keep its own game clock, just respond to `movetime`. With
+`TimeControl::MoveTime` the arena likewise sends `movetime`; with
+`Nodes`/`Depth`/`Unlimited` it sends `nodes`/`depth`/`infinite`
+instead (`ProcessAgent::choose`, `crates/tk-protocol/src/client.rs`).
 
 ## 6. `bins/tk-engine`
 
-El motor de referencia: `tk-search` + `tk-eval` detrás de `tk-protocol`, con
-el agente Gumbel AlphaZero de `tk-agents` como camino alternativo desde la
-Fase 6 (`NetFile`). Opciones: `Ruleset` (servida por el servidor, no por el
-motor), `Hash` (MB, `spin default 256 min 1 max 65536`), `EvalFile`
-(`string`, ruta a un fichero de pesos `Weights::load`), `TbPath` (`string`,
-ruta a un directorio de capas de tablebase — mismo patrón que `EvalFile`,
-Fase 3 Paso 4, ADR 0014, opcional), `NnueFile` (`string`, ruta a una red
-NNUE cuantizada, ADR 0015, Fase 4), `NetFile` (`string`, ruta a una red
-Gumbel AlphaZero `.onnx`; con valor, el motor juega con `az:net=<ruta>` en
-vez del `Searcher` clásico, ADR 0017, Fase 6 Paso 1), `BookFile` (`string`,
-ruta a un libro de aperturas `.tkb`; una posición cubierta se juega
-directamente sin buscar, con o sin `NetFile`, ADR 0018, Fase 6 Paso 4),
-`BookSeed` (`spin default 0 min 0 max 9223372036854775807`, semilla del RNG
-del libro) y `BookTemperature` (`spin default 25 min 1 max 10000`, en
-centésimas de piedra). Todas las cadenas vacías por defecto, sin efecto sobre el
-comportamiento anterior a su existencia hasta que se les da un valor.
+The reference engine: `tk-search` + `tk-eval` behind `tk-protocol`, with
+`tk-agents`' Gumbel AlphaZero agent as an alternative path since Phase 6
+(`NetFile`). Options: `Ruleset` (served by the server, not the engine),
+`Hash` (MB, `spin default 256 min 1 max 65536`), `EvalFile` (`string`,
+path to a `Weights::load` weights file), `TbPath` (`string`, path to a
+tablebase layer directory — same pattern as `EvalFile`, Phase 3 Step 4,
+ADR 0014, optional), `NnueFile` (`string`, path to a quantized NNUE
+network, ADR 0015, Phase 4), `NetFile` (`string`, path to a Gumbel
+AlphaZero `.onnx` network; when given a value, the engine plays with
+`az:net=<path>` instead of the classic `Searcher`, ADR 0017, Phase 6
+Step 1), `BookFile` (`string`, path to an opening book `.tkb`; a
+covered position is played directly without searching, with or without
+`NetFile`, ADR 0018, Phase 6 Step 4), `BookSeed` (`spin default 0 min 0
+max 9223372036854775807`, the book RNG's seed), and `BookTemperature`
+(`spin default 25 min 1 max 10000`, in hundredths of a stone). All
+strings are empty by default, with no effect on behavior prior to their
+existence until given a value.
 
-Ver también: ADR 0013, `docs/notation.md`.
+See also: ADR 0013, `docs/notation.md`.
