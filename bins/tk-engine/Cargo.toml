@@ -1,9 +1,14 @@
 [package]
 name = "tk-engine"
+description = "TKP engine binary over `tk-search`/`tk-eval`, with optional NNUE, tablebase, opening book, and Gumbel AlphaZero network support."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
 
 [[bin]]
 name = "tk-engine"

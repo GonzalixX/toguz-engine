@@ -254,6 +254,14 @@ mod tests {
     #[test]
     fn with_book_rejects_a_missing_file() {
         let agent = AbAgent::new(Weights::default(), Options::default(), None);
-        assert!(agent.with_book("/no/existe.tkb", 1).is_err());
+        let missing = std::env::temp_dir().join(format!(
+            "tk-missing-{}-{}.tkb",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("system clock before UNIX_EPOCH")
+                .as_nanos()
+        ));
+        assert!(agent.with_book(&missing, 1).is_err());
     }
 }

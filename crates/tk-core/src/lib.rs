@@ -19,11 +19,13 @@
 #![warn(missing_docs)]
 
 pub mod agent;
+pub mod checksum;
 pub mod game;
 pub mod moves;
 pub mod notation;
 pub mod perft;
 pub mod position;
+pub mod rng;
 pub mod rules;
 pub mod ruleset;
 pub mod zobrist;

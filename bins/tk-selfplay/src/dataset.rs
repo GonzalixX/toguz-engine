@@ -20,16 +20,16 @@
 //! record layout that happens to overlap in size, or worse, silently
 //! misparse a shorter/longer body into garbage.
 //!
-//! The CRC-32 implementation below is a deliberate duplicate of
-//! `tk_nnue::dataset`'s private `crc32` (see its doc comment for why it is
-//! hand-rolled rather than a new dependency): `bins/` cannot reach into
-//! another crate's private module, and the algorithm is short enough to own
-//! twice rather than to promote to a shared crate for two 15-line callers.
+//! The CRC-32 used to close the body is `tk_core::checksum`'s shared
+//! implementation, fed incrementally through `tk_core::checksum::Crc32` so
+//! [`write_dataset`]/[`read_header`] never need the whole body in memory at
+//! once.
 
 use std::fmt;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
+use tk_core::checksum::Crc32;
 use tk_core::MAX_PITS_PER_SIDE;
 use tk_nnue::encoding::INPUT_LEN;
 
@@ -79,7 +79,8 @@ pub const ROOT_VALUE_SCALE: f32 = 10_000.0;
 /// values, same byte assignment, same tie-break comment below): this format
 /// is not allowed to depend on that crate's private layout, and a shared
 /// crate for a four-variant enum used by two dataset writers is not worth
-/// it (same criterion as duplicating `crc32` above).
+/// it (unlike the CRC-32 checksum both writers use, which is common enough
+/// and self-contained enough to live in `tk_core::checksum` instead).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RulesetTag {
     /// `tk_core::Ruleset::kazakh()`.
@@ -601,7 +602,7 @@ pub(crate) fn read_dataset(path: impl AsRef<Path>) -> Result<(Header, Vec<Record
         });
     }
 
-    let computed = crc32(body);
+    let computed = tk_core::checksum::crc32(body);
     if computed != header.checksum {
         return Err(DatasetError::ChecksumMismatch {
             expected: header.checksum,
@@ -617,69 +618,6 @@ pub(crate) fn read_dataset(path: impl AsRef<Path>) -> Result<(Header, Vec<Record
         .collect();
 
     Ok((header, records))
-}
-
-/// Running CRC-32 (IEEE 802.3, polynomial `0xEDB88320`, reflected) state, the
-/// same checksum used by `zip`/`gzip`, computed incrementally over
-/// [`update`](Crc32::update) calls so [`write_dataset`]/[`read_header`] never
-/// need the whole body in memory at once to check it. A deliberate duplicate
-/// of `tk_nnue::dataset`'s private `crc32` (see this module's doc comment):
-/// not shared, since `bins/` cannot reach that crate's private function and
-/// the algorithm is short enough to own twice.
-struct Crc32 {
-    state: u32,
-}
-
-impl Crc32 {
-    fn table() -> &'static [u32; 256] {
-        use std::sync::OnceLock;
-        static TABLE: OnceLock<[u32; 256]> = OnceLock::new();
-        TABLE.get_or_init(|| {
-            let mut table = [0u32; 256];
-            let mut i = 0usize;
-            while i < 256 {
-                let mut crc = i as u32;
-                let mut bit = 0;
-                while bit < 8 {
-                    crc = if crc & 1 != 0 {
-                        0xEDB8_8320 ^ (crc >> 1)
-                    } else {
-                        crc >> 1
-                    };
-                    bit += 1;
-                }
-                table[i] = crc;
-                i += 1;
-            }
-            table
-        })
-    }
-
-    fn new() -> Self {
-        Crc32 { state: 0xFFFF_FFFF }
-    }
-
-    fn update(&mut self, data: &[u8]) {
-        let table = Self::table();
-        for &byte in data {
-            let idx = ((self.state ^ u32::from(byte)) & 0xFF) as usize;
-            self.state = table[idx] ^ (self.state >> 8);
-        }
-    }
-
-    fn finish(self) -> u32 {
-        !self.state
-    }
-}
-
-/// One-shot CRC-32 over a byte slice already fully in memory (test helper
-/// around [`Crc32`]; [`write_dataset`]/[`read_header`] use [`Crc32`]
-/// directly so they never need to hold the whole body at once).
-#[cfg(test)]
-fn crc32(data: &[u8]) -> u32 {
-    let mut crc = Crc32::new();
-    crc.update(data);
-    crc.finish()
 }
 
 #[cfg(test)]
@@ -713,12 +651,6 @@ mod tests {
             root_value: 0.0,
             flags: 0,
         }
-    }
-
-    #[test]
-    fn crc32_matches_known_vectors() {
-        assert_eq!(crc32(b""), 0x0000_0000);
-        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
     }
 
     #[test]

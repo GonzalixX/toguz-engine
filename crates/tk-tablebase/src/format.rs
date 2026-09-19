@@ -11,6 +11,8 @@ use std::fmt;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
+use tk_core::checksum::crc32;
+
 /// Format version written by [`write_layer`]. Bump on any incompatible
 /// change to the header or body layout.
 pub const FORMAT_VERSION: u32 = 1;
@@ -515,46 +517,6 @@ pub fn read_tuzdik_layer(
     ))
 }
 
-/// Standard CRC-32 (IEEE 802.3, polynomial `0xEDB88320`, reflected), the
-/// same checksum used by `zip`/`gzip`. Implemented directly with a
-/// precomputed 256-entry table: nothing already in the workspace's
-/// dependency tree exposes a CRC-32 (checked `Cargo.lock` before writing
-/// this), and the algorithm is short enough to own (CLAUDE.md: no new
-/// dependency without checking first).
-fn crc32(data: &[u8]) -> u32 {
-    fn table() -> &'static [u32; 256] {
-        use std::sync::OnceLock;
-        static TABLE: OnceLock<[u32; 256]> = OnceLock::new();
-        TABLE.get_or_init(|| {
-            let mut table = [0u32; 256];
-            let mut i = 0usize;
-            while i < 256 {
-                let mut crc = i as u32;
-                let mut bit = 0;
-                while bit < 8 {
-                    crc = if crc & 1 != 0 {
-                        0xEDB8_8320 ^ (crc >> 1)
-                    } else {
-                        crc >> 1
-                    };
-                    bit += 1;
-                }
-                table[i] = crc;
-                i += 1;
-            }
-            table
-        })
-    }
-
-    let table = table();
-    let mut crc = 0xFFFF_FFFFu32;
-    for &byte in data {
-        let idx = ((crc ^ u32::from(byte)) & 0xFF) as usize;
-        crc = table[idx] ^ (crc >> 8);
-    }
-    !crc
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -565,13 +527,6 @@ mod tests {
             std::process::id(),
             line!()
         ))
-    }
-
-    #[test]
-    fn crc32_matches_known_vectors() {
-        // Standard CRC-32 (IEEE 802.3) test vectors.
-        assert_eq!(crc32(b""), 0x0000_0000);
-        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
     }
 
     #[test]
