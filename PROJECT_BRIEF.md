@@ -1,120 +1,120 @@
-# PROJECT BRIEF — Motor y laboratorio de IA para Toguz Korgool / Togyzkumalak
+# PROJECT BRIEF — Toguz Korgool / Togyzkumalak Engine and AI Lab
 
-> Después, en cada sesión nueva basta con: _"Continúa con la Fase N de `PROJECT_BRIEF.md`. Revisa primero `docs/adr/` y `experiments/ELO.md` para saber dónde estamos."_
-
----
-
-## 0. Contexto y objetivo
-
-Estamos construyendo **el motor de juego más fuerte del mundo para Toguz Korgool** (kirguís) / **Togyzkumalak** (kazajo), un juego de la familia mancala. No es un juguete: es un proyecto de investigación aplicada con un objetivo deportivo concreto y potencial de publicación académica.
-
-**El hueco que estamos atacando.** El estado del arte público es sorprendentemente flojo:
-
-- El motor de referencia de facto es el programa privativo de **Yernar Shambayev** (Pavlodar, Kazajistán), campeón del Campeonato Mundial de Programas Informáticos de togyzkumalak (Pardubice, 2015 y 2019). Es un minimax clásico con poda alfa-beta, libro de aperturas y base de partidas de maestros. No hay código, ni artículo, ni evaluación de fuerza reproducible. Solo un binario de Android.
-- Las novedades de 2026 (una app de Almaty con red neuronal y la plataforma _Toguz Arena_) son redes estilo AlphaZero entrenadas con pocos datos (de ~10.000 partidas a 18,4 millones de posiciones), sin código abierto ni medición de fuerza independiente.
-- **Nadie ha publicado tablas de finales (endgame tablebases) para este juego.** Es el hueco técnico más explotable: los mancala emparentados sí se han resuelto así (Awari/Oware, resuelto por Romein y Bal en 2003 mediante análisis retrógrado sobre 889.063.398.406 posiciones; Kalah, resuelto por Irving, Donkers y Uiterwijk con MTD(f) más bases de finales).
-- El juego completo **no** es resoluble: se estiman ~10³⁷ posiciones y ~10⁸³ partidas. Pero el factor de ramificación es ≤9, lo que hace la búsqueda profunda muy barata y las tablas de finales muy atractivas.
-
-**Qué construimos, en una frase:** un núcleo de reglas rápido y verificado, un motor de búsqueda clásico fuerte, tablas de finales por análisis retrógrado, agentes neuronales entrenados por autojuego, y un **laboratorio experimental (arena)** que permita enfrentar cualquier agente contra cualquier otro y decidir con rigor estadístico cuál es más fuerte.
+> Later, in each new session, it's enough to say: _"Continue with Phase N of `PROJECT_BRIEF.md`. First check `docs/adr/` and `experiments/ELO.md` to see where we are."_
 
 ---
 
-## 1. Decisiones técnicas ya tomadas (no las reabras sin discutirlo)
+## 0. Context and objective
 
-### 1.1 Lenguajes
+We are building **the strongest game engine in the world for Toguz Korgool** (Kyrgyz) / **Togyzkumalak** (Kazakh), a game in the mancala family. This is not a toy: it is an applied research project with a concrete competitive goal and potential for academic publication.
 
-- **Núcleo, búsqueda, tablas de finales, autojuego y arena: Rust (edición 2021, workspace de Cargo).**
-  Razones: rendimiento equivalente a C/C++ (crítico: la generación de autojuego y el análisis retrógrado son problemas de miles de millones de operaciones), seguridad de memoria sin recolector de basura, paralelismo cómodo y seguro (`rayon`), gestión de dependencias sana (`cargo`), y enlace directo con Python vía `PyO3`. Frente a C++, el compilador nos hace de red de seguridad y el proyecto se mantiene mejor a largo plazo.
-- **Entrenamiento de redes neuronales: Python 3.11+ con PyTorch** (es donde está el ecosistema de GPU y donde el autor del proyecto es más productivo).
-- **Frontera entre ambos:** el núcleo Rust se expone a Python mediante `PyO3` + `maturin` como paquete `toguz`. Las redes se entrenan en PyTorch, se exportan a **`safetensors`** (para la red NNUE, cuya inferencia implementamos a mano en Rust) y a **ONNX** (para las redes de política/valor, inferidas en Rust con `ort`, las ligaduras de ONNX Runtime).
+**The gap we are attacking.** The public state of the art is surprisingly weak:
 
-> **Nota:** no es necesario que el núcleo y el entrenamiento compartan lenguaje con los motores rivales: un motor externo puede usarse como sparring lanzándolo como proceso que habla un protocolo de texto, sin acoplamiento. El ancla externa es el motor AlphaZero de terceros, vía el puente TKP `python/alphazero-bridge/` (ADR 0013).
+- The de facto reference engine is the proprietary program by **Yernar Shambayev** (Pavlodar, Kazakhstan), champion of the World Computer Togyzkumalak Championship (Pardubice, 2015 and 2019). It is a classical minimax with alpha-beta pruning, an opening book, and a database of master games. There is no code, no paper, and no reproducible strength evaluation. Just an Android binary.
+- The 2026 developments (an Almaty app with a neural network and the _Toguz Arena_ platform) are AlphaZero-style networks trained on little data (from ~10,000 games to 18.4 million positions), with no open source and no independent strength measurement.
+- **No one has published endgame tablebases for this game.** It is the most exploitable technical gap: related mancala games have been solved this way (Awari/Oware, solved by Romein and Bal in 2003 via retrograde analysis over 889,063,398,406 positions; Kalah, solved by Irving, Donkers and Uiterwijk with MTD(f) plus endgame databases).
+- The full game **cannot** be solved: an estimated ~10³⁷ positions and ~10⁸³ games. But the branching factor is ≤9, which makes deep search very cheap and endgame tablebases very attractive.
 
-### 1.2 Principios de arquitectura
-
-1. **El núcleo de reglas no sabe nada de inteligencia artificial.** `tk-core` solo conoce tablero, movimientos, reglas y notación. Cero dependencias pesadas.
-2. **Las reglas son un parámetro, no una constante.** Existen al menos dos reglamentos oficiales distintos (kazajo y kirguís) y varias variantes reducidas. Todo el código trabaja contra una abstracción de reglamento.
-3. **Todo agente es intercambiable.** Un agente es cualquier cosa que, dada una posición y un presupuesto (tiempo o nodos), devuelve una jugada. Búsqueda clásica, red neuronal, jugador aleatorio o proceso externo: la arena no distingue.
-4. **Nada se da por bueno sin medirlo.** Ninguna mejora entra en la rama principal sin pasar un test estadístico contra la versión anterior (ver §7).
-5. **Reproducibilidad.** Semillas fijas, configuraciones versionadas en `experiments/`, y cada partida de la arena guardada con su metadato completo.
+**What we are building, in one sentence:** a fast, verified rules core, a strong classical search engine, endgame tablebases via retrograde analysis, neural agents trained by self-play, and an **experimental lab (arena)** that lets any agent play against any other and decides, with statistical rigor, which one is stronger.
 
 ---
 
-## 2. El juego: especificación de reglas
+## 1. Technical decisions already made (do not reopen without discussion)
 
-⚠️ **Aviso importante para Claude Code:** lo que sigue es mi mejor reconstrucción a partir de fuentes secundarias. **Hay puntos genuinamente ambiguos, marcados con `[VERIFICAR]`.** No inventes una resolución: implementa lo que esté claro, deja los puntos ambiguos detrás de una opción de configuración con un valor por defecto documentado, y **anótalos todos en `docs/rules-open-questions.md`** para que yo los resuelva con las federaciones.
+### 1.1 Languages
 
-### 2.1 Reglas comunes (base kazaja, _togyzqumalaq_)
+- **Core, search, tablebases, self-play, and arena: Rust (2021 edition, Cargo workspace).**
+  Reasons: performance on par with C/C++ (critical: self-play generation and retrograde analysis are billions-of-operations problems), memory safety without a garbage collector, convenient and safe parallelism (`rayon`), sane dependency management (`cargo`), and direct linking with Python via `PyO3`. Compared to C++, the compiler acts as a safety net and the project stays easier to maintain long-term.
+- **Neural network training: Python 3.11+ with PyTorch** (this is where the GPU ecosystem lives and where the project's author is most productive).
+- **Boundary between the two:** the Rust core is exposed to Python via `PyO3` + `maturin` as the `toguz` package. Networks are trained in PyTorch, exported to **`safetensors`** (for the NNUE network, whose inference we implement by hand in Rust) and to **ONNX** (for the policy/value networks, run in Rust with `ort`, the ONNX Runtime bindings).
 
-- Tablero: **dos filas de 9 hoyos** (kaz. _otau_, "yurta"). Cada jugador posee su fila.
-- Dos depósitos centrales (**kazan**, "caldera"), uno por jugador. El kazan de un jugador está físicamente junto a la fila del rival.
-- Inicio: **9 piedras (_kumalak_) en cada hoyo**, 162 en total. Los kazanes vacíos.
-- Movimiento: el jugador vacía uno de sus hoyos (que no sea un _tuzdik_) y **siembra las piedras una a una en sentido antihorario**, dejando **la primera piedra en el hoyo que acaba de vaciar**. Excepción: si el hoyo contenía **una sola** piedra, esa piedra va al **hoyo siguiente** (el hoyo de origen queda vacío).
-- **Captura:** si la última piedra sembrada cae en un hoyo **del rival** y ese hoyo queda con un **número par** de piedras, esas piedras pasan al kazan del jugador.
-- **Creación de tuzdik:** si la última piedra cae en un hoyo del rival que queda con **exactamente 3** piedras, ese hoyo puede convertirse en _tuzdik_ (kaz. "lugar sagrado"; kirg. _tuz_, "sal") del jugador que sembró. Restricciones:
-  - cada jugador puede crear **como máximo un tuzdik en toda la partida**;
-  - **el noveno hoyo del rival nunca** puede ser tuzdik;
-  - **no puede ser simétrico** al tuzdik del rival (si el rival tiene tuzdik en su hoyo _k_, tú no puedes crear el tuyo en el hoyo _k_).
-  - `[VERIFICAR]` ¿La conversión es **obligatoria** o **opcional** cuando se cumplen las condiciones? Las fuentes no lo dicen con claridad. Implementar como opción `tuzdik_mandatory: bool`, por defecto `true`, y generar ambas jugadas si se pone en `false` (esto duplicaría el factor de ramificación en esas posiciones).
-- **Efecto del tuzdik:** todas las piedras que caigan en un tuzdik pasan al kazan de su propietario. **Un tuzdik nunca se salta** durante la siembra. Un tuzdik no puede usarse como hoyo de origen.
-- **Fin por atsyrau:** si un jugador no tiene piedras en ninguno de sus hoyos y por tanto no puede mover, el rival se lleva a su kazan todas las piedras que queden en el tablero y la partida acaba.
-- **Resultado:** gana quien acumule **≥82 de las 162** piedras. **81–81 es tablas.**
-- **Tiempo:** en campeonatos, hasta 3 horas por jugador; en blitz, tan poco como 7 minutos. Si a un jugador se le agota el tiempo, **las piedras aún no capturadas se adjudican al rival**.
-- `[VERIFICAR]` Repeticiones y ciclos: ¿existe regla de tablas por repetición o límite de jugadas? El juego admite bucles teóricos. Implementar detección de repetición por clave Zobrist y una regla configurable `max_plies` (por defecto 500) que fuerce el final adjudicando las piedras del tablero a su dueño.
+> **Note:** the core and the training do not need to share a language with rival engines: an external engine can be used as a sparring partner by launching it as a process that speaks a text protocol, with no coupling. The external anchor is the third-party AlphaZero engine, via the TKP bridge `python/alphazero-bridge/` (ADR 0013).
 
-### 2.2 Reglas kirguisas (_toguz korgool_)
+### 1.2 Architecture principles
 
-La Wikipedia inglesa afirma que la diferencia principal es: _"al capturar piedras de un hoyo, una piedra permanece"_.
+1. **The rules core knows nothing about artificial intelligence.** `tk-core` only knows the board, moves, rules, and notation. Zero heavy dependencies.
+2. **Rules are a parameter, not a constant.** There are at least two distinct official rulesets (Kazakh and Kyrgyz) and several reduced variants. All code works against a ruleset abstraction.
+3. **Every agent is interchangeable.** An agent is anything that, given a position and a budget (time or nodes), returns a move. Classical search, neural network, random player, or external process: the arena does not distinguish.
+4. **Nothing is accepted as good without measuring it.** No improvement enters the main branch without passing a statistical test against the previous version (see §7).
+5. **Reproducibility.** Fixed seeds, versioned configurations under `experiments/`, and every arena game saved with its full metadata.
 
-`[VERIFICAR]` **Sospecho que esta frase está mal traducida o mal interpretada**, y que en realidad describe la regla de siembra (la primera piedra vuelve al hoyo vaciado), que es común a ambos reglamentos. **No implementes esto como regla de captura sin confirmación documental.**
+---
 
-Acción concreta: crea `Ruleset::Kyrgyz` como una copia de `Ruleset::Kazakh` con un campo `capture_leaves_one: bool` (por defecto `false`, es decir, idéntico al kazajo) y documenta la duda. Cuando yo consiga el reglamento oficial de la Federación de Toguz Korgool de Kirguistán, cambiaremos la configuración, no el código.
+## 2. The game: rules specification
 
-La competición bajo el reglamento kirguís se disputa por sistema suizo, con equipos de 5 personas (2 hombres, 2 mujeres, 1 entrenador) y 7 rondas.
+⚠️ **Important notice for Claude Code:** what follows is my best reconstruction from secondary sources. **There are genuinely ambiguous points, marked with `[VERIFICAR]`.** Do not invent a resolution: implement what is clear, leave ambiguous points behind a configuration option with a documented default, and **log all of them in `docs/rules-open-questions.md`** so I can resolve them with the federations.
 
-### 2.3 Variantes reducidas (imprescindibles, no opcionales)
+### 2.1 Common rules (Kazakh base, _togyzqumalaq_)
 
-Implementa desde el principio, con el mismo código parametrizado:
+- Board: **two rows of 9 pits** (Kaz. _otau_, "yurt"). Each player owns their row.
+- Two central stores (**kazan**, "cauldron"), one per player. A player's kazan sits physically next to the opponent's row.
+- Start: **9 stones (_kumalak_) in each pit**, 162 in total. Kazans empty.
+- Move: the player empties one of their pits (not a _tuzdik_) and **sows the stones one by one counterclockwise**, leaving **the first stone in the pit just emptied**. Exception: if the pit held only **one** stone, that stone goes to the **next pit** (the origin pit is left empty).
+- **Capture:** if the last stone sown lands in a pit **of the opponent's** and that pit ends up with an **even number** of stones, those stones move to the capturing player's kazan.
+- **Tuzdik creation:** if the last stone lands in an opponent's pit that ends up with **exactly 3** stones, that pit may become a _tuzdik_ (Kaz. "sacred place"; Kyrg. _tuz_, "salt") of the player who sowed. Restrictions:
+  - each player may create **at most one tuzdik in the whole game**;
+  - **the opponent's ninth pit can never** be a tuzdik;
+  - it **cannot be symmetric** to the opponent's tuzdik (if the opponent has a tuzdik in their pit _k_, you cannot create yours in pit _k_).
+  - `[VERIFICAR]` Is the conversion **mandatory** or **optional** when the conditions are met? Sources are not clear about it. Implement it as a `tuzdik_mandatory: bool` option, defaulting to `true`, and generate both moves if it is set to `false` (this would double the branching factor at those positions).
+- **Tuzdik effect:** every stone that lands in a tuzdik goes to its owner's kazan. **A tuzdik is never skipped** during sowing. A tuzdik cannot be used as an origin pit.
+- **End by atsyrau:** if a player has no stones in any of their pits and therefore cannot move, the opponent sweeps every stone left on the board into their own kazan and the game ends.
+- **Result:** whoever accumulates **≥82 of the 162** stones wins. **81–81 is a draw.**
+- **Time:** up to 3 hours per player in championships; as little as 7 minutes in blitz. If a player's clock runs out, **the stones not yet captured are awarded to the opponent**.
+- `[VERIFICAR]` Repetitions and cycles: is there a draw-by-repetition rule or a move limit? The game admits theoretical loops. Implement repetition detection via the Zobrist key and a configurable `max_plies` rule (default 500) that forces the end, awarding the stones on the board to their owner.
 
-| Variante          | Hoyos por fila | Piedras por hoyo | Tuzdik | Para qué la queremos                                                                                     |
-| ----------------- | -------------- | ---------------- | ------ | -------------------------------------------------------------------------------------------------------- |
-| **Togyzqumalaq**  | 9              | 9                | sí     | el juego real                                                                                            |
-| **Toguz korgool** | 9              | 9                | sí     | el juego real                                                                                            |
-| **Kozdatu**       | 7              | 7                | sí     | pruebas rápidas, tablas de finales grandes                                                               |
-| **Bestemshi**     | 5              | 5                | **no** | _resoluble por completo_: sirve de verdad fundamental para validar búsqueda, tablas y agentes neuronales |
+### 2.2 Kyrgyz rules (_toguz korgool_)
 
-**Bestemshi es nuestro banco de pruebas de oro.** Con 5 hoyos y 5 piedras debería ser resoluble por análisis retrógrado completo. Cualquier agente que juegue mal ahí, donde conocemos la verdad absoluta, tiene un fallo. Úsalo para depurar antes de gastar GPU en el juego completo.
+The English Wikipedia states that the main difference is: _"when capturing stones from a pit, one stone remains"_.
 
-### 2.4 Notación
+`[VERIFICAR]` **I suspect this sentence is mistranslated or misinterpreted**, and that it actually describes the sowing rule (the first stone returns to the emptied pit), which is common to both rulesets. **Do not implement this as a capture rule without documentary confirmation.**
 
-Notación estándar del juego, tipo ajedrez: **un par de dígitos = hoyo de origen + hoyo donde cae la última piedra**, cada uno numerado 1–9 **dentro de su propia fila**.
+Concrete action: create `Ruleset::Kyrgyz` as a copy of `Ruleset::Kazakh` with a `capture_leaves_one: bool` field (default `false`, i.e. identical to the Kazakh one) and document the open question. Once I obtain the official rulebook from the Toguz Korgool Federation of Kyrgyzstan, we will change the configuration, not the code.
 
-- `1. 76` = jugada 1, se vacía el hoyo 7 propio y la última piedra cae en el hoyo 6 del rival.
-- Sufijo `x` = se creó tuzdik. Ej.: `36x`.
-- Cifras entre paréntesis = piedras acumuladas en el kazan tras la jugada. Ej.: `65 (10)`.
+Competition under the Kyrgyz ruleset is played as a Swiss system, with teams of 5 people (2 men, 2 women, 1 coach) over 7 rounds.
 
-**Verificación aritmética que confirma esta interpretación** (úsala como test): desde la posición inicial, mover el hoyo _i_ con 9 piedras deja la primera en _i_ y las 8 restantes en _i+1 … i+8_, de modo que la última cae en _i+8_. Para _i = 2…9_ eso es un hoyo del rival que pasa de 9 a 10 piedras (par) → **captura de 10**. Para _i = 1_ la última cae en el propio hoyo 9 → **no captura**. Por eso la jugada `19` es mala y las otras ocho capturan exactamente 10.
+### 2.3 Reduced variants (mandatory, not optional)
 
-Define además:
+Implement from the start, with the same parameterized code:
 
-- **TKN (Toguz Kumalak Notation):** formato tipo PGN para partidas completas, con cabeceras (`[Event]`, `[White]`, `[Black]`, `[Ruleset]`, `[TimeControl]`, `[Result]`) y el movimiento en la notación anterior. Necesitamos importar y exportar.
-- **TK-FEN:** cadena compacta de posición, por ejemplo
+| Variant           | Pits per row | Stones per pit | Tuzdik | What we need it for                                                                                       |
+| ----------------- | ------------ | --------------- | ------ | ----------------------------------------------------------------------------------------------------------- |
+| **Togyzqumalaq**  | 9            | 9                | yes    | the real game                                                                                                |
+| **Toguz korgool** | 9            | 9                | yes    | the real game                                                                                                |
+| **Kozdatu**       | 7            | 7                | yes    | fast tests, large endgame tablebases                                                                         |
+| **Bestemshi**     | 5            | 5                | **no** | _fully solvable_: serves as ground truth to validate search, tablebases, and neural agents                  |
+
+**Bestemshi is our gold-standard test bed.** With 5 pits and 5 stones it should be fully solvable by complete retrograde analysis. Any agent that plays badly there, where we know the absolute truth, has a bug. Use it to debug before spending GPU time on the full game.
+
+### 2.4 Notation
+
+Standard chess-like notation for the game: **a pair of digits = origin pit + pit where the last stone lands**, each numbered 1–9 **within its own row**.
+
+- `1. 76` = move 1, own pit 7 is emptied and the last stone lands in the opponent's pit 6.
+- Suffix `x` = a tuzdik was created. E.g.: `36x`.
+- Figures in parentheses = stones accumulated in the kazan after the move. E.g.: `65 (10)`.
+
+**Arithmetic check that confirms this interpretation** (use it as a test): from the starting position, moving pit _i_ with 9 stones leaves the first one in _i_ and the remaining 8 in _i+1 … i+8_, so the last one lands in _i+8_. For _i = 2…9_ that is an opponent pit going from 9 to 10 stones (even) → **capture of 10**. For _i = 1_ the last stone lands in the player's own pit 9 → **no capture**. That is why move `19` is bad and the other eight capture exactly 10.
+
+Also define:
+
+- **TKN (Toguz Kumalak Notation):** a PGN-like format for complete games, with headers (`[Event]`, `[White]`, `[Black]`, `[Ruleset]`, `[TimeControl]`, `[Result]`) and moves written in the notation above. We need to import and export it.
+- **TK-FEN:** compact position string, for example
   `9,9,9,9,9,9,9,9,9/9,9,9,9,9,9,9,9,9 0 0 - - w 1`
-  = hoyos del blanco / hoyos del negro, kazan del blanco, kazan del negro, índice del tuzdik del blanco (o `-`), índice del tuzdik del negro, turno, número de jugada. Documenta el formato en `docs/notation.md`.
+  = White's pits / Black's pits, White's kazan, Black's kazan, White's tuzdik index (or `-`), Black's tuzdik index, side to move, move number. Document the format in `docs/notation.md`.
 
 ---
 
-## 3. Estructura del repositorio
+## 3. Repository structure
 
-La estructura real del repositorio, por crate y directorio, está en
-[`docs/architecture.md`](docs/architecture.md); no se duplica aquí para no
-tener dos fuentes de verdad.
+The repository's actual structure, by crate and directory, is in
+[`docs/architecture.md`](docs/architecture.md); it is not duplicated here to avoid
+having two sources of truth.
 
 ---
 
-## 4. Contratos clave (defínelos pronto, cámbialos poco)
+## 4. Key contracts (define them early, change them rarely)
 
-### 4.1 Núcleo (`tk-core`)
+### 4.1 Core (`tk-core`)
 
 ```rust
 /// Configuración de reglamento. Todo el motor es genérico sobre esto.
@@ -143,14 +143,14 @@ pub trait PositionOps {
 }
 ```
 
-Requisitos no negociables del núcleo:
+Non-negotiable core requirements:
 
-- **`make_move` / `unmake_move` sin asignación de memoria** en el camino caliente. La búsqueda hará cientos de millones de llamadas.
-- **Invariante comprobado en modo depuración tras cada jugada:** la suma de piedras en hoyos + kazanes = `initial_stones * 2 * pits_per_side` (162 en el juego completo). Cualquier violación es un error fatal.
-- Representación compacta (idealmente `Position` ≤ 48 bytes) para que quepa bien en caché.
-- Hash de Zobrist correctamente actualizado de forma incremental, con test que compare contra el recálculo completo.
+- **`make_move` / `unmake_move` with no memory allocation** on the hot path. Search will make hundreds of millions of calls.
+- **Invariant checked in debug mode after every move:** the sum of stones in pits + kazans = `initial_stones * 2 * pits_per_side` (162 in the full game). Any violation is a fatal error.
+- Compact representation (ideally `Position` ≤ 48 bytes) so it fits well in cache.
+- Zobrist hash correctly updated incrementally, with a test that compares it against a full recomputation.
 
-### 4.2 Agente
+### 4.2 Agent
 
 ```rust
 pub struct Budget { pub time: Option<Duration>, pub nodes: Option<u64>, pub depth: Option<u8> }
@@ -170,11 +170,11 @@ pub trait Agent: Send {
 }
 ```
 
-**Sobre la puntuación:** en este juego el objetivo es un **margen de piedras**, no una ventaja abstracta. Usa como unidad natural el **margen esperado de piedras al final** (rango útil: −162 a +162). Es interpretable, se conecta directamente con las tablas de finales y da un objetivo de regresión limpio a las redes neuronales.
+**On scoring:** in this game the objective is a **stone margin**, not an abstract advantage. Use as the natural unit the **expected stone margin at the end** (useful range: −162 to +162). It is interpretable, connects directly with endgame tablebases, and gives neural networks a clean regression target.
 
-### 4.3 Protocolo TKP (Toguz Korgool Protocol)
+### 4.3 TKP Protocol (Toguz Korgool Protocol)
 
-Inspirado en UCI (_Universal Chess Interface_, el protocolo de texto estándar de los motores de ajedrez), pero adaptado. Documéntalo en `docs/tkp-protocol.md`.
+Inspired by UCI (_Universal Chess Interface_, the standard text protocol of chess engines), but adapted. Document it in `docs/tkp-protocol.md`.
 
 ```
 → tkp
@@ -193,202 +193,202 @@ Inspirado en UCI (_Universal Chess Interface_, el protocolo de texto estándar d
 → quit
 ```
 
-Ventaja de tener protocolo: la arena puede enfrentar **cualquier binario**, incluidos motores externos. El rival externo es el motor AlphaZero de terceros, vía el puente TKP `python/alphazero-bridge/` (ADR 0013).
+Advantage of having a protocol: the arena can pit **any binary** against any other, including external engines. The external rival is the third-party AlphaZero engine, via the TKP bridge `python/alphazero-bridge/` (ADR 0013).
 
 ---
 
-## 5. Plan por fases con criterios de aceptación
+## 5. Phase plan with acceptance criteria
 
-> Regla de oro: **no avances de fase hasta cumplir sus criterios**. Cada fase acaba con tests verdes, un _benchmark_ registrado y una entrada en `docs/adr/`.
+> Golden rule: **do not move to the next phase until its criteria are met**. Every phase ends with green tests, a recorded _benchmark_, and an entry in `docs/adr/`.
 
-### Fase 0 — Andamiaje y reglas (la fase más importante)
+### Phase 0 — Scaffolding and rules (the most important phase)
 
-Implementa `tk-core` completo: posición, generación de movimientos, siembra, capturas, tuzdik, atsyrau, final de partida, Zobrist, TKN y TK-FEN, y los cuatro reglamentos.
+Implement `tk-core` in full: position, move generation, sowing, captures, tuzdik, atsyrau, end of game, Zobrist, TKN, and TK-FEN, and the four rulesets.
 
-**Criterios de aceptación (todos obligatorios):**
+**Acceptance criteria (all mandatory):**
 
-1. **Recuento tipo _perft_** (enumeración exhaustiva del árbol de juego hasta profundidad _n_, medida estándar de corrección de un generador de movimientos). Desde la posición inicial del **togyzqumalaq**, el número de hojas debe ser **exactamente**:
+1. **_Perft_ count** (exhaustive enumeration of the game tree up to depth _n_, the standard correctness measure for a move generator). From the starting position of **togyzqumalaq**, the number of leaves must be **exactly**:
 
-   | Semijugadas |          Hojas |
-   | ----------: | -------------: |
-   |           1 |              9 |
-   |           2 |             73 |
-   |           3 |            613 |
-   |           4 |          5.199 |
-   |           5 |         43.184 |
-   |           6 |        360.035 |
-   |           7 |      3.003.052 |
-   |           8 |     25.166.174 |
-   |           9 |    210.521.787 |
-   |          10 |  1.766.804.407 |
-   |          11 | 14.811.651.049 |
+   | Half-moves |          Leaves |
+   | ---------: | ---------------: |
+   |          1 |               9 |
+   |          2 |              73 |
+   |          3 |             613 |
+   |          4 |           5,199 |
+   |          5 |          43,184 |
+   |          6 |         360,035 |
+   |          7 |       3,003,052 |
+   |          8 |      25,166,174 |
+   |          9 |     210,521,787 |
+   |         10 |   1,766,804,407 |
+   |         11 |  14,811,651,049 |
 
-   _(Fuente: Yernar Shambayev. Son cifras de terceros; si no cuadran, el fallo puede estar en nuestro generador **o** en un matiz de reglas distinto al suyo. Investiga antes de "ajustar" el código para que cuadre, y documenta la conclusión.)_
-   Los niveles 1–8 deben correr en los tests de la CI; 9–11 en un test marcado `#[ignore]` para ejecución manual.
+   _(Source: Yernar Shambayev. These are third-party figures; if they do not match, the bug might be in our generator **or** in a rules nuance different from his. Investigate before "adjusting" the code to make it fit, and document the conclusion.)_
+   Levels 1–8 must run in the CI tests; 9–11 in a test marked `#[ignore]` for manual execution.
 
-2. **Partidas cortas:** exactamente **1.391 partidas terminan en 11 semijugadas**, y exactamente **4** de ellas acaban con marcador **88:10**.
+2. **Short games:** exactly **1,391 games** end in 11 half-moves, and exactly **4** of them end with a score of **88:10**.
 
-3. **Apertura:** desde la posición inicial hay 9 jugadas legales; **ocho capturan exactamente 10 piedras** y la jugada `19` **no captura ninguna**.
+3. **Opening:** from the starting position there are 9 legal moves; **eight capture exactly 10 stones** and move `19` **captures none**.
 
-4. **Invariante de conservación:** ninguna secuencia aleatoria de 10.000 partidas puede violar la suma total de piedras.
+4. **Conservation invariant:** no random sequence of 10,000 games can violate the total stone sum.
 
-5. **Ida y vuelta:** `make_move` seguido de `unmake_move` restaura la posición bit a bit (incluida la clave Zobrist), comprobado con _fuzzing_ sobre 10⁶ posiciones aleatorias.
+5. **Round trip:** `make_move` followed by `unmake_move` restores the position bit for bit (including the Zobrist key), verified by _fuzzing_ over 10⁶ random positions.
 
-6. **Serialización:** TK-FEN y TKN sobreviven a un ciclo escribir→leer→escribir idéntico.
+6. **Serialization:** TK-FEN and TKN survive a write→read→write cycle unchanged.
 
-7. **Rendimiento:** `benches/` registra los movimientos por segundo. Objetivo orientativo: **> 20 millones de `make/unmake` por segundo por núcleo**. Si no llegamos, optimiza antes de seguir.
+7. **Performance:** `benches/` records moves per second. Rough target: **> 20 million `make/unmake` per second per core**. If we don't reach it, optimize before moving on.
 
-### Fase 1 — Arena y agentes de base
+### Phase 1 — Arena and baseline agents
 
-Sin arena no hay experimento. Implementa antes que ningún agente listo.
+No arena, no experiment. Implement it before any ready-made agent.
 
-- Agentes triviales: `random` (con semilla), `greedy-capture` (maximiza captura inmediata), `greedy-eval` (evaluación estática a profundidad 1).
-- Árbitro: gestiona reloj, detecta jugadas ilegales y caídas del motor, aplica la regla de pérdida por tiempo, guarda cada partida en TKN.
-- Torneos: **round-robin** (todos contra todos) y **gauntlet** (uno contra un panel).
-- **Emparejamiento justo:** cada apertura se juega **dos veces, con los colores intercambiados**. El blanco tiene ventaja evidente en este juego (captura 10 en la primera jugada), así que sin esto las mediciones no valen nada.
-- **Estadística:** Elo con intervalo de confianza, estadística **pentanomial** (se puntúan los pares de partidas, no las partidas sueltas: reduce mucho la varianza) y **SPRT** (_Sequential Probability Ratio Test_, test secuencial de razón de probabilidad: permite parar un emparejamiento en cuanto hay evidencia suficiente de mejora o de no mejora, en lugar de fijar de antemano un número de partidas). Parámetros por defecto: `elo0 = 0`, `elo1 = 5`, `alpha = beta = 0.05`.
-- Concurrencia configurable, semillas deterministas, resultados a `experiments/results/*.json`.
+- Trivial agents: `random` (seeded), `greedy-capture` (maximizes immediate capture), `greedy-eval` (static evaluation at depth 1).
+- Referee: manages the clock, detects illegal moves and engine crashes, applies the loss-on-time rule, saves every game in TKN.
+- Tournaments: **round-robin** (everyone against everyone) and **gauntlet** (one against a panel).
+- **Fair pairing:** each opening is played **twice, with colors swapped**. White has an obvious advantage in this game (it captures 10 on the first move), so without this the measurements are worthless.
+- **Statistics:** Elo with a confidence interval, **pentanomial** statistics (game pairs are scored, not individual games: this greatly reduces variance), and **SPRT** (_Sequential Probability Ratio Test_: it lets a pairing stop as soon as there is enough evidence of improvement or of no improvement, instead of fixing the number of games beforehand). Default parameters: `elo0 = 0`, `elo1 = 5`, `alpha = beta = 0.05`.
+- Configurable concurrency, deterministic seeds, results saved to `experiments/results/*.json`.
 
-**Criterio de aceptación:** `greedy-capture` gana a `random` con un margen de Elo estadísticamente significativo y el informe lo demuestra con su intervalo de confianza. La arena corre 10.000 partidas rápidas sin fugas de memoria ni bloqueos.
+**Acceptance criterion:** `greedy-capture` beats `random` by a statistically significant Elo margin and the report proves it with its confidence interval. The arena runs 10,000 fast games with no memory leaks or hangs.
 
-### Fase 2 — Motor clásico de búsqueda
+### Phase 2 — Classical search engine
 
-`tk-search` + `tk-eval`. Este es el suelo de fuerza sobre el que construiremos todo.
+`tk-search` + `tk-eval`. This is the strength floor everything else is built on.
 
-Componentes:
+Components:
 
-- Profundización iterativa (_iterative deepening_) con ventanas de aspiración.
-- **PVS** (_Principal Variation Search_, variante de alfa-beta que asume que la primera jugada ordenada es la mejor y verifica el resto con ventana nula) y, como alternativa a medir, **MTD(f)** (algoritmo que aplica búsquedas repetidas con ventana cero convergiendo al valor real; fue el usado para resolver Kalah).
-- **Tabla de transposición** (caché indexada por clave Zobrist que guarda posiciones ya evaluadas), con reemplazo por profundidad y edad.
-- Ordenación de jugadas: jugada de la tabla de transposición, capturas grandes, creación de tuzdik, heurísticas _killer_ e historial.
-- Búsqueda de estabilización propia del dominio: no hay "capturas colgantes" como en ajedrez, pero sí **cadenas de capturas y amenazas de tuzdik**. Diseña una extensión específica y mídela.
+- Iterative deepening with aspiration windows.
+- **PVS** (_Principal Variation Search_, an alpha-beta variant that assumes the first ordered move is the best and verifies the rest with a null window) and, as an alternative to measure, **MTD(f)** (an algorithm that applies repeated zero-window searches converging to the real value; it was the one used to solve Kalah).
+- **Transposition table** (a cache indexed by the Zobrist key that stores already-evaluated positions), with depth-and-age replacement.
+- Move ordering: transposition-table move, large captures, tuzdik creation, _killer_ and history heuristics.
+- Domain-specific stabilization search: there are no "hanging captures" like in chess, but there are **capture chains and tuzdik threats**. Design a specific extension for it and measure it.
 
-🔴 **Conocimiento de dominio crítico, viene del autor del motor campeón del mundo:**
+🔴 **Critical domain knowledge, coming from the author of the world-champion engine:**
 
-- **La heurística de jugada nula (_null move_) NO funciona en este juego.** Consiste en dejar pasar el turno para detectar posiciones ganadas de sobra; aquí **ceder el turno puede ser ventajoso**, sobre todo en el final, así que la poda es incorrecta. No la implementes "porque en ajedrez va bien".
-- **El valor del tuzdik es el problema difícil de la evaluación.** No tiene equivalente numérico fijo: su valor "flota" según el hoyo y la fase de la partida. Jerarquía observada por los maestros: **hoyos 5, 6 y 7 son los tuzdik más fuertes; luego 3 y 4; luego 2 y 8; el hoyo 1 es el más débil.** (Ojo: la plataforma Toguz Arena sostiene que el hoyo 3 es el óptimo por "tráfico". Discrepancia real → la resolveremos midiendo, no opinando.)
-- **El final es decisivo** y tiene naturaleza de _zugzwang_: quien se queda sin jugadas útiles pierde piedras. El número de jugadas disponibles (tempo) es un rasgo de evaluación de primer orden.
-- **Aperturas:** la mejor primera jugada es **`1.76`**; también fuertes `1.43`, `1.87`, `1.21`. **`1.19` pierde casi de inmediato.**
+- **The null-move heuristic does NOT work in this game.** It consists of passing the turn to detect clearly-won positions; here **giving up the turn can be advantageous**, especially in the endgame, so the pruning is unsound. Do not implement it "because it works well in chess".
+- **The value of the tuzdik is the hard problem in evaluation.** It has no fixed numeric equivalent: its value "floats" depending on the pit and the phase of the game. Hierarchy observed by the masters: **pits 5, 6, and 7 are the strongest tuzdiks; then 3 and 4; then 2 and 8; pit 1 is the weakest.** (Note: the Toguz Arena platform claims pit 3 is optimal because of "traffic". A real discrepancy → we will settle it by measuring, not by opinion.)
+- **The endgame is decisive** and has a _zugzwang_ nature: whoever runs out of useful moves loses stones. The number of available moves (tempo) is a first-order evaluation feature.
+- **Openings:** the best first move is **`1.76`**; `1.43`, `1.87`, `1.21` are also strong. **`1.19` loses almost immediately.**
 
-Rasgos iniciales de evaluación (documéntalos en `docs/evaluation-features.md`, con pesos ajustables desde fichero):
+Initial evaluation features (document them in `docs/evaluation-features.md`, with weights adjustable from a file):
 
-diferencia de kazanes; piedras propias en juego; existencia y posición de cada tuzdik; **paridad de cada hoyo rival** (un hoyo rival impar es un objetivo de captura); número de jugadas legales (movilidad/tempo); proximidad al atsyrau del rival; piedras "en tránsito" cerca del final de la fila; hoyos rivales grandes (amenaza de ser vaciados sobre nuestro campo).
+kazan difference; own stones in play; existence and position of each tuzdik; **parity of each opponent pit** (an odd opponent pit is a capture target); number of legal moves (mobility/tempo); proximity to the opponent's atsyrau; stones "in transit" near the end of the row; large opponent pits (threat of being emptied onto our side).
 
-**Criterios de aceptación:**
+**Acceptance criteria:**
 
-- El motor **resuelve Bestemshi** (variante 5×5) y coincide con el resultado del análisis retrógrado de la Fase 3 cuando esté disponible.
-- Supera a `greedy-eval` por > 400 Elo.
-- **Escalabilidad de profundidad:** cada profundidad adicional aporta Elo medible (test de profundidad _n_ contra profundidad _n−1_), señal clásica de que la búsqueda es sana.
-- > 2 millones de nodos por segundo por núcleo en el juego completo.
-- Gana a un ancla externa a igualdad de tiempo (el motor AlphaZero de terceros, vía `python/alphazero-bridge/`, ADR 0013). _(Si no lo consigue, ese es el trabajo pendiente antes de tocar redes neuronales.)_
+- The engine **solves Bestemshi** (the 5×5 variant) and matches the Phase 3 retrograde-analysis result once it is available.
+- Beats `greedy-eval` by > 400 Elo.
+- **Depth scalability:** each additional depth yields a measurable Elo gain (depth _n_ vs. depth _n−1_ test), the classic sign of a sound search.
+- > 2 million nodes per second per core in the full game.
+- Beats an external anchor at equal time (the third-party AlphaZero engine, via `python/alphazero-bridge/`, ADR 0013). _(If it doesn't, that is the work pending before touching neural networks.)_
 
-### Fase 3 — Tablas de finales por análisis retrógrado
+### Phase 3 — Endgame tablebases via retrograde analysis
 
-**Nuestra ventaja competitiva. Nadie lo ha hecho públicamente.**
+**Our competitive edge. No one has done this publicly.**
 
-El _análisis retrógrado_ consiste en enumerar todas las posiciones de un final, asignar el resultado a las terminales y propagarlo hacia atrás hasta conocer el valor exacto de cada posición con juego perfecto.
+_Retrograde analysis_ consists of enumerating every position of an endgame, assigning the result to the terminal ones, and propagating it backward until the exact value of every position under perfect play is known.
 
-Diseño, siguiendo el patrón de Awari:
+Design, following the Awari pattern:
 
-- **Indexa las bases por número de piedras en juego.** En este juego las piedras solo salen del tablero (a los kazanes y tuzdiks), nunca vuelven: el número de piedras en juego es **monótonamente decreciente**, lo que descompone el problema en capas independientes que se resuelven de menos a más piedras.
-- **Separa marcador de posición.** Lección de Awari: el valor posicional depende de las piedras **restantes**, no de las ya capturadas. El resultado final = piedras capturadas + valor de la posición. Esto reduce muchísimo el espacio.
-- Complicaciones propias: el estado del **tuzdik** forma parte del índice (cuáles existen y dónde), y hay que detectar **ciclos** (en Awari fue necesario tratar bucles de 11 y 13 piedras).
-- Guarda **valor exacto del margen**, no solo victoria/derrota/tablas: es más útil para guiar la búsqueda y para etiquetar datos de entrenamiento.
+- **Index the bases by number of stones in play.** In this game stones only ever leave the board (into kazans and tuzdiks), never come back: the number of stones in play is **monotonically decreasing**, which decomposes the problem into independent layers solved from fewer to more stones.
+- **Separate the score from the position.** Lesson from Awari: positional value depends on the **remaining** stones, not the ones already captured. Final result = captured stones + position value. This shrinks the space enormously.
+- Domain-specific complications: the **tuzdik** state is part of the index (which ones exist and where), and **cycles** must be detected (in Awari, loops of 11 and 13 stones had to be handled).
+- Store the **exact margin value**, not just win/loss/draw: it is more useful to guide search and to label training data.
 
-Orden de trabajo:
+Order of work:
 
-1. **Resuelve Bestemshi entero.** Verdad absoluta, y validación del canal completo.
-2. **Kozdatu** con límite de piedras.
-3. Juego completo, capa a capa, con el mayor número de piedras que permita el hardware. Antes de programar, **calcula y documenta la estimación de memoria y disco por capa**; si una capa no cabe, párate y repórtalo.
+1. **Fully solve Bestemshi.** Ground truth, and validation of the whole pipeline.
+2. **Kozdatu** with a stone limit.
+3. Full game, layer by layer, with as many stones as the hardware allows. Before coding, **compute and document the memory and disk estimate per layer**; if a layer does not fit, stop and report it.
 
-**Criterios de aceptación:** Bestemshi resuelto y contrastado con búsqueda exhaustiva independiente; sonda integrada en la búsqueda con ganancia de Elo demostrada por SPRT; formato de fichero documentado y con suma de verificación.
+**Acceptance criteria:** Bestemshi solved and cross-checked against an independent exhaustive search; probe integrated into search with an Elo gain shown by SPRT; file format documented with a checksum.
 
-### Fase 4 — NNUE
+### Phase 4 — NNUE
 
-_NNUE_ (_Efficiently Updatable Neural Network_, red neuronal eficientemente actualizable) sustituye la evaluación manual por una red pequeña evaluada en CPU dentro de la búsqueda alfa-beta. Es la vía con mejor relación esfuerzo/ganancia.
+_NNUE_ (_Efficiently Updatable Neural Network_) replaces manual evaluation with a small network evaluated on the CPU inside alpha-beta search. It is the path with the best effort-to-gain ratio.
 
-- **Datos:** posiciones etiquetadas con la evaluación del motor de la Fase 2 a profundidad fija, más el resultado real de la partida, más los valores exactos de las tablas de finales donde existan. Mezcla de los tres objetivos.
-- **Entrada:** conteo de piedras por hoyo (codificación mixta: valor normalizado + _one-hot_ por tramos, porque la paridad importa y una red no la aprende bien desde un escalar), máscara de tuzdiks, kazanes, turno y un plano explícito de **paridad** de cada hoyo. La paridad es la esencia del juego: dásela masticada.
-- **Arquitectura:** perceptrón multicapa pequeño (orden de 512→32→32→1). El tablero es diminuto comparado con el ajedrez; no hace falta nada grande.
-- **Actualización incremental:** en ajedrez NNUE se apoya en que una jugada cambia pocas entradas. Aquí **una siembra modifica hasta 18 hoyos**, así que la actualización incremental aporta poco. `[DECISIÓN A MEDIR]`: compara recálculo completo con SIMD frente a actualización incremental parcial, y quédate con lo que dé más nodos por segundo.
-- Entrenamiento en PyTorch con GPU, exportación a `safetensors`, inferencia implementada a mano en Rust con cuantización a enteros.
+- **Data:** positions labeled with the Phase 2 engine's evaluation at a fixed depth, plus the actual game result, plus exact endgame-tablebase values where they exist. A mix of all three targets.
+- **Input:** stone count per pit (mixed encoding: normalized value + bucketed _one-hot_, because parity matters and a network does not learn it well from a scalar), tuzdik mask, kazans, side to move, and an explicit **parity** plane for each pit. Parity is the essence of the game: hand it over pre-chewed.
+- **Architecture:** a small multilayer perceptron (on the order of 512→32→32→1). The board is tiny compared to chess; nothing large is needed.
+- **Incremental update:** in chess, NNUE relies on a move changing few entries. Here **a single sowing can modify up to 18 pits**, so incremental updates gain little. `[DECISIÓN A MEDIR]`: compare a full SIMD recompute against a partial incremental update, and keep whichever gives more nodes per second.
+- Training in PyTorch on GPU, export to `safetensors`, inference implemented by hand in Rust with integer quantization.
 
-**Criterio:** `ab-nnue` gana a `ab-classic` por SPRT con `elo1 = 20`.
+**Criterion:** `ab-nnue` beats `ab-classic` by SPRT with `elo1 = 20`.
 
-### Fase 5 — Agentes neuronales por autojuego
+### Phase 5 — Neural agents via self-play
 
-- Línea base: **MCTS/UCT puro** (_Monte Carlo Tree Search_ con la fórmula UCT, sin red) para tener referencia.
-- Principal: **Gumbel AlphaZero**. AlphaZero combina una red de política y valor con búsqueda en árbol guiada por PUCT; la variante Gumbel está diseñada para funcionar bien con **pocas simulaciones por jugada**, que es exactamente nuestro caso porque el factor de ramificación es ≤9. Con 16–32 simulaciones debería bastar, lo que multiplica el rendimiento del autojuego en un portátil.
-- **Red:** entradas como en NNUE (más planos de historia si se mide que ayudan); tres cabezas: **política** (≤9 logits), **valor** (resultado) y **margen** (auxiliar: predice el marcador final; es una señal densa y mucho más informativa que el simple resultado, aprovéchala).
-- **Autojuego en Rust** (`tk-selfplay`), paralelo, con inferencia por lotes contra la GPU; los datos salen en un formato columnar compacto que Python consume.
+- Baseline: **pure MCTS/UCT** (_Monte Carlo Tree Search_ with the UCT formula, no network) as a reference point.
+- Main line: **Gumbel AlphaZero**. AlphaZero combines a policy-and-value network with tree search guided by PUCT; the Gumbel variant is designed to work well with **few simulations per move**, which is exactly our case since the branching factor is ≤9. 16–32 simulations should be enough, which multiplies self-play throughput on a laptop.
+- **Network:** inputs as in NNUE (plus history planes if measurement shows they help); three heads: **policy** (≤9 logits), **value** (result), and **margin** (auxiliary: predicts the final score; it is a dense signal, much more informative than the plain result — make the most of it).
+- **Self-play in Rust** (`tk-selfplay`), parallel, with batched inference against the GPU; data comes out in a compact columnar format that Python consumes.
 
-🔴 **Aviso documentado en la literatura:** en Oware, otro mancala, los trabajos de escalado de AlphaZero (Neumann y Gros) encontraron **escalado inverso**: las redes más grandes se **sobreajustan a las posiciones de final**. Mitigaciones: usar los valores exactos de las tablas de finales como etiqueta en el final en lugar del resultado de la partida; vigilar la pérdida separada por fase de partida; no agrandar la red sin comprobar la curva.
+🔴 **Warning documented in the literature:** in Oware, another mancala game, AlphaZero scaling studies (Neumann and Gros) found **inverse scaling**: larger networks **overfit to endgame positions**. Mitigations: use exact tablebase values as labels in the endgame instead of the game result; watch the loss separately by game phase; do not grow the network without checking the curve.
 
-**Criterio:** el agente neuronal gana al mejor agente clásico a igualdad de tiempo real (incluido el coste de inferencia), no a igualdad de nodos.
+**Criterion:** the neural agent beats the best classical agent at equal wall-clock time (including inference cost), not at equal node count.
 
-### Fase 6 — Consolidación competitiva
+### Phase 6 — Competitive consolidation
 
-- **Libro de aperturas** construido con el motor más fuerte y contrastado con partidas de maestros.
-- Ajuste bajo los controles de tiempo oficiales.
-- **Adquisición de datos humanos:** analiza qué permiten los términos de uso de PlayOK, igGameCenter y playstrategy.org. `[PREGÚNTAME antes de escribir ningún scraper.]` Si hay API o exportación legítima, úsala; si no, no lo hacemos.
-- Interfaz mínima de usuario para que yo pueda entrenar contra el motor y analizar mis propias partidas.
-
----
-
-## 6. Entorno de máquina (portátil con GPU)
-
-- El entrenamiento va en GPU (PyTorch, precisión mixta). Las redes son pequeñas; el cuello de botella será **generar autojuego**, no entrenar.
-- Por eso el autojuego se hace en Rust con muchos hilos e inferencia por lotes. **Mide el reparto de tiempo entre simulación y inferencia antes de optimizar nada.**
-- El análisis retrógrado (Fase 3) es intensivo en memoria y disco, no en GPU. Diseña para salir a disco por capas y documenta los requisitos antes de lanzarlo.
-- Toda configuración pesada (tamaño de lote, hilos, memoria de la tabla de transposición) va en ficheros de `experiments/configs/`, nunca cableada en el código.
+- **Opening book** built with the strongest engine and cross-checked against master games.
+- Tuning under official time controls.
+- **Human data acquisition:** analyze what the terms of use of PlayOK, igGameCenter, and playstrategy.org allow. `[ASK ME before writing any scraper.]` If there is a legitimate API or export, use it; if not, we don't do it.
+- Minimal user interface so I can train against the engine and analyze my own games.
 
 ---
 
-## 7. Metodología experimental (esto es lo que hace que sea un experimento serio)
+## 6. Machine environment (laptop with GPU)
 
-1. **Ninguna mejora entra sin SPRT** contra la versión actual de referencia. Si no pasa, se revierte, y el resultado negativo se anota igualmente en `experiments/ELO.md`. Los negativos también son información.
-2. **Emparejamientos por nodos fijos** para reproducibilidad, **y** por tiempo fijo para comprobar que la mejora sobrevive al coste real.
-3. **Aperturas balanceadas y colores intercambiados**, siempre.
-4. **Escalera de Elo viva** en `experiments/ELO.md`: cada agente con su etiqueta de versión, su configuración y su Elo relativo con intervalo de confianza.
-5. **Anclajes externos de fuerza**, para no medirnos solo contra nosotros mismos:
-   - El motor AlphaZero de terceros, vía el puente TKP `python/alphazero-bridge/` (automatizable vía protocolo, es el ancla principal, ADR 0013).
-   - El motor de Shambayev en Android y el de Toguz Arena en web: **solo prueba manual**, no automatizable. Documenta cada sesión en `experiments/results/manual/`.
-   - Jugadores humanos en línea, a medio plazo.
-6. **Cada experimento es un fichero YAML versionado.** Debe ser posible reproducir cualquier resultado del historial con un solo comando.
+- Training runs on GPU (PyTorch, mixed precision). The networks are small; the bottleneck will be **generating self-play**, not training.
+- That is why self-play runs in Rust with many threads and batched inference. **Measure the time split between simulation and inference before optimizing anything.**
+- Retrograde analysis (Phase 3) is memory- and disk-intensive, not GPU-intensive. Design it to spill to disk by layers and document the requirements before launching it.
+- Any heavy configuration (batch size, threads, transposition-table memory) goes in `experiments/configs/` files, never hardcoded.
 
 ---
 
-## 8. Reglas de trabajo para Claude Code
+## 7. Experimental methodology (this is what makes it a serious experiment)
 
-- **Fase por fase.** No empieces la búsqueda antes de que el núcleo pase todos los _perft_. La tentación de saltar a la parte divertida es el modo de fallo número uno de este tipo de proyectos.
-- **Tests primero en el núcleo.** Los números de verificación del §5 Fase 0 son la especificación ejecutable.
-- **Un ADR por decisión relevante** en `docs/adr/NNNN-titulo.md`: contexto, opciones, decisión, consecuencias. Corto, media página.
-- **Benchmarks con `criterion`** en todo camino caliente, y comparación antes/después en cada optimización. **Prohibido optimizar sin medir.**
-- **Nada de `unsafe`** salvo en un punto caliente concreto, justificado con un _benchmark_ que demuestre la ganancia y con un comentario explicando la invariante que garantiza su corrección.
-- **Integración continua:** `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `pytest`. Los _perft_ hasta profundidad 8 entran en la CI; los profundos van marcados como ignorados.
-- **Commits convencionales** (`feat:`, `fix:`, `perf:`, `test:`, `docs:`), uno por unidad lógica de trabajo.
-- **Pregunta antes de:** cambiar un contrato público de `tk-core`, añadir una dependencia pesada, escribir cualquier cosa que acceda a servicios de terceros, o "arreglar" un test de reglas que no cuadra.
-- **Si una fuente de reglas te parece contradictoria, no la resuelvas tú.** Anótala en `docs/rules-open-questions.md` y sigue con lo que sí está claro.
-
----
-
-## 9. Referencias que conviene tener a mano
-
-| Tema                                       | Fuente                                                                                                                 |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| Reglas y variantes                         | `mancala.fandom.com/wiki/Toguz_Kumalak` · `en.wikipedia.org/wiki/Togyzkumalak` · `en.wikipedia.org/wiki/Toguz_korgool` |
-| Reglamento kirguís                         | `worldnomadgames.org` · `toguzkorgool.com`                                                                             |
-| Arquitectura del motor campeón             | Artículo de Shambayev en `sports.ru/health/blogs/3229359.html` · `yernarsha.github.io` · `steveking.ru`                |
-| Awari resuelto (análisis retrógrado)       | Romein & Bal, _Solving the Game of Awari using Parallel Retrograde Analysis_, IEEE Computer 36(10), 2003               |
-| Kalah resuelto (MTD(f) + bases de finales) | Irving, Donkers & Uiterwijk, _Solving Kalah_, ICGA Journal 23(3), 2000                                                 |
-| Escalado de AlphaZero en mancala           | Neumann & Gros, arXiv:2210.00849 y arXiv:2412.11979                                                                    |
-| Ancla externa de fuerza                    | `third_party/alpha_zero_toguz_Qumalaq` (Eraly-ml, MIT), vía el puente TKP `python/alphazero-bridge/`                   |
-| Entorno de aprendizaje por refuerzo previo | `github.com/zhasulan/gym-togyzkumalak`                                                                                 |
+1. **No improvement enters without passing SPRT** against the current reference version. If it fails, it is reverted, and the negative result is logged in `experiments/ELO.md` all the same. Negatives are information too.
+2. **Fixed-node matches** for reproducibility, **and** fixed-time matches to check that the improvement survives its real cost.
+3. **Balanced openings and swapped colors**, always.
+4. **Live Elo ladder** in `experiments/ELO.md`: every agent with its version tag, its configuration, and its relative Elo with a confidence interval.
+5. **External strength anchors**, so we are not measuring ourselves only against ourselves:
+   - The third-party AlphaZero engine, via the TKP bridge `python/alphazero-bridge/` (automatable via the protocol, the main anchor, ADR 0013).
+   - Shambayev's Android engine and the Toguz Arena web engine: **manual testing only**, not automatable. Document every session in `experiments/results/manual/`.
+   - Human players online, in the medium term.
+6. **Every experiment is a versioned YAML file.** It must be possible to reproduce any historical result with a single command.
 
 ---
 
-## 10. Qué es "éxito"
+## 8. Working rules for Claude Code
 
-1. **Corto plazo (fases 0–2):** un motor de código abierto que gana a un ancla externa a igualdad de tiempo (el motor AlphaZero de terceros, vía `python/alphazero-bridge/`, ADR 0013). Con eso ya somos el motor abierto más fuerte que existe para este juego.
-2. **Medio plazo (fases 3–5):** tablas de finales publicadas (aportación original, publicable) y un agente neuronal que gana claramente al motor clásico.
-3. **Largo plazo (fase 6):** una herramienta de entrenamiento que me haga a mí un jugador fuerte, y un motor que aguante la comparación con los mejores programas kazajos.
+- **Phase by phase.** Do not start on search before the core passes every _perft_. The temptation to skip to the fun part is failure mode number one for this kind of project.
+- **Tests first in the core.** The verification numbers in §5 Phase 0 are the executable specification.
+- **One ADR per relevant decision** in `docs/adr/NNNN-title.md`: context, options, decision, consequences. Short, half a page.
+- **`criterion` benchmarks** on every hot path, and a before/after comparison for every optimization. **Optimizing without measuring is forbidden.**
+- **No `unsafe`** except at one specific hot spot, justified by a _benchmark_ that shows the gain and a comment explaining the invariant that guarantees its correctness.
+- **Continuous integration:** `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `pytest`. _Perft_ up to depth 8 runs in CI; the deep ones are marked ignored.
+- **Conventional commits** (`feat:`, `fix:`, `perf:`, `test:`, `docs:`), one per logical unit of work.
+- **Ask before:** changing a public `tk-core` contract, adding a heavy dependency, writing anything that reaches third-party services, or "fixing" a rules test that does not match.
+- **If a rules source seems contradictory to you, do not resolve it yourself.** Log it in `docs/rules-open-questions.md` and move on with what is clear.
+
+---
+
+## 9. References worth keeping handy
+
+| Topic                                       | Source                                                                                                                 |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Rules and variants                          | `mancala.fandom.com/wiki/Toguz_Kumalak` · `en.wikipedia.org/wiki/Togyzkumalak` · `en.wikipedia.org/wiki/Toguz_korgool` |
+| Kyrgyz rulebook                             | `worldnomadgames.org` · `toguzkorgool.com`                                                                             |
+| Champion engine's architecture              | Shambayev's article at `sports.ru/health/blogs/3229359.html` · `yernarsha.github.io` · `steveking.ru`                  |
+| Awari solved (retrograde analysis)          | Romein & Bal, _Solving the Game of Awari using Parallel Retrograde Analysis_, IEEE Computer 36(10), 2003               |
+| Kalah solved (MTD(f) + endgame databases)   | Irving, Donkers & Uiterwijk, _Solving Kalah_, ICGA Journal 23(3), 2000                                                 |
+| AlphaZero scaling in mancala                | Neumann & Gros, arXiv:2210.00849 and arXiv:2412.11979                                                                  |
+| External strength anchor                    | `third_party/alpha_zero_toguz_Qumalaq` (Eraly-ml, MIT), via the TKP bridge `python/alphazero-bridge/`                  |
+| Prior reinforcement-learning environment    | `github.com/zhasulan/gym-togyzkumalak`                                                                                 |
+
+---
+
+## 10. What "success" is
+
+1. **Short term (phases 0–2):** an open-source engine that beats an external anchor at equal time (the third-party AlphaZero engine, via `python/alphazero-bridge/`, ADR 0013). That alone makes us the strongest open engine that exists for this game.
+2. **Medium term (phases 3–5):** published endgame tablebases (an original, publishable contribution) and a neural agent that clearly beats the classical engine.
+3. **Long term (phase 6):** a training tool that makes me a strong player, and an engine that holds its own against the best Kazakh programs.
