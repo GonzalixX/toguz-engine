@@ -121,8 +121,11 @@ resumen de lo que de verdad condiciona el trabajo posterior:
 1. **Las palancas grandes fueron de datos, no de arquitectura.** Simulaciones de
    autojuego 32 → 64 (+373,6 Elo), reparto del gradiente entre cabezas
    (+221,1 Elo) y el bucle generacional (de −154,1 a +124,5 contra `ab-nnue` en
-   siete vueltas). El tamaño de la red no cambió nada medible, y subir las
-   simulaciones de 64 a 128 tampoco.
+   cuatro vueltas: la campaña arranca en la generación 4, así que `az-gen7` es
+   la cuarta). El tamaño de la red no cambió nada medible, y subir las
+   simulaciones de 64 a 128 tampoco; las dos conclusiones se midieron con 24 a
+   60 pares, sin potencia para detectar menos de ~100 Elo (ronda 8 del diario),
+   y la Fase 7 las volvió a poner sobre la mesa.
 2. **La cabeza de valor aprende el resultado de la partida, no el margen**
    (`--w-result 1.0`). Es una desviación de ADR 0016 D2, documentada en su
    addendum: el contrato de tipos no cambia, pero el `Score` que reporta
@@ -147,7 +150,8 @@ resumen de lo que de verdad condiciona el trabajo posterior:
    byte a byte idénticos. No hay que fijar los hilos *intra-op* de `tk-net`.
 7. **La inferencia por lotes sigue aplazada, con su criterio de reapertura sin
    disparar**: una generación completa (autojuego + entrenamiento + arena) son
-   642-741 s. El diagnóstico a igualdad de nodos acota lo que hay ahí en unos
+   619-741 s (`experiments/az-campaign-kazakh.csv`, sin el atípico de la
+   generación 13). El diagnóstico a igualdad de nodos acota lo que hay ahí en unos
    50-80 Elo.
 
 ### Desviaciones respecto al plan original
