@@ -16,6 +16,6 @@ pub use openings::{opening_notation, random_openings};
 pub use referee::{play_game, Forfeit, GameRecord, GameSetup, TimeControl};
 pub use report::{summary_table, to_json, to_tkn, ReportConfig};
 pub use tournament::{
-    run, run_match, ArenaError, MatchConfig, MatchResult, PairResult, Progress, ProgressFn,
-    Tournament, TournamentResult,
+    run, run_match, AgentTotals, ArenaError, MatchConfig, MatchResult, PairResult, Progress,
+    ProgressFn, Tournament, TournamentResult,
 };

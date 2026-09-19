@@ -9,7 +9,7 @@ use tk_core::{NotationError, TknWriteOptions};
 
 use crate::referee::Forfeit;
 use crate::stats::{Sprt, SprtStatus};
-use crate::tournament::{MatchConfig, MatchResult, Tournament, TournamentResult};
+use crate::tournament::{AgentTotals, MatchConfig, MatchResult, Tournament, TournamentResult};
 
 // --------------------------------------------------------------- JSON tree
 
@@ -180,6 +180,17 @@ fn forfeits_json(counts: &[u64; 3]) -> Json {
     ])
 }
 
+/// One agent's [`AgentTotals`] as `{time_s, nodes, plies}`, used to tell
+/// apart CPU/time actually consumed by each *agent* rather than by colour
+/// (`experiments/ELO.md` §"La anomalía del signo").
+fn agent_totals_json(totals: &AgentTotals) -> Json {
+    Json::Object(vec![
+        ("time_s", Json::Float(totals.elapsed.as_secs_f64())),
+        ("nodes", Json::uint(totals.nodes)),
+        ("plies", Json::uint(totals.plies)),
+    ])
+}
+
 fn config_json(rc: &ReportConfig<'_>) -> Json {
     let tournament_kind = match rc.tournament {
         Tournament::Match(..) => "match",
@@ -273,6 +284,13 @@ fn match_json(m: &MatchResult) -> Json {
         ),
         ("sprt", m.sprt.as_ref().map_or(Json::Null, sprt_status_json)),
         ("nodes", Json::uint(m.nodes)),
+        (
+            "totals",
+            Json::Object(vec![
+                ("a", agent_totals_json(&m.totals_a)),
+                ("b", agent_totals_json(&m.totals_b)),
+            ]),
+        ),
         ("elapsed_s", Json::Float(elapsed_s)),
         ("games_per_s", Json::Float(games_per_s)),
     ])
@@ -661,6 +679,8 @@ mod tests {
             sprt: None,
             elapsed: std::time::Duration::from_secs(1),
             nodes: 0,
+            totals_a: AgentTotals::default(),
+            totals_b: AgentTotals::default(),
         };
         let result = TournamentResult {
             matches: vec![m],
