@@ -63,7 +63,7 @@ Manual completo de subcomandos y opciones de cada binario: `docs/cli.md`. CI eje
 - Preguntar antes de cambiar un contrato público de `tk-core`, añadir una dependencia pesada, o tocar algo de terceros.
 - Una duda de reglas genuina va a `docs/rules-open-questions.md`, nunca se resuelve por cuenta propia.
 - Commits convencionales en español (`feat(core):`, `fix:`, `perf:`, `test:`, `docs:`, `chore:`). Nunca poner a Claude como autor ni coautor.
-- Documentación de proyecto en español; código y doc comments en inglés (el README raíz es la excepción: va en inglés). No reabrir decisiones del brief §1 ni de los ADR sin discutirlo con Gonza.
+- Documentación de proyecto en inglés desde ADR 0021: código y doc comments ya estaban en inglés y no cambian. Los documentos nuevos nacen en inglés; los existentes migran de uno en uno (`docs/hoja-de-ruta.md` §4.1), nunca dos copias del mismo documento en idiomas distintos — migración en curso, no terminada. No reabrir decisiones del brief §1 ni de los ADR sin discutirlo con Gonza.
 
 # Subagentes
 
