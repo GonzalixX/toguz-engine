@@ -54,10 +54,14 @@ robustness risk documented in `docs/plans/fase-3.md` §Risks).
 committed); `s = 21` onward does not fit the current budget and
 remains a documented manual step, not generated (`docs/plans/fase-3.md`
 §Step 3). A turn symmetry not exploited in the canonical index, which
-could halve compute and storage, is documented as explicit future
-work in the 2026-09-15 addendum "turn symmetry not exploited" (the
-last one in this document), not implemented by explicit decision (it
-would invalidate the 21 layers already generated and verified).
+could halve compute and storage, was documented as explicit future
+work in the 2026-09-15 addendum "turn symmetry not exploited". It is
+no longer future work: the 2026-09-17 addendum moved it to decided,
+and it is implemented and in use for the real game's layers
+(`kazakh`, `s = 0..7`). Bestemshi's 21 layers stay as they were
+generated, without it — re-generating them to gain the symmetry has
+no measured payoff, and this section's earlier wording, written
+before that decision, is what the 2026-09-17 addendum supersedes.
 
 The current `MAX_K` is 17 (raised from 15 in Phase 6,
 `canonical_index.rs`, documented in `docs/tablebase-format.md`). The
