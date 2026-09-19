@@ -1,7 +1,7 @@
 # Plan de la Fase 6 — Consolidación competitiva
 
 Referencia: `PROJECT_BRIEF.md` §5 Fase 6 y §7 (metodología). Fase 5 cerrada en
-`docs/plans/fase-5.md` §Cierre. Es la última fase del brief: lo que entra aquí
+`docs/plans/fase-5.md` §Closing. Es la última fase del brief: lo que entra aquí
 es lo que convierte el motor en algo jugable y defendible fuera del laboratorio.
 
 ## Objetivo

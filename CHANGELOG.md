@@ -51,7 +51,7 @@ AlphaZero (`az`), autojuego en Rust (`bins/tk-selfplay`) y entrenamiento de
 la red de política/valor/margen (`python/az`). Único criterio de aceptación
 cumplido: `az` gana a `ab-nnue` a igualdad de tiempo real por SPRT
 (+97,1 Elo). Red campeona `az-gen7`, generación 7 de una campaña de 12
-generaciones (gen 4 a 15). Detalle en `docs/plans/fase-5.md` §Cierre.
+generaciones (gen 4 a 15). Detalle en `docs/plans/fase-5.md` §Closing.
 
 ## Fase 4 — NNUE — 2026-09-16
 
@@ -59,7 +59,7 @@ Codificación de entrada, dataset etiquetado y cuantización entera
 (`tk-nnue`), entrenamiento en PyTorch (`python/nnue`) y agente `ab-nnue`.
 Único criterio de aceptación cumplido: `ab-nnue` gana a `ab-classic` por
 SPRT con `elo1 = 20` (+194,3 Elo). Detalle en `docs/plans/fase-4.md`
-§Cierre.
+§Closing.
 
 ## Fase 3 — Tablas de finales por análisis retrógrado — 2026-09-16
 
@@ -69,7 +69,7 @@ finales (`tk-tablebase`, `bins/tk-tbgen`), con sonda opcional integrada en
 para 21 de sus 51 capas (`s = 0..20`); la sonda mide +263,4 Elo por SPRT.
 Kozdatu y el juego real quedaron solo medidos, no generados (retomado en
 parte por la Fase 6).
-Detalle en `docs/plans/fase-3.md` §Cierre.
+Detalle en `docs/plans/fase-3.md` §Closing.
 
 ## Fase 2 — Motor clásico de búsqueda — 2026-09-14
 
@@ -79,7 +79,7 @@ PVS fail-soft con profundización iterativa y MTD(f) alternativo
 Los cinco criterios de aceptación del brief se cumplen; el criterio de ancla
 externa se sustituyó por un motor AlphaZero de terceros vía puente TKP, al
 no existir un motor de referencia real para `togyzkumalak`. Detalle en
-`docs/plans/fase-2.md` §Cierre.
+`docs/plans/fase-2.md` §Closing.
 
 ## Fase 1 — Arena y agentes base — 2026-09-13
 

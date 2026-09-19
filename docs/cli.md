@@ -289,7 +289,7 @@ printf 'tkp\nnewgame\nposition startpos\nsetoption name NetFile value experiment
 ## `tk-tools solve`
 
 Exact resolution by alpha-beta search in `prove` mode
-(`docs/plans/fase-2.md` §Decisiones consultadas, D9): unlimited depth,
+(`docs/plans/fase-2.md` §Decisions consulted, D9): unlimited depth,
 full window, stops as soon as one complete iteration needed no static
 leaf evaluation at all (every line ended at a real terminal position, so
 the root value is exact by game theory, not an estimate).
@@ -302,7 +302,7 @@ the root value is exact by game theory, not an estimate).
 Bestemshi (starting position) was not solved within the one-hour budget
 in Phase 2: depth 31, 13.7·10⁹ nodes, estimated value **+1.55 stones**
 (unproven), principal variation in the output JSON. Exact verification
-came in Phase 3, by retrograde analysis (`docs/plans/fase-3.md` §Cierre).
+came in Phase 3, by retrograde analysis (`docs/plans/fase-3.md` §Closing).
 
 ## `tk-tools book`: opening book
 
