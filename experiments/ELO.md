@@ -3005,3 +3005,108 @@ Comandos de reproducción (literales, ambas corridas):
   --event roadmap-2.1-anomalia-62elo \
   --out 2026-09-19_roadmap-2.1_tkp-vs-az-inproc-t2
 ```
+
+## Roadmap ítem 1.6, Paso 0: gestor de reloj adaptativo a un control largo, 2026-09-19
+
+Windows 11, 12 hilos, `--release`, commit `996c649`. Reglamento **kazakh**.
+Máquina comprobada libre de `cargo`/`rustc`/`tk-*`/`python`/`uv` antes de
+lanzar. Binarios de release al día, no se recompiló nada.
+
+**Qué se mide.** Si el gestor de reloj adaptativo (`ClockManager::Adaptive`,
+ADR 0017 D5, que estima jugadas restantes a partir de las piedras en el
+tablero) juega mejor que el trivial (`remaining/20 + inc/2`, el defecto
+actual) a un control de tiempo **largo**, no al control corto donde se
+midió antes. Mismo agente en los dos lados —la red campeona pelada,
+`az:net=experiments/nets/kazakh/az-p7-gen6.onnx`, sin libro ni tablas de
+finales a propósito, para dejar que el gestor gobierne el mayor número de
+decisiones y no reventar la máquina con los 5,75 GiB de `kazakh`—, gestor
+atado al agente con `manager=adaptive:trivial` (A = adaptativo, B =
+trivial), igual diseño que la comparación directa de Fase 6 Paso 2.
+
+**Cifra de cribado, no entra en la escalera de Elo del proyecto**: la
+corrida lleva `--sprt` (ADR 0019, criterio C8).
+
+**Cambio de alcance decidido por Gonza durante la ejecución**: la Corrida 2
+del diseño original (`clock=300000+2000`, el control exacto del bot,
+estimada en 4-6 h) **queda sin medir, por decisión y no por olvido**. El
+ítem de gestión de tiempo baja de prioridad por debajo del de inferencia
+por lotes, y la Corrida 1 (`clock=60000+600`) ya responde la única decisión
+que quedaba pendiente: si el gestor adaptativo pasa a ser el defecto, un
+cambio de una línea. Gastar ~5 h más de máquina en afinar esa misma
+decisión no se justificó. Ver `docs/roadmap.md` §1.6 ("Step 0, and it is
+now the whole item" / "`clock=300000+2000` stays unmeasured, by decision").
+
+| Comparación | `--tc` | Pares | Marcador (A=adaptativo) | Score (A) | Elo (A) | IC 95 % | Pentanomial | LLR | Veredicto SPRT | Faltas `timeout`/`illegal-move`/`crash` (A / B) | Tiempo | Fichero |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A: **adaptativo** vs B: **trivial** (mismo agente `az`, red pelada, gestor atado al agente) | `clock=60000+600,manager=adaptive:trivial` | 200 | +194 =22 -184 | 0,5125 | **+8,7** | [−9,0, +26,4] | [9, 9, 158, 11, 13] | 0,38 | `continue` (sin decisión) | 0/0/0 — 0/0/0 | 6778,3 s (~113,0 min) | `experiments/results/2026-09-19_roadmap-1.6-paso0_adaptive-vs-trivial-clock60000.json` |
+
+Tabla final tal como la imprime `tk-arena-cli` (`summary_table`):
+
+```
+az:net=experiments/nets/kazakh/az-p7-gen6.onnx vs az:net=experiments/nets/kazakh/az-p7-gen6.onnx: +194 =22 -184  score 0.512  elo +8.7 [-9.0, +26.4]  pentanomial [9, 9, 158, 11, 13]  sprt continue (llr 0.38)
+```
+
+**Cero faltas de cualquier tipo** (`illegal-move`/`timeout`/`crash` = 0 en
+A y en B) en las 400 partidas. Bajo un control de 60 s + 600 ms de
+incremento, ni el gestor adaptativo ni el trivial se quedaron sin tiempo ni
+produjeron una jugada ilegal.
+
+**SPRT no decide** tras los 200 pares completos (los 200 se jugaron
+íntegros; el LLR nunca tocó ninguno de los dos límites, `±2,9444`, en su
+trayectoria — terminó en 0,38, del lado H1 pero muy lejos del límite
+superior). El marcador es casi 50 % (0,5125), Elo +8,7 [−9,0, +26,4]: el
+intervalo de confianza al 95 % contiene el cero.
+
+**Comparación explícita con el resultado nulo previo a `clock=8000+80`**
+(Fase 6 Paso 2, `experiments/results/2026-09-17_fase6-paso2-manager-direct-adaptive-vs-trivial-ab.json`,
+mismo diseño, agente `ab` en vez de `az`, 400 pares):
+
+| Corrida | `--tc` | Base de reloj | Agente | Pares | Elo (A) | IC 95 % | LLR | Veredicto |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Fase 6 Paso 2 (histórica) | `clock=8000+80` | 8 s (~440 ms/jugada de presupuesto) | `ab` | 400 | −2,2 | [−23,0, +18,6] | −0,21 | `continue` |
+| Roadmap 1.6 Paso 0 (esta sección) | `clock=60000+600` | 60 s, 7,5× más base y 7,5× más incremento | `az` (red pelada) | 200 | **+8,7** | [−9,0, +26,4] | 0,38 | `continue` |
+
+El punto estimado se mueve de negativo (−2,2) a positivo (+8,7) al alargar
+la base de reloj, y el signo del LLR también cruza (−0,21 a +0,38), pero
+ninguna de las dos corridas decide: los dos intervalos de confianza
+contienen el cero y se solapan ampliamente (`[−23,0, +18,6]` y
+`[−9,0, +26,4]` comparten casi todo su rango). Con 200 pares el intervalo
+de esta corrida sigue siendo ancho (35,4 Elo de punta a punta); no hay
+evidencia suficiente para distinguir "el efecto aparece a controles largos"
+de "es la misma varianza de corrida a corrida que ya se vio en la
+repetición de la anomalía de +62 Elo". No se interpreta más allá de esto.
+
+### Atribución por lado (`totals.a` / `totals.b`)
+
+| Lado | Agente/gestor | Tiempo total (s) | Nodos totales | Semijugadas | ms/semijugada | nodos/semijugada | nodos/s |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A | adaptativo | 39.511,8 | 5.332.596.364 | 30.663 | 1.288,6 | 173.909,8 | 134.962,2 |
+| B | trivial | 38.640,2 | 4.039.470.812 | 30.649 | 1.260,7 | 131.797,8 | 104.540,7 |
+
+El adaptativo gasta un 2,2 % más de tiempo por semijugada que el trivial
+(1.288,6 ms frente a 1.260,7 ms) y con ese tiempo saca un 27,9 % más de
+nodos/s (134.962 frente a 104.541), un 31,9 % más de nodos por
+semijugada. Ambos lados jugaron prácticamente el mismo número de
+semijugadas (30.663 frente a 30.649), consistente con cero adjudicaciones
+por tiempo en ningún lado. La diferencia de rendimiento en nodos/s es
+mayor que la de Elo observada y va en la misma dirección que la ventaja de
+puntos del adaptativo, pero con un intervalo de confianza que cubre el
+cero no se puede afirmar que explique el resultado; es la misma lectura de
+cautela que en la sección de Cierre 2.1 más arriba.
+
+Comando de reproducción (literal):
+
+```sh
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-p7-gen6.onnx" \
+  --agent "az:net=experiments/nets/kazakh/az-p7-gen6.onnx" \
+  --ruleset kazakh --pairs 200 --seed 606060 --opening-plies 8 \
+  --tc "clock=60000+600,manager=adaptive:trivial" --threads 12 \
+  --sprt --elo0 0 --elo1 5 --alpha 0.05 --beta 0.05 --sprt-min-pairs 100 \
+  --event roadmap-1.6-paso0-60s \
+  --out 2026-09-19_roadmap-1.6-paso0_adaptive-vs-trivial-clock60000
+```
+
+La Corrida 2 del diseño original (`clock=300000+2000`, 100 pares, semilla
+`707070`, evento `roadmap-1.6-paso0-300s`) **no se lanzó, por la decisión
+de alcance descrita arriba**; no hay fichero de resultados para ella.
