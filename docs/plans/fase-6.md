@@ -65,7 +65,7 @@ Made while reviewing Phase 5's closing, before writing this plan:
 
 - Any scraper or automated access to PlayOK / igGameCenter /
   playstrategy.org **without asking Gonza first** (brief §5 Phase 6
-  marks this explicitly, and §8 repeats it). Step 6 is a question, not
+  marks this explicitly, and §8 repeats it). Step 5 is a question, not
   a task.
 - Solving the game, or coming close: `kazakh`'s upper layers are of
   order 10²⁵ (ADR 0014) and don't fit on any machine in this project.
