@@ -208,7 +208,11 @@ Full analysis and the four-step plan: `docs/time-management-plan.md`.
   `docs/plans/fase-*.md`, `docs/rules-*.md`, `docs/tablebase-format.md`,
   `docs/tkp-protocol.md`, `docs/notation.md`, `docs/cli.md`,
   `docs/evaluation-features.md`, `docs/nnue-encoding.md`, and `tk-play`'s
-  frontend copy plus the Markdown report `session.rs` generates.
+  frontend copy plus the Markdown report `session.rs` generates. Also the
+  Spanish strings the binaries print at run time — `tk-tools book
+  build`/`book stat` is the confirmed case, found while translating
+  `docs/cli.md`, whose examples quote that output verbatim and so stay
+  Spanish until the binary changes.
 - **Approach.** One file (or a small batch) per session via `docs-writer`;
   `git mv` and translation in the same commit so history stays attached to
   content; never two language copies of one document, even mid-migration.
