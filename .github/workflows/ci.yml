@@ -32,11 +32,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Sin `@stable`: lee `rust-toolchain.toml` y usa el canal fijado ahí
+      # `toolchain` repite la version de `rust-toolchain.toml`: la accion no lee el fichero por si sola
       # (CI corre con `-D warnings`; un canal flotante rompe con cada
       # release de Rust).
       - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.98.1
           components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
@@ -147,6 +148,8 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.98.1
 
       - uses: Swatinem/rust-cache@v2
 
