@@ -70,27 +70,27 @@ fn legal_move_json(m: &LegalMoveInfo) -> String {
 /// An [`ExternalMeta`], as its own JSON object.
 fn external_json(e: &ExternalMeta) -> String {
     format!(
-        "{{\"rival\":{},\"platform\":{},\"gonzaColor\":{}}}",
+        "{{\"rival\":{},\"platform\":{},\"humanColor\":{}}}",
         json::string(&e.rival),
         json::string(&e.platform),
-        json::string(color_str(e.gonza_color))
+        json::string(color_str(e.human_color))
     )
 }
 
 /// A [`discovery::ExternalHint`], as its own JSON object: what the resume
 /// form can propose about one saved game's own external-session metadata
-/// before Gonza submits anything. `rival`/`platform`/`gonzaColor` are `null`
+/// before the human player submits anything. `rival`/`platform`/`humanColor` are `null`
 /// whenever the corresponding [`ExternalHint`] field is `None` -- never
 /// invented, matching the same "say what could not be recovered instead of
 /// guessing silently" rule [`ExternalHint::recorded`]'s own doc comment
 /// spells out.
 fn external_hint_json(h: &ExternalHint) -> String {
     format!(
-        "{{\"recorded\":{},\"rival\":{},\"platform\":{},\"gonzaColor\":{}}}",
+        "{{\"recorded\":{},\"rival\":{},\"platform\":{},\"humanColor\":{}}}",
         h.recorded,
         json::opt_string(h.rival.as_deref()),
         json::opt_string(h.platform.as_deref()),
-        h.gonza_color
+        h.human_color
             .map_or_else(|| "null".to_string(), |c| json::string(color_str(c))),
     )
 }
@@ -297,10 +297,10 @@ pub fn board_snapshot_json(b: &BoardSnapshot) -> String {
 /// The response to `/api/move`: every field [`state_json`] already produces,
 /// unchanged and at the same top level (so any existing consumer of a plain
 /// state object keeps working), plus `afterHumanMove` -- the board right
-/// after Gonza's own move and before the engine's reply, `null` if no move
+/// after the human player's own move and before the engine's reply, `null` if no move
 /// was actually applied (a clock timeout), and `humanGains` -- which pits
 /// that move took stones from. The embedded page uses the midpoint to
-/// animate Gonza's own sowing, then the engine's, instead of jumping
+/// animate the human player's own sowing, then the engine's, instead of jumping
 /// straight from the pre-move board to the fully-resolved final one, and the
 /// gains to mark the pits the stones left from.
 #[must_use]
@@ -405,7 +405,7 @@ fn parse_tc(form: &HashMap<String, String>) -> Result<(TimeControl, bool), Strin
 /// [`ExternalMeta`] to record, if any.
 ///
 /// In `mode=external`, `color` means something different from `mode=normal`:
-/// the colour Gonza plays in the real, external game, not the colour whose
+/// the colour the human player plays in the real, external game, not the colour whose
 /// moves arrive over `/api/move` (that is the external rival's colour, the
 /// opposite one, computed here so nobody has to invert it by hand at every
 /// move -- exactly the trick this mode exists to remove).
@@ -434,7 +434,7 @@ fn parse_mode_and_color(
                 Some(ExternalMeta {
                     rival,
                     platform,
-                    gonza_color: declared_color,
+                    human_color: declared_color,
                 }),
             ))
         }
@@ -601,11 +601,11 @@ pub fn parse_move_request(form: &HashMap<String, String>) -> Result<(u8, bool), 
 /// Parses `/api/move`'s optional `from_ply`: the ply the caller believed the
 /// game was at when it chose this move. Also used, with the same meaning, by
 /// `/api/engine-move`'s own `from_ply` (the ply `/api/move` just reported
-/// after Gonza's own move), since that request is guarded against a
+/// after the human player's own move), since that request is guarded against a
 /// duplicate the exact same way.
 ///
 /// Optimistic concurrency control, and optional on purpose. The page now
-/// animates Gonza's sowing the instant he clicks, in parallel with the
+/// animates the human player's sowing the instant he clicks, in parallel with the
 /// request, which means a request and a board state are in flight at the
 /// same time; and a `POST` that the browser retries under us at the socket
 /// level would otherwise be played twice, leaving the screen one move behind
@@ -694,7 +694,7 @@ mod tests {
 
     /// The "sin límite" time control (`tc=none`) still needs `movetime_ms`
     /// (the engine's own per-move budget), but flags `no_human_clock` so the
-    /// session never checks Gonza's own clock -- see
+    /// session never checks the human player's own clock -- see
     /// [`crate::session::NewGameRequest::no_human_clock`]'s own doc comment.
     #[test]
     fn parses_an_unlimited_new_game_request() {
@@ -818,11 +818,11 @@ mod tests {
             ("platform", "Android"),
         ]))
         .unwrap();
-        // Gonza declared White as his own online colour, so the manual-entry
+        // The human player declared White as his own online colour, so the manual-entry
         // colour (the rival's) must be the opposite one.
         assert_eq!(req.human_color, Color::Black);
         let external = req.external.expect("external metadata");
-        assert_eq!(external.gonza_color, Color::White);
+        assert_eq!(external.human_color, Color::White);
         assert_eq!(external.rival, "Motor de Shambayev");
         assert_eq!(external.platform, "Android");
     }
@@ -874,12 +874,12 @@ mod tests {
             ("platform", "app Togyz Qumalaq"),
         ]))
         .unwrap();
-        // Gonza declared Black as his own online colour, so the manual-entry
+        // The human player declared Black as his own online colour, so the manual-entry
         // colour (the rival's) must be the opposite one, exactly like
         // starting a fresh external session.
         assert_eq!(req.human_color, Color::White);
         let external = req.external.expect("external metadata");
-        assert_eq!(external.gonza_color, Color::Black);
+        assert_eq!(external.human_color, Color::Black);
         assert_eq!(external.rival, "hard bot");
         assert_eq!(external.platform, "app Togyz Qumalaq");
     }
@@ -899,7 +899,7 @@ mod tests {
     #[test]
     fn parses_a_save_external_result_and_defaults_the_name_to_blank() {
         let (result, name) = parse_save_external_request(&form(&[("result", "win")])).unwrap();
-        assert!(matches!(result, ExternalResult::GonzaWin));
+        assert!(matches!(result, ExternalResult::HumanWin));
         assert_eq!(name, "");
         assert!(parse_save_external_request(&form(&[("result", "bogus")])).is_err());
     }

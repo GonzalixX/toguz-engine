@@ -141,7 +141,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
    `#external-banner` below (which only exists at all in an external
    session), this one shows in every game, one line, always the same place.
    Muted rather than accented: it is a fact about the session, not something
-   that needs Gonza's attention the way `#end-banner`/`#external-banner` do. */
+   that needs the human player's attention the way `#end-banner`/`#external-banner` do. */
 #mode-banner {
   background: rgba(255, 255, 255, .04);
   border-left: 3px solid var(--muted);
@@ -302,7 +302,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 #anim-hint.on { visibility: visible; }
 
 /* ---- Evaluation bar: reads like a chess engine's. Glued to the board's
-   right edge (where Gonza asked for it), with a centre mark and its own
+   right edge (where the human player asked for it), with a centre mark and its own
    figure right beside it, never below the board. The fill is the bottom
    side's share, drawn in that side's own colour over the other's, which is
    what the two ends of the bar say without needing a letter on them. The
@@ -384,7 +384,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 #history-list .hn { color: var(--muted); }
 
 /* The analysis column: what the engine just played, and what it would play
-   in Gonza's place once he asks for a hint. Empty until there is something
+   in the human player's place once he asks for a hint. Empty until there is something
    to say -- a row that only says there is nothing yet is not worth the
    space. */
 .an-row { margin-bottom: .45rem; }

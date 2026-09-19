@@ -51,7 +51,7 @@ pub struct ResumableGame {
     /// Canonical ruleset name ([`tk_core::RULESET_NAMES`]).
     pub ruleset: String,
     /// What can be recovered about this saved game's own external-session
-    /// metadata, for the resume form to propose before Gonza submits
+    /// metadata, for the resume form to propose before the human player submits
     /// anything (`docs/plans/fase-7.md`'s task for this file). See
     /// [`ExternalHint`].
     pub external_hint: ExternalHint,
@@ -71,28 +71,28 @@ pub struct ResumableGame {
 /// real thing -- is trivial enough not to share.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ExternalHint {
-    /// `true` when `rival`/`platform`/`gonza_color` were read from this
+    /// `true` when `rival`/`platform`/`human_color` were read from this
     /// game's own companion `.session.json` file: exactly what the session
     /// actually was, safe to preselect the resume form's own mode with.
     ///
     /// `false` means there was no companion file -- a `.tkn` archived before
-    /// it existed, Gonza's own real archived external session among them, or
+    /// it existed, the human player's own real archived external session among them, or
     /// simply never an external session in the first place -- so `platform`
-    /// and `gonza_color` are always `None` here (neither is guessable from
+    /// and `human_color` are always `None` here (neither is guessable from
     /// anything an ordinary `.tkn` records) and `rival`, if set at all, is
     /// only a guess.
     pub recorded: bool,
     /// The external rival's name: the real one when `recorded`, otherwise a
     /// guess from `White`/`Black` (whichever header is not the literal
-    /// string `"Gonza"` -- the name [`crate::session::Session::new_game`]
-    /// always writes for Gonza himself, in either mode). `None` when even
-    /// that guess is not possible (e.g. neither header is `"Gonza"`).
+    /// string `"Jugador"` -- the name [`crate::session::Session::new_game`]
+    /// always writes for the human player himself, in either mode). `None` when even
+    /// that guess is not possible (e.g. neither header is `"Jugador"`).
     pub rival: Option<String>,
     /// The platform description. Only ever `Some` when `recorded`.
     pub platform: Option<String>,
-    /// The colour Gonza plays in the real, external game. Only ever `Some`
+    /// The colour the human player plays in the real, external game. Only ever `Some`
     /// when `recorded`.
-    pub gonza_color: Option<tk_core::Color>,
+    pub human_color: Option<tk_core::Color>,
 }
 
 /// Recovers `game`'s own [`ExternalHint`]: `stem`'s own companion file under
@@ -105,24 +105,24 @@ fn external_hint(manual_dir: &Path, stem: &str, game: &tk_core::Game) -> Externa
             recorded: true,
             rival: Some(meta.rival),
             platform: Some(meta.platform),
-            gonza_color: Some(meta.gonza_color),
+            human_color: Some(meta.human_color),
         };
     }
 
     // No companion file: the only thing left to try is guessing the rival's
     // own name from the ordinary `White`/`Black` headers every `.tkn`
-    // already has -- exactly Gonza's own real archived external session,
+    // already has -- exactly the human player's own real archived external session,
     // saved before this companion file existed.
     let guessed_rival = match (game.header("White"), game.header("Black")) {
-        (Some("Gonza"), Some(other)) => Some(other.to_string()),
-        (Some(other), Some("Gonza")) => Some(other.to_string()),
+        (Some("Jugador"), Some(other)) => Some(other.to_string()),
+        (Some(other), Some("Jugador")) => Some(other.to_string()),
         _ => None,
     };
     ExternalHint {
         recorded: false,
         rival: guessed_rival,
         platform: None,
-        gonza_color: None,
+        human_color: None,
     }
 }
 
@@ -570,7 +570,7 @@ mod tests {
     fn sample_tkn() -> String {
         let mut game = tk_core::Game::new(tk_core::Ruleset::kazakh());
         game.set_header("Event", "test");
-        game.set_header("White", "Gonza");
+        game.set_header("White", "Jugador");
         game.set_header("Black", "rival");
         let m = game.position().legal_move_list(game.ruleset())[0];
         game.play(m).unwrap();
@@ -597,12 +597,12 @@ mod tests {
                 ruleset: "kazakh".to_string(),
                 // No dedicated headers here, so only the `Black` name is
                 // recoverable as a guessed rival (`White` is the literal
-                // `"Gonza"` `sample_tkn` always writes).
+                // `"Jugador"` `sample_tkn` always writes).
                 external_hint: ExternalHint {
                     recorded: false,
                     rival: Some("rival".to_string()),
                     platform: None,
-                    gonza_color: None,
+                    human_color: None,
                 },
             }]
         );
@@ -629,7 +629,7 @@ mod tests {
         let mut game = tk_core::Game::new(tk_core::Ruleset::kazakh());
         game.set_header("Event", "test");
         game.set_header("White", "hard bot");
-        game.set_header("Black", "Gonza");
+        game.set_header("Black", "Jugador");
         let tkn = game.to_tkn(&tk_core::TknWriteOptions::default()).unwrap();
         std::fs::write(manual.join("ext-game.tkn"), tkn).unwrap();
         crate::session_meta::write(
@@ -638,7 +638,7 @@ mod tests {
             &crate::session_meta::SessionMeta {
                 rival: "hard bot".to_string(),
                 platform: "app Togyz Qumalaq".to_string(),
-                gonza_color: tk_core::Color::Black,
+                human_color: tk_core::Color::Black,
             },
         )
         .unwrap();
@@ -653,7 +653,7 @@ mod tests {
                     recorded: true,
                     rival: Some("hard bot".to_string()),
                     platform: Some("app Togyz Qumalaq".to_string()),
-                    gonza_color: Some(tk_core::Color::Black),
+                    human_color: Some(tk_core::Color::Black),
                 },
             }]
         );

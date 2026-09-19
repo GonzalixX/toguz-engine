@@ -1,4 +1,4 @@
-//! `tk-play play`: an interactive game between Gonza and a TKP engine
+//! `tk-play play`: an interactive game between the human player and a TKP engine
 //! (Fase 6 Paso 6).
 //!
 //! All game logic (legality, tuzdik, termination) comes from `tk-core`
@@ -20,27 +20,27 @@ use crate::tc::{ClockState, TimeControl, DEFAULT_GRACE};
 pub struct PlayConfig {
     /// Rule set the game is played under.
     pub rs: Ruleset,
-    /// Which colour Gonza plays; the engine plays the other one.
+    /// Which colour the human player plays; the engine plays the other one.
     pub human_color: Color,
     /// Time control (only `MoveTime`/`Clock`; validated by the caller).
     pub tc: TimeControl,
-    /// Gonza's name, written to the `.tkn` headers.
+    /// The human player's name, written to the `.tkn` headers.
     pub human_name: String,
     /// Where the finished game is saved, in TKN.
     pub out: PathBuf,
 }
 
-/// What Gonza typed at their turn.
+/// What the human player typed at their turn.
 #[derive(Debug)]
 enum HumanInput {
     /// A legal-looking move (still checked for full legality by
     /// [`Game::play`]).
     Move(Move),
-    /// `resign`/`quit`: end the game now, Gonza loses.
+    /// `resign`/`quit`: end the game now, the human player loses.
     Resign,
 }
 
-/// Parses one line Gonza typed at their turn: a move in the project's
+/// Parses one line the human player typed at their turn: a move in the project's
 /// two-digit notation (`docs/notation.md`), or `resign`/`quit`.
 ///
 /// Pure and side-effect free, so it is unit-tested directly instead of
@@ -76,7 +76,7 @@ fn read_line(input: &mut impl BufRead) -> Result<Option<String>, String> {
     }
 }
 
-/// Plays a full game between Gonza (via stdin/stdout) and `engine`, then
+/// Plays a full game between the human player (via stdin/stdout) and `engine`, then
 /// saves it as `.tkn` at `cfg.out`.
 ///
 /// # Errors
@@ -125,8 +125,8 @@ pub fn run(cfg: PlayConfig, engine: &mut ProcessAgent) -> Result<(), String> {
     }
 }
 
-/// Prompts Gonza until a legal move (or a resignation) is entered. Returns
-/// `Ok(true)` if a move was played, `Ok(false)` if Gonza resigned (the game
+/// Prompts the human player until a legal move (or a resignation) is entered. Returns
+/// `Ok(true)` if a move was played, `Ok(false)` if the human player resigned (the game
 /// is already adjudicated when this returns).
 fn human_turn(
     game: &mut Game,

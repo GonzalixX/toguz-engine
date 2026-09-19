@@ -1,4 +1,4 @@
-//! The analysis column: what the engine just played, and -- once Gonza asks
+//! The analysis column: what the engine just played, and -- once the human player asks
 //! for a hint -- what it would play in his place.
 //!
 //! It says nothing at all until there is something to say. The evaluation

@@ -3,7 +3,7 @@
 //!
 //! Rebuilt only when the list of moves actually changed: the page repaints
 //! on every transition, and scrolling to the latest move each time would
-//! yank the strip out from under Gonza while he is reading it. An empty game
+//! yank the strip out from under the human player while he is reading it. An empty game
 //! draws an empty strip -- a line saying there are no moves yet says nothing
 //! the empty strip does not.
 
