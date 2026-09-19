@@ -105,24 +105,54 @@ Design and closing criteria: `docs/plans/search-speed.md`.
   `tk-arena` use it under `clock=`; a real-clock match measures the gain.
 - **Depends on.** 1.1.
 
-### 1.6 Time management (S-M)
+### 1.6 Time management: pick a default, then stop (S)
 
-Full analysis and the four-step plan: `docs/time-management-plan.md`.
+Full analysis and the original four-step plan:
+`docs/time-management-plan.md`. **That plan is deliberately not being
+followed past step 0**, by Gonza's call on 2026-09-19; §"Why this got cut
+back" below is the reasoning.
 
-- **What.** The default manager is `clock_budget_trivial`
-  (`remaining/20 + inc/2`), blind to the position. Observed in a live game:
-  14 consecutive moves at 6-10 s each with the evaluation flat in an
-  already-decided position.
-- **Step 0, blocking and zero-code.** Re-run Adaptive vs Trivial by SPRT at
-  `clock=300000+2000` and a mid-point such as `clock=60000+600`. The
-  existing null result was measured at `clock=8000+80`, a base 37× shorter
-  than real play, where the effect cannot show.
-- **Then.** Cut the budget towards `inc` when the root value is saturated
-  and the best move stable (define "saturated" in `AzAgent::score`'s own
-  units — it reflects the game result, not stones); early exit on root
-  dominance in `search_gumbel`; only then reshape the curve, re-fitting the
-  moves-left estimator on `az` selfplay rather than `greedy-eval`.
-- **Depends on.** Nothing for step 0.
+- **What.** Two managers exist and both are already what the state of the
+  art does. `clock_budget_trivial` (the default) is
+  `remaining/20 + inc/2`. `clock_budget` (Adaptive) is
+  `remaining/estimate_moves_left(stones_on_board) + inc`, capped at
+  `remaining − 30 ms` and at `remaining/3` — time per move from the clock
+  left and the moves expected to remain, tightening by itself as the clock
+  runs down. There is no third design worth writing before one of these
+  two is chosen on evidence.
+- **Step 0, and it is now the whole item.** Adaptive vs Trivial by SPRT,
+  same agent both sides, at `clock=60000+600`. Zero code: the outcome is
+  which manager is the default, a one-line change. The existing null result
+  (−2.2 Elo [−23.0, +18.6]) was measured at `clock=8000+80`, a base 37×
+  shorter than real play.
+- **`clock=300000+2000` stays unmeasured, by decision.** ~5 h of machine
+  time to refine the same one-line decision the 60 s control already
+  answers. Revisit only if the 60 s result is a near miss worth resolving.
+- **Steps 1-3 of the original plan are parked.** Saturating-value budget
+  cuts, early exit on root dominance, and re-fitting the moves-left
+  estimator on `az` selfplay. Not cancelled, just below 1.2 and 1.4.
+
+**Why this got cut back.**
+
+- The lever is small **here**, specifically. Time management pays off in
+  close matches; this engine wins by +350 Elo over the bare network and
+  +707 over the external anchor. No amount of better clock policy changes
+  those results. It starts to matter against a genuine peer, and that
+  opponent is not in the test bench yet.
+- The safety case is already closed: zero time forfeits in 1600 games at
+  3 s and 8 s bases, plus zero in the 600 games of the 2.1 re-measurement.
+- The "stop early when the position is decided" family — which is where
+  Leela and KataGo get their extra Elo — **was already measured here and
+  failed**: `early_stop_rounds=3` gave H0, −11.4 Elo [−34.4, +11.5] at
+  `clock=10000+100`. There is a structural reason to expect that:
+  `search_gumbel` is sequential halving, and a round that gets cut is
+  exactly the one that could still flip the winner. Leela's smart pruning
+  relies on visits concentrating monotonically under PUCT, which Gumbel
+  does not do.
+- Against that, 1.2 turns 28 network calls per round into 8 without
+  changing what the search visits, and makes every future generation
+  cheaper. That is the multiplier; this is a trim.
+- **Depends on.** Nothing.
 
 ---
 
@@ -275,16 +305,16 @@ is the focus:
 
 ## 6. Order
 
-1. 1.6 step 0 — zero-code, just machine time, and it settles whether an
-   existing time manager is already better at real controls.
-2. 1.2 → 1.1 — the search-speed foundation everything in §1 rides on. The
+1. 1.2 → 1.1 — the search-speed foundation everything in §1 rides on. The
    order is the reverse of the one these two items were first written in;
    `docs/plans/search-speed.md` §3 is the argument.
-3. 1.3 — cheap relative to 1.4, benefits from the speedup in step 2.
-4. 1.4 — the next training campaign proper.
-5. 2.2 to validate the new campaign under realistic clocks; 1.5 once match
-   play under a real clock matters; the rest of 1.6 alongside.
-6. 2.3 interleaved opportunistically; never blocks the above.
-7. 2.1 whenever it gets asked about; it needs Gonza's call first.
-8. 4.1 whenever a session has slack.
-9. 2.4 only if it falls out cheaply from other work.
+2. 1.3 — cheap relative to 1.4, benefits from the speedup in step 1.
+3. 1.4 — the next training campaign proper.
+4. 2.2 to validate the new campaign under realistic clocks; 1.5 once match
+   play under a real clock matters.
+5. 2.3 interleaved opportunistically; never blocks the above.
+6. 2.1 whenever it gets asked about; it needs Gonza's call first.
+7. 4.1 whenever a session has slack.
+8. 2.4 only if it falls out cheaply from other work.
+9. 1.6 steps 1-3 only once there is a peer opponent close enough for clock
+   policy to decide a game. Step 0 is a one-line default, not a project.
