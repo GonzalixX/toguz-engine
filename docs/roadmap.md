@@ -58,20 +58,39 @@ Design and closing criteria: `docs/plans/search-speed.md`.
 - **Done when.** Simulations/s measured before/after in `benches/mcts.rs`;
   SPRT at equal time with batching vs without; `tk-selfplay --stats` shows
   the simulation/inference time split.
-- **Loose end this should explain.** Measuring 1.6 step 0 turned up a
-  non-linearity nobody has accounted for: the same agent, same network,
-  differing only in clock manager, spent **2.2% more time per ply and got
-  32% more simulations for it** (173,910 vs 131,798 nodes/ply; 134,962 vs
-  104,541 nodes/s, `2026-09-19_roadmap-1.6-paso0_adaptive-vs-trivial-clock60000.json`).
+- **Loose end this should explain, and it may be worth more than the
+  batching itself.** Measuring 1.6 step 0 turned up a non-linearity nobody
+  has accounted for: the same agent, same network, differing only in clock
+  manager, spent **2.2% more time per ply and got 32% more simulations for
+  it** (173,910 vs 131,798 nodes/ply; 134,962 vs 104,541 nodes/s,
+  `2026-09-19_roadmap-1.6-paso0_adaptive-vs-trivial-clock60000.json`).
   Throughput cannot depend on clock policy — it is the same code — so
-  something makes a move's simulation rate depend on the *shape* of its
-  budget. The standing candidate is `time_budget_capacity_hint`: it
-  pre-sizes the node arena from the time limit, and a search that outgrows
-  the hint reallocates tens of MiB mid-search. If that is it, the slower
-  side is leaving ~24% of its search on the table for free, which is the
-  same order as this item's own speedup and far cheaper. Check it while
-  benchmarking 1.2; do not open it as its own item before there is a
-  measurement.
+  something makes a move's simulation rate depend on the *size* of its
+  budget.
+
+  The hypothesis to test first is `NODE_CAPACITY_CAP`:
+
+  ```rust
+  const NODE_CAPACITY_CAP: usize = 2_000_000;
+  hint = min(ASSUMED_SIMS_PER_SEC · secs · pits_per_side, NODE_CAPACITY_CAP)
+  ```
+
+  With `ASSUMED_SIMS_PER_SEC = 200_000` and 9 pits, the cap binds above a
+  **1.11 s** budget, and from there the pre-sized arena stops growing with
+  the budget while the search does not. A 3.3 s move — which the trivial
+  manager hands out at the start of a `60000+600` game — runs ~350k
+  simulations, and at 9 children per expanded leaf that is ~3.1M nodes
+  against a 2M arena: one `Vec` doubling mid-search, copying hundreds of
+  MB. The adaptive manager's curve is much flatter (2100→975 ms, a factor
+  of 2.2) than the trivial one's (3300→600 ms, a factor of 5.5), so it
+  crosses the cap on fewer moves and by less.
+
+  If that is the cause, a flatter budget is not the fix — raising or
+  removing the cap is, and it gives the ~29% to **both** managers, making
+  the manager choice secondary. Measure it before touching anything: a
+  simulations/s curve against the time budget (0.5 s to 4 s) should show a
+  knee near 1.1 s, and no knee once the cap is raised. That bench is the
+  same one 1.2 needs anyway.
 - **Depends on.** Nothing. The batch axis is the Gumbel candidate axis, so
   this is a single-threaded change that does not alter what the search
   visits: 28 network calls become 8 in a default `kazakh` round.
