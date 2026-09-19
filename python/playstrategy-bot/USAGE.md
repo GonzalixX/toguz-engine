@@ -1,136 +1,135 @@
-# Bot de PlayStrategy para Togyzqumalaq
+# PlayStrategy bot for Togyzqumalaq
 
-Puente entre la Bot API de [playstrategy.org](https://playstrategy.org) y
-`tk-engine` (protocolo TKP, ADR 0013): acepta retos, juega la partida
-completa con el reloj real, y opcionalmente reta a humanos conectados
-cuando está libre. No hay lógica de juego propia: las reglas viven en
-`tkrules.py` (reexporta `python/alphazero-bridge/kazakh_rules.py`, la
-traducción validada de `tk-core` para `Ruleset::kazakh()`) y la traducción
-de jugadas en `ps_moves.py`. Contexto y decisiones en
+Bridge between the [playstrategy.org](https://playstrategy.org) Bot API and
+`tk-engine` (TKP protocol, ADR 0013): accepts challenges, plays the whole
+game with the real clock, and optionally challenges connected humans
+when it is free. There is no game logic of its own: the rules live in
+`tkrules.py` (re-exports `python/alphazero-bridge/kazakh_rules.py`, the
+validated translation of `tk-core` for `Ruleset::kazakh()`) and the move
+translation lives in `ps_moves.py`. Context and decisions in
 `docs/adr/0020-bot-de-playstrategy.md`.
 
-## Requisitos
+## Requirements
 
 - [uv](https://docs.astral.sh/uv/).
-- El motor compilado: `cargo build --release -p tk-engine` desde la raíz
-  del repo.
-- Una cuenta BOT de PlayStrategy y su token OAuth (ver abajo).
+- The compiled engine: `cargo build --release -p tk-engine` from the repo
+  root.
+- A PlayStrategy BOT account and its OAuth token (see below).
 
-## Cuenta BOT y token
+## BOT account and token
 
-El paso a cuenta BOT es **irreversible** y exige que la cuenta no haya
-jugado ninguna partida todavía, así que conviene crear una cuenta nueva
-solo para esto.
+Upgrading to a BOT account is **irreversible** and requires the account to have
+played no games yet, so it is best to create a new account just for this.
 
-1. Crea la cuenta en playstrategy.org (sin jugar ninguna partida con ella).
-2. Genera un token con el scope `bot:play`:
+1. Create the account on playstrategy.org (without playing any game with it).
+2. Generate a token with the `bot:play` scope:
    `https://playstrategy.org/account/oauth/token/create?scopes[]=bot:play`
-3. Guarda el token en la variable de entorno `PLAYSTRATEGY_TOKEN` (nunca en
-   el repositorio; `.gitignore` cubre `.env`). En Windows:
+3. Store the token in the `PLAYSTRATEGY_TOKEN` environment variable (never in
+   the repository; `.gitignore` covers `.env`). On Windows:
 
    ```
    setx PLAYSTRATEGY_TOKEN "el-token-generado"
    ```
 
-   Abre una terminal nueva para que `setx` surta efecto.
+   Open a new terminal for `setx` to take effect.
 
-4. Comprueba la identidad y sube la cuenta a BOT:
+4. Check the identity and upgrade the account to BOT:
 
    ```
    uv run --project python/playstrategy-bot python python/playstrategy-bot/bot.py whoami
    uv run --project python/playstrategy-bot python python/playstrategy-bot/bot.py upgrade
    ```
 
-## Comandos
+## Commands
 
-Todos los ejemplos se lanzan desde la raíz del repo.
+All examples are run from the repo root.
 
-- **`whoami`**: muestra la cuenta detrás del token y si ya es BOT.
-- **`upgrade`**: sube la cuenta a BOT (irreversible, cero partidas jugadas).
-- **`play`**: acepta retos y juega. Opciones principales (todas en
+- **`whoami`**: shows the account behind the token and whether it is already a BOT.
+- **`upgrade`**: upgrades the account to BOT (irreversible, zero games played).
+- **`play`**: accepts challenges and plays. Main options (all in
   `bot.py play --help`):
-  - `--engine`: ruta al binario de `tk-engine` (por defecto
+  - `--engine`: path to the `tk-engine` binary (default
     `target/release/tk-engine[.exe]`).
-  - `--net` / `--book`: `NetFile`/`BookFile` del motor; por defecto la
-    campeona versionada `experiments/nets/kazakh/az-p7-gen6.onnx` y el libro
-    `data/books/kazakh-az-gen7-book-fixed.tkb`. `--net ''` usa el buscador
-    clásico sin red; `--book ''` juega sin libro.
-  - `--hash`: opción `Hash` del motor en MiB (`0` = por defecto del motor).
-  - `--opt Name=Value`: cualquier otra opción TKP (repetible).
-  - `--min-initial` / `--min-increment`: reloj mínimo que se acepta en un
-    reto entrante (por defecto 180 s / 0 s, ADR 0020 D3).
-  - `--max-games`: partidas simultáneas (por defecto 1: un motor, toda la
+  - `--net` / `--book`: the engine's `NetFile`/`BookFile`; by default the
+    versioned champion `experiments/nets/kazakh/az-p7-gen6.onnx` and the book
+    `data/books/kazakh-az-gen7-book-fixed.tkb`. `--net ''` uses the classic
+    searcher with no network; `--book ''` plays without a book.
+  - `--hash`: the engine's `Hash` option in MiB (`0` = engine default).
+  - `--opt Name=Value`: any other TKP option (repeatable).
+  - `--min-initial` / `--min-increment`: minimum clock accepted on an
+    incoming challenge (default 180 s / 0 s, ADR 0020 D3).
+  - `--max-games`: simultaneous games (default 1: one engine, all the
     CPU).
-  - `--no-bots` / `--casual-only` / `--rated-only`: filtros extra sobre
-    retos entrantes.
-  - `--latency-ms`: margen de red restado al propio reloj antes de
-    pasárselo al motor (por defecto 500 ms).
-  - `--games-dir`: dónde se guardan las partidas terminadas (por defecto
+  - `--no-bots` / `--casual-only` / `--rated-only`: extra filters on
+    incoming challenges.
+  - `--latency-ms`: network margin subtracted from its own clock before
+    passing it to the engine (default 500 ms).
+  - `--games-dir`: where finished games are saved (default
     `games/`).
-  - `--no-greeting`: no manda el saludo de chat al empezar la partida.
-  - Retos salientes (opt-in, ADR 0020 D4): `--matchmaking` (retar a humanos
-    conectados mientras está libre), `--challenge USER` (repetible, implica
-    `--matchmaking`), `--mm-clock` (reloj de los retos salientes, por
-    defecto `5+2`), `--mm-rated` (por defecto son casuales), `--mm-interval`
-    (segundos entre retos, por defecto 300), `--mm-no-leaderboard` (no leer
-    el top 200 de Togyzqumalaq), `--mm-bots` (también retar a otros bots),
-    `--state` (fichero con quién ha rechazado, por defecto `state.json`),
-    `--dry-run` (solo registra a quién retaría, no envía nada).
+  - `--no-greeting`: does not send the chat greeting when a game starts.
+  - Outgoing challenges (opt-in, ADR 0020 D4): `--matchmaking` (challenge
+    connected humans while free), `--challenge USER` (repeatable, implies
+    `--matchmaking`), `--mm-clock` (outgoing challenges' clock, default
+    `5+2`), `--mm-rated` (casual by default), `--mm-interval`
+    (seconds between challenges, default 300), `--mm-no-leaderboard` (do not read
+    the top 200 in Togyzqumalaq), `--mm-bots` (also challenge other bots),
+    `--state` (file with who has declined, default `state.json`),
+    `--dry-run` (only log who it would challenge, does not send anything).
 
-## Primer arranque recomendado
+## Recommended first run
 
-1. Solo recepción de retos, para probar que el motor responde bien:
+1. Incoming challenges only, to check the engine responds well:
 
    ```
    uv run --project python/playstrategy-bot python python/playstrategy-bot/bot.py play
    ```
 
-2. Con retos salientes en seco (no envía nada, solo registra candidatos):
+2. With outgoing challenges dry-run (sends nothing, only logs candidates):
 
    ```
    uv run --project python/playstrategy-bot python python/playstrategy-bot/bot.py play --matchmaking --dry-run
    ```
 
-3. Con retos salientes reales:
+3. With real outgoing challenges:
 
    ```
    uv run --project python/playstrategy-bot python python/playstrategy-bot/bot.py play --matchmaking
    ```
 
-## Dónde quedan las partidas
+## Where games end up
 
-Cada partida terminada se guarda como TKN en `games/` (gitignored, con
-`state.json`: son datos de ejecución, no del repositorio). Son revisables
-igual que cualquier otra partida del proyecto:
+Every finished game is saved as TKN in `games/` (gitignored, along with
+`state.json`: these are runtime data, not part of the repository). They are reviewable
+just like any other game in the project:
 
 ```
 ./target/release/tk-play analyse --tkn python/playstrategy-bot/games/<fichero>.tkn --engine ./target/release/tk-engine
 ```
 
-## Mapa de casillas y jugadores
+## Square and player mapping
 
 | PlayStrategy | tk-core |
 | --- | --- |
-| `p1` | Blanco (mueve primero) |
-| `p2` | Negro |
-| `a1`..`i1` | hoyos 1..9 de P1 (fila 1, en orden) |
-| `i2`..`a2` | hoyos 1..9 de P2 (fila 2, al revés) |
-| jugada `orig+dest` | `dest` es el hoyo donde cae la última piedra, misma aritmética que `rules.rs::sow_preview` |
+| `p1` | White (moves first) |
+| `p2` | Black |
+| `a1`..`i1` | pits 1..9 of P1 (row 1, in order) |
+| `i2`..`a2` | pits 1..9 of P2 (row 2, reversed) |
+| move `orig+dest` | `dest` is the pit where the last stone falls, same arithmetic as `rules.rs::sow_preview` |
 
-## Cómo probar
+## How to test
 
 ```
 uv run --project python/playstrategy-bot pytest -q python/playstrategy-bot
 ```
 
-Los tests de `tests/test_tkp.py` están marcados `engine` y necesitan
-`target/release/tk-engine[.exe]` construido; se saltan solos si no está.
+The tests in `tests/test_tkp.py` are marked `engine` and need
+`target/release/tk-engine[.exe]` built; they skip themselves if it is not there.
 
-## Lo que no hace
+## What it does not do
 
-- No usa lobby, seeks, pools ni torneos: la Bot API de PlayStrategy no se
-  los permite a una cuenta BOT, solo retos directos.
-- No ofrece ni acepta tablas.
-- No juega más de una partida a la vez por defecto (`--max-games 1`).
-- No reta a nadie salvo que se pida explícitamente (`--matchmaking` /
-  `--challenge`); por defecto solo responde a retos entrantes.
+- It does not use the lobby, seeks, pools, or tournaments: the PlayStrategy Bot API does not
+  allow them for a BOT account, only direct challenges.
+- It neither offers nor accepts draws.
+- It does not play more than one game at a time by default (`--max-games 1`).
+- It does not challenge anyone unless explicitly asked (`--matchmaking` /
+  `--challenge`); by default it only responds to incoming challenges.
