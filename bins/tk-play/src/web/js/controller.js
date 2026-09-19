@@ -9,6 +9,13 @@
 //! the request goes out, the answer is animated from the board that was on
 //! screen, and only when the animation is over is the server's own state
 //! applied. The truth is never guessed at in between.
+//!
+//! Gonza's own move and the engine's reply are two separate requests
+//! (`api.move` then `api.engineMove`), not one: the server confirms his own
+//! move -- and, critically, the pit it landed in -- the instant it is
+//! resolved, without waiting on however long the engine takes to think
+//! afterwards (`docs/plans/fase-7.md`'s task for this file, the bug this
+//! split exists to close). `finishHumanMove` is the seam between the two.
 
 import { api, handleApiError, resync } from './api.js';
 import * as model from './model.js';
@@ -45,69 +52,139 @@ function squaresWith(before, mid) {
   return mid.pitsPerSide === before.pitsPerSide && totalStones(mid) === totalStones(before);
 }
 
-/// Everything after the server has answered: replace the animation's guess
-/// with the server's own midpoint, animate the engine's reply from *that*,
-/// and apply the final state.
-async function finishMove(before, mover, source, priorPly, res, token) {
-  if (!res.afterHumanMove) {
-    // No move was actually applied (a clock timeout): just show the truth.
-    endSession();
-    model.applyServerState(res, token);
-    return;
-  }
-  const mid = boardFromMid(before.pitsPerSide, res.afterHumanMove);
-  if (!squaresWith(before, mid)) {
-    endSession();
-    await resync();
-    return;
-  }
-  // The server's board at the midpoint, not the one the animation painted:
-  // the animation stops one stone short and knows nothing about captures, so
-  // this is where its guess stops being what is on screen.
-  paintCounts(mid);
-
-  const engineAlsoMoved = res.ply === priorPly + 2 && !!res.lastEngineMove;
-  const humanNotation = res.history[res.history.length - (engineAlsoMoved ? 2 : 1)] || null;
-  const humanGains = res.humanGains || [];
-
-  if (engineAlsoMoved && humanGains.length > 0) {
-    // Gonza's own move took stones off the board, and the engine's reply is
-    // about to take the marker over. Show where they left from, on the board
-    // as it stood right after his own sowing, and hold it for a beat -- this
-    // is the one thing that happens on his turn that he cannot read off the
-    // board afterwards, because by then the pits are empty and the reply has
-    // been played on top. The beat costs nothing on the moves that took
-    // nothing, and a click to skip skips it like everything else.
-    model.setLastMove({ ...state.lastMove, notation: humanNotation, gains: humanGains });
-    renderLastMove();
-    if (!state.ui.skipRequested) {
-      await new Promise((resolve) => { window.setTimeout(resolve, GAIN_BEAT_MS); });
+/// Asks the engine to reply, once Gonza's own move is confirmed and already
+/// correct on screen, and animates whatever it did. Runs the request and the
+/// gain-beat pause concurrently (not one after the other): the round trip to
+/// the engine is normally already longer than the beat, so this almost never
+/// adds anything, and never holds the beat open a moment past it either.
+///
+/// Returns normally having already applied the final state and ended the
+/// session -- or, on a superseded/failed request, having ended the session
+/// without applying anything further, same contract as the rest of this
+/// module's own request handlers.
+async function fetchAndAnimateEngineReply(
+  mid, mover, afterHumanPly, humanNotation, humanGains, token,
+) {
+  const beat = humanGains.length > 0 && !state.ui.skipRequested
+    ? new Promise((resolve) => { window.setTimeout(resolve, GAIN_BEAT_MS); })
+    : null;
+  let res2;
+  try {
+    const enginePromise = api.engineMove(afterHumanPly, model.setThinkingProgress);
+    [res2] = beat ? await Promise.all([enginePromise, beat]) : [await enginePromise];
+  } catch (e) {
+    if (!model.isCurrent(token)) {
+      endSession();
+      return;
     }
+    model.setThinking(false);
+    if (e.stale) {
+      // The position this reply was for is gone. Not something Gonza did:
+      // put the truth on screen and say nothing.
+      await resync();
+      endSession();
+      return;
+    }
+    model.setBusy(false);
+    await handleApiError(e);
+    endSession();
+    return;
+  }
+  model.setThinking(false);
+  if (!model.isCurrent(token)) {
+    endSession();
+    return;
   }
 
-  if (engineAlsoMoved) {
+  if (res2.lastEngineMove) {
     const engineColor = mover === 'white' ? 'black' : 'white';
-    const engineSource = parseSourcePit(res.lastEngineMove.notation);
+    const engineSource = parseSourcePit(res2.lastEngineMove.notation);
     const path = sowingPath(mid, engineColor, engineSource);
     const trace = {
       mover: engineColor,
       source: engineSource,
       ...path,
-      notation: res.lastEngineMove.notation,
+      notation: res2.lastEngineMove.notation,
       // Which pits gave stones is the server's answer, not a deduction: what
       // a tuzdik collected mid-sowing is invisible in the boards.
-      gains: res.lastEngineMove.gains || [],
+      gains: res2.lastEngineMove.gains || [],
     };
     model.setLastMove(trace);
     await playLeg({ board: mid, mover: engineColor, source: engineSource, trace });
   } else if (state.lastMove) {
-    // Gonza's own move is the last one on the board after all, so it keeps
-    // the marker -- now with the notation and the gains the server
-    // confirmed, which the optimistic trace could not know.
+    // The engine did not, after all, have anything to answer (should not
+    // normally happen once `finishHumanMove` has already checked the game
+    // was not over): Gonza's own move keeps the marker.
     model.setLastMove({ ...state.lastMove, notation: humanNotation, gains: humanGains });
   }
+  // Same reasoning throughout this module: `endSession` flips
+  // `ui.animating` to `false`, which is exactly the flag that lets the next
+  // repaint rebuild the board grid (`view.js`'s own
+  // `if (!state.ui.animating) renderBoard()`), so ending the session first
+  // would let that rebuild run once against stale data before this call
+  // corrected it. Applying first means the repaint `endSession` triggers is
+  // already reading the right numbers the one time it actually runs.
+  model.applyServerState(res2, token);
   endSession();
-  model.applyServerState(res, token);
+}
+
+/// Everything after `/api/move` has confirmed Gonza's own move: replace the
+/// animation's guess with the server's own midpoint -- on screen now,
+/// regardless of whether or how long the engine is about to think -- then,
+/// if the game is not already over, ask for and animate its reply
+/// separately ([`fetchAndAnimateEngineReply`]).
+async function finishHumanMove(before, mover, res1, token) {
+  if (!res1.afterHumanMove) {
+    // No move was actually applied (a clock timeout): just show the truth.
+    // The server's own state is applied *before* the animation session ends,
+    // not after -- see `fetchAndAnimateEngineReply`'s own closing comment
+    // for why that ordering matters.
+    model.applyServerState(res1, token);
+    endSession();
+    return;
+  }
+  const mid = boardFromMid(before.pitsPerSide, res1.afterHumanMove);
+  if (!squaresWith(before, mid)) {
+    // `resync` itself calls `applyServerState` (after a real network round
+    // trip, unlike the rest of this function), so the same "state before
+    // ending the session" ordering applies here too, and matters even more:
+    // the `await` inside `resync` is a genuine yield to the browser, so a
+    // stale board painted by ending the session first could actually be
+    // seen, not just theoretically raceable.
+    await resync();
+    endSession();
+    return;
+  }
+  // The server's board right after Gonza's own move, not the one the
+  // animation painted: the animation stops one stone short and knows
+  // nothing about captures, so this is where its guess stops being what is
+  // on screen -- and it happens here, the moment this answers, not whenever
+  // the engine is done thinking about its own reply.
+  paintCounts(mid);
+
+  const humanNotation = res1.history[res1.history.length - 1] || null;
+  const humanGains = res1.humanGains || [];
+
+  if (humanGains.length > 0) {
+    // Gonza's own move took stones off the board. Show where they left
+    // from, on the board as it stands right now -- this is the one thing
+    // that happens on his turn that he cannot read off the board
+    // afterwards, because by then the pits are empty. If the engine is
+    // about to answer, the marker moves on to its own reply once that
+    // arrives, held open for at least a beat by `fetchAndAnimateEngineReply`.
+    model.setLastMove({ ...state.lastMove, notation: humanNotation, gains: humanGains });
+    renderLastMove();
+  }
+
+  if (res1.terminal) {
+    // The game ended on Gonza's own move: nothing left for the engine to
+    // answer, so this is already the final state.
+    model.applyServerState(res1, token);
+    endSession();
+    return;
+  }
+
+  await fetchAndAnimateEngineReply(mid, mover, res1.ply, humanNotation, humanGains, token);
 }
 
 async function doMove(source, decline) {
@@ -119,7 +196,7 @@ async function doMove(source, decline) {
 
   // The whole point of the optimistic start: everything the animation needs
   // is arithmetic on the board already on screen, so it can begin on the
-  // click instead of a second later, when the engine has finished thinking.
+  // click instead of a second later, when the server has even answered.
   const trace = {
     mover,
     source,
@@ -132,33 +209,45 @@ async function doMove(source, decline) {
   const token = model.beginMove(trace);
   const leg = playLeg({ board: before, mover, source, trace });
 
-  let res;
+  let res1;
   try {
-    res = await api.move(source, decline, priorPly);
+    res1 = await api.move(source, decline, priorPly);
   } catch (e) {
     await leg;
-    endSession();
-    if (!model.isCurrent(token)) return;
+    // `endSession` moves after whatever, if anything, repaints the board
+    // below -- same reasoning as `fetchAndAnimateEngineReply`'s own
+    // ordering: ending the session first would let the very next repaint
+    // rebuild the grid from whatever `state.server` still held before this
+    // move, not from the resync's own answer. It still runs on every exit
+    // from this block, so a superseded request's own session never leaves
+    // `ui.animating` stuck (which would otherwise skip every later
+    // repaint's own board rebuild forever).
+    if (!model.isCurrent(token)) {
+      endSession();
+      return;
+    }
     model.setThinking(false);
     if (e.stale) {
       // The position this move was for is gone. Not something Gonza did:
       // put the truth on screen and say nothing.
       await resync();
+      endSession();
       return;
     }
     model.setBusy(false);
     await handleApiError(e);
+    endSession();
     return;
   }
-  // The engine has answered; if his own sowing is still running it simply
-  // finishes, and the page says the engine is done thinking meanwhile.
-  model.setThinking(false);
+  // Gonza's own move is confirmed (the engine has not necessarily answered
+  // yet -- that is `finishHumanMove`'s own next step); if his own sowing
+  // animation is still running it simply finishes.
   await leg;
   if (!model.isCurrent(token)) {
     endSession();
     return;
   }
-  await finishMove(before, mover, source, priorPly, res, token);
+  await finishHumanMove(before, mover, res1, token);
 }
 
 async function onPitClick(moves) {
@@ -243,6 +332,10 @@ function wireSetupForm() {
   field('f-movetime', 'movetimeMs');
   $('f-rival').addEventListener('input', (ev) => model.setSetupField('rival', ev.target.value));
   $('f-platform').addEventListener('input', (ev) => model.setSetupField('platform', ev.target.value));
+  $('f-resume-tkn').addEventListener('change', (ev) => model.setSetupResumeStem(ev.target.value));
+  document.querySelectorAll('input[name=f-resume-external]').forEach((r) => {
+    r.addEventListener('change', () => model.setSetupResumeExternal(r.value === 'external'));
+  });
   $('f-clock-base').addEventListener('input', (ev) => model.setSetupField('clockBaseMin', ev.target.value));
   $('f-clock-inc').addEventListener('input', (ev) => model.setSetupField('clockIncSec', ev.target.value));
 
@@ -254,6 +347,31 @@ function wireSetupForm() {
   });
 
   $('f-submit').addEventListener('click', async () => {
+    const f = state.ui.setup;
+    if (f.mode === 'resume') {
+      const form = model.resumeGameForm();
+      if (!form) {
+        model.showError(
+          f.resumeStem
+            ? 'faltan el rival externo o la plataforma'
+            : 'elige qué partida reanudar',
+        );
+        return;
+      }
+      model.setSubmitting(true);
+      try {
+        // A resumed game's own history is already on the board the moment
+        // this answers, unlike a fresh game's empty start -- nothing here to
+        // animate from either way, so it is treated exactly like the fresh
+        // game's own opening reply below.
+        model.applyNewGame(await api.resumeGame(form));
+      } catch (e) {
+        model.showError(e.message || String(e));
+      } finally {
+        model.setSubmitting(false);
+      }
+      return;
+    }
     const form = model.newGameForm();
     if (!form) {
       model.showError('faltan el rival externo o la plataforma');
@@ -315,29 +433,70 @@ function wireGameControls() {
   $('anim-skip-overlay').addEventListener('click', skipAnimation);
   $('anim-hint').addEventListener('click', skipAnimation);
 
-  $('btn-hint').addEventListener('click', async () => {
+  /// Shared by the "Pista" button and "Pensar más" (Fase 7 Bloque 3): both
+  /// resolve to the same `EngineMoveInfo`-shaped object
+  /// (`api.hint`/`api.thinkMore`) and land in the very same model slot
+  /// (`state.hint`) -- "pensar más" is not a separate result, it is a
+  /// deeper look at the same one, and `h.resumed` (not the button that was
+  /// clicked) is what actually says whether it continued the previous
+  /// search or started fresh.
+  async function runThinking(apiCall) {
     if (state.ui.busy) return;
     model.setBusy(true);
     model.setThinking(true);
+    model.setHintPending(true);
     try {
-      const h = (await api.hint()).hint;
-      model.setHint(
-        {
-          notation: h.notation,
-          scoreStones: h.scoreStones,
-          nodes: h.nodes,
-          depth: h.depth,
-          timeMs: h.timeMs,
-          ply: state.server.ply,
-        },
-        state.server.side,
-        state.server.rivalLevel,
-      );
+      const h = await apiCall(model.setThinkingProgress);
+      // `null` means the search was cancelled (`btn-thinking-cancel`, wired
+      // below) before the engine answered -- nothing to show, and not an
+      // error to report.
+      if (h) {
+        model.setHint(
+          {
+            notation: h.notation,
+            scoreStones: h.scoreStones,
+            nodes: h.nodes,
+            depth: h.depth,
+            timeMs: h.timeMs,
+            policy: h.policy,
+            resumed: h.resumed,
+            ply: state.server.ply,
+          },
+          state.server.side,
+          state.server.rivalLevel,
+        );
+      }
     } catch (e) {
       await handleApiError(e);
     } finally {
       model.setBusy(false);
       model.setThinking(false);
+      model.setHintPending(false);
+    }
+  }
+
+  $('btn-hint').addEventListener('click', () => runThinking(api.hint));
+
+  // "Pensar más" (Fase 7 Bloque 3): built dynamically next to the hint
+  // result it applies to (`view/analysis.js`'s own `renderAnalysis`), same
+  // reason the cancel button below is built there instead of in
+  // `index.html` -- nothing else on this page needs to react to it
+  // (`bus.js`'s own doc comment).
+  on('thinkMore', () => runThinking(api.thinkMore));
+
+  // A search in flight can be abandoned (Fase 7 Bloque 1): the button only
+  // exists while `state.ui.hintPending` is true (`view/analysis.js`'s own
+  // `renderAnalysis`), built there rather than in `index.html` because
+  // nothing else on this page needs to react to it -- same pattern as a pit
+  // cell or a dialog action (`bus.js`'s own doc comment).
+  on('cancelThinking', async () => {
+    try {
+      await api.cancelThinking();
+    } catch (e) {
+      // Nothing to abandon (the search had already finished by the time the
+      // click landed) is not worth bothering Gonza about; anything else
+      // still is.
+      if (!/en curso/.test(e.message || '')) await handleApiError(e);
     }
   });
 

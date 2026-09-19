@@ -1,0 +1,11 @@
+# Los scripts de campana se ejecutan con bash (Git Bash en Windows): con
+# `core.autocrlf=true` un checkout limpio los dejaria con CRLF y el propio
+# `#!/usr/bin/env bash` fallaria. Se fuerza LF para que un clon recien hecho
+# pueda ejecutar `experiments/az-campaign.sh` sin tocar nada.
+*.sh text eol=lf
+
+# Los datasets de autojuego (bins/tk-selfplay, ADR 0016 D5) llevan NUL de
+# verdad en el cuerpo de registros de tamano fijo. Hoy git los detecta como
+# binarios por heuristica y acierta, pero con un segundo fixture binario ya
+# en el repo no vale la pena seguir dependiendo de que acierte.
+*.tkds binary

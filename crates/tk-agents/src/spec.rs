@@ -10,12 +10,13 @@ use std::str::FromStr;
 use tk_core::Agent;
 use tk_eval::Weights;
 use tk_net::PolicyValueNet;
-use tk_search::mcts::GumbelOptions;
+use tk_search::mcts::{EarlyStopHeuristic, GumbelOptions};
 use tk_search::{Algo, Options};
 
 use crate::ab::AbAgent;
 use crate::az::{
-    AzAgent, DEFAULT_C_PUCT, DEFAULT_C_SCALE, DEFAULT_C_VISIT, DEFAULT_M, DEFAULT_ROOT_SIMULATIONS,
+    AzAgent, DEFAULT_C_PUCT, DEFAULT_C_SCALE, DEFAULT_C_VISIT, DEFAULT_EARLY_STOP_SATURATION,
+    DEFAULT_M, DEFAULT_NORMALISE_Q, DEFAULT_ROOT_SIMULATIONS,
 };
 use crate::greedy::{GreedyCapture, GreedyEval};
 use crate::mcts::{MctsAgent, DEFAULT_C, DEFAULT_SIMULATIONS};
@@ -168,82 +169,52 @@ impl fmt::Display for BuildError {
 
 impl std::error::Error for BuildError {}
 
-/// Builds an agent from `spec`, combining its `seed` parameter (default `0`)
-/// with the arena-provided `seed` via [`mix`].
-///
-/// `greedy-eval` and `ab` (aliases `ab-classic`, `ab-nnue`) additionally
-/// accept every evaluation weight of [`tk_eval::KEYS`] (plus the aliases
-/// `row` and `tuzdik`, see [`Weights::set`]), overriding the matching field
-/// of [`Weights::default`]. `ab` also accepts `eval=<path>` to load
-/// [`Weights::load`] as the base (loose weight parameters override it
-/// regardless of their position in the text), `depth` (a search-depth
-/// ceiling combined with the caller's [`tk_core::Budget`], see
-/// [`crate::ab::AbAgent::new`]), `hash` (transposition-table size in MB),
-/// `algo` (`pvs` or `mtdf`), the boolean heuristics `tt_move`,
-/// `history`, `aspiration` (`0`/`1`/`true`/`false`), `window`
-/// (aspiration half-width) and `extend` (capture extension threshold) —
-/// see [`tk_search::Options`] — plus `tb=<path>` (ADR 0014 Paso 4) to load
-/// endgame tablebase layers from a ruleset directory via
-/// [`crate::ab::AbAgent::with_tablebase`]; unlike the lazy probe itself,
-/// this fails fast at build time if `<path>` is not an existing directory.
-///
-/// `tb=<path>` is also accepted by `az`/`gumbel-az` (Fase 6 Paso 3e), same
-/// fail-fast-at-build-time criterion as `ab`'s own (a missing/non-directory
-/// path is rejected here, before [`crate::az::AzAgent::with_tablebase`]'s
-/// lazy load ever runs): wires a [`tk_tablebase::Probe`] into the agent's
-/// [`crate::net_eval::NetworkEvaluator`] as an exact leaf value wherever a
-/// position's stones in play fall inside a loaded layer, leaving the policy
-/// priors to the network regardless (see that module's doc comment for the
-/// stone-margin-to-`[-1, 1]` conversion).
-///
-/// `nnue=<path>` (Fase 4 Paso 5, ADR 0015 addendum "Paso 5") loads an NNUE
-/// network via [`crate::ab::AbAgent::with_nnue`], replacing
-/// [`tk_eval::evaluate`] at every leaf; it fails fast at build time if
-/// `<path>` does not load as a valid network (not just a missing file: the
-/// shape/metadata are validated too). `ab`, `ab-classic` and `ab-nnue` are
-/// pure aliases with identical behaviour — `nnue=` is optional on all three
-/// — but [`tk_core::Agent::name`] reports `"ab-nnue"` whenever a network was
-/// actually loaded and `"ab"` otherwise, regardless of which alias built the
-/// agent. `"ab-nnue"` is deliberately absent from [`AGENT_NAMES`]: built with
-/// no parameters, it behaves like `"ab"` and reports that name instead.
-///
-/// `book=<path>` (Fase 6 Paso 4, ADR 0018 D3) loads an opening book via
-/// [`crate::ab::AbAgent::with_book`] (also accepted by `az`/`gumbel-az`,
-/// below): when the position being chosen for is covered, the agent plays a
-/// weighted-random recorded move instead of searching at all. Optional and
-/// explicit, same fail-fast-at-build-time criterion as `tb=`/`nnue=`.
-///
-/// `mcts`/`uct` (ADR 0016 D2, Fase 5 Paso 1) are pure aliases for the
-/// network-free MCTS baseline agent ([`crate::mcts::MctsAgent`]):
-/// [`tk_core::Agent::name`] always reports `"uct"`, the canonical name in
-/// [`AGENT_NAMES`] (`"mcts"` is accepted here but not listed there, the same
-/// convention as `"ab-nnue"`). They accept `simulations` (simulations per
-/// move, default [`crate::mcts::DEFAULT_SIMULATIONS`]) and `c` (UCT
-/// exploration constant, default [`crate::mcts::DEFAULT_C`]).
-///
-/// `az`/`gumbel-az` (ADR 0016 D7-D8, Fase 5 Paso 4) are pure aliases for the
-/// Gumbel AlphaZero agent ([`crate::az::AzAgent`]): [`tk_core::Agent::name`]
-/// always reports `"az"`, the canonical name in [`AGENT_NAMES`]
-/// (`"gumbel-az"` is accepted here but not listed there, the same convention
-/// as `"mcts"`). They require `net=<path.onnx>`, which loads the
-/// policy/value network via [`tk_net::PolicyValueNet::load`] and fails fast
-/// at build time if it does not load (shape/type validation included, same
-/// criterion as `nnue=`); there is no network-free fallback, `uct` is the
-/// baseline for that. They also accept `simulations` (root budget `N`,
-/// default [`crate::az::DEFAULT_ROOT_SIMULATIONS`], must be at least `1`),
-/// `m` (ceiling on the initial Gumbel top-*k* candidates, default
-/// [`crate::az::DEFAULT_M`], must be at least `2`: ADR 0016 addendum "Paso
-/// 4" fixes `m = min(16, legal_moves)`, and `m < 2` builds an agent that
-/// searches nothing), `c_visit` (default [`crate::az::DEFAULT_C_VISIT`]),
-/// `c_scale` (default [`crate::az::DEFAULT_C_SCALE`]) and `c_puct` (PUCT
-/// constant at non-root nodes, default [`crate::az::DEFAULT_C_PUCT`]). They
-/// also accept `book=<path>` (see above), loaded via
-/// [`crate::az::AzAgent::with_book`].
+/// Everything [`parse_params`] extracts from an [`AgentSpec`]'s `params`,
+/// before any agent-specific construction happens: the single place
+/// defaults and the effective seed are decided (Fase 7 Bloque 2, ADR 0016
+/// addendum "Bloque 2" — the refactor that gives [`build_az`] a concrete
+/// [`AzAgent`] to return without a second, drifting copy of `az`'s own
+/// defaults/seed formula; see that function's own doc comment for why this
+/// exists). Not every field is relevant to every agent kind (e.g. `weights`
+/// means nothing to `az`) — the same way the parsing loop below already
+/// tolerates a field it does not need, a caller just never reads it.
+struct ParsedSpec {
+    weights: Weights,
+    opts: Options,
+    depth_cap: Option<u8>,
+    tb_path: Option<String>,
+    nnue_path: Option<String>,
+    book_path: Option<String>,
+    uct_simulations: u32,
+    uct_c: f32,
+    az_net_path: Option<String>,
+    az_root_simulations: u32,
+    az_m: usize,
+    az_c_visit: f32,
+    az_c_scale: f32,
+    az_c_puct: f32,
+    az_normalise_q: bool,
+    /// `Some(n)` when `early_stop_rounds=n` was given (`n > 0`); `None`
+    /// (the default, matching [`tk_search::mcts::GumbelOptions::early_stop`])
+    /// otherwise. See [`parse_params`]'s own handling of `early_stop_rounds`/
+    /// `early_stop_saturation` for exactly how the two combine.
+    az_early_stop_rounds: Option<u32>,
+    az_early_stop_saturation: f32,
+    /// `mix(spec_seed ^ seed)`: `spec_seed` is the spec's own `seed=`
+    /// parameter (default `0`), `seed` is the caller-supplied one — the
+    /// same combination every agent kind uses, computed exactly once here.
+    effective_seed: u64,
+}
+
+/// Parses every parameter [`build`]/[`build_az`] recognise for `spec`,
+/// gated by which agent kind `spec.name` actually is (an unrecognised
+/// combination of name and parameter is [`BuildError::UnknownParam`], same
+/// as before this function existed as its own thing — this is a pure
+/// extraction, not a behaviour change).
 ///
 /// # Errors
-///
 /// See [`BuildError`].
-pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> {
+fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
     let mut spec_seed: u64 = 0;
     let mut weights = Weights::default();
 
@@ -279,6 +250,9 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
     let mut az_c_visit = DEFAULT_C_VISIT;
     let mut az_c_scale = DEFAULT_C_SCALE;
     let mut az_c_puct = DEFAULT_C_PUCT;
+    let mut az_normalise_q = DEFAULT_NORMALISE_Q;
+    let mut az_early_stop_rounds: Option<u32> = None;
+    let mut az_early_stop_saturation = DEFAULT_EARLY_STOP_SATURATION;
 
     for (key, value) in &spec.params {
         match key.as_str() {
@@ -332,6 +306,37 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
                     param: key.clone(),
                     value: value.clone(),
                 })?;
+            }
+            "normalise_q" if is_az => {
+                az_normalise_q = value.parse::<bool>().map_err(|_| BuildError::BadValue {
+                    param: key.clone(),
+                    value: value.clone(),
+                })?;
+            }
+            "early_stop_rounds" if is_az => {
+                let rounds = value.parse::<u32>().map_err(|_| BuildError::BadValue {
+                    param: key.clone(),
+                    value: value.clone(),
+                })?;
+                if rounds == 0 {
+                    // `0` stable rounds is not "always stop instantly" by
+                    // this crate's own convention, it is "not set" (`None`)
+                    // spelled out explicitly and wrong either way it might
+                    // be read: reject it rather than silently reinterpreting
+                    // it as `1`.
+                    return Err(BuildError::BadValue {
+                        param: key.clone(),
+                        value: value.clone(),
+                    });
+                }
+                az_early_stop_rounds = Some(rounds);
+            }
+            "early_stop_saturation" if is_az => {
+                az_early_stop_saturation =
+                    value.parse::<f32>().map_err(|_| BuildError::BadValue {
+                        param: key.clone(),
+                        value: value.clone(),
+                    })?;
             }
             "eval" if is_ab => {
                 // Already handled above.
@@ -408,26 +413,147 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
         }
     }
 
-    let effective_seed = mix(spec_seed ^ seed);
+    Ok(ParsedSpec {
+        weights,
+        opts,
+        depth_cap,
+        tb_path,
+        nnue_path,
+        book_path,
+        uct_simulations,
+        uct_c,
+        az_net_path,
+        az_root_simulations,
+        az_m,
+        az_c_visit,
+        az_c_scale,
+        az_c_puct,
+        az_normalise_q,
+        az_early_stop_rounds,
+        az_early_stop_saturation,
+        effective_seed: mix(spec_seed ^ seed),
+    })
+}
+
+/// Builds an agent from `spec`, combining its `seed` parameter (default `0`)
+/// with the arena-provided `seed` via [`mix`]. See [`parse_params`] for what
+/// every parameter this recognises means; this function's own job is just
+/// turning the parsed result into the right concrete agent kind, boxed.
+///
+/// `greedy-eval` and `ab` (aliases `ab-classic`, `ab-nnue`) additionally
+/// accept every evaluation weight of [`tk_eval::KEYS`] (plus the aliases
+/// `row` and `tuzdik`, see [`Weights::set`]), overriding the matching field
+/// of [`Weights::default`]. `ab` also accepts `eval=<path>` to load
+/// [`Weights::load`] as the base (loose weight parameters override it
+/// regardless of their position in the text), `depth` (a search-depth
+/// ceiling combined with the caller's [`tk_core::Budget`], see
+/// [`crate::ab::AbAgent::new`]), `hash` (transposition-table size in MB),
+/// `algo` (`pvs` or `mtdf`), the boolean heuristics `tt_move`,
+/// `history`, `aspiration` (`0`/`1`/`true`/`false`), `window`
+/// (aspiration half-width) and `extend` (capture extension threshold) —
+/// see [`tk_search::Options`] — plus `tb=<path>` (ADR 0014 Paso 4) to load
+/// endgame tablebase layers from a ruleset directory via
+/// [`crate::ab::AbAgent::with_tablebase`]; unlike the lazy probe itself,
+/// this fails fast at build time if `<path>` is not an existing directory.
+///
+/// `tb=<path>` is also accepted by `az`/`gumbel-az` (Fase 6 Paso 3e), same
+/// fail-fast-at-build-time criterion as `ab`'s own (a missing/non-directory
+/// path is rejected here, before [`crate::az::AzAgent::with_tablebase`]'s
+/// lazy load ever runs): wires a [`tk_tablebase::Probe`] into the agent's
+/// [`crate::net_eval::NetworkEvaluator`] as an exact leaf value wherever a
+/// position's stones in play fall inside a loaded layer, leaving the policy
+/// priors to the network regardless (see that module's doc comment for the
+/// stone-margin-to-`[-1, 1]` conversion).
+///
+/// `nnue=<path>` (Fase 4 Paso 5, ADR 0015 addendum "Paso 5") loads an NNUE
+/// network via [`crate::ab::AbAgent::with_nnue`], replacing
+/// [`tk_eval::evaluate`] at every leaf; it fails fast at build time if
+/// `<path>` does not load as a valid network (not just a missing file: the
+/// shape/metadata are validated too). `ab`, `ab-classic` and `ab-nnue` are
+/// pure aliases with identical behaviour — `nnue=` is optional on all three
+/// — but [`tk_core::Agent::name`] reports `"ab-nnue"` whenever a network was
+/// actually loaded and `"ab"` otherwise, regardless of which alias built the
+/// agent. `"ab-nnue"` is deliberately absent from [`AGENT_NAMES`]: built with
+/// no parameters, it behaves like `"ab"` and reports that name instead.
+///
+/// `book=<path>` (Fase 6 Paso 4, ADR 0018 D3) loads an opening book via
+/// [`crate::ab::AbAgent::with_book`] (also accepted by `az`/`gumbel-az`,
+/// below): when the position being chosen for is covered, the agent plays a
+/// weighted-random recorded move instead of searching at all. Optional and
+/// explicit, same fail-fast-at-build-time criterion as `tb=`/`nnue=`.
+///
+/// `mcts`/`uct` (ADR 0016 D2, Fase 5 Paso 1) are pure aliases for the
+/// network-free MCTS baseline agent ([`crate::mcts::MctsAgent`]):
+/// [`tk_core::Agent::name`] always reports `"uct"`, the canonical name in
+/// [`AGENT_NAMES`] (`"mcts"` is accepted here but not listed there, the same
+/// convention as `"ab-nnue"`). They accept `simulations` (simulations per
+/// move, default [`crate::mcts::DEFAULT_SIMULATIONS`]) and `c` (UCT
+/// exploration constant, default [`crate::mcts::DEFAULT_C`]).
+///
+/// `az`/`gumbel-az` (ADR 0016 D7-D8, Fase 5 Paso 4) are pure aliases for the
+/// Gumbel AlphaZero agent ([`crate::az::AzAgent`]): [`tk_core::Agent::name`]
+/// always reports `"az"`, the canonical name in [`AGENT_NAMES`]
+/// (`"gumbel-az"` is accepted here but not listed there, the same convention
+/// as `"mcts"`). They require `net=<path.onnx>`, which loads the
+/// policy/value network via [`tk_net::PolicyValueNet::load`] and fails fast
+/// at build time if it does not load (shape/type validation included, same
+/// criterion as `nnue=`); there is no network-free fallback, `uct` is the
+/// baseline for that. They also accept `simulations` (root budget `N`,
+/// default [`crate::az::DEFAULT_ROOT_SIMULATIONS`], must be at least `1`),
+/// `m` (ceiling on the initial Gumbel top-*k* candidates, default
+/// [`crate::az::DEFAULT_M`], must be at least `2`: ADR 0016 addendum "Paso
+/// 4" fixes `m = min(16, legal_moves)`, and `m < 2` builds an agent that
+/// searches nothing), `c_visit` (default [`crate::az::DEFAULT_C_VISIT`]),
+/// `c_scale` (default [`crate::az::DEFAULT_C_SCALE`]), `c_puct` (PUCT
+/// constant at non-root nodes, default [`crate::az::DEFAULT_C_PUCT`]) and
+/// `normalise_q` (`true`/`false`, default
+/// [`crate::az::DEFAULT_NORMALISE_Q`]; see
+/// [`tk_search::mcts::GumbelOptions::normalise_q`]). They also accept
+/// `book=<path>` (see above), loaded via [`crate::az::AzAgent::with_book`].
+///
+/// `early_stop_rounds=<n>` (Fase 7 Bloque 4, ADR 0016 addendum "Bloque 4")
+/// turns on [`tk_search::mcts::GumbelOptions::early_stop`] — off
+/// ([`None`]) unless given, `n = 0` rejected outright (see this function's
+/// own handling in [`parse_params`]) — with
+/// [`tk_search::mcts::EarlyStopHeuristic::stable_rounds`] set to `n`.
+/// `early_stop_saturation=<f32>` sets
+/// [`tk_search::mcts::EarlyStopHeuristic::saturation`], default
+/// [`crate::az::DEFAULT_EARLY_STOP_SATURATION`] when `early_stop_rounds` is
+/// given without it; given without `early_stop_rounds`, it parses but has
+/// no effect, same as any other unused knob of a feature that is off. See
+/// [`tk_search::mcts::EarlyStopHeuristic`]'s own doc comment before turning
+/// this on: it is a heuristic, not a proof, and this project's rule is that
+/// a change of playing strength moves only behind an SPRT — nothing in this
+/// crate has run one for this yet.
+///
+/// See [`build_az`] for a sibling of this function that returns the
+/// concrete [`AzAgent`] instead of a boxed [`Agent`], for a caller that
+/// needs more than the trait gives access to.
+///
+/// # Errors
+///
+/// See [`BuildError`].
+pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> {
+    let p = parse_params(spec, seed)?;
     match spec.name.as_str() {
-        "random" => Ok(Box::new(RandomAgent::new(effective_seed))),
-        "greedy-capture" => Ok(Box::new(GreedyCapture::new(effective_seed))),
-        "greedy-eval" => Ok(Box::new(GreedyEval::new(effective_seed, weights))),
+        "random" => Ok(Box::new(RandomAgent::new(p.effective_seed))),
+        "greedy-capture" => Ok(Box::new(GreedyCapture::new(p.effective_seed))),
+        "greedy-eval" => Ok(Box::new(GreedyEval::new(p.effective_seed, p.weights))),
         "ab" | "ab-classic" | "ab-nnue" => {
-            let mut agent = AbAgent::new(weights, opts, depth_cap);
-            if let Some(path) = tb_path {
+            let mut agent = AbAgent::new(p.weights, p.opts, p.depth_cap);
+            if let Some(path) = p.tb_path {
                 agent = agent.with_tablebase(path);
             }
-            if let Some(path) = nnue_path {
+            if let Some(path) = p.nnue_path {
                 agent = agent.with_nnue(&path).map_err(|_| BuildError::BadValue {
                     param: "nnue".to_string(),
                     value: path.clone(),
                 })?;
             }
-            if let Some(path) = book_path {
+            if let Some(path) = p.book_path {
                 agent =
                     agent
-                        .with_book(&path, effective_seed)
+                        .with_book(&path, p.effective_seed)
                         .map_err(|_| BuildError::BadValue {
                             param: "book".to_string(),
                             value: path.clone(),
@@ -436,66 +562,109 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
             Ok(Box::new(agent))
         }
         "mcts" | "uct" => Ok(Box::new(MctsAgent::new(
-            uct_simulations,
-            uct_c,
-            effective_seed,
+            p.uct_simulations,
+            p.uct_c,
+            p.effective_seed,
         ))),
-        "az" | "gumbel-az" => {
-            // `net=` is mandatory (ADR 0016 D3: the network comes in by
-            // path). There is no network-free fallback on purpose: without
-            // one this agent has no policy priors to sample Gumbel
-            // candidates from, so it would not be a Gumbel AlphaZero agent
-            // at all — `uct` is the network-free baseline.
-            let path = az_net_path.ok_or_else(|| {
-                BuildError::Syntax(format!(
-                    "agent {:?} requires the mandatory parameter net=<path.onnx>",
-                    spec.name
-                ))
-            })?;
-            // `m < 2` (ADR 0016 addendum "Paso 4" fixes `m = min(16,
-            // legal_moves)`, which is never below 2 for a position with more
-            // than one legal move) and `simulations = 0` both build an
-            // agent that searches nothing: with `m_initial = 1` the phase
-            // loop never runs (`nodes = 0`) and the move played is a bare
-            // sample from the raw policy, not a Gumbel AlphaZero search.
-            // Out of specification, rejected instead of silently accepted.
-            if az_m < 2 {
-                return Err(BuildError::BadValue {
-                    param: "m".to_string(),
-                    value: az_m.to_string(),
-                });
-            }
-            if az_root_simulations == 0 {
-                return Err(BuildError::BadValue {
-                    param: "simulations".to_string(),
-                    value: az_root_simulations.to_string(),
-                });
-            }
-            let net = PolicyValueNet::load(&path).map_err(|_| BuildError::BadValue {
-                param: "net".to_string(),
-                value: path.clone(),
-            })?;
-            let gumbel = GumbelOptions {
-                root_simulations: az_root_simulations,
-                m: az_m,
-                c_visit: az_c_visit,
-                c_scale: az_c_scale,
-                c_puct: az_c_puct,
-            };
-            let mut agent = AzAgent::new(net, gumbel, effective_seed);
-            if let Some(path) = tb_path {
-                agent = agent.with_tablebase(path);
-            }
-            if let Some(path) = book_path {
-                agent = agent.with_book(&path).map_err(|_| BuildError::BadValue {
-                    param: "book".to_string(),
-                    value: path.clone(),
-                })?;
-            }
-            Ok(Box::new(agent))
-        }
+        "az" | "gumbel-az" => Ok(Box::new(construct_az(spec, p)?)),
         other => Err(BuildError::UnknownAgent(other.to_string())),
     }
+}
+
+/// The `"az"`/`"gumbel-az"` arm of [`build`], extracted so [`build_az`] can
+/// call it too without a second copy of the same construction (Fase 7
+/// Bloque 2): this is the *only* place an [`AzAgent`] gets built from a
+/// [`ParsedSpec`], regardless of whether the caller wanted a boxed
+/// [`Agent`] or the concrete type back.
+///
+/// # Errors
+/// See [`BuildError`].
+fn construct_az(spec: &AgentSpec, p: ParsedSpec) -> Result<AzAgent, BuildError> {
+    // `net=` is mandatory (ADR 0016 D3: the network comes in by
+    // path). There is no network-free fallback on purpose: without
+    // one this agent has no policy priors to sample Gumbel
+    // candidates from, so it would not be a Gumbel AlphaZero agent
+    // at all — `uct` is the network-free baseline.
+    let path = p.az_net_path.ok_or_else(|| {
+        BuildError::Syntax(format!(
+            "agent {:?} requires the mandatory parameter net=<path.onnx>",
+            spec.name
+        ))
+    })?;
+    // `m < 2` (ADR 0016 addendum "Paso 4" fixes `m = min(16,
+    // legal_moves)`, which is never below 2 for a position with more
+    // than one legal move) and `simulations = 0` both build an
+    // agent that searches nothing: with `m_initial = 1` the phase
+    // loop never runs (`nodes = 0`) and the move played is a bare
+    // sample from the raw policy, not a Gumbel AlphaZero search.
+    // Out of specification, rejected instead of silently accepted.
+    if p.az_m < 2 {
+        return Err(BuildError::BadValue {
+            param: "m".to_string(),
+            value: p.az_m.to_string(),
+        });
+    }
+    if p.az_root_simulations == 0 {
+        return Err(BuildError::BadValue {
+            param: "simulations".to_string(),
+            value: p.az_root_simulations.to_string(),
+        });
+    }
+    let net = PolicyValueNet::load(&path).map_err(|_| BuildError::BadValue {
+        param: "net".to_string(),
+        value: path.clone(),
+    })?;
+    let gumbel = GumbelOptions {
+        root_simulations: p.az_root_simulations,
+        m: p.az_m,
+        c_visit: p.az_c_visit,
+        c_scale: p.az_c_scale,
+        c_puct: p.az_c_puct,
+        normalise_q: p.az_normalise_q,
+        early_stop: p
+            .az_early_stop_rounds
+            .map(|stable_rounds| EarlyStopHeuristic {
+                stable_rounds,
+                saturation: p.az_early_stop_saturation,
+            }),
+    };
+    let mut agent = AzAgent::new(net, gumbel, p.effective_seed);
+    if let Some(path) = p.tb_path {
+        agent = agent.with_tablebase(path);
+    }
+    if let Some(path) = p.book_path {
+        agent = agent.with_book(&path).map_err(|_| BuildError::BadValue {
+            param: "book".to_string(),
+            value: path.clone(),
+        })?;
+    }
+    Ok(agent)
+}
+
+/// Same as [`build`] restricted to `"az"`/`"gumbel-az"`, returning the
+/// concrete [`AzAgent`] instead of a boxed [`Agent`] (Fase 7 Bloque 2):
+/// `bins/tk-engine`'s `NetFile` path needs this to reach
+/// [`crate::az::AzAgent::choose_with_insight`], which is not part of the
+/// [`Agent`] trait and so unreachable through [`build`]'s `Box<dyn Agent>`.
+///
+/// Calls the exact same [`parse_params`]/[`construct_az`] [`build`] itself
+/// calls for this case — there is no second copy of `az`'s defaults or
+/// seed formula here, on purpose (Fase 7 Bloque 2 report: a second
+/// construction path for the same agent is exactly the kind of drift the
+/// unexplained +62 Elo anomaly between `bins/tk-engine` and an in-process
+/// agent, `docs/plans/fase-6.md` §Cierre hallazgo 3, is a standing warning
+/// about).
+///
+/// # Errors
+///
+/// [`BuildError::UnknownAgent`] if `spec.name` is not `"az"`/`"gumbel-az"`;
+/// otherwise the same errors [`build`] itself would return for this case.
+pub fn build_az(spec: &AgentSpec, seed: u64) -> Result<AzAgent, BuildError> {
+    if spec.name != "az" && spec.name != "gumbel-az" {
+        return Err(BuildError::UnknownAgent(spec.name.clone()));
+    }
+    let p = parse_params(spec, seed)?;
+    construct_az(spec, p)
 }
 
 #[cfg(test)]
@@ -800,11 +969,90 @@ mod tests {
     fn az_accepts_the_gumbel_params() {
         let net = dummy_net_path();
         let spec = AgentSpec::parse(&format!(
-            "az:net={net},simulations=16,m=4,c_visit=10.0,c_scale=0.5,c_puct=2.0"
+            "az:net={net},simulations=16,m=4,c_visit=10.0,c_scale=0.5,c_puct=2.0,normalise_q=true"
         ))
         .unwrap();
         let agent = build(&spec, 0).unwrap();
         assert_eq!(agent.name(), "az");
+    }
+
+    #[test]
+    fn az_accepts_early_stop_rounds_and_saturation() {
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!(
+            "az:net={net},early_stop_rounds=3,early_stop_saturation=0.9"
+        ))
+        .unwrap();
+        let agent = build(&spec, 0).unwrap();
+        assert_eq!(agent.name(), "az");
+    }
+
+    #[test]
+    fn az_accepts_early_stop_rounds_alone_and_falls_back_to_the_default_saturation() {
+        // No `early_stop_saturation=`: `DEFAULT_EARLY_STOP_SATURATION`
+        // applies. There is no way to read `GumbelOptions::early_stop` back
+        // out of a built `Box<dyn Agent>` (it is private to `AzAgent`, same
+        // as every other Gumbel parameter this module's own tests already
+        // only check "builds without error" for), so this checks exactly
+        // that, matching `az_accepts_the_gumbel_params`'s own style.
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},early_stop_rounds=3")).unwrap();
+        let agent = build(&spec, 0).unwrap();
+        assert_eq!(agent.name(), "az");
+    }
+
+    #[test]
+    fn az_early_stop_saturation_without_rounds_is_accepted_but_inert() {
+        // Documented in `build`'s own doc comment: parses fine, but with no
+        // `early_stop_rounds=` the heuristic itself never turns on
+        // (`GumbelOptions::early_stop` stays `None`).
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},early_stop_saturation=0.9")).unwrap();
+        let agent = build(&spec, 0).unwrap();
+        assert_eq!(agent.name(), "az");
+    }
+
+    #[test]
+    fn az_rejects_early_stop_rounds_of_zero() {
+        // `0` is not "always stop instantly", it is a value this crate's
+        // own convention reserves to mean "not set" -- rejected outright
+        // rather than silently reinterpreted (`parse_params`'s own comment
+        // on this arm).
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},early_stop_rounds=0")).unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::BadValue {
+                param: "early_stop_rounds".to_string(),
+                value: "0".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn az_rejects_a_non_numeric_early_stop_rounds() {
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},early_stop_rounds=abc")).unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::BadValue {
+                param: "early_stop_rounds".to_string(),
+                value: "abc".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn az_rejects_a_non_numeric_early_stop_saturation() {
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},early_stop_saturation=abc")).unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::BadValue {
+                param: "early_stop_saturation".to_string(),
+                value: "abc".to_string(),
+            }
+        );
     }
 
     #[test]
@@ -889,5 +1137,100 @@ mod tests {
         let pos = Position::initial(&rs);
         let report = agent.choose(&pos, Budget::nodes(32));
         assert!(pos.legal_move_list(&rs).contains(report.best_move));
+    }
+
+    // ---- `build_az` (Fase 7 Bloque 2) --------------------------------
+
+    /// Same reason [`expect_build_err`] exists instead of `.unwrap_err()`:
+    /// `Result::unwrap_err` requires the `Ok` side (`AzAgent`) to be
+    /// `Debug`, which it deliberately is not (no derive anywhere asks for
+    /// it), so the whole call fails to *compile*, not just to pass, if
+    /// written the obvious way.
+    fn expect_build_az_err(spec: &AgentSpec) -> BuildError {
+        match build_az(spec, 0) {
+            Err(e) => e,
+            Ok(_) => panic!("expected build_az({spec}) to fail"),
+        }
+    }
+
+    #[test]
+    fn build_az_rejects_a_non_az_name() {
+        let spec = AgentSpec::parse("uct").unwrap();
+        assert_eq!(
+            expect_build_az_err(&spec),
+            BuildError::UnknownAgent("uct".to_string())
+        );
+    }
+
+    #[test]
+    fn build_az_accepts_the_gumbel_az_alias() {
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("gumbel-az:net={net}")).unwrap();
+        let agent = build_az(&spec, 0).unwrap();
+        assert_eq!(agent.name(), "az");
+    }
+
+    #[test]
+    fn build_az_reports_the_same_errors_as_build_for_the_same_spec() {
+        let net = dummy_net_path();
+        for (spec_text, expected) in [
+            (
+                "az:net=/no/existe/red.onnx".to_string(),
+                BuildError::BadValue {
+                    param: "net".to_string(),
+                    value: "/no/existe/red.onnx".to_string(),
+                },
+            ),
+            (
+                format!("az:net={net},m=1"),
+                BuildError::BadValue {
+                    param: "m".to_string(),
+                    value: "1".to_string(),
+                },
+            ),
+            (
+                format!("az:net={net},foo=1"),
+                BuildError::UnknownParam {
+                    agent: "az".to_string(),
+                    param: "foo".to_string(),
+                },
+            ),
+        ] {
+            let spec = AgentSpec::parse(&spec_text).unwrap();
+            assert_eq!(expect_build_err(&spec), expected, "spec: {spec_text}");
+            assert_eq!(expect_build_az_err(&spec), expected, "spec: {spec_text}");
+        }
+    }
+
+    /// The regression test this refactor exists to make possible (Fase 7
+    /// Bloque 2 report): `build` and `build_az`, given the exact same spec
+    /// and seed, must play byte-for-byte the same game -- both go through
+    /// [`parse_params`]/[`construct_az`], the single place `az`'s defaults
+    /// and effective seed are decided, so a real divergence here would mean
+    /// that refactor broke its own single-source-of-truth promise, not that
+    /// two independent implementations drifted apart.
+    #[test]
+    fn build_az_matches_build_move_for_move() {
+        use tk_core::{Budget, Position, Ruleset};
+
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},seed=7,simulations=16,m=4")).unwrap();
+        let rs = Ruleset::kazakh();
+
+        let mut boxed = build(&spec, 3).unwrap();
+        let mut concrete = build_az(&spec, 3).unwrap();
+        boxed.new_game(&rs);
+        concrete.new_game(&rs);
+
+        let mut pos = Position::initial(&rs);
+        for _ in 0..6 {
+            if pos.is_terminal(&rs).is_some() {
+                break;
+            }
+            let report_boxed = boxed.choose(&pos, Budget::nodes(32));
+            let report_concrete = concrete.choose(&pos, Budget::nodes(32));
+            assert_eq!(report_boxed, report_concrete);
+            let _ = pos.make_move(&rs, report_boxed.best_move);
+        }
     }
 }

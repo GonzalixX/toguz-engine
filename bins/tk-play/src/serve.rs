@@ -5,9 +5,31 @@
 //! own dependency ban): one embedded page (`web/index.html` and the
 //! stylesheet and ES modules beside it, all `include_str!`) talks to a small
 //! JSON API over `application/x-www-form-urlencoded` requests. One game at a
-//! time, no sessions, no concurrency: requests are handled one connection
-//! after another on the same thread that accepts them, exactly like the task
-//! asks. All game and engine logic is delegated to [`crate::session`]; this
+//! time, no sessions.
+//!
+//! **Request handling itself is still single-threaded and un-concurrent**,
+//! exactly as the Fase 6 task that wrote this file originally asked:
+//! requests are handled one connection after another on the same thread that
+//! accepts them, below, and that has not changed. What changed in Fase 7
+//! Bloque 1, as a **new** decision on top of that one (not a reopening of
+//! it -- Gonza approved this framing explicitly): a `go` against the engine
+//! no longer runs *inside* a request at all. [`crate::session::Session`]
+//! hands it to a dedicated worker thread (`spawn_thinking_worker`) and
+//! returns immediately, so every request this loop handles -- including the
+//! one that starts a search -- is short again, the same "no concurrency in
+//! request handling" property the original design meant to protect. Before
+//! this change, one long `go` held the *entire* server hostage for its whole
+//! budget (up to 10s observed in practice): no other request, not even
+//! `GET /api/state`, could be answered until it returned. A short-lived
+//! `POST /api/thinking/poll`, called in a loop, is how the page now watches
+//! a search in flight and learns when it is done -- see
+//! [`crate::session::Session::start_thinking`]/`poll_thinking`/
+//! `cancel_thinking` for where the actual state lives. So the invariant this
+//! comment used to describe is not just preserved, it holds *better* than
+//! before: a busy engine can no longer starve every other request the way it
+//! used to.
+//!
+//! All game and engine logic is delegated to [`crate::session`]; this
 //! module only routes HTTP requests to it and serialises the result.
 
 use std::net::{TcpListener, TcpStream};
@@ -152,8 +174,25 @@ fn handle_connection(session: &mut Session, stream: &TcpStream) {
         }
         ("GET", "/api/state") => reply_ok_json(stream, &api::state_json(&session.snapshot())),
         ("POST", "/api/new") => dispatch(stream, request_new_game(session, &request)),
+        ("POST", "/api/resume") => dispatch(stream, request_resume_game(session, &request)),
         ("POST", "/api/move") => dispatch_move(stream, request_move(session, &request)),
+        ("POST", "/api/engine-move") => {
+            dispatch_move(stream, request_engine_move(session, &request))
+        }
         ("POST", "/api/hint") => dispatch_hint(stream, session),
+        ("POST", "/api/think-more") => dispatch_think_more(stream, session),
+        ("POST", "/api/thinking/poll") => dispatch(
+            stream,
+            session
+                .poll_thinking()
+                .map(|s| api::thinking_status_json(&s)),
+        ),
+        ("POST", "/api/thinking/cancel") => dispatch(
+            stream,
+            session
+                .cancel_thinking()
+                .map(|()| api::state_json(&session.snapshot())),
+        ),
         ("POST", "/api/resign") => dispatch(stream, session.resign().map(|s| api::state_json(&s))),
         ("POST", "/api/save") => dispatch(stream, request_save_game(session, &request)),
         ("POST", "/api/external/save") => {
@@ -188,12 +227,25 @@ fn request_new_game(session: &mut Session, request: &Request) -> Result<String, 
     session.new_game(req).map(|s| api::state_json(&s))
 }
 
-/// Why a move was not played, which is not the same question as what went
-/// wrong. "That move is not legal" and "that move was legal, but for a
-/// position that is no longer the current one" are different enough that the
-/// page has to be able to tell them apart without reading Spanish: the first
-/// is something to show Gonza, the second is something to quietly resync
-/// from. They go out as `400` and `409` respectively.
+fn request_resume_game(session: &mut Session, request: &Request) -> Result<String, String> {
+    let form = request.form();
+    let req = api::parse_resume_game_request(&form)?;
+    session.resume_game(req).map(|s| api::state_json(&s))
+}
+
+/// Why an action against the current game was not applied, which is not the
+/// same question as what went wrong. "That move is not legal" and "that
+/// request was legal, but for a position that is no longer the current one"
+/// are different enough that the page has to be able to tell them apart
+/// without reading Spanish: the first is something to show Gonza, the second
+/// is something to quietly resync from. They go out as `400` and `409`
+/// respectively.
+///
+/// Shared by `/api/move` and `/api/engine-move`: splitting Gonza's own move
+/// from the engine's reply (`Session::play_human_move`'s own doc comment)
+/// still leaves both as one kind of request from the page's point of view --
+/// something that can be rejected outright or found to be stale -- so one
+/// error type and one `dispatch_move` serve both.
 enum MoveError {
     Rejected(String),
     Stale(String),
@@ -218,6 +270,31 @@ fn request_move(session: &mut Session, request: &Request) -> Result<String, Move
         .play_human_move(source, decline)
         .map_err(MoveError::Rejected)?;
     Ok(api::move_result_json(mid.as_ref(), &gains, &state))
+}
+
+/// Asks the engine to answer the move `/api/move` just confirmed
+/// (`Session::play_engine_reply`) -- a request of its own, so the page never
+/// has to wait for the engine to finish thinking before it can trust the
+/// board `/api/move` just handed it (`docs/plans/fase-7.md`'s task for this
+/// file).
+///
+/// `from_ply` guards this exactly like `/api/move`'s own does: the ply the
+/// page believed the position was at (the ply `/api/move` just reported,
+/// i.e. right after Gonza's own move), so a duplicated request cannot make
+/// the engine answer twice.
+fn request_engine_move(session: &mut Session, request: &Request) -> Result<String, MoveError> {
+    let form = request.form();
+    if let Some(from_ply) = api::parse_from_ply(&form).map_err(MoveError::Rejected)? {
+        let current = session.snapshot().ply;
+        if current != from_ply {
+            return Err(MoveError::Stale(format!(
+                "esta petición de respuesta del motor iba para una posición que ya no es la \
+                 actual (iba tras {from_ply} jugadas y la partida va por {current})"
+            )));
+        }
+    }
+    let state = session.play_engine_reply().map_err(MoveError::Rejected)?;
+    Ok(api::state_json(&state))
 }
 
 fn dispatch_move(stream: &TcpStream, result: Result<String, MoveError>) {
@@ -263,12 +340,23 @@ fn dispatch(stream: &TcpStream, result: Result<String, String>) {
     }
 }
 
+/// Starts a hint search and returns the current snapshot (`thinking: true`)
+/// -- the actual report comes later, from `POST /api/thinking/poll`
+/// (Fase 7 Bloque 1: `Session::hint` no longer waits for the engine).
 fn dispatch_hint(stream: &TcpStream, session: &mut Session) {
     match session.hint() {
-        Ok(info) => reply_ok_json(
-            stream,
-            &format!("{{\"ok\":true,\"hint\":{}}}", api::engine_move_json(&info)),
-        ),
+        Ok(()) => reply_ok_json(stream, &api::state_json(&session.snapshot())),
+        Err(e) => reply_error(stream, &e),
+    }
+}
+
+/// Starts "pensar más" and returns the current snapshot (`thinking: true`)
+/// -- same pattern as [`dispatch_hint`], the actual (larger, possibly
+/// resumed) report comes later from `POST /api/thinking/poll` (Fase 7
+/// Bloque 3).
+fn dispatch_think_more(stream: &TcpStream, session: &mut Session) {
+    match session.think_more() {
+        Ok(()) => reply_ok_json(stream, &api::state_json(&session.snapshot())),
         Err(e) => reply_error(stream, &e),
     }
 }

@@ -31,6 +31,101 @@ pub struct RulesetFiles {
     pub has_tablebase: bool,
 }
 
+/// One `.tkn` file under `experiments/results/manual/` that actually parses
+/// as a game ([`tk_core::Game::from_tkn`]) and can be offered to
+/// [`crate::session::Session::resume_game`]: its file stem plus the ruleset
+/// its own `[Ruleset ...]` header declares, so the web page can offer the
+/// right level/file/book menus for it without parsing the file itself (that
+/// stays `tk-play`'s own job, done once here at startup).
+///
+/// Listed regardless of whether the saved game is still resumable in the
+/// stronger sense of not being terminal by the rules of the game itself: a
+/// game this interface adjudicated (a timeout, a resignation) is exactly the
+/// case resuming exists for, so it is offered here and only rejected at
+/// resume time if the position turns out to already be terminal by the rule
+/// engine ([`crate::session::Session::resume_game`]'s own doc comment).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResumableGame {
+    /// File stem (no directory, no extension).
+    pub stem: String,
+    /// Canonical ruleset name ([`tk_core::RULESET_NAMES`]).
+    pub ruleset: String,
+    /// What can be recovered about this saved game's own external-session
+    /// metadata, for the resume form to propose before Gonza submits
+    /// anything (`docs/plans/fase-7.md`'s task for this file). See
+    /// [`ExternalHint`].
+    pub external_hint: ExternalHint,
+}
+
+/// What [`list_resumable_games`] can recover about a saved game's own
+/// external-session metadata ([`crate::session_meta::SessionMeta`]) without
+/// resuming it: its companion `.session.json` file, if
+/// [`crate::session::Session::save_external`] ever wrote one for this stem,
+/// or a best-effort guess from the `.tkn`'s own ordinary `White`/`Black`
+/// headers otherwise.
+///
+/// Deliberately its own type rather than a reuse of
+/// [`crate::session_meta::SessionMeta`]: this module does not depend on
+/// `session` (see [`ruleset_name_of`]'s own doc comment for why), and what
+/// this needs -- three optional strings/a colour, plus whether they are the
+/// real thing -- is trivial enough not to share.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ExternalHint {
+    /// `true` when `rival`/`platform`/`gonza_color` were read from this
+    /// game's own companion `.session.json` file: exactly what the session
+    /// actually was, safe to preselect the resume form's own mode with.
+    ///
+    /// `false` means there was no companion file -- a `.tkn` archived before
+    /// it existed, Gonza's own real archived external session among them, or
+    /// simply never an external session in the first place -- so `platform`
+    /// and `gonza_color` are always `None` here (neither is guessable from
+    /// anything an ordinary `.tkn` records) and `rival`, if set at all, is
+    /// only a guess.
+    pub recorded: bool,
+    /// The external rival's name: the real one when `recorded`, otherwise a
+    /// guess from `White`/`Black` (whichever header is not the literal
+    /// string `"Gonza"` -- the name [`crate::session::Session::new_game`]
+    /// always writes for Gonza himself, in either mode). `None` when even
+    /// that guess is not possible (e.g. neither header is `"Gonza"`).
+    pub rival: Option<String>,
+    /// The platform description. Only ever `Some` when `recorded`.
+    pub platform: Option<String>,
+    /// The colour Gonza plays in the real, external game. Only ever `Some`
+    /// when `recorded`.
+    pub gonza_color: Option<tk_core::Color>,
+}
+
+/// Recovers `game`'s own [`ExternalHint`]: `stem`'s own companion file under
+/// `manual_dir` (`experiments/results/manual/`) if there is one, otherwise a
+/// guess from `game`'s ordinary `White`/`Black` headers.
+#[must_use]
+fn external_hint(manual_dir: &Path, stem: &str, game: &tk_core::Game) -> ExternalHint {
+    if let Some(meta) = crate::session_meta::read(manual_dir, stem) {
+        return ExternalHint {
+            recorded: true,
+            rival: Some(meta.rival),
+            platform: Some(meta.platform),
+            gonza_color: Some(meta.gonza_color),
+        };
+    }
+
+    // No companion file: the only thing left to try is guessing the rival's
+    // own name from the ordinary `White`/`Black` headers every `.tkn`
+    // already has -- exactly Gonza's own real archived external session,
+    // saved before this companion file existed.
+    let guessed_rival = match (game.header("White"), game.header("Black")) {
+        (Some("Gonza"), Some(other)) => Some(other.to_string()),
+        (Some(other), Some("Gonza")) => Some(other.to_string()),
+        _ => None,
+    };
+    ExternalHint {
+        recorded: false,
+        rival: guessed_rival,
+        platform: None,
+        gonza_color: None,
+    }
+}
+
 /// Everything discovered on disk at startup.
 #[derive(Debug, Clone, Default)]
 pub struct Discovery {
@@ -38,6 +133,9 @@ pub struct Discovery {
     pub rulesets: Vec<(String, RulesetFiles)>,
     /// File stems of `.tkb` opening books under `data/books/`.
     pub books: Vec<String>,
+    /// Saved games under `experiments/results/manual/` that can be resumed,
+    /// sorted by stem for a stable menu order.
+    pub resumable_games: Vec<ResumableGame>,
 }
 
 impl Discovery {
@@ -175,6 +273,57 @@ fn list_books(dir: &Path) -> Vec<String> {
     kept
 }
 
+/// The canonical [`tk_core::RULESET_NAMES`] entry matching `rs`, if any
+/// (mirrors `crate::session`'s own private `ruleset_name`, but this module
+/// does not depend on `session` and the two names are trivial enough not to
+/// share).
+#[must_use]
+fn ruleset_name_of(rs: &tk_core::Ruleset) -> Option<String> {
+    tk_core::RULESET_NAMES
+        .iter()
+        .find(|&&name| tk_core::Ruleset::by_name(name).as_ref() == Some(rs))
+        .map(|s| (*s).to_string())
+}
+
+/// Lists the [`ResumableGame`]s under `dir`: every `.tkn` file that actually
+/// parses as a game. An unreadable file, one that fails to parse, or one
+/// whose ruleset is somehow not among [`tk_core::RULESET_NAMES`] (should not
+/// happen: [`tk_core::Game::from_tkn`] itself rejects an unknown `Ruleset`
+/// header) is silently skipped, the same treatment [`list_with_ext`] gives an
+/// unreadable directory.
+#[must_use]
+fn list_resumable_games(dir: &Path) -> Vec<ResumableGame> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("tkn") {
+            continue;
+        }
+        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(game) = tk_core::Game::from_tkn(&text) else {
+            continue;
+        };
+        let Some(ruleset) = ruleset_name_of(game.ruleset()) else {
+            continue;
+        };
+        out.push(ResumableGame {
+            stem: stem.to_string(),
+            ruleset,
+            external_hint: external_hint(dir, stem, &game),
+        });
+    }
+    out.sort_by(|a, b| a.stem.cmp(&b.stem));
+    out
+}
+
 /// Scans `root` (normally the current directory `tk-play serve` was
 /// launched from, the repository root) for every opponent file the web UI
 /// can offer.
@@ -192,7 +341,13 @@ pub fn discover(root: &Path) -> Discovery {
         rulesets.push((name.to_string(), files));
     }
     let books = list_books(&root.join("data").join("books"));
-    Discovery { rulesets, books }
+    let resumable_games =
+        list_resumable_games(&root.join("experiments").join("results").join("manual"));
+    Discovery {
+        rulesets,
+        books,
+        resumable_games,
+    }
 }
 
 /// Path to a discovered `.onnx` network for `ruleset`.
@@ -223,6 +378,15 @@ pub fn tablebase_dir(root: &Path, ruleset: &str) -> std::path::PathBuf {
 #[must_use]
 pub fn book_path(root: &Path, stem: &str) -> std::path::PathBuf {
     root.join("data").join("books").join(format!("{stem}.tkb"))
+}
+
+/// Path to a resumable saved game under `experiments/results/manual/`.
+#[must_use]
+pub fn manual_game_path(root: &Path, stem: &str) -> std::path::PathBuf {
+    root.join("experiments")
+        .join("results")
+        .join("manual")
+        .join(format!("{stem}.tkn"))
 }
 
 #[cfg(test)]
@@ -399,5 +563,127 @@ mod tests {
         assert_eq!(books, vec!["deep".to_string(), "shallow".to_string()]);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A minimal, valid `.tkn` text for `Ruleset::kazakh()` with one move
+    /// played, headers filled the same way `crate::session` always does.
+    fn sample_tkn() -> String {
+        let mut game = tk_core::Game::new(tk_core::Ruleset::kazakh());
+        game.set_header("Event", "test");
+        game.set_header("White", "Gonza");
+        game.set_header("Black", "rival");
+        let m = game.position().legal_move_list(game.ruleset())[0];
+        game.play(m).unwrap();
+        game.to_tkn(&tk_core::TknWriteOptions::default()).unwrap()
+    }
+
+    #[test]
+    fn discovers_a_resumable_game_with_its_ruleset() {
+        let dir = std::env::temp_dir().join(format!(
+            "tk-play-discovery-resumable-{}-{}",
+            std::process::id(),
+            line!()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let manual = dir.join("experiments/results/manual");
+        std::fs::create_dir_all(&manual).unwrap();
+        std::fs::write(manual.join("my-game.tkn"), sample_tkn()).unwrap();
+
+        let d = discover(&dir);
+        assert_eq!(
+            d.resumable_games,
+            vec![ResumableGame {
+                stem: "my-game".to_string(),
+                ruleset: "kazakh".to_string(),
+                // No dedicated headers here, so only the `Black` name is
+                // recoverable as a guessed rival (`White` is the literal
+                // `"Gonza"` `sample_tkn` always writes).
+                external_hint: ExternalHint {
+                    recorded: false,
+                    rival: Some("rival".to_string()),
+                    platform: None,
+                    gonza_color: None,
+                },
+            }]
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A session with a companion `.session.json` file ([`Session::
+    /// save_external`]-style, see `crate::session_meta`) is recovered in
+    /// full: `recorded` is `true` and every field of the hint matches
+    /// exactly what was written, without needing anything special in the
+    /// `.tkn` itself.
+    #[test]
+    fn discovers_a_resumable_game_with_a_recorded_external_hint() {
+        let dir = std::env::temp_dir().join(format!(
+            "tk-play-discovery-resumable-external-{}-{}",
+            std::process::id(),
+            line!()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let manual = dir.join("experiments/results/manual");
+        std::fs::create_dir_all(&manual).unwrap();
+
+        let mut game = tk_core::Game::new(tk_core::Ruleset::kazakh());
+        game.set_header("Event", "test");
+        game.set_header("White", "hard bot");
+        game.set_header("Black", "Gonza");
+        let tkn = game.to_tkn(&tk_core::TknWriteOptions::default()).unwrap();
+        std::fs::write(manual.join("ext-game.tkn"), tkn).unwrap();
+        crate::session_meta::write(
+            &manual,
+            "ext-game",
+            &crate::session_meta::SessionMeta {
+                rival: "hard bot".to_string(),
+                platform: "app Togyz Qumalaq".to_string(),
+                gonza_color: tk_core::Color::Black,
+            },
+        )
+        .unwrap();
+
+        let d = discover(&dir);
+        assert_eq!(
+            d.resumable_games,
+            vec![ResumableGame {
+                stem: "ext-game".to_string(),
+                ruleset: "kazakh".to_string(),
+                external_hint: ExternalHint {
+                    recorded: true,
+                    rival: Some("hard bot".to_string()),
+                    platform: Some("app Togyz Qumalaq".to_string()),
+                    gonza_color: Some(tk_core::Color::Black),
+                },
+            }]
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_unparseable_tkn_file_is_not_offered_as_resumable() {
+        let dir = std::env::temp_dir().join(format!(
+            "tk-play-discovery-resumable-corrupt-{}-{}",
+            std::process::id(),
+            line!()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let manual = dir.join("experiments/results/manual");
+        std::fs::create_dir_all(&manual).unwrap();
+        std::fs::write(manual.join("broken.tkn"), b"not a game").unwrap();
+
+        let games = list_resumable_games(&manual);
+        assert!(games.is_empty(), "{games:?}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn manual_game_path_builds_the_expected_location() {
+        assert_eq!(
+            manual_game_path(Path::new("/root"), "my-game"),
+            Path::new("/root/experiments/results/manual/my-game.tkn")
+        );
     }
 }

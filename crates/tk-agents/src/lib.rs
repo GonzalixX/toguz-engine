@@ -30,4 +30,4 @@ pub use mcts::MctsAgent;
 pub use net_eval::NetworkEvaluator;
 pub use random::RandomAgent;
 pub use rng::{mix, Rng};
-pub use spec::{build, AgentSpec, BuildError, AGENT_NAMES};
+pub use spec::{build, build_az, AgentSpec, BuildError, AGENT_NAMES};

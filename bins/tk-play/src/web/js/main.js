@@ -6,6 +6,7 @@
 //! is already showing it before the save dialog appears on top.
 
 import * as model from './model.js';
+import { state } from './model.js';
 import { api } from './api.js';
 import { render } from './view.js';
 import * as controller from './controller.js';
@@ -16,6 +17,21 @@ controller.init();
 // The move marker is drawn in pixels measured off the pits, so it has to be
 // measured again when they change size.
 window.addEventListener('resize', render);
+
+/// How often the clock panel is asked to catch up with the real time that
+/// has passed since the server's last answer. Nothing about this interacts
+/// with the game itself -- it never calls the API -- it only forces the
+/// figures `model.liveClockMs` computes to actually reach the screen between
+/// answers, and checks whether Gonza's own clock has just crossed the
+/// "less than 30 seconds" warning threshold. Skips the work entirely once
+/// there is no clock to tick (`model.liveClockMs()` is `null` whenever the
+/// time control is not "reloj", or there is no game at all).
+const CLOCK_TICK_MS = 250;
+window.setInterval(() => {
+  if (!model.hasGame() || state.server.terminal || !model.liveClockMs()) return;
+  model.checkLowTime();
+  model.pingClock();
+}, CLOCK_TICK_MS);
 
 (async function boot() {
   try {

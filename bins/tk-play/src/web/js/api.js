@@ -32,19 +32,99 @@ async function call(method, path, form) {
   return data;
 }
 
+/// How often `pollUntilDone` re-asks `POST /api/thinking/poll` while a
+/// search is still `"busy"` (Fase 7 Bloque 1). Short enough that live
+/// progress and a cancellation both feel immediate; the request itself is
+/// cheap (no `go` runs inside it, `bins/tk-play/src/serve.rs`'s own doc
+/// comment on the worker thread explains why).
+const POLL_INTERVAL_MS = 80;
+
+/// Polls `POST /api/thinking/poll` until it stops reporting `"busy"`,
+/// calling `onProgress` (if given) with each `"busy"` answer's own
+/// `progress` object along the way. Returns the final, non-`"busy"` answer
+/// (`{status: 'idle'}` or `{status: 'done', kind, hint|state}`) --
+/// `api.engineMove`/`api.hint` are what turn that into the shape their own
+/// callers already expect.
+async function pollUntilDone(onProgress) {
+  for (;;) {
+    const res = await call('POST', '/api/thinking/poll');
+    if (res.status !== 'busy') return res;
+    if (onProgress) onProgress(res.progress);
+    await new Promise((resolve) => { window.setTimeout(resolve, POLL_INTERVAL_MS); });
+  }
+}
+
 export const api = {
   opponents: () => call('GET', '/api/opponents'),
   state: () => call('GET', '/api/state'),
   newGame: (form) => call('POST', '/api/new', form),
+  resumeGame: (form) => call('POST', '/api/resume', form),
   /// `fromPly` is the ply the move was chosen for: the server plays it only
-  /// if the game is still there (`api.rs::parse_from_ply`).
+  /// if the game is still there (`api.rs::parse_from_ply`). Answers with
+  /// Gonza's own move alone, confirmed -- the engine's reply, if any, is a
+  /// separate request (`api.engineMove`), not bundled into this one.
   move: (source, decline, fromPly) =>
     call('POST', '/api/move', {
       source: String(source),
       decline: decline ? 'true' : 'false',
       from_ply: String(fromPly),
     }),
-  hint: () => call('POST', '/api/hint'),
+  /// Asks the engine to answer the move `api.move` just confirmed, as a
+  /// request of its own: the board after Gonza's own move is already true
+  /// and on screen by the time this is called, so however long the engine
+  /// takes to think here never holds that up. `fromPly` is the ply the reply
+  /// is being asked for (the `ply` `api.move` just reported), the same
+  /// optimistic-concurrency guard `api.move`'s own `fromPly` gives.
+  ///
+  /// Since Fase 7 Bloque 1, `POST /api/engine-move` itself only *starts* the
+  /// search (`bins/tk-play/src/session.rs::start_thinking`'s own doc
+  /// comment: the actual `go` runs on a worker thread, never inside a
+  /// request); this polls it to completion and returns the same
+  /// state-shaped object the single synchronous call used to, so every
+  /// existing caller keeps working unchanged. `onProgress`, if given, is
+  /// called with each live progress report along the way (see
+  /// `pollUntilDone`).
+  engineMove: async (fromPly, onProgress) => {
+    await call('POST', '/api/engine-move', { from_ply: String(fromPly) });
+    const res = await pollUntilDone(onProgress);
+    // `res.status` is always `'done'` with `kind: 'engineMove'` here in the
+    // ordinary case: nothing in this module ever cancels an engine-move
+    // search (`model.js`'s own note on why only a hint offers that), so
+    // `'idle'` would mean a *different* client cancelled it from under this
+    // one -- not expected, but `res.state` would then be `undefined`, which
+    // `model.applyServerState` already treats as "no game" rather than
+    // crashing.
+    return res.state;
+  },
+  /// Since Fase 7 Bloque 1, starts the search and polls it to completion
+  /// (`onProgress`, if given, sees live progress along the way), returning
+  /// the same [`EngineMoveInfo`]-shaped object the single synchronous call
+  /// used to return as its own `.hint` field -- unwrapped here so callers
+  /// read it directly. Returns `null` when the hint was cancelled
+  /// (`api.cancelThinking`) before it finished: there is nothing to show.
+  hint: async (onProgress) => {
+    await call('POST', '/api/hint');
+    const res = await pollUntilDone(onProgress);
+    return res.status === 'done' ? res.hint : null;
+  },
+  /// "Pensar más" (Fase 7 Bloque 3): same shape and same `null`-on-cancel
+  /// contract as `api.hint`, over a bigger budget that asks the engine to
+  /// resume its previous search instead of starting fresh
+  /// (`Session::think_more_budget`/`ThinkingKind::ThinkMore`'s own doc
+  /// comments). The returned object's own `resumed` field says whether that
+  /// actually happened -- read it, do not assume it from having clicked the
+  /// button.
+  thinkMore: async (onProgress) => {
+    await call('POST', '/api/think-more');
+    const res = await pollUntilDone(onProgress);
+    return res.status === 'done' ? res.hint : null;
+  },
+  /// Abandons whatever search is currently running
+  /// (`session.rs::cancel_thinking`'s own doc comment on exactly what this
+  /// can and cannot guarantee): the `pollUntilDone` loop already in flight
+  /// for it resolves to `{status: 'idle'}` shortly after, which `api.hint`
+  /// turns into `null`.
+  cancelThinking: () => call('POST', '/api/thinking/cancel'),
   /// Read-only, and not about the game in progress: a book and a line of
   /// moves are all it takes, so the explorer works with nothing started.
   book: (name, line) => call('POST', '/api/book', { book: name, line: line.join(',') }),

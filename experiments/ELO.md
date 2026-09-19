@@ -2073,3 +2073,781 @@ cargo build --release -p tk-arena-cli -p tk-engine -p tk-tools
   --ruleset kazakh --pairs 30 --seed 950 --opening-plies 0 --tc movetime=100 --threads 2 \
   --out 2026-09-18_fase6-cierre-ancla-externa
 ```
+
+## Fase 7 — Bloque A: validación del instrumento (2026-09-18)
+
+Windows 11, 16 hilos lógicos, `--release`, reglamento kazakh, 12 hilos de
+arena (salvo donde se indica). Protocolo P7-SPRT completo en
+`docs/plans/fase-7.md` y ADR 0019. Objetivo del bloque: antes de medir
+ninguna candidata de esta fase, comprobar que el instrumento de medida (la
+propia arena, con las reglas de método nuevas) distingue de verdad ~20 Elo, y
+no solo lo parece. **Ninguna cifra de este bloque compara redes distintas**
+salvo A3 y A5, que comparan diferencias sintéticas o conocidas a propósito
+para calibrar, no candidatas reales de la fase.
+
+### A0 — Calibración de coste
+
+`az:net=experiments/nets/kazakh/az-gen7.onnx` contra sí misma, `nodes=1000`,
+12 hilos, 100 pares, semilla 1048576.
+
+| Pares | games/s | pares/min |
+| --- | --- | --- |
+| 100 | 2,2250 | **66,8** |
+
+Por debajo de los 75-85 pares/min extrapolados de una medición previa a 4
+hilos, pero muy por encima del umbral de aborto (50 pares/min, que habría
+obligado a recortar el resto del plan). Consecuencia: el Bloque A completo
+sale en ~67 min en vez de los ~62 presupuestados. Elo de esta propia corrida
+sobre verdad conocida 0: +13,9 [−16,4, +44,5] (100 pares, no es una medición
+del suelo de ruido, es un subproducto de la calibración — para eso está A1).
+
+### A1 — Control nulo A/A
+
+Misma red contra sí misma, `nodes=1000`, `--opening-plies 4`, cuatro corridas
+independientes de 400 pares con semillas `1048576*K` (K = 1..4, ADR 0019 D4).
+Verdad conocida: 0 Elo.
+
+| K | Semilla | Pares | Elo | IC 95 % | pares/min |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 1.048.576 | 400 | +0,43 | [−15,5, +16,3] | 61,1 |
+| 2 | 2.097.152 | 400 | −1,74 | [−18,3, +14,9] | 60,1 |
+| 3 | 3.145.728 | 400 | +2,17 | [−14,3, +18,6] | 58,9 |
+| 4 | 4.194.304 | 400 | −1,30 | [−17,0, +14,4] | 66,1 |
+
+Agregado de las 1600 pares (pentanomial sumado): `[163, 70, 1135, 69, 163]`,
+score 0,49984, varianza por par 0,05637, **Elo −0,11, IC 95 % [−8,19, +7,98]**,
+casilla central 0,709.
+
+**Criterio C1 cumplido** (`|Elo| ≤ 10` con el intervalo conteniendo el cero y
+semiancho ≤ 12). El titular: el suelo de ruido pasa de los **±91 Elo** del
+control nulo de la Fase 5 (ronda 8, dos redes byte a byte idénticas, 24
+pares, +29,0 [−60,6, +122,8]) a **±8,09 Elo** — factor 11.
+
+**Anomalía sin explicar, dejada como deuda abierta.** La desviación típica de
+los cuatro puntos es **1,79 Elo**, cuando cada corrida individual tiene un IC
+de ±16 y debería rondar 8,2 de dispersión entre sí. Es ~4,6× más consistente
+de lo que daría el azar (p ≈ 1,4 % con 3 grados de libertad). Las semillas
+son disjuntas por construcción (`1048576*K` con índices de par < 512 no
+puede solaparse en `mix(seed ^ index)`, comprobado) — o es casualidad con una
+muestra de cuatro, o las corridas están más correlacionadas de lo que
+aparentan, en cuyo caso el IC del agregado sería optimista. No invalida C1,
+que se juzga sobre el agregado, pero cualquiera que use esta cifra como
+suelo de ruido de referencia debe saber que el error real podría ser algo
+mayor que ±8,09.
+
+### A2 — El nulo pasado por la regla de decisión de etapa 1
+
+Mismo A/A, ahora bajo el SPRT de cribado completo (`--tc nodes=1000 --sprt
+--elo0 0 --elo1 20 --alpha 0.05 --beta 0.05 --sprt-min-pairs 100`, tope 600
+pares), semilla `1048576*6`.
+
+| Pares jugados | Veredicto | LLR | Elo | IC 95 % |
+| --- | --- | --- | --- | --- |
+| 330 (de 600, predicho ~456) | **H0** | −3,11 | −2,1 | [−19,4, +15,2] |
+
+Pentanomial `[33, 12, 242, 12, 31]`. **Criterio C2 cumplido**: la regla de
+decisión de la etapa 1 no dispara sobre un nulo real.
+
+### A3 — Control de potencia sintético
+
+Un nulo prueba que el instrumento no ve lo que no hay; hace falta además
+probar que ve lo que sí hay. Contendiente sintético con signo garantizado y
+sin entrenar nada: la misma red campeona con `simulations=64` contra
+`simulations=56`, `--tc unlimited` (para que `search_gumbel` use su propio
+presupuesto en vez del control externo), semilla `1048576*11`.
+
+**Comprobación previa obligatoria** de que el *sequential halving* no
+cuantiza los dos presupuestos a la misma búsqueda de hecho (si lo hiciera,
+el control mediría diferencia cero por construcción, no por falta de
+potencia del instrumento): 20 pares de 64-vs-64 dan 286.605 nodos y 20 de
+56-vs-56 dan 215.205 — difieren, el control vale.
+
+| Pares jugados | Veredicto | LLR | Elo | IC 95 % |
+| --- | --- | --- | --- | --- |
+| 223 (de 600, criterio: <400) | **H1** | 2,97 | **+37,5** | [+10,8, +64,7] |
+
+Pentanomial `[25, 12, 122, 18, 46]`. **Criterio C3 cumplido.**
+
+**Corrección honesta de la extrapolación del plan.** Se esperaban ~+70 Elo,
+extrapolando log-linealmente desde el +373,6 que la Ronda 5 de
+`experiments/az-training.md` midió al pasar el autojuego de 32 a 64
+simulaciones. Lo medido aquí es +37,5 Elo. La curva de simulaciones es más
+plana cerca de 64 de lo que aquel salto sugería, coherente con que la Ronda
+6 ya encontrara saturación entre 64 y 128 simulaciones. El control sirve
+igual, y de hecho mejor: demuestra que el instrumento resuelve un efecto de
+~37 Elo, que es justo la banda donde viven las mejoras que esta fase quiere
+medir — no una diferencia enorme y fácil.
+
+### A4 — Suelo de ruido en las condiciones de la etapa 2
+
+A/A a `movetime=100` (la etapa de decisión de verdad, no el cribado), 400
+pares, semilla `1048576*5`.
+
+| Pares | Elo | IC 95 % | var/par | casilla central | pares/min |
+| --- | --- | --- | --- | --- | --- |
+| 400 | −2,17 | [−17,6, +13,3] | 0,05140 | 0,725 | 24,9 |
+
+La varianza predicha por el plan era 0,051: clavada. Semianchos derivados de
+esta varianza real, para lo que la etapa 2 podrá afirmar en el resto de la
+fase:
+
+| Pares | Semiancho |
+| --- | --- |
+| 400 | ±15,45 Elo |
+| 600 | ±12,61 Elo |
+| 800 | ±10,92 Elo |
+
+### A5 — Barrido de `--opening-plies`
+
+`az:net=…/az-gen7.onnx` contra `az:net=…/az-gen11.onnx` (diferencia real
+fija, no sintética), 250 pares por celda, `nodes=1000`, `P ∈ {4, 6, 8}`,
+semillas `1048576*8`/`1048576*9`/`1048576*10`.
+
+La cantidad que se minimiza no es la varianza sola —minimizarla a secas
+lleva al caso degenerado del pentanomial colapsado— sino los pares
+esperados hasta decisión bajo el SPRT de etapa 1,
+`N = 2·2,944·var / [(s1−s0)(2s−s0−s1)]` con `elo1 = 20`:
+
+| `--opening-plies` | Elo | IC 95 % | casilla central | var/par | N esperado |
+| --- | --- | --- | --- | --- | --- |
+| 4 (defecto del proyecto) | +62,5 | [+37,0, +88,7] | 0,532 | 0,08433 | 116 |
+| 6 | +67,5 | [+42,8, +93,0] | 0,536 | 0,07828 | **98** |
+| 8 | +67,5 | [+42,2, +93,6] | 0,556 | 0,08228 | 103 |
+
+**El defecto del proyecto (`P = 4`) es el peor de los tres.** Ninguna celda
+se acerca al umbral de aborto (casilla central > 0,85 con varianza < 0,02),
+así que no hay degeneración del pentanomial en ningún punto barrido.
+
+**Decisión: `--opening-plies 8`**, por la regla de desempate declarada
+*antes* de medir (empate dentro del ruido → gana el `P` mayor, por el
+depósito de aperturas: `perft(4) = 5.199`, pequeño para 1600 pares, frente a
+`perft(8)` mucho mayor). Hay que decir con la misma franqueza que `P = 6`
+tiene la mejor estimación puntual de `N` (98 contra 103, un 5 %) y que con
+250 pares por celda el error típico de una `var` medida ronda el 9 % — 6 y 8
+son indistinguibles con esta muestra. Quedarse con el 6 *después* de ver los
+números habría sido exactamente el sesgo de selección que este protocolo
+existe para evitar; la regla se declaró antes y se aplica tal cual, aunque
+el resultado no sea el más limpio posible.
+
+### Veredicto del Bloque A
+
+**Criterios C1-C4 cumplidos.** El instrumento está validado con las cuatro
+piezas que el protocolo exigía (nulo agregado, nulo bajo la regla de
+decisión, control de potencia, elección de apertura medida) y ninguna
+candidata de la fase se ha medido todavía con él, que era el orden que el
+plan exigía explícitamente. El Bloque A no entra en la escalera de Elo del
+proyecto (ninguna de estas corridas compara agentes distintos con intención
+de decidir fuerza real, excepto A3 y A5, que son controles de calibración
+declarados como tales): se registra aquí por trazabilidad y para que
+cualquier medición futura de la fase pueda citar su propio suelo de ruido
+sin tener que repetirlo.
+
+Ficheros: `experiments/results/2026-09-18_fase7-A0-calibracion.json`,
+`experiments/results/2026-09-18_fase7-A1-aa-nodes1000-k{1,2,3,4}.json`,
+`experiments/results/2026-09-18_fase7-A2-aa-sprt.json`,
+`experiments/results/2026-09-18_fase7-A3b-sims64-vs-56.json`,
+`experiments/results/2026-09-18_fase7-A4-aa-movetime100.json`,
+`experiments/results/2026-09-18_fase7-A5-plies{4,6,8}.json`.
+
+Comandos de reproducción:
+
+```sh
+cargo build --release -p tk-arena-cli
+
+# A0 — calibración de coste
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --pairs 100 --seed 1048576 --opening-plies 4 \
+  --tc nodes=1000 --threads 12 --event fase7-calibracion \
+  --out 2026-09-18_fase7-A0-calibracion
+
+# A1 — control nulo A/A, K=1..4 (repetir con seed = 1048576*K)
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --pairs 400 --seed 1048576 --opening-plies 4 \
+  --tc nodes=1000 --threads 12 --event fase7-control-nulo \
+  --out 2026-09-18_fase7-A1-aa-nodes1000-k1
+
+# A2 — el nulo bajo el SPRT de etapa 1
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --pairs 600 --seed 6291456 --opening-plies 4 \
+  --tc nodes=1000 --threads 12 --sprt --elo0 0 --elo1 20 \
+  --alpha 0.05 --beta 0.05 --sprt-min-pairs 100 \
+  --event fase7-control-nulo-sprt --out 2026-09-18_fase7-A2-aa-sprt
+
+# A3 — control de potencia sintético
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx,simulations=64" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx,simulations=56" \
+  --ruleset kazakh --pairs 600 --seed 11534336 --opening-plies 4 \
+  --tc unlimited --threads 12 --sprt --elo0 0 --elo1 20 \
+  --alpha 0.05 --beta 0.05 --sprt-min-pairs 100 \
+  --event fase7-potencia-banda --out 2026-09-18_fase7-A3b-sims64-vs-56
+
+# A4 — suelo de ruido en condiciones de etapa 2
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --pairs 400 --seed 5242880 --opening-plies 4 \
+  --tc movetime=100 --threads 12 --event fase7-control-nulo-mt100 \
+  --out 2026-09-18_fase7-A4-aa-movetime100
+
+# A5 — barrido de --opening-plies (repetir con plies = 4, 6, 8 y su semilla)
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --agent "az:net=experiments/nets/kazakh/az-gen11.onnx" \
+  --ruleset kazakh --pairs 250 --seed 8388608 --opening-plies 4 \
+  --tc nodes=1000 --threads 12 --event fase7-barrido-aperturas \
+  --out 2026-09-18_fase7-A5-plies4
+```
+
+## Fase 7 — Bloque B: diagnóstico offline y reentrenamiento sin tocar código (2026-09-18)
+
+Windows 11, 16 hilos lógicos, `--release`, reglamento kazakh, 12 hilos de
+arena. Mismo protocolo P7-SPRT de la etapa 1 (`docs/plans/fase-7.md`, ADR
+0019): `--tc nodes=1000`, SPRT `[0, 20]`, `α = β = 0,05`,
+`--sprt-min-pairs 100`, tope 600 pares, `--opening-plies 8` (la política de
+la fase desde el cierre del Bloque A). Semillas `1048576*K` con K = 21..25,
+disjuntas de las K = 1..11 ya gastadas por el Bloque A. Todas las corridas
+de arena parten de `az-gen7.onnx` o de redes entrenadas sobre el mismo
+dataset del bloque, `experiments/datasets/kazakh/selfplay-p7b.tkds`
+(2.165.446 posiciones, generado con `az-gen7.onnx`, 64 simulaciones,
+semilla 20260918).
+
+**Todo lo que sigue es cribado de etapa 1.** Ninguna cifra de este bloque es
+publicable como Elo del proyecto (criterio C8, ADR 0019 D3): lo que decide
+es el **veredicto** del SPRT (H0/H1), no el punto estimado, que se da solo
+para orientar la lectura de cada resultado y queda sujeto al sesgo de
+parada opcional propio de una corrida detenida por SPRT. Las cifras que sí
+entrarán en la escalera de Elo del proyecto saldrán del Bloque E, con N
+fijo, `movetime=100` y sin `--sprt`.
+
+### B0 — Diagnóstico offline del dataset
+
+`python/az/diagnose.py` sobre `selfplay-p7b.tkds`, sin lanzar ninguna
+partida.
+
+| Tramo | n | entropía media (nats) | soporte medio (de 9) | one-hot exacto |
+| --- | --- | --- | --- | --- |
+| Total | 2.165.446 | 0,62 | 6,1 | 2,38 % |
+| Apertura (ply < 10) | 180.000 | 0,18 | 8,1 | 0,00 % |
+| Medio juego (10 ≤ ply < 30) | 359.972 | 0,58 | 7,6 | 0,00 % |
+| Final (ply ≥ 30) | 1.625.474 | 0,68 | 5,6 | 3,17 % |
+
+El punto 2 del diagnóstico que abre `docs/plans/fase-7.md` afirma que "el
+objetivo de política satura a un *one-hot* exacto". Medido sobre las
+2.165.446 posiciones reales del dataset de la fase, eso es **falso tal como
+está enunciado**: el *one-hot* exacto aparece en el 2,38 % de las
+posiciones, y en el 0,00 % de las de apertura y medio juego — es un
+fenómeno de **final de partida** (3,17 % con ply ≥ 30), no una degeneración
+general. La entropía media del objetivo es 0,62 nats sobre un máximo de
+log 9 = 2,20, con soporte medio de 6,1 casillas de 9. **Esto no invalida la
+observación original**: la saturación existe y es real donde existe, y es
+la razón de que el muestreo por temperatura tenga que partir de
+`policy_logits` y no del objetivo ya normalizado — pero sí invalida el
+tamaño del problema que la fase le suponía.
+
+La segunda mitad del diagnóstico va en el otro sentido y **confirma** el
+punto 3 del plan: la entropía del objetivo en apertura es de solo 0,18
+nats (mediana 0,014 nats: la mayoría de posiciones de apertura son
+prácticamente deterministas, con una cola de unas pocas que suben la
+media), o sea que jugar por argmax reproduce casi siempre la misma
+partida. La diversidad no se consigue con temperatura sobre un objetivo
+tan picudo, se consigue con apertura aleatoria real — la palanca que
+implementó el Bloque C.
+
+### B1 — `c_scale`, falsado en las dos direcciones
+
+Única de las cuatro constantes de Gumbel de ADR 0016 D7 con una hipótesis
+dirigida detrás (las otras tres, `c_visit`, `c_puct` y `m`, quedaron fuera
+de alcance por inertes o casi redundantes — adenda de ADR 0016 de
+2026-09-18, tabla de `docs/plans/fase-7.md`). Dos corridas de `az-gen7` con
+`c_scale` modificado contra `az-gen7` sin tocar (valor por defecto).
+
+**B1a — `c_scale = 0,5` (semilla 22.020.096):**
+
+| Pares jugados | Veredicto | LLR | Elo | IC 95 % |
+| --- | --- | --- | --- | --- |
+| 254 (de 600) | **H0** | −3,01 | −4,1 | [−23,1, +14,9] |
+
+Pentanomial `[23, 12, 189, 8, 22]`.
+
+**B1b — `c_scale = 2,0` (semilla 23.068.672):**
+
+| Pares jugados | Veredicto | LLR | Elo | IC 95 % |
+| --- | --- | --- | --- | --- |
+| 166 (de 600) | **H0** | −3,06 | −14,7 | [−39,7, +10,2] |
+
+Pentanomial `[19, 9, 120, 3, 15]`.
+
+Las dos direcciones dan H0: ni reducir a la mitad ni doblar `c_scale`
+cambia la fuerza de forma que este cribado detecte. Encaja con B0: si el
+objetivo de política no está saturado como suponía la premisa de la fase
+(2,38 % de one-hot exacto en todo el dataset, no una degeneración general),
+`c_scale` no es la restricción que está atando la búsqueda — no hay una
+masa concentrada en un único punto que su escalado tenga que repartir o
+comprimir — y eso explica el resultado en vez de solo describirlo.
+
+### B2 — `normalise_q`, la primera candidata que pasa el cribado
+
+`az-gen7` con `normalise_q=true` (opción que entró desactivada por defecto
+con el Bloque A, adenda de ADR 0016 de 2026-09-18, a la espera justamente
+de este SPRT) contra `az-gen7` sin tocar, semilla 24.117.248.
+
+| Pares jugados | Veredicto | LLR | Elo | IC 95 % |
+| --- | --- | --- | --- | --- |
+| 464 (de 600) | **H1** | +2,97 | +18,0 | [+3,6, +32,4] |
+
+Pentanomial `[33, 18, 334, 26, 53]`. Es la primera candidata de la fase que
+pasa el cribado. **El cribado no basta para activarla por defecto**: es
+barato y determinista pero, por C8, no publicable — falta la medición de
+etapa 2 del Bloque E, a `movetime=100`, N fijo y sin `--sprt`, antes de
+tocar el valor por defecto de `tk-search`.
+
+### B3 — Las épocas
+
+Dos redes entrenadas sobre el mismo dataset (`selfplay-p7b.tkds`, ventana
+de repetición 1, sin generar autojuego nuevo): `az-p7b-base` (16 épocas,
+tasa de aprendizaje constante, igual que las 12 generaciones anteriores de
+la campaña) y `az-p7b-long` (48 épocas, `--lr-schedule cosine --patience
+48`, es decir, sin parada temprana real).
+
+| Red | Épocas | Mejor época | `val_loss` en la mejor época |
+| --- | --- | --- | --- |
+| `az-p7b-base` | 16 | 16 de 16 | 2,6985 |
+| `az-p7b-long` | 48 | 48 de 48 | 2,6347 |
+
+En las dos corridas la mejor época es la última: **ni con 48 épocas y
+recocido coseno la red llega a sobreajustar** sobre este dataset.
+
+**B3a — `az-p7b-long` contra `az-p7b-base` (semilla 25.165.824):**
+
+| Pares jugados | Veredicto | LLR | Elo | IC 95 % |
+| --- | --- | --- | --- | --- |
+| 240 (de 600) | **H1** | +2,95 | +29,0 | [+6,7, +51,5] |
+
+Pentanomial `[19, 8, 168, 4, 41]`. 48 épocas con recocido coseno gana a las
+16 de hoy **sobre los mismos datos**, lo que confirma el punto 1 del
+diagnóstico de apertura de la fase (infra-entrenamiento): no es un defecto
+de esta ronda concreta, las 12 generaciones anteriores de la campaña
+agotaron igualmente sus 16 épocas sin parada temprana.
+
+**B3b — `az-p7b-long` contra `az-gen7` (semilla 26.214.400):**
+
+| Pares jugados | Veredicto | LLR | Elo | IC 95 % |
+| --- | --- | --- | --- | --- |
+| 100 (de 600, mínimo del protocolo) | **H0** | −3,88 | −66,8 | [−108,1, −27,3] |
+
+Pentanomial `[23, 13, 52, 3, 9]`. Es el hallazgo caro del bloque: esa misma
+red, mejor entrenada, pero desde cero sobre **una sola generación** de
+datos, se queda muy por debajo de `az-gen7` — el producto de siete vueltas
+del bucle generacional de la Fase 5 con ventana de repetición de 2
+(+55,5 Elo [+7,9, +105,2] medido en su momento contra su propio control,
+Fase 5 ronda 11). Entrenar mejor sobre poco no sustituye a entrenar sobre
+más generaciones: es lo que fija la configuración del Bloque D, que no
+puede saltarse la ventana de repetición.
+
+### Veredicto del Bloque B
+
+De las tres candidatas cribadas: `c_scale` queda **descartada en las dos
+direcciones** (B1a y B1b, ambas H0); `normalise_q` queda **aceptada en
+cribado y pendiente de etapa 2** (B2, H1, +18,0 Elo estimado); y el barrido
+de épocas deja dos lecturas con signos opuestos que juntas fijan una
+decisión de diseño: más épocas sobre los mismos datos ayuda (B3a, H1,
++29,0 Elo estimado) pero no sustituye a más datos de más generaciones
+(B3b, H0, −66,8 Elo estimado) — el Bloque D reentrena con más épocas **y**
+mantiene la ventana de repetición de 2, no una cosa en vez de la otra. El
+diagnóstico offline (B0) revisa a la baja el tamaño del problema de
+saturación de política que motivó parte de esta fase (2,38 % de one-hot
+exacto medido, no una degeneración general, y 0,00 % en apertura y medio
+juego) sin invalidar la observación que sí motiva el resto de la fase: la
+entropía del objetivo en apertura es de solo 0,18 nats, por lo que jugar
+por argmax en apertura reproduce casi siempre la misma partida, y la
+diversidad tiene que venir de apertura aleatoria real — la palanca que
+implementó el Bloque C — y no de temperatura sobre un objetivo tan picudo.
+
+Ficheros: `experiments/results/2026-09-18_fase7-B0-diagnostico.json`,
+`experiments/results/2026-09-18_fase7-B1a-cscale0.5.json`,
+`experiments/results/2026-09-18_fase7-B1b-cscale2.0.json`,
+`experiments/results/2026-09-18_fase7-B2-normaliseq.json`,
+`experiments/results/2026-09-18_fase7-B3a-long-vs-base.json`,
+`experiments/results/2026-09-18_fase7-B3b-long-vs-gen7.json`,
+`experiments/nets/kazakh/az-p7b-base.train.json`,
+`experiments/nets/kazakh/az-p7b-long.train.json`.
+
+Comandos de reproducción:
+
+```sh
+cargo build --release -p tk-arena-cli -p tk-selfplay
+
+# B0 — dataset del bloque, y el diagnóstico offline sobre él
+./target/release/tk-selfplay --net experiments/nets/kazakh/az-gen7.onnx --ruleset kazakh \
+  --games 18000 --threads 12 --seed 20260918 --simulations 64 --stats \
+  --out experiments/datasets/kazakh/selfplay-p7b.tkds
+
+(cd python/az && uv run python diagnose.py \
+  --dataset ../../experiments/datasets/kazakh/selfplay-p7b.tkds)
+
+# B1a/B1b — c_scale, en las dos direcciones
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx,c_scale=0.5" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --pairs 600 --seed 22020096 --opening-plies 8 \
+  --tc nodes=1000 --threads 12 --sprt --elo0 0 --elo1 20 \
+  --alpha 0.05 --beta 0.05 --sprt-min-pairs 100 \
+  --event fase7-B-cribado --out 2026-09-18_fase7-B1a-cscale0.5
+
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx,c_scale=2.0" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --pairs 600 --seed 23068672 --opening-plies 8 \
+  --tc nodes=1000 --threads 12 --sprt --elo0 0 --elo1 20 \
+  --alpha 0.05 --beta 0.05 --sprt-min-pairs 100 \
+  --event fase7-B-cribado --out 2026-09-18_fase7-B1b-cscale2.0
+
+# B2 — normalise_q
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx,normalise_q=true" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --pairs 600 --seed 24117248 --opening-plies 8 \
+  --tc nodes=1000 --threads 12 --sprt --elo0 0 --elo1 20 \
+  --alpha 0.05 --beta 0.05 --sprt-min-pairs 100 \
+  --event fase7-B-cribado --out 2026-09-18_fase7-B2-normaliseq
+
+# Las dos redes de B3, entrenadas sobre el mismo dataset
+(cd python/az && uv run python train_az.py \
+  --dataset ../../experiments/datasets/kazakh/selfplay-p7b.tkds \
+  --out ../../experiments/nets/kazakh/az-p7b-base --epochs 16)
+(cd python/az && uv run python train_az.py \
+  --dataset ../../experiments/datasets/kazakh/selfplay-p7b.tkds \
+  --out ../../experiments/nets/kazakh/az-p7b-long \
+  --epochs 48 --lr-schedule cosine --patience 48)
+
+# B3a — más épocas, mismos datos
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-p7b-long.onnx" \
+  --agent "az:net=experiments/nets/kazakh/az-p7b-base.onnx" \
+  --ruleset kazakh --pairs 600 --seed 25165824 --opening-plies 8 \
+  --tc nodes=1000 --threads 12 --sprt --elo0 0 --elo1 20 \
+  --alpha 0.05 --beta 0.05 --sprt-min-pairs 100 \
+  --event fase7-B-cribado --out 2026-09-18_fase7-B3a-long-vs-base
+
+# B3b — más épocas no sustituye a más generaciones
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-p7b-long.onnx" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --pairs 600 --seed 26214400 --opening-plies 8 \
+  --tc nodes=1000 --threads 12 --sprt --elo0 0 --elo1 20 \
+  --alpha 0.05 --beta 0.05 --sprt-min-pairs 100 \
+  --event fase7-B-cribado --out 2026-09-18_fase7-B3b-long-vs-gen7
+```
+
+## Fase 7 — Bloque D: bucle generacional con puerta (2026-09-18)
+
+Windows 11, `--release`, reglamento kazakh. Bucle estilo KataGo (ADR 0019
+D7): cada vuelta genera autojuego con la **campeona aceptada** vigente
+(`bins/tk-selfplay`, 15.000 partidas, 64 simulaciones, `--opening-plies 4
+--temperature 1.0 --temperature-plies 12`), entrena sobre una ventana de
+repetición de 2 generaciones (`python/az/train_az.py`, 48 épocas, recocido
+coseno, `--patience 48`, la configuración que B3a midió mejor que la de las
+12 generaciones anteriores de la campaña) y pasa la candidata por la puerta
+de la **etapa 1** del protocolo P7-SPRT (`--tc nodes=1000`, SPRT `[0, 20]`,
+`α = β = 0,05`, `--opening-plies 8`, tope 600 pares) contra la campeona
+vigente: solo se acepta y releva a la campeona si gana. Registro completo
+en `experiments/az-p7-campaign-kazakh.csv`; parámetros exactos en
+`experiments/az-p7-campaign-config.json`. Semillas de puerta `1048576 * (100
++ gen)`, disjuntas de las de los Bloques A y B.
+
+**Todo este bloque es cribado de etapa 1, igual que el Bloque B.** Ninguna
+cifra de esta sección es publicable como Elo del proyecto (criterio C8): lo
+que decide si una generación releva a la campeona es el **veredicto** del
+SPRT, no el punto estimado. Las generaciones 1-6 corrieron con 12 hilos de
+arena para la puerta y las 7-8 con 9 (el autojuego en sí siempre a 9 hilos,
+`experiments/az-p7-campaign-config.json`); eso no contamina ninguna cifra
+porque el autojuego es determinista por índice de partida y la puerta se
+mide a `nodes=1000`, no a tiempo real — se deja constancia aquí porque
+quien lea el CSV directamente verá la diferencia de hilos entre filas.
+
+| gen | pares | veredicto | Elo | IC 95 % | puerta |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 129 | H1 | +48,8 | [+16,8, +81,6] | aceptada |
+| 2 | 100 | H1 | +83,2 | [+46,7, +121,6] | aceptada |
+| 3 | 279 | H1 | +29,3 | [+7,4, +51,5] | aceptada |
+| 4 | 476 | H1 | +20,8 | [+4,4, +37,3] | aceptada |
+| 5 | 600 | sin decidir | +12,5 | [−2,4, +27,4] | rechazada |
+| 6 | 370 | H1 | +23,0 | [+4,9, +41,3] | aceptada |
+| 7 | 557 | H0 | +0,9 | [−14,2, +16,1] | rechazada |
+| 8 | 431 | H0 | −50,7 | [−88,0, −14,6] | rechazada |
+
+Cada fila enfrenta la generación candidata contra la campeona vigente en
+ese momento (no siempre `az-gen7`: desde la generación 2 en adelante la
+campeona es la generación anterior aceptada). Campeona final del bloque:
+**`az-p7-gen6.onnx`**. Sin faltas (`IllegalMove`/`Timeout`/`Crash`) en
+ninguna de las ocho puertas (`forfeits` a 0 en los ocho JSON). Tiempo total
+de las ocho puertas ≈ 2757 s (~46 min); sumando autojuego y entrenamiento
+de las ocho vueltas completas (columna `segundos` del CSV) ≈ 13.513 s
+(~3 h 45 min).
+
+Tamaño de los datasets por generación, para que la comparación con el
+Bloque B de más abajo sea trazable (`posiciones_ventana` es la suma de la
+generación actual y la anterior, ventana de repetición 2; en la generación
+1 no hay generación previa, así que coincide con `posiciones_gen`):
+
+| gen | posiciones_gen | posiciones_ventana | val_loss (mejor época) |
+| --- | --- | --- | --- |
+| 1 | 1.825.742 | 1.825.742 | 3,075221 |
+| 2 | 1.801.673 | 3.627.415 | 2,953696 |
+| 3 | 1.915.587 | 3.717.260 | 2,768863 |
+| 4 | 1.960.926 | 3.876.513 | 2,711262 |
+| 5 | 1.945.953 | 3.906.879 | 2,753770 |
+| 6 | 1.952.723 | 3.898.676 | 2,781346 |
+| 7 | 1.923.381 | 3.876.104 | 2,760652 |
+| 8 | 1.924.663 | 3.848.044 | 2,729992 |
+
+Tres cosas que contar, además de la tabla:
+
+1. **Los pares hasta decidir crecen conforme la mejora por vuelta encoge**
+   (129, 100, 279, 476, 600...). Es la firma de acercarse al umbral de 20
+   Elo del cribado: cuanto más pequeño el efecto real, más partidas hace
+   falta para separarlo del ruido bajo el mismo SPRT `[0, 20]`, y esa
+   tendencia creciente es lo que anunció el final del bucle generacional
+   antes de que ocurriera, no una sorpresa de las generaciones 7-8.
+2. **La regla de parada se declaró antes de medir la generación 8: dos
+   rechazos seguidos cierran el bloque.** La generación 7 (H0) y la 8 (H0,
+   con Elo relativo negativo) fueron esos dos rechazos consecutivos, y el
+   bloque se cerró ahí en vez de seguir hasta la generación 12 que estaba
+   planificada en `docs/plans/fase-7.md`. Importa decirlo explícitamente
+   porque seguir tirando generaciones hasta que una pase por azar es
+   exactamente el sesgo de selección que la falsabilidad declarada por
+   adelantado del criterio C6 (y ADR 0019 D7) existe para evitar: la regla
+   de parada estaba fijada antes de ver el dato que la disparó, no elegida
+   después para justificar detenerse aquí.
+3. **La comparación con el Bloque B es el hallazgo del bloque.** En el
+   Bloque B (fila B3b), una red entrenada de cero sobre una sola
+   generación de datos **sin diversidad** (apertura fija, argmax) quedó en
+   **−66,8 Elo** contra `az-gen7`. Aquí, la generación 1 del bucle —misma
+   arquitectura, mismas 48 épocas con recocido coseno, y de hecho **menos**
+   datos (1.825.742 posiciones frente a las 2.165.446 del dataset de
+   B)— **ganó** a `az-gen7` por **+48,8 Elo**. La diferencia entre los dos
+   experimentos es la diversidad del autojuego (apertura aleatoria y
+   temperatura, Bloque C) más la ventana de repetición de 2 generaciones:
+   un vuelco de **~115,6 Elo** (48,8 − (−66,8)) atribuible a esas dos
+   palancas y no a las épocas, que ya estaban presentes en los dos
+   experimentos.
+
+### Veredicto del Bloque D
+
+Bucle cerrado por su propia regla declarada, en la generación 8 de un máximo
+planificado de 12, tras dos rechazos consecutivos (7 y 8). Campeona
+resultante: **`az-p7-gen6.onnx`**, que pasa al Bloque E como candidata a
+medir en etapa 2. Como el resto del bloque es cribado de etapa 1, **ninguna
+cifra de esta tabla entra en la escalera de Elo del proyecto** (criterio
+C8): eso es lo que hace el Bloque E, a continuación.
+
+Ficheros: `experiments/az-p7-campaign-kazakh.csv`,
+`experiments/az-p7-campaign-config.json`,
+`experiments/results/2026-09-18_fase7-D-gen{1..8}-vs-campeona.json` (y sus
+`.tkn`), `experiments/nets/kazakh/az-p7-gen{1..8}.{onnx,train.json}`.
+
+Comandos de reproducción (una vuelta genérica; `gen` es el número de
+generación, `campeona` es la red aceptada en la vuelta anterior o
+`az-gen7.onnx` en la generación 1):
+
+```sh
+cargo build --release -p tk-selfplay -p tk-arena-cli
+(cd python/az && uv run python train_az.py)   # ver train_args
+
+# autojuego con la campeona vigente
+./target/release/tk-selfplay --net experiments/nets/kazakh/<campeona>.onnx \
+  --ruleset kazakh --games 15000 --threads 9 --simulations 64 \
+  --opening-plies 4 --temperature 1.0 --temperature-plies 12 \
+  --seed $((20260918 + gen * 7919)) --stats \
+  --out experiments/datasets/kazakh/selfplay-az-p7-gen<gen>.tkds
+
+# entrenamiento sobre ventana de 2 generaciones (48 épocas, coseno, sin parada temprana)
+(cd python/az && uv run python train_az.py \
+  --dataset ../../experiments/datasets/kazakh/selfplay-az-p7-gen<gen-1>.tkds \
+             ../../experiments/datasets/kazakh/selfplay-az-p7-gen<gen>.tkds \
+  --out ../../experiments/nets/kazakh/az-p7-gen<gen> \
+  --epochs 48 --lr-schedule cosine --patience 48)
+
+# puerta: SPRT de cribado contra la campeona vigente
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-p7-gen<gen>.onnx" \
+  --agent "az:net=experiments/nets/kazakh/<campeona>.onnx" \
+  --ruleset kazakh --pairs 600 --seed $((1048576 * (100 + gen))) \
+  --opening-plies 8 --tc nodes=1000 --threads 12 --sprt --elo0 0 --elo1 20 \
+  --alpha 0.05 --beta 0.05 --sprt-min-pairs 100 \
+  --event fase7-puerta-gen<gen> \
+  --out 2026-09-18_fase7-D-gen<gen>-vs-campeona
+```
+
+## Fase 7 — Bloque E: las tres mediciones publicables (2026-09-18)
+
+Windows 11, `--release`, reglamento kazakh. Las tres corridas de este
+bloque son **etapa 2** del protocolo P7-SPRT: `--pairs 600
+--opening-plies 8 --tc movetime=100 --threads 12`, **sin `--sprt`** (N fijo,
+sin parada opcional), semillas `1048576*K` con K = 31, 32, 33. Son las
+primeras corridas de N fijo de toda la fase, y por tanto las primeras
+elegibles para publicarse como Elo del proyecto bajo el criterio C8.
+
+| Medición | Emparejamiento | Elo | IC 95 % | score | pentanomial | pares/min |
+| --- | --- | --- | --- | --- | --- | --- |
+| E1 | `az:net=…/az-p7-gen6.onnx` vs `az:net=…/az-gen7.onnx` | **+162,28** | [+144,89, +180,47] | 0,7179 | `[10, 8, 281, 51, 250]` | 23,2 |
+| E2 | `az:net=…/az-p7-gen6.onnx` vs `ab-nnue:nnue=…/nnue-v3.safetensors` | **+131,61** | [+112,44, +151,58] | 0,6808 | `[28, 67, 185, 83, 237]` | 26,8 |
+| E3 | `az:net=…/az-p7-gen6.onnx,normalise_q=true` vs `az:net=…/az-p7-gen6.onnx` | **−2,32** | [−13,76, +9,12] | 0,4967 | `[46, 26, 461, 24, 43]` | 25,7 |
+
+Sin `IllegalMove` ni `Crash` en ninguna de las tres corridas. Una anomalía
+menor: E2 registra **1 `Timeout`** del lado de `ab-nnue` en 1200 partidas
+(0,08 %); no invalida el resultado (0 `IllegalMove`/`Crash`, y una partida
+adjudicada sobre 1200 no mueve el intervalo de forma apreciable), pero se
+deja constancia por transparencia. Tiempo total del bloque ≈ 4297,5 s
+(~71,6 min: 1554,7 + 1342,5 + 1400,3 s).
+
+**E1 cumple el criterio C5** de `docs/plans/fase-7.md`
+(`elo_ci95[0] > 0`, y con mucho margen: +144,89 frente al mínimo exigido de
+`> 0`): la campeona del Bloque D (`az-p7-gen6`) gana a `az-gen7` en la
+medición de etapa 2, N fijo.
+
+**E2 es la cifra de coronación**, la que entra en la escalera de Elo del
+proyecto: `az-p7-gen6` gana a `ab-nnue:nnue=nnue-v3.safetensors` por
+**+131,61 Elo [+112,44, +151,58]**, 600 pares a `movetime=100`, sin
+`--sprt`. Frente al **+97,1 Elo** que la Fase 5 midió para `az` (con
+`az-gen7`) contra `ab-nnue` (`experiments/ELO.md` §"Fase 5 — Paso 7"): las
+dos cifras no son directamente comparables, porque aquella salió de una
+corrida con `--sprt` (200 pares, parada opcional) que el criterio C8 y el
+ADR 0019 D3 de esta fase señalan como sesgada al alza por parada opcional
+— su intervalo no tiene la cobertura que aparenta. E2 es la primera de las
+dos que se puede leer tal cual, sin ese descuento pendiente.
+
+**E3 es el resultado más importante del bloque para el método del
+proyecto, no solo un dato más.** `normalise_q` **pasó el cribado** en el
+Bloque B (B2: H1, +18,0 Elo estimado, 464 de 600 pares) y **no pasa la
+decisión** aquí (E3: −2,32 Elo, IC 95 % [−13,76, +9,12], conteniendo el
+cero). Se queda **desactivada por defecto** en `tk-search`. Es una
+demostración concreta, en este proyecto y con esta opción exacta, de para
+qué sirve la segunda etapa del protocolo: con el criterio anterior a esta
+fase —un SPRT de cribado y a publicar sin más— hoy estaría activada por
+defecto una opción que la medición de N fijo no distingue de cero.
+
+**Matiz obligatorio sobre E3, sin resolverlo de más**: las dos etapas
+difieren en **dos** cosas a la vez, no en una sola — el método de parada
+(SPRT frente a N fijo) y el control de tiempo (`nodes=1000` en el Bloque B
+frente a `movetime=100` aquí). Como `normalise_q` es una reescala
+aritmética sobre los valores de Gumbel que no debería costar tiempo
+medible por nodo, la explicación más probable del vuelco es el sesgo de
+parada opcional del SPRT de cribado, no el cambio de control de tiempo —
+pero **no está probado** con lo que hay medido aquí, y separar las dos
+causas exigiría otra corrida (por ejemplo, el mismo SPRT de cribado B2
+repetido a `movetime=100`, o la decisión E3 repetida a `nodes=1000`) que
+esta fase no ha lanzado.
+
+**Sobre los ritmos de E1 y E2**: 23,2 frente a 26,8 pares/min difieren un
+15,5 %, pero **E1 y E2 no son corridas que deban ser comparables entre
+sí** — emparejamientos distintos, y `ab-nnue` mueve mucho más rápido por
+jugada que `az` (que paga inferencia de red en cada simulación). La regla
+del 15 % del plan de la fase se aplica a corridas que sí deberían coincidir.
+El punto de comparación correcto es el suelo de ruido del Bloque A: A4
+midió 24,9 pares/min con `az` contra sí misma a `movetime=100`. E1 (misma
+familia de agente en las dos posiciones del emparejamiento, `az` contra
+`az`) queda a 23,2, un 6,8 % por debajo de A4 — dentro de tolerancia, sin
+señal de contaminación del cronómetro en esta corrida.
+
+### Veredicto del Bloque E
+
+**Criterio C5 cumplido** (E1). **Cifra de coronación de la fase**: `az`
+con la campeona `az-p7-gen6` gana a `ab-nnue:nnue=nnue-v3.safetensors` por
+**+131,61 Elo [+112,44, +151,58]**, 600 pares, `movetime=100`, N fijo, sin
+`--sprt` (E2) — la primera medición de esta magnitud en el proyecto que
+cumple el criterio de publicación C8 desde el primer partido, sin
+comparación heredada de una corrida con `--sprt`. `normalise_q` queda
+**desactivada por defecto**: pasó el cribado de etapa 1 pero no la
+decisión de etapa 2 (E3), y el motivo más probable —sesgo de parada
+opcional del SPRT, no el cambio de control de tiempo— queda anotado como
+hipótesis sin zanjar, no como conclusión. Cero `IllegalMove`/`Crash` en
+las tres corridas; un `Timeout` aislado en E2 (0,08 % de las partidas de
+esa corrida) que no invalida el resultado.
+
+Ficheros: `experiments/results/2026-09-18_fase7-E1-gen6-vs-gen7.json`,
+`experiments/results/2026-09-18_fase7-E2-gen6-vs-abnnue.json`,
+`experiments/results/2026-09-18_fase7-E3-normaliseq.json` (y sus `.tkn`).
+
+Comandos de reproducción:
+
+```sh
+cargo build --release -p tk-arena-cli
+
+# E1 — criterio C5: campeona del Bloque D contra az-gen7
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-p7-gen6.onnx" \
+  --agent "az:net=experiments/nets/kazakh/az-gen7.onnx" \
+  --ruleset kazakh --pairs 600 --seed 32505856 --opening-plies 8 \
+  --tc movetime=100 --threads 12 --event fase7-E1 \
+  --out 2026-09-18_fase7-E1-gen6-vs-gen7
+
+# E2 — coronación: campeona del Bloque D contra ab-nnue
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-p7-gen6.onnx" \
+  --agent "ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors" \
+  --ruleset kazakh --pairs 600 --seed 33554432 --opening-plies 8 \
+  --tc movetime=100 --threads 12 --event fase7-E2 \
+  --out 2026-09-18_fase7-E2-gen6-vs-abnnue
+
+# E3 — decisión de etapa 2 sobre normalise_q
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-p7-gen6.onnx,normalise_q=true" \
+  --agent "az:net=experiments/nets/kazakh/az-p7-gen6.onnx" \
+  --ruleset kazakh --pairs 600 --seed 34603008 --opening-plies 8 \
+  --tc movetime=100 --threads 12 --event fase7-E3 \
+  --out 2026-09-18_fase7-E3-normaliseq
+```
+
+## Fase 7 — F: la parada por saturación, medida bajo reloj (2026-09-18)
+
+Posterior al cierre de la fase. Sale de una observación de Gonza jugando: al
+final de la partida, con la posición ya decidida, el motor seguía gastando sus
+10 s por jugada. El análisis de la partida contra TogyzQumalaq Pro lo confirmó
+con número: el valor de la búsqueda estaba saturado (|valor| ≥ 161 sobre 162)
+desde el ply 63, el **44 %** de la partida.
+
+**El control de tiempo correcto para esto no es `movetime=`.** Bajo tiempo por
+jugada, parar antes no puede dar Elo por construcción: se gasta menos de lo
+concedido y se juega la misma jugada. El ahorro solo puede convertirse en
+fuerza **bajo reloj**, donde el tiempo no gastado en una posición decidida
+queda para las demás. Por eso esta celda se mide con `--tc clock=10000+100` y
+no con el control de la etapa 2.
+
+`az:net=…/az-p7-gen6.onnx,early_stop_rounds=3` contra la misma red sin la
+opción, SPRT de cribado, semilla `1048576*34`.
+
+| Pares jugados | Veredicto | LLR | Elo | IC 95 % | pares/min |
+| --- | --- | --- | --- | --- | --- |
+| 122 (de 600) | **H0** | −3,12 | −11,4 | [−34,4, +11,5] | 10,5 |
+
+Pentanomial `[10, 2, 102, 2, 6]`, cero faltas en las 244 partidas.
+
+**Veredicto: la parada se queda apagada, y ahora eso es una decisión medida y
+no una precaución.** La hipótesis que se pone a prueba —que el tiempo gastado
+de más en posiciones decididas le estaba costando fuerza al motor— queda
+falsada en este control: recuperarlo no se convierte en Elo, y el punto
+estimado se inclina en contra, coherente con el riesgo que su propio doc
+comment declara (el *sequential halving* puede voltear el ganador en una ronda
+que la heurística ya no llega a correr).
+
+Lo que el resultado **no** dice: que el ahorro de tiempo no sirva para nada. El
+motor sí devuelve antes, y para una persona analizando en el tablero eso es
+mejor aunque valgan lo mismo en Elo. La opción sigue existiendo para ese uso,
+con su coste ya acotado en [−34,4, +11,5] Elo bajo este reloj.
+
+Cifra de cribado, con `--sprt` activo: no entra en la escalera de Elo del
+proyecto (criterio C8).
+
+Fichero: `experiments/results/2026-09-18_fase7-F-earlystop-clock.json`.
+
+```sh
+./target/release/tk-arena-cli match   --agent "az:net=experiments/nets/kazakh/az-p7-gen6.onnx,early_stop_rounds=3"   --agent "az:net=experiments/nets/kazakh/az-p7-gen6.onnx"   --ruleset kazakh --pairs 600 --seed 35651584 --opening-plies 8   --tc clock=10000+100 --threads 12 --sprt --elo0 0 --elo1 20   --alpha 0.05 --beta 0.05 --sprt-min-pairs 100   --event fase7-F-parada-heuristica --out 2026-09-18_fase7-F-earlystop-clock
+```

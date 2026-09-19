@@ -346,3 +346,381 @@ reciente; el arreglo de la semilla de `bins/tk-selfplay` está y no queda
 ningún otro sitio con el patrón defectuoso; y la cuantización NNUE tiene
 margen de sobra en el acumulador `i32` (cota real medida ≈ 7,8·10⁷ frente a
 2,1·10⁹).
+
+## Addendum 2026-09-18 — Cierra el §1 del addendum anterior: el álgebra de normalizar `q`
+
+El addendum 2026-09-18 "Dos hallazgos de la auditoría del entrenamiento" (§1,
+más arriba) dejó registrada la saturación del objetivo de política a un
+*one-hot* y apuntó, sin desarrollarlo, a normalizar `q` como primera
+hipótesis dirigida. Esto cierra esa hipótesis con el álgebra completa y su
+implementación (Fase 7, commit `d326257`, `crates/tk-search/src/mcts.rs`).
+
+**El resultado central**: normalizar `q` con el min-max del artículo
+(Danihelka et al., ICLR 2022; `mctx/_src/qtransforms.py`,
+`rescale_values=True`) es **exactamente equivalente** a usar `sigma` con un
+`c_scale` adaptativo por posición igual a `c_scale/den`, donde
+`den = max(max(q) - min(q), [`Q_RANGE_EPSILON`])` es el rango de
+`completedQ` (junto con `v_root`) en esa posición concreta. La prueba es
+directa desde la definición: sea
+`apply(q) = (q - min) / den` el reescalado y `sigma(q) = (c_visit + max_n) ·
+c_scale · q` la transformación monótona de D7/addendum "Paso 4". Entonces
+
+```
+sigma(apply(q)) = (c_visit + max_n) · c_scale · (q - min) / den
+                 = (c_visit + max_n) · (c_scale / den) · q  −  (c_visit + max_n) · c_scale · min / den
+                 =        sigma con c_scale' = c_scale/den        −         término constante en q
+```
+
+El término `-(c_visit + max_n) · c_scale · min / den` no depende de `q`
+(depende solo de `min`, `den`, `max_n`, que son los mismos para todas las
+jugadas candidatas evaluadas con el mismo `QScale`), así que es un
+desplazamiento aditivo común. Dos de los tres sitios donde `sigma` se usa son
+invariantes a un desplazamiento aditivo común por construcción:
+
+- **El softmax de `gumbel_policy_snapshot`** (`policy_target =
+  softmax(logit_a + sigma(completedQ(a)))`): sumar la misma constante a todos
+  los argumentos de un softmax no cambia el resultado (`softmax(x + c) =
+  softmax(x)`).
+- **El argmax/ranking de `MctsSearcher::run_gumbel_round`** (qué candidatas
+  sobreviven cada fase de *sequential halving*, ordenadas por
+  `gumbel_a + logit_a + sigma(completedQ(a))`): sumar la misma constante a
+  todas las candidatas no cambia su orden relativo.
+
+Por eso normalizar no es un cambio cualitativo de la fórmula: es, bit por
+bit salvo error de redondeo de punto flotante, un `c_scale` que en vez de ser
+fijo (`1.0`) se adapta a la dispersión real de `q` en cada posición. La
+implementación (`QScale`, `crates/tk-search/src/mcts.rs`) lo codifica así de
+forma literal: `QScale::IDENTITY` (`min = 0.0, inv_den = 1.0`) reproduce el
+comportamiento anterior a esta fase bit a bit, y el test
+`normalisation_is_an_adaptive_c_scale` comprueba la equivalencia completa
+(normalizar con `c_scale = c` da el mismo resultado, salvo el desplazamiento
+aditivo ya cancelado, que no normalizar con `c_scale = c / den`).
+
+**Consecuencia numérica con los valores reales del proyecto.** Con 64
+simulaciones de autojuego, ~9 jugadas legales, `max_n ≈ 17` y `c_visit = 50`
+(los mismos que el addendum 2026-09-18 §1 ya usó), el margen típico entre
+`sigma` de dos hermanos pasa de **~134 nats sin normalizar** (`den` implícito
+= 2, el rango completo de `q ∈ [-1, 1]`) a **~67 nats normalizando** (`den`
+real, típicamente menor que 2 porque `q` no cubre todo `[-1, 1]` en una
+posición concreta). El cambio basta para que **dejen de aparecer ceros
+exactos en `f32`** (el umbral de subdesbordamiento de `exp(-x)` está
+alrededor de `x ≈ 88`, y 67 queda por debajo mientras que 134 lo supera con
+margen) — el test
+`a_raw_target_underflows_to_exact_zeros_and_a_normalised_one_does_not` lo
+comprueba con un caso concreto. Pero **el objetivo sigue siendo un one-hot a
+efectos prácticos de gradiente**: un margen de 67 nats entre la mejor
+jugada y el resto sigue concentrando el softmax en un solo componente hasta
+la última cifra representable de un `f32` normal, muy lejos de "reparto de
+masa entre jugadas casi equivalentes". Normalizar resuelve el síntoma exacto
+(ceros duros en el objetivo guardado) pero no el problema de fondo (dureza
+del objetivo).
+
+**Lo que de verdad desatura** el objetivo, según esta misma álgebra, es bajar
+el producto `(c_visit + max_n) · c_scale` un orden de magnitud completo, no
+reescalar `q` a `[0, 1]`. Y `--c-scale` ya es una bandera de CLI
+(`bins/tk-selfplay/src/main.rs`, `crates/tk-agents/src/spec.rs` para el
+agente `az`/`gumbel-az`), disponible para medirse por SPRT sin tocar ninguna
+línea de código adicional — la vía de menor coste para explorar esta
+hipótesis, señalada como tal en `docs/plans/fase-7.md` §"Fuera de alcance".
+
+**Corolario incómodo, que hay que decir sin suavizarlo.** Con los valores
+publicados para juegos de tablero (`c_visit = 50`, `c_scale = 1.0`) aplicados
+sobre una `q` **ya normalizada** a `[0, 1]` — que es justamente lo que hace
+la implementación de referencia de DeepMind —, el objetivo de Gumbel
+AlphaZero **también** resulta casi *greedy*, por el mismo argumento de orden
+de magnitud de arriba. La desviación real de este proyecto frente al
+artículo es más estrecha de lo que el addendum anterior daba a entender: no
+es que este proyecto normalice mal o de más, es que al no normalizar,
+`c_scale = 1.0` deja de estar en las unidades que los valores publicados dan
+por supuestas (`q` en `[-1, 1]` en vez de en `[0, 1]`), y la dureza del
+objetivo quedó atada a la escala de `q` sin que nadie lo revisara — que es
+exactamente lo que cambió, sin que nadie lo revisara tampoco, cuando
+`--w-result` pasó de `0.0` a `1.0` en la Ronda 3 de `experiments/az-training.md`
+(ADR 0016 addendum "Pasos 6 y 7"): `|q|` pasó de vivir en `[0,05, 0,2]`
+(margen normalizado) a acercarse a `±1` (resultado de la partida), y el
+producto `(c_visit + max_n) · Δq` cruzó el umbral de subdesbordamiento de
+`f32` como consecuencia colateral de una decisión sobre otra cabeza de la
+red por completo.
+
+**Efecto contraintuitivo, también registrado y con test.** Normalizar
+**endurece**, no ablanda, las posiciones tranquilas — aquellas donde `den`
+(el rango real de `q` entre las candidatas) es pequeño. Con `den` pequeño,
+`inv_den = 1/den` es grande, así que el `c_scale` efectivo (`c_scale/den`)
+se dispara precisamente donde las diferencias de `q` son más finas y
+merecerían más matiz, no menos. El test
+`normalisation_raises_the_max_probability_when_the_range_is_small` lo
+codifica con `den = 0.1 < 1`: normalizar sube la probabilidad máxima del
+objetivo en vez de bajarla. Es el motivo por el que el defecto de
+`normalise_q` queda en `false` incluso conociendo la equivalencia: no es una
+mejora garantizada, es un cambio de comportamiento con un efecto que varía
+de signo según la posición.
+
+**Qué se implementó y por qué el defecto sigue en `false`.** `normalise_q`
+entra como campo booleano de `GumbelOptions` (Fase 7, commit `d326257`),
+opt-in en los dos puntos donde `search_gumbel` llama a `sigma` — el cálculo
+del *ranking* de cada fase de *sequential halving*
+(`MctsSearcher::run_gumbel_round`) y el `policy_target`/`policy_logits` que
+se guardan en el dataset (`gumbel_policy_snapshot`) — obligados a compartir
+la misma `QScale` por llamada a `search_gumbel`, para que el objetivo
+guardado y la jugada realmente elegida por la búsqueda vengan siempre de la
+misma fórmula (la misma asimetría deliberada que D7 ya fija para `max_n`:
+todas las jugadas de la raíz en un sitio, solo las candidatas vivas en el
+otro — documentada para que nadie la "corrija" pensando que es un
+descuido). El defecto es `false` por la misma regla que rige todo el
+proyecto: un cambio de fuerza de juego se mueve solo detrás de un SPRT
+(`CLAUDE.md` "Reglas de trabajo"), y activarlo sin medir habría hecho
+irreproducibles, con el mismo comando y sin ningún aviso, todas las cifras
+de `experiments/ELO.md` anteriores a esta fase. El test
+`normalise_q_false_reproduces_the_pre_fase_7_target` ancla esta garantía:
+compara bit a bit el resultado con `normalise_q = false` frente al
+comportamiento previo a la Fase 7. Sigue pendiente, como estaba antes de
+este addendum, medir `normalise_q = true` (y el barrido de `c_scale` que es
+la alternativa de coste más bajo) por SPRT contra la campeona vigente —
+`docs/plans/fase-7.md` §"Fuera de alcance" registra por qué no entra en el
+Bloque A de esta fase.
+
+## Addendum 2026-09-18 — Bloque C (sub-paso C3): el `.tkds` sube a la versión 2, ocho campos por registro
+
+Cuelga de D5 y de los dos addenda "Paso 5" de 2026-09-17, que fijaban el
+registro en 990 bytes y cinco campos (`input`, `policy`, `result`, `margin`,
+`ply`). La Fase 7, Bloque C, ha añadido diversidad al autojuego
+(`--opening-plies`, `--temperature`, `--temperature-plies`) y tres campos al
+registro; la documentación publicada hasta ahora (este ADR y
+`docs/architecture.md`) seguía describiendo la v1 y contradecía al código.
+Este addendum no reabre D5: registra lo que hay, con fuente en
+`bins/tk-selfplay/src/dataset.rs` y `python/az/dataset.py` (los dos lados
+duplican el contrato a mano, sin crate compartido, mismo criterio que
+`tk_nnue::dataset`).
+
+**1. Layout real de la versión 2, campo a campo.** La cabecera no cambia de
+forma, solo de valor: sigue siendo 29 bytes little-endian (magia `TKSP` (4) +
+`version: u32` (4, ahora `2`) + `ruleset: u8` (1) + `input_len: u32` (4) +
+`policy_len: u32` (4) + `record_count: u64` (8) + `checksum: u32` (4)). El
+registro crece de 990 a **997 bytes**: los cinco campos de la v1, en el mismo
+orden y con el mismo tamaño (`input: [f32; 237]`, `policy: [f32; 9]`,
+`result: i16`, `margin: i16`, `ply: u16`), seguidos de tres campos nuevos, en
+este orden exacto:
+
+- `game_id: u32` little-endian.
+- `root_value: i16` little-endian (cuantizado; ver punto 2).
+- `flags: u8`.
+
+`RECORD_LEN` en Rust es literalmente esa suma:
+`INPUT_LEN * 4 + MAX_PITS_PER_SIDE * 4 + 2 + 2 + 2 + 4 + 2 + 1` = 997
+(`bins/tk-selfplay/src/dataset.rs:65`). `FORMAT_VERSION = 2`
+(`dataset.rs:48`).
+
+**2. Para qué existe cada campo nuevo.**
+
+- `game_id`: el índice de la partida (dentro de la corrida de
+  `tk-selfplay` que escribió el fichero) de la que sale ese registro. Existe
+  para poder partir entrenamiento/validación por **partida completa**, no por
+  posición suelta: las posiciones de una misma partida están fuertemente
+  correlacionadas (comparten casi todo el tablero y, sobre todo, el mismo
+  resultado/margen final), y repartirlas entre los dos lados es fuga de
+  información que hace que la pérdida de validación parezca mejor de lo que
+  es. El diagnóstico que abre la Fase 7 apunta a que el hueco train/val del
+  2-6 % medido en la campaña anterior está subestimado precisamente por esto.
+  En Python, `train_val_split`/`train_val_split_many`
+  (`python/az/dataset.py`) usan `game_id` para cortar por el límite de
+  partida más cercano al `val_fraction` pedido cuando el fichero es v2
+  (`has_game_id = True`); con un fichero v1 caen al corte contiguo aproximado
+  de siempre.
+- `root_value`: guarda `GumbelReport::best_value` — el valor de la
+  **búsqueda** para la jugada superviviente (`completedQ(best_move)` en la
+  última ronda completada), no `GumbelReport::root_value` (que es un campo
+  distinto y real del mismo informe: la opinión cruda del evaluador en la
+  raíz, copiada una vez antes de la primera simulación y nunca actualizada;
+  ver el doc comment de ambos campos en `crates/tk-search/src/mcts.rs`).
+  **El nombre del campo del dataset desorienta** — se llama `root_value` pero
+  guarda `best_value` — y el propio doc comment de
+  `bins/tk-selfplay/src/dataset.rs::Record::root_value` lo dice explícitamente
+  ("despite the name, this is `GumbelReport::best_value`, not
+  `GumbelReport::root_value`"): ese comentario es la fuente de verdad, no el
+  nombre del campo. Se escribe desde `selfplay.rs::play_game`
+  (`root_value: report.best_value`, `selfplay.rs:519`). Cuantizado en disco
+  como `i16` a escala `ROOT_VALUE_SCALE = 10_000.0`
+  (`(v.clamp(-1.0, 1.0) * ROOT_VALUE_SCALE).round() as i16` al escribir,
+  `i16 as f32 / ROOT_VALUE_SCALE` al leer), con error de ida y vuelta
+  `<= 1e-4`. Existe para una futura mezcla resultado/búsqueda del objetivo de
+  valor, que D2 y su addendum "Pasos 6 y 7" dejan pendiente; nada lo lee
+  todavía.
+- `flags`: mapa de bits por posición, hoy siempre `0`. El bit 0
+  (`FLAG_PCR_LOW_PLAYOUTS`, `dataset.rs:228`) está **reservado** para
+  *playout cap randomization* (una fracción de jugadas buscadas con un
+  presupuesto de simulaciones mucho menor que el resto, para abaratar el
+  autojuego sin perder la búsqueda a plena fuerza que una red necesita para
+  aprender de vez en cuando) — fuera de alcance de la Fase 7 a propósito
+  (`docs/plans/fase-7.md`, tabla "Lo que queda fuera de alcance"). Se reserva
+  ahora para que adoptarla más adelante no cueste otra subida de versión de
+  formato.
+
+**3. Política de versiones, asimétrica a propósito.** El escritor y el
+lector de Rust solo entienden la versión 2: `FORMAT_VERSION = 2` es el único
+valor que `parse_header` acepta
+(`DatasetError::UnsupportedVersion` para cualquier otro), y
+`bins/tk-selfplay` en producción **solo escribe** — su lector
+(`read_dataset`) es `#[cfg(test)]`, no alcanzable desde `main`. El lector de
+Python (`python/az/dataset.py::read_tksp`/`read_tksp_header`) entiende la 1 y
+la 2 (`SUPPORTED_VERSIONS = (1, 2)`), porque es el único lado que de verdad
+tiene que poder leer ficheros viejos: los datasets generados antes de este
+Bloque C no van a regenerarse solo por el cambio de formato. Hay dos ficheros
+de contrato en `python/az/tests/fixtures/`: `selfplay-fixture.tkds` (v1) y
+`selfplay-fixture-v2.tkds` (v2), generados con el mismo comando, la misma
+semilla y los mismos parámetros. El de la versión 1 está **congelado a
+propósito** — no se regenera — porque es la única prueba real (no sintética,
+a diferencia de `test_dataset.py`, que fabrica sus propios ficheros v1 con un
+empaquetador de prueba) de que la compatibilidad hacia atrás del lector
+Python sigue funcionando contra un artefacto que ya no se puede volver a
+producir con el binario actual.
+
+**4. Los valores por defecto no cambiaron ni un bit.** Es lo más importante
+para quien toque esto después. El test
+`test_v2_conserva_bit_a_bit_los_campos_que_ya_existian_en_v1`
+(`python/az/tests/test_selfplay_fixture.py`) lee los dos fixtures anteriores
+y compara, registro a registro, los cinco campos que ya existían en la
+versión 1 (`inputs`, `policy`, `result`, `margin`, `ply`) con
+`np.array_equal` — exactos, no con tolerancia. No es un test unitario contra
+sí mismo: `selfplay-fixture.tkds` y `selfplay-fixture-v2.tkds` son dos
+artefactos reales, producidos por dos versiones distintas del binario
+`tk-selfplay`, con las opciones nuevas en su valor por defecto. Que el test
+esté en verde es la prueba de que subir de formato y añadir diversidad al
+autojuego son dos cambios independientes: el segundo no se coló de matute
+dentro del primero.
+
+**5. Opciones nuevas de `bins/tk-selfplay` y sus tres flujos de RNG por
+partida.**
+
+- `--opening-plies` (`u16`, defecto `0`): número de semijugadas que se
+  juegan al principio de cada partida uniformemente al azar entre las
+  jugadas legales, sin búsqueda, y sin registrarse en el dataset.
+- `--temperature` (`f32`, defecto `0.0`): temperatura del muestreo por
+  softmax que decide qué jugada se **juega** después de la apertura; `0.0`
+  significa argmax (`report.best_move`), igual que antes de que existiera
+  esta opción.
+- `--temperature-plies` (`u16`, defecto `0`): techo de ply (contando la
+  apertura aleatoria) por debajo del cual se aplica `--temperature`; `0`
+  significa que el muestreo por temperatura no se aplica nunca,
+  independientemente de `--temperature`.
+
+`play_game` (`bins/tk-selfplay/src/selfplay.rs`) deriva **tres** flujos de
+`tk_agents::Rng` independientes desde la semilla de la partida, no tres
+extracciones de un único generador:
+
+```
+rng             = Rng::new(seed)                    // búsqueda (sin cambios)
+opening_rng     = Rng::new(mix(seed))                // apertura aleatoria
+temperature_rng = Rng::new(mix(mix(seed)))           // muestreo por temperatura
+```
+
+El motivo de separarlos es que, con los valores por defecto
+(`opening_plies = 0`, `temperature = 0.0`), los dos flujos nuevos **no se
+consumen nunca** (el bucle de apertura no itera, la rama de temperatura no se
+toma) y la secuencia de llamadas al flujo de búsqueda queda idéntica a la de
+antes de este cambio — que es exactamente lo que el punto 4 verifica con los
+dos fixtures. Si los tres flujos compartieran un único `Rng`, activar
+`--opening-plies`/`--temperature` desplazaría qué números ve la búsqueda
+incluso en las partidas donde esas opciones no cambian ninguna jugada, y el
+test de conservación bit a bit no podría existir. La derivación usa
+`mix`/`mix∘mix` (`tk_agents::rng::mix`, SplitMix64), no XOR con una etiqueta
+de flujo, por el mismo motivo por el que la semilla por partida ya no es
+`mix(cfg.seed ^ i)`: el bug de independencia de semillas de la Fase 5
+(`mix(cfg.seed ^ i)` solo permutaba el mismo conjunto de partidas entre
+índices, XOR es una biyección — `experiments/az-training.md` §"Hallazgo —
+`--seed` de `tk-selfplay`...", ya citado en el addendum "Paso 5"). Aplicar
+XOR contra una etiqueta de flujo para separar `rng`/`opening_rng`/
+`temperature_rng` sería el mismo error con otro nombre: permutaría qué flujo
+ve qué estado sin darles trayectorias de verdad independientes.
+
+**6. El muestreo por temperatura parte de `GumbelReport::policy_logits`, no
+de `policy_target`.** `sample_by_temperature`
+(`bins/tk-selfplay/src/selfplay.rs`) hace `softmax(logit / temperature)`
+sobre `report.policy_logits`. El motivo está en el propio doc comment de
+`GumbelReport::policy_logits` (`crates/tk-search/src/mcts.rs`):
+`policy_target` puede saturar a un *one-hot* exacto en `f32` con los
+parámetros de Gumbel por defecto de este proyecto, y una vez una entrada ha
+redondeado a `0.0` ninguna temperatura le devuelve masa
+(`target.powf(1.0 / tau)` de un `0.0` sigue siendo `0.0`).
+`policy_target`/`policy_logits` son coherentes entre sí (mismo orden, uno es
+el softmax pre-normalización del otro), pero solo `policy_logits` conserva
+información suficiente para rehacer el softmax a otra temperatura. La
+jugada que se **registra** como objetivo de entrenamiento
+(`Record::policy`, vía `policy_from_target(&report.policy_target)`) no
+cambia con la temperatura; solo cambia qué jugada se **juega**.
+
+Matiz medido en esta fase, que corrige el alcance del diagnóstico de apertura
+con el que arrancó la Fase 7: sobre un dataset real de 2.165.446 posiciones
+generado con la red campeona, el objetivo *one-hot* exacto aparece en el
+**2,38 %** de las posiciones, y en **ninguna** posición de apertura o medio
+juego. La saturación es real, pero es un fenómeno de final de partida, no la
+degeneración general del objetivo de política que el diagnóstico de apertura
+daba por hecho.
+
+## Addendum 2026-09-18 — Cierre de la Fase 7: `normalise_q` medido, `c_scale` falsado en las dos direcciones, y `search_gumbel_watched`
+
+Cierra las dos preguntas que el addendum anterior dejó explícitamente
+pendientes ("sigue pendiente ... medir `normalise_q = true` ... por SPRT") y
+añade un gancho de código que no existía cuando se escribió: la búsqueda
+observable y cancelable que usa la interfaz. Cifras y comandos completos en
+`experiments/ELO.md` §§"Fase 7 — Bloque B" y "Bloque D"; veredicto del plan
+en `docs/plans/fase-7.md` §Cierre.
+
+**1. `normalise_q`: pasa el cribado, no pasa la decisión.** Bajo el
+protocolo P7-SPRT de dos etapas (ADR 0019 D1): etapa 1 (`nodes=1000`, SPRT
+`[0, 20]`) da **H1, +18,0 Elo [+3,6, +32,4]**, 464 de 600 pares
+(`experiments/ELO.md` §"Fase 7 — Bloque B", B2); etapa 2 (`movetime=100`, N
+fijo, 600 pares, sin `--sprt`) da **−2,32 Elo, IC 95 % [−13,76, +9,12]**
+(`experiments/ELO.md` §"Fase 7 — Bloque E", E3), con el cero dentro del
+intervalo. `normalise_q` **se queda en `false`**, la misma decisión que ya
+regía por defecto — pero ahora es una decisión medida, no una espera. Matiz
+que hay que dejar sin resolver de más: las dos etapas difieren en **dos**
+cosas a la vez, el método de parada (SPRT frente a N fijo) y el control de
+tiempo (`nodes=1000` frente a `movetime=100`), así que el sesgo de parada
+opcional del SPRT de cribado (D3 de ADR 0019) es la explicación más
+probable del vuelco — `normalise_q` es una reescala aritmética sobre valores
+ya calculados, no debería costar tiempo medible por nodo — pero no está
+probada con lo medido aquí; separar las dos causas exigiría otra corrida que
+esta fase no lanzó (por ejemplo, repetir B2 a `movetime=100`, o E3 a
+`nodes=1000`).
+
+**2. `c_scale`, la única de las cuatro constantes de D7 con una hipótesis
+dirigida (el addendum anterior, §"El corolario incómodo"), queda falsada en
+las dos direcciones.** `c_scale = 0,5` da H0 (−4,1 Elo [−23,1, +14,9], 254
+de 600 pares) y `c_scale = 2,0` da también H0 (−14,7 Elo [−39,7, +10,2], 166
+de 600 pares) — ni reducir a la mitad ni doblar el valor por defecto (`1.0`)
+cambia la fuerza de forma que el cribado detecte
+(`experiments/ELO.md` §"Fase 7 — Bloque B", B1a/B1b). La explicación no es
+que el instrumento carezca de potencia (el mismo cribado sí detecta el
+control sintético de simulaciones del Bloque A, +37,5 Elo, y la propia
+`normalise_q` de arriba, +18,0 Elo): es que la premisa que motivó medir
+`c_scale` —que el objetivo de política satura a un *one-hot* general— es
+más estrecha de lo que este ADR daba a entender. El diagnóstico offline del
+Bloque B (`python/az/diagnose.py` sobre 2.165.446 posiciones reales) mide
+**2,38 %** de *one-hot* exacto en todo el dataset y **0,00 %** en apertura y
+medio juego (`experiments/ELO.md` §"Fase 7 — Bloque B", B0): si no hay una
+masa ya concentrada en un único punto en la inmensa mayoría de posiciones,
+no hay nada que el escalado de `c_scale` tenga que repartir o comprimir, y
+el resultado deja de ser sorprendente. Los otros tres candidatos de D7
+(`c_visit`, `c_puct`, `m`) siguen sin una hipótesis dirigida ni medirse.
+
+**3. `MctsSearcher::search_gumbel_watched` (Fase 7, `crates/tk-search/src/mcts.rs`).**
+Mismo cálculo que `search_gumbel`, con dos añadidos aditivos: una bandera
+`&AtomicBool` de cancelación, comprobada a la misma cadencia que
+`Budget::time` (cada `CHECK_EVERY` simulaciones, más una vez entre rondas
+*anytime*), y un `on_progress: &mut dyn FnMut(&GumbelProgress)` invocado una
+vez por ronda completada. **La cancelación no es una heurística**: no
+cambia qué jugada se elige si la búsqueda se deja terminar — corta la ronda
+en curso exactamente igual que ya hace un vencimiento de `Budget::time`
+(candidata a mano en ese punto, o la última ronda *completa* si la hubo),
+solo permite a quien llama dejar de esperar antes. El callback es
+puramente observacional (sin acceso `&mut self`, los valores que recibe ya
+estaban calculados para la propia contabilidad de la búsqueda, no se
+derivan aparte): llamar a esta función en vez de a `search_gumbel` cambia
+qué se reporta y cuándo se puede parar, nunca qué se busca ni qué se
+devuelve si se deja terminar. Único llamador:
+`tk_agents::az::AzAgent::choose_with_insight`, que a su vez alimenta el
+campo `policy` del protocolo TKP (ADR 0013, addendum de cierre de la
+Fase 7) — el dato que convierte el tablero de `bins/tk-play` en una
+herramienta de experimentación, no solo de juego. `search_gumbel` (la
+versión sin *watched*) sigue siendo la que usan `bins/tk-selfplay` y la
+arena, sin el coste extra de comprobar `cancel`.
