@@ -72,20 +72,6 @@ fn kazan_picks(rs: &Ruleset, s: u32) -> Vec<u16> {
     picks
 }
 
-/// One round of the splitmix64 mixing function, used below as a small,
-/// dependency-free deterministic pseudo-random generator (CLAUDE.md: no new
-/// dependency for this -- the same reasoning `tablebase_cross_check.rs`
-/// already applies to its own `rand_suffix`; `rand` itself is already a dev
-/// dependency of `tk-tablebase`'s unit tests, but pulling it into this
-/// binary crate just for a handful of index draws is not worth it).
-fn splitmix64(state: &mut u64) -> u64 {
-    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    let mut z = *state;
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
-}
-
 /// Entry indices to sample within a `(s, kazan_blanco)` sub-graph: `count`
 /// indices spread pseudo-randomly across `0..len`, deterministically seeded
 /// by `(s, kazan_blanco)` so a run is reproducible.
@@ -99,6 +85,7 @@ fn splitmix64(state: &mut u64) -> u64 {
 /// bug (1.2% of `s = 6` positions, found only by exhaustively diffing the
 /// whole layer) would have been missed with ~96% probability per sub-graph
 /// under that old sampling. A pseudo-random spread does not have that bias.
+/// The mixing step itself is `tk_core::rng::splitmix64`.
 fn random_idx_picks(len: usize, s: u32, kazan_blanco: u16, count: usize) -> Vec<usize> {
     if len == 0 {
         return Vec::new();
@@ -114,7 +101,7 @@ fn random_idx_picks(len: usize, s: u32, kazan_blanco: u16, count: usize) -> Vec<
         if picks.len() >= count || picks.len() >= len {
             break;
         }
-        let r = splitmix64(&mut state);
+        let r = tk_core::rng::splitmix64(&mut state);
         picks.insert((r % len as u64) as usize);
     }
     let mut picks: Vec<usize> = picks.into_iter().collect();

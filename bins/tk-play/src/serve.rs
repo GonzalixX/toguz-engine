@@ -12,7 +12,7 @@
 //! requests are handled one connection after another on the same thread that
 //! accepts them, below, and that has not changed. What changed in Fase 7
 //! Bloque 1, as a **new** decision on top of that one (not a reopening of
-//! it -- Gonza approved this framing explicitly): a `go` against the engine
+//! it -- approved explicitly under this framing): a `go` against the engine
 //! no longer runs *inside* a request at all. [`crate::session::Session`]
 //! hands it to a dedicated worker thread (`spawn_thinking_worker`) and
 //! returns immediately, so every request this loop handles -- including the
@@ -163,9 +163,24 @@ fn handle_connection(session: &mut Session, stream: &TcpStream) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("tk-play serve: petición ilegible: {e}");
+            if let Some((status, reason)) = e.response {
+                let _ = http::write_response(
+                    stream,
+                    status,
+                    reason,
+                    "text/plain; charset=utf-8",
+                    &[],
+                    reason.as_bytes(),
+                );
+            }
             return;
         }
     };
+
+    if request.method == "POST" && !origin_is_allowed(request.origin.as_deref()) {
+        reply_forbidden(stream);
+        return;
+    }
 
     match (request.method.as_str(), request.path.as_str()) {
         ("GET", "/") => reply_asset(stream, "text/html; charset=utf-8", PAGE),
@@ -221,6 +236,47 @@ fn reply_not_found(stream: &TcpStream) {
     }
 }
 
+/// Answers `403 Forbidden`, for a `POST` whose `Origin` header
+/// [`origin_is_allowed`] rejected, before any route runs.
+fn reply_forbidden(stream: &TcpStream) {
+    if let Err(e) = http::write_response(
+        stream,
+        403,
+        "Forbidden",
+        "text/plain; charset=utf-8",
+        &[],
+        b"forbidden",
+    ) {
+        eprintln!("tk-play serve: error escribiendo 403: {e}");
+    }
+}
+
+/// Whether a `POST` carrying this `Origin` header is one this server
+/// accepts: this process's own embedded page, served from `127.0.0.1` or
+/// `localhost` at any port. `None` (no `Origin` header at all -- `curl`,
+/// this binary's own test suite, and every request a browser does not treat
+/// as cross-origin) is accepted too: the header only exists at all because a
+/// browser's own fetch machinery added it, so its absence is not itself
+/// suspicious. This server listens on `127.0.0.1` only, but that alone does
+/// not stop a page open in the same browser, on a different origin
+/// entirely, from still reaching it with a `POST` -- exactly what this
+/// check exists to refuse.
+fn origin_is_allowed(origin: Option<&str>) -> bool {
+    let Some(origin) = origin else {
+        return true;
+    };
+    let Some(host_and_port) = origin
+        .strip_prefix("http://")
+        .map(|rest| rest.split('/').next().unwrap_or(""))
+    else {
+        return false;
+    };
+    host_and_port == "127.0.0.1"
+        || host_and_port.starts_with("127.0.0.1:")
+        || host_and_port == "localhost"
+        || host_and_port.starts_with("localhost:")
+}
+
 fn request_new_game(session: &mut Session, request: &Request) -> Result<String, String> {
     let form = request.form();
     let req = api::parse_new_game_request(&form)?;
@@ -237,11 +293,11 @@ fn request_resume_game(session: &mut Session, request: &Request) -> Result<Strin
 /// same question as what went wrong. "That move is not legal" and "that
 /// request was legal, but for a position that is no longer the current one"
 /// are different enough that the page has to be able to tell them apart
-/// without reading Spanish: the first is something to show Gonza, the second
+/// without reading Spanish: the first is something to show the human player, the second
 /// is something to quietly resync from. They go out as `400` and `409`
 /// respectively.
 ///
-/// Shared by `/api/move` and `/api/engine-move`: splitting Gonza's own move
+/// Shared by `/api/move` and `/api/engine-move`: splitting the human player's own move
 /// from the engine's reply (`Session::play_human_move`'s own doc comment)
 /// still leaves both as one kind of request from the page's point of view --
 /// something that can be rejected outright or found to be stale -- so one
@@ -280,7 +336,7 @@ fn request_move(session: &mut Session, request: &Request) -> Result<String, Move
 ///
 /// `from_ply` guards this exactly like `/api/move`'s own does: the ply the
 /// page believed the position was at (the ply `/api/move` just reported,
-/// i.e. right after Gonza's own move), so a duplicated request cannot make
+/// i.e. right after the human player's own move), so a duplicated request cannot make
 /// the engine answer twice.
 fn request_engine_move(session: &mut Session, request: &Request) -> Result<String, MoveError> {
     let form = request.form();

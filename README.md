@@ -1,4 +1,8 @@
+[![CI](https://github.com/GonzalixX/toguz-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/GonzalixX/toguz-engine/actions/workflows/ci.yml)
+
 # Toguz Korgooly
+
+English version: [`README.en.md`](README.en.md).
 
 Motor de reglas, búsqueda y aprendizaje para Toguz Korgool (kirguís) /
 Togyzqumalaq (kazajo), un juego de mesa tradicional centroasiático de la
@@ -13,13 +17,20 @@ antihorario; capturar piedras rivales y crear un "tuzdik" (hoyo sagrado que
 recoge piedras cada turno) son las dos formas de anotar. Gana quien reúna
 **82 piedras o más de las 162** en juego (81–81 es tablas). El proyecto
 implementa también dos variantes reducidas, `kozdatu` (7×7) y `bestemshi`
-(5×5, sin tuzdik, resoluble por completo).
+(5×5, sin tuzdik, resoluble en principio; resueltas 21 de sus 51 capas,
+`s = 0..20`, ver Fase 3 más abajo).
 
 Reglas tal como están implementadas, con sus opciones de configuración:
 [`docs/rules-kazakh.md`](docs/rules-kazakh.md),
-[`docs/rules-kyrgyz.md`](docs/rules-kyrgyz.md). Dudas de reglas sin cerrar
-(implementación por defecto documentada, resolución pendiente de las
-federaciones): [`docs/rules-open-questions.md`](docs/rules-open-questions.md).
+[`docs/rules-kyrgyz.md`](docs/rules-kyrgyz.md) (hoy idéntico a `kazakh`, ver
+más abajo). Dudas de reglas sin cerrar (implementación por defecto
+documentada, resolución pendiente de las federaciones):
+[`docs/rules-open-questions.md`](docs/rules-open-questions.md) — ocho de
+nueve siguen abiertas, y dos de ellas (Q1, tuzdik obligatorio; Q6, la regla
+kirguisa de captura) obligarían a rehacer perft, tablas de finales, red y
+libro si se cerraran en el sentido contrario al valor por defecto actual;
+además, las tablas de finales adoptan una convención de ciclo = tablas (Q5)
+que el juego jugado, sin regla de repetición, no tiene.
 
 ## Dirección del proyecto
 
@@ -49,9 +60,12 @@ Principios que explican cómo se trabaja aquí:
 | 4 | NNUE (`tk-nnue`, `python/nnue`, agente `ab-nnue`) | Cerrada (2026-09-16) | [`docs/plans/fase-4.md`](docs/plans/fase-4.md) |
 | 5 | Agentes neuronales por autojuego: línea base MCTS/UCT, crate `tk-net` (inferencia ONNX), agente Gumbel AlphaZero (`az`), autojuego (`bins/tk-selfplay`), entrenamiento de la red de política/valor/margen (`python/az`) | Cerrada (2026-09-17) | [`docs/plans/fase-5.md`](docs/plans/fase-5.md) |
 | 6 | Consolidación competitiva: libro de aperturas (`tk-book`), gestión de tiempo, tablas de finales del juego real, interfaz de usuario (`bins/tk-play`) | Cerrada (2026-09-18) | [`docs/plans/fase-6.md`](docs/plans/fase-6.md) |
+| 7 | Medición robusta en dos etapas y campaña de mejora dirigida de la red (protocolo P7-SPRT, ADR 0019) | Cerrada (2026-09-18) | [`docs/plans/fase-7.md`](docs/plans/fase-7.md) |
 
-La Fase 6 es la última que define `PROJECT_BRIEF.md` §5; no hay una Fase 7
-planeada.
+La Fase 6 es la última que define `PROJECT_BRIEF.md` §5. La Fase 7 no está
+en el brief: el propio proyecto se fijó sus criterios al ver que las cifras
+de Elo con SPRT de cribado se estaban publicando como si fueran mediciones
+finales sin serlo (ver más abajo).
 
 ## Criterios de aceptación y resultados
 
@@ -63,11 +77,12 @@ de cada plan.
 | --- | --- | --- |
 | 0 | Perft 1–11 exacto, invariantes de conservación e ida/vuelta, TK-FEN/TKN, > 20 M `make`/`unmake`/s | Los siete criterios cumplidos; **45,4–68,6 M** `make`/`unmake`/s ([`benches/RESULTS.md`](benches/RESULTS.md)) |
 | 1 | `greedy-capture` > `random` con Elo significativo e IC; 10.000 partidas sin fugas | **+647,4 Elo** [+615,7, +685,8], 2000 pares; ≈212.000 partidas/s |
-| 2 | Resuelve Bestemshi; > 400 Elo sobre `greedy-eval`; Elo medible por profundidad; > 2 M nodos/s; gana a un ancla externa | Bestemshi no resuelto por búsqueda directa (resuelto en la Fase 3); `ab:depth=4` **+602,4 Elo** [+563,1, +652,2] sobre `greedy-eval`; escalera `depth=2..8` positiva en los siete escalones; 7,8–12,2 M nodos/s; ancla externa superada (ver nota) |
-| 3 | Bestemshi resuelto y contrastado con búsqueda exhaustiva independiente; sonda con Elo por SPRT; formato de fichero documentado | `s = 0..20` de 51 capas, 9.406/9.406 muestras verificadas por dos métodos; sonda **+263,4 Elo** [+226,8, +305,8]; [`docs/tablebase-format.md`](docs/tablebase-format.md) |
+| 2 | Resuelve Bestemshi; > 400 Elo sobre `greedy-eval`; Elo medible por profundidad; > 2 M nodos/s; gana a un ancla externa | Bestemshi no resuelto por búsqueda directa (resuelto parcialmente en la Fase 3, capas `s = 0..20` de 51); `ab:depth=4` **+602,4 Elo** [+563,1, +652,2] sobre `greedy-eval`; escalera `depth=2..8` positiva en los siete escalones; 7,8–12,2 M nodos/s; ancla externa superada (ver nota) |
+| 3 | Bestemshi resuelto y contrastado con búsqueda exhaustiva independiente; sonda con Elo por SPRT; formato de fichero documentado | `s = 0..20` de 51 capas, verificadas por dos métodos independientes: cross-check contra `tk-tools solve` (35 muestras, 0 discrepancias — de las cuales solo 2 se resuelven por búsqueda exhaustiva real, 29 son terminales y 4 quedan sin converger dentro del presupuesto de tiempo) y consistencia inter-capa contra `tk-core` (9.406/9.406 muestras); sonda **+263,4 Elo** [+226,8, +305,8]; [`docs/tablebase-format.md`](docs/tablebase-format.md) |
 | 4 | `ab-nnue` gana a `ab-classic` por SPRT con `elo1 = 20` | **+194,3 Elo** [+160,9, +231,4], `--tc nodes=5000`, veredicto H1 |
-| 5 | `az` gana a `ab-nnue` por SPRT con `elo1 = 20`, a igualdad de reloj (coste de inferencia incluido) | **+97,1 Elo** [+65,2, +130,8], 200 pares a `movetime=100`, veredicto H1. Red campeona `az-gen7`, generación 7 de una campaña de 15 |
-| 6 | Seis criterios: motor TKP sin pérdida de fuerza; cero faltas por tiempo; tablas de finales del juego real; libro de aperturas gana por SPRT; interfaz para jugar y analizar; ancla externa manual | Cinco de seis cumplidos. Libro **+372,2 Elo** [+326,9, +429,4] por SPRT; cero faltas por tiempo en 1600 partidas (el gestor de tiempo adaptativo nuevo, medido aparte, no ganó por SPRT al trivial — **−2,2 Elo** [−23,0, +18,6], sin decisión — y se revirtió a `ClockManager::Trivial` por defecto, pero el criterio de cero faltas se cumple igual); tablas `kazakh` `s = 0..7` generadas y verificadas por tres métodos; interfaz entregada (`bins/tk-play`, tablero web incluido). **No cumplido**: el ancla externa manual (ninguna plataforma accesible permitía el enfrentamiento en condiciones válidas) |
+| 5 | `az` gana a `ab-nnue` por SPRT con `elo1 = 20`, a igualdad de reloj (coste de inferencia incluido) | **+97,1 Elo** [+65,2, +130,8], 200 pares a `movetime=100`, veredicto H1. Red campeona en su momento: `az-gen7`, generación 7 de una campaña de 12 |
+| 6 | Seis criterios: motor TKP sin pérdida de fuerza; cero faltas por tiempo; tablas de finales del juego real; libro de aperturas gana por SPRT; interfaz para jugar y analizar; ancla externa manual | Cuatro cumplidos con margen, dos no. Libro **+372,2 Elo** [+326,9, +429,4] por SPRT; cero faltas por tiempo en 1600 partidas; tablas `kazakh` `s = 0..7` generadas y verificadas por tres métodos; interfaz entregada (`bins/tk-play`, tablero web incluido). **No cumplido** (1): el gestor de tiempo adaptativo nuevo no ganó por SPRT al trivial en enfrentamiento directo (**−2,2 Elo** [−23,0, +18,6], sin decisión) y se revirtió a `ClockManager::Trivial` por defecto — el criterio de cero faltas sigue cumplido con el trivial. **No cumplido** (2): el ancla externa manual (ninguna plataforma accesible permitía el enfrentamiento en condiciones válidas) |
+| 7 | Ocho criterios propios C1-C8 (el brief no define una Fase 7, ver más abajo) | Los ocho cumplidos. Campeona nueva `az-p7-gen6`: **+162,3 Elo** [+144,9, +180,5] sobre `az-gen7` (criterio C5) y **+131,6 Elo** [+112,4, +151,6] sobre `ab-nnue` (cifra de coronación de la fase), las dos a 600 pares, `movetime=100`, **N fijo, sin `--sprt`** |
 
 **Nota sobre el criterio 5 de la Fase 2 (ancla externa), desviación
 aprobada:** Fairy-Stockfish no implementa `togyzkumalak`; el ancla real es
@@ -76,24 +91,75 @@ supera en los tres controles de tiempo medidos. Historia completa en
 [`docs/plans/fase-2.md`](docs/plans/fase-2.md) §Cierre y §Desviaciones, y en
 [`experiments/ELO.md`](experiments/ELO.md).
 
+**Nota sobre la Fase 7 y las cifras de arriba: el SPRT decide, un partido a
+N fijo estima.** La Fase 7 introdujo un protocolo de medición en dos etapas
+(ADR 0019 D3): una etapa 1 de cribado barata con SPRT (no publicable como
+fuerza) y una etapa 2 de decisión a pares fijos, sin `--sprt`, que es la
+única que entra en `experiments/ELO.md` desde entonces. Consecuencia
+declarada, no un borrado retroactivo: todas las cifras de cabecera de este
+documento anteriores a la Fase 7 (+194,3 de la Fase 4, +97,1 de la Fase 5,
++372,2 del libro y +350,3/+707,5 del cierre de la Fase 6) proceden de
+corridas con `--sprt` y quedan como **estimaciones optimistas por parada
+opcional**, no como decisiones erróneas; no se han recalculado a N fijo.
+
 ## Cierre del proyecto: el campeón completo
 
 Al cerrar la Fase 6 se midió, por primera vez todo junto, al agente
 campeón —red Gumbel AlphaZero `az-gen7` + sonda de tabla de finales del
-juego real + libro de aperturas— contra los seis agentes del proyecto y
-contra el ancla externa, en un gauntlet con SPRT (`elo1 = 20`) a
-`movetime=100`. Gana a los siete rivales **sin excepción**, con
-**+350,3 Elo** [+307,6, +402,8] sobre la red pelada (sin libro ni tablas) y
-**+707,5 Elo** sobre el motor AlphaZero de terceros que sirve de ancla
-externa, y **cero faltas** (`illegal-move`/`timeout`/`crash`) en las 2800
-partidas del gauntlet. Detalle completo en
-[`experiments/ELO.md`](experiments/ELO.md) §"Fase 6 — Cierre".
+juego real + libro de aperturas— contra **los siete agentes del proyecto**
+(`az` pelada, `ab-nnue`, `ab-classic`, `uct`, `greedy-eval`,
+`greedy-capture`, `random`) **y** contra el ancla externa, en dos
+mediciones separadas:
 
-Dos matices honestos sobre esta medición: se hizo enteramente a
+- Un **gauntlet con SPRT** (`elo1 = 20`) a `movetime=100`, 200 pares por
+  rival, contra los siete agentes del proyecto: gana a los siete **sin
+  excepción**, con **+350,3 Elo** [+307,6, +402,8] sobre la red pelada (sin
+  libro ni tablas), y **cero faltas** (`illegal-move`/`timeout`/`crash`) en
+  las 2800 partidas.
+- Un **partido a pares fijos, sin `--sprt`** (30 pares, mismo control) contra
+  el motor AlphaZero de terceros que sirve de ancla externa: gana
+  **+707,5 Elo**, con **una falta** (`timeout` del lado del campeón, sin
+  invalidar el resultado) en las 60 partidas.
+
+Detalle completo en [`experiments/ELO.md`](experiments/ELO.md) §"Fase 6 —
+Cierre".
+
+Sobre el +707,5 Elo: en la Fase 2, `ab` (búsqueda clásica sin NNUE, sin
+tablas ni libro) ya había obtenido **+1039,5 Elo** contra el mismo ancla, al
+mismo control de tiempo (`experiments/ELO.md` §"Criterio 5"). La diferencia
+entre las dos cifras no es una regresión de fuerza: es saturación del
+estimador con tamaños de muestra distintos (30 pares con 1 derrota frente a
+200 pares con 1 derrota) — el mismo tipo de caso límite que
+`experiments/ELO.md` §"Duelo de la red campeona contra todo el panel"
+explica para otros marcadores casi perfectos de esta escalera.
+
+Tres matices honestos sobre la medición de cierre: se hizo enteramente a
 `movetime=100`, sin barrer otros controles de reloj como sí se hizo en la
-Fase 5; y no separa cuánto del +350,3 Elo pone el libro y cuánto la sonda
-de tablas de finales (medidos por separado, el libro solo ya daba +372,2
-Elo, y la sonda sola no llegó a un efecto significativo).
+Fase 5; no separa cuánto del +350,3 Elo pone el libro y cuánto la sonda de
+tablas de finales (medidos por separado, el libro solo ya daba +372,2 Elo,
+y la sonda sola no llegó a un efecto significativo); y usó `az-gen7`, no la
+campeona actual — la Fase 7 sustituyó la red por `az-p7-gen6` (ver más
+abajo) pero **no ha repetido** esta medición del campeón completo (red +
+tablas + libro) con la red nueva.
+
+### La Fase 7 y la campeona actual
+
+La Fase 7 (`docs/plans/fase-7.md`) midió y luego mejoró la red bajo un
+protocolo de dos etapas (ver nota más arriba). Su campeona,
+`experiments/nets/kazakh/az-p7-gen6.onnx`, gana a `az-gen7` por
+**+162,3 Elo** [+144,9, +180,5] y a `ab-nnue` por **+131,6 Elo**
+[+112,4, +151,6], 600 pares, `movetime=100`, N fijo, sin `--sprt`
+(`experiments/ELO.md` §"Fase 7 — Bloque E"). Inventario del estado del
+arte externo y de qué se puede medir hoy contra él:
+[`docs/contendientes-externos.md`](docs/contendientes-externos.md).
+
+Ese mismo documento registra la primera victoria verificada, asistida por
+Gonza, contra un rival externo comercial fuerte (el bot de nivel más alto
+de la app TogyzQumalaq Pro):
+[`experiments/results/manual/2026-09-18_victoria-vs-togyzqumalaq-pro.md`](experiments/results/manual/2026-09-18_victoria-vs-togyzqumalaq-pro.md).
+Léase con la prudencia que el propio informe pide: es **una partida, no una
+medición** — sin Elo, sin intervalo de confianza, con asistencia parcial de
+Gonza y contra una IA cuya técnica no consta públicamente.
 
 ### De dónde sale esa red
 
@@ -117,9 +183,47 @@ era ruido. El cuaderno completo, ronda a ronda, está en
 [`experiments/az-training.md`](experiments/az-training.md); la gráfica se
 regenera con `cd python/plots && uv run python az_campaign.py`.
 
+## Qué prometía el brief y todavía no está
+
+Para que quede tan claro como lo que sí está: esto es lo que
+`PROJECT_BRIEF.md` planteaba y el proyecto, a fecha de la Fase 7, no ha
+hecho.
+
+- **Ninguna medición a un control de reloj oficial** (horas por jugador o
+  blitz de 7 min, brief §2.1): todo el Elo del proyecto se ha medido a
+  segundos o milisegundos por jugada
+  ([`docs/plans/fase-6.md`](docs/plans/fase-6.md) §Desviaciones).
+- **Las tablas de finales no se publican**: `experiments/tablebases/` no se
+  versiona (pesan gigabytes) y hay que regenerarlas con `tk-tbgen` (ver más
+  abajo).
+- **El reglamento kirguís, sin medir de verdad**: `Ruleset::kyrgyz()` es hoy
+  campo a campo una copia de `Ruleset::kazakh()`
+  ([`docs/rules-kyrgyz.md`](docs/rules-kyrgyz.md)); el reglamento de los
+  Juegos Mundiales Nómadas no se ha comprobado ni ajustado por separado.
+- **Sin partidas ni Elo frente a humanos**, más allá de la partida suelta
+  contra TogyzQumalaq Pro citada arriba.
+- **Sin sesión contra el programa de Shambayev** (autor del ADR que da
+  contexto competitivo al proyecto), inventariado como candidato en
+  [`docs/contendientes-externos.md`](docs/contendientes-externos.md) pero
+  nunca contactado ni medido.
+- **Los experimentos no se versionan como ficheros YAML** por comando, tal
+  como pide el brief (§7, punto 6: "cada experimento es un fichero YAML
+  versionado"); se registran en `experiments/ELO.md` y en `.json`/`.tkn` por
+  corrida, no en YAML reproducible con un solo comando.
+- **El motor es monohilo por jugada, sin inferencia por lotes ni
+  *pondering***: cada búsqueda usa un solo hilo (el paralelismo del
+  proyecto vive en la arena, ejecutando partidas distintas a la vez, no
+  dentro de una búsqueda), la inferencia de red evalúa una posición a la
+  vez sin agrupar en lotes de GPU, y el protocolo TKP no tiene ningún
+  comando de tipo `ponder`.
+- **La anomalía de +62,0 Elo** del motor TKP frente al mismo agente en
+  proceso, con la misma red y el mismo control, sigue sin explicación de
+  causa raíz confirmada
+  ([`docs/plans/fase-6.md`](docs/plans/fase-6.md) §Cierre).
+
 ## Cómo empezar
 
-Rust estable vía `rustup` (`rust-toolchain.toml` fija el canal `stable` +
+Rust vía `rustup` (`rust-toolchain.toml` fija `1.98.1` +
 `rustfmt`/`clippy`); [`uv`](https://docs.astral.sh/uv/) para los proyectos
 de `python/` (entrenamiento y puente AlphaZero).
 
@@ -221,11 +325,13 @@ cuanto clonas ya puedes elegir "Red neuronal (Gumbel AlphaZero)" o "NNUE" en
 
 | Fichero | Qué es |
 | --- | --- |
-| `experiments/nets/kazakh/az-gen7.onnx` | **La red campeona**: generación 7 de la campaña de autojuego, la que mide el cierre de la Fase 6 (508 KiB) |
-| `experiments/nets/kazakh/az-gen4..az-gen15.onnx` | La línea generacional completa de la campaña, para reproducir 12 de los 13 puntos de la curva de Elo sin volver a entrenar (~510 KiB cada una; falta la red de partida, `az-v3rm-sims64.onnx`, que no se versiona) |
-| `experiments/nets/kazakh/az-gen*.train.json` | Registro crudo de cada entrenamiento: hiperparámetros resueltos, checksum del dataset y serie por época |
+| `experiments/nets/kazakh/az-p7-gen6.onnx` | **La red campeona actual**, desde el cierre de la Fase 7: gana a `az-gen7` por +162,3 Elo y a `ab-nnue` por +131,6 Elo (ver tabla de criterios) |
+| `experiments/nets/kazakh/az-gen7.onnx` | La campeona anterior (Fase 5/6): la que mide el cierre de la Fase 6 completo (red + tablas + libro), medición que **no se ha repetido** con `az-p7-gen6` (508 KiB) |
+| `experiments/nets/kazakh/az-gen4..az-gen15.onnx` | La línea generacional completa de la campaña de la Fase 5/6 (12 generaciones), para reproducir 12 de los 13 puntos de la curva de Elo sin volver a entrenar (~510 KiB cada una; falta la red de partida, `az-v3rm-sims64.onnx`, que no se versiona) |
+| `experiments/nets/kazakh/az-p7-gen1..az-p7-gen8.onnx` | La línea generacional de la campaña de mejora de la Fase 7 (8 generaciones, incluidas las rechazadas por la puerta a propósito, ver `CLAUDE.md`) |
+| `experiments/nets/kazakh/az-gen*.train.json`, `az-p7-gen*.train.json` | Registro crudo de cada entrenamiento: hiperparámetros resueltos, checksum del dataset y serie por época |
 | `experiments/nets/kazakh/nnue-v3.safetensors` | La red NNUE de la Fase 4, la que usa el agente `ab-nnue` (545 KiB) |
-| `data/books/kazakh-az-gen7-book-fixed.tkb` | El libro de aperturas del campeón (12 KiB) |
+| `data/books/kazakh-az-gen7-book-fixed.tkb` | El libro de aperturas del campeón de la Fase 6, construido sobre `az-gen7` (12 KiB); no hay libro construido sobre `az-p7-gen6` |
 
 Los **datasets de autojuego** que produjeron esas redes no se versionan: son
 entre ~1,6 y ~2,5 GB por generación (1,57–2,49 M posiciones × 990 bytes por
@@ -253,7 +359,7 @@ por generación (16 épocas, `experiments/az-training.md` §"Coste real"). Cada
 **generación completa** de la campaña —autojuego + entrenamiento + partido de
 arena contra el ancla— tardó entre 619 y 741 s, con una excepción atípica de
 21.282 s en la generación 13 (`experiments/az-campaign-kazakh.csv`). El
-cuaderno completo de esa campaña, con las quince generaciones y el porqué de
+cuaderno completo de esa campaña, con las doce generaciones y el porqué de
 cada decisión, está en
 [`experiments/az-training.md`](experiments/az-training.md). El libro se
 construye con `tk-tools book build`, pero **requiere tener antes la red**.
@@ -309,7 +415,9 @@ Detalle por crate, actualizado a cada fase: [`docs/architecture.md`](docs/archit
 | [`docs/nnue-encoding.md`](docs/nnue-encoding.md) | Codificación de entrada NNUE |
 | [`docs/evaluation-features.md`](docs/evaluation-features.md) | Rasgos y pesos de la evaluación clásica |
 | [`docs/aperturas-fuentes.md`](docs/aperturas-fuentes.md) | Contraste del libro de aperturas contra las fuentes públicas |
+| [`docs/contendientes-externos.md`](docs/contendientes-externos.md) | Inventario de rivales externos: qué es automatizable hoy, qué tiene fuerza demostrada pero no es medible |
 | [`docs/img/README.md`](docs/img/README.md) | Gráficas de la documentación: qué muestra cada una, con qué datos y cómo se regeneran |
+| [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | Atribución y licencia del motor de terceros usado como ancla externa |
 | [`experiments/ELO.md`](experiments/ELO.md) | Escalera de Elo, viva, con cada resultado de SPRT |
 | [`experiments/az-training.md`](experiments/az-training.md) | Diario de la campaña de autojuego que entrenó la red campeona; lectura obligada antes de tocar el entrenamiento |
 | [`CLAUDE.md`](CLAUDE.md) | Comandos y arquitectura de alto nivel para trabajar en el repositorio |
@@ -318,5 +426,10 @@ Detalle por crate, actualizado a cada fase: [`docs/architecture.md`](docs/archit
 
 Este proyecto se publica bajo **GPL-3.0-only**; el texto completo está en
 [`LICENSE`](LICENSE). El motor AlphaZero de terceros que se usa como ancla
-externa (`third_party/alpha_zero_toguz_Qumalaq`, de Eraly-ml, MIT) no se
-redistribuye aquí: quien quiera reproducir esas mediciones lo clona a mano.
+externa se clona aparte, en `third_party/alpha_zero_toguz_Qumalaq`, y **no
+se redistribuye en este repositorio**: quien quiera reproducir esas
+mediciones lo clona a mano. Es un fork de Eraly-ml
+(`https://github.com/Eraly-ml/alpha_zero_toguz_Qumalaq`, commit
+`1c4faac94d4d936dfb9b728d9c5021b50753825c`, 2026-02-18) cuyo `LICENSE` es
+MIT con copyright "(c) 2023 Michael Hu". Atribución completa en
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

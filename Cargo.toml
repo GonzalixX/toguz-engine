@@ -13,14 +13,29 @@ rand = "0.9"
 criterion = "0.5"
 rayon = "1"
 clap = { version = "4", features = ["derive"] }
+ort = { version = "2.0.0-rc.13", default-features = false, features = [
+    "std",
+    "api-27",
+    "download-binaries",
+    "tls-rustls",
+] }
+safetensors = "0.8.0"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
 
 [profile.release]
 lto = "thin"
 codegen-units = 1
-debug = 1
 
 [profile.bench]
 inherits = "release"
+
+# Same code as `release` (thin LTO, one codegen unit) but with debug info
+# kept in, for profiling with tools that need symbols/line numbers.
+[profile.profiling]
+inherits = "release"
+debug = 1
 
 # The perft suite enumerates tens of millions of positions; an unoptimised
 # test build would turn a two-second CI step into minutes. Debug assertions

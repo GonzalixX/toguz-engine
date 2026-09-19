@@ -1,9 +1,14 @@
 [package]
 name = "tk-play"
+description = "Minimal interface to play against the engine, analyse a saved game, or serve a playable board in the browser."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
 
 [[bin]]
 name = "tk-play"

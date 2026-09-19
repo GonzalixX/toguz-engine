@@ -15,6 +15,12 @@ más allá de lo necesario (ADR 0002–0008):
 - `perft`: `perft`/`perft_stats` monohilo con histogramas (ADR 0007); el paralelismo con `rayon` vive en `tk-tools`.
 - `notation`: notación de jugada, TK-FEN (`to_tkfen`/`from_tkfen`), `NotationError` (ADR 0008, `docs/notation.md`).
 - `game`: `Game` (posición + historial + claves), TKN (`to_tkn`/`from_tkn`), cabeceras.
+- `checksum`: CRC-32 reflejado, compartido por el resto del workspace —
+  `crc32` de un golpe y `Crc32` incremental. Usado por `tk-book`, `tk-nnue`
+  y `tk-tablebase` en sus formatos de fichero, y por `tk-selfplay` en el
+  suyo.
+- `rng`: `splitmix64`, `const fn`. Usado por Zobrist (`tk-core`), y fuera
+  del crate por `tk-agents`, `tk-eval` y tests.
 
 Contratos clave: todo toma `&Ruleset` (`Position` no sabe su propio
 reglamento — pasar siempre el mismo); `Undo` es una instantánea completa de
@@ -362,13 +368,14 @@ Depende solo de `tk-core`, sin ciclos (mismo criterio que ADR 0014 D1 con
   plano de turno.
 - `dataset`: formato binario propio del dataset etiquetado (ADR 0015 D1),
   mismo estilo que `tk-tablebase::format` (cabecera de longitud fija +
-  cuerpo con checksum CRC-32 propio, sin dependencia de serialización
-  externa). Cada registro (`Record`) lleva el vector de entrada ya
-  codificado más tres etiquetas, todas relativas a quien mueve: `eval_score`
-  (búsqueda de `ab-classic` a profundidad fija), `game_result` (margen real
-  final de la partida) y `tablebase_value: Option<i16>` (margen exacto
-  cuando una tabla de finales cubre la posición; sentinela `i16::MIN` en
-  disco para `None`, fuera de rango de cualquier margen real).
+  cuerpo con checksum CRC-32 de `tk_core::checksum`, sin dependencia de
+  serialización externa). Cada registro (`Record`) lleva el vector de
+  entrada ya codificado más tres etiquetas, todas relativas a quien mueve:
+  `eval_score` (búsqueda de `ab-classic` a profundidad fija), `game_result`
+  (margen real final de la partida) y `tablebase_value: Option<i16>`
+  (margen exacto cuando una tabla de finales cubre la posición; sentinela
+  `i16::MIN` en disco para `None`, fuera de rango de cualquier margen
+  real).
 - `bins/tk-tools nnue-dataset`: genera el dataset por autojuego. Juega
   partidas con `ab-classic` (`tk_agents`/`tk_arena::referee::play_game`,
   aperturas aleatorias de `tk_arena::openings`), muestrea posiciones
@@ -448,9 +455,11 @@ usa MCTS: PVS/MTD(f), `tk-engine` clásico, benches existentes).
 - `UniformRollout`: evaluador de línea base, sin red. `priors` uniformes,
   `value` = resultado de un *rollout* aleatorio uniforme hasta posición
   terminal con un xorshift64 propio del módulo (`Xorshift64`, privado) —
-  duplicado deliberadamente en vez de compartido con `tk_agents::rng`:
-  `tk-search` no puede depender de `tk-agents`, que ya depende de
-  `tk-search` (ADR 0016 D2).
+  duplicado deliberadamente en vez de compartido con `tk_core::rng`:
+  `tk_core::rng` da `splitmix64`, no el generador que este rollout necesita,
+  y `tk-search` ya depende de `tk-core` en cualquier caso, así que la
+  duplicación no es por una restricción de dependencias entre crates
+  (ADR 0016 D2).
 - `enum Selection { Uct { c }, Puct { c_puct } }`. `Uct` es la fórmula
   clásica (`Q + c·√(ln(N_padre+1)/(n_hijo+1))`) y la usa el agente `uct`
   (más abajo). `Puct` (`Q + c_puct·P(s,a)·√(N_padre)/(1+n_hijo)`) la usa

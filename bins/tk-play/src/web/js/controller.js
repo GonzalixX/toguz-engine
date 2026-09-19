@@ -1,4 +1,4 @@
-//! The controller: every gesture Gonza can make, and nothing else.
+//! The controller: every gesture the human player can make, and nothing else.
 //!
 //! A handler here does three things at most -- read what was asked, call the
 //! API, and move the model from one state to the next. None of them writes
@@ -10,7 +10,7 @@
 //! screen, and only when the animation is over is the server's own state
 //! applied. The truth is never guessed at in between.
 //!
-//! Gonza's own move and the engine's reply are two separate requests
+//! The human player's own move and the engine's reply are two separate requests
 //! (`api.move` then `api.engineMove`), not one: the server confirms his own
 //! move -- and, critically, the pit it landed in -- the instant it is
 //! resolved, without waiting on however long the engine takes to think
@@ -31,7 +31,7 @@ import { externalNameValue } from './view/external.js';
 
 // ---- Playing a move --------------------------------------------------
 
-/// How long the board pauses on Gonza's own sowing when it took stones, so
+/// How long the board pauses on the human player's own sowing when it took stones, so
 /// that the marks saying which pits they came from are actually seen before
 /// the engine's reply replaces them. Short enough not to feel like waiting,
 /// and only ever spent on a move that took something.
@@ -52,7 +52,7 @@ function squaresWith(before, mid) {
   return mid.pitsPerSide === before.pitsPerSide && totalStones(mid) === totalStones(before);
 }
 
-/// Asks the engine to reply, once Gonza's own move is confirmed and already
+/// Asks the engine to reply, once the human player's own move is confirmed and already
 /// correct on screen, and animates whatever it did. Runs the request and the
 /// gain-beat pause concurrently (not one after the other): the round trip to
 /// the engine is normally already longer than the beat, so this almost never
@@ -79,7 +79,7 @@ async function fetchAndAnimateEngineReply(
     }
     model.setThinking(false);
     if (e.stale) {
-      // The position this reply was for is gone. Not something Gonza did:
+      // The position this reply was for is gone. Not something the human player did:
       // put the truth on screen and say nothing.
       await resync();
       endSession();
@@ -114,7 +114,7 @@ async function fetchAndAnimateEngineReply(
   } else if (state.lastMove) {
     // The engine did not, after all, have anything to answer (should not
     // normally happen once `finishHumanMove` has already checked the game
-    // was not over): Gonza's own move keeps the marker.
+    // was not over): the human player's own move keeps the marker.
     model.setLastMove({ ...state.lastMove, notation: humanNotation, gains: humanGains });
   }
   // Same reasoning throughout this module: `endSession` flips
@@ -128,7 +128,7 @@ async function fetchAndAnimateEngineReply(
   endSession();
 }
 
-/// Everything after `/api/move` has confirmed Gonza's own move: replace the
+/// Everything after `/api/move` has confirmed the human player's own move: replace the
 /// animation's guess with the server's own midpoint -- on screen now,
 /// regardless of whether or how long the engine is about to think -- then,
 /// if the game is not already over, ask for and animate its reply
@@ -155,7 +155,7 @@ async function finishHumanMove(before, mover, res1, token) {
     endSession();
     return;
   }
-  // The server's board right after Gonza's own move, not the one the
+  // The server's board right after the human player's own move, not the one the
   // animation painted: the animation stops one stone short and knows
   // nothing about captures, so this is where its guess stops being what is
   // on screen -- and it happens here, the moment this answers, not whenever
@@ -166,7 +166,7 @@ async function finishHumanMove(before, mover, res1, token) {
   const humanGains = res1.humanGains || [];
 
   if (humanGains.length > 0) {
-    // Gonza's own move took stones off the board. Show where they left
+    // The human player's own move took stones off the board. Show where they left
     // from, on the board as it stands right now -- this is the one thing
     // that happens on his turn that he cannot read off the board
     // afterwards, because by then the pits are empty. If the engine is
@@ -177,7 +177,7 @@ async function finishHumanMove(before, mover, res1, token) {
   }
 
   if (res1.terminal) {
-    // The game ended on Gonza's own move: nothing left for the engine to
+    // The game ended on the human player's own move: nothing left for the engine to
     // answer, so this is already the final state.
     model.applyServerState(res1, token);
     endSession();
@@ -228,7 +228,7 @@ async function doMove(source, decline) {
     }
     model.setThinking(false);
     if (e.stale) {
-      // The position this move was for is gone. Not something Gonza did:
+      // The position this move was for is gone. Not something the human player did:
       // put the truth on screen and say nothing.
       await resync();
       endSession();
@@ -239,7 +239,7 @@ async function doMove(source, decline) {
     endSession();
     return;
   }
-  // Gonza's own move is confirmed (the engine has not necessarily answered
+  // The human player's own move is confirmed (the engine has not necessarily answered
   // yet -- that is `finishHumanMove`'s own next step); if his own sowing
   // animation is still running it simply finishes.
   await leg;
@@ -283,7 +283,7 @@ function suggestedGameName() {
 }
 
 /// Asks for a name with the page's own dialog and saves, or does nothing at
-/// all if Gonza says no: saving is a decision he makes explicitly, and the
+/// all if the human player says no: saving is a decision he makes explicitly, and the
 /// server enforces the same rule (`Session::save_game` refuses to archive a
 /// game that is not over).
 async function offerSave() {
@@ -379,10 +379,10 @@ function wireSetupForm() {
     }
     model.setSubmitting(true);
     try {
-      // The very first move of a fresh game (the engine opening when Gonza
+      // The very first move of a fresh game (the engine opening when the human player
       // plays Black) is not animated: there is no board on screen yet to
       // animate from, and building one just for this is not worth it for a
-      // move Gonza did not just make himself. Every later move is animated.
+      // move the human player did not just make himself. Every later move is animated.
       model.applyNewGame(await api.newGame(form));
     } catch (e) {
       model.showError(e.message || String(e));
@@ -494,7 +494,7 @@ function wireGameControls() {
       await api.cancelThinking();
     } catch (e) {
       // Nothing to abandon (the search had already finished by the time the
-      // click landed) is not worth bothering Gonza about; anything else
+      // click landed) is not worth bothering the human player about; anything else
       // still is.
       if (!/en curso/.test(e.message || '')) await handleApiError(e);
     }

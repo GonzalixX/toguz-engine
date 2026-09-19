@@ -10,7 +10,7 @@ import { colorLabel, engineMoveDetail } from './labels.js';
 /// A permanent, one-line strip saying which mode this game is in, shown for
 /// *every* game -- not just external sessions, unlike everything else in
 /// this file -- so it is never a question of remembering
-/// (`docs/plans/fase-7.md`'s task for this file, prompted by Gonza asking
+/// (`docs/plans/fase-7.md`'s task for this file, prompted by the human player asking
 /// "how do I know if I'm in normal mode or the external one" while
 /// resuming). The server already sends `external` inside every `/api/state`
 /// answer; this is the one unambiguous place on screen that reads it for
@@ -29,7 +29,7 @@ function renderModeBanner() {
   setText(
     banner,
     `Sesión externa — transcribes a ${s.external.rival} (${s.external.platform}); tú juegas ` +
-      `con ${colorLabel(s.external.gonzaColor)} allí y el motor te aconseja.`,
+      `con ${colorLabel(s.external.humanColor)} allí y el motor te aconseja.`,
   );
 }
 
@@ -51,7 +51,7 @@ export function renderExternal() {
   setDisplay($('external-save-row'), true, 'flex');
   setDisplay($('btn-resign'), false);
 
-  // No subtitle: the rival, the platform and the colour Gonza plays are
+  // No subtitle: the rival, the platform and the colour the human player plays are
   // already the two player lines right under this banner.
   if (s.lastEngineMove) {
     const m = s.lastEngineMove;
@@ -71,7 +71,7 @@ export function renderExternal() {
   setValue($('external-result'), state.ui.externalResult);
 }
 
-/// The name Gonza typed for this session. A genuine free-text input: read
+/// The name the human player typed for this session. A genuine free-text input: read
 /// when he archives, never written back by the view.
 export function externalNameValue() {
   return $('external-name').value;

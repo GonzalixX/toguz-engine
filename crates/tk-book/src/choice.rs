@@ -9,7 +9,7 @@
 //! given temperature. It is here rather than in the agent because the unit
 //! is this crate's own contract, and because two very different callers have
 //! to agree on it to the last decimal: the engine, which plays the move, and
-//! `tk-play`'s book explorer, which tells Gonza how likely each move was.
+//! `tk-play`'s book explorer, which tells the human player how likely each move was.
 //! Two copies of one formula would eventually disagree, and the explorer's
 //! whole purpose is to be believed.
 

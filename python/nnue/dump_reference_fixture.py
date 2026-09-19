@@ -13,8 +13,8 @@ entrada, o si se decide congelar otra red de referencia).
 Uso:
 
     uv run python dump_reference_fixture.py \
-        --checkpoint ../../experiments/nets/bestemshi/nnue-v1.pt \
-        --dataset ../../experiments/datasets/bestemshi/selfplay-v1.tkds \
+        --checkpoint ../../experiments/nets/kazakh/nnue-v3.pt \
+        --dataset ../../experiments/datasets/kazakh/nnue-v3.tkds \
         --out-dir ../../crates/tk-nnue/tests/fixtures \
         --n 300 --seed 42
 """

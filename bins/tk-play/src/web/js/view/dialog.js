@@ -8,7 +8,7 @@
 //!
 //! The dialog is rebuilt only when the model hands over a different
 //! description, never on an unrelated repaint: rewriting the text field
-//! would throw away whatever Gonza had typed into it.
+//! would throw away whatever the human player had typed into it.
 
 import { $, el, setText, setDisplay, replaceChildren } from '../dom.js';
 import { emit } from '../bus.js';

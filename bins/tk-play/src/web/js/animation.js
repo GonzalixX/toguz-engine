@@ -9,7 +9,7 @@
 //! and if the two cannot be squared, repaints from the server rather than
 //! patching, which is the rule that keeps this page honest.
 //!
-//! Gonza's own leg now starts on the click, in parallel with the request, so
+//! The human player's own leg now starts on the click, in parallel with the request, so
 //! the board moves when he moves rather than a second later. That is only
 //! sound because a sowing's path is arithmetic, not a rule: where the stones
 //! go is fixed, and everything that is *not* fixed -- the last stone,
@@ -32,7 +32,7 @@ let token = 0;
 /// cut it short.
 let finishCurrentLeg = null;
 
-/// Everything from Gonza's click to the board finally agreeing with the
+/// Everything from the human player's click to the board finally agreeing with the
 /// server is one session: `ui.animating` stays true across both legs, so the
 /// grid is never repainted from a state that is on its way out.
 export function endSession() {
@@ -61,7 +61,7 @@ export function playLeg(leg) {
       finishCurrentLeg = null;
       clearFlash();
       // However it ended, the stroke ends whole: a skipped animation must
-      // not cost Gonza the answer to what just happened.
+      // not cost the human player the answer to what just happened.
       setHandIndex(lastPoint);
       resolve();
     };

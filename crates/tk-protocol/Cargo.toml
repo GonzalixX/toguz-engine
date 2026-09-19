@@ -1,9 +1,15 @@
 [package]
 name = "tk-protocol"
+description = "TKP text protocol between an arbiter and a Toguz Korgool engine: messages, server loop, and a process-based client agent."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 repository.workspace = true
+keywords = ["mancala", "togyzkumalak", "toguz-korgool", "game-engine"]
+categories = ["games"]
+
+[lints]
+workspace = true
 
 [dependencies]
 tk-core = { path = "../tk-core" }

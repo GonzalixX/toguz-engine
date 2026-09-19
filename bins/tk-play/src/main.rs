@@ -1,5 +1,5 @@
 //! `tk-play`: a minimal command-line interface to play a game against a TKP
-//! engine and to analyse a `.tkn` game of Gonza's own (Fase 6 Paso 6), plus a
+//! engine and to analyse a `.tkn` game of the human player's own (Fase 6 Paso 6), plus a
 //! graphical, browser-based version of `play` (`serve`, a later task).
 //!
 //! `play`/`analyse` are deliberately not a graphical or terminal-UI
@@ -89,12 +89,12 @@ struct EngineArgs {
     timeout_ms: Option<u64>,
 }
 
-/// Which colour Gonza plays in `play`.
+/// Which colour the human player plays in `play`.
 #[derive(Clone, Copy, ValueEnum)]
 enum HumanColor {
-    /// Gonza plays first.
+    /// The human player plays first.
     White,
-    /// Gonza plays second.
+    /// The human player plays second.
     Black,
 }
 
@@ -109,11 +109,11 @@ struct PlayArgs {
     /// `clock=<base_ms>[+<inc_ms>]`.
     #[arg(long = "tc", default_value = "movetime=2000")]
     tc: String,
-    /// Which colour Gonza plays.
+    /// Which colour the human player plays.
     #[arg(long, value_enum, default_value_t = HumanColor::White)]
     color: HumanColor,
-    /// Gonza's name, written to the `.tkn` headers.
-    #[arg(long, default_value = "Gonza")]
+    /// The human player's name, written to the `.tkn` headers.
+    #[arg(long, default_value = "Jugador")]
     name: String,
     /// Where the finished game is saved, in TKN.
     #[arg(long)]
