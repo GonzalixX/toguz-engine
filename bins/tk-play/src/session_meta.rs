@@ -195,4 +195,20 @@ mod tests {
         assert_eq!(read(&dir, "broken"), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// The real, versioned companion file for the external anchor session
+    /// against TogyzQumalaq Pro (`experiments/results/manual/`) parses in
+    /// full under the current, `"humanColor"`-only format: it was migrated
+    /// from the old `"gonzaColor"` key with no reader-side fallback kept for
+    /// the old one (a deliberate project decision, not an oversight).
+    #[test]
+    fn reads_the_real_archived_external_session_companion_file() {
+        let manual_dir =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../experiments/results/manual");
+        let meta = read(&manual_dir, "2026-09-18_vs-togyzqumalaq-pro")
+            .expect("the versioned companion file should parse under the current format");
+        assert_eq!(meta.rival, "hard bot");
+        assert_eq!(meta.platform, "TogyzQumalaq Pro");
+        assert_eq!(meta.human_color, Color::White);
+    }
 }
