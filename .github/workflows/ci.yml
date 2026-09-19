@@ -11,10 +11,14 @@ on:
     - cron: "0 3 * * 1" # lunes 03:00 UTC
 
 # Cancela una ejecución en curso de la misma rama/PR cuando llega un push
-# nuevo, y evita la doble ejecución de `push`+`pull_request` sobre el mismo
-# commit dentro de un PR.
+# nuevo. La deduplicación push+pull_request sobre el mismo commit dentro de
+# un PR la da `branches: [main]` de arriba, no este grupo de concurrencia.
+# El grupo distingue además `schedule` de `push`/`pull_request`: `schedule`
+# corre sobre `refs/heads/main`, la misma `github.ref` que un push directo a
+# `main`, así que sin esta distinción un push a `main` cancelaría a mitad la
+# corrida semanal de `slow-tests`.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

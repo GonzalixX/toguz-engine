@@ -161,22 +161,31 @@ fn strip_query(target: &str) -> String {
 ///
 /// # Errors
 ///
-/// A [`ReadError`] if the request line is missing or malformed, the socket
-/// closes before the declared `Content-Length` body arrives, there are more
-/// than [`MAX_HEADERS`] header lines, one header line is longer than
-/// [`MAX_HEADER_LINE_BYTES`], or the declared `Content-Length` is larger than
-/// [`MAX_BODY_BYTES`] -- the last three carry a `response` to answer with
-/// before the connection closes, unlike every other failure here.
+/// A [`ReadError`] if the request line is missing, malformed or longer than
+/// [`MAX_HEADER_LINE_BYTES`], the socket closes before the declared
+/// `Content-Length` body arrives, there are more than [`MAX_HEADERS`] header
+/// lines, one header line is longer than [`MAX_HEADER_LINE_BYTES`], or the
+/// declared `Content-Length` is larger than [`MAX_BODY_BYTES`] -- all but the
+/// first two carry a `response` to answer with before the connection closes,
+/// unlike every other failure here.
 pub fn read_request(stream: &TcpStream) -> Result<Request, ReadError> {
     let mut reader = BufReader::new(stream);
 
     let mut line = String::new();
-    reader
+    (&mut reader)
+        .take(MAX_HEADER_LINE_BYTES as u64)
         .read_line(&mut line)
         .map_err(|e| ReadError::fatal(format!("error de E/S leyendo la petición: {e}")))?;
     if line.is_empty() {
         return Err(ReadError::fatal(
             "conexión cerrada antes de enviar una petición",
+        ));
+    }
+    if line.len() >= MAX_HEADER_LINE_BYTES && !line.ends_with('\n') {
+        return Err(ReadError::rejected(
+            431,
+            "Request Header Fields Too Large",
+            format!("línea de petición de más de {MAX_HEADER_LINE_BYTES} bytes"),
         ));
     }
     let mut parts = line.trim_end().splitn(3, ' ');
@@ -427,6 +436,28 @@ mod tests {
             write!(stream, "GET / HTTP/1.1\r\n").unwrap();
             let long_value = "a".repeat(MAX_HEADER_LINE_BYTES + 1);
             write!(stream, "X-Long: {long_value}\r\n\r\n").unwrap();
+        });
+        let (stream, _) = listener.accept().unwrap();
+        let err = read_request(&stream).unwrap_err();
+        client.join().unwrap();
+
+        assert_eq!(err.response, Some((431, "Request Header Fields Too Large")));
+    }
+
+    /// A request line longer than [`MAX_HEADER_LINE_BYTES`] with no newline
+    /// in it is rejected with `431`, the same bound and treatment
+    /// [`MAX_HEADER_LINE_BYTES`] already gives header lines, instead of
+    /// buffering an unbounded line first.
+    #[test]
+    fn read_request_rejects_an_oversized_request_line() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client = std::thread::spawn(move || {
+            let mut stream = TcpStream::connect(addr).unwrap();
+            let long_path = "a".repeat(MAX_HEADER_LINE_BYTES + 1);
+            write!(stream, "GET /{long_path}").unwrap();
+            // Never sends the trailing `\r\n`: the point of this test is a
+            // request line that keeps growing without ever reaching one.
         });
         let (stream, _) = listener.accept().unwrap();
         let err = read_request(&stream).unwrap_err();
