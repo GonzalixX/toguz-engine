@@ -263,7 +263,9 @@ English.
 | [`PROJECT_BRIEF.md`](PROJECT_BRIEF.md) | Full vision, decisions already made, phase-by-phase plan with acceptance criteria |
 | [`docs/adr/`](docs/adr/index.md) | Design decisions, one per file, with dated addenda |
 | [`docs/architecture.md`](docs/architecture.md) | Per-crate architecture, kept up to date |
-| [`docs/plans/`](docs/plans) | Plan and closure for each phase (`fase-N.md`) |
+| [`docs/roadmap.md`](docs/roadmap.md) | What is still pending, in priority order; finished work is removed, not archived |
+| [`docs/plans/`](docs/plans) | Plan and closure for each phase (`fase-N.md`), plus standalone plans for roadmap items |
+| [`docs/time-management-plan.md`](docs/time-management-plan.md) | Why the clock budget is blind to the position, and the four-step plan to fix it |
 | [`docs/cli.md`](docs/cli.md) | Command-line usage: subcommands, options, examples |
 | [`docs/tkp-protocol.md`](docs/tkp-protocol.md) | TKP protocol (external engines, `tk-engine`) |
 | [`docs/notation.md`](docs/notation.md) | TK-FEN and TKN notation |
