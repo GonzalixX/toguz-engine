@@ -105,3 +105,26 @@ def test_other_4xx_closes_the_response_and_raises_with_the_status():
 def test_success_does_not_raise_and_retry_after_is_absent():
     ps, session = client_with(FakeResponse(status_code=200, json_data={"id": "me"}))
     assert ps.account() == {"id": "me"}
+
+
+# ------------------------------------------------------------ challenge clock
+
+
+def test_challenge_sends_the_byoyomi_fields_playstrategy_requires():
+    # A live challenge without these three came back as
+    # HTTP 400 {"clock.byoyomi": ["This field is required"], "clock.periods":
+    # [...], "clock.delay": [...]}. They are required even for a plain Fischer
+    # clock, so they are not optional extras and must not be dropped again.
+    ps, session = client_with(FakeResponse(status_code=200, json_data={"challenge": {"id": "c1"}}))
+    ps.challenge("marlin", variant="togyzkumalak", limit_s=300, increment_s=2, rated=False)
+
+    _method, url, _stream, kw = session.calls[0]
+    assert url.endswith("/api/challenge/marlin")
+    sent = kw["data"]
+    assert sent["clock.limit"] == "300"
+    assert sent["clock.increment"] == "2"
+    assert sent["clock.byoyomi"] == "0"
+    assert sent["clock.periods"] == "1"
+    assert sent["clock.delay"] == "0"
+    assert sent["rated"] == "false"
+    assert sent["variant"] == "togyzkumalak"
