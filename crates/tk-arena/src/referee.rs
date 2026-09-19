@@ -474,6 +474,17 @@ pub struct GameRecord {
     /// including the move that triggers a [`Forfeit::Timeout`] (the agent
     /// did answer, just too slowly; its reported nodes still count).
     pub nodes: u64,
+    /// [`GameRecord::elapsed`], split by which colour was on move: index 0
+    /// is White, index 1 is Black (same convention as `mover_idx` in
+    /// [`play_game`]). `elapsed_by[0] + elapsed_by[1] == elapsed`.
+    pub elapsed_by: [Duration; 2],
+    /// [`GameRecord::nodes`], split by which colour was on move, same
+    /// indexing and same inclusion of a timed-out move's nodes as
+    /// [`GameRecord::nodes`]. `nodes_by[0] + nodes_by[1] == nodes`.
+    pub nodes_by: [u64; 2],
+    /// [`GameRecord::plies`], split by which colour chose the move, same
+    /// indexing. `plies_by[0] + plies_by[1] == plies`.
+    pub plies_by: [u16; 2],
 }
 
 impl GameRecord {
@@ -548,6 +559,9 @@ pub fn play_game(
     let mut plies: u16 = 0;
     let mut elapsed = Duration::ZERO;
     let mut nodes: u64 = 0;
+    let mut elapsed_by: [Duration; 2] = [Duration::ZERO; 2];
+    let mut nodes_by: [u64; 2] = [0; 2];
+    let mut plies_by: [u16; 2] = [0; 2];
     let mut forfeit: Option<(Color, Forfeit)> = None;
     let mut remaining: [Duration; 2] = match setup.tc {
         TimeControl::Clock { base, .. } => [base, base],
@@ -596,6 +610,7 @@ pub fn play_game(
         let outcome = panic::catch_unwind(AssertUnwindSafe(|| agent.choose(&pos, budget)));
         let move_elapsed = start.elapsed();
         elapsed += move_elapsed;
+        elapsed_by[mover_idx] += move_elapsed;
 
         let report = match outcome {
             Ok(report) => report,
@@ -605,6 +620,7 @@ pub fn play_game(
             }
         };
         nodes += report.nodes;
+        nodes_by[mover_idx] += report.nodes;
 
         if let TimeControl::MoveTime { per_move, grace } = setup.tc {
             if move_elapsed > per_move + grace {
@@ -625,6 +641,7 @@ pub fn play_game(
         match game.play(report.best_move) {
             Ok(()) => {
                 plies += 1;
+                plies_by[mover_idx] += 1;
             }
             Err(_) => {
                 forfeit = Some((mover, Forfeit::IllegalMove));
@@ -637,6 +654,10 @@ pub fn play_game(
         game.set_adjudication(winner, kind.token());
     }
 
+    debug_assert_eq!(elapsed_by[0] + elapsed_by[1], elapsed);
+    debug_assert_eq!(nodes_by[0] + nodes_by[1], nodes);
+    debug_assert_eq!(plies_by[0] + plies_by[1], plies);
+
     Ok(GameRecord {
         game,
         winner,
@@ -644,6 +665,9 @@ pub fn play_game(
         plies,
         elapsed,
         nodes,
+        elapsed_by,
+        nodes_by,
+        plies_by,
     })
 }
 
@@ -709,6 +733,31 @@ mod tests {
             std::thread::sleep(Duration::from_millis(100));
             let moves = pos.legal_move_list(&Ruleset::kazakh());
             AgentReport::trivial(moves.as_slice()[0], Score::ZERO)
+        }
+    }
+
+    /// An agent that reports a fixed, caller-chosen node count for every
+    /// move, without actually searching. Used to check that
+    /// [`GameRecord::nodes_by`]/[`GameRecord::elapsed_by`] attribute a
+    /// move's cost to the colour that actually spent it.
+    struct NodeCostAgent {
+        nodes_per_move: u64,
+    }
+    impl Agent for NodeCostAgent {
+        fn name(&self) -> &str {
+            "node-cost"
+        }
+        fn new_game(&mut self, _rs: &Ruleset) {}
+        fn choose(&mut self, pos: &Position, _budget: Budget) -> AgentReport {
+            let moves = pos.legal_move_list(&Ruleset::kazakh());
+            let best_move = moves.as_slice()[0];
+            AgentReport {
+                best_move,
+                score: Score::ZERO,
+                pv: vec![best_move],
+                nodes: self.nodes_per_move,
+                depth: 1,
+            }
         }
     }
 
@@ -1122,5 +1171,72 @@ mod tests {
         };
         let record = play_game(&setup, &mut white, black.as_mut()).unwrap();
         assert_eq!(record.forfeit, Some((Color::White, Forfeit::Timeout)));
+    }
+
+    #[test]
+    fn per_colour_totals_sum_to_the_game_totals() {
+        let rs = Ruleset::kazakh();
+        let mut white = random_agent(1);
+        let mut black = random_agent(2);
+        let setup = GameSetup {
+            rs,
+            opening: &[],
+            tc: TimeControl::Depth(1),
+            headers: Vec::new(),
+        };
+        let record = play_game(&setup, white.as_mut(), black.as_mut()).unwrap();
+        assert_eq!(record.elapsed, record.elapsed_by[0] + record.elapsed_by[1]);
+        assert_eq!(record.nodes, record.nodes_by[0] + record.nodes_by[1]);
+        assert_eq!(record.plies, record.plies_by[0] + record.plies_by[1]);
+    }
+
+    #[test]
+    fn nodes_and_elapsed_are_attributed_to_the_colour_that_spent_them() {
+        let rs = Ruleset::kazakh();
+        let setup = GameSetup {
+            rs,
+            opening: &[],
+            tc: TimeControl::Depth(1),
+            headers: Vec::new(),
+        };
+        let mut white = NodeCostAgent {
+            nodes_per_move: 1_000,
+        };
+        let mut black = NodeCostAgent { nodes_per_move: 1 };
+        let record = play_game(&setup, &mut white, &mut black).unwrap();
+
+        assert_eq!(record.nodes_by[0], 1_000 * u64::from(record.plies_by[0]));
+        assert_eq!(record.nodes_by[1], u64::from(record.plies_by[1]));
+        assert!(record.nodes_by[0] > record.nodes_by[1]);
+        assert_eq!(record.nodes, record.nodes_by[0] + record.nodes_by[1]);
+        // Not an exact assertion, since this is wall-clock time: just check
+        // that each colour's share was actually measured, not left at zero.
+        assert!(record.elapsed_by[0] > Duration::ZERO);
+        assert!(record.elapsed_by[1] > Duration::ZERO);
+    }
+
+    #[test]
+    fn a_timed_out_moves_nodes_still_count_on_its_own_colours_side() {
+        // Mirrors `sleepy_agent_times_out_under_movetime_but_not_unlimited`:
+        // the agent did answer (with `AgentReport::trivial`, `nodes == 1`),
+        // just too slowly. That node still has to be attributed to the
+        // colour that spent it, White here.
+        let rs = Ruleset::kazakh();
+        let setup = GameSetup {
+            rs,
+            opening: &[],
+            tc: TimeControl::MoveTime {
+                per_move: Duration::from_millis(10),
+                grace: Duration::from_millis(20),
+            },
+            headers: Vec::new(),
+        };
+        let mut white = SleepyAgent;
+        let mut black = random_agent(2);
+        let record = play_game(&setup, &mut white, black.as_mut()).unwrap();
+        assert_eq!(record.forfeit, Some((Color::White, Forfeit::Timeout)));
+        assert_eq!(record.nodes_by[0], 1);
+        assert_eq!(record.nodes_by[1], 0);
+        assert_eq!(record.nodes, record.nodes_by[0] + record.nodes_by[1]);
     }
 }

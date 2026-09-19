@@ -92,6 +92,25 @@ impl PairResult {
     }
 }
 
+/// Wall-clock time spent inside `Agent::choose`, nodes reported and plies
+/// actually chosen by one agent, summed over every game it played in a
+/// [`MatchResult`] — by *agent*, not by colour, so it survives the colour
+/// swap between the two games of a pair. Added to diagnose the "anomalía
+/// del signo" (`experiments/ELO.md`): whether a process-based agent's
+/// measured strength is explained by an asymmetric split of wall-clock time
+/// or nodes between the two sides.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AgentTotals {
+    /// Wall-clock time spent inside `Agent::choose`, summed over every move
+    /// this agent chose.
+    pub elapsed: Duration,
+    /// Sum of [`GameRecord::nodes`]'s per-move contributions for this
+    /// agent, including a move that triggers a [`Forfeit::Timeout`].
+    pub nodes: u64,
+    /// Number of plies this agent actually chose.
+    pub plies: u64,
+}
+
 /// The result of playing one pairing (A vs B) over every configured opening.
 #[derive(Debug)]
 pub struct MatchResult {
@@ -114,6 +133,10 @@ pub struct MatchResult {
     pub elapsed: Duration,
     /// Sum of [`GameRecord::nodes`] over every game in `pairs`.
     pub nodes: u64,
+    /// A's per-agent totals over `pairs` (see [`AgentTotals`]).
+    pub totals_a: AgentTotals,
+    /// B's per-agent totals over `pairs` (see [`AgentTotals`]).
+    pub totals_b: AgentTotals,
 }
 
 /// The result of running a whole [`Tournament`].
@@ -247,6 +270,9 @@ fn spawn_forfeit(setup: &GameSetup<'_>, color: Color) -> GameRecord {
         plies: 0,
         elapsed: Duration::ZERO,
         nodes: 0,
+        elapsed_by: [Duration::ZERO; 2],
+        nodes_by: [0; 2],
+        plies_by: [0; 2],
     }
 }
 
@@ -333,6 +359,31 @@ fn accumulate_forfeits(pair: &PairResult, forfeits_a: &mut [u64; 3], forfeits_b:
     }
 }
 
+/// Adds `pair`'s per-colour totals to `totals_a`/`totals_b`, from A's and
+/// B's point of view (`pair.games[0]` has A white, `pair.games[1]` has B
+/// white — same convention as [`accumulate_forfeits`]).
+fn accumulate_agent_totals(
+    pair: &PairResult,
+    totals_a: &mut AgentTotals,
+    totals_b: &mut AgentTotals,
+) {
+    let g0 = &pair.games[0];
+    totals_a.elapsed += g0.elapsed_by[0];
+    totals_a.nodes += g0.nodes_by[0];
+    totals_a.plies += u64::from(g0.plies_by[0]);
+    totals_b.elapsed += g0.elapsed_by[1];
+    totals_b.nodes += g0.nodes_by[1];
+    totals_b.plies += u64::from(g0.plies_by[1]);
+
+    let g1 = &pair.games[1];
+    totals_b.elapsed += g1.elapsed_by[0];
+    totals_b.nodes += g1.nodes_by[0];
+    totals_b.plies += u64::from(g1.plies_by[0]);
+    totals_a.elapsed += g1.elapsed_by[1];
+    totals_a.nodes += g1.nodes_by[1];
+    totals_a.plies += u64::from(g1.plies_by[1]);
+}
+
 /// Bookkeeping shared by every worker thread of [`run_match`], guarded by a
 /// single mutex so that pairs are incorporated into the running statistics
 /// strictly in index order (ADR 0010: same report for any thread count).
@@ -343,6 +394,8 @@ struct Shared {
     forfeits_a: [u64; 3],
     forfeits_b: [u64; 3],
     nodes: u64,
+    totals_a: AgentTotals,
+    totals_b: AgentTotals,
     stop_index: Option<usize>,
 }
 
@@ -389,6 +442,8 @@ pub fn run_match(
         forfeits_a: [0; 3],
         forfeits_b: [0; 3],
         nodes: 0,
+        totals_a: AgentTotals::default(),
+        totals_b: AgentTotals::default(),
         stop_index: None,
     });
     let error: Mutex<Option<ArenaError>> = Mutex::new(None);
@@ -425,11 +480,14 @@ pub fn run_match(
                                     forfeits_a,
                                     forfeits_b,
                                     nodes,
+                                    totals_a,
+                                    totals_b,
                                     pentanomial,
                                     ..
                                 } = &mut *sh;
                                 let pair_ref = slots[next].as_ref().unwrap();
                                 accumulate_forfeits(pair_ref, forfeits_a, forfeits_b);
+                                accumulate_agent_totals(pair_ref, totals_a, totals_b);
                                 let (first, second) = pair_ref.points_for_a();
                                 *nodes += pair_ref.games[0].nodes + pair_ref.games[1].nodes;
                                 pentanomial.add_pair(first, second);
@@ -497,6 +555,8 @@ pub fn run_match(
         sprt,
         elapsed: start.elapsed(),
         nodes: shared.nodes,
+        totals_a: shared.totals_a,
+        totals_b: shared.totals_b,
     })
 }
 
@@ -798,6 +858,18 @@ mod tests {
                 Some(a.to_string().as_str())
             );
         }
+
+        // The per-agent totals go through a mutex when `threads > 1`
+        // (`run_match`'s shared accumulator); check they land on the exact
+        // same numbers as the single-threaded run. `elapsed` is wall-clock
+        // time and is deliberately excluded: it is not deterministic across
+        // thread counts.
+        assert_eq!(m1.totals_a.nodes, m4.totals_a.nodes);
+        assert_eq!(m1.totals_a.plies, m4.totals_a.plies);
+        assert_eq!(m1.totals_b.nodes, m4.totals_b.nodes);
+        assert_eq!(m1.totals_b.plies, m4.totals_b.plies);
+        assert_eq!(m1.nodes, m1.totals_a.nodes + m1.totals_b.nodes);
+        assert_eq!(m4.nodes, m4.totals_a.nodes + m4.totals_b.nodes);
     }
 
     #[test]
@@ -973,5 +1045,85 @@ mod tests {
         for (i, &done) in calls.iter().enumerate() {
             assert_eq!(done, i + 1);
         }
+    }
+
+    /// An agent that reports a fixed, caller-chosen node count for every
+    /// move, without actually searching. Used to check that
+    /// [`accumulate_agent_totals`] attributes a move's cost to the *agent*
+    /// that spent it, not to whichever colour it happened to play that
+    /// game.
+    struct NodeCostAgent {
+        nodes_per_move: u64,
+    }
+    impl Agent for NodeCostAgent {
+        fn name(&self) -> &str {
+            "node-cost"
+        }
+        fn new_game(&mut self, _rs: &Ruleset) {}
+        fn choose(&mut self, pos: &Position, _budget: tk_core::Budget) -> AgentReport {
+            let moves = pos.legal_move_list(&Ruleset::kazakh());
+            let best_move = moves.as_slice()[0];
+            AgentReport {
+                best_move,
+                score: Score::ZERO,
+                pv: vec![best_move],
+                nodes: self.nodes_per_move,
+                depth: 1,
+            }
+        }
+    }
+
+    #[test]
+    fn agent_totals_follow_the_agent_across_the_pairs_colour_swap() {
+        let rs = Ruleset::kazakh();
+        let setup = GameSetup {
+            rs,
+            opening: &[],
+            tc: TimeControl::Depth(1),
+            headers: Vec::new(),
+        };
+
+        // Pair's first game: A (expensive) plays white, B (cheap) plays
+        // black -- exactly `run_pair`'s `setup0`.
+        let mut a0 = NodeCostAgent {
+            nodes_per_move: 1_000,
+        };
+        let mut b0 = NodeCostAgent { nodes_per_move: 1 };
+        let game0 = play_game(&setup, &mut a0, &mut b0).unwrap();
+        let game0_nodes_by = game0.nodes_by;
+        let game0_total = game0.nodes;
+
+        // Pair's second game: colours swap, B (still cheap) plays white, A
+        // (still expensive) plays black -- exactly `run_pair`'s `setup1`. A
+        // colour-bound bug would instead make A's total come out cheap here.
+        let mut b1 = NodeCostAgent { nodes_per_move: 1 };
+        let mut a1 = NodeCostAgent {
+            nodes_per_move: 1_000,
+        };
+        let game1 = play_game(&setup, &mut b1, &mut a1).unwrap();
+        let game1_nodes_by = game1.nodes_by;
+        let game1_total = game1.nodes;
+
+        let pair = PairResult {
+            index: 0,
+            seed: 0,
+            games: [game0, game1],
+        };
+
+        let mut totals_a = AgentTotals::default();
+        let mut totals_b = AgentTotals::default();
+        accumulate_agent_totals(&pair, &mut totals_a, &mut totals_b);
+
+        // The sum invariant: no node is lost or double-counted going from
+        // per-game, per-colour totals to per-match, per-agent totals.
+        assert_eq!(totals_a.nodes + totals_b.nodes, game0_total + game1_total);
+        // Attribution: A stays the expensive agent in both games of the
+        // pair, whether it played white (game 0) or black (game 1).
+        assert_eq!(totals_a.nodes, game0_nodes_by[0] + game1_nodes_by[1]);
+        assert_eq!(totals_b.nodes, game0_nodes_by[1] + game1_nodes_by[0]);
+        assert!(
+            totals_a.nodes > totals_b.nodes,
+            "A is the expensive agent in both games of the pair"
+        );
     }
 }
