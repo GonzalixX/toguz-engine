@@ -209,6 +209,9 @@ TKP: protocolo de texto entre un árbitro y un motor de Toguz Korgool
 (`bins/tk-engine/tests/engine.rs`, `bins/tk-engine/tests/arena.rs`).
 `python/alphazero-bridge/tkp_bridge.py` es un motor TKP de terceros (no
 Rust) usado como ancla externa del criterio 5 de la Fase 2.
+`python/playstrategy-bot/` es el otro cliente TKP en Python, del lado
+contrario: consume `tk-engine` como subproceso (`tkp_engine.py::TkpEngine`)
+en vez de hacer de motor (ADR 0020).
 
 ## `tk-tablebase`, `bins/tk-tbgen`, `bins/tk-tools tablebase-stats` (Fase 3, ADR 0014, cerrada; ampliado a tuzdik en Fase 6 Paso 3)
 

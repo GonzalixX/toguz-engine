@@ -1,0 +1,25 @@
+﻿{
+    "id":  "BEjKEq8j",
+    "rated":  true,
+    "variant":  "togyzkumalak",
+    "speed":  "blitz",
+    "status":  "variantEnd",
+    "winner":  "p1",
+    "moves":  "c1h2 i2a1 i1a2 f2e1 b1h2 a2h2 h1a1 g2e1 g1a2 e2i2 f1a2 f2b2 g1i1 g2e2 h1g2 f2e2 a1e1 f2e2 a1b1 d2e2 a1b1 f2e2 c1i2 c2c2 b1i2 b2a2 c1f1 e2e1 b1d1 c2a1 e1f2 g2d2 f1f2 f2b2 b1c1 i2g1 c1g1 a2f1 c1d1 a2a1 h1d2 e2a2 g1c2 b2e1 d1e2 c2c1 b1f1 g2a2 e1g2 f2a1 c1d1 a2e1 g1i2 b2c1 h1f2 b2a2 i1f2 a2c1 b1f1 i2a1 d1i2 d2c1 i1h2 b2a1 h1i2 b2a2 i1i2 d2c2 i1i2 c2d1 e1g1 a2e1 f1f2 g2c2 i1i2 g2f2 g1h2 i2h2 h1i2 a2a1 i1i2 e2a2 b1e1 b2a2 b1c1 b2a2 g1h1 c2a2 h1i1 b2a2 f1g1 c2b2 e1f1 b2a2 i1i2 i2h2 d1e1 d2c2 h1i1 c2b2 g1h1 d2c2 h1i1 e2d2 i1h2 f2e2 i1i2 f2e2 c1f1 c2b2 f1g1 a2e1 g1h1 b2a2 b1c1 b2a2 e1g1 d2c2 f1g1 c2b2 g1h1 b2a2 c1e1 a2c1 h1i1 a2a1 h1i1 e2d2 g1h1 d2c2 i1i2 c2b2 h1i1 e2d2 i1i2 d2c2 d1g1 b2a2 f1g1 a2a1 g1h1 c2b2 h1i1 b2a2 i1i2 a2a1 i1i2",
+    "createdAt":  1789692983421,
+    "lastMoveAt":  1789693623605,
+    "players":  {
+                    "p1":  {
+                               "name":  "mbappe29",
+                               "rating":  1935
+                           },
+                    "p2":  {
+                               "name":  "VinicioFortuny",
+                               "rating":  1487
+                           }
+                },
+    "clock":  {
+                  "initial":  300,
+                  "increment":  2
+              }
+}

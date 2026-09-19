@@ -79,10 +79,10 @@ jobs:
       - name: cargo build (tk-tools, para el fixture de dataset de tk-nnue-train)
         run: cargo build --locked -p tk-tools
 
-      # Brief §8 requires pytest in CI. Four Python projects have tests
-      # (python/az, python/nnue, python/tuning, python/alphazero-bridge);
-      # all four run here, CPU-only, no GPU and no repo-external heavy
-      # artifacts:
+      # Brief §8 requires pytest in CI. Five Python projects have tests
+      # (python/az, python/nnue, python/tuning, python/alphazero-bridge,
+      # python/playstrategy-bot); all five run here, CPU-only, no GPU and no
+      # repo-external heavy artifacts:
       #   - tk-az-train (python/az) and tk-nnue-train (python/nnue) pin
       #     CUDA wheels (`pytorch-cu126`, training needs a real GPU per the
       #     brief), but a CUDA build of torch installs and runs fine on a
@@ -134,6 +134,19 @@ jobs:
       - name: pytest tk-alphazero-bridge
         working-directory: python/alphazero-bridge
         run: uv run --locked pytest -q -m "not local_tkn"
+
+      #   - tk-playstrategy-bot (python/playstrategy-bot) is pure `requests`
+      #     and imports the bridge's `kazakh_rules.py` by path. `-m "not
+      #     engine"` deselects the tests that drive a built `tk-engine`
+      #     (they self-skip without it anyway); the TKN it writes is checked
+      #     for real with the `tk-tools` built above.
+      - name: uv sync tk-playstrategy-bot
+        working-directory: python/playstrategy-bot
+        run: uv sync --locked
+
+      - name: pytest tk-playstrategy-bot
+        working-directory: python/playstrategy-bot
+        run: uv run --locked pytest -q -m "not engine"
 
   # Perft e invariantes a escala completa, marcados `#[ignore]` porque tardan
   # minutos en vez de segundos. Solo corren bajo demanda o en el cron
