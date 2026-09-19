@@ -29,7 +29,7 @@ generaciones sobre `az` con diversidad de apertura y temperatura. Los ocho
 criterios de aceptación (C1-C8) se cumplen y se miden, no se suponen. Red
 campeona `az-p7-gen6`: gana a `az-gen7` por +162,3 Elo y a
 `ab-nnue:nnue=nnue-v3.safetensors` por +131,6 Elo, ambas a N fijo sin
-`--sprt`. Detalle en `docs/plans/fase-7.md` §Cierre.
+`--sprt`. Detalle en `docs/plans/fase-7.md` §Closing.
 
 ## Fase 6 — Consolidación competitiva — 2026-09-18
 
@@ -42,7 +42,7 @@ todo; cero faltas por tiempo; tablas del juego real generadas y verificadas;
 libro que gana por SPRT tras corregir un bug de raíz), uno no se cumple (el
 gestor de tiempo adaptativo no gana por SPRT y se revierte al trivial) y uno
 queda incompleto por límites de la plataforma externa usada como ancla
-manual. Detalle en `docs/plans/fase-6.md` §Cierre.
+manual. Detalle en `docs/plans/fase-6.md` §Closing.
 
 ## Fase 5 — Agentes neuronales por autojuego — 2026-09-17
 

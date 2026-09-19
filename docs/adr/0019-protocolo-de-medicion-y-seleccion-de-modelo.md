@@ -43,7 +43,7 @@ budget (6-8 h).
   deterministic (same number of nodes on any machine, any load) and
   immune to contention — exactly the kind of confounding variable that
   already produced the +62.0 Elo anomaly of the TKP engine in Phase 6
-  (`docs/plans/fase-6.md` §Cierre, finding 3), where CPU sharing between
+  (`docs/plans/fase-6.md` §Closing, finding 3), where CPU sharing between
   processes was never instrumented. A time-based control for screening
   would inherit the same risk needlessly.
 - **What each stage does: SPRT in both, fixed N in both, or one of
@@ -59,7 +59,7 @@ budget (6-8 h).
   --sprt-min-pairs 100`, cap 600 pairs. Stage 2, `--tc movetime=100`,
   **fixed N, without `--sprt`**, 600 pairs. Only candidates that pass
   stage 1 get to spend stage-2 time. Full detail, with reproduction
-  commands, in `docs/plans/fase-7.md` §"El protocolo P7-SPRT".
+  commands, in `docs/plans/fase-7.md` §"The P7-SPRT protocol".
 
 - **D2 — `elo0 = 0`, `elo1 = 20` in the screening stage.** Justified with
   the variance measured in Phase 7's Block A
@@ -205,7 +205,7 @@ budget (6-8 h).
 
 Two confirmations, neither foreseen in this ADR's original text, both
 with figures in `experiments/ELO.md` §§"Fase 7 — Bloque B", "Bloque D"
-and "Bloque E", and with full detail in `docs/plans/fase-7.md` §Cierre.
+and "Bloque E", and with full detail in `docs/plans/fase-7.md` §Closing.
 
 **1. `normalise_q` is the real case that D1 and D3 predicted in the
 abstract, now with this project's own numbers.** It passes screening
@@ -230,8 +230,8 @@ measured here) in `docs/adr/0016-mcts-gumbel-alphazero.md`, addendum
 
 **2. Block D's stopping rule (two consecutive rejections close the
 loop) was declared before measuring generation 8, consistent with D7
-and with `docs/plans/fase-7.md` §"Punto de honestidad sobre el orden de
-los criterios".** The generational loop ran eight rounds out of a
+and with `docs/plans/fase-7.md` §"Honesty note on the order of the
+criteria".** The generational loop ran eight rounds out of a
 planned maximum of twelve
 (`experiments/az-p7-campaign-kazakh.csv`); generations 7 and 8 gave H0
 at the stage-1 gate, and the block closed there, not at generation 12.

@@ -428,8 +428,8 @@ magnitude, not rescaling `q` to `[0, 1]`. And `--c-scale` is already a CLI
 flag (`bins/tk-selfplay/src/main.rs`, `crates/tk-agents/src/spec.rs` for
 the `az`/`gumbel-az` agent), available to be measured by SPRT without
 touching a single extra line of code — the lowest-cost path to explore
-this hypothesis, flagged as such in `docs/plans/fase-7.md` §"Fuera de
-alcance".
+this hypothesis, flagged as such in `docs/plans/fase-7.md` §"Out of
+scope, and why".
 
 **An uncomfortable corollary, which has to be said without softening it.**
 With the values published for board games (`c_visit = 50`, `c_scale =
@@ -482,8 +482,8 @@ this guarantee: it compares bit for bit the result with `normalise_q =
 false` against the behavior before Phase 7. It remains pending, as it was
 before this addendum, to measure `normalise_q = true` (and the `c_scale`
 sweep, which is the lower-cost alternative) by SPRT against the current
-champion — `docs/plans/fase-7.md` §"Fuera de alcance" records why it does
-not enter this phase's Block A.
+champion — `docs/plans/fase-7.md` §"Out of scope, and why" records why
+it does not enter this phase's Block A.
 
 ## Addendum 2026-09-18 — Bloque C (sub-step C3): `.tkds` moves up to version 2, eight fields per record
 
@@ -555,7 +555,7 @@ in this exact order:
   smaller simulation budget than the rest, to make self-play cheaper
   without losing the full-strength search a network occasionally needs to
   learn from) — deliberately out of scope for Phase 7
-  (`docs/plans/fase-7.md`, table "Lo que queda fuera de alcance"). It is
+  (`docs/plans/fase-7.md`, table "Out of scope, and why"). It is
   reserved now so adopting it later does not cost another format version
   bump.
 
@@ -663,7 +663,7 @@ pending ("it remains pending ... to measure `normalise_q = true` ... by
 SPRT") and adds a code hook that did not exist when it was written: the
 observable, cancellable search the interface uses. Full figures and
 commands are in `experiments/ELO.md` §§"Fase 7 — Bloque B" and "Bloque D";
-the plan's verdict is in `docs/plans/fase-7.md` §Cierre.
+the plan's verdict is in `docs/plans/fase-7.md` §Closing.
 
 **1. `normalise_q`: it passes the screening, it does not pass the
 decision.** Under the two-stage P7-SPRT protocol (ADR 0019 D1): stage 1

@@ -1,506 +1,562 @@
-# Plan de la Fase 6 — Consolidación competitiva
+# Phase 6 Plan — Competitive consolidation
 
-Referencia: `PROJECT_BRIEF.md` §5 Fase 6 y §7 (metodología). Fase 5 cerrada en
-`docs/plans/fase-5.md` §Closing. Es la última fase del brief: lo que entra aquí
-es lo que convierte el motor en algo jugable y defendible fuera del laboratorio.
+Reference: `PROJECT_BRIEF.md` §5 Phase 6 and §7 (methodology). Phase 5
+closed in `docs/plans/fase-5.md` §Closing. It's the brief's last phase:
+what enters here is what turns the engine into something playable and
+defensible outside the lab.
 
-## Objetivo
+## Objective
 
-Que el agente más fuerte del proyecto (`az` con la red campeona) sea (1)
-**alcanzable desde fuera** —hoy solo existe dentro de `tk-arena-cli`—, (2)
-**competente bajo reloj real**, no solo bajo `movetime` fijo, (3) apoyado por
-**tablas de finales del juego real**, que es la ventaja competitiva declarada
-del proyecto y hoy solo existe para Bestemshi, y (4) usable por Gonza para
-jugar y analizar sus propias partidas.
+That the project's strongest agent (`az` with the champion network) be
+(1) **reachable from outside** — today it only exists inside
+`tk-arena-cli` —, (2) **competent under a real clock**, not just fixed
+`movetime`, (3) backed by **endgame tablebases for the real game**,
+which is the project's declared competitive edge and today only exists
+for Bestemshi, and (4) usable by Gonza to play and analyze his own
+games.
 
-## Decisiones de Gonza que fijan el alcance (2026-09-17)
+## Gonza's decisions that fix the scope (2026-09-17)
 
-Tomadas al revisar el cierre de la Fase 5, antes de escribir este plan:
+Made while reviewing Phase 5's closing, before writing this plan:
 
-- **El reglamento se queda como está.** Todo el proyecto está entrenado y medido
-  bajo `Ruleset::kazakh()`, y `kyrgyz()` es hoy idéntico salvo `capture_leaves_one`.
-  Si la federación kirguisa acaba resolviendo Q6 (`docs/rules-open-questions.md`)
-  en contra del valor por defecto, el coste es cambiar un parámetro de
-  configuración y repetir la campaña de autojuego, no rediseñar nada: una
-  generación completa son 642-741 s (`experiments/az-training.md` §Coste real),
-  así que rehacer las siete vueltas de la campaña es trabajo de un par de días de
-  máquina, no un riesgo estructural. **Riesgo aceptado explícitamente.** No se
-  bloquea ninguna fase esperando a las federaciones.
-- **Las tablas de finales del juego real sí se calculan, sin exagerar:** unas
-  pocas capas, aprovechando primero las eficiencias ya identificadas (simetría de
-  turno y lectura desde disco) para que "unas pocas" sean todas las que quepan y
-  no menos. No se persigue resolver el juego ni acercarse a ello.
+- **The ruleset stays as is.** The whole project is trained and
+  measured under `Ruleset::kazakh()`, and `kyrgyz()` is today identical
+  except for `capture_leaves_one`. If the Kyrgyz federation ends up
+  resolving Q6 (`docs/rules-open-questions.md`) against the default
+  value, the cost is changing one configuration parameter and repeating
+  the self-play campaign, not redesigning anything: a full generation
+  is 642-741 s (`experiments/az-training.md` §Coste real), so redoing
+  the campaign's seven rounds is a couple of days of machine work, not
+  a structural risk. **Risk explicitly accepted.** No phase is blocked
+  waiting on the federations.
+- **Real-game endgame tablebases do get computed, without
+  overreaching:** a few layers, first taking advantage of the
+  efficiencies already identified (turn symmetry and reading from
+  disk) so that "a few" means all that fit, not fewer. Solving the
+  game, or getting close to it, is not the goal.
 
-## Alcance
+## Scope
 
-**Entra:**
+**In:**
 
-- `bins/tk-engine`: opción `NetFile` y agente Gumbel AlphaZero dentro del motor
-  TKP, para que el binario que habla el protocolo juegue con la fuerza real del
-  proyecto y no solo con alfa-beta.
-- Gestión de tiempo bajo reloj (base + incremento) digna de un control oficial,
-  sustituyendo el gestor trivial `remaining / 20 + inc / 2` de
-  `crates/tk-arena/src/referee.rs:54`, y la cadencia de consulta de reloj dentro
-  de `mcts` que ya produjo pérdidas por tiempo medidas.
-- `crates/tk-tablebase` / `bins/tk-tbgen`: cota binomial suficiente para 9×9,
-  simetría de turno en el índice, lectura de capas inferiores desde disco, y
-  generación real de las capas de `kazakh` que quepan.
-- Sonda de tabla de finales en el agente campeón (`tb=` en `az`, hoy solo en `ab`).
-- Libro de aperturas: formato, construcción con el motor más fuerte, y sonda.
-- Interfaz mínima para jugar contra el motor y analizar partidas propias.
-- Ancla externa manual documentada (`experiments/results/manual/`, brief §7.5).
-- `pytest` en la CI (brief §8 lo exige y hoy la CI solo ejecuta `cargo`).
+- `bins/tk-engine`: `NetFile` option and Gumbel AlphaZero agent inside
+  the TKP engine, so the binary that speaks the protocol plays with
+  the project's real strength, not just alpha-beta.
+- Time management under a clock (base + increment) worthy of an
+  official control, replacing the trivial manager
+  `remaining / 20 + inc / 2` in `crates/tk-arena/src/referee.rs:54`,
+  and `mcts`'s clock-check cadence, which already produced measured
+  time losses.
+- `crates/tk-tablebase` / `bins/tk-tbgen`: a binomial bound sufficient
+  for 9×9, turn symmetry in the index, reading lower layers from disk,
+  and real generation of whichever `kazakh` layers fit.
+- Endgame tablebase probe in the champion agent (`tb=` on `az`, today
+  only on `ab`).
+- Opening book: format, construction with the strongest engine, and
+  probe.
+- Minimal interface to play against the engine and analyze one's own
+  games.
+- Documented manual external anchor (`experiments/results/manual/`,
+  brief §7.5).
+- `pytest` in CI (brief §8 requires it and today CI only runs
+  `cargo`).
 
-**No entra:**
+**Out:**
 
-- Cualquier scraper o acceso automatizado a PlayOK / igGameCenter /
-  playstrategy.org **sin preguntar antes a Gonza** (brief §5 Fase 6 lo marca
-  explícitamente, y §8 lo repite). El Paso 6 es una pregunta, no una tarea.
-- Resolver el juego, ni acercarse: las capas altas de `kazakh` son de orden
-  10²⁵ (ADR 0014) y no caben en ninguna máquina de este proyecto.
-- Reentrenar la campaña de autojuego por el cambio de reglamento (ver decisión
-  de arriba).
-- Reabrir el índice de Bestemshi ya generado y verificado: la simetría de turno
-  entra como **versión nueva de formato**, conviviendo con las 21 capas
-  existentes, no invalidándolas en silencio.
+- Any scraper or automated access to PlayOK / igGameCenter /
+  playstrategy.org **without asking Gonza first** (brief §5 Phase 6
+  marks this explicitly, and §8 repeats it). Step 6 is a question, not
+  a task.
+- Solving the game, or coming close: `kazakh`'s upper layers are of
+  order 10²⁵ (ADR 0014) and don't fit on any machine in this project.
+- Retraining the self-play campaign over the ruleset change (see the
+  decision above).
+- Reopening the already generated and verified Bestemshi index: turn
+  symmetry enters as a **new format version**, coexisting with the 21
+  existing layers, not silently invalidating them.
 
-## Prerrequisitos
+## Prerequisites
 
-Ninguna dependencia nueva prevista. `bins/tk-engine` pasará a depender de
-`tk-net` y `tk-agents` (hoy usa `tk-search` directamente), lo que arrastra `ort`
-al binario del motor: es la primera vez que la dependencia nativa pesada sale de
-`tk-net` hacia un binario, y es justificable porque sin eso el motor no puede
-jugar con la red. Queda anotado en el ADR 0017 como consecuencia, no como
-efecto colateral.
+No new dependency planned. `bins/tk-engine` will start depending on
+`tk-net` and `tk-agents` (today it uses `tk-search` directly), which
+drags `ort` into the engine binary: it's the first time the heavy
+native dependency moves from `tk-net` into a binary, and it's
+justified because without it the engine can't play with the network.
+Noted in ADR 0017 as a consequence, not a side effect.
 
-## Higiene previa (hecha antes de abrir la fase)
+## Preliminary hygiene (done before opening the phase)
 
-Tres defectos detectados en la revisión de cierre de la Fase 5, arreglados antes
-de empezar porque los tres muerden a quien retome el trabajo:
+Three defects found in Phase 5's closing review, fixed before starting
+because all three bite whoever picks the work back up:
 
-1. Los valores por defecto de `python/az/train_az.py` eran la configuración que
-   la campaña midió como **perdedora** (`--w-result 0.0 --w-margin 0.1` frente a
-   los `1.0` / `0.01` adoptados, +221,1 Elo), y el comando documentado no pasaba
-   ninguna de las dos banderas: reproducir la receta documentada entrenaba la red
-   mala sin un solo aviso. Es la misma trampa que la Fase 4 ya pisó con
-   `--w-result` en `python/nnue`.
-2. `bins/tk-selfplay` no validaba `--m >= 2` ni `--simulations > 0`, al contrario
-   que el agente `az`. Con `--m 1` no se ejecuta ni una simulación y el dataset
-   resultante es autodestilación pura de la política, sin aviso y tras horas de
-   cómputo.
-3. `--seed` de `tk-selfplay` no generaba datos independientes, solo los barajaba
-   (`mix(cfg.seed ^ i)`): era el primer arreglo pendiente declarado en el cierre
-   de la Fase 5, y la Fase 6 necesita lotes independientes para el libro de
-   aperturas.
+1. `python/az/train_az.py`'s default values were the configuration the
+   campaign measured as the **losing** one (`--w-result 0.0
+   --w-margin 0.1` against the adopted `1.0` / `0.01`, +221.1 Elo),
+   and the documented command passed neither flag: reproducing the
+   documented recipe trained the bad network without a single warning.
+   It's the same trap Phase 4 already stepped on with `--w-result` in
+   `python/nnue`.
+2. `bins/tk-selfplay` didn't validate `--m >= 2` or `--simulations >
+   0`, unlike the `az` agent. With `--m 1` not a single simulation
+   runs and the resulting dataset is pure self-distillation of the
+   policy, with no warning and after hours of compute.
+3. `tk-selfplay`'s `--seed` didn't generate independent data, it only
+   shuffled it (`mix(cfg.seed ^ i)`): it was the first pending fix
+   declared in Phase 5's closing, and Phase 6 needs independent
+   batches for the opening book.
 
-## Deuda acotada de la Fase 5 que esta fase recoge
+## Bounded debt from Phase 5 that this phase picks up
 
-Detectada en la revisión de cierre, no bloqueante, para que no se pierda. Cada
-una entra en el paso donde toca, no como trabajo suelto:
+Found in the closing review, not blocking, so it doesn't get lost.
+Each one enters at the step where it belongs, not as loose work:
 
-- **Ronda de Gumbel descartada por reloj:** solo `best_move` vuelve a la última
-  ronda completada; `policy_target` y `visits` se calculan sobre el árbol final,
-  que incluye la ronda abortada y su reparto asimétrico de simulaciones
-  (`crates/tk-search/src/mcts.rs:699-754`). El addendum "Paso 4 (corrección)" de
-  ADR 0016 dice que vuelven los tres. No contamina ningún dataset (el autojuego
-  busca con presupuesto ilimitado, una sola ronda), así que es divergencia
-  especificación/implementación: o se congelan los tres al final de cada ronda,
-  o el ADR recibe un addendum que diga por qué solo uno. Va con el Paso 2.
-- **Espera activa con jugada forzada:** con presupuesto solo de reloj y una sola
-  candidata, `search_gumbel` no simula nada y el bucle de rondas quema el
-  `movetime` entero girando en vacío (`mcts.rs:681-716`). Frecuente en finales,
-  justo donde el reloj importa. Va con el Paso 2.
-- **Sin test que cruce la frontera Rust↔Python del `.tkds`:** cada lado se
-  prueba contra su propio empaquetador, así que intercambiar dos campos `i16`
-  del registro (`result` y `margin`) dejaría ambos lados verdes y el único
-  síntoma sería una red entrenada con etiquetas cruzadas. Hace falta un fixture
-  pequeño generado de verdad por `tk-selfplay`, versionado, leído desde
-  `python/az`. Va con el Paso 0.
-- **`NetworkEvaluator` sin test directo** de su enmascarado/renormalización
-  (`crates/tk-agents/src/net_eval.rs:88-138`): es el punto exacto donde se
-  cruzan los contratos de `tk-net` y `tk-search`, y hoy solo se comprueba
-  indirectamente que la búsqueda devuelve jugada legal. Va con el Paso 1, que es
-  quien saca ese camino del laboratorio.
+- **Gumbel round discarded by the clock:** only `best_move` reverts to
+  the last completed round; `policy_target` and `visits` are computed
+  over the final tree, which includes the aborted round and its
+  asymmetric split of simulations (`crates/tk-search/src/mcts.rs:699-
+  754`). ADR 0016's "Paso 4 (corrección)" addendum says all three
+  should revert. It doesn't contaminate any dataset (self-play
+  searches with unlimited budget, a single round), so it's a
+  spec/implementation divergence: either all three freeze at the end
+  of each round, or the ADR gets an addendum explaining why only one
+  does. Goes with Step 2.
+- **Busy-waiting with a forced move:** with only clock budget and a
+  single candidate, `search_gumbel` doesn't simulate anything and the
+  round loop burns the entire `movetime` spinning idle
+  (`mcts.rs:681-716`). Frequent in endgames, exactly where the clock
+  matters. Goes with Step 2.
+- **No test crosses the Rust↔Python `.tkds` boundary:** each side is
+  tested against its own packer, so swapping two `i16` fields in the
+  record (`result` and `margin`) would leave both sides green and the
+  only symptom would be a network trained with swapped labels. A small
+  fixture really generated by `tk-selfplay`, versioned, read from
+  `python/az`, is needed. Goes with Step 0.
+- **`NetworkEvaluator` has no direct test** of its
+  masking/renormalization (`crates/tk-agents/src/net_eval.rs:88-138`):
+  it's the exact point where `tk-net`'s and `tk-search`'s contracts
+  cross, and today it's only checked indirectly through the search
+  returning a legal move. Goes with Step 1, which is what takes that
+  path out of the lab.
 
-## Pasos
+## Steps
 
-Cada paso termina con fmt, clippy `-D warnings`, tests verdes y un commit
-convencional. Ninguna mejora de fuerza entra sin SPRT (brief §7.1).
+Each step ends with fmt, clippy `-D warnings`, green tests and a
+conventional commit. No strength improvement goes in without SPRT
+(brief §7.1).
 
-### Paso 0 — Plan, ADRs y CI (`docs:`, `chore(ci):`)
+### Step 0 — Plan, ADRs and CI (`docs:`, `chore(ci):`)
 
-- Este plan.
-- **ADR 0017 — Motor competitivo**: el agente neuronal dentro de `tk-engine`
-  (opción `NetFile`, relación con `EvalFile`/`NnueFile`/`TbPath`, qué agente
-  construye el motor y con qué criterio), y el modelo de gestión de tiempo bajo
-  reloj.
-- **ADR 0018 — Libro de aperturas**: formato de fichero, cómo se construye, cómo
-  se consulta y cómo se mide que aporta.
-- **Addendum a ADR 0014** para los tres cambios de la pista de tablas de finales
-  (cota binomial, simetría de turno con versión de formato nueva, lectura desde
-  disco). Los dos últimos ya están diseñados y cuantificados en los addenda de
-  2026-09-15 y 2026-09-16 de esa misma ADR; el addendum nuevo los pasa de
-  "trabajo futuro" a "decidido, con su plan de verificación".
-- `pytest` en `.github/workflows/ci.yml` para los cuatro proyectos de `python/`.
+- This plan.
+- **ADR 0017 — Competitive engine**: the neural agent inside
+  `tk-engine` (`NetFile` option, relationship with
+  `EvalFile`/`NnueFile`/`TbPath`, which agent the engine builds and
+  with what criterion), and the clock-based time management model.
+- **ADR 0018 — Opening book**: file format, how it's built, how it's
+  queried, and how its contribution is measured.
+- **Addendum to ADR 0014** for the tablebase track's three changes
+  (binomial bound, turn symmetry with a new format version, reading
+  from disk). The last two are already designed and quantified in
+  that same ADR's 2026-09-15 and 2026-09-16 addenda; the new addendum
+  moves them from "future work" to "decided, with its verification
+  plan".
+- `pytest` in `.github/workflows/ci.yml` for the four `python/`
+  projects.
 
-### Paso 1 — `tk-engine` juega con la red campeona (`feat(engine):`)
+### Step 1 — `tk-engine` plays with the champion network (`feat(engine):`)
 
-Hoy `bins/tk-engine/src/main.rs` construye un `Searcher` (alfa-beta) y expone
-`EvalFile`, `TbPath` y `NnueFile`, pero **no** hay forma de que el motor TKP
-juegue con la red: el agente más fuerte del proyecto solo existe dentro de
-`tk-arena-cli`. Todo lo demás de esta fase (libro, interfaz, análisis, anclas
-externas) pasa por este binario, así que va primero.
+Today `bins/tk-engine/src/main.rs` builds a `Searcher` (alpha-beta)
+and exposes `EvalFile`, `TbPath` and `NnueFile`, but there's **no**
+way for the TKP engine to play with the network: the project's
+strongest agent only exists inside `tk-arena-cli`. Everything else in
+this phase (book, interface, analysis, external anchors) goes through
+this binary, so it comes first.
 
-- Opción `NetFile` (string, como `NnueFile`): con valor, el motor responde con el
-  agente Gumbel AlphaZero; sin valor, se comporta exactamente como hoy.
-- El mapeo de `go` a `Budget` ya existe y sirve tal cual
-  (`crates/tk-protocol/src/server.rs:69-86`, incluido el reloj por
-  `wtime`/`btime`/`winc`/`binc` vía `clock_budget`): lo único que falta es qué
-  agente hay al otro lado. Cualquier mejora del Paso 2 sobre `clock_budget`
-  llega al motor sin tocar nada más.
-- `info` durante la búsqueda: al menos jugada actual y valor, para que una
-  interfaz pueda mostrar algo.
+- `NetFile` option (string, like `NnueFile`): with a value, the engine
+  responds with the Gumbel AlphaZero agent; without one, it behaves
+  exactly as it does today.
+- The mapping of `go` to `Budget` already exists and works as is
+  (`crates/tk-protocol/src/server.rs:69-86`, including the clock via
+  `wtime`/`btime`/`winc`/`binc` through `clock_budget`): the only
+  thing missing is which agent sits on the other side. Any improvement
+  from Step 2 over `clock_budget` reaches the engine without touching
+  anything else.
+- `info` during the search: at least the current move and value, so
+  an interface can show something.
 
-**Criterio:** un match de control de la arena entre `tkp:cmd=tk-engine,NetFile=…`
-y `az:net=…` (el mismo fichero de red, mismo control de reloj) no muestra
-diferencia de fuerza significativa: el motor por protocolo juega tan fuerte como
-el agente en proceso. Si aparece diferencia, es sobrecoste de protocolo y hay
-que explicarlo antes de seguir.
+**Criterion:** an arena control match between
+`tkp:cmd=tk-engine,NetFile=…` and `az:net=…` (the same network file,
+same clock control) shows no significant strength difference: the
+engine over protocol plays as strong as the in-process agent. If a
+difference shows up, it's protocol overhead and it has to be explained
+before moving on.
 
-### Paso 2 — Gestión de tiempo bajo controles oficiales (`feat(search,arena):`)
+### Step 2 — Time management under official controls (`feat(search,arena):`)
 
-Los controles oficiales son hasta 3 h por jugador y blitz de 7 min
-(brief §2.1). Dos problemas conocidos y medidos:
+Official controls run up to 3 h per player and blitz at 7 min (brief
+§2.1). Two known, measured problems:
 
-- El gestor de tiempo es un marcador de posición: `remaining / 20 + inc / 2`
-  (`crates/tk-arena/src/referee.rs:54`, ADR 0013). Nunca se ha medido.
-- `mcts` consulta el reloj **cada 32 simulaciones** (`CHECK_EVERY`,
-  `crates/tk-search/src/mcts.rs:370`, y la misma cadencia en `search_gumbel`,
-  `:827`). El coste de un bloque de 32 crece con el árbol, y eso ya causó **19
-  pérdidas por tiempo de `uct` sobre 24 partidas a `movetime=1000`**
-  (`experiments/ELO.md` §Anomalía). Con controles largos el riesgo es mayor, no
-  menor, y afecta también a `az` aunque hoy no se dispare.
+- The time manager is a placeholder: `remaining / 20 + inc / 2`
+  (`crates/tk-arena/src/referee.rs:54`, ADR 0013). It has never been
+  measured.
+- `mcts` checks the clock **every 32 simulations** (`CHECK_EVERY`,
+  `crates/tk-search/src/mcts.rs:370`, and the same cadence in
+  `search_gumbel`, `:827`). The cost of a block of 32 grows with the
+  tree, and that already caused **19 `uct` time losses out of 24
+  games at `movetime=1000`** (`experiments/ELO.md` §Anomalía). With
+  long controls the risk is bigger, not smaller, and it also affects
+  `az`, even though it doesn't trigger today.
 
-**Criterio:** (1) cero faltas por tiempo en un gauntlet completo a `clock=` con
-un control de blitz y otro largo, con el margen de gracia por defecto, y (2) el
-gestor de tiempo nuevo gana al trivial por SPRT a `clock=` (`elo1 = 5`).
+**Criterion:** (1) zero time losses in a full gauntlet at `clock=`
+with one blitz control and one long control, with the default grace
+margin, and (2) the new time manager beats the trivial one by SPRT at
+`clock=` (`elo1 = 5`).
 
-### Paso 3 — Tablas de finales del juego real (`feat(tablebase):`)
+### Step 3 — Endgame tablebases for the real game (`feat(tablebase):`)
 
-La ventaja competitiva declarada del proyecto ("nadie ha publicado tablas de
-finales para este juego", brief §5 Fase 3) hoy no aporta ni un Elo en el juego
-real: solo hay capas de Bestemshi, y el +263,4 Elo de la sonda se midió en
-Bestemshi. Esta pista lo corrige sin perseguir resolver nada.
+The project's declared competitive edge ("nobody has published
+endgame tablebases for this game", brief §5 Phase 3) today doesn't
+contribute a single Elo in the real game: only Bestemshi layers exist,
+and the probe's +263.4 Elo was measured on Bestemshi. This track fixes
+that without chasing a solve of anything.
 
-**3a — La cota está rota para 9×9; medir antes de generar (el gate del brief).**
-`tk-tools tablebase-stats --ruleset kazakh` responde hoy `no representable` y
-`NO CABE` **en todas las capas, incluida `s = 0`**, que es trivialmente
-pequeña. No es un problema de combinatoria: `MAX_K = 15` en
-`crates/tk-tablebase/src/canonical_index.rs:76` y 18 hoyos necesitan `k = 17`,
-así que `binomial()` devuelve `None` para cualquier capa del juego completo. El
-mensaje de ayuda del propio comando atribuye el `no representable` a que "las
-capas grandes son de orden 10²⁵", que es cierto para las capas grandes y
-falso para `s = 0`. Subir `MAX_K` a 17 (y revisar `MAX_N` en consecuencia; los
-coeficientes siguen muy lejos de `u64::MAX`) devuelve la medición, que es el
-paso obligatorio antes de generar nada. **Hasta que 3a no esté hecho, cualquier
-número sobre cuántas capas caben en el juego real es una suposición.**
+**3a — The bound is broken for 9×9; measure before generating (the
+brief's gate).** `tk-tools tablebase-stats --ruleset kazakh` today
+responds `not representable` and `DOESN'T FIT` **on every layer,
+including `s = 0`**, which is trivially small. It isn't a
+combinatorics problem: `MAX_K = 15` in
+`crates/tk-tablebase/src/canonical_index.rs:76`, and 18 pits need
+`k = 17`, so `binomial()` returns `None` for any layer of the full
+game. The command's own help message attributes the `not
+representable` to "the large layers are of order 10²⁵", which is true
+for the large layers and false for `s = 0`. Raising `MAX_K` to 17 (and
+reviewing `MAX_N` accordingly; the coefficients stay far from
+`u64::MAX`) restores the measurement, which is the mandatory step
+before generating anything. **Until 3a is done, any number about how
+many layers fit in the real game is a guess.**
 
-**3b — Simetría de turno en el índice.** Ya diseñada en el addendum de
-2026-09-15 de ADR 0014 y cuantificada en el de 2026-09-16: una posición con
-negras al mover es la misma que su espejo con blancas al mover, y como el valor
-guardado es "piedras netas del lado que mueve", el valor del espejo es
-**idéntico, no el opuesto**. Quita casi entero el factor ×2 por turno. Sobre
-Kozdatu el efecto medido era `s = 9` de 5,48 a ~2,74 GiB y `s = 10` de 12,22 a
-~6,11 GiB: una capa más. Requisitos que no se negocian, por la historia de esta
-ADR (varias rondas perdidas con bugs sutiles de índice): test de biyección
-exhaustivo, contraste contra fuerza bruta en un reglamento de juguete, y el
-**caso de punto fijo** (composiciones que son su propio espejo) contado aparte,
-no ignorado. Entra como **versión nueva de formato de fichero**: las 21 capas de
-Bestemshi ya verificadas se siguen leyendo, no se invalidan.
+**3b — Turn symmetry in the index.** Already designed in ADR 0014's
+2026-09-15 addendum and quantified in the 2026-09-16 one: a position
+with black to move is the same as its mirror with white to move, and
+since the stored value is "net stones of the side to move", the
+mirror's value is **identical, not the opposite**. It removes almost
+the entire ×2 factor for turn. On Kozdatu the measured effect was
+`s = 9` from 5.48 to ~2.74 GiB and `s = 10` from 12.22 to ~6.11 GiB:
+one more layer. Non-negotiable requirements, given this ADR's history
+(several rounds lost to subtle index bugs): exhaustive bijection test,
+cross-check against brute force on a toy ruleset, and the
+**fixed-point case** (compositions that are their own mirror) counted
+separately, not ignored. It enters as a **new file format version**:
+the 21 already-verified Bestemshi layers keep being read, not
+invalidated.
 
-**3c — Lectura de capas inferiores desde disco.** Hoy `tk-tbgen` no libera nunca
-ningún sub-grafo ya resuelto, así que el techo es la RAM (8 GiB por defecto) y no
-el disco (50 GiB), aunque el coste real por capa en disco sea la mitad o menos.
-El addendum de 2026-09-16 ya señala el atajo que lo hace barato: dentro de un
-descenso desde `(s, kazan_blanco)` toda capa inferior alcanzable tiene
-`kazan_blanco' >= kazan_blanco`, así que no hay que releer la capa entera sino un
-rango.
+**3c — Reading lower layers from disk.** Today `tk-tbgen` never frees
+any already-solved subgraph, so the ceiling is RAM (8 GiB by default)
+and not disk (50 GiB), even though the real per-layer cost on disk is
+half that or less. The 2026-09-16 addendum already points out the
+shortcut that makes it cheap: within a descent from
+`(s, kazan_blanco)` every reachable lower layer has
+`kazan_blanco' >= kazan_blanco`, so there's no need to reread the
+whole layer, just a range.
 
-**3d — Generar.** Con 3a/3b/3c hechos: medir las capas de `kazakh`, documentar la
-tabla de tamaños **antes** de lanzar nada (brief §5 Fase 3, "si una capa no cabe,
-párate y repórtalo"), generar las que quepan y verificarlas con los dos métodos
-que ya usó la Fase 3 (cross-check contra `tk-tools solve` y consistencia
-inter-capa contra `tk-core`).
+**3d — Generate.** With 3a/3b/3c done: measure `kazakh`'s layers,
+document the size table **before** launching anything (brief §5 Phase
+3, "if a layer doesn't fit, stop and report it"), generate whichever
+fit and verify them with the two methods Phase 3 already used
+(cross-check against `tk-tools solve` and inter-layer consistency
+against `tk-core`).
 
-**3e — Que sirva de algo: sonda en el agente campeón.** Hoy `tb=` solo lo acepta
-`ab` (`crates/tk-agents/src/spec.rs:361`). Sin esto, las capas del juego real no
-tocan al agente más fuerte y el trabajo no se convierte en Elo. Entra en `az`
-como evaluador exacto de hoja cuando la posición cae dentro de lo cargado.
+**3e — Make it worth something: probe in the champion agent.** Today
+`tb=` is only accepted by `ab` (`crates/tk-agents/src/spec.rs:361`).
+Without this, the real game's layers never touch the strongest agent
+and the work doesn't turn into Elo. It enters `az` as an exact leaf
+evaluator when the position falls within what's loaded.
 
-**Criterio:** no es un número de capas fijado de antemano. Es: la medición de
-`kazakh` publicada antes de generar, las capas que quepan generadas y
-verificadas por los dos métodos, y la sonda en `az` midiendo ganancia por SPRT
-en el juego completo. Si tras 3b/3c resulta que solo caben dos o tres capas y el
-SPRT no distingue nada, ese resultado negativo se registra igual
-(brief §7.1) y la pista se cierra ahí.
+**Criterion:** it isn't a layer count fixed in advance. It's:
+`kazakh`'s measurement published before generating, whichever layers
+fit generated and verified by the two methods, and the probe in `az`
+measuring gain by SPRT in the full game. If after 3b/3c it turns out
+only two or three layers fit and SPRT doesn't distinguish anything,
+that negative result gets recorded all the same (brief §7.1) and the
+track closes there.
 
-### Paso 4 — Libro de aperturas (`feat(book):`)
+### Step 4 — Opening book (`feat(book):`)
 
-Construido con el motor más fuerte (Paso 1) y con la tabla de finales donde
-llegue. Ojo con la dependencia de datos: el brief dice "contrastado con partidas
-de maestros" y **no tenemos ninguna** (`data/games/` está vacío;
-`experiments/corpus/` es corpus autogenerado para el ajuste Texel). O el libro se
-construye solo con análisis propio y se dice así, o depende del Paso 5.
+Built with the strongest engine (Step 1) and with the tablebase
+wherever it reaches. Watch the data dependency: the brief says
+"checked against master games" and **we have none** (`data/games/` is
+empty; `experiments/corpus/` is a self-generated corpus for Texel
+tuning). Either the book gets built with self-analysis alone and says
+so, or it depends on Step 5.
 
-Referencias de dominio que el brief ya da y que sirven de comprobación de
-cordura: la mejor primera jugada es `1.76`; también fuertes `1.43`, `1.87`,
-`1.21`; `1.19` pierde casi de inmediato.
+Domain references the brief already gives, useful as a sanity check:
+the best first move is `1.76`; also strong `1.43`, `1.87`, `1.21`;
+`1.19` loses almost immediately.
 
-**Criterio:** el motor con libro gana al motor sin libro por SPRT a control de
-reloj oficial, y el libro coincide con el conocimiento de maestros en la primera
-jugada o la discrepancia está documentada y explicada.
+**Criterion:** the engine with the book beats the engine without it
+by SPRT at an official clock control, and the book agrees with master
+knowledge on the first move, or the discrepancy is documented and
+explained.
 
-### Paso 5 — Datos humanos: preguntar primero (`docs:`)
+### Step 5 — Human data: ask first (`docs:`)
 
-El brief marca esto como **pregunta obligatoria a Gonza antes de escribir nada**.
-La tarea de esta fase es analizar qué permiten los términos de uso de PlayOK,
-igGameCenter y playstrategy.org, presentarle las opciones y esperar. Si hay API o
-exportación legítima, se usa; si no, no se hace. Sin respuesta, el Paso 4 se
-cierra sin contraste humano y se dice en el cierre.
+The brief marks this as a **mandatory question to Gonza before writing
+anything**. This phase's task is to analyze what PlayOK's,
+igGameCenter's and playstrategy.org's terms of use allow, present him
+the options, and wait. If there's a legitimate API or export, it's
+used; if not, it isn't done. Without an answer, Step 4 closes without
+human comparison, and the closing says so.
 
-### Paso 6 — Interfaz mínima (`feat(ui):`)
+### Step 6 — Minimal interface (`feat(ui):`)
 
-Para que Gonza juegue contra el motor y analice sus propias partidas. Mínima de
-verdad: tablero, jugar una partida contra el motor con un control de reloj,
-cargar un `.tkn` y recorrerlo viendo la evaluación y la jugada preferida del
-motor en cada posición. Se apoya en el Paso 1 por TKP, sin lógica de juego
-propia duplicada.
+So Gonza can play against the engine and analyze his own games.
+Genuinely minimal: a board, playing one game against the engine with
+a clock control, loading a `.tkn` and stepping through it while
+seeing the engine's evaluation and preferred move at each position. It
+leans on Step 1 over TKP, with no duplicated game logic of its own.
 
-### Paso 7 — Anclas externas y cierre (`docs:`)
+### Step 7 — External anchors and closing (`docs:`)
 
-- Sesiones manuales contra el motor de Shambayev (Android) y Toguz Arena (web),
-  documentadas en `experiments/results/manual/`, que el brief §7.5 pide desde la
-  Fase 1 y que no existe todavía.
-- Duelo final de la escalera completa y cierre de la fase con el mismo formato
-  que las anteriores.
+- Manual sessions against Shambayev's engine (Android) and Toguz Arena
+  (web), documented in `experiments/results/manual/`, which brief
+  §7.5 has been requesting since Phase 1 and which doesn't exist yet.
+- Final duel of the full ladder and phase closing with the same
+  format as previous ones.
 
-### Banco de mejoras con Elo ya acotado (opcional, por SPRT, según presupuesto)
+### Bank of already-bounded-Elo improvements (optional, by SPRT, budget permitting)
 
-De la Fase 5, con su cota conocida; entran solo si pasan SPRT, en este orden de
-interés:
+From Phase 5, with their bound already known; they go in only if they
+pass SPRT, in this order of interest:
 
-1. Ventana de repetición más larga (3-8 generaciones) — la única palanca nueva
-   que funcionó, hoy limitada por RAM, no por criterio.
-2. Barrido de `c_visit` / `c_scale` / `c_puct` / `m` — ADR 0016 D7 los dejó como
-   valores de partida a ajustar por SPRT y nadie los ha tocado.
-3. Inferencia por lotes contra GPU en el autojuego — acotada en 50-80 Elo por el
-   diagnóstico a igualdad de nodos.
-4. Ponderar las posiciones de apertura en la pérdida — el sesgo apertura/final
-   está confirmado en todas las rondas medidas y sin atacar.
+1. A longer repetition window (3-8 generations) — the only new lever
+   that worked, today limited by RAM, not by criterion.
+2. Sweeping `c_visit` / `c_scale` / `c_puct` / `m` — ADR 0016 D7 left
+   them as starting values to tune by SPRT and nobody has touched
+   them.
+3. Batched inference against GPU in self-play — bounded at 50-80 Elo
+   by the equal-nodes diagnostic.
+4. Weighting opening positions in the loss — the opening/endgame bias
+   is confirmed in every round measured and left unaddressed.
 
-## Criterios de aceptación de la fase
+## Acceptance criteria for the phase
 
-El brief §5 Fase 6 enumera entregables, no criterios medibles. Se fijan aquí:
+Brief §5 Phase 6 lists deliverables, not measurable criteria. They're
+fixed here:
 
-| # | Criterio | Dónde se comprueba |
+| # | Criterion | Where it's checked |
 | --- | --- | --- |
-| 1 | El motor TKP juega con la red campeona y sin pérdida de fuerza medible frente al agente en proceso | Paso 1 |
-| 2 | Cero faltas por tiempo bajo controles de reloj oficiales, y el gestor nuevo gana al trivial por SPRT | Paso 2 |
-| 3 | Medición de capas de `kazakh` publicada antes de generar; capas generadas verificadas por dos métodos; sonda en `az` medida por SPRT (positiva o negativa, pero medida) | Paso 3 |
-| 4 | Motor con libro gana al motor sin libro por SPRT a control oficial | Paso 4 |
-| 5 | Gonza puede jugar una partida completa contra el motor y recorrer un `.tkn` propio con evaluación | Paso 6 |
-| 6 | Al menos una sesión manual documentada contra un motor externo no automatizable | Paso 7 |
+| 1 | The TKP engine plays with the champion network and with no measurable strength loss against the in-process agent | Step 1 |
+| 2 | Zero time losses under official clock controls, and the new manager beats the trivial one by SPRT | Step 2 |
+| 3 | Measurement of `kazakh`'s layers published before generating; generated layers verified by two methods; probe in `az` measured by SPRT (positive or negative, but measured) | Step 3 |
+| 4 | Engine with book beats engine without book by SPRT at an official control | Step 4 |
+| 5 | Gonza can play a full game against the engine and step through his own `.tkn` with evaluation | Step 6 |
+| 6 | At least one documented manual session against a non-automatable external engine | Step 7 |
 
-## Riesgos
+## Risks
 
-- **Bug sutil de índice en la simetría de turno.** Es el riesgo con historial
-  real: ADR 0014 acumula cinco addenda de correcciones sobre el índice y el
-  algoritmo. Mitigación: biyección exhaustiva, fuerza bruta en reglamento de
-  juguete, caso de punto fijo contado explícitamente, y formato versionado para
-  que un error no contamine lo ya verificado.
-- **Que las capas de `kazakh` que quepan sean tan pocas que la sonda no mida
-  nada.** Es un desenlace posible y aceptable: se registra como resultado
-  negativo y la pista se cierra. Lo que no es aceptable es generar sin haber
-  medido antes.
-- **`ort` en el binario del motor.** Complica la compilación de `tk-engine` para
-  quien solo quería alfa-beta. Mitigación: `NetFile` sin valor deja el motor
-  funcionando exactamente como hoy; si la compilación se vuelve un problema
-  práctico, la salida es una *feature* de Cargo, no revertir el paso.
-- **Datos humanos bloqueados.** El Paso 5 puede terminar en "no se puede
-  legalmente". Entonces el libro del Paso 4 se construye solo con análisis propio
-  y el cierre lo dice. No es motivo para no hacer el libro.
-- **Q6 y el reglamento kirguís.** Riesgo aceptado por Gonza (ver arriba). Lo que
-  sí hace falta es que el cierre de la fase deje escrito, con su coste medido,
-  qué habría que rehacer si Q6 se resuelve en contra.
+- **A subtle index bug in turn symmetry.** It's the risk with a real
+  track record: ADR 0014 has accumulated five correction addenda on
+  the index and the algorithm. Mitigation: exhaustive bijection,
+  brute force on a toy ruleset, the fixed-point case counted
+  explicitly, and a versioned format so an error doesn't contaminate
+  what's already verified.
+- **That the `kazakh` layers that fit are so few the probe measures
+  nothing.** It's a possible and acceptable outcome: it's recorded as
+  a negative result and the track closes. What isn't acceptable is
+  generating without having measured first.
+- **`ort` in the engine binary.** It complicates building `tk-engine`
+  for whoever only wanted alpha-beta. Mitigation: `NetFile` without a
+  value leaves the engine working exactly as it does today; if
+  building becomes a practical problem, the way out is a Cargo
+  *feature*, not reverting the step.
+- **Human data blocked.** Step 5 may end in "it can't be done
+  legally". Then Step 4's book gets built with self-analysis alone and
+  the closing says so. It's not a reason to skip the book.
+- **Q6 and the Kyrgyz ruleset.** Risk accepted by Gonza (see above).
+  What is needed is for the phase's closing to write down, with its
+  cost measured, what would need to be redone if Q6 resolves against
+  the default.
 
-## Cierre (2026-09-18)
+## Closing (2026-09-18)
 
-Fase 6 cerrada. Es **la última fase del brief** (`PROJECT_BRIEF.md` §5 no
-define ninguna fase posterior). De los seis criterios de aceptación fijados
-más arriba, cuatro se cumplen con margen, uno se mide y no se cumple (con una
-anomalía y un hallazgo de causa raíz de por medio) y uno no se cumple por
-límites de la plataforma externa, no del proyecto. Los seis están
-medidos, no supuestos, con cifras en `experiments/ELO.md`.
+Phase 6 closed. It's **the brief's last phase** (`PROJECT_BRIEF.md` §5
+defines no later phase). Of the six acceptance criteria fixed above,
+four are met with margin, one is measured and not met (with an
+anomaly and a root-cause finding in the middle), and one isn't met
+because of the external platform's limits, not the project's. All six
+are measured, not assumed, with figures in `experiments/ELO.md`.
 
-| # | Criterio | Resultado |
+| # | Criterion | Result |
 | --- | --- | --- |
-| 1 | Motor TKP con la red, sin pérdida de fuerza frente al agente en proceso | **Descartado que pierda fuerza, pero no "sin diferencia".** La corrida limpia (2 hilos, máquina comprobada libre) da **+62,0 Elo [+33,3, +91,6]** a favor del motor por protocolo, con la misma red y el mismo control. El protocolo no puede explicar una ganancia (solo puede costar tiempo), así que queda como **anomalía abierta** con una hipótesis de reparto asimétrico de CPU que **ni se confirma ni se descarta** — la arena no desglosa tiempo/nodos por color, y generar ese dato exige instrumentación nueva no hecha en esta fase. |
-| 2 | Cero faltas por tiempo bajo reloj, y el gestor nuevo gana por SPRT | **Lo primero, sí** (cero faltas en 800 partidas del diseño indirecto y en las 800 del directo, 1600 en total, a controles de 3 s y 8 s de base). **Lo segundo, no**: la comparación directa gestor-contra-gestor (la única con potencia real) da **−2,2 Elo [−23,0, +18,6]**, SPRT sin decisión (`elo1 = 5`). El gestor adaptativo se revierte al trivial por defecto (brief §7.1: sin SPRT no entra), queda implementado y seleccionable, no descartado. Medido a `clock=8000+80`; los controles oficiales son de horas, y esta medición no puede hablar de ellos. |
-| 3 | Tablas del juego real medidas antes de generar, verificadas, sonda medida | **Cumplido en las tres partes.** `tablebase-stats --ruleset kazakh` medible tras subir `MAX_K` de 15 a 17 (defecto nuevo encontrado al preparar la medición, no de combinatoria). `kazakh` `s = 0..7` generado (simetría de turno adoptada e implementada; lectura desde disco adoptada, no implementada, ver más abajo) y verificado por biyección exhaustiva, fuerza bruta en reglamento de juguete con el caso de punto fijo contado explícitamente, y equivalencia posición a posición contra los datos ya existentes. Sonda en `az`: **+16,5 [−0,7, +33,9]** a `nodes=1000` y **+6,5 [−8,9, +22,0]** a `movetime=100`, las dos **sin decisión SPRT** — efecto pequeño, tal como avisaba la propia tarea, registrado igual (brief §7.1). |
-| 4 | Motor con libro gana por SPRT a control de reloj oficial | **Cumplido, con un vuelco de por medio.** La primera medición dio **−272,4 Elo** (H0 tajante) por una causa raíz ajena al libro (ver hallazgos); arreglada, la repetición con el mismo libro y el mismo procedimiento da **+372,2 Elo [+326,9, +429,4]**, H1 directo en las dos direcciones de la comparación. Medido a `movetime=100`, no a un control de horas (ver Desviaciones). |
-| 5 | Gonza puede jugar y analizar | **Cumplido y más allá de lo pedido.** `bins/tk-play` (`play`, `analyse`, `serve`) más un tablero jugable en el navegador, con historial, hoyos marcados y explorador de libro. |
-| 6 | Al menos una sesión manual contra un motor externo no automatizable | **No cumplido.** Una sola plataforma accesible (Toguz Arena), y ninguna partida terminó: el nivel alto no es accesible sin cuenta y el sitio finge que sí, la IA de invitado sale de una caché sin partidas independientes, y las partidas no se pueden reanudar. Informe completo en `experiments/results/manual/2026-09-18_ancla-externa-toguz-arena.md`. No hay sesión contra el motor Android de Shambayev; no se intentó. |
+| 1 | TKP engine with the network, no strength loss against the in-process agent | **Ruled out that it loses strength, but not "no difference".** The clean run (2 threads, machine checked idle) gives **+62.0 Elo [+33.3, +91.6]** in favor of the engine over protocol, with the same network and the same control. The protocol can't explain a gain (it can only cost time), so it stays as an **open anomaly** with an asymmetric-CPU-sharing hypothesis that is **neither confirmed nor ruled out** — the arena doesn't break down time/nodes by color, and generating that data requires new instrumentation not done in this phase. |
+| 2 | Zero time losses under the clock, and the new manager wins by SPRT | **The first, yes** (zero losses in 800 games of the indirect design and in the 800 of the direct one, 1600 total, at 3 s and 8 s base controls). **The second, no**: the direct manager-vs-manager comparison (the only one with real power) gives **-2.2 Elo [-23.0, +18.6]**, SPRT without a decision (`elo1 = 5`). The adaptive manager reverts to the trivial one by default (brief §7.1: without SPRT it doesn't go in); it stays implemented and selectable, not discarded. Measured at `clock=8000+80`; official controls run in hours, and this measurement can't speak to them. |
+| 3 | Real-game tablebases measured before generating, verified, probe measured | **Met on all three counts.** `tablebase-stats --ruleset kazakh` became measurable after raising `MAX_K` from 15 to 17 (a new defect found while preparing the measurement, not a combinatorics one). `kazakh` `s = 0..7` generated (turn symmetry adopted and implemented; reading from disk adopted, not implemented, see below) and verified by exhaustive bijection, brute force on a toy ruleset with the fixed-point case counted explicitly, and position-by-position equivalence against the already-existing data. Probe in `az`: **+16.5 [-0.7, +33.9]** at `nodes=1000` and **+6.5 [-8.9, +22.0]** at `movetime=100`, both **without an SPRT decision** — a small effect, exactly as the task itself warned, recorded all the same (brief §7.1). |
+| 4 | Engine with book beats engine without book by SPRT at an official clock control | **Met, with a reversal along the way.** The first measurement gave **-272.4 Elo** (a flat H0) from a root cause unrelated to the book (see findings); once fixed, the repeat with the same book and the same procedure gives **+372.2 Elo [+326.9, +429.4]**, a direct H1 in both directions of the comparison. Measured at `movetime=100`, not at an hours-long control (see Deviations). |
+| 5 | Gonza can play and analyze | **Met and beyond what was asked.** `bins/tk-play` (`play`, `analyse`, `serve`) plus a playable board in the browser, with history, marked pits and a book explorer. |
+| 6 | At least one documented manual session against a non-automatable external engine | **Not met.** A single accessible platform (Toguz Arena), and no game finished: high-level play isn't accessible without an account and the site pretends otherwise, the guest AI comes from a cache with no independent games, and games can't be resumed. Full report in `experiments/results/manual/2026-09-18_ancla-externa-toguz-arena.md`. There's no session against Shambayev's Android engine; it wasn't attempted. |
 
-**Medición de cierre, campeón completo (red + tablas + libro) contra todo el
-panel y el ancla externa**, `experiments/ELO.md` §"Fase 6 — Cierre": gana a
-los siete agentes del proyecto y al motor AlphaZero de terceros por SPRT
-(`elo1 = 20`) sin excepción — **+350,3 Elo [+307,6, +402,8]** sobre la red
-pelada (`az` sin tablas ni libro) y **+707,5 Elo** sobre el ancla externa,
-**cero faltas en las 2800 partidas del gauntlet** (una única falta por
-tiempo, del lado del campeón, en las 60 partidas contra el ancla externa, sin
-invalidar el resultado). El efecto de tabla + libro juntos frente a la red
-pelada es del mismo orden que el que midió el libro solo (+372,2 Elo,
-Paso 4), consistente con que el libro hace casi todo el trabajo y la sonda de
-tablas aporta, como mucho, un margen pequeño encima — esta medición no separa
-las dos contribuciones, no era su diseño.
+**Closing measurement, full champion (network + tablebases + book)
+against the whole panel and the external anchor**,
+`experiments/ELO.md` §"Fase 6 — Cierre": beats the project's seven
+agents and the third-party AlphaZero engine by SPRT (`elo1 = 20`)
+without exception — **+350.3 Elo [+307.6, +402.8]** over the bare
+network (`az` without tablebases or book) and **+707.5 Elo** over the
+external anchor, **zero losses in the gauntlet's 2800 games** (a
+single time loss, on the champion's side, in the 60 games against the
+external anchor, without invalidating the result). The effect of
+tablebase + book together against the bare network is the same order
+of magnitude as what the book alone measured (+372.2 Elo, Step 4),
+consistent with the book doing almost all the work and the tablebase
+probe contributing, at most, a small margin on top — this measurement
+doesn't separate the two contributions, that wasn't its design.
 
-### Lo que hay que saber para tocar este código después
+### What you need to know to touch this code later
 
-Los cuatro hallazgos que no estaban en el plan y que valen más que los
-números de la tabla de criterios:
+The four findings that weren't in the plan and that matter more than
+the numbers in the criteria table:
 
-1. **El `Score` que reportaba `az` era el valor estático de la red antes de
-   buscar, no el de la búsqueda** (`AgentReport::score` salía del valor
-   previo a `search_gumbel`, no de `best_value`; arreglado en el commit
-   `092efa4`, ahora sale de la búsqueda de verdad). No afectaba a la fuerza
-   de juego de `az` en sí — la jugada elegida no dependía de ese número —
-   pero envenenaba todo lo que consumía `AgentReport::score` como si fuera
-   una evaluación fiable, y ese fue exactamente el motivo de los −272,4 Elo
-   del libro en su primera medición: el constructor del libro puntúa cada
-   jugada candidata con ese valor. **El método que lo cazó merece quedar
-   escrito**: construir dos libros con presupuestos de construcción que
-   difieren 30 veces (`movetime=50` frente a `movetime=1500` en la misma
-   posición) y comprobar si el ranking de pesos cambia. Con el bug, no
-   cambiaba nada — un valor estático da siempre el mismo número
-   independientemente de cuánto se busque —, lo cual ya era la señal de que
-   algo no dependía de la búsqueda antes de tocar una sola línea de código.
-2. **El exceso de reloj de `mcts` (19 `timeout` de `uct` sobre 24 partidas a
-   `movetime=1000`, Fase 5) no era la cadencia de consulta del reloj.** ADR
-   0017 D6 asumía que `CHECK_EVERY = 32` simulaciones era la causa; medido
-   con `criterion` antes de tocar nada (como el propio D6 exigía), la causa
-   real era que soltar el árbol de ~850.000 nodos al final de la búsqueda
-   —cada uno con su lista de hijos en el montón— costaba ~16 ms de
-   liberaciones individuales, **dentro** de la llamada ya cronometrada.
-   Bajar `CHECK_EVERY` a 1 no costó nada pero tampoco arregló nada por sí
-   solo (16,6 ms → 13,8 ms, sin significación); poner los hijos en un array
-   de capacidad fija para que `Node` no necesite `Drop` sí lo hizo (16,6 ms
-   → 5,7 ms con *rollout*, 4,3 ms con red). La explicación plausible y la
-   causa medida no coincidían — es el addendum "D6 medido" de ADR 0017.
-3. **`NetFile` pisaba a `TbPath`/`BookFile` en el motor, en silencio.** El
-   motor aplicaba `TbPath`/`BookFile` solo al `Searcher` clásico, que con
-   `NetFile` activo no se usa para nada: pedir "red + tablas de finales" al
-   motor por TKP daba exactamente lo mismo que pedir la red sola, sin ningún
-   aviso ni error. Se descubrió **montando el tablero web, no midiendo**: no
-   había ninguna medición capaz de cazarlo, porque las dos configuraciones
-   jugaban igual. Corregido (ADR 0017 addendum "D2 se refería a los
-   evaluadores, no a los complementos"): `EvalFile`/`NnueFile`/`NetFile` son
-   alternativas entre sí, `TbPath`/`BookFile` son complementos de cualquiera
-   de ellas.
-4. **La discrepancia de aperturas con la literatura, y que la unidad no son
-   piedras.** El libro (con `net=az-gen7`) prefiere `43`/`21`/`54`, y la
-   única fuente pública sobre aperturas de este juego (un artículo de
-   Yernar Shambayev, autor del motor campeón del mundo, sin segunda fuente
-   independiente) da `76` como "la mejor" y `54` como del grupo flojo.
-   Investigado a fondo en `docs/opening-sources.md`: no es un problema de
-   notación (comprobado explícitamente), la fuente es más débil de lo que
-   el brief hacía parecer (una opinión matizada — "al parecer" — en un blog
-   personal, no un análisis publicado ni un consenso), y la discrepancia es
-   parcial: coincide en que `19` es la peor y en que `43`/`21`/`87` están
-   arriba, difiere solo en `76`/`54`. Por ADR 0018 D5, **el libro no se
-   toca** para encajar con la fuente. Y hay un aviso de unidad que condiciona
-   cualquier lectura futura de estos números: los valores que guarda el
-   libro **no son piedras**, aunque la escala lo aparente — la cabeza de
-   valor de `az` aprende el resultado de la partida, no el margen (desviación
-   de ADR 0016 D2 ya documentada en la Fase 5), así que un peso de `−28,40`
-   se lee como "peor resultado esperado", no como piedras de desventaja.
+1. **The `Score` `az` reported was the network's static value before
+   searching, not the search's** (`AgentReport::score` came out of the
+   value prior to `search_gumbel`, not out of `best_value`; fixed in
+   commit `092efa4`, now it comes from the real search). It didn't
+   affect `az`'s playing strength itself — the chosen move didn't
+   depend on that number — but it poisoned everything that consumed
+   `AgentReport::score` as if it were a reliable evaluation, and that
+   was exactly the reason for the book's -272.4 Elo in its first
+   measurement: the book builder scores each candidate move with that
+   value. **The method that caught it deserves to be written down**:
+   build two books with construction budgets that differ 30-fold
+   (`movetime=50` versus `movetime=1500` on the same position) and
+   check whether the weight ranking changes. With the bug, nothing
+   changed — a static value always gives the same number no matter how
+   much you search —, which was already the signal that something
+   didn't depend on the search before touching a single line of code.
+2. **`mcts`'s clock overrun (19 `uct` `timeout`s out of 24 games at
+   `movetime=1000`, Phase 5) wasn't the clock-check cadence.** ADR
+   0017 D6 assumed `CHECK_EVERY = 32` simulations was the cause;
+   measured with `criterion` before touching anything (as D6 itself
+   required), the real cause was that dropping the ~850,000-node tree
+   at the end of the search — each one with its child list on the
+   heap — cost ~16 ms of individual deallocations, **inside** the
+   already-timed call. Lowering `CHECK_EVERY` to 1 cost nothing but
+   also didn't fix anything by itself (16.6 ms → 13.8 ms, not
+   significant); putting the children in a fixed-capacity array so
+   `Node` doesn't need `Drop` did fix it (16.6 ms → 5.7 ms with
+   *rollout*, 4.3 ms with the network). The plausible explanation and
+   the measured cause didn't match — it's ADR 0017's "D6 measured"
+   addendum.
+3. **`NetFile` silently overrode `TbPath`/`BookFile` in the engine.**
+   The engine applied `TbPath`/`BookFile` only to the classical
+   `Searcher`, which with `NetFile` active isn't used for anything:
+   asking the engine over TKP for "network + endgame tablebases"
+   produced exactly the same thing as asking for the network alone,
+   with no warning or error. It was discovered **while building the
+   web board, not while measuring**: no measurement was capable of
+   catching it, because the two configurations played the same. Fixed
+   (ADR 0017 addendum "D2 referred to evaluators, not to
+   complements"): `EvalFile`/`NnueFile`/`NetFile` are alternatives to
+   each other, `TbPath`/`BookFile` are complements to any of them.
+4. **The discrepancy in openings against the literature, and that the
+   unit isn't stones.** The book (with `net=az-gen7`) prefers
+   `43`/`21`/`54`, and the only public source on this game's openings
+   (an article by Yernar Shambayev, author of the world champion
+   engine, with no independent second source) gives `76` as "the
+   best" and `54` as part of the weak group. Investigated in depth in
+   `docs/opening-sources.md`: it isn't a notation problem (explicitly
+   checked), the source is weaker than the brief made it look (a
+   hedged opinion — "apparently" — on a personal blog, not a
+   published analysis or a consensus), and the discrepancy is
+   partial: it agrees that `19` is the worst and that `43`/`21`/`87`
+   rank high, it only differs on `76`/`54`. By ADR 0018 D5, **the
+   book doesn't get touched** to fit the source. And there's a unit
+   warning that conditions any future reading of these numbers: the
+   values the book stores **aren't stones**, even though the scale
+   makes it look that way — `az`'s value head learns the game's
+   result, not the margin (a deviation from ADR 0016 D2 already
+   documented in Phase 5), so a weight of `-28.40` reads as "worse
+   expected result", not as stones of disadvantage.
 
-### Deuda que queda viva, con su porqué
+### Debt that stays open, and why
 
-- **Lectura de capas inferiores desde disco** (`tk-tbgen`): decidida, no
-  implementada. La simetría de turno sola bastó para el objetivo declarado
-  de esta fase ("unas pocas capas, sin exagerar" — `s = 7` de `kazakh` cupo
-  con 7,65 GiB de pico contra un presupuesto de 8 GiB); el *streaming*
-  habría abierto `s = 8`, quizá `s = 9`, con un coste de cómputo que crece
-  ×3-4,4 por capa y el mismo tipo de riesgo de índice que esta ADR lleva
-  siete addenda pagando. Criterio de reapertura explícito: el día que se
-  quiera pasar de `s = 7`, es lo primero que hay que hacer (ADR 0014,
-  addendum "cierre de la Fase 6").
-- **El gestor de tiempo adaptativo, sin adoptar.** Implementado, medido dos
-  veces, sin ganar por SPRT en ninguna (ver criterio 2). Sigue seleccionable
-  por nombre (`manager=adaptive`/`manager=trivial` en `--tc clock=`). Nota de
-  higiene detectada al escribir este cierre: en su momento `bins/tk-play`
-  (`tc.rs`) seguía llamando directamente al estimador adaptativo
-  (`clock_budget`) para el presupuesto por jugada bajo reloj, mientras que
-  `crates/tk-arena` y `bins/tk-engine` ya habían vuelto al trivial por
-  defecto. **Ya alineado** (2026-09-18): `tc.rs` usa `clock_budget_trivial`,
-  ver ADR 0017 §"Nota de cierre".
-- **La anomalía del +62 Elo del Paso 1**, sin explicación de código
-  confirmada (ver hallazgos, punto que falta por instrumentar es tiempo/nodos
-  por color, no por partida).
-- **El defecto de `uct` a controles largos** (Fase 5, 19 `timeout` sobre 24
-  partidas a `movetime=1000`). El diagnóstico de causa (hallazgo 2 de
-  arriba) da razones fundadas para creer que está resuelto —el exceso medido
-  con `criterion` bajó de 16,6 ms a 5,7 ms, siete veces por debajo del
-  margen de gracia por defecto—, y el gauntlet de cierre de esta fase
-  confirma cero faltas de `uct` a `movetime=100`. Pero **no se ha repetido
-  la medición original a `movetime=1000`** para confirmarlo directamente en
-  el control donde apareció.
-- **`tk-tools tablebase-stats` subestima el pico de RAM para formatos con
-  simetría de turno.** Para `kazakh` `s = 7` predijo ~5,8 GiB y la medición
-  real dio 7,65 GiB porque su modelo no contempla la simetría. Sus cifras
-  para formatos simétricos son aproximaciones, no mediciones
-  (`docs/tablebase-format.md`).
+- **Reading lower layers from disk** (`tk-tbgen`): decided, not
+  implemented. Turn symmetry alone was enough for this phase's
+  declared goal ("a few layers, without overreaching" — `kazakh`'s
+  `s = 7` fit with a 7.65 GiB peak against an 8 GiB budget);
+  *streaming* would have opened up `s = 8`, maybe `s = 9`, with a
+  compute cost that grows ×3-4.4 per layer and the same kind of index
+  risk this ADR has spent seven addenda paying for. Explicit
+  reopening criterion: the day someone wants to go past `s = 7`, this
+  is the first thing to do (ADR 0014, "Phase 6 closeout" addendum).
+- **The adaptive time manager, not adopted.** Implemented, measured
+  twice, not winning by SPRT either time (see criterion 2). It stays
+  selectable by name (`manager=adaptive`/`manager=trivial` in
+  `--tc clock=`). Hygiene note found while writing this closing: at
+  the time, `bins/tk-play` (`tc.rs`) was still calling the adaptive
+  estimator (`clock_budget`) directly for the per-move budget under a
+  clock, while `crates/tk-arena` and `bins/tk-engine` had already gone
+  back to the trivial default. **Now aligned** (2026-09-18): `tc.rs`
+  uses `clock_budget_trivial`, see ADR 0017 §"Closing note".
+- **The +62 Elo anomaly from Step 1**, without a confirmed code
+  explanation (see findings; what's missing to instrument is
+  time/nodes per color, not per game).
+- **`uct`'s defect at long controls** (Phase 5, 19 `timeout`s out of
+  24 games at `movetime=1000`). The root-cause diagnostic (finding 2
+  above) gives well-founded reasons to believe it's resolved — the
+  overrun measured with `criterion` dropped from 16.6 ms to 5.7 ms,
+  seven times below the default grace margin —, and this phase's
+  closing gauntlet confirms zero `uct` losses at `movetime=100`. But
+  **the original measurement at `movetime=1000` hasn't been
+  repeated** to confirm it directly on the control where it appeared.
+- **`tk-tools tablebase-stats` underestimates the RAM peak for
+  formats with turn symmetry.** For `kazakh` `s = 7` it predicted
+  ~5.8 GiB and the real measurement gave 7.65 GiB because its model
+  doesn't account for symmetry. Its figures for symmetric formats are
+  approximations, not measurements (`docs/tablebase-format.md`).
 
-### Desviaciones respecto al plan original
+### Deviations from the original plan
 
-- **El Paso 2 pedía que el gestor nuevo ganara por SPRT.** No ganó (ver
-  criterio 2); se revierte al trivial por la propia regla de aceptación del
-  plan, no por elección de diseño. La primera medición (indirecta, dos
-  series contra un rival fijo) tampoco tenía potencia para decidir nada —
-  hizo falta añadir a la arena un gestor por lado para poder comparar
-  directamente, trabajo no previsto en el plan original de este paso.
-- **El Paso 3c (lectura de capas inferiores desde disco) queda decidido y no
-  implementado** (ver deuda arriba) — el plan lo daba por parte del alcance
-  de esta fase sin condicionarlo a si hacía falta para el objetivo declarado.
-- **El Paso 4 (libro) se midió dos veces por una causa raíz no prevista en
-  el plan**: el `Score` estático de `az` (hallazgo 1). La primera medición
-  registrada, con el vuelco completo, queda en `experiments/ELO.md` como
-  parte del historial, no borrada.
-- **El Paso 5 (datos humanos) terminó en pregunta, tal como el brief exigía,
-  y sin respuesta todavía dentro del alcance de esta fase.** El libro del
-  Paso 4 se construyó solo con análisis propio y se contrastó contra el
-  conocimiento de maestros ya publicado (`docs/opening-sources.md`), como
-  preveía el riesgo de este mismo plan.
-- **El Paso 7 solo cubrió una plataforma (Toguz Arena), no dos** (el plan
-  mencionaba también el motor Android de Shambayev). No se intentó por
-  presupuesto de tiempo, no por decisión de que sobrara.
-- **Ninguna medición de esta fase usó un control de reloj oficial de verdad**
-  (hasta 3 h por jugador, blitz de 7 min, brief §2.1): el criterio 2 se midió
-  a segundos de base, el criterio 4 (libro) a `movetime=100`. Es una
-  limitación explícita, no un incumplimiento silencioso: cada medición lo
-  dice en su propia sección de `experiments/ELO.md`.
+- **Step 2 called for the new manager to win by SPRT.** It didn't win
+  (see criterion 2); it reverts to the trivial one by the plan's own
+  acceptance rule, not by design choice. The first measurement
+  (indirect, two series against a fixed opponent) also lacked the
+  power to decide anything — the arena needed a per-side manager added
+  to allow a direct comparison, work not foreseen in this step's
+  original plan.
+- **Step 3c (reading lower layers from disk) stays decided and not
+  implemented** (see debt above) — the plan treated it as part of
+  this phase's scope without conditioning it on whether it was needed
+  for the declared goal.
+- **Step 4 (book) was measured twice because of a root cause not
+  foreseen in the plan**: `az`'s static `Score` (finding 1). The
+  first measurement recorded, with the full reversal, stays in
+  `experiments/ELO.md` as part of the history, not erased.
+- **Step 5 (human data) ended in a question, exactly as the brief
+  required, and still without an answer within this phase's scope.**
+  Step 4's book was built with self-analysis alone and checked
+  against already-published master knowledge
+  (`docs/opening-sources.md`), as this same plan's risk section
+  foresaw.
+- **Step 7 only covered one platform (Toguz Arena), not two** (the
+  plan also mentioned Shambayev's Android engine). It wasn't attempted
+  for lack of time budget, not by a decision that it was unnecessary.
+- **No measurement in this phase used a real official clock control**
+  (up to 3 h per player, blitz at 7 min, brief §2.1): criterion 2 was
+  measured at seconds of base time, criterion 4 (book) at
+  `movetime=100`. It's an explicit limitation, not a silent
+  shortfall: every measurement says so in its own section of
+  `experiments/ELO.md`.
 
-### Estado del proyecto al cerrar esta fase
+### Project status as this phase closes
 
-Con la Fase 6 cerrada, las seis fases del brief (`PROJECT_BRIEF.md` §5) están
-cerradas. El proyecto tiene una cadena completa: núcleo de reglas verificado
-por *perft* (Fase 0), arena y agentes de base (Fase 1), motor clásico con
-protocolo TKP (Fase 2), tablas de finales por análisis retrógrado (Fase 3,
-Bestemshi completo y `kazakh` `s = 0..7`), NNUE (Fase 4), agentes neuronales
-por autojuego con Gumbel AlphaZero (Fase 5) y, en esta fase, ese agente
-consolidado en un motor jugable por protocolo, con libro de aperturas medido
-y una interfaz para que Gonza juegue y analice. El brief no define ninguna
-fase posterior; qué hacer con la deuda viva de arriba (streaming de tablas,
-gestor de tiempo, la anomalía del Paso 1, el defecto de `uct`, los datos
-humanos) y con el banco de mejoras con Elo acotado de la Fase 5 (ver más
-arriba) queda a decisión de Gonza, no de este documento.
+With Phase 6 closed, the brief's six phases (`PROJECT_BRIEF.md` §5)
+are closed. The project has a complete chain: rules core verified by
+*perft* (Phase 0), arena and baseline agents (Phase 1), classical
+engine with the TKP protocol (Phase 2), endgame tablebases by
+retrograde analysis (Phase 3, full Bestemshi and `kazakh` `s = 0..7`),
+NNUE (Phase 4), neural agents by self-play with Gumbel AlphaZero
+(Phase 5) and, in this phase, that agent consolidated into an engine
+playable over protocol, with a measured opening book and an interface
+for Gonza to play and analyze. The brief defines no later phase; what
+to do with the standing debt above (tablebase streaming, time
+manager, the Step 1 anomaly, `uct`'s defect, human data) and with
+Phase 5's bounded-Elo improvement bank (see above) is Gonza's
+decision, not this document's.
