@@ -1,272 +1,272 @@
-# Plan de la Fase 2 — Motor clásico de búsqueda
+# Phase 2 Plan — Classical search engine
 
-Referencia: `PROJECT_BRIEF.md` §5 Fase 2, §4.3 (protocolo TKP), §7 (metodología). ADR que la justifican (a escribir en el prerrequisito): 0011 (arquitectura de búsqueda), 0012 (evaluación por rasgos, fichero de pesos y resolución de Q3), 0013 (protocolo TKP y motores externos). Fases 0 y 1 cerradas en `docs/plans/fase-0.md` y `docs/plans/fase-1.md`.
+Reference: `PROJECT_BRIEF.md` §5 Phase 2, §4.3 (TKP protocol), §7 (methodology). ADRs that justify it (to be written in the prerequisite): 0011 (search architecture), 0012 (feature-based evaluation, weights file and Q3 resolution), 0013 (TKP protocol and external engines). Phases 0 and 1 closed in `docs/plans/fase-0.md` and `docs/plans/fase-1.md`.
 
-## Objetivo
+## Objective
 
-Un motor alfa-beta serio (`ab-classic`) que sea el suelo de fuerza del proyecto: profundización iterativa con PVS, tabla de transposición, ordenación de jugadas y una evaluación por rasgos con pesos ajustables desde fichero. Al terminar, el motor supera a `greedy-eval` por más de 400 Elo, cada profundidad adicional aporta Elo medible, corre a más de 2 M nodos/s por núcleo, habla TKP por entrada/salida estándar, resuelve Bestemshi y se ha medido contra un ancla externa a igualdad de tiempo (el rival previsto, Fairy-Stockfish, se sustituyó — ver §Desviaciones).
+A serious alpha-beta engine (`ab-classic`) that becomes the project's strength floor: iterative deepening with PVS, transposition table, move ordering and a feature-based evaluation with weights adjustable from a file. At the end, the engine beats `greedy-eval` by more than 400 Elo, each extra depth yields measurable Elo, it runs at more than 2 M nodes/s per core, it speaks TKP over standard input/output, it solves Bestemshi, and it has been measured against an external anchor at equal time (the intended rival, Fairy-Stockfish, was replaced — see §Deviations).
 
-## Alcance
+## Scope
 
-**Entra:**
+**In:**
 
-- `crates/tk-eval` reescrito: rasgos de `docs/evaluation-features.md` (a crear), `Weights` completo, carga de pesos desde fichero (`experiments/configs/eval-*.yaml`, subconjunto plano de YAML `clave: valor`, parser propio).
-- `crates/tk-search`: profundización iterativa, ventanas de aspiración, PVS fail-soft, tabla de transposición (reemplazo por profundidad y edad), ordenación (jugada de TT, ganancia de captura/tuzdik, killers, historial), extensión de dominio (cadenas de captura y amenazas de tuzdik), MTD(f) como alternativa medible, gestión de `Budget` (tiempo/nodos/profundidad) e informe `info` por iteración.
-- `crates/tk-agents`: agente `ab` (alias `ab-classic`) construido desde `AgentSpec` (`ab:depth=…,hash=…,eval=…`).
-- `crates/tk-protocol`: parser/serializador del protocolo TKP (servidor y cliente), `ProcessAgent` (cualquier binario que hable TKP como `Agent` de la arena) y adaptador UCI para Fairy-Stockfish.
-- `bins/tk-engine`: binario del motor (TKP por stdin/stdout).
-- `tk-arena`: control de tiempo con reloj e incremento (`--tc clock=base+inc`, necesario para `go wtime … btime …`) y agentes externos (`tkp:cmd=…`, `fairy:cmd=…`).
-- `bins/tk-tools solve`: resolución exacta de Bestemshi con la búsqueda.
-- `docs/evaluation-features.md`, `docs/tkp-protocol.md`, `experiments/configs/`, `experiments/ELO.md` (escalera y resultados negativos), `benches/` (nps, evaluación, TT).
+- `crates/tk-eval` rewritten: features from `docs/evaluation-features.md` (to be created), full `Weights`, loading weights from file (`experiments/configs/eval-*.yaml`, flat YAML subset `key: value`, own parser).
+- `crates/tk-search`: iterative deepening, aspiration windows, fail-soft PVS, transposition table (depth-and-age replacement), ordering (TT move, capture/tuzdik gain, killers, history), domain extension (capture chains and tuzdik threats), MTD(f) as a measurable alternative, `Budget` management (time/nodes/depth) and an `info` report per iteration.
+- `crates/tk-agents`: `ab` agent (alias `ab-classic`) built from `AgentSpec` (`ab:depth=…,hash=…,eval=…`).
+- `crates/tk-protocol`: TKP protocol parser/serializer (server and client), `ProcessAgent` (any binary that speaks TKP as an `Agent` for the arena) and a UCI adapter for Fairy-Stockfish.
+- `bins/tk-engine`: the engine binary (TKP over stdin/stdout).
+- `tk-arena`: time control with clock and increment (`--tc clock=base+inc`, needed for `go wtime … btime …`) and external agents (`tkp:cmd=…`, `fairy:cmd=…`).
+- `bins/tk-tools solve`: exact resolution of Bestemshi with the search.
+- `docs/evaluation-features.md`, `docs/tkp-protocol.md`, `experiments/configs/`, `experiments/ELO.md` (ladder and negative results), `benches/` (nps, evaluation, TT).
 
-**No entra:** tablas de finales (Fase 3; la búsqueda deja el punto de sonda previsto, sin implementar), NNUE (Fase 4), MCTS (Fase 5), libro de aperturas y ajuste bajo controles oficiales (Fase 6), ligaduras Python. Tampoco la heurística de jugada nula: el brief la prohíbe expresamente para este juego (ceder el turno puede ser ventajoso), y no se implementa ni "para medir".
+**Out:** endgame tablebases (Phase 3; the search leaves the planned probe point, unimplemented), NNUE (Phase 4), MCTS (Phase 5), opening book and tuning under official controls (Phase 6), Python bindings. Also the null-move heuristic: the brief expressly forbids it for this game (passing the turn can be advantageous), and it is not implemented even "just to measure".
 
-## Prerrequisitos
+## Prerequisites
 
-Ninguno nuevo en el núcleo. Dependencias: ninguna nueva en producción (parser de pesos y de protocolo propios; `std::process` para los motores externos; `clap` ya está en el workspace). El binario de Fairy-Stockfish es software de terceros que **Gonza descarga a mano** y cuya ruta se pasa por opción; el repo no lo incluye ni lo descarga.
+None new in the core. Dependencies: none new in production (own weights and protocol parsers; `std::process` for external engines; `clap` is already in the workspace). The Fairy-Stockfish binary is third-party software that **Gonza downloads by hand**, with its path passed as an option; the repo neither includes it nor downloads it.
 
-## Decisiones consultadas (CLAUDE.md §Reglas de trabajo) — aprobadas 2026-09-13
+## Decisions consulted (CLAUDE.md §Reglas de trabajo) — approved 2026-09-13
 
-- **D1 — Crates y grafo de dependencias.** `tk-core ← tk-eval ← tk-search ← tk-agents ← tk-arena ← tk-arena-cli`; `tk-protocol` depende solo de `tk-core` (tipos, parser, `ProcessAgent`); `tk-engine` depende de `tk-protocol` y `tk-agents`; `tk-arena` depende de `tk-protocol` para los agentes externos. Sin ciclos, todo hacia abajo. Alternativa descartada: meter la búsqueda en `tk-agents` (mezclaría motor y registro).
-- **D2 — Algoritmo principal: PVS fail-soft** sobre profundización iterativa con ventanas de aspiración. **MTD(f)** se implementa como alternativa en el Paso 5 y se compara por SPRT a nodos fijos; se queda la que gane y la otra permanece tras una opción para futuras medidas. **Jugada nula: no**, por el brief.
-- **D3 — Tabla de transposición**: vector de entradas de 16 bytes (`key: u64`, `score: i16`, `eval: i16`, `depth: u8`, `bound: u8` (exacta/inferior/superior), `mv: u8`, `age: u8`), tamaño en MB redondeado a potencia de dos, un cubo de 4 entradas por índice (se mide frente a una entrada por índice), reemplazo: misma clave > menor profundidad > edad antigua. Se indexa por `Position::zobrist()` (incluye kazanes, ADR 0004). El `ply` no está en la clave: dos posiciones iguales a distinta distancia de `max_plies` comparten entrada; imprecisión conocida y aceptada, documentada en el ADR 0011 (solo afecta a partidas que rozan las 500 semijugadas).
-- **D4 — `Score` terminal y Q3.** El valor de una posición terminal es `Outcome::margin` tal como lo calcula el núcleo: al alcanzar el umbral, kazanes tal cual, **sin repartir** las piedras que quedan en el tablero. Razón: es exactamente el resultado que registra la arena y que mide el Elo; valorar otra cosa desalinearía la búsqueda de lo que se optimiza. Q3 se cierra así para la Fase 2 en el ADR 0012 (la Fase 3 podrá reabrirla si las tablas de finales lo necesitan). No hay corrección por distancia al final (los `Score` son márgenes de piedras acotados, no "mates"); si se observa que el motor pospone victorias ganadas, se mide una penalización de 1 centésima por semijugada.
-- **D5 — Rasgos de evaluación** (brief §5 Fase 2), todos lineales con peso `i16` en centésimas de piedra, simétricos y calculados en O(18) sin asignación: diferencia de kazanes; piedras propias en juego; tuzdik propio/rival con **peso por hoyo** (9 pesos cada uno; el brief documenta la jerarquía 5-6-7 > 3-4 > 2-8 > 1 y Toguz Arena discrepa: se resuelve midiendo, Paso 9); paridad de cada hoyo rival (impar = objetivo); movilidad (jugadas legales propias − rivales); proximidad al atsyrau del rival (piedras rivales en juego por debajo de un umbral); piedras en tránsito (en los últimos hoyos de la fila propia); hoyos rivales grandes (≥ umbral). Los pesos por defecto se fijan a mano y se ajustan por SPRT; el ajuste automático (Texel/SPSA) no entra en esta fase salvo que sobre tiempo.
-- **D6 — Fichero de pesos sin `serde`**: formato plano `clave: valor` con comentarios `#` (subconjunto de YAML, así los ficheros de `experiments/configs/*.yaml` cumplen la brief §7.6 y son legibles por cualquier herramienta YAML). Parser de ~40 líneas en `tk-eval`. Mismo criterio que D3 de la Fase 1; si la Fase 4 necesita YAML anidado, se añade `serde` entonces con ADR.
-- **D7 — Protocolo TKP** según brief §4.3 más tres comandos que UCI demostró imprescindibles para un árbitro externo: `isready`/`readyok` (sincronización), `stop` (aborta la búsqueda y fuerza `bestmove`) y `setoption name … value …`. Las jugadas van en la notación de `tk-core` (`docs/notation.md`). `go wtime/btime/winc/binc` lo convierte el motor en un `Budget::time` con un gestor de tiempo trivial (`restante / 20 + incremento / 2`, con margen); `Budget` de `tk-core` **no cambia**. La búsqueda corre en un hilo aparte para poder atender `stop`/`quit` mientras piensa.
-- **D8 — Adaptador de Fairy-Stockfish**: cliente UCI (`uci`, `setoption name UCI_Variant value togyzkumalak`, `position fen … moves …`, `go movetime …`) con traducción de jugadas y de FEN entre ambos formatos. Requiere investigar (Paso 7, `rules-researcher`) la notación de jugada y el FEN que usa el fork de Mind-Sports-Games y comprobar que sus reglas coinciden con `Ruleset::kazakh()` (tuzdik obligatorio, captura de las 3 piedras, umbral, límite de jugadas). Cualquier discrepancia de reglas va a `docs/rules-open-questions.md`, no se parchea en el adaptador.
-- **D9 — Resolver Bestemshi** con la propia búsqueda (`tk-tools solve`): profundidad ilimitada, TT grande, ventana completa, informe del valor exacto y la variante principal. Si el espacio de estados no cabe (Kalah(6,4) necesitó bases de finales), se documenta hasta qué profundidad/tiempo se llegó y el criterio pasa a verificarse con el análisis retrógrado de la Fase 3, como prevé el propio brief.
+- **D1 — Crates and dependency graph.** `tk-core ← tk-eval ← tk-search ← tk-agents ← tk-arena ← tk-arena-cli`; `tk-protocol` depends only on `tk-core` (types, parser, `ProcessAgent`); `tk-engine` depends on `tk-protocol` and `tk-agents`; `tk-arena` depends on `tk-protocol` for external agents. No cycles, everything downward. Discarded alternative: putting search inside `tk-agents` (would mix engine and registry).
+- **D2 — Main algorithm: fail-soft PVS** over iterative deepening with aspiration windows. **MTD(f)** is implemented as an alternative in Step 5 and compared by fixed-node SPRT; the winner stays and the other remains behind an option for future measurements. **Null move: no**, per the brief.
+- **D3 — Transposition table**: a vector of 16-byte entries (`key: u64`, `score: i16`, `eval: i16`, `depth: u8`, `bound: u8` (exact/lower/upper), `mv: u8`, `age: u8`), size in MB rounded to a power of two, a 4-entry bucket per index (measured against one entry per index), replacement: same key > lower depth > older age. Indexed by `Position::zobrist()` (includes kazans, ADR 0004). `ply` is not part of the key: two equal positions at different distances from `max_plies` share an entry; a known and accepted imprecision, documented in ADR 0011 (it only affects games close to 500 half-moves).
+- **D4 — Terminal `Score` and Q3.** The value of a terminal position is `Outcome::margin` exactly as computed by the core: once the threshold is reached, kazans as they are, **without distributing** the stones left on the board. Reason: it's exactly the result the arena records and Elo measures; valuing something else would misalign the search from what's being optimized. Q3 is closed this way for Phase 2 in ADR 0012 (Phase 3 may reopen it if endgame tablebases need it). There's no correction for distance to the end (`Score` values are bounded stone margins, not "mates"); if the engine is seen delaying won games, a penalty of 1 hundredth per half-move is measured.
+- **D5 — Evaluation features** (brief §5 Phase 2), all linear with an `i16` weight in hundredths of a stone, symmetric and computed in O(18) without allocation: kazan difference; own stones in play; own/opponent tuzdik with a **per-pit weight** (9 weights each; the brief documents the 5-6-7 > 3-4 > 2-8 > 1 hierarchy and Toguz Arena disagrees: resolved by measuring, Step 9); parity of each opponent pit (odd = target); mobility (own legal moves − opponent's); proximity to the opponent's atsyrau (opponent stones in play below a threshold); stones in transit (in the last pits of one's own row); large opponent pits (≥ threshold). Default weights are set by hand and tuned by SPRT; automatic tuning (Texel/SPSA) is out of scope for this phase unless there's time left over.
+- **D6 — Weights file without `serde`**: flat `key: value` format with `#` comments (a subset of YAML, so `experiments/configs/*.yaml` files satisfy brief §7.6 and are readable by any YAML tool). ~40-line parser in `tk-eval`. Same criterion as Phase 1's D3; if Phase 4 needs nested YAML, `serde` gets added then with an ADR.
+- **D7 — TKP protocol** per brief §4.3 plus three commands that UCI proved indispensable for an external referee: `isready`/`readyok` (synchronization), `stop` (aborts the search and forces `bestmove`) and `setoption name … value …`. Moves go in `tk-core`'s notation (`docs/notation.md`). `go wtime/btime/winc/binc` gets converted by the engine into a `Budget::time` with a trivial time manager (`remaining / 20 + increment / 2`, with margin); `tk-core`'s `Budget` **doesn't change**. The search runs on a separate thread so it can handle `stop`/`quit` while thinking.
+- **D8 — Fairy-Stockfish adapter**: a UCI client (`uci`, `setoption name UCI_Variant value togyzkumalak`, `position fen … moves …`, `go movetime …`) with move and FEN translation between both formats. Requires researching (Step 7, `rules-researcher`) the move notation and FEN used by the Mind-Sports-Games fork and checking that its rules match `Ruleset::kazakh()` (mandatory tuzdik, capture of the 3 stones, threshold, move limit). Any rules discrepancy goes to `docs/rules-open-questions.md`, not patched in the adapter.
+- **D9 — Solve Bestemshi** with the search itself (`tk-tools solve`): unlimited depth, large TT, full window, report of the exact value and the principal variation. If the state space doesn't fit (Kalah(6,4) needed endgame databases), document how far depth/time got and the criterion switches to being verified by Phase 3's retrograde analysis, as the brief itself foresees.
 
-## Pasos
+## Steps
 
-Cada paso termina con fmt, clippy `-D warnings`, tests verdes y un commit convencional. Toda mejora de fuerza entra por SPRT a nodos fijos (`elo0 = 0`, `elo1 = 5`) y se confirma a tiempo fijo; los negativos se anotan igual en `experiments/ELO.md` (brief §7.1).
+Each step ends with fmt, clippy `-D warnings`, green tests and a conventional commit. Every strength improvement goes through a fixed-node SPRT (`elo0 = 0`, `elo1 = 5`) and is confirmed at a fixed time; negatives are recorded the same way in `experiments/ELO.md` (brief §7.1).
 
-### Paso 0 — Plan y ADR (`docs:`)
+### Step 0 — Plan and ADR (`docs:`)
 
-- Este plan; ADR 0011 (búsqueda: PVS, TT, ordenación, extensión, sin jugada nula, MTD(f) como alternativa), 0012 (evaluación por rasgos, fichero de pesos, cierre de Q3 para la Fase 2), 0013 (TKP y motores externos). Actualizar `docs/adr/README.md` y `docs/rules-open-questions.md` (Q3).
+- This plan; ADR 0011 (search: PVS, TT, ordering, extension, no null move, MTD(f) as alternative), 0012 (feature-based evaluation, weights file, closing Q3), 0013 (TKP and external engines). Update `docs/adr/README.md` and `docs/rules-open-questions.md` (Q3).
 
-### Paso 1 — Evaluación por rasgos (`feat(eval):`)
+### Step 1 — Feature-based evaluation (`feat(eval):`)
 
-- `tk-eval`: `Weights` completo con `Default`, `Weights::from_yaml(&str)` / `load(path)`, `evaluate` con los rasgos de D5, `terminal_score` sin cambios. `docs/evaluation-features.md` con la definición exacta de cada rasgo, su rango y su peso por defecto. `experiments/configs/eval-default.yaml` con los valores por defecto (el fichero y `Default` deben coincidir: test).
-- Tests: simetría (`evaluate(pos) == -evaluate(espejo)`), cada rasgo aislado en una posición de pizarra, parser (comentarios, claves desconocidas → error, valores fuera de rango → error), `Default == from_yaml(eval-default.yaml)`.
-- Bench `criterion`: evaluación de la posición inicial y de una posición media (objetivo: < 100 ns).
+- `tk-eval`: full `Weights` with `Default`, `Weights::from_yaml(&str)` / `load(path)`, `evaluate` with the D5 features, `terminal_score` unchanged. `docs/evaluation-features.md` with the exact definition of each feature, its range and its default weight. `experiments/configs/eval-default.yaml` with the default values (the file and `Default` must match: test).
+- Tests: symmetry (`evaluate(pos) == -evaluate(mirror)`), each feature isolated in a whiteboard position, parser (comments, unknown keys → error, out-of-range values → error), `Default == from_yaml(eval-default.yaml)`.
+- `criterion` bench: evaluation of the starting position and of a mid-game position (target: < 100 ns).
 
-### Paso 2 — Búsqueda (`feat(search):`)
+### Step 2 — Search (`feat(search):`)
 
-- `tk-search`: `Searcher { tt, killers, history, stats }`, `search(&Position, &Ruleset, &Weights, Budget, &mut dyn FnMut(&Iteration)) -> AgentReport`. PVS fail-soft, profundización iterativa, aspiración (±50 centésimas, reapertura exponencial), TT según D3, ordenación según D4/ADR 0011, control de `Budget` (comprobación de tiempo cada 1.024 nodos, nodos exactos, profundidad), parada limpia devolviendo la mejor jugada de la última iteración completa. Sin extensión ni MTD(f) todavía.
-- Tests: profundidad 1 elige la captura mayor (misma decisión que `greedy-capture` en las 100 primeras aperturas aleatorias); encuentra una victoria forzada en 3 semijugadas en una posición de pizarra; determinismo (misma posición y presupuesto → mismo informe); `Budget::nodes(n)` no se supera; `Budget::depth(d)` produce `depth == d`; con TT vacía y llena a la misma profundidad el valor de la raíz coincide en 50 posiciones aleatorias (la TT solo puede cambiar el valor por injerto; se comprueba a profundidad ≤ 4 con ventana completa); la PV es legal y su última posición evalúa al `score` informado; hash muy pequeño (1 MB) sigue funcionando.
+- `tk-search`: `Searcher { tt, killers, history, stats }`, `search(&Position, &Ruleset, &Weights, Budget, &mut dyn FnMut(&Iteration)) -> AgentReport`. Fail-soft PVS, iterative deepening, aspiration (±50 hundredths, exponential reopening), TT per D3, ordering per D4/ADR 0011, `Budget` control (time check every 1,024 nodes, exact nodes, depth), clean stop returning the best move of the last completed iteration. No extension or MTD(f) yet.
+- Tests: depth 1 picks the biggest capture (same decision as `greedy-capture` in the first 100 random openings); finds a forced win in 3 half-moves in a whiteboard position; determinism (same position and budget → same report); `Budget::nodes(n)` is never exceeded; `Budget::depth(d)` produces `depth == d`; with an empty and a full TT at the same depth the root value matches in 50 random positions (the TT can only change the value by grafting; checked at depth ≤ 4 with a full window); the PV is legal and its last position evaluates to the reported `score`; a very small hash (1 MB) still works.
 
-### Paso 3 — Agente `ab` y escalera (`feat(agents):`, `test:`)
+### Step 3 — `ab` agent and ladder (`feat(agents):`, `test:`)
 
-- `tk-agents`: `AbAgent` (`ab:depth=D,hash=MB,eval=ruta`), `new_game` limpia TT y killers (envejece la TT entre jugadas de una misma partida). Registrar en `AGENT_NAMES`.
-- Criterio 2: `ab:depth=4` (o el presupuesto por nodos equivalente) contra `greedy-eval`, ≥ 1.000 pares → `experiments/ELO.md`.
-- Criterio 3: escalera de profundidad `ab:depth=n` contra `ab:depth=n-1`, `n = 2..8`, ≥ 500 pares cada una, todas con Elo positivo y significativo → `experiments/ELO.md` (§"Criterio 3 (escalera de profundidad, n vs n−1)").
+- `tk-agents`: `AbAgent` (`ab:depth=D,hash=MB,eval=path`), `new_game` clears TT and killers (ages the TT between moves of the same game). Register in `AGENT_NAMES`.
+- Criterion 2: `ab:depth=4` (or the equivalent node budget) against `greedy-eval`, ≥ 1,000 pairs → `experiments/ELO.md`.
+- Criterion 3: depth ladder `ab:depth=n` against `ab:depth=n-1`, `n = 2..8`, ≥ 500 pairs each, all with positive and significant Elo → `experiments/ELO.md` (§"Criterion 3 (depth ladder, n vs n−1)").
 
-### Paso 4 — Rendimiento (`perf:`)
+### Step 4 — Performance (`perf:`)
 
-- Bench `criterion` de nodos/s a profundidad fija en 10 posiciones (`benches/search.rs`), perfil con `perf-optimizer`: evaluación, generación ordenada, TT (fallos de caché), `make_move`/`unmake_move`. Objetivo: > 2 M nodos/s por núcleo en el juego completo; resultados en `benches/RESULTS.md`.
+- `criterion` bench of nodes/s at fixed depth over 10 positions (`benches/search.rs`), profiled with `perf-optimizer`: evaluation, ordered generation, TT (cache misses), `make_move`/`unmake_move`. Target: > 2 M nodes/s per core over a full game; results in `benches/RESULTS.md`.
 
-### Paso 5 — Extensión de dominio y MTD(f) (`feat(search):` + `experiments/ELO.md`)
+### Step 5 — Domain extension and MTD(f) (`feat(search):` + `experiments/ELO.md`)
 
-- Extensión: +1 semijugada cuando la jugada captura ≥ `k` piedras o crea tuzdik, y cuando el rival tiene una captura ≥ `k` disponible; con tope de profundidad total. Parámetros por `AgentSpec`. SPRT a nodos fijos contra el motor sin extensión; si no pasa, se deja desactivada por defecto y se anota.
-- MTD(f) tras una opción (`algo=pvs|mtdf`), misma TT; SPRT a nodos fijos. Se queda la ganadora por defecto.
-- Killers/historial: SPRT de cada componente de ordenación (activar/desactivar) para comprobar que cada uno aporta; los que no aporten se eliminan, no se dejan "por si acaso".
+- Extension: +1 half-move when the move captures ≥ `k` stones or creates a tuzdik, and when the opponent has a capture ≥ `k` available; with a total depth cap. Parameters via `AgentSpec`. Fixed-node SPRT against the engine without extension; if it doesn't pass, it's left disabled by default and recorded.
+- MTD(f) behind an option (`algo=pvs|mtdf`), same TT; fixed-node SPRT. The winner stays as default.
+- Killers/history: SPRT of each ordering component (on/off) to check that each one contributes; those that don't contribute are removed, not left "just in case".
 
-### Paso 6 — Protocolo TKP y motor (`feat(protocol):`, `feat(engine):`)
+### Step 6 — TKP protocol and engine (`feat(protocol):`, `feat(engine):`)
 
-- `tk-protocol`: `Command`/`Response` (parse y `Display`), sin E/S; `server::run(reader, writer, factory)` para el motor; `client::ProcessAgent::spawn(cmd, args, options) -> impl Agent` (arranque, `tkp`/`tkpok`, `newgame`, `position tkfen … moves …`, `go`, lectura de `info`/`bestmove`, `quit` en `Drop`, tiempo de espera y `Forfeit::Crash` si el proceso muere). `docs/tkp-protocol.md`.
-- `bins/tk-engine`: bucle TKP con la búsqueda en un hilo y bandera atómica de parada; opciones `Ruleset`, `Hash`, `EvalFile`, `Threads=1` (reservada).
-- `tk-arena`: `TimeControl::Clock { base, inc }` (reloj por jugador, `go wtime … btime … winc … binc …`; para agentes internos se traduce en `Budget::time` con el mismo gestor trivial), agentes `tkp:cmd=…,args=…`.
-- Tests: ida y vuelta de todos los comandos; una partida `tk-engine` vs `ab` interno a profundidad fija produce jugadas idénticas a `ab` vs `ab` (misma búsqueda, mismo resultado); el motor responde `readyok` mientras busca; `stop` devuelve `bestmove` en < 50 ms; proceso que muere → `Forfeit::Crash`.
+- `tk-protocol`: `Command`/`Response` (parse and `Display`), no I/O; `server::run(reader, writer, factory)` for the engine; `client::ProcessAgent::spawn(cmd, args, options) -> impl Agent` (startup, `tkp`/`tkpok`, `newgame`, `position tkfen … moves …`, `go`, reading `info`/`bestmove`, `quit` on `Drop`, a timeout and `Forfeit::Crash` if the process dies). `docs/tkp-protocol.md`.
+- `bins/tk-engine`: TKP loop with the search on a separate thread and an atomic stop flag; options `Ruleset`, `Hash`, `EvalFile`, `Threads=1` (reserved).
+- `tk-arena`: `TimeControl::Clock { base, inc }` (per-player clock, `go wtime … btime … winc … binc …`; for internal agents it's translated into `Budget::time` with the same trivial manager), `tkp:cmd=…,args=…` agents.
+- Tests: round trip of every command; a `tk-engine` vs internal `ab` game at fixed depth produces moves identical to `ab` vs `ab` (same search, same result); the engine responds `readyok` while thinking; `stop` returns `bestmove` in < 50 ms; a process that dies → `Forfeit::Crash`.
 
-### Paso 7 — Fairy-Stockfish (`feat(protocol):` + `experiments/ELO.md`)
+### Step 7 — Fairy-Stockfish (`feat(protocol):` + `experiments/ELO.md`)
 
-- `rules-researcher`: notación de jugada, FEN y reglas del variant `togyzkumalak` del fork de Mind-Sports-Games (`variants.ini`, código fuente); diferencias con `Ruleset::kazakh()` → `docs/rules-open-questions.md`.
-- `tk-protocol::fairy`: adaptador UCI (`fairy:cmd=ruta`), traducción de jugadas y de posición, test de ida y vuelta con casos fijos extraídos de la investigación (sin ejecutar el binario en CI).
-- Criterio 5: `ab` vs Fairy-Stockfish a igualdad de tiempo (`movetime` 100 ms, 500 ms y 1 s; ≥ 200 pares por control), resultado en `experiments/ELO.md` pase o no pase. Si no gana, la fase **no** se cierra: se abre una lista de trabajo (evaluación, ordenación, extensión, velocidad) y se itera con SPRT hasta ganar, como exige el brief.
+- `rules-researcher`: move notation, FEN and rules of the `togyzkumalak` variant from the Mind-Sports-Games fork (`variants.ini`, source code); differences from `Ruleset::kazakh()` → `docs/rules-open-questions.md`.
+- `tk-protocol::fairy`: UCI adapter (`fairy:cmd=path`), move and position translation, round-trip test with fixed cases extracted from the research (without running the binary in CI).
+- Criterion 5: `ab` vs Fairy-Stockfish at equal time (`movetime` 100 ms, 500 ms and 1 s; ≥ 200 pairs per control), result in `experiments/ELO.md` whether it passes or not. If it doesn't win, the phase does **not** close: a work list opens (evaluation, ordering, extension, speed) and it iterates by SPRT until it wins, as the brief requires.
 
-### Paso 8 — Resolver Bestemshi (`feat(tools):`, `test:`)
+### Step 8 — Solve Bestemshi (`feat(tools):`, `test:`)
 
-- `tk-tools solve --ruleset bestemshi --hash MB [--tkfen …]`: búsqueda a profundidad ilimitada con ventana completa, imprime valor exacto, variante principal, nodos y tiempo. Criterio 1: valor de la posición inicial anotado en `experiments/results/fase2-bestemshi-solve.json` y en `docs/plans/fase-2.md` §Cierre; se verificará contra la Fase 3. Si no termina en tiempo razonable (< 1 h, < 8 GB), se documenta la profundidad alcanzada (D9).
+- `tk-tools solve --ruleset bestemshi --hash MB [--tkfen …]`: unlimited-depth search with a full window, prints the exact value, principal variation, nodes and time. Criterion 1: the starting position's value recorded in `experiments/results/fase2-bestemshi-solve.json` and in `docs/plans/fase-2.md` §Closing; it will be verified against Phase 3. If it doesn't finish in reasonable time (< 1 h, < 8 GB), the depth reached is documented (D9).
 
-### Paso 9 — Ajuste de evaluación (`experiments/ELO.md`)
+### Step 9 — Evaluation tuning (`experiments/ELO.md`)
 
-- Valor del tuzdik por hoyo: tres juegos de pesos (jerarquía de maestros 5-6-7 > 3-4 > 2-8 > 1; "hoyo 3 óptimo" de Toguz Arena; uniforme) en SPRT a nodos fijos, tres a tres. Movilidad y paridad: activar/desactivar por SPRT. Cada resultado, positivo o negativo, con su configuración en `experiments/configs/` y su entrada en `ELO.md`.
+- Tuzdik value per pit: three weight sets (masters' hierarchy 5-6-7 > 3-4 > 2-8 > 1; Toguz Arena's "pit 3 optimal"; uniform) by fixed-node SPRT, three against three. Mobility and parity: on/off by SPRT. Every result, positive or negative, with its config in `experiments/configs/` and its entry in `ELO.md`.
 
-### Paso 9b — Ajuste automático de pesos: Texel y SPSA (`feat(eval):`, `feat(tools):` + `experiments/ELO.md`) — añadido 2026-09-13, aprobado por Gonza
+### Step 9b — Automatic weight tuning: Texel and SPSA (`feat(eval):`, `feat(tools):` + `experiments/ELO.md`) — added 2026-09-13, approved by Gonza
 
-Sustituye el "salvo que sobre tiempo" de D5: el ajuste de uno en uno por SPRT es lento y no ve interacciones entre pesos.
+Replaces the "unless there's time left over" of D5: tuning one weight at a time by SPRT is slow and doesn't see interactions between weights.
 
-- **Rasgos exportables** (`tk-eval`): `features(pos, rs, &Weights) -> Features` con `evaluate == Σ peso·rasgo` exacto (test en posiciones aleatorias). Los umbrales enteros (`atsyrau_threshold`, `big_pit_threshold`, `transit_pits`) no son pesos lineales: definen los rasgos y se barren en rejilla.
-- **Datos** (`tk-tools dataset`): partidas TKN de autojuego `ab` con aperturas aleatorias; de cada posición tras la apertura, búsqueda corta y **hoja de la PV** (la posición "tranquila" cuya evaluación estática es el valor de la búsqueda); CSV con resultado (1/½/0) y margen desde el lado que mueve en la hoja, y los rasgos.
-- **Texel** (`python/tuning/`, uv): regresión logística `σ(K·eval)` contra el resultado; primero `K` con los pesos actuales, luego todos los pesos con L-BFGS, `kazan = 100` fijo como escala, redondeo a `i16`. Salida `experiments/configs/eval-texel-*.yaml`.
-- **SPSA** (`python/tuning/spsa.py`): parte de los pesos de Texel y optimiza Elo con `tk-arena-cli match` a nodos fijos (θ⁺ contra θ⁻ por iteración); salida `experiments/configs/eval-spsa-*.yaml` y traza de la convergencia.
-- **Validación**: SPRT a nodos fijos y confirmación a tiempo fijo contra los pesos por defecto vigentes; solo si pasa se cambian `Weights::default()` y `eval-default.yaml`. Addendum al ADR 0012.
+- **Exportable features** (`tk-eval`): `features(pos, rs, &Weights) -> Features` with `evaluate == Σ weight·feature` exactly (test on random positions). Integer thresholds (`atsyrau_threshold`, `big_pit_threshold`, `transit_pits`) are not linear weights: they define the features and are swept over a grid.
+- **Data** (`tk-tools dataset`): `ab` self-play TKN games with random openings; from each position after the opening, a short search and the **PV leaf** (the "quiet" position whose static evaluation is the search value); CSV with the result (1/½/0) and margin from the side to move at the leaf, and the features.
+- **Texel** (`python/tuning/`, uv): logistic regression `σ(K·eval)` against the result; first `K` with the current weights, then all weights with L-BFGS, `kazan = 100` fixed as the scale, rounding to `i16`. Output `experiments/configs/eval-texel-*.yaml`.
+- **SPSA** (`python/tuning/spsa.py`): starts from the Texel weights and optimizes Elo with `tk-arena-cli match` at fixed nodes (θ⁺ vs θ⁻ per iteration); output `experiments/configs/eval-spsa-*.yaml` and a convergence trace.
+- **Validation**: fixed-node SPRT and fixed-time confirmation against the current default weights; only if it passes do `Weights::default()` and `eval-default.yaml` change. Addendum to ADR 0012.
 
-### Paso 10 — Documentación y cierre (`docs:`)
+### Step 10 — Documentation and closing (`docs:`)
 
-- `README.md` (motor, TKP, `solve`, Fairy-Stockfish), `CLAUDE.md` (estado, comandos, arquitectura de `tk-eval`, `tk-search`, `tk-protocol`, `tk-engine`), `docs/adr/README.md`, addenda a 0011–0013 si algo se desvió, `benches/RESULTS.md`, `docs/plans/fase-2.md` §Cierre con la tabla de criterios y commits.
+- `README.md` (engine, TKP, `solve`, Fairy-Stockfish), `CLAUDE.md` (status, commands, architecture of `tk-eval`, `tk-search`, `tk-protocol`, `tk-engine`), `docs/adr/README.md`, addenda to 0011–0013 if anything deviated, `benches/RESULTS.md`, `docs/plans/fase-2.md` §Closing with the criteria and commits table.
 
-## Criterios de aceptación (mapa)
+## Acceptance criteria (map)
 
-| # | Criterio del brief | Dónde se comprueba |
+| # | Brief criterion | Where it's checked |
 | --- | --- | --- |
-| 1 | Resuelve Bestemshi (coincidirá con la Fase 3) | Paso 8, `experiments/results/fase2-bestemshi-solve.json` |
-| 2 | > 400 Elo sobre `greedy-eval` | Paso 3, `experiments/ELO.md` |
-| 3 | Cada profundidad aporta Elo medible (n vs n−1) | Paso 3, `experiments/ELO.md` §"Criterio 3 (escalera de profundidad, n vs n−1)" |
-| 4 | > 2 M nodos/s por núcleo en el juego completo | Paso 4, `benches/RESULTS.md` |
-| 5 | Gana a un ancla externa a igualdad de tiempo (Fairy-Stockfish sustituido, ver §Desviaciones) | Paso 7, `experiments/ELO.md` |
-| — | Protocolo TKP documentado y motor que lo habla (brief §4.3) | Paso 6, `docs/tkp-protocol.md`, `bins/tk-engine/tests/engine.rs`, `bins/tk-engine/tests/arena.rs` |
+| 1 | Solves Bestemshi (will match Phase 3) | Step 8, `experiments/results/fase2-bestemshi-solve.json` |
+| 2 | > 400 Elo over `greedy-eval` | Step 3, `experiments/ELO.md` |
+| 3 | Every depth yields measurable Elo (n vs n−1) | Step 3, `experiments/ELO.md` §"Criterion 3 (depth ladder, n vs n−1)" |
+| 4 | > 2 M nodes/s per core over a full game | Step 4, `benches/RESULTS.md` |
+| 5 | Beats an external anchor at equal time (Fairy-Stockfish replaced, see §Deviations) | Step 7, `experiments/ELO.md` |
+| — | TKP protocol documented and an engine that speaks it (brief §4.3) | Step 6, `docs/tkp-protocol.md`, `bins/tk-engine/tests/engine.rs`, `bins/tk-engine/tests/arena.rs` |
 
-## Riesgos
+## Risks
 
-- **Fairy-Stockfish no gana a la primera.** Es el criterio más duro y el brief lo trata como trabajo pendiente, no como bloqueo del plan: la fase queda abierta hasta ganar. Mitigación: los pasos 3–5 y 9 miden componentes uno a uno, así se sabe dónde invertir.
-- **Reglas de Fairy-Stockfish distintas de las nuestras** (límite de jugadas, tuzdik opcional, reparto al terminar). Un motor que juega con otras reglas invalida la medición. Mitigación: Paso 7 empieza por la investigación; las discrepancias van a `docs/rules-open-questions.md` y, si son insalvables, se juega con el reglamento que ambos compartan (`Ruleset` es un valor, ADR 0002).
-- **Bestemshi no cabe en una búsqueda directa.** Mitigación: D9; el criterio prevé la verificación por análisis retrógrado.
-- **Ciclos**: sin regla de repetición (Q5), la búsqueda puede perseguir ciclos hasta `max_plies`. Con profundidad acotada no bloquea; `solve` (Paso 8) necesita la TT para no reexpandir y `max_plies` como cota. Si se observan valores inestables por ciclos, se anota en Q5.
-- **`ply` fuera de la clave Zobrist** (D3): imprecisión cerca de `max_plies`; aceptada y documentada.
-- **Tiempo en Windows**: comprobación de reloj cada 1.024 nodos y margen del gestor de tiempo; los experimentos reproducibles van por nodos (brief §7.2).
-- **Procesos externos en la arena**: un motor colgado bloquea un hilo. Mitigación: lectura con tiempo de espera, `kill` en `Drop`, `Forfeit::Crash`/`Timeout`.
+- **Fairy-Stockfish doesn't get won against on the first try.** It's the hardest criterion and the brief treats it as pending work, not as a plan blocker: the phase stays open until it's won. Mitigation: steps 3–5 and 9 measure components one at a time, so it's known where to invest.
+- **Fairy-Stockfish's rules differ from ours** (move limit, optional tuzdik, distribution at the end). An engine playing by different rules invalidates the measurement. Mitigation: Step 7 starts with the research; discrepancies go to `docs/rules-open-questions.md` and, if unresolvable, play with whichever ruleset both share (`Ruleset` is a value, ADR 0002).
+- **Bestemshi doesn't fit a direct search.** Mitigation: D9; the criterion foresees verification by retrograde analysis.
+- **Cycles**: without a repetition rule (Q5), the search can chase cycles up to `max_plies`. With bounded depth it doesn't hang; `solve` (Step 8) needs the TT to avoid re-expanding and `max_plies` as a cap. If unstable values from cycles are observed, it's recorded in Q5.
+- **`ply` outside the Zobrist key** (D3): imprecision near `max_plies`; accepted and documented.
+- **Time on Windows**: clock check every 1,024 nodes and time-manager margin; reproducible experiments run by nodes (brief §7.2).
+- **External processes in the arena**: a hung engine blocks a thread. Mitigation: timed reads, `kill` on `Drop`, `Forfeit::Crash`/`Timeout`.
 
-## Cierre (2026-09-14)
+## Closing (2026-09-14)
 
-Los cinco criterios de aceptación del brief §5 Fase 2 (mapa más arriba) están
-medidos. Cuatro se cumplen sin reservas; el quinto (ancla externa) se cumple
-con una desviación aprobada por Gonza (Fairy-Stockfish no implementa
-`togyzkumalak`, sustituido por el motor AlphaZero de terceros) y está
-**superado en los tres controles de tiempo** (100 ms y 500 ms completos,
-1000 ms con resultado parcial suficiente — 112/200 pares, tendencia
-inequívoca — detenido por decisión del coordinador, no por fallo; el modo
-`Rules=native` sigue pendiente de tiempo). El primero (resolver Bestemshi) se
-cumple parcialmente por diseño: el propio brief prevé que, si la búsqueda
-directa no basta, se complete con el análisis retrógrado — trabajo ya en
-marcha en la Fase 3, sin resultado todavía (ver `docs/plans/fase-3.md`).
+The five acceptance criteria from brief §5 Phase 2 (map above) are
+measured. Four are met without reservations; the fifth (external anchor) is
+met with a deviation approved by Gonza (Fairy-Stockfish doesn't implement
+`togyzkumalak`, replaced by a third-party AlphaZero engine) and is
+**exceeded at all three time controls** (100 ms and 500 ms complete,
+1000 ms with a sufficient partial result — 112/200 pairs, unambiguous
+trend — stopped by the coordinator's decision, not by failure; the
+`Rules=native` mode remains pending on time). The first (solve Bestemshi)
+is met partially by design: the brief itself foresees that, if the direct
+search isn't enough, it gets completed by retrograde analysis — work
+already underway in Phase 3, with no result yet (see `docs/plans/fase-3.md`).
 
-Todas las cifras de esta tabla están tomadas de `experiments/ELO.md` y
-`benches/RESULTS.md` en el momento de escribir este cierre; para
-reproducirlas, usar los comandos de esos mismos ficheros. Nota sobre el
-criterio 5: las cifras de `movetime=100` y `movetime=1000` no están en
-ningún JSON (el primero tiene `elo: null`, caso límite de la fórmula; el
-segundo no tiene `.json` porque el match no se completó) — proceden del log
-de progreso de `tk-arena-cli`, ver `experiments/ELO.md` §"Criterio 5".
+All figures in this table are taken from `experiments/ELO.md` and
+`benches/RESULTS.md` as of this closing; to reproduce them, use the
+commands in those same files. Note on criterion 5: the `movetime=100` and
+`movetime=1000` figures aren't in any JSON (the first has `elo: null`, an
+edge case of the formula; the second has no `.json` because the match
+didn't complete) — they come from the `tk-arena-cli` progress log, see
+`experiments/ELO.md` §"Criterion 5".
 
-| # | Criterio del brief | Estado | Evidencia |
+| # | Brief criterion | Status | Evidence |
 | --- | --- | --- | --- |
-| 1 | Resuelve Bestemshi | Parcial: sin resolver por búsqueda directa dentro de 1 h (profundidad 31, 13,7·10⁹ nodos, valor estimado **+1,55** piedras, sin prueba exacta). El brief prevé este desenlace y remite a la Fase 3 | `experiments/results/fase2-bestemshi-solve.json` (commit `26fb08d`); verificación exacta pendiente de la Fase 3 |
-| 2 | > 400 Elo sobre `greedy-eval` | Cumplido | `--agent ab:hash=16 --tc depth=4` vs `greedy-eval`: **+602,4** Elo [+563,1, +652,2], 1000 pares (`experiments/ELO.md` §"Criterio 2", commit `9573a80`) |
-| 3 | Cada profundidad adicional aporta Elo medible | Cumplido | Escalera `depth=2..8`, 500 pares por escalón: los siete escalones con Elo positivo e IC 95 % que excluye cero (`experiments/ELO.md` §"Criterio 3", commit `9573a80`) |
-| 4 | > 2 M nodos/s por núcleo en el juego completo | Cumplido, 4–5× de margen | 7,8 – 12,2 M nodos/s según posición/profundidad, monohilo (`benches/RESULTS.md` §"Búsqueda (Fase 2)", commit `70e8065`) |
-| 5 | Gana a un ancla externa a igualdad de tiempo | Cumplido con desviación aprobada; superado en los tres controles | `ab` vs puente AlphaZero (`Rules=kazakh`): **+1039,5** Elo (`movetime=100`, 200/200 pares), **+821,4** Elo (`movetime=500`, 200/200 pares), **+746,6** Elo (`movetime=1000`, 112/200 pares, parcial pero con tendencia inequívoca, detenido por decisión del coordinador). Modo `Rules=native` pendiente de tiempo. `experiments/ELO.md` §"Criterio 5" |
-| — | Protocolo TKP documentado y motor que lo habla (brief §4.3) | Cumplido | `docs/tkp-protocol.md`, `crates/tk-protocol`, `bins/tk-engine`; test de equivalencia `tk-engine` ≡ `ab` en proceso a profundidad fija (commits `13eaf19`, `0278dbc`) |
+| 1 | Solves Bestemshi | Partial: not solved by direct search within 1 h (depth 31, 13.7·10⁹ nodes, estimated value **+1.55** stones, no exact proof). The brief foresees this outcome and refers to Phase 3 | `experiments/results/fase2-bestemshi-solve.json` (commit `26fb08d`); exact verification pending Phase 3 |
+| 2 | > 400 Elo over `greedy-eval` | Met | `--agent ab:hash=16 --tc depth=4` vs `greedy-eval`: **+602.4** Elo [+563.1, +652.2], 1000 pairs (`experiments/ELO.md` §"Criterion 2", commit `9573a80`) |
+| 3 | Each extra depth yields measurable Elo | Met | `depth=2..8` ladder, 500 pairs per step: all seven steps with positive Elo and a 95% CI excluding zero (`experiments/ELO.md` §"Criterion 3", commit `9573a80`) |
+| 4 | > 2 M nodes/s per core over a full game | Met, with 4–5× margin | 7.8 – 12.2 M nodes/s depending on position/depth, single-threaded (`benches/RESULTS.md` §"Search (Phase 2)", commit `70e8065`) |
+| 5 | Beats an external anchor at equal time | Met with approved deviation; exceeded at all three controls | `ab` vs the AlphaZero bridge (`Rules=kazakh`): **+1039.5** Elo (`movetime=100`, 200/200 pairs), **+821.4** Elo (`movetime=500`, 200/200 pairs), **+746.6** Elo (`movetime=1000`, 112/200 pairs, partial but with an unambiguous trend, stopped by the coordinator's decision). `Rules=native` mode pending on time. `experiments/ELO.md` §"Criterion 5" |
+| — | TKP protocol documented and an engine that speaks it (brief §4.3) | Met | `docs/tkp-protocol.md`, `crates/tk-protocol`, `bins/tk-engine`; equivalence test `tk-engine` ≡ `ab` in-process at fixed depth (commits `13eaf19`, `0278dbc`) |
 
-### Commits por paso
+### Commits per step
 
-| Paso | Commits principales | Resumen |
+| Step | Main commits | Summary |
 | --- | --- | --- |
-| 0 — Plan y ADR | `57d1713` | Plan de la fase y ADR 0011 (búsqueda), 0012 (evaluación por rasgos, cierre de Q3), 0013 (protocolo TKP) |
-| 1 — Evaluación por rasgos | `9cf46b5` | `tk-eval` reescrito por rasgos (ADR 0012), pesos YAML plano, `docs/evaluation-features.md` |
-| 2 — Búsqueda | `961212c` | `tk-search`: PVS fail-soft, profundización iterativa, aspiración, TT por cubos, ordenación, MTD(f), extensión de dominio (ADR 0011) |
-| 3 — Agente `ab` y escalera | `bc2c214`, `9573a80` | Agente `ab`/`ab-classic` sobre `tk-search`; criterios 2 y 3 medidos |
-| 4 — Rendimiento | `70e8065` | Bench de nodos/s (criterio 4), atribución de tiempo por componente |
-| 5 — Extensión de dominio y MTD(f) | `cbb1006`, `f7b5257`, `621484a`, `a3e662f`, `384276f`, `cea1a05` | SPRT de extensión/MTD(f)/killers/historial/ordenación estática a nodos y a tiempo fijos; killers y ordenación estática eliminados del código, no solo desactivados |
-| 6 — Protocolo TKP y motor | `13eaf19`, `53547b3`, `0278dbc`, `fc81963` | `tk-protocol`, `bins/tk-engine`, reloj con incremento en la arena, agentes externos `tkp:cmd=...`, correcciones de revisión |
-| 7 — Ancla externa | `bbaa698`, `c1cab69`, `93169f8`, `33a41d6` | Investigación y decisión de sustituir Fairy-Stockfish (no existe binario que implemente `togyzkumalak`); puente TKP hacia AlphaZero de terceros; corrección de un crash del puente y de dos bugs de robustez de `tk-protocol`/`tk-arena` hallados al medir el criterio 5; resultado en `experiments/ELO.md` §"Criterio 5" |
-| 8 — Resolver Bestemshi | `4847cc2`, `69c75e1`, `26fb08d` | `tk-tools solve` (modo `prove`), contador de evaluaciones de hoja, resultado sin resolver anotado |
-| 9 — Ajuste de evaluación (SPRT) | `7f26d9c`, `ea450f7`, `66f81f7`, `da35b64`, `eb4d09a` | Tuzdik por hoyo (jerarquía / "hoyo 3" / uniforme), movilidad, paridad; corrección del SPRT con muestras minúsculas (`--sprt-min-pairs`) |
-| 9b — Ajuste automático (Texel, SPSA) | `0368cd1`, `e063f99`, `b05540f`, `7af3ed4`, `8aa10a4`, `9a6f943` | Rasgos exportables, `tk-tools dataset`, `python/tuning/texel.py`, pesos ajustados y validados por SPRT como nuevos valores por defecto; SPSA real sobre los pesos Texel (`9a6f943`), negativo — no cambia `Weights::default()` |
-| 10 — Documentación y cierre | `eccd8a5`, `0e1b756` | `README.md`, `CLAUDE.md`, `docs/adr/README.md`, este `§Cierre`/`§Desviaciones`; cierre del Criterio 5 (`movetime=1000` parcial, 112/200) |
+| 0 — Plan and ADR | `57d1713` | Phase plan and ADR 0011 (search), 0012 (feature-based evaluation, closing Q3), 0013 (TKP protocol) |
+| 1 — Feature-based evaluation | `9cf46b5` | `tk-eval` rewritten by features (ADR 0012), flat YAML weights, `docs/evaluation-features.md` |
+| 2 — Search | `961212c` | `tk-search`: fail-soft PVS, iterative deepening, aspiration, bucketed TT, ordering, MTD(f), domain extension (ADR 0011) |
+| 3 — `ab` agent and ladder | `bc2c214`, `9573a80` | `ab`/`ab-classic` agent over `tk-search`; criteria 2 and 3 measured |
+| 4 — Performance | `70e8065` | nodes/s bench (criterion 4), per-component time attribution |
+| 5 — Domain extension and MTD(f) | `cbb1006`, `f7b5257`, `621484a`, `a3e662f`, `384276f`, `cea1a05` | SPRT of extension/MTD(f)/killers/history/static ordering at fixed nodes and fixed time; killers and static ordering removed from the code, not just disabled |
+| 6 — TKP protocol and engine | `13eaf19`, `53547b3`, `0278dbc`, `fc81963` | `tk-protocol`, `bins/tk-engine`, clock with increment in the arena, external `tkp:cmd=...` agents, review fixes |
+| 7 — External anchor | `bbaa698`, `c1cab69`, `93169f8`, `33a41d6` | Research and decision to replace Fairy-Stockfish (no binary exists that implements `togyzkumalak`); TKP bridge to a third-party AlphaZero engine; fix of a bridge crash and two `tk-protocol`/`tk-arena` robustness bugs found while measuring criterion 5; result in `experiments/ELO.md` §"Criterion 5" |
+| 8 — Solve Bestemshi | `4847cc2`, `69c75e1`, `26fb08d` | `tk-tools solve` (`prove` mode), leaf-evaluation counter, unsolved result recorded |
+| 9 — Evaluation tuning (SPRT) | `7f26d9c`, `ea450f7`, `66f81f7`, `da35b64`, `eb4d09a` | Tuzdik per pit (hierarchy / "pit 3" / uniform), mobility, parity; SPRT fix for tiny samples (`--sprt-min-pairs`) |
+| 9b — Automatic tuning (Texel, SPSA) | `0368cd1`, `e063f99`, `b05540f`, `7af3ed4`, `8aa10a4`, `9a6f943` | Exportable features, `tk-tools dataset`, `python/tuning/texel.py`, tuned weights validated by SPRT as new defaults; real SPSA over the Texel weights (`9a6f943`), negative — doesn't change `Weights::default()` |
+| 10 — Documentation and closing | `eccd8a5`, `0e1b756` | `README.md`, `CLAUDE.md`, `docs/adr/README.md`, this `§Closing`/`§Deviations`; closing of Criterion 5 (`movetime=1000` partial, 112/200) |
 
-## Desviaciones
+## Deviations
 
-Desviaciones conocidas respecto al plan original de esta fase, con su
-fuente. Ninguna se resuelve aquí — quedan documentadas para quien retome el
-trabajo relacionado.
+Known deviations from this phase's original plan, with their source.
+None is resolved here — they stay documented for whoever picks up the
+related work.
 
-- **Extensión de dominio: solo la mitad de lo decidido.** El plan (Paso 5) y
-  el ADR 0011 §Decisión describen una extensión de dominio simétrica: +1
-  semijugada tanto cuando la propia jugada captura/crea tuzdik ≥ `k` como
-  cuando **el rival** dispone de una captura ≥ `k`. Solo se implementó y
-  midió la primera mitad (`extend_capture`, por la propia jugada); la
-  extensión por la captura disponible del rival **no tiene código ni
-  opción** en `crates/tk-search/src/search.rs`. Con la mitad implementada ya
-  se midió una pérdida de Elo por SPRT (queda desactivada por defecto), así
-  que no hay urgencia práctica en completarla, pero la desviación es real
-  frente al diseño del ADR 0011 original. Fuente: ADR 0011, addendum
+- **Domain extension: only half of what was decided.** The plan (Step 5) and
+  ADR 0011 §Decision describe a symmetric domain extension: +1
+  half-move both when the own move captures/creates a tuzdik ≥ `k` and
+  when **the opponent** has a capture ≥ `k` available. Only the first
+  half was implemented and measured (`extend_capture`, for the own move); the
+  extension for the opponent's available capture **has no code or
+  option** in `crates/tk-search/src/search.rs`. With half implemented, an
+  Elo loss was already measured by SPRT (it stays disabled by default), so
+  there's no practical urgency to complete it, but the deviation is real
+  against ADR 0011's original design. Source: ADR 0011, addendum
   2026-09-14.
-- **El historial de búsqueda tiene una dimensión menos de la que describía
-  el ADR 0011 original.** El §Decisión original especifica un historial
-  `[color][hoyo][declina]` (3 dimensiones: color, hoyo de origen, y si la
-  jugada declinó un tuzdik posible). El código (`crates/tk-search/src/search.rs`,
-  campo `history: [[i32; 32]; 2]`) solo indexa por `[color][índice de 5
-  bits]`, donde ese índice mezcla hoyo y el bit de "declina" tomados
-  directamente de la codificación de `Move` (`m.raw() & 0x1F`) en una sola
-  dimensión de 32 casillas, no en dos separadas. El propio addendum del ADR
-  0011 ("Estado vigente de la ordenación") ya describe el historial como
-  `[color][hoyo]`, sin mencionar la reducción de dimensión de forma
-  explícita ni marcarla como una desviación frente al §Decisión original;
-  este cierre la deja anotada como tal. No se ha medido si una tercera
-  dimensión separada (en vez de compartir casillas entre hoyo y declina)
-  cambiaría el Elo; no se investiga aquí.
-- **Discrepancias de reglas entre el entorno del puente AlphaZero y
-  `Ruleset::kazakh()` (modo `Rules=native`).** El puente TKP
-  (`python/alphazero-bridge/`) puede ejecutar las simulaciones del propio
-  MCTS del autor con dos dinámicas: `Rules=kazakh` (nuestras reglas,
-  `kazakh_rules.py`, la única medida en el criterio 5) o `Rules=native` (el
-  entorno original del autor, no medido). En `native`, las piedras
-  sembradas en un tuzdik se quedan en el hoyo en vez de ir al kazan de su
-  dueño, y si el siguiente jugador no tiene jugadas cada bando se lleva su
-  propia fila, en vez de aplicar nuestro atsyrau (ADR 0005). Fuente:
-  `python/alphazero-bridge/README.md` §"Correspondencia de estado con su
-  entorno". El modo `native` de los tres controles del criterio 5 sigue sin
-  medirse, explícitamente pendiente por presupuesto de tiempo
-  (`experiments/ELO.md` §"Criterio 5", nota final).
-- **El adaptador de Fairy-Stockfish del plan original nunca se construyó.**
-  D8 (ADR 0013 §Decisión) y el Paso 7 del plan preveían un cliente UCI
-  (`tk-protocol::fairy`) tras investigar la notación/FEN del fork de
-  Mind-Sports-Games. La investigación (`rules-researcher`, Paso 7)
-  encontró que ese fork no existe: Fairy-Stockfish (repositorio oficial) no
-  implementa ninguna variante de mancala, y Mind-Sports-Games no tiene un
-  fork de Fairy-Stockfish con togyzkumalak. No hay ningún binario al que
-  adaptarse, así que `tk-protocol::fairy` **no existe** en el código; el
-  criterio 5 se cumple contra el ancla sustituta (AlphaZero) en su lugar,
-  decisión de Gonza documentada en el ADR 0013, addendum 2026-09-13.
-- **SPSA (segunda mitad del Paso 9b) se ejecutó y el resultado fue
-  negativo.** `python/tuning/spsa.py` sobre los pesos de Texel (40
-  iteraciones × 150 pares, `--nodes 20000 --threads 6`, commit `9a6f943`):
-  las constantes de ganancia por defecto del script (`a=2.0, c=10.0`) son
-  demasiado conservadoras frente al ruido de una partida cabeza a cabeza a
-  150 pares, así que el candidato final resultó idéntico a los pesos Texel
-  de partida tras redondear. El SPRT de validación (test de equivalencia
-  A=A) decide H0. Según el criterio del paso (D5): no se toca
-  `Weights::default()`; el YAML del intento queda como registro del
-  experimento negativo. Detalle completo en `experiments/ELO.md` §"Paso 9b
-  — SPSA sobre los pesos Texel" y ADR 0012, addendum 2026-09-15.
-- **El reloj `wtime`/`btime` de un motor externo no lo ejercita la arena.**
-  ADR 0013, primer addendum (2026-09-13): `tk-arena` siempre calcula el
-  presupuesto de cada jugada con su propio gestor trivial
-  (`TimeControl::Clock`) y se lo entrega a todos los agentes —internos y
-  externos— como `Budget::time` (`go movetime`, no `go wtime/btime`). El
-  gestor de tiempo basado en `wtime`/`btime` que sí implementa y prueba
-  `tk-engine` nunca lo llama la arena tal como quedó construida; el ADR lo
-  acepta explícitamente como desviación equivalente (mismo gestor trivial a
-  ambos lados, con test cruzado) en vez de resolverlo.
-- **Bug de estadística encontrado y corregido durante el Paso 9, no
-  previsto en el plan.** La regularización de varianza del pentanomial
-  (ADR 0010) dejaba el LLR del SPRT explotar con muestras de solo 2 pares
-  muy unilaterales, decidiendo H0 con evidencia insuficiente (visto en la
-  hipótesis "hoyo 3" del Paso 9). Se corrigió añadiendo `--sprt-min-pairs`
-  (200 por defecto) como suelo antes de dejar decidir al SPRT (commit
-  `ea450f7`, ADR 0010 addendum 2026-09-13). No cambia ningún resultado ya
-  cerrado del Paso 5 (todos decidieron muy por encima de 200 pares), pero sí
-  invalidó y obligó a repetir sin SPRT la fila "hoyo 3" del Paso 9
-  (`experiments/ELO.md`, nota 2026-09-13).
-- **Killers y ordenación estática por ganancia: eliminados del código, no
-  solo desactivados.** Es lo que pedía el propio plan ("los que no aporten
-  se eliminan, no se dejan por si acaso"), pero cambia el §Decisión y
-  §Opciones originales del ADR 0011, que los listaban como componentes de
-  ordenación con opción de activación: desde los commits `a3e662f` y
-  `384276f` no existen ni el campo ni las opciones `killers`/`static_order`/
-  `static_min_depth` en `AgentSpec`. Documentado como fuente de verdad en el
-  addendum del ADR 0011 ("Estado vigente de la ordenación"), no es una
-  desviación silenciosa, pero se repite aquí porque cambia una superficie
-  pública (`AgentSpec`) que el plan original daba por estable.
+- **The search history has one fewer dimension than ADR 0011 originally
+  described.** The original §Decision specifies a
+  `[color][pit][declines]` history (3 dimensions: color, source pit, and
+  whether the move declined a possible tuzdik). The code (`crates/tk-search/src/search.rs`,
+  field `history: [[i32; 32]; 2]`) only indexes by `[color][5-bit
+  index]`, where that index mixes pit and the "declines" bit taken
+  directly from `Move`'s encoding (`m.raw() & 0x1F`) into a single
+  32-slot dimension, not two separate ones. ADR 0011's own addendum
+  ("Current ordering status") already describes the history as
+  `[color][pit]`, without explicitly mentioning the dimension reduction
+  nor flagging it as a deviation from the original §Decision; this
+  closing records it as such. It hasn't been measured whether a separate
+  third dimension (instead of sharing slots between pit and decline) would
+  change the Elo; not investigated here.
+- **Rules discrepancies between the AlphaZero bridge's environment and
+  `Ruleset::kazakh()` (`Rules=native` mode).** The TKP bridge
+  (`python/alphazero-bridge/`) can run the author's own MCTS simulations
+  with two dynamics: `Rules=kazakh` (our rules, `kazakh_rules.py`, the only
+  one measured in criterion 5) or `Rules=native` (the author's original
+  environment, not measured). In `native`, stones sown into a tuzdik stay
+  in the pit instead of going to their owner's kazan, and if the next
+  player has no moves each side takes its own row, instead of applying our
+  atsyrau (ADR 0005). Source:
+  `python/alphazero-bridge/README.md` §"State correspondence with its
+  environment". The `native` mode of criterion 5's three controls remains
+  unmeasured, explicitly pending on time budget
+  (`experiments/ELO.md` §"Criterion 5", final note).
+- **The Fairy-Stockfish adapter from the original plan was never built.**
+  D8 (ADR 0013 §Decision) and the plan's Step 7 foresaw a UCI client
+  (`tk-protocol::fairy`) after researching the Mind-Sports-Games fork's
+  notation/FEN. The research (`rules-researcher`, Step 7)
+  found that fork doesn't exist: Fairy-Stockfish (the official repo) doesn't
+  implement any mancala variant, and Mind-Sports-Games doesn't have a
+  Fairy-Stockfish fork with togyzkumalak. There's no binary to adapt to,
+  so `tk-protocol::fairy` **doesn't exist** in the code; criterion 5 is met
+  against the substitute anchor (AlphaZero) instead, Gonza's decision
+  documented in ADR 0013, addendum 2026-09-13.
+- **SPSA (second half of Step 9b) ran and the result was
+  negative.** `python/tuning/spsa.py` over the Texel weights (40
+  iterations × 150 pairs, `--nodes 20000 --threads 6`, commit `9a6f943`):
+  the script's default gain constants (`a=2.0, c=10.0`) are
+  too conservative against the noise of a head-to-head match at 150 pairs,
+  so the final candidate came out identical to the starting Texel
+  weights after rounding. The validation SPRT (equivalence test,
+  A=A) decides H0. Per the step's criterion (D5): `Weights::default()`
+  isn't touched; the attempt's YAML stays as a record of the negative
+  experiment. Full detail in `experiments/ELO.md` §"Step 9b
+  — SPSA over the Texel weights" and ADR 0012, addendum 2026-09-15.
+- **A third-party engine's `wtime`/`btime` clock isn't exercised by the arena.**
+  ADR 0013, first addendum (2026-09-13): `tk-arena` always computes each
+  move's budget with its own trivial manager
+  (`TimeControl::Clock`) and hands it to every agent —internal and
+  external— as `Budget::time` (`go movetime`, not `go wtime/btime`). The
+  `wtime`/`btime`-based time manager that `tk-engine` does implement and
+  test is never called by the arena as it was actually built; the ADR
+  explicitly accepts it as an equivalent deviation (same trivial manager on
+  both sides, with a cross-test) instead of resolving it.
+- **A statistics bug found and fixed during Step 9, not
+  foreseen in the plan.** The pentanomial's variance regularization
+  (ADR 0010) let the SPRT's LLR explode with samples of only 2 very
+  one-sided pairs, deciding H0 with insufficient evidence (seen in the
+  Step 9 "pit 3" hypothesis). Fixed by adding `--sprt-min-pairs`
+  (200 by default) as a floor before letting the SPRT decide (commit
+  `ea450f7`, ADR 0010 addendum 2026-09-13). It doesn't change any
+  already-closed Step 5 result (all of them decided well above 200 pairs), but it
+  did invalidate and force a re-run without SPRT of the "pit 3" row
+  in Step 9 (`experiments/ELO.md`, note 2026-09-13).
+- **Killers and static gain-based ordering: removed from the code, not
+  just disabled.** That is what the plan itself asked for ("those that don't
+  contribute are removed, not left just in case"), but it changes ADR 0011's
+  original §Decision and §Options, which listed them as
+  ordering components with an on/off option: since commits
+  `a3e662f` and `384276f`, neither the field nor the `killers`/`static_order`/
+  `static_min_depth` options exist in `AgentSpec` anymore. Documented as the
+  source of truth in ADR 0011's addendum ("Current ordering status"), it's not a
+  silent deviation, but it's repeated here because it changes a public
+  surface (`AgentSpec`) that the original plan assumed stable.

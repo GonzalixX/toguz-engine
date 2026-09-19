@@ -4,7 +4,7 @@ Proyecto `uv` (mismo estilo que `python/alphazero-bridge/`) para ajustar
 automáticamente los pesos lineales de `tk_eval::Weights`: primero por
 regresión logística (Texel tuning) sobre un dataset de posiciones jugadas,
 después opcionalmente por SPSA jugando partidas cabeza a cabeza con
-`tk-arena-cli`. Ver `docs/plans/fase-2.md` §Paso 9b para el plan completo y
+`tk-arena-cli`. Ver `docs/plans/fase-2.md` §Step 9b para el plan completo y
 `docs/adr/` (ADR 0012) para las decisiones de diseño de la evaluación.
 
 ## Instalación

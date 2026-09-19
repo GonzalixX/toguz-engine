@@ -28,8 +28,8 @@ CUDA 12.6, ajusta el índice (`cu124`, `cu128`, ...) según lo que reporte
 avisa de forma bien visible (varias líneas, no una de log perdida) y
 **continúa en CPU**, en vez de parar con error como hace
 `python/nnue/train_nnue.py`. Es una decisión explícita de esta fase (ADR
-0016, addendum 2026-09-17, `docs/plans/fase-5.md` "Stack de entrenamiento en
-GPU"): lo que no se tolera es el *silencio* (las tres primeras rondas de la
+0016, addendum 2026-09-17, `docs/plans/fase-5.md` "GPU training
+stack"): lo que no se tolera es el *silencio* (las tres primeras rondas de la
 Fase 4 entrenaron en CPU sin que nadie se enterara), no el *fallback* en sí.
 Si quieres exigir GPU y fallar si no hay, pide `--device cuda`
 explícitamente; `--device cpu` fuerza CPU sin avisos.
@@ -108,7 +108,7 @@ completo, mismo criterio que `python/nnue`.
 imprime, además del `train_loss`/`val_loss` agregados, la pérdida de
 validación desagregada por tramos de `ply` (`PLY_BINS` en `train_az.py`:
 apertura `< 10`, medio juego `10-29`, final `>= 30`) — el pendiente que la
-Fase 4 aplazó (`docs/plans/fase-5.md` §Riesgos) y que esta fase se
+Fase 4 aplazó (`docs/plans/fase-5.md` §Risks) y que esta fase se
 comprometió a comprobar desde la primera ronda, no al cierre.
 
 El split entrenamiento/validación es por **bloque contiguo de índice**, no
