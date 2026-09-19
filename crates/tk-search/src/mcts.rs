@@ -618,14 +618,14 @@ pub struct GumbelOptions {
     /// [`Selection::Puct`], no Gumbel noise there).
     pub c_puct: f32,
     /// Whether to rescale `completedQ` into (approximately) `[0, 1]`
-    /// ([`QScale`]) before [`sigma`], matching the Gumbel MuZero paper
+    /// (`QScale`) before `sigma`, matching the Gumbel MuZero paper
     /// (Danihelka et al., ICLR 2022) and DeepMind's reference implementation
     /// (`mctx/_src/qtransforms.py`, `rescale_values=True`) — this project's
     /// engine omitted that step (ADR 0016 addendum "Paso 4").
     ///
     /// Defaults to `false` everywhere in this codebase, and that default is
     /// deliberate, not merely unreviewed: normalising is mathematically an
-    /// adaptive `c_scale` (see [`QScale`]'s doc comment), i.e. a real change
+    /// adaptive `c_scale` (see `QScale`'s doc comment), i.e. a real change
     /// of search behaviour, and this project's rule is that a change of
     /// playing strength moves only behind an SPRT (`CLAUDE.md` "Reglas de
     /// trabajo"). Flipping this default without one would silently make
@@ -643,7 +643,7 @@ pub struct GumbelOptions {
 /// loop (Fase 7 Bloque 4, ADR 0016 addendum "Bloque 4"): once the winning
 /// candidate has held for `stable_rounds` consecutive *completed* rounds
 /// (a round the clock or `cancel` cut short never counts, same rule
-/// [`RoundOutcome::time_cut`] already applies to whether a round's own
+/// `RoundOutcome::time_cut` already applies to whether a round's own
 /// result is kept at all), with `completedQ` for that candidate saturated
 /// past `±saturation` in every one of those rounds, the round loop stops
 /// asking for another one instead of spending the rest of the budget on a
@@ -1110,7 +1110,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// Gumbel top-*k* + *sequential halving* at the root, plain
     /// [`Selection::Puct`] everywhere else (ADR 0016 D7, addendum "Paso 4").
     ///
-    /// The root is expanded once via the same [`MctsSearcher::expand`] path
+    /// The root is expanded once via the same `MctsSearcher::expand` path
     /// `search` uses, its (already move-normalised) priors become
     /// `logit_a = ln(max(prior_a, 1e-9))`, and up to `opts.m` candidates are
     /// drawn without replacement by the Gumbel-top-*k* trick
@@ -1194,14 +1194,14 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// 1+2, ADR 0016 addendum "Bloque 1+2").
     ///
     /// `cancel`, checked at the same cadence as [`Budget::time`] (every
-    /// [`CHECK_EVERY`] simulations, plus once between rounds): once
+    /// `CHECK_EVERY` (1) simulations, plus once between rounds): once
     /// observed set, the round in progress is cut short exactly the way a
     /// `Budget::time` deadline already cuts one short (best-effort
     /// candidate at that point, previous *completed* round kept instead if
     /// there was one) — **this is not a heuristic**: it cannot change which
     /// move gets returned when the search is left to run to completion, it
     /// only lets a caller stop waiting for that early. Unlike
-    /// [`tk_protocol::ProcessAgent::choose_watched`]'s own `cancel` (which
+    /// `tk_protocol::ProcessAgent::choose_watched`'s own `cancel` (which
     /// can only ask the far side of a pipe to stop and otherwise keeps
     /// waiting for it regardless), this one reaches all the way into the
     /// simulation loop, so a caller inside the same process actually gets a

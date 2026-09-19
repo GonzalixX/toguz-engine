@@ -401,10 +401,10 @@ pub struct PolicyEntry {
     /// The move, in the project's own two-digit notation (same convention
     /// as [`Info::pv`]'s own entries).
     pub mv: String,
-    /// [`tk_search::mcts::GumbelReport::policy_target`]'s own value for
+    /// `tk_search::mcts::GumbelReport::policy_target`'s own value for
     /// this move.
     pub target: f32,
-    /// [`tk_search::mcts::GumbelReport::policy_logits`]'s own value for
+    /// `tk_search::mcts::GumbelReport::policy_logits`'s own value for
     /// this move.
     pub logit: f32,
 }
@@ -856,7 +856,7 @@ fn estimate_moves_left(stones_on_board: u16, total_stones: u16) -> u64 {
 }
 
 /// The time manager of ADR 0017 D5: estimates how many moves are left for
-/// the side to move from `stones_on_board` (see [`estimate_moves_left`]),
+/// the side to move from `stones_on_board` (see `estimate_moves_left`),
 /// out of `total_stones` for the rule set in play (e.g.
 /// [`tk_core::Ruleset::total_stones`]), and divides `remaining_ms` by that
 /// estimate. Stones only ever leave the board (to a kazan or a tuzdik),
@@ -868,10 +868,10 @@ fn estimate_moves_left(stones_on_board: u16, total_stones: u16) -> u64 {
 /// for no documented reason: the caller (`tk-arena`'s `play_game`) credits
 /// `inc_ms` back to the clock after the move regardless of how much of the
 /// budget was spent, so spending it as part of this move's thinking time
-/// costs nothing beyond what [`MARGIN_MS`] and [`MAX_SHARE_DEN`] already
+/// costs nothing beyond what `MARGIN_MS` (30 ms) and `MAX_SHARE_DEN` (3) already
 /// guard against.
 ///
-/// Capped so at least [`MARGIN_MS`] worth of margin is left on the clock,
+/// Capped so at least `MARGIN_MS` worth of margin is left on the clock,
 /// never more than `remaining_ms / MAX_SHARE_DEN` regardless of the
 /// estimate, and never less than one millisecond.
 ///

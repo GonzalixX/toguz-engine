@@ -172,7 +172,7 @@ pub fn linear_weights(w: &Weights) -> [i32; N_FEATURES] {
 /// `evaluate_matches_linear_weights_dot_product` below), but kept as its own
 /// independent computation rather than calling [`features`] and
 /// [`linear_weights`]: this is the hot path (one call per search leaf), and
-/// [`raw_features`]'s per-pit tuzdik loop and the dot product's
+/// `raw_features`'s per-pit tuzdik loop and the dot product's
 /// multiplications measured slower here (see `benches/eval.rs`).
 #[must_use]
 pub fn evaluate(pos: &Position, rs: &Ruleset, w: &Weights) -> Score {

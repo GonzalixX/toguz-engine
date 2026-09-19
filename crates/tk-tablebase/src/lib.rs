@@ -70,7 +70,7 @@
 //! black-to-move query to its white-to-move equivalent in the *mirror*
 //! sub-graph's own file. [`format::TUZDIK_FORMAT_VERSION`] (version 1, both
 //! turns stored directly) keeps reading exactly as before -- nothing already
-//! on disk is invalidated, and [`solve_layer`]/[`fixpoint`] are untouched:
+//! on disk is invalidated, and [`solve_layer`]/`fixpoint` are untouched:
 //! generation still resolves both turns of a sub-graph in memory, only the
 //! *file* changes. The plain, `!tuzdik_enabled` layout ([`format::Header`],
 //! Bestemshi's own) is out of scope for this addendum -- Bestemshi's 21

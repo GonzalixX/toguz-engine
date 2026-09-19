@@ -1,6 +1,6 @@
 //! JSON and TKN reports for a [`TournamentResult`] (ADR 0010 §Resultados).
 //!
-//! The JSON writer is a small tree of [`Json`] values rendered by hand (no
+//! The JSON writer is a small tree of `Json` values rendered by hand (no
 //! `serde`, ADR 0010/D3 in `docs/plans/fase-1.md`).
 
 use std::fmt::Write as _;
@@ -320,7 +320,7 @@ pub fn to_json(result: &TournamentResult, rc: &ReportConfig<'_>) -> String {
 
 /// Renders every game of every match of `result`, in match/pair/game order,
 /// separated by a blank line, as one multi-game TKN text
-/// ([`Game::from_tkn_all`] reads it back).
+/// ([`tk_core::Game::from_tkn_all`] reads it back).
 ///
 /// # Errors
 ///

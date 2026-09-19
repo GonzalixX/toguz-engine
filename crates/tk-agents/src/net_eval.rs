@@ -45,7 +45,7 @@
 //! outcome regardless of margin, so that collapse matches how the rest of
 //! this tree already treats a `value` of `1.0` — not distinguishing "how
 //! winning", only "winning enough to fully prefer over any subtree with a
-//! smaller value" (see [`tablebase_value`]'s own tests for the exact
+//! smaller value" (see `tablebase_value`'s own tests for the exact
 //! boundary cases).
 
 use tk_core::{Move, MoveList, Position, Ruleset, Score};

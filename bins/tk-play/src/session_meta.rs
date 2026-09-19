@@ -49,7 +49,7 @@ pub fn path_for(dir: &Path, stem: &str) -> PathBuf {
 /// Writes `meta` as `stem`'s own companion file under `dir`, overwriting any
 /// existing one for the same stem (there should never be one: every stem
 /// under `experiments/results/manual/` is already unique,
-/// [`crate::session::unique_shared_base`]).
+/// `crate::session::unique_shared_base`).
 ///
 /// # Errors
 ///
@@ -103,7 +103,7 @@ fn parse(text: &str) -> Option<SessionMeta> {
 
 /// Finds `"key":"..."` in `text` and returns the unescaped string value, the
 /// exact inverse of `crate::json::string`'s own escaping. Not a general JSON
-/// parser (this module only ever reads what [`write`] itself produced), just
+/// parser (this module only ever reads what [`write`](fn@write) itself produced), just
 /// enough to round-trip it: quotes, backslashes, the three whitespace
 /// escapes and `\uXXXX` are all `crate::json::escape` ever writes, so that is
 /// all this undoes.
