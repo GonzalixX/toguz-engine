@@ -128,23 +128,27 @@ Full analysis and the four-step plan: `docs/time-management-plan.md`.
 
 ## 2. Measurement credibility for `az`
 
-### 2.1 The +62 Elo anomaly (S-M) — do this first
+### 2.1 An external engine cannot be given a seed (S)
 
-- **What.** The TKP engine beats the same in-process agent with the same
-  network and time control (`docs/plans/fase-6.md` §Closing). Open since
-  Phase 6.
-- **Why.** Affects confidence in every `az` measurement: either the
-  in-process agent has a bug, or the arena isn't splitting time the way it
-  thinks it is.
-- **Already in place.** The arena records time, nodes and plies per colour
-  and attributes them per agent (`GameRecord::{elapsed_by, nodes_by,
-  plies_by}`, `MatchResult::{totals_a, totals_b}`, `totals` in the JSON).
-- **Remaining.** Re-run the experiment with per-side attribution on a
-  machine verified idle, find the cause, close it with an ADR 0017
-  addendum. Standing hypothesis: asymmetric CPU sharing — the in-process
-  agent shares one `tk-arena-cli` process with up to N concurrent games and
-  their ORT sessions, while each TKP game gets its own process.
-- **Depends on.** Nothing. Do it before trusting any new `az` number.
+- **What.** `bins/tk-engine` builds its agent with `build_az(&spec, 0)` and
+  exposes no TKP option for the search seed (`BookSeed` only seeds the
+  book's RNG), while `tk-arena::agents::build_agent` deliberately drops the
+  per-seat seed for `tkp` agents because "external engines seed
+  themselves". So `tk-engine`'s `az` plays every game of a tournament with
+  the same Gumbel noise stream, in both seats of every pair.
+- **Why.** ADR 0010's addendum promises a seed per seat precisely so two
+  agents with the same spec do not share an RNG stream. For external
+  engines that promise is not kept, which correlates the two games of a
+  pair on that side and shrinks the effective sample of any measurement
+  involving a `tkp` agent. Found while closing the +62 Elo anomaly (ADR
+  0017 addendum 2026-09-19); it did not explain that anomaly and does not
+  invalidate any published figure, but it makes every `tkp` measurement
+  weaker than its pair count suggests.
+- **Done when.** A TKP `Seed` option exists, `build_agent` passes the
+  per-seat seed to `tkp` agents as one more `setoption`, and ADR 0010's
+  addendum says so. It changes TKP's public surface, so **ask Gonza before
+  implementing** (`CLAUDE.md`: ask before changing a public contract).
+- **Depends on.** Nothing.
 
 ### 2.2 Long time controls for `az` (M)
 
@@ -264,17 +268,16 @@ is the focus:
 
 ## 6. Order
 
-1. 2.1 — the +62 Elo anomaly, now that the instrumentation exists.
-   Establishes trust before any new `az` number gets produced.
-2. 1.6 step 0 — zero-code, just machine time, and it settles whether an
+1. 1.6 step 0 — zero-code, just machine time, and it settles whether an
    existing time manager is already better at real controls.
-3. 1.2 → 1.1 — the search-speed foundation everything in §1 rides on. The
+2. 1.2 → 1.1 — the search-speed foundation everything in §1 rides on. The
    order is the reverse of the one these two items were first written in;
    `docs/plans/search-speed.md` §3 is the argument.
-4. 1.3 — cheap relative to 1.4, benefits from the speedup in step 3.
-5. 1.4 — the next training campaign proper.
-6. 2.2 to validate the new campaign under realistic clocks; 1.5 once match
+3. 1.3 — cheap relative to 1.4, benefits from the speedup in step 2.
+4. 1.4 — the next training campaign proper.
+5. 2.2 to validate the new campaign under realistic clocks; 1.5 once match
    play under a real clock matters; the rest of 1.6 alongside.
-7. 2.3 interleaved opportunistically; never blocks the above.
+6. 2.3 interleaved opportunistically; never blocks the above.
+7. 2.1 whenever it gets asked about; it needs Gonza's call first.
 8. 4.1 whenever a session has slack.
 9. 2.4 only if it falls out cheaply from other work.
