@@ -245,3 +245,49 @@ identified in the Phase 5 campaign (taking the best of N noisy
 estimates); the two-rejection stopping rule, fixed before seeing the
 data point that triggered it, is the direct application of D7 to this
 phase's real loop, not a new decision.
+
+## Addendum (2026-09-20) — aggregate nodes/s over games does not measure this engine's speed
+
+The arena reports nodes per agent (`MatchResult::{totals_a, totals_b}`,
+added 2026-09-19). It is tempting to read `nodes / time_s` from it as a
+throughput figure and compare two configurations by it. **Do not**, except
+under one condition spelled out below.
+
+What prompted this: comparing the two clock managers at `clock=60000+600`,
+the same agent with the same network reported **134,962 vs 104,541
+nodes/s** — a 29% gap between two sides running identical code. Benchmarked
+directly (`benches/RESULTS.md`, 2026-09-20), the simulation rate turns out
+not to depend on the time budget at all — flat within 3% from 0.25 s to
+4 s — but to depend on the *position* by three orders of magnitude:
+
+| Position | Stones in play | sim/s at a 1 s budget |
+| --- | --- | --- |
+| `startpos` | 162 | 42,202 |
+| `ply090` | 30 | 42,925 |
+| `ply150` | 20 | 333,849 |
+| `ply130` | 31 | **14,191,301** |
+
+The mechanism is not branching factor. A simulation that ends on an
+already-expanded **terminal** node never calls the network: it costs a
+descent through the tree and nothing else, about 70 ns. At `ply130` the
+tree freezes at 70,342 nodes and a 4-second search declares 63M simulations
+over it without adding one.
+
+A game's average is therefore dominated by however many plies fell in that
+cheap regime, and two clock managers that allocate their time differently
+across the game land in it differently. The 29% was composition of the
+average, not speed. The same arithmetic exposes the figure as impossible on
+its face: the match declares 1.383M sim/s of machine, while 12 concurrent
+`az` searches measure ~260,000 aggregate — 5.3x less.
+
+**The rule.** Aggregate nodes/s from a match is comparable only when both
+sides played the same positions with the same per-move budget. That holds
+under `movetime=`, where each side gets an identical budget on an identical
+position sequence, and it is why the per-side figures in ADR 0017's
+2026-09-19 addendum are sound. It does not hold under `clock=`, where each
+manager chooses how much of the game it spends in each regime.
+
+To measure a search-speed change, use `benches/mcts.rs`'s
+`mcts_gumbel_time_budget`: simulations/s at a fixed budget on fixed
+positions, with the regimes reported separately. Arena totals stay what
+they are for — attributing time and detecting forfeits — not benchmarking.
