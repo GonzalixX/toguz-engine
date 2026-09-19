@@ -58,6 +58,20 @@ Design and closing criteria: `docs/plans/search-speed.md`.
 - **Done when.** Simulations/s measured before/after in `benches/mcts.rs`;
   SPRT at equal time with batching vs without; `tk-selfplay --stats` shows
   the simulation/inference time split.
+- **Loose end this should explain.** Measuring 1.6 step 0 turned up a
+  non-linearity nobody has accounted for: the same agent, same network,
+  differing only in clock manager, spent **2.2% more time per ply and got
+  32% more simulations for it** (173,910 vs 131,798 nodes/ply; 134,962 vs
+  104,541 nodes/s, `2026-09-19_roadmap-1.6-paso0_adaptive-vs-trivial-clock60000.json`).
+  Throughput cannot depend on clock policy — it is the same code — so
+  something makes a move's simulation rate depend on the *shape* of its
+  budget. The standing candidate is `time_budget_capacity_hint`: it
+  pre-sizes the node arena from the time limit, and a search that outgrows
+  the hint reallocates tens of MiB mid-search. If that is it, the slower
+  side is leaving ~24% of its search on the table for free, which is the
+  same order as this item's own speedup and far cheaper. Check it while
+  benchmarking 1.2; do not open it as its own item before there is a
+  measurement.
 - **Depends on.** Nothing. The batch axis is the Gumbel candidate axis, so
   this is a single-threaded change that does not alter what the search
   visits: 28 network calls become 8 in a default `kazakh` round.
