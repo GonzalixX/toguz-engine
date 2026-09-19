@@ -6,7 +6,7 @@
 
 ## 0. Contexto y objetivo
 
-Estamos construyendo **el motor de juego más fuerte del mundo para Toguz Korgool** (kirguís) / **Togyzkumalak** (kazajo), un juego de la familia mancala. No es un juguete: es un proyecto de investigación aplicada con un objetivo deportivo concreto (los Juegos Mundiales Nómadas de Kazán, 2028) y potencial de publicación académica.
+Estamos construyendo **el motor de juego más fuerte del mundo para Toguz Korgool** (kirguís) / **Togyzkumalak** (kazajo), un juego de la familia mancala. No es un juguete: es un proyecto de investigación aplicada con un objetivo deportivo concreto y potencial de publicación académica.
 
 **El hueco que estamos atacando.** El estado del arte público es sorprendentemente flojo:
 
@@ -28,7 +28,7 @@ Estamos construyendo **el motor de juego más fuerte del mundo para Toguz Korgoo
 - **Entrenamiento de redes neuronales: Python 3.11+ con PyTorch** (es donde está el ecosistema de GPU y donde el autor del proyecto es más productivo).
 - **Frontera entre ambos:** el núcleo Rust se expone a Python mediante `PyO3` + `maturin` como paquete `toguz`. Las redes se entrenan en PyTorch, se exportan a **`safetensors`** (para la red NNUE, cuya inferencia implementamos a mano en Rust) y a **ONNX** (para las redes de política/valor, inferidas en Rust con `ort`, las ligaduras de ONNX Runtime).
 
-> **Nota:** no es necesario que el núcleo y el entrenamiento compartan lenguaje con los motores rivales: un motor externo puede usarse como sparring lanzándolo como proceso que habla un protocolo de texto, sin acoplamiento. (Fairy-Stockfish, el candidato original, se descartó tras investigarlo a fondo: no implementa `togyzkumalak` — ADR 0013 y su addendum. El ancla externa real es el motor AlphaZero de terceros, vía el puente TKP `python/alphazero-bridge/`.)
+> **Nota:** no es necesario que el núcleo y el entrenamiento compartan lenguaje con los motores rivales: un motor externo puede usarse como sparring lanzándolo como proceso que habla un protocolo de texto, sin acoplamiento. El ancla externa es el motor AlphaZero de terceros, vía el puente TKP `python/alphazero-bridge/` (ADR 0013).
 
 ### 1.2 Principios de arquitectura
 
@@ -62,7 +62,7 @@ Estamos construyendo **el motor de juego más fuerte del mundo para Toguz Korgoo
 - **Tiempo:** en campeonatos, hasta 3 horas por jugador; en blitz, tan poco como 7 minutos. Si a un jugador se le agota el tiempo, **las piedras aún no capturadas se adjudican al rival**.
 - `[VERIFICAR]` Repeticiones y ciclos: ¿existe regla de tablas por repetición o límite de jugadas? El juego admite bucles teóricos. Implementar detección de repetición por clave Zobrist y una regla configurable `max_plies` (por defecto 500) que fuerce el final adjudicando las piedras del tablero a su dueño.
 
-### 2.2 Reglas kirguisas (_toguz korgool_) — las de los Juegos Mundiales Nómadas
+### 2.2 Reglas kirguisas (_toguz korgool_)
 
 La Wikipedia inglesa afirma que la diferencia principal es: _"al capturar piedras de un hoyo, una piedra permanece"_.
 
@@ -70,7 +70,7 @@ La Wikipedia inglesa afirma que la diferencia principal es: _"al capturar piedra
 
 Acción concreta: crea `Ruleset::Kyrgyz` como una copia de `Ruleset::Kazakh` con un campo `capture_leaves_one: bool` (por defecto `false`, es decir, idéntico al kazajo) y documenta la duda. Cuando yo consiga el reglamento oficial de la Federación de Toguz Korgool de Kirguistán, cambiaremos la configuración, no el código.
 
-Los Juegos Mundiales Nómadas usan el reglamento kirguís y la competición se disputa por sistema suizo, con equipos de 5 personas (2 hombres, 2 mujeres, 1 entrenador) y 7 rondas.
+La competición bajo el reglamento kirguís se disputa por sistema suizo, con equipos de 5 personas (2 hombres, 2 mujeres, 1 entrenador) y 7 rondas.
 
 ### 2.3 Variantes reducidas (imprescindibles, no opcionales)
 
@@ -79,7 +79,7 @@ Implementa desde el principio, con el mismo código parametrizado:
 | Variante          | Hoyos por fila | Piedras por hoyo | Tuzdik | Para qué la queremos                                                                                     |
 | ----------------- | -------------- | ---------------- | ------ | -------------------------------------------------------------------------------------------------------- |
 | **Togyzqumalaq**  | 9              | 9                | sí     | el juego real                                                                                            |
-| **Toguz korgool** | 9              | 9                | sí     | el juego real (Kazán 2028)                                                                               |
+| **Toguz korgool** | 9              | 9                | sí     | el juego real                                                                                            |
 | **Kozdatu**       | 7              | 7                | sí     | pruebas rápidas, tablas de finales grandes                                                               |
 | **Bestemshi**     | 5              | 5                | **no** | _resoluble por completo_: sirve de verdad fundamental para validar búsqueda, tablas y agentes neuronales |
 
@@ -106,78 +106,9 @@ Define además:
 
 ## 3. Estructura del repositorio
 
-> **Nota de desviación (2026-09-18):** el árbol de abajo es el documento de
-> visión original y no se reescribe como si siempre hubiera dicho otra cosa,
-> pero ya no describe el repositorio construido. La estructura viva está en
-> `docs/architecture.md`. Lo que cambió: `tk-tb/` se llamó finalmente
-> `tk-tablebase`; `tk-py` (ligaduras PyO3) **nunca se creó** — no hay
-> dependencia PyO3 en el workspace; `python/toguz_train/` se convirtió en
-> cuatro proyectos `uv` independientes sin paquete común
-> (`python/az`, `python/nnue`, `python/tuning`, `python/alphazero-bridge`);
-> la NNUE no vive dentro de `tk-eval` sino en el crate aparte `tk-nnue`
-> (Fase 4, ADR 0015), que este árbol no menciona; y `tk-net` no carga
-> `safetensors` — es inferencia ONNX únicamente (Fase 5, ADR 0016), los
-> pesos `safetensors` de NNUE los carga `tk_nnue::quant`.
-
-```
-toguz/
-├── Cargo.toml                    # workspace de Cargo
-├── PROJECT_BRIEF.md              # este documento
-├── README.md
-├── rust-toolchain.toml
-├── .github/workflows/ci.yml
-│
-├── crates/
-│   ├── tk-core/                  # reglas, tablero, generación de movimientos,
-│   │                             # Zobrist, notación TKN/TK-FEN, perft
-│   ├── tk-eval/                  # evaluación estática: rasgos manuales + inferencia NNUE
-│   ├── tk-search/               # alfa-beta (PVS), tabla de transposición, MCTS/PUCT
-│   ├── tk-tb/                    # tablas de finales: generador y sonda
-│   ├── tk-book/                  # libro de aperturas
-│   ├── tk-net/                   # inferencia de redes (safetensors para NNUE, ONNX para política/valor)
-│   ├── tk-protocol/              # protocolo TKP: servidor (motor) y cliente (arena)
-│   ├── tk-agents/                # registro de agentes y fábrica por nombre
-│   ├── tk-arena/                 # árbitro, torneos, SPRT, Elo, estadística pentanomial
-│   └── tk-py/                    # ligaduras PyO3 → paquete Python `toguz`
-│
-├── bins/
-│   ├── tk-engine/                # binario del motor (habla TKP por entrada/salida estándar)
-│   ├── tk-arena-cli/             # lanzador de torneos
-│   ├── tk-selfplay/              # generación masiva de partidas de autojuego
-│   ├── tk-tbgen/                 # construcción de tablas de finales
-│   └── tk-tools/                 # utilidades: perft, conversión de formatos, análisis
-│
-├── python/
-│   ├── pyproject.toml            # maturin
-│   └── toguz_train/
-│       ├── data.py               # carga de partidas de autojuego / supervisadas
-│       ├── models/
-│       │   ├── nnue.py
-│       │   └── policy_value.py
-│       ├── train_nnue.py
-│       ├── train_az.py
-│       ├── export.py             # → safetensors / ONNX
-│       └── analysis/             # notebooks y gráficas de curvas de aprendizaje
-│
-├── data/                         # (en .gitignore, salvo los ficheros pequeños)
-│   ├── books/ nets/ tablebases/ selfplay/ games/
-│
-├── experiments/
-│   ├── ELO.md                    # escalera de fuerza, actualizada a mano tras cada test
-│   ├── configs/*.yaml            # una configuración por experimento, versionada
-│   └── results/                  # salidas de la arena, en JSON
-│
-├── tests/                        # tests de integración (perft, invariantes, partidas completas)
-├── benches/                      # criterion: nodos por segundo, velocidad de movegen
-└── docs/
-    ├── rules-kazakh.md
-    ├── rules-kyrgyz.md
-    ├── rules-open-questions.md   # los [VERIFICAR] pendientes
-    ├── notation.md
-    ├── tkp-protocol.md
-    ├── evaluation-features.md
-    └── adr/                      # Architecture Decision Records (una decisión por fichero)
-```
+La estructura real del repositorio, por crate y directorio, está en
+[`docs/architecture.md`](docs/architecture.md); no se duplica aquí para no
+tener dos fuentes de verdad.
 
 ---
 
@@ -262,7 +193,7 @@ Inspirado en UCI (_Universal Chess Interface_, el protocolo de texto estándar d
 → quit
 ```
 
-Ventaja de tener protocolo: la arena puede enfrentar **cualquier binario**, incluidos motores externos. Se investigó un adaptador para **Fairy-Stockfish** como primer rival externo, pero no implementa `togyzkumalak` (investigado a fondo, ADR 0013 y su addendum); el rival externo real es el motor AlphaZero de terceros, vía el puente TKP `python/alphazero-bridge/`.
+Ventaja de tener protocolo: la arena puede enfrentar **cualquier binario**, incluidos motores externos. El rival externo es el motor AlphaZero de terceros, vía el puente TKP `python/alphazero-bridge/` (ADR 0013).
 
 ---
 
@@ -349,7 +280,7 @@ diferencia de kazanes; piedras propias en juego; existencia y posición de cada 
 - Supera a `greedy-eval` por > 400 Elo.
 - **Escalabilidad de profundidad:** cada profundidad adicional aporta Elo medible (test de profundidad _n_ contra profundidad _n−1_), señal clásica de que la búsqueda es sana.
 - > 2 millones de nodos por segundo por núcleo en el juego completo.
-- Gana a un ancla externa a igualdad de tiempo (Fairy-Stockfish, el candidato original, no implementa `togyzkumalak` — ADR 0013; el ancla real es el motor AlphaZero de terceros, vía `python/alphazero-bridge/`). _(Si no lo consigue, ese es el trabajo pendiente antes de tocar redes neuronales.)_
+- Gana a un ancla externa a igualdad de tiempo (el motor AlphaZero de terceros, vía `python/alphazero-bridge/`, ADR 0013). _(Si no lo consigue, ese es el trabajo pendiente antes de tocar redes neuronales.)_
 
 ### Fase 3 — Tablas de finales por análisis retrógrado
 
@@ -420,7 +351,7 @@ _NNUE_ (_Efficiently Updatable Neural Network_, red neuronal eficientemente actu
 3. **Aperturas balanceadas y colores intercambiados**, siempre.
 4. **Escalera de Elo viva** en `experiments/ELO.md`: cada agente con su etiqueta de versión, su configuración y su Elo relativo con intervalo de confianza.
 5. **Anclajes externos de fuerza**, para no medirnos solo contra nosotros mismos:
-   - El motor AlphaZero de terceros, vía el puente TKP `python/alphazero-bridge/` (automatizable vía protocolo, es el ancla principal; Fairy-Stockfish, el candidato original, no implementa `togyzkumalak` — ADR 0013).
+   - El motor AlphaZero de terceros, vía el puente TKP `python/alphazero-bridge/` (automatizable vía protocolo, es el ancla principal, ADR 0013).
    - El motor de Shambayev en Android y el de Toguz Arena en web: **solo prueba manual**, no automatizable. Documenta cada sesión en `experiments/results/manual/`.
    - Jugadores humanos en línea, a medio plazo.
 6. **Cada experimento es un fichero YAML versionado.** Debe ser posible reproducir cualquier resultado del historial con un solo comando.
@@ -446,19 +377,18 @@ _NNUE_ (_Efficiently Updatable Neural Network_, red neuronal eficientemente actu
 | Tema                                       | Fuente                                                                                                                 |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
 | Reglas y variantes                         | `mancala.fandom.com/wiki/Toguz_Kumalak` · `en.wikipedia.org/wiki/Togyzkumalak` · `en.wikipedia.org/wiki/Toguz_korgool` |
-| Reglamento kirguís / Juegos Nómadas        | `worldnomadgames.org` · `toguzkorgool.com`                                                                             |
+| Reglamento kirguís                         | `worldnomadgames.org` · `toguzkorgool.com`                                                                             |
 | Arquitectura del motor campeón             | Artículo de Shambayev en `sports.ru/health/blogs/3229359.html` · `yernarsha.github.io` · `steveking.ru`                |
 | Awari resuelto (análisis retrógrado)       | Romein & Bal, _Solving the Game of Awari using Parallel Retrograde Analysis_, IEEE Computer 36(10), 2003               |
 | Kalah resuelto (MTD(f) + bases de finales) | Irving, Donkers & Uiterwijk, _Solving Kalah_, ICGA Journal 23(3), 2000                                                 |
 | Escalado de AlphaZero en mancala           | Neumann & Gros, arXiv:2210.00849 y arXiv:2412.11979                                                                    |
-| Motor de código abierto investigado como referencia (descartado) | `github.com/fairy-stockfish/Fairy-Stockfish` — no implementa `togyzkumalak`, investigado a fondo (ADR 0013 y su addendum) |
-| Ancla externa de fuerza (real)             | `third_party/alpha_zero_toguz_Qumalaq` (Eraly-ml, MIT), vía el puente TKP `python/alphazero-bridge/`                   |
+| Ancla externa de fuerza                    | `third_party/alpha_zero_toguz_Qumalaq` (Eraly-ml, MIT), vía el puente TKP `python/alphazero-bridge/`                   |
 | Entorno de aprendizaje por refuerzo previo | `github.com/zhasulan/gym-togyzkumalak`                                                                                 |
 
 ---
 
 ## 10. Qué es "éxito"
 
-1. **Corto plazo (fases 0–2):** un motor de código abierto que gana a un ancla externa a igualdad de tiempo (el motor AlphaZero de terceros, vía `python/alphazero-bridge/`; Fairy-Stockfish, el candidato original, no implementa `togyzkumalak` — ADR 0013). Con eso ya somos el motor abierto más fuerte que existe para este juego.
+1. **Corto plazo (fases 0–2):** un motor de código abierto que gana a un ancla externa a igualdad de tiempo (el motor AlphaZero de terceros, vía `python/alphazero-bridge/`, ADR 0013). Con eso ya somos el motor abierto más fuerte que existe para este juego.
 2. **Medio plazo (fases 3–5):** tablas de finales publicadas (aportación original, publicable) y un agente neuronal que gana claramente al motor clásico.
-3. **Largo plazo (fase 6, hacia 2028):** una herramienta de entrenamiento que me haga a mí un jugador fuerte, y un motor que aguante la comparación con los mejores programas kazajos.
+3. **Largo plazo (fase 6):** una herramienta de entrenamiento que me haga a mí un jugador fuerte, y un motor que aguante la comparación con los mejores programas kazajos.

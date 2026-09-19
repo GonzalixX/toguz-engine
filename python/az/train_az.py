@@ -106,7 +106,7 @@ def resolve_device(requested: str) -> tuple[torch.device, bool]:
     print("AVISO: CUDA no disponible (torch.cuda.is_available() es False).")
     print("Este entrenamiento va a continuar en CPU, no se detiene.")
     print("Entrenar esta red en CPU es notablemente más lento que en GPU (ver")
-    print("python/nnue/README.md para una cifra comparable de la Fase 4, ~9x).")
+    print("python/nnue/USAGE.md para una cifra comparable de la Fase 4, ~9x).")
     print("Esto es una decisión deliberada de esta fase (ADR 0016, addendum")
     print("2026-09-17), distinta de python/nnue (que para con error): lo que no")
     print("se tolera es el silencio, no el fallback a CPU en sí. Si esta máquina")
