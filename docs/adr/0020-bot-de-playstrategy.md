@@ -131,3 +131,37 @@ Queda sin averiguar por qué el flujo se cierra: puede ser diseño de
 PlayStrategy, o un `proxy_read_timeout` de su nginx. No se ha preguntado a sus
 mantenedores. Si algún día el flujo pasa a mantenerse abierto, este retroceso
 no estorba: el primer evento lo reinicia.
+
+## Addendum (2026-09-19): los retos salientes nunca habían funcionado
+
+Segundo fallo encontrado en la misma verificación, y el que de verdad explicaba
+que la cuenta tuviera cero partidas: **todos los retos salientes fallaban con
+HTTP 400**. PlayStrategy corre relojes *byoyomi* y *delay*, que Lichess no
+tiene, y su endpoint exige `clock.byoyomi`, `clock.periods` y `clock.delay`
+**incluso para un reloj Fischer normal**; omitirlos no toma un valor por
+defecto. `PsClient.challenge` solo mandaba `clock.limit` y `clock.increment`.
+
+Ahora manda `0`, `1` y `0` respectivamente (`periods` es 1 y no 0 porque un
+reloj siempre tiene al menos un periodo), con un test que fija el *payload*
+exacto para que nadie los vuelva a quitar por parecer opcionales.
+
+Todo lo demás —autenticación, arranque del motor, red, libro y búsqueda de
+rivales— ya funcionaba antes de este arreglo.
+
+## Addendum (2026-09-19): primera partida en vivo, y ganada
+
+Tras los dos arreglos anteriores, `Priapo` jugó **su primera partida contra un
+humano y la ganó**: `gwb76iHJ`, 300+2 casual, abandono del rival en la
+semijugada 55. El rival, `mbappe29`, estaba ese día en el **puesto 18** de la
+tabla de togyzkumalak de PlayStrategy, con 1938 de valoración establecida sobre
+660 partidas.
+
+Vale como prueba de que la cadena completa funciona contra un rival vivo, y no
+vale como medida de fuerza: es una partida casual contra un solo rival. El
+detalle, la partida entera y las advertencias están en
+`experiments/playstrategy-games.md`; el registro validado, en
+`experiments/results/manual/playstrategy-gwb76iHJ.tkn`.
+
+De esa partida salió además el material para `docs/time-management-plan.md`: la
+evaluación quedó clavada desde la semijugada 25 mientras el motor seguía
+gastando entre 6 y 10 s por jugada en una posición ya decidida.
