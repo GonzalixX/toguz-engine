@@ -223,7 +223,7 @@ hecho.
 
 ## Cómo empezar
 
-Rust estable vía `rustup` (`rust-toolchain.toml` fija el canal `stable` +
+Rust vía `rustup` (`rust-toolchain.toml` fija `1.98.1` +
 `rustfmt`/`clippy`); [`uv`](https://docs.astral.sh/uv/) para los proyectos
 de `python/` (entrenamiento y puente AlphaZero).
 

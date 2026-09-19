@@ -31,3 +31,12 @@
 - Hay que instalar `rustup` en la máquina de desarrollo (a fecha de este ADR no está instalado).
 - El paquete Python (`tk-py`, `maturin`) no forma parte de la Fase 0; se aborda cuando haya algo que exponer (Fase 1 o 2).
 - La estructura difiere ligeramente del dibujo del brief (`tests/` y `benches/` son paquetes). Se documenta en `README.md`.
+
+## Addendum (2026-09-19) — `rust-toolchain.toml` deja de flotar en `stable`
+
+La §Decisión fijaba `rust-toolchain.toml` a `stable`. Se cambia a una
+versión concreta, `1.98.1`: la CI compila con `cargo clippy -- -D warnings`,
+y un canal flotante rompe la build en cuanto sale una versión nueva de Rust
+con warnings nuevos, sin que el proyecto haya cambiado una sola línea. El
+bump de versión pasa a ser deliberado, en su propio commit, no un efecto
+colateral de una release de upstream.

@@ -7,7 +7,19 @@ referencia a su plan y a las cifras de `experiments/ELO.md`.
 
 ## [Unreleased]
 
-Sin cambios de comportamiento pendientes de registrar.
+Retirada de la opción TKP `Threads` de `tk-engine` (un `setoption name
+Threads` ahora responde "unknown option"); el servidor de `tk-play serve`
+limita cuerpo (1 MiB), cabeceras (64, 8 KiB por línea) y rechaza con 403 los
+`POST` con `Origin` ajeno; la clave `gonzaColor` del `.session.json` y la
+cabecera `[White "Gonza"]` de un `.tkn` pasan a `humanColor` — sin
+retrocompatibilidad: las claves y cabeceras antiguas ya no se leen, y los
+dos ficheros versionados de la partida contra TogyzQumalaq Pro
+(`experiments/results/manual/2026-09-18_vs-togyzqumalaq-pro.session.json` y
+el `.tkn` correspondiente) se migraron al formato nuevo en esta misma rama;
+el nombre por defecto de `tk-play play --name` pasa de `Gonza` a `Jugador`;
+el perfil `release` ya no lleva `debug = 1` (hay un perfil `profiling` para
+eso); `rust-toolchain.toml` fija 1.98.1; CRC-32 y `splitmix64` viven en
+`tk_core::checksum` y `tk_core::rng`.
 
 ## Fase 7 — Ciclo de medición y campaña de autojuego — 2026-09-18
 
@@ -38,8 +50,8 @@ Línea base MCTS/UCT, crate `tk-net` (inferencia ONNX), agente Gumbel
 AlphaZero (`az`), autojuego en Rust (`bins/tk-selfplay`) y entrenamiento de
 la red de política/valor/margen (`python/az`). Único criterio de aceptación
 cumplido: `az` gana a `ab-nnue` a igualdad de tiempo real por SPRT
-(+97,1 Elo). Red campeona `az-gen7`, generación 7 de una campaña de 15.
-Detalle en `docs/plans/fase-5.md` §Cierre.
+(+97,1 Elo). Red campeona `az-gen7`, generación 7 de una campaña de 12
+generaciones (gen 4 a 15). Detalle en `docs/plans/fase-5.md` §Cierre.
 
 ## Fase 4 — NNUE — 2026-09-16
 
@@ -54,8 +66,9 @@ SPRT con `elo1 = 20` (+194,3 Elo). Detalle en `docs/plans/fase-4.md`
 Índice canónico, motor de punto fijo y formato de fichero de tablas de
 finales (`tk-tablebase`, `bins/tk-tbgen`), con sonda opcional integrada en
 `tk-search`. Bestemshi resuelto y verificado por dos métodos independientes
-para sus 51 capas; la sonda mide +263,4 Elo por SPRT. Kozdatu y el juego
-real quedaron solo medidos, no generados (retomado en parte por la Fase 6).
+para 21 de sus 51 capas (`s = 0..20`); la sonda mide +263,4 Elo por SPRT.
+Kozdatu y el juego real quedaron solo medidos, no generados (retomado en
+parte por la Fase 6).
 Detalle en `docs/plans/fase-3.md` §Cierre.
 
 ## Fase 2 — Motor clásico de búsqueda — 2026-09-14
