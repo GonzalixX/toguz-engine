@@ -437,7 +437,7 @@ motor AlphaZero de terceros `third_party/alpha_zero_toguz_Qumalaq`
 servidor TKP propio, `python/alphazero-bridge/tkp_bridge.py` (entorno
 [uv](https://docs.astral.sh/uv/); detalle completo, opciones y diferencias
 de reglas frente a `Ruleset::kazakh()` en
-[`python/alphazero-bridge/README.md`](../python/alphazero-bridge/README.md)).
+[`python/alphazero-bridge/USAGE.md`](../python/alphazero-bridge/USAGE.md)).
 Se usa en la arena como cualquier motor `tkp:`:
 
 ```sh
