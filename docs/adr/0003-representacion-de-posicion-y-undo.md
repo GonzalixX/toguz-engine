@@ -1,37 +1,51 @@
-# ADR 0003 — `Position` compacta (33 bytes) y `Undo` como instantánea completa
+# ADR 0003 — Compact `Position` (33 bytes) and `Undo` as a full snapshot
 
-- **Estado:** Aceptado
-- **Fecha:** 2026-09-13
-- **Fase:** 0
+- **Status:** Accepted
+- **Date:** 2026-09-13
+- **Phase:** 0
 
-## Contexto
+## Context
 
-El brief exige `make_move`/`unmake_move` sin asignación de memoria, `Position` ≤ 48 bytes y restauración bit a bit (incluida la clave Zobrist) comprobada por fuzzing. Una siembra modifica hasta 18 hoyos, dos kazanes, posiblemente un tuzdik y la clave: un "undo por deltas" tendría que registrar casi todo el estado de todos modos.
+The brief requires `make_move`/`unmake_move` with no memory allocation,
+`Position` ≤ 48 bytes, and bit-for-bit restoration (including the
+Zobrist key) checked by fuzzing. A sowing move can modify up to 18
+pits, two kazans, possibly a tuzdik, and the key: an "undo by deltas"
+would have to record almost the entire state anyway.
 
-## Disposición de `Position`
+## `Position` layout
 
-| Campo | Tipo | Bytes | Notas |
+| Field | Type | Bytes | Notes |
 | --- | --- | --- | --- |
-| `pits` | `[u8; 18]` | 18 | Índice absoluto en orden de siembra: hoyos del blanco `0..P-1`, del negro `P..2P-1`. Máximo teórico 162 por hoyo, cabe en `u8`. |
-| `kazan` | `[u8; 2]` | 2 | Por color. |
-| `tuzdik` | `[u8; 2]` | 2 | Por propietario: `0` = sin tuzdik; `k` en `1..=P` = el tuzdik del jugador está en el hoyo `k` (numeración 1-based) de la fila **del rival**. |
-| `side` | `u8` (`Color`) | 1 | Jugador al que le toca mover. |
-| `ply` | `u16` | 2 | Semijugadas jugadas desde el inicio de la partida. |
-| `key` | `u64` | 8 | Clave Zobrist (ADR 0004). |
+| `pits` | `[u8; 18]` | 18 | Absolute index in sowing order: white's pits `0..P-1`, black's `P..2P-1`. Theoretical maximum 162 per pit, fits in `u8`. |
+| `kazan` | `[u8; 2]` | 2 | Per color. |
+| `tuzdik` | `[u8; 2]` | 2 | Per owner: `0` = no tuzdik; `k` in `1..=P` = the player's tuzdik is in pit `k` (1-based numbering) of the **opponent's** row. |
+| `side` | `u8` (`Color`) | 1 | Player to move. |
+| `ply` | `u16` | 2 | Half-moves played since the start of the game. |
+| `key` | `u64` | 8 | Zobrist key (ADR 0004). |
 
-Total 33 bytes; con alineación de 8 ocupa 40. Es `Copy`, `Eq`, `Hash`.
+Total 33 bytes; with 8-byte alignment it occupies 40. It is `Copy`,
+`Eq`, `Hash`.
 
-## Opciones para `Undo`
+## Options for `Undo`
 
-1. **Deltas**: guardar la lista de hoyos modificados y sus valores anteriores. Tamaño variable (hasta 18 pares), más lógica, más ramas.
-2. **Instantánea**: `Undo` contiene la `Position` completa anterior; `unmake_move` es una asignación de 40 bytes.
+1. **Deltas**: store the list of modified pits and their previous
+   values. Variable size (up to 18 pairs), more logic, more branches.
+2. **Snapshot**: `Undo` contains the full previous `Position`;
+   `unmake_move` is a 40-byte assignment.
 
-## Decisión
+## Decision
 
-Opción 2. `pub struct Undo(Position)`; `unmake_move(&mut self, u: Undo)` hace `*self = u.0`. La restauración bit a bit queda garantizada por construcción, y el test de fuzzing de 10⁶ posiciones pasa a comprobar que `make_move` no corrompe nada y que la clave incremental coincide con la recalculada.
+Option 2. `pub struct Undo(Position)`; `unmake_move(&mut self, u: Undo)`
+does `*self = u.0`. Bit-for-bit restoration is guaranteed by
+construction, and the fuzzing test of 10⁶ positions instead checks that
+`make_move` corrupts nothing and that the incremental key matches the
+recomputed one.
 
-## Consecuencias
+## Consequences
 
-- Coste de `make_move` ≈ copia de 40 bytes + siembra; `unmake` ≈ copia de 40 bytes. Es el mínimo posible para este tamaño de estado.
-- Una pila de búsqueda de profundidad 64 ocupa 2,5 KB de `Undo`: irrelevante.
-- Si más adelante `Position` creciera (p. ej., historia para repeticiones), este ADR debe revisarse. La historia **no** va en `Position`: va en `Game` (ADR 0005).
+- Cost of `make_move` ≈ 40-byte copy + sowing; `unmake` ≈ 40-byte copy.
+  This is the minimum possible for this state size.
+- A search stack of depth 64 takes up 2.5 KB of `Undo`: irrelevant.
+- If `Position` grows later (e.g., history for repetitions), this ADR
+  must be revisited. History does **not** go in `Position`: it goes in
+  `Game` (ADR 0005).

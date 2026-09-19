@@ -1,71 +1,126 @@
-# ADR 0010 — Arena: árbitro, emparejamiento por pares, pentanomial, SPRT y formato de resultados
+# ADR 0010 — Arena: referee, pair-based scheduling, pentanomial, SPRT, and results format
 
-- **Estado:** Aceptado
-- **Fecha:** 2026-09-13
-- **Fase:** 1
+- **Status:** Accepted
+- **Date:** 2026-09-13
+- **Phase:** 1
 
-## Contexto
+## Context
 
-El brief §5 Fase 1 exige árbitro con reloj y faltas, round-robin y gauntlet, cada apertura jugada dos veces con colores intercambiados, Elo con intervalo de confianza, estadística pentanomial, SPRT (`elo0 = 0`, `elo1 = 5`, `α = β = 0,05`), concurrencia configurable, semillas deterministas y resultados en `experiments/results/*.json`. Hay que concretar las fórmulas, la unidad de reproducibilidad y el formato.
+Brief §5, Phase 1 requires a referee with a clock and forfeits,
+round-robin and gauntlet, each opening played twice with colors
+swapped, Elo with a confidence interval, pentanomial statistics, SPRT
+(`elo0 = 0`, `elo1 = 5`, `α = β = 0.05`), configurable concurrency,
+deterministic seeds, and results in `experiments/results/*.json`. The
+formulas, the unit of reproducibility, and the format need to be
+spelled out.
 
-## Decisión
+## Decision
 
-### Árbitro
+### Referee
 
-- La unidad de trabajo es la **partida**: `Referee::play(rs, opening, white, black, tc)`. Aplica la apertura, alterna `Agent::choose` con el `Budget` derivado del control de tiempo, valida cada jugada contra `legal_moves`, cronometra cada `choose` y captura pánicos con `std::panic::catch_unwind`.
-- Faltas (`Forfeit`): `IllegalMove`, `Timeout` (tiempo de `choose` > `movetime + gracia`, gracia por defecto 50 ms), `Crash` (pánico). Una falta es derrota del infractor; la partida guarda el motivo. Sin `movetime` no hay pérdida por tiempo.
-- Controles de tiempo de la Fase 1: `movetime`, `nodes`, `depth` (un `Budget` fijo por jugada). El reloj con base e incremento (`wtime/btime`) llega con TKP (Fase 2), porque entonces la gestión del tiempo es del motor.
-- Cada partida se guarda como `Game` con cabeceras: `White`, `Black` (spec del agente), `Result`, `Termination` (`threshold|board-empty|atsyrau|max-plies|illegal-move|timeout|crash`), `Opening` (jugadas), `TimeControl`, `Seed`, `Pair`, `Ruleset`.
+- The unit of work is the **game**:
+  `Referee::play(rs, opening, white, black, tc)`. It applies the
+  opening, alternates `Agent::choose` with the `Budget` derived from
+  the time control, validates every move against `legal_moves`, times
+  each `choose`, and catches panics with `std::panic::catch_unwind`.
+- Forfeits (`Forfeit`): `IllegalMove`, `Timeout` (`choose` time >
+  `movetime + grace`, grace 50 ms by default), `Crash` (panic). A
+  forfeit is a loss for the offender; the game records the reason.
+  With no `movetime` there is no loss by time.
+- Phase 1's time controls: `movetime`, `nodes`, `depth` (a fixed
+  `Budget` per move). The clock with base and increment
+  (`wtime/btime`) arrives with TKP (Phase 2), because time management
+  then belongs to the engine.
+- Every game is saved as a `Game` with headers: `White`, `Black` (agent
+  spec), `Result`, `Termination`
+  (`threshold|board-empty|atsyrau|max-plies|illegal-move|timeout|crash`),
+  `Opening` (moves), `TimeControl`, `Seed`, `Pair`, `Ruleset`.
 
-### Aperturas y pares
+### Openings and pairs
 
-- Una apertura es un prefijo legal de `K` semijugadas. Fase 1: prefijos aleatorios deterministas (`Openings::random(rs, K, n, seed)`), o `startpos` (`K = 0`). Los prefijos aleatorios no están balanceados; lo compensa el intercambio de colores, y el libro balanceado es de la Fase 6.
-- **Par**: la misma apertura jugada dos veces, con colores intercambiados. El par es la unidad estadística y de reproducibilidad: la semilla del par `i` es `splitmix64(seed ⊕ i)`, de la que se derivan las semillas de los agentes en cada partida. Los pares se ejecutan en `T` hilos que toman índices de un contador atómico y construyen sus propios agentes; los resultados se almacenan por índice, así que **el informe es idéntico con cualquier `T`** siempre que los agentes sean deterministas por semilla (los de tiempo fijo, no).
-- Torneos: `Match(A, B)`, `RoundRobin([A…])` (todos los pares no ordenados), `Gauntlet(A, [B…])`. Cada emparejamiento juega `n` pares.
+- An opening is a legal prefix of `K` half-moves. Phase 1: deterministic
+  random prefixes (`Openings::random(rs, K, n, seed)`), or `startpos`
+  (`K = 0`). Random prefixes are not balanced; this is compensated by
+  color swapping, and the balanced book is Phase 6's job.
+- **Pair**: the same opening played twice, with colors swapped. The
+  pair is the statistical and reproducibility unit: pair `i`'s seed is
+  `splitmix64(seed ⊕ i)`, from which the agents' seeds for each game
+  are derived. Pairs run on `T` threads that pull indices from an
+  atomic counter and build their own agents; results are stored by
+  index, so **the report is identical with any `T`** as long as the
+  agents are deterministic by seed (fixed-time ones are not).
+- Tournaments: `Match(A, B)`, `RoundRobin([A…])` (all unordered pairs),
+  `Gauntlet(A, [B…])`. Each pairing plays `n` pairs.
 
-### Estadística
+### Statistics
 
-Por emparejamiento A–B, con A blanco en la primera partida del par:
+Per A–B pairing, with A as white in the pair's first game:
 
-- **Pentanomial**: cubo del par = (puntos de A en la partida 1 + partida 2) ∈ {0, ½, 1, 1½, 2}; se normaliza a puntuación por partida `x ∈ {0, ¼, ½, ¾, 1}`. Con `N` pares y frecuencias `n_i`: `s = Σ n_i x_i / N`, `var = Σ n_i x_i² / N − s²` (varianza **por par**).
-- **Elo**: `elo(s) = −400·log10(1/s − 1)`. IC 95 %: `s ± 1,96·√(var/N)` transformado por `elo`. Con `s ∈ {0, 1}` el Elo es infinito y se informa como tal.
-- **SPRT** (GSPRT logístico con aproximación normal, la fórmula de Fishtest): `s0 = 1/(1+10^(−elo0/400))`, `s1` análogo, `LLR = N·(s1 − s0)·(2s − s0 − s1) / (2·var)`. Cotas `ln(β/(1−α))` (acepta H0) y `ln((1−β)/α)` (acepta H1). Regularización: si algún cubo es cero se suma `10⁻³` a cada cubo antes de calcular `s` y `var`. El SPRT se comprueba al terminar cada par y detiene el torneo en cuanto cruza una cota; `max_pairs` es la parada de seguridad.
+- **Pentanomial**: the pair's bucket = (A's points in game 1 + game 2)
+  ∈ {0, ½, 1, 1½, 2}; normalized to a per-game score `x ∈ {0, ¼, ½, ¾, 1}`.
+  With `N` pairs and frequencies `n_i`: `s = Σ n_i x_i / N`,
+  `var = Σ n_i x_i² / N − s²` (variance **per pair**).
+- **Elo**: `elo(s) = −400·log10(1/s − 1)`. 95% CI: `s ± 1.96·√(var/N)`
+  transformed through `elo`. With `s ∈ {0, 1}` the Elo is infinite and
+  is reported as such.
+- **SPRT** (logistic GSPRT with normal approximation, the Fishtest
+  formula): `s0 = 1/(1+10^(−elo0/400))`, `s1` analogous,
+  `LLR = N·(s1 − s0)·(2s − s0 − s1) / (2·var)`. Bounds `ln(β/(1−α))`
+  (accepts H0) and `ln((1−β)/α)` (accepts H1). Regularization: if any
+  bucket is zero, `10⁻³` is added to each bucket before computing `s`
+  and `var`. SPRT is checked at the end of every pair and stops the
+  tournament as soon as it crosses a bound; `max_pairs` is the safety
+  stop.
 
-### Resultados
+### Results
 
-- `experiments/results/<nombre>.json`, escrito con un serializador propio (sin `serde`, ver plan D3): `{ "config": {...todo lo necesario para repetir la ejecución...}, "matches": [ { "a", "b", "pairs", "pentanomial": [n0..n4], "score", "elo", "elo_ci95": [lo, hi], "wins", "draws", "losses", "forfeits": {...}, "sprt": { "llr", "lower", "upper", "decision" } | null } ], "games_file", "elapsed_s", "games_per_s" }`. Los valores infinitos se escriben como `null` con el campo `"elo_infinite": true`.
-- `experiments/results/<nombre>.tkn`: todas las partidas, separadas por una línea en blanco, cabecera `Pair` para agruparlas. Los `.tkn` masivos van en `.gitignore`; los JSON pequeños se versionan.
-- `experiments/ELO.md` se actualiza a mano con cada resultado que cambie la escalera (brief §7.4).
+- `experiments/results/<name>.json`, written with an in-house
+  serializer (no `serde`, see plan D3):
+  `{ "config": {...everything needed to reproduce the run...}, "matches": [ { "a", "b", "pairs", "pentanomial": [n0..n4], "score", "elo", "elo_ci95": [lo, hi], "wins", "draws", "losses", "forfeits": {...}, "sprt": { "llr", "lower", "upper", "decision" } | null } ], "games_file", "elapsed_s", "games_per_s" }`.
+  Infinite values are written as `null` with the field
+  `"elo_infinite": true`.
+- `experiments/results/<name>.tkn`: all games, separated by a blank
+  line, with a `Pair` header to group them. Bulk `.tkn` files go in
+  `.gitignore`; the small JSON files are versioned.
+- `experiments/ELO.md` is updated by hand with every result that moves
+  the ladder (brief §7.4).
 
-## Consecuencias
+## Consequences
 
-- Toda comparación de fuerza del proyecto usa pares con colores intercambiados y se informa en pentanomial; una tabla de partidas sueltas no es un resultado válido.
-- La reproducibilidad por semilla queda garantizada para agentes deterministas; los controles por tiempo solo sirven para confirmar que una mejora "sobrevive al coste real" (brief §7.2).
-- Añadir un control de tiempo con reloj, un formato de apertura desde libro, o cambiar la fórmula de LLR se registra como addendum aquí o en un ADR nuevo.
+- Every strength comparison in the project uses pairs with swapped
+  colors and is reported in pentanomial form; a table of loose games is
+  not a valid result.
+- Seed-based reproducibility is guaranteed for deterministic agents;
+  time-based controls only serve to confirm that an improvement
+  "survives its real cost" (brief §7.2).
+- Adding a clock-based time control, an opening format from a book, or
+  changing the LLR formula is recorded as an addendum here or in a new
+  ADR.
 
-## Addendum (2026-09-13) — `--sprt-min-pairs`: el LLR explotaba con muestras de 2 pares
+## Addendum (2026-09-13) — `--sprt-min-pairs`: the LLR would explode with samples of 2 pairs
 
-- **Bug.** La regularización de `Pentanomial::score_and_variance` descrita
-  más arriba (sumar `10⁻³` a cada cubo cuando alguno está vacío) deja la
-  varianza casi a cero cuando la muestra es diminuta y muy unilateral. Con
-  solo 2 pares (4 partidas, doble derrota en ambos, cubo `[2,0,0,0,0]`) el
-  LLR se disparaba a valores como −7,7, muy por debajo de la cota inferior,
-  y `Sprt::status` decidía `AcceptH0` con evidencia insuficiente. Se
-  observó en el SPRT de la hipótesis "hoyo 3" del Paso 9
-  (`fase2-sprt-eval-tuzdik-arena.json`, ver `experiments/ELO.md`).
-- **Corrección** (commit `ea450f7`). `Sprt` gana un campo `min_pairs`
-  (`u64`, por defecto `200`, expuesto como `--sprt-min-pairs` en
-  `tk-arena-cli` y como `min_pairs` en el JSON de configuración de
-  `report.rs`). `Sprt::status` sigue calculando el LLR con la fórmula del
-  §Estadística sin cambios, pero la decisión se fuerza a
-  `SprtDecision::Continue` mientras `p.pairs() < min_pairs`, por extremo
-  que sea el LLR calculado; con `min_pairs = 0` se recupera el
-  comportamiento anterior (usado en los tests de regresión de
-  `crates/tk-arena/src/stats.rs`).
-- **Repetición del SPRT afectado.** El match de la hipótesis "hoyo 3"
-  (`ab:hash=16,eval=eval-tuzdik-arena.yaml` vs `ab:hash=16`, `nodes=20000`)
-  se repitió sin SPRT a 1000 pares fijos (2000 partidas): **+28,6 Elo**
-  [+15,7, +41,5], IC 95 % que no cruza cero — resultado opuesto al `H0`
-  original y consistente con la lectura final del Paso 9. Cifra y fichero
-  (`experiments/results/fase2-eval-tuzdik-arena-1000.json`) verificados en
-  `experiments/ELO.md` (sección "Paso 9 — ajuste de la evaluación").
+- **Bug.** The regularization in `Pentanomial::score_and_variance`
+  described above (adding `10⁻³` to each bucket when one is empty)
+  drives the variance almost to zero when the sample is tiny and very
+  one-sided. With just 2 pairs (4 games, a double loss in both, bucket
+  `[2,0,0,0,0]`) the LLR would shoot to values like −7.7, well below
+  the lower bound, and `Sprt::status` would decide `AcceptH0` with
+  insufficient evidence. This was observed in the SPRT of the "pit 3"
+  hypothesis from Step 9 (`fase2-sprt-eval-tuzdik-arena.json`, see
+  `experiments/ELO.md`).
+- **Fix** (commit `ea450f7`). `Sprt` gains a `min_pairs` field (`u64`,
+  default `200`, exposed as `--sprt-min-pairs` in `tk-arena-cli` and as
+  `min_pairs` in `report.rs`'s configuration JSON). `Sprt::status`
+  still computes the LLR with the §Statistics formula unchanged, but
+  the decision is forced to `SprtDecision::Continue` while
+  `p.pairs() < min_pairs`, however extreme the computed LLR is; with
+  `min_pairs = 0` the previous behavior is recovered (used in
+  `crates/tk-arena/src/stats.rs`'s regression tests).
+- **Rerun of the affected SPRT.** The "pit 3" hypothesis match
+  (`ab:hash=16,eval=eval-tuzdik-arena.yaml` vs `ab:hash=16`,
+  `nodes=20000`) was rerun without SPRT at a fixed 1000 pairs (2000
+  games): **+28.6 Elo** [+15.7, +41.5], 95% CI that does not cross
+  zero — the opposite result from the original `H0` and consistent
+  with Step 9's final reading. Figure and file
+  (`experiments/results/fase2-eval-tuzdik-arena-1000.json`) verified in
+  `experiments/ELO.md` (section "Step 9 — evaluation tuning").

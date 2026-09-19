@@ -1,52 +1,81 @@
-# ADR 0008 — Decisiones concretas de TK-FEN y TKN
+# ADR 0008 — Concrete decisions for TK-FEN and TKN
 
-- **Estado:** Aceptado
-- **Fecha:** 2026-09-13
-- **Fase:** 0
+- **Status:** Accepted
+- **Date:** 2026-09-13
+- **Phase:** 0
 
-## Contexto
+## Context
 
-El brief (§2.4) da el ejemplo `9,9,9,9,9,9,9,9,9/9,9,9,9,9,9,9,9,9 0 0 - - w 1` y pide un formato tipo PGN. Quedan detalles sin fijar: con qué numeración se escribe el índice del tuzdik, qué es "número de jugada", cómo indicar una partida que no empieza en la posición inicial, y si el escritor emite las anotaciones de kazan. La especificación completa va en `docs/notation.md`; aquí solo las decisiones.
+The brief (§2.4) gives the example
+`9,9,9,9,9,9,9,9,9/9,9,9,9,9,9,9,9,9 0 0 - - w 1` and asks for a
+PGN-like format. Some details remain unfixed: which numbering is used
+to write the tuzdik index, what "move number" means, how to indicate a
+game that does not start from the initial position, and whether the
+writer emits kazan annotations. The full specification lives in
+`docs/notation.md`; here only the decisions.
 
-## Decisión
+## Decision
 
-**TK-FEN** — siete campos separados por espacio:
+**TK-FEN** — seven fields separated by spaces:
 
-1. Hoyos del blanco, `1..P`, separados por coma, en orden de siembra.
-2. Hoyos del negro, `1..P`, tras `/`.
-3. Kazan del blanco. 4. Kazan del negro.
-5. Tuzdik del blanco: `-` o el índice `1..P` del hoyo **de la fila del negro** donde está (misma numeración que la notación de jugadas). 6. Tuzdik del negro, análogo, sobre la fila del blanco.
-7. Turno `w`/`b`. 8. Número de jugada completa, desde 1 (como en ajedrez); `ply = 2·(n−1) + (turno == b)`.
+1. White's pits, `1..P`, comma-separated, in sowing order.
+2. Black's pits, `1..P`, after `/`.
+3. White's kazan. 4. Black's kazan.
+5. White's tuzdik: `-` or the index `1..P` of the pit **in black's row**
+   where it sits (same numbering as move notation). 6. Black's tuzdik,
+   analogous, on white's row.
+7. Turn `w`/`b`. 8. Full move number, starting at 1 (as in chess);
+   `ply = 2·(n−1) + (turn == b)`.
 
-El número de hoyos por lado se deduce de la cadena; el reglamento no viaja en el FEN. El parser rechaza sumas de piedras que no cuadren con el reglamento con el que se interpreta.
+The number of pits per side is inferred from the string; the ruleset
+does not travel in the FEN. The parser rejects stone sums that do not
+match the ruleset it is being interpreted with.
 
-**TKN** — texto tipo PGN:
+**TKN** — PGN-like text:
 
-- Cabeceras `[Clave "valor"]`, una por línea. Obligatorias: `Event`, `White`, `Black`, `Ruleset`, `Result`. Opcionales reconocidas: `TimeControl`, `Date`, `Round`, `Score` (marcador final `88:10`), `TKFEN` (posición inicial distinta de la estándar), `Termination` (`threshold`, `atsyrau`, `max-plies`, `time`, `illegal-move`, `crash`, `adjudication`).
-- Jugadas: `N. ab[x] [(k)] cd[x] [(k)]`; `x` = se creó tuzdik; `(k)` = kazan del que acaba de mover tras la jugada. Resultado final `1-0`, `0-1`, `1/2-1/2`, `*`. Comentarios `{...}` se conservan como texto asociado a la jugada anterior; `;` hasta fin de línea se ignora.
-- El escritor es determinista: emite siempre `x` cuando procede y emite `(k)` solo si `TknWriteOptions::kazan_annotations` está activo (por defecto activo, es lo que usan las fuentes kazajas). El parser acepta ambas formas y valida cada jugada contra el motor de reglas, de modo que un TKN inconsistente no se importa en silencio.
-- Cabeceras se escriben en orden fijo (las obligatorias primero, luego las opcionales en orden alfabético) para que escribir → leer → escribir sea idéntico byte a byte.
+- Headers `[Key "value"]`, one per line. Required: `Event`, `White`,
+  `Black`, `Ruleset`, `Result`. Recognized optional ones:
+  `TimeControl`, `Date`, `Round`, `Score` (final score `88:10`),
+  `TKFEN` (initial position other than the standard one),
+  `Termination` (`threshold`, `atsyrau`, `max-plies`, `time`,
+  `illegal-move`, `crash`, `adjudication`).
+- Moves: `N. ab[x] [(k)] cd[x] [(k)]`; `x` = a tuzdik was created;
+  `(k)` = the kazan of the player who just moved, after the move.
+  Final result `1-0`, `0-1`, `1/2-1/2`, `*`. Comments `{...}` are kept
+  as text attached to the preceding move; `;` runs to the end of the
+  line and is ignored.
+- The writer is deterministic: it always emits `x` when it applies and
+  emits `(k)` only if `TknWriteOptions::kazan_annotations` is on (on by
+  default, which is what the Kazakh sources use). The parser accepts
+  both forms and validates every move against the rules engine, so an
+  inconsistent TKN is never silently imported.
+- Headers are written in a fixed order (required ones first, then
+  optional ones in alphabetical order) so that write → read → write is
+  byte-for-byte identical.
 
-## Consecuencias
+## Consequences
 
-- Una partida con `tuzdik_mandatory = false` es reproducible desde TKN porque el sufijo `x` desambigua (ADR 0006).
-- `Ruleset` se serializa por nombre en la cabecera; un reglamento personalizado (opciones cambiadas) necesitará una cabecera adicional cuando exista (`RulesetOptions`), aún no definida.
+- A game with `tuzdik_mandatory = false` is reproducible from TKN
+  because the `x` suffix disambiguates it (ADR 0006).
+- `Ruleset` is serialized by name in the header; a custom ruleset
+  (changed options) will need an additional header once it exists
+  (`RulesetOptions`), not yet defined.
 
 ## Addendum (2026-09-13)
 
-La arena de la Fase 1 produce partidas que terminan por falta (jugada
-ilegal, tiempo, caída del agente): la posición no es terminal para el
-motor pero hay un ganador. `Game` gana `set_adjudication(winner,
-termination)` / `adjudication()` / `clear_adjudication()` / `winner()`
-(`termination` es texto libre en minúsculas kebab-case, p. ej.
-`illegal-move`, `timeout`, `crash`, `adjudication`); se ignora por
-completo, incluido al escribir, en cuanto la posición se vuelve terminal
-para el motor. `to_tkn` escribe `Result`/`Termination` derivados de la
-adjudicación cuando no hay `Outcome`, sin `Score` (no hay marcador que
-derivar de una adjudicación); `from_tkn` reconstruye la adjudicación
-cuando el token final no es `*` y la posición final no es terminal. La
-arena también necesita cabeceras libres (`Seed`, `Opening`, `Pair`, ...)
-que el lector ya conservaba; el escritor ahora las emite también, tras las
-opcionales conocidas, en orden alfabético por clave. Escribir → leer →
-escribir sigue siendo idéntico byte a byte, adjudicación y cabeceras
-libres incluidas (`tests/notation.rs`).
+Phase 1's arena produces games that end by forfeit (illegal move, time,
+agent crash): the position is not terminal for the engine but there is
+a winner. `Game` gains `set_adjudication(winner, termination)` /
+`adjudication()` / `clear_adjudication()` / `winner()` (`termination`
+is free-form lowercase kebab-case text, e.g. `illegal-move`, `timeout`,
+`crash`, `adjudication`); it is fully ignored, including when writing,
+as soon as the position becomes terminal for the engine. `to_tkn`
+writes `Result`/`Termination` derived from the adjudication when there
+is no `Outcome`, with no `Score` (there is no score to derive from an
+adjudication); `from_tkn` reconstructs the adjudication when the final
+token is not `*` and the final position is not terminal. The arena also
+needs free-form headers (`Seed`, `Opening`, `Pair`, ...) that the reader
+already preserved; the writer now emits them too, after the known
+optional ones, in alphabetical order by key. Write → read → write
+remains byte-for-byte identical, adjudication and free-form headers
+included (`tests/notation.rs`).

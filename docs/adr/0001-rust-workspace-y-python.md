@@ -1,42 +1,67 @@
-# ADR 0001 — Rust (workspace de Cargo) para el motor, Python/PyTorch para entrenar
+# ADR 0001 — Rust (Cargo workspace) for the engine, Python/PyTorch for training
 
-- **Estado:** Aceptado
-- **Fecha:** 2026-09-13
-- **Fase:** 0
+- **Status:** Accepted
+- **Date:** 2026-09-13
+- **Phase:** 0
 
-## Contexto
+## Context
 
-`PROJECT_BRIEF.md` §1.1 ya fija los lenguajes. Este ADR deja constancia de la decisión y concreta la disposición del repositorio, que el brief dibuja en §3 pero que Cargo no admite tal cual: los directorios `tests/` y `benches/` de la raíz no son paquetes y Cargo no los compila.
+`PROJECT_BRIEF.md` §1.1 already fixes the languages. This ADR records
+the decision and spells out the repository layout, which the brief
+sketches in §3 but which Cargo does not support as-is: the root
+`tests/` and `benches/` directories are not packages and Cargo does not
+compile them.
 
-## Opciones consideradas
+## Options considered
 
-1. **Todo en C++.** Máximo rendimiento, pero sin red de seguridad de memoria; el autojuego y el análisis retrógrado son código concurrente masivo donde un fallo de memoria cuesta semanas.
-2. **Todo en Python (+NumPy/Numba).** Rápido de escribir, inviable para 20 M make/unmake por segundo.
-3. **Rust para el núcleo y todo lo que corra en caliente; Python solo para entrenar redes.** Es la opción del brief.
+1. **Everything in C++.** Maximum performance, but no memory-safety
+   net; self-play and retrograde analysis are massively concurrent code
+   where a memory bug costs weeks.
+2. **Everything in Python (+NumPy/Numba).** Fast to write, unviable for
+   20 M make/unmake per second.
+3. **Rust for the core and everything that runs hot; Python only for
+   training networks.** This is the brief's option.
 
-## Decisión
+## Decision
 
-- Workspace de Cargo, edición 2021, `rust-toolchain.toml` fijado a `stable` (la versión concreta se anota al instalar la cadena de herramientas).
-- Miembros del workspace: `crates/*`, `bins/*`, y dos paquetes auxiliares:
-  - `tests/` es el paquete `tk-tests` (`autotests = false`, cada fichero declarado con `[[test]] path = "..."`), para que los tests de integración vivan donde el brief los pide sin duplicar directorios.
-  - `benches/` es el paquete `tk-benches` con `criterion` (`harness = false`).
-- En la Fase 0 solo existen `crates/tk-core` y `bins/tk-tools` (perft, conversión de notación). El resto de crates se crea en la fase que los necesite; no se dejan crates vacíos.
-- `tk-core` no tiene dependencias en tiempo de ejecución. Las dependencias de desarrollo (`rand`, `criterion`) son aceptables. `rayon` se usa en `tk-tools` para el perft profundo, nunca en `tk-core`.
-- Idiomas: documentación, ADR y mensajes al usuario en español; identificadores, comentarios de código y mensajes de commit en inglés (convención de la comunidad Rust, facilita publicar el código).
-- Commits convencionales (`feat:`, `fix:`, `perf:`, `test:`, `docs:`, `chore:`), uno por unidad lógica.
-- CI en GitHub Actions: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace`. `pytest` se añade cuando exista `python/`.
+- Cargo workspace, 2021 edition, `rust-toolchain.toml` pinned to
+  `stable` (the concrete version is noted when the toolchain is
+  installed).
+- Workspace members: `crates/*`, `bins/*`, and two auxiliary packages:
+  - `tests/` is the `tk-tests` package (`autotests = false`, each file
+    declared with `[[test]] path = "..."`), so integration tests live
+    where the brief asks without duplicating directories.
+  - `benches/` is the `tk-benches` package with `criterion`
+    (`harness = false`).
+- In Phase 0 only `crates/tk-core` and `bins/tk-tools` exist (perft,
+  notation conversion). The remaining crates are created in the phase
+  that needs them; no empty crates are left lying around.
+- `tk-core` has no runtime dependencies. Development dependencies
+  (`rand`, `criterion`) are acceptable. `rayon` is used in `tk-tools`
+  for deep perft, never in `tk-core`.
+- Languages: documentation, ADRs, and user-facing messages in Spanish;
+  identifiers, code comments, and commit messages in English (Rust
+  community convention, makes it easier to publish the code).
+- Conventional commits (`feat:`, `fix:`, `perf:`, `test:`, `docs:`,
+  `chore:`), one per logical unit.
+- CI on GitHub Actions: `cargo fmt --check`, `cargo clippy --all-targets
+  -- -D warnings`, `cargo test --workspace`. `pytest` is added once
+  `python/` exists.
 
-## Consecuencias
+## Consequences
 
-- Hay que instalar `rustup` en la máquina de desarrollo (a fecha de este ADR no está instalado).
-- El paquete Python (`tk-py`, `maturin`) no forma parte de la Fase 0; se aborda cuando haya algo que exponer (Fase 1 o 2).
-- La estructura difiere ligeramente del dibujo del brief (`tests/` y `benches/` son paquetes). Se documenta en `README.md`.
+- `rustup` has to be installed on the development machine (as of this
+  ADR it is not installed).
+- The Python package (`tk-py`, `maturin`) is not part of Phase 0; it is
+  tackled once there is something to expose (Phase 1 or 2).
+- The structure differs slightly from the brief's sketch (`tests/` and
+  `benches/` are packages). This is documented in `README.md`.
 
-## Addendum (2026-09-19) — `rust-toolchain.toml` deja de flotar en `stable`
+## Addendum (2026-09-19) — `rust-toolchain.toml` stops floating on `stable`
 
-La §Decisión fijaba `rust-toolchain.toml` a `stable`. Se cambia a una
-versión concreta, `1.98.1`: la CI compila con `cargo clippy -- -D warnings`,
-y un canal flotante rompe la build en cuanto sale una versión nueva de Rust
-con warnings nuevos, sin que el proyecto haya cambiado una sola línea. El
-bump de versión pasa a ser deliberado, en su propio commit, no un efecto
-colateral de una release de upstream.
+The §Decision section pinned `rust-toolchain.toml` to `stable`. It is
+changed to a concrete version, `1.98.1`: CI compiles with `cargo
+clippy -- -D warnings`, and a floating channel breaks the build as soon
+as a new Rust version ships with new warnings, without the project
+having changed a single line. The version bump becomes deliberate, in
+its own commit, not a side effect of an upstream release.
