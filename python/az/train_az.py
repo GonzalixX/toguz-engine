@@ -480,7 +480,16 @@ def train(args: argparse.Namespace) -> None:
 
     hidden = tuple(args.hidden)
     model = PolicyValueMarginNet(hidden=hidden).to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
+
+    # 'constant' (the default) keeps every epoch at --lr, unchanged from
+    # before this flag existed. 'cosine' anneals it to ~0 over --epochs
+    # epochs; scheduler.step() runs once per epoch, after that epoch's
+    # validation (see the call site below), so the "lr" recorded for an
+    # epoch is always the rate that epoch actually trained with.
+    scheduler = None
+    if args.lr_schedule == "cosine":
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epochs)
 
     best_val_loss = float("inf")
     best_state_dict = None
@@ -492,6 +501,10 @@ def train(args: argparse.Namespace) -> None:
         model.train()
         t0 = time.time()
         train_acc = LossAccumulator()
+        # Captured before this epoch's optimizer.step() calls and before any
+        # scheduler.step(), so this is the rate actually used to train this
+        # epoch, not the one that will apply to the next one.
+        epoch_lr = optimizer.param_groups[0]["lr"]
 
         for inputs, target_policy, target_result, target_margin, _ply in train_loader():
             inputs = inputs.to(device)
@@ -543,6 +556,7 @@ def train(args: argparse.Namespace) -> None:
             {
                 "epoch": epoch,
                 "duration_seconds": dt,
+                "lr": epoch_lr,
                 "train": {
                     "loss": train_summary["loss"],
                     "policy_loss": train_summary["policy_loss"],
@@ -566,6 +580,9 @@ def train(args: argparse.Namespace) -> None:
                     f"(mejor val_loss={best_val_loss:.4f})"
                 )
                 break
+
+        if scheduler is not None:
+            scheduler.step()
 
     assert best_state_dict is not None, "al menos una época debe haberse completado"
     assert best_epoch_number is not None, "al menos una época debe haberse completado"
@@ -716,6 +733,29 @@ def parse_args() -> argparse.Namespace:
             "(+221,1 Elo [+124,6, +364,1] frente al reparto anterior, "
             "`experiments/az-training.md` ronda 3): la red campeona `az-gen7` se "
             "entrenó con estos valores."
+        ),
+    )
+    parser.add_argument(
+        "--weight-decay",
+        type=float,
+        default=0.01,
+        help=(
+            "Weight decay (L2 desacoplado) de torch.optim.AdamW. El valor por defecto "
+            "es el mismo que AdamW ya aplicaba en silencio antes de que esta bandera "
+            "existiera (la llamada no pasaba weight_decay explícitamente, así que caía "
+            "en el 0.01 por defecto de PyTorch): este cambio solo lo hace visible y "
+            "barrible por línea de comandos, no altera el comportamiento de hoy."
+        ),
+    )
+    parser.add_argument(
+        "--lr-schedule",
+        choices=["constant", "cosine"],
+        default="constant",
+        help=(
+            "'constant' (por defecto) mantiene --lr fijo durante todo el entrenamiento, "
+            "comportamiento idéntico al de antes de que esta bandera existiera. "
+            "'cosine' usa torch.optim.lr_scheduler.CosineAnnealingLR(T_max=--epochs), "
+            "con un scheduler.step() por época tras la validación de esa época."
         ),
     )
     parser.add_argument("--seed", type=int, default=0)

@@ -1,0 +1,9 @@
+gen,dataset,red,posiciones_gen,posiciones_ventana,val_loss,best_epoch,pares,veredicto,llr,elo,elo_lo,elo_hi,pentanomial,puerta,campeona,segundos
+1,selfplay-az-p7-gen1.tkds,az-p7-gen1,1825742,1825742,3.075221,47,129,H1,2.9456,48.8,16.82,81.62,"9 7 77 11 25",aceptada,az-p7-gen1.onnx,970
+2,selfplay-az-p7-gen2.tkds,az-p7-gen2,1801673,3627415,2.953696,47,100,H1,4.4372,83.2,46.72,121.58,"4 3 61 6 26",aceptada,az-p7-gen2.onnx,1421
+3,selfplay-az-p7-gen3.tkds,az-p7-gen3,1915587,3717260,2.768863,47,279,H1,3.0935,29.33,7.4,51.51,"28 8 181 13 49",aceptada,az-p7-gen3.onnx,1663
+4,selfplay-az-p7-gen4.tkds,az-p7-gen4,1960926,3876513,2.711262,47,476,H1,3.0943,20.83,4.43,37.32,"48 20 308 27 73",aceptada,az-p7-gen4.onnx,1932
+5,selfplay-az-p7-gen5.tkds,az-p7-gen5,1945953,3906879,2.75377,47,600,continue,0.8525,12.46,-2.43,27.39,"69 28 383 31 89",rechazada,az-p7-gen4.onnx,1994
+6,selfplay-az-p7-gen6.tkds,az-p7-gen6,1952723,3898676,2.781346,48,370,H1,3.0365,23.04,4.87,41.34,"34 17 239 26 54",aceptada,az-p7-gen6.onnx,1804
+7,selfplay-az-p7-gen7.tkds,az-p7-gen7,1923381,3876104,2.760652,47,557,H0,-3.0334,0.94,-14.21,16.08,"67 32 361 25 72",rechazada,az-p7-gen6.onnx,2109
+8,selfplay-az-p7-gen8.tkds,az-p7-gen8,1924663,3848044,2.729992,48,100,H0,-3.6137,-50.74,-88.02,-14.58,"21 4 65 3 7",rechazada,az-p7-gen6.onnx,1620

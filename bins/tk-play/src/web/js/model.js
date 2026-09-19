@@ -49,6 +49,14 @@ export const state = {
   /// no previous board to work it out from, and the page does not invent
   /// one).
   lastMove: null,
+  /// The anchor a live, ticking clock display is computed from (see
+  /// `liveClockMs`): `{ ms: {white, black}, at, side }`, the last `clockMs`
+  /// the server actually reported, when it reported it
+  /// (`performance.now()`), and whose turn it was at that moment -- only
+  /// that side's own figure keeps counting down between server answers, the
+  /// other one stays exactly what the server last said. `null` whenever
+  /// there is no game or no clock (`server.clockMs` is `null`).
+  clockSync: null,
   /// The opening-book explorer's own state: which book, the line walked into
   /// it, and the server's answer for that position. A reference tool with no
   /// game behind it, so it lives beside the game rather than inside it.
@@ -60,19 +68,60 @@ export const state = {
     screen: 'setup',
     busy: false,
     thinking: false,
+    /// Live progress reported while `thinking` is true (Fase 7 Bloque 1):
+    /// `{depth, nodes, scoreStones, pv}`, every field nullable -- a search
+    /// still in flight may not have reported anything at all yet (`az`'s
+    /// `NetFile` path never does until Bloque 2 gives `search_gumbel` a
+    /// progress hook of its own). `null` whenever nothing is running.
+    thinkingProgress: null,
+    /// Whether the search currently in flight is a `/api/hint` request
+    /// specifically, as opposed to the engine thinking about its own real
+    /// move (`beginMove`'s own `thinking`, spanning both halves of a human
+    /// move -- see that transition's own doc comment). Only a hint offers a
+    /// "cancelar" affordance (Fase 7 Bloque 1): abandoning the engine's own
+    /// move would leave the game without one, which is not what the actual
+    /// motivating case (idle time on a saturated evaluation) is about.
+    hintPending: false,
     animating: false,
     skipRequested: false,
     saveOffered: false,
     error: null,
     notice: null,
     dialog: null,
-    /// The new-game form is waiting for `/api/new` to answer.
+    /// The new-game form is waiting for `/api/new` (or `/api/resume`) to
+    /// answer.
     submitting: false,
     externalResult: 'unfinished',
+    /// Whether the "less than 30 seconds left" notice has already been shown
+    /// for Gonza's own clock in the game currently on screen -- so it fires
+    /// once per dip below the threshold, not on every tick while it stays
+    /// there. Reset whenever a game starts (`applyNewGame`).
+    lowTimeWarned: false,
     setup: {
+      /// `'normal'` (play against our own engine), `'external'` (relay a
+      /// real game played elsewhere) or `'resume'` (continue a saved
+      /// `.tkn`).
       mode: 'normal',
       rival: '',
       platform: '',
+      /// File stem of the saved game chosen in `mode: 'resume'` (one of
+      /// `state.discovery.resumableGames`).
+      resumeStem: '',
+      /// Only meaningful when `mode === 'resume'`: whether the resumed
+      /// session continues as an ordinary game or an external one (its own
+      /// choice, independent of `mode === 'external'`, which only ever
+      /// applies to a *fresh* game -- `docs/plans/fase-7.md`'s task for this
+      /// file). Preselected from the chosen game's own `externalHint`
+      /// ([`syncToResumedGame`]) when the hint is `recorded`; left `false`
+      /// otherwise, since an unrecorded hint is only a guess, not a fact
+      /// safe enough to silently switch the mode on.
+      resumeExternal: false,
+      /// Whether `rival`/`platform` above came from the resumed game's own
+      /// recorded `externalHint` (`true`), only a guessed `rival` (`false`,
+      /// `platform` always blank then), or nothing at all (`false`, both
+      /// blank) -- what `view/setup.js` shows its "no se pudo recuperar del
+      /// fichero" note from. Always `false` outside `mode: 'resume'`.
+      resumeHintRecorded: false,
       ruleset: '',
       color: 'white',
       level: 'classic',
@@ -80,9 +129,11 @@ export const state = {
       bookEnabled: false,
       book: '',
       varyOpenings: false,
-      tcMode: 'movetime',
+      /// `'none'` (the default: no clock for Gonza at all, see
+      /// `newGameForm`'s own doc comment), `'movetime'` or `'clock'`.
+      tcMode: 'none',
       movetimeMs: '1000',
-      clockBaseMin: '5',
+      clockBaseMin: '20',
       clockIncSec: '3',
     },
   },
@@ -364,6 +415,26 @@ function strongestLevel(rulesetName) {
   return level;
 }
 
+/// Fills in `form`'s own `tc`/`movetime_ms`/`base_ms`/`inc_ms` fields from
+/// the setup form's three-way time-control choice, shared by
+/// [`newGameForm`] and [`resumeGameForm`] since both send the very same
+/// fields to the very same server-side parser (`api::parse_tc`).
+///
+/// `'none'` -- the default, "sin límite" -- still sends `movetime_ms`: the
+/// engine always needs a per-move budget to answer at all, only Gonza's own
+/// clock stops existing under this mode
+/// (`session::NewGameRequest::no_human_clock`'s own doc comment).
+function fillTcFields(form, f) {
+  if (f.tcMode === 'clock') {
+    form.tc = 'clock';
+    form.base_ms = String(Number(f.clockBaseMin) * 60 * 1000);
+    form.inc_ms = String(Number(f.clockIncSec) * 1000);
+  } else {
+    form.tc = f.tcMode === 'none' ? 'none' : 'movetime';
+    form.movetime_ms = f.movetimeMs;
+  }
+}
+
 /// The form as the API wants it, built from the model alone. `null` when a
 /// required field of an external session is missing, so the controller can
 /// say so without inspecting the form itself.
@@ -390,14 +461,48 @@ export function newGameForm() {
     // strength was measured with.
     if (f.varyOpenings) form.vary = 'true';
   }
-  if (f.tcMode === 'clock') {
-    form.tc = 'clock';
-    form.base_ms = String(Number(f.clockBaseMin) * 60 * 1000);
-    form.inc_ms = String(Number(f.clockIncSec) * 1000);
-  } else {
-    form.tc = 'movetime';
-    form.movetime_ms = f.movetimeMs;
+  fillTcFields(form, f);
+  return form;
+}
+
+/// The form `/api/resume` wants, built from the model alone. `null` when no
+/// saved game is actually selected (an empty menu, or none chosen yet), so
+/// the controller can say so without inspecting the form itself -- the same
+/// contract [`newGameForm`] follows for a missing external rival/platform.
+///
+/// Unlike [`newGameForm`], there is no `ruleset` field at all: the saved
+/// file's own header decides it, and `f.ruleset` is already kept in sync
+/// with whichever saved game is selected ([`setSetupResumeStem`],
+/// [`setSetupMode`]) purely so the level/file/book menus below it show the
+/// right options -- it is never sent.
+///
+/// `mode`/`rival`/`platform` mirror [`newGameForm`]'s own external fields,
+/// driven by `f.resumeExternal` instead of `f.mode` (which is `'resume'`
+/// here, not `'normal'`/`'external'` -- `docs/plans/fase-7.md`'s task for
+/// this file): `null` when `f.resumeExternal` is set but `rival`/`platform`
+/// are blank, the same missing-field contract [`newGameForm`] follows.
+export function resumeGameForm() {
+  const f = state.ui.setup;
+  if (!f.resumeStem) return null;
+  const form = {
+    tkn: f.resumeStem,
+    color: f.color,
+    level: f.level,
+    mode: f.resumeExternal ? 'external' : 'normal',
+  };
+  if (f.resumeExternal) {
+    const rival = f.rival.trim();
+    const platform = f.platform.trim();
+    if (!rival || !platform) return null;
+    form.rival = rival;
+    form.platform = platform;
   }
+  if (fileSpec(f.ruleset, f.level).options.length > 0) form.file = f.file;
+  if (f.bookEnabled) {
+    form.book = f.book;
+    if (f.varyOpenings) form.vary = 'true';
+  }
+  fillTcFields(form, f);
   return form;
 }
 
@@ -451,6 +556,7 @@ export function applyServerState(s, token) {
     state.hint = null;
     state.lastMove = null;
     state.ui.saveOffered = false;
+    state.clockSync = null;
   } else {
     state.board = boardFromState(s);
     if (s.lastEngineMove) {
@@ -462,6 +568,12 @@ export function applyServerState(s, token) {
       };
     }
     state.ui.externalResult = s.external ? defaultExternalResult(s) : 'unfinished';
+    // The anchor a ticking display counts down from between now and the next
+    // server answer -- re-anchored on every one, so drift never accumulates
+    // beyond a single move.
+    state.clockSync = s.clockMs
+      ? { ms: s.clockMs, at: performance.now(), side: s.side }
+      : null;
   }
   // Recomputes every button's enabled state from this fresh snapshot: every
   // handler that ends here relies on it instead of touching buttons itself.
@@ -481,7 +593,71 @@ export function applyNewGame(s) {
   state.hint = null;
   state.lastMove = null;
   state.ui.saveOffered = false;
+  state.ui.lowTimeWarned = false;
   applyServerState(s);
+}
+
+// ---- The live, ticking clock -------------------------------------------
+
+/// The clock figures to show *right now*, one tick's worth of extrapolation
+/// past the last server answer: the side to move when that answer arrived
+/// keeps counting down by real elapsed time (`performance.now()`, immune to
+/// the system clock being adjusted mid-game); the other side's figure is
+/// exactly what the server said, unchanged, because nothing has charged
+/// against it since. `null` when there is no clock at all (`tcMode` other
+/// than `'clock'`) or no game -- the caller decides what that means for
+/// display (`view/cards.js` hides the clock panels entirely).
+///
+/// Deliberately not tied to whether a request is in flight: the position
+/// `state.server` describes does not change until the server actually
+/// answers (`applyServerState`'s own contract), so the side it names as `to
+/// move` is correct for the whole gap between a click and the answer, not
+/// just once idle -- the one case this slightly overcounts is the brief
+/// window *after* the server has already replied but before its answer is
+/// applied (mid-animation), self-correcting the moment it is.
+export function liveClockMs() {
+  const sync = state.clockSync;
+  const s = state.server;
+  if (!sync || !s) return null;
+  const elapsed = performance.now() - sync.at;
+  const result = { white: sync.ms.white, black: sync.ms.black };
+  if (!s.terminal) {
+    result[sync.side] = Math.max(0, sync.ms[sync.side] - elapsed);
+  }
+  return result;
+}
+
+/// Milliseconds under which a clock is shown as running low (`view/cards.js`)
+/// and Gonza is warned once (`checkLowTime`).
+export const LOW_TIME_MS = 30_000;
+
+/// Forces a repaint with no state of its own changing -- what the clock
+/// ticker (`main.js`) needs every tick so the figures `liveClockMs` computes
+/// actually reach the screen between server answers, since nothing else
+/// would otherwise tell the view to look again.
+export function pingClock() {
+  notify();
+}
+
+/// Warns Gonza, once per dip, when his own clock (`server.humanColor`'s --
+/// the side `/api/move` charges, see `ExternalMeta`'s own doc comment for
+/// why that is not always the side shown at the bottom of the board) drops
+/// under `LOW_TIME_MS`. Meant to be called on every tick alongside
+/// `pingClock`; does nothing without a running clock.
+export function checkLowTime() {
+  const s = state.server;
+  if (!s || !s.hasGame || s.terminal) return;
+  const live = liveClockMs();
+  if (!live) return;
+  const remaining = live[s.humanColor];
+  if (remaining < LOW_TIME_MS && !state.ui.lowTimeWarned) {
+    state.ui.lowTimeWarned = true;
+    showNotice('Atención: te quedan menos de 30 segundos en el reloj.');
+  } else if (remaining >= LOW_TIME_MS && state.ui.lowTimeWarned) {
+    // Credited back over the threshold (an increment): a later dip is worth
+    // warning about again.
+    state.ui.lowTimeWarned = false;
+  }
 }
 
 /// The end-of-game archive dialog has been offered (or, at boot, is
@@ -539,6 +715,25 @@ export function setBusy(on) {
 
 export function setThinking(on) {
   state.ui.thinking = on;
+  if (!on) {
+    // Stale progress from the search that just ended must not linger into
+    // whatever comes on screen next.
+    state.ui.thinkingProgress = null;
+  }
+  notify();
+}
+
+/// Live progress from the search currently in flight (Fase 7 Bloque 1),
+/// `null` to clear it. Does not imply `thinking` either way -- callers set
+/// both together when starting a search.
+export function setThinkingProgress(progress) {
+  state.ui.thinkingProgress = progress;
+  notify();
+}
+
+/// See `ui.hintPending`'s own doc comment.
+export function setHintPending(on) {
+  state.ui.hintPending = on;
   notify();
 }
 
@@ -557,6 +752,8 @@ export function beginMove(trace) {
   const token = nextRequest();
   state.ui.busy = true;
   state.ui.thinking = true;
+  state.ui.thinkingProgress = null;
+  state.ui.hintPending = false;
   state.ui.animating = true;
   state.ui.skipRequested = false;
   state.lastMove = trace;
@@ -661,12 +858,76 @@ export function setSetupLevel(level) {
   notify();
 }
 
+/// The resumable game `stem` names, or `undefined` if `stem` is not (or not
+/// yet) one of `state.discovery.resumableGames`.
+function resumableGame(stem) {
+  return (state.discovery.resumableGames || []).find((g) => g.stem === stem);
+}
+
+/// Syncs the setup form's `ruleset`/`level`/`file` to whichever saved game
+/// `stem` names, exactly the way [`setSetupRuleset`] syncs them to a
+/// manually chosen ruleset: a resumed game's ruleset is not a choice, it is
+/// a fact the file already settled, so the level/file menus have to catch up
+/// to it instead of the other way around.
+///
+/// Also proposes `resumeExternal`/`rival`/`platform`/`color` from `stem`'s
+/// own `externalHint` (`docs/plans/fase-7.md`'s task for this file): a
+/// `recorded` hint preselects external mode with its exact rival, platform
+/// and colour; an unrecorded one only ever fills in a guessed `rival` (never
+/// `platform`, never switches the mode on its own -- a guess is not
+/// certainty, `crate::discovery::ExternalHint`'s own doc comment); no hint
+/// at all (or none for this stem) resets to a blank, ordinary resume, so
+/// switching between saved games never leaves a stale proposal behind.
+function syncToResumedGame(f, stem) {
+  f.resumeStem = stem;
+  const g = resumableGame(stem);
+  if (!g) return;
+  f.ruleset = g.ruleset;
+  const levels = levelOptions(f.ruleset);
+  f.level = levels.length > 0 ? levels[0].value : 'classic';
+  f.file = defaultFileFor(f.ruleset, f.level);
+
+  const hint = g.externalHint;
+  if (hint && hint.recorded) {
+    f.resumeExternal = true;
+    f.resumeHintRecorded = true;
+    f.rival = hint.rival || '';
+    f.platform = hint.platform || '';
+    f.color = hint.gonzaColor || f.color;
+  } else {
+    f.resumeExternal = false;
+    f.resumeHintRecorded = false;
+    f.rival = (hint && hint.rival) || '';
+    f.platform = '';
+  }
+}
+
 export function setSetupMode(mode) {
   const f = state.ui.setup;
   f.mode = mode;
   if (mode === 'external') {
     f.level = strongestLevel(f.ruleset);
     f.file = defaultFileFor(f.ruleset, f.level);
+  } else if (mode === 'resume') {
+    const games = state.discovery ? state.discovery.resumableGames || [] : [];
+    syncToResumedGame(f, games.length > 0 ? games[0].stem : '');
   }
+  notify();
+}
+
+/// Gonza picked a different saved game to resume from the menu.
+export function setSetupResumeStem(stem) {
+  syncToResumedGame(state.ui.setup, stem);
+  notify();
+}
+
+/// Gonza switched the resumed session's own mode by hand (the nested
+/// selector inside `mode: 'resume'`, `docs/plans/fase-7.md`'s task for this
+/// file): once he has touched it, it is his own choice, not the hint's
+/// proposal any more -- `resumeHintRecorded` is left alone here on purpose,
+/// so `view/setup.js` can still say whether the *fields* on screen came from
+/// a recorded companion file even after he has overridden the mode itself.
+export function setSetupResumeExternal(external) {
+  state.ui.setup.resumeExternal = external;
   notify();
 }

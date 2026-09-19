@@ -74,6 +74,24 @@ es `az-gen7` y no la mejor cifra suelta.
    *descartar* un cambio, 24 pares valen; para *adoptarlo*, hacen falta 60 pares
    como mínimo, y un resultado por debajo de ±30 Elo con 24 pares no es un
    resultado, es ruido con signo.
+8. **El SPRT decide, un partido de N fijo estima.** Añadida el 2026-09-18
+   (Fase 7, ADR 0019 D3): el Elo de una corrida que para porque el SPRT llegó
+   a su frontera está sesgado por parada opcional, y el intervalo de
+   confianza calculado como si fuera N fijo no tiene la cobertura del 95 %
+   que aparenta. Toda cifra que entra en `experiments/ELO.md` desde la Fase 7
+   sale de una corrida de N fijo sin `--sprt`; el SPRT se usa para decidir
+   (aceptar/rechazar una candidata), nunca para producir el número que se
+   publica.
+9. **Semillas separadas por potencias de dos altas.** Añadida el 2026-09-18
+   (Fase 7, ADR 0019 D4), por el mismo motivo que el §Hallazgo de más abajo
+   ya documentó para `tk-selfplay`: `pair_seed = mix(cfg.seed ^ index)` hace
+   que dos semillas base que difieran en menos que el número de pares
+   recorran el mismo conjunto de pares, solo permutado. Medido en corridas
+   reales del proyecto: las semillas 8 y 9 de esta campaña comparten
+   **32/32** semillas de par, y las 301 y 302 de la eliminatoria de la ronda
+   12, **60/60**. Desde la Fase 7, las semillas de un barrido se separan por
+   `2^20 * K` (`K = 1, 2, 3, …`), muy por encima de cualquier número de pares
+   usado en el proyecto hasta ahora.
 
 ## Cómo se generan los datos
 
@@ -910,6 +928,65 @@ generaciones de esta campaña son todas anteriores.
 
 ---
 
+## Ronda 16 — El instrumento antes que las candidatas
+
+**Hipótesis.** Esta no es una ronda de entrenamiento: es la ronda que la
+campaña anterior nunca hizo. Las quince rondas de arriba gastaron el **0 %**
+del presupuesto en caracterizar el ruido del propio instrumento de medida, y
+el resultado fue exactamente lo que cabía esperar de medir con un suelo de
+±91 Elo: una columna de doce cifras de Elo con semianchos de hasta ±61
+(`az-campaign-kazakh.csv`), de la que se eligió el máximo puntual
+(`az-gen13`, +190,8) y ese máximo se desinfló a +46,6 en cuanto se repitió
+con datos nuevos (Ronda 12). La Fase 7 (`docs/plans/fase-7.md`) invierte el
+orden a propósito: primero validar que el instrumento distingue lo que se
+quiere medir, y solo entonces usarlo contra candidatas reales. Detalle
+completo, cifras y comandos en `experiments/ELO.md` §"Fase 7 — Bloque A:
+validación del instrumento"; aquí va solo el razonamiento.
+
+**Por qué un control nulo no basta, y hace falta además un control de
+potencia.** Un A/A (dos copias idénticas del mismo agente) prueba una cosa
+y solo una: que el instrumento no inventa una diferencia donde no la hay
+(A1, A2 del Bloque A). No prueba la mitad complementaria, que es la que de
+verdad importa para el resto de la fase: que el instrumento **sí** detecta
+una diferencia real cuando la hay, en el tamaño de efecto que la fase quiere
+poder afirmar. Sin ese segundo control, pasar el nulo diría solo "el
+instrumento no miente hacia arriba", no "el instrumento sirve para decidir
+nada" — un instrumento con potencia estadística nula pasaría un A/A con la
+misma facilidad que uno bien calibrado, sin que nada lo distinguiera. Por
+eso A3 usa un contendiente sintético con diferencia real garantizada
+(`simulations=64` contra `simulations=56` de la misma red, sin entrenar
+nada nuevo) en vez de esperar a tener una candidata real que, si el
+instrumento fallara, no habría forma de saber si perdió por ser mala o por
+no verse.
+
+**La corrección de la extrapolación de A3, y por qué no es un fracaso del
+control.** El plan esperaba ~+70 Elo para el salto de 56 a 64 simulaciones,
+extrapolando log-linealmente desde el +373,6 que la Ronda 5 de este mismo
+cuaderno midió para el salto de 32 a 64. Lo medido fue +37,5 Elo
+[+10,8, +64,7]. La diferencia no invalida el control — sigue decidiendo `H1`
+con margen, en menos pares de los exigidos —, y de hecho lo hace más útil
+para el propósito real de esta fase: +37,5 Elo es justo la banda donde
+viven las mejoras que el resto de la fase quiere medir (Bloques B-E), no una
+diferencia tan grande que cualquier instrumento la vería. Que la
+extrapolación fallara es, en sí, información: confirma lo que la Ronda 6 ya
+insinuaba (saturación entre 64 y 128 simulaciones) con un punto de datos
+independiente y a una escala distinta (56 frente a 64, no 64 frente a 128).
+
+**Por qué el 22 % del presupuesto, y no menos.** El Bloque A completo costó
+~67 min de los ~480-540 min disponibles (presupuesto de 6-8 h). Es caro en
+términos relativos, pero el coste de no hacerlo ya está medido: doce
+generaciones de esta misma campaña, sin él, no permitieron saber con
+confianza cuál de las dos redes candidatas a campeona (`az-gen7` o
+`az-gen13`) era mejor sin gastar 60 pares adicionales por candidata — a
+posteriori, no por diseño. Gastar el tiempo por adelantado en caracterizar
+el ruido es más barato que descubrirlo a mitad de campaña.
+
+**Decisión.** El Bloque A queda cerrado con los criterios C1-C4 de
+`docs/plans/fase-7.md` cumplidos. El resto de la fase (Bloques B-E) mide
+contra `az-gen7` y entre candidatas usando el protocolo P7-SPRT de dos
+etapas (ADR 0019), con `--opening-plies 8` (decidido en A5, no el 4 por
+defecto del proyecto) y semillas separadas por `2^20 * K` (regla de método 9,
+arriba).
 
 ---
 

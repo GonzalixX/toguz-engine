@@ -21,6 +21,7 @@
       <div class="row" style="margin-bottom:0">
         <label class="inline"><input type="radio" name="f-mode" value="normal" checked> Partida normal</label>
         <label class="inline"><input type="radio" name="f-mode" value="external"> Sesión externa (haces de mensajero de una partida real)</label>
+        <label class="inline"><input type="radio" name="f-mode" value="resume"> Reanudar partida guardada</label>
       </div>
     </div>
     <div class="row" id="f-external-row" style="display:none">
@@ -43,6 +44,18 @@
         </datalist>
       </div>
     </div>
+    <div class="row" id="f-resume-row" style="display:none">
+      <div class="field">
+        <label for="f-resume-tkn">Partida guardada</label>
+        <select id="f-resume-tkn"></select>
+        <div class="under-field" id="f-resume-note"></div>
+      </div>
+      <div class="field">
+        <label class="inline"><input type="radio" name="f-resume-external" value="normal" checked> Partida normal</label>
+        <label class="inline"><input type="radio" name="f-resume-external" value="external"> Sesión externa</label>
+        <div class="under-field" id="f-resume-hint-note"></div>
+      </div>
+    </div>
     <div class="row">
       <div class="field">
         <label for="f-ruleset">Reglamento</label>
@@ -54,6 +67,7 @@
           <option value="white">Blancas</option>
           <option value="black">Negras</option>
         </select>
+        <div class="under-field" id="f-color-note"></div>
       </div>
     </div>
     <div class="row">
@@ -78,7 +92,8 @@
     </div>
     <div class="group">
       <div class="row" style="margin-bottom:.4rem">
-        <label class="inline"><input type="radio" name="f-tc-mode" value="movetime" checked> Tiempo por jugada</label>
+        <label class="inline"><input type="radio" name="f-tc-mode" value="none" checked> Sin límite</label>
+        <label class="inline"><input type="radio" name="f-tc-mode" value="movetime"> Tiempo por jugada</label>
         <label class="inline"><input type="radio" name="f-tc-mode" value="clock"> Reloj (base + incremento)</label>
       </div>
       <div class="row" id="f-movetime-row">
@@ -90,12 +105,13 @@
             <option value="5000">5 s</option>
             <option value="10000">10 s</option>
           </select>
+          <div class="under-field" id="f-tc-note"></div>
         </div>
       </div>
       <div class="row" id="f-clock-row" style="display:none">
         <div class="field">
-          <label for="f-clock-base">Minutos por bando</label>
-          <input type="number" id="f-clock-base" min="1" value="5">
+          <label for="f-clock-base">Minutos por bando (20 por defecto: los 5 minutos que traía antes provocaron una derrota real por tiempo)</label>
+          <input type="number" id="f-clock-base" min="1" value="20">
         </div>
         <div class="field">
           <label for="f-clock-inc">Incremento (segundos/jugada)</label>
@@ -125,6 +141,7 @@
 
   <section id="game" style="display:none">
     <div id="end-banner"></div>
+    <div id="mode-banner"></div>
     <div id="external-banner">
       <div class="ext-move" id="external-move"></div>
       <div class="ext-move-detail" id="external-move-detail"></div>

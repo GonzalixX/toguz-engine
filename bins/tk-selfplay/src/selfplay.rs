@@ -77,6 +77,31 @@ pub struct SelfplayConfig {
     /// Gumbel top-*k* + *sequential halving* parameters used at the root of
     /// every move's search (`tk_search::mcts::MctsSearcher::search_gumbel`).
     pub gumbel: GumbelOptions,
+    /// Number of half-moves to play uniformly at random from the legal
+    /// moves, with no search at all, at the start of every game; none of
+    /// them are recorded in the dataset (Fase 7, Bloque C, sub-paso C2,
+    /// `docs/plans/fase-7.md`). `0` (the default) reproduces today's
+    /// behaviour bit for bit: every one of a run's games starting from
+    /// exactly the same opening was the diagnosed lack of diversity this
+    /// option exists to fix.
+    pub opening_plies: u16,
+    /// Softmax temperature for move choice after the opening, applied to
+    /// [`tk_search::mcts::GumbelReport::policy_logits`] (not
+    /// [`tk_search::mcts::GumbelReport::policy_target`], which already
+    /// saturates to an exact one-hot distribution -- see that field's own
+    /// doc comment). `0.0` (the default) means argmax, i.e.
+    /// `report.best_move`, exactly like before this option existed.
+    /// `> 0.0` samples from `softmax(logit / temperature)` instead. Only
+    /// the move actually played changes; the recorded policy target is
+    /// always the same `policy_target`-derived value regardless of
+    /// temperature.
+    pub temperature: f32,
+    /// Ply ceiling (absolute ply of the game, counting any random opening
+    /// plies) under which [`SelfplayConfig::temperature`] sampling applies;
+    /// argmax always applies from this ply onward. `0` (the default) means
+    /// temperature sampling never applies, regardless of
+    /// [`SelfplayConfig::temperature`].
+    pub temperature_plies: u16,
 }
 
 /// Aggregate statistics over every game played by one [`run`] call.
@@ -141,6 +166,25 @@ struct PendingRecord {
     policy: [f32; tk_core::MAX_PITS_PER_SIDE],
     ply: u16,
     side: Color,
+    root_value: f32,
+}
+
+/// Per-game move-choice options threaded through [`play_game_dispatch`] and
+/// [`play_game`], bundled into one struct rather than four more positional
+/// parameters (`clippy::too_many_arguments`). `opening_plies`/`temperature`/
+/// `temperature_plies` mirror the identically named [`SelfplayConfig`]
+/// fields (see their doc comments); `game_id` is the index of this
+/// particular game within the run, stamped into every [`Record::game_id`]
+/// it produces.
+struct GameOptions {
+    /// See [`SelfplayConfig::opening_plies`].
+    opening_plies: u16,
+    /// See [`SelfplayConfig::temperature`].
+    temperature: f32,
+    /// See [`SelfplayConfig::temperature_plies`].
+    temperature_plies: u16,
+    /// This game's index within the run.
+    game_id: u32,
 }
 
 /// Per-game statistics, aggregated into [`SelfplayStats`] by [`run`].
@@ -212,8 +256,20 @@ pub fn run(cfg: &SelfplayConfig) -> (Vec<Record>, SelfplayStats) {
                         break;
                     }
                     let seed = tk_agents::mix(tk_agents::mix(cfg.seed) ^ i as u64);
-                    let (game_records, game_stats, _outcome) =
-                        play_game_dispatch(&cfg.ruleset, net.as_ref(), &cfg.gumbel, seed, None);
+                    let opts = GameOptions {
+                        opening_plies: cfg.opening_plies,
+                        temperature: cfg.temperature,
+                        temperature_plies: cfg.temperature_plies,
+                        game_id: i as u32,
+                    };
+                    let (game_records, game_stats, _outcome) = play_game_dispatch(
+                        &cfg.ruleset,
+                        net.as_ref(),
+                        &cfg.gumbel,
+                        seed,
+                        &opts,
+                        None,
+                    );
                     let mut guard = slots.lock().unwrap_or_else(|e| e.into_inner());
                     guard[i] = Some((game_records, game_stats));
                 }
@@ -258,6 +314,78 @@ fn policy_from_target(target: &[(Move, f32)]) -> [f32; tk_core::MAX_PITS_PER_SID
     policy
 }
 
+/// Draws a uniform value in `[0, 1)` from `rng`, at full 53-bit mantissa
+/// precision (the same technique `tk_search::mcts`'s private Gumbel-noise
+/// sampler uses for its own uniform draws): [`tk_agents::Rng`] only exposes
+/// integer draws (`next_u64`/`below`), so [`sample_by_temperature`]'s
+/// cumulative-probability walk needs this to turn one into a probability.
+///
+/// `[0, 1)` holds exactly for the `f64` computed here, but the final cast to
+/// `f32` can round it up to exactly `1.0` for `u >= 1 - 2^-25` (about one in
+/// 33 million draws, a ~6e-8 bias) -- this is not corrected, and is exactly
+/// why [`sample_by_temperature`]'s cumulative-probability walk keeps a
+/// fallback return after its loop instead of relying on `u < 1.0` always
+/// holding.
+fn uniform_open01(rng: &mut tk_agents::Rng) -> f32 {
+    ((rng.next_u64() >> 11) as f64 * (1.0 / (1u64 << 53) as f64)) as f32
+}
+
+/// Samples one move from `softmax(logit / temperature)` over `logits`
+/// (`report.policy_logits`; see [`SelfplayConfig::temperature`]'s doc
+/// comment for why this reads from `policy_logits` and not
+/// `policy_target`), drawing from `rng`. Only the move returned here is
+/// affected by temperature -- the dataset's own recorded policy target is
+/// always computed from `policy_target`, regardless.
+///
+/// # Panics
+///
+/// Panics (in debug builds) if `logits` is empty; [`play_game`] never calls
+/// this with an empty slice, since [`tk_search::mcts::GumbelReport::policy_logits`]
+/// covers every legal move at the root and a non-terminal position always
+/// has at least one.
+fn sample_by_temperature(
+    logits: &[(Move, f32)],
+    temperature: f32,
+    rng: &mut tk_agents::Rng,
+) -> Move {
+    debug_assert!(
+        !logits.is_empty(),
+        "a non-terminal position has a legal move"
+    );
+    debug_assert!(
+        temperature > 0.0,
+        "temperature sampling requires temperature > 0"
+    );
+
+    let max_logit = logits
+        .iter()
+        .map(|&(_, l)| l)
+        .fold(f32::NEG_INFINITY, f32::max);
+    let mut weights: Vec<f32> = logits
+        .iter()
+        .map(|&(_, l)| ((l - max_logit) / temperature).exp())
+        .collect();
+    let total: f32 = weights.iter().sum();
+    for w in &mut weights {
+        *w /= total;
+    }
+
+    let mut u = uniform_open01(rng);
+    for (i, &w) in weights.iter().enumerate() {
+        if u < w {
+            return logits[i].0;
+        }
+        u -= w;
+    }
+    // Unreachable given `total == weights.iter().sum()` (before normalising)
+    // and `u < 1.0`, which `uniform_open01` guarantees at `f64` precision but
+    // not always after its cast to `f32` (see that function's doc comment);
+    // kept as a safe fallback against float rounding instead of
+    // `unreachable!()`, same criterion `tk_agents::book::pick_with_temperature`
+    // already uses for its own cumulative-weight walk.
+    logits[logits.len() - 1].0
+}
+
 /// Picks [`play_game`]'s leaf evaluator based on whether a network is
 /// available: [`tk_agents::NetworkEvaluator`] over `net` when `Some`
 /// (`EvalSource::Net`, one [`PolicyValueNet`] already loaded by the caller),
@@ -272,6 +400,7 @@ fn play_game_dispatch(
     net: Option<&PolicyValueNet>,
     gumbel: &GumbelOptions,
     seed: u64,
+    opts: &GameOptions,
     positions: Option<&mut Vec<Position>>,
 ) -> (Vec<Record>, GameStats, Outcome) {
     match net {
@@ -280,9 +409,10 @@ fn play_game_dispatch(
             tk_agents::NetworkEvaluator::new(net),
             gumbel,
             seed,
+            opts,
             positions,
         ),
-        None => play_game(rs, UniformRollout::new(seed), gumbel, seed, positions),
+        None => play_game(rs, UniformRollout::new(seed), gumbel, seed, opts, positions),
     }
 }
 
@@ -318,10 +448,27 @@ fn play_game<E: LeafEvaluator>(
     evaluator: E,
     gumbel: &GumbelOptions,
     seed: u64,
+    opts: &GameOptions,
     mut positions: Option<&mut Vec<Position>>,
 ) -> (Vec<Record>, GameStats, Outcome) {
     let start = Instant::now();
+    // Three independent RNG streams derived from the same per-game `seed`,
+    // not three draws from one shared stream: `search`'s own stream must
+    // stay exactly as it was before this function grew opening/temperature
+    // options (`mix(mix(cfg.seed) ^ i)` is still the only thing that decides
+    // the per-game seed), so with the defaults (`opening_plies = 0`,
+    // `temperature = 0.0`) the two new streams below are simply never drawn
+    // from and every move played is byte-identical to before this change.
+    // `mix`/`mix . mix` (not XOR) derive the other two, for the same reason
+    // the per-game seed itself is no longer `mix(cfg.seed ^ i)`: XOR is a
+    // bijection, so folding `seed` in with a bare XOR against a stream tag
+    // would only permute which stream sees which state, not give the three
+    // streams independent trajectories (the Fase 5 bug this project already
+    // hit once, `experiments/az-training.md` §"Hallazgo -- `--seed` de
+    // `tk-selfplay`...", ADR 0016 addendum).
     let mut rng = tk_agents::Rng::new(seed);
+    let mut opening_rng = tk_agents::Rng::new(tk_agents::mix(seed));
+    let mut temperature_rng = tk_agents::Rng::new(tk_agents::mix(tk_agents::mix(seed)));
 
     let calls = Rc::new(Cell::new(0u64));
     let nanos = Rc::new(Cell::new(0u128));
@@ -342,6 +489,25 @@ fn play_game<E: LeafEvaluator>(
     let mut searcher = MctsSearcher::new(timed, mcts_opts);
 
     let mut pos = Position::initial(rs);
+
+    // Opening: `opts.opening_plies` uniformly random half-moves, no search,
+    // nothing recorded. If the game ends inside the opening itself (a real
+    // possibility with enough random plies), the loop below never runs and
+    // this game contributes zero records -- it is still counted as one
+    // played game in `SelfplayStats::games` (set once in `run`, from
+    // `cfg.games`, independent of how many records any single game
+    // produces).
+    while pos.ply() < opts.opening_plies && pos.is_terminal(rs).is_none() {
+        let legal = pos.legal_move_list(rs);
+        debug_assert!(
+            !legal.is_empty(),
+            "a non-terminal position has a legal move"
+        );
+        let idx = opening_rng.below(legal.len() as u32) as usize;
+        let mv = legal.as_slice()[idx];
+        pos.make_move(rs, mv);
+    }
+
     let mut pending: Vec<PendingRecord> = Vec::new();
 
     while pos.is_terminal(rs).is_none() {
@@ -359,9 +525,23 @@ fn play_game<E: LeafEvaluator>(
             policy,
             ply: pos.ply(),
             side: pos.side(),
+            root_value: report.best_value,
         });
 
-        pos.make_move(rs, report.best_move);
+        // Temperature sampling picks which move is *played*; the recorded
+        // policy target above is always `policy_from_target(&report.policy_target)`
+        // regardless (`SelfplayConfig::temperature`'s doc comment).
+        let mv = if opts.temperature > 0.0 && pos.ply() < opts.temperature_plies {
+            sample_by_temperature(
+                &report.policy_logits,
+                opts.temperature,
+                &mut temperature_rng,
+            )
+        } else {
+            report.best_move
+        };
+
+        pos.make_move(rs, mv);
     }
 
     let outcome = pos
@@ -383,6 +563,9 @@ fn play_game<E: LeafEvaluator>(
                 result: margin.signum(),
                 margin,
                 ply: p.ply,
+                game_id: opts.game_id,
+                root_value: p.root_value,
+                flags: 0,
             }
         })
         .collect();
@@ -404,6 +587,15 @@ mod tests {
             .join("../../crates/tk-net/tests/fixtures/dummy.onnx")
     }
 
+    fn default_game_opts(game_id: u32) -> GameOptions {
+        GameOptions {
+            opening_plies: 0,
+            temperature: 0.0,
+            temperature_plies: 0,
+            game_id,
+        }
+    }
+
     fn small_gumbel() -> GumbelOptions {
         GumbelOptions {
             root_simulations: 8,
@@ -411,10 +603,25 @@ mod tests {
             c_visit: 50.0,
             c_scale: 1.0,
             c_puct: 1.5,
+            normalise_q: false,
+            early_stop: None,
         }
     }
 
     fn make_cfg(threads: usize, seed: u64, games: usize, source: EvalSource) -> SelfplayConfig {
+        make_cfg_with_options(threads, seed, games, source, 0, 0.0, 0)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn make_cfg_with_options(
+        threads: usize,
+        seed: u64,
+        games: usize,
+        source: EvalSource,
+        opening_plies: u16,
+        temperature: f32,
+        temperature_plies: u16,
+    ) -> SelfplayConfig {
         SelfplayConfig {
             ruleset: Ruleset::bestemshi(),
             games,
@@ -422,6 +629,9 @@ mod tests {
             seed,
             source,
             gumbel: small_gumbel(),
+            opening_plies,
+            temperature,
+            temperature_plies,
         }
     }
 
@@ -558,8 +768,14 @@ mod tests {
         let rs = Ruleset::bestemshi();
         let seed = tk_agents::mix(7u64);
         let mut positions = Vec::new();
-        let (records, _stats, _outcome) =
-            play_game_dispatch(&rs, Some(&net), &small_gumbel(), seed, Some(&mut positions));
+        let (records, _stats, _outcome) = play_game_dispatch(
+            &rs,
+            Some(&net),
+            &small_gumbel(),
+            seed,
+            &default_game_opts(0),
+            Some(&mut positions),
+        );
 
         assert!(!records.is_empty());
         assert_eq!(records.len(), positions.len());
@@ -574,8 +790,14 @@ mod tests {
         let rs = Ruleset::bestemshi();
         let seed = tk_agents::mix(7u64);
         let mut positions = Vec::new();
-        let (records, _stats, _outcome) =
-            play_game_dispatch(&rs, None, &small_gumbel(), seed, Some(&mut positions));
+        let (records, _stats, _outcome) = play_game_dispatch(
+            &rs,
+            None,
+            &small_gumbel(),
+            seed,
+            &default_game_opts(0),
+            Some(&mut positions),
+        );
 
         assert!(!records.is_empty());
         assert_eq!(records.len(), positions.len());
@@ -590,8 +812,14 @@ mod tests {
         let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
         let rs = Ruleset::bestemshi();
         let seed = tk_agents::mix(11u64);
-        let (records, _stats, outcome) =
-            play_game_dispatch(&rs, Some(&net), &small_gumbel(), seed, None);
+        let (records, _stats, outcome) = play_game_dispatch(
+            &rs,
+            Some(&net),
+            &small_gumbel(),
+            seed,
+            &default_game_opts(0),
+            None,
+        );
 
         assert_margin_matches_outcome(&records, outcome);
     }
@@ -600,7 +828,14 @@ mod tests {
     fn rollout_mode_margin_matches_the_real_outcome_too() {
         let rs = Ruleset::bestemshi();
         let seed = tk_agents::mix(11u64);
-        let (records, _stats, outcome) = play_game_dispatch(&rs, None, &small_gumbel(), seed, None);
+        let (records, _stats, outcome) = play_game_dispatch(
+            &rs,
+            None,
+            &small_gumbel(),
+            seed,
+            &default_game_opts(0),
+            None,
+        );
 
         assert_margin_matches_outcome(&records, outcome);
     }
@@ -648,5 +883,240 @@ mod tests {
 
         assert_eq!(stats.positions, records.len());
         assert_eq!(stats.games, 2);
+    }
+
+    /// Same determinism invariant as
+    /// [`same_seed_is_deterministic_regardless_of_thread_count`], but with
+    /// [`SelfplayConfig::opening_plies`]/[`SelfplayConfig::temperature`]/
+    /// [`SelfplayConfig::temperature_plies`] all active (Fase 7, Bloque C,
+    /// sub-paso C2): the three per-game RNG streams `play_game` derives must
+    /// stay independent of scheduling, exactly like the search-only stream
+    /// already did.
+    #[test]
+    fn determinism_holds_with_opening_and_temperature_active() {
+        let source = EvalSource::Rollout;
+        let cfg_single = make_cfg_with_options(1, 77, 6, source.clone(), 4, 1.0, 10);
+        let cfg_multi = make_cfg_with_options(4, 77, 6, source, 4, 1.0, 10);
+
+        let (records_single, _) = run(&cfg_single);
+        let (records_multi, _) = run(&cfg_multi);
+
+        assert_eq!(records_single.len(), records_multi.len());
+        assert_eq!(records_single, records_multi);
+    }
+
+    /// [`SelfplayConfig::opening_plies`]: no record is ever produced for a
+    /// ply earlier than the opening (the random opening moves themselves are
+    /// never recorded), and playing several games produces at least two
+    /// different recorded starting positions -- the diversity the option
+    /// exists to add (today every game starts from the exact same position).
+    #[test]
+    fn opening_plies_are_never_recorded_and_add_position_diversity() {
+        let opening_plies = 4u16;
+        let (records, _stats) = run(&make_cfg_with_options(
+            1,
+            99,
+            8,
+            EvalSource::Rollout,
+            opening_plies,
+            0.0,
+            0,
+        ));
+
+        assert!(!records.is_empty());
+        for rec in &records {
+            assert!(
+                rec.ply >= opening_plies,
+                "no record should have ply < opening_plies ({opening_plies}), got {}",
+                rec.ply
+            );
+        }
+
+        // The first recorded position of every game has `ply == opening_plies`
+        // exactly (ply increases monotonically within a game and resets to
+        // `opening_plies`, not `0`, at the start of the next one).
+        let first_inputs: Vec<_> = records
+            .iter()
+            .filter(|rec| rec.ply == opening_plies)
+            .map(|rec| rec.input)
+            .collect();
+        assert!(
+            first_inputs.len() >= 2,
+            "expected several games' worth of opening positions, got {}",
+            first_inputs.len()
+        );
+        let all_identical = first_inputs.windows(2).all(|w| w[0] == w[1]);
+        assert!(
+            !all_identical,
+            "expected at least two distinct recorded opening positions among {} games",
+            first_inputs.len()
+        );
+    }
+
+    /// [`SelfplayConfig::temperature`]: sampling from
+    /// `softmax(policy_logits / temperature)` picks a different sequence of
+    /// moves than argmax (`temperature = 0.0`), same seed and everything
+    /// else held fixed.
+    #[test]
+    fn temperature_sampling_changes_the_games_played() {
+        let argmax = make_cfg_with_options(1, 55, 6, EvalSource::Rollout, 0, 0.0, 0);
+        let sampled = make_cfg_with_options(1, 55, 6, EvalSource::Rollout, 0, 1.0, 10);
+
+        let (records_argmax, _) = run(&argmax);
+        let (records_sampled, _) = run(&sampled);
+
+        assert!(!records_argmax.is_empty());
+        assert!(!records_sampled.is_empty());
+        assert_ne!(
+            records_argmax, records_sampled,
+            "temperature sampling should diverge from argmax with the same seed"
+        );
+    }
+
+    /// [`Record::game_id`] is the index of the game a record was sampled
+    /// from, and the flattened `Vec<Record>` [`run`] returns is
+    /// non-decreasing in `game_id` (games are concatenated in index order,
+    /// [`run`]'s own doc comment).
+    #[test]
+    fn game_id_is_the_games_index_and_non_decreasing() {
+        let games = 5usize;
+        let (records, _stats) = run(&make_cfg(1, 7, games, EvalSource::Rollout));
+
+        assert!(!records.is_empty());
+        for w in records.windows(2) {
+            assert!(
+                w[0].game_id <= w[1].game_id,
+                "game_id must be non-decreasing: {} then {}",
+                w[0].game_id,
+                w[1].game_id
+            );
+        }
+        for rec in &records {
+            assert!((rec.game_id as usize) < games);
+        }
+        for g in 0..games as u32 {
+            assert!(
+                records.iter().any(|r| r.game_id == g),
+                "expected at least one record with game_id {g}"
+            );
+        }
+    }
+
+    /// [`Record::root_value`] is always in `[-1, 1]`, and survives a write
+    /// to disk and back (`dataset::write_dataset`/`dataset::read_dataset`)
+    /// within the `<= 1e-4` error [`crate::dataset::ROOT_VALUE_SCALE`]'s doc
+    /// comment promises.
+    #[test]
+    fn root_value_is_bounded_and_survives_disk_round_trip() {
+        let (records, _stats) = run(&make_cfg(1, 21, 3, EvalSource::Rollout));
+        assert!(!records.is_empty());
+        for rec in &records {
+            assert!(
+                (-1.0..=1.0).contains(&rec.root_value),
+                "root_value out of range: {}",
+                rec.root_value
+            );
+        }
+
+        let path = std::env::temp_dir().join(format!(
+            "tk-selfplay-root-value-roundtrip-{}-{}.tkds",
+            std::process::id(),
+            line!()
+        ));
+        let tag =
+            crate::dataset::RulesetTag::of(&Ruleset::bestemshi()).expect("bestemshi has a tag");
+        crate::dataset::write_dataset(&path, tag, &records).expect("write");
+        let (_header, read_back) = crate::dataset::read_dataset(&path).expect("read");
+
+        for (orig, back) in records.iter().zip(read_back.iter()) {
+            assert!(
+                (orig.root_value - back.root_value).abs() <= 1e-4,
+                "root_value round trip error too big: {} vs {}",
+                orig.root_value,
+                back.root_value
+            );
+        }
+
+        std::fs::remove_file(&path).ok();
+    }
+
+    /// [`Record::flags`]: no writer in this codebase sets any bit yet, so
+    /// every record produced by [`run`] today has `flags == 0`
+    /// ([`crate::dataset::FLAG_PCR_LOW_PLAYOUTS`] is reserved, unused).
+    #[test]
+    fn every_record_has_flags_zero_today() {
+        let (records, _stats) = run(&make_cfg(1, 33, 3, EvalSource::Rollout));
+        assert!(!records.is_empty());
+        for rec in &records {
+            assert_eq!(rec.flags, 0);
+        }
+    }
+
+    /// [`SelfplayConfig::temperature_plies`] `= 0` disables temperature
+    /// sampling regardless of [`SelfplayConfig::temperature`]: the CLI
+    /// allows setting a positive temperature together with
+    /// `--temperature-plies 0`, and `play_game`'s contract promises that
+    /// combination plays exact argmax, byte for byte like
+    /// `temperature = 0.0` (`SelfplayConfig::temperature`'s doc comment:
+    /// "argmax always applies from this ply onward" when
+    /// `temperature_plies == 0`).
+    #[test]
+    fn temperature_plies_zero_disables_sampling_even_with_temperature_set() {
+        let argmax = make_cfg_with_options(1, 55, 6, EvalSource::Rollout, 0, 0.0, 0);
+        let temperature_but_no_plies =
+            make_cfg_with_options(1, 55, 6, EvalSource::Rollout, 0, 1.0, 0);
+
+        let (records_argmax, _) = run(&argmax);
+        let (records_with_temperature, _) = run(&temperature_but_no_plies);
+
+        assert_eq!(
+            records_argmax, records_with_temperature,
+            "temperature_plies = 0 must play exact argmax regardless of temperature"
+        );
+    }
+
+    /// A game that ends *during* the random opening (before `play_game`'s
+    /// main recording loop ever runs, because `pos.is_terminal(rs)` is
+    /// already `Some` once the opening's random plies are done) contributes
+    /// zero records to the dataset, leaving a hole in [`Record::game_id`]'s
+    /// numbering -- `play_game`'s own doc comment already documents this as
+    /// a real, not hypothetical, case ("If the game ends inside the opening
+    /// itself ... this game contributes zero records"), and the Python
+    /// reader on the training side is relied upon to tolerate it.
+    /// `bestemshi` (5 pits/side, 50 stones, a win threshold of 26) with the
+    /// CLI's maximum `--opening-plies` (`bins/tk-selfplay/src/main.rs`'s
+    /// `MAX_OPENING_PLIES`) and pure random play reaches that threshold
+    /// inside the opening often enough that seed `0` already exhibits it,
+    /// found empirically rather than constructed by hand.
+    #[test]
+    fn a_game_ending_inside_the_opening_leaves_a_game_id_gap_without_breaking_anything() {
+        let cfg = make_cfg_with_options(1, 0, 6, EvalSource::Rollout, 40, 0.0, 0);
+        let (records, stats) = run(&cfg);
+
+        assert_eq!(stats.games, 6);
+        assert!(!records.is_empty());
+
+        let mut distinct_game_ids = std::collections::HashSet::new();
+        for rec in &records {
+            distinct_game_ids.insert(rec.game_id);
+        }
+        assert!(
+            distinct_game_ids.len() < stats.games,
+            "expected at least one of {} games to end inside the opening (seed 0, \
+             opening_plies 40) and leave a gap in game_id, but every game produced records",
+            stats.games
+        );
+
+        for w in records.windows(2) {
+            assert!(
+                w[0].game_id <= w[1].game_id,
+                "game_id must stay non-decreasing even across a gap: {} then {}",
+                w[0].game_id,
+                w[1].game_id
+            );
+        }
+        for rec in &records {
+            assert!((rec.game_id as usize) < stats.games);
+        }
     }
 }

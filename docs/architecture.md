@@ -158,20 +158,45 @@ TKP: protocolo de texto entre un árbitro y un motor de Toguz Korgool
   (`movetime`/`wtime`+`btime`+`winc`+`binc`/`nodes`/`depth`/`infinite`),
   `Start` (posición inicial o TK-FEN), `OptionDesc`/`OptionKind` (opciones
   que el motor anuncia, p. ej. `Hash`, `EvalFile`, `TbPath`).
-  `ProtocolError`. También aquí viven los dos gestores de reloj de
-  ADR 0013/ADR 0017 D5: `clock_budget_trivial` (el trivial, defecto) y
-  `clock_budget` (el adaptativo, opt-in) — ver `docs/tkp-protocol.md` para
-  sus fórmulas y `crates/tk-arena::referee::ClockManager` para cómo se
-  seleccionan desde fuera del motor.
+  `ProtocolError`. `Info::policy: Vec<PolicyEntry>` (Fase 7, cambio aditivo
+  de ADR 0013, addendum de cierre de la Fase 7): la política de la raíz de
+  `az` frente al prior de la red, una entrada `{mv, target, logit}` por
+  jugada legal, con un recuento explícito por delante en el texto de la
+  línea (`policy N mv target logit ...`) para poder convivir con `pv` en la
+  misma línea sin ambigüedad de dónde termina una lista y empieza la otra.
+  Vacío para la ruta clásica (PVS/MTD(f)), que nunca tiene esto que
+  reportar. **`Info`/`Response` pierden `Eq`** (se quedan en `PartialEq`):
+  `f32` no tiene orden total, y `Info::policy` lo introduce en el tipo.
+  Nada del workspace dependía de `Eq` en concreto (`assert_eq!` solo pide
+  `PartialEq + Debug`), pero es un cambio de contrato igualmente. También
+  aquí viven los dos gestores de reloj de ADR 0013/ADR 0017 D5:
+  `clock_budget_trivial` (el trivial, defecto) y `clock_budget` (el
+  adaptativo, opt-in) — ver `docs/tkp-protocol.md` para sus fórmulas y
+  `crates/tk-arena::referee::ClockManager` para cómo se seleccionan desde
+  fuera del motor.
 - `server`: `serve(engine: impl Engine, ...)`, el bucle de eventos del lado
-  motor; `bins/tk-engine` lo instancia sobre `tk-search`/`tk-eval`.
+  motor; `bins/tk-engine` lo instancia sobre `tk-search`/`tk-eval` y, para la
+  ruta `NetFile`, sobre `AzAgent::choose_with_insight` para poblar
+  `Info::policy` en cada línea de progreso.
 - `client`: `ProcessAgent`, un `tk_core::Agent` que lanza un proceso
   externo y le habla TKP — así es como la arena juega contra motores
   externos (`tkp:cmd=...,args=...,timeout=...,Clave=Valor` en
   `AgentSpec`). `go_wait` calcula la espera como
   `max(movetime + TIME_BUDGET_GRACE, timeout)`: el `timeout` explícito del
   spec es un **suelo**, nunca sustituye el margen basado en presupuesto
-  (ADR 0013 addendum 2026-09-14).
+  (ADR 0013 addendum 2026-09-14). `ProcessAgent::choose_watched` (Fase 7):
+  como `choose`, pero con una bandera de cancelación y un callback `on_info`
+  que recibe cada `Info` en cuanto llega, sin esperar al `bestmove`; `choose`
+  delega en ella con una bandera nunca marcada y un callback vacío, mismo
+  patrón que `AzAgent::choose_with_insight`. Defecto encontrado al
+  implementarla: el filtro que distinguía una línea de progreso real de un
+  `info string ...` de diagnóstico comprobaba `info.depth.is_some()`, prueba
+  que solo era equivalente a "es progreso real" porque la ruta clásica
+  siempre pone `depth`; las líneas de `az` nunca lo hacen (no hay
+  profundidad de árbol uniforme que reportar, mismo motivo que
+  `AgentReport::depth` es siempre `0` para ese agente), así que ese filtro
+  las descartaba todas en silencio, sin ningún fallo ruidoso. Corregido a
+  comprobar `info.string.is_none()`.
 
 `bins/tk-engine`: motor TKP sobre `tk-search` + `tk-eval`; equivalencia
 `tk-engine` ≡ `ab` en proceso a profundidad fija verificada por test
@@ -452,6 +477,35 @@ usa MCTS: PVS/MTD(f), `tk-engine` clásico, benches existentes).
   vale el resultado de la última completa) — no la regla más simple del
   addendum "Paso 1" (`Uct`/`search` no necesita repartir `N` por adelantado
   entre candidatas y fases, `search_gumbel` sí).
+- `MctsSearcher::search_gumbel_watched(&Position, &Ruleset, Budget, &GumbelOptions, seed, &AtomicBool, &mut dyn FnMut(&GumbelProgress)) -> GumbelReport`
+  (Fase 7, `crates/tk-search/src/mcts.rs`): mismo cálculo que `search_gumbel`,
+  con una bandera de cancelación y un `on_progress` observacional. `cancel`
+  se comprueba a la misma cadencia que `Budget::time` (cada `CHECK_EVERY`
+  simulaciones, más una vez entre rondas); observada, corta la ronda en
+  curso igual que ya hace un vencimiento de `Budget::time` (mejor candidata
+  a mano en ese punto, o la última ronda *completa* si la hubo). **No es una
+  heurística**: no puede cambiar qué jugada se elige si se deja terminar la
+  búsqueda, solo permite dejar de esperarla antes. `on_progress` reporta como
+  mucho una vez por ronda *anytime* completada (una búsqueda de una sola
+  ronda —`Budget::nodes` o sin presupuesto de tiempo/nodos— reporta una vez,
+  cerca del final: no hay "en progreso" que inventar antes de eso). Único
+  llamador: `tk_agents::az::AzAgent::choose_with_insight`, que a su vez usa
+  `bins/tk-engine` en su ruta `NetFile` para que un `go` con `movetime` real
+  tenga progreso que enviar por TKP mientras piensa (ver `Info::policy` más
+  abajo). `search_gumbel` (sin *watched*) sigue siendo la ruta que usa
+  `bins/tk-selfplay` y la arena, sin este coste de comprobación extra.
+- `GumbelOptions::normalise_q` (Fase 7, opt-in, defecto `false`): reescala
+  `q` al rango real de la posición (`den`, en vez del rango teórico
+  `[-1, 1]`) antes de calcular `σ(completedQ)` en las dos llamadas de
+  `search_gumbel`/`search_gumbel_watched` a `sigma` (el *ranking* de cada
+  fase de *sequential halving* y el `policy_target`/`policy_logits`
+  guardado). Con `normalise_q = false` (defecto), el comportamiento es
+  bit a bit idéntico al anterior a la Fase 7 (test
+  `normalise_q_false_reproduces_the_pre_fase_7_target`). Medido por SPRT:
+  pasa el cribado de etapa 1 (+18,0 Elo, H1) y no pasa la decisión de etapa 2
+  (−2,32 Elo, IC con el cero dentro) — se queda desactivada por defecto
+  (`docs/adr/0016-mcts-gumbel-alphazero.md`, addendum de cierre de la
+  Fase 7, `experiments/ELO.md` §"Fase 7 — Bloques B y E").
 - `MctsSearcher<E: LeafEvaluator>::search(&Position, &Ruleset, Budget) -> MctsReport`.
   `budget.depth` se ignora siempre (la profundidad de MCTS es emergente, no
   un parámetro de búsqueda). Semántica de presupuesto **anytime**, decidida
@@ -627,9 +681,14 @@ el árbol de Gumbel no se reutiliza entre jugadas de todas formas.
   (`BuildError::BadValue`): fuera de la especificación de D7 y producían en
   silencio un agente que no busca nada (`m_inicial = 1` no ejecuta ninguna
   fase de *halving*).
-- `AgentReport::score` sale de `root_value` reescalado a `Score` — desde la
+- `AgentReport::score` sale de **`best_value`** reescalado a `Score`, no de
+  `root_value`: son dos campos distintos y reales del mismo informe, y el que
+  refleja la búsqueda es el primero. Esta línea decía `root_value` hasta el
+  cierre de la Fase 7, desalineada con la corrección de la Fase 6 (§Cierre,
+  hallazgo 1: el `Score` salía del valor estático anterior a la búsqueda, lo
+  que costó una medición de libro de −272,4 Elo antes de encontrarse). Desde la
   ronda 3 del entrenamiento (`--w-result 1.0`, addendum "Pasos 6 y 7" de ADR
-  0016) `root_value` es una estimación del **resultado** de la partida, no
+  0016) ese valor es una estimación del **resultado** de la partida, no
   del margen normalizado que D2 define en el contrato de tipos, así que este
   número ya no se lee como piedras de ventaja (efecto cosmético: la arena no
   usa `AgentReport::score` para nada decisivo). `AgentReport::pv` es siempre
@@ -639,12 +698,40 @@ el árbol de Gumbel no se reutiliza entre jugadas de todas formas.
   de `uct`, así que inventar cualquiera de los dos sería falsear el reporte.
 - No es el agente por defecto de ningún binario (mismo criterio que
   `ab-nnue`, la sonda de tablas de finales y `uct`).
+- `AzAgent::choose_with_insight(&Position, Budget, &AtomicBool, &mut dyn FnMut(&GumbelProgress)) -> (AgentReport, Option<GumbelInsight>)`
+  (Fase 7): la única función donde `AzAgent` busca de verdad — `choose`
+  (el método del trait `tk_core::Agent`) le delega con una bandera nueva
+  nunca marcada y un callback vacío, así que las dos rutas no pueden
+  divergir. `GumbelInsight` lleva la política de la raíz (`policy_target`/
+  `policy_logits` por jugada legal) que alimenta `Info::policy` del
+  protocolo (ver más abajo); un acierto de libro (`AgentReport::nodes == 0`)
+  no busca nada y devuelve `None`, no una entrada vacía o degenerada.
+- `tk_agents::build_az(&AgentSpec, seed) -> Result<AzAgent, BuildError>`
+  (Fase 7, `crates/tk-agents/src/spec.rs`): única ruta de construcción del
+  agente `az`, devuelve el tipo concreto (no `Box<dyn Agent>`) que
+  `bins/tk-engine` necesita para llamar a `choose_with_insight`, pero
+  comparte con `build()` el parseo de parámetros y la construcción en vez de
+  duplicarlos. Existe porque este proyecto arrastra una anomalía sin
+  explicar de la Fase 6 (el motor por protocolo mide +62 Elo por encima del
+  mismo agente en proceso, `docs/plans/fase-6.md` §Cierre) y una segunda
+  ruta de construcción sería exactamente el sitio donde una divergencia así
+  se siembra sin que nadie la vea. Un test de integración juega varias
+  jugadas con las dos rutas y compara informe a informe.
 
-### `bins/tk-selfplay` (Paso 5, ADR 0016 D5, addendum "Paso 5")
+### `bins/tk-selfplay` (Paso 5, ADR 0016 D5, addendum "Paso 5"; diversidad de autojuego en Fase 7, Bloque C, addendum "Bloque C")
 
 Autojuego paralelo en Rust, con `search_gumbel` en cada jugada de cada
 partida, y escritura de un dataset de entrenamiento propio.
 
+- **Diversidad de autojuego (Fase 7, Bloque C)**: `--opening-plies` (semijugadas
+  aleatorias sin búsqueda al principio de cada partida, no registradas),
+  `--temperature`/`--temperature-plies` (muestreo por softmax sobre
+  `GumbelReport::policy_logits`, no `policy_target`, que puede saturar a un
+  *one-hot* exacto — ver ADR 0016 addendum "Bloque C"). Los tres por defecto
+  en `0`/`0.0`, el comportamiento de siempre; derivados con tres flujos de
+  `tk_agents::Rng` independientes (`mix`/`mix∘mix` sobre la semilla de la
+  partida, no XOR) para que activarlos no desplace la secuencia de la
+  búsqueda cuando están en su valor por defecto.
 - Hilos: **no usa `rayon`** pese a que el plan lo pedía — usa
   `std::thread::scope` con un `AtomicUsize` de reparto y escritura por
   índice en `slots[i]`, el mismo patrón exacto que
@@ -671,13 +758,28 @@ partida, y escritura de un dataset de entrenamiento propio.
   Fase 4 pero formato distinto a propósito): magia `TKSP` de 4 bytes al
   principio (que `tk_nnue::dataset` no lleva, para no confundir los dos
   lectores), cabecera de 29 bytes (magia + versión + `ruleset` + longitudes
-  de entrada/política + número de registros + CRC-32), registros de 990
-  bytes (`input: [f32; 237]` de `tk_nnue::encoding::encode` + `policy: [f32;
-  9]` indexada por `Move::source()`, con las dos jugadas de un mismo hoyo
-  origen sumadas en la misma casilla en el caso `declining` + `result: i16`
-  + `margin: i16` + `ply: u16`). `ply` no estaba en D5 original: sin él no
-  se puede vigilar la pérdida por fase de partida (pendiente aplazado de
-  Fase 4) sin rejugar las partidas en Python.
+  de entrada/política + número de registros + CRC-32) sin cambios de forma
+  entre versiones. **Versión 2 desde la Fase 7, Bloque C** (detalle campo a
+  campo, política de versiones y las tres opciones nuevas de CLI que la
+  motivaron en ADR 0016 addendum 2026-09-18 "Bloque C"): registros de **997**
+  bytes, los cinco de la versión 1 (`input: [f32; 237]` de
+  `tk_nnue::encoding::encode` + `policy: [f32; 9]` indexada por
+  `Move::source()`, con las dos jugadas de un mismo hoyo origen sumadas en la
+  misma casilla en el caso `declining` + `result: i16` + `margin: i16` +
+  `ply: u16` — `ply` no estaba en D5 original, existe para vigilar la pérdida
+  por fase de partida sin rejugar las partidas en Python) más tres campos
+  nuevos: `game_id: u32` (partición entrenamiento/validación por partida
+  completa, no por posición suelta), `root_value: i16` cuantizado a
+  `ROOT_VALUE_SCALE = 10_000.0` (guarda `GumbelReport::best_value` pese al
+  nombre — el doc comment del campo en el código es la fuente de verdad, no
+  su nombre) y `flags: u8` (siempre `0` hoy; bit 0 reservado para *playout
+  cap randomization*, fuera de alcance de la Fase 7). El escritor y el lector
+  de prueba de Rust solo entienden la versión 2; el lector de
+  `python/az/dataset.py` entiende la 1 y la 2, con un fixture congelado por
+  versión en `python/az/tests/fixtures/` para probar la compatibilidad hacia
+  atrás contra un artefacto real. Los valores por defecto de las opciones
+  nuevas dejan la partida bit a bit igual que antes (verificado por test
+  cruzando los dos fixtures).
 - `--stats` mide el reparto de tiempo simulación/red antes de optimizar
   nada (brief §6). La inferencia por lotes contra GPU sigue **aplazada**,
   con criterio de reapertura medido dos veces y sin dispararse ninguna:
@@ -922,7 +1024,22 @@ un `.tkb` sin arrastrar `tk-agents`/`tk-net`/`ort`.
   pista (`/api/hint`), rendirse (`/api/resign`), descarga de la partida en
   `.tkn` (`/api/tkn`), un explorador del libro de aperturas cargado
   (`book_view.rs`, `/api/book`) y un modo de "sesión externa" para registrar a
-  mano una partida jugada fuera del motor (`session.rs`). El descubrimiento de
+  mano una partida jugada fuera del motor (`session.rs`). **La búsqueda ya no
+  bloquea el servidor mientras piensa (Fase 7)**: `Session::start_thinking`
+  lanza un hilo de trabajo dedicado (`spawn_thinking_worker`) y vuelve al
+  momento; `POST /api/thinking/poll`, llamado en bucle desde la página,
+  consulta el progreso (incluida la política de la red vía `Info::policy`,
+  ver la sección de `tk-protocol` más arriba) y `POST /api/thinking/cancel`
+  lo aborta de verdad — no solo deja de esperarlo, `search_gumbel_watched`
+  corta la búsqueda en curso. Esto **revisa una decisión de la Fase 6**
+  (`bins/tk-play` §"Fase 6 Paso 6"): un `go` de hasta 10 s ejecutándose
+  *dentro* de la petición HTTP bloqueaba cualquier otra, incluida
+  `GET /api/state`, mientras pensaba. El bucle de aceptación de conexiones
+  (`serve.rs`) sigue siendo estrictamente secuencial, una conexión detrás de
+  otra en el mismo hilo — el invariante que aquella decisión de la Fase 6
+  protegía —, pero ahora se cumple **mejor**, no peor: como ninguna petición
+  se eterniza dentro de una búsqueda, la cola de conexiones nunca se atasca
+  detrás de un `go` largo. El descubrimiento de
   qué redes/NNUE/tablas/libros hay disponibles para ofrecer en la interfaz
   (`discovery.rs`) escanea `experiments/nets/<ruleset>/`,
   `experiments/tablebases/<ruleset>/` y `data/books/*.tkb` a partir de

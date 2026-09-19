@@ -301,6 +301,8 @@ mod tests {
             c_visit: 50.0,
             c_scale: 1.0,
             c_puct: 1.5,
+            normalise_q: false,
+            early_stop: None,
         };
         let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(64), &opts, 1);
 

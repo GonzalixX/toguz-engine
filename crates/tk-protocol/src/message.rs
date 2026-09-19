@@ -73,6 +73,19 @@ pub struct GoParams {
     pub binc: Option<u64>,
     /// Search until `stop`, ignoring every other limit.
     pub infinite: bool,
+    /// Resume the previous search on this exact position instead of
+    /// starting over, when the engine has something to resume onto (Fase 7
+    /// Bloque 3, ADR 0013 addendum "Bloque 3"): spends this `go`'s own
+    /// budget on top of whatever tree the last search already built,
+    /// instead of discarding it and building a fresh one. An engine with
+    /// nothing cached for the current position (a different position since
+    /// the last `go`, a classical-search-path engine that never builds a
+    /// resumable tree at all, or simply the very first `go` of a game)
+    /// falls back to an ordinary fresh search — this is a request, not a
+    /// guarantee, precisely so a caller never has to know in advance
+    /// whether resuming is even possible. See [`Info::resumed`] for how the
+    /// engine reports which one actually happened.
+    pub continue_thinking: bool,
 }
 
 /// A command sent by the arbiter to the engine.
@@ -233,6 +246,10 @@ impl FromStr for Command {
                             params.infinite = true;
                             i += 1;
                         }
+                        "continue" => {
+                            params.continue_thinking = true;
+                            i += 1;
+                        }
                         other => {
                             return Err(ProtocolError::Syntax(format!(
                                 "unknown 'go' token {other:?}"
@@ -291,6 +308,9 @@ impl fmt::Display for Command {
                 }
                 if p.infinite {
                     write!(f, " infinite")?;
+                }
+                if p.continue_thinking {
+                    write!(f, " continue")?;
                 }
                 Ok(())
             }
@@ -366,8 +386,31 @@ impl fmt::Display for OptionDesc {
     }
 }
 
+/// One legal move's own policy target against its prior logit at the root
+/// (Fase 7 Bloque 2, ADR 0013 addendum "Bloque 2"): what a search that
+/// samples from a network's own priors (`az`) ended up preferring after
+/// simulating (`target`) against what the network proposed before it
+/// started (`logit`), matching
+/// `tk_search::mcts::GumbelReport::policy_target`/`policy_logits` one for
+/// one. `tk-protocol` does not depend on `tk_search`/`tk_net` and never
+/// will (ADR 0016 D3); this struct only carries the two numbers across the
+/// wire, the same way `Info::pv`'s own entries carry moves as plain
+/// notation text rather than `tk_core::Move`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PolicyEntry {
+    /// The move, in the project's own two-digit notation (same convention
+    /// as [`Info::pv`]'s own entries).
+    pub mv: String,
+    /// [`tk_search::mcts::GumbelReport::policy_target`]'s own value for
+    /// this move.
+    pub target: f32,
+    /// [`tk_search::mcts::GumbelReport::policy_logits`]'s own value for
+    /// this move.
+    pub logit: f32,
+}
+
 /// One `info` line reporting search progress.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Info {
     /// Depth reached, in plies.
     pub depth: Option<u8>,
@@ -381,10 +424,29 @@ pub struct Info {
     pub score: Option<i16>,
     /// Transposition-table fill, permille.
     pub hashfull: Option<u32>,
+    /// The root's own policy distribution against the network's prior, one
+    /// entry per legal move (Fase 7 Bloque 2). Empty for the classical
+    /// search path, which never has this to report -- absence, not a
+    /// zeroed/degenerate entry per move, is how "not applicable here" is
+    /// spelled, same convention `depth == 0` already uses for `az`'s own
+    /// missing sense of "tree depth" (`tk_agents::az`'s own doc comment).
+    pub policy: Vec<PolicyEntry>,
     /// Principal variation, in the two-digit notation.
     pub pv: Vec<String>,
     /// A free-text diagnostic (`info string ...`).
     pub string: Option<String>,
+    /// Whether this `go` actually resumed a previous search's tree instead
+    /// of starting a fresh one (Fase 7 Bloque 3, ADR 0013 addendum "Bloque
+    /// 3"), in answer to [`GoParams::continue_thinking`] -- `false` both
+    /// when `continue_thinking` was never asked for and when it was asked
+    /// for but nothing was there to resume onto (that request's own doc
+    /// comment: falling back to a fresh search is not an error). A caller
+    /// that means to tell Gonza "sigo pensando" rather than "empiezo de
+    /// cero" needs this to say so honestly; guessing from context (e.g.
+    /// "the last thing I asked for was on the same position, so it must
+    /// have resumed") is exactly the assumption this field exists to
+    /// replace with a real answer from the engine that actually knows.
+    pub resumed: bool,
 }
 
 impl fmt::Display for Info {
@@ -408,6 +470,21 @@ impl fmt::Display for Info {
         if let Some(v) = self.hashfull {
             write!(f, " hashfull {v}")?;
         }
+        if self.resumed {
+            write!(f, " resumed")?;
+        }
+        if !self.policy.is_empty() {
+            // A leading count, not "consume to the end of the line" like
+            // `pv`/`string` below: those two can get away with that only
+            // because nothing this project ever emits comes after them, and
+            // `policy` needs to not make that true forever (`pv` is exactly
+            // what a caller wants right after `policy` on the very same
+            // line -- both are properties of the same completed round).
+            write!(f, " policy {}", self.policy.len())?;
+            for e in &self.policy {
+                write!(f, " {} {} {}", e.mv, e.target, e.logit)?;
+            }
+        }
         if !self.pv.is_empty() {
             write!(f, " pv {}", self.pv.join(" "))?;
         }
@@ -419,7 +496,13 @@ impl fmt::Display for Info {
 }
 
 /// A response sent by the engine to the arbiter.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// `PartialEq` only, not `Eq`: [`Info::policy`] (Fase 7 Bloque 2) carries
+/// `f32`, which has no total ordering. Nothing in this workspace relied on
+/// `Response`/`Info` being `Eq` specifically (`assert_eq!` only needs
+/// `PartialEq` + `Debug`) — grepped for `HashSet<Info>`/`BTreeSet<Info>`-style
+/// uses before dropping it, found none.
+#[derive(Debug, Clone, PartialEq)]
 pub enum Response {
     /// `id name <value>` or `id author <value>`.
     Id {
@@ -566,6 +649,50 @@ impl FromStr for Response {
                         "hashfull" => {
                             info.hashfull = Some(parse_field(&tokens, i)?);
                             i += 2;
+                        }
+                        "resumed" => {
+                            info.resumed = true;
+                            i += 1;
+                        }
+                        "policy" => {
+                            let n: usize = parse_field(&tokens, i)?;
+                            let mut entries = Vec::with_capacity(n);
+                            let mut j = i + 2;
+                            for _ in 0..n {
+                                let mv = *tokens.get(j).ok_or_else(|| {
+                                    ProtocolError::Syntax("policy entry missing a move".to_string())
+                                })?;
+                                let target: f32 = tokens
+                                    .get(j + 1)
+                                    .ok_or_else(|| {
+                                        ProtocolError::Syntax(
+                                            "policy entry missing a target".to_string(),
+                                        )
+                                    })?
+                                    .parse()
+                                    .map_err(|_| {
+                                        ProtocolError::Syntax("bad policy target value".to_string())
+                                    })?;
+                                let logit: f32 = tokens
+                                    .get(j + 2)
+                                    .ok_or_else(|| {
+                                        ProtocolError::Syntax(
+                                            "policy entry missing a logit".to_string(),
+                                        )
+                                    })?
+                                    .parse()
+                                    .map_err(|_| {
+                                        ProtocolError::Syntax("bad policy logit value".to_string())
+                                    })?;
+                                entries.push(PolicyEntry {
+                                    mv: mv.to_string(),
+                                    target,
+                                    logit,
+                                });
+                                j += 3;
+                            }
+                            info.policy = entries;
+                            i = j;
                         }
                         "pv" => {
                             info.pv = tokens[i + 1..].iter().map(|s| s.to_string()).collect();
@@ -818,6 +945,63 @@ mod tests {
         round_trip_response("info string error: busy");
         round_trip_response("bestmove 36x");
         round_trip_response("bestmove none");
+    }
+
+    /// `Info::policy` (Fase 7 Bloque 2): the wire format's own leading count
+    /// plus `<mv> <target> <logit>` triples, positioned before `pv` so it
+    /// never gets swallowed by `pv`'s own "consume to the end of the line"
+    /// parsing. Values are chosen to round-trip exactly through `f32`'s own
+    /// `Display` (`0.5`/`-1.5`/... have exact binary representations, so
+    /// there is no risk of e.g. `1.0` coming back as `1` and failing the
+    /// literal string comparison `round_trip_response` does).
+    #[test]
+    fn info_policy_round_trips() {
+        round_trip_response("info nodes 128 policy 2 19 0.5 -1.5 28 0.25 -0.75 pv 19");
+        round_trip_response("info policy 1 55 1 0");
+    }
+
+    #[test]
+    fn info_policy_parses_into_structured_entries() {
+        let resp: Response = "info policy 2 19 0.5 -1.5 28 0.25 -0.75"
+            .parse()
+            .expect("parses");
+        let Response::Info(info) = resp else {
+            panic!("expected Response::Info");
+        };
+        assert_eq!(
+            info.policy,
+            vec![
+                PolicyEntry {
+                    mv: "19".to_string(),
+                    target: 0.5,
+                    logit: -1.5,
+                },
+                PolicyEntry {
+                    mv: "28".to_string(),
+                    target: 0.25,
+                    logit: -0.75,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn info_policy_rejects_a_truncated_entry() {
+        assert!(matches!(
+            "info policy 1 19 0.5".parse::<Response>(),
+            Err(ProtocolError::Syntax(_))
+        ));
+    }
+
+    #[test]
+    fn info_with_no_policy_omits_the_field_entirely() {
+        // The empty (default) case must stay silent on the wire, the same
+        // way an unset `Option` field already does -- not `policy 0`.
+        let info = Info {
+            nodes: Some(1),
+            ..Info::default()
+        };
+        assert_eq!(info.to_string(), "info nodes 1");
     }
 
     #[test]
