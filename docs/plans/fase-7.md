@@ -341,7 +341,7 @@ una corrida con `--sprt` (ADR 0019 D3).
    de memoria, épocas ya subidas y con la última todavía ganando): lo
    siguiente que tendría sentido medir es una **red mayor** — descartada de
    esta fase por presupuesto y por falta de red de seguridad numérica
-   PyTorch↔Rust (ADR 0016, addendum "Bloque A"), y con más justificación
+   PyTorch↔Rust (ADR 0016, addendum del 2026-09-18, §2), y con más justificación
    ahora que antes, precisamente porque las palancas más baratas ya se
    están agotando. Y queda la **mezcla resultado/búsqueda del objetivo de
    valor**, la palanca más prometedora sin tocar, con su campo `root_value`
