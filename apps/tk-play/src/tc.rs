@@ -18,7 +18,7 @@ use tk_core::{Budget, Color};
 
 /// Extra time tolerated before a move counts as an overrun, when not given
 /// explicitly (`movetime=<ms>+<grace>`) or for a [`TimeControl::Clock`].
-pub const DEFAULT_GRACE: Duration = Duration::from_millis(50);
+pub(crate) const DEFAULT_GRACE: Duration = Duration::from_millis(50);
 
 /// A time control parsed from `--tc`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,7 +53,7 @@ impl TimeControl {
     /// apply to). `play` uses [`ClockState`] instead, to actually track a
     /// running clock.
     #[must_use]
-    pub fn flat_budget(&self) -> Budget {
+    pub(crate) fn flat_budget(&self) -> Budget {
         match self {
             TimeControl::MoveTime { per_move, .. } => Budget::time(*per_move),
             TimeControl::Clock { base, .. } => Budget::time(*base),
@@ -122,7 +122,7 @@ impl FromStr for TimeControl {
 /// Per-side remaining time for a [`TimeControl::Clock`] game (`tk-play play`
 /// only; `analyse` uses [`TimeControl::flat_budget`] instead, see there).
 #[derive(Debug, Clone, Copy)]
-pub struct ClockState {
+pub(crate) struct ClockState {
     remaining: [Duration; 2],
     inc: Duration,
 }
@@ -130,7 +130,7 @@ pub struct ClockState {
 impl ClockState {
     /// Both sides start the game with `base`.
     #[must_use]
-    pub fn new(base: Duration, inc: Duration) -> Self {
+    pub(crate) fn new(base: Duration, inc: Duration) -> Self {
         ClockState {
             remaining: [base, base],
             inc,
@@ -139,7 +139,7 @@ impl ClockState {
 
     /// Time left on `color`'s clock.
     #[must_use]
-    pub fn remaining(&self, color: Color) -> Duration {
+    pub(crate) fn remaining(&self, color: Color) -> Duration {
         self.remaining[color.index()]
     }
 
@@ -155,7 +155,7 @@ impl ClockState {
     /// decision; `experiments/ELO.md` §"Phase 6"), so the trivial manager
     /// stayed the default everywhere and `tk-play` follows it here too.
     #[must_use]
-    pub fn budget(&self, color: Color) -> Budget {
+    pub(crate) fn budget(&self, color: Color) -> Budget {
         let budget = tk_clock::clock_budget_trivial(self.remaining(color), self.inc);
         Budget::time(budget)
     }
@@ -164,7 +164,7 @@ impl ClockState {
     /// increment afterwards. Returns `false` (leaving the clock untouched) if
     /// `elapsed` exceeded what was left plus `grace`: a timeout.
     #[must_use]
-    pub fn apply(&mut self, color: Color, elapsed: Duration, grace: Duration) -> bool {
+    pub(crate) fn apply(&mut self, color: Color, elapsed: Duration, grace: Duration) -> bool {
         let idx = color.index();
         if elapsed > self.remaining[idx] + grace {
             return false;

@@ -2,7 +2,7 @@
 //! `fake_engine` (Fase 6 Paso 6), `tk-play`'s own minimal test-only TKP
 //! engine (`fake_engine.rs` in this same directory).
 //!
-//! `fake_engine`'s `[[bin]]` target (`bins/tk-play/Cargo.toml`) is gated
+//! `fake_engine`'s `[[bin]]` target (`apps/tk-play/Cargo.toml`) is gated
 //! behind the `test-engine` feature precisely so that a normal
 //! `cargo build --release -p tk-play` never produces it alongside the
 //! product binary. That gate means `env!("CARGO_BIN_EXE_fake_engine")`

@@ -18,13 +18,13 @@ use crate::tc::TimeControl;
 
 /// `{"ok":false,"error":"..."}`.
 #[must_use]
-pub fn error_json(message: &str) -> String {
+pub(crate) fn error_json(message: &str) -> String {
     format!("{{\"ok\":false,\"error\":{}}}", json::string(message))
 }
 
 /// The full opponent catalogue, for the setup screen.
 #[must_use]
-pub fn discovery_json(d: &Discovery) -> String {
+pub(crate) fn discovery_json(d: &Discovery) -> String {
     let rulesets: Vec<String> = d
         .rulesets
         .iter()
@@ -100,7 +100,7 @@ fn external_hint_json(h: &ExternalHint) -> String {
 /// when the server could not account for every stone -- silence rather than
 /// a mark that might be on the wrong pit.
 #[must_use]
-pub fn gains_json(gains: &[crate::gains::Gain]) -> String {
+pub(crate) fn gains_json(gains: &[crate::gains::Gain]) -> String {
     let items: Vec<String> = gains
         .iter()
         .map(|g| {
@@ -119,7 +119,7 @@ pub fn gains_json(gains: &[crate::gains::Gain]) -> String {
 /// An [`EngineMoveInfo`], as its own JSON object (used both embedded in a
 /// state snapshot and standalone for `/api/hint`).
 #[must_use]
-pub fn engine_move_json(m: &EngineMoveInfo) -> String {
+pub(crate) fn engine_move_json(m: &EngineMoveInfo) -> String {
     format!(
         "{{\"notation\":{},\"scoreStones\":{:.2},\"nodes\":{},\"depth\":{},\"timeMs\":{},\
          \"gains\":{},\"policy\":{},\"resumed\":{}}}",
@@ -159,7 +159,7 @@ fn policy_json(policy: &[(String, f32, f32)]) -> String {
 /// completed depth/round), and `policy` specifically is only ever set once
 /// `az`'s search is done (`ThinkingProgress::policy`'s own doc comment).
 #[must_use]
-pub fn thinking_progress_json(p: &ThinkingProgress) -> String {
+pub(crate) fn thinking_progress_json(p: &ThinkingProgress) -> String {
     format!(
         "{{\"depth\":{},\"nodes\":{},\"scoreStones\":{},\"pv\":{},\"policy\":{},\"resumed\":{}}}",
         p.depth.map_or("null".to_string(), |d| d.to_string()),
@@ -178,7 +178,7 @@ pub fn thinking_progress_json(p: &ThinkingProgress) -> String {
 /// `"hint"` (an [`EngineMoveInfo`], game untouched) or `"state"` (a full
 /// [`StateSnapshot`], the move already applied) to read.
 #[must_use]
-pub fn thinking_status_json(s: &ThinkingStatus) -> String {
+pub(crate) fn thinking_status_json(s: &ThinkingStatus) -> String {
     match s {
         ThinkingStatus::Idle => "{\"ok\":true,\"status\":\"idle\"}".to_string(),
         ThinkingStatus::Busy(progress) => format!(
@@ -198,7 +198,7 @@ pub fn thinking_status_json(s: &ThinkingStatus) -> String {
 
 /// A full [`StateSnapshot`] as `{"ok":true,...}`.
 #[must_use]
-pub fn state_json(s: &StateSnapshot) -> String {
+pub(crate) fn state_json(s: &StateSnapshot) -> String {
     if !s.has_game {
         return "{\"ok\":true,\"hasGame\":false}".to_string();
     }
@@ -272,7 +272,7 @@ pub fn state_json(s: &StateSnapshot) -> String {
 /// A [`BoardSnapshot`] as its own JSON object: the midpoint the embedded
 /// page's move animation settles into before animating the engine's reply,
 /// if any (see [`move_result_json`]).
-pub fn board_snapshot_json(b: &BoardSnapshot) -> String {
+pub(crate) fn board_snapshot_json(b: &BoardSnapshot) -> String {
     let tuzdiks: Vec<String> = b
         .tuzdiks
         .iter()
@@ -304,7 +304,7 @@ pub fn board_snapshot_json(b: &BoardSnapshot) -> String {
 /// straight from the pre-move board to the fully-resolved final one, and the
 /// gains to mark the pits the stones left from.
 #[must_use]
-pub fn move_result_json(
+pub(crate) fn move_result_json(
     mid: Option<&BoardSnapshot>,
     human_gains: &[crate::gains::Gain],
     state: &StateSnapshot,
@@ -325,7 +325,7 @@ pub fn move_result_json(
 /// A saved ordinary (non-external) game's path plus the (now game-less)
 /// state that followed it, as `{"ok":true,"savedTkn":"...","state":{...}}`.
 #[must_use]
-pub fn save_game_json(path: &std::path::Path, state: &StateSnapshot) -> String {
+pub(crate) fn save_game_json(path: &std::path::Path, state: &StateSnapshot) -> String {
     format!(
         "{{\"ok\":true,\"savedTkn\":{},\"state\":{}}}",
         json::string(&path.to_string_lossy()),
@@ -337,7 +337,7 @@ pub fn save_game_json(path: &std::path::Path, state: &StateSnapshot) -> String {
 /// it, as
 /// `{"ok":true,"savedMd":"...","savedTkn":"...","savedSession":"...","state":{...}}`.
 #[must_use]
-pub fn save_external_json(saved: &SavedExternalSession, state: &StateSnapshot) -> String {
+pub(crate) fn save_external_json(saved: &SavedExternalSession, state: &StateSnapshot) -> String {
     format!(
         "{{\"ok\":true,\"savedMd\":{},\"savedTkn\":{},\"savedSession\":{},\"state\":{}}}",
         json::string(&saved.md_path.to_string_lossy()),
@@ -453,7 +453,9 @@ fn parse_mode_and_color(
 /// # Errors
 ///
 /// A string error naming the first missing or malformed field.
-pub fn parse_new_game_request(form: &HashMap<String, String>) -> Result<NewGameRequest, String> {
+pub(crate) fn parse_new_game_request(
+    form: &HashMap<String, String>,
+) -> Result<NewGameRequest, String> {
     let ruleset = get(form, "ruleset")?.to_string();
     let (human_color, external) = parse_mode_and_color(form)?;
     let level = RivalLevel::parse(get(form, "level")?)?;
@@ -485,7 +487,7 @@ pub fn parse_new_game_request(form: &HashMap<String, String>) -> Result<NewGameR
 /// # Errors
 ///
 /// A string error naming the first missing or malformed field.
-pub fn parse_resume_game_request(
+pub(crate) fn parse_resume_game_request(
     form: &HashMap<String, String>,
 ) -> Result<ResumeGameRequest, String> {
     let tkn_stem = get(form, "tkn")?.to_string();
@@ -518,7 +520,7 @@ pub fn parse_resume_game_request(
 /// `weight`, `probability` and `variedProbability` all `null` -- not a zero
 /// weight, which would read as a measured opinion, and not an invented one.
 #[must_use]
-pub fn book_view_json(v: &BookViewSnapshot) -> String {
+pub(crate) fn book_view_json(v: &BookViewSnapshot) -> String {
     let moves: Vec<String> = v
         .moves
         .iter()
@@ -568,7 +570,9 @@ pub fn book_view_json(v: &BookViewSnapshot) -> String {
 /// # Errors
 ///
 /// A string error if `book` is missing.
-pub fn parse_book_request(form: &HashMap<String, String>) -> Result<(String, Vec<String>), String> {
+pub(crate) fn parse_book_request(
+    form: &HashMap<String, String>,
+) -> Result<(String, Vec<String>), String> {
     let book = get(form, "book")?.to_string();
     let line = form
         .get("line")
@@ -590,7 +594,7 @@ pub fn parse_book_request(form: &HashMap<String, String>) -> Result<(String, Vec
 /// # Errors
 ///
 /// A string error if `source` is missing or not a small positive integer.
-pub fn parse_move_request(form: &HashMap<String, String>) -> Result<(u8, bool), String> {
+pub(crate) fn parse_move_request(form: &HashMap<String, String>) -> Result<(u8, bool), String> {
     let source: u8 = get(form, "source")?
         .parse()
         .map_err(|_| "'source' debe ser un número de hoyo".to_string())?;
@@ -616,7 +620,7 @@ pub fn parse_move_request(form: &HashMap<String, String>) -> Result<(u8, bool), 
 /// # Errors
 ///
 /// A string error if `from_ply` is present but not a number.
-pub fn parse_from_ply(form: &HashMap<String, String>) -> Result<Option<u16>, String> {
+pub(crate) fn parse_from_ply(form: &HashMap<String, String>) -> Result<Option<u16>, String> {
     match form.get("from_ply") {
         None => Ok(None),
         Some(raw) => raw
@@ -634,7 +638,7 @@ pub fn parse_from_ply(form: &HashMap<String, String>) -> Result<Option<u16>, Str
 /// # Errors
 ///
 /// A string error if `result` is missing or not one of those four values.
-pub fn parse_save_external_request(
+pub(crate) fn parse_save_external_request(
     form: &HashMap<String, String>,
 ) -> Result<(ExternalResult, String), String> {
     let result = ExternalResult::parse(get(form, "result")?)?;
@@ -650,7 +654,7 @@ pub fn parse_save_external_request(
 /// # Errors
 ///
 /// A string error if `name` is missing or blank.
-pub fn parse_save_game_request(form: &HashMap<String, String>) -> Result<String, String> {
+pub(crate) fn parse_save_game_request(form: &HashMap<String, String>) -> Result<String, String> {
     let name = get(form, "name")?;
     if name.trim().is_empty() {
         return Err("hace falta un nombre para guardar la partida".to_string());

@@ -25,7 +25,7 @@ use crate::tc::{ClockState, TimeControl, DEFAULT_GRACE};
 /// The strength level a rival is chosen from, from weakest to strongest
 /// (the web UI's own menu order).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RivalLevel {
+pub(crate) enum RivalLevel {
     /// The classical `tk-search`/`tk-eval` searcher, no extra file.
     Classic,
     /// The classical searcher with an NNUE evaluator (`NnueFile`).
@@ -85,7 +85,7 @@ impl RivalLevel {
 
 /// What the web page asked for when starting a new game.
 #[derive(Debug)]
-pub struct NewGameRequest {
+pub(crate) struct NewGameRequest {
     /// Rule set name (`tk_core::RULESET_NAMES`).
     pub ruleset: String,
     /// Which colour's moves arrive over `/api/move`. Under an ordinary game
@@ -159,7 +159,7 @@ pub struct NewGameRequest {
 /// written, and no longer is (`docs/plans/fase-7.md`'s task for this file,
 /// prompted by the human player's own real archived session being exactly this case).
 #[derive(Debug)]
-pub struct ResumeGameRequest {
+pub(crate) struct ResumeGameRequest {
     /// File stem of the saved `.tkn` under `experiments/results/manual/`
     /// (one of [`crate::discovery::Discovery::resumable_games`]).
     pub tkn_stem: String,
@@ -208,7 +208,7 @@ pub struct ResumeGameRequest {
 /// existed; now it happens once, here, at request-parsing time
 /// (`api::parse_new_game_request`), not at the board every move.
 #[derive(Debug, Clone)]
-pub struct ExternalMeta {
+pub(crate) struct ExternalMeta {
     /// Free-text name of the external rival (a person, or another engine).
     pub rival: String,
     /// Free-text description of where the game is being played.
@@ -223,7 +223,7 @@ pub struct ExternalMeta {
 /// opponent's resignation on a platform we do not talk to, a dropped
 /// connection): it is always asserted explicitly, never inferred.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExternalResult {
+pub(crate) enum ExternalResult {
     /// The human player won the external game.
     HumanWin,
     /// The human player lost the external game.
@@ -267,7 +267,7 @@ impl ExternalResult {
 
 /// Where an external anchor session's archive ended up.
 #[derive(Debug, Clone)]
-pub struct SavedExternalSession {
+pub(crate) struct SavedExternalSession {
     /// The human-readable Markdown report.
     pub md_path: PathBuf,
     /// The same game, as `.tkn`, for `tk-play analyse`.
@@ -281,7 +281,7 @@ pub struct SavedExternalSession {
 /// render as a clickable pit (and, when a pit has both an accepting and a
 /// declining tuzdik move, as two choices for the same pit).
 #[derive(Debug, Clone)]
-pub struct LegalMoveInfo {
+pub(crate) struct LegalMoveInfo {
     /// 1-based source pit in the mover's own row.
     pub source: u8,
     /// Whether this move declines an optional tuzdik.
@@ -293,7 +293,7 @@ pub struct LegalMoveInfo {
 /// What the engine reported for a move it just made, or was asked to
 /// suggest without playing (`hint`).
 #[derive(Debug, Clone)]
-pub struct EngineMoveInfo {
+pub(crate) struct EngineMoveInfo {
     /// Which pits gave their stones to a kazan on this move (see
     /// [`crate::gains`]). Empty for a hint, which plays nothing.
     pub gains: Vec<crate::gains::Gain>,
@@ -326,7 +326,7 @@ pub struct EngineMoveInfo {
 
 /// One tuzdik on the board, for rendering.
 #[derive(Debug, Clone, Copy)]
-pub struct TuzdikInfo {
+pub(crate) struct TuzdikInfo {
     /// Its owner.
     pub owner: Color,
     /// Absolute board pit it sits on (`0..2*pits_per_side`).
@@ -342,7 +342,7 @@ pub struct TuzdikInfo {
 /// ever be misleading here, since they are not evaluated at this point in
 /// the game.
 #[derive(Debug, Clone)]
-pub struct BoardSnapshot {
+pub(crate) struct BoardSnapshot {
     /// White's row, index 0 first.
     pub white_pits: Vec<u8>,
     /// Black's row, index 0 first.
@@ -358,7 +358,7 @@ pub struct BoardSnapshot {
 /// Builds the board-only part of a snapshot (used by both
 /// [`Session::snapshot`] and the mid-move capture in
 /// [`Session::play_human_move`]).
-pub fn board_snapshot(rs: &Ruleset, pos: &Position) -> BoardSnapshot {
+pub(crate) fn board_snapshot(rs: &Ruleset, pos: &Position) -> BoardSnapshot {
     let p = rs.pits_per_side as usize;
     let white_pits: Vec<u8> = (0..p).map(|i| pos.row_pit(rs, Color::White, i)).collect();
     let black_pits: Vec<u8> = (0..p).map(|i| pos.row_pit(rs, Color::Black, i)).collect();
@@ -382,7 +382,7 @@ pub fn board_snapshot(rs: &Ruleset, pos: &Position) -> BoardSnapshot {
 /// took stones from, and the state at that same point -- *before* the
 /// engine has been asked to reply (see [`Session::play_human_move`]'s own
 /// doc comment for why the two are no longer one call).
-pub type MoveOutcome = (
+pub(crate) type MoveOutcome = (
     Option<BoardSnapshot>,
     Vec<crate::gains::Gain>,
     StateSnapshot,
@@ -390,7 +390,7 @@ pub type MoveOutcome = (
 
 /// A full snapshot of the current game, everything the web page needs to
 /// redraw the board and its side panels.
-pub struct StateSnapshot {
+pub(crate) struct StateSnapshot {
     /// Whether a game is in progress at all.
     pub has_game: bool,
     /// Rule set name.
@@ -472,7 +472,7 @@ pub struct StateSnapshot {
 
 /// Lower-case English name of `c`, for JSON responses.
 #[must_use]
-pub fn color_str(c: Color) -> &'static str {
+pub(crate) fn color_str(c: Color) -> &'static str {
     match c {
         Color::White => "white",
         Color::Black => "black",
@@ -490,7 +490,7 @@ fn termination_str(t: tk_core::Termination) -> &'static str {
 
 /// Lower-case English name of `w`, for JSON responses.
 #[must_use]
-pub fn winner_str(w: tk_core::Winner) -> &'static str {
+pub(crate) fn winner_str(w: tk_core::Winner) -> &'static str {
     match w {
         tk_core::Winner::White => "white",
         tk_core::Winner::Black => "black",
@@ -620,7 +620,7 @@ fn rival_label(level: RivalLevel, file: Option<&str>, book: Option<&str>) -> Str
 /// [`Active::engine`], and what finishing one means for the session
 /// (Fase 7 Bloque 1, extended in Bloque 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ThinkingKind {
+pub(crate) enum ThinkingKind {
     /// The engine's own turn: `Session::poll_thinking` plays the move once
     /// it finishes.
     EngineMove,
@@ -651,7 +651,7 @@ pub enum ThinkingKind {
 /// that agent to report, the same reason `depth` is always `0` in its
 /// finished [`EngineMoveInfo`] too.
 #[derive(Debug, Clone, Default)]
-pub struct ThinkingProgress {
+pub(crate) struct ThinkingProgress {
     /// Depth reached, in plies (classical path only; `az` never sets this).
     pub depth: Option<u8>,
     /// Nodes/simulations searched so far.
@@ -714,7 +714,7 @@ enum ThinkingOutcome {
 /// Shared between [`Session`]'s request-handling thread and the worker
 /// thread a [`ThinkingJob`] owns: the only state either one touches without
 /// going through [`Active::engine`] directly, and the only concurrency this
-/// module has (`bins/tk-play/src/serve.rs`'s own doc comment on why request
+/// module has (`apps/tk-play/src/serve.rs`'s own doc comment on why request
 /// handling itself stays single-threaded, Fase 7 Bloque 1).
 #[derive(Default)]
 struct ThinkingSlot {
@@ -810,7 +810,7 @@ fn spawn_thinking_worker(
 }
 
 /// What [`Session::poll_thinking`] answers.
-pub enum ThinkingStatus {
+pub(crate) enum ThinkingStatus {
     /// No background search running.
     Idle,
     /// Still working; the best progress reported so far, if any.
@@ -820,7 +820,7 @@ pub enum ThinkingStatus {
 }
 
 /// The payload of a [`ThinkingStatus::Done`].
-pub enum ThinkingDone {
+pub(crate) enum ThinkingDone {
     /// A [`ThinkingKind::Hint`]'s own report; the game is untouched.
     Hint(EngineMoveInfo),
     /// A [`ThinkingKind::EngineMove`]'s move, already played: the full
@@ -868,7 +868,7 @@ struct Active {
 
 /// Drives one game at a time between the human player (through the HTTP API) and a TKP
 /// engine process.
-pub struct Session {
+pub(crate) struct Session {
     root: PathBuf,
     engine_cmd: String,
     engine_timeout_ms: Option<u64>,
@@ -1221,7 +1221,7 @@ impl Session {
     /// game is at right now, and returns immediately (Fase 7 Bloque 1): the
     /// actual `go` runs on a worker thread ([`spawn_thinking_worker`]),
     /// never inside this call or any other request-handling call --
-    /// `bins/tk-play/src/serve.rs`'s own doc comment explains why that
+    /// `apps/tk-play/src/serve.rs`'s own doc comment explains why that
     /// matters. [`Session::poll_thinking`] is how a caller later learns what
     /// happened and, for [`ThinkingKind::EngineMove`], is also where the
     /// move actually gets played.

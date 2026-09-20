@@ -29,7 +29,7 @@ use tk_core::{Color, Position, Ruleset};
 
 /// How a pit's stones left the board.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GainKind {
+pub(crate) enum GainKind {
     /// The last stone landed here and the pit was taken.
     Capture,
     /// A tuzdik collected stones as the sowing passed over it.
@@ -49,7 +49,7 @@ impl GainKind {
 
 /// One pit that lost stones to a kazan on this move.
 #[derive(Debug, Clone, Copy)]
-pub struct Gain {
+pub(crate) struct Gain {
     /// Absolute pit index: `0..pits_per_side` is White's row, the rest
     /// Black's — the same numbering [`crate::session::TuzdikInfo`] uses.
     pub pit: usize,
@@ -68,7 +68,7 @@ pub struct Gain {
 /// does not reconcile — see this module's own doc comment for why that is a
 /// feature.
 #[must_use]
-pub fn of_move(
+pub(crate) fn of_move(
     rs: &Ruleset,
     before: &Position,
     after: &Position,

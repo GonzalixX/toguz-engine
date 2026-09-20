@@ -9,7 +9,7 @@ use tk_core::{Color, Position, Ruleset};
 
 /// Renders `pos` for a human playing `human_color`.
 #[must_use]
-pub fn render(pos: &Position, rs: &Ruleset, human_color: Color) -> String {
+pub(crate) fn render(pos: &Position, rs: &Ruleset, human_color: Color) -> String {
     let label = match human_color {
         Color::White => "blancas",
         Color::Black => "negras",

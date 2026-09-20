@@ -27,7 +27,7 @@ use crate::session::{board_snapshot, BoardSnapshot};
 
 /// One legal move of the position being looked at, and what the book has to
 /// say about it (which may be nothing).
-pub struct BookMoveInfo {
+pub(crate) struct BookMoveInfo {
     /// The move in the project's own two-digit notation.
     pub notation: String,
     /// 1-based source pit in the mover's own row.
@@ -45,7 +45,7 @@ pub struct BookMoveInfo {
 }
 
 /// Everything the explorer shows for one position.
-pub struct BookViewSnapshot {
+pub(crate) struct BookViewSnapshot {
     /// File stem of the book being read.
     pub book: String,
     /// Rule set the book was built for.
@@ -93,7 +93,7 @@ fn ruleset_of(tag: tk_book::RulesetTag) -> (Ruleset, &'static str) {
 /// notation for a legal move of the position it is played from (which is how
 /// a stale link or a hand-typed line fails, rather than by showing the wrong
 /// position).
-pub fn view(
+pub(crate) fn view(
     stem: &str,
     path: &std::path::Path,
     line: &[String],
