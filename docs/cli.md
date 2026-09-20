@@ -449,7 +449,7 @@ It's used in the arena like any `tkp:` engine:
   --ruleset kazakh --pairs 200 --seed 1 --tc movetime=100
 ```
 
-Result (`experiments/ELO.md` §"Criterio 5"): **all three controls are
+Result (`experiments/ELO.md` §"Criterion 5"): **all three controls are
 passed**. `ab` wins by a crushing margin at `movetime=100` (+1039.5
 Elo¹, 200/200 pairs) and `movetime=500` (+821.4 Elo, 200/200 pairs);
 `movetime=1000` was stopped with a partial result (112/200 pairs, +746.6
@@ -465,7 +465,7 @@ was the operating system suspending, not the game or the bridge. The
 ¹ The `movetime=100` JSON has `elo: null` (edge case of the formula);
 this figure and the one for `movetime=1000` (no `.json`, match not
 completed) come from `tk-arena-cli`'s progress log, not a JSON file —
-detail in `experiments/ELO.md` §"Criterio 5".
+detail in `experiments/ELO.md` §"Criterion 5".
 
 ## PlayStrategy bot (`python/playstrategy-bot/`)
 

@@ -663,15 +663,15 @@ This closes the two questions the previous addendum explicitly left
 pending ("it remains pending ... to measure `normalise_q = true` ... by
 SPRT") and adds a code hook that did not exist when it was written: the
 observable, cancellable search the interface uses. Full figures and
-commands are in `experiments/ELO.md` §§"Fase 7 — Bloque B" and "Bloque D";
+commands are in `experiments/ELO.md` §§"Phase 7 — Block B" and "Block D";
 the plan's verdict is in `docs/plans/fase-7.md` §Closing.
 
 **1. `normalise_q`: it passes the screening, it does not pass the
 decision.** Under the two-stage P7-SPRT protocol (ADR 0019 D1): stage 1
 (`nodes=1000`, SPRT `[0, 20]`) gives **H1, +18.0 Elo [+3.6, +32.4]**, 464
-of 600 pairs (`experiments/ELO.md` §"Fase 7 — Bloque B", B2); stage 2
+of 600 pairs (`experiments/ELO.md` §"Phase 7 — Block B", B2); stage 2
 (`movetime=100`, fixed N, 600 pairs, no `--sprt`) gives **−2.32 Elo, 95%
-CI [−13.76, +9.12]** (`experiments/ELO.md` §"Fase 7 — Bloque E", E3), with
+CI [−13.76, +9.12]** (`experiments/ELO.md` §"Phase 7 — Block E", E3), with
 zero inside the interval. `normalise_q` **stays at `false`**, the same
 decision already in force by default — but now it is a measured decision,
 not a wait. A nuance that has to be left unresolved: the two stages differ
@@ -690,7 +690,7 @@ falsified in both directions.** `c_scale = 0.5` gives H0 (−4.1 Elo
 [−23.1, +14.9], 254 of 600 pairs) and `c_scale = 2.0` also gives H0
 (−14.7 Elo [−39.7, +10.2], 166 of 600 pairs) — neither halving nor
 doubling the default value (`1.0`) changes the strength in a way the
-screening detects (`experiments/ELO.md` §"Fase 7 — Bloque B", B1a/B1b).
+screening detects (`experiments/ELO.md` §"Phase 7 — Block B", B1a/B1b).
 The explanation is not that the instrument lacks power (the same screening
 does detect Block A's synthetic simulation control, +37.5 Elo, and
 `normalise_q`'s own +18.0 Elo above): it is that the premise that
@@ -698,8 +698,8 @@ motivated measuring `c_scale` — that the policy target saturates to a
 one-hot in general — is narrower than this ADR led one to believe. Block
 B's offline diagnosis (`python/az/diagnose.py` over 2,165,446 real
 positions) measures **2.38%** exact one-hot over the whole dataset and
-**0.00%** in the opening and middlegame (`experiments/ELO.md` §"Fase 7 —
-Bloque B", B0): if there is no mass already concentrated on a single point
+**0.00%** in the opening and middlegame (`experiments/ELO.md` §"Phase 7 —
+Block B", B0): if there is no mass already concentrated on a single point
 in the vast majority of positions, there is nothing for `c_scale`'s
 scaling to spread out or compress, and the result stops being surprising.
 D7's other three candidates (`c_visit`, `c_puct`, `m`) still have no

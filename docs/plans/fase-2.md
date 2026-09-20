@@ -60,7 +60,7 @@ Each step ends with fmt, clippy `-D warnings`, green tests and a conventional co
 
 - `tk-agents`: `AbAgent` (`ab:depth=D,hash=MB,eval=path`), `new_game` clears TT and killers (ages the TT between moves of the same game). Register in `AGENT_NAMES`.
 - Criterion 2: `ab:depth=4` (or the equivalent node budget) against `greedy-eval`, ≥ 1,000 pairs → `experiments/ELO.md`.
-- Criterion 3: depth ladder `ab:depth=n` against `ab:depth=n-1`, `n = 2..8`, ≥ 500 pairs each, all with positive and significant Elo → `experiments/ELO.md` (§"Criterion 3 (depth ladder, n vs n−1)").
+- Criterion 3: depth ladder `ab:depth=n` against `ab:depth=n-1`, `n = 2..8`, ≥ 500 pairs each, all with positive and significant Elo → `experiments/ELO.md` (§"Criterion 3 (depth ladder, n vs n-1)").
 
 ### Step 4 — Performance (`perf:`)
 
@@ -113,7 +113,7 @@ Replaces the "unless there's time left over" of D5: tuning one weight at a time 
 | --- | --- | --- |
 | 1 | Solves Bestemshi (will match Phase 3) | Step 8, `experiments/results/fase2-bestemshi-solve.json` |
 | 2 | > 400 Elo over `greedy-eval` | Step 3, `experiments/ELO.md` |
-| 3 | Every depth yields measurable Elo (n vs n−1) | Step 3, `experiments/ELO.md` §"Criterion 3 (depth ladder, n vs n−1)" |
+| 3 | Every depth yields measurable Elo (n vs n-1) | Step 3, `experiments/ELO.md` §"Criterion 3 (depth ladder, n vs n-1)" |
 | 4 | > 2 M nodes/s per core over a full game | Step 4, `benches/RESULTS.md` |
 | 5 | Beats an external anchor at equal time (Fairy-Stockfish replaced, see §Deviations) | Step 7, `experiments/ELO.md` |
 | — | TKP protocol documented and an engine that speaks it (brief §4.3) | Step 6, `docs/tkp-protocol.md`, `bins/tk-engine/tests/engine.rs`, `bins/tk-engine/tests/arena.rs` |
@@ -240,7 +240,7 @@ related work.
   A=A) decides H0. Per the step's criterion (D5): `Weights::default()`
   isn't touched; the attempt's YAML stays as a record of the negative
   experiment. Full detail in `experiments/ELO.md` §"Step 9b
-  — SPSA over the Texel weights" and ADR 0012, addendum 2026-09-15.
+  — SPSA on the Texel weights" and ADR 0012, addendum 2026-09-15.
 - **A third-party engine's `wtime`/`btime` clock isn't exercised by the arena.**
   ADR 0013, first addendum (2026-09-13): `tk-arena` always computes each
   move's budget with its own trivial manager

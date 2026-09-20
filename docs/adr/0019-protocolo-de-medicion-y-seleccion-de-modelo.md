@@ -27,7 +27,7 @@ budget (6-8 h).
 
 - **A single measurement stage, directly at `movetime=`.** This is what
   the project has done so far. Discarded: at `movetime=100` the measured
-  noise floor (`experiments/ELO.md` §"Fase 7 — Bloque A", A4) is
+  noise floor (`experiments/ELO.md` §"Phase 7 — Block A", A4) is
   ±15.45 Elo with 400 pairs and ±12.61 with 600 — usable for deciding,
   but each run costs ~25 min at 400 pairs, and screening out bad
   candidates at that cost would exhaust the phase's budget before
@@ -63,7 +63,7 @@ budget (6-8 h).
 
 - **D2 — `elo0 = 0`, `elo1 = 20` in the screening stage.** Justified with
   the variance measured in Phase 7's Block A
-  (`experiments/ELO.md` §"Fase 7 — Bloque A", var/pair ≈ 0.056-0.064 at
+  (`experiments/ELO.md` §"Phase 7 — Block A", var/pair ≈ 0.056-0.064 at
   `nodes=1000`): the project's usual SPRT default (`elo1 = 5`, used in
   most of the repository's previous measurements) would need
   **~7,280 pairs just to accept the null with that variance** — more
@@ -124,7 +124,7 @@ budget (6-8 h).
   2-6% and therefore irrelevant. What actually governs the cost of a
   measurement here is the **central cell of the pentanomial** (the
   probability that a pair ends "one win for each color"), which in `az`
-  versus `az` sits at 0.68-0.74 (`experiments/ELO.md` §"Fase 7 — Bloque
+  versus `az` sits at 0.68-0.74 (`experiments/ELO.md` §"Phase 7 — Block
   A", A1 and A4) and is full of **crossed decisives**: the color decides
   which side wins, the pair cancels out that effect and leaves only the
   real signal. That alone already buys a **2.3×** factor of effective
@@ -136,7 +136,7 @@ budget (6-8 h).
   H0 nor H1 ever reachable).
 
 - **D6 — `--opening-plies 8` as this phase's policy**, decided by
-  measurement A5 of Block A (`experiments/ELO.md` §"Fase 7 — Bloque A"):
+  measurement A5 of Block A (`experiments/ELO.md` §"Phase 7 — Block A"):
   with a fixed real difference between two known networks, `P = 8` needs
   fewer expected pairs to decision (103) than the project's default,
   `P = 4` (116). `P = 6` measures a slightly better point (98), but the
@@ -179,7 +179,7 @@ budget (6-8 h).
 
 ## What this ADR does not resolve
 
-- **A1's dispersion anomaly** (`experiments/ELO.md` §"Fase 7 — Bloque
+- **A1's dispersion anomaly** (`experiments/ELO.md` §"Phase 7 — Block
   A"): the four runs of the aggregate null control have a standard
   deviation among themselves (1.79 Elo) much smaller than what the
   width of their own individual intervals predicts (~8.2 Elo expected).
@@ -205,14 +205,14 @@ budget (6-8 h).
 ## Addendum (2026-09-18) — Phase 7 closing: the protocol validated itself in production
 
 Two confirmations, neither foreseen in this ADR's original text, both
-with figures in `experiments/ELO.md` §§"Fase 7 — Bloque B", "Bloque D"
-and "Bloque E", and with full detail in `docs/plans/fase-7.md` §Closing.
+with figures in `experiments/ELO.md` §§"Phase 7 — Block B", "Block D"
+and "Block E", and with full detail in `docs/plans/fase-7.md` §Closing.
 
 **1. `normalise_q` is the real case that D1 and D3 predicted in the
 abstract, now with this project's own numbers.** It passes screening
-stage 1 (`experiments/ELO.md` §"Fase 7 — Bloque B", B2: H1, +18.0 Elo
+stage 1 (`experiments/ELO.md` §"Phase 7 — Block B", B2: H1, +18.0 Elo
 [+3.6, +32.4], 464 of 600 pairs) and fails decision stage 2
-(`experiments/ELO.md` §"Fase 7 — Bloque E", E3: -2.32 Elo, 95% CI
+(`experiments/ELO.md` §"Phase 7 — Block E", E3: -2.32 Elo, 95% CI
 [-13.76, +9.12], zero inside it). Under the single-stage criterion that
 governed the project before this phase — screen by SPRT and publish
 without more — `normalise_q` would be **enabled by default today**,
