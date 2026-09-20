@@ -381,3 +381,43 @@ at once — a stronger engine and a quicker bench — while `movetime=` serves
 only the first. The ladder's historical `movetime=100` rungs stay where
 they are and stay comparable to each other; new search-quality work should
 prefer fixed nodes.
+
+## Addendum (2026-09-20, third) — "machine verified idle" has to mean load, not a list of names
+
+Every measurement protocol in this project, and every experiment brief
+written in this session, checks the machine is idle by looking for
+processes named `cargo`, `rustc`, `tk-*`, `python` or `uv`. On 2026-09-20 a
+benchmark run found **eight orphaned `yes.exe` processes**, started
+2026-09-19 at 01:44, each with roughly 65,000 seconds of CPU — a load
+generator with dead parents that had been burning eight logical threads
+continuously for about eighteen hours. Killing them took system load from
+~87% to 3-18%.
+
+**A fixed list of process names cannot detect this, and did not.** Every
+check passed the whole time.
+
+**The rule from now on: verify *load*, not names.** Before any measurement,
+confirm total CPU utilisation is low and look at the top consumers by CPU
+time, whatever they are called. Naming the usual suspects is a convenience,
+not the check.
+
+**What it invalidates, and what it does not.** The two benchmark entries of
+2026-09-20 — batched inference and the ONNX thread configuration — were
+taken under that load with half the machine gone:
+
+- **The ratios stand.** Both were measured interleaved, so both sides saw
+  the same contention, and the interleaved control runs agreed within the
+  noise. 2.0-2.2x and 2.1x are real.
+- **The absolute rates are understated by roughly 20%.** A single
+  `startpos` search that measured 146,397 simulations/s under the load
+  gives 150,000-184,000 on the clean machine. Anyone using those numbers
+  as a baseline should re-take them; anyone using the ratios should not.
+- **The Elo measurements are unaffected.** Contention was symmetric — same
+  channel, alternating colours, interleaved games — and a match measures a
+  difference, not a rate.
+
+**And a note on grid design, from the same measurement.** The brief asked
+for six budgets spaced by octaves. The quantity being measured turned out
+to be periodic with a period of exactly one octave, so those six points all
+sampled nearly the same phase and would have reported 20.4% where the true
+average is 28.2%. When a schedule doubles, do not sample it in doublings.
