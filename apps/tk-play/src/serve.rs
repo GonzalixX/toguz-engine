@@ -13,7 +13,7 @@
 //! accepts them, below, and that has not changed. What changed in Fase 7
 //! Bloque 1, as a **new** decision on top of that one (not a reopening of
 //! it -- approved explicitly under this framing): a `go` against the engine
-//! no longer runs *inside* a request at all. [`crate::session::Session`]
+//! no longer runs *inside* a request at all. `crate::session::Session`
 //! hands it to a dedicated worker thread (`spawn_thinking_worker`) and
 //! returns immediately, so every request this loop handles -- including the
 //! one that starts a search -- is short again, the same "no concurrency in
@@ -23,13 +23,13 @@
 //! `GET /api/state`, could be answered until it returned. A short-lived
 //! `POST /api/thinking/poll`, called in a loop, is how the page now watches
 //! a search in flight and learns when it is done -- see
-//! [`crate::session::Session::start_thinking`]/`poll_thinking`/
+//! `crate::session::Session::start_thinking`/`poll_thinking`/
 //! `cancel_thinking` for where the actual state lives. So the invariant this
 //! comment used to describe is not just preserved, it holds *better* than
 //! before: a busy engine can no longer starve every other request the way it
 //! used to.
 //!
-//! All game and engine logic is delegated to [`crate::session`]; this
+//! All game and engine logic is delegated to `crate::session`; this
 //! module only routes HTTP requests to it and serialises the result.
 
 use std::net::{TcpListener, TcpStream};
@@ -100,7 +100,7 @@ const PAGE: &str = include_str!("web/index.html");
 ///
 /// A string error if `port` cannot be bound (already in use, or `port != 0`
 /// but not available), or if the current directory cannot be read (used as
-/// the root for [`crate::discovery`]).
+/// the root for `crate::discovery`).
 pub fn run(engine: String, port: u16, timeout_ms: Option<u64>) -> Result<(), String> {
     let listener = TcpListener::bind(("127.0.0.1", port))
         .map_err(|e| format!("no se pudo escuchar en 127.0.0.1:{port}: {e}"))?;

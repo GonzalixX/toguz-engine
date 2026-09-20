@@ -11,7 +11,7 @@
 //! `tk-play`.
 //!
 //! It lives under `tests/support/`, not `src/bin/`, and its `[[bin]]` target
-//! (`bins/tk-play/Cargo.toml`) is gated behind the `test-engine` feature: a
+//! (`apps/tk-play/Cargo.toml`) is gated behind the `test-engine` feature: a
 //! plain `cargo build --release -p tk-play` must produce only the product
 //! binary, never this double alongside it. `tests/support/mod.rs` builds it
 //! on demand (`cargo build --features test-engine --bin fake_engine`) and

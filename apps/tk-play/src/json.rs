@@ -8,7 +8,7 @@
 
 /// Escapes `s` for use inside a JSON string literal (quotes not included).
 #[must_use]
-pub fn escape(s: &str) -> String {
+pub(crate) fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     for c in s.chars() {
         match c {
@@ -26,26 +26,26 @@ pub fn escape(s: &str) -> String {
 
 /// A JSON string literal, quotes included.
 #[must_use]
-pub fn string(s: &str) -> String {
+pub(crate) fn string(s: &str) -> String {
     format!("\"{}\"", escape(s))
 }
 
 /// `s` as a JSON string literal, or the JSON literal `null`.
 #[must_use]
-pub fn opt_string(s: Option<&str>) -> String {
+pub(crate) fn opt_string(s: Option<&str>) -> String {
     s.map_or_else(|| "null".to_string(), string)
 }
 
 /// A JSON array of string literals.
 #[must_use]
-pub fn string_array<S: AsRef<str>>(items: &[S]) -> String {
+pub(crate) fn string_array<S: AsRef<str>>(items: &[S]) -> String {
     let inner: Vec<String> = items.iter().map(|s| string(s.as_ref())).collect();
     format!("[{}]", inner.join(","))
 }
 
 /// A JSON array of `u8` numbers.
 #[must_use]
-pub fn u8_array(items: &[u8]) -> String {
+pub(crate) fn u8_array(items: &[u8]) -> String {
     let inner: Vec<String> = items.iter().map(u8::to_string).collect();
     format!("[{}]", inner.join(","))
 }

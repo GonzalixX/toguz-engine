@@ -20,7 +20,7 @@ use std::time::SystemTime;
 
 /// One rule set's discovered opponent files.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct RulesetFiles {
+pub(crate) struct RulesetFiles {
     /// File stems (no directory, no extension) of `.onnx` networks under
     /// `experiments/nets/<ruleset>/`, sorted for a stable menu order.
     pub nets: Vec<String>,
@@ -45,7 +45,7 @@ pub struct RulesetFiles {
 /// resume time if the position turns out to already be terminal by the rule
 /// engine ([`crate::session::Session::resume_game`]'s own doc comment).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ResumableGame {
+pub(crate) struct ResumableGame {
     /// File stem (no directory, no extension).
     pub stem: String,
     /// Canonical ruleset name ([`tk_core::RULESET_NAMES`]).
@@ -70,7 +70,7 @@ pub struct ResumableGame {
 /// this needs -- three optional strings/a colour, plus whether they are the
 /// real thing -- is trivial enough not to share.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct ExternalHint {
+pub(crate) struct ExternalHint {
     /// `true` when `rival`/`platform`/`human_color` were read from this
     /// game's own companion `.session.json` file: exactly what the session
     /// actually was, safe to preselect the resume form's own mode with.
@@ -128,7 +128,7 @@ fn external_hint(manual_dir: &Path, stem: &str, game: &tk_core::Game) -> Externa
 
 /// Everything discovered on disk at startup.
 #[derive(Debug, Clone, Default)]
-pub struct Discovery {
+pub(crate) struct Discovery {
     /// One entry per name in [`tk_core::RULESET_NAMES`], in that order.
     pub rulesets: Vec<(String, RulesetFiles)>,
     /// File stems of `.tkb` opening books under `data/books/`.
@@ -328,7 +328,7 @@ fn list_resumable_games(dir: &Path) -> Vec<ResumableGame> {
 /// launched from, the repository root) for every opponent file the web UI
 /// can offer.
 #[must_use]
-pub fn discover(root: &Path) -> Discovery {
+pub(crate) fn discover(root: &Path) -> Discovery {
     let mut rulesets = Vec::with_capacity(tk_core::RULESET_NAMES.len());
     for &name in tk_core::RULESET_NAMES {
         let net_dir = root.join("experiments").join("nets").join(name);
@@ -352,7 +352,7 @@ pub fn discover(root: &Path) -> Discovery {
 
 /// Path to a discovered `.onnx` network for `ruleset`.
 #[must_use]
-pub fn net_path(root: &Path, ruleset: &str, stem: &str) -> std::path::PathBuf {
+pub(crate) fn net_path(root: &Path, ruleset: &str, stem: &str) -> std::path::PathBuf {
     root.join("experiments")
         .join("nets")
         .join(ruleset)
@@ -361,7 +361,7 @@ pub fn net_path(root: &Path, ruleset: &str, stem: &str) -> std::path::PathBuf {
 
 /// Path to a discovered `.safetensors` NNUE file for `ruleset`.
 #[must_use]
-pub fn nnue_path(root: &Path, ruleset: &str, stem: &str) -> std::path::PathBuf {
+pub(crate) fn nnue_path(root: &Path, ruleset: &str, stem: &str) -> std::path::PathBuf {
     root.join("experiments")
         .join("nets")
         .join(ruleset)
@@ -370,19 +370,19 @@ pub fn nnue_path(root: &Path, ruleset: &str, stem: &str) -> std::path::PathBuf {
 
 /// Path to `ruleset`'s tablebase directory.
 #[must_use]
-pub fn tablebase_dir(root: &Path, ruleset: &str) -> std::path::PathBuf {
+pub(crate) fn tablebase_dir(root: &Path, ruleset: &str) -> std::path::PathBuf {
     root.join("experiments").join("tablebases").join(ruleset)
 }
 
 /// Path to a discovered `.tkb` opening book.
 #[must_use]
-pub fn book_path(root: &Path, stem: &str) -> std::path::PathBuf {
+pub(crate) fn book_path(root: &Path, stem: &str) -> std::path::PathBuf {
     root.join("data").join("books").join(format!("{stem}.tkb"))
 }
 
 /// Path to a resumable saved game under `experiments/results/manual/`.
 #[must_use]
-pub fn manual_game_path(root: &Path, stem: &str) -> std::path::PathBuf {
+pub(crate) fn manual_game_path(root: &Path, stem: &str) -> std::path::PathBuf {
     root.join("experiments")
         .join("results")
         .join("manual")

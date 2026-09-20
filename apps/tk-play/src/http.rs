@@ -31,7 +31,7 @@ const MAX_HEADER_LINE_BYTES: usize = 8 * 1024;
 
 /// Why [`read_request`] gave up before producing a [`Request`].
 #[derive(Debug)]
-pub struct ReadError {
+pub(crate) struct ReadError {
     /// The `(status, reason)` this should be answered with before the
     /// connection closes, if this failure is specific enough to deserve one.
     /// `None` for every failure this parser already treated as fatal to the
@@ -76,7 +76,7 @@ impl std::fmt::Display for ReadError {
 /// split to strip one off `path`, not to keep it: a client that appends
 /// `?anything` to a URL still reaches the right route.
 #[derive(Debug, Clone)]
-pub struct Request {
+pub(crate) struct Request {
     /// The method, upper-cased (`"GET"`, `"POST"`, ...).
     pub method: String,
     /// The path, without the query string (e.g. `"/api/move"`).
@@ -138,7 +138,7 @@ fn percent_decode(s: &str) -> String {
 /// own embedded page), so leniency here costs nothing and a hard error would
 /// only ever surface a bug in that page, not a real caller.
 #[must_use]
-pub fn parse_form(body: &str) -> HashMap<String, String> {
+pub(crate) fn parse_form(body: &str) -> HashMap<String, String> {
     body.split('&')
         .filter(|s| !s.is_empty())
         .map(|pair| {
@@ -168,7 +168,7 @@ fn strip_query(target: &str) -> String {
 /// declared `Content-Length` is larger than [`MAX_BODY_BYTES`] -- all but the
 /// first two carry a `response` to answer with before the connection closes,
 /// unlike every other failure here.
-pub fn read_request(stream: &TcpStream) -> Result<Request, ReadError> {
+pub(crate) fn read_request(stream: &TcpStream) -> Result<Request, ReadError> {
     let mut reader = BufReader::new(stream);
 
     let mut line = String::new();
@@ -268,7 +268,7 @@ pub fn read_request(stream: &TcpStream) -> Result<Request, ReadError> {
 ///
 /// A string error if writing to the socket fails (the client is very likely
 /// already gone; the caller should not treat this as fatal to the server).
-pub fn write_response(
+pub(crate) fn write_response(
     stream: &TcpStream,
     status: u16,
     reason: &str,
@@ -294,7 +294,12 @@ pub fn write_response(
 /// # Errors
 ///
 /// See [`write_response`].
-pub fn write_json(stream: &TcpStream, status: u16, reason: &str, body: &str) -> Result<(), String> {
+pub(crate) fn write_json(
+    stream: &TcpStream,
+    status: u16,
+    reason: &str,
+    body: &str,
+) -> Result<(), String> {
     write_response(
         stream,
         status,

@@ -1,32 +1,6 @@
-//! `tk-play`: a minimal command-line interface to play a game against a TKP
-//! engine and to analyse a `.tkn` game of the human player's own (Fase 6 Paso 6), plus a
-//! graphical, browser-based version of `play` (`serve`, a later task).
-//!
-//! `play`/`analyse` are deliberately not a graphical or terminal-UI
-//! application (no `ratatui`, no `crossterm`): a text board and a line-based
-//! prompt are enough, and no new dependency is warranted for this. `serve`
-//! is graphical, but still without a new dependency: a bare
-//! `std::net::TcpListener` HTTP server (`http.rs`/`serve.rs`) and a
-//! hand-written JSON layer (`json.rs`/`api.rs`) serve one embedded page
-//! (`web/index.html`) to a browser. In every mode, all game and search logic
-//! is delegated: `tk-core` for the rules and notation,
-//! `tk_protocol::ProcessAgent` for talking to the engine over TKP (ADR
-//! 0013). This binary never re-implements either.
-
-mod analyse;
-mod api;
-mod board;
-mod book_view;
-mod discovery;
-mod engine;
-mod gains;
-mod http;
-mod json;
-mod play;
-mod serve;
-mod session;
-mod session_meta;
-mod tc;
+//! `tk-play`'s thin binary entry point: command-line parsing (`clap`) and
+//! dispatch into the `tk-play` library crate (`src/lib.rs`), which holds all
+//! the actual logic for `play`, `analyse` and `serve`.
 
 use std::path::PathBuf;
 
@@ -34,7 +8,8 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 
 use tk_core::{Color, Ruleset, RULESET_NAMES};
 
-use tc::TimeControl;
+use tk_play::tc::TimeControl;
+use tk_play::{analyse, engine, play, serve};
 
 #[derive(Parser)]
 #[command(name = "tk-play", version)]

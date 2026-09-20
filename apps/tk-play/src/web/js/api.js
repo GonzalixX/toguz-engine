@@ -35,7 +35,7 @@ async function call(method, path, form) {
 /// How often `pollUntilDone` re-asks `POST /api/thinking/poll` while a
 /// search is still `"busy"` (Fase 7 Bloque 1). Short enough that live
 /// progress and a cancellation both feel immediate; the request itself is
-/// cheap (no `go` runs inside it, `bins/tk-play/src/serve.rs`'s own doc
+/// cheap (no `go` runs inside it, `apps/tk-play/src/serve.rs`'s own doc
 /// comment on the worker thread explains why).
 const POLL_INTERVAL_MS = 80;
 
@@ -77,7 +77,7 @@ export const api = {
   /// optimistic-concurrency guard `api.move`'s own `fromPly` gives.
   ///
   /// Since Fase 7 Bloque 1, `POST /api/engine-move` itself only *starts* the
-  /// search (`bins/tk-play/src/session.rs::start_thinking`'s own doc
+  /// search (`apps/tk-play/src/session.rs::start_thinking`'s own doc
   /// comment: the actual `go` runs on a worker thread, never inside a
   /// request); this polls it to completion and returns the same
   /// state-shaped object the single synchronous call used to, so every

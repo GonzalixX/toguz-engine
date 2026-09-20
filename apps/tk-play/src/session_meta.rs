@@ -30,7 +30,7 @@ use tk_core::Color;
 /// `crate::session` for a single struct (the same trivial-duplication call
 /// `crate::discovery`'s own `ruleset_name_of` makes).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SessionMeta {
+pub(crate) struct SessionMeta {
     /// Free-text name of the external rival.
     pub rival: String,
     /// Free-text description of where the game was played.
@@ -42,7 +42,7 @@ pub struct SessionMeta {
 /// The companion path for a saved game's own file stem `stem` under `dir`
 /// (`experiments/results/manual/`, normally): `<stem>.session.json`.
 #[must_use]
-pub fn path_for(dir: &Path, stem: &str) -> PathBuf {
+pub(crate) fn path_for(dir: &Path, stem: &str) -> PathBuf {
     dir.join(format!("{stem}.session.json"))
 }
 
@@ -54,7 +54,7 @@ pub fn path_for(dir: &Path, stem: &str) -> PathBuf {
 /// # Errors
 ///
 /// A string error if the file cannot be written.
-pub fn write(dir: &Path, stem: &str, meta: &SessionMeta) -> Result<(), String> {
+pub(crate) fn write(dir: &Path, stem: &str, meta: &SessionMeta) -> Result<(), String> {
     let text = format!(
         "{{\"rival\":{},\"platform\":{},\"humanColor\":{}}}\n",
         crate::json::string(&meta.rival),
@@ -73,7 +73,7 @@ pub fn write(dir: &Path, stem: &str, meta: &SessionMeta) -> Result<(), String> {
 /// exists but does not parse (treated the same as missing, never an error:
 /// [`crate::discovery::ExternalHint`]'s own fallback covers both alike).
 #[must_use]
-pub fn read(dir: &Path, stem: &str) -> Option<SessionMeta> {
+pub(crate) fn read(dir: &Path, stem: &str) -> Option<SessionMeta> {
     let path = path_for(dir, stem);
     let text = std::fs::read_to_string(&path).ok()?;
     parse(&text)
