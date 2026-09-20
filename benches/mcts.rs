@@ -17,7 +17,7 @@
 //! end-to-end), how far past the requested budget does a real search
 //! actually return?
 //!
-//! Two groups:
+//! Three groups:
 //!
 //! - `mcts_instant_now`: the raw cost of one `Instant::now()` call, for
 //!   scale.
@@ -36,13 +36,28 @@
 //!   warrants; a calibrated busy loop reproduces the *relevant* property
 //!   (per-simulation cost roughly 3 orders of magnitude above
 //!   `UniformRollout`'s) without it.
+//! - `mcts_gumbel_time_budget`: simulations/second of
+//!   [`tk_search::mcts::MctsSearcher::search_gumbel`] as a function of the
+//!   wall-clock budget it is given, with the champion network on `kazakh`
+//!   (`docs/roadmap.md` item 1.2). This one *does* link `tk-net`, unlike
+//!   `mcts_clock_overshoot` above: the question it answers (where the node
+//!   arena stops being pre-sized for the budget, see
+//!   [`bench_gumbel_time_budget`]) depends on the real per-simulation cost
+//!   of the real network, since that is what fixes how fast the arena
+//!   fills. A calibrated busy loop could not place that threshold.
 
+use std::cell::Cell;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use criterion::{criterion_group, criterion_main, Criterion};
+use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, SamplingMode};
+use rand::{rngs::StdRng, Rng, SeedableRng};
+use tk_agents::az;
+use tk_agents::net_eval::NetworkEvaluator;
 use tk_core::{Budget, MoveList, Position, Ruleset};
+use tk_net::PolicyValueNet;
 use tk_search::mcts::{
-    LeafEval, LeafEvaluator, MctsOptions, MctsSearcher, Selection, UniformRollout,
+    GumbelOptions, LeafEval, LeafEvaluator, MctsOptions, MctsSearcher, Selection, UniformRollout,
 };
 
 /// The `movetime` this file mimics: the exact control that produced the 19
@@ -163,5 +178,286 @@ fn bench_clock_overshoot(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_instant_now, bench_clock_overshoot);
+// ---------------------------------------------------------------------------
+// `mcts_gumbel_time_budget`: simulations/second of `search_gumbel` against the
+// size of the wall-clock budget it is given.
+// ---------------------------------------------------------------------------
+
+/// Wall-clock budgets the `mcts_gumbel_time_budget` curve is sampled at.
+///
+/// Chosen to bracket `time_budget_capacity_hint`'s own saturation point on
+/// `kazakh`: with `ASSUMED_SIMS_PER_SEC = 200_000` and 9 pits per side, the
+/// pre-reserved arena stops growing with the budget at
+/// `NODE_CAPACITY_CAP / (200_000 * 9) = 1.11 s`, so the curve needs points
+/// well below and well above that.
+const GUMBEL_BUDGETS_MS: [u64; 7] = [250, 500, 1000, 1500, 2000, 3000, 4000];
+
+/// Samples criterion takes per point of the `mcts_gumbel_time_budget`
+/// curve. Criterion's own minimum; each sample costs a full budget's worth
+/// of wall clock, so the whole group already runs for roughly
+/// `3 * sum(GUMBEL_BUDGETS_MS) * (GUMBEL_SAMPLES + 1)` ~ 7 minutes at this
+/// value.
+const GUMBEL_SAMPLES: usize = 10;
+
+/// Seed for the `search_gumbel` calls of the `mcts_gumbel_time_budget`
+/// group: fixed, so every sample of a given point draws the same Gumbel
+/// noise and the same root candidate set, and only the clock varies between
+/// them.
+const GUMBEL_SEED: u64 = 0x_7047_557A_0000_0007;
+
+/// Base seed of the random games the non-opening positions are sampled
+/// from. Changing it changes the positions and invalidates comparisons
+/// against previously recorded results.
+const MIDGAME_SEED: u64 = 0x_7047_557A_0000_0028;
+
+/// Half-moves the non-opening positions of the curve are taken at (median
+/// random-game length in `kazakh` is 119 half-moves, `benches/RESULTS.md`):
+/// by ply 40 the board has shed roughly half its stones into the kazans, by
+/// ply 90 most of what is left is in the kazans, and ply 130 is past the
+/// median, deep enough that the tree runs into terminal positions almost
+/// immediately.
+///
+/// That last point is not decoration. A simulation that ends on a node
+/// already expanded as terminal never calls the network, so its cost is a
+/// tree descent and nothing else, and the *rate* differs by three orders of
+/// magnitude from the opening's (see `benches/RESULTS.md`, 2026-09-20). Any
+/// statement of the form "this agent does N simulations per second" is
+/// meaningless without saying which of these three regimes it was measured
+/// in, and a per-game average of it is dominated entirely by the cheapest
+/// plies.
+const SAMPLED_PLIES: [u16; 3] = [40, 90, 130];
+
+/// Where the champion network lives, relative to this package. Overridable
+/// with `TK_BENCH_NET` for anyone who wants the curve for a different net.
+fn champion_net_path() -> PathBuf {
+    match std::env::var_os("TK_BENCH_NET") {
+        Some(p) => PathBuf::from(p),
+        None => {
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../experiments/nets/kazakh/az-p7-gen6.onnx")
+        }
+    }
+}
+
+/// The Gumbel parameters the `az` agent actually plays with, read from
+/// `tk_agents::az`'s own defaults rather than copied, so this benchmark
+/// cannot silently drift away from the agent it is supposed to model.
+fn az_default_gumbel_options() -> GumbelOptions {
+    GumbelOptions {
+        root_simulations: az::DEFAULT_ROOT_SIMULATIONS,
+        m: az::DEFAULT_M,
+        c_visit: az::DEFAULT_C_VISIT,
+        c_scale: az::DEFAULT_C_SCALE,
+        c_puct: az::DEFAULT_C_PUCT,
+        normalise_q: az::DEFAULT_NORMALISE_Q,
+        early_stop: None,
+    }
+}
+
+/// Plays one seeded random game and returns the position at `target_ply`
+/// (retrying with the next game when the game ends earlier) -- the same
+/// sampler `benches/search.rs` uses to build its own corpus.
+fn sample_position(rs: &Ruleset, target_ply: u16, seed: u64) -> Position {
+    let mut moves = MoveList::new();
+    let mut game_seed = seed;
+    loop {
+        let mut rng = StdRng::seed_from_u64(game_seed);
+        let mut pos = Position::initial(rs);
+        loop {
+            if pos.is_terminal(rs).is_some() {
+                break;
+            }
+            pos.legal_moves(rs, &mut moves);
+            if moves.is_empty() {
+                break;
+            }
+            if pos.ply() == target_ply {
+                return pos;
+            }
+            let m = moves[rng.random_range(0..moves.len())];
+            pos.make_move(rs, m);
+        }
+        game_seed = game_seed.wrapping_add(1);
+    }
+}
+
+/// Running total of the work one point of the curve did, so the group can
+/// report simulations/second -- the number this benchmark exists for, and
+/// the one criterion's own "time per iteration" cannot show (a
+/// `Budget::time` search pins that to the requested budget by
+/// construction).
+#[derive(Default, Clone, Copy)]
+struct SimTally {
+    sims: u64,
+    elapsed: Duration,
+    searches: u32,
+}
+
+impl SimTally {
+    fn add(&mut self, sims: u64, elapsed: Duration) {
+        self.sims += sims;
+        self.elapsed += elapsed;
+        self.searches += 1;
+    }
+
+    fn searches_or_one(self) -> f64 {
+        f64::from(self.searches.max(1))
+    }
+
+    fn sims_per_search(self) -> f64 {
+        self.sims as f64 / self.searches_or_one()
+    }
+
+    fn ms_per_search(self) -> f64 {
+        self.elapsed.as_secs_f64() * 1e3 / self.searches_or_one()
+    }
+
+    fn sims_per_sec(self) -> f64 {
+        if self.elapsed.is_zero() {
+            0.0
+        } else {
+            self.sims as f64 / self.elapsed.as_secs_f64()
+        }
+    }
+}
+
+/// Runs one `Budget::time`-bounded `search_gumbel` from scratch (fresh
+/// arena, fresh tree, exactly what `AzAgent::choose` does for every move)
+/// and returns `(elapsed, simulations)`.
+fn timed_gumbel(
+    net: &PolicyValueNet,
+    pos: &Position,
+    rs: &Ruleset,
+    opts: &GumbelOptions,
+    limit: Duration,
+) -> (Duration, u64) {
+    let mut searcher = MctsSearcher::for_gumbel(NetworkEvaluator::new(net));
+    let start = Instant::now();
+    let report = searcher.search_gumbel(pos, rs, Budget::time(limit), opts, GUMBEL_SEED);
+    (start.elapsed(), report.nodes)
+}
+
+/// Simulations/second of `search_gumbel` as a function of the wall-clock
+/// budget it is handed, with the champion network, on `kazakh`
+/// (`docs/roadmap.md` item 1.2: there was no Gumbel throughput benchmark at
+/// all before this one).
+///
+/// The question it was written to answer: `search_gumbel` preallocates its
+/// node arena from the requested budget
+/// (`tk_search::mcts`'s `time_budget_capacity_hint`), but that estimate is
+/// clamped to a fixed `NODE_CAPACITY_CAP`, so past a certain budget the
+/// arena stops being sized for the search and falls back to `Vec`'s
+/// amortised doubling, each doubling copying the entire arena. If that
+/// costs anything measurable it shows up here as a **knee**: throughput
+/// flat (or gently decaying, which a deepening tree alone would already
+/// produce) below the saturation point and falling faster above it.
+///
+/// This group prints its own simulations/second table because criterion
+/// cannot: the quantity criterion measures is wall-clock time per search,
+/// which a `Budget::time` search pins to the requested budget, so
+/// criterion's own output here only says something about overshoot. The
+/// printed table is the result.
+///
+/// Skipped, loudly, when the network is not available (see
+/// [`champion_net_path`]): a missing model is not a benchmark failure.
+fn bench_gumbel_time_budget(c: &mut Criterion) {
+    let net_path = champion_net_path();
+    let Ok(net) = PolicyValueNet::load(&net_path) else {
+        println!(
+            "mcts_gumbel_time_budget: SKIPPED, no usable network at {} \
+             (set TK_BENCH_NET to override)",
+            net_path.display()
+        );
+        return;
+    };
+
+    let rs = Ruleset::kazakh();
+    let opts = az_default_gumbel_options();
+    let mut positions = vec![("startpos".to_string(), Position::initial(&rs))];
+    for ply in SAMPLED_PLIES {
+        positions.push((
+            format!("ply{ply:03}"),
+            sample_position(&rs, ply, MIDGAME_SEED ^ u64::from(ply)),
+        ));
+    }
+
+    for (label, pos) in &positions {
+        println!(
+            "mcts_gumbel_time_budget/{label}: {} legal moves  [{}]",
+            pos.legal_move_list(&rs).len(),
+            pos.to_tkfen(&rs)
+        );
+    }
+
+    let mut group = c.benchmark_group("mcts_gumbel_time_budget");
+    // One search per sample: the default linear sampling would ask for
+    // 1+2+...+GUMBEL_SAMPLES searches per point, i.e. 55 budgets' worth of
+    // wall clock for a curve that only needs GUMBEL_SAMPLES of them.
+    group.sampling_mode(SamplingMode::Flat);
+    group.sample_size(GUMBEL_SAMPLES);
+    // Criterion still runs at least one full search to warm up, which is
+    // all the warm-up there is to have: every search starts from a fresh
+    // arena and a fresh tree, so further warm-up iterations buy nothing and
+    // cost a whole budget each.
+    group.warm_up_time(Duration::from_millis(1));
+
+    let mut summary: Vec<(String, u64, SimTally)> = Vec::new();
+
+    for (label, pos) in &positions {
+        for ms in GUMBEL_BUDGETS_MS {
+            let limit = Duration::from_millis(ms);
+            // Exactly one search per sample: criterion's flat sampling
+            // derives iterations-per-sample from
+            // `measurement_time / (sample_size * warm_up_mean)`, and
+            // `warm_up_mean` here *is* `limit`, so any slack added on top of
+            // `limit * GUMBEL_SAMPLES` rounds that ratio up to 2 and doubles
+            // the cost of the whole group for nothing.
+            group.measurement_time(limit * (GUMBEL_SAMPLES as u32));
+            let tally = Cell::new(SimTally::default());
+            let id = BenchmarkId::new(label, format!("{ms}ms"));
+            group.bench_function(id, |b| {
+                b.iter_custom(|iters| {
+                    let mut total = Duration::ZERO;
+                    for _ in 0..iters {
+                        let (elapsed, sims) = timed_gumbel(&net, pos, &rs, &opts, limit);
+                        let mut t = tally.get();
+                        t.add(sims, elapsed);
+                        tally.set(t);
+                        total += elapsed;
+                    }
+                    total
+                })
+            });
+            let t = tally.get();
+            println!(
+                "mcts_gumbel_time_budget/{label}/{ms}ms: {} searches, {:.0} sims/search, \
+                 {:.1} ms/search, {:.0} sims/s",
+                t.searches,
+                t.sims_per_search(),
+                t.ms_per_search(),
+                t.sims_per_sec(),
+            );
+            summary.push((label.clone(), ms, t));
+        }
+    }
+
+    group.finish();
+
+    println!("\nmcts_gumbel_time_budget summary (simulations/second vs budget):");
+    println!("  position   budget   sims/search   ms/search    sims/s");
+    for (label, ms, t) in &summary {
+        println!(
+            "  {label:<10} {ms:>5}ms   {:>11.0}   {:>9.1}   {:>7.0}",
+            t.sims_per_search(),
+            t.ms_per_search(),
+            t.sims_per_sec(),
+        );
+    }
+}
+
+criterion_group!(
+    benches,
+    bench_instant_now,
+    bench_clock_overshoot,
+    bench_gumbel_time_budget
+);
 criterion_main!(benches);
