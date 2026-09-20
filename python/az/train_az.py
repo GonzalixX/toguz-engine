@@ -40,15 +40,10 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader
 
-from dataset import (
-    TkspDataset,
-    read_tksp,
-    read_tksp_header,
-    require_matching_ruleset_tag,
-    train_val_split_many,
-)
+from dataset import TkspDataset, require_matching_ruleset_tag, train_val_split_many
 from export import export_state_dict
 from model import HIDDEN, INPUT_LEN, POLICY_LEN, PolicyValueMarginNet
+from tkformats.selfplay_dataset import read_tksp, read_tksp_header
 
 # Tramos de `ply` para la vigilancia de la pérdida por fase de partida
 # (`docs/plans/fase-5.md` §Risks, pendiente que la Fase 4 aplazó y esta

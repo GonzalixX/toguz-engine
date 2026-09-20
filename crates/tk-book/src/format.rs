@@ -6,7 +6,7 @@
 //! No external serialisation crate: the layout is fixed and small enough to
 //! read/write by hand, matching the tablebase layer file convention
 //! (`tk-tablebase::format`, ADR 0014 D5) and the NNUE dataset convention
-//! (`tk-nnue::dataset`, ADR 0015 D1) -- same CRC-32 justification as both.
+//! (`tk-formats::nnue_dataset`, ADR 0015 D1) -- same CRC-32 justification as both.
 
 use std::fmt;
 use std::io::{Read, Write};
@@ -33,7 +33,7 @@ pub const ENTRY_LEN: usize = 8 + 1 + 2;
 /// Kept as an explicit enum, not [`tk_core::Ruleset`] itself, so old files
 /// stay readable even if `Ruleset` grows new fields or constructors (same
 /// rationale as `tk-tablebase::format::RulesetTag` and
-/// `tk-nnue::dataset::RulesetTag`).
+/// `tk-formats::nnue_dataset::RulesetTag`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RulesetTag {
     /// `tk_core::Ruleset::kazakh()`.
@@ -50,7 +50,7 @@ impl RulesetTag {
     /// Matches `rs` against the four canonical constructors by equality, in
     /// this fixed order; `None` for anything else (e.g. a toy ruleset built
     /// only for tests) -- same convention and the same `kazakh`/`kyrgyz`
-    /// aliasing caveat as `tk-nnue::dataset::RulesetTag::of` (the two rule
+    /// aliasing caveat as `tk-formats::nnue_dataset::RulesetTag::of` (the two rule
     /// sets are equal as structs today, pending `docs/rules-open-questions.md`
     /// Q6).
     #[must_use]

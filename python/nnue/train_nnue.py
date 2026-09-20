@@ -22,9 +22,10 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader
 
-from dataset import TkdsDataset, read_tkds, train_val_split
+from dataset import TkdsDataset, train_val_split
 from export import export_safetensors
 from model import HIDDEN, INPUT_LEN, Nnue
+from tkformats.nnue_dataset import read_tkds
 
 
 def resolve_device(requested: str) -> torch.device:

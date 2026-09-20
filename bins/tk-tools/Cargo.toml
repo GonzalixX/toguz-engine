@@ -16,6 +16,7 @@ tk-eval = { path = "../../crates/tk-eval" }
 tk-search = { path = "../../crates/tk-search" }
 tk-tablebase = { path = "../../crates/tk-tablebase" }
 tk-nnue = { path = "../../crates/tk-nnue" }
+tk-formats = { path = "../../crates/tk-formats" }
 tk-agents = { path = "../../crates/tk-agents" }
 tk-arena = { path = "../../crates/tk-arena" }
 tk-book = { path = "../../crates/tk-book" }

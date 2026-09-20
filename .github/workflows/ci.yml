@@ -79,10 +79,16 @@ jobs:
       - name: cargo build (tk-tools, para el fixture de dataset de tk-nnue-train)
         run: cargo build --locked -p tk-tools
 
-      # Brief §8 requires pytest in CI. Five Python projects have tests
-      # (python/az, python/nnue, python/tuning, python/alphazero-bridge,
-      # python/playstrategy-bot); all five run here, CPU-only, no GPU and no
-      # repo-external heavy artifacts:
+      # Brief §8 requires pytest in CI. Six Python projects have tests
+      # (python/tkformats, python/az, python/nnue, python/tuning,
+      # python/alphazero-bridge, python/playstrategy-bot); all six run here,
+      # CPU-only, no GPU and no repo-external heavy artifacts:
+      #   - tkformats (python/tkformats) is pure numpy, no torch, no
+      #     binaries: the shared `.tkds` format readers `tk-az-train` and
+      #     `tk-nnue-train` both depend on (editable path dependency, see
+      #     their own `[tool.uv.sources]`). Runs first so a broken reader
+      #     fails here instead of surfacing as a confusing failure in either
+      #     of its two dependents.
       #   - tk-az-train (python/az) and tk-nnue-train (python/nnue) pin
       #     CUDA wheels (`pytorch-cu126`, training needs a real GPU per the
       #     brief), but a CUDA build of torch installs and runs fine on a
@@ -103,6 +109,14 @@ jobs:
       #     has no `.tkn` files, which is always true on a fresh checkout,
       #     but deselecting it here is explicit instead of relying on
       #     whatever happens to be lying around on the runner.
+      - name: uv sync tkformats
+        working-directory: python/tkformats
+        run: uv sync --locked
+
+      - name: pytest tkformats
+        working-directory: python/tkformats
+        run: uv run --locked pytest -q
+
       - name: uv sync tk-az-train
         working-directory: python/az
         run: uv sync --locked

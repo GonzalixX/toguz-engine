@@ -189,7 +189,7 @@ enum Command {
         /// Worker threads. Defaults to the number of available cores.
         #[arg(long)]
         threads: Option<usize>,
-        /// Where to write the dataset (`tk_nnue::dataset`).
+        /// Where to write the dataset (`tk_formats::nnue_dataset`).
         #[arg(long)]
         out: PathBuf,
     },

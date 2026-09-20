@@ -19,11 +19,18 @@ import pytest
 
 import dataset
 import train_az
-from dataset import FORMAT_VERSION_V1, HEADER_LEN, INPUT_LEN, MAGIC, POLICY_LEN, RECORD_LEN_V1
+from tkformats.selfplay_dataset import (
+    FORMAT_VERSION_V1,
+    HEADER_LEN,
+    INPUT_LEN,
+    MAGIC,
+    POLICY_LEN,
+    RECORD_LEN_V1,
+)
 from train_az import train
 
 _HEADER_STRUCT = struct.Struct("<4sIBIIQI")
-_RULESET_TAG = 3  # bestemshi -> total_stones = 50 (dataset.TOTAL_STONES)
+_RULESET_TAG = 3  # bestemshi -> total_stones = 50 (tkformats.selfplay_dataset.TOTAL_STONES)
 
 # Cicla por las tres tramos de PLY_BINS (apertura/medio juego/final) para que
 # tanto entrenamiento como validación tengan filas reales en los tres, y el
@@ -288,16 +295,16 @@ def test_train_reads_each_dataset_body_exactly_once(
     se lee el cuerpo de cada fichero.
 
     Se parchea el nombre en **dos** sitios, no solo `dataset.read_tksp`:
-    `train_az.py` hace `from dataset import read_tksp`, así que ese `import`
-    capturó su propia referencia al objeto función en el namespace de
-    `train_az` -- parchear solo `dataset.read_tksp` no interceptaría la
-    llamada directa dentro de `train()`. `dataset.read_tksp` también hace
-    falta parcheado aparte porque `read_tksp_many` (la otra vía de lectura de
-    cuerpo que existe, ver `dataset.py`) resuelve `read_tksp` como global de
-    su propio módulo en cada llamada: si `train()` volviera a apoyarse en
-    `read_tksp_many` para derivar metadatos/validación (como hacía la
-    versión que este test existe para prevenir), ese segundo parche es el
-    que lo detectaría.
+    `train_az.py` hace `from tkformats.selfplay_dataset import read_tksp`,
+    así que ese `import` capturó su propia referencia al objeto función en el
+    namespace de `train_az` -- parchear solo `dataset.read_tksp` no
+    interceptaría la llamada directa dentro de `train()`. `dataset.read_tksp`
+    también hace falta parcheado aparte porque `read_tksp_many` (la otra vía
+    de lectura de cuerpo que existe, ver `dataset.py`) resuelve `read_tksp`
+    como global de su propio módulo en cada llamada: si `train()` volviera a
+    apoyarse en `read_tksp_many` para derivar metadatos/validación (como
+    hacía la versión que este test existe para prevenir), ese segundo parche
+    es el que lo detectaría.
     """
     dataset_path_a = tmp_path / "gen1.tkds"
     dataset_path_b = tmp_path / "gen2.tkds"

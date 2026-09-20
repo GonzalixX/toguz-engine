@@ -23,7 +23,7 @@ use tk_search::mcts::{
     GumbelOptions, LeafEval, LeafEvaluator, MctsOptions, MctsSearcher, Selection, UniformRollout,
 };
 
-use crate::dataset::Record;
+use crate::selfplay_dataset::Record;
 
 /// Which leaf evaluator every self-play game uses inside its Gumbel search
 /// (`docs/plans/fase-5.md` Step 6).
@@ -1029,9 +1029,9 @@ mod tests {
     }
 
     /// [`Record::root_value`] is always in `[-1, 1]`, and survives a write
-    /// to disk and back (`dataset::write_dataset`/`dataset::read_dataset`)
-    /// within the `<= 1e-4` error [`crate::dataset::ROOT_VALUE_SCALE`]'s doc
-    /// comment promises.
+    /// to disk and back (`selfplay_dataset::write_dataset`/
+    /// `selfplay_dataset::read_dataset`) within the `<= 1e-4` error
+    /// [`crate::selfplay_dataset::ROOT_VALUE_SCALE`]'s doc comment promises.
     #[test]
     fn root_value_is_bounded_and_survives_disk_round_trip() {
         let (records, _stats) = run(&make_cfg(1, 21, 3, EvalSource::Rollout));
@@ -1049,10 +1049,10 @@ mod tests {
             std::process::id(),
             line!()
         ));
-        let tag =
-            crate::dataset::RulesetTag::of(&Ruleset::bestemshi()).expect("bestemshi has a tag");
-        crate::dataset::write_dataset(&path, tag, &records).expect("write");
-        let (_header, read_back) = crate::dataset::read_dataset(&path).expect("read");
+        let tag = crate::selfplay_dataset::RulesetTag::of(&Ruleset::bestemshi())
+            .expect("bestemshi has a tag");
+        crate::selfplay_dataset::write_dataset(&path, tag, &records).expect("write");
+        let (_header, read_back) = crate::selfplay_dataset::read_dataset(&path).expect("read");
 
         for (orig, back) in records.iter().zip(read_back.iter()) {
             assert!(
@@ -1068,7 +1068,7 @@ mod tests {
 
     /// [`Record::flags`]: no writer in this codebase sets any bit yet, so
     /// every record produced by [`run`] today has `flags == 0`
-    /// ([`crate::dataset::FLAG_PCR_LOW_PLAYOUTS`] is reserved, unused).
+    /// ([`crate::selfplay_dataset::FLAG_PCR_LOW_PLAYOUTS`] is reserved, unused).
     #[test]
     fn every_record_has_flags_zero_today() {
         let (records, _stats) = run(&make_cfg(1, 33, 3, EvalSource::Rollout));

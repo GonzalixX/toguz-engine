@@ -2,7 +2,7 @@
 //! `ab-classic`, positions sampled from the resulting games and labelled with
 //! an independent fixed-depth search, the game's real final result, and an
 //! optional tablebase exact value, encoded ([`tk_nnue::encoding::encode`])
-//! and written as a [`tk_nnue::dataset`] file.
+//! and written as a [`tk_formats::nnue_dataset`] file.
 //!
 //! Mirrors the style of the Fase 2 `dataset` subcommand
 //! (`bins/tk-tools/src/main.rs`, `run_dataset`/`build_dataset_rows`/
@@ -41,7 +41,7 @@ pub fn run(
     // The four rule sets `Ruleset::by_name` ever returns all have a tag; a
     // `None` here would be a programming error (a caller passing a ruleset
     // built some other way), not a user mistake to report gracefully.
-    let tag = tk_nnue::dataset::RulesetTag::of(rs)
+    let tag = tk_formats::nnue_dataset::RulesetTag::of(rs)
         .expect("ruleset con nombre siempre tiene tag (Ruleset::by_name)");
 
     let openings = tk_arena::openings::random_openings(rs, opening_plies, games, seed);
@@ -61,7 +61,7 @@ pub fn run(
         )
     };
 
-    let nested: Vec<Vec<tk_nnue::dataset::Record>> = match threads {
+    let nested: Vec<Vec<tk_formats::nnue_dataset::Record>> = match threads {
         Some(n) => {
             let pool = rayon::ThreadPoolBuilder::new()
                 .num_threads(n.max(1))
@@ -74,11 +74,11 @@ pub fn run(
         }
         None => openings.par_iter().enumerate().map(per_opening).collect(),
     };
-    let records: Vec<tk_nnue::dataset::Record> = nested.into_iter().flatten().collect();
+    let records: Vec<tk_formats::nnue_dataset::Record> = nested.into_iter().flatten().collect();
     let n_games = openings.len();
     let n_records = records.len();
 
-    if let Err(err) = tk_nnue::dataset::write_dataset(out, tag, &records) {
+    if let Err(err) = tk_formats::nnue_dataset::write_dataset(out, tag, &records) {
         eprintln!("cannot write {}: {err}", out.display());
         std::process::exit(1);
     }
@@ -89,7 +89,7 @@ pub fn run(
 }
 
 /// Plays one self-play game from `opening` and returns every sampled,
-/// labelled [`tk_nnue::dataset::Record`] from it, in ply order.
+/// labelled [`tk_formats::nnue_dataset::Record`] from it, in ply order.
 ///
 /// Returns no records at all if the opening turns out to be illegal (should
 /// not happen coming from [`tk_arena::openings::random_openings`]), if
@@ -109,7 +109,7 @@ fn records_for_opening(
     every: u32,
     hash: usize,
     tablebase: Option<&Path>,
-) -> Vec<tk_nnue::dataset::Record> {
+) -> Vec<tk_formats::nnue_dataset::Record> {
     let Ok(agent_spec) = tk_agents::AgentSpec::parse(&format!("ab:depth={play_depth},hash={hash}"))
     else {
         return Vec::new();
@@ -188,7 +188,7 @@ fn label_position(
     depth: u8,
     margin_from_white: i16,
     probe: Option<&mut tk_tablebase::Probe>,
-) -> Option<tk_nnue::dataset::Record> {
+) -> Option<tk_formats::nnue_dataset::Record> {
     if pos.legal_move_list(rs).is_empty() {
         return None;
     }
@@ -207,7 +207,7 @@ fn label_position(
 
     let input = tk_nnue::encoding::encode(rs, pos);
 
-    Some(tk_nnue::dataset::Record {
+    Some(tk_formats::nnue_dataset::Record {
         input,
         eval_score,
         game_result,
