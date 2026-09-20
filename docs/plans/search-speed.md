@@ -11,7 +11,9 @@ The plan reverses that order, and §3 is the argument for why.
 
 Written 2026-09-19. **Status 2026-09-20: step 1 (roadmap 1.2) is
 implemented, reviewed, measured and merged. Step 2 (roadmap 1.1) is
-re-costed and demoted — see `docs/roadmap.md` §1.1.**
+re-costed and demoted — see `docs/roadmap.md` §1.1.** Roadmap renumbered
+on 2026-09-20: threads are now item 4.3, behind in-process inference (2.1);
+the demotion criterion is revisited in `docs/reviews/2026-09-20-engine-review.md` §3.
 
 What the measurement said, against what this plan predicted:
 

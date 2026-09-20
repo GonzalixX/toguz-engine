@@ -1,608 +1,375 @@
-# Roadmap: strengthening the AlphaZero agent (`az`)
+# Roadmap: the strongest engine at every time control
 
 Pending work only. Anything finished is removed from this file; its record
 lives in the ADRs, `experiments/ELO.md` and git history.
 
-**Scope.** Only two kinds of work get scheduled here: (a) anything that
-measurably strengthens `az`, and (b) repository health that doesn't compete
-with (a). Improvements that only help the classic engine
-(`ab`/`ab-classic`/`ab-nnue`) are out of scope — see §5.
+**Rewritten on 2026-09-20 from the state-of-the-engine review,
+`docs/reviews/2026-09-20-engine-review.md`.** That document holds the
+argument for the order below; this file holds only the items, their
+closing criteria and the order. Items are renumbered; §10 maps the old
+numbers cited elsewhere to the new ones.
 
 **The goal, stated by Gonza on 2026-09-20: the strongest engine for this
 game at *every* time control — short, medium, long, and unlimited.** Not
 the strongest at `movetime=100`, which is where almost every rung of
-`experiments/ELO.md` happens to have been measured. That raises the bar for
-anything that converts time into search: more clock has to become more
-nodes, and more nodes have to become a better move, at every control. §1.7
-is what that turned up when it was checked against the code.
+`experiments/ELO.md` happens to have been measured.
+
+**Ordering principle.** Elo per unit of *agentic* effort, at every
+control, with machine time treated as cheap (a self-play generation costs
+minutes, a 300-pair match under an hour) and the coordinator's attention
+as the scarce resource. Long unattended runs beat many short interactive
+measurements. Measurement rules are ADR 0019 and its 2026-09-20 addenda:
+search quality at fixed nodes, speed on the bench, strength under a clock,
+and only fixed-N figures enter `ELO.md`.
 
 **Effort:** **S** = one session, **M** = several, **L** = warrants its own
 plan and closing criteria.
 
 ---
 
-## 1. Strengthens `az` directly
+## 1. Measure first
 
-### 1.1 Threads for `search_gumbel` (L) — re-costed, and demoted
+### 1.1 The time-scaling curve of `az` (S, mostly machine time)
 
-`docs/plans/search-speed.md` §5 made this item conditional: *"if step 1's
-measurement leaves the network below ~50% of search time, 1.1 is worth its
-L cost."* Step 1 is measured (2026-09-20). **The criterion is not met, and
-not close.** After batching, inference is still **93.3%** of self-play wall
-clock — down from 96.9%, but nowhere near 50%. Every design that shares one
-`PolicyValueNet` still serialises on its single `Mutex<Session>`, because
-`ort`'s `Session::run` needs `&mut Session`.
+- **What.** `az` at budget 2T against `az` at budget T, same network,
+  same binary, for T = 100, 400, 1600, 6400 ms. Fixed N, no `--sprt`,
+  100-300 pairs per cell (fewer at the long end, and say so).
+- **Why.** The slope at 100 ms is +60 Elo per doubling (`ELO.md`,
+  roadmap 1.2 closing measurement). Where the curve flattens is the
+  ceiling to attack — schedule, memory, or the network — and nothing in
+  the ladder today can see it. This is the cheapest information the
+  project can buy for the stated goal.
+- **Caution.** At 6.4 s a single search reserves on the order of 1.5 GB
+  (§4.2); do not run twelve of them at once. `--threads 4` or fewer for
+  that cell, and record the machine's load per ADR 0019's third addendum.
+- **Done when.** A four-row table in `ELO.md`, and this item's entry
+  replaced by a one-line pointer to it. Whatever it shows re-orders §4.
 
-So the item stands, but behind two cheaper things that attack the same 93%:
+### 1.2 `target-cpu` and the inference benches (S)
 
-- **Bigger batches (M, not L).** Batch size today is the live candidate
-  count: `[9, 5, 3, 3, 2, 2, 2, 2]` in a `kazakh` round. Most of those are
-  tiny, and the fixed per-call cost is what batching saves — a batch of 2
-  saves almost nothing. Batching *across* the repetitions of a halving
-  step, or across steps, would give far larger batches. It needs virtual
-  loss, which 1.2 deliberately avoided because it was not needed there,
-  and it is a real search change that has to be measured, not assumed. But
-  it is one crate, no new concurrency, and it attacks the dominant cost
-  directly.
-- **Per-thread `Session`s**, which are a precondition for this item rather
-  than a refinement: memory per session, `intra_op_num_threads` tuning to
-  avoid oversubscription, and a decision about who owns them.
+- **What.** Add `-C target-cpu=x86-64-v3` (AVX2, safe on the CI runners
+  and on the reference machine; `native` is not reproducible) through
+  `.cargo/config.toml`, and run the existing benches before and after:
+  `nnue`, `search_nnue`, `mcts_gumbel_time_budget`, and `movegen` as a
+  control.
+- **Why.** Both neural evaluators run scalar code compiled for baseline
+  `x86-64`; the NNUE leaf costs 24 µs for 139k MACs. Autovectorisation
+  alone may return a large factor, and it settles how much of §2 is left
+  to do by hand.
+- **Done when.** `benches/RESULTS.md` records the before/after for every
+  group, the flag is adopted or rejected on that evidence, and the
+  perft/fixed-node tests confirm results are unchanged.
 
-And one scoping fact that was never stated and changes who benefits.
-Tournaments and self-play already saturate the machine through
-`--threads N` at the *game* level — N games in flight, each single-threaded.
-Threading one search buys nothing there. It buys something only where a
-single game runs alone against a clock: real match play, `tk-play analyse`,
-and the PlayStrategy bot. That is a narrower target than "the reference
-machine has 16 threads and uses 1" suggested, though it is squarely inside
-the scope statement at the top of this file.
+---
 
-- **What.** `search_gumbel` is a sequential loop. Gumbel/AlphaZero side
-  only — Lazy SMP for plain alpha-beta is out of scope (§5).
-- **Design.** Root-parallel Gumbel (each thread a candidate of the
-  sequential-halving round) or virtual loss over the arena tree with a
-  per-node `Mutex`; measure which wins at equal time. The candidate axis
-  that 1.2 built is the parallel axis too, so the collection structure is
-  already there.
-- **Done when.** `Threads=N` reachable through TKP for `az`; simulations/s
-  scaling measured with `mcts_gumbel_time_budget` for 1, 2, 4, 8, 16
-  threads; SPRT at equal wall-clock for `Threads=8` vs `Threads=1`
-  (`elo1 = 20`); reproducibility note as an ADR 0010 addendum if
-  multi-threaded `az` breaks the arena's identical-games invariant.
-- **Depends on.** Per-thread sessions. Do the bigger-batch item first.
+## 2. Speed of the neural evaluation
 
-### 1.2 Batched inference — **done** (2026-09-20)
+### 2.1 In-process inference for the `az` network, ORT out of the hot path (M)
 
-Kept here only as a pointer, and removed at the next tidy-up. Design and
-outcome: `docs/plans/search-speed.md`. Decision: ADR 0016's 2026-09-20
-addendum. Speed: `benches/RESULTS.md`. Strength: `experiments/ELO.md`.
+- **What.** A forward pass written in Rust for the 237→256→256 trunk and
+  its three heads, loading weights the training exports (a `safetensors`
+  export next to the ONNX one in `python/az/export.py`; the crate is
+  already a dependency of `tk-nnue`). `f32` first; `i16`/`i8`
+  quantisation afterwards on the same pattern as `tk_nnue::quant`, only if
+  the `f32` version is measured and adopted. The batch API of
+  `LeafEvaluator` stays.
+- **Why.** About 9 µs per evaluated leaf today, of which ONNX Runtime's
+  fixed per-call cost is a large share at batches of 2-9. Estimated 2-4×
+  simulations per second: +60-120 Elo at every control by the measured
+  slope, self-play cheaper by the same factor, the `Mutex<Session>` that
+  blocks §4.3 gone, and the arena's identical-games invariant kept — the
+  reason former item 1.8 is parked (§9).
+- **Precondition, and it is the same test §3.6 needs.** A PyTorch↔Rust
+  numerical equivalence fixture (same `input`, `1e-5` tolerance; Phase 4
+  has the model in `crates/tk-nnue/tests/correspondence.rs`).
+- **Done when.** Fixed-node datasets byte-identical (or within a declared
+  tolerance) against the ORT path, simulations/s per regime in
+  `benches/RESULTS.md`, an equal-time match in `ELO.md`, and `ort` removed
+  from the workspace in the same commit (ADR 0021 D7; ADR 0016 D3 gets an
+  addendum).
 
-**2.0-2.2x simulations per second** in the network-bound regime, 1.81x in
-self-play, and **+59.6 Elo [+39.1, +80.6]** at equal time. Search quality
-is unchanged by construction — four self-play runs across the two
-revisions produced byte-identical datasets.
+### 2.2 Vectorised NNUE (S after 1.2, then M)
 
-Three things it taught that outlive it:
+- **What.** Whatever 1.2 leaves on the table: restructure the `i16`
+  accumulation so LLVM vectorises it, then explicit SIMD — `std::simd`,
+  or intrinsics as the one measured hot spot brief §8 allows `unsafe`
+  for. Lifting `#![forbid(unsafe_code)]` in `tk-nnue` is **Gonza's call**
+  (§7).
+- **Target.** ≤ 3 µs per leaf; `search_nnue` above 1M nodes/s.
+- **Done when.** `benches/RESULTS.md` before/after, `correspondence.rs`
+  still green.
 
-- A default trait method that quietly does the slow thing ships a no-op.
-  `tk-selfplay` wrapped the evaluator and fell through to
-  `evaluate_batch`'s default for the entire first implementation, keeping
-  self-play — 94-98% of the network time — unbatched. Review caught it,
-  the plan did not.
-- Aggregate node counts in this engine are dominated by ~1.2% of
-  half-moves in the terminal regime and mean almost nothing. See the
-  coordinator's note in `ELO.md`.
-- The nodes-to-Elo slope here is about **+60 Elo per doubling** of search
-  in the phase that decides games, in line with chess. That number is now
-  available for costing every future speed item.
+### 2.3 Re-measure `ab-nnue` against `az` at equal time (S, machine)
 
-### 1.3 Gumbel constants — **done** (2026-09-20), nothing changed
+- **What.** After 2.1 and 2.2: `ab-nnue` vs `az` at `movetime=100`,
+  `1000` and `5000`, fixed N.
+- **Why.** The +131.6 Elo for `az` (Block E) was measured with `ab-nnue`
+  at 72k nodes/s, 15-25× below reachable — about four doublings. This
+  decides whether the alpha-beta line re-enters scope. **It reverses the
+  earlier roadmap's "any `ab`-only work is out of scope" into a
+  conditional**, on the review's argument and Gonza's instruction to
+  rewrite this file from it.
+- **If `ab-nnue` is competitive.** Retrain the NNUE on `az` self-play
+  data (labels from a stronger source than `ab-classic` at fixed depth),
+  and Lazy SMP comes back from §9.
 
-All four of ADR 0016 D7's constants are now settled, and the paper's
-defaults survive intact. Detail in `experiments/ELO.md`.
+---
 
-- `c_scale`: falsified in both directions in Phase 7 (H0 at 0.5 and 2.0).
-- `m`: inert as configured — `m_initial = min(16, num_legal)` and the board
-  has 9 pits, so 16 never binds.
-- `c_visit`: nearly the same knob as `c_scale` at the `max_n` this search
-  reaches, so the falsification transfers.
-- `c_puct`: screened on 2026-09-20 at fixed nodes, the only one with no
-  prior argument against it. Four runs against the 1.5 default, a
-  different seed each, zero forfeits: **0.75 → −6.1, 1.0 → −5.2,
-  2.5 → −5.2, 4.0 → −74.3** (H0, stopped early at 95 pairs).
+## 3. Training
 
-Two readings worth keeping:
+Plan and sub-item detail: `docs/plans/training-campaign.md` (its status
+line points here).
 
-- **All four point estimates fall on the same side.** If 1.5 were off the
-  peak, some direction should have come back positive. It bounds how much
-  can be hiding within a factor of ~5 of the default — it does not prove
-  an optimum.
-- **The penalty is asymmetric**: halving costs 6 Elo, multiplying by 2.7
-  costs 74. In Gumbel, PUCT governs only the descent — the root is decided
-  by the forced candidates and `sigma` — so over-exploring spreads visits
-  across bad continuations while under-exploring merely deepens fewer of
-  them. Whoever retunes this after training a larger network should err
-  low.
+### 3.1 Mix the search value into the value target (S)
 
-Half an hour of machine time to close an item budgeted as M. The cheap
-outcome came from checking *why* three of the four had been excluded
-before re-measuring them.
+- **What.** `train_az.py` reads `root_value` from `.tkds` v2 and trains
+  the value head on `(1 − λ)·z + λ·q` with λ swept over a small set
+  (0.5, 0.75 to start). The data is already on disk and unread.
+- **Done when.** One generation trained per λ over the current champion's
+  window, gate and stage-2 decision per ADR 0019.
 
-### 1.4 Bigger network and training at scale (L)
+### 3.2 Record the opening (S)
 
-Plan, order and re-costing: `docs/plans/training-campaign.md`.
+- **What.** Randomise openings in a fraction of self-play games (half,
+  to start) and record from ply 0 in the rest, instead of never recording
+  plies 0-3.
+- **Why.** The network has never seen the starting position, which is why
+  the book is worth +372 Elo when a book should be worth tens. The
+  opening bin has the worst policy loss in every round measured.
+- **Done when.** The opening-bin loss drops in the training monitor, and
+  bare `az` vs `az` with book at `--opening-plies 0` narrows measurably
+  from the Phase 6 figure.
 
-- **What.** The champion `az-p7-gen6` is a 237→256→256 perceptron with
-  three heads (~130k parameters).
-- **Why.** The external state of the art was trained with the same order of
-  magnitude of data. There's no reason to expect to be strongest at the
-  current network size and budget.
-- **Design.**
-  (a) PyTorch↔`ort` numerical equivalence test on a fixture (same `input`,
-      `1e-5` tolerance) so the architecture can change without risking a
-      silent export bug.
-  (b) Width/depth sweep (512×512, 4 layers, residual blocks) under ADR
-      0019's two-stage protocol.
-  (c) Replay window of 4-8 generations loaded from disk in batches
-      (`python/az/dataset.py`), currently capped at 2 by 15.3 GB of RAM.
-  (d) Mix result/search in the value target: the `.tkds` v2 `root_value`
-      field is written and nothing reads it (ADR 0016 addendum "Bloque C").
-- **Done when.** New champion by ADR 0019's stage-2 criterion
-  (`elo_ci95[0] > 0` vs `az-p7-gen6`), Elo-by-generation curve regenerated
-  via `python/plots`.
-- **Depends on.** 1.2 makes every generation cheaper; not a hard
-  dependency.
+### 3.3 A long unattended campaign (M, machine time overnight)
 
-### 1.5 Pondering for `az` match play (S-M)
+- **What.** Thirty to fifty generations without stopping, self-play
+  always with the current champion (ADR 0019 D7 keeps that), and a gate
+  that **rejects only a candidate clearly worse** (SPRT with
+  `elo0 = −20, elo1 = 0`, reject on H0) instead of requiring a proven
+  +20. Stage-2 decision at fixed N against `az-p7-gen6` every ten
+  generations.
+- **Why.** The current gate rejects +10 Elo per generation by design;
+  the "plateau" at generation 7-8 is not demonstrated. KataGo and Leela
+  do not gate at all. The change keeps D7's point — never crown the
+  maximum of N noisy estimates — and needs an **ADR 0019 addendum, Gonza's
+  call** (§7).
+- **Depends on.** 3.1 and 3.2 first; 2.1 makes every generation cheaper
+  but is not a hard dependency.
 
-- **What.** Neither `tk-engine` nor TKP
-  (`crates/tk-protocol/src/message.rs`) have `ponder`/`ponderhit`.
-- **Why.** Up to half the available compute against a clocked opponent.
-- **Done when.** ADR 0013 addendum with the command; `tk-play` and
-  `tk-arena` use it under `clock=`; a real-clock match measures the gain.
-- **Depends on.** 1.1.
+### 3.4 Replay window of 4-8 generations (M)
 
-### 1.6 Time management: pick a default, then stop (S)
+Disk-backed batching in `python/az/dataset.py`; today capped at 2 by
+RAM. Pays most once 3.3 is producing generations.
 
-Full analysis and the original four-step plan:
-`docs/time-management-plan.md`. **That plan is deliberately not being
-followed past step 0**, by Gonza's call on 2026-09-19; §"Why this got cut
-back" below is the reasoning.
+### 3.5 Self-play simulations, re-measured (S, machine)
 
-- **What.** Two managers exist and both are already what the state of the
-  art does. `clock_budget_trivial` (the default) is
-  `remaining/20 + inc/2`. `clock_budget` (Adaptive) is
-  `remaining/estimate_moves_left(stones_on_board) + inc`, capped at
-  `remaining − 30 ms` and at `remaining/3` — time per move from the clock
-  left and the moves expected to remain, tightening by itself as the clock
-  runs down. There is no third design worth writing before one of these
-  two is chosen on evidence.
-- **Step 0, and it is now the whole item.** Adaptive vs Trivial by SPRT,
-  same agent both sides, at `clock=60000+600`. Zero code: the outcome is
-  which manager is the default, a one-line change. The existing null result
-  (−2.2 Elo [−23.0, +18.6]) was measured at `clock=8000+80`, a base 37×
-  shorter than real play.
-- **`clock=300000+2000` stays unmeasured, by decision.** ~5 h of machine
-  time to refine the same one-line decision the 60 s control already
-  answers. Revisit only if the 60 s result is a near miss worth resolving.
-- **Steps 1-3 of the original plan are parked.** Saturating-value budget
-  cuts, early exit on root dominance, and re-fitting the moves-left
-  estimator on `az` selfplay. Not cancelled, just below 1.2 and 1.4.
+64 vs 128 was fixed on 60 pairs with a ±90 Elo interval. Repeat at the
+protocol's sample after 3.1 and 3.2; also try KataGo's playout-cap
+randomisation if 128 wins.
 
-**Why this got cut back.**
+### 3.6 A bigger network (M-L)
 
-- The lever is small **here**, specifically. Time management pays off in
-  close matches; this engine wins by +350 Elo over the bare network and
-  +707 over the external anchor. No amount of better clock policy changes
-  those results. It starts to matter against a genuine peer, and that
-  opponent is not in the test bench yet.
-- The safety case is already closed: zero time forfeits in 1600 games at
-  3 s and 8 s bases, plus zero in the 600 games of the 2.1 re-measurement.
-- The "stop early when the position is decided" family — which is where
-  Leela and KataGo get their extra Elo — **was already measured here and
-  failed**: `early_stop_rounds=3` gave H0, −11.4 Elo [−34.4, +11.5] at
-  `clock=10000+100`. There is a structural reason to expect that:
-  `search_gumbel` is sequential halving, and a round that gets cut is
-  exactly the one that could still flip the winner. Leela's smart pruning
-  relies on visits concentrating monotonically under PUCT, which Gumbel
-  does not do.
-- Against that, 1.2 turns 28 network calls per round into 8 without
-  changing what the search visits, and makes every future generation
-  cheaper. That is the multiplier; this is a trim.
-- **Depends on.** Nothing.
+Width/depth sweep (512×512, 4 layers, residual), **only after** 2.1 and
+3.1-3.3, and measured at fixed nodes **and** at equal time, never one
+alone. Needs the equivalence fixture of 2.1. Absorbs former item 1.4.
 
-### 1.7 Turn clock into search — half done (2026-09-20), half waiting on Gonza
+---
 
-**Done: the discarded round.** Rounds no longer double blindly into a cut;
-when the doubled size would not fit the clock left, the round is sized to
-fit and therefore completes. Waste fell from 28.2% of every move's budget
-(up to 49.7%) to ~0%, and the change measured **+33.7 Elo [+14.7, +52.9]**
-at `movetime=100` over 300 pairs with zero forfeits. ADR 0016 addendum of
-2026-09-20; `benches/RESULTS.md` and `experiments/ELO.md` for the numbers.
+## 4. Long time controls
 
-**And the mechanism is open**, which is the part worth carrying forward. A
-second run at `movetime=1600`, where 4x more waste is recovered, gave
-**+5.8 [−31.0, +42.8]** — so the "recovered waste becomes more search"
-model is falsified, predicting the opposite ordering and wrong at both
-ends. What survives, unconfirmed, is that the gain is a *completed halving
-pass* rather than the simulations in it, which would make it roughly
-constant per extra round. If that is right it is a different and cheaper
-lever than anything measured today, and worth chasing:
+### 4.1 Reuse the tree between moves (S-M)
 
-- The cheap next step is not another two-hour match. Count completed
-  rounds before and after at both controls — the waste harness
-  (`crates/tk-arena/examples/gumbel_round_waste.rs`) already reports them.
-  If the tail adds about the same number of rounds at 100 ms and 1600 ms,
-  the constant-per-round model predicts equal Elo, which is what the data
-  weakly shows.
-- A decisive variant: size exactly **one** extra round and stop, against
-  sizing the whole geometric tail. If the effect is per-round, one round
-  buys roughly a fifth of it.
+- **What.** Keep the subtree of the move played (and the opponent's
+  reply) as the next search's root. Gumbel noise and the candidate
+  selection are redrawn at the new root; only visit statistics carry
+  over. `crates/tk-agents/src/az.rs` states the tree is not reused today.
+- **Done when.** Equal-time match; effective visits per move reported at
+  two controls.
 
-**Still open, and it needs Gonza: an unlimited budget searches 32
-simulations.** `single_round = budget.nodes.is_some() || budget.time.is_none()`,
-so with no clock and no node cap the search runs one round of
-`root_simulations = 32` and returns. The mode that should play strongest is
-the weakest there is, and `tk-play analyse` gets it. **Decided by Gonza, 2026-09-20: require an explicit budget.** A `Budget`
-with neither a clock nor a node cap becomes an error rather than a silent
-32-simulation search. No magic default, no convergence heuristic — if the
-caller did not say how much to search, the caller has a bug.
+### 4.2 A smaller node and a policy at the memory cap (M)
 
-What that touches, for whoever implements it: `Budget::UNLIMITED` exists
-and is used (`crates/tk-core/src/agent.rs`); every caller that relies on it
-has to name a budget instead, and `tk-play analyse` needs one chosen for
-it. It is a public contract change in `tk-core`, so it also wants an ADR
-0009 addendum. The error has to say *what to pass*, not just that
-something is missing.
+- **What.** `Node` is 232 bytes; ~7 nodes per simulation at ~150k
+  simulations/s is ~240 MB/s, so a single search exhausts 15.3 GB in
+  about a minute. Shrink to ~100 bytes without `unsafe` (`[u32; 9]`
+  children, `[Move; 9]`, `u32` parent), and decide what the search does
+  at the cap — stop expanding, or return — instead of growing the `Vec`
+  into swap.
+- **Done when.** `size_of::<Node>` recorded, a 60 s single search runs
+  inside the RAM budget, and the 6.4 s cell of 1.1 is re-run with
+  `--threads 12`.
 
-### 1.8 One session, one queue: cross-game batching (M) — and *not* the GPU
+### 4.3 Threads for a single game (M-L)
 
-Design and closing criteria: `docs/plans/evaluation-queue.md`.
+- **What.** Root-parallel over the sequential-halving candidates first
+  (each thread one candidate's simulations; deterministic by
+  construction), measured for 1, 2, 4, 8 threads with
+  `mcts_gumbel_time_budget`; leaf-parallel with virtual loss only if
+  root-parallel flattens at the last halving steps (2 candidates).
+  `Threads=N` through TKP.
+- **Why.** The earlier demotion ("inference is 93% of search time")
+  only holds with a shared `Mutex<Session>`. After 2.1, per-thread
+  inference makes eight threads about three doublings, ~+150 Elo in a
+  single game under a clock — real match play, `tk-play analyse`, the
+  PlayStrategy bot.
+- **Depends on.** 2.1.
 
-Researched against KataGo, Leela Chess Zero and fishtest on 2026-09-20.
-Two conclusions, and the second reverses what this item first said.
+### 4.4 Pondering (S-M)
 
-**Do this: collapse N sessions into one, behind a central queue.** Today
-`AzAgent` owns its own `PolicyValueNet` and the arena builds one agent per
-game (`tournament.rs:237`), so a 12-thread run holds 12 independent ONNX
-sessions each issuing batches of 2-9. KataGo's answer is a single
-`NNEvaluator` per process (`cpp/neuralnet/nneval.cpp`) with a global
-`queryQueue` and server threads running:
+`ponder`/`ponderhit` in TKP and `tk-engine`; ADR 0013 addendum. After
+4.3.
 
-```cpp
-bool gotAnything = queryQueue.waitPopUpToN(resultBufs, desiredBatchSize);
-```
+### 4.5 Time manager default (S)
 
-`waitPopUpToN` blocks **only while the queue is empty** — it never waits to
-fill a batch, it takes whatever is there. The batch size emerges from how
-many games are in flight, not from a timer. And their self-play config sets
-`numSearchThreads = 1` per game with `numGameThreads = 128`: **all** of
-their batching is across games, none within a search. Leela reaches the
-same place from the other side, with a `multiplexing` backend that
-"combines NN eval requests from several threads (in selfplay case, those
-threads come from different games)".
+Unchanged from before: Adaptive vs Trivial at `clock=60000+600`, one
+measurement, one-line default. Steps 1-3 of
+`docs/time-management-plan.md` stay parked until a peer opponent exists.
 
-That is exactly the shape of our problem, and it converts batches of 2-9
-into batches of N×(2..9) without touching the search.
+### 4.6 Long-control measurement of the full pipeline (M, machine)
 
-**Do not do this: the GPU.** The brief asks for "batched inference against
-the GPU" and this item first assumed that was the goal. The evidence says
-otherwise for a network this small:
+After 4.1-4.3: `az` (network + book + tablebases) vs `ab-nnue` and
+`ab-classic` at `movetime=5000` and `clock=420000+0`, then a small series
+at `clock=3600000` for forfeits and memory. Former item 2.2.
 
-- lc0's CUDA backend picks its batch size from the device:
-  `opt_batch_size = SMs / (model_size - 4)`, which for width 256 on a
-  24-SM RTX 4060 gives **~24** — not hundreds. And it sets
-  `min_batch = 4` with the comment that below 4 "there is no performance
-  gain, but there is variance in the outputs". Our 2-9 sits in that zone.
-- lc0's own benchmarks put GPU at only **2.5-3x** over a desktop CPU for a
-  10x128 residual net — a model 20-30x larger than ours in FLOPs. Scaled
-  down, the margin disappears.
-- No published measurement exists for a dense ~130k-parameter MLP on GPU
-  vs CPU. Nobody has needed one, which is itself the answer.
+---
 
-So the GPU stays unused for inference, and that is now a measured-adjacent
-decision rather than an unexamined gap. Revisit only if the network grows
-by an order of magnitude (roadmap 1.4).
+## 5. Decided by Gonza, pending implementation
 
-- **Done when.** One session per process behind a queue; batch-size
-  distribution and aggregate simulations/s reported for 1, 4, 8, 12
-  concurrent games, against today's per-game sessions.
-- **Approved by Gonza, 2026-09-20**, including what it costs: the arena's
-  identical-games invariant no longer holds above one thread (ADR 0010
-  addendum of that date). `--threads 1` staying bit-exact is a requirement
-  of the approval, not an optional nicety.
-- **Depends on.** Nothing now — the ORT threading measurement it waited on
-  landed the same day (2.1x, `SessionThreads::SINGLE_THREADED` is the
-  default), so the queue's benefit gets measured on top of that fix rather
-  than conflated with it. Note the open question it inherits: that thread
-  configuration was measured against *many sessions with a tiny GEMM*, and
-  this item creates *one session with a GEMM twenty times larger*. The
-  optimum will move. Re-run the grid before shipping.
+- **Explicit budget.** A `Budget` with neither a clock nor a node cap is
+  an error, not a silent 32-simulation search (decided 2026-09-20).
+  `Budget::UNLIMITED` and every caller go; `tk-play analyse` gets a named
+  budget; ADR 0009 addendum; the error says what to pass. **S.**
+- **TKP `Seed` option** (approved 2026-09-20). `tk-engine` exposes it,
+  `build_agent` passes the per-seat seed to `tkp` agents, ADR 0010
+  addendum. Additive. **S.**
+- **Round-sizing mechanism, optional.** Count completed halving rounds
+  before and after `d6d24cf` at 100 and 1600 ms with
+  `gumbel_round_waste.rs`; if the tail adds about the same number of
+  rounds at both, the constant-per-round model stands. **S.**
 
-### 1.9 Recording per-move evaluations, and the adjudication question (S, then M)
+---
 
-Chess engine testing cuts decided games short and buys a large multiple of
-games per hour for it (`cutechess-cli`'s resign/draw adjudication,
-`fishtest`). This arena has adjudication only for **faults** — timeout,
-illegal move, crash — and nothing that stops a decided game. Measured on
-2026-09-20 on the whole saved corpus (150,374 games, 21.1M plies), and the
-answer splits in two.
+## 6. Measurement credibility and data hygiene
 
-**Score-based adjudication: measured and rejected.** Simulating "stop when
-the kazan margin reaches M, sustained H plies, and award the leader":
+- **A one-screen ladder (S).** The current champion against each rival
+  at 100 ms, 1 s and 5 s, fixed N, at the top of `experiments/ELO.md`.
+  Nobody, human or agent, can read the state of the engine from 3,763
+  lines.
+- **Generation 8 of Phase 7** is recorded with 100 pairs in
+  `experiments/az-p7-campaign-kazakh.csv` and its JSON and with 431 in
+  `ELO.md` Block D and `docs/plans/fase-7.md`. Find which is right and
+  fix the other. **S.**
+- **YAML reproducibility (M).** New subcommand, config schema, new
+  dependency — **ask first**. Every experiment is already a literal
+  command line in `ELO.md`; this is versioning, not reproducibility.
+  Demoted.
+- **Tablebase probe hit-rate (S, only if it falls out of other work).**
+  Counters in `AgentReport`; decision as an ADR 0014 addendum.
 
-| M | plies saved | games given the wrong winner |
+---
+
+## 7. Waiting on Gonza
+
+- **`unsafe` in `tk-nnue`** for 2.2's explicit SIMD, or `std::simd` on
+  nightly, or neither. Brief §8 allows one measured hot spot.
+- **The gate for 3.3.** Reject-only-if-worse instead of prove-+20; an
+  ADR 0019 D7 addendum.
+- **Q5, repetition/draw rule.** Not implemented; matters more the longer
+  the control. Implement or wait for a primary source. Evidence in
+  `docs/rules-open-questions.md`.
+- **Master Pro.** Manual protocol ready and unexecuted in
+  `experiments/results/manual/master-pro-protocolo.md`; needs an Android
+  device.
+- **PlayStrategy.** Outgoing challenges have little reach; the
+  alternative is running the bot passively so opponents challenge it.
+
+---
+
+## 8. Repository health
+
+### 8.1 Finish the English migration
+
+Unchanged from before: `experiments/ELO.md` (the last Spanish document,
+migrated with its citations in the same commit), the reports under
+`experiments/results/`, the dangling citations in Rust and Python
+comments listed in the previous version of this file (git history,
+`docs(roadmap)` commits of 2026-09-20), and what the binaries print.
+`git mv` and translation in one commit; never two language copies.
+
+### 8.2 Delete what was measured and not adopted
+
+ADR 0021 D7 makes deleting the default. Two cases predate it and need an
+explicit call, not neglect:
+
+- **`ClockManager::Adaptive`** — measured twice, never distinguished
+  itself; entangled with 4.5. Decide with Gonza.
+- **`EarlyStopHeuristic`** — H0 as a strength feature under a clock;
+  never measured as *test-bench wall-clock saved at `movetime=`*, which
+  is the one use where it could pay. Run that as a throughput
+  experiment (time saved, and how many games differ), then delete or
+  adopt.
+
+---
+
+## 9. Parked or out of scope
+
+Kept so nothing is silently forgotten; none of it is scheduled:
+
+- **Cross-game evaluation queue** (former 1.8, `docs/plans/evaluation-queue.md`).
+  Superseded by 2.1 in intent: it speeds up experiments, not a game, and
+  it costs the identical-games invariant. Revisit only if 2.1 does not
+  deliver its factor.
+- **Adjudication and per-move evaluations in `.tkn`** (former 1.9).
+  Score-based adjudication measured and rejected; evaluation-based
+  needs a `.tkn` change Gonza declined for now.
+- **Tablebase expansion beyond `s = 7`**, Kozdatu and kyrgyz generation.
+  +6.5/+16.5 Elo without significance, RAM-bound, 9.7 GB. Frozen: the
+  scientific contribution stands, the strength case does not.
+- **GPU inference.** Ruled out for a network this size; revisit only if
+  3.6 grows it by an order of magnitude.
+- **Lazy SMP / shared TT for alpha-beta.** Only if 2.3 revives the line.
+- **Any `kyrgyz` or other secondary-ruleset self-play campaign.**
+- **Code-quality backlog:** `ort`/`tk-net` feature-gating (moot after
+  2.1), merging the two `TimeControl` implementations, magic numbers in
+  `.tkb`/`.tkds`/`.tbz`, `.tksp` extension split, `missing_docs` lint,
+  splitting `tk-tools`/`mcts.rs`, `tk-play` as its own crate,
+  `python/common`, `python/plots` tests, CPU-only Torch in CI,
+  `tablebase-stats` RAM model, missing MCTS/Gumbel benchmarks.
+
+---
+
+## 10. Order, and the renumbering map
+
+1. **1.1 and 1.2** — one afternoon of machine time each, and they price
+   everything below.
+2. **2.1** — the multiplier: every control, self-play, threads,
+   determinism kept.
+3. **3.1 and 3.2** — one session each, data already on disk.
+4. **2.2 and 2.3** — decide whether the alpha-beta line lives.
+5. **3.3**, overnight, then **3.4** and **3.5**.
+6. **4.1 and 4.2** — what 1.1 says is binding first.
+7. **4.3**, then **4.4**, **4.6**.
+8. **3.6** — only with 2.1's fixture and 3.3's data behind it.
+9. **§5** whenever a session has slack; **§6** first bullet early, it is
+   an hour.
+10. **§7** as Gonza answers; **§8** opportunistically.
+
+Old numbers cited in ADRs, plans and code comments, and where they went:
+
+| Old | Item | Now |
 | --- | --- | --- |
-| 20 | 53.7% | 15.3% |
-| 30 | 17.5% | 3.2% |
-| 40 | 3.8% | 0.37% |
-| 50 | 0.8% | 0.02% |
-
-Where it saves, it lies; where it does not lie, it saves nothing. The
-reason is specific to this game and worth keeping: one capture swings the
-margin by 10+ stones and a tuzdik yields every turn, so **stone margin is
-not monotone in information** until the endgame. In chess material is, and
-that is why the practice does not transfer. Two further facts from the
-same measurement: "mathematically decided" (winner's kazan ≥ 81) arrives
-on average 4.2 plies before the end, useless as a trigger; and the two
-time controls that dominate the corpus are the ones that would save least.
-**Do not re-propose this without a different signal.**
-
-**Evaluation-based adjudication is the version chess actually uses, and it
-cannot be answered yet.** `.tkn` stores moves and the kazan annotation and
-**no evaluations at all** — `Game::set_comment` exists, and the only caller
-is the TKN *reader* (`game.rs:700`); neither the arena nor the engine ever
-writes one. So the analysis above could only use the score, and the right
-signal was unavailable.
-
-The arena already *has* the signal: `Agent::choose` returns an
-`AgentReport` with a `score` for every move, and it is thrown away after
-being aggregated. Persisting it is small, and it unlocks three things at
-once: the adjudication curve against the signal chess actually uses;
-"how much of a game is played with the evaluation saturated" answered with
-n in the thousands instead of **n = 1** (the 44% figure quoted in
-`ELO.md` comes from one manual game, and its own source document says in
-bold that a value of ±162 means "result practically certain per the
-network", **not** a 162-stone margin); and per-move evaluation data for
-analysis.
-
-- **Done when.** Per-move scores are written to `.tkn` and read back, and
-  the adjudication curve is recomputed against evaluation agreement
-  between the two engines rather than against the score.
-- **Asked, and declined for now (Gonza, 2026-09-20).** `.tkn` is an
-  on-disk format, one of ADR 0021 D7's two exceptions, and the answer was
-  to leave it alone for the moment. So the adjudication question stays
-  unanswerable with today's data, and that is a deliberate state rather
-  than an oversight. Re-ask if experiment throughput becomes the binding
-  constraint again — this is the measurement that would settle whether
-  adjudication is worth anything here.
-- **Depends on.** Nothing.
-
----
-
-## 2. Measurement credibility for `az`
-
-### 2.1 An external engine cannot be given a seed (S)
-
-- **What.** `bins/tk-engine` builds its agent with `build_az(&spec, 0)` and
-  exposes no TKP option for the search seed (`BookSeed` only seeds the
-  book's RNG), while `tk-arena::agents::build_agent` deliberately drops the
-  per-seat seed for `tkp` agents because "external engines seed
-  themselves". So `tk-engine`'s `az` plays every game of a tournament with
-  the same Gumbel noise stream, in both seats of every pair.
-- **Why.** ADR 0010's addendum promises a seed per seat precisely so two
-  agents with the same spec do not share an RNG stream. For external
-  engines that promise is not kept, which correlates the two games of a
-  pair on that side and shrinks the effective sample of any measurement
-  involving a `tkp` agent. Found while closing the +62 Elo anomaly (ADR
-  0017 addendum 2026-09-19); it did not explain that anomaly and does not
-  invalidate any published figure, but it makes every `tkp` measurement
-  weaker than its pair count suggests.
-- **Done when.** A TKP `Seed` option exists, `build_agent` passes the
-  per-seat seed to `tkp` agents as one more `setoption`, and ADR 0010's
-  addendum says so.
-- **Approved by Gonza on 2026-09-20.** It changes TKP's public surface, so
-  it needed the call; it has it. Additive — an engine that ignores the
-  option behaves exactly as today.
-- **Depends on.** Nothing.
-
-### 2.2 Long time controls for `az` (M)
-
-- **What.** Every rung of `ELO.md` is at `movetime=100` except the Phase 5
-  curve (up to 2000 ms) and the time manager (3s/8s base).
-- **Why.** A deep-search engine and a 32-simulation one swap rankings as
-  time changes; the current ladder doesn't extrapolate.
-- **Done when.** At least `movetime=5000` and `clock=420000+0` for `az`
-  (full pipeline) vs `ab-nnue`/`ab-classic`, ADR 0019 protocol, even at 100
-  pairs with high `--threads`. Then a small series at `clock=3600000` to
-  confirm no timeouts or degradation.
-- **Depends on.** 1.1, 1.5 and 1.6 change the result; measure before and
-  after.
-
-### 2.3 YAML reproducibility (M, and it is not filler)
-
-- **What.** Brief §7.6 asks that every experiment be a versioned YAML.
-  Checked on 2026-09-20, and the earlier description of this item was wrong
-  on both counts:
-  - The ten files in `experiments/configs/` are **evaluation weight**
-    YAMLs (`eval-*.yaml`, ADR 0012), not experiment configs. The number of
-    versioned experiment configs is **zero**.
-  - `tk-arena-cli` has three subcommands — `match`, `round-robin`,
-    `gauntlet` — and **no `run`, no `--config`, and no YAML dependency at
-    all**. The workspace does not depend on a YAML crate anywhere.
-
-  So this is not transcription: it is a new subcommand, a config schema
-  covering everything `CommonArgs` accepts, and a new dependency for the
-  arena CLI. Every experiment still lives as a command inside `ELO.md` and
-  `experiments/az-campaign.sh`, which *are* reproducible — they are
-  literal, complete command lines — just not versioned as configs.
-- **Done when.** `tk-arena-cli run --config experiments/configs/<x>.yaml`
-  reproduces any `ELO.md` row from Phase 3 onward, and
-  `experiments/results/index.md` links each JSON to its YAML.
-- **Ask first.** Adding a YAML crate to the arena CLI is a dependency
-  decision (`CLAUDE.md`), and the config schema is a public surface that
-  has to stay in step with the CLI flags.
-- **Depends on.** Nothing.
-
-### 2.4 Tablebase probe hit-rate for `az` (S, only if cheap)
-
-- **What.** `kazakh s=0..7` (5.75 GiB). The probe gave `az` +6.5 and +16.5
-  Elo without significance. No hit-rate statistic from real games.
-- **Why low.** Even a good hit rate mostly informs whether to expand
-  tablebase coverage (§5), not whether `az` gets stronger.
-- **Done when.** Probe/hit counters in `AgentReport` and the arena report;
-  decision as an ADR 0014 addendum (expand, publish separately, or freeze).
-
----
-
-## 3. Waiting on Gonza
-
-- **Q5, repetition/draw rule.** Two secondary sources describe a claimable
-  threefold-repetition draw that the engine does not implement at all
-  (`max_plies = 500` has no repetition rule). Nothing was implemented, per
-  the rule that a genuine rules question is never resolved unilaterally.
-  The call: implement it (touches terminal detection in the search, the
-  arena, and possibly the tablebase cycle convention of ADR 0014 D4) or
-  wait for a primary source. Not scheduled either way until decided.
-  Evidence in `docs/rules-open-questions.md`.
-- **Master Pro.** The manual measurement against the world computer
-  champion program needs an Android device; protocol ready and unexecuted
-  in `experiments/results/manual/master-pro-protocolo.md`.
-- **PlayStrategy.** The bot works and has won its first game, but outgoing
-  challenges have limited reach: of four candidates, two had incoming
-  challenges disabled and one never answered. The alternative is running it
-  passively so opponents challenge it instead.
-
----
-
-## 4. Repository health
-
-### 4.1 Finish the English migration: `experiments/ELO.md` and the code comments
-
-Everything else migrated on 2026-09-19 (ADR 0021 D1/D2): all 21 ADRs and
-the index, the eight phase plans, `PROJECT_BRIEF.md`,
-`docs/architecture.md`, every other `docs/*.md`, `experiments/az-training.md`,
-`CHANGELOG.md`, the five `python/*/USAGE.md` and `docs/img/graphs.md`. What
-is left:
-
-- **`experiments/ELO.md`.** The last Spanish document, and the biggest.
-  Every ADR and plan cites its section headings, so migrating it means
-  updating those citations in the same commit.
-- **`experiments/results/index.md`** and the Markdown reports under
-  `experiments/results/`.
-- **Citations left in code.** Rust and Python comments cite headings of
-  documents that have since migrated; the doc batches could not touch them
-  (a code edit needs a compile, and the machine was measuring). Known
-  dangling ones: `bins/tk-selfplay/src/selfplay.rs` (three doc comments
-  citing `az-training.md` §"Hallazgo — `--seed` de `tk-selfplay`…"),
-  `crates/tk-agents/src/spec.rs` (`fase-6.md §Cierre`),
-  `crates/tk-arena/examples/time_calibration.rs` (`fase-6.md §"Paso 2"`),
-  `crates/tk-tablebase/tests/kazakh_layer_consistency.rs` and
-  `bins/tk-tbgen/src/main.rs` (`fase-3.md "Paso 3"`),
-  `bins/tk-selfplay/src/dataset.rs`, `python/az/train_az.py` and
-  `python/az/dataset.py` (`fase-5.md §Riesgos`). One commit with the whole
-  sweep, verified by `cargo check` and `pytest`.
-- **What the binaries print.** `tk-play`'s frontend copy, the Markdown
-  report `session.rs` generates, and the Spanish strings `tk-tools book
-  build`/`book stat` print — `docs/cli.md` quotes that output verbatim and
-  so stays Spanish until the binary changes.
-
-- **Approach.** `git mv` and translation in the same commit so history
-  stays attached to content; never two language copies of one document,
-  even mid-migration.
-- **Cross-references.** Two cases, and they are not the same.
-  - A *name other files cite as an identifier* — an ADR addendum called
-    `"Paso 4"`, quoted from other ADRs and from Rust comments — keeps its
-    original spelling. Translating it breaks the citation.
-  - A *section heading* may be translated as prose or left quoted in
-    Spanish; batches so far have done both and neither is worth redoing.
-    What is **not** optional: when a document migrates, `rg` for citations
-    of its old headings and update them in the same commit. That check is
-    what keeps either convention from leaving dead references behind.
-- **Non-goal.** No rule, number or technical claim changes. If a
-  translation surfaces a real inconsistency, that is a separate fix.
-
-### 4.2 Delete what was measured and not adopted (S)
-
-ADR 0021 D7 (2026-09-20) makes deleting the default: when a change
-supersedes something, the old thing goes in the same commit, and an option
-that was measured and did not win is not kept as a selectable alternative.
-Two things in the tree predate that rule and are exactly what it describes:
-
-- **`ClockManager::Adaptive`** (`crates/tk-arena/src/referee.rs`, ADR 0017
-  D5). Measured twice against the trivial manager, never distinguishing
-  itself: −2.2 Elo [−23.0, +18.6] at `clock=8000+80`, +8.7 [−9.0, +26.4]
-  at `clock=60000+600`, neither a decision. Entangled with 1.6, which is
-  parked rather than closed — if 1.6's steps 1-3 ever run, this is the
-  baseline they would rebuild from, so deleting it is not obviously right.
-  **Decide with Gonza**, do not delete by default.
-- **`EarlyStopHeuristic`** (`crates/tk-search/src/mcts.rs`). Off by default
-  since it measured H0 (−11.4 Elo [−34.4, +11.5]) at `clock=10000+100`.
-  **Do not delete it yet, and the reason changed on 2026-09-20.** It was
-  measured as a *strength* feature under a clock, correctly — `ELO.md`
-  argues that under `movetime=` stopping early cannot buy Elo by
-  construction, since the budget is per move and the same move gets
-  played. That argument is also the point: under `movetime=`, which is
-  where most of the Elo ladder lives, early stopping is **wall-clock saved
-  from the test bench at no strength cost**, and that has never been
-  measured. The bench then found how large the waste is: at `ply130` a
-  4-second search runs 63M simulations on a tree frozen at 70,342 nodes.
-  The honest caveat is `ELO.md`'s own — sequential halving can flip the
-  winner in a round the heuristic no longer runs — so "the same move gets
-  played" is an expectation, not a guarantee, and the experiment has to
-  check games for identity, not just measure the time saved. Run it as an
-  experiment-throughput question at `movetime=100`: wall-clock saved, and
-  how many games differ. Then delete or adopt on that evidence.
-
-Both are named so the call is made explicitly rather than by neglect. The
-honest position is that D7 is right in general and these two are its two
-least obvious cases, which is why they are an item and not a commit.
-
----
-
-## 5. Out of scope for now
-
-Kept so it is not silently forgotten; none of it gets scheduled while `az`
-is the focus:
-
-- Lazy SMP / shared atomic transposition table for plain alpha-beta.
-- Any `ab`/`ab-classic`/`ab-nnue`-only tuning or verification.
-- Tablebase expansion beyond `s=7` (disk-backed lower-layer reads, Kozdatu
-  and kyrgyz generation) — no ROI shown, and depends on 2.4 first.
-- Any `kyrgyz` or other secondary-ruleset selfplay campaign.
-- Code-quality backlog: `ort`/`tk-net` feature-gating, merging the two
-  `TimeControl` implementations, magic numbers in `.tkb`/`.tkds`/`.tbz`,
-  `.tksp` extension split, `missing_docs` lint, splitting
-  `tk-tools`/`mcts.rs`, `tk-play` as its own crate, `python/common`,
-  `python/plots` tests, CPU-only Torch in CI, `tablebase-stats` RAM model,
-  missing MCTS/Gumbel benchmarks. All real, none of it moves `az`'s
-  strength; revisit opportunistically, never as a scheduled item.
-
----
-
-## 6. Order
-
-1. 1.2 → 1.1 — the search-speed foundation everything in §1 rides on. The
-   order is the reverse of the one these two items were first written in;
-   `docs/plans/search-speed.md` §3 is the argument. 1.2 is measured
-   (2.0-2.2x, `benches/RESULTS.md` 2026-09-20); its SPRT is what is left.
-   1.1 itself is re-costed and demoted — read its entry before starting it.
-2. 1.8 — cross-game batching. The biggest remaining speed lever: it is
-   what would make the GPU the brief asks for worth enabling, it attacks
-   the same 93% of time that 1.1 cannot, and unlike 1.1 it speeds up
-   self-play and the experiments themselves, not just single-game play.
-3. 1.7 — measure how much of a move the discarded round eats, then settle
-   the unlimited-budget rule with Gonza. Cheap, and it is the direct
-   consequence of the scope statement at the top of this file.
-4. 1.3 — cheap relative to 1.4, benefits from the speedup in step 1, and
-   under ADR 0019's 2026-09-20 addendum it is measured at fixed nodes.
-5. 1.4 — the next training campaign proper.
-6. 2.2 to validate the new campaign under realistic clocks; 1.5 once match
-   play under a real clock matters.
-7. 2.3 whenever its dependency question is settled; it is a small feature,
-   not the transcription job it was first written up as.
-8. 2.1 and 4.2 whenever they get asked about; both need Gonza's call.
-9. 4.1 whenever a session has slack.
-10. 2.4 only if it falls out cheaply from other work.
-11. 1.6 steps 1-3 only once there is a peer opponent close enough for clock
-    policy to decide a game. Step 0 is a one-line default, not a project.
+| 1.1 | Threads for `search_gumbel` | 4.3 |
+| 1.2 | Batched inference | done; record in `ELO.md` and `benches/RESULTS.md` |
+| 1.3 | Gumbel constants | done; nothing changed |
+| 1.4 | Bigger network and training at scale | 3.6 (and 3.1-3.5) |
+| 1.5 | Pondering | 4.4 |
+| 1.6 | Time management default | 4.5 |
+| 1.7 | Clock into search / explicit budget | done (sizing); §5 (budget) |
+| 1.8 | Cross-game evaluation queue | §9, parked |
+| 1.9 | Per-move evaluations, adjudication | §9, parked |
+| 2.1 | TKP seed | §5 |
+| 2.2 | Long time controls | 4.6 |
+| 2.3 | YAML reproducibility | §6 |
+| 2.4 | Tablebase hit-rate | §6 |
+| 3 | Waiting on Gonza | §7 |
+| 4.1 / 4.2 | English migration / delete what lost | 8.1 / 8.2 |
+| 5 | Out of scope | §9 (with `ab` work now conditional on 2.3) |

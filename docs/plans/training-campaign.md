@@ -1,6 +1,12 @@
-# Plan: the next training campaign (roadmap item 1.4)
+# Plan: the next training campaign (roadmap §3, formerly item 1.4)
 
 Written 2026-09-20, after the day's speed work. Status: plan, not started.
+**Roadmap rewritten later the same day** (`docs/reviews/2026-09-20-engine-review.md`):
+the sub-items below are now roadmap 3.1 (value target), 3.2 (record the
+opening, new), 3.3 (long unattended campaign, new), 3.4 (replay window),
+3.5 (self-play simulations) and 3.6 (bigger network); the equivalence
+fixture of §2(a) is a precondition shared with roadmap 2.1. Item numbers
+cited in the body are the old ones.
 
 The champion `az-p7-gen6` is a 237→256→256 perceptron with three heads,
 about 130k parameters. This is the item that changes the model rather than
