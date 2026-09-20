@@ -83,7 +83,7 @@ impl<W: Write> Clone for SharedWriter<W> {
 /// against each other by SPRT, same agent on both sides, and the estimator
 /// did not distinguish itself from the trivial manager (−2,2 Elo
 /// [−23,0, +18,6], 400 pairs at `clock=8000+80`, no SPRT decision;
-/// `experiments/ELO.md` §"Fase 6"). `tk-arena`'s `ClockManager` keeps both
+/// `experiments/ELO.md` §"Phase 6"). `tk-arena`'s `ClockManager` keeps both
 /// reachable by name for exactly this reason (`tk_arena::referee`); this
 /// server has no such selection knob, so it falls back to the one with the
 /// positive (or at least not negative) result, same as before ADR 0017 D5

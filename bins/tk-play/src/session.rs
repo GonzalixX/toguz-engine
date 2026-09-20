@@ -104,7 +104,7 @@ pub struct NewGameRequest {
     /// (any level can be paired with a book; the strongest rival on offer is
     /// the champion network plus its endgame tablebase plus a book, see
     /// [`RivalLevel::NetTb`]). Measured by SPRT at **+372,2 Elo [+326,9,
-    /// +429,4]** once rebuilt with the fix from `experiments/ELO.md`'s "Fase
+    /// +429,4]** once rebuilt with the fix from `experiments/ELO.md`'s "Phase
     /// 6" section -- no longer the experimental, discouraged option it once
     /// was after an earlier, unrelated bug in the `az` agent's own score
     /// (fixed in commit `092efa4`) had made a book built against it measure

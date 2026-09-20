@@ -304,7 +304,7 @@ def parse_args() -> argparse.Namespace:
     # (kazakh: -47,6 Elo [-70,0, -25,7] contra ab-classic con w_result=1.0,
     # 30-50 epocas) pese a que la perdida de validacion mejoraba. Bajar a
     # 0.2 dio +194,3 Elo [+160,9, +231,4] por SPRT (elo1=20, nodes=5000,
-    # experiments/ELO.md "Fase 4 -- Paso 7"). No se ha probado si un valor
+    # experiments/ELO.md "Phase 4 -- Step 7"). No se ha probado si un valor
     # distinto de 0.2 es mejor todavia; es el primer valor que se probo tras
     # el hallazgo, no un optimo buscado.
     parser.add_argument("--w-result", type=float, default=0.2)

@@ -95,8 +95,8 @@ impl PairResult {
 /// Wall-clock time spent inside `Agent::choose`, nodes reported and plies
 /// actually chosen by one agent, summed over every game it played in a
 /// [`MatchResult`] — by *agent*, not by colour, so it survives the colour
-/// swap between the two games of a pair. Added to diagnose the "anomalía
-/// del signo" (`experiments/ELO.md`): whether a process-based agent's
+/// swap between the two games of a pair. Added to diagnose the "sign
+/// anomaly" (`experiments/ELO.md`): whether a process-based agent's
 /// measured strength is explained by an asymmetric split of wall-clock time
 /// or nodes between the two sides.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

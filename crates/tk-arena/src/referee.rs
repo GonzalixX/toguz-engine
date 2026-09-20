@@ -19,7 +19,7 @@ use crate::stats::GamePoints;
 /// agent on both sides and [`ClockManager::Adaptive`] did not distinguish
 /// itself from the trivial manager it was meant to improve on: −2,2 Elo
 /// [−23,0, +18,6], 400 pairs at `clock=8000+80`, no SPRT decision
-/// (`experiments/ELO.md` §"Fase 6"). Per the brief §7.1 rule that no
+/// (`experiments/ELO.md` §"Phase 6"). Per the brief §7.1 rule that no
 /// improvement enters without a passing SPRT, the default reverted.
 /// [`ClockManager::Adaptive`] stays implemented and selectable — its
 /// calibration on ~600 real self-play games per rule set

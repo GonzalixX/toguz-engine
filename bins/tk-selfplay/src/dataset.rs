@@ -186,7 +186,7 @@ pub struct Record {
     pub margin: i16,
     /// Ply number of this position within its game (`0` = the initial
     /// position). Not part of ADR 0016 D5's original record shape; added so
-    /// `docs/plans/fase-5.md` §Riesgos's per-game-phase loss can be computed
+    /// `docs/plans/fase-5.md` §Risks's per-game-phase loss can be computed
     /// straight from the dataset in Python, without replaying every game.
     pub ply: u16,
     /// Index of the game (within the `tk-selfplay` run that wrote this file)

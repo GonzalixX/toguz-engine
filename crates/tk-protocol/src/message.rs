@@ -774,7 +774,7 @@ pub fn ruleset_name(rs: &Ruleset) -> Option<&'static str> {
 /// directly against each other by SPRT, same agent on both sides, and
 /// [`clock_budget`] did not distinguish itself from this one: −2,2 Elo
 /// [−23,0, +18,6], 400 pairs at `clock=8000+80`, no SPRT decision
-/// (`experiments/ELO.md` §"Fase 6"). [`clock_budget`] stays implemented and
+/// (`experiments/ELO.md` §"Phase 6"). [`clock_budget`] stays implemented and
 /// reachable by name (`ClockManager::Adaptive`) because its calibration on
 /// real self-play data is still valid work, not because it is expected to
 /// win a rematch.

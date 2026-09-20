@@ -122,7 +122,7 @@ enum Command {
         ruleset: String,
     },
     /// Measures tablebase layer sizes without generating anything (Fase 3,
-    /// ADR 0014 D6, plan `docs/plans/fase-3.md` Paso 2): a closed-form
+    /// ADR 0014 D6, plan `docs/plans/fase-3.md` Step 2): a closed-form
     /// combinatorial bound per layer, plus a time-bounded reachability
     /// estimate (BFS forward from the initial position), and a cabe/no cabe
     /// verdict against a memory/disk budget. This is the mandatory

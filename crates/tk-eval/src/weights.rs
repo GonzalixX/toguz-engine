@@ -45,9 +45,9 @@ pub struct Weights {
 impl Default for Weights {
     fn default() -> Self {
         Weights {
-            // Texel-tuned (Paso 9b, experiments/ELO.md; python/tuning/texel.py
+            // Texel-tuned (Step 9b, experiments/ELO.md; python/tuning/texel.py
             // over experiments/corpus/texel-{a,b,c}.tkn): confirmed by SPRT
-            // at fixed nodes and at fixed time against the Paso 9 values,
+            // at fixed nodes and at fixed time against the Step 9 values,
             // both favourable (+35 to +37 Elo). Those previous values are
             // kept at experiments/configs/eval-pre-paso9b.yaml.
             kazan: 100,
