@@ -23,31 +23,53 @@ plan and closing criteria.
 
 ## 1. Strengthens `az` directly
 
-### 1.1 Threads for `search_gumbel` only (L)
+### 1.1 Threads for `search_gumbel` (L) — re-costed, and demoted
 
-Design and closing criteria, together with 1.2: `docs/plans/search-speed.md`.
-**That plan reverses the order below and runs 1.2 first**, because threads
-added on top of today's code serialise on `PolicyValueNet`'s single
-`Mutex<Session>` (`ort`'s `Session::run` needs `&mut Session`) and 94-98 %
-of the time is inside it. Per-thread sessions are a precondition for 1.1,
-and 1.1 gets re-costed once 1.2's benchmark says what is left to gain.
+`docs/plans/search-speed.md` §5 made this item conditional: *"if step 1's
+measurement leaves the network below ~50% of search time, 1.1 is worth its
+L cost."* Step 1 is measured (2026-09-20). **The criterion is not met, and
+not close.** After batching, inference is still **93.3%** of self-play wall
+clock — down from 96.9%, but nowhere near 50%. Every design that shares one
+`PolicyValueNet` still serialises on its single `Mutex<Session>`, because
+`ort`'s `Session::run` needs `&mut Session`.
 
-- **What.** `search_gumbel` is a sequential loop; the reference machine has
-  16 threads and uses 1. Gumbel/AlphaZero side only — Lazy SMP for plain
-  alpha-beta is out of scope (§5).
-- **Why this was listed first.** So leaf collection would not be designed
-  twice. Still the right concern — and the plan satisfies it, because both
-  designs want the same collection (one descent per live Gumbel candidate),
-  so 1.2 builds the structure 1.1 needs rather than a throwaway one.
+So the item stands, but behind two cheaper things that attack the same 93%:
+
+- **Bigger batches (M, not L).** Batch size today is the live candidate
+  count: `[9, 5, 3, 3, 2, 2, 2, 2]` in a `kazakh` round. Most of those are
+  tiny, and the fixed per-call cost is what batching saves — a batch of 2
+  saves almost nothing. Batching *across* the repetitions of a halving
+  step, or across steps, would give far larger batches. It needs virtual
+  loss, which 1.2 deliberately avoided because it was not needed there,
+  and it is a real search change that has to be measured, not assumed. But
+  it is one crate, no new concurrency, and it attacks the dominant cost
+  directly.
+- **Per-thread `Session`s**, which are a precondition for this item rather
+  than a refinement: memory per session, `intra_op_num_threads` tuning to
+  avoid oversubscription, and a decision about who owns them.
+
+And one scoping fact that was never stated and changes who benefits.
+Tournaments and self-play already saturate the machine through
+`--threads N` at the *game* level — N games in flight, each single-threaded.
+Threading one search buys nothing there. It buys something only where a
+single game runs alone against a clock: real match play, `tk-play analyse`,
+and the PlayStrategy bot. That is a narrower target than "the reference
+machine has 16 threads and uses 1" suggested, though it is squarely inside
+the scope statement at the top of this file.
+
+- **What.** `search_gumbel` is a sequential loop. Gumbel/AlphaZero side
+  only — Lazy SMP for plain alpha-beta is out of scope (§5).
 - **Design.** Root-parallel Gumbel (each thread a candidate of the
   sequential-halving round) or virtual loss over the arena tree with a
-  per-node `Mutex`; measure which wins at equal time.
-- **Done when.** `Threads=N` reachable through TKP for `az`; nodes/s
-  scaling measured with `criterion` for 1, 2, 4, 8, 16 threads; SPRT at
-  equal wall-clock for `Threads=8` vs `Threads=1` (`elo1 = 20`);
-  reproducibility note as an ADR 0010 addendum if multi-threaded `az`
-  breaks the arena's identical-games invariant.
-- **Depends on.** Nothing.
+  per-node `Mutex`; measure which wins at equal time. The candidate axis
+  that 1.2 built is the parallel axis too, so the collection structure is
+  already there.
+- **Done when.** `Threads=N` reachable through TKP for `az`; simulations/s
+  scaling measured with `mcts_gumbel_time_budget` for 1, 2, 4, 8, 16
+  threads; SPRT at equal wall-clock for `Threads=8` vs `Threads=1`
+  (`elo1 = 20`); reproducibility note as an ADR 0010 addendum if
+  multi-threaded `az` breaks the arena's identical-games invariant.
+- **Depends on.** Per-thread sessions. Do the bigger-batch item first.
 
 ### 1.2 Batched inference in `search_gumbel` (M) — do this before 1.1
 
