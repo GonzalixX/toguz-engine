@@ -9,7 +9,31 @@ designed twice.
 
 The plan reverses that order, and §3 is the argument for why.
 
-Written 2026-09-19. Status: design accepted, not yet implemented.
+Written 2026-09-19. **Status 2026-09-20: step 1 (roadmap 1.2) is
+implemented, reviewed, measured and merged. Step 2 (roadmap 1.1) is
+re-costed and demoted — see `docs/roadmap.md` §1.1.**
+
+What the measurement said, against what this plan predicted:
+
+- Predicted 28 network calls become 8 per round, a 3.5x cut in *calls*.
+  Confirmed exactly: observed batch sizes `[9, 5, 3, 3, 2, 2, 2, 2]`, fixed
+  by a test.
+- That converted to **2.0-2.2x simulations per second** in the
+  network-bound regime and **1.81x** in self-play. Less than 3.5x, as §4.4
+  expected, because a batch-of-9 call costs more than a batch-of-1 call;
+  what is saved is the fixed per-call cost.
+- §4.4 asked for a test proving the search is unchanged. It got something
+  better: four self-play runs, two per revision, produced **byte-identical
+  datasets** (same SHA-256 over 3,307 positions). Search quality is
+  unchanged by construction, not by statistics.
+- The plan missed one thing entirely, and review caught it:
+  `tk-selfplay`'s `TimedEvaluator` wraps the evaluator on every game and
+  fell through to `evaluate_batch`'s default implementation, so self-play
+  — where ADR 0016 measured 94-98% of the time — silently kept running
+  unbatched. A default trait method that quietly does the slow thing is a
+  good way to ship a no-op. Worth remembering for step 2.
+- §5's criterion for step 2 was "if the network drops below ~50% of search
+  time, 1.1 is worth its L cost". It is at 93.3%. It does not.
 
 ---
 
