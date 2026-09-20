@@ -1309,3 +1309,231 @@ arnés queda en el árbol precisamente para poder rehacer la rejilla ese día.
 Lo medido **no cambia ningún valor por defecto**: `PolicyValueNet::load` sigue
 haciendo exactamente lo de siempre. La decisión de qué configuración se queda
 es del coordinador.
+
+## 2026-09-20 — la ronda descartada de `search_gumbel` (ítem 1.7): **28 % del presupuesto de media, hasta el 50 %**
+
+| Dato | Valor |
+| --- | --- |
+| CPU | AMD Ryzen 7 8845HS w/ Radeon 780M (8 núcleos / 16 hilos, 3,80 GHz nominal) |
+| Sistema | Windows 11 Pro 10.0.26100 |
+| Toolchain | `rustc 1.98.1 (48a229cea 2026-09-01)`, host `x86_64-pc-windows-msvc` |
+| Perfil | `release` |
+| Arnés | `crates/tk-arena/examples/gumbel_round_waste.rs` (nuevo), 19 presupuestos de 100 a 4000 ms en pasos de √2, 5 repeticiones, mediana |
+| Red | `experiments/nets/kazakh/az-p7-gen6.onnx` (la campeona), una sesión, `intra_op = 1` (el default de hoy) |
+| Reglamento | `kazakh`, opciones Gumbel de `az` (`root_simulations = 32`, `m = 16`) |
+| Commit | `8c24e91` más el arnés |
+| Estado de la máquina | ver la nota de abajo: **había ocho `yes.exe` huérfanos comiéndose ocho núcleos**, se mataron antes de medir |
+
+### Nota previa: la máquina no estaba libre, y las entradas de hoy lo notaron
+
+Antes de medir aparecieron **ocho procesos `C:\Program Files\Git\usr\bin\yes.exe`**
+arrancados el 19/09 a la 1:44:56, con ~65 000 segundos de CPU cada uno: un
+generador de carga huérfano de alguna sesión anterior (sin redirección, sin
+padre vivo), quemando ocho hilos lógicos de forma continua durante ~18 horas.
+Se mataron; la carga de la máquina pasó de ~87 % a 3–18 %.
+
+Consecuencia: **las dos entradas de hoy se midieron con media máquina ocupada**.
+Su comprobación («`tasklist` sin ningún `tk-*`, `cargo`, `rustc`, `python` ni
+`uv`») era cierta y aun así insuficiente, porque el intruso no estaba en esa
+lista. El efecto se ve: una búsqueda sola en `startpos` daba 146 397 sims/s con
+`intra1` en la entrada de los hilos de ONNX, y aquí da **150 000–184 000
+sims/s**, un 1,15–1,25× más. Las *relaciones* de aquella entrada (`intra1` vs
+`default`, antes vs después del lote) siguen siendo válidas —se midieron
+intercaladas, bajo la misma carga— pero las **tasas absolutas de hoy están
+subestimadas en torno a un 20 %** y habría que rehacerlas si alguien las usa
+como referencia.
+
+### La pregunta
+
+`run_anytime_rounds` (`crates/tk-search/src/mcts.rs`) programa rondas cuyo
+presupuesto de simulaciones **dobla**: 32, 64, 128, 256… Cuando el reloj corta
+una ronda a medias y ya había una ronda completa antes, esa ronda se
+**descarta entera** (ADR 0016, addendum «Paso 4 (corrección)»: una ronda a
+medias tiene un reparto de *sequential halving* sesgado y puede voltear al
+ganador injustamente). El árbol que construyó sobrevive, pero la respuesta que
+se devuelve es la de la ronda anterior, y el árbol se tira al acabar la jugada,
+porque `AzAgent::choose` arranca cada jugada con árbol y arena nuevos.
+
+Como cada ronda cuesta tanto como todas las anteriores juntas, un presupuesto
+que caiga en un punto cualquiera de esa escalera desperdicia una fracción no
+trivial de la jugada. `docs/roadmap.md` §1.7 la situaba «en torno a un cuarto o
+un tercio» **por aritmética, sin medir**. Esto lo mide.
+
+### Método: cero instrumentación nueva en `tk-search`
+
+No hizo falta tocar `GumbelReport` ni añadir contadores. La API pública ya
+daba todo lo necesario: `MctsSearcher::search_gumbel_watched` invoca su
+callback `on_progress` **exactamente una vez por ronda completada**, con el
+recuento acumulado de simulaciones, y `GumbelReport::nodes` trae el total
+*incluyendo* lo que alcanzara a correr la ronda descartada. Por tanto, para
+una búsqueda:
+
+- rondas completas = número de callbacks;
+- simulaciones que llegaron a la respuesta = `nodes` del último callback;
+- simulaciones descartadas = `report.nodes` − las anteriores.
+
+**Comprobación de que la instrumentación mide lo que dice**: tras `r` rondas
+completas el calendario predice `32·(2^r − 1)` simulaciones acumuladas. En
+`startpos` a 1600 ms se midieron 12 rondas y 130 947 simulaciones conservadas,
+frente a 32·(2¹²−1) = **131 040** predichas (0,07 % de diferencia). En `ply130`
+a 4000 ms, 21 rondas y 67 108 686 conservadas frente a 32·(2²¹−1) =
+**67 108 832**. El pequeño exceso es el `max(1, …)` que redondea hacia arriba el
+tamaño de lote dentro de una ronda.
+
+La rejilla es de 19 presupuestos en pasos de √2 y no de los 6 que pedía el
+ítem: la fracción desperdiciada es casi **periódica en log2 del presupuesto**,
+con periodo de una octava, y seis puntos separados por octavas no pueden
+mostrar un periodo de una octava. Cada repetición usa una semilla Gumbel
+distinta (`GUMBEL_SEED + rep`), así que el rango cubre tanto el temblor del
+reloj como un sorteo de candidatos distinto.
+
+### 1. Régimen ligado a la red: `startpos`, `ply040`, `ply090`
+
+Mediana de 5 repeticiones. «Desc.» = simulaciones de la ronda descartada.
+
+| presup. | rondas | `startpos` sims | desc. | **%** | `ply040` sims | desc. | **%** | `ply090` sims | desc. | **%** |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 ms | 9 | 17 339 | 1 143 | 6,6 | 18 473 | 2 889 | 15,1 | 17 601 | 2 443 | 13,0 |
+| 141 ms | 9 | 26 198 | 9 921 | 37,9 | 25 787 | 9 510 | 36,9 | 23 526 | 7 220 | 30,7 |
+| 200 ms | 10 | 34 107 | 1 638 | 4,8 | 36 465 | 4 581 | 12,3 | 35 598 | 4 172 | 11,3 |
+| 250 ms | 10 | 45 683 | 13 025 | 28,5 | 46 348 | 13 690 | 29,5 | 45 014 | 12 328 | 27,4 |
+| 283 ms | 10 | 51 456 | 18 798 | 36,5 | 52 227 | 19 569 | 37,5 | 49 334 | 16 648 | 33,7 |
+| 400 ms | 11 | 68 615 | 3 537 | 5,1 | 70 352 | 4 932 | 7,0 | 68 108 | 3 255 | 4,7 |
+| 500 ms | 11 | 84 020 | 18 600 | 22,1 | 89 025 | 23 605 | 26,5 | 88 748 | 23 300 | 26,3 |
+| 566 ms | 11 | 99 686 | 34 266 | 34,4 | 102 191 | 36 771 | 36,0 | 98 524 | 33 076 | 33,6 |
+| 707 ms | 11 | 120 371 | 54 951 | 45,7 | 121 249 | 55 829 | 46,0 | 120 722 | 55 274 | 45,8 |
+| 800 ms | 12 | 132 648 | 1 701 | **1,3** | 132 540 | 3 510 | 2,6 | 133 496 | 4 977 | 3,7 |
+| 1000 ms | 12 | 171 627 | 40 680 | 23,7 | 167 812 | 36 865 | 22,0 | 174 159 | 43 183 | 24,8 |
+| 1131 ms | 12 | 189 207 | 58 260 | 30,8 | 196 613 | 65 666 | 33,4 | 194 315 | 63 339 | 32,6 |
+| 1414 ms | 12 | 233 948 | 103 001 | 44,0 | 238 668 | 107 721 | 45,1 | 234 167 | 103 191 | 44,1 |
+| 1600 ms | 12 | 258 120 | 127 173 | 49,3 | 257 918 | 126 971 | 49,2 | 260 301 | 129 325 | **49,7** |
+| 2000 ms | 13 | 317 095 | 55 089 | 17,4 | 324 538 | 62 532 | 19,3 | 331 320 | 69 279 | 20,9 |
+| 2263 ms | 13 | 367 995 | 105 989 | 28,8 | 363 170 | 101 164 | 27,9 | 370 122 | 108 081 | 29,2 |
+| 2828 ms | 13 | 452 767 | 190 761 | 42,1 | 457 366 | 195 360 | 42,7 | 454 848 | 192 807 | 42,4 |
+| 3200 ms | 13 | 492 297 | 230 291 | 46,8 | 497 277 | 235 271 | 47,3 | 501 856 | 239 815 | 47,8 |
+| 4000 ms | 14 | 603 323 | 79 182 | 13,1 | 606 977 | 82 836 | 13,6 | 637 078 | 112 896 | 17,7 |
+
+**Media sobre los 19 presupuestos: 27,3 % (`startpos`), 28,9 % (`ply040`),
+28,4 % (`ply090`) — 28,2 % en conjunto. Rango: 1,3 % a 49,7 %.**
+
+La teoría, para un presupuesto distribuido log-uniformemente, predice
+`1 − 1/(2·ln 2) = 27,87 %`. Lo medido cae encima. La aritmética del roadmap era
+correcta.
+
+### 2. La periodicidad: es un diente de sierra en log2, no una constante
+
+Mirando la columna `startpos`, el dibujo es inequívoco:
+
+```
+ 800 ms →  1,3 %   1000 → 23,7   1131 → 30,8   1414 → 44,0   1600 → 49,3
+2000 ms → 17,4 %   2263 → 28,8   2828 → 42,1   3200 → 46,8   4000 → 13,1
+```
+
+Sube de ~0 a ~50 % y se reinicia al cruzar el siguiente escalón, con periodo
+de **exactamente una octava** de presupuesto: el reinicio de 800 ms se repite
+entre 1600 y 2000 ms, y otra vez entre 3200 y 4000 ms. El número de rondas
+completas (9, 9, 10, 10, 10, 11, 11, 11, 11, 12, 12, 12, 12, 12, 13, 13, 13,
+13, 14) confirma que cada tramo de la sierra es un escalón del calendario.
+
+Los diez presupuestos que caen en la mitad alta de un escalón (≥ 30 %
+desperdiciado) no son casos raros: son **la mitad del eje logarítmico**. Un
+control cualquiera tiene ~50 % de probabilidad de caer ahí.
+
+Tres detalles de lectura:
+
+- **El máximo es 50 %, nunca más.** Es estructural: la ronda descartada, por
+  construcción, no puede ser más grande que todas las anteriores juntas.
+- **La fase deriva despacio** porque el calendario está en simulaciones y el
+  presupuesto en tiempo, y la tasa cae al profundizarse el árbol (172k sims/s
+  a 100 ms → 150k a 4000 ms en `startpos`). Por eso 100, 200, 400 y 800 ms —una
+  octava exacta de distancia— no dan todos el mismo porcentaje.
+- Las celdas con rango bimodal del tipo `[5,9–46,7]` son exactamente las que
+  caen sobre un escalón: el temblor de unos milisegundos decide si la ronda
+  siguiente cabe o no, y el desperdicio salta de un extremo al otro.
+
+**Aviso para quien mida esto con la rejilla corta del ítem (0,1 / 0,25 / 0,5 /
+1 / 2 / 4 s): esas seis dan una media de 20,4 %, no de 28 %.** Son seis puntos
+separados por octavas, así que muestrean casi la misma fase de la sierra y
+subestiman el promedio en 8 puntos. Es justamente el motivo de haber medido 19.
+
+### 3. Régimen terminal: `ply130`, aparte
+
+Casi ninguna simulación llega a la red, el árbol se congela y la tasa es de
+~18 millones de simulaciones/segundo, tres órdenes de magnitud por encima.
+Las rondas son baratísimas y llegan hasta la 21.
+
+| presup. | rondas | sims | descartadas | **%** |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 ms | 15 | 1 415 568 | 367 128 | 25,9 |
+| 141 ms | 15 | 2 071 570 | 408 484 | 28,0 |
+| 200 ms | 16 | 3 097 496 | 1 000 488 | 32,3 |
+| 250 ms | 17 | 4 194 522 | 132 696 | 3,1 |
+| 283 ms | 17 | 4 862 962 | 668 808 | 13,8 |
+| 400 ms | 17 | 7 339 358 | 3 145 204 | 42,9 |
+| 500 ms | 18 | 9 255 938 | 867 488 | 9,4 |
+| 566 ms | 18 | 10 491 922 | 2 103 472 | 20,0 |
+| 707 ms | 18 | 12 547 478 | 4 159 028 | 33,1 |
+| 800 ms | 18 | 14 023 690 | 5 635 240 | 40,2 |
+| 1000 ms | 19 | 18 032 596 | 1 255 544 | 7,0 |
+| 1131 ms | 19 | 20 108 484 | 3 331 432 | 16,6 |
+| 1414 ms | 19 | 24 963 120 | 8 186 068 | 32,8 |
+| 1600 ms | 19 | 28 892 460 | 12 115 408 | 41,9 |
+| 2000 ms | 20 | 36 746 204 | 3 191 944 | 8,7 |
+| 2263 ms | 20 | 41 418 652 | 7 864 392 | 19,0 |
+| 2828 ms | 20 | 52 289 536 | 18 735 276 | 35,8 |
+| 3200 ms | 20 | 58 166 106 | 24 611 846 | 42,3 |
+| 4000 ms | 21 | 73 966 718 | 6 858 032 | 9,3 |
+
+**Media: 24,3 %. Rango: 3,1 % a 42,9 %.** La misma sierra, con la fase
+desplazada (aquí la tasa es estable, así que el periodo es una octava limpia:
+los reinicios caen en 250, 500, 1000, 2000 y 4000 ms). Que el desperdicio
+relativo sea parecido al del régimen de red es lo esperado: la estructura de
+la sierra sólo depende del calendario, no del coste de una simulación.
+
+La lectura práctica es distinta, eso sí: en régimen terminal esas simulaciones
+descartadas son descensos sobre un árbol congelado que ya no cambia de
+opinión, así que valen mucho menos de lo que valdrían en apertura.
+
+### 4. Qué recuperaría el arreglo
+
+Si la última ronda se dimensionara al reloj que queda en vez de doblar a
+ciegas, esas simulaciones contarían para la respuesta en vez de tirarse. En
+simulaciones efectivas por jugada eso es un factor `1/(1 − desperdicio)`:
+
+| desperdicio | caso | simulaciones efectivas |
+| ---: | --- | ---: |
+| 1,3 % | mejor celda medida (`startpos`, 800 ms) | 1,01× |
+| 24,3 % | media, régimen terminal | 1,32× |
+| **28,2 %** | **media, régimen de red** | **1,39×** |
+| 49,7 % | peor celda medida (`ply090`, 1600 ms) | **1,99×** |
+
+Es decir: en la mitad mala de cada escalón el arreglo vale entre 1,4× y 2× de
+simulaciones útiles a igual reloj, y de media **1,39×**. Como referencia, la
+entrada de los hilos de ONNX de hoy pagó +59,6 Elo a igual tiempo por una
+aceleración de orden 1,45–2,1×.
+
+Dos cautelas honestas antes de convertir 1,39× en Elo:
+
+- El arreglo **no recupera el 100 %**. Dimensionar la última ronda al reloj
+  restante exige estimar la tasa de simulación, y la tasa cae conforme el árbol
+  crece (un 13 % entre 100 ms y 4 s en `startpos`); habrá que dejar margen, y
+  el margen es desperdicio también. Un arreglo que recupere tres cuartas partes
+  ya sería ~1,28×.
+- Una ronda final de tamaño no potencia de dos cambia el reparto del
+  *sequential halving* respecto al de hoy, así que **cambia la jugada devuelta
+  a igual reloj**. Eso no es un bug aquí, pero es exactamente la clase de cosa
+  que ADR 0016 §«Paso 4 (corrección)» quiso acotar, y por eso la decisión es
+  del coordinador y no de esta medición.
+
+### Veredicto
+
+**El desperdicio es real y grande: 28,2 % de media en el régimen que decide
+las partidas, con la mitad de los controles posibles por encima del 30 % y un
+máximo estructural del 50 %.** No es el 5 % que habría enterrado el ítem. La
+aritmética de `docs/roadmap.md` §1.7 («un cuarto o un tercio») era correcta y
+ahora está verificada, incluida su forma: un diente de sierra periódico en
+log2 del presupuesto, no una constante.
+
+Esta medición **no cambia ningún valor por defecto ni ninguna línea de
+`tk-search`**. El arnés se queda en el árbol para poder rehacer la rejilla el
+día que el calendario de rondas cambie.
