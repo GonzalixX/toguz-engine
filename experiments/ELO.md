@@ -3293,3 +3293,132 @@ orders of magnitude is dominated by its cheapest members. **Matched
 composition makes a comparison fair; it does not make an aggregate ratio
 mean what it looks like it means.** Report search effort per regime, or do
 not report it.
+
+## Roadmap item 1.2, follow-up: single ORT thread (`intra_op=1`) at equal time, 2026-09-20
+
+Commit `6782856` set ONNX Runtime's intra-op thread count to 1 (default
+before this change: one intra-op thread per physical core, per session),
+because this project opens one ORT session per concurrent search and those
+sessions were fighting each other for the same cores on a small (237x256)
+GEMM. The isolated benchmark in that commit's message reports 1.45x-2.11x
+more sim/s across 1-12 concurrent searches, 2.1x at 8. This section
+measures whether that translates into Elo at equal `movetime`, same design
+as the batching measurement above (Roadmap item 1.2, closing measurement),
+with a different seed (`929292` vs `818181`) so the two runs are not
+scored on the same 300 openings.
+
+"After" = `HEAD` at build time, commit `6782856` (the thread change).
+"Before" = commit `8be9920`, the commit immediately preceding the thread
+change (one intermediate commit, `639f2ec`, is docs-only and does not
+touch code). Built in a separate `git worktree`, copied to
+`target/before-threads/tk-engine.exe`, worktree removed after the copy —
+exactly the batching measurement's method.
+
+```
+cargo build --release -p tk-arena-cli -p tk-engine   # HEAD = 6782856, "after"
+
+git worktree add --detach .worktree-before-threads 8be9920
+cd .worktree-before-threads && cargo build --release -p tk-engine   # "before"
+cd ../..
+cp .worktree-before-threads/target/release/tk-engine.exe target/before-threads/tk-engine.exe
+git worktree remove .worktree-before-threads --force
+
+./target/release/tk-arena-cli match \
+  --agent "tkp:cmd=./target/release/tk-engine.exe,NetFile=experiments/nets/kazakh/az-p7-gen6.onnx,Ruleset=kazakh" \
+  --agent "tkp:cmd=./target/before-threads/tk-engine.exe,NetFile=experiments/nets/kazakh/az-p7-gen6.onnx,Ruleset=kazakh" \
+  --ruleset kazakh --pairs 300 --seed 929292 --opening-plies 8 \
+  --tc movetime=100 --threads 4 \
+  --event roadmap-hilos-ort-igual-tiempo \
+  --out 2026-09-20_ort-threads_single-vs-default-movetime100
+```
+
+No `--sprt`: fixed-N at 300 pairs (ADR 0019), point estimate with its 95%
+CI, not a decision.
+
+**Note on the machine's `HEAD` during the run.** As with the batching
+measurement, an unrelated session advanced `HEAD` on `main` while this
+match was running in the background: three docs-only commits
+(`61fb9c0`, `3837e82`, `c4d4bda`, all `docs(roadmap)`/`docs(plan)`)
+landed after this match's "after" binary was built and before this
+section was written. None touch code under `crates/` or `bins/`; the
+"after" binary reported here is commit `6782856`, `HEAD` at build time —
+not whatever `HEAD` is when this section is read.
+
+### Result
+
+| Comparison | `--tc` | Pairs | Record (A=after/`intra_op=1`) | Score (A) | Elo (A) | 95% CI | Pentanomial | `timeout`/`illegal-move`/`crash` (A / B) | Total time | File |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A: `6782856` (`intra_op=1`) vs B: `8be9920` (default threading), same agent (`az`, `az-p7-gen6.onnx`) | `movetime=100` | 300 | +338 =26 -236 | 0.585 | **+59.6** | [+40.8, +78.8] | [11, 7, 209, 15, 58] | 0/0/0 — 0/0/0 | 2211.5 s (~36.9 min) | `experiments/results/2026-09-20_ort-threads_single-vs-default-movetime100.json` |
+
+Final table exactly as `tk-arena-cli` prints it (`summary_table`):
+
+```
+tkp:cmd=./target/release/tk-engine.exe,NetFile=experiments/nets/kazakh/az-p7-gen6.onnx,Ruleset=kazakh vs tkp:cmd=./target/before-threads/tk-engine.exe,NetFile=experiments/nets/kazakh/az-p7-gen6.onnx,Ruleset=kazakh: +338 =26 -236  score 0.585  elo +59.6 [+40.8, +78.8]  pentanomial [11, 7, 209, 15, 58]  sprt n/a
+```
+
+No forfeits of any kind on either side (`timeout`/`illegal-move`/`crash`
+all zero, both sides, out of 600 games) — a cleaner run than the batching
+measurement's 4.8% timeout rate, and the experiment is fully valid.
+
+### Per-side attribution (`totals.a` / `totals.b`)
+
+Same caveat as the batching measurement applies: aggregate nodes/s is not
+a valid speed metric here, nodes/half-move is, under matched `movetime`.
+
+| Side | Binary (commit) | Total time (s) | Total nodes | Half-moves | ms/half-move | nodes/half-move |
+| --- | --- | --- | --- | --- | --- | --- |
+| A | `tk-engine` `6782856` (`intra_op=1`) | 4306.2 | 1,093,405,496 | 43,398 | 99.23 | 25,194.8 |
+| B | `tk-engine` `8be9920` (default threading) | 4241.8 | 744,778,328 | 43,369 | 97.81 | 17,168.5 |
+
+Both sides land within 1.4% of the 100 ms budget per half-move (99.23 ms
+vs 97.81 ms), consistent with no systematic clock bias between the two
+binaries. A's nodes/half-move is **1.467x** B's — well above the batching
+measurement's 1.081x, but still below the 2.1x the isolated benchmark
+measured at 8 concurrent searches. Per the coordinator's note on that
+1.081x figure (directly above, same document): a game-aggregate ratio
+mixes a network-bound regime (where the isolated benchmark's speedup
+applies) with a terminal regime (where a simulation never calls the
+network and the two binaries are close to interchangeable in speed), so
+an aggregate below the isolated benchmark's figure is expected, not an
+anomaly, and this run's higher ratio (1.467x vs 1.081x) is consistent
+with a different mix of game lengths/phases under a different opening
+seed — offered as context, not as a separately confirmed mechanism (this
+run does not break nodes down by game phase either).
+
+**As before, the Elo gain should not be divided by the node ratio to
+produce a nodes→Elo slope**: `59.6 / log2(1.467) ≈ +100 Elo per doubling`
+would be the naive figure, still built on an aggregate ratio the
+coordinator's note above says is the wrong denominator to use for that
+purpose. The two independently valid numbers are: **Elo +59.6 [+40.8,
++78.8]** for switching to `intra_op=1` at `movetime=100`, and **1.467x**
+more nodes/half-move for the side that has it.
+
+### Wall-clock throughput vs the batching measurement (pairs/minute)
+
+Both runs are 300 pairs at `movetime=100` with `--threads 4`, so total
+wall-clock time is directly comparable as a measure of the test bench's
+own throughput (not the engine's, since `movetime` fixes each side's
+per-move budget regardless of search speed):
+
+| Run | Total time | Pairs/minute | Half-moves (both sides) | Avg half-moves/game |
+| --- | --- | --- | --- | --- |
+| Batching (`2026-09-20_roadmap-1.2_batched-vs-unbatched-movetime100`) | 2074.7 s | 8.68 | 81,091 | 135.15 |
+| ORT threads (this run) | 2211.5 s | 8.14 | 86,767 | 144.61 |
+
+This run's wall-clock throughput is **6.6% lower** than the batching
+run's, not higher, despite `intra_op=1` making each individual search
+faster. The arithmetic accounts for it without invoking engine speed:
+under `movetime=`, each half-move costs a fixed ~100 ms of wall clock on
+either side regardless of how many nodes it searches, so total match time
+tracks total half-moves played, not nodes/s. This run's games ran 7.0%
+longer on average (144.61 vs 135.15 half-moves/game, expected from a
+different opening seed producing a different game-length distribution),
+which accounts for the 6.6% longer wall-clock time within rounding. In
+short: **`movetime`-based pairs/minute measures game-length variance
+across seeds, not the engine's own speedup** — it is not evidence against
+the 2.1x benchmark or the +59.6 Elo result above, both of which come from
+node counts and game outcomes respectively, not from wall-clock pair
+throughput.
+
+Reproduction command: see above (verbatim, including the "before"
+binary's build).
