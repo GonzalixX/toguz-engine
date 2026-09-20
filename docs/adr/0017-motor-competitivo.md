@@ -26,7 +26,7 @@ never-measured placeholder: `remaining / 20 + inc / 2`. Separately, the
 cadence at which `tk-search::mcts` checks the clock (`CHECK_EVERY = 32`
 simulations, `crates/tk-search/src/mcts.rs:370`) already produced 19 time
 losses for `uct` out of 24 games at `movetime=1000`
-(`experiments/ELO.md` §"Anomalía: `uct` se pasa de reloj a `movetime=1000`").
+(`experiments/ELO.md` §"Anomaly: `uct` runs out of clock at `movetime=1000`").
 With controls of up to 3 h per player and 7-minute blitz (brief §2.1), both
 risks matter more, not less.
 
@@ -128,7 +128,7 @@ risks matter more, not less.
 ## Addendum (2026-09-17) — D6 measured: clock cadence was not the dominant cause
 
 D6 assumed that the clock overrun that took down `uct` at `movetime=1000`
-(19 `timeout` out of 24 games, `experiments/ELO.md` §"Anomalía") came from
+(19 `timeout` out of 24 games, `experiments/ELO.md` §"Anomaly") came from
 `mcts` only checking the clock every 32 simulations. Measured with
 `criterion` before touching anything, as D6 itself required, **that
 hypothesis was incomplete**, and it's worth writing down why so nobody

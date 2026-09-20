@@ -110,8 +110,9 @@ tuzdik), killers, history; each component measured separately.
 ## Addendum (2026-09-14) — Step 5 SPRT: extension, MTD(f), killers, history, and static ordering
 
 All figures and files are in `experiments/ELO.md`, sections "Step 5 —
-search components (fixed-node SPRT)" and "Step 5 — ordering components
-(fixed-time SPRT)"; agent A is always the variant being measured
+search components (SPRT at fixed nodes)" and "Step 5 — ordering
+components (SPRT at fixed time)"; agent A is always the variant being
+measured
 against the `ab:hash=16` base (or against another variant, where
 noted).
 

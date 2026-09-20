@@ -85,7 +85,7 @@ tree (the same criterion `python/alphazero-bridge` already follows).
   plausible order of magnitude relative to `Weights::default()`'s scale
   and, per this result, too conservative: they need real tuning
   against SPRT/Elo before another round. Full detail in
-  `experiments/ELO.md` §"Paso 9b — SPSA sobre los pesos Texel" and ADR 0012,
+  `experiments/ELO.md` §"Step 9b — SPSA on the Texel weights" and ADR 0012,
   addendum 2026-09-15.
 
 ## Known limitation: threshold sweep (`--grid-*`)

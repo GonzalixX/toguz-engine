@@ -127,8 +127,8 @@ figures with half-widths of up to ±61, from which the maximum was
 picked — `experiments/az-training.md`, table "The campaign at a glance"). Here, 22% of the phase's budget goes into that.
 
 Exact figures, reproduction commands and the full detail of each step
-(A0-A5) are in `experiments/ELO.md` §"Fase 7 — Bloque A: validación
-del instrumento". Summary:
+(A0-A5) are in `experiments/ELO.md` §"Phase 7 — Block A: validating
+the instrument". Summary:
 
 - **A0 — cost calibration**: 66.8 pairs/min at `nodes=1000`, below the
   extrapolated 75-85 but well above the abort threshold (50).
@@ -363,12 +363,12 @@ with no comparison inherited from a run with `--sprt` (ADR 0019 D3).
    | Block | Budget | Real cost |
    | --- | --- | --- |
    | Build + A0 | 15 min | included in A's figure below |
-   | A — Instrument (A0-A5) | 62 min | **~67 min** (`experiments/ELO.md` §"Fase 7 — Bloque A", A0) |
+   | A — Instrument (A0-A5) | 62 min | **~67 min** (`experiments/ELO.md` §"Phase 7 — Block A", A0) |
    | C1-C4 checkpoint | 8 min | — |
    | B — Epochs, `weight_decay`, `c_scale` | 80 min | no aggregate figure of its own in `ELO.md` (six arena runs at `nodes=1000` plus two network trainings; see the section's reproduction commands) |
    | C — Code changes | development time | completed: C1-C5, plus the unbudgeted `bins/tk-play`/`tk-protocol` work (non-blocking search, `Info::policy`) done in the same stretch of the phase |
    | D — Gated loop, 8 of 12 planned rounds | 90-135 min (gate) | gate alone: **≈2757 s (~46 min)**, eight gates; self-play + training + gate for all eight full rounds: **≈13,513 s (~3 h 45 min)** (`experiments/az-p7-campaign-kazakh.csv`, column `segundos`) |
-   | E — The three publishable measurements | 45 min | **≈4297.5 s (~71.6 min)**: 1554.7 s (E1) + 1342.5 s (E2) + 1400.3 s (E3) (`experiments/ELO.md` §"Fase 7 — Bloque E") |
+   | E — The three publishable measurements | 45 min | **≈4297.5 s (~71.6 min)**: 1554.7 s (E1) + 1342.5 s (E2) + 1400.3 s (E3) (`experiments/ELO.md` §"Phase 7 — Block E") |
    | Reserve | 40 min | — |
    | Documentation closing | 40 min | this batch |
 

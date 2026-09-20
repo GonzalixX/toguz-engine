@@ -98,7 +98,7 @@ depth, the trained network played **worse** than `ab-classic`
 game's final result is a noisier signal than the search
 evaluation that generated it, and weighting it equally pushed the network in
 the wrong direction. Lowering it to `0.2` gave +194.3 Elo by SPRT
-(`experiments/ELO.md` "Fase 4 — Paso 7"). If you change the self-play
+(`experiments/ELO.md` "Phase 4 — Step 7"). If you change the self-play
 methodology (variable depth, different agents, more games per
 position) this figure might stop being the best one — remeasure with
 a quick check (a few hundred pairs of `tk-arena-cli match`

@@ -263,7 +263,7 @@ nivel se jugó, no solo con qué nombre.
 Además, ahora hay una comparación obvia sin hacer: esta partida se ganó con
 `az-gen7`, la campeona de la Fase 6. La Fase 7 produjo `az-p7-gen6`, que le
 gana a `az-gen7` por **+162,3 Elo [+144,9, +180,5]** con N fijo
-(`experiments/ELO.md` §"Fase 7 — Bloque E"). El resultado de esta partida se
+(`experiments/ELO.md` §"Phase 7 — Block E"). El resultado de esta partida se
 consiguió con la red **antigua**; repetir el experimento con `az-p7-gen6`,
 varias veces y alternando color, es el siguiente experimento obvio y es lo
 que convertiría esto en una medición y no en una partida.

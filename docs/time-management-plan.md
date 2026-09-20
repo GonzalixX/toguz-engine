@@ -171,6 +171,6 @@ Node throughput in the live game swung between 13 101 and 32 503 nps for
 comparable budgets. Wall-clock budgets therefore buy very different amounts
 of search depending on what else the machine is doing — which is the same
 asymmetry the +62 Elo anomaly investigation is chasing
-(`experiments/ELO.md` §"La anomalía del signo"). Any time-management SPRT
+(`experiments/ELO.md` §"The sign anomaly"). Any time-management SPRT
 must run on a machine verified idle, or it will measure contention instead
 of policy.

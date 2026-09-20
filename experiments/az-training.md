@@ -1013,7 +1013,7 @@ was repeated with new data (Round 12). Phase 7 (`docs/plans/fase-7.md`)
 inverts the order on purpose: first validate that the instrument
 distinguishes what it's meant to measure, and only then use it against
 real candidates. Full detail, figures, and commands in
-`experiments/ELO.md` §"Fase 7 — Bloque A: validación del instrumento";
+`experiments/ELO.md` §"Phase 7 — Block A: validating the instrument";
 here goes only the reasoning.
 
 **Why a null control isn't enough, and a power control is also needed.**
@@ -1155,4 +1155,4 @@ saturates to one-hot in 2.38% of the dataset (0.00% in the opening and
 midgame), so the Round 6 "one-hot saturation" point in this diary is
 qualified, not confirmed as a general cause. The project's current
 champion is no longer `az-gen7` but `az-p7-gen6`
-(`experiments/ELO.md` §"Fase 7 — Bloque E: las tres mediciones publicables").
+(`experiments/ELO.md` §"Phase 7 — Block E: the three publishable measurements").
