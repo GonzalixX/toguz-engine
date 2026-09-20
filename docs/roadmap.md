@@ -211,48 +211,42 @@ back" below is the reasoning.
   cheaper. That is the multiplier; this is a trim.
 - **Depends on.** Nothing.
 
-### 1.7 Turn clock into search at long and unlimited controls (M)
+### 1.7 Turn clock into search — half done (2026-09-20), half waiting on Gonza
 
-Found on 2026-09-20 while checking the scope statement above against the
-code. Two separate gaps, both in how `search_gumbel` converts a budget
-into a reported answer. Neither is a clock-policy question, which is why
-neither belongs in 1.6.
+**Done: the discarded round.** Rounds no longer double blindly into a cut;
+when the doubled size would not fit the clock left, the round is sized to
+fit and therefore completes. Waste fell from 28.2% of every move's budget
+(up to 49.7%) to ~0%, and the change measured **+33.7 Elo [+14.7, +52.9]**
+at `movetime=100` over 300 pairs with zero forfeits. ADR 0016 addendum of
+2026-09-20; `benches/RESULTS.md` and `experiments/ELO.md` for the numbers.
 
-- **An unlimited budget searches 32 simulations.** In
-  `run_anytime_rounds`, `single_round = budget.nodes.is_some() ||
-  budget.time.is_none()`, so with no clock and no node cap the search runs
-  **one** round of `root_simulations = 32` and returns. The mode that
-  should play strongest is today the weakest of all. The `single_round`
-  doc comment justifies the *recomputation* of the flag per call, not this
-  consequence — it reads as an oversight, not a decision. Analysis mode
-  (`tk-play analyse`) and any unlimited-time game get this.
-  What it needs is a rule for "unlimited" that is neither 32 simulations
-  nor an infinite loop: a large default simulation cap, a convergence
-  criterion, or an explicit required budget. **Ask Gonza which**, since it
-  is a user-visible behaviour, not an internal one.
+**And the mechanism is open**, which is the part worth carrying forward. A
+second run at `movetime=1600`, where 4x more waste is recovered, gave
+**+5.8 [−31.0, +42.8]** — so the "recovered waste becomes more search"
+model is falsified, predicting the opposite ordering and wrong at both
+ends. What survives, unconfirmed, is that the gain is a *completed halving
+pass* rather than the simulations in it, which would make it roughly
+constant per extra round. If that is right it is a different and cheaper
+lever than anything measured today, and worth chasing:
 
-- **A round the clock cuts short is discarded, and rounds double.**
-  `run_anytime_rounds` schedules 32, 64, 128, 256… and
-  `run_gumbel_round`'s caller drops an unfinished round wholesale — a
-  deliberate ADR 0016 decision ("Paso 4 (corrección)"), so that a lopsided
-  partial round cannot flip the winner. The tree it built survives, but
-  the answer returned is the previous round's. Since each round costs as
-  much as every round before it combined, a budget landing at an arbitrary
-  point on that staircase spends, on average, something like a quarter to
-  a third of the move on work that never reaches the answer — and the
-  longer the control, the larger that slice is in absolute terms.
-  The fix is not to keep the partial round (ADR 0016 has its reason): it
-  is to **stop doubling blindly and size the last round to the clock
-  left**, using the measured simulation rate, so the budget ends on a
-  completed round. That turns more time into a better answer continuously
-  instead of in powers of two.
-  **This is arithmetic from reading the schedule, not a measurement.**
-  Measure it first — `benches/mcts.rs`'s `mcts_gumbel_time_budget` already
-  reports simulations, and what is needed on top is how many of them fell
-  in the discarded round at each budget.
+- The cheap next step is not another two-hour match. Count completed
+  rounds before and after at both controls — the waste harness
+  (`crates/tk-arena/examples/gumbel_round_waste.rs`) already reports them.
+  If the tail adds about the same number of rounds at 100 ms and 1600 ms,
+  the constant-per-round model predicts equal Elo, which is what the data
+  weakly shows.
+- A decisive variant: size exactly **one** extra round and stop, against
+  sizing the whole geometric tail. If the effect is per-round, one round
+  buys roughly a fifth of it.
 
-- **Depends on.** Nothing, but measure after 1.2's SPRT so the rate the
-  round-sizing uses is the batched one.
+**Still open, and it needs Gonza: an unlimited budget searches 32
+simulations.** `single_round = budget.nodes.is_some() || budget.time.is_none()`,
+so with no clock and no node cap the search runs one round of
+`root_simulations = 32` and returns. The mode that should play strongest is
+the weakest there is, and `tk-play analyse` gets it. The fix needs a rule
+for "unlimited" that is neither 32 simulations nor an infinite loop — a
+large default cap, a convergence criterion, or requiring an explicit
+budget — and that is user-visible behaviour, so **ask before choosing**.
 
 ### 1.8 One session, one queue: cross-game batching (M) — and *not* the GPU
 
