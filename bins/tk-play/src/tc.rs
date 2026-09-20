@@ -7,7 +7,7 @@
 //! transitively `tk-net`/`ort`), which would drag ONNX Runtime into this
 //! binary just to parse a CLI flag. The parser is small enough to
 //! reimplement; the per-move share of a [`TimeControl::Clock`] reuses
-//! [`tk_protocol::clock_budget_trivial`], the same trivial estimator
+//! [`tk_clock::clock_budget_trivial`], the same trivial estimator
 //! `crates/tk-protocol/src/server.rs` and `tk-arena`'s default
 //! `ClockManager` use (ADR 0013).
 
@@ -15,7 +15,6 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use tk_core::{Budget, Color};
-use tk_protocol::clock_budget_trivial;
 
 /// Extra time tolerated before a move counts as an overrun, when not given
 /// explicitly (`movetime=<ms>+<grace>`) or for a [`TimeControl::Clock`].
@@ -145,23 +144,20 @@ impl ClockState {
     }
 
     /// The budget `color` gets for their next move, from
-    /// [`clock_budget_trivial`] (ADR 0013): `remaining / 20 + increment / 2`,
-    /// the same estimator `crates/tk-protocol/src/server.rs` and
-    /// `tk_arena::referee::ClockManager::default` use.
+    /// [`tk_clock::clock_budget_trivial`] (ADR 0013): `remaining / 20 +
+    /// increment / 2`, the same estimator `crates/tk-protocol/src/server.rs`
+    /// and `tk_arena::referee::ClockManager::default` use.
     ///
-    /// Not the position-aware [`tk_protocol::clock_budget`] of ADR 0017 D5:
-    /// the two were measured directly against each other by SPRT, same agent
-    /// on both sides, and the estimator did not distinguish itself from this
+    /// Not the position-aware `tk_clock::clock_budget` of ADR 0017 D5: the
+    /// two were measured directly against each other by SPRT, same agent on
+    /// both sides, and the estimator did not distinguish itself from this
     /// one (−2,2 Elo [−23,0, +18,6], 400 pairs at `clock=8000+80`, no SPRT
     /// decision; `experiments/ELO.md` §"Phase 6"), so the trivial manager
     /// stayed the default everywhere and `tk-play` follows it here too.
     #[must_use]
     pub fn budget(&self, color: Color) -> Budget {
-        let ms = clock_budget_trivial(
-            self.remaining(color).as_millis() as u64,
-            self.inc.as_millis() as u64,
-        );
-        Budget::time(Duration::from_millis(ms))
+        let budget = tk_clock::clock_budget_trivial(self.remaining(color), self.inc);
+        Budget::time(budget)
     }
 
     /// Records that `color` spent `elapsed` on their move, crediting the

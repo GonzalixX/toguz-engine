@@ -993,6 +993,7 @@ version = "0.0.1"
 dependencies = [
  "rand",
  "tk-agents",
+ "tk-clock",
  "tk-core",
  "tk-net",
  "tk-protocol",
@@ -1025,6 +1026,13 @@ dependencies = [
 
 [[package]]
 name = "tk-book"
+version = "0.0.1"
+dependencies = [
+ "tk-core",
+]
+
+[[package]]
+name = "tk-clock"
 version = "0.0.1"
 dependencies = [
  "tk-core",
@@ -1077,6 +1085,7 @@ version = "0.0.1"
 dependencies = [
  "clap",
  "tk-book",
+ "tk-clock",
  "tk-core",
  "tk-protocol",
 ]
@@ -1085,6 +1094,7 @@ dependencies = [
 name = "tk-protocol"
 version = "0.0.1"
 dependencies = [
+ "tk-clock",
  "tk-core",
 ]
 

@@ -8,6 +8,7 @@
 use std::error::Error;
 use std::fmt;
 use std::str::FromStr;
+use std::time::Duration;
 
 use tk_core::Ruleset;
 
@@ -763,135 +764,19 @@ pub fn ruleset_name(rs: &Ruleset) -> Option<&'static str> {
     }
 }
 
-/// The trivial time manager of ADR 0013: allots `remaining / 20 +
-/// increment / 2` milliseconds, capped so at least a 30 ms safety margin is
-/// left on the clock, and never less than one millisecond. It assumes
-/// exactly 20 moves are always left, regardless of the position — the flaw
-/// [`clock_budget`] (ADR 0017 D5) was meant to fix.
-///
-/// It is the default again (`crates/tk-protocol/src/server.rs`,
-/// `tk_arena::referee::ClockManager::default`) after the two were measured
-/// directly against each other by SPRT, same agent on both sides, and
-/// [`clock_budget`] did not distinguish itself from this one: −2,2 Elo
-/// [−23,0, +18,6], 400 pairs at `clock=8000+80`, no SPRT decision
-/// (`experiments/ELO.md` §"Phase 6"). [`clock_budget`] stays implemented and
-/// reachable by name (`ClockManager::Adaptive`) because its calibration on
-/// real self-play data is still valid work, not because it is expected to
-/// win a rematch.
+/// The trivial time manager of ADR 0013 (`remaining / 20 + inc / 2`,
+/// regardless of the position). A thin millisecond-based wrapper around
+/// [`tk_clock::clock_budget_trivial`], which is the single source of truth
+/// for the formula (moved there so `tk-arena` and engine binaries can share
+/// it without depending on this crate); see its doc comment for the
+/// calibration data.
 #[must_use]
 pub fn clock_budget_trivial(remaining_ms: u64, inc_ms: u64) -> u64 {
-    let share = remaining_ms / 20 + inc_ms / 2;
-    let cap = remaining_ms.saturating_sub(MARGIN_MS);
-    share.min(cap).max(1)
-}
-
-/// Safety margin (ADR 0013): a [`clock_budget`]/[`clock_budget_trivial`]
-/// budget never leaves the clock with less than this much time.
-const MARGIN_MS: u64 = 30;
-
-/// No single move is ever allotted more than this fraction of the time
-/// currently on the clock (ADR 0017 D5), regardless of what the
-/// moves-remaining estimate below says.
-///
-/// The estimator is fit on `greedy-eval` self-play (see
-/// `crates/tk-arena/examples/time_calibration.rs`), and self-play is not the
-/// real game: a bestemshi calibration run produced a bucket of near-empty
-/// boards that averaged 214.5 moves left (p90 411) despite the stones-based
-/// estimate for that bucket being in the single digits — endgames that grind
-/// on far longer than the position's stone count suggests are a real,
-/// observed failure mode of the estimator, not a hypothetical one. Capping
-/// the share at a third of what is left bounds the damage from that case to
-/// a few moves instead of the whole clock, at the cost of never spending
-/// more than three moves' worth of budget on any one move even when the
-/// estimator is confident (which is the correct trade-off: a bad estimate
-/// that costs a fraction of the clock is recoverable, one that loses on time
-/// is not).
-const MAX_SHARE_DEN: u64 = 3;
-
-/// Coefficients of the moves-left-for-the-side-to-move estimator (ADR 0017
-/// D5), fit by weighted least squares on ~600 `greedy-eval` self-play games
-/// per rule set at `frac = stones_on_board / total_stones`
-/// (`crates/tk-arena/examples/time_calibration.rs`; full tables in the task
-/// report). Kazakh — the rule set the official controls this estimator
-/// targets are actually played under (brief §2.1) — bucketed by stones on
-/// board in steps of 10, counting moves left *for the side that was to move*
-/// at each recorded ply (not total plies for both sides):
-///
-/// ```text
-/// stones  frac    moves_left (mean, weighted fit)
-///      0  0.000   4.8    5.0
-///     10  0.062  11.4   12.1
-///     20  0.123  19.9   19.2
-///     30  0.185  26.3   26.3
-///     40  0.247  32.8   33.4
-/// ```
-///
-/// giving `moves_left ≈ 5 + 115 * frac` for `frac` below the plateau. Above
-/// `frac ≈ 0.3` the observed curve stops climbing and flattens instead
-/// (buckets 70..160 stones average 38.5..43.9 moves left, weighted mean
-/// 39.6): captures are heaviest early, so even a nearly full board rarely
-/// needs much more than ~40 more moves by one side, and extrapolating the
-/// line to `frac = 1` (120 moves) would badly overshoot. The same fit on
-/// kozdatu (98 stones) is close to linear over its whole range with a
-/// similar slope and no plateau reached by `frac = 1`, and bestemshi (50
-/// stones) is far noisier at low `frac` (see [`MAX_SHARE_DEN`]) — this is
-/// evidence the relationship is monotonic and real, not that one fixed
-/// curve is precise for every rule set. `kazakh`/`kyrgyz` is what this
-/// estimator is calibrated and justified for.
-const MOVES_LEFT_INTERCEPT: f64 = 5.0;
-/// See [`MOVES_LEFT_INTERCEPT`].
-const MOVES_LEFT_SLOPE: f64 = 115.0;
-/// See [`MOVES_LEFT_INTERCEPT`]; the plateau the fitted line is capped at.
-const MOVES_LEFT_CAP: f64 = 40.0;
-
-/// Estimates how many more moves `stones_on_board` (out of `total_stones`
-/// for this rule set) leaves for the side to move, from the fit documented
-/// on [`MOVES_LEFT_INTERCEPT`]. Never less than 1, so it is always safe to
-/// divide by.
-#[must_use]
-fn estimate_moves_left(stones_on_board: u16, total_stones: u16) -> u64 {
-    let frac = f64::from(stones_on_board) / f64::from(total_stones.max(1));
-    let moves = (MOVES_LEFT_INTERCEPT + MOVES_LEFT_SLOPE * frac).min(MOVES_LEFT_CAP);
-    (moves.round() as u64).max(1)
-}
-
-/// The time manager of ADR 0017 D5: estimates how many moves are left for
-/// the side to move from `stones_on_board` (see `estimate_moves_left`),
-/// out of `total_stones` for the rule set in play (e.g.
-/// [`tk_core::Ruleset::total_stones`]), and divides `remaining_ms` by that
-/// estimate. Stones only ever leave the board (to a kazan or a tuzdik),
-/// never return, so `stones_on_board` is a monotonic, `O(1)` proxy for how
-/// much of the game is left — unlike [`clock_budget_trivial`], which
-/// assumes a constant regardless of the position.
-///
-/// Uses the increment in full, not halved as [`clock_budget_trivial`] did
-/// for no documented reason: the caller (`tk-arena`'s `play_game`) credits
-/// `inc_ms` back to the clock after the move regardless of how much of the
-/// budget was spent, so spending it as part of this move's thinking time
-/// costs nothing beyond what `MARGIN_MS` (30 ms) and `MAX_SHARE_DEN` (3) already
-/// guard against.
-///
-/// Capped so at least `MARGIN_MS` worth of margin is left on the clock,
-/// never more than `remaining_ms / MAX_SHARE_DEN` regardless of the
-/// estimate, and never less than one millisecond.
-///
-/// No longer the default anywhere (see [`clock_budget_trivial`]'s doc
-/// comment for the SPRT result that reverted it): `tk-protocol`'s own
-/// [`crate::server`] went back to [`clock_budget_trivial`], and
-/// `tk_arena::referee::ClockManager::Adaptive` — the only way to still
-/// select this estimator — is opt-in.
-#[must_use]
-pub fn clock_budget(
-    remaining_ms: u64,
-    inc_ms: u64,
-    stones_on_board: u16,
-    total_stones: u16,
-) -> u64 {
-    let moves_left = estimate_moves_left(stones_on_board, total_stones);
-    let share = remaining_ms / moves_left + inc_ms;
-    let margin_cap = remaining_ms.saturating_sub(MARGIN_MS);
-    let share_cap = remaining_ms / MAX_SHARE_DEN;
-    share.min(margin_cap).min(share_cap).max(1)
+    tk_clock::clock_budget_trivial(
+        Duration::from_millis(remaining_ms),
+        Duration::from_millis(inc_ms),
+    )
+    .as_millis() as u64
 }
 
 #[cfg(test)]
@@ -1033,73 +918,22 @@ mod tests {
     }
 
     #[test]
-    fn clock_budget_trivial_examples() {
-        assert_eq!(clock_budget_trivial(60_000, 1_000), 3_500);
-        assert_eq!(clock_budget_trivial(20, 0), 1);
-    }
-
-    #[test]
-    fn clock_budget_examples() {
-        // Full board (kazakh): `frac = 1.0`, plateaus at `MOVES_LEFT_CAP`
-        // moves, so `share = 60_000 / 40 + 1_000`.
-        assert_eq!(clock_budget(60_000, 1_000, 162, 162), 2_500);
-        // Empty board: `frac = 0.0`, `moves_left = MOVES_LEFT_INTERCEPT`
-        // rounded, so `share = 20 / 5 = 4`, but the clock has less than the
-        // margin to spare so it degrades to the floor.
-        assert_eq!(clock_budget(20, 0, 0, 162), 1);
-    }
-
-    #[test]
-    fn clock_budget_never_dips_below_the_margin() {
-        // Almost no time left at all: there is no valid budget that leaves
-        // 30ms of a 1ms clock, so the 1ms floor wins instead.
-        assert_eq!(clock_budget(1, 0, 81, 162), 1);
-        // Same, with a huge increment: the margin cap still wins, the
-        // increment cannot buy back time the clock does not have.
-        assert_eq!(clock_budget(1, 1_000_000, 81, 162), 1);
-        for remaining_ms in [0, 1, 29, 30, 31, 100, 60_000] {
-            for inc_ms in [0, 1, 1_000, 1_000_000] {
-                for stones in [0u16, 40, 81, 162] {
-                    let budget = clock_budget(remaining_ms, inc_ms, stones, 162);
-                    let margin_cap = remaining_ms.saturating_sub(MARGIN_MS);
-                    assert!(budget >= 1);
-                    assert!(
-                        budget <= margin_cap.max(1),
-                        "budget {budget} leaves less than the margin out of \
-                         {remaining_ms}ms (inc={inc_ms}ms, stones={stones})"
-                    );
-                }
-            }
+    fn clock_budget_trivial_agrees_with_tk_clock() {
+        // The formula itself, and the property tests that pin it down
+        // (margin, fair share, monotonicity in stones on board), live in
+        // `tk-clock` now; this is a regression test against the millisecond
+        // wrapping this module does around it, not against a second
+        // independent implementation.
+        let cases: [(u64, u64); 4] = [(60_000, 1_000), (20, 0), (1, 1_000_000), (6_000, 0)];
+        for (remaining_ms, inc_ms) in cases {
+            let ours_trivial = clock_budget_trivial(remaining_ms, inc_ms);
+            let theirs_trivial = tk_clock::clock_budget_trivial(
+                Duration::from_millis(remaining_ms),
+                Duration::from_millis(inc_ms),
+            )
+            .as_millis() as u64;
+            assert_eq!(ours_trivial, theirs_trivial);
         }
-    }
-
-    #[test]
-    fn clock_budget_never_spends_more_than_a_fair_share_of_one_move() {
-        for remaining_ms in [100u64, 1_000, 60_000, 1_000_000] {
-            for inc_ms in [0u64, remaining_ms, remaining_ms * 100] {
-                for stones in [0u16, 20, 81, 162] {
-                    let budget = clock_budget(remaining_ms, inc_ms, stones, 162);
-                    assert!(
-                        budget <= remaining_ms / MAX_SHARE_DEN || remaining_ms < MAX_SHARE_DEN,
-                        "budget {budget} exceeds a {MAX_SHARE_DEN}th of {remaining_ms}ms \
-                         (inc={inc_ms}ms, stones={stones})"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn fewer_stones_on_board_means_a_bigger_share_of_the_same_clock() {
-        // Same remaining time and increment, only the position differs: an
-        // advanced game (fewer stones on board) must get a bigger budget
-        // than the opening, which is exactly what the trivial `remaining /
-        // 20` estimator cannot do.
-        let opening = clock_budget(6_000, 0, 162, 162);
-        let midgame = clock_budget(6_000, 0, 40, 162);
-        let endgame = clock_budget(6_000, 0, 10, 162);
-        assert!(opening < midgame, "{opening} !< {midgame}");
-        assert!(midgame < endgame, "{midgame} !< {endgame}");
     }
 
     #[test]

@@ -79,7 +79,7 @@ impl<W: Write> Clone for SharedWriter<W> {
 /// the side to move in `pos` (only that side's clock fields are consulted).
 ///
 /// Uses [`clock_budget_trivial`] (ADR 0013), not the position-aware
-/// [`clock_budget`] estimator of ADR 0017 D5: the two were measured directly
+/// `tk_clock::clock_budget` estimator of ADR 0017 D5: the two were measured directly
 /// against each other by SPRT, same agent on both sides, and the estimator
 /// did not distinguish itself from the trivial manager (−2,2 Elo
 /// [−23,0, +18,6], 400 pairs at `clock=8000+80`, no SPRT decision;
