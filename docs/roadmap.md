@@ -126,6 +126,48 @@ Design and closing criteria: `docs/plans/search-speed.md`.
   this is a single-threaded change that does not alter what the search
   visits: 28 network calls become 8 in a default `kazakh` round.
 
+### 1.8 Cross-game batching, and the GPU the brief asked for (M-L)
+
+Checked on 2026-09-20 after Gonza asked whether the GPU is being used to
+cut experiment time. It is not, except for training.
+
+- **Training** runs on CUDA (PyTorch, `python/az`, `python/nnue`,
+  `resolve_device` fails loudly if `cuda` is asked for and missing). Fine.
+- **Inference in Rust is CPU-only, and never was anything else.** `ort` is
+  built with no execution provider at all — `default-features = false`,
+  features `std`, `api-27`, `download-binaries`, `tls-rustls` — and there
+  is no `ExecutionProvider` code in `tk-net`. Yet brief §5 Phase 5 asks
+  for "self-play in Rust, parallel, with **batched inference against the
+  GPU**", and ADR 0016 D3 says `evaluate_batch` exists "from day one, not
+  as a late optimization" precisely because of that requirement. The API
+  was designed for it; the provider was never wired up.
+
+**Enabling CUDA today would probably lose, and that is the useful part of
+the finding.** The network is 237→256→256, about 130k parameters and half
+a MFLOP per position, and 1.2's batches are `[9, 5, 3, 3, 2, 2, 2, 2]`. A
+GPU dispatch costs tens of microseconds; a batch of 3 on a net that small
+is slower on GPU than on CPU. The blocker is not the provider, it is the
+batch size.
+
+**Where the batches are.** Self-play and tournaments already run N games
+concurrently (`--threads N`), **each with its own `PolicyValueNet` and its
+own session**, each issuing batches of 2 to 9. Feeding all of them through
+one shared batching queue would give batches of N x 9 — over 100 at
+`--threads 12` — which is where a GPU starts to pay, and is how AlphaZero
+implementations actually do it. That is a larger and different design than
+1.2's intra-search batching: a queue, a batching thread, and a latency
+budget, and it changes how agents get built in the arena.
+
+- **Done when.** Simulations/s and self-play positions/s measured for
+  (a) today, (b) cross-game batching on CPU, (c) cross-game batching on
+  GPU, with the batch-size distribution reported for each. The decision to
+  ship a GPU provider follows the numbers, and only then.
+- **Ask first.** A CUDA execution provider is a heavy, platform-specific
+  dependency and changes what CI can build (`CLAUDE.md`).
+- **Depends on.** Nothing technically. Worth more than 1.1, attacks the
+  same 93% of time inside the network, and unlike 1.1 it speeds up
+  self-play and tournaments, not just single-game play.
+
 ### 1.3 Gumbel hyperparameters: `c_visit`, `c_puct`, `m`, simulations (M)
 
 - **What.** `c_visit = 50`, `c_puct = 1.5`, `m = 16` and
@@ -457,17 +499,23 @@ is the focus:
    order is the reverse of the one these two items were first written in;
    `docs/plans/search-speed.md` §3 is the argument. 1.2 is measured
    (2.0-2.2x, `benches/RESULTS.md` 2026-09-20); its SPRT is what is left.
-2. 1.7 — measure how much of a move the discarded round eats, then settle
+   1.1 itself is re-costed and demoted — read its entry before starting it.
+2. 1.8 — cross-game batching. The biggest remaining speed lever: it is
+   what would make the GPU the brief asks for worth enabling, it attacks
+   the same 93% of time that 1.1 cannot, and unlike 1.1 it speeds up
+   self-play and the experiments themselves, not just single-game play.
+3. 1.7 — measure how much of a move the discarded round eats, then settle
    the unlimited-budget rule with Gonza. Cheap, and it is the direct
    consequence of the scope statement at the top of this file.
-3. 1.3 — cheap relative to 1.4, benefits from the speedup in step 1.
-4. 1.4 — the next training campaign proper.
-5. 2.2 to validate the new campaign under realistic clocks; 1.5 once match
+4. 1.3 — cheap relative to 1.4, benefits from the speedup in step 1, and
+   under ADR 0019's 2026-09-20 addendum it is measured at fixed nodes.
+5. 1.4 — the next training campaign proper.
+6. 2.2 to validate the new campaign under realistic clocks; 1.5 once match
    play under a real clock matters.
-6. 2.3 whenever its dependency question is settled; it is a small feature,
+7. 2.3 whenever its dependency question is settled; it is a small feature,
    not the transcription job it was first written up as.
-7. 2.1 whenever it gets asked about; it needs Gonza's call first.
-8. 4.1 whenever a session has slack.
-9. 2.4 only if it falls out cheaply from other work.
-10. 1.6 steps 1-3 only once there is a peer opponent close enough for clock
+8. 2.1 and 4.2 whenever they get asked about; both need Gonza's call.
+9. 4.1 whenever a session has slack.
+10. 2.4 only if it falls out cheaply from other work.
+11. 1.6 steps 1-3 only once there is a peer opponent close enough for clock
     policy to decide a game. Step 0 is a one-line default, not a project.
