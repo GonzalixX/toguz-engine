@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "tkp:cmd=./target/release/tk-engine.exe,NetFile=experiments/nets/kazakh/az-p7-gen6.onnx,Ruleset=kazakh",
+      "tkp:cmd=target/before-sizing/tk-engine.exe,NetFile=experiments/nets/kazakh/az-p7-gen6.onnx,Ruleset=kazakh"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=1600",
+    "pairs": 60,
+    "opening_plies": 8,
+    "seed": 181818,
+    "threads": 4,
+    "sprt": null,
+    "event": "roadmap-1.7-dimensionado-ronda"
+  },
+  "matches": [
+    {
+      "a": "tkp:cmd=./target/release/tk-engine.exe,NetFile=experiments/nets/kazakh/az-p7-gen6.onnx,Ruleset=kazakh",
+      "b": "tkp:cmd=target/before-sizing/tk-engine.exe,NetFile=experiments/nets/kazakh/az-p7-gen6.onnx,Ruleset=kazakh",
+      "pairs": 60,
+      "games": 120,
+      "pentanomial": [
+        5,
+        0,
+        48,
+        2,
+        5
+      ],
+      "wins": 60,
+      "draws": 2,
+      "losses": 58,
+      "score": 0.5083326389467545,
+      "elo": 5.7906467041775675,
+      "elo_ci95": [
+        -31.0426704470123,
+        42.755070662925775
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 2,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 8194005054,
+      "totals": {
+        "a": {
+          "time_s": 14425.2275017,
+          "nodes": 4026833406,
+          "plies": 9233
+        },
+        "b": {
+          "time_s": 14563.2609518,
+          "nodes": 4167171648,
+          "plies": 9228
+        }
+      },
+      "elapsed_s": 7451.7585843,
+      "games_per_s": 0.01610358127446939
+    }
+  ],
+  "games_file": "2026-09-20_roadmap-1.7_round-sizing-vs-doubling-movetime1600.tkn",
+  "elapsed_s": 7452.0102898,
+  "games_per_s": 0.01610303734607707
+}
