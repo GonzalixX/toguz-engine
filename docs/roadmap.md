@@ -266,6 +266,119 @@ neither belongs in 1.6.
 - **Depends on.** Nothing, but measure after 1.2's SPRT so the rate the
   round-sizing uses is the batched one.
 
+### 1.8 One session, one queue: cross-game batching (M) — and *not* the GPU
+
+Design and closing criteria: `docs/plans/evaluation-queue.md`.
+
+Researched against KataGo, Leela Chess Zero and fishtest on 2026-09-20.
+Two conclusions, and the second reverses what this item first said.
+
+**Do this: collapse N sessions into one, behind a central queue.** Today
+`AzAgent` owns its own `PolicyValueNet` and the arena builds one agent per
+game (`tournament.rs:237`), so a 12-thread run holds 12 independent ONNX
+sessions each issuing batches of 2-9. KataGo's answer is a single
+`NNEvaluator` per process (`cpp/neuralnet/nneval.cpp`) with a global
+`queryQueue` and server threads running:
+
+```cpp
+bool gotAnything = queryQueue.waitPopUpToN(resultBufs, desiredBatchSize);
+```
+
+`waitPopUpToN` blocks **only while the queue is empty** — it never waits to
+fill a batch, it takes whatever is there. The batch size emerges from how
+many games are in flight, not from a timer. And their self-play config sets
+`numSearchThreads = 1` per game with `numGameThreads = 128`: **all** of
+their batching is across games, none within a search. Leela reaches the
+same place from the other side, with a `multiplexing` backend that
+"combines NN eval requests from several threads (in selfplay case, those
+threads come from different games)".
+
+That is exactly the shape of our problem, and it converts batches of 2-9
+into batches of N×(2..9) without touching the search.
+
+**Do not do this: the GPU.** The brief asks for "batched inference against
+the GPU" and this item first assumed that was the goal. The evidence says
+otherwise for a network this small:
+
+- lc0's CUDA backend picks its batch size from the device:
+  `opt_batch_size = SMs / (model_size - 4)`, which for width 256 on a
+  24-SM RTX 4060 gives **~24** — not hundreds. And it sets
+  `min_batch = 4` with the comment that below 4 "there is no performance
+  gain, but there is variance in the outputs". Our 2-9 sits in that zone.
+- lc0's own benchmarks put GPU at only **2.5-3x** over a desktop CPU for a
+  10x128 residual net — a model 20-30x larger than ours in FLOPs. Scaled
+  down, the margin disappears.
+- No published measurement exists for a dense ~130k-parameter MLP on GPU
+  vs CPU. Nobody has needed one, which is itself the answer.
+
+So the GPU stays unused for inference, and that is now a measured-adjacent
+decision rather than an unexamined gap. Revisit only if the network grows
+by an order of magnitude (roadmap 1.4).
+
+- **Done when.** One session per process behind a queue; batch-size
+  distribution and aggregate simulations/s reported for 1, 4, 8, 12
+  concurrent games, against today's per-game sessions.
+- **Depends on.** Do the ORT threading measurement first: if per-session
+  thread pools are the real cost, the queue's benefit has to be measured
+  on top of that fix, not conflated with it.
+
+### 1.9 Recording per-move evaluations, and the adjudication question (S, then M)
+
+Chess engine testing cuts decided games short and buys a large multiple of
+games per hour for it (`cutechess-cli`'s resign/draw adjudication,
+`fishtest`). This arena has adjudication only for **faults** — timeout,
+illegal move, crash — and nothing that stops a decided game. Measured on
+2026-09-20 on the whole saved corpus (150,374 games, 21.1M plies), and the
+answer splits in two.
+
+**Score-based adjudication: measured and rejected.** Simulating "stop when
+the kazan margin reaches M, sustained H plies, and award the leader":
+
+| M | plies saved | games given the wrong winner |
+| --- | --- | --- |
+| 20 | 53.7% | 15.3% |
+| 30 | 17.5% | 3.2% |
+| 40 | 3.8% | 0.37% |
+| 50 | 0.8% | 0.02% |
+
+Where it saves, it lies; where it does not lie, it saves nothing. The
+reason is specific to this game and worth keeping: one capture swings the
+margin by 10+ stones and a tuzdik yields every turn, so **stone margin is
+not monotone in information** until the endgame. In chess material is, and
+that is why the practice does not transfer. Two further facts from the
+same measurement: "mathematically decided" (winner's kazan ≥ 81) arrives
+on average 4.2 plies before the end, useless as a trigger; and the two
+time controls that dominate the corpus are the ones that would save least.
+**Do not re-propose this without a different signal.**
+
+**Evaluation-based adjudication is the version chess actually uses, and it
+cannot be answered yet.** `.tkn` stores moves and the kazan annotation and
+**no evaluations at all** — `Game::set_comment` exists, and the only caller
+is the TKN *reader* (`game.rs:700`); neither the arena nor the engine ever
+writes one. So the analysis above could only use the score, and the right
+signal was unavailable.
+
+The arena already *has* the signal: `Agent::choose` returns an
+`AgentReport` with a `score` for every move, and it is thrown away after
+being aggregated. Persisting it is small, and it unlocks three things at
+once: the adjudication curve against the signal chess actually uses;
+"how much of a game is played with the evaluation saturated" answered with
+n in the thousands instead of **n = 1** (the 44% figure quoted in
+`ELO.md` comes from one manual game, and its own source document says in
+bold that a value of ±162 means "result practically certain per the
+network", **not** a 162-stone margin); and per-move evaluation data for
+analysis.
+
+- **Done when.** Per-move scores are written to `.tkn` and read back, and
+  the adjudication curve is recomputed against evaluation agreement
+  between the two engines rather than against the score.
+- **Ask first.** `.tkn` is an on-disk format, which ADR 0021 D7 names as
+  one of its two exceptions. The comment slot already exists in the
+  grammar and the reader already parses it, so this is additive — but ADR
+  0008 says the field is "fully ignored, including when writing", and that
+  is a decision to revisit explicitly.
+- **Depends on.** Nothing.
+
 ---
 
 ## 2. Measurement credibility for `az`
