@@ -15,11 +15,12 @@ deliver its factor.
 
 ## 2. What the state of the art does
 
-Researched 2026-09-20; sources in the roadmap's §1.8 entry. KataGo has one
-`NNEvaluator` per process (`cpp/neuralnet/nneval.cpp`) with a global
-`queryQueue`. Its `waitPopUpToN` blocks only while the queue is empty and
-never waits to fill a batch, so there is no linger timer and the batch
-size is emergent, not a policy. KataGo's self-play config sets
+Researched 2026-09-20; sources, config values and declared gaps in
+`docs/external-engine-practice.md`. KataGo has one `NNEvaluator` per
+process (`cpp/neuralnet/nneval.cpp`) with a global `queryQueue`. Its
+`waitPopUpToN` blocks only while the queue is empty and never waits to
+fill a batch, so there is no linger timer and the batch size is
+emergent, not a policy. KataGo's self-play config sets
 `numSearchThreads = 1` with `numGameThreads = 128`: all of its batching is
 across games, none within a search. Leela Chess Zero's `multiplexing`
 backend reaches the same place from the other direction, combining

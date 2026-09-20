@@ -1,100 +1,99 @@
-Actualiza este archivo y la documentación del repositorio según avance el proyecto. Este fichero es solo el mapa rápido: el detalle vive en los documentos que enlaza, no aquí.
+Keep this file and the repository docs current as the project moves. This file is the quick map only: detail lives in the documents it links to, never here.
 
-# Qué es esto
+# What this is
 
-Motor de IA para Toguz Korgool / Togyzkumalak (mancala, 2x9 + 2 kazanes, 162 piedras). Visión y estado: `README.md`; brief fundacional (histórico, superado pieza a pieza): `docs/history/project-brief.md`. Decisiones de diseño: `docs/adr/`. Arquitectura por crate, al día: `docs/architecture.md`. Dudas de reglas: `docs/rules-open-questions.md`. Fases cerradas: `docs/history/fase-N.md`. Planes vivos (los que quedan tras cerrar una fase): `docs/plans/`. Estado del arte externo: `docs/external-contenders.md`. Revisiones de estado del motor y del rumbo: `docs/reviews/` (la del 2026-09-20 dio origen al roadmap actual y a ADR 0022).
+AI engine for Toguz Korgool / Togyzkumalak (mancala, 2x9 pits + 2 kazans, 162 stones). Vision and status: `README.md`; founding brief (historical, superseded piece by piece): `docs/history/project-brief.md`. Design decisions: `docs/adr/` (start at `docs/adr/index.md`). Per-crate architecture, kept current: `docs/architecture.md`. Rules doubts: `docs/rules-open-questions.md`. Closed phases: `docs/history/fase-N.md`. Live plans (what remains after closing a phase): `docs/plans/`. External state of the art: `docs/external-contenders.md`. Engine and direction status reviews: `docs/reviews/` (the 2026-09-20 one produced the current roadmap and ADR 0022).
 
-Ocho fases (0-7) cerradas, ninguna abierta. El trabajo vivo está en `docs/roadmap.md`, que lista **solo lo que falta**, en orden. Cada medición concreta vive fechada en `experiments/log/AAAA-MM-DD-*.md`; `experiments/ELO.md` es solo la escalera de una pantalla y el índice hacia esos ficheros. Agente campeón: `az` con `data/nets/kazakh/az-p7-gen6.onnx`, tablas de finales del juego real (`kazakh`, `s = 0..7`) y libro de aperturas (`data/books/kazakh-az-gen7-book-fixed.tkb`).
+**Live work is `docs/roadmap.md`**: pending items only, in the order of its §10. Each concrete measurement lives dated in `experiments/log/YYYY-MM-DD-*.md`; `experiments/ELO.md` is only the one-screen ladder and the index to those files. Champion agent: `az` with `data/nets/kazakh/az-p7-gen6.onnx`, real-game tablebases (`kazakh`, `s = 0..7`) and the opening book (`data/books/kazakh-az-gen7-book-fixed.tkb`).
 
-**Objetivo (Gonza, 2026-09-20): el motor más fuerte de este juego a *todos* los controles** — cortos, medios, largos y sin límite. No solo a `movetime=100`, que es donde está medida casi toda la escalera. El motor y el gestor de reloj son cosas separadas, y el motor tiene que poder medirse sin que la gestión del tiempo forme parte de la respuesta.
+**Goal (Gonza, 2026-09-20): the strongest engine for this game at *every* time control** — short, medium, long and unlimited, not only at `movetime=100`, where almost all of the ladder was measured. The engine and the clock manager are separate things; the engine must be measurable without time management being part of the answer.
 
-Protocolo de medición (ADR 0019 y sus addenda del 2026-09-20, **léelos antes de medir nada**): cribado barato con SPRT, decisión a N fijo sin `--sprt`, y solo la decisión entra en `experiments/ELO.md`. Encima de eso, cuatro reglas que costaron un día entero de aprender:
+# How work flows
 
-- **Calidad de búsqueda se mide a nodos fijos**, velocidad con el bench, y fuerza de juego bajo reloj. La escalera histórica a `movetime=100` mezcla las tres.
-- **Una aceleración se cobra en Elo o en tiempo, nunca en las dos.** Bajo `movetime=`/`clock=` da fuerza y no devuelve reloj; bajo `nodes=` o en autojuego devuelve reloj y no da fuerza. «Pares por minuto» no mide velocidad de motor bajo `movetime=`.
-- **Nodos/s agregado sobre partidas no mide nada aquí**: lo domina un ~1,2 % de semijugadas en régimen terminal, donde una simulación no llama a la red y cuesta ~65 ns frente a ~12 µs.
-- **«Máquina libre» se comprueba por carga**, no por lista de nombres de proceso. Ocho `yes.exe` huérfanos contaminaron 18 horas de medición sin que ninguna comprobación los viera.
+The session model is the **coordinator**: it picks the item, designs, writes closed specs, reviews and commits. Subagents in `.claude/agents/` execute. One unit of work, start to finish:
 
-Antes de tocar código: lee `docs/adr/index.md`, `docs/architecture.md` y `docs/roadmap.md`.
+1. **Pick** the first item of `docs/roadmap.md` §10 that is still pending; each entry says in its own text whether it is done or needs Gonza's call. Read the entry whole before starting; several were re-costed.
+2. **Read** `docs/adr/index.md`, `docs/architecture.md` and the ADRs the item cites. Ask before changing a public contract of `tk-core`, adding a heavy dependency, touching third-party code, resolving a rules doubt, reopening a brief §1 or ADR decision, or breaking an on-disk format (`.tkb`/`.tkds`/`.tbz`) or TKP.
+3. **Build** in a worktree on its own branch. Closed multi-file specs go to `implementer` / `test-writer` (in parallel when they share no files); a reviewer's prescribed fix also goes to `implementer`, not to the coordinator's hands. Small edits (one file, a few lines) the coordinator does itself. Long `cargo` output goes through `verifier`. Unclear failures (perft, invariant, search diverging from reference minimax) go to `bug-hunter`.
+4. **Verify**: `verifier` reports fmt, clippy and tests green; `reviewer` returns "ready to commit". Nothing from sonnet/haiku reaches a commit without the coordinator or `reviewer`.
+5. **Measure** every claim about strength or search quality through `experiment-runner` under ADR 0019 (below). A speed claim goes to `perf-optimizer`'s bench first, and to `experiment-runner` only for the Elo the extra search buys at equal time. Training rounds go through `training-runner`; rules doubts and external evidence through `rules-researcher`; the closing text through `docs-writer`. A subagent prompt carries the task only (goal, files, ADRs, success criterion, what not to touch), never its role or the path to its definition.
+6. **Close**: `/close-roadmap-item` (roadmap entry, ADR addendum, `docs/architecture.md`, this file's gotchas, `experiments/ELO.md`). Delete what the change superseded in the same commit (ADR 0021 D7).
+7. **Commit** in Spanish conventional style and push the branch; open a draft PR. Never push to `main` from a worktree; Gonza merges.
 
-**Gotchas que no son obvias por el código:**
+# Measuring (ADR 0019 and its 2026-09-20 addenda — read them before measuring anything)
 
-- `az`, `ab-nnue`, `uct` y la sonda de tablas de finales **no son el agente por defecto** de ningún binario: siempre opt-in explícito por `net=`/`nnue=`/`tb=`.
-- `AzAgent::score` refleja el **resultado** de la partida, no el margen en piedras: no lo trates como centipeones.
-- Kozdatu y kyrgyz no tienen tablas de finales generadas.
-- La sesión de ONNX Runtime se carga con **un solo hilo intra-op** (`SessionThreads::SINGLE_THREADED`), no con los defectos de ORT: hay una sesión por partida concurrente y los defectos crean un pool por core y por sesión. Vale 2,1×. Si cambia el tamaño de la red, hay que rehacer la rejilla con `crates/tk-arena/examples/ort_thread_scaling.rs`.
-- Las rondas de `search_gumbel` **doblan hasta que una no cabría en el reloj, y entonces se dimensionan** a lo que quepa (ADR 0016, addendum 2026-09-20). Antes doblaban a ciegas y la ronda cortada se tiraba: eso se comía el 28,2 % de cada jugada. Consecuencia: a igual reloj la jugada puede diferir de la de cualquier medición anterior al 2026-09-20.
-- `Budget` sin tiempo y sin nodos no es «ilimitado»: son **32 simulaciones** en una sola ronda, o sea el modo más débil que hay. Decidido por Gonza que pase a ser un error (`docs/roadmap.md` §5), pendiente de implementar.
-- `experiments/` son registros (mediciones, campañas, revisiones); lo que un binario lee o escribe (redes, datasets, tablas de finales, libros, partidas) vive bajo `data/`.
-- La única diferencia de reglas entre `tk-core` y la variante `togyzkumalak` de PlayStrategy es el tope de 500 medias jugadas (`max_plies`), que PlayStrategy no tiene; su Bot API manda los jugadores como `p1`/`p2` aunque el ejemplo de su propia especificación diga `white`/`black` (ADR 0020).
+Cheap screening with SPRT at `--tc nodes=…`, decision at fixed N without `--sprt`, and only the decision enters `experiments/ELO.md`. Seeds `1048576*K`. On top, four rules that cost a full day to learn:
+
+- **Search quality is measured at fixed nodes**, speed with the bench, playing strength under a clock. The historical `movetime=100` ladder mixes the three.
+- **A speedup is cashed as Elo or as wall-clock, never both.** Under `movetime=`/`clock=` it gives strength and returns no clock; under `nodes=` or in self-play it returns clock and gives no strength. "Pairs per minute" does not measure engine speed under `movetime=`.
+- **Aggregate nodes/s over games measures nothing here**: ~1.2 % of half-moves sit in a terminal regime where a simulation skips the network and costs ~70 ns instead of ~12 µs.
+- **"Machine idle" is checked by load**, not by a list of process names. Eight orphaned `yes.exe` contaminated 18 hours of measurement without any check seeing them.
+
+# Gotchas not obvious from the code
+
+- `az`, `ab-nnue`, `uct` and the tablebase probe are **not the default agent** of any binary: always explicit opt-in via `net=`/`nnue=`/`tb=`.
+- `AzAgent::score` reflects the game **result**, not the stone margin: it is not centipawns.
+- Kozdatu and kyrgyz have no generated tablebases. Training and measurement target `kazakh` only (ADR 0021 D6).
+- The ONNX Runtime session runs with **one intra-op thread** (`SessionThreads::SINGLE_THREADED`), one session per concurrent game. Worth 2.1×. If the network size changes, redo the grid with `crates/tk-arena/examples/ort_thread_scaling.rs`.
+- `search_gumbel` rounds **double until one would not fit the clock, then size to what fits** (ADR 0016, addendum 2026-09-20). At equal clock a move can differ from any measurement before that date.
+- `Budget` with no time and no nodes is not "unlimited": it is **32 simulations** in one round, the weakest mode there is. Gonza decided it should become an error instead (`docs/roadmap.md` §5), not yet implemented.
+- `experiments/` holds records (measurements, campaigns, reviews); whatever a binary reads or writes (networks, datasets, tablebases, books, games) lives under `data/`.
+- The only rules difference between `tk-core` and PlayStrategy's `togyzkumalak` is the 500 half-move cap (`max_plies`); their Bot API sends players as `p1`/`p2` although their own spec's example says `white`/`black` (ADR 0020).
+- **Today `--threads T` reproduces `--threads 1` exactly** and `tournament.rs` tests it; any difference is a bug. The shared evaluation queue that would trade this for only-statistical reproducibility was decided and then parked the same day (`docs/roadmap.md` §9, design in `docs/plans/evaluation-queue.md`): superseded in intent by in-process inference, which attacks the same cost without giving up the invariant. ADR 0010's addendum of 2026-09-20 is the decision on record if it is ever built: Elo would stay valid, move-by-move replay would not.
 
 # Crates
 
-Detalle completo y al día de cada uno: `docs/architecture.md`.
+Full detail: `docs/architecture.md`. Usage of every binary: `docs/cli.md`.
 
-- `tk-core`: reglas, posición, movimientos, Zobrist, perft, notación. `#![forbid(unsafe_code)]`, cero IA.
-- `tk-eval`: evaluación clásica por rasgos lineales (pesos desde YAML).
-- `tk-search`: alfa-beta (PVS/MTD(f)) y MCTS/PUCT/Gumbel (`mcts`), con sonda de tabla de finales opcional.
-- `tk-agents`: fábrica de agentes por nombre (`random`, `greedy-*`, `ab`/`ab-classic`/`ab-nnue`, `uct`, `az`).
-- `tk-arena`: árbitro, torneos, estadística. `tk-protocol`: protocolo TKP.
-- `tk-tablebase`: tablas de finales por análisis retrógrado, con tuzdik.
-- `tk-nnue`: codificación de entrada y cuantización NNUE.
-- `tk-net`: inferencia ONNX de la red de política/valor/margen.
-- `tk-book`: libro de aperturas, formato binario indexado por Zobrist.
-- `tk-clock`: control de tiempo (`TimeControl`, `ClockManager`, `clock_budget*`), depende solo de `tk-core`; `tk-arena`/`tk-protocol`/`tk-play` lo usan.
-- `tk-formats`: formatos de dataset en disco que Rust escribe (NNUE y autojuego), leídos en Python vía `python/tkformats`.
-- `bins/tk-tools`, `tk-arena-cli`, `tk-engine`, `tk-tbgen`, `tk-selfplay`: ver `docs/cli.md` para su uso.
-- `apps/tk-play`: no un binario fino, una aplicación (juego, análisis, tablero servido en el navegador).
-- `python/alphazero-bridge`, `nnue`, `az`, `tkformats`, `tuning`, `plots`, `playstrategy-bot`: entrenamiento, puente externo, lectores de dataset compartidos (`tkformats`) y el bot de PlayStrategy (ADR 0020; cuenta BOT `Priapo`, juega con `tk-engine` por TKP, retos salientes opt-in y casuales por defecto), todos con `uv`. Uso de cada uno en su propio `USAGE.md`.
-- Modelos entrenados versionados en `data/nets/kazakh/`; la campeona es `az-p7-gen6.onnx`. Datasets y tablas de finales quedan fuera de git.
+- `tk-core`: rules, position, moves, Zobrist, perft, notation. Zero AI. Every crate in `crates/` has `#![forbid(unsafe_code)]` and `#![warn(missing_docs)]`.
+- `tk-eval`: classical linear-feature evaluation (weights from YAML).
+- `tk-search`: alpha-beta (PVS/MTD(f)) and MCTS/PUCT/Gumbel (`mcts`), optional tablebase probe.
+- `tk-agents`: agent factory by name (`random`, `greedy-*`, `ab`/`ab-classic`/`ab-nnue`, `uct`, `az`).
+- `tk-arena`: referee, tournaments, statistics. `tk-protocol`: TKP protocol.
+- `tk-tablebase`: retrograde tablebases, with tuzdik. `tk-nnue`: NNUE input encoding and quantisation. `tk-net`: ONNX inference. `tk-book`: opening book, binary format indexed by Zobrist.
+- `tk-clock`: time control (`TimeControl`, `ClockManager`, `clock_budget*`), depends only on `tk-core`; used by `tk-arena`/`tk-protocol`/`tk-play`.
+- `tk-formats`: on-disk dataset formats Rust writes (NNUE and self-play), read from Python via `python/tkformats`.
+- `bins/`: `tk-tools`, `tk-arena-cli`, `tk-engine`, `tk-tbgen`, `tk-selfplay`.
+- `apps/tk-play`: not a thin binary, an application (play, analysis, board served in the browser).
+- `python/`: `alphazero-bridge`, `nnue`, `az`, `tkformats`, `tuning`, `plots`, `playstrategy-bot` (ADR 0020; BOT account `Priapo`, plays `tk-engine` over TKP). All with `uv`; each has its own `USAGE.md`.
+- Trained models are versioned in `data/nets/kazakh/`; the champion is `az-p7-gen6.onnx`. Datasets and tablebases stay out of git.
 
-# Comandos
+# Commands
 
 ```
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --message-format=short -- -D warnings
 cargo test --workspace --quiet
-cargo test --workspace -- --ignored                        # lentos: perft 9-11, fuzzing completo
-cargo test -p tk-core nombre_del_test                      # un test unitario
+cargo test --workspace -- --ignored                        # slow: perft 9-11, full fuzzing
+cargo test -p tk-core test_name                            # one unit test
 cargo build --release -p tk-tools -p tk-arena-cli -p tk-engine -p tk-tbgen -p tk-selfplay -p tk-play
 ./target/release/tk-tools perft --depth 11 --stats --ruleset kazakh
-./target/release/tk-arena-cli match --agent A --agent B --pairs 2000 --seed 1 --out nombre [--sprt] [--tc movetime=…|nodes=…|depth=…] [--threads N]
+./target/release/tk-arena-cli match --agent A --agent B --pairs 2000 --seed 1 --out name [--sprt] [--tc movetime=…|nodes=…|depth=…] [--threads N]
 printf 'tkp\nnewgame\nposition startpos\ngo depth 6\nquit\n' | ./target/release/tk-engine
-./target/release/tk-play serve --engine ./target/release/tk-engine   # tablero jugable en el navegador, 127.0.0.1 solamente
-uv run --project python/playstrategy-bot python python/playstrategy-bot/bot.py play --matchmaking --dry-run   # bot de PlayStrategy (ADR 0020); token en PLAYSTRATEGY_TOKEN
+./target/release/tk-play serve --engine ./target/release/tk-engine   # playable board in the browser, 127.0.0.1 only
+uv run --project python/<proj> pytest -q                   # one Python project; CI runs all of them
 ```
 
-Manual completo de subcomandos y opciones de cada binario: `docs/cli.md`. CI ejecuta fmt, clippy `-D warnings`, test, bench `--no-run` y `pytest` en los proyectos de `python/`; todo commit debe pasarlos.
+CI runs fmt, clippy `-D warnings`, test, bench `--no-run`, `cargo doc -D warnings` and `pytest` in the five `python/` projects that have tests (`plots` has none); every commit must pass them.
 
-# Invariantes que no se negocian
+# Non-negotiable invariants
 
-- Verdad de corrección del núcleo: perft e histogramas exactos del brief §5 (ADR 0007). Un perft rojo bloquea todo.
-- `Position` no conoce su `Ruleset`: pasar siempre el mismo. `Undo` es instantánea completa.
-- En la arena la unidad es el **par** (misma apertura, colores intercambiados). `--threads 1` reproduce exactamente; **por encima de un hilo, las partidas solo son reproducibles estadísticamente** desde que existe la cola de evaluación compartida (ADR 0010, addendum 2026-09-20). La invariante vieja —`T` hilos y 1 hilo dan las mismas partidas— se cambió a propósito por el acelerador, no se rompió por accidente: el Elo sigue siendo válido, lo que se pierde es repetir un experimento jugada a jugada.
+- Core correctness truth: perft and the exact histograms of brief §5 (ADR 0007). A red perft blocks everything.
+- `Position` does not know its `Ruleset`: always pass the same one. `Undo` is a full snapshot.
+- In the arena the unit is the **pair** (same opening, colours swapped).
 
-# Reglas de trabajo (brief §8)
+# Working rules (brief §8)
 
-- Un ADR por decisión relevante; los existentes no se reescriben, se añaden addenda fechados.
-- Medir con `criterion` antes de optimizar. Nada de `unsafe` salvo un punto caliente medido y justificado.
-- **Nada de retrocompatibilidad en el código** (ADR 0021 D7). Cuando un cambio sustituye a algo, lo viejo se borra en el mismo commit: sin variantes en desuso, sin banderas de compatibilidad, sin dos implementaciones de la misma cosa conviviendo, sin código muerto «por si acaso». Solo se queda lo mejor hecho. Si algo se midió y no ganó, se borra; su registro vive en el ADR y en `experiments/ELO.md`, no en el árbol. Las dos excepciones, y son las únicas: los **formatos en disco** (`.tkb`/`.tkds`/`.tbz`), porque hay datos ya generados que costarían días de máquina regenerar, y **TKP**, que habla con programas de terceros — en esos dos, romper es una decisión que se consulta.
-- Preguntar antes de cambiar un contrato público de `tk-core`, añadir una dependencia pesada, o tocar algo de terceros.
-- Una duda de reglas genuina va a `docs/rules-open-questions.md`, nunca se resuelve por cuenta propia.
-- Commits convencionales en español (`feat(core):`, `fix:`, `perf:`, `test:`, `docs:`, `chore:`). Nunca poner a Claude como autor ni coautor.
-- Documentación de proyecto en inglés desde ADR 0021: código y doc comments ya estaban en inglés y no cambian. Los documentos nuevos nacen en inglés; los existentes migran de uno en uno (`docs/roadmap.md` §8.1), nunca dos copias del mismo documento en idiomas distintos — migración en curso, no terminada. No reabrir decisiones del brief §1 ni de los ADR sin discutirlo con Gonza.
+- One ADR per relevant decision; existing ADRs are never rewritten, they get dated addenda.
+- Measure with `criterion` before optimising. No `unsafe` except at a measured, justified hot spot.
+- **No backward compatibility in the code** (ADR 0021 D7): when a change supersedes something, the old thing is deleted in the same commit. No deprecated variants, no compatibility flags, no two implementations of one idea, no dead code "just in case". What was measured and did not win is deleted; its record lives in the ADR and `experiments/ELO.md`. The only exceptions are on-disk formats and TKP, and breaking those is consulted.
+- A genuine rules doubt goes to `docs/rules-open-questions.md`; it is never resolved unilaterally.
+- Conventional commits in Spanish (`feat(core):`, `fix:`, `perf:`, `test:`, `docs:`, `chore:`). Never Claude as author or co-author (a hook enforces it).
+- Project documentation in English (ADR 0021 D1); code and doc comments already were. Existing Spanish documents migrate one at a time (`docs/roadmap.md` §8.1), never two language copies of one document.
 
-# Subagentes
+# Token economy
 
-Están en `.claude/agents/`; el modelo de sesión es el **coordinador**: diseña, decide, escribe las especificaciones, revisa y hace los commits. Los subagentes ejecutan.
-
-- Invoca por `subagent_type` con el nombre del agente. El prompt lleva solo la tarea (objetivo, ficheros, ADR, criterio de éxito, qué no tocar); nunca el rol ni la ruta a su `.md`.
-- Ediciones pequeñas (un fichero, pocas líneas): hazlas tú. Tareas de varios ficheros con especificación cerrada: `implementer` / `test-writer`, en paralelo si no comparten ficheros, y `reviewer` después.
-- Toda salida larga de `cargo` va por `verifier`. Torneos, SPRT y registro en `experiments/ELO.md` van por `experiment-runner`.
-- Fallo sin causa clara (perft, invariante, búsqueda que diverge del minimax de referencia): `bug-hunter`. Cierre de paso: `docs-writer`.
-- Nada de sonnet/haiku llega a commit sin pasar por el coordinador o `reviewer`.
-
-# Ahorro de tokens
-
-- `cargo` siempre con `--quiet` / `--message-format=short` y filtrado con `grep`; nunca leer un log entero para sacar una línea.
-- Buscar antes de leer (`rg -l` o `| head` si es por Bash); leer rangos, no ficheros enteros. No releer lo que ya está en contexto.
-- El directorio de trabajo ya es la raíz del repo y persiste entre comandos: no antepongas `cd "C:/..." &&`; usa rutas relativas.
-- Nunca parafrasear un error de compilador o de test: el texto literal es el dato de trabajo. Comprimir el comando es seguro; comprimir el error, no.
+- `cargo` always with `--quiet` / `--message-format=short`, filtered with `grep`; never read a whole log for one line.
+- Search before reading (`rg -l`, `| head`); read ranges, not whole files. Do not re-read what is already in context.
+- The working directory is the repo root and persists between commands: no `cd "C:/..." &&`, relative paths.
+- Never paraphrase a compiler or test error: the literal text is the working datum. Compressing the command is safe; compressing the error is not.
