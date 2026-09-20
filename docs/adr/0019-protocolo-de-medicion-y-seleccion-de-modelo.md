@@ -342,3 +342,42 @@ only the third, as the ladder does today, cannot say which of them moved.
 unchanged to whichever of the three quantities is being measured. Only the
 choice of time control, and the claim the measurement is allowed to
 support, are constrained here.
+
+## Addendum (2026-09-20, second) — a speedup becomes Elo under `movetime=` and wall-clock under `nodes=`, never both
+
+Two speedups landed on 2026-09-20 — batched inference and one intra-op ONNX
+thread per session — each worth about **+59.6 Elo** at equal time, together
+about 4.4x more simulations per second with the search bit-identical. While
+measuring the second, an obvious-in-hindsight fact surfaced that this ADR
+should have stated from the start.
+
+**Pairs per minute did not improve.** The two matches, both 300 pairs at
+`movetime=100` with `--threads 4`, ran at 8.68 and 8.14 pairs/min — the
+faster engine's run was 6.6% *slower*. Nothing was wrong: under
+`movetime=N` every half-move costs N milliseconds of wall clock whatever
+the engine does with them, so a run's duration tracks the number of
+half-moves played, and that varies with the opening seed. The second run's
+games were 7.0% longer.
+
+**The rule.** A search speedup can be spent in exactly one of two ways, and
+the time control chooses which:
+
+| Time control | A 2x faster engine gives you | It does **not** give you |
+| --- | --- | --- |
+| `movetime=`, `clock=` | 2x the simulations per move — **strength** | any wall-clock back |
+| `nodes=`, self-play | half the wall clock — **throughput** | any strength |
+
+So "pairs per minute" is not a measure of engine speed under `movetime=`;
+it measures how long the games happened to be. Do not quote it as one — the
+mistake was in this session's own experiment brief.
+
+**And the two goals point at the same control.** This ADR's earlier
+2026-09-20 addendum already argued that *search quality* must be measured
+at fixed nodes, so that the number does not depend on the machine or the
+clock. This addendum adds the practical half: fixed nodes is also the only
+control where making the engine faster makes the **experiments** faster.
+Measuring at `nodes=` therefore serves both of the project's stated goals
+at once — a stronger engine and a quicker bench — while `movetime=` serves
+only the first. The ladder's historical `movetime=100` rungs stay where
+they are and stay comparable to each other; new search-quality work should
+prefer fixed nodes.
