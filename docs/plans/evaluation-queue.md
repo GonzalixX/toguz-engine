@@ -98,15 +98,22 @@ not.
   is in flight. Server threads must be outside the pool that runs games, or
   a full pool deadlocks. The arena uses `rayon`; the service must own its
   own threads.
-- **Determinism.** ADR 0010's identical-games invariant says `T` threads and
-  1 thread produce exactly the same games. Batch *composition* would now
-  depend on timing — which games happen to be queued together — and ONNX
-  may pick a different kernel per batch size, so the float results of one
-  game could depend on what other games were running. **That breaks the
-  invariant**, and it is the reason this plan is not a pure win. Either the
-  service pads to fixed batch sizes, or the invariant gets an ADR 0010
-  addendum saying it no longer holds under the service. Decide before
-  implementing, not after a confusing test failure.
+- **Determinism — decided, and it is now a requirement rather than a
+  risk.** Gonza chose on 2026-09-20 to accept the loss: batch composition
+  depends on which games are queued together, ONNX may pick a different
+  kernel per batch size, and a near-tied root can therefore flip. The
+  consequence is that **re-running an experiment no longer reproduces it
+  game for game** — the seventh-decimal difference is the cause, not the
+  effect. Elo stays valid; exact replay does not. ADR 0010's addendum of
+  that date records it.
+
+  What that decision *requires* of this implementation: **`--threads 1`
+  must stay bit-exact.** With one game in flight there is nothing to batch
+  across, so the service has to degenerate to today's behaviour by
+  construction, not merely usually. It costs nothing and it keeps the two
+  things worth keeping — replaying a suspicious game, and a deterministic
+  mode for tests that assert exact games. An implementation without it has
+  not implemented the decision.
 - **Where it does not help.** The terminal regime never calls the network,
   so it gains nothing here — and item 1.2's own measurement shows batching
   *loses* 13-35% there. Report the two regimes separately, as

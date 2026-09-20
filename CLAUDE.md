@@ -66,7 +66,7 @@ Manual completo de subcomandos y opciones de cada binario: `docs/cli.md`. CI eje
 
 - Verdad de corrección del núcleo: perft e histogramas exactos del brief §5 (ADR 0007). Un perft rojo bloquea todo.
 - `Position` no conoce su `Ruleset`: pasar siempre el mismo. `Undo` es instantánea completa.
-- En la arena la unidad es el **par** (misma apertura, colores intercambiados); `T` hilos y 1 hilo producen exactamente las mismas partidas.
+- En la arena la unidad es el **par** (misma apertura, colores intercambiados). `--threads 1` reproduce exactamente; **por encima de un hilo, las partidas solo son reproducibles estadísticamente** desde que existe la cola de evaluación compartida (ADR 0010, addendum 2026-09-20). La invariante vieja —`T` hilos y 1 hilo dan las mismas partidas— se cambió a propósito por el acelerador, no se rompió por accidente: el Elo sigue siendo válido, lo que se pierde es repetir un experimento jugada a jugada.
 
 # Reglas de trabajo (brief §8)
 

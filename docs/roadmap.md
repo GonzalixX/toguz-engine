@@ -307,9 +307,17 @@ by an order of magnitude (roadmap 1.4).
 - **Done when.** One session per process behind a queue; batch-size
   distribution and aggregate simulations/s reported for 1, 4, 8, 12
   concurrent games, against today's per-game sessions.
-- **Depends on.** Do the ORT threading measurement first: if per-session
-  thread pools are the real cost, the queue's benefit has to be measured
-  on top of that fix, not conflated with it.
+- **Approved by Gonza, 2026-09-20**, including what it costs: the arena's
+  identical-games invariant no longer holds above one thread (ADR 0010
+  addendum of that date). `--threads 1` staying bit-exact is a requirement
+  of the approval, not an optional nicety.
+- **Depends on.** Nothing now — the ORT threading measurement it waited on
+  landed the same day (2.1x, `SessionThreads::SINGLE_THREADED` is the
+  default), so the queue's benefit gets measured on top of that fix rather
+  than conflated with it. Note the open question it inherits: that thread
+  configuration was measured against *many sessions with a tiny GEMM*, and
+  this item creates *one session with a GEMM twenty times larger*. The
+  optimum will move. Re-run the grid before shipping.
 
 ### 1.9 Recording per-move evaluations, and the adjudication question (S, then M)
 
