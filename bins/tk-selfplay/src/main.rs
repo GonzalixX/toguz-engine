@@ -67,7 +67,7 @@ struct Cli {
     /// (`tk_search::mcts::UniformRollout`) instead of a network: no `.onnx`
     /// is loaded at all. A network-free cold start for bootstrapping the
     /// very first dataset before any network has been trained
-    /// (`docs/plans/fase-5.md` Paso 6). With this mode the root's Gumbel
+    /// (`docs/plans/fase-5.md` Step 6). With this mode the root's Gumbel
     /// top-*k* sampling draws from uniform priors (rollout has nothing else
     /// to offer), so the resulting policy target carries only the signal
     /// `completedQ` (the simulated outcomes) provides, not a learned
@@ -143,7 +143,7 @@ struct Cli {
     /// Print extra timing statistics (positions/second, share of time spent
     /// inside the leaf evaluator -- the network, or `UniformRollout` with
     /// `--rollout` --, mean time per evaluation): the measurement
-    /// `docs/plans/fase-5.md` Paso 5 requires before deciding whether
+    /// `docs/plans/fase-5.md` Step 5 requires before deciding whether
     /// batched inference is worth implementing.
     #[arg(long)]
     stats: bool,

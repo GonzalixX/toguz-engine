@@ -153,7 +153,7 @@ impl ClockState {
     /// the two were measured directly against each other by SPRT, same agent
     /// on both sides, and the estimator did not distinguish itself from this
     /// one (−2,2 Elo [−23,0, +18,6], 400 pairs at `clock=8000+80`, no SPRT
-    /// decision; `experiments/ELO.md` §"Fase 6"), so the trivial manager
+    /// decision; `experiments/ELO.md` §"Phase 6"), so the trivial manager
     /// stayed the default everywhere and `tk-play` follows it here too.
     #[must_use]
     pub fn budget(&self, color: Color) -> Budget {

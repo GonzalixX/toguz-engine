@@ -40,7 +40,7 @@ seguidos de tres más, 997 bytes por registro en total:
 `result` y `margin` van desde el punto de vista de quien mueve en esa
 posicion, no desde blancas (mismo criterio que `tk_nnue::dataset`). El
 campo `ply` es el que permite la vigilancia de la perdida por fase de
-partida que `docs/plans/fase-5.md` §Riesgos exige (ver `PLY_BINS` en
+partida que `docs/plans/fase-5.md` §Risks exige (ver `PLY_BINS` en
 `train_az.py`).
 
 Los ficheros de version 1 se siguen leyendo sin cambios de comportamiento:

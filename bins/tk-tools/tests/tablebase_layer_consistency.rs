@@ -1,7 +1,7 @@
 //! Inter-layer consistency check (ADR 0014, 2026-09-15 addendum) of generated
 //! `tk-tablebase` layers against `tk-core`'s own rules, on real Bestemshi
 //! layers written by `bins/tk-tbgen` under `experiments/tablebases/`
-//! (`docs/plans/fase-3.md`, Paso 3).
+//! (`docs/plans/fase-3.md`, Step 3).
 //!
 //! `bins/tk-tools/tests/tablebase_cross_check.rs` verifies the table against
 //! `tk-tools solve`'s exhaustive alpha-beta proof search, but that search is
@@ -155,7 +155,7 @@ impl LayerCache {
     /// Panics (test setup failure, not a consistency failure) if this
     /// sub-graph has not been generated yet by `tk-tbgen` -- every layer
     /// `s = 0..=20` is expected to already be on disk (`docs/plans/fase-3.md`
-    /// Paso 3), or if the file's own header disagrees with the `s` it was
+    /// Step 3), or if the file's own header disagrees with the `s` it was
     /// requested under (a stale or mis-named file, caught here as a clear
     /// setup error rather than surfacing later as a confusing value
     /// mismatch).
@@ -343,7 +343,7 @@ fn check_one(
 /// negamax best of its real `tk-core` legal moves' children's table values,
 /// and a terminal position's table value must equal `tk_eval::terminal_score`
 /// -- see the module docs for exactly what this property does and does not
-/// prove. Samples `s` in `0, 1, 2, 4, 6, 10, 14, 18, 20` (the full range Paso
+/// prove. Samples `s` in `0, 1, 2, 4, 6, 10, 14, 18, 20` (the full range Step
 /// 3 has generated, `docs/plans/fase-3.md`), each at the boundary and
 /// balanced-middle `kazan_blanco` splits ([`kazan_picks`]), with
 /// [`SAMPLES_PER_SUBGRAPH`] pseudo-random indices per sub-graph

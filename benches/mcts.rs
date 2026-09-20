@@ -4,8 +4,8 @@
 //!
 //! `MctsSearcher::search` and `search_gumbel` only look at the wall clock
 //! every `CHECK_EVERY` simulations, and the `uct` agent measured 19 timeouts
-//! out of 24 games at `movetime=1000` (`experiments/ELO.md` §"Anomalía: `uct`
-//! se pasa de reloj a `movetime=1000`"). This file answers the question the
+//! out of 24 games at `movetime=1000` (`experiments/ELO.md` §"Anomaly: `uct`
+//! runs out of clock at `movetime=1000`"). This file answers the question the
 //! plan asks before choosing a fix: how much does consulting `Instant::now()`
 //! on every single simulation actually cost, in throughput terms, against
 //! the two extremes of per-simulation cost — [`UniformRollout`] (cheapest:

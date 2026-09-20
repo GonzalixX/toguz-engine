@@ -1,7 +1,7 @@
 //! Cross-verification (ADR 0014 D7) of generated `tk-tablebase` layers
 //! against `tk-tools solve`'s alpha-beta proof search, on real Bestemshi
 //! layers written by `bins/tk-tbgen` under `experiments/tablebases/`
-//! (`docs/plans/fase-3.md`, Paso 3, Tarea 4).
+//! (`docs/plans/fase-3.md`, Step 3, Tarea 4).
 //!
 //! `experiments/tablebases/` is not committed (`.gitignore`, ADR 0014 D5 --
 //! the files are gigabytes) and regenerating it from scratch is exactly the

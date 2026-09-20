@@ -1,7 +1,7 @@
 //! Inter-layer consistency check (Fase 6 Paso 3) of generated `kazakh`
 //! (tuzdik-enabled) layers against `tk-core`'s own rules, on real layers
 //! written by `bins/tk-tbgen` under `experiments/tablebases/kazakh`
-//! (`docs/plans/fase-6.md` Paso 3). Same method the Fase 3 precedent used for
+//! (`docs/plans/fase-6.md` Step 3). Same method the Fase 3 precedent used for
 //! Bestemshi (`bins/tk-tools/tests/tablebase_layer_consistency.rs`), adapted
 //! for the extra `TuzdikKey` dimension: for any non-terminal position, its
 //! stored value must equal the negamax best over every one of its *real*
@@ -50,7 +50,7 @@ use tk_tablebase::{decode_with_tuzdik_key, valid_tuzdik_keys, Probe, TuzdikKey};
 
 /// Highest layer sampled: matches whatever Fase 6 Paso 3 actually generated
 /// for `kazakh` (`s = 0..=6`, the RAM budget's own cutoff,
-/// `docs/plans/fase-6.md` Paso 3), not an arbitrary smaller number.
+/// `docs/plans/fase-6.md` Step 3), not an arbitrary smaller number.
 const MAX_S: u32 = 6;
 
 /// Pseudo-random indices, same splitmix64 generator and reasoning as the

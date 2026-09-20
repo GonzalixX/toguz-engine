@@ -26,7 +26,7 @@ use tk_search::mcts::{
 use crate::dataset::Record;
 
 /// Which leaf evaluator every self-play game uses inside its Gumbel search
-/// (`docs/plans/fase-5.md` Paso 6).
+/// (`docs/plans/fase-5.md` Step 6).
 #[derive(Debug, Clone)]
 pub enum EvalSource {
     /// Evaluate leaves with [`PolicyValueNet`], loaded from this path once
@@ -40,7 +40,7 @@ pub enum EvalSource {
     ///
     /// This is a network-free cold start for bootstrapping the very first
     /// dataset before any network has been trained
-    /// (`docs/plans/fase-5.md` Paso 6: "red mínima o `ab-nnue`-guiado como
+    /// (`docs/plans/fase-5.md` Step 6: "red mínima o `ab-nnue`-guiado como
     /// arranque en frío si hace falta *bootstrap*"), not a substitute for a
     /// trained network: [`UniformRollout`] hands out uniform priors, so the
     /// root's Gumbel top-*k* sampling draws from a uniform distribution too,
@@ -62,8 +62,8 @@ pub struct SelfplayConfig {
     /// `tk_agents::mix(tk_agents::mix(seed) ^ i as u64)`, so the resulting
     /// dataset is reproducible independent of `threads`. The base seed is
     /// mixed once *before* combining it with the index, not folded in
-    /// directly with a bare XOR (`experiments/az-training.md` §"Hallazgo --
-    /// `--seed` de `tk-selfplay`...", ADR 0016 addendum): XOR is a bijection,
+    /// directly with a bare XOR (`experiments/az-training.md` §"Finding --
+    /// `--seed` in `tk-selfplay`...", ADR 0016 addendum): XOR is a bijection,
     /// so two base seeds differing only by `d` would otherwise visit the
     /// exact same set of per-game seeds, just permuted across indices --
     /// changing the seed would only reshuffle which game lands at which
@@ -125,7 +125,7 @@ pub struct SelfplayStats {
     /// Total time spent inside the leaf evaluator (the network, or
     /// [`UniformRollout`]'s random playout with [`EvalSource::Rollout`]),
     /// summed over every game (subset of `total_nanos`); the ratio of the
-    /// two is the simulation/evaluator split `docs/plans/fase-5.md` Paso 5
+    /// two is the simulation/evaluator split `docs/plans/fase-5.md` Step 5
     /// asks to measure before optimising anything.
     pub inference_nanos: u128,
 }
@@ -490,7 +490,7 @@ fn play_game<E: LeafEvaluator>(
     // bijection, so folding `seed` in with a bare XOR against a stream tag
     // would only permute which stream sees which state, not give the three
     // streams independent trajectories (the Fase 5 bug this project already
-    // hit once, `experiments/az-training.md` §"Hallazgo -- `--seed` de
+    // hit once, `experiments/az-training.md` §"Finding -- `--seed` in
     // `tk-selfplay`...", ADR 0016 addendum).
     let mut rng = tk_agents::Rng::new(seed);
     let mut opening_rng = tk_agents::Rng::new(tk_agents::mix(seed));
@@ -736,7 +736,7 @@ mod tests {
 
     /// Guards against the bug the seed derivation used to have (bare
     /// `tk_agents::mix(cfg.seed ^ i as u64)`, `experiments/az-training.md`
-    /// §"Hallazgo -- `--seed` de `tk-selfplay`..."): since XOR is a
+    /// §"Finding -- `--seed` in `tk-selfplay`..."): since XOR is a
     /// bijection, two base seeds differing only by `d` used to visit
     /// exactly the same set of per-game seeds, just permuted across indices
     /// -- different base seeds would produce the same games reshuffled, not

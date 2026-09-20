@@ -1,5 +1,5 @@
 //! `tk-tbgen`: offline generator for `tk-tablebase` endgame layers (ADR
-//! 0014, `docs/plans/fase-3.md` Paso 3, `docs/plans/fase-6.md` Paso 3).
+//! 0014, `docs/plans/fase-3.md` Step 3, `docs/plans/fase-6.md` Step 3).
 //!
 //! Drives [`tk_tablebase::solve_layer`] layer by layer, in ascending `s`
 //! order (ADR 0014 D3: a move leaving a layer only ever reaches a *lower*
@@ -42,7 +42,7 @@
 //! total_stones - s - kazan_blanco`, `TuzdikKey(tw, tb) -> TuzdikKey(tb,
 //! tw)`) would fix this, but is not implemented here -- this round only
 //! needs a single from-scratch invocation per range (`docs/plans/fase-6.md`
-//! Paso 3, "sin exagerar, solo unas capas"), so the loss is a few minutes of
+//! Step 3, "a few layers, without overreaching"), so the loss is a few minutes of
 //! recomputation on a restart, not a correctness risk.
 //!
 //! The same mismatch makes `--from-layer` **stop working across separate

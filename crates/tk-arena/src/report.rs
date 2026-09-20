@@ -182,7 +182,7 @@ fn forfeits_json(counts: &[u64; 3]) -> Json {
 
 /// One agent's [`AgentTotals`] as `{time_s, nodes, plies}`, used to tell
 /// apart CPU/time actually consumed by each *agent* rather than by colour
-/// (`experiments/ELO.md` §"La anomalía del signo").
+/// (`experiments/ELO.md` §"The sign anomaly").
 fn agent_totals_json(totals: &AgentTotals) -> Json {
     Json::Object(vec![
         ("time_s", Json::Float(totals.elapsed.as_secs_f64())),

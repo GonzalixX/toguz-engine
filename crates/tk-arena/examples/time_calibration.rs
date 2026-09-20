@@ -1,5 +1,5 @@
 //! Data-collection harness for the clock-budget "plies remaining" estimator
-//! (ADR 0017 D5, `docs/plans/fase-6.md` §"Paso 2").
+//! (ADR 0017 D5, `docs/plans/fase-6.md` §"Step 2").
 //!
 //! Plays games with `greedy-eval` (fast, deterministic, ignores its budget
 //! entirely so this runs in milliseconds per game) across random openings,

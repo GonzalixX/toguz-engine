@@ -930,7 +930,7 @@ struct RoundOutcome {
 ///
 /// Checking more often alone turned out **not** to be the dominant fix for
 /// the `uct` agent's 19 timeouts out of 24 games at `movetime=1000`
-/// (`experiments/ELO.md` §"Anomalía: `uct` se pasa de reloj a
+/// (`experiments/ELO.md` §"Anomaly: `uct` runs out of clock at
 /// `movetime=1000`"): measured with the old `CHECK_EVERY = 32`, overshoot
 /// past the requested budget was ~11-28 ms (mean ~16.6 ms); with
 /// `CHECK_EVERY = 1` alone, still ~11-18 ms (mean ~13.8 ms, not a
@@ -2519,7 +2519,7 @@ mod tests {
     fn search_time_budget_does_not_overrun_the_grace_margin_with_a_large_tree() {
         // Regression test for Fase 6 Paso 2: the `uct` agent measured 19
         // timeouts out of 24 games at `movetime=1000` in the arena
-        // (`experiments/ELO.md` §"Anomalía: `uct` se pasa de reloj a
+        // (`experiments/ELO.md` §"Anomaly: `uct` runs out of clock at
         // `movetime=1000`") because `UniformRollout`'s cheap simulations grow
         // a large tree quickly, and the arena used to overrun its
         // `Budget::time` by lopping off a large chunk (checking the clock
