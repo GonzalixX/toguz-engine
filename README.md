@@ -308,6 +308,7 @@ always been English.
 | [`docs/nnue-encoding.md`](docs/nnue-encoding.md) | NNUE input encoding |
 | [`docs/evaluation-features.md`](docs/evaluation-features.md) | Features and weights of the classic evaluation |
 | [`docs/opening-sources.md`](docs/opening-sources.md) | Cross-check of the opening book against public sources |
+| [`docs/external-engine-practice.md`](docs/external-engine-practice.md) | How chess and Go engines solve the problems this one has: batching, GPU thresholds, adjudication — with sources |
 | [`docs/external-contenders.md`](docs/external-contenders.md) | Inventory of external rivals: what's automatable today, what has proven strength but isn't measurable |
 | [`docs/img/graphs.md`](docs/img/graphs.md) | Documentation charts: what each one shows, with what data, and how to regenerate them |
 | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | Attribution and license for the third-party engine used as an external anchor |

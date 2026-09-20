@@ -308,10 +308,14 @@ Kept so nothing is silently forgotten; none of it is scheduled:
   Gonza decided to build it and accept its cost (ADR 0010 addendum
   2026-09-20). Parked later the same day by this rewrite: superseded by
   2.1 in intent, which attacks the same cost without giving up the
-  identical-games invariant. See §7.
+  identical-games invariant. See §7. Researched against KataGo, Leela
+  Chess Zero and fishtest on 2026-09-20; sources and numbers in
+  `docs/external-engine-practice.md`.
 - **Adjudication and per-move evaluations in `.tkn`** (former 1.9).
   Score-based adjudication measured and rejected; evaluation-based
-  needs a `.tkn` change Gonza declined for now.
+  needs a `.tkn` change Gonza declined for now. Chess-engine practice
+  (`cutechess-cli`, fishtest) and the Go practice this was checked
+  against: `docs/external-engine-practice.md`.
 - **Tablebase expansion beyond `s = 7`**, Kozdatu and kyrgyz generation.
   +6.5/+16.5 Elo without significance, RAM-bound, 9.7 GB. Frozen: the
   scientific contribution stands, the strength case does not.
