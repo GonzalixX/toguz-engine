@@ -227,15 +227,30 @@ back" below is the reasoning.
 - **Depends on.** 1.1, 1.5 and 1.6 change the result; measure before and
   after.
 
-### 2.3 YAML reproducibility (M)
+### 2.3 YAML reproducibility (M, and it is not filler)
 
 - **What.** Brief §7.6 asks that every experiment be a versioned YAML.
-  Only 10 Phase-2 YAMLs exist in `experiments/configs/`; everything else
-  lives as commands inside `ELO.md` and `experiments/az-campaign.sh`.
+  Checked on 2026-09-20, and the earlier description of this item was wrong
+  on both counts:
+  - The ten files in `experiments/configs/` are **evaluation weight**
+    YAMLs (`eval-*.yaml`, ADR 0012), not experiment configs. The number of
+    versioned experiment configs is **zero**.
+  - `tk-arena-cli` has three subcommands — `match`, `round-robin`,
+    `gauntlet` — and **no `run`, no `--config`, and no YAML dependency at
+    all**. The workspace does not depend on a YAML crate anywhere.
+
+  So this is not transcription: it is a new subcommand, a config schema
+  covering everything `CommonArgs` accepts, and a new dependency for the
+  arena CLI. Every experiment still lives as a command inside `ELO.md` and
+  `experiments/az-campaign.sh`, which *are* reproducible — they are
+  literal, complete command lines — just not versioned as configs.
 - **Done when.** `tk-arena-cli run --config experiments/configs/<x>.yaml`
   reproduces any `ELO.md` row from Phase 3 onward, and
   `experiments/results/index.md` links each JSON to its YAML.
-- **Depends on.** Nothing; mechanical filler work.
+- **Ask first.** Adding a YAML crate to the arena CLI is a dependency
+  decision (`CLAUDE.md`), and the config schema is a public surface that
+  has to stay in step with the CLI flags.
+- **Depends on.** Nothing.
 
 ### 2.4 Tablebase probe hit-rate for `az` (S, only if cheap)
 
@@ -346,7 +361,8 @@ is the focus:
 3. 1.4 — the next training campaign proper.
 4. 2.2 to validate the new campaign under realistic clocks; 1.5 once match
    play under a real clock matters.
-5. 2.3 interleaved opportunistically; never blocks the above.
+5. 2.3 whenever its dependency question is settled; it is a small feature,
+   not the transcription job it was first written up as.
 6. 2.1 whenever it gets asked about; it needs Gonza's call first.
 7. 4.1 whenever a session has slack.
 8. 2.4 only if it falls out cheaply from other work.
