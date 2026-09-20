@@ -2,6 +2,42 @@
   "attribution": {
     "commit": ""
   },
+  "permissions": {
+    "allow": [
+      "Bash(cargo fmt:*)",
+      "Bash(cargo check:*)",
+      "Bash(cargo clippy:*)",
+      "Bash(cargo build:*)",
+      "Bash(cargo test:*)",
+      "Bash(cargo bench:*)",
+      "Bash(cargo doc:*)",
+      "Bash(cargo run:*)",
+      "Bash(./target/release/tk-tools:*)",
+      "Bash(./target/release/tk-arena-cli:*)",
+      "Bash(./target/release/tk-engine:*)",
+      "Bash(./target/release/tk-tbgen:*)",
+      "Bash(./target/release/tk-selfplay:*)",
+      "Bash(uv run:*)",
+      "Bash(rg:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git rev-parse:*)",
+      "Bash(git branch:*)",
+      "Bash(git worktree list:*)"
+    ],
+    "deny": [
+      "Bash(git push origin main:*)",
+      "Bash(git push -u origin main:*)",
+      "Bash(git push origin HEAD:main:*)",
+      "Bash(git push --force:*)",
+      "Bash(git push --force-with-lease:*)",
+      "Bash(git push -f:*)",
+      "Bash(git reset --hard:*)",
+      "Bash(git clean:*)"
+    ]
+  },
   "hooks": {
     "PreToolUse": [
       {
@@ -11,8 +47,8 @@
             "type": "command",
             "shell": "bash",
             "if": "Bash(git commit*)",
-            "command": "input=$(cat); if grep -qi \"co-authored-by\" <<< \"$input\" && grep -qi \"claude\" <<< \"$input\"; then printf '%s' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"El commit incluye atribucion a Claude, prohibida por CLAUDE.md. Reescribe el mensaje de commit sin esa linea.\"}}'; fi",
-            "statusMessage": "Comprobando que el commit no atribuye a Claude..."
+            "command": "input=$(cat); if grep -qi \"co-authored-by\" <<< \"$input\" && grep -qi \"claude\" <<< \"$input\"; then printf '%s' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"The commit attributes Claude, which CLAUDE.md forbids. Rewrite the commit message without that line.\"}}'; fi",
+            "statusMessage": "Checking the commit does not attribute Claude..."
           }
         ]
       }

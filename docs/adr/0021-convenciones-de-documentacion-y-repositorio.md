@@ -138,3 +138,43 @@ Neither is deleted by this addendum. Both are named here so the decision is
 taken explicitly rather than by neglect, and it is filed in
 `docs/roadmap.md` — the `Adaptive` case in particular is entangled with
 roadmap item 1.6, which is parked rather than closed.
+
+## Addendum (2026-09-20, second) — the agent configuration is a document too, and it had drifted
+
+Audit of `CLAUDE.md`, `.claude/agents/`, `.claude/skills/` and
+`.claude/settings.json` against what the ADRs of 2026-09-19/20 decided.
+Four kinds of drift, all fixed in one commit; none of them changes a
+decision, they bring the instructions in line with decisions already taken.
+
+- **Stale invariants.** `reviewer`, `test-writer` and `bug-hunter` still
+  described the identical-games invariant at 1 and `T` arena threads
+  without saying that it still holds today: ADR 0010's 2026-09-20 addendum
+  gives it up *for* the shared evaluation queue, which is roadmap 1.8 and
+  not built yet. The instructions now say both halves: exact reproduction
+  is required until the queue lands, statistical after. `experiment-runner` did not know
+  ADR 0019's protocol (screening at fixed nodes, decision at fixed N, seeds
+  `2^20·K`, idle machine checked by load); `perf-optimizer` measured "games
+  per second", which the same ADR's addenda declare invalid. Every agent
+  cited "the current phase plan" when no phase is open.
+- **Language.** `CLAUDE.md` and every agent were in Spanish, against D1.
+  Migrated in this commit; commit messages stay in Spanish, as D1 says.
+- **Dead workflow.** The `cerrar-fase` skill closed phases; there are none.
+  Replaced (D7: deleted, not kept beside) by `close-roadmap-item`, whose
+  checklist is the one the roadmap actually needs.
+- **Autonomy.** `CLAUDE.md` gained a "How work flows" section — the unit of
+  work from picking a roadmap item to pushing a branch — so a session can run
+  the loop without being told each step. A `training-runner` agent covers the
+  self-play → train → gate round of roadmap item 1.4, the one long-running
+  workflow that had no executor. `settings.json` gained an allowlist for the
+  verification commands (`cargo`, `uv run`, `rg`, read-only `git`), a deny
+  list for the irreversible ones (`git push origin main`, force pushes,
+  `reset --hard`, `clean`). A `PostToolUse` hook running `cargo fmt` after
+  every `.rs` edit was tried and dropped in review: it rewrites the file the
+  agent just edited, so the next edit fails on a stale read. `implementer`
+  and `test-writer` run `cargo fmt` before finishing and CI checks it. D3 is
+  unchanged: all of it stays published.
+
+The branch rule this codifies — work happens on a worktree branch, pushed
+with a draft PR, and `main` is Gonza's to merge — was already how the
+background jobs of 2026-09-19/20 operated; it is written down now so it is
+a rule and not a habit.
