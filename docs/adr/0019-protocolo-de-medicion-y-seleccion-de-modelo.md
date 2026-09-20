@@ -291,3 +291,54 @@ To measure a search-speed change, use `benches/mcts.rs`'s
 `mcts_gumbel_time_budget`: simulations/s at a fixed budget on fixed
 positions, with the regimes reported separately. Arena totals stay what
 they are for — attributing time and detecting forfeits — not benchmarking.
+
+## Addendum (2026-09-20) — separate what the engine is from how fast it runs and how it spends a clock
+
+Gonza's framing, 2026-09-20: the engine and the clock manager are separate
+concerns, and the engine has to be measurable **objectively, without time
+management being part of the answer**. This ADR's protocol did not make
+that separation, and almost every rung of `experiments/ELO.md` is measured
+at `movetime=100`, which silently mixes three different things.
+
+**The three quantities, and what measures each.**
+
+| Quantity | Measured by | Depends on the machine? | Depends on clock policy? |
+| --- | --- | --- | --- |
+| **Search quality** — how good a move is per simulation | a match at `--tc nodes=N` | no | no |
+| **Search speed** — simulations per second | `benches/mcts.rs`, `mcts_gumbel_time_budget` | yes | no |
+| **Playing strength** — what wins games | a match at `--tc clock=…` | yes | yes |
+
+Strength is the product of the first two, spent by the third. Reporting
+only the third, as the ladder does today, cannot say which of them moved.
+
+**Consequences for how things get measured from here.**
+
+- A change that claims to make the engine *better* is measured at fixed
+  nodes. There the search is deterministic (`Budget::nodes` sets
+  `single_round`, no clock-dependent round schedule), so the comparison is
+  reproducible and carries over to any machine. Hyperparameter work — the
+  roadmap's `c_visit`/`c_puct`/`m`/`simulations` sweep — belongs here.
+- A change that claims to make the engine *faster* is measured by the
+  bench, not by a match, and not by nodes/s aggregated over games (see this
+  ADR's earlier 2026-09-20 addendum for why that figure is invalid).
+  Batched inference is the worked example: it produced byte-identical
+  self-play datasets — same SHA-256 over 3,307 positions — so its search
+  quality change is *exactly zero* by construction, and an SPRT at fixed
+  nodes would measure nothing. Its whole value is 2.0-2.2x more
+  simulations per second.
+- A speed change is therefore validated by an SPRT at **equal time**, and
+  what that SPRT measures is not the change itself but *what the extra
+  search is worth in Elo* — the nodes-to-Elo slope for this engine, which
+  the project has never measured directly. (`2026-09-17_az-sims128-vs-sims64`
+  looks like it measured it and does not: under a time budget both
+  configurations converge on the same round schedule and run the same
+  number of simulations.)
+- Clock managers are compared only against each other, at a real control,
+  with the engine held fixed. That is the roadmap's 1.6 and it is
+  deliberately downstream of engine work.
+
+**What this does not change.** The two-stage protocol of this ADR's D-series
+— cheap screening by SPRT, decision at fixed N without `--sprt` — applies
+unchanged to whichever of the three quantities is being measured. Only the
+choice of time control, and the claim the measurement is allowed to
+support, are constrained here.
