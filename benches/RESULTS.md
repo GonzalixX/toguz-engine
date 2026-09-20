@@ -1173,3 +1173,139 @@ el coordinador: `run_batch` podría sacar su `Vec<Descent>` de un pool del
 `MctsSearcher`, exactamente como ya hace con `descent_path_pool` para las rutas
 de descenso. Recuperaría buena parte de ese 13–35 % y no debería tocar ni la API
 ni el resultado de la búsqueda. Es un cambio aparte, con su propia medición.
+
+## 2026-09-20 — los hilos de ONNX Runtime: la configuración por defecto cuesta un 2,1× con 8–12 búsquedas concurrentes
+
+| Dato | Valor |
+| --- | --- |
+| CPU | AMD Ryzen 7 8845HS w/ Radeon 780M (8 núcleos / 16 hilos, 3,80 GHz nominal) |
+| Sistema | Windows 11 Pro 10.0.26100 |
+| Toolchain | `rustc 1.98.1 (48a229cea 2026-09-01)`, host `x86_64-pc-windows-msvc` |
+| Perfil | `release` |
+| Arnés | `crates/tk-arena/examples/ort_thread_scaling.rs` (nuevo), presupuesto 500 ms, 3 repeticiones, mediana |
+| Red | `experiments/nets/kazakh/az-p7-gen6.onnx` (la campeona) |
+| Reglamento | `kazakh` |
+| Commit | `04078c0` más el arnés y `PolicyValueNet::load_with_threads` |
+| Estado de la máquina | se esperó a que terminara el match en curso; `tasklist` sin ningún `tk-*`, `cargo`, `rustc`, `python` ni `uv` durante toda la medición |
+
+### La hipótesis
+
+`PolicyValueNet::load` construye la sesión con `Session::builder()?.commit_from_file(path)?`,
+**sin tocar ninguna opción de hilos**, así que valen los defaults de ONNX
+Runtime: `intra_op_num_threads = 0` (un hilo de trabajo por núcleo físico **por
+sesión**) y `session.intra_op.allow_spinning = 1` (esos hilos giran esperando
+trabajo). Pero aquí hay **una sesión por agente y por partida**
+(`tk_arena::tournament`), así que un torneo con `--threads 12` tiene ~12
+sesiones, cada una convencida de que la máquina es suya, sobre 16 hilos
+lógicos. Para GEMMs de 237×256 y 256×256 —microsegundos de trabajo real—
+despertar y sincronizar ese pool puede costar más que la aritmética.
+
+### Método
+
+`ort_thread_scaling` lanza `K` `search_gumbel` concurrentes, **cada uno con su
+propia sesión**, todos con el mismo presupuesto de reloj, y reporta
+`simulaciones de todos / tiempo transcurrido`: una tasa agregada, comparable
+entre filas con distinta `K`. Las sesiones se cargan y se calientan con una
+inferencia *antes* de arrancar el cronómetro. Las configuraciones se miden
+**intercaladas** (la repetición es el bucle exterior), por la deriva del 20 %
+de esta máquina bajo carga sostenida.
+
+El grupo `mcts_gumbel_time_budget` de `benches/mcts.rs` **no** puede responder
+a esto: mide una búsqueda sola, y la contención entre sesiones sólo existe
+cuando hay más de una. De ahí el arnés aparte.
+
+### 1. La rejilla completa: simulaciones/segundo agregadas
+
+Mediana de 3 repeticiones. Entre paréntesis, el factor frente a `default`.
+
+| posición | K | `default` | `intra1` | `intra1-nospin` | `intra2` | `intra4` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `startpos` | 1 | 101 176 | 146 397 (1,45×) | 150 370 (1,49×) | 123 143 (1,22×) | 113 856 (1,13×) |
+| `startpos` | 4 | 219 347 | 429 335 (1,96×) | 458 582 (2,09×) | 347 973 (1,59×) | 251 014 (1,14×) |
+| `startpos` | 8 | 321 762 | 678 723 (2,11×) | 681 250 (2,12×) | 509 781 (1,58×) | 379 692 (1,18×) |
+| `startpos` | 12 | 421 693 | 840 656 (1,99×) | 867 444 (2,06×) | 671 506 (1,59×) | 515 162 (1,22×) |
+| `ply040` | 1 | 99 135 | 153 920 (1,55×) | 152 195 (1,54×) | 139 183 (1,40×) | 118 673 (1,20×) |
+| `ply040` | 4 | 233 071 | 482 006 (2,07×) | 482 761 (2,07×) | 378 928 (1,63×) | 254 711 (1,09×) |
+| `ply040` | 8 | 325 984 | 701 143 (2,15×) | 688 370 (2,11×) | 517 489 (1,59×) | 382 770 (1,17×) |
+| `ply040` | 12 | 438 840 | 870 165 (1,98×) | 904 458 (2,06×) | 675 749 (1,54×) | 494 749 (1,13×) |
+| `ply090` | 1 | 105 513 | 153 116 (1,45×) | 146 395 (1,39×) | 133 756 (1,27×) | 122 736 (1,16×) |
+| `ply090` | 4 | 226 808 | 491 703 (2,17×) | 470 100 (2,07×) | 380 204 (1,68×) | 253 606 (1,12×) |
+| `ply090` | 8 | 310 829 | 664 556 (2,14×) | 688 431 (2,21×) | 521 269 (1,68×) | 370 476 (1,19×) |
+| `ply090` | 12 | 412 922 | 894 751 (2,17×) | 880 649 (2,13×) | 674 733 (1,63×) | 485 620 (1,18×) |
+| `ply130` | 1 | 15 582 158 | 16 198 823 (1,04×) | 16 167 943 (1,04×) | 15 558 591 (1,00×) | 15 530 945 (1,00×) |
+| `ply130` | 4 | 43 956 230 | 56 055 288 (1,28×) | 53 122 421 (1,21×) | 43 616 996 (0,99×) | 41 376 761 (0,94×) |
+| `ply130` | 8 | 62 450 156 | 69 372 464 (1,11×) | 69 395 017 (1,11×) | 61 445 667 (0,98×) | 59 814 287 (0,96×) |
+| `ply130` | 12 | 80 619 923 | 90 241 359 (1,12×) | 95 612 981 (1,19×) | 81 458 906 (1,01×) | 81 659 231 (1,01×) |
+
+`ply130` está tres órdenes de magnitud por encima porque es el régimen
+terminal: casi ninguna simulación llega a llamar a la red (entrada de este
+mismo fichero de hoy, §5 de la entrada del lote). Que ahí la mejora caiga a
+1,0–1,2× no es una anomalía, es la comprobación de que lo que se está midiendo
+es tiempo de red.
+
+### 2. El caso real (8–12 concurrentes): **2,1×**
+
+En apertura y medio juego —el régimen en el que se deciden las partidas— y con
+la concurrencia con la que se corren los experimentos, `intra_op_num_threads = 1`
+da entre **1,98× y 2,17×** la tasa agregada de hoy. La ganancia ya está
+completa con `K = 4` y se mantiene plana hasta 12; con `K = 1` es menor pero
+sigue siendo real (1,45–1,55×).
+
+Mirado al revés: hoy se está tirando **más de la mitad** del rendimiento de la
+red en arrancar y sincronizar pools de hilos que no hacen falta.
+
+### 3. Control de orden invertido, y de dónde sale la ganancia
+
+El orden fijo pone siempre a `default` primero, así que se repitió la medición
+con `intra1` en primer lugar, añadiendo una configuración que aísla el
+mecanismo: `nospin` = los 16 hilos por sesión de siempre, pero sin *spinning*.
+
+| posición | K | `intra1` | `nospin` | `default` |
+| --- | ---: | ---: | ---: | ---: |
+| `startpos` | 1 | 130 317 | 106 610 (0,82×) | 99 114 (0,76×) |
+| `startpos` | 8 | 693 137 | 318 884 (0,46×) | 321 212 (0,46×) |
+| `startpos` | 12 | 905 267 | 447 589 (0,49×) | 423 799 (0,47×) |
+| `ply090` | 1 | 140 661 | 101 210 (0,72×) | 96 354 (0,69×) |
+| `ply090` | 8 | 701 935 | 317 859 (0,45×) | 306 828 (0,44×) |
+| `ply090` | 12 | 864 282 | 416 786 (0,48×) | 424 939 (0,49×) |
+
+Dos cosas. La primera: con el orden invertido la relación se mantiene
+(`intra1` ≈ 2,1× `default` con K = 8 y 12), así que no es un artefacto del
+orden de medición.
+
+La segunda es la que explica el fenómeno: **`nospin` por sí solo no gana
+nada** (0,98–1,05× frente a `default`). El coste no está en que los hilos
+giren, sino en que existan: lo que se paga es repartir una GEMM de 237×256
+entre 16 hilos y volver a juntarlos, no el *busy-wait*. Coherente con que
+`intra1` e `intra1-nospin` salgan iguales en toda la rejilla del §1 — con un
+solo hilo no hay pool que gire y la opción de *spinning* es letra muerta.
+
+### 4. La búsqueda no cambia de resultado
+
+El arnés compara, para cada configuración y cada una de las cuatro posiciones,
+una búsqueda de nodos fijos (256) contra la misma búsqueda con los defaults de
+ONNX Runtime: jugada elegida, `best_value`, `root_value` y simulaciones. Las
+16 combinaciones dan **el mismo resultado exacto**. Era la duda razonable
+—cambiar el número de hilos puede cambiar el orden de reducción en coma
+flotante— y no se materializa: MLAS particiona la GEMM por filas de salida, no
+por `K`, así que cada elemento se suma en el mismo orden con 1 hilo que con 16.
+
+### Veredicto
+
+**La hipótesis es cierta, y es la mejora de rendimiento más barata que queda
+en el proyecto**: dos líneas en el constructor de la sesión por 2,1× de
+rendimiento agregado en el caso real.
+
+El óptimo es `intra_op_num_threads = 1` **en toda la rejilla**, incluida
+`K = 1`: no depende de la concurrencia, así que puede ser una constante y no
+hace falta convertirlo en un parámetro de la API. `intra2` e `intra4` quedan
+sistemáticamente por debajo, y el *spinning* es irrelevante.
+
+Caveat honesto: esto se midió en una máquina de 8 núcleos físicos con la red
+campeona (237×256, 256×256). Con una red bastante más grande, o en una máquina
+con muchos más núcleos que sesiones simultáneas, el óptimo podría no ser 1; el
+arnés queda en el árbol precisamente para poder rehacer la rejilla ese día.
+
+Lo medido **no cambia ningún valor por defecto**: `PolicyValueNet::load` sigue
+haciendo exactamente lo de siempre. La decisión de qué configuración se queda
+es del coordinador.
