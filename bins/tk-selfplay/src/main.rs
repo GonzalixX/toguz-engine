@@ -350,8 +350,9 @@ fn main() {
         } else {
             0.0
         };
+        let pct_search = 100.0 - pct_inference;
         println!(
-            "{pos_per_sec:.1} posiciones/s, {} evaluaciones de hoja, {pct_inference:.1}% del tiempo en el evaluador de hojas, {mean_inference_ns:.0} ns/evaluación media",
+            "{pos_per_sec:.1} posiciones/s, {} evaluaciones de hoja, reparto {pct_inference:.1}% inferencia / {pct_search:.1}% búsqueda, {mean_inference_ns:.0} ns/evaluación media",
             stats.evaluations
         );
     }

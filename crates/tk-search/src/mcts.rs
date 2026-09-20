@@ -36,6 +36,16 @@ pub trait LeafEvaluator {
     /// Evaluates `pos`, whose legal moves are `legal` (already computed by
     /// the tree, passed in so evaluators that need it do not recompute it).
     fn evaluate(&mut self, rs: &Ruleset, pos: &Position, legal: &MoveList) -> LeafEval;
+
+    /// Evaluates several leaves at once (roadmap 1.2,
+    /// `docs/plans/search-speed.md` §4.1). The default implementation calls
+    /// [`LeafEvaluator::evaluate`] per item, in `items` order, so existing
+    /// evaluators (e.g. [`UniformRollout`]) keep working unchanged; a
+    /// network-backed evaluator overrides this with a single batched
+    /// inference call instead of one per leaf (`tk_agents::net_eval::NetworkEvaluator`).
+    fn evaluate_batch(&mut self, rs: &Ruleset, items: &[(Position, MoveList)]) -> Vec<LeafEval> {
+        items.iter().map(|(p, l)| self.evaluate(rs, p, l)).collect()
+    }
 }
 
 /// A minimal xorshift64 generator, private to this module.
@@ -369,6 +379,63 @@ impl QScale {
     fn apply(self, q: f32) -> f32 {
         (q - self.min) * self.inv_den
     }
+}
+
+/// Scores every entry of `candidates` by `gumbel_a + logit_a +
+/// sigma(completedQ(a))` and returns the top `keep` (ADR 0016 addendum "Paso
+/// 4"): the halving step [`MctsSearcher::run_gumbel_round`] applies after
+/// every batch of new simulations.
+///
+/// A free function, not a method, because it touches no evaluator state,
+/// only `nodes`' already-updated statistics -- which is also why it is
+/// factored out at all (review fix, 2026-09-20): a test-only candidate-major
+/// reference implementation of one halving round (kept solely to check that
+/// roadmap 1.2's repetition-major batching does not change a *deterministic*
+/// evaluator's output, `search_gumbel` test module) needs the exact same
+/// scoring/halving arithmetic `run_gumbel_round` uses, so both call this
+/// instead of each keeping their own copy that could silently drift apart.
+#[allow(clippy::too_many_arguments)]
+fn halve_candidates(
+    nodes: &[Node],
+    root_children: &[(Move, usize)],
+    candidates: &[usize],
+    gumbel_noise: &[f32],
+    logits: &[f32],
+    opts: &GumbelOptions,
+    v_root: f32,
+    keep: usize,
+) -> Vec<usize> {
+    let max_n = candidates
+        .iter()
+        .map(|&idx| nodes[root_children[idx].1].visits)
+        .max()
+        .unwrap_or(0);
+    // Scale over the *live* candidate set of this halving step, not every
+    // root child (`gumbel_policy_snapshot`'s own scale) — the same ADR 0016
+    // D7 asymmetry `max_n` above already follows.
+    let scale = if opts.normalise_q {
+        QScale::from_values(
+            candidates
+                .iter()
+                .map(|&idx| completed_q(nodes, root_children[idx].1, v_root)),
+            v_root,
+        )
+    } else {
+        QScale::IDENTITY
+    };
+    let mut scored: Vec<(usize, f32)> = candidates
+        .iter()
+        .map(|&idx| {
+            let child = root_children[idx].1;
+            let q = completed_q(nodes, child, v_root);
+            let s = gumbel_noise[idx]
+                + logits[idx]
+                + sigma(scale.apply(q), max_n, opts.c_visit, opts.c_scale);
+            (idx, s)
+        })
+        .collect();
+    scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    scored.into_iter().take(keep).map(|(idx, _)| idx).collect()
 }
 
 /// [`MctsSearcher::search_gumbel`]'s `policy_target`, `policy_logits`, raw
@@ -958,6 +1025,11 @@ pub struct MctsSearcher<E: LeafEvaluator> {
     /// progress, reused across simulations to avoid a `Vec` allocation per
     /// call to [`MctsSearcher::simulate`].
     path: Vec<usize>,
+    /// Pool of reusable, empty root-to-leaf path buffers for
+    /// [`MctsSearcher::run_batch`]'s batched descent collection (roadmap 1.2,
+    /// `docs/plans/search-speed.md` §4.2-4.3): see
+    /// [`MctsSearcher::take_path_buf`]/[`MctsSearcher::return_path_buf`].
+    descent_path_pool: Vec<Vec<usize>>,
 }
 
 impl<E: LeafEvaluator> MctsSearcher<E> {
@@ -968,6 +1040,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             evaluator,
             opts,
             path: Vec::new(),
+            descent_path_pool: Vec::new(),
         }
     }
 
@@ -1207,8 +1280,13 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// 1+2, ADR 0016 addendum "Bloque 1+2").
     ///
     /// `cancel`, checked at the same cadence as [`Budget::time`] (every
-    /// `CHECK_EVERY` (1) simulations, plus once between rounds): once
-    /// observed set, the round in progress is cut short exactly the way a
+    /// `CHECK_EVERY` (1) simulations for [`MctsSearcher::search`]'s plain
+    /// UCT/PUCT loop; once per *batch* of up to `current_m` simulations for
+    /// this Gumbel path, since roadmap 1.2 collects a whole batch's worth of
+    /// descents before any of them resolves -- see the check's own site in
+    /// [`MctsSearcher::run_gumbel_round`] for the worst-case overshoot this
+    /// implies -- plus once between rounds): once observed set, the round
+    /// in progress is cut short exactly the way a
     /// `Budget::time` deadline already cuts one short (best-effort
     /// candidate at that point, previous *completed* round kept instead if
     /// there was one) — **this is not a heuristic**: it cannot change which
@@ -1735,69 +1813,67 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                 (u64::from(round_n) / (u64::from(num_fases) * current_m as u64)).max(1) as u32;
             let mut round_budget_hit = false;
 
-            'candidate_loop: for &cand in &candidates {
-                for _ in 0..sims_per_candidate {
-                    if round_simulated >= round_n {
-                        round_budget_hit = true;
-                        break 'candidate_loop;
-                    }
-                    if (*total_simulated + 1).is_multiple_of(u64::from(CHECK_EVERY)) {
-                        let timed_out = time_limit.is_some_and(|limit| start.elapsed() > limit);
-                        // Fase 7 Bloque 1+2: `cancel` is checked at exactly
-                        // the same cadence as the wall clock and treated
-                        // identically (`time_cut` covers both from here on)
-                        // -- see `run_gumbel_round`'s own doc comment for
-                        // why folding the two together is deliberate, not a
-                        // naming shortcut.
-                        if timed_out || cancel.load(Ordering::Relaxed) {
-                            time_cut = true;
-                            break 'candidate_loop;
-                        }
-                    }
-                    let root_child = root_children[cand].1;
-                    self.simulate_with(
-                        nodes,
-                        rs,
-                        Selection::Puct {
-                            c_puct: opts.c_puct,
-                        },
-                        Some(root_child),
-                    );
-                    round_simulated += 1;
-                    *total_simulated += 1;
+            // One batch per repetition, one descent per live candidate
+            // (roadmap 1.2, `docs/plans/search-speed.md` §4.3): this is the
+            // candidate axis §2 of that plan identifies as the batch axis,
+            // repeated `sims_per_candidate` times. Grouping *within* one
+            // candidate's own repeats instead would need virtual loss
+            // (`MctsSearcher::run_batch`'s own doc comment); grouping across
+            // live candidates does not, because they share only the root.
+            'rep_loop: for _ in 0..sims_per_candidate {
+                if round_simulated >= round_n {
+                    round_budget_hit = true;
+                    break 'rep_loop;
+                }
+                // Wall-clock/`cancel` check, now at batch granularity
+                // instead of every `CHECK_EVERY` (1) simulation: before this
+                // change, a check preceded *every* simulation, so a deadline
+                // could only be missed by the last simulation's own latency.
+                // A batch now resolves `candidates.len()` simulations (up to
+                // `current_m`) before the next point this can be observed,
+                // so the worst-case overshoot past `time_limit`/`cancel`
+                // grows by at most `current_m - 1` simulations' worth of
+                // work versus before -- in `kazakh`, `current_m <= 9`.
+                let timed_out = time_limit.is_some_and(|limit| start.elapsed() > limit);
+                // Fase 7 Bloque 1+2: `cancel` is checked at exactly the same
+                // cadence as the wall clock and treated identically
+                // (`time_cut` covers both from here on) -- see
+                // `run_gumbel_round`'s own doc comment for why folding the
+                // two together is deliberate, not a naming shortcut.
+                if timed_out || cancel.load(Ordering::Relaxed) {
+                    time_cut = true;
+                    break 'rep_loop;
+                }
+
+                // Trim this batch to `round_n`'s remaining budget (review
+                // fix, 2026-09-20): `round_n` need not be a multiple of
+                // `current_m`, and a batch is atomic (it always resolves in
+                // full once started, `run_batch`'s own doc comment), so
+                // whenever fewer than `current_m` simulations remain, only
+                // the first `remaining` live candidates get one this
+                // repetition -- `report.nodes` must never exceed `round_n`
+                // by more than this loop's own wall-clock/`cancel` check
+                // already allows, the same guarantee the pre-batching,
+                // one-simulation-at-a-time loop gave. A prefix of
+                // `candidates` still holds no duplicate, so `run_batch`'s
+                // own invariant is unaffected.
+                let remaining = (round_n - round_simulated) as usize;
+                let batch: &[usize] = if remaining < candidates.len() {
+                    round_budget_hit = true;
+                    &candidates[..remaining]
+                } else {
+                    &candidates
+                };
+                let batch_len = batch.len() as u32;
+
+                self.run_batch(nodes, rs, root_children, batch, opts.c_puct);
+                round_simulated += batch_len;
+                *total_simulated += u64::from(batch_len);
+
+                if round_budget_hit {
+                    break 'rep_loop;
                 }
             }
-
-            let max_n = candidates
-                .iter()
-                .map(|&idx| nodes[root_children[idx].1].visits)
-                .max()
-                .unwrap_or(0);
-            // Scale over the *live* candidate set of this halving step, not
-            // every root child (`gumbel_policy_snapshot`'s own scale) — the
-            // same ADR 0016 D7 asymmetry `max_n` above already follows.
-            let scale = if opts.normalise_q {
-                QScale::from_values(
-                    candidates
-                        .iter()
-                        .map(|&idx| completed_q(nodes, root_children[idx].1, v_root)),
-                    v_root,
-                )
-            } else {
-                QScale::IDENTITY
-            };
-            let mut scored: Vec<(usize, f32)> = candidates
-                .iter()
-                .map(|&idx| {
-                    let child = root_children[idx].1;
-                    let q = completed_q(nodes, child, v_root);
-                    let s = gumbel_noise[idx]
-                        + logits[idx]
-                        + sigma(scale.apply(q), max_n, opts.c_visit, opts.c_scale);
-                    (idx, s)
-                })
-                .collect();
-            scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
 
             // Best-effort cutoff (ADR 0016 addendum "Paso 4"): once this
             // round's budget or the wall clock cuts it short, the surviving
@@ -1805,7 +1881,16 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             // far the normal halving schedule would otherwise have gone.
             let cut_short = time_cut || round_budget_hit;
             let keep = if cut_short { 1 } else { current_m.div_ceil(2) };
-            candidates = scored.into_iter().take(keep).map(|(idx, _)| idx).collect();
+            candidates = halve_candidates(
+                nodes,
+                root_children,
+                &candidates,
+                gumbel_noise,
+                logits,
+                opts,
+                v_root,
+                keep,
+            );
 
             if cut_short {
                 break;
@@ -1840,6 +1925,13 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// This is how [`MctsSearcher::search_gumbel`] pins one simulation to a
     /// specific root candidate (ADR 0016 addendum "Paso 4") while reusing
     /// this exact same descent/expand/backprop machinery.
+    ///
+    /// Kept as a single call (roadmap 1.2, `docs/plans/search-speed.md` §4.2)
+    /// so [`MctsSearcher::search`] (plain UCT/PUCT, not Gumbel) does not
+    /// change behaviour at all: it is now exactly [`descend_with`] +
+    /// [`LeafEvaluator::evaluate`] + [`finish_simulation`], the same three
+    /// steps [`MctsSearcher::run_batch`] runs across several simulations at
+    /// once for [`MctsSearcher::search_gumbel`].
     fn simulate_with(
         &mut self,
         nodes: &mut Vec<Node>,
@@ -1847,39 +1939,20 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         selection: Selection,
         forced_root_child: Option<usize>,
     ) -> u8 {
-        self.path.clear();
-        self.path.push(0usize);
-        let mut current = 0usize;
-        let mut depth: u8 = 0;
-
-        let leaf_value = loop {
-            if let Some(outcome) = nodes[current].terminal {
-                break outcome_value(rs, &nodes[current].pos, &outcome);
-            }
-            if !nodes[current].expanded {
-                break self.expand(nodes, current, rs);
-            }
-            let child = if current == 0 {
-                forced_root_child.unwrap_or_else(|| best_child(nodes, current, &selection))
-            } else {
-                best_child(nodes, current, &selection)
-            };
-            debug_assert_eq!(
-                nodes[child].parent,
-                Some(current),
-                "child's parent pointer must match the tree structure"
-            );
-            current = child;
-            self.path.push(current);
-            depth = depth.saturating_add(1);
+        let path = std::mem::take(&mut self.path);
+        let descent = descend_with(nodes, rs, selection, forced_root_child, path);
+        let leaf_eval = match &descent.leaf {
+            DescentLeaf::Terminal(_) => None,
+            DescentLeaf::Eval(pos, legal) => Some(self.evaluator.evaluate(rs, pos, legal)),
         };
-
-        let mut value = leaf_value;
-        for &idx in self.path.iter().rev() {
-            nodes[idx].visits += 1;
-            nodes[idx].value_sum += value;
-            value = -value;
-        }
+        let (depth, path) = finish_simulation(nodes, rs, descent, leaf_eval);
+        // Give the path buffer back so the next single-simulation call (the
+        // common case: `MctsSearcher::search`'s whole simulation loop) does
+        // not allocate afresh every time -- the same scratch-buffer reuse
+        // this field always provided, just relayed through `Descent` now
+        // that batched callers (`run_batch`) need their own buffers too
+        // (`take_path_buf`/`return_path_buf`'s own doc comments).
+        self.path = path;
         depth
     }
 
@@ -1890,37 +1963,287 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         let pos = nodes[idx].pos;
         let legal = pos.legal_move_list(rs);
         let leaf = self.evaluator.evaluate(rs, &pos, &legal);
+        finish_expand(nodes, idx, &pos, &legal, leaf, rs)
+    }
 
-        let mut priors: Vec<f32> = legal
-            .iter()
-            .map(|mv| {
-                leaf.priors
+    /// A pooled, empty path buffer for [`descend_with`] to fill (roadmap 1.2,
+    /// `docs/plans/search-speed.md` §4.2-4.3): pops one from
+    /// [`MctsSearcher::descent_path_pool`] if the pool has one spare (left
+    /// there by an earlier [`MctsSearcher::return_path_buf`] call), or
+    /// allocates a fresh, empty [`Vec`] otherwise. [`MctsSearcher::run_batch`]
+    /// needs up to `m` (at most [`tk_core::MAX_PITS_PER_SIDE`]) of these
+    /// outstanding at once -- one per live candidate's in-flight descent --
+    /// unlike [`MctsSearcher::simulate_with`]'s single reused `self.path`,
+    /// which only ever has one descent in flight. The pool converges to that
+    /// same small size after its first round and is reused for the rest of
+    /// the search, so this only allocates during the first few batches.
+    fn take_path_buf(&mut self) -> Vec<usize> {
+        self.descent_path_pool.pop().unwrap_or_default()
+    }
+
+    /// Returns a path buffer emptied by [`finish_simulation`] to the pool for
+    /// [`MctsSearcher::take_path_buf`] to hand out again, keeping its
+    /// already-grown capacity instead of dropping it.
+    fn return_path_buf(&mut self, buf: Vec<usize>) {
+        self.descent_path_pool.push(buf);
+    }
+
+    /// Runs one *batch* of simulations for [`MctsSearcher::search_gumbel`]:
+    /// one forced-root-child descent per entry of `candidates`, evaluated in
+    /// a single [`LeafEvaluator::evaluate_batch`] call (terminal leaves are
+    /// filtered out first: they need no evaluation), then backpropagated in
+    /// `candidates` order (roadmap 1.2, `docs/plans/search-speed.md` §4.3).
+    ///
+    /// This is exact, not an approximation of the one-leaf-at-a-time loop it
+    /// replaces: sequential halving forces each of these simulations down a
+    /// *different* root child, and nothing below the root reads another
+    /// candidate's statistics (`best_child` is only ever consulted past the
+    /// forced first step), so every candidate's subtree here is disjoint from
+    /// every other's. Backpropagation touches only the path from a leaf up to
+    /// the root and never reads *from* another candidate's subtree, and
+    /// [`descend_with`] itself performs no evaluation, so collecting every
+    /// descent before resolving any of them (instead of resolving each one
+    /// immediately, the way [`MctsSearcher::simulate_with`] does) cannot
+    /// change what any individual simulation sees or computes -- it only
+    /// changes how many [`LeafEvaluator`] calls this makes.
+    ///
+    /// # Panics
+    ///
+    /// Debug builds assert `candidates` holds no repeated index: two
+    /// simulations forced to the *same* root child would no longer have
+    /// disjoint subtrees (the second would read statistics the first just
+    /// wrote), which is exactly the sharing this batch's lack of virtual loss
+    /// depends on not happening. `run_gumbel_round`'s own candidate sets are
+    /// always built without duplicates, so this should never fire; if a
+    /// future change ever batches *across* `sims_per_candidate` repeats of
+    /// the *same* candidate instead of just across live candidates, virtual
+    /// loss becomes necessary and this invariant stops holding by
+    /// construction.
+    fn run_batch(
+        &mut self,
+        nodes: &mut Vec<Node>,
+        rs: &Ruleset,
+        root_children: &[(Move, usize)],
+        candidates: &[usize],
+        c_puct: f32,
+    ) {
+        debug_assert!(
+            {
+                let mut seen = [false; MAX_PITS_PER_SIDE];
+                candidates
                     .iter()
-                    .find(|&&(m, _)| m == *mv)
-                    .map_or(0.0, |&(_, p)| p)
+                    .all(|&c| !std::mem::replace(&mut seen[c], true))
+            },
+            "run_batch's candidates must not repeat: a batch shares only the \
+             root, and every simulation in it skips best_child there, so \
+             disjoint subtrees (and no virtual loss) depend on each live \
+             candidate appearing at most once per batch"
+        );
+
+        let selection = Selection::Puct { c_puct };
+        let mut descents: Vec<Descent> = Vec::with_capacity(candidates.len());
+        for &cand in candidates {
+            let path = self.take_path_buf();
+            let root_child = root_children[cand].1;
+            descents.push(descend_with(nodes, rs, selection, Some(root_child), path));
+        }
+
+        let eval_items: Vec<(Position, MoveList)> = descents
+            .iter()
+            .filter_map(|d| match &d.leaf {
+                DescentLeaf::Eval(pos, legal) => Some((*pos, *legal)),
+                DescentLeaf::Terminal(_) => None,
             })
             .collect();
-        let total: f32 = priors.iter().sum();
-        if total > 0.0 {
-            for p in &mut priors {
-                *p /= total;
-            }
-        } else {
-            let uniform = 1.0 / legal.len() as f32;
-            priors.fill(uniform);
-        }
+        let mut eval_results = self.evaluator.evaluate_batch(rs, &eval_items).into_iter();
 
-        for (i, mv) in legal.iter().enumerate() {
-            let mut child_pos = pos;
-            let _ = child_pos.make_move(rs, *mv);
-            let child = Node::new(child_pos, Some(idx), priors[i], rs);
-            let child_idx = nodes.len();
-            nodes.push(child);
-            nodes[idx].children.push((*mv, child_idx));
+        for descent in descents {
+            let leaf_eval = match &descent.leaf {
+                DescentLeaf::Terminal(_) => None,
+                DescentLeaf::Eval(..) => Some(eval_results.next().expect(
+                    "evaluate_batch must return exactly one LeafEval per input item, in order",
+                )),
+            };
+            let (_, path) = finish_simulation(nodes, rs, descent, leaf_eval);
+            self.return_path_buf(path);
         }
-        nodes[idx].expanded = true;
-        leaf.value
     }
+}
+
+/// One simulation's root-to-leaf descent, collected without evaluating or
+/// backpropagating so several can be gathered into a batch before either
+/// happens (roadmap 1.2, `docs/plans/search-speed.md` §4.2). Performs no
+/// evaluation and no backpropagation itself: [`finish_simulation`] does both,
+/// once the leaf's value (from [`LeafEvaluator::evaluate`] or
+/// [`LeafEvaluator::evaluate_batch`], for a leaf that needs evaluating) is
+/// known.
+struct Descent {
+    /// Root-to-leaf path of node indices, in descent order (root first).
+    path: Vec<usize>,
+    /// The leaf reached: `path`'s last entry. Kept alongside `path` (instead
+    /// of read back from it) because [`DescentLeaf::Eval`] already needs to
+    /// borrow this exact node's own `pos`/legal moves, computed once here
+    /// rather than re-read from `nodes[*path.last()]` later.
+    leaf_idx: usize,
+    /// What was found at the leaf.
+    leaf: DescentLeaf,
+}
+
+/// What [`descend_with`] found at the end of one descent.
+enum DescentLeaf {
+    /// The leaf was already terminal: its value, from the terminal
+    /// position's own point of view (`pos.side()` at that node).
+    Terminal(f32),
+    /// The leaf is unexpanded and needs evaluation: its position and legal
+    /// moves, exactly what [`LeafEvaluator::evaluate`]/`evaluate_batch`
+    /// expect.
+    Eval(Position, MoveList),
+}
+
+/// Descends from the root to a terminal or unexpanded node using
+/// `selection`'s formula (`forced_root_child`, when set, overrides only the
+/// very first step, same convention [`MctsSearcher::simulate_with`] already
+/// documents), filling and returning `path` as the visited node indices.
+/// Performs no evaluation and no backpropagation: see [`finish_simulation`]
+/// for the rest of what a full simulation does.
+///
+/// `path` is caller-supplied (instead of allocated here) so a caller with
+/// several outstanding descents at once (roadmap 1.2's batch collection,
+/// [`MctsSearcher::run_batch`]) can hand each one its own buffer -- typically
+/// pulled from [`MctsSearcher::descent_path_pool`] via
+/// [`MctsSearcher::take_path_buf`] -- without every descent allocating
+/// afresh. It is cleared here regardless of what it held on entry.
+fn descend_with(
+    nodes: &[Node],
+    rs: &Ruleset,
+    selection: Selection,
+    forced_root_child: Option<usize>,
+    mut path: Vec<usize>,
+) -> Descent {
+    path.clear();
+    path.push(0usize);
+    let mut current = 0usize;
+
+    let leaf = loop {
+        if let Some(outcome) = nodes[current].terminal {
+            break DescentLeaf::Terminal(outcome_value(rs, &nodes[current].pos, &outcome));
+        }
+        if !nodes[current].expanded {
+            let pos = nodes[current].pos;
+            let legal = pos.legal_move_list(rs);
+            break DescentLeaf::Eval(pos, legal);
+        }
+        let child = if current == 0 {
+            forced_root_child.unwrap_or_else(|| best_child(nodes, current, &selection))
+        } else {
+            best_child(nodes, current, &selection)
+        };
+        debug_assert_eq!(
+            nodes[child].parent,
+            Some(current),
+            "child's parent pointer must match the tree structure"
+        );
+        current = child;
+        path.push(current);
+    };
+
+    Descent {
+        leaf_idx: current,
+        path,
+        leaf,
+    }
+}
+
+/// Builds `idx`'s children from `leaf`'s priors (normalising them, falling
+/// back to a uniform distribution over `legal` if they do not sum to
+/// something positive, [`LeafEval::priors`]'s own doc comment) and marks
+/// `idx` expanded. Returns the node's own value.
+///
+/// Shared by [`MctsSearcher::expand`] (the single-leaf path `search` and
+/// `search_gumbel`'s own root expansion use) and [`finish_simulation`] (the
+/// batched path) so this logic exists in exactly one place.
+fn finish_expand(
+    nodes: &mut Vec<Node>,
+    idx: usize,
+    pos: &Position,
+    legal: &MoveList,
+    leaf: LeafEval,
+    rs: &Ruleset,
+) -> f32 {
+    let mut priors: Vec<f32> = legal
+        .iter()
+        .map(|mv| {
+            leaf.priors
+                .iter()
+                .find(|&&(m, _)| m == *mv)
+                .map_or(0.0, |&(_, p)| p)
+        })
+        .collect();
+    let total: f32 = priors.iter().sum();
+    if total > 0.0 {
+        for p in &mut priors {
+            *p /= total;
+        }
+    } else {
+        let uniform = 1.0 / legal.len() as f32;
+        priors.fill(uniform);
+    }
+
+    for (i, mv) in legal.iter().enumerate() {
+        let mut child_pos = *pos;
+        let _ = child_pos.make_move(rs, *mv);
+        let child = Node::new(child_pos, Some(idx), priors[i], rs);
+        let child_idx = nodes.len();
+        nodes.push(child);
+        nodes[idx].children.push((*mv, child_idx));
+    }
+    nodes[idx].expanded = true;
+    leaf.value
+}
+
+/// Finishes what [`descend_with`] started: expands `descent`'s leaf (if it
+/// needed evaluating -- `leaf_eval` must be `Some` in that case, built by the
+/// caller from [`LeafEvaluator::evaluate`] or `evaluate_batch`) via
+/// [`finish_expand`], then backpropagates the resulting value up
+/// `descent.path`. Returns the depth (in plies from the root, saturated to
+/// `u8::MAX`) this simulation reached, together with `descent.path` handed
+/// back so the caller can return it to a buffer pool instead of dropping it
+/// (roadmap 1.2, `docs/plans/search-speed.md` §4.2).
+///
+/// # Panics
+///
+/// Panics if `descent.leaf` is [`DescentLeaf::Eval`] and `leaf_eval` is
+/// `None`: every eval leaf collected by [`MctsSearcher::run_batch`] or
+/// [`MctsSearcher::simulate_with`] must be evaluated before this is called.
+fn finish_simulation(
+    nodes: &mut Vec<Node>,
+    rs: &Ruleset,
+    descent: Descent,
+    leaf_eval: Option<LeafEval>,
+) -> (u8, Vec<usize>) {
+    let Descent {
+        path,
+        leaf_idx,
+        leaf,
+    } = descent;
+
+    let leaf_value = match leaf {
+        DescentLeaf::Terminal(v) => v,
+        DescentLeaf::Eval(pos, legal) => {
+            let leaf_eval = leaf_eval
+                .expect("finish_simulation: an Eval leaf requires a LeafEval to finish it");
+            finish_expand(nodes, leaf_idx, &pos, &legal, leaf_eval, rs)
+        }
+    };
+
+    let mut value = leaf_value;
+    for &idx in path.iter().rev() {
+        nodes[idx].visits += 1;
+        nodes[idx].value_sum += value;
+        value = -value;
+    }
+    let depth = u8::try_from(path.len() - 1).unwrap_or(u8::MAX);
+    (depth, path)
 }
 
 #[cfg(test)]
@@ -2656,6 +2979,40 @@ mod tests {
         // hand-off report for how). This is the test that stands for the
         // hard requirement that `normalise_q = false` behaves byte for byte
         // like the code before it existed.
+        //
+        // **Re-pinned 2026-09-20 (roadmap 1.2, batched inference,
+        // `docs/plans/search-speed.md` §4):** `best_value` and every
+        // non-zero entry of `policy_target`/`visits` changed from the
+        // values above this comment's original capture. This is not
+        // `normalise_q` regressing: it is `run_gumbel_round`'s own loop
+        // changing from candidate-major (exhaust one candidate's entire
+        // `sims_per_candidate` allotment, then move to the next) to
+        // repetition-major (one descent per live candidate, repeated
+        // `sims_per_candidate` times -- the batch axis roadmap 1.2 needs so
+        // several candidates' leaves can share one `evaluate_batch` call).
+        // Both halving steps of this exact scenario have `sims_per_candidate
+        // > 1` (8, then 16), so interleaving candidates differently changes
+        // which slice of `UniformRollout`'s single shared, stateful
+        // `Xorshift64` stream each candidate's *later* repetitions draw
+        // their random rollout from -- even though every candidate's own
+        // subtree stays disjoint from every other's, the actual numbers a
+        // rollout returns depend on where in that one shared stream it
+        // happened to start. `completed_q`, and so `best_value`, is an
+        // average of those backpropagated values, so it moves; `visits`
+        // moves too because *which* candidate looks best mid-halving (and so
+        // survives to the next step, where it gets far more visits) is
+        // decided by those same noisy estimates -- indices 2 and 6 swap
+        // which one ends up with 24 visits instead of 8 here, a real
+        // structural difference, not rounding. What does **not** change is
+        // the move actually chosen (`best_move`, asserted first, right
+        // below, unchanged), `root_value` (computed once at root expansion,
+        // before any halving round runs) and `report.nodes` (still exactly
+        // 64: the round completes its full schedule, unaffected).
+        // `NetworkEvaluator` (the production evaluator) has no RNG of its
+        // own, so none of this applies to it -- `evaluate`/`evaluate_batch`
+        // are pure functions of their input there, and
+        // `run_batch_matches_evaluating_one_descent_at_a_time` above proves
+        // batching cannot perturb a stateless evaluator's result at all.
         let rs = Ruleset::kazakh();
         let pos = Position::initial(&rs);
         let legal = pos.legal_move_list(&rs);
@@ -2663,22 +3020,22 @@ mod tests {
         let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(64), &gumbel_opts(64, 4), 5);
 
         assert_eq!(report.best_move, legal.as_slice()[8]);
-        assert_eq!(report.best_value.to_bits(), 1_026_482_548u32);
+        assert_eq!(report.best_value.to_bits(), 1_030_763_152u32);
         assert_eq!(report.root_value.to_bits(), 1_050_129_446u32);
         assert_eq!(report.nodes, 64);
 
         let expected_policy_bits: [u32; 9] = [
             1_045_220_557,
             1_045_220_557,
-            792_011_690,
+            745_756_554,
             1_045_220_557,
             1_045_220_557,
-            748_217_256,
-            798_081_509,
+            750_089_380,
+            773_334_574,
             1_045_220_557,
-            818_054_564,
+            832_455_853,
         ];
-        let expected_visits: [u32; 9] = [0, 0, 24, 0, 0, 8, 8, 0, 24];
+        let expected_visits: [u32; 9] = [0, 0, 8, 0, 0, 8, 24, 0, 24];
 
         assert_eq!(report.policy_target.len(), 9);
         assert_eq!(report.visits.len(), 9);
@@ -3670,6 +4027,536 @@ mod tests {
              early_stop's own target is unreachable in the time given",
             report.nodes,
             opts.root_simulations
+        );
+    }
+
+    // --- Roadmap 1.2 (`docs/plans/search-speed.md` §4): batched inference ---
+
+    /// Compares every [`Node`] two mirrored arenas hold, field by field,
+    /// `f32` fields compared by [`f32::to_bits`] so this is a bit-exact
+    /// check, not an approximate one: what
+    /// `run_batch_matches_evaluating_one_descent_at_a_time` needs to tell
+    /// "batched and one-at-a-time produced literally the same tree" from
+    /// "close enough".
+    fn assert_node_arenas_match_exactly(a: &[Node], b: &[Node]) {
+        assert_eq!(a.len(), b.len(), "node arenas have different sizes");
+        for (i, (na, nb)) in a.iter().zip(b.iter()).enumerate() {
+            assert_eq!(na.pos, nb.pos, "node {i}: position differs");
+            assert_eq!(na.parent, nb.parent, "node {i}: parent differs");
+            assert_eq!(na.visits, nb.visits, "node {i}: visits differ");
+            assert_eq!(
+                na.value_sum.to_bits(),
+                nb.value_sum.to_bits(),
+                "node {i}: value_sum differs"
+            );
+            assert_eq!(
+                na.prior.to_bits(),
+                nb.prior.to_bits(),
+                "node {i}: prior differs"
+            );
+            assert_eq!(na.expanded, nb.expanded, "node {i}: expanded differs");
+            assert_eq!(na.terminal, nb.terminal, "node {i}: terminal differs");
+            assert_eq!(
+                na.children.iter().copied().collect::<Vec<_>>(),
+                nb.children.iter().copied().collect::<Vec<_>>(),
+                "node {i}: children differ"
+            );
+        }
+    }
+
+    /// **The equivalence test roadmap 1.2 asks for** (`docs/plans/search-speed.md`
+    /// §4.4), at the exact granularity where it is actually provable and not
+    /// just empirically true: [`MctsSearcher::run_batch`] collects one
+    /// descent per live candidate, evaluates all of them in a single
+    /// [`LeafEvaluator::evaluate_batch`] call, and only *then* backpropagates
+    /// every one of them, in candidate order. This is exact, not
+    /// approximate: [`descend_with`] performs no evaluation, and
+    /// backpropagation only ever touches the path from a leaf up to the
+    /// root; since sequential halving forces each of these simulations down
+    /// a *different* root child and nothing below the root reads another
+    /// candidate's statistics (`run_batch`'s own doc comment), every
+    /// candidate's subtree here is disjoint, so deferring every resolution
+    /// until the whole batch has been evaluated cannot change what any one
+    /// of them sees or computes -- it only changes how many
+    /// [`LeafEvaluator`] calls are made. This test demonstrates it with
+    /// [`UniformRollout`], the one evaluator in this module whose own state
+    /// (a single shared, mutable RNG stream) would actually make the
+    /// *values* it returns depend on call order if that proof were wrong,
+    /// and gets **exact** (`to_bits`) equality out of it, not a
+    /// float-tolerant one.
+    ///
+    /// **What this test deliberately does not claim:** that
+    /// [`MctsSearcher::search_gumbel`] as a whole is byte-identical to a
+    /// hypothetical un-batched version of *itself* whenever a halving step's
+    /// `sims_per_candidate > 1`. It provably is not, and not from a bug: the
+    /// old, pre-1.2 loop processed one candidate's *entire* allotment of
+    /// repeated simulations before moving to the next (candidate-major), so
+    /// candidate A's second repetition consumed whatever
+    /// [`UniformRollout`]'s shared RNG stream had left after candidate A's
+    /// first -- untouched by any other candidate. The batch axis this task
+    /// specifies (`docs/plans/search-speed.md` §4.3's own invariant: a batch
+    /// never holds two entries for the same candidate) is necessarily
+    /// repetition-major instead (one descent per live candidate, repeated
+    /// `sims_per_candidate` times), because batching *within* one
+    /// candidate's own repeats would need virtual loss
+    /// (`MctsSearcher::run_batch`'s own doc comment) -- so candidate A's
+    /// second repetition now runs after every *other* candidate's first,
+    /// consuming a different slice of the same shared stream and so
+    /// returning different rollout values, even though A's own subtree
+    /// structure and simulation count end up identical either way. This is
+    /// real, observed behaviour, not a hypothesis:
+    /// `normalise_q_false_reproduces_the_pre_fase_7_target` (below) pins
+    /// exact pre-Fase-7 `f32` bits for a `UniformRollout`-backed
+    /// `search_gumbel` call whose halving schedule includes
+    /// `sims_per_candidate > 1` steps, and it now fails on `best_value`
+    /// after this task's change -- expected, given the paragraph above, and
+    /// reported rather than "fixed" per this task's own instructions (a
+    /// hand-off report explains why in full). This test's own candidate set
+    /// is a single batch (one repetition, no cross-repetition interleaving
+    /// to speak of), which is exactly the scope the proof above covers.
+    #[test]
+    fn run_batch_matches_evaluating_one_descent_at_a_time() {
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let seed = 7;
+
+        let build_root = || {
+            let mut nodes = vec![Node::new(pos, None, 1.0, &rs)];
+            let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(seed));
+            searcher.expand(&mut nodes, 0, &rs);
+            let root_children: Vec<(Move, usize)> = nodes[0].children.iter().copied().collect();
+            (nodes, searcher, root_children)
+        };
+
+        let (mut nodes_batched, mut searcher_batched, root_children) = build_root();
+        let (mut nodes_sequential, mut searcher_sequential, root_children_seq) = build_root();
+        assert_eq!(
+            root_children, root_children_seq,
+            "both mirrored root expansions must produce the same tree"
+        );
+
+        // A handful of live candidates, not every legal move: the same
+        // "some but not all root children" shape a real halving step has.
+        let candidates: Vec<usize> = (0..root_children.len().min(4)).collect();
+        let c_puct = 1.5;
+
+        // One `run_batch`/sequential-equivalent round per iteration, run on
+        // both mirrored trees identically. Review fix (2026-09-20): a single
+        // round straight after root expansion never calls `best_child` at
+        // all -- every candidate's own root child is still unexpanded on its
+        // first visit, so `descend_with` stops there immediately
+        // (`DescentLeaf::Eval`), and the "nothing below the root reads
+        // another candidate's statistics" argument this test exists to
+        // demonstrate never gets to exercise the one thing that argument is
+        // actually about (reading `nodes[..]` while descending past the
+        // first ply). Three warm-up rounds first (this loop runs four in
+        // total) push every candidate's own subtree to depth >= 2, so the
+        // final round's descents actually call `best_child`.
+        let sequential_round = |searcher: &mut MctsSearcher<UniformRollout>,
+                                nodes: &mut Vec<Node>| {
+            for &cand in &candidates {
+                let path = searcher.take_path_buf();
+                let root_child = root_children_seq[cand].1;
+                let descent = descend_with(
+                    nodes,
+                    &rs,
+                    Selection::Puct { c_puct },
+                    Some(root_child),
+                    path,
+                );
+                let leaf_eval = match &descent.leaf {
+                    DescentLeaf::Terminal(_) => None,
+                    DescentLeaf::Eval(p, l) => Some(searcher.evaluator.evaluate(&rs, p, l)),
+                };
+                let (_, path) = finish_simulation(nodes, &rs, descent, leaf_eval);
+                searcher.return_path_buf(path);
+            }
+        };
+
+        for round in 0..4 {
+            searcher_batched.run_batch(
+                &mut nodes_batched,
+                &rs,
+                &root_children,
+                &candidates,
+                c_puct,
+            );
+            sequential_round(&mut searcher_sequential, &mut nodes_sequential);
+            assert_node_arenas_match_exactly(&nodes_batched, &nodes_sequential);
+            // Sanity check on the warm-up itself: by the last round, at
+            // least one candidate's subtree must be deep enough that
+            // `best_child` was actually consulted (parent index != 0),
+            // otherwise this test would still only be exercising depth-1
+            // descents and the fix above would be a no-op.
+            if round == 3 {
+                assert!(
+                    nodes_batched
+                        .iter()
+                        .any(|n| matches!(n.parent, Some(p) if p != 0)),
+                    "warm-up did not reach depth >= 2; best_child was never exercised"
+                );
+            }
+        }
+    }
+
+    /// Candidate-major reference implementation of one *sequential halving*
+    /// round, reproducing exactly the loop `run_gumbel_round` used before
+    /// roadmap 1.2 (batched inference, `docs/plans/search-speed.md` §4.3):
+    /// for each live candidate, in order, finishes its *entire*
+    /// `sims_per_candidate` allotment (one descend-evaluate-resolve at a
+    /// time, via [`descend_with`]/[`LeafEvaluator::evaluate`]/
+    /// [`finish_simulation`], never [`LeafEvaluator::evaluate_batch`])
+    /// before moving to the next candidate. Test-only: kept solely so
+    /// `search_gumbel_reordering_does_not_change_a_deterministic_evaluators_output`
+    /// (below) has something to compare the real, repetition-major
+    /// `run_gumbel_round` against. Shares [`halve_candidates`] with the
+    /// production method, so the only thing this isolates is *which order
+    /// simulations run in* -- not a second copy of the scoring/halving
+    /// arithmetic that could silently drift from it. No time/`cancel`
+    /// handling: this is only ever driven by a single, uncut round in
+    /// these tests.
+    #[allow(clippy::too_many_arguments)]
+    fn run_gumbel_round_candidate_major<E: LeafEvaluator>(
+        searcher: &mut MctsSearcher<E>,
+        nodes: &mut Vec<Node>,
+        rs: &Ruleset,
+        root_children: &[(Move, usize)],
+        gumbel_noise: &[f32],
+        logits: &[f32],
+        order: &[usize],
+        m_initial: usize,
+        num_fases: u32,
+        round_n: u32,
+        opts: &GumbelOptions,
+        v_root: f32,
+    ) -> usize {
+        let mut candidates: Vec<usize> = order[..m_initial].to_vec();
+        let mut round_simulated: u32 = 0;
+
+        while candidates.len() > 1 {
+            let current_m = candidates.len();
+            let sims_per_candidate =
+                (u64::from(round_n) / (u64::from(num_fases) * current_m as u64)).max(1) as u32;
+
+            'candidate_loop: for &cand in &candidates {
+                for _ in 0..sims_per_candidate {
+                    if round_simulated >= round_n {
+                        break 'candidate_loop;
+                    }
+                    let path = searcher.take_path_buf();
+                    let root_child = root_children[cand].1;
+                    let descent = descend_with(
+                        nodes,
+                        rs,
+                        Selection::Puct {
+                            c_puct: opts.c_puct,
+                        },
+                        Some(root_child),
+                        path,
+                    );
+                    let leaf_eval = match &descent.leaf {
+                        DescentLeaf::Terminal(_) => None,
+                        DescentLeaf::Eval(p, l) => Some(searcher.evaluator.evaluate(rs, p, l)),
+                    };
+                    let (_, path) = finish_simulation(nodes, rs, descent, leaf_eval);
+                    searcher.return_path_buf(path);
+                    round_simulated += 1;
+                }
+            }
+
+            let keep = current_m.div_ceil(2);
+            candidates = halve_candidates(
+                nodes,
+                root_children,
+                &candidates,
+                gumbel_noise,
+                logits,
+                opts,
+                v_root,
+                keep,
+            );
+        }
+
+        candidates[0]
+    }
+
+    /// The equivalence claim behind
+    /// `run_batch_matches_evaluating_one_descent_at_a_time`, extended from a
+    /// single batch to a *whole* round with `sims_per_candidate > 1` in more
+    /// than one halving step (review fix, 2026-09-20): with a
+    /// **deterministic** evaluator ([`ConstEval`], no shared mutable state an
+    /// interleaving order could perturb, unlike [`UniformRollout`]'s RNG --
+    /// see `normalise_q_false_reproduces_the_pre_fase_7_target`'s own
+    /// comment for the case where that assumption fails), candidate-major
+    /// (`run_gumbel_round_candidate_major`, reconstructed from the pre-1.2
+    /// loop) and repetition-major (the real `search_gumbel`, batched) reach
+    /// the exact same *outputs*: `best_move`, `visits`, `policy_target`,
+    /// `best_value`.
+    ///
+    /// Deliberately compares outputs, not node arenas (unlike
+    /// `run_batch_matches_evaluating_one_descent_at_a_time`): the two loops
+    /// visit the same leaves in a different relative order across
+    /// candidates, so `expand`'s `nodes.push` calls land at different arena
+    /// indices between the two -- the trees are isomorphic, not identical as
+    /// arrays. Only the move-keyed outputs are guaranteed to agree, and
+    /// those are what a caller of `search_gumbel` actually sees.
+    ///
+    /// `gumbel_opts(64, 4)` on `kazakh`'s initial position gives
+    /// `m_initial = 4`, `num_fases = 2`, and `sims_per_candidate = 8` then
+    /// `16` across its two halving steps -- both greater than 1, which is
+    /// exactly where `run_gumbel_round`'s candidate-major and
+    /// repetition-major loops actually interleave differently (a single
+    /// repetition per step, `sims_per_candidate == 1`, is the same order
+    /// either way and would prove nothing about reordering).
+    #[test]
+    fn search_gumbel_reordering_does_not_change_a_deterministic_evaluators_output() {
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let opts = gumbel_opts(64, 4);
+        let seed = 9;
+        let round_n = opts.root_simulations;
+
+        // Root expansion plus the Gumbel top-k setup `search_gumbel_resumable`
+        // performs before any halving round runs (candidate order, initial
+        // candidate count, number of halving phases) -- reproduced here by
+        // hand, over a fresh tree/searcher, so the candidate-major reference
+        // below starts from exactly the same state a real `search_gumbel`
+        // call would.
+        let mut nodes_ref = vec![Node::new(pos, None, 1.0, &rs)];
+        let mut searcher_ref = MctsSearcher::for_gumbel(ConstEval { value: 0.3 });
+        let v_root = searcher_ref.expand(&mut nodes_ref, 0, &rs);
+        let root_children_ref: Vec<(Move, usize)> = nodes_ref[0].children.iter().copied().collect();
+        let num_legal = root_children_ref.len();
+        let mut grng = Xorshift64::new(seed);
+        let gumbel_noise: Vec<f32> = (0..num_legal).map(|_| grng.gumbel()).collect();
+        let logits: Vec<f32> = root_children_ref
+            .iter()
+            .map(|&(_, child)| nodes_ref[child].prior.max(1e-9).ln())
+            .collect();
+        let m_initial = opts.m.min(num_legal).max(1);
+        assert!(
+            m_initial >= 2,
+            "test needs at least 2 initial candidates to halve"
+        );
+        let mut order: Vec<usize> = (0..num_legal).collect();
+        order.sort_by(|&a, &b| {
+            (gumbel_noise[b] + logits[b])
+                .partial_cmp(&(gumbel_noise[a] + logits[a]))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let num_fases: u32 = if m_initial <= 1 {
+            1
+        } else {
+            (m_initial as f64).log2().ceil() as u32
+        };
+
+        let best_idx_ref = run_gumbel_round_candidate_major(
+            &mut searcher_ref,
+            &mut nodes_ref,
+            &rs,
+            &root_children_ref,
+            &gumbel_noise,
+            &logits,
+            &order,
+            m_initial,
+            num_fases,
+            round_n,
+            &opts,
+            v_root,
+        );
+        let snapshot_ref = gumbel_policy_snapshot(
+            &nodes_ref,
+            &root_children_ref,
+            &logits,
+            v_root,
+            &opts,
+            best_idx_ref,
+        );
+
+        let mut searcher_real = MctsSearcher::for_gumbel(ConstEval { value: 0.3 });
+        let report =
+            searcher_real.search_gumbel(&pos, &rs, Budget::nodes(u64::from(round_n)), &opts, seed);
+
+        assert_eq!(
+            report.best_move, root_children_ref[best_idx_ref].0,
+            "best_move must match the candidate-major reference"
+        );
+        assert_eq!(
+            report.best_value, snapshot_ref.best_value,
+            "best_value must match the candidate-major reference exactly (deterministic evaluator)"
+        );
+        assert_eq!(
+            report.visits, snapshot_ref.visits,
+            "visits must match the candidate-major reference exactly"
+        );
+        assert_eq!(
+            report.policy_target, snapshot_ref.policy_target,
+            "policy_target must match the candidate-major reference exactly"
+        );
+    }
+
+    /// [`LeafEvaluator::evaluate_batch`]'s default implementation
+    /// ([`UniformRollout`] does not override it) must call
+    /// [`LeafEvaluator::evaluate`] once per item, in `items` order: exact
+    /// (`to_bits`) equality against a separately-seeded, one-at-a-time
+    /// reference sequence, item by item.
+    #[test]
+    fn evaluate_batch_default_matches_per_item_evaluate() {
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let legal = pos.legal_move_list(&rs);
+
+        let mut items: Vec<(Position, MoveList)> = Vec::new();
+        for &mv in legal.as_slice().iter().take(3) {
+            let mut child = pos;
+            let _ = child.make_move(&rs, mv);
+            let child_legal = child.legal_move_list(&rs);
+            items.push((child, child_legal));
+        }
+
+        let seed = 42;
+        let batch_results = UniformRollout::new(seed).evaluate_batch(&rs, &items);
+
+        let mut sequential = UniformRollout::new(seed);
+        let sequential_results: Vec<LeafEval> = items
+            .iter()
+            .map(|(p, l)| sequential.evaluate(&rs, p, l))
+            .collect();
+
+        assert_eq!(batch_results.len(), sequential_results.len());
+        for (i, (b, s)) in batch_results
+            .iter()
+            .zip(sequential_results.iter())
+            .enumerate()
+        {
+            assert_eq!(
+                b.value.to_bits(),
+                s.value.to_bits(),
+                "value differs at item {i}"
+            );
+            assert_eq!(b.priors, s.priors, "priors differ at item {i}");
+        }
+    }
+
+    /// Wraps a [`LeafEvaluator`], recording every [`LeafEvaluator::evaluate_batch`]
+    /// call's own item count while delegating to `inner` unchanged -- lets a
+    /// test observe that real batching happened (more than one item per
+    /// call) without reaching into [`MctsSearcher::run_gumbel_round`]'s own
+    /// internals.
+    struct BatchSizeSpy<E> {
+        inner: E,
+        batch_sizes: Vec<usize>,
+    }
+
+    impl<E: LeafEvaluator> LeafEvaluator for BatchSizeSpy<E> {
+        fn evaluate(&mut self, rs: &Ruleset, pos: &Position, legal: &MoveList) -> LeafEval {
+            self.inner.evaluate(rs, pos, legal)
+        }
+
+        fn evaluate_batch(
+            &mut self,
+            rs: &Ruleset,
+            items: &[(Position, MoveList)],
+        ) -> Vec<LeafEval> {
+            self.batch_sizes.push(items.len());
+            self.inner.evaluate_batch(rs, items)
+        }
+    }
+
+    /// End-to-end version of the equivalence test, at
+    /// [`MctsSearcher::search_gumbel`]'s own public API (`docs/plans/search-speed.md`
+    /// §4.4): two independent calls with the same seed and the same
+    /// [`UniformRollout`] seed reproduce the exact same move and visit
+    /// distribution, and the batch sizes [`BatchSizeSpy`] observed match the
+    /// worked example `docs/plans/search-speed.md` §2 computes by hand for
+    /// this exact configuration (`root_simulations = 32`, `m = 9`, `kazakh`'s
+    /// initial position): 9, 5, 3, 3, 2, 2, 2, 2 -- 8 batched calls instead
+    /// of 28 one-at-a-time ones.
+    #[test]
+    fn search_gumbel_batches_root_candidates_and_reproduces_deterministically() {
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let opts = gumbel_opts(32, 9);
+        let seed = 11;
+
+        let run = || {
+            let spy = BatchSizeSpy {
+                inner: UniformRollout::new(seed),
+                batch_sizes: Vec::new(),
+            };
+            let mut searcher = MctsSearcher::for_gumbel(spy);
+            let report = searcher.search_gumbel(&pos, &rs, Budget::UNLIMITED, &opts, seed);
+            (report, searcher.evaluator.batch_sizes)
+        };
+
+        let (report_a, batch_sizes_a) = run();
+        let (report_b, batch_sizes_b) = run();
+
+        assert_eq!(
+            report_a.best_move, report_b.best_move,
+            "same seed must reproduce the same move"
+        );
+        assert_eq!(
+            report_a.visits, report_b.visits,
+            "same seed must reproduce the same visit distribution"
+        );
+        assert_eq!(
+            report_a.policy_target, report_b.policy_target,
+            "same seed must reproduce the same policy target"
+        );
+        assert_eq!(
+            batch_sizes_a,
+            vec![9usize, 5, 3, 3, 2, 2, 2, 2],
+            "batch sizes must match docs/plans/search-speed.md §2's own worked example"
+        );
+        assert_eq!(
+            batch_sizes_a, batch_sizes_b,
+            "batching itself must be deterministic across repeated calls"
+        );
+    }
+
+    /// Roadmap 1.2's batch-granularity budget check must still enforce
+    /// [`Budget::nodes`] as a genuine cap, not just a target the schedule
+    /// happens to hit exactly (review fix, 2026-09-20): before this fix,
+    /// `round_n` was only compared against `round_simulated` at the *start*
+    /// of a repetition, and the whole live candidate set always ran in full
+    /// once started -- so `kazakh`'s `m = 9` at `Budget::nodes(10)` ran one
+    /// batch of 9 (`round_simulated = 9 < 10`, so the check let the *next*
+    /// batch start), then a second, *untrimmed* batch of 5 unconditionally,
+    /// reaching `report.nodes == 14`, not the requested `10`.
+    /// `search_gumbel_batches_root_candidates_and_reproduces_deterministically`
+    /// above does not catch this: its `Budget::UNLIMITED` config
+    /// (`root_simulations = 32`) is, by construction of that worked example,
+    /// an exact multiple of every batch size along the way, so it never
+    /// needs trimming to land exactly on budget.
+    #[test]
+    fn search_gumbel_respects_a_small_nodes_budget_even_mid_batch() {
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let opts = gumbel_opts(10, 9);
+        let seed = 13;
+
+        let spy = BatchSizeSpy {
+            inner: UniformRollout::new(seed),
+            batch_sizes: Vec::new(),
+        };
+        let mut searcher = MctsSearcher::for_gumbel(spy);
+        let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(10), &opts, seed);
+
+        assert_eq!(
+            report.nodes, 10,
+            "Budget::nodes(10) must cap report.nodes at exactly 10, not overshoot into \
+             running the next whole batch unconditionally"
+        );
+        assert_eq!(
+            searcher.evaluator.batch_sizes.iter().sum::<usize>(),
+            10,
+            "the sum of every batch's own size must equal the node budget, batches: {:?}",
+            searcher.evaluator.batch_sizes
+        );
+        assert!(
+            pos.legal_move_list(&rs).contains(report.best_move),
+            "must still return a legal move"
         );
     }
 }

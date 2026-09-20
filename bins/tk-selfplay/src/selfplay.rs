@@ -156,6 +156,32 @@ impl<E: LeafEvaluator> LeafEvaluator for TimedEvaluator<E> {
         self.nanos.set(self.nanos.get() + elapsed);
         result
     }
+
+    /// Overridden (review fix, 2026-09-20): without this, `MctsSearcher`'s
+    /// batched `search_gumbel` path (roadmap 1.2, `docs/plans/search-speed.md`
+    /// §4.3) would call `LeafEvaluator::evaluate_batch`'s *default*
+    /// implementation here (`TimedEvaluator` did not override it), which
+    /// calls `self.evaluate` once per item -- and `TimedEvaluator::evaluate`
+    /// in turn calls `self.inner.evaluate`, never `self.inner.evaluate_batch`.
+    /// For [`tk_agents::NetworkEvaluator`] (this evaluator's only production
+    /// `inner` under [`EvalSource::Net`]), that would silently turn every
+    /// batch back into `items.len()` individual network calls: the wrapper
+    /// would still *count* correctly, but self-play -- 94-98% of ADR 0016's
+    /// own measured time -- would get none of this change's actual benefit,
+    /// even though `az`'s arena/engine path (which builds
+    /// [`tk_agents::NetworkEvaluator`] directly, unwrapped) does. Delegating
+    /// to `self.inner.evaluate_batch` here restores that: one timed call
+    /// covers the whole batch, and `items.len()` leaves are credited to
+    /// [`SelfplayStats::evaluations`] (not `1`), so that counter keeps
+    /// meaning "leaves evaluated", not "evaluator calls made".
+    fn evaluate_batch(&mut self, rs: &Ruleset, items: &[(Position, MoveList)]) -> Vec<LeafEval> {
+        let start = Instant::now();
+        let result = self.inner.evaluate_batch(rs, items);
+        let elapsed = start.elapsed().as_nanos();
+        self.calls.set(self.calls.get() + items.len() as u64);
+        self.nanos.set(self.nanos.get() + elapsed);
+        result
+    }
 }
 
 /// A dataset record pending its game's real outcome: everything is known
