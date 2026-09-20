@@ -259,7 +259,8 @@ something is missing.
 
 Design and closing criteria: `docs/plans/evaluation-queue.md`.
 
-Researched against KataGo, Leela Chess Zero and fishtest on 2026-09-20.
+Researched against KataGo, Leela Chess Zero and fishtest on 2026-09-20;
+sources and numbers in `docs/external-engine-practice.md`.
 Two conclusions, and the second reverses what this item first said.
 
 **Do this: collapse N sessions into one, behind a central queue.** Today
@@ -323,7 +324,8 @@ by an order of magnitude (roadmap 1.4).
 
 Chess engine testing cuts decided games short and buys a large multiple of
 games per hour for it (`cutechess-cli`'s resign/draw adjudication,
-`fishtest`). This arena has adjudication only for **faults** — timeout,
+`fishtest`) — parameters, measured error rates and the Go practice in
+`docs/external-engine-practice.md`. This arena has adjudication only for **faults** — timeout,
 illegal move, crash — and nothing that stops a decided game. Measured on
 2026-09-20 on the whole saved corpus (150,374 games, 21.1M plies), and the
 answer splits in two.

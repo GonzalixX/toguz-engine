@@ -27,7 +27,8 @@ of 2 to 9 positions. `AzAgent` owns its `PolicyValueNet`
 
 ## 2. What the state of the art does
 
-Researched 2026-09-20; sources in the roadmap's §1.8 entry.
+Researched 2026-09-20. **Sources, config values and declared gaps:
+`docs/external-engine-practice.md`.**
 
 **KataGo** has one `NNEvaluator` per process
 (`cpp/neuralnet/nneval.cpp`) with a global `queryQueue` and
