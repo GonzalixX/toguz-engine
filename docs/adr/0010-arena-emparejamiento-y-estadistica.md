@@ -124,3 +124,56 @@ Per A–B pairing, with A as white in the pair's first game:
   with Step 9's final reading. Figure and file
   (`experiments/results/fase2-eval-tuzdik-arena-1000.json`) verified in
   `experiments/ELO.md` (section "Step 9 — evaluation tuning").
+
+## Addendum (2026-09-20) — the identical-games invariant is given up for the shared evaluation queue, with one guarantee kept
+
+Gonza's decision, 2026-09-20: build the shared evaluation queue (roadmap
+1.8) and accept what it costs. This addendum records exactly what is being
+given up, because the shorthand it was agreed under — "some precision in
+the seventh decimal" — names the cause and understates the effect.
+
+**What this ADR guaranteed.** Running a tournament with `T` threads and
+with 1 thread produced *exactly* the same games: same moves, same results,
+same Elo. `--threads` was purely a speed control.
+
+**Why the queue breaks it.** Today each concurrent game owns its ONNX
+session and evaluates alone. The queue has all games share one session: a
+batch is whatever requests happen to be waiting when a server thread pops
+it. So game A's positions might be evaluated alongside B and C on one run
+and alongside D and E on the next, decided by microseconds of scheduling.
+A matrix multiply over 30 positions and one over 90 do not produce
+bit-identical rows for the same position — different kernel, different
+summation order, differences around the seventh decimal.
+
+**And that is the cause, not the effect.** Those differences are
+irrelevant except when two moves are nearly tied at the root, where they
+flip which one is chosen, and from there the game diverges completely. So
+the real consequence is:
+
+- **Re-running an experiment no longer reproduces it.** The same command
+  with the same seed gives slightly different games and a slightly
+  different Elo.
+- **A game cannot be replayed to ask why the engine played something.**
+- **Any test asserting exact games becomes flaky**, which is how a rarely
+  taken path rots unnoticed.
+
+**What is *not* lost, and is why the trade is acceptable.** Statistical
+validity is untouched. Elo figures are averages over hundreds of games and
+the perturbation is symmetric — it favours neither side, and it is far
+smaller than the sampling noise any of these measurements already carries.
+The seed still governs the openings and the per-seat agent seeds; what it
+stops governing is the float arithmetic underneath.
+
+**The guarantee that has to survive, and it is a requirement of this
+decision, not a nicety: `--threads 1` stays bit-exact.** With a single game
+in flight there is nothing to batch across, so the queue must degenerate to
+today's behaviour rather than merely usually doing so. That costs nothing
+and it buys back the two things worth keeping: a suspicious game can always
+be replayed deterministically, and tests that need exact games have a mode
+that provides them. Any implementation of roadmap 1.8 that does not hold
+this has not implemented the decision.
+
+**What replaces the invariant**, and belongs in `CLAUDE.md` in its place:
+*the pair is still the unit (same opening, colours swapped), and
+`--threads 1` still reproduces exactly; above one thread, games are
+reproducible only statistically.*
