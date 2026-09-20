@@ -971,3 +971,205 @@ justo en el sitio donde se decide cuánta memoria reservar.
 El tope **no** explica la diferencia del 32 %, y la explicación sí está medida:
 es la mezcla de regímenes dentro de la media por partida. `NODE_CAPACITY_CAP` se
 deja en 2 000 000 tal cual estaba. No hay nada que optimizar aquí.
+
+---
+
+## 2026-09-20 — inferencia por lotes en `search_gumbel` (ítem 1.2): 2,0–2,2× en el régimen ligado a la red
+
+| Dato | Valor |
+| --- | --- |
+| CPU | AMD Ryzen 7 8845HS w/ Radeon 780M (8 núcleos / 16 hilos, 3,80 GHz nominal) |
+| Sistema | Windows 11 Pro 10.0.26100 |
+| Toolchain | `rustc 1.98.1 (48a229cea 2026-09-01)`, host `x86_64-pc-windows-msvc` |
+| Perfil | `bench` (hereda `release`) |
+| Criterion | 0.5.1, muestreo **plano**, 10 muestras de una búsqueda por punto (más una de calentamiento) |
+| Red | `experiments/nets/kazakh/az-p7-gen6.onnx` (la campeona), fijada con `TK_BENCH_NET` para que las dos revisiones lean el mismo fichero |
+| Reglamento | `kazakh` |
+| Commit «después» | `4f7f6eb` (`perf(search): inferencia por lotes en search_gumbel (item 1.2)`) |
+| Commit «antes» | `4ea62ac`, el inmediatamente anterior, compilado en un `git worktree` aparte |
+| Estado de la máquina | sin ningún `cargo`, `rustc`, `tk-*`, `python` ni `uv` ajeno corriendo (comprobado con `tasklist` antes de empezar; los únicos procesos de desarrollo eran dos `node.exe` de la CLI, en reposo) |
+
+Ésta es la medición «antes y después» que pide `docs/plans/search-speed.md`
+§4.4 para cerrar el ítem 1.2. El benchmark es el grupo
+`mcts_gumbel_time_budget` de `benches/mcts.rs`, el de la entrada anterior, sin
+tocar: el único cambio que `4f7f6eb` hizo en ese fichero fue añadir
+`evaluate_batch` a `NetworkLikeEvaluator`, que pertenece al grupo
+`mcts_clock_overshoot`, así que **las dos revisiones ejecutan exactamente el
+mismo benchmark**.
+
+Método: dos curvas completas **intercaladas** en orden `antes, después, antes,
+después` (la deriva térmica del 20 % documentada en la entrada anterior obliga a
+esto), más una tercera ronda de control en orden **invertido** (`después,
+antes`) sobre `startpos` y `ply130`, porque el orden fijo pone siempre al
+«después» en segundo lugar y eso lo penalizaría sistemáticamente.
+
+### 1. Curva completa, simulaciones por segundo
+
+Media de las dos rondas intercaladas; entre paréntesis, las dos rondas
+individuales de `startpos`, para que se vea la dispersión.
+
+**Régimen ligado a la red** (una simulación = una llamada a la red):
+
+| Posición | Presupuesto | Antes | Después | Factor |
+| --- | --- | --- | --- | --- |
+| `startpos` | 0,25 s | 54 128 (54 006 / 54 251) | 107 754 (107 163 / 108 346) | **1,99×** |
+| `startpos` | 0,5 s | 42 630 (42 187 / 43 074) | 90 132 (89 651 / 90 614) | **2,11×** |
+| `startpos` | 1,0 s | 42 188 (41 745 / 42 631) | 88 761 (88 183 / 89 339) | **2,10×** |
+| `startpos` | 1,5 s | 41 984 (41 955 / 42 012) | 84 644 (84 237 / 85 050) | **2,02×** |
+| `startpos` | 2,0 s | 42 030 (41 730 / 42 331) | 86 640 (86 071 / 87 209) | **2,06×** |
+| `startpos` | 3,0 s | 41 716 (41 647 / 41 785) | 83 810 (83 662 / 83 959) | **2,01×** |
+| `startpos` | 4,0 s | 41 730 (41 717 / 41 743) | 83 251 (82 609 / 83 893) | **1,99×** |
+| `ply040` | 0,25 s | 42 686 | 92 566 | **2,17×** |
+| `ply040` | 0,5 s | 42 524 | 90 772 | **2,13×** |
+| `ply040` | 1,0 s | 40 214 | 87 148 | **2,17×** |
+| `ply040` | 1,5 s | 42 356 | 85 434 | **2,02×** |
+| `ply040` | 2,0 s | 42 590 | 87 950 | **2,07×** |
+| `ply040` | 3,0 s | 42 229 | 84 534 | **2,00×** |
+| `ply040` | 4,0 s | 42 188 | 84 711 | **2,01×** |
+| `ply090` | 0,25 s | 43 921 | 90 469 | **2,06×** |
+| `ply090` | 0,5 s | 43 444 | 90 616 | **2,09×** |
+| `ply090` | 1,0 s | 42 766 | 88 940 | **2,08×** |
+| `ply090` | 1,5 s | 43 227 | 85 912 | **1,99×** |
+| `ply090` | 2,0 s | 42 446 | 86 960 | **2,05×** |
+| `ply090` | 3,0 s | 42 948 | 84 404 | **1,97×** |
+| `ply090` | 4,0 s | 42 763 | 84 703 | **1,98×** |
+
+**Régimen terminal** (la mayoría de las simulaciones caen en un nodo ya
+expandido como terminal y no llaman a la red):
+
+| Posición | Presupuesto | Antes | Después | Factor |
+| --- | --- | --- | --- | --- |
+| `ply130` | 0,25 s | 11 974 566 | 10 068 108 | 0,84× |
+| `ply130` | 0,5 s | 14 115 732 | 11 467 404 | 0,81× |
+| `ply130` | 1,0 s | 14 085 954 | 12 237 777 | 0,87× |
+| `ply130` | 1,5 s | 13 993 244 | 11 920 110 | 0,85× |
+| `ply130` | 2,0 s | 15 524 572 | 11 900 536 | 0,77× |
+| `ply130` | 3,0 s | 15 115 566 | 12 644 476 | 0,84× |
+| `ply130` | 4,0 s | 15 641 008 | 12 764 410 | 0,82× |
+
+Las dos rondas del **mismo** binario coinciden dentro del 2 % en los 28 puntos:
+esta vez la máquina no derivó, y la dispersión es un orden de magnitud menor que
+el efecto medido en las tres primeras posiciones.
+
+### 2. Control de orden invertido (`después` primero, `antes` después)
+
+Sobre `startpos` y `ply130`, para descartar que el factor venga del orden:
+
+| Posición | Presupuesto | Antes | Después | Factor |
+| --- | --- | --- | --- | --- |
+| `startpos` | 0,25 s | 52 424 | 109 961 | **2,10×** |
+| `startpos` | 0,5 s | 42 515 | 91 509 | **2,15×** |
+| `startpos` | 1,0 s | 42 482 | 90 431 | **2,13×** |
+| `startpos` | 1,5 s | 42 335 | 85 154 | **2,01×** |
+| `startpos` | 2,0 s | 42 344 | 87 701 | **2,07×** |
+| `startpos` | 3,0 s | 42 121 | 84 183 | **2,00×** |
+| `startpos` | 4,0 s | 41 612 | 84 684 | **2,04×** |
+| `ply130` | 0,25 s | 14 554 001 | 9 923 112 | 0,68× |
+| `ply130` | 0,5 s | 17 139 096 | 11 459 927 | 0,67× |
+| `ply130` | 1,0 s | 17 170 132 | 12 291 497 | 0,72× |
+| `ply130` | 1,5 s | 16 662 323 | 12 198 389 | 0,73× |
+| `ply130` | 2,0 s | 18 352 457 | 11 972 424 | 0,65× |
+| `ply130` | 3,0 s | 17 660 643 | 12 566 048 | 0,71× |
+| `ply130` | 4,0 s | 18 349 960 | 12 628 368 | 0,69× |
+
+El factor de `startpos` es el mismo con los dos órdenes (2,00–2,15× frente a
+1,99–2,11×): **el efecto no es deriva térmica**. En `ply130` la revisión «antes»
+sí se movió bastante entre tandas (14,1–15,6 M en las rondas intercaladas,
+17,1–18,4 M en ésta), mientras que la «después» dio prácticamente el mismo
+número en las tres tandas (9,9–12,8 M). El signo es el mismo en las tres, la
+magnitud no: la pérdida en el régimen terminal está entre el 13 % y el 35 %.
+
+### 3. Desglose por régimen: lo esperado y lo que no
+
+- **Ligado a la red (`startpos`, `ply040`, `ply090`): 2,0–2,2×, en los 21
+  puntos, en las tres tandas y con los dos órdenes.** Es donde el lote puede
+  actuar, y actúa. La ganancia es plana en el presupuesto, igual que lo era la
+  curva base: el lote ahorra coste fijo por llamada, y ese ahorro no depende de
+  cuánto dure la búsqueda.
+- **Terminal (`ply130`): no mejora, empeora.** Era la comprobación pedida —«si
+  `ply130` mejora mucho, algo va mal»— y sale al revés: entre un 13 % y un 35 %
+  **más lento**. No es un fallo de corrección, es coste añadido en el único
+  régimen donde el lote no tiene nada que ahorrar (punto 4).
+
+El factor de 2,0–2,2× en tiempo se queda, como estaba previsto, por debajo del
+3,5× en *número de llamadas* que dan los tamaños de lote de `kazakh`
+(`[9, 5, 3, 3, 2, 2, 2, 2]`, 28 simulaciones en 8 llamadas): una llamada de lote
+9 cuesta más que una de lote 1, y lo único que se ahorra es el coste fijo.
+
+### 4. De dónde sale la pérdida del régimen terminal
+
+`MctsSearcher::run_batch` recoge los descensos antes de resolverlos, y para eso
+construye un `Vec<Descent>` por lote (`size_of::<Descent>` = 96 B, medido con un
+test temporal ya retirado). En el régimen ligado a la red eso es ruido frente a
+una llamada a ONNX. En el terminal, una simulación cuesta un descenso por el
+árbol y nada más —unos 65 ns a 15 M sim/s—, y entonces un `malloc`/`free` por
+lote más mover 96 B por simulación al `Vec` y sacarlos de él sí pesa. Encaja con
+la magnitud observada y con que los lotes de las rondas tardías sean de 2
+simulaciones, donde el coste fijo del `Vec` se reparte entre menos trabajo útil.
+
+Detalle que descarta la sospecha obvia: `NetworkEvaluator::evaluate_batch`
+(`crates/tk-agents/src/net_eval.rs:193`) devuelve sin hacer nada cuando
+`items.is_empty()`, y `run_batch` filtra las hojas terminales antes de llamar,
+así que un lote todo-terminal **no** llega a ejecutar la red con un tensor
+vacío.
+
+**Por qué esto no se traduce en pérdida de fuerza:** en `ply130` el árbol se
+satura en unos 70 000 nodos y deja de crecer (entrada anterior, punto 5); a 4 s
+la búsqueda declara decenas de millones de simulaciones sobre un árbol congelado
+desde hace segundos. Hacer 12,6 M sim/s en vez de 15,6 M es dar menos vueltas a
+una búsqueda que ya convergió: la jugada elegida es la misma. Es tiempo de CPU
+desperdiciado con el cambio y sin él.
+
+### 5. Reparto inferencia/búsqueda de `tk-selfplay --stats`
+
+Lo que pide explícitamente `docs/plans/search-speed.md` §4.4. Corrida corta,
+intercalada igual que las curvas: 24 partidas, `--threads 1`, `--seed 7`,
+`--simulations 32`, la red campeona, `kazakh`.
+
+| Revisión | Ronda | Posiciones/s | Reparto inferencia / búsqueda | ns por hoja (medio) |
+| --- | --- | --- | --- | --- |
+| Antes (`4ea62ac`) | 1 | 2 082,3 | 96,9 % / 3,1 % | 17 341 |
+| Antes (`4ea62ac`) | 2 | 2 144,0 | 96,8 % / 3,2 % | 16 820 |
+| Después (`4f7f6eb`) | 1 | 3 753,4 | 93,4 % / 6,6 % | 9 250 |
+| Después (`4f7f6eb`) | 2 | 3 904,9 | 93,3 % / 6,7 % | 8 876 |
+
+(La revisión «antes» no imprimía todavía el reparto en dos mitades, solo el
+porcentaje del evaluador de hojas; el complemento es el mismo número.)
+
+Autojuego **1,81× más rápido** (2 113 → 3 829 posiciones/s de media). El coste
+amortizado por hoja evaluada baja de unos 17,1 µs a unos 9,1 µs (1,89×), el
+mismo factor 2 de las curvas. La inferencia sigue dominando, pero baja del
+96,9 % al 93,3 %: el 3,1 % de «búsqueda» de antes son los mismos nanosegundos
+absolutos que ahora son el 6,6 %, solo que sobre un total que se ha reducido a
+la mitad. Confirma también que la corrección de revisión sobre
+`TimedEvaluator::evaluate_batch` hacía falta y funciona: sin ella el autojuego
+no habría visto nada de este cambio.
+
+### 6. Comprobación de corrección de propina: los datasets salen idénticos bit a bit
+
+Las cuatro corridas de `tk-selfplay` de arriba —dos de cada revisión— produjeron
+el **mismo** fichero: 3 307 posiciones, 3 297 108 bytes y SHA-256
+`6f8e3abe…78cd` las cuatro, con el mismo recuento de hojas evaluadas (88 511).
+Con el evaluador de producción (determinista) el lote no cambia ni las partidas,
+ni las posiciones, ni los objetivos de política: es la versión de extremo a
+extremo, sobre 3 307 posiciones, de la igualdad que §4.4 pedía comprobar con un
+test.
+
+### Veredicto
+
+**La ganancia justifica el cambio, y con holgura.** 2,0–2,2× de simulaciones por
+segundo en apertura y medio juego —el régimen en el que se deciden las
+partidas—, reproducido en tres tandas independientes y con los dos órdenes de
+medición, y 1,81× en el autojuego, que es el cuello de botella del
+entrenamiento. Es la mejora de rendimiento más grande registrada en este
+fichero.
+
+La regresión del 13–35 % en el régimen terminal es real y hay que anotarla, pero
+no cambia el veredicto: cuesta simulaciones sobre un árbol que ya dejó de crecer
+y que devuelve la misma jugada. No se toca nada por ella ahora.
+
+Queda una optimización pequeña identificada y **no** aplicada, para que decida
+el coordinador: `run_batch` podría sacar su `Vec<Descent>` de un pool del
+`MctsSearcher`, exactamente como ya hace con `descent_path_pool` para las rutas
+de descenso. Recuperaría buena parte de ese 13–35 % y no debería tocar ni la API
+ni el resultado de la búsqueda. Es un cambio aparte, con su propia medición.
