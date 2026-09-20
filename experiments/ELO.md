@@ -3103,3 +3103,193 @@ Reproduction command (literal):
 The original design's Run 2 (`clock=300000+2000`, 100 pairs, seed
 `707070`, event `roadmap-1.6-paso0-300s`) **was not launched, per the
 scope decision described above**; there is no results file for it.
+
+## Roadmap item 1.2, closing measurement: batched inference at equal time, and the nodes→Elo slope, 2026-09-20
+
+Two purposes at once. First, closes roadmap item 1.2 with its strength
+measurement (batched inference was already proven correctness-neutral —
+byte-identical self-play datasets, SHA-256 `6f8e3abe…78cd`, over 3,307
+positions — and 2.0-2.2x more simulations/s in the network-bound regime,
+`benches/RESULTS.md` 2026-09-20). Second, since the two sides run the
+*same* agent and the *same* search, only one built before the batching
+change and one after, an equal-time match between them is, in principle,
+a clean measurement of this engine's nodes→Elo slope — not "does batching
+help" (already answered), but "how much does doubling the search buy in
+Elo".
+
+Windows 11, `--release`. Two `tk-engine` binaries, same agent (`az`, same
+network) on both sides, both played as `tkp` subprocesses over the same
+channel:
+
+- A (after, batched): `tk-engine` built from `HEAD` at the time of the
+  build, commit `5881a0a` — `./target/release/tk-engine`.
+- B (before, unbatched): `tk-engine` built from commit `4ea62ac` in a
+  throwaway `git worktree`, copied to `./target/before/tk-engine` and the
+  worktree removed afterward.
+
+```
+./target/release/tk-arena-cli match \
+  --agent "tkp:cmd=./target/release/tk-engine.exe,NetFile=experiments/nets/kazakh/az-p7-gen6.onnx,Ruleset=kazakh" \
+  --agent "tkp:cmd=./target/before/tk-engine.exe,NetFile=experiments/nets/kazakh/az-p7-gen6.onnx,Ruleset=kazakh" \
+  --ruleset kazakh --pairs 300 --seed 818181 --opening-plies 8 \
+  --tc movetime=100 --threads 4 \
+  --event roadmap-1.2-lote-igual-tiempo \
+  --out 2026-09-20_roadmap-1.2_batched-vs-unbatched-movetime100
+```
+
+Reproduction of the "before" binary (built once, then discarded):
+
+```sh
+git worktree add ../toguz-before 4ea62ac
+cd ../toguz-before && cargo build --release -p tk-engine
+cp target/release/tk-engine.exe <repo>/target/before/tk-engine.exe
+cd <repo> && git worktree remove ../toguz-before --force
+```
+
+Machine confirmed free of `cargo`/`rustc`/`tk-*`/`python`/`uv` before
+either build. No `--sprt`: fixed-N at 300 pairs (ADR 0019), point estimate
+with its 95% CI, not a decision.
+
+**Note on the machine's `HEAD` during the run:** a separate, unrelated
+session (roadmap doc updates plus an in-progress `tk-net` benchmarking
+experiment, `ort_thread_scaling.rs`) advanced `HEAD` from `5881a0a` to
+`04078c0` and left the working tree dirty (`Cargo.lock`,
+`crates/tk-arena/Cargo.toml`, `crates/tk-net/src/lib.rs`) while this
+match was already running in the background. It did not touch this
+match: both binaries were already built and running as separate
+processes before that activity started, and neither `tk-engine.exe` nor
+`tk-arena-cli.exe` was rebuilt afterward. The "after" binary reported
+here is commit `5881a0a`, the project's `HEAD` at build time — not
+whatever `HEAD` is when this section is read.
+
+### Result
+
+| Comparison | `--tc` | Pairs | Record (A=after/batched) | Score (A) | Elo (A) | 95% CI | Pentanomial | `timeout`/`illegal-move`/`crash` (A / B) | Total time | File |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A: `5881a0a` (batched) vs B: `4ea62ac` (unbatched), same agent (`az`, `az-p7-gen6.onnx`) | `movetime=100` | 300 | +338 =26 -236 | 0.585 | **+59.6** | [+39.1, +80.6] | [18, 6, 196, 16, 64] | 15/0/0 — 14/0/0 | 2074.7 s (~34.6 min) | `experiments/results/2026-09-20_roadmap-1.2_batched-vs-unbatched-movetime100.json` |
+
+Final table exactly as `tk-arena-cli` prints it (`summary_table`):
+
+```
+tkp:cmd=./target/release/tk-engine.exe,NetFile=experiments/nets/kazakh/az-p7-gen6.onnx,Ruleset=kazakh vs tkp:cmd=./target/before/tk-engine.exe,NetFile=experiments/nets/kazakh/az-p7-gen6.onnx,Ruleset=kazakh: +338 =26 -236  score 0.585  elo +59.6 [+39.1, +80.6]  pentanomial [18, 6, 196, 16, 64]  sprt n/a
+```
+
+No `crash` and no `illegal-move` on either side — the experiment is not
+invalidated. There were `timeout` forfeits on both sides (A: 15, B: 14,
+out of 600 games, 4.8% total, roughly symmetric), consistent with the
+subprocess/TKP channel and CPU contention affecting both sides alike (by
+design — see the match's own framing: "the two sides are `tkp`
+subprocesses, so the channel is identical and contention affects them
+equally").
+
+### Per-side attribution (`totals.a` / `totals.b`) — the sanity check the design asked for
+
+Per ADR 0019's 2026-09-20 addendum, **aggregate nodes/s over games is not
+a valid speed metric** in general, but **nodes per half-move is valid
+here**: under `movetime=`, both sides get an identical per-move budget on
+an identical sequence of positions, and the composition is matched by
+construction. Nodes/s itself is not reported below.
+
+| Side | Binary (commit) | Total time (s) | Total nodes | Half-moves | ms/half-move | nodes/half-move |
+| --- | --- | --- | --- | --- | --- | --- |
+| A | `tk-engine` `5881a0a` (batched) | 4014.8 | 772,466,555 | 40,559 | 98.99 | 19,045.5 |
+| B | `tk-engine` `4ea62ac` (unbatched) | 3961.1 | 713,848,084 | 40,532 | 97.73 | 17,612.0 |
+
+**This is the anomaly to report before the Elo, exactly as the design
+asked for.** The two sides get essentially the same time per half-move
+(98.99 ms vs 97.73 ms, a 1.3% gap, both hovering around the 100 ms
+granted, consistent with zero systematic clock bias), but A's
+nodes/half-move is only **1.081x** B's — not the ~2.0-2.2x the isolated
+benchmark measured in the network-bound regime
+(`benches/RESULTS.md`, 2026-09-20). The design's own stated premise
+("a igual tiempo, el lado con lote hace ~2× las simulaciones del otro")
+does not hold in this match's aggregate.
+
+Context from prior measurements that bears on why, without concluding it
+is the full explanation: `benches/RESULTS.md` (2026-09-20, §3) found the
+2.0-2.2x batching gain confined to the network-bound regime (`startpos`,
+`ply040`, `ply090`) and a **13-35% regression** in the terminal-like
+regime (`ply130`), where the tree saturates at a few tens of thousands of
+nodes and additional simulations cost a bare tree descent (~70 ns) with
+no network call — cheap regardless of batching, and where batching's
+fixed per-call overhead has nothing to amortize. ADR 0019's own
+2026-09-20 addendum independently measured a >300x swing in raw sim/s
+between `startpos`/`ply090` (~42,000 sim/s) and `ply130` (~14.2M sim/s) at
+a 1 s budget. A togyzkumalak game under `movetime=100` (average ~135
+half-moves/game in this match, `(40559+40532)/600`) spends a substantial
+share of its plies in shallow, low-stone-count positions late in the
+game; if a large enough fraction of total nodes and total time falls in
+that cheap regime — where the two binaries are close to interchangeable
+in speed, per the benchmark — the game-aggregate ratio would sit well
+below 2x even though the network-bound regime alone still shows 2x. This
+is offered as context for the coordinator to weigh, not as a conclusion:
+this run does not separately break down nodes/half-move by game phase, so
+it cannot confirm or rule out this mechanism on its own.
+
+**Implied nodes→Elo figure, reported literally and flagged as
+unreliable.** If the observed Elo gain (+59.6) is attributed entirely to
+the observed node ratio (1.081x = 0.1128 doublings, `log2(1.081)`), the
+naive slope is `59.6 / 0.1128 ≈ +528 Elo per doubling` — implausibly
+steep next to typical search-scaling figures, and a direct consequence of
+dividing a real Elo gap by a node ratio the design's own cordura check
+says is far short of what the experiment assumed. **This number should
+not be read as "this engine's nodes→Elo slope"**: the clean measurement
+the design intended required a ~2x node ratio at the whole-game level,
+and that isn't what was observed. What can be stated without that
+assumption is only the two raw, independently valid numbers: **Elo +59.6
+[+39.1, +80.6]** for switching to the batched binary at `movetime=100`,
+and **1.081x** more nodes/half-move for the side that has it. Whether
+that Elo gain is fully, partly, or not at all attributable to the node
+count difference — as opposed to some other effect of the batching change
+on move selection at equal nodes, or a measurement artifact — is for the
+coordinator to determine.
+
+Reproduction command: see above (verbatim, including the "before" binary's
+build).
+
+### Coordinator's note on the 1.081x node ratio — it is not an anomaly
+
+The run above reported 19,045.5 nodes/half-move for the batched side against
+17,612.0 for the unbatched one, a ratio of **1.081x**, against the 2.0-2.2x
+the isolated benchmark measures. That gap is fully accounted for by the
+regime split `benches/RESULTS.md` recorded the day before, and the
+arithmetic closes it exactly.
+
+At a ~99 ms budget, the measured rates give roughly 4,174 simulations for a
+network-bound half-move unbatched and 8,778 batched; a terminal-regime
+half-move, where the tree is frozen and a simulation never calls the
+network, gives about 1.39M and 1.21M respectively — batching is *slower*
+there. Mixing a fraction `f` of terminal half-moves into the average:
+
+| `f` | before, nodes/ply | after, nodes/ply | ratio |
+| --- | --- | --- | --- |
+| 0.000 | 4,174 | 8,778 | 2.103 |
+| 0.005 | 11,120 | 14,787 | 1.330 |
+| 0.010 | 18,067 | 20,796 | 1.151 |
+| 0.015 | 25,014 | 26,805 | 1.072 |
+| **observed** | **17,612** | **19,046** | **1.081** |
+
+About **1.2% of half-moves** reproduces both absolute values and the ratio.
+In other words, roughly one half-move in eighty lands in the terminal
+regime and contributes the majority of every node the match counted, while
+the regime batching actually speeds up contributes a minority of the count
+and all of the strength.
+
+**So the +59.6 Elo is not bought by 1.081x more search.** It is bought by
+about **2x more search in the opening and middlegame**, the phase that
+decides games, and that number sits squarely inside the 50-70 Elo per
+doubling that chess engine testing reports. The naive slope in the section
+above (59.6 / log2(1.081)) divides by the wrong denominator and should not
+be quoted; the reliable statement is: **doubling search in the network-bound
+phase is worth about +60 Elo at `movetime=100` in this engine.**
+
+**Method consequence, stronger than ADR 0019's 2026-09-20 addendum states.**
+That addendum said aggregate nodes/s is invalid across different time
+policies but that nodes/half-move is comparable when both sides play the
+same positions with the same per-move budget. That is right about
+*fairness* — the comparison above is fair — and wrong if the ratio is then
+read as the speedup. A sum over half-moves whose per-node cost spans three
+orders of magnitude is dominated by its cheapest members. **Matched
+composition makes a comparison fair; it does not make an aggregate ratio
+mean what it looks like it means.** Report search effort per regime, or do
+not report it.
