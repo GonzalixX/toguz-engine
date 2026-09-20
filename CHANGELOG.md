@@ -57,6 +57,9 @@ change; disk formats and TKP untouched (ADR 0021 D7's two exceptions).
   one dated file per measurement in `experiments/log/`; fix Phase 7
   generation 8's recorded pair count (100, per the JSON/CSV, not 431) in
   prose only.
+- Move `PROJECT_BRIEF.md` to `docs/history/project-brief.md`, with a note
+  at its top naming what superseded each of its parts; README picks up
+  its still-live references table and success criteria.
 
 ## Phase 7 — Measurement cycle and self-play campaign — 2026-09-18
 
@@ -70,7 +73,7 @@ without `--sprt`. Detail in `docs/history/fase-7.md` §Closing.
 
 ## Phase 6 — Competitive consolidation — 2026-09-18
 
-Last phase of the brief (`PROJECT_BRIEF.md` §5 does not define any
+Last phase of the brief (`docs/history/project-brief.md` §5 does not define any
 later one). Opening book (`tk-book`), time management, endgame
 tablebases for the real game, and an interface for playing and
 analyzing (`apps/tk-play`, with a web board). Of the six acceptance

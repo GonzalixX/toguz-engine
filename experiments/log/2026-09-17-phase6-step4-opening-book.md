@@ -22,19 +22,14 @@ the depth/budget combination that would fit in ~45 min:
 | 7 | 1093 | 31.8 s |
 | 8 (≈ smoke-test book) | ≈3280 | — |
 
-(The match between the extrapolated "≈3280" and the smoke-test book's
-actual 3280 positions confirms it was built with `--depth 8`, even though
-that had gone undocumented.) With `--tc movetime=300` measured separately
-(same agent, `--depth 6`): 2.48 s/position; with `movetime=800`:
-6.62 s/position — the ratio 6.62/2.48 = 2.67 matches the budget ratio
-800/300 = 2.67, so the cost scales linearly with `movetime` and barely
-depends on the depth already reached. Keeping `--depth 8` (like the
-smoke-test book) would have only left budget for `movetime≈90 ms` in
-45 min — barely more than the smoke-test book's `nodes=128`. Following the
-requested criterion (budget per position before depth), the depth was
-lowered to **6** to raise the budget to **`movetime=800`** (8x the
-project's standard clock control, `movetime=100`), staying within the
-~45 min:
+(Extrapolated "≈3280" matches the smoke-test book's actual 3280
+positions, confirming it was built with `--depth 8`, undocumented until
+now.) `--tc movetime=300` vs `movetime=800` (same agent, `--depth 6`):
+2.48 s/position vs 6.62 s/position — ratio 6.62/2.48 = 2.67 matches the
+budget ratio 800/300 = 2.67, so cost scales linearly with `movetime`,
+barely with depth. Keeping `--depth 8` would leave only `movetime≈90 ms`
+in 45 min; depth lowered to **6** to raise the budget to
+**`movetime=800`** (8x the standard `movetime=100`), staying in ~45 min:
 
 ```sh
 ./target/release/tk-tools book build \
@@ -74,23 +69,16 @@ posición inicial:
   87 peso 621
 ```
 
-**The starting position's order was NOT fixed — the weights are literally
-identical** between the smoke-test book (`nodes=128`, `--depth 8`) and the
-real book (`movetime=800`, `--depth 6`, a much larger per-position budget,
-8x the project's standard clock control). The premise's hypothesis ("the
-order fixes itself with more budget") **isn't confirmed**: with far more
-budget, the engine still prefers `21` (weight 3719) over `76` (weight
-1323) over `87` (weight 621), while brief §5 Phase 2 cites `76` as the
-best known first move, with `21` only among the "also strong" ones. Per
-ADR 0018 D5, this discrepancy **is documented and not fixed by hand**: the
-set of moves the book considers strong for the starting position
-({`21`, `76`, `87`}) does match three of the brief's four "also strong"
-moves (missing `43`, which doesn't make the saved
-`moves-per-position=3`) and correctly excludes `19` (the one the brief
-says "loses almost immediately") — the disagreement with masters'
-knowledge is only in the **internal order**, not in the set. Left noted
-for Gonza to decide what to do with it; nothing in the book or the agent
-has been touched to "fix" it.
+**The starting position's order is NOT fixed — weights are literally
+identical** between the smoke-test book and the real book despite the
+much larger per-position budget: the premise "order fixes itself with
+more budget" **isn't confirmed**. The engine still prefers `21` (weight
+3719) over `76` (1323) over `87` (621), while brief §5 Phase 2 cites `76`
+as the best known first move (`21` only "also strong"). Per ADR 0018 D5,
+**documented, not fixed by hand**: the set `{21, 76, 87}` matches three of
+the brief's four "also strong" moves (missing `43`) and correctly
+excludes `19` ("loses almost immediately") — disagreement is only in
+**order**, not in the set. Left for Gonza to decide.
 
 ### 2. Checking variability before measuring (ADR 0018 D4)
 
@@ -98,27 +86,19 @@ has been touched to "fix" it.
 removes the usual source of variation between pairs. Before launching the
 measurement, it was checked whether this leaves the games repeated:
 
-- **Control without a book, `az` against itself** (same network on both
-  sides, no book, 20 pairs, `--seed 4242`, `movetime=100`,
-  `--opening-plies 0`): White's first move was **`87` in all 20 games**
-  (20/20, no other move), and Black's reply was `87` in 18/20 and `55` in
-  2/20. In other words, **without a book the agent is practically
-  deterministic in the starting position**, with different seeds per
-  game: Gumbel noise isn't enough to change the opening move at this
-  clock control.
-- **Side with a book (smoke-test book, 20 pairs, `--seed 999`)**: White's
-  first move when it's the book side's turn was `21` in 17/20 and `76` in
-  3/20 — **it does vary**, from the book's randomly weighted choice (ADR
-  0018 D3).
+- **Control without a book** (`az` vs itself, no book, 20 pairs, `--seed
+  4242`, `movetime=100`, `--opening-plies 0`): White's first move was
+  `87` in all 20 games, Black's reply `87` in 18/20 and `55` in 2/20 —
+  **practically deterministic**, Gumbel noise doesn't change the opening
+  at this control.
+- **Side with a book** (smoke-test book, 20 pairs, `--seed 999`): White's
+  first move `21` in 17/20, `76` in 3/20 — **it does vary** (ADR 0018 D3's
+  weighted choice).
 
-**Reading**: the measurement isn't "empty" — the book side does generate
-different openings between pairs (concentrated on 2 of the starting
-position's 3 candidates, in the proportion the weights set) — but **all of
-the pairing's opening variation comes from the book, not from the
-control**: the no-book side repeats the same first move in practically
-every game. This is noted as a limitation of this particular measurement,
-not as a failure: since there is real (if concentrated) variation, the
-measurement proceeded.
+All the pairing's opening variation comes from the book (concentrated on
+2 of 3 candidates), none from the no-book side — a limitation of this
+measurement, not a failure; the measurement proceeded since real
+variation exists.
 
 ### 3. SPRT (`elo0=0, elo1=5, α=β=0.05`, `--sprt-min-pairs 200`)
 
@@ -133,35 +113,22 @@ kazakh ruleset, **`--opening-plies 0`** (mandatory, ADR 0018 D4). Agents:
 | Does the book improve ≥5 Elo over the engine without a book? (main match, A = with book) | `az:…,book=…/kazakh-az-gen7-book.tkb` vs `az:net=…/az-gen7.onnx` | 200 | +63 =12 -325 | **-272.4** | [-316.2, -234.8] | -8.34 | **H0** | `experiments/results/2026-09-17_fase6-paso4-az-book-vs-az-nobook.json` |
 | Does the engine without a book improve ≥5 Elo over the book? (confirmation, order inverted, A = without book) | `az:net=…/az-gen7.onnx` vs `az:…,book=…/kazakh-az-gen7-book.tkb` | 200 | +315 =11 -74 | **+242.2** | [+206.5, +282.9] | +6.83 | **H1** | `experiments/results/2026-09-17_fase6-paso4-az-nobook-vs-az-book-confirmacion.json` |
 
-Both matches decided at the 200-pair minimum because the real difference
-is large: the LLR had already crossed the decision bound well before 200
-pairs (for example, -2.94 at 90 pairs in the main match) and was only
-waiting for the `--sprt-min-pairs` floor. The two measurements are
-consistent with each other (with the labels inverted, the relative Elo
-flips sign and is of the same order of magnitude: -272.4 and +242.2).
+Both matches decided at the 200-pair minimum (LLR already crossed the
+bound well before, e.g. -2.94 at 90 pairs); consistent with each other
+(-272.4 and +242.2, sign flips with labels).
 
-**Phase 6 Step 4's acceptance criterion ("the engine with a book has to
-beat the engine without a book by SPRT") is NOT met. On the contrary, the
-book loses clearly**, both in the main match (H0 for "the book improves" —
-and with a strongly negative relative Elo, not just "no evidence") and in
-the confirmation (direct H1 for "the engine without a book improves
-≥5 Elo over the book"). It isn't an undecided result: the SPRT decided
-clearly in both directions, at the minimum allowed number of pairs.
+**Phase 6 Step 4's acceptance criterion is NOT met. The book loses
+clearly**, both in the main match (H0, strongly negative Elo, not just
+"no evidence") and the confirmation (direct H1). Not undecided: the SPRT
+decided clearly in both directions at the minimum pairs. The book chose
+`21` for the starting position with a far larger construction budget
+(`movetime=800` per position vs the game's `movetime=100`), yet the
+engine playing without a book comfortably beats the one following it.
 
-Without interpreting beyond the numbers (outside this report's scope):
-the book chose `21` as the dominant move for the starting position with a
-construction budget substantially larger than the game's
-(`movetime=800` per evaluated position versus the measurement's
-`movetime=100`), and yet the engine that plays without a book — picking
-its own move with the same budget as the real game — comfortably beats
-the one that follows the book.
-
-**Faults**: a single `timeout` (side B, without book) in 400 games of the
-main match; zero in the other 399 and zero across the 400 of the
-confirmation. No `illegal-move` or `crash` in either match — the
-experiment isn't invalidated on that criterion. Time: 481.6 s (main match,
-658.4 M nodes) + 495.6 s (confirmation, 584.2 M nodes) ≈ 977.2 s
-(~16.3 min).
+**Faults**: 1 `timeout` (side B) in 400 games of the main match, zero in
+the other 399 and zero across the confirmation's 400; no
+`illegal-move`/`crash`. Time: 481.6 s (main, 658.4 M nodes) + 495.6 s
+(confirmation, 584.2 M nodes) ≈ 977.2 s (~16.3 min).
 
 Reproduction commands:
 

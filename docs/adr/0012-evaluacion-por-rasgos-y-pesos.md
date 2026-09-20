@@ -4,6 +4,18 @@
 - **Date:** 2026-09-13
 - **Phase:** 2
 
+## Current status (2026-09-20)
+
+The feature set, the weights-file format, and the terminal-value
+convention (kazans as-is, closing Q3 for Phase 2) stand. The default
+weights are no longer Step 9's hand-set/SPRT-tuned values: the
+2026-09-14 addendum replaces them with Texel-tuned weights (joint
+logistic regression on self-play data), validated by SPRT and
+fixed-time confirmation. A follow-up SPSA pass (2026-09-15 addendum)
+found no improvement with the default gain constants and left
+`Weights::default()` unchanged; relaunching with larger constants is
+undecided and not tracked in `docs/roadmap.md` as of this session.
+
 ## Context
 
 Phase 1's evaluation (`tk-eval`, material + tuzdik) was a minimum for

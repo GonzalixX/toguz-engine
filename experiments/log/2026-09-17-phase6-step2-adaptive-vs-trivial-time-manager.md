@@ -3,31 +3,16 @@
 Windows 11, `--release`, commit `25eb52b`, **kazakh** ruleset,
 `--threads 4`, machine confirmed free before each launch.
 
-**How it was set up, and why**: the clock manager (`ClockManager::Adaptive`
-by default, or `Trivial` with `manager=trivial`) is a property of
-`--tc clock=...` that applies **equally to both sides of a given game** —
-there's no way to give each side a different manager within the same
-match. So a "mirror game with one manager per side" can't be done;
-instead **two independent series** were played, always the same agent
-under test (A = `ab`, which really uses the budget the clock gives it via
-iterative deepening) against the same fixed reference rival
-(B = `ab:depth=8`, which **ignores the clock**: its search stops at depth
-8 even with time to spare, so its strength doesn't depend on which manager
-is active — verified indirectly: at this short clock control,
-`ab:depth=8` never needs anywhere near its whole budget to finish depth
-8). The **same seed** (`--seed 50`) was used in both series so the random
-openings are identical between series, making the manager the only
-difference between "Series A" and "Series B".
-
-`ab:depth=8` was picked after trying simpler rivals: `greedy-eval` (ab
-100%-0 in 20 pairs, ceiling saturated, no sensitivity), `ab:depth=3`
-(95%) and `ab:depth=6` (77.5%) — `depth=8` was the first with a score far
-from the extremes (68.7% in the 20-pair probe) and with real losses and
-draws, i.e. with room for a better or worse time split by A to show in
-the score.
-
-Short clock control: `clock=3000+30` (Fischer, 3 s base + 30 ms increment
-per move) — games of seconds, not minutes, exactly as the task requested.
+Setup: `--tc clock=...`'s manager applies to **both sides of a game**, so
+a per-side mirror match isn't possible. Instead, two independent series,
+same agent under test (A = `ab`) against the same fixed reference rival
+(B = `ab:depth=8`, which ignores the clock: stops at depth 8 regardless,
+verified it never needs its whole budget at this control), same seed
+(`--seed 50`) across series so openings are identical and the manager is
+the only difference. `ab:depth=8` picked after probing `greedy-eval`
+(100%-0, saturated), `ab:depth=3` (95%), `ab:depth=6` (77.5%) — `depth=8`
+was the first with real losses/draws (68.7% in a 20-pair probe). Clock:
+`clock=3000+30` (Fischer, 3 s + 30 ms/move).
 
 | Series | `--tc` | Pairs | Record (A=`ab`) | Score (A) | Elo (A) | 95% CI | LLR | Verdict | `timeout` faults (A/B) | Time | File |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -39,27 +24,16 @@ and B, in both series) — Step 2's "zero faults" criterion is met in both.
 No `illegal-move` or `crash` either. Total time: 469.9 s + 486.4 s ≈
 956.3 s, plus ~160.5 s of rival probing ≈ **1116.8 s (~18.6 min)**.
 
-**Reading**: each series on its own decides H1 by a margin against the
-fixed rival (`ab` clearly beats `ab:depth=8` under either manager, nothing
-surprising given `ab` searches with no depth ceiling). But that isn't
-this measurement's question — it's whether the **adaptive manager gets
-more out of the same clock budget than the trivial one**, comparing the
-two series against each other. The two intervals overlap widely (A:
-[+114.0, +180.8]; B: [+106.8, +167.0]) and the difference between the
-central points (146.2 versus 136.0, ~10 Elo) is much smaller than the
-width of either interval. **With this design and this sample size, there
-is no evidence that the adaptive manager plays better than the trivial
-one** against the same fixed rival — ADR 0017 D5's acceptance criterion
-("the new manager has to beat the old one by SPRT") **isn't demonstrated
-by this measurement**: it isn't that the trivial one wins, it's that this
-indirect comparison (two series against a common reference, not a direct
-manager-versus-manager matchup) doesn't have enough power to distinguish
-them at this clock control and sample size. Scope note: this measurement
-can't substitute for a direct manager-versus-manager matchup because the
-tool doesn't allow assigning a manager per side within the same game; any
-attempt at a finer comparison would need a reference rival with more
-games, a different clock control, or new instrumentation outside this
-task's scope (no code has been touched).
+Each series decides H1 against the fixed rival on its own, but the real
+question is adaptive vs trivial, comparing the two series: the intervals
+overlap widely (A: [+114.0, +180.8]; B: [+106.8, +167.0]), difference
+between centers (146.2 vs 136.0, ~10 Elo) far smaller than either
+interval's width. **No evidence the adaptive manager beats the trivial
+one** with this design/sample — ADR 0017 D5's criterion isn't
+demonstrated (indirect comparison via a common reference lacks power at
+this control/sample, not a trivial-manager win). Can't substitute for a
+direct manager-vs-manager matchup (tool doesn't allow per-side manager
+assignment); no code touched.
 
 Reproduction commands:
 

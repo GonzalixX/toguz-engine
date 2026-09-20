@@ -9,13 +9,12 @@ ruleset, random openings of 4 half-moves, seed 2, commit `bc2c214`.
 | --- | --- | --- | --- | --- | --- | --- |
 | `ab` | `ab:hash=16` | 1000 pairs, seed 2, `tc=depth=4` | **+602.4** | [+563.1, +652.2] | `greedy-eval` | `experiments/results/fase2-ab-d4-vs-greedy-eval.json` |
 
-Criterion met on the first batch (`depth=4`): Elo well above +400 and the
-CI doesn't cross it; no need to repeat with `depth=6`.
+Criterion met on the first batch (`depth=4`); no need to repeat with `depth=6`.
 
 ### Criterion 3 (depth ladder, n vs n-1)
 
 `--tc unlimited`; each agent uses its own cap `ab:hash=16,depth=N`. 500
-pairs per rung, seed 2. No match went over 20 s (see timings).
+pairs per rung, seed 2. No match went over 20 s.
 
 | n | Spec A vs B | Pairs | Relative Elo | 95% CI | CI excludes 0 | Time | File |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -27,12 +26,8 @@ pairs per rung, seed 2. No match went over 20 s (see timings).
 | 7 | `depth=7` vs `depth=6` | 500 | +112.5 | [+92.4, +133.4] | yes | ~9 s | `experiments/results/fase2-ladder-d7-vs-d6.json` |
 | 8 | `depth=8` vs `depth=7` | 500 | +56.8 | [+38.9, +74.9] | yes | ~20 s | `experiments/results/fase2-ladder-d8-vs-d7.json` |
 
-All rungs, n = 2..8, have positive Elo with a 95% CI that excludes zero:
-criterion 3 met. The trend isn't monotonic in magnitude (n=5 and n=7 score
-above their even-numbered neighbors), expected with 500 pairs and implying
-nothing about the search; not interpreted further here.
-
-Reproduction commands:
+Criterion 3 met, n = 2..8. The trend isn't monotonic in magnitude (n=5,
+n=7 above their even-numbered neighbors), expected noise at 500 pairs.
 
 ```sh
 cargo build --release -p tk-arena-cli
@@ -55,9 +50,8 @@ match in this section.
 
 Windows 11, 16 logical threads (`--threads 15`), `--release`, kazakh
 ruleset, random openings of 4 half-moves, seed 5, commit `70e8065`.
-`--tc nodes=20000` (node-based control, not clock-based); SPRT with
-`elo0=0, elo1=5, α=β=0.05`; cap of 20000 pairs per match, agent A the
-variant, agent B the `ab:hash=16` baseline.
+`--tc nodes=20000`; SPRT with `elo0=0, elo1=5, α=β=0.05`; cap of 20000
+pairs per match, agent A the variant, agent B the `ab:hash=16` baseline.
 
 | Variant | Spec A vs B | Pairs played | Relative Elo | 95% CI | LLR | SPRT verdict | File |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -67,19 +61,11 @@ variant, agent B the `ab:hash=16` baseline.
 | `killers=0` | `ab:hash=16,killers=0` vs `ab:hash=16` | 5662 | -1.9 | [-7.2, +3.5] | -2.95 | H0 | `experiments/results/fase2-sprt-no-killers.json` |
 | `history=0` | `ab:hash=16,history=0` vs `ab:hash=16` | 5599 | -1.8 | [-7.0, +3.5] | -2.94 | H0 | `experiments/results/fase2-sprt-no-history.json` |
 
-All five matches closed with an H0 verdict (rejecting the +5 Elo
-improvement hypothesis) before reaching the 20000-pair cap. Methodology
-note (see above, Phase 1 section): with large Elo differences the SPRT
-decides with few pairs; here `extend=2`, `extend=10` and `algo=mtdf`
-decided on small samples (346, 1242 and 377 pairs) because the real
-difference is large and one-sided. `killers=0` and `history=0`, with
-relative Elo close to zero, needed a much larger sample (5662 and 5599
-pairs) before the LLR crossed the lower bound; they remain H0 (no evidence
-of a +5 Elo improvement), not proof of total equivalence. No faults
-(`IllegalMove`/`Timeout`/`Crash`) and no adjudicated games in any match in
-this section.
-
-Reproduction commands:
+All five closed H0 before the 20000-pair cap. `extend=2`/`extend=10`/
+`algo=mtdf` decided on small samples (346, 1242, 377) because the real
+difference is large and one-sided; `killers=0`/`history=0`, near zero,
+needed 5662/5599 pairs — H0 here means no evidence of +5 Elo, not proof
+of equivalence. No faults, no adjudicated games.
 
 ```sh
 cargo build --release -p tk-arena-cli
@@ -108,22 +94,16 @@ cargo build --release -p tk-arena-cli
 ### Step 5 — ordering components (SPRT at fixed time)
 
 Windows 11, 16 logical threads (`--threads 14`; a single-threaded
-`tk-tools solve` search was running in parallel, hence 14 and not 15),
-`--release`, kazakh ruleset, random openings of 4 half-moves, seed 6,
-commit `cbb1006`. `--tc movetime=5+100` (5 ms per move + 100 ms grace;
-clock-based control, not node-based). SPRT with `elo0=0, elo1=5, α=β=0.05`;
-cap of 15000 pairs per match, agent A the variant with the component active
-(or the more expensive one) and agent B the `ab:hash=16` baseline,
-depending on the row. Before the first one, a 30-pair test match (no
-`--sprt`, no `--out`) confirmed 0 `Timeout`/`Crash`/`IllegalMove` faults
-with `movetime=5+100`; no need to widen the grace to +250.
+`tk-tools solve` search ran in parallel, hence 14 not 15), `--release`,
+kazakh ruleset, random openings of 4 half-moves, seed 6, commit `cbb1006`.
+`--tc movetime=5+100`; SPRT `elo0=0, elo1=5, α=β=0.05`; cap of 15000
+pairs; agent A the variant with the component active (or cheaper, where
+noted), agent B the `ab:hash=16` baseline. A 30-pair smoke test (no
+`--sprt`) confirmed 0 faults with `movetime=5+100`; no need to widen the
+grace to +250.
 
-Reason: at fixed nodes, static preview isn't counted as nodes (its cost is
-in time), and the earlier batch (`killers=0`/`history=0` vs baseline, H0,
-above) only showed that removing them doesn't improve by ≥5 Elo, not that
-they contribute. Here the question is "does the component contribute
-≥5 Elo?" (agent A = with the component) or, for static preview, "does the
-cheaper variant improve things?".
+At fixed nodes, static preview isn't counted as nodes (its cost is in
+time), so this section re-asks the question under `movetime=5+100`.
 
 | Variant | Spec A vs B | Pairs played | Relative Elo | 95% CI | LLR | SPRT verdict | File |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -133,47 +113,25 @@ cheaper variant improve things?".
 | `static_min_depth=4` | `ab:hash=16,static_min_depth=4` vs `ab:hash=16` | 8515 | +5.3 | [+1.0, +9.7] | +2.95 | H1 | `experiments/results/fase2-sprt-t-static-min4.json` |
 | `static_min_depth=4` vs `static_order=0` | `ab:hash=16,static_min_depth=4` vs `ab:hash=16,static_order=0` | 7510 | -0.9 | [-5.5, +3.8] | -2.98 | H0 | `experiments/results/fase2-sprt-t-static-min4-vs-off.json` |
 
-Question each row answers: `killers` — does having killers contribute
-≥5 Elo over not having them, at fixed time? (A = with killers). `history` —
-the same question for the history heuristic (A = with history).
-`static_order` (disabled) — does disabling static preview (cheaper per
-move) improve ≥5 Elo over always having it active? (A = without preview).
-`static_min_depth=4` — does restricting static preview to remaining depth
-≥4 (cheaper, triggers on fewer nodes) improve ≥5 Elo over always applying
-it? (A = with the threshold). `static_min_depth=4` vs `static_order=0` —
-does static preview limited to remaining depth ≥4 contribute ≥5 Elo over
-having no static preview at all? (A = with the depth threshold, B =
-preview fully disabled).
+Per row: `killers`/`history` ask whether having the heuristic (A) beats
+not having it (B); the two `static_*` rows ask whether the cheaper
+variant (A, preview off or depth-restricted) beats always previewing
+(B); the last row compares the two static-preview variants directly.
 
-`killers` closed at H0 (no evidence that it contributes ≥5 Elo at fixed
-time). `history`, `static_order` (disabled) and `static_min_depth=4`
-closed at H1: the `history` row measures "with history" (A) against
-"without" (B), so the +8.1 favors having it; the two static-preview rows
-measure the cheaper variant (A) against always having it active (B), and
-both gain Elo. No match reached the 15000-pair cap. No faults
-(`IllegalMove`/`Timeout`/`Crash`) and no adjudicated games in any match in
-this section; total time for the four matches ≈ 2097 s (~35 min).
+`killers` closed H0; `history`, `static_order` and `static_min_depth=4`
+closed H1 (having history helps; the cheaper preview variants beat
+always-on preview). No match reached the 15000-pair cap. No faults, no
+adjudicated games; total time for the four matches ≈2097 s (~35 min).
 
-The `static_min_depth=4` vs `static_order=0` row is a separate match, with
-its own parameters: seed 7, `--threads 15`, `--pairs 15000` (cap), commit
-`f7b5257` (`tk-arena-cli` binary built at that commit; the repository's
-`HEAD` advanced to `f32f3af` during the run because of another agent's
-parallel work, without affecting the already-built binary that ran the
-match). It directly compares the two static-preview variants against each
-other (neither is the unmodified `ab:hash=16` baseline), to find out
-whether restricting by depth adds anything over having no preview at all.
-It closed at H0 after 7510 pairs (didn't reach the 15000 cap): -0.9 Elo
-[-5.5, +3.8], no evidence that the ≥4 depth threshold improves ≥5 Elo over
-not previewing at all. Unlike the rest of the section, this match did
-record `Timeout`: 29 games adjudicated against A and 37 against B (0
-`IllegalMove`, 0 `Crash`); with 15 threads (one more than the earlier
-matches in this section, at 14) and `movetime=5+100` the grace margin ran
-out occasionally. There is no `IllegalMove` or `Crash`, so the experiment
-isn't invalidated, but the timeout rate (66 of 15020 games, ~0.44%) is an
-anomaly worth noting against the rest of the section (0 timeouts). Total
-time: 603.5 s (~10 min).
-
-Reproduction commands:
+The fifth row (`static_min_depth=4` vs `static_order=0`) is a separate
+match: seed 7, `--threads 15`, commit `f7b5257` (repo `HEAD` advanced to
+`f32f3af` mid-run from unrelated parallel work, without affecting the
+already-built binary). Closed H0 at 7510 pairs: -0.9 Elo, no evidence the
+depth threshold adds anything over no preview. It did record `Timeout`
+(29 games adjudicated against A, 37 against B; 0 `IllegalMove`/`Crash`) —
+66 of 15020 games (~0.44%), an anomaly against the section's other zero-
+timeout matches, attributed to 15 threads (vs 14) leaving less grace
+under `movetime=5+100`. Total time: 603.5 s (~10 min).
 
 ```sh
 cargo build --release -p tk-arena-cli
@@ -207,31 +165,24 @@ cargo build --release -p tk-arena-cli
 
 Windows 11, 16 logical threads (`--threads 15` at fixed nodes, `--threads
 14` in the fixed-time match), `--release`, kazakh ruleset, random openings
-of 4 half-moves, seed 9 (seed 10 in the fixed-time match), commit
-`384276f` (the search at this commit no longer has killers or static
-ordering, unlike Step 5). `--tc nodes=20000` in the first five matches
-(node-based control); the sixth repeats the mobility question with `--tc
-movetime=5+100` (5 ms per move + 100 ms grace) because mobility counts
-legal moves for both sides and at fixed nodes that cost isn't reflected.
-SPRT with `elo0=0, elo1=5, α=β=0.05`; cap of 20000 pairs per match.
+of 4 half-moves, seed 9 (seed 10 fixed-time), commit `384276f` (search at
+this commit no longer has killers or static ordering, unlike Step 5).
+`--tc nodes=20000` in the first five matches; the sixth repeats the
+mobility question at `--tc movetime=5+100` because mobility counts legal
+moves for both sides and that cost isn't reflected at fixed nodes. SPRT
+`elo0=0, elo1=5, α=β=0.05`; cap of 20000 pairs per match.
 
-Configurations (flat YAML that overrides `Weights::default()`; the
-`ab:hash=16` baseline without `eval=` uses `tk-eval::Weights`'s default
-weights: `tuzdik_pit=[150,250,300,300,350,350,350,250,200]` — the brief
-§5 masters' hierarchy, 5-6-7 > 3-4 > 2-8 > 1 —, `parity=15`,
-`mobility=20`):
+Configurations (override `Weights::default()`; baseline without `eval=`
+uses `tuzdik_pit=[150,250,300,300,350,350,350,250,200]` — brief §5
+masters' hierarchy 5-6-7 > 3-4 > 2-8 > 1 —, `parity=15`, `mobility=20`):
 
-- `eval-tuzdik-masters.yaml`: identical to the default values; it exists
-  only to name Step 9's "masters' hierarchy" hypothesis, it hasn't been
-  used as a separate arm because B is already the unmodified baseline.
-- `eval-tuzdik-arena.yaml`: Toguz Arena's "pit 3" hypothesis (pit 3 is
-  optimal for "traffic"); `tuzdik_pit=[200,300,400,350,300,250,250,250,200]`,
-  roughly the same total value as the masters' hierarchy, redistributed.
-- `eval-tuzdik-uniform.yaml`: null hypothesis, the pit doesn't matter;
-  `tuzdik=280` (same value across the nine pits, the masters' hierarchy's
-  average).
-- `eval-no-mobility.yaml`: `mobility=0`, the rest as the default values.
-- `eval-no-parity.yaml`: `parity=0`, the rest as the default values.
+- `eval-tuzdik-masters.yaml`: identical to the default (names the
+  hypothesis; not a separate arm, B is already the baseline).
+- `eval-tuzdik-arena.yaml`: Toguz Arena's "pit 3" hypothesis;
+  `tuzdik_pit=[200,300,400,350,300,250,250,250,200]`.
+- `eval-tuzdik-uniform.yaml`: null hypothesis, `tuzdik=280` uniform.
+- `eval-no-mobility.yaml`: `mobility=0`.
+- `eval-no-parity.yaml`: `parity=0`.
 
 | Question | Spec A vs B | TC | Pairs played | Relative Elo | 95% CI | LLR | SPRT verdict | File |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -243,40 +194,17 @@ weights: `tuzdik_pit=[150,250,300,300,350,350,350,250,200]` — the brief
 | Does parity contribute ≥5 Elo? (A = with parity) | `ab:hash=16` vs `ab:hash=16,eval=eval-no-parity.yaml` | nodes=20000 | 1100 | -18.8 | [-30.7, -7.0] | -2.95 | H0 | `experiments/results/fase2-sprt-eval-parity.json` |
 | Does mobility contribute ≥5 Elo, at fixed time? (repeats the previous row, A = with mobility) | `ab:hash=16` vs `ab:hash=16,eval=eval-no-mobility.yaml` | movetime=5+100 | 339 | +77.6 | [+54.9, +101.1] | +2.94 | H1 | `experiments/results/fase2-sprt-t-eval-mobility.json` |
 
-No match reached the 20000-pair cap; the first one (`eval-tuzdik-arena`)
-decided with only 2 pairs (4 games, a double loss in both pairs:
-pentanomial `[2,0,0,0,0]`) because the difference is so extreme and
-one-sided that the LLR crosses the lower bound almost immediately — the
-same methodology pattern noted in Step 5 for
-`extend=2`/`extend=10`/`algo=mtdf`. The other matches decided between 339
-and 1100 pairs. No faults (`IllegalMove`/`Timeout`/`Crash`) and no
-adjudicated games in any match in this section (`forfeits` at 0 across the
-six JSON files). Total time for the six matches ≈ 251 s (~4 min).
+No match reached the 20000-pair cap; `eval-tuzdik-arena` decided with 2
+pairs (pentanomial `[2,0,0,0,0]`, both double losses) from an extreme
+one-sided difference — same pattern as Step 5's `extend=2`/`extend=10`/
+`algo=mtdf`. The rest decided between 339 and 1100 pairs. No faults, no
+adjudicated games (`forfeits` at 0 across the six JSON files). Total time
+≈251 s (~4 min).
 
-Literal reading of the verdicts (without interpreting further): Toguz
-Arena's "pit 3" hypothesis doesn't improve over the masters' hierarchy
-(H0, in fact it loses clearly) or over the uniform weight (H0, tiebreak).
-The uniform weight does improve over the masters' hierarchy (H1, +46.9
-Elo). Mobility contributes ≥5 Elo both at fixed nodes (H1, +59.4) and at
-fixed time (H1, +77.6). Parity shows no evidence of contributing ≥5 Elo
-at fixed nodes; the match ended at H0 with a negative relative Elo (-18.8)
-for the variant with parity enabled.
-
-**Note (2026-09-13):** the "pit 3" (arena) row of the table above is
-invalidated: the SPRT decided H0 with only 2 pairs (4 games, a double loss
-in both) from near-zero variance on a tiny sample, an arena-statistics
-defect being fixed separately, not a real property of the pairing. The
-rerun without SPRT, at a fixed 1000 pairs (`fase2-eval-tuzdik-arena-1000.json`,
-same commit `384276f`, seed 9, `nodes=20000`, `--threads 15`), gives the
-opposite result: A (`eval=eval-tuzdik-arena.yaml`) beats B (`ab:hash=16`
-unmodified) with **+28.6 Elo** [+15.7, +41.5] over 2000 games, 95% CI that
-doesn't cross zero. No faults (`IllegalMove`/`Timeout`/`Crash`) for
-either agent; 67.7 s duration. The rest of the section (uniform weight,
-mobility, parity) is not reinterpreted here: their SPRT verdicts decided
-on samples of 339 to 1100 pairs, well above this row's degenerate 2 pairs,
-and stand as they are.
-
-Reproduction commands:
+**Note (2026-09-13):** the "pit 3" (arena) row is invalidated by the
+arena-statistics defect noted above; the rerun (same commit/seed/threads,
+`nodes=20000`) gives the opposite result, +28.6 Elo, no faults, 67.7 s.
+The rest of the section's verdicts (339-1100 pairs) stand unchanged.
 
 ```sh
 cargo build --release -p tk-arena-cli
@@ -321,48 +249,33 @@ cargo build --release -p tk-arena-cli
 
 ### Step 9b — Texel-tuned weights (SPRT)
 
-Windows 11, 16 logical threads (`--threads 15` in the fixed-node SPRT,
-`--threads 14` in the fixed-time confirmation), `--release`, kazakh
-ruleset, random openings of 4 half-moves, seed 11 (seed 12 in the
-fixed-time confirmation), commit `7af3ed4`. Candidate:
+Windows 11, 16 logical threads (`--threads 15` fixed-node, `--threads 14`
+fixed-time), `--release`, kazakh ruleset, random openings of 4 half-moves,
+seed 11 (seed 12 fixed-time), commit `7af3ed4`. Candidate:
 `experiments/configs/eval-texel-paso9b.yaml`, Texel/logistic tuning
-(`python/tuning/texel.py`) over the corpus
-`experiments/corpus/texel-{a,b,c}.tkn` (~512k positions), log-loss 0.4949
-→ 0.4267. SPRT with `elo0=0, elo1=5, α=β=0.05`; cap of 20000 pairs per
-match.
+(`python/tuning/texel.py`) over `experiments/corpus/texel-{a,b,c}.tkn`
+(~512k positions), log-loss 0.4949 → 0.4267. SPRT `elo0=0, elo1=5,
+α=β=0.05`; cap of 20000 pairs per match.
 
-The first match (`--tc nodes=20000`) was launched with agent A =
-`ab:hash=16` (baseline) and agent B = the Texel candidate, testing the
-hypothesis "does A improve ≥5 Elo over B?". The SPRT decided H0 for that
-hypothesis, but A's relative Elo is strongly negative with a 95% CI that
-doesn't cross zero (A loses, it isn't a tie). Elo, CI and pentanomial are
-symmetric under swapping the A/B labels (they're the same games), so this
-result is exactly equivalent to H1 (LLR +2.95) for the question that
-actually matters: "does the Texel candidate improve ≥5 Elo over the
-baseline?". The fixed-time confirmation was launched with the candidate
-already as agent A so the table reads in the right direction, and it
-decided H1 directly.
+The fixed-node match launched with A = baseline, B = candidate ("does A
+improve ≥5 Elo over B?"); it decided H0, but A's Elo is strongly negative
+with a CI off zero — equivalent to H1 for "does the candidate improve?".
+The fixed-time confirmation launched with the candidate as A and decided
+H1 directly.
 
 | Question | Spec A vs B | TC | Pairs played | Relative Elo | 95% CI | LLR | SPRT verdict | File |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Does the baseline improve ≥5 Elo over the Texel candidate? (order as launched) | `ab:hash=16` vs `ab:hash=16,eval=experiments/configs/eval-texel-paso9b.yaml` | nodes=20000 | 712 | -35.0 | [-50.9, -19.3] | -2.95 | H0 (equivalent to H1 for "Texel improves" when the order is inverted, see note above) | `experiments/results/fase2-sprt-texel-paso9b.json` |
 | Does the Texel candidate improve ≥5 Elo over the baseline? (fixed-time confirmation, candidate = A) | `ab:hash=16,eval=experiments/configs/eval-texel-paso9b.yaml` vs `ab:hash=16` | movetime=5+100 | 839 | **+36.6** | [+21.6, +51.7] | +2.95 | H1 | `experiments/results/fase2-sprt-t-texel-paso9b.json` |
 
-Both matches decided well below the 20000-pair cap. No faults
-(`illegal-move`/`timeout`/`crash`) and no adjudicated games for either
-agent in either match (`forfeits` at 0 in both JSON files). Total time:
-38.6 s (fixed nodes) + 79.5 s (fixed time) ≈ 118 s.
+Both matches decided well below the 20000-pair cap. No faults, no
+adjudicated games; total time 38.6 s (fixed nodes) + 79.5 s (fixed time)
+≈ 118 s.
 
-Literal reading: the fixed-node SPRT and its fixed-time confirmation agree
-that Step 9b's Texel-tuned weights win by a wide, statistically
-significant margin (~35-37 Elo, CI that doesn't cross zero on either
-control) over the current default weights in `Weights::default()`. It
-meets the plan's validation criterion (fixed-node SPRT + fixed-time
-confirmation, both favoring the candidate). `Weights::default()` and
-`eval-default.yaml` haven't been touched: the switch is pending the
-coordinator's decision in light of this result.
-
-Reproduction commands:
+Both controls agree Step 9b's Texel weights win by ~35-37 Elo, CI off
+zero either way: meets the plan's validation criterion. `Weights::default()`
+and `eval-default.yaml` are untouched; the switch is pending the
+coordinator's decision.
 
 ```sh
 cargo build --release -p tk-arena-cli
@@ -382,31 +295,24 @@ cargo build --release -p tk-arena-cli
 
 Windows 11, 16 logical threads, `--release`, kazakh ruleset, random
 openings of 4 half-moves, commit `eccd8a5`. `python/tuning/spsa.py`
-starting from `experiments/configs/eval-default.yaml` (Step 9b's current
-Texel weights): `--iterations 40 --pairs-per-iter 150 --nodes 20000
---threads 6 --seed 21 --out paso9b` (the script's default gain constants:
-`a=2.0, c=10.0, alpha=0.602, gamma=0.101`). `--threads 6` to avoid
-competing too much with the Criterion 5 process (AlphaZero bridge) running
-in parallel. 40 iterations × 150 pairs (300 games) per iteration at
-`nodes=20000`; ~15 minutes of wall-clock time in total.
+starting from `experiments/configs/eval-default.yaml`: `--iterations 40
+--pairs-per-iter 150 --nodes 20000 --threads 6 --seed 21 --out paso9b`
+(default gain constants `a=2.0, c=10.0, alpha=0.602, gamma=0.101`).
+`--threads 6` to avoid competing with the parallel Criterion 5 process.
+40 iterations × 150 pairs (300 games) at `nodes=20000`; ~15 minutes total.
 
-Launching `spsa.py` for real for the first time uncovered a real gap (not
-a math bug, an interface one): the script didn't expose `--threads`, so
-each iteration would have defaulted to all available cores (16), competing
-head-on with the Criterion 5 process. Fixed without touching the
-algorithm: `--threads` added as an optional parameter in `_parse_args` and
-forwarded to `tk-arena-cli match` in `run_match` (`python/tuning/spsa.py`).
-`python/tuning/tests/test_spsa.py` (5 tests, pure math of the update rule
-and the gain schedules) stays green after the change.
+Launching `spsa.py` for real surfaced a missing `--threads` flag (would
+have defaulted to all 16 cores, competing with Criterion 5); added and
+forwarded to `tk-arena-cli match` in `run_match`
+(`python/tuning/spsa.py`). `python/tuning/tests/test_spsa.py` (5 tests)
+stays green.
 
-Full convergence trace (40 rows) in
-`experiments/results/spsa-paso9b-trace.csv`. The head-to-head score
-`theta+` vs `theta-` oscillated between 0.335 and 0.650 per iteration
-(mean 0.5195, standard deviation 0.096 over 40 iterations — standard error
-of the mean ≈0.015, the mean isn't distinguishable from 0.5 within the
-noise), and the relative Elo per iteration ranged between -119.1 and
-+107.5. Sampled every 10 iterations (final column = maximum accumulated
-deviation, across any of the 15 free weights, from the starting value):
+Full trace (40 rows) in `experiments/results/spsa-paso9b-trace.csv`. The
+head-to-head score `theta+` vs `theta-` oscillated between 0.335 and
+0.650 per iteration (mean 0.5195, sd 0.096 over 40 iterations, SE≈0.015 —
+not distinguishable from 0.5), relative Elo per iteration ranged -119.1
+to +107.5. Sampled every 10 iterations (last column = max accumulated
+`|Δ weight|` across the 15 free weights):
 
 | Iteration | score(+ vs -) | Elo | max cumulative `|Δ weight|` |
 | --- | --- | --- | --- |
@@ -416,62 +322,37 @@ deviation, across any of the 15 free weights, from the starting value):
 | 30 | 0.392 | -76.5 | 0.123 |
 | 40 | 0.443 | -39.5 | 0.152 (maximum, in `row_stones`) |
 
-With the default `a=2, c=10`, the effective step per iteration is too
-small against the noise of a single game at 150 pairs: the maximum
-accumulated deviation over 40 iterations, for any of the 15 free weights,
-was 0.152 (`row_stones`) — well below 0.5. Once rounded to an integer
-(`int(round(...))`, as `save_weights` does), SPSA's final weights are
-**exactly equal** to the starting ones:
-`experiments/configs/eval-spsa-paso9b.yaml` and
-`experiments/configs/eval-default.yaml` match on all 19 keys, byte for
-byte except for the comment block (`diff` confirmed by hand).
+With the default `a=2, c=10` the step is too small against per-game noise
+at 150 pairs: max deviation over 40 iterations was 0.152, well below 0.5.
+Rounded to integers (`save_weights`), SPSA's final weights are **exactly
+equal** to the starting ones — `eval-spsa-paso9b.yaml` and
+`eval-default.yaml` match on all 19 keys, byte for byte except the
+comment block.
 
 #### Validation (SPRT)
 
-Since SPSA's final candidate is identical to the current Texel weights,
-validation (same pattern as Texel's Step 9b) is in this case an A=A
-equivalence test; it was launched anyway to have the formal figure, with
-the same SPRT criterion (`elo0=0, elo1=5, α=β=0.05`) and a cap of 20000
-pairs.
+Since the SPSA candidate is identical to the current weights, this
+validation is an A=A equivalence test, launched anyway for the formal
+figure (`elo0=0, elo1=5, α=β=0.05`, cap 20000 pairs).
 
 | Question | Spec A vs B | TC | Pairs played | Relative Elo | 95% CI | LLR | SPRT verdict | File |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Does the SPSA candidate improve ≥5 Elo over the Texel baseline? | `ab:hash=16` vs `ab:hash=16,eval=experiments/configs/eval-spsa-paso9b.yaml` | nodes=20000 | 200 | -0.0 | [-0.17, +0.17] | -1656.66 | H0 | `experiments/results/fase2-sprt-spsa-paso9b.json` |
 
-Decided at the 200-pair minimum imposed by `--sprt-min-pairs` (LLR already
-extreme). Pentanomial `[0, 0, 200, 0, 0]`: all 200 pairs ended 1-1 or ½-½
-(score exactly 0.5 pair by pair; `wins:190, draws:20, losses:190` across
-the 400 individual games) — consistent with two bit-for-bit identical
-evaluators playing at fixed nodes (deterministic search, the invariants
-section's reproducibility ADR). No faults (`illegal-move`/`timeout`/
-`crash`) for either agent (`forfeits` at 0 in the JSON). Total match
-time ≈3 s.
+Decided at the 200-pair minimum (LLR already extreme). Pentanomial
+`[0, 0, 200, 0, 0]`: all pairs ended exactly 0.5 (`wins:190, draws:20,
+losses:190` across 400 games) — consistent with two bit-for-bit identical
+evaluators at fixed nodes. No faults; total time ≈3 s.
 
-SPRT decides H0: SPSA doesn't improve over Texel because, with the budget
-launched (40 iterations × 150 pairs, default `a=2, c=10`), it never
-produced a candidate different from its starting point. Per the step's
-criterion (D5, CLAUDE.md §7.1): **`Weights::default()` and
-`eval-default.yaml` are left untouched**; the current weights remain
-Step 9b's Texel ones. The fixed-time confirmation doesn't apply (it's
-conditional on the SPRT deciding in favor of the candidate, and here it
-doesn't). The attempt's YAML is still saved to
-`experiments/configs/eval-spsa-paso9b.yaml` as a record of the negative
-experiment.
-
-Reading for the coordinator: this isn't evidence that SPSA "loses" to
-Texel in a strong sense — it never got to explore the weight space with
-this budget — but rather that the script's default gain constants
-(`a=2.0, c=10.0`, "arbitrary" per its own docstring) are too conservative
-for the magnitude range of these weights (from 11 in `transit` to 1359 in
-`tuzdik_pit_2`) against the noise of a head-to-head game at 150 pairs
-(the per-iteration Elo standard deviation is of that order). Without
-relaunching with larger `a`/`c` — an experiment-design decision, not a
-bug, and outside this session's scope — there's no way to tell "SPSA
-hasn't had time to move" apart from "SPSA would confirm these weights are
-already a local optimum"; that next step is left pending the
-coordinator's decision on whether it's worth it.
-
-Reproduction commands:
+SPRT decides H0: SPSA never produced a candidate different from its
+starting point with this budget. Per D5 (CLAUDE.md §7.1),
+`Weights::default()`/`eval-default.yaml` are left untouched; Step 9b's
+Texel weights remain current. The YAML is kept as a record of the
+negative experiment. Lesson: the script's default gain constants
+(`a=2.0, c=10.0`) are too conservative for this weight magnitude range
+(11 in `transit` to 1359 in `tuzdik_pit_2`) against per-iteration Elo
+noise of that order; relaunching with larger `a`/`c` is left pending a
+coordinator decision.
 
 ```sh
 cargo build --release -p tk-arena-cli
@@ -487,4 +368,3 @@ cd ../..
   --tc nodes=20000 --sprt --elo0 0 --elo1 5 --pairs 20000 --seed 31 --threads 6 --quiet \
   --out fase2-sprt-spsa-paso9b
 ```
-

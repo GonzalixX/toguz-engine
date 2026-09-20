@@ -4,6 +4,17 @@
 - **Date:** 2026-09-13
 - **Phase:** 0
 
+## Current status (2026-09-20)
+
+The protocol for a discrepancy (never patch the code, try configuration
+alternatives, stop and consult) was never triggered: the 2026-09-13
+addendum records perft depths 1-11 for `kazakh` matching Shambayev's
+figures exactly, including the 1,391 short games and the 4 with score
+88:10 — Q2 (`tuzdik_captures_on_creation = true`) confirmed
+empirically, Q4 (threshold/atsyrau order) left unexercised at this
+depth. Kozdatu and Bestemshi figures are self-generated, with no
+external reference. Closed, no open item.
+
 ## Context
 
 The only external verification numbers we have are Yernar Shambayev's

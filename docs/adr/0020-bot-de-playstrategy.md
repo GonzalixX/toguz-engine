@@ -4,6 +4,20 @@
 - **Date:** 2026-09-19
 - **Phase:** post-7 / exploitation
 
+## Current status (2026-09-20)
+
+D1-D6 stand as implemented; the account (`Priapo`) is live. Three
+2026-09-19 addenda, all found during first real use: the event stream
+closes on its own after ~0.7 s (not a long-lived stream), fixed with
+exponential backoff capped at 10 s instead of fixed 1 s polling; every
+outgoing challenge had been failing with HTTP 400 because
+`clock.byoyomi`/`clock.periods`/`clock.delay` are mandatory even for a
+plain Fischer clock; and the bot played and won its first live game
+(300+2 casual, opponent resignation at half-move 55). That game also
+surfaced the material behind `docs/plans/time-management.md`
+(evaluation pinned from half-move 25 onward while the engine kept
+spending 6-10 s per move).
+
 ## Context
 
 Brief §7.5 plans for public games against humans as part of the

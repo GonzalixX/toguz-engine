@@ -4,6 +4,21 @@
 - **Date:** 2026-09-19
 - **Phase:** post-7 / repository health
 
+## Current status (2026-09-20)
+
+D1-D6 stand. The 2026-09-20 addendum adds D7: no backward compatibility
+in the code — a superseding change deletes the old path in the same
+commit, with two exceptions only, on-disk formats
+(`.tkb`/`.tkds`/`.tbz`) and TKP. D7 names two pre-existing exceptions
+still pending a decision, not yet deleted: `ClockManager::Adaptive`
+(now implemented in `crates/tk-clock`, re-exported by `crates/tk-arena`,
+ADR 0017's 2026-09-20 addendum) and `EarlyStopHeuristic` (now in
+`crates/tk-search/src/mcts/`, not the `mcts.rs` file the addendum
+names — ADR 0016's 2026-09-20 addendum split it into a module
+directory). Both are tracked in `docs/roadmap.md` §8.2; the "roadmap
+item 1.6" D7's own text cites for the `Adaptive`/time-manager
+entanglement is now 4.5, per the roadmap's own renumbering map (§10).
+
 ## Context
 
 Eight phases (0-7) are closed. `docs/roadmap.md` (the roadmap for

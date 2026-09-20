@@ -402,7 +402,7 @@ impl Position {
     }
 }
 
-/// The core rules contract from `PROJECT_BRIEF.md` §4.1.
+/// The core rules contract from `docs/history/project-brief.md` §4.1.
 ///
 /// [`Position`] provides all of these as inherent methods; the trait exists so
 /// that downstream code can be written against the contract. Prefer the

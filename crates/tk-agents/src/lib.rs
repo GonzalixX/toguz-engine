@@ -1,4 +1,4 @@
-//! Agents for the Toguz Korgool engine (`PROJECT_BRIEF.md` §5): the Phase 1
+//! Agents for the Toguz Korgool engine (`docs/history/project-brief.md` §5): the Phase 1
 //! baselines `random`, `greedy-capture` and `greedy-eval`, the Phase 2
 //! classical search agent `ab`, the Phase 5 network-free MCTS baseline `uct`
 //! (ADR 0016 D2) and the Phase 5 main agent `az` (Gumbel AlphaZero: network

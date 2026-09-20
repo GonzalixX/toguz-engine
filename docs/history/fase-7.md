@@ -1,6 +1,6 @@
 # Phase 7 Plan — Measure well, then improve the network
 
-Reference: `PROJECT_BRIEF.md` §5 defines no phase after 6
+Reference: `docs/history/project-brief.md` §5 defines no phase after 6
 (`docs/history/fase-6.md` §Closing). As Phase 6 already did on reaching
 the end of the brief, this phase sets its own criteria.
 

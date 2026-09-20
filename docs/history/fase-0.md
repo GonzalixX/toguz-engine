@@ -1,6 +1,6 @@
 # Phase 0 Plan — Scaffolding and rules
 
-Reference: `PROJECT_BRIEF.md` §5 Phase 0. ADRs that justify it: 0001–0008. Rules questions: `docs/rules-open-questions.md`.
+Reference: `docs/history/project-brief.md` §5 Phase 0. ADRs that justify it: 0001–0008. Rules questions: `docs/rules-open-questions.md`.
 
 ## Objective
 

@@ -1,4 +1,4 @@
-//! Generic Monte-Carlo tree search engine (`PROJECT_BRIEF.md` §5 Fase 5,
+//! Generic Monte-Carlo tree search engine (`docs/history/project-brief.md` §5 Fase 5,
 //! ADR 0016 D1-D2).
 //!
 //! The tree is a plain [`Vec`] arena of nodes addressed by index: no

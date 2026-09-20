@@ -1,6 +1,6 @@
 # Phase 5 Plan — Neural agents via self-play
 
-Reference: `PROJECT_BRIEF.md` §5 Phase 5, §6 (self-play is the bottleneck, not training), §7 (experimental methodology). ADR: 0016 (Step 0). Phase 4 closed in `docs/history/fase-4.md` §Closing.
+Reference: `docs/history/project-brief.md` §5 Phase 5, §6 (self-play is the bottleneck, not training), §7 (experimental methodology). ADR: 0016 (Step 0). Phase 4 closed in `docs/history/fase-4.md` §Closing.
 
 ## Objective
 

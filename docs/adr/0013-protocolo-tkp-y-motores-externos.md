@@ -4,6 +4,23 @@
 - **Date:** 2026-09-13
 - **Phase:** 2
 
+## Current status (2026-09-20)
+
+The protocol (brief §4.3 plus `isready`/`stop`/`setoption`),
+`ProcessAgent`, and `bins/tk-engine` stand as designed. Later addenda:
+the Fairy-Stockfish adapter was never built (2026-09-13) — no such
+binary exists, per the Step 7 investigation, an open item for Gonza on
+the brief's external-anchor criterion; a `go`'s `timeout` is now a
+floor over the movetime-based wait, and a failed `spawn` no longer
+aborts a whole tournament (2026-09-14); `Info::policy` was added to
+carry `az`'s root policy, and a filter bug that silently dropped it was
+fixed (2026-09-18); a `serve` race that could drop the final `bestmove`
+on `quit`/EOF was fixed by joining the search thread (2026-09-19); the
+`Threads` option was withdrawn from `tk-engine` — unknown until
+multi-threaded search exists (`docs/roadmap.md` §4.3) — but third-party
+engines speaking TKP (e.g. `python/alphazero-bridge/tkp_bridge.py`) may
+still announce their own.
+
 ## Context
 
 Brief §4.3 defines the TKP protocol (inspired by UCI) with

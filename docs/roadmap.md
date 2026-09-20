@@ -36,11 +36,9 @@ plan and closing criteria.
 - **What.** `az` at budget 2T against `az` at budget T, same network,
   same binary, for T = 100, 400, 1600, 6400 ms. Fixed N, no `--sprt`,
   100-300 pairs per cell (fewer at the long end, and say so).
-- **Why.** The slope at 100 ms is +60 Elo per doubling (`ELO.md`,
-  roadmap 1.2 closing measurement). Where the curve flattens is the
-  ceiling to attack — schedule, memory, or the network — and nothing in
-  the ladder today can see it. This is the cheapest information the
-  project can buy for the stated goal.
+- **Why.** Cheapest information for the stated goal: where the +60
+  Elo/doubling slope flattens is the ceiling to attack. Full argument:
+  the review §3.
 - **Caution.** At 6.4 s a single search reserves on the order of 1.5 GB
   (§4.2); do not run twelve of them at once. `--threads 4` or fewer for
   that cell, and record the machine's load per ADR 0019's third addendum.
@@ -54,10 +52,9 @@ plan and closing criteria.
   `.cargo/config.toml`, and run the existing benches before and after:
   `nnue`, `search_nnue`, `mcts_gumbel_time_budget`, and `movegen` as a
   control.
-- **Why.** Both neural evaluators run scalar code compiled for baseline
-  `x86-64`; the NNUE leaf costs 24 µs for 139k MACs. Autovectorisation
-  alone may return a large factor, and it settles how much of §2 is left
-  to do by hand.
+- **Why.** Both neural evaluators run scalar code on baseline `x86-64`;
+  autovectorisation alone may return a large factor. Full argument: the
+  review §1.
 - **Done when.** `benches/RESULTS.md` records the before/after for every
   group, the flag is adopted or rejected on that evidence, and the
   perft/fixed-node tests confirm results are unchanged.
@@ -75,12 +72,9 @@ plan and closing criteria.
   quantisation afterwards on the same pattern as `tk_nnue::quant`, only if
   the `f32` version is measured and adopted. The batch API of
   `LeafEvaluator` stays.
-- **Why.** About 9 µs per evaluated leaf today, of which ONNX Runtime's
-  fixed per-call cost is a large share at batches of 2-9. Estimated 2-4×
-  simulations per second: +60-120 Elo at every control by the measured
-  slope, self-play cheaper by the same factor, the `Mutex<Session>` that
-  blocks §4.3 gone, and the arena's identical-games invariant kept — the
-  reason former item 1.8 is parked (§9).
+- **Why.** Estimated 2-4× simulations per second, +60-120 Elo at every
+  control by the measured slope, and it unblocks 4.3 and parks §9's
+  evaluation queue. Full argument: the review §1.
 - **Precondition, and it is the same test §3.6 needs.** A PyTorch↔Rust
   numerical equivalence fixture (same `input`, `1e-5` tolerance; Phase 4
   has the model in `crates/tk-nnue/tests/correspondence.rs`).
@@ -105,12 +99,9 @@ plan and closing criteria.
 
 - **What.** After 2.1 and 2.2: `ab-nnue` vs `az` at `movetime=100`,
   `1000` and `5000`, fixed N.
-- **Why.** The +131.6 Elo for `az` (Block E) was measured with `ab-nnue`
-  at 72k nodes/s, 15-25× below reachable — about four doublings. This
-  decides whether the alpha-beta line re-enters scope. **It reverses the
-  earlier roadmap's "any `ab`-only work is out of scope" into a
-  conditional**, on the review's argument and Gonza's instruction to
-  rewrite this file from it.
+- **Why.** `ab-nnue` was measured 15-25× below reachable speed, so the
+  earlier "`ab`-only work is out of scope" call turns conditional on this
+  re-measurement. Full argument: the review §1.
 - **If `ab-nnue` is competitive.** Retrain the NNUE on `az` self-play
   data (labels from a stronger source than `ab-classic` at fixed depth),
   and Lazy SMP comes back from §9.
@@ -136,8 +127,8 @@ line points here).
   to start) and record from ply 0 in the rest, instead of never recording
   plies 0-3.
 - **Why.** The network has never seen the starting position, which is why
-  the book is worth +372 Elo when a book should be worth tens. The
-  opening bin has the worst policy loss in every round measured.
+  the book is worth +372 Elo when a book should be worth tens. Full
+  finding: the review §2.
 - **Done when.** The opening-bin loss drops in the training monitor, and
   bare `az` vs `az` with book at `--opening-plies 0` narrows measurably
   from the Phase 6 figure.
@@ -150,11 +141,9 @@ line points here).
   `elo0 = −20, elo1 = 0`, reject on H0) instead of requiring a proven
   +20. Stage-2 decision at fixed N against `az-p7-gen6` every ten
   generations.
-- **Why.** The current gate rejects +10 Elo per generation by design;
-  the "plateau" at generation 7-8 is not demonstrated. KataGo and Leela
-  do not gate at all. The change keeps D7's point — never crown the
-  maximum of N noisy estimates — and needs an **ADR 0019 addendum, Gonza's
-  call** (§7).
+- **Why.** The current gate rejects +10 Elo per generation by design; the
+  "plateau" at generation 7-8 is not demonstrated. Full argument: the
+  review §2. Needs an **ADR 0019 addendum, Gonza's call** (§7).
 - **Depends on.** 3.1 and 3.2 first; 2.1 makes every generation cheaper
   but is not a hard dependency.
 
@@ -208,11 +197,9 @@ alone. Needs the equivalence fixture of 2.1. Absorbs former item 1.4.
   `mcts_gumbel_time_budget`; leaf-parallel with virtual loss only if
   root-parallel flattens at the last halving steps (2 candidates).
   `Threads=N` through TKP.
-- **Why.** The earlier demotion ("inference is 93% of search time")
-  only holds with a shared `Mutex<Session>`. After 2.1, per-thread
-  inference makes eight threads about three doublings, ~+150 Elo in a
-  single game under a clock — real match play, `tk-play analyse`, the
-  PlayStrategy bot.
+- **Why.** The earlier demotion only holds with a shared `Mutex<Session>`;
+  after 2.1, ~+150 Elo in a single game under a clock. Full argument: the
+  review §3.
 - **Depends on.** 2.1.
 
 ### 4.4 Pondering (S-M)
@@ -275,6 +262,8 @@ at `clock=3600000` for forfeits and memory. Former item 2.2.
   device.
 - **PlayStrategy.** Outgoing challenges have little reach; the
   alternative is running the bot passively so opponents challenge it.
+- **Evaluation queue (former 1.8).** Build as decided in ADR 0010's
+  addendum, or keep parked behind 2.1.
 - **`.tksp` extension for the self-play dataset.** `tk-formats` now owns
   both `tk-nnue`'s and `bins/tk-selfplay`'s formats verbatim; splitting
   the self-play one onto its own `.tksp` extension (today both are
@@ -316,9 +305,10 @@ explicit call, not neglect:
 Kept so nothing is silently forgotten; none of it is scheduled:
 
 - **Cross-game evaluation queue** (former 1.8, `docs/plans/evaluation-queue.md`).
-  Superseded by 2.1 in intent: it speeds up experiments, not a game, and
-  it costs the identical-games invariant. Revisit only if 2.1 does not
-  deliver its factor.
+  Gonza decided to build it and accept its cost (ADR 0010 addendum
+  2026-09-20). Parked later the same day by this rewrite: superseded by
+  2.1 in intent, which attacks the same cost without giving up the
+  identical-games invariant. See §7.
 - **Adjudication and per-move evaluations in `.tkn`** (former 1.9).
   Score-based adjudication measured and rejected; evaluation-based
   needs a `.tkn` change Gonza declined for now.

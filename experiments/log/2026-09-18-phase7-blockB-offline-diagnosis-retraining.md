@@ -10,13 +10,10 @@ from the K = 1..11 already spent by Block A. All arena runs start from
 `experiments/datasets/kazakh/selfplay-p7b.tkds` (2,165,446 positions,
 generated with `az-gen7.onnx`, 64 simulations, seed 20260918).
 
-**Everything that follows is stage-1 screening.** No figure in this block
-is publishable as project Elo (criterion C8, ADR 0019 D3): what decides is
-the SPRT's **verdict** (H0/H1), not the point estimate, which is given
-only to guide the reading of each result and remains subject to the
-optional-stopping bias inherent to a run stopped by SPRT. The figures that
-will actually enter the project's Elo ladder will come out of Block E,
-with fixed N, `movetime=100` and no `--sprt`.
+Everything below is stage-1 screening, not publishable Elo (criterion C8,
+ADR 0019 D3): the SPRT **verdict** (H0/H1) decides, point estimates are
+only a reading guide (optional-stopping bias). Publishable figures come
+from Block E, fixed N, `movetime=100`, no `--sprt`.
 
 ### B0 — Offline dataset diagnosis
 
@@ -30,26 +27,19 @@ game.
 | Middlegame (10 ≤ ply < 30) | 359,972 | 0.58 | 7.6 | 0.00% |
 | Endgame (ply ≥ 30) | 1,625,474 | 0.68 | 5.6 | 3.17% |
 
-Point 2 of the diagnosis that opens `docs/history/fase-7.md` claims "the
-policy target saturates to an exact *one-hot*". Measured over the phase's
-2,165,446 real dataset positions, that is **false as stated**: the exact
-*one-hot* appears in 2.38% of positions, and in 0.00% of opening and
-middlegame ones — it's an **endgame** phenomenon (3.17% with ply ≥ 30),
-not a general degeneration. The target's mean entropy is 0.62 nats out of
-a maximum of log 9 = 2.20, with a mean support of 6.1 out of 9 cells.
-**This doesn't invalidate the original observation**: the saturation
-exists and is real where it exists, and it's the reason temperature
-sampling has to start from `policy_logits` and not from the already
-normalized target — but it does invalidate the size of the problem the
-phase assumed for it.
+Point 2 of `docs/history/fase-7.md`'s opening diagnosis claims "the
+policy target saturates to an exact *one-hot*" — **false as stated**:
+exact *one-hot* is 2.38% of positions, 0.00% in opening/middlegame, an
+**endgame** phenomenon (3.17% at ply ≥ 30), not general degeneration
+(mean entropy 0.62 nats of max log 9 = 2.20, mean support 6.1 of 9). This
+doesn't invalidate the original observation (saturation is real where it
+exists, why temperature sampling must start from `policy_logits`), but
+invalidates the assumed size of the problem.
 
-The diagnosis's second half goes the other way and **confirms** the
-plan's point 3: the target's entropy in the opening is only 0.18 nats
-(median 0.014 nats: most opening positions are practically deterministic,
-with a tail of a few that pull the mean up), meaning playing by argmax
-reproduces almost the same game nearly every time. Diversity isn't
-achieved with temperature over such a peaked target, it's achieved with
-real random openings — the lever Block C implemented.
+**Confirms** point 3: opening entropy is only 0.18 nats (median 0.014 —
+practically deterministic), so argmax reproduces nearly the same game
+every time. Diversity comes from real random openings (Block C's lever),
+not temperature over such a peaked target.
 
 ### B1 — `c_scale`, falsified in both directions
 
@@ -75,13 +65,10 @@ Pentanomial `[23, 12, 189, 8, 22]`.
 
 Pentanomial `[19, 9, 120, 3, 15]`.
 
-Both directions give H0: neither halving nor doubling `c_scale` changes
-strength in a way this screening detects. It fits B0: if the policy
-target isn't saturated the way the phase's premise assumed (2.38% exact
-one-hot across the whole dataset, not a general degeneration), `c_scale`
-isn't the constraint tying down the search — there's no mass concentrated
-on a single point that its scaling has to spread or compress — and that
-explains the result instead of just describing it.
+Both directions H0: neither halving nor doubling `c_scale` changes
+strength detectably. Fits B0: the policy target isn't saturated the way
+the phase's premise assumed, so `c_scale` isn't the constraint tying down
+the search.
 
 ### B2 — `normalise_q`, the first candidate that passes screening
 
@@ -93,11 +80,9 @@ for this SPRT) against unmodified `az-gen7`, seed 24,117,248.
 | --- | --- | --- | --- | --- |
 | 464 (of 600) | **H1** | +2.97 | +18.0 | [+3.6, +32.4] |
 
-Pentanomial `[33, 18, 334, 26, 53]`. It's the first candidate in the phase
-to pass screening. **Screening isn't enough to enable it by default**:
-it's cheap and deterministic but, per C8, not publishable — stage 2's
-measurement from Block E, at `movetime=100`, fixed N and no `--sprt`, is
-still needed before touching `tk-search`'s default value.
+Pentanomial `[33, 18, 334, 26, 53]`. First candidate to pass screening.
+Not enough to enable by default (C8, not publishable): Block E's stage-2
+measurement still needed before touching `tk-search`'s default.
 
 ### B3 — The epochs
 
@@ -122,10 +107,9 @@ and cosine annealing does the network overfit** on this dataset.
 | 240 (of 600) | **H1** | +2.95 | +29.0 | [+6.7, +51.5] |
 
 Pentanomial `[19, 8, 168, 4, 41]`. 48 epochs with cosine annealing beats
-today's 16 **on the same data**, which confirms point 1 of the phase's
-opening diagnosis (under-training): it isn't a defect of this particular
-round, the campaign's previous 12 generations likewise exhausted their 16
-epochs with no early stopping.
+16 **on the same data**, confirming point 1 (under-training): the
+previous 12 generations likewise exhausted their 16 epochs with no early
+stopping.
 
 **B3b — `az-p7b-long` against `az-gen7` (seed 26,214,400):**
 
@@ -133,33 +117,25 @@ epochs with no early stopping.
 | --- | --- | --- | --- | --- |
 | 100 (of 600, the protocol's minimum) | **H0** | -3.88 | -66.8 | [-108.1, -27.3] |
 
-Pentanomial `[23, 13, 52, 3, 9]`. This is the block's expensive finding:
-that same network, better trained, but from scratch on **a single
-generation** of data, falls well short of `az-gen7` — the product of
-seven turns of Phase 5's generational loop with a repetition window of 2
-(+55.5 Elo [+7.9, +105.2] measured at the time against its own control,
-Phase 5 round 11). Training better on little doesn't substitute for
-training on more generations: that's what fixes Block D's setup, which
-can't skip the repetition window.
+Pentanomial `[23, 13, 52, 3, 9]`. The block's expensive finding: the same
+network, better trained but from scratch on **a single generation**,
+falls well short of `az-gen7` (seven turns of Phase 5's loop, repetition
+window 2, +55.5 Elo [+7.9, +105.2] vs its own control, round 11). Better
+training on little doesn't substitute for more generations — fixes Block
+D's setup, which keeps the repetition window.
 
 ### Block B's verdict
 
-Of the three screened candidates: `c_scale` ends up **ruled out in both
-directions** (B1a and B1b, both H0); `normalise_q` ends up **accepted at
-screening and pending stage 2** (B2, H1, +18.0 Elo estimated); and the
-epoch sweep leaves two readings with opposite signs that together settle
-a design decision: more epochs on the same data helps (B3a, H1, +29.0 Elo
-estimated) but doesn't substitute for more data from more generations
-(B3b, H0, -66.8 Elo estimated) — Block D retrains with more epochs **and**
-keeps the repetition window of 2, not one instead of the other. The
-offline diagnosis (B0) revises downward the size of the policy-saturation
-problem that motivated part of this phase (2.38% exact one-hot measured,
-not a general degeneration, and 0.00% in opening and middlegame) without
-invalidating the observation that does motivate the rest of the phase:
-the target's entropy in the opening is only 0.18 nats, so playing by
-argmax in the opening reproduces almost the same game nearly every time,
-and diversity has to come from real random openings — the lever Block C
-implemented — not from temperature over such a peaked target.
+Of three screened candidates: `c_scale` **ruled out both directions**
+(B1a/B1b, H0); `normalise_q` **accepted at screening, pending stage 2**
+(B2, H1, +18.0 estimated); epoch sweep settles a design decision: more
+epochs on the same data helps (B3a, H1, +29.0 estimated) but doesn't
+substitute for more generations (B3b, H0, -66.8 estimated) — Block D
+retrains with more epochs **and** keeps the repetition window of 2. B0
+revises the policy-saturation problem's size downward (2.38% one-hot, not
+general degeneration) without invalidating the opening-entropy
+observation (0.18 nats) that motivates real random openings over
+temperature (Block C's lever).
 
 Files: `experiments/results/2026-09-18_fase7-B0-diagnostico.json`,
 `experiments/results/2026-09-18_fase7-B1a-cscale0.5.json`,

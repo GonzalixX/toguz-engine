@@ -1,4 +1,4 @@
-//! `tk-selfplay`: parallel self-play dataset generator (`PROJECT_BRIEF.md`
+//! `tk-selfplay`: parallel self-play dataset generator (`docs/history/project-brief.md`
 //! §5 Fase 5, Paso 5-6, ADR 0016 D5).
 //!
 //! Loads a policy/value/margin network once per worker thread (`--net`), or

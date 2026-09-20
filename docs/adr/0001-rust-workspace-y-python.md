@@ -4,9 +4,22 @@
 - **Date:** 2026-09-13
 - **Phase:** 0
 
+## Current status (2026-09-20)
+
+Repository layout, workspace members, and the CI command list stand as
+written. `rust-toolchain.toml` no longer floats on `stable`: the
+2026-09-19 addendum pins it to `1.98.1`.
+
+Not an addendum to this ADR, but relevant to a reader: the original
+"documentation, ADRs ... in Spanish" line is superseded project-wide by
+ADR 0021 D1 (2026-09-19) — new documents are English, existing ones
+migrate one at a time, tracked in `docs/roadmap.md` §8.1. Code,
+identifiers, and commit-message conventions from this ADR are
+unaffected.
+
 ## Context
 
-`PROJECT_BRIEF.md` §1.1 already fixes the languages. This ADR records
+`docs/history/project-brief.md` §1.1 already fixes the languages. This ADR records
 the decision and spells out the repository layout, which the brief
 sketches in §3 but which Cargo does not support as-is: the root
 `tests/` and `benches/` directories are not packages and Cargo does not

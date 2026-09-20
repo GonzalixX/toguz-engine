@@ -1,4 +1,4 @@
-//! The agent contract (`PROJECT_BRIEF.md` §4.2, ADR 0009).
+//! The agent contract (`docs/history/project-brief.md` §4.2, ADR 0009).
 //!
 //! This module holds only definitions: the [`Agent`] trait and the value
 //! types it exchanges with the arena and the protocol layer. No agent is

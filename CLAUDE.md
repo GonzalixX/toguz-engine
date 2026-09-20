@@ -2,7 +2,7 @@ Actualiza este archivo y la documentación del repositorio según avance el proy
 
 # Qué es esto
 
-Motor de IA para Toguz Korgool / Togyzkumalak (mancala, 2x9 + 2 kazanes, 162 piedras). Visión y decisiones: `PROJECT_BRIEF.md`. Decisiones de diseño: `docs/adr/`. Arquitectura por crate, al día: `docs/architecture.md`. Dudas de reglas: `docs/rules-open-questions.md`. Fases cerradas: `docs/history/fase-N.md`. Planes vivos (los que quedan tras cerrar una fase): `docs/plans/`. Estado del arte externo: `docs/external-contenders.md`. Revisiones de estado del motor y del rumbo: `docs/reviews/` (la del 2026-09-20 dio origen al roadmap actual y a ADR 0022).
+Motor de IA para Toguz Korgool / Togyzkumalak (mancala, 2x9 + 2 kazanes, 162 piedras). Visión y estado: `README.md`; brief fundacional (histórico, superado pieza a pieza): `docs/history/project-brief.md`. Decisiones de diseño: `docs/adr/`. Arquitectura por crate, al día: `docs/architecture.md`. Dudas de reglas: `docs/rules-open-questions.md`. Fases cerradas: `docs/history/fase-N.md`. Planes vivos (los que quedan tras cerrar una fase): `docs/plans/`. Estado del arte externo: `docs/external-contenders.md`. Revisiones de estado del motor y del rumbo: `docs/reviews/` (la del 2026-09-20 dio origen al roadmap actual y a ADR 0022).
 
 Ocho fases (0-7) cerradas, ninguna abierta. El trabajo vivo está en `docs/roadmap.md`, que lista **solo lo que falta**, en orden. Cada medición concreta vive fechada en `experiments/log/AAAA-MM-DD-*.md`; `experiments/ELO.md` es solo la escalera de una pantalla y el índice hacia esos ficheros. Agente campeón: `az` con `data/nets/kazakh/az-p7-gen6.onnx`, tablas de finales del juego real (`kazakh`, `s = 0..7`) y libro de aperturas (`data/books/kazakh-az-gen7-book-fixed.tkb`).
 

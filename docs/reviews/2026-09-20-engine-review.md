@@ -9,7 +9,7 @@ actually got their strength. `docs/roadmap.md` was rewritten from this
 document the same day; the roadmap holds the order, this holds the
 argument.
 
-Sources read: `PROJECT_BRIEF.md`, every ADR, the phase plans, the three
+Sources read: `docs/history/project-brief.md`, every ADR, the phase plans, the three
 live plans, `experiments/az-training.md`, `experiments/ELO.md`,
 `benches/RESULTS.md`, and the code of `tk-search::mcts`, `tk-net`,
 `tk-nnue`, `tk-agents::az` and `bins/tk-selfplay`.

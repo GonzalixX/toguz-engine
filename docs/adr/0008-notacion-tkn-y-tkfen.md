@@ -4,6 +4,15 @@
 - **Date:** 2026-09-13
 - **Phase:** 0
 
+## Current status (2026-09-20)
+
+TK-FEN and TKN stand as decided. The 2026-09-13 addendum adds
+adjudication support (`set_adjudication`/`adjudication`/`winner`) for
+games ending by forfeit rather than by rules, plus free-form headers
+(`Seed`, `Opening`, `Pair`, ...) written after the known optional ones
+in alphabetical order — both required by Phase 1's arena and covered by
+round-trip tests. No open item.
+
 ## Context
 
 The brief (§2.4) gives the example

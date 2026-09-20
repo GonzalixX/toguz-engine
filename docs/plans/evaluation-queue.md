@@ -13,46 +13,17 @@ deliver its factor.
 
 ---
 
-## 1. Where this sits
-
-Two speedups landed on 2026-09-20 and they multiply to about 4.4x over the
-day before:
-
-| Change | Gain | What it did |
-| --- | --- | --- |
-| Batched inference (item 1.2) | 2.0-2.2x | 28 network calls per round became 8 |
-| One intra-op thread per session | 2.1x | stopped 12 sessions splitting a 237x256 GEMM across 16 cores each |
-
-Both left the search bit-identical. What neither touched is the *shape* of
-the workload: **one ONNX session per concurrent game**, each issuing batches
-of 2 to 9 positions. `AzAgent` owns its `PolicyValueNet`
-(`crates/tk-agents/src/az.rs`) and the arena builds an agent per game
-(`crates/tk-arena/src/tournament.rs:237`).
-
 ## 2. What the state of the art does
 
-Researched 2026-09-20; sources in the roadmap's §1.8 entry.
-
-**KataGo** has one `NNEvaluator` per process
-(`cpp/neuralnet/nneval.cpp`) with a global `queryQueue` and
-`numNNServerThreadsPerModel` server threads running:
-
-```cpp
-int desiredBatchSize = std::min(maxBatchSize, maxRowsToSendPerBatch.load(...));
-bool gotAnything = queryQueue.waitPopUpToN(resultBufs, desiredBatchSize);
-```
-
-`waitPopUpToN` blocks **only while the queue is empty**. It never waits to
-fill a batch and there is no linger timer: it takes whatever is queued and
-dispatches. The batch size is an emergent property of how many games are in
-flight, not a policy.
-
-And their self-play config sets `numSearchThreads = 1` with
-`numGameThreads = 128`. **All of their batching is across games; none is
-within a search.** Leela Chess Zero reaches the same place from the other
-direction, with a `multiplexing` backend that "combines NN eval requests
-from several threads (in selfplay case, those threads come from different
-games)".
+Researched 2026-09-20; sources in the roadmap's §1.8 entry. KataGo has one
+`NNEvaluator` per process (`cpp/neuralnet/nneval.cpp`) with a global
+`queryQueue`. Its `waitPopUpToN` blocks only while the queue is empty and
+never waits to fill a batch, so there is no linger timer and the batch
+size is emergent, not a policy. KataGo's self-play config sets
+`numSearchThreads = 1` with `numGameThreads = 128`: all of its batching is
+across games, none within a search. Leela Chess Zero's `multiplexing`
+backend reaches the same place from the other direction, combining
+requests from threads that belong to different games.
 
 ## 3. The design
 

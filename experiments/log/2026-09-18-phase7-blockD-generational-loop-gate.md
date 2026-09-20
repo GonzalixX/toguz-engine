@@ -14,15 +14,11 @@ it's only accepted and replaces the champion if it wins. Full log in
 `experiments/az-p7-campaign-config.json`. Gate seeds `1048576 * (100 +
 gen)`, disjoint from Blocks A and B's.
 
-**This whole block is stage-1 screening, same as Block B.** No figure in
-this section is publishable as project Elo (criterion C8): what decides
-whether a generation replaces the champion is the SPRT's **verdict**, not
-the point estimate. Generations 1-6 ran with 12 arena threads for the
-gate and 7-8 with 9 (self-play itself always at 9 threads,
-`experiments/az-p7-campaign-config.json`); that doesn't contaminate any
-figure because self-play is deterministic by game index and the gate is
-measured at `nodes=1000`, not real time — noted here because anyone
-reading the CSV directly will see the thread difference between rows.
+Stage-1 screening, same as Block B: no figure here is publishable Elo
+(C8), the SPRT **verdict** decides, not the point estimate. Generations
+1-6 ran the gate at 12 arena threads, 7-8 at 9 (self-play always 9
+threads); doesn't contaminate any figure since self-play is deterministic
+by game index and the gate is measured at `nodes=1000`, not real time.
 
 | gen | pairs | verdict | Elo | 95% CI | gate |
 | --- | --- | --- | --- | --- | --- |
@@ -60,44 +56,28 @@ so it matches `posiciones_gen`):
 | 7 | 1,923,381 | 3,876,104 | 2.760652 |
 | 8 | 1,924,663 | 3,848,044 | 2.729992 |
 
-Three things worth noting, besides the table:
-
 1. **Pairs to decide grow as the improvement per round shrinks** (129,
-   100, 279, 476, 600...). It's the signature of approaching the
-   screening's 20 Elo threshold: the smaller the real effect, the more
-   games it takes to separate it from noise under the same SPRT
-   `[0, 20]`, and that growing trend is what announced the generational
-   loop's end before it happened, not a surprise from generations 7-8.
-2. **The stopping rule was declared before measuring generation 8: two
-   rejections in a row close the block.** Generation 7 (H0) and 8 (H0,
-   with negative relative Elo) were those two consecutive rejections, and
-   the block closed there instead of continuing to the generation 12
-   planned in `docs/history/fase-7.md`. Worth stating explicitly because
-   continuing to throw generations until one passes by chance is exactly
-   the selection bias that criterion C6's declared-in-advance
-   falsifiability (and ADR 0019 D7) exists to avoid: the stopping rule was
-   fixed before seeing the data that triggered it, not chosen afterward to
-   justify stopping here.
-3. **The comparison with Block B is the block's finding.** In Block B
-   (row B3b), a network trained from scratch on a single generation of
-   data **with no diversity** (fixed opening, argmax) came out at
-   **-66.8 Elo** against `az-gen7`. Here, the loop's generation 1 — same
-   architecture, the same 48 epochs with cosine annealing, and in fact
-   **less** data (1,825,742 positions versus B's dataset's 2,165,446) —
-   **beat** `az-gen7` by **+48.8 Elo**. The difference between the two
-   experiments is self-play diversity (random openings and temperature,
-   Block C) plus the 2-generation repetition window: a swing of
-   **~115.6 Elo** (48.8 - (-66.8)) attributable to those two levers and
-   not to the epochs, which were already present in both experiments.
+   100, 279, 476, 600...), the signature of approaching the 20 Elo
+   screening threshold — the trend that announced the loop's end before
+   generations 7-8, not a surprise.
+2. **Stopping rule declared before generation 8**: two rejections in a
+   row (7, H0; 8, H0, negative Elo) close the block, instead of
+   continuing to the generation 12 planned in `docs/history/fase-7.md` —
+   fixed beforehand per C6/ADR 0019 D7, not chosen after seeing the data.
+3. **The comparison with Block B is the finding**: B3b's from-scratch
+   network with no diversity (fixed opening, argmax) scored **-66.8 Elo**
+   against `az-gen7`; here, generation 1 — same architecture, same 48
+   epochs, **less** data (1,825,742 vs 2,165,446) — **beat** `az-gen7` by
+   **+48.8 Elo**. Swing of **~115.6 Elo** (48.8 - (-66.8)) attributable to
+   self-play diversity (Block C) plus the 2-generation repetition window,
+   not epochs (present in both).
 
 ### Block D's verdict
 
-Loop closed by its own declared rule, at generation 8 of a planned maximum
-of 12, after two consecutive rejections (7 and 8). Resulting champion:
-**`az-p7-gen6.onnx`**, which moves to Block E as the candidate to be
-measured at stage 2. Since the rest of the block is stage-1 screening,
-**no figure in this table enters the project's Elo ladder** (criterion
-C8): that's what Block E does, next.
+Loop closed by its own declared rule at generation 8 of a planned max 12,
+after two consecutive rejections. Resulting champion: **`az-p7-gen6.onnx`**,
+moves to Block E for stage-2 measurement. No figure here enters the Elo
+ladder (C8).
 
 Files: `experiments/az-p7-campaign-kazakh.csv`,
 `experiments/az-p7-campaign-config.json`,

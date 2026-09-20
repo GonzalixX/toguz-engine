@@ -22,34 +22,24 @@ starting values the task suggested.
 | Does the control improve ≥5 Elo over the probe? (order as the task requested, A = control) | `ab` vs `ab:tb=experiments/tablebases/bestemshi` | 200 | -251.9 | [-292.8, -216.2] | -7.66 | H0 (equivalent to H1 for "the probe improves" when the order is inverted, see note) | `experiments/results/2026-09-15_paso4-tb-probe-vs-control.json` |
 | Does the probe improve ≥5 Elo over the control? (confirmation, order inverted, A = probe) | `ab:tb=experiments/tablebases/bestemshi` vs `ab` | 200 | **+263.4** | [+226.8, +305.8] | +7.90 | **H1** | `experiments/results/2026-09-15_paso4-tb-probe-vs-control-confirmacion.json` |
 
-Same reading pattern as Texel's Step 9b (above, Phase 2): the first match
-was launched with label A = control exactly as the task specifies, and
-the SPRT decided H0 for the literal question "does A improve ≥5 Elo over
-B?" — but A's relative Elo is strongly negative with a 95% CI far from
-zero (A loses clearly, no tie or ambiguity), so this is exactly equivalent
-to H1 for the question that actually matters ("does the probe improve
-≥5 Elo?"). The confirmation, launched with the labels inverted (probe = A,
-seed 21) so the table reads in the right direction, decides H1 directly
-and with a magnitude consistent with the first run (~252-263 Elo, even in
-the pentanomial: `[124,0,76,0,0]` in the first run and `[0,0,72,0,128]` in
-the confirmation, both fully one-sided). Both matches decided at the
-200-pair minimum (`--sprt-min-pairs`) because the real difference is large
-and one-sided, the same as other cases already seen in Phase 2
-(`eval-tuzdik-arena`, `extend=2`/`extend=10`/`algo=mtdf`).
+Same reading pattern as Texel's Step 9b (Phase 2): the first match (A =
+control as the task specifies) decided H0 for "does A improve?", but A's
+Elo is strongly negative off zero — equivalent to H1 for "does the probe
+improve?". The confirmation (labels inverted, probe = A, seed 21) decides
+H1 directly, magnitude consistent with the first run (~252-263 Elo;
+pentanomial `[124,0,76,0,0]` first run, `[0,0,72,0,128]` confirmation,
+both fully one-sided). Both decided at the 200-pair minimum, same pattern
+as Phase 2's `eval-tuzdik-arena`/`extend=2`/`extend=10`/`algo=mtdf`.
 
-No faults (`illegal-move`/`timeout`/`crash`) for either agent in either
-match (`forfeits` at 0 in both JSON files). Total time: 120.0 s (first
+No faults for either agent in either match. Total time: 120.0 s (first
 run, 363.2 M nodes) + 112.3 s (confirmation, 348.7 M nodes) ≈ 232 s
 (~3.9 min), plus the 30-pair test match (~35 s).
 
-**Brief's acceptance criterion for Step 4 met**: SPRT at fixed nodes,
-Bestemshi ruleset, probe enabled against disabled, with positive and
-significant Elo favoring the probe (+263.4 [+226.8, +305.8], direct H1
-verdict in the confirmation; the run with the task's literal order is
-equivalent, H0 with -251.9 Elo for the control). With this evidence,
-enabling the probe by default in the Bestemshi ruleset is left to the
-coordinator's judgment (this measurement doesn't change code, per the
-task's scope).
+**Brief's acceptance criterion for Step 4 met**: probe enabled beats
+disabled with positive, significant Elo (+263.4 [+226.8, +305.8], direct
+H1; the task's literal order is equivalent, H0 with -251.9 Elo for the
+control). Enabling the probe by default for Bestemshi is left to the
+coordinator's judgment; this measurement doesn't change code.
 
 Reproduction commands:
 

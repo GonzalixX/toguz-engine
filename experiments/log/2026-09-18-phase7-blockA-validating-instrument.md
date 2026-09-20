@@ -2,12 +2,10 @@
 
 Windows 11, 16 logical threads, `--release`, kazakh ruleset, 12 arena
 threads (except where noted). Full P7-SPRT protocol in
-`docs/history/fase-7.md` and ADR 0019. Block's goal: before measuring any
-candidate in this phase, check that the measuring instrument (the arena
-itself, with the new methodology rules) genuinely distinguishes ~20 Elo,
-not just appears to. **No figure in this block compares different
-networks** except A3 and A5, which compare synthetic or deliberately
-known differences for calibration, not real candidates from the phase.
+`docs/history/fase-7.md` and ADR 0019. Goal: check the instrument (arena
++ new methodology) genuinely distinguishes ~20 Elo before measuring any
+real candidate. No figure here compares different networks except A3 and
+A5 (calibration controls, not real candidates).
 
 ### A0 — Cost calibration
 
@@ -19,12 +17,10 @@ known differences for calibration, not real candidates from the phase.
 | 100 | 2.2250 | **66.8** |
 
 Below the 75-85 pairs/min extrapolated from an earlier 4-thread
-measurement, but well above the abort threshold (50 pairs/min, which
-would have forced trimming the rest of the plan). Consequence: the full
+measurement, but above the 50 pairs/min abort threshold. Consequence:
 Block A comes out at ~67 min instead of the budgeted ~62. This run's own
-Elo against a known truth of 0: +13.9 [-16.4, +44.5] (100 pairs, not a
-noise-floor measurement, it's a byproduct of the calibration — that's
-what A1 is for).
+Elo vs a known truth of 0: +13.9 [-16.4, +44.5] (100 pairs, a byproduct
+of the calibration, not the noise-floor measurement — that's A1).
 
 ### A1 — Null A/A control
 
@@ -43,22 +39,18 @@ Aggregate of the 1600 pairs (summed pentanomial): `[163, 70, 1135, 69,
 163]`, score 0.49984, variance per pair 0.05637, **Elo -0.11, 95% CI
 [-8.19, +7.98]**, central bin 0.709.
 
-**Criterion C1 met** (`|Elo| ≤ 10` with the interval containing zero and
-half-width ≤ 12). The headline: the noise floor goes from Phase 5's
-**±91 Elo** null control (round 8, two byte-for-byte identical networks,
-24 pairs, +29.0 [-60.6, +122.8]) to **±8.09 Elo** — an 11x factor.
+**Criterion C1 met** (`|Elo| ≤ 10`, interval containing zero, half-width
+≤ 12). Noise floor goes from Phase 5's **±91 Elo** null control (round 8,
+two identical networks, 24 pairs, +29.0 [-60.6, +122.8]) to **±8.09
+Elo** — an 11x factor.
 
-**Unexplained anomaly, left as open debt.** The standard deviation of the
-four points is **1.79 Elo**, when each individual run has a ±16 CI and
-should have around 8.2 of dispersion among them. That's ~4.6x more
-consistent than chance would give (p ≈ 1.4% with 3 degrees of freedom).
-The seeds are disjoint by construction (`1048576*K` with pair indices
-< 512 can't overlap in `mix(seed ^ index)`, checked) — either it's
-coincidence with a sample of four, or the runs are more correlated than
-they appear, in which case the aggregate's CI would be optimistic. This
-doesn't invalidate C1, which is judged on the aggregate, but anyone using
-this figure as a reference noise floor should know the real error could
-be somewhat larger than ±8.09.
+**Unexplained anomaly, left as open debt**: the four points' standard
+deviation is **1.79 Elo**, vs ~8.2 expected from each run's ±16 CI
+(~4.6x more consistent than chance, p ≈ 1.4%, 3 df). Seeds are disjoint
+by construction (`1048576*K` with pair indices < 512 can't overlap in
+`mix(seed ^ index)`, checked) — coincidence or unexpected correlation;
+doesn't invalidate C1 (judged on the aggregate), but the real error could
+exceed ±8.09.
 
 ### A2 — The null passed through stage 1's decision rule
 
@@ -75,17 +67,13 @@ decision rule doesn't fire on a real null.
 
 ### A3 — Synthetic power control
 
-A null proves the instrument doesn't see what isn't there; it also has to
-be shown to see what is there. Synthetic contender with a guaranteed sign
-and nothing trained: the same champion network with `simulations=64`
-against `simulations=56`, `--tc unlimited` (so `search_gumbel` uses its
-own budget instead of the external control), seed `1048576*11`.
+Synthetic contender with a guaranteed sign, nothing trained: same
+champion network, `simulations=64` vs `simulations=56`, `--tc unlimited`
+(`search_gumbel` uses its own budget), seed `1048576*11`.
 
-**Mandatory prior check** that *sequential halving* doesn't quantize the
-two budgets into the same search in practice (if it did, the control
-would measure a zero difference by construction, not from the
-instrument's lack of power): 20 pairs of 64-vs-64 give 286,605 nodes and
-20 of 56-vs-56 give 215,205 — they differ, the control is valid.
+Prior check that *sequential halving* doesn't quantize both budgets into
+the same search: 20 pairs of 64-vs-64 give 286,605 nodes, 20 of 56-vs-56
+give 215,205 — they differ, control valid.
 
 | Pairs played | Verdict | LLR | Elo | 95% CI |
 | --- | --- | --- | --- | --- |
@@ -93,15 +81,12 @@ instrument's lack of power): 20 pairs of 64-vs-64 give 286,605 nodes and
 
 Pentanomial `[25, 12, 122, 18, 46]`. **Criterion C3 met.**
 
-**Honest correction to the plan's extrapolation.** ~+70 Elo was expected,
-extrapolating log-linearly from the +373.6 that `experiments/az-training.md`'s
-Round 5 measured when moving self-play from 32 to 64 simulations. What's
-measured here is +37.5 Elo. The simulation curve is flatter near 64 than
-that jump suggested, consistent with Round 6 already finding saturation
-between 64 and 128 simulations. The control still works, and in fact
-better: it shows the instrument resolves an effect of ~37 Elo, which is
-exactly the band where the improvements this phase wants to measure live
-— not a huge, easy difference.
+**Correction to the plan's extrapolation**: ~+70 Elo was expected
+(log-linear from Round 5's +373.6 for 32→64 simulations,
+`experiments/az-training.md`); measured +37.5 — flatter curve near 64,
+consistent with Round 6's saturation between 64 and 128. The control
+still works: it resolves an effect of ~37 Elo, the band this phase's
+real improvements live in.
 
 ### A4 — Noise floor under stage 2's conditions
 
@@ -140,31 +125,25 @@ expected until decision under stage 1's SPRT,
 | 8 | +67.5 | [+42.2, +93.6] | 0.556 | 0.08228 | 103 |
 
 **The project's default (`P = 4`) is the worst of the three.** No cell
-comes close to the abort threshold (central bin > 0.85 with variance
-< 0.02), so there's no pentanomial degeneration at any point swept.
+approaches the abort threshold (central bin > 0.85, variance < 0.02).
 
 **Decision: `--opening-plies 8`**, by the tiebreak rule declared *before*
-measuring (a tie within noise → the larger `P` wins, for the opening
-pool's sake: `perft(4) = 5,199`, small for 1600 pairs, versus a much
-larger `perft(8)`). It must be said with the same honesty that `P = 6`
-has the best point estimate of `N` (98 versus 103, a 5%) and that with
-250 pairs per cell a measured `var`'s typical error is around 9% — 6 and
-8 are indistinguishable with this sample. Keeping 6 *after* seeing the
-numbers would have been exactly the selection bias this protocol exists
-to avoid; the rule was declared beforehand and applies as is, even though
-the result isn't the cleanest possible one.
+measuring (tie within noise → larger `P` wins, for the opening pool:
+`perft(4) = 5,199`, small for 1600 pairs, vs a much larger `perft(8)`).
+`P = 6` has the best point estimate of `N` (98 vs 103, 5%), but with 250
+pairs/cell a measured `var`'s typical error is ~9% — 6 and 8 are
+indistinguishable here. Keeping 6 after seeing the numbers would be
+exactly the selection bias this protocol avoids; the rule applies as
+declared.
 
 ### Block A's verdict
 
-**Criteria C1-C4 met.** The instrument is validated with the four pieces
-the protocol required (aggregate null, null under the decision rule,
-power control, measured opening choice) and no candidate in the phase has
-been measured with it yet, which was the order the plan explicitly
-required. Block A doesn't enter the project's Elo ladder (none of these
-runs compares different agents with the intent of deciding real strength,
-except A3 and A5, which are calibration controls declared as such): it's
-recorded here for traceability and so any future measurement in the phase
-can cite its own noise floor without having to repeat it.
+**Criteria C1-C4 met.** Instrument validated with the four required
+pieces (aggregate null, null under the decision rule, power control,
+measured opening choice), no phase candidate measured yet, as the plan
+required. Block A doesn't enter the project's Elo ladder (A3/A5 are
+calibration, not real strength comparisons); recorded for traceability so
+future measurements can cite this noise floor.
 
 Files: `experiments/results/2026-09-18_fase7-A0-calibracion.json`,
 `experiments/results/2026-09-18_fase7-A1-aa-nodes1000-k{1,2,3,4}.json`,

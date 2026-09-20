@@ -1,6 +1,6 @@
 # Phase 2 Plan — Classical search engine
 
-Reference: `PROJECT_BRIEF.md` §5 Phase 2, §4.3 (TKP protocol), §7 (methodology). ADRs that justify it (to be written in the prerequisite): 0011 (search architecture), 0012 (feature-based evaluation, weights file and Q3 resolution), 0013 (TKP protocol and external engines). Phases 0 and 1 closed in `docs/history/fase-0.md` and `docs/history/fase-1.md`.
+Reference: `docs/history/project-brief.md` §5 Phase 2, §4.3 (TKP protocol), §7 (methodology). ADRs that justify it (to be written in the prerequisite): 0011 (search architecture), 0012 (feature-based evaluation, weights file and Q3 resolution), 0013 (TKP protocol and external engines). Phases 0 and 1 closed in `docs/history/fase-0.md` and `docs/history/fase-1.md`.
 
 ## Objective
 

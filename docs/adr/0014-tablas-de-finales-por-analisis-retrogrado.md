@@ -4,72 +4,54 @@
 - **Date:** 2026-09-14
 - **Phase:** 3
 
-**Current status (2026-09-18):** the fixed-point engine based on
-strongly connected components
-(`crates/tk-tablebase/src/fixpoint.rs`) is independently verified and
-considered **correct and closed** (the "quinta ronda" addendum,
-2026-09-14, unchanged in this round). The connection between that
-engine and the real game (`solve_layer`) is **fixed** (commit
-`05bd91a`, 2026-09-15): it implements the solution from the
-2026-09-15 addendum "the D2 fix proposed above does not save what it
-looked like it would; the real solution is simpler" — independent
-sub-problems keyed by exact `kazan_blanco` within each layer, cutting
-to zero without building any graph as soon as either kazan already
-reaches `win_threshold`. Verified with (a) a toy `Ruleset` whose
-threshold is reachable within its small layers (hand-derived,
-`crates/tk-tablebase/src/solve.rs::tests::hand_verified_ground_truth_on_a_threshold_reachable_toy_ruleset`),
-(b) cross-verification against `tk-tools solve` on real Bestemshi
-(`s = 0..6`, sampling `kazan_blanco` splits near and far from the
-threshold): 0 discrepancies across 35 samples, though only 2 of those
-are actually proven by exhaustive search (29 are trivial terminals, 4
-remain unsolved within budget — `solve` does not scale past
-`s ≈ 6-7`), test
-`tablebase_layer_matches_tk_tools_solve_across_boundary_and_safe_splits`
-in `bins/tk-tools/tests/tablebase_cross_check.rs`, and (c)
-inter-layer consistency against real legal moves from `tk-core`
-(without search, scales to any `s`; necessary but not sufficient on
-its own — it does not rule out a self-consistent spurious fixed
-point, which (a) already rules out for the generic engine — a
-complementary check, not a substitute): 9,406/9,406 correct samples
-(9,036 non-terminal via negamax over real successors, 370 terminal
-via `tk_eval::terminal_score`), 0 discrepancies, fixed-seed
-pseudo-random sampling (500 indices per sub-graph, after a review
-round found the initial fixed-quartile sampling biased) at
-`s ∈ {0,1,2,4,6,10,14,18,20}`, test
-`tablebase_layer_is_consistent_with_tk_core_successors` in
-`bins/tk-tools/tests/tablebase_layer_consistency.rs` (both tests
-ignored by default, they require already-generated layers).
-`bins/tk-tools tablebase-stats` no longer underestimates real RAM
-use: it used to count only the active sub-graph (~230 B/entry for one
-layer), and now also counts what `tk-tbgen` leaves cached without
-freeing (every lower layer and every already-solved `kazan_blanco` of
-the layer itself, 2 B/entry each) — with the default budget (8 GiB
-RAM / 50 GiB disk), Bestemshi "fits" up to `s = 20` (7.93 GiB, close
-to the limit) and "DOES NOT FIT" from `s = 21` on (11.35 GiB). The
-on-disk file format did not change in this round (same
-`Header`/`FORMAT_VERSION = 1`, no `kazan_blanco` in the header;
-robustness risk documented in `docs/history/fase-3.md` §Risks).
-**Bestemshi's `s = 0..20` is complete and verified** in
-`experiments/tablebases/bestemshi/{0..20}` (gitignored, not
-committed); `s = 21` onward does not fit the current budget and
-remains a documented manual step, not generated (`docs/history/fase-3.md`
-§Step 3). A turn symmetry not exploited in the canonical index, which
-could halve compute and storage, was documented as explicit future
-work in the 2026-09-15 addendum "turn symmetry not exploited". It is
-no longer future work: the 2026-09-17 addendum moved it to decided,
-and it is implemented and in use for the real game's layers
-(`kazakh`, `s = 0..7`). Bestemshi's 21 layers stay as they were
-generated, without it — re-generating them to gain the symmetry has
-no measured payoff, and this section's earlier wording, written
-before that decision, is what the 2026-09-17 addendum supersedes.
+## Current status (2026-09-20)
 
-The current `MAX_K` is 17 (raised from 15 in Phase 6,
-`canonical_index.rs`, documented in `docs/tablebase-format.md`). The
-layers actually generated on disk are Bestemshi `s = 0..20` (out of
-its 51 layers) and `kazakh` (the real game) `s = 0..7` (with tuzdik
-and turn symmetry, Phase 6); the values of 12 and 15 that appear
-further below in this ADR are historical, from before those two
-expansions.
+D4 (the fixed-point algorithm within a layer) went through five
+incorrect attempts before the 2026-09-14 addendum "correct algorithm:
+strongly connected components first" fixed it; independently
+re-verified by the "quinta ronda" addendum. D2's key gained
+`kazan_blanco` as a third field (2026-09-15 addendum "the D2 fix
+proposed above does not save what it looked like it would"): layers
+split into independent per-`kazan_blanco` sub-problems, keeping peak
+RAM constant and moving the cost to disk. Turn symmetry was identified
+as future work (2026-09-15), then adopted and implemented for the real
+game only, as a new `FORMAT_VERSION` (2026-09-17) — Bestemshi's 21
+layers were not regenerated with it. Reading lower layers from disk
+stays adopted but unimplemented (2026-09-17 closeout): `s = 7` already
+fits without it. `MAX_K` is 17 (raised from 15 in Phase 6,
+`canonical_index.rs`, documented in `docs/tablebase-format.md`).
+Generated on disk today: Bestemshi `s = 0..20`, `kazakh` (the real
+game) `s = 0..7` (with tuzdik and turn symmetry, Phase 6). Kozdatu and
+kyrgyz have no tables. Expansion beyond `s = 7` is frozen
+(`docs/roadmap.md` §9: no significant Elo, RAM-bound). The values of
+12 and 15 that appear further below in this ADR are historical, from
+before the `MAX_K` and layer-count expansions above.
+
+The fixed-point engine (`crates/tk-tablebase/src/fixpoint.rs`) is
+independently verified and considered correct and closed (the "quinta
+ronda" addendum, 2026-09-14). Its connection to the real game
+(`solve_layer`, commit `05bd91a`, 2026-09-15) is verified three ways:
+(a) a hand-derived toy `Ruleset`
+(`crates/tk-tablebase/src/solve.rs::tests::hand_verified_ground_truth_on_a_threshold_reachable_toy_ruleset`),
+(b) cross-verification against `tk-tools solve` on real Bestemshi
+`s = 0..6` (0 discrepancies across 35 samples, test
+`tablebase_layer_matches_tk_tools_solve_across_boundary_and_safe_splits`),
+and (c) inter-layer consistency against real legal moves from
+`tk-core`: 9,406/9,406 correct samples, 0 discrepancies, at
+`s ∈ {0,1,2,4,6,10,14,18,20}` (test
+`tablebase_layer_is_consistent_with_tk_core_successors`, both tests
+ignored by default, they require already-generated layers).
+`bins/tk-tools tablebase-stats` counts what `tk-tbgen` leaves cached
+without freeing (every lower layer and every already-solved
+`kazan_blanco`, 2 B/entry each); under the default budget (8 GiB RAM /
+50 GiB disk) Bestemshi fits up to `s = 20` (7.93 GiB) and does not fit
+from `s = 21` on (11.35 GiB) — `s = 21` onward remains a documented
+manual step, not generated (`docs/history/fase-3.md` §Step 3). The
+on-disk file format is unchanged (`Header`/`FORMAT_VERSION = 1`, no
+`kazan_blanco` in the header; robustness risk documented in
+`docs/history/fase-3.md` §Risks). Bestemshi's `s = 0..20` is complete
+and verified in `experiments/tablebases/bestemshi/{0..20}` (gitignored,
+not committed).
 
 ## Context
 

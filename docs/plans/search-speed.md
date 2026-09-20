@@ -1,57 +1,19 @@
 # Plan: search speed for `az` (roadmap items 1.1 and 1.2)
 
-Closing criteria for the two roadmap items that make every `az` simulation
-cheaper: **1.2 batched inference** and **1.1 threads for `search_gumbel`**.
-They are planned together because, as §2 shows, they turn out to be the
-same restructuring of the same loop — which is exactly what the roadmap
-suspected when it asked for 1.1 first so leaf collection would not be
-designed twice.
+Step 1, batched inference (roadmap 1.2), is **done**: implemented,
+reviewed, measured (+59.6 Elo [+39.1, +80.6] at `movetime=100`) and
+merged. Record: ADR 0016 addendum 2026-09-20 ("batched inference in
+`search_gumbel`"), `experiments/log/2026-09-20-roadmap-1.2-closing-batched-inference.md`,
+`benches/RESULTS.md`. §2 and §4 below are that step's design and closing
+criteria, unchanged since code across `tk-search`, `tk-agents` and
+`bins/tk-selfplay` cites them by section number.
 
-The plan reverses that order, and §3 is the argument for why.
-
-Written 2026-09-19. **Status 2026-09-20: step 1 (roadmap 1.2) is
-implemented, reviewed, measured and merged. Step 2 (roadmap 1.1) is
-re-costed and demoted — see `docs/roadmap.md` §1.1.** Roadmap renumbered
-on 2026-09-20: threads are now item 4.3, behind in-process inference (2.1);
-the demotion criterion is revisited in `docs/reviews/2026-09-20-engine-review.md` §3.
-
-What the measurement said, against what this plan predicted:
-
-- Predicted 28 network calls become 8 per round, a 3.5x cut in *calls*.
-  Confirmed exactly: observed batch sizes `[9, 5, 3, 3, 2, 2, 2, 2]`, fixed
-  by a test.
-- That converted to **2.0-2.2x simulations per second** in the
-  network-bound regime and **1.81x** in self-play. Less than 3.5x, as §4.4
-  expected, because a batch-of-9 call costs more than a batch-of-1 call;
-  what is saved is the fixed per-call cost.
-- §4.4 asked for a test proving the search is unchanged. It got something
-  better: four self-play runs, two per revision, produced **byte-identical
-  datasets** (same SHA-256 over 3,307 positions). Search quality is
-  unchanged by construction, not by statistics.
-- The plan missed one thing entirely, and review caught it:
-  `tk-selfplay`'s `TimedEvaluator` wraps the evaluator on every game and
-  fell through to `evaluate_batch`'s default implementation, so self-play
-  — where ADR 0016 measured 94-98% of the time — silently kept running
-  unbatched. A default trait method that quietly does the slow thing is a
-  good way to ship a no-op. Worth remembering for step 2.
-- §5's criterion for step 2 was "if the network drops below ~50% of search
-  time, 1.1 is worth its L cost". It is at 93.3%. It does not.
+Step 2, threads (roadmap 1.1), is demoted then re-costed as **roadmap
+4.3**, after in-process inference (2.1) removes the shared
+`Mutex<Session>`. §5 below is that item's design and is the only
+still-live part of this plan.
 
 ---
-
-## 1. Where the time goes today
-
-`MctsSearcher::simulate_with` (`crates/tk-search/src/mcts/searcher.rs`) descends from
-the root to an unexpanded or terminal node, calls
-`LeafEvaluator::evaluate` on it through `expand`, and backpropagates. One
-network call per simulation, always with a batch of exactly one position.
-
-`tk_net::PolicyValueNet` holds `session: Mutex<Session>` because `ort`
-2.0.0-rc.13's `Session::run` needs `&mut Session`. Every evaluation in the
-process therefore takes that mutex, and ADR 0016 measured 94-98 % of
-selfplay wall-clock inside the network. `PolicyValueNet::evaluate_batch`
-exists, is tested, and nothing calls it: `evaluate` is implemented *as* a
-batch of one.
 
 ## 2. The batch axis is the candidate axis
 
@@ -92,30 +54,12 @@ restriction is what makes the next paragraph true.
 The search therefore does not change. Only the number of `Session::run`
 calls does, by the 3.5× of the table above.
 
-## 3. Why 1.2 goes first, against the roadmap's stated order
+## 3. Why 1.2 went first
 
-The roadmap puts 1.1 first so that the thread design can condition how
-leaves get collected. §2 shows that both designs want the same collection:
-one descent per live candidate, gathered before any of them is resolved.
-Doing 1.2 first therefore does **not** cost a second redesign — it builds
-the exact structure 1.1 needs.
-
-Against that, one fact decides the payoff ordering. Threads added on top of
-today's code would serialise on `PolicyValueNet`'s single `Mutex<Session>`,
-and 94-98 % of the time is inside that mutex. Thread scaling would be close
-to flat until each thread owns its own `Session` — which is a second, larger
-change (memory per session, `intra_op_num_threads` tuning to avoid
-oversubscription) that 1.1's roadmap entry does not mention and has not
-been costed.
-
-Batching needs none of that. It removes most of the mutex acquisitions
-rather than contending on them harder, it is a single-threaded change, and
-it cannot break the arena's identical-games invariant (ADR 0010) because it
-does not change what the search does.
-
-So: **1.2 first, measured; then 1.1 re-costed against what is left.** This
-follows `CLAUDE.md`'s "measure with `criterion` before optimising" rather
-than spending an L-sized item on a speedup the mutex caps.
+Decided and executed: both designs need the same leaf collection (§2), so
+1.2 cost no second redesign, and threads on top of the old code would have
+serialised on `PolicyValueNet`'s single `Mutex<Session>` anyway. Order
+does not need to be reargued; §5 picks up where 1.2 left off.
 
 ## 4. Step 1 — batched inference (roadmap 1.2)
 
