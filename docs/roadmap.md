@@ -168,6 +168,63 @@ budget, and it changes how agents get built in the arena.
   same 93% of time inside the network, and unlike 1.1 it speeds up
   self-play and tournaments, not just single-game play.
 
+### 1.9 Recording per-move evaluations, and the adjudication question (S, then M)
+
+Chess engine testing cuts decided games short and buys a large multiple of
+games per hour for it (`cutechess-cli`'s resign/draw adjudication,
+`fishtest`). This arena has adjudication only for **faults** — timeout,
+illegal move, crash — and nothing that stops a decided game. Measured on
+2026-09-20 on the whole saved corpus (150,374 games, 21.1M plies), and the
+answer splits in two.
+
+**Score-based adjudication: measured and rejected.** Simulating "stop when
+the kazan margin reaches M, sustained H plies, and award the leader":
+
+| M | plies saved | games given the wrong winner |
+| --- | --- | --- |
+| 20 | 53.7% | 15.3% |
+| 30 | 17.5% | 3.2% |
+| 40 | 3.8% | 0.37% |
+| 50 | 0.8% | 0.02% |
+
+Where it saves, it lies; where it does not lie, it saves nothing. The
+reason is specific to this game and worth keeping: one capture swings the
+margin by 10+ stones and a tuzdik yields every turn, so **stone margin is
+not monotone in information** until the endgame. In chess material is, and
+that is why the practice does not transfer. Two further facts from the
+same measurement: "mathematically decided" (winner's kazan ≥ 81) arrives
+on average 4.2 plies before the end, useless as a trigger; and the two
+time controls that dominate the corpus are the ones that would save least.
+**Do not re-propose this without a different signal.**
+
+**Evaluation-based adjudication is the version chess actually uses, and it
+cannot be answered yet.** `.tkn` stores moves and the kazan annotation and
+**no evaluations at all** — `Game::set_comment` exists, and the only caller
+is the TKN *reader* (`game.rs:700`); neither the arena nor the engine ever
+writes one. So the analysis above could only use the score, and the right
+signal was unavailable.
+
+The arena already *has* the signal: `Agent::choose` returns an
+`AgentReport` with a `score` for every move, and it is thrown away after
+being aggregated. Persisting it is small, and it unlocks three things at
+once: the adjudication curve against the signal chess actually uses;
+"how much of a game is played with the evaluation saturated" answered with
+n in the thousands instead of **n = 1** (the 44% figure quoted in
+`ELO.md` comes from one manual game, and its own source document says in
+bold that a value of ±162 means "result practically certain per the
+network", **not** a 162-stone margin); and per-move evaluation data for
+analysis.
+
+- **Done when.** Per-move scores are written to `.tkn` and read back, and
+  the adjudication curve is recomputed against evaluation agreement
+  between the two engines rather than against the score.
+- **Ask first.** `.tkn` is an on-disk format, which ADR 0021 D7 names as
+  one of its two exceptions. The comment slot already exists in the
+  grammar and the reader already parses it, so this is additive — but ADR
+  0008 says the field is "fully ignored, including when writing", and that
+  is a decision to revisit explicitly.
+- **Depends on.** Nothing.
+
 ### 1.3 Gumbel hyperparameters — narrowed to the two that are not argued inert (S-M)
 
 The original entry said `c_visit`, `c_puct`, `m` and `simulations` "are
