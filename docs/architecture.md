@@ -453,11 +453,15 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
   from outside, and no tests could be written nor self-play diagnosed.
   A dedicated constructor `MctsSearcher::for_gumbel(evaluator)` (doesn't reuse
   `MctsOptions`, which `search_gumbel` never reads). With `budget.time` and no
-  `budget.nodes`, the root budget is spread over **anytime rounds
-  of doubling size** (`N₁ = max(root_simulations, m)`, each
-  completed round doubles `N`; a half-finished round is discarded and the result
-  of the last complete one is used) — unlike `Uct`/`search`, which doesn't need
-  to distribute `N` up front across candidates and phases.
+  `budget.nodes`, the root budget is spread over **anytime rounds that double
+  until one would not fit the clock left, and are then sized to fit**
+  (`N₁ = max(root_simulations, m)`; a round is sized from a rate measured
+  inside the search itself so that it completes, with a floor of
+  `num_fases × m`; a half-finished round is still discarded and the result of
+  the last complete one used) — unlike `Uct`/`search`, which doesn't need
+  to distribute `N` up front across candidates and phases. Sizing replaced
+  blind doubling on 2026-09-20, after the discarded round was measured to eat
+  28.2% of every move's budget (ADR 0016's addendum of that date).
 - `MctsSearcher::search_gumbel_watched(&Position, &Ruleset, Budget, &GumbelOptions, seed, &AtomicBool, &mut dyn FnMut(&GumbelProgress)) -> GumbelReport`
   (`crates/tk-search/src/mcts.rs`): same computation as `search_gumbel`, with
   a cancellation flag and an observational `on_progress`. `cancel`
