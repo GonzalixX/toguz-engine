@@ -8,6 +8,14 @@ measurably strengthens `az`, and (b) repository health that doesn't compete
 with (a). Improvements that only help the classic engine
 (`ab`/`ab-classic`/`ab-nnue`) are out of scope — see §5.
 
+**The goal, stated by Gonza on 2026-09-20: the strongest engine for this
+game at *every* time control — short, medium, long, and unlimited.** Not
+the strongest at `movetime=100`, which is where almost every rung of
+`experiments/ELO.md` happens to have been measured. That raises the bar for
+anything that converts time into search: more clock has to become more
+nodes, and more nodes have to become a better move, at every control. §1.7
+is what that turned up when it was checked against the code.
+
 **Effort:** **S** = one session, **M** = several, **L** = warrants its own
 plan and closing criteria.
 
@@ -188,6 +196,49 @@ back" below is the reasoning.
   cheaper. That is the multiplier; this is a trim.
 - **Depends on.** Nothing.
 
+### 1.7 Turn clock into search at long and unlimited controls (M)
+
+Found on 2026-09-20 while checking the scope statement above against the
+code. Two separate gaps, both in how `search_gumbel` converts a budget
+into a reported answer. Neither is a clock-policy question, which is why
+neither belongs in 1.6.
+
+- **An unlimited budget searches 32 simulations.** In
+  `run_anytime_rounds`, `single_round = budget.nodes.is_some() ||
+  budget.time.is_none()`, so with no clock and no node cap the search runs
+  **one** round of `root_simulations = 32` and returns. The mode that
+  should play strongest is today the weakest of all. The `single_round`
+  doc comment justifies the *recomputation* of the flag per call, not this
+  consequence — it reads as an oversight, not a decision. Analysis mode
+  (`tk-play analyse`) and any unlimited-time game get this.
+  What it needs is a rule for "unlimited" that is neither 32 simulations
+  nor an infinite loop: a large default simulation cap, a convergence
+  criterion, or an explicit required budget. **Ask Gonza which**, since it
+  is a user-visible behaviour, not an internal one.
+
+- **A round the clock cuts short is discarded, and rounds double.**
+  `run_anytime_rounds` schedules 32, 64, 128, 256… and
+  `run_gumbel_round`'s caller drops an unfinished round wholesale — a
+  deliberate ADR 0016 decision ("Paso 4 (corrección)"), so that a lopsided
+  partial round cannot flip the winner. The tree it built survives, but
+  the answer returned is the previous round's. Since each round costs as
+  much as every round before it combined, a budget landing at an arbitrary
+  point on that staircase spends, on average, something like a quarter to
+  a third of the move on work that never reaches the answer — and the
+  longer the control, the larger that slice is in absolute terms.
+  The fix is not to keep the partial round (ADR 0016 has its reason): it
+  is to **stop doubling blindly and size the last round to the clock
+  left**, using the measured simulation rate, so the budget ends on a
+  completed round. That turns more time into a better answer continuously
+  instead of in powers of two.
+  **This is arithmetic from reading the schedule, not a measurement.**
+  Measure it first — `benches/mcts.rs`'s `mcts_gumbel_time_budget` already
+  reports simulations, and what is needed on top is how many of them fell
+  in the discarded round at each budget.
+
+- **Depends on.** Nothing, but measure after 1.2's SPRT so the rate the
+  round-sizing uses is the batched one.
+
 ---
 
 ## 2. Measurement credibility for `az`
@@ -356,15 +407,19 @@ is the focus:
 
 1. 1.2 → 1.1 — the search-speed foundation everything in §1 rides on. The
    order is the reverse of the one these two items were first written in;
-   `docs/plans/search-speed.md` §3 is the argument.
-2. 1.3 — cheap relative to 1.4, benefits from the speedup in step 1.
-3. 1.4 — the next training campaign proper.
-4. 2.2 to validate the new campaign under realistic clocks; 1.5 once match
+   `docs/plans/search-speed.md` §3 is the argument. 1.2 is measured
+   (2.0-2.2x, `benches/RESULTS.md` 2026-09-20); its SPRT is what is left.
+2. 1.7 — measure how much of a move the discarded round eats, then settle
+   the unlimited-budget rule with Gonza. Cheap, and it is the direct
+   consequence of the scope statement at the top of this file.
+3. 1.3 — cheap relative to 1.4, benefits from the speedup in step 1.
+4. 1.4 — the next training campaign proper.
+5. 2.2 to validate the new campaign under realistic clocks; 1.5 once match
    play under a real clock matters.
-5. 2.3 whenever its dependency question is settled; it is a small feature,
+6. 2.3 whenever its dependency question is settled; it is a small feature,
    not the transcription job it was first written up as.
-6. 2.1 whenever it gets asked about; it needs Gonza's call first.
-7. 4.1 whenever a session has slack.
-8. 2.4 only if it falls out cheaply from other work.
-9. 1.6 steps 1-3 only once there is a peer opponent close enough for clock
-   policy to decide a game. Step 0 is a one-line default, not a project.
+7. 2.1 whenever it gets asked about; it needs Gonza's call first.
+8. 4.1 whenever a session has slack.
+9. 2.4 only if it falls out cheaply from other work.
+10. 1.6 steps 1-3 only once there is a peer opponent close enough for clock
+    policy to decide a game. Step 0 is a one-line default, not a project.
