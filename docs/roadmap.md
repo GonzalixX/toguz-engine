@@ -126,47 +126,59 @@ Design and closing criteria: `docs/plans/search-speed.md`.
   this is a single-threaded change that does not alter what the search
   visits: 28 network calls become 8 in a default `kazakh` round.
 
-### 1.8 Cross-game batching, and the GPU the brief asked for (M-L)
+### 1.8 One session, one queue: cross-game batching (M) — and *not* the GPU
 
-Checked on 2026-09-20 after Gonza asked whether the GPU is being used to
-cut experiment time. It is not, except for training.
+Researched against KataGo, Leela Chess Zero and fishtest on 2026-09-20.
+Two conclusions, and the second reverses what this item first said.
 
-- **Training** runs on CUDA (PyTorch, `python/az`, `python/nnue`,
-  `resolve_device` fails loudly if `cuda` is asked for and missing). Fine.
-- **Inference in Rust is CPU-only, and never was anything else.** `ort` is
-  built with no execution provider at all — `default-features = false`,
-  features `std`, `api-27`, `download-binaries`, `tls-rustls` — and there
-  is no `ExecutionProvider` code in `tk-net`. Yet brief §5 Phase 5 asks
-  for "self-play in Rust, parallel, with **batched inference against the
-  GPU**", and ADR 0016 D3 says `evaluate_batch` exists "from day one, not
-  as a late optimization" precisely because of that requirement. The API
-  was designed for it; the provider was never wired up.
+**Do this: collapse N sessions into one, behind a central queue.** Today
+`AzAgent` owns its own `PolicyValueNet` and the arena builds one agent per
+game (`tournament.rs:237`), so a 12-thread run holds 12 independent ONNX
+sessions each issuing batches of 2-9. KataGo's answer is a single
+`NNEvaluator` per process (`cpp/neuralnet/nneval.cpp`) with a global
+`queryQueue` and server threads running:
 
-**Enabling CUDA today would probably lose, and that is the useful part of
-the finding.** The network is 237→256→256, about 130k parameters and half
-a MFLOP per position, and 1.2's batches are `[9, 5, 3, 3, 2, 2, 2, 2]`. A
-GPU dispatch costs tens of microseconds; a batch of 3 on a net that small
-is slower on GPU than on CPU. The blocker is not the provider, it is the
-batch size.
+```cpp
+bool gotAnything = queryQueue.waitPopUpToN(resultBufs, desiredBatchSize);
+```
 
-**Where the batches are.** Self-play and tournaments already run N games
-concurrently (`--threads N`), **each with its own `PolicyValueNet` and its
-own session**, each issuing batches of 2 to 9. Feeding all of them through
-one shared batching queue would give batches of N x 9 — over 100 at
-`--threads 12` — which is where a GPU starts to pay, and is how AlphaZero
-implementations actually do it. That is a larger and different design than
-1.2's intra-search batching: a queue, a batching thread, and a latency
-budget, and it changes how agents get built in the arena.
+`waitPopUpToN` blocks **only while the queue is empty** — it never waits to
+fill a batch, it takes whatever is there. The batch size emerges from how
+many games are in flight, not from a timer. And their self-play config sets
+`numSearchThreads = 1` per game with `numGameThreads = 128`: **all** of
+their batching is across games, none within a search. Leela reaches the
+same place from the other side, with a `multiplexing` backend that
+"combines NN eval requests from several threads (in selfplay case, those
+threads come from different games)".
 
-- **Done when.** Simulations/s and self-play positions/s measured for
-  (a) today, (b) cross-game batching on CPU, (c) cross-game batching on
-  GPU, with the batch-size distribution reported for each. The decision to
-  ship a GPU provider follows the numbers, and only then.
-- **Ask first.** A CUDA execution provider is a heavy, platform-specific
-  dependency and changes what CI can build (`CLAUDE.md`).
-- **Depends on.** Nothing technically. Worth more than 1.1, attacks the
-  same 93% of time inside the network, and unlike 1.1 it speeds up
-  self-play and tournaments, not just single-game play.
+That is exactly the shape of our problem, and it converts batches of 2-9
+into batches of N×(2..9) without touching the search.
+
+**Do not do this: the GPU.** The brief asks for "batched inference against
+the GPU" and this item first assumed that was the goal. The evidence says
+otherwise for a network this small:
+
+- lc0's CUDA backend picks its batch size from the device:
+  `opt_batch_size = SMs / (model_size - 4)`, which for width 256 on a
+  24-SM RTX 4060 gives **~24** — not hundreds. And it sets
+  `min_batch = 4` with the comment that below 4 "there is no performance
+  gain, but there is variance in the outputs". Our 2-9 sits in that zone.
+- lc0's own benchmarks put GPU at only **2.5-3x** over a desktop CPU for a
+  10x128 residual net — a model 20-30x larger than ours in FLOPs. Scaled
+  down, the margin disappears.
+- No published measurement exists for a dense ~130k-parameter MLP on GPU
+  vs CPU. Nobody has needed one, which is itself the answer.
+
+So the GPU stays unused for inference, and that is now a measured-adjacent
+decision rather than an unexamined gap. Revisit only if the network grows
+by an order of magnitude (roadmap 1.4).
+
+- **Done when.** One session per process behind a queue; batch-size
+  distribution and aggregate simulations/s reported for 1, 4, 8, 12
+  concurrent games, against today's per-game sessions.
+- **Depends on.** Do the ORT threading measurement first: if per-session
+  thread pools are the real cost, the queue's benefit has to be measured
+  on top of that fix, not conflated with it.
 
 ### 1.9 Recording per-move evaluations, and the adjudication question (S, then M)
 
