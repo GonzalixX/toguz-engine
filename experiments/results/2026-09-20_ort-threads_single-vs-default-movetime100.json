@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "tkp:cmd=./target/release/tk-engine.exe,NetFile=experiments/nets/kazakh/az-p7-gen6.onnx,Ruleset=kazakh",
+      "tkp:cmd=./target/before-threads/tk-engine.exe,NetFile=experiments/nets/kazakh/az-p7-gen6.onnx,Ruleset=kazakh"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=100",
+    "pairs": 300,
+    "opening_plies": 8,
+    "seed": 929292,
+    "threads": 4,
+    "sprt": null,
+    "event": "roadmap-hilos-ort-igual-tiempo"
+  },
+  "matches": [
+    {
+      "a": "tkp:cmd=./target/release/tk-engine.exe,NetFile=experiments/nets/kazakh/az-p7-gen6.onnx,Ruleset=kazakh",
+      "b": "tkp:cmd=./target/before-threads/tk-engine.exe,NetFile=experiments/nets/kazakh/az-p7-gen6.onnx,Ruleset=kazakh",
+      "pairs": 300,
+      "games": 600,
+      "pentanomial": [
+        11,
+        7,
+        209,
+        15,
+        58
+      ],
+      "wins": 338,
+      "draws": 26,
+      "losses": 236,
+      "score": 0.585,
+      "elo": 59.643107748035064,
+      "elo_ci95": [
+        40.83394077993415,
+        78.80533790102618
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 1838183824,
+      "totals": {
+        "a": {
+          "time_s": 4306.2070159,
+          "nodes": 1093405496,
+          "plies": 43398
+        },
+        "b": {
+          "time_s": 4241.8344881,
+          "nodes": 744778328,
+          "plies": 43369
+        }
+      },
+      "elapsed_s": 2211.2020239,
+      "games_per_s": 0.27134562718143324
+    }
+  ],
+  "games_file": "2026-09-20_ort-threads_single-vs-default-movetime100.tkn",
+  "elapsed_s": 2211.502035,
+  "games_per_s": 0.2713088165889931
+}
