@@ -1,0 +1,1317 @@
+use super::*;
+use tk_core::{Budget, Color, Move, Outcome, Position, Ruleset, Termination};
+
+/// Diagnostic (Fase 6 Paso 2), not a regression test: runs
+/// [`MctsSearcher::simulate`] directly (bypassing [`MctsSearcher::search`]
+/// entirely) for 2 continuous seconds from an arena with **no**
+/// pre-reserved capacity, to show the tail latency `Vec<Node>`'s own
+/// amortised (doubling) growth causes when the arena is left to grow
+/// unbounded — the effect a real, `Budget::time`-driven `search` call
+/// avoids by sizing its capacity up front (`NODE_CAPACITY_CAP`,
+/// `time_budget_capacity_hint`), which is why this test constructs the
+/// arena by hand instead of going through `search`. `#[ignore]`d: not
+/// deterministic (depends on this machine's allocator and clock), kept
+/// for anyone who needs to re-derive these numbers.
+#[test]
+#[ignore]
+fn diag_single_simulation_latency() {
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    let mut searcher = MctsSearcher::new(
+        UniformRollout::new(1),
+        MctsOptions {
+            selection: Selection::Uct { c: 1.4 },
+            simulations: 1,
+        },
+    );
+    let mut nodes = vec![Node::new(pos, None, 1.0, &rs)];
+    eprintln!(
+        "diag: size_of::<Node> = {}, needs_drop::<Node> = {}",
+        std::mem::size_of::<Node>(),
+        std::mem::needs_drop::<Node>()
+    );
+    let start = std::time::Instant::now();
+    let mut max_call = std::time::Duration::ZERO;
+    let mut count = 0u64;
+    let mut over_1ms = 0u64;
+    while start.elapsed() < std::time::Duration::from_secs(2) {
+        let t0 = std::time::Instant::now();
+        searcher.simulate(&mut nodes, &rs);
+        let d = t0.elapsed();
+        if d > max_call {
+            max_call = d;
+        }
+        if d > std::time::Duration::from_millis(1) {
+            over_1ms += 1;
+        }
+        count += 1;
+    }
+    eprintln!(
+            "diag: {count} simulations in 2s, max single call = {:?}, nodes arena len = {}, over_1ms = {over_1ms}",
+            max_call,
+            nodes.len()
+        );
+}
+
+/// Diagnostic (Fase 6 Paso 2), not a regression test: builds an arena the
+/// same size a real `movetime=1000` [`MctsSearcher::search`] call
+/// reaches (with capacity pre-reserved, matching `search`'s own
+/// behaviour), then times dropping it in isolation. This is what
+/// actually found the dominant contributor to the `uct` agent's
+/// timeouts — see [`Children`]'s doc comment. `#[ignore]`d: not
+/// deterministic, kept for anyone who needs to re-derive these numbers.
+#[test]
+#[ignore]
+fn diag_arena_drop_cost() {
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    let mut searcher = MctsSearcher::new(
+        UniformRollout::new(1),
+        MctsOptions {
+            selection: Selection::Uct { c: 1.4 },
+            simulations: 1,
+        },
+    );
+    let mut nodes = Vec::with_capacity(1_800_000);
+    nodes.push(Node::new(pos, None, 1.0, &rs));
+    let start = std::time::Instant::now();
+    while start.elapsed() < Duration::from_millis(1000) {
+        searcher.simulate(&mut nodes, &rs);
+    }
+    eprintln!(
+        "diag: built arena of {} nodes in ~1s, now dropping",
+        nodes.len()
+    );
+    let t0 = std::time::Instant::now();
+    drop(nodes);
+    eprintln!("diag: drop(nodes) took {:?}", t0.elapsed());
+}
+
+fn root_with_two_children(visits: [(u32, f32); 2], parent_visits: u32) -> Vec<Node> {
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    let mut nodes = vec![Node::new(pos, None, 1.0, &rs)];
+    for &(v, value_sum) in &visits {
+        let mut child = Node::new(pos, Some(0), 0.5, &rs);
+        child.visits = v;
+        child.value_sum = value_sum;
+        let idx = nodes.len();
+        nodes.push(child);
+        nodes[0].children.push((Move::new(idx as u8 - 1), idx));
+    }
+    nodes[0].visits = parent_visits;
+    nodes
+}
+
+#[test]
+fn uct_selects_the_child_with_higher_formula_value() {
+    // Child 0: 3 visits, value_sum = 1.5 -> Q_from_parent = -0.5.
+    // Child 1: 1 visit, value_sum = -0.2 -> Q_from_parent = 0.2.
+    let nodes = root_with_two_children([(3, 1.5), (1, -0.2)], 10);
+    let c = 1.0f32;
+    let q0 = -(1.5 / 3.0);
+    let explore0 = c * ((10.0f32 + 1.0).ln() / (3.0 + 1.0)).sqrt();
+    let q1 = -(-0.2 / 1.0);
+    let explore1 = c * ((10.0f32 + 1.0).ln() / (1.0 + 1.0)).sqrt();
+    let expected = if q0 + explore0 >= q1 + explore1 { 1 } else { 2 };
+    let chosen = best_child(&nodes, 0, &Selection::Uct { c });
+    assert_eq!(chosen, expected);
+    // Sanity: this hand-picked example favours the less-visited child.
+    assert_eq!(chosen, 2);
+}
+
+#[test]
+fn puct_selects_the_child_with_higher_formula_value() {
+    // Both children unvisited: PUCT reduces to c_puct * prior *
+    // sqrt(N_parent), so the higher-prior child wins.
+    let mut nodes = root_with_two_children([(0, 0.0), (0, 0.0)], 4);
+    nodes[1].prior = 0.2;
+    nodes[2].prior = 0.8;
+    let chosen = best_child(&nodes, 0, &Selection::Puct { c_puct: 1.0 });
+    assert_eq!(chosen, 2);
+}
+
+#[test]
+fn puct_needs_the_q_term_to_predict_the_winner_when_visited() {
+    // Both children visited, so the exploration term alone (prior *
+    // sqrt(N_parent) / (1 + n_child)) is not the whole story: this case
+    // is built so that term alone favours child 2, but the `Q` term
+    // (omitted from a buggy implementation) flips the winner to child 1.
+    //
+    // Child 1: 3 visits, always lost from its own point of view
+    // (value_sum = -3.0) -> Q_from_parent = -(-3.0 / 3.0) = 1.0, low
+    // prior (0.2).
+    // Child 2: 3 visits, mildly good from its own point of view
+    // (value_sum = 0.6) -> Q_from_parent = -(0.6 / 3.0) = -0.2, high
+    // prior (0.6).
+    let mut nodes = root_with_two_children([(3, -3.0), (3, 0.6)], 16);
+    nodes[1].prior = 0.2;
+    nodes[2].prior = 0.6;
+
+    let c_puct = 1.0f32;
+    let q1 = 1.0f32;
+    let explore1 = c_puct * 0.2 * 16.0f32.sqrt() / (1.0 + 3.0);
+    let q2 = -0.2f32;
+    let explore2 = c_puct * 0.6 * 16.0f32.sqrt() / (1.0 + 3.0);
+    // Exploration term alone favours child 2 (the higher prior); the Q
+    // term must be what flips the overall pick to child 1.
+    assert!(explore2 > explore1);
+    let expected = if q1 + explore1 >= q2 + explore2 { 1 } else { 2 };
+
+    let chosen = best_child(&nodes, 0, &Selection::Puct { c_puct });
+    assert_eq!(chosen, expected);
+    assert_eq!(chosen, 1);
+}
+
+#[test]
+fn uniform_rollout_conserves_stones_and_always_terminates() {
+    for rs in [
+        Ruleset::kazakh(),
+        Ruleset::kyrgyz(),
+        Ruleset::kozdatu(),
+        Ruleset::bestemshi(),
+    ] {
+        for seed in 0..50u64 {
+            let mut rng = Xorshift64::new(seed);
+            let mut pos = Position::initial(&rs);
+            let mut plies = 0u32;
+            loop {
+                if pos.is_terminal(&rs).is_some() {
+                    break;
+                }
+                let moves = pos.legal_move_list(&rs);
+                assert!(!moves.is_empty());
+                let idx = rng.below(moves.len() as u32) as usize;
+                let mv = moves.as_slice()[idx];
+                let _ = pos.make_move(&rs, mv);
+                let total: u32 = pos.pits().iter().map(|&p| u32::from(p)).sum::<u32>()
+                    + u32::from(pos.kazan(Color::White))
+                    + u32::from(pos.kazan(Color::Black));
+                assert_eq!(total, u32::from(rs.total_stones()));
+                plies += 1;
+                assert!(plies < 10_000, "rollout should terminate quickly");
+            }
+        }
+    }
+
+    // Also exercise `UniformRollout::evaluate` itself (the actual
+    // production path), not just the hand-rolled loop above.
+    for rs in [
+        Ruleset::kazakh(),
+        Ruleset::kyrgyz(),
+        Ruleset::kozdatu(),
+        Ruleset::bestemshi(),
+    ] {
+        let pos = Position::initial(&rs);
+        let legal = pos.legal_move_list(&rs);
+        for seed in 0..50u64 {
+            let mut eval = UniformRollout::new(seed);
+            let leaf = eval.evaluate(&rs, &pos, &legal);
+            assert!((-1.0..=1.0).contains(&leaf.value));
+            assert_eq!(leaf.priors.len(), legal.len());
+        }
+    }
+}
+
+#[test]
+fn searcher_always_plays_a_legal_move() {
+    let positions = [
+        (Ruleset::kazakh(), Position::initial(&Ruleset::kazakh())),
+        (Ruleset::kyrgyz(), Position::initial(&Ruleset::kyrgyz())),
+        (Ruleset::kozdatu(), Position::initial(&Ruleset::kozdatu())),
+        (
+            Ruleset::bestemshi(),
+            Position::initial(&Ruleset::bestemshi()),
+        ),
+    ];
+    for (rs, pos) in positions {
+        let mut searcher = MctsSearcher::new(
+            UniformRollout::new(7),
+            MctsOptions {
+                selection: Selection::Uct {
+                    c: std::f32::consts::SQRT_2,
+                },
+                simulations: 64,
+            },
+        );
+        let report = searcher.search(&pos, &rs, Budget::nodes(64));
+        assert!(pos.legal_move_list(&rs).contains(report.best_move));
+        for &mv in &report.pv {
+            assert!(!mv.is_none());
+        }
+    }
+}
+
+#[test]
+fn same_seed_same_position_is_deterministic() {
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    let opts = MctsOptions {
+        selection: Selection::Uct {
+            c: std::f32::consts::SQRT_2,
+        },
+        simulations: 200,
+    };
+    let mut a = MctsSearcher::new(UniformRollout::new(123), opts);
+    let mut b = MctsSearcher::new(UniformRollout::new(123), opts);
+    let report_a = a.search(&pos, &rs, Budget::nodes(200));
+    let report_b = b.search(&pos, &rs, Budget::nodes(200));
+    assert_eq!(report_a.best_move, report_b.best_move);
+    assert_eq!(report_a.visits, report_b.visits);
+}
+
+#[test]
+fn search_time_budget_does_not_overrun_the_grace_margin_with_a_large_tree() {
+    // Regression test for Fase 6 Paso 2: the `uct` agent measured 19
+    // timeouts out of 24 games at `movetime=1000` in the arena
+    // (`experiments/ELO.md` §"Anomaly: `uct` runs out of clock at
+    // `movetime=1000`") because `UniformRollout`'s cheap simulations grow
+    // a large tree quickly, and the arena used to overrun its
+    // `Budget::time` by lopping off a large chunk (checking the clock
+    // every 32 simulations, and — the dominant contributor, found only
+    // once that turned out not to be enough on its own — dropping the
+    // whole node arena at the end of the call). `MOVETIME` and `MARGIN`
+    // below are deliberately smaller than the arena's own 1000 ms/50 ms
+    // control so this test stays fast; what matters is the tree still
+    // gets large enough (tens of thousands of nodes) to exercise the
+    // same code paths.
+    const MOVETIME: Duration = Duration::from_millis(300);
+    const MARGIN: Duration = Duration::from_millis(200);
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    let mut searcher = MctsSearcher::new(
+        UniformRollout::new(1),
+        MctsOptions {
+            selection: Selection::Uct {
+                c: std::f32::consts::SQRT_2,
+            },
+            simulations: 1,
+        },
+    );
+    let start = Instant::now();
+    let report = searcher.search(&pos, &rs, Budget::time(MOVETIME));
+    let elapsed = start.elapsed();
+    assert!(pos.legal_move_list(&rs).contains(report.best_move));
+    assert!(
+        elapsed <= MOVETIME + MARGIN,
+        "search took {elapsed:?}, more than the {MOVETIME:?} budget plus a {MARGIN:?} \
+             margin (tree size: {} nodes)",
+        report.nodes
+    );
+}
+
+/// Exhaustive minimax over `legal_move_list`/`make_move`/`is_terminal`,
+/// used only to cross-check `MctsSearcher` on tiny positions -- not a
+/// dependency on `tk-tablebase` (ADR 0014 stays untouched by `tk-search`).
+fn exhaustive_value(rs: &Ruleset, pos: &Position) -> f32 {
+    if let Some(outcome) = pos.is_terminal(rs) {
+        return outcome_value(rs, pos, &outcome);
+    }
+    let legal = pos.legal_move_list(rs);
+    let mut best = f32::NEG_INFINITY;
+    for &mv in legal.iter() {
+        let mut child = *pos;
+        let _ = child.make_move(rs, mv);
+        let v = -exhaustive_value(rs, &child);
+        if v > best {
+            best = v;
+        }
+    }
+    best
+}
+
+fn exhaustive_best(rs: &Ruleset, pos: &Position) -> (Move, f32) {
+    let legal = pos.legal_move_list(rs);
+    let mut best_mv = legal.as_slice()[0];
+    let mut best_val = f32::NEG_INFINITY;
+    for &mv in legal.iter() {
+        let mut child = *pos;
+        let _ = child.make_move(rs, mv);
+        let v = -exhaustive_value(rs, &child);
+        if v > best_val {
+            best_val = v;
+            best_mv = mv;
+        }
+    }
+    (best_mv, best_val)
+}
+
+#[test]
+fn matches_exhaustive_search_on_a_near_terminal_bestemshi_position() {
+    let rs = Ruleset::bestemshi();
+    // 3 stones left in play (2 in White's row, 1 in Black's), the rest
+    // already banked: a couple of plies from a terminal position, small
+    // enough for the exhaustive minimax below to be instant. The two
+    // legal moves (White's pits 0 and 1) are *not* interchangeable here
+    // (independently cross-checked: Move(0) = +0.04, Move(1) = -0.06),
+    // unlike an earlier version of this fixture that put the third
+    // stone in pit 7: that made both moves worth exactly the same,
+    // which made the assertion below pass even with `backprop`'s sign
+    // inverted.
+    let mut pits = [0u8; 10];
+    pits[0] = 1;
+    pits[1] = 1;
+    pits[9] = 1;
+    let pos = Position::from_parts(&rs, &pits, [23, 24], [0, 0], Color::White, 10);
+
+    let (exp_mv, exp_val) = exhaustive_best(&rs, &pos);
+
+    let mut searcher = MctsSearcher::new(
+        UniformRollout::new(1),
+        MctsOptions {
+            selection: Selection::Uct {
+                c: std::f32::consts::SQRT_2,
+            },
+            simulations: 3000,
+        },
+    );
+    let report = searcher.search(&pos, &rs, Budget::nodes(3000));
+
+    if report.best_move != exp_mv {
+        let mut child = pos;
+        let _ = child.make_move(&rs, report.best_move);
+        let got_val = -exhaustive_value(&rs, &child);
+        assert!(
+            (got_val - exp_val).abs() < 1e-4,
+            "MCTS move {report:?} disagrees in value with exhaustive optimum \
+                 {exp_mv:?} ({exp_val}): got {got_val}"
+        );
+    }
+}
+
+#[test]
+fn matches_exhaustive_search_on_a_near_terminal_bestemshi_position_black_to_move() {
+    let rs = Ruleset::bestemshi();
+    // Mirror image of the fixture above -- rows and kazans swapped, and
+    // Black to move instead of White -- so this exercises the
+    // `pos.side() == Black` branch of `outcome_value` inside a real
+    // search tree (not just the hand-fabricated `Outcome` in
+    // `outcome_value_*` below), and a negamax alternation that starts on
+    // the black side.
+    let mut pits = [0u8; 10];
+    pits[4] = 1;
+    pits[5] = 1;
+    pits[6] = 1;
+    let pos = Position::from_parts(&rs, &pits, [24, 23], [0, 0], Color::Black, 10);
+
+    let (exp_mv, exp_val) = exhaustive_best(&rs, &pos);
+
+    let mut searcher = MctsSearcher::new(
+        UniformRollout::new(1),
+        MctsOptions {
+            selection: Selection::Uct {
+                c: std::f32::consts::SQRT_2,
+            },
+            simulations: 3000,
+        },
+    );
+    let report = searcher.search(&pos, &rs, Budget::nodes(3000));
+
+    if report.best_move != exp_mv {
+        let mut child = pos;
+        let _ = child.make_move(&rs, report.best_move);
+        let got_val = -exhaustive_value(&rs, &child);
+        assert!(
+            (got_val - exp_val).abs() < 1e-4,
+            "MCTS move {report:?} disagrees in value with exhaustive optimum \
+                 {exp_mv:?} ({exp_val}): got {got_val}"
+        );
+    }
+}
+
+#[test]
+fn outcome_value_is_positive_for_white_when_white_leads_and_white_is_to_move() {
+    let rs = Ruleset::bestemshi();
+    let pos = Position::from_parts(&rs, &[0u8; 10], [25, 25], [0, 0], Color::White, 0);
+    // White leads by 10 stones; `outcome.margin()` is always from
+    // White's point of view, and `pos.side() == White` here, so the
+    // value should come out positive (good for the mover) and equal to
+    // the margin normalised by the total stone count.
+    let outcome = Outcome::from_score((30, 20), Termination::Threshold);
+    let value = outcome_value(&rs, &pos, &outcome);
+    assert!((value - 10.0 / f32::from(rs.total_stones())).abs() < 1e-6);
+    assert!(value > 0.0);
+}
+
+#[test]
+fn outcome_value_flips_sign_for_black_to_move() {
+    let rs = Ruleset::bestemshi();
+    let pos = Position::from_parts(&rs, &[0u8; 10], [25, 25], [0, 0], Color::Black, 0);
+    // Same outcome as above (White still leads by 10), but now it is
+    // Black's turn: from the mover's point of view this is bad, so the
+    // sign must flip relative to the White-to-move case.
+    let outcome = Outcome::from_score((30, 20), Termination::Threshold);
+    let value = outcome_value(&rs, &pos, &outcome);
+    assert!((value - (-10.0 / f32::from(rs.total_stones()))).abs() < 1e-6);
+    assert!(value < 0.0);
+}
+
+/// Builds a bare root node plus one child per `entries[i] = (q, visits)`,
+/// for tests that need to feed [`gumbel_policy_snapshot`] specific
+/// `completedQ` values directly instead of growing a real tree. `visits
+/// == 0` produces an unvisited child (`completed_q` then falls back to
+/// whatever `v_root` the caller passes to `gumbel_policy_snapshot`,
+/// ignoring `q`); `visits > 0` picks `value_sum` so that
+/// `completed_q(&nodes, child, _)` returns exactly `q`.
+fn synthetic_root_children(
+    rs: &Ruleset,
+    pos: &Position,
+    entries: &[(f32, u32)],
+) -> (Vec<Node>, Vec<(Move, usize)>) {
+    let legal = pos.legal_move_list(rs);
+    assert!(
+        entries.len() <= legal.len(),
+        "synthetic_root_children needs at most as many entries as legal moves"
+    );
+    let mut nodes = vec![Node::new(*pos, None, 1.0, rs)];
+    let mut root_children = Vec::new();
+    let uniform_prior = 1.0 / entries.len() as f32;
+    for (i, &mv) in legal.iter().enumerate().take(entries.len()) {
+        let (q, visits) = entries[i];
+        let mut child_pos = *pos;
+        let _ = child_pos.make_move(rs, mv);
+        let mut node = Node::new(child_pos, Some(0), uniform_prior, rs);
+        if visits > 0 {
+            node.visits = visits;
+            // completed_q(...) = -(value_sum / visits); solved for
+            // value_sum so completed_q comes out to exactly `q`.
+            node.value_sum = -q * visits as f32;
+        }
+        let idx = nodes.len();
+        nodes.push(node);
+        root_children.push((mv, idx));
+    }
+    (nodes, root_children)
+}
+
+#[test]
+fn q_scale_identity_is_bit_identical() {
+    for q in [-1.0f32, -0.0, 0.0, 1e-9, 0.5, 1.0] {
+        assert_eq!(
+            QScale::IDENTITY.apply(q).to_bits(),
+            q.to_bits(),
+            "QScale::IDENTITY must reproduce {q} bit for bit"
+        );
+    }
+}
+
+#[test]
+fn q_scale_maps_the_extremes_to_zero_and_one() {
+    let scale = QScale::from_values([0.2, -0.4, 0.9], 0.9);
+    assert!(
+        (scale.apply(-0.4) - 0.0).abs() < 1e-6,
+        "the minimum must map to 0.0"
+    );
+    assert!(
+        (scale.apply(0.9) - 1.0).abs() < 1e-6,
+        "the maximum must map to 1.0"
+    );
+}
+
+#[test]
+fn q_scale_includes_the_root_value_in_the_range() {
+    // Every child's completedQ is 0.5, but v_root = -0.5 must still
+    // widen the range to den = 0.5 - (-0.5) = 1.0: omitting v_root from
+    // the range here would instead collapse it to a single point.
+    let scale = QScale::from_values([0.5, 0.5], -0.5);
+    assert!(
+        (scale.inv_den - 1.0).abs() < 1e-6,
+        "den must be 1.0 (root value widens the range), got den = {}",
+        1.0 / scale.inv_den
+    );
+}
+
+#[test]
+fn q_scale_degenerate_range_never_divides_by_zero() {
+    let scale = QScale::from_values([0.3, 0.3, 0.3], 0.3);
+    let applied = scale.apply(0.3);
+    assert!(
+        applied.is_finite(),
+        "a degenerate (zero-width) range must not produce NaN/Inf, got {applied}"
+    );
+
+    // With every candidate unvisited (completedQ falls back to v_root
+    // for all of them, so the range is degenerate) and equal priors,
+    // the resulting policy_target must still come out uniform.
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    let legal = pos.legal_move_list(&rs);
+    let entries = vec![(0.0, 0); legal.len()];
+    let (nodes, root_children) = synthetic_root_children(&rs, &pos, &entries);
+    let logits = vec![0.0f32; legal.len()];
+    let opts = GumbelOptions {
+        normalise_q: true,
+        ..gumbel_opts(1, legal.len())
+    };
+    let snapshot = gumbel_policy_snapshot(&nodes, &root_children, &logits, 0.3, &opts, 0);
+    let uniform = 1.0 / legal.len() as f32;
+    for &(mv, p) in &snapshot.policy_target {
+        assert!(
+            (p - uniform).abs() < 1e-4,
+            "expected a uniform target ({uniform}), got {p} for {mv:?}"
+        );
+    }
+}
+
+#[test]
+fn normalisation_is_an_adaptive_c_scale() {
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    // A mix of visited (real completedQ) and unvisited (falls back to
+    // v_root) candidates, so the range calculation exercises both.
+    let entries = vec![(0.6, 5), (0.1, 3), (-0.4, 1), (0.0, 0)];
+    let (nodes, root_children) = synthetic_root_children(&rs, &pos, &entries);
+    let logits: Vec<f32> = (0..entries.len()).map(|i| i as f32 * 0.1).collect();
+    let v_root = 0.2f32;
+
+    // `den` computed by hand, the same definition `QScale::from_values`
+    // uses, to keep this test independent of `QScale`'s own
+    // implementation.
+    let mut min = v_root;
+    let mut max = v_root;
+    for &(q, visits) in &entries {
+        let completed = if visits > 0 { q } else { v_root };
+        min = min.min(completed);
+        max = max.max(completed);
+    }
+    let den = (max - min).max(Q_RANGE_EPSILON);
+
+    let c = 1.3f32;
+    let opts_norm = GumbelOptions {
+        c_scale: c,
+        normalise_q: true,
+        ..gumbel_opts(1, entries.len())
+    };
+    let opts_raw = GumbelOptions {
+        c_scale: c / den,
+        normalise_q: false,
+        ..gumbel_opts(1, entries.len())
+    };
+
+    let snap_norm = gumbel_policy_snapshot(&nodes, &root_children, &logits, v_root, &opts_norm, 0);
+    let snap_raw = gumbel_policy_snapshot(&nodes, &root_children, &logits, v_root, &opts_raw, 0);
+
+    for (&(mv_norm, p_norm), &(mv_raw, p_raw)) in snap_norm
+        .policy_target
+        .iter()
+        .zip(snap_raw.policy_target.iter())
+    {
+        assert_eq!(mv_norm, mv_raw);
+        assert!(
+            (p_norm - p_raw).abs() < 1e-5,
+            "normalise_q=true with c_scale={c} must match normalise_q=false with \
+                 c_scale={}: got {p_norm} vs {p_raw} for {mv_norm:?}",
+            c / den
+        );
+    }
+}
+
+#[test]
+fn a_raw_target_underflows_to_exact_zeros_and_a_normalised_one_does_not() {
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    // Δq = 2 (the widest possible span, completedQ in [-1, 1]), max_n =
+    // 17: with the default c_visit = 50, the raw sigma gap is
+    // (50 + 17) * 1.0 * 2 = 134 nats, which subdesborda (underflows) to
+    // an exact 0.0 in f32 (exp(-134) is far below the smallest
+    // subnormal); normalising rescales the gap down to (50 + 17) * 1.0 *
+    // 1.0 = 67 nats, and exp(-67) is still representable.
+    let entries = vec![(1.0, 17), (-1.0, 1)];
+    let (nodes, root_children) = synthetic_root_children(&rs, &pos, &entries);
+    let logits = vec![0.0f32, 0.0f32];
+    let v_root = 0.0f32;
+
+    let opts_raw = GumbelOptions {
+        normalise_q: false,
+        ..gumbel_opts(1, 2)
+    };
+    let opts_norm = GumbelOptions {
+        normalise_q: true,
+        ..gumbel_opts(1, 2)
+    };
+
+    let snap_raw = gumbel_policy_snapshot(&nodes, &root_children, &logits, v_root, &opts_raw, 0);
+    let snap_norm = gumbel_policy_snapshot(&nodes, &root_children, &logits, v_root, &opts_norm, 0);
+
+    let raw_min = snap_raw
+        .policy_target
+        .iter()
+        .map(|&(_, p)| p)
+        .fold(f32::INFINITY, f32::min);
+    assert_eq!(
+        raw_min, 0.0,
+        "the raw (non-normalised) target must underflow to an exact zero"
+    );
+
+    let norm_min = snap_norm
+        .policy_target
+        .iter()
+        .map(|&(_, p)| p)
+        .fold(f32::INFINITY, f32::min);
+    assert!(
+        norm_min > 0.0,
+        "the normalised target must not underflow to zero, got {norm_min}"
+    );
+}
+
+#[test]
+fn normalisation_raises_the_max_probability_when_the_range_is_small() {
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    // den = 0.6 - 0.5 = 0.1 < 1: normalising should sharpen (not
+    // flatten) the target, since it is equivalent to a 10x larger
+    // c_scale here.
+    let entries = vec![(0.6, 4), (0.5, 4)];
+    let (nodes, root_children) = synthetic_root_children(&rs, &pos, &entries);
+    let logits = vec![0.0f32, 0.0f32];
+    let v_root = 0.55f32;
+
+    let opts_raw = GumbelOptions {
+        normalise_q: false,
+        ..gumbel_opts(1, 2)
+    };
+    let opts_norm = GumbelOptions {
+        normalise_q: true,
+        ..gumbel_opts(1, 2)
+    };
+
+    let snap_raw = gumbel_policy_snapshot(&nodes, &root_children, &logits, v_root, &opts_raw, 0);
+    let snap_norm = gumbel_policy_snapshot(&nodes, &root_children, &logits, v_root, &opts_norm, 0);
+
+    let max_raw = snap_raw
+        .policy_target
+        .iter()
+        .map(|&(_, p)| p)
+        .fold(f32::NEG_INFINITY, f32::max);
+    let max_norm = snap_norm
+        .policy_target
+        .iter()
+        .map(|&(_, p)| p)
+        .fold(f32::NEG_INFINITY, f32::max);
+
+    assert!(
+        max_norm > max_raw,
+        "normalising a small range should raise the max probability: raw={max_raw}, \
+             norm={max_norm}"
+    );
+}
+
+#[test]
+fn normalise_q_false_reproduces_the_pre_fase_7_target() {
+    // Reference values captured from the implementation exactly as it
+    // stood immediately before this module gained `QScale`/
+    // `normalise_q` (Fase 7): same scenario as
+    // `search_gumbel_policy_target_is_a_distribution_over_every_legal_move`
+    // for `kazakh` -- `UniformRollout::new(3)`, `Position::initial`,
+    // `Budget::nodes(64)`, `gumbel_opts(64, 4)`, move seed `5`. Captured
+    // by temporarily restoring the pre-change file and printing
+    // `to_bits()` for every field checked here (see this task's
+    // hand-off report for how). This is the test that stands for the
+    // hard requirement that `normalise_q = false` behaves byte for byte
+    // like the code before it existed.
+    //
+    // **Re-pinned 2026-09-20 (roadmap 1.2, batched inference,
+    // `docs/plans/search-speed.md` §4):** `best_value` and every
+    // non-zero entry of `policy_target`/`visits` changed from the
+    // values above this comment's original capture. This is not
+    // `normalise_q` regressing: it is `run_gumbel_round`'s own loop
+    // changing from candidate-major (exhaust one candidate's entire
+    // `sims_per_candidate` allotment, then move to the next) to
+    // repetition-major (one descent per live candidate, repeated
+    // `sims_per_candidate` times -- the batch axis roadmap 1.2 needs so
+    // several candidates' leaves can share one `evaluate_batch` call).
+    // Both halving steps of this exact scenario have `sims_per_candidate
+    // > 1` (8, then 16), so interleaving candidates differently changes
+    // which slice of `UniformRollout`'s single shared, stateful
+    // `Xorshift64` stream each candidate's *later* repetitions draw
+    // their random rollout from -- even though every candidate's own
+    // subtree stays disjoint from every other's, the actual numbers a
+    // rollout returns depend on where in that one shared stream it
+    // happened to start. `completed_q`, and so `best_value`, is an
+    // average of those backpropagated values, so it moves; `visits`
+    // moves too because *which* candidate looks best mid-halving (and so
+    // survives to the next step, where it gets far more visits) is
+    // decided by those same noisy estimates -- indices 2 and 6 swap
+    // which one ends up with 24 visits instead of 8 here, a real
+    // structural difference, not rounding. What does **not** change is
+    // the move actually chosen (`best_move`, asserted first, right
+    // below, unchanged), `root_value` (computed once at root expansion,
+    // before any halving round runs) and `report.nodes` (still exactly
+    // 64: the round completes its full schedule, unaffected).
+    // `NetworkEvaluator` (the production evaluator) has no RNG of its
+    // own, so none of this applies to it -- `evaluate`/`evaluate_batch`
+    // are pure functions of their input there, and
+    // `run_batch_matches_evaluating_one_descent_at_a_time` above proves
+    // batching cannot perturb a stateless evaluator's result at all.
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    let legal = pos.legal_move_list(&rs);
+    let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(3));
+    let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(64), &gumbel_opts(64, 4), 5);
+
+    assert_eq!(report.best_move, legal.as_slice()[8]);
+    assert_eq!(report.best_value.to_bits(), 1_030_763_152u32);
+    assert_eq!(report.root_value.to_bits(), 1_050_129_446u32);
+    assert_eq!(report.nodes, 64);
+
+    let expected_policy_bits: [u32; 9] = [
+        1_045_220_557,
+        1_045_220_557,
+        745_756_554,
+        1_045_220_557,
+        1_045_220_557,
+        750_089_380,
+        773_334_574,
+        1_045_220_557,
+        832_455_853,
+    ];
+    let expected_visits: [u32; 9] = [0, 0, 8, 0, 0, 8, 24, 0, 24];
+
+    assert_eq!(report.policy_target.len(), 9);
+    assert_eq!(report.visits.len(), 9);
+    for (i, (&(mv_p, p), &(mv_v, v))) in report
+        .policy_target
+        .iter()
+        .zip(report.visits.iter())
+        .enumerate()
+    {
+        assert_eq!(
+            mv_p,
+            legal.as_slice()[i],
+            "policy_target move order mismatch at {i}"
+        );
+        assert_eq!(
+            mv_v,
+            legal.as_slice()[i],
+            "visits move order mismatch at {i}"
+        );
+        assert_eq!(
+            p.to_bits(),
+            expected_policy_bits[i],
+            "policy_target[{i}] diverges from the pre-Fase-7 reference"
+        );
+        assert_eq!(
+            v, expected_visits[i],
+            "visits[{i}] diverges from the pre-Fase-7 reference"
+        );
+    }
+}
+
+#[test]
+fn search_gumbel_always_plays_a_legal_move() {
+    let positions = [
+        (Ruleset::kazakh(), Position::initial(&Ruleset::kazakh())),
+        (Ruleset::kyrgyz(), Position::initial(&Ruleset::kyrgyz())),
+        (Ruleset::kozdatu(), Position::initial(&Ruleset::kozdatu())),
+        (
+            Ruleset::bestemshi(),
+            Position::initial(&Ruleset::bestemshi()),
+        ),
+    ];
+    for (rs, pos) in positions {
+        let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(7));
+        let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(64), &gumbel_opts(64, 16), 42);
+        assert!(pos.legal_move_list(&rs).contains(report.best_move));
+    }
+}
+
+#[test]
+fn search_gumbel_is_deterministic_given_the_same_seed() {
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    let opts = gumbel_opts(64, 9);
+    let mut a = MctsSearcher::for_gumbel(UniformRollout::new(1));
+    let mut b = MctsSearcher::for_gumbel(UniformRollout::new(1));
+    let report_a = a.search_gumbel(&pos, &rs, Budget::nodes(64), &opts, 999);
+    let report_b = b.search_gumbel(&pos, &rs, Budget::nodes(64), &opts, 999);
+    assert_eq!(report_a.best_move, report_b.best_move);
+    assert_eq!(report_a.policy_target, report_b.policy_target);
+}
+
+#[test]
+fn search_gumbel_policy_target_is_a_distribution_over_every_legal_move() {
+    for rs in [Ruleset::kazakh(), Ruleset::bestemshi()] {
+        let pos = Position::initial(&rs);
+        let legal = pos.legal_move_list(&rs);
+        let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(3));
+        let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(64), &gumbel_opts(64, 4), 5);
+        assert_eq!(report.policy_target.len(), legal.len());
+        for &(mv, _) in &report.policy_target {
+            assert!(legal.contains(mv));
+        }
+        let sum: f32 = report.policy_target.iter().map(|&(_, p)| p).sum();
+        assert!(
+            (sum - 1.0).abs() < 1e-4,
+            "policy_target should sum to ~1.0, got {sum}"
+        );
+    }
+}
+
+#[test]
+fn search_gumbel_matches_exhaustive_optimum_on_a_near_terminal_bestemshi_position_white_to_move() {
+    // Same fixture as `matches_exhaustive_search_on_a_near_terminal_bestemshi_position`
+    // above: 3 stones left in play, small enough for exhaustive minimax
+    // to be instant and for the two legal moves to have genuinely
+    // different values (independently cross-checked there).
+    let rs = Ruleset::bestemshi();
+    let mut pits = [0u8; 10];
+    pits[0] = 1;
+    pits[1] = 1;
+    pits[9] = 1;
+    let pos = Position::from_parts(&rs, &pits, [23, 24], [0, 0], Color::White, 10);
+    let (exp_mv, exp_val) = exhaustive_best(&rs, &pos);
+
+    let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(1));
+    let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(3000), &gumbel_opts(3000, 16), 1);
+
+    if report.best_move != exp_mv {
+        let mut child = pos;
+        let _ = child.make_move(&rs, report.best_move);
+        let got_val = -exhaustive_value(&rs, &child);
+        assert!(
+            (got_val - exp_val).abs() < 1e-4,
+            "Gumbel move {report:?} disagrees in value with exhaustive optimum \
+                 {exp_mv:?} ({exp_val}): got {got_val}"
+        );
+    }
+}
+
+#[test]
+fn search_gumbel_matches_exhaustive_optimum_on_a_near_terminal_bestemshi_position_black_to_move() {
+    // Mirror image of the fixture above, Black to move (same fixture as
+    // `matches_exhaustive_search_on_a_near_terminal_bestemshi_position_black_to_move`).
+    let rs = Ruleset::bestemshi();
+    let mut pits = [0u8; 10];
+    pits[4] = 1;
+    pits[5] = 1;
+    pits[6] = 1;
+    let pos = Position::from_parts(&rs, &pits, [24, 23], [0, 0], Color::Black, 10);
+    let (exp_mv, exp_val) = exhaustive_best(&rs, &pos);
+
+    let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(1));
+    let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(3000), &gumbel_opts(3000, 16), 1);
+
+    if report.best_move != exp_mv {
+        let mut child = pos;
+        let _ = child.make_move(&rs, report.best_move);
+        let got_val = -exhaustive_value(&rs, &child);
+        assert!(
+            (got_val - exp_val).abs() < 1e-4,
+            "Gumbel move {report:?} disagrees in value with exhaustive optimum \
+                 {exp_mv:?} ({exp_val}): got {got_val}"
+        );
+    }
+}
+
+#[test]
+fn search_gumbel_nodes_budget_caps_reported_nodes() {
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(1));
+    let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(50), &gumbel_opts(200, 9), 1);
+    assert!(report.nodes <= 50);
+}
+
+#[test]
+fn search_gumbel_unlimited_budget_terminates() {
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(1));
+    let report = searcher.search_gumbel(&pos, &rs, Budget::UNLIMITED, &gumbel_opts(64, 9), 1);
+    assert!(pos.legal_move_list(&rs).contains(report.best_move));
+    assert!(report.nodes <= 64);
+}
+
+#[test]
+fn search_gumbel_with_a_single_legal_move_does_not_panic() {
+    // White has a single stone (pit 0), everywhere else on its own row
+    // is empty, so `legal_move_list` has exactly one entry: `m` collapses
+    // to 1, one phase, no halving needed (ADR 0016 addendum "Paso 4"
+    // says this needs no special case, only a test).
+    let rs = Ruleset::bestemshi();
+    let mut pits = [0u8; 10];
+    pits[0] = 1;
+    pits[6] = 1;
+    let pos = Position::from_parts(&rs, &pits, [24, 24], [0, 0], Color::White, 10);
+    let legal = pos.legal_move_list(&rs);
+    assert_eq!(legal.len(), 1);
+
+    let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(1));
+    let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(64), &gumbel_opts(64, 16), 1);
+    assert_eq!(report.best_move, legal.as_slice()[0]);
+    assert_eq!(report.policy_target.len(), 1);
+    assert!((report.policy_target[0].1 - 1.0).abs() < 1e-4);
+}
+
+#[test]
+fn search_gumbel_with_a_single_legal_move_and_time_budget_returns_promptly() {
+    // Regression test for Fase 6 Paso 2: with `m_initial < 2` (here,
+    // `num_legal == 1`, a forced move — common in endgames, exactly
+    // where the clock is tightest) and a time-only budget,
+    // `run_gumbel_round` used to return instantly without simulating
+    // anything, and the caller's own round loop would then just double
+    // `round_n` and call it again forever, burning the whole `movetime`
+    // spinning on zero work. A fixed move should instead win without
+    // spending anywhere near the full budget below.
+    let rs = Ruleset::bestemshi();
+    let mut pits = [0u8; 10];
+    pits[0] = 1;
+    pits[6] = 1;
+    let pos = Position::from_parts(&rs, &pits, [24, 24], [0, 0], Color::White, 10);
+    let legal = pos.legal_move_list(&rs);
+    assert_eq!(legal.len(), 1);
+
+    const MOVETIME: Duration = Duration::from_secs(2);
+    let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(1));
+    let start = Instant::now();
+    let report = searcher.search_gumbel(&pos, &rs, Budget::time(MOVETIME), &gumbel_opts(64, 16), 1);
+    let elapsed = start.elapsed();
+    assert_eq!(report.best_move, legal.as_slice()[0]);
+    assert_eq!(report.nodes, 0, "a single candidate needs no simulation");
+    assert!(
+        elapsed < Duration::from_millis(200),
+        "a forced move should return promptly instead of spinning for the whole \
+             {MOVETIME:?} budget: took {elapsed:?}"
+    );
+}
+
+#[test]
+fn search_gumbel_policy_target_argmax_matches_exhaustive_optimum_with_four_root_candidates() {
+    // Kazakh fixture with 4 legal root moves that each resolve the game
+    // by themselves, in a single ply (matching
+    // `docs/plans/fase-5.md:59`'s requirement to check the *policy
+    // target*, not just `best_move`, against the true optimum when
+    // every legal move is a Gumbel candidate, while keeping the toy
+    // exhaustive minimax below tractable: a fixture where some branches
+    // stay non-terminal invites an unbounded, un-memoised search, which
+    // was measured to explode past 10^8 nodes without finishing).
+    //
+    // White has 5 stones in each of pits 5, 6, 7 and 8; Black has 1, 3,
+    // 5 and 7 stones (all odd) in pits 9, 10, 11 and 12 respectively.
+    // Playing White's pit `5 + k` (k = 0..3) sows exactly far enough to
+    // land its last stone on Black's pit `9 + k`, adding exactly one
+    // stone there (independently cross-checked below) and capturing it
+    // (odd + 1 = even). With `kazan_white = 80` and `win_threshold =
+    // 82`, every one of the four captures (2, 4, 6, 8 stones) alone
+    // pushes White over the threshold, so [`tk_core::Position::is_terminal`]
+    // fires on White's own move regardless of anything else on the
+    // board -- no continuation, no atsyrau sweep, no dependency on what
+    // Black would have done. The four resulting margins (White's kazan
+    // rises by a different amount each time, Black's stays fixed at 46)
+    // are therefore strictly ordered, with pit 8's capture (+8) uniquely
+    // best.
+    let rs = Ruleset::kazakh();
+    let mut pits = [0u8; 18];
+    pits[5] = 5;
+    pits[6] = 5;
+    pits[7] = 5;
+    pits[8] = 5;
+    pits[9] = 1;
+    pits[10] = 3;
+    pits[11] = 5;
+    pits[12] = 7;
+    let pos = Position::from_parts(&rs, &pits, [80, 46], [0, 0], Color::White, 0);
+    let legal = pos.legal_move_list(&rs);
+    assert_eq!(legal.len(), 4, "fixture must offer exactly 4 legal moves");
+    for &mv in legal.iter() {
+        let mut child = pos;
+        let _ = child.make_move(&rs, mv);
+        assert!(
+            child.is_terminal(&rs).is_some(),
+            "every branch of this fixture must resolve in a single ply: {mv:?}"
+        );
+    }
+
+    let (exp_mv, exp_val) = exhaustive_best(&rs, &pos);
+    for &mv in legal.iter() {
+        if mv == exp_mv {
+            continue;
+        }
+        let mut child = pos;
+        let _ = child.make_move(&rs, mv);
+        let other_val = -exhaustive_value(&rs, &child);
+        assert!(
+            other_val < exp_val - 1e-4,
+            "fixture must have a strictly unique optimum: {mv:?} ({other_val}) is not \
+                 worse than {exp_mv:?} ({exp_val})"
+        );
+    }
+
+    let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(11));
+    let report = searcher.search_gumbel(
+        &pos,
+        &rs,
+        Budget::nodes(20_000),
+        &gumbel_opts(20_000, legal.len()),
+        7,
+    );
+
+    let argmax = report
+        .policy_target
+        .iter()
+        .copied()
+        .fold((Move::NONE, f32::NEG_INFINITY), |best, (mv, p)| {
+            if p > best.1 {
+                (mv, p)
+            } else {
+                best
+            }
+        })
+        .0;
+    assert_eq!(
+        argmax, exp_mv,
+        "policy_target argmax {argmax:?} should match the exhaustive optimum {exp_mv:?}: \
+             {:?}",
+        report.policy_target
+    );
+}
+
+#[test]
+fn search_gumbel_with_m_below_the_legal_move_count_only_visits_the_sampled_candidates() {
+    // Kazakh initial position, 9 legal root moves, m = 2: the Gumbel
+    // top-k trick samples exactly 2 of the 9 as real candidates; the
+    // other 7 are never forced through a simulation, so they must show
+    // zero visits and, since `UniformRollout` gives every move the exact
+    // same prior (hence the same logit), the exact same policy_target
+    // value as each other (their completedQ falls back to v_root
+    // uniformly, ADR 0016 addendum "Paso 4").
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    let legal = pos.legal_move_list(&rs);
+    assert_eq!(legal.len(), 9);
+
+    let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(4));
+    let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(200), &gumbel_opts(200, 2), 3);
+    assert_eq!(report.visits.len(), 9);
+
+    let visited_count = report.visits.iter().filter(|&&(_, v)| v > 0).count();
+    assert_eq!(
+        visited_count, 2,
+        "exactly m=2 root children should have been sampled: {:?}",
+        report.visits
+    );
+
+    let unvisited_moves: Vec<Move> = report
+        .visits
+        .iter()
+        .filter(|&&(_, v)| v == 0)
+        .map(|&(mv, _)| mv)
+        .collect();
+    assert_eq!(unvisited_moves.len(), 7);
+    let unvisited_probs: Vec<f32> = report
+        .policy_target
+        .iter()
+        .filter(|&(mv, _)| unvisited_moves.contains(mv))
+        .map(|&(_, p)| p)
+        .collect();
+    let first = unvisited_probs[0];
+    for &p in &unvisited_probs {
+        assert!(
+            (p - first).abs() < 1e-6,
+            "unvisited moves should share the same policy_target value: {unvisited_probs:?}"
+        );
+    }
+}
+
+#[test]
+fn search_gumbel_nodes_budget_matches_the_exact_schedule_for_a_known_n_m_pair() {
+    // N = 64, m = 4 on the kazakh opening position (9 legal moves, so
+    // m_initial = 4): num_fases = ceil(log2(4)) = 2. Phase 0 spends
+    // floor(64 / (2*4)) = 8 sims per candidate * 4 candidates = 32;
+    // phase 1 (2 survivors) spends floor(64 / (2*2)) = 16 * 2 = 32.
+    // Total = 64 exactly, with no early cutoff (a single round,
+    // `Budget::nodes`).
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(2));
+    let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(64), &gumbel_opts(64, 4), 9);
+    assert_eq!(report.nodes, 64);
+}
+
+#[test]
+fn search_gumbel_root_value_is_the_evaluators_own_value_not_a_visit_average() {
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    let legal = pos.legal_move_list(&rs);
+    let expected = UniformRollout::new(6).evaluate(&rs, &pos, &legal).value;
+
+    let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(6));
+    let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(200), &gumbel_opts(200, 9), 1);
+    assert!(
+        (report.root_value - expected).abs() < 1e-6,
+        "root_value {} should equal the root's own evaluated value {expected}, not a \
+             visit-weighted average",
+        report.root_value
+    );
+}
+
+#[test]
+fn search_gumbel_best_value_moves_with_the_search_budget_unlike_root_value() {
+    // The fix this test guards: before it, `AzAgent`'s reported `Score`
+    // came straight from `root_value`, which is fixed the moment the
+    // root is expanded and never touched by any simulation -- the same
+    // position at `movetime=20` and `movetime=2000` (115x the nodes)
+    // reported the identical score. `root_value` must keep doing that
+    // (it has its own test and its own real consumer, the tablebase
+    // probe); `best_value` is the new field that must not.
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    let opts = gumbel_opts(4096, 9);
+
+    let mut small = MctsSearcher::for_gumbel(UniformRollout::new(1));
+    let small_report = small.search_gumbel(&pos, &rs, Budget::nodes(8), &opts, 1);
+
+    let mut large = MctsSearcher::for_gumbel(UniformRollout::new(1));
+    let large_report = large.search_gumbel(&pos, &rs, Budget::nodes(4096), &opts, 1);
+
+    assert!(
+        (small_report.root_value - large_report.root_value).abs() < 1e-6,
+        "root_value must stay the evaluator's own root value regardless of the node \
+             budget: {} at 8 nodes vs {} at 4096 nodes",
+        small_report.root_value,
+        large_report.root_value
+    );
+    assert!(
+        (small_report.best_value - large_report.best_value).abs() > 1e-3,
+        "best_value should be refined by real simulations and so differ between a search \
+             given 8 nodes and one given 4096, got {} vs {}",
+        small_report.best_value,
+        large_report.best_value
+    );
+}
+
+#[test]
+fn search_gumbel_best_value_freezes_at_the_last_completed_round_not_a_later_one() {
+    // Regression test for `GumbelReport::best_value`'s round-freezing
+    // rule (ADR 0016 addendum "Paso 4 (corrección)", now covering this
+    // field too via the same `GumbelSnapshot` tuple as `policy_target`
+    // and `visits`): the value reported must come from the snapshot
+    // taken at the end of the last *completed* round, not from the tree
+    // after a later round that the clock cut short.
+    //
+    // Exercised directly against the private round machinery
+    // `search_gumbel` itself composes (`MctsSearcher::run_gumbel_round`,
+    // `gumbel_policy_snapshot`) with a deliberately backdated `Instant`
+    // in place of a real `Budget::time` race: an `Instant` an hour in
+    // the past against a 1 ms limit is never, on any machine or under
+    // any load, going to fail to register as "cut", so which round gets
+    // cut is fully deterministic here -- unlike racing the real wall
+    // clock the way `search_gumbel_discards_a_clock_cut_rounds_simulations_from_policy_target_and_visits`
+    // does for the same rule on `policy_target`/`visits`.
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    let opts = gumbel_opts(8, 4);
+
+    let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(3));
+    let mut nodes = vec![Node::new(pos, None, 1.0, &rs)];
+    let v_root = searcher.expand(&mut nodes, 0, &rs);
+    let root_children = nodes[0].children;
+    let num_legal = root_children.len();
+
+    let mut grng = Xorshift64::new(11);
+    let gumbel_noise: Vec<f32> = (0..num_legal).map(|_| grng.gumbel()).collect();
+    let logits: Vec<f32> = root_children
+        .iter()
+        .map(|&(_, child)| nodes[child].prior.max(1e-9).ln())
+        .collect();
+    let m_initial = opts.m.min(num_legal).max(1);
+    let mut order: Vec<usize> = (0..num_legal).collect();
+    order.sort_by(|&a, &b| {
+        (gumbel_noise[b] + logits[b])
+            .partial_cmp(&(gumbel_noise[a] + logits[a]))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let num_fases: u32 = if m_initial <= 1 {
+        1
+    } else {
+        (m_initial as f64).log2().ceil() as u32
+    };
+    let start = Instant::now();
+    let mut total_simulated: u64 = 0;
+
+    // Round 1: no time limit at all, so it always runs to completion.
+    let outcome1 = searcher.run_gumbel_round(
+        &mut nodes,
+        &rs,
+        &root_children,
+        &gumbel_noise,
+        &logits,
+        &order,
+        m_initial,
+        num_fases,
+        8,
+        &opts,
+        v_root,
+        None,
+        &AtomicBool::new(false),
+        start,
+        &mut total_simulated,
+    );
+    assert!(
+        !outcome1.time_cut,
+        "round 1 must complete for this test to mean anything"
+    );
+    let best_value_1 = gumbel_policy_snapshot(
+        &nodes,
+        &root_children,
+        &logits,
+        v_root,
+        &opts,
+        outcome1.best_idx,
+    )
+    .best_value;
+
+    // Round 2: shares the same tree (rounds always do) but is forced to
+    // be cut on its very first simulation by a backdated clock --
+    // deterministic, not a race.
+    let backdated = Instant::now() - Duration::from_secs(3600);
+    let outcome2 = searcher.run_gumbel_round(
+        &mut nodes,
+        &rs,
+        &root_children,
+        &gumbel_noise,
+        &logits,
+        &order,
+        m_initial,
+        num_fases,
+        16,
+        &opts,
+        v_root,
+        Some(Duration::from_millis(1)),
+        &AtomicBool::new(false),
+        backdated,
+        &mut total_simulated,
+    );
+    assert!(
+        outcome2.time_cut,
+        "round 2 must be cut for this test to exercise the discard path"
+    );
+    let best_value_2 = gumbel_policy_snapshot(
+        &nodes,
+        &root_children,
+        &logits,
+        v_root,
+        &opts,
+        outcome2.best_idx,
+    )
+    .best_value;
+
+    // The two must actually differ: round 2 forced a few more
+    // simulations through the tree before being cut. If it did not move
+    // `best_value` at all, this test would pass even against the bug it
+    // exists to catch (reading `best_value` from whatever the tree looks
+    // like when the call returns, rather than from the frozen snapshot
+    // of the last completed round).
+    assert!(
+        (best_value_1 - best_value_2).abs() > 1e-6,
+        "round 2 must move best_value for this fixture, or this test does not exercise the \
+             freeze rule at all: {best_value_1} vs {best_value_2}"
+    );
+
+    // What `search_gumbel`'s own loop does when a round's outcome has
+    // `time_cut == true` and a previous round already completed is
+    // `if outcome.time_cut && result.is_some() { break; }`: `best_value_2`
+    // and the rest of its snapshot are simply never looked at again, and
+    // the call reports `best_value_1` -- exactly the value captured
+    // above, before round 2 ran at all.
+}
