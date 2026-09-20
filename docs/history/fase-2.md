@@ -1,6 +1,6 @@
 # Phase 2 Plan — Classical search engine
 
-Reference: `PROJECT_BRIEF.md` §5 Phase 2, §4.3 (TKP protocol), §7 (methodology). ADRs that justify it (to be written in the prerequisite): 0011 (search architecture), 0012 (feature-based evaluation, weights file and Q3 resolution), 0013 (TKP protocol and external engines). Phases 0 and 1 closed in `docs/plans/fase-0.md` and `docs/plans/fase-1.md`.
+Reference: `PROJECT_BRIEF.md` §5 Phase 2, §4.3 (TKP protocol), §7 (methodology). ADRs that justify it (to be written in the prerequisite): 0011 (search architecture), 0012 (feature-based evaluation, weights file and Q3 resolution), 0013 (TKP protocol and external engines). Phases 0 and 1 closed in `docs/history/fase-0.md` and `docs/history/fase-1.md`.
 
 ## Objective
 
@@ -60,7 +60,7 @@ Each step ends with fmt, clippy `-D warnings`, green tests and a conventional co
 
 - `tk-agents`: `AbAgent` (`ab:depth=D,hash=MB,eval=path`), `new_game` clears TT and killers (ages the TT between moves of the same game). Register in `AGENT_NAMES`.
 - Criterion 2: `ab:depth=4` (or the equivalent node budget) against `greedy-eval`, ≥ 1,000 pairs → `experiments/ELO.md`.
-- Criterion 3: depth ladder `ab:depth=n` against `ab:depth=n-1`, `n = 2..8`, ≥ 500 pairs each, all with positive and significant Elo → `experiments/ELO.md` (§"Criterion 3 (depth ladder, n vs n-1)").
+- Criterion 3: depth ladder `ab:depth=n` against `ab:depth=n-1`, `n = 2..8`, ≥ 500 pairs each, all with positive and significant Elo → `experiments/log/2026-09-13-phase2-ab-classical-search.md` (§"Criterion 3 (depth ladder, n vs n-1)").
 
 ### Step 4 — Performance (`perf:`)
 
@@ -87,7 +87,7 @@ Each step ends with fmt, clippy `-D warnings`, green tests and a conventional co
 
 ### Step 8 — Solve Bestemshi (`feat(tools):`, `test:`)
 
-- `tk-tools solve --ruleset bestemshi --hash MB [--tkfen …]`: unlimited-depth search with a full window, prints the exact value, principal variation, nodes and time. Criterion 1: the starting position's value recorded in `experiments/results/fase2-bestemshi-solve.json` and in `docs/plans/fase-2.md` §Closing; it will be verified against Phase 3. If it doesn't finish in reasonable time (< 1 h, < 8 GB), the depth reached is documented (D9).
+- `tk-tools solve --ruleset bestemshi --hash MB [--tkfen …]`: unlimited-depth search with a full window, prints the exact value, principal variation, nodes and time. Criterion 1: the starting position's value recorded in `experiments/results/fase2-bestemshi-solve.json` and in `docs/history/fase-2.md` §Closing; it will be verified against Phase 3. If it doesn't finish in reasonable time (< 1 h, < 8 GB), the depth reached is documented (D9).
 
 ### Step 9 — Evaluation tuning (`experiments/ELO.md`)
 
@@ -105,7 +105,7 @@ Replaces the "unless there's time left over" of D5: tuning one weight at a time 
 
 ### Step 10 — Documentation and closing (`docs:`)
 
-- `README.md` (engine, TKP, `solve`, Fairy-Stockfish), `CLAUDE.md` (status, commands, architecture of `tk-eval`, `tk-search`, `tk-protocol`, `tk-engine`), `docs/adr/README.md`, addenda to 0011–0013 if anything deviated, `benches/RESULTS.md`, `docs/plans/fase-2.md` §Closing with the criteria and commits table.
+- `README.md` (engine, TKP, `solve`, Fairy-Stockfish), `CLAUDE.md` (status, commands, architecture of `tk-eval`, `tk-search`, `tk-protocol`, `tk-engine`), `docs/adr/README.md`, addenda to 0011–0013 if anything deviated, `benches/RESULTS.md`, `docs/history/fase-2.md` §Closing with the criteria and commits table.
 
 ## Acceptance criteria (map)
 
@@ -113,7 +113,7 @@ Replaces the "unless there's time left over" of D5: tuning one weight at a time 
 | --- | --- | --- |
 | 1 | Solves Bestemshi (will match Phase 3) | Step 8, `experiments/results/fase2-bestemshi-solve.json` |
 | 2 | > 400 Elo over `greedy-eval` | Step 3, `experiments/ELO.md` |
-| 3 | Every depth yields measurable Elo (n vs n-1) | Step 3, `experiments/ELO.md` §"Criterion 3 (depth ladder, n vs n-1)" |
+| 3 | Every depth yields measurable Elo (n vs n-1) | Step 3, `experiments/log/2026-09-13-phase2-ab-classical-search.md` §"Criterion 3 (depth ladder, n vs n-1)" |
 | 4 | > 2 M nodes/s per core over a full game | Step 4, `benches/RESULTS.md` |
 | 5 | Beats an external anchor at equal time (Fairy-Stockfish replaced, see §Deviations) | Step 7, `experiments/ELO.md` |
 | — | TKP protocol documented and an engine that speaks it (brief §4.3) | Step 6, `docs/tkp-protocol.md`, `bins/tk-engine/tests/engine.rs`, `bins/tk-engine/tests/arena.rs` |
@@ -140,7 +140,7 @@ trend — stopped by the coordinator's decision, not by failure; the
 `Rules=native` mode remains pending on time). The first (solve Bestemshi)
 is met partially by design: the brief itself foresees that, if the direct
 search isn't enough, it gets completed by retrograde analysis — work
-already underway in Phase 3, with no result yet (see `docs/plans/fase-3.md`).
+already underway in Phase 3, with no result yet (see `docs/history/fase-3.md`).
 
 All figures in this table are taken from `experiments/ELO.md` and
 `benches/RESULTS.md` as of this closing; to reproduce them, use the
@@ -148,15 +148,15 @@ commands in those same files. Note on criterion 5: the `movetime=100` and
 `movetime=1000` figures aren't in any JSON (the first has `elo: null`, an
 edge case of the formula; the second has no `.json` because the match
 didn't complete) — they come from the `tk-arena-cli` progress log, see
-`experiments/ELO.md` §"Criterion 5".
+`experiments/log/2026-09-14-criterion5-alphazero-external-anchor.md` §"Criterion 5".
 
 | # | Brief criterion | Status | Evidence |
 | --- | --- | --- | --- |
 | 1 | Solves Bestemshi | Partial: not solved by direct search within 1 h (depth 31, 13.7·10⁹ nodes, estimated value **+1.55** stones, no exact proof). The brief foresees this outcome and refers to Phase 3 | `experiments/results/fase2-bestemshi-solve.json` (commit `26fb08d`); exact verification pending Phase 3 |
-| 2 | > 400 Elo over `greedy-eval` | Met | `--agent ab:hash=16 --tc depth=4` vs `greedy-eval`: **+602.4** Elo [+563.1, +652.2], 1000 pairs (`experiments/ELO.md` §"Criterion 2", commit `9573a80`) |
-| 3 | Each extra depth yields measurable Elo | Met | `depth=2..8` ladder, 500 pairs per step: all seven steps with positive Elo and a 95% CI excluding zero (`experiments/ELO.md` §"Criterion 3", commit `9573a80`) |
+| 2 | > 400 Elo over `greedy-eval` | Met | `--agent ab:hash=16 --tc depth=4` vs `greedy-eval`: **+602.4** Elo [+563.1, +652.2], 1000 pairs (`experiments/log/2026-09-13-phase2-ab-classical-search.md` §"Criterion 2", commit `9573a80`) |
+| 3 | Each extra depth yields measurable Elo | Met | `depth=2..8` ladder, 500 pairs per step: all seven steps with positive Elo and a 95% CI excluding zero (`experiments/log/2026-09-13-phase2-ab-classical-search.md` §"Criterion 3", commit `9573a80`) |
 | 4 | > 2 M nodes/s per core over a full game | Met, with 4–5× margin | 7.8 – 12.2 M nodes/s depending on position/depth, single-threaded (`benches/RESULTS.md` §"Search (Phase 2)", commit `70e8065`) |
-| 5 | Beats an external anchor at equal time | Met with approved deviation; exceeded at all three controls | `ab` vs the AlphaZero bridge (`Rules=kazakh`): **+1039.5** Elo (`movetime=100`, 200/200 pairs), **+821.4** Elo (`movetime=500`, 200/200 pairs), **+746.6** Elo (`movetime=1000`, 112/200 pairs, partial but with an unambiguous trend, stopped by the coordinator's decision). `Rules=native` mode pending on time. `experiments/ELO.md` §"Criterion 5" |
+| 5 | Beats an external anchor at equal time | Met with approved deviation; exceeded at all three controls | `ab` vs the AlphaZero bridge (`Rules=kazakh`): **+1039.5** Elo (`movetime=100`, 200/200 pairs), **+821.4** Elo (`movetime=500`, 200/200 pairs), **+746.6** Elo (`movetime=1000`, 112/200 pairs, partial but with an unambiguous trend, stopped by the coordinator's decision). `Rules=native` mode pending on time. `experiments/log/2026-09-14-criterion5-alphazero-external-anchor.md` §"Criterion 5" |
 | — | TKP protocol documented and an engine that speaks it (brief §4.3) | Met | `docs/tkp-protocol.md`, `crates/tk-protocol`, `bins/tk-engine`; equivalence test `tk-engine` ≡ `ab` in-process at fixed depth (commits `13eaf19`, `0278dbc`) |
 
 ### Commits per step
@@ -170,7 +170,7 @@ didn't complete) — they come from the `tk-arena-cli` progress log, see
 | 4 — Performance | `70e8065` | nodes/s bench (criterion 4), per-component time attribution |
 | 5 — Domain extension and MTD(f) | `cbb1006`, `f7b5257`, `621484a`, `a3e662f`, `384276f`, `cea1a05` | SPRT of extension/MTD(f)/killers/history/static ordering at fixed nodes and fixed time; killers and static ordering removed from the code, not just disabled |
 | 6 — TKP protocol and engine | `13eaf19`, `53547b3`, `0278dbc`, `fc81963` | `tk-protocol`, `bins/tk-engine`, clock with increment in the arena, external `tkp:cmd=...` agents, review fixes |
-| 7 — External anchor | `bbaa698`, `c1cab69`, `93169f8`, `33a41d6` | Research and decision to replace Fairy-Stockfish (no binary exists that implements `togyzkumalak`); TKP bridge to a third-party AlphaZero engine; fix of a bridge crash and two `tk-protocol`/`tk-arena` robustness bugs found while measuring criterion 5; result in `experiments/ELO.md` §"Criterion 5" |
+| 7 — External anchor | `bbaa698`, `c1cab69`, `93169f8`, `33a41d6` | Research and decision to replace Fairy-Stockfish (no binary exists that implements `togyzkumalak`); TKP bridge to a third-party AlphaZero engine; fix of a bridge crash and two `tk-protocol`/`tk-arena` robustness bugs found while measuring criterion 5; result in `experiments/log/2026-09-14-criterion5-alphazero-external-anchor.md` §"Criterion 5" |
 | 8 — Solve Bestemshi | `4847cc2`, `69c75e1`, `26fb08d` | `tk-tools solve` (`prove` mode), leaf-evaluation counter, unsolved result recorded |
 | 9 — Evaluation tuning (SPRT) | `7f26d9c`, `ea450f7`, `66f81f7`, `da35b64`, `eb4d09a` | Tuzdik per pit (hierarchy / "pit 3" / uniform), mobility, parity; SPRT fix for tiny samples (`--sprt-min-pairs`) |
 | 9b — Automatic tuning (Texel, SPSA) | `0368cd1`, `e063f99`, `b05540f`, `7af3ed4`, `8aa10a4`, `9a6f943` | Exportable features, `tk-tools dataset`, `python/tuning/texel.py`, tuned weights validated by SPRT as new defaults; real SPSA over the Texel weights (`9a6f943`), negative — doesn't change `Weights::default()` |
@@ -219,7 +219,7 @@ related work.
   `python/alphazero-bridge/README.md` §"State correspondence with its
   environment". The `native` mode of criterion 5's three controls remains
   unmeasured, explicitly pending on time budget
-  (`experiments/ELO.md` §"Criterion 5", final note).
+  (`experiments/log/2026-09-14-criterion5-alphazero-external-anchor.md` §"Criterion 5", final note).
 - **The Fairy-Stockfish adapter from the original plan was never built.**
   D8 (ADR 0013 §Decision) and the plan's Step 7 foresaw a UCI client
   (`tk-protocol::fairy`) after researching the Mind-Sports-Games fork's
@@ -239,7 +239,7 @@ related work.
   weights after rounding. The validation SPRT (equivalence test,
   A=A) decides H0. Per the step's criterion (D5): `Weights::default()`
   isn't touched; the attempt's YAML stays as a record of the negative
-  experiment. Full detail in `experiments/ELO.md` §"Step 9b
+  experiment. Full detail in `experiments/log/2026-09-13-phase2-ab-classical-search.md` §"Step 9b
   — SPSA on the Texel weights" and ADR 0012, addendum 2026-09-15.
 - **A third-party engine's `wtime`/`btime` clock isn't exercised by the arena.**
   ADR 0013, first addendum (2026-09-13): `tk-arena` always computes each

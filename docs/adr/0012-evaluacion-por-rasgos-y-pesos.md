@@ -86,7 +86,7 @@ everything to the winner.
 ## Addendum (2026-09-14) — weights tuned via Texel (Step 9b)
 
 The "SPRT tuning, unless time allows" from the Decision section was
-indeed carried out: plan Step 9b (`docs/plans/fase-2.md`), approved by
+indeed carried out: plan Step 9b (`docs/history/fase-2.md`), approved by
 Gonza on 2026-09-13. Component-by-component SPRT tuning (Step 9) tunes
 one weight at a time and does not see interactions between features;
 for this iteration it is replaced with a joint tuning of the 15 free
@@ -109,7 +109,8 @@ touching `Weights::default()`.
 **Data and tuning result.** Corpus
 `experiments/corpus/texel-{a,b,c}.tkn` (~512k positions), log-loss
 0.4949 → 0.4267 (`experiments/configs/eval-texel-paso9b.yaml`).
-Validation recorded in `experiments/ELO.md` §Step 9b: fixed-node SPRT
+Validation recorded in
+`experiments/log/2026-09-13-phase2-ab-classical-search.md` §Step 9b: fixed-node SPRT
 (LLR +2.95, H1-equivalent after correcting the match orientation) and
 fixed-time confirmation (+36.6 Elo, 95% CI [+21.6, +51.7], 839 pairs,
 H1 direct) of the Texel candidate over Step 9's weights. Both controls
@@ -208,5 +209,6 @@ move. The attempt's YAML is kept at
 experiment, brief §8. Relaunching with larger `a`/`c` constants remains
 pending the coordinator's decision on whether it is worth it; it has
 not been done in this session. Full detail, convergence trace, and
-reproduction commands in `experiments/ELO.md` §"Step 9b — SPSA on the
+reproduction commands in
+`experiments/log/2026-09-13-phase2-ab-classical-search.md` §"Step 9b — SPSA on the
 Texel weights".

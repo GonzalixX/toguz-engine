@@ -1,6 +1,6 @@
 # Phase 5 Plan — Neural agents via self-play
 
-Reference: `PROJECT_BRIEF.md` §5 Phase 5, §6 (self-play is the bottleneck, not training), §7 (experimental methodology). ADR: 0016 (Step 0). Phase 4 closed in `docs/plans/fase-4.md` §Closing.
+Reference: `PROJECT_BRIEF.md` §5 Phase 5, §6 (self-play is the bottleneck, not training), §7 (experimental methodology). ADR: 0016 (Step 0). Phase 4 closed in `docs/history/fase-4.md` §Closing.
 
 ## Objective
 
@@ -96,7 +96,7 @@ met and measured: **`az` beats `ab-nnue` at equal real time**, with the
 network's inference cost included, by SPRT with `elo0=0, elo1=20`
 (**+97.1 Elo [+65.2, +130.8]**, 200 pairs at `movetime=100`, H1 verdict, plus
 confirmation with inverted labels in the same direction). Full record
-in `experiments/ELO.md` §"Phase 5 — Step 7".
+in `experiments/log/2026-09-17-phase5-step7-az-gen7-vs-ab-nnue.md` §"Phase 5 — Step 7".
 
 - **Champion network: `experiments/nets/kazakh/az-gen7.onnx`.**
 - **Full curve at equal clock** (the brief's criterion doesn't fix a control,

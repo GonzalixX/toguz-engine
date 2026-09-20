@@ -1,7 +1,7 @@
 # Phase 6 Plan — Competitive consolidation
 
 Reference: `PROJECT_BRIEF.md` §5 Phase 6 and §7 (methodology). Phase 5
-closed in `docs/plans/fase-5.md` §Closing. It's the brief's last phase:
+closed in `docs/history/fase-5.md` §Closing. It's the brief's last phase:
 what enters here is what turns the engine into something playable and
 defensible outside the lab.
 
@@ -202,7 +202,7 @@ Official controls run up to 3 h per player and blitz at 7 min (brief
   `crates/tk-search/src/mcts.rs:370`, and the same cadence in
   `search_gumbel`, `:827`). The cost of a block of 32 grows with the
   tree, and that already caused **19 `uct` time losses out of 24
-  games at `movetime=1000`** (`experiments/ELO.md` §Anomaly). With
+  games at `movetime=1000`** (`experiments/log/2026-09-17-champion-network-duel-whole-panel.md` §Anomaly). With
   long controls the risk is bigger, not smaller, and it also affects
   `az`, even though it doesn't trigger today.
 
@@ -396,7 +396,7 @@ are measured, not assumed, with figures in `experiments/ELO.md`.
 
 **Closing measurement, full champion (network + tablebases + book)
 against the whole panel and the external anchor**,
-`experiments/ELO.md` §"Phase 6 — Closing": beats the project's seven
+`experiments/log/2026-09-18-phase6-closing-final-strength-portrait.md` §"Phase 6 — Closing": beats the project's seven
 agents and the third-party AlphaZero engine by SPRT (`elo1 = 20`)
 without exception — **+350.3 Elo [+307.6, +402.8]** over the bare
 network (`az` without tablebases or book) and **+707.5 Elo** over the

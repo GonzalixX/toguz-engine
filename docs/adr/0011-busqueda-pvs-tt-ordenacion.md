@@ -109,9 +109,10 @@ tuzdik), killers, history; each component measured separately.
 
 ## Addendum (2026-09-14) — Step 5 SPRT: extension, MTD(f), killers, history, and static ordering
 
-All figures and files are in `experiments/ELO.md`, sections "Step 5 —
-search components (SPRT at fixed nodes)" and "Step 5 — ordering
-components (SPRT at fixed time)"; agent A is always the variant being
+All figures and files are in
+`experiments/log/2026-09-13-phase2-ab-classical-search.md`, sections
+"Step 5 — search components (SPRT at fixed nodes)" and "Step 5 —
+ordering components (SPRT at fixed time)"; agent A is always the variant being
 measured
 against the `ab:hash=16` base (or against another variant, where
 noted).
@@ -185,7 +186,7 @@ this point): (1) TT move; (2) history `[color][5-bit `Move` index: pit
 `[color][pit]` with the pit and the "decline tuzdik" bit as two
 separate dimensions), with a `depth²` increment and aging by division;
 detail on this dimensionality reduction from the original design in
-`docs/plans/fase-2.md` §Deviations. No killers, no static-gain
+`docs/history/fase-2.md` §Deviations. No killers, no static-gain
 ordering. The domain extension by own capture/tuzdik exists as an
 option disabled by default; its symmetric variant (extension by the
 opponent's capture) is not implemented. Default algorithm: fail-soft

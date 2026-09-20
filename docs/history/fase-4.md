@@ -1,6 +1,6 @@
 # Phase 4 Plan — NNUE
 
-Reference: `PROJECT_BRIEF.md` §5 Phase 4, §6 (GPU training, self-play/data generation is the bottleneck, not training), §7 (experimental methodology: SPRT mandatory, Elo ladder). ADR that will justify it: 0015 (to be written in Step 0). Phase 3 closed in `docs/plans/fase-3.md` §Closing.
+Reference: `PROJECT_BRIEF.md` §5 Phase 4, §6 (GPU training, self-play/data generation is the bottleneck, not training), §7 (experimental methodology: SPRT mandatory, Elo ladder). ADR that will justify it: 0015 (to be written in Step 0). Phase 3 closed in `docs/history/fase-3.md` §Closing.
 
 ## Objective
 
@@ -8,7 +8,7 @@ Replace the manual linear-feature evaluation (`tk-eval`, Phase 2) with a small n
 
 ## Why this phase and not going deeper into Phase 3
 
-Phase 3's three acceptance criteria are already met (`docs/plans/fase-3.md` §Closing): Bestemshi solved and cross-checked up to `s = 20`, the probe at +263.4 Elo by SPRT, a documented format with a checksum. Kozdatu was left **measured, not generated** (`s = 0..9` fits, `s = 10` onward doesn't): actually generating those 9 layers would require a three-level file layout and a generalization of `solve_layer` with the same kind of subtle-bug risk that already cost several rounds of ADR 0014 addenda for the simpler case (only `kazan_blanco`), in exchange for covering only the endgame of a reduced ruleset that isn't the target game. The brief itself describes NNUE as "the best effort-to-gain path" for playing the full game well (kazakh/kyrgyz, 9×9) — which is the ultimate goal — so this phase moves straight there instead of continuing to invest in a technique (exhaustive endgame tablebases) that the brief itself already acknowledges doesn't scale to the full board (order 10²⁵).
+Phase 3's three acceptance criteria are already met (`docs/history/fase-3.md` §Closing): Bestemshi solved and cross-checked up to `s = 20`, the probe at +263.4 Elo by SPRT, a documented format with a checksum. Kozdatu was left **measured, not generated** (`s = 0..9` fits, `s = 10` onward doesn't): actually generating those 9 layers would require a three-level file layout and a generalization of `solve_layer` with the same kind of subtle-bug risk that already cost several rounds of ADR 0014 addenda for the simpler case (only `kazan_blanco`), in exchange for covering only the endgame of a reduced ruleset that isn't the target game. The brief itself describes NNUE as "the best effort-to-gain path" for playing the full game well (kazakh/kyrgyz, 9×9) — which is the ultimate goal — so this phase moves straight there instead of continuing to invest in a technique (exhaustive endgame tablebases) that the brief itself already acknowledges doesn't scale to the full board (order 10²⁵).
 
 ## Scope
 
@@ -91,7 +91,7 @@ Without incremental (analytical ceiling 3.1×, far below what would be needed). 
 
 Brief acceptance criterion: SPRT `ab-nnue` vs `ab-classic`, `elo1 = 20`, recorded in `experiments/ELO.md`. Documentation and phase closing if met; if not, diagnosis (likely `bug-hunter` work on the input encoding or the quantization before discarding the architecture).
 
-**Met**: +194.3 Elo [+160.9, +231.4] by SPRT (`--tc nodes=5000`, `elo0=0`/`elo1=20`, direct H1 verdict on confirmation, `experiments/ELO.md` "Phase 4 — Step 7"). No `bug-hunter` diagnosis of the encoding/quantization was needed — both were already verified (Steps 2 and 4); the real problem was a training hyperparameter, not the architecture: the first two networks (`nnue-v1`, `nnue-v2`) lost to `ab-classic` with `--w-result 1.0` (the noisy game result weighted the same as the search evaluation), a third one with `--w-result 0.2` did meet it — full detail in `docs/adr/0015-nnue.md` addendum "Step 7", already applied as the new default in `python/nnue/train_nnue.py`.
+**Met**: +194.3 Elo [+160.9, +231.4] by SPRT (`--tc nodes=5000`, `elo0=0`/`elo1=20`, direct H1 verdict on confirmation, `experiments/log/2026-09-16-phase4-step7-ab-nnue-vs-ab-classic.md` "Phase 4 — Step 7"). No `bug-hunter` diagnosis of the encoding/quantization was needed — both were already verified (Steps 2 and 4); the real problem was a training hyperparameter, not the architecture: the first two networks (`nnue-v1`, `nnue-v2`) lost to `ab-classic` with `--w-result 1.0` (the noisy game result weighted the same as the search evaluation), a third one with `--w-result 0.2` did meet it — full detail in `docs/adr/0015-nnue.md` addendum "Step 7", already applied as the new default in `python/nnue/train_nnue.py`.
 
 ## Closing
 
@@ -109,7 +109,7 @@ Explicit future work, not blocking the closing:
 
 | # | Brief criterion | Where it's checked |
 | --- | --- | --- |
-| 1 | `ab-nnue` beats `ab-classic` by SPRT with `elo1 = 20` | **Met.** Step 7, `experiments/ELO.md` "Phase 4 — Step 7": +194.3 Elo [+160.9, +231.4] |
+| 1 | `ab-nnue` beats `ab-classic` by SPRT with `elo1 = 20` | **Met.** Step 7, `experiments/log/2026-09-16-phase4-step7-ab-nnue-vs-ab-classic.md` "Phase 4 — Step 7": +194.3 Elo [+160.9, +231.4] |
 
 ## Risks
 
