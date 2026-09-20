@@ -243,10 +243,17 @@ lever than anything measured today, and worth chasing:
 simulations.** `single_round = budget.nodes.is_some() || budget.time.is_none()`,
 so with no clock and no node cap the search runs one round of
 `root_simulations = 32` and returns. The mode that should play strongest is
-the weakest there is, and `tk-play analyse` gets it. The fix needs a rule
-for "unlimited" that is neither 32 simulations nor an infinite loop — a
-large default cap, a convergence criterion, or requiring an explicit
-budget — and that is user-visible behaviour, so **ask before choosing**.
+the weakest there is, and `tk-play analyse` gets it. **Decided by Gonza, 2026-09-20: require an explicit budget.** A `Budget`
+with neither a clock nor a node cap becomes an error rather than a silent
+32-simulation search. No magic default, no convergence heuristic — if the
+caller did not say how much to search, the caller has a bug.
+
+What that touches, for whoever implements it: `Budget::UNLIMITED` exists
+and is used (`crates/tk-core/src/agent.rs`); every caller that relies on it
+has to name a budget instead, and `tk-play analyse` needs one chosen for
+it. It is a public contract change in `tk-core`, so it also wants an ADR
+0009 addendum. The error has to say *what to pass*, not just that
+something is missing.
 
 ### 1.8 One session, one queue: cross-game batching (M) — and *not* the GPU
 
@@ -354,11 +361,13 @@ analysis.
 - **Done when.** Per-move scores are written to `.tkn` and read back, and
   the adjudication curve is recomputed against evaluation agreement
   between the two engines rather than against the score.
-- **Ask first.** `.tkn` is an on-disk format, which ADR 0021 D7 names as
-  one of its two exceptions. The comment slot already exists in the
-  grammar and the reader already parses it, so this is additive — but ADR
-  0008 says the field is "fully ignored, including when writing", and that
-  is a decision to revisit explicitly.
+- **Asked, and declined for now (Gonza, 2026-09-20).** `.tkn` is an
+  on-disk format, one of ADR 0021 D7's two exceptions, and the answer was
+  to leave it alone for the moment. So the adjudication question stays
+  unanswerable with today's data, and that is a deliberate state rather
+  than an oversight. Re-ask if experiment throughput becomes the binding
+  constraint again — this is the measurement that would settle whether
+  adjudication is worth anything here.
 - **Depends on.** Nothing.
 
 ---
@@ -383,8 +392,10 @@ analysis.
   weaker than its pair count suggests.
 - **Done when.** A TKP `Seed` option exists, `build_agent` passes the
   per-seat seed to `tkp` agents as one more `setoption`, and ADR 0010's
-  addendum says so. It changes TKP's public surface, so **ask Gonza before
-  implementing** (`CLAUDE.md`: ask before changing a public contract).
+  addendum says so.
+- **Approved by Gonza on 2026-09-20.** It changes TKP's public surface, so
+  it needed the call; it has it. Additive — an engine that ignores the
+  option behaves exactly as today.
 - **Depends on.** Nothing.
 
 ### 2.2 Long time controls for `az` (M)
