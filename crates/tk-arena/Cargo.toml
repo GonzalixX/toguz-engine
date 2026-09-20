@@ -15,3 +15,12 @@ workspace = true
 tk-core = { path = "../tk-core" }
 tk-agents = { path = "../tk-agents" }
 tk-protocol = { path = "../tk-protocol" }
+
+# Only the `ort_thread_scaling` example needs these: it builds ONNX sessions
+# and MCTS searches directly to measure how they scale with concurrency.
+# Both crates are already in this package's dependency graph through
+# `tk-agents`, so this adds no new code to the build.
+[dev-dependencies]
+rand = { workspace = true }
+tk-net = { path = "../tk-net" }
+tk-search = { path = "../tk-search" }

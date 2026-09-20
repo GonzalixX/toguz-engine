@@ -188,6 +188,52 @@ fn check_tensor_shape(
     Ok(())
 }
 
+/// How much of the machine one ONNX Runtime session may claim for itself.
+///
+/// ONNX Runtime's own defaults are "take everything": `intra_op_num_threads
+/// = 0` means one worker thread per physical core *per session*, and
+/// `session.intra_op.allow_spinning = 1` means those workers busy-wait
+/// between operators ("faster inference but consumes more CPU cycles,
+/// resources, and power", ONNX Runtime's threading docs). That is a sensible
+/// default for a process running one session at a time, and the wrong one
+/// for this project, which runs one session *per agent per game* and plays
+/// many games in parallel (`tk_arena::tournament`).
+///
+/// A field left `None` leaves the corresponding ONNX Runtime default
+/// untouched, so [`SessionThreads::ORT_DEFAULTS`] reproduces exactly what
+/// [`PolicyValueNet::load`] has always done.
+///
+/// `crates/tk-arena/examples/ort_thread_scaling.rs` measures the grid of
+/// (configuration x concurrent searches); its numbers are in
+/// `benches/RESULTS.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SessionThreads {
+    /// Threads ONNX Runtime may use *inside* one operator (`ort`'s
+    /// `with_intra_threads`). `Some(1)` runs inference on the calling
+    /// thread, with no pool to wake up or synchronise.
+    pub intra_op: Option<usize>,
+    /// Whether intra-op worker threads spin while waiting for work
+    /// (`ort`'s `with_intra_op_spinning`). Irrelevant when `intra_op` is
+    /// `Some(1)`, since there are no worker threads then.
+    pub spinning: Option<bool>,
+}
+
+impl SessionThreads {
+    /// Change nothing: ONNX Runtime picks, as it did before this type
+    /// existed.
+    pub const ORT_DEFAULTS: SessionThreads = SessionThreads {
+        intra_op: None,
+        spinning: None,
+    };
+
+    /// One thread, no spinning: inference runs on the caller's thread and
+    /// the session owns no worker threads at all.
+    pub const SINGLE_THREADED: SessionThreads = SessionThreads {
+        intra_op: Some(1),
+        spinning: Some(false),
+    };
+}
+
 /// A policy/value/margin network loaded from an `.onnx` file, ready for
 /// batched inference (ADR 0016 D3).
 ///
@@ -218,9 +264,57 @@ impl PolicyValueNet {
     /// [`NetError::ShapeMismatch`] if one is present but not shaped as this
     /// contract requires (including a batch dimension fixed to a
     /// particular size instead of left dynamic).
+    ///
+    /// # Threads
+    ///
+    /// Loads with [`SessionThreads::SINGLE_THREADED`], **not** with ONNX
+    /// Runtime's defaults. ORT defaults to one intra-op thread per physical
+    /// core *per session*, and this project runs one session per concurrent
+    /// game, so the defaults have every session split a 237x256 GEMM across
+    /// every core and rejoin it. Measured 2026-09-20
+    /// (`benches/RESULTS.md`, harness at
+    /// `crates/tk-arena/examples/ort_thread_scaling.rs`): one intra-op
+    /// thread is **2.1x faster** in aggregate with 8-12 concurrent searches,
+    /// and still 1.45x faster with a single one — the pool costs more than
+    /// the GEMM at this size even uncontended. It wins in every cell of the
+    /// measured grid, so it is a constant here rather than a parameter.
+    /// Disabling spin-waiting alone gains nothing; the cost is the split, not
+    /// the spinning. The search result is unaffected: MLAS partitions by
+    /// output rows, not by the reduction dimension, so the float reduction
+    /// order does not depend on the thread count, and a fixed-node search
+    /// returns the identical move, value and simulation count either way.
+    ///
+    /// Use [`PolicyValueNet::load_with_threads`] to measure this again when
+    /// the network's size changes — the optimum is a property of this
+    /// network on this machine, not a law.
     pub fn load(path: impl AsRef<Path>) -> Result<Self, NetError> {
-        let session = Session::builder()
-            .map_err(NetError::from)?
+        Self::load_with_threads(path, SessionThreads::SINGLE_THREADED)
+    }
+
+    /// Same as [`PolicyValueNet::load`], but with explicit control over the
+    /// session's intra-op thread pool -- see [`SessionThreads`] for why that
+    /// matters when several sessions share a machine.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`PolicyValueNet::load`], plus [`NetError::Ort`] if ONNX
+    /// Runtime rejects the requested threading configuration.
+    pub fn load_with_threads(
+        path: impl AsRef<Path>,
+        threads: SessionThreads,
+    ) -> Result<Self, NetError> {
+        let mut builder = Session::builder().map_err(NetError::from)?;
+        if let Some(n) = threads.intra_op {
+            builder = builder
+                .with_intra_threads(n)
+                .map_err(|e| NetError::Ort(e.to_string()))?;
+        }
+        if let Some(spin) = threads.spinning {
+            builder = builder
+                .with_intra_op_spinning(spin)
+                .map_err(|e| NetError::Ort(e.to_string()))?;
+        }
+        let session = builder
             .commit_from_file(path.as_ref())
             .map_err(|e| NetError::Io(e.to_string()))?;
 

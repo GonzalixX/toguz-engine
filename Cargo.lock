@@ -991,9 +991,12 @@ dependencies = [
 name = "tk-arena"
 version = "0.0.1"
 dependencies = [
+ "rand",
  "tk-agents",
  "tk-core",
+ "tk-net",
  "tk-protocol",
+ "tk-search",
 ]
 
 [[package]]
