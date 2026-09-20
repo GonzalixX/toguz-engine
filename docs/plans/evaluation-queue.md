@@ -5,7 +5,11 @@ evaluation service with a central batching queue, so that batches come from
 *concurrent games* instead of from within one search.
 
 Written 2026-09-20, after the threading measurement of the same day. Status:
-design, not implemented.
+design, not implemented. **Parked later the same day** (roadmap §9, from
+`docs/reviews/2026-09-20-engine-review.md`): superseded in intent by
+in-process inference (roadmap 2.1), which attacks the same cost without
+giving up the identical-games invariant. Revisit only if 2.1 does not
+deliver its factor.
 
 ---
 

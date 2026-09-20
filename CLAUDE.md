@@ -2,7 +2,7 @@ Actualiza este archivo y la documentación del repositorio según avance el proy
 
 # Qué es esto
 
-Motor de IA para Toguz Korgool / Togyzkumalak (mancala, 2x9 + 2 kazanes, 162 piedras). Visión y decisiones: `PROJECT_BRIEF.md`. Decisiones de diseño: `docs/adr/`. Arquitectura por crate, al día: `docs/architecture.md`. Dudas de reglas: `docs/rules-open-questions.md`. Planes de fase: `docs/plans/fase-N.md`. Estado del arte externo: `docs/external-contenders.md`.
+Motor de IA para Toguz Korgool / Togyzkumalak (mancala, 2x9 + 2 kazanes, 162 piedras). Visión y decisiones: `PROJECT_BRIEF.md`. Decisiones de diseño: `docs/adr/`. Arquitectura por crate, al día: `docs/architecture.md`. Dudas de reglas: `docs/rules-open-questions.md`. Planes de fase: `docs/plans/fase-N.md`. Estado del arte externo: `docs/external-contenders.md`. Revisión del estado del motor y del rumbo (2026-09-20), de la que sale el orden del roadmap: `docs/reviews/2026-09-20-engine-review.md`.
 
 Ocho fases (0-7) cerradas, ninguna abierta. El trabajo vivo está en `docs/roadmap.md`, que lista **solo lo que falta**, en orden. Agente campeón: `az` con `experiments/nets/kazakh/az-p7-gen6.onnx`, tablas de finales del juego real (`kazakh`, `s = 0..7`) y libro de aperturas.
 
@@ -24,7 +24,7 @@ Antes de tocar código: lee `docs/adr/index.md`, `docs/architecture.md` y `docs/
 - Kozdatu y kyrgyz no tienen tablas de finales generadas.
 - La sesión de ONNX Runtime se carga con **un solo hilo intra-op** (`SessionThreads::SINGLE_THREADED`), no con los defectos de ORT: hay una sesión por partida concurrente y los defectos crean un pool por core y por sesión. Vale 2,1×. Si cambia el tamaño de la red, hay que rehacer la rejilla con `crates/tk-arena/examples/ort_thread_scaling.rs`.
 - Las rondas de `search_gumbel` **doblan hasta que una no cabría en el reloj, y entonces se dimensionan** a lo que quepa (ADR 0016, addendum 2026-09-20). Antes doblaban a ciegas y la ronda cortada se tiraba: eso se comía el 28,2 % de cada jugada. Consecuencia: a igual reloj la jugada puede diferir de la de cualquier medición anterior al 2026-09-20.
-- `Budget` sin tiempo y sin nodos no es «ilimitado»: son **32 simulaciones** en una sola ronda, o sea el modo más débil que hay. Está fichado en `docs/roadmap.md` §1.7.
+- `Budget` sin tiempo y sin nodos no es «ilimitado»: son **32 simulaciones** en una sola ronda, o sea el modo más débil que hay. Decidido por Gonza que pase a ser un error (`docs/roadmap.md` §5), pendiente de implementar.
 - La única diferencia de reglas entre `tk-core` y la variante `togyzkumalak` de PlayStrategy es el tope de 500 medias jugadas (`max_plies`), que PlayStrategy no tiene; su Bot API manda los jugadores como `p1`/`p2` aunque el ejemplo de su propia especificación diga `white`/`black` (ADR 0020).
 
 # Crates
@@ -76,7 +76,7 @@ Manual completo de subcomandos y opciones de cada binario: `docs/cli.md`. CI eje
 - Preguntar antes de cambiar un contrato público de `tk-core`, añadir una dependencia pesada, o tocar algo de terceros.
 - Una duda de reglas genuina va a `docs/rules-open-questions.md`, nunca se resuelve por cuenta propia.
 - Commits convencionales en español (`feat(core):`, `fix:`, `perf:`, `test:`, `docs:`, `chore:`). Nunca poner a Claude como autor ni coautor.
-- Documentación de proyecto en inglés desde ADR 0021: código y doc comments ya estaban en inglés y no cambian. Los documentos nuevos nacen en inglés; los existentes migran de uno en uno (`docs/roadmap.md` §4.1), nunca dos copias del mismo documento en idiomas distintos — migración en curso, no terminada. No reabrir decisiones del brief §1 ni de los ADR sin discutirlo con Gonza.
+- Documentación de proyecto en inglés desde ADR 0021: código y doc comments ya estaban en inglés y no cambian. Los documentos nuevos nacen en inglés; los existentes migran de uno en uno (`docs/roadmap.md` §8.1), nunca dos copias del mismo documento en idiomas distintos — migración en curso, no terminada. No reabrir decisiones del brief §1 ni de los ADR sin discutirlo con Gonza.
 
 # Subagentes
 
