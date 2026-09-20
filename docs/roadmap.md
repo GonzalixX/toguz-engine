@@ -403,6 +403,32 @@ is left:
 - **Non-goal.** No rule, number or technical claim changes. If a
   translation surfaces a real inconsistency, that is a separate fix.
 
+### 4.2 Delete what was measured and not adopted (S)
+
+ADR 0021 D7 (2026-09-20) makes deleting the default: when a change
+supersedes something, the old thing goes in the same commit, and an option
+that was measured and did not win is not kept as a selectable alternative.
+Two things in the tree predate that rule and are exactly what it describes:
+
+- **`ClockManager::Adaptive`** (`crates/tk-arena/src/referee.rs`, ADR 0017
+  D5). Measured twice against the trivial manager, never distinguishing
+  itself: −2.2 Elo [−23.0, +18.6] at `clock=8000+80`, +8.7 [−9.0, +26.4]
+  at `clock=60000+600`, neither a decision. Entangled with 1.6, which is
+  parked rather than closed — if 1.6's steps 1-3 ever run, this is the
+  baseline they would rebuild from, so deleting it is not obviously right.
+  **Decide with Gonza**, do not delete by default.
+- **`EarlyStopHeuristic`** (`crates/tk-search/src/mcts.rs`). Off by default
+  since it measured H0 (−11.4 Elo [−34.4, +11.5]). But the 2026-09-20 bench
+  found the case it was written for and could not previously see: at
+  `ply130` a 4-second search runs 63M simulations on a tree frozen at
+  70,342 nodes. That earlier measurement could not separate regimes. So
+  this one has a live reason to be re-measured before being deleted, and
+  deleting it now would throw away work that is about to become testable.
+
+Both are named so the call is made explicitly rather than by neglect. The
+honest position is that D7 is right in general and these two are its two
+least obvious cases, which is why they are an item and not a commit.
+
 ---
 
 ## 5. Out of scope for now
