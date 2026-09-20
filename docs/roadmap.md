@@ -130,6 +130,8 @@ before re-measuring them.
 
 ### 1.4 Bigger network and training at scale (L)
 
+Plan, order and re-costing: `docs/plans/training-campaign.md`.
+
 - **What.** The champion `az-p7-gen6` is a 237→256→256 perceptron with
   three heads (~130k parameters).
 - **Why.** The external state of the art was trained with the same order of
