@@ -981,8 +981,13 @@ const CHECK_EVERY: u32 = 1;
 /// budget (`benches/RESULTS.md`): this cap never binds at the controls the
 /// project plays. Peak arena occupancy was 78.6% and **zero** reallocations
 /// happened across 231 searches; at the measured 7.13 nodes per simulation
-/// and ~42k simulations/s, 2,000,000 nodes is reached at a budget of about
+/// and ~42k simulations/s, 2,000,000 nodes was reached at a budget of about
 /// 6.7 s, well past the 3.3 s longest single budget of a `60000+600` game.
+/// **Batched inference (same day) doubled the rate to ~85k simulations/s,
+/// which halves that threshold to about 3.4 s** — no longer comfortably
+/// past the budgets this project plays. The cap still did not bind in any
+/// measured search, but it is now close enough that the next speedup is
+/// the point to re-check it, not something to assume.
 /// The value stays as it is. What that measurement did expose is that
 /// [`ASSUMED_SIMS_PER_SEC`] overestimates the real rate by ~4x, so every
 /// short-budget search reserves about four times the arena it uses; that is
