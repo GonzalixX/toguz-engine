@@ -1,4 +1,4 @@
-//! Classical search for Toguz Korgool (`PROJECT_BRIEF.md` §5 Fase 2, ADR
+//! Classical search for Toguz Korgool (`docs/history/project-brief.md` §5 Fase 2, ADR
 //! 0011): iterative deepening, fail-soft PVS with aspiration windows (or
 //! MTD(f)), a transposition table, move ordering and a domain extension.
 //!

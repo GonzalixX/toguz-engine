@@ -4,7 +4,7 @@
 //! This crate has three parts: [`message`] (the wire format, no I/O),
 //! [`server`] (the engine-side event loop) and [`client`] (`ProcessAgent`,
 //! an `Agent` that drives an external TKP process). It depends on `tk-core`
-//! and, for the clock-budget formulas re-exported below, `tk-clock`.
+//! and, for the clock-budget formula it wraps, `tk-clock`.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]

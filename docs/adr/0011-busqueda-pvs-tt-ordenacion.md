@@ -4,6 +4,19 @@
 - **Date:** 2026-09-13
 - **Phase:** 2
 
+## Current status (2026-09-20)
+
+Superseded on ordering by the 2026-09-14 addendum: killers and
+static-gain move-preview ordering measured no Elo and were **removed
+from the code** (no `killers`/`static_order`/`static_min_depth` in
+`AgentSpec`); history switched from a `[color][pit]` dimensionality to
+a single `[color][5-bit index]` array and stays enabled by default; the
+symmetric domain extension (by the opponent's capture) was never
+implemented, only the own-capture/tuzdik extension exists, disabled by
+default. Fail-soft PVS remains the default algorithm; MTD(f) is an
+available option, measured worse by SPRT. No open item;
+`crates/tk-search/src/search.rs` still holds the search.
+
 ## Context
 
 Brief §5, Phase 2 asks for an alpha-beta engine with iterative

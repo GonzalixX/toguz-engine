@@ -4,6 +4,21 @@
 - **Date:** 2026-09-13
 - **Phase:** 1
 
+## Current status (2026-09-20)
+
+Referee, pair-based scheduling, the pentanomial/Elo/SPRT formulas, and
+the results format stand as written. The 2026-09-13 addendum adds
+`Sprt::min_pairs` (default 200) after a 2-pair sample drove the LLR to
+a false H0. The 2026-09-20 addendum gives up this ADR's "T threads and
+1 thread play identical games" guarantee for the shared evaluation
+queue (roadmap item 1.8 at the time): above one thread, games are
+reproducible only statistically; `--threads 1` must stay bit-exact. As
+of this session `docs/roadmap.md` §9 lists that same queue as parked,
+superseded in intent by item 2.1 — the addendum's "build it and accept
+the cost" framing and the roadmap's current parking read as two
+different calls on the same item; roadmap §7 lists the choice as
+Gonza's.
+
 ## Context
 
 Brief §5, Phase 1 requires a referee with a clock and forfeits,

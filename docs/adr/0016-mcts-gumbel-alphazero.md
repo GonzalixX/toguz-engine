@@ -4,6 +4,28 @@
 - **Date:** 2026-09-16
 - **Phase:** 5
 
+## Current status (2026-09-20)
+
+D1 (tree in `tk-search`) and D2 (`LeafEvaluator`) stand; `mcts.rs`
+became the module directory `crates/tk-search/src/mcts/` (2026-09-20,
+D1's design unaffected). D3's `evaluate_batch` went unused until
+2026-09-20, when batched inference was wired into `search_gumbel`
+(candidate-axis batching; deterministic evaluators unaffected,
+`UniformRollout`'s output reordered but `best_move` is not). D5's
+dataset format gained a `TKSP` magic and a `ply` field (2026-09-17),
+then moved to `tk-formats::selfplay_dataset` (2026-09-20). D6 stands,
+but training switched the value head's target from normalized margin
+to game result (`--w-result 1.0`, worth +221 Elo) — the type contract
+is unchanged, only what the number means. D7's schedule was fixed
+twice: rounds now double only while a full round still fits the clock,
+and the last round sizes itself to what remains rather than being
+cut and discarded (both 2026-09-20). `normalise_q` stays `false` by
+default (measured 2026-09-18: passes screening, fails decision). The
+whole constant sweep closed on 2026-09-20 (roadmap 1.3):
+`m` is inert at 9 root children, `c_visit` is near-redundant with
+`c_scale`, `c_puct` is flat-to-negative across a 5x range, and
+`c_puct = 1.5` stays (`experiments/log/2026-09-20-roadmap-1.3-closing-gumbel-sweep.md`).
+
 ## Context
 
 `docs/history/fase-5.md` (Paso 0) leaves open the implementation decisions the brief (§5 Phase 5, §3) does not fix: the brief says *what* to build (a baseline MCTS/UCT with no network, the main Gumbel AlphaZero agent, a network with three heads, parallel self-play in Rust with batched inference) but not *how* it fits into the already-existing workspace (Phases 0-4 closed: `tk-core`, `tk-search` with PVS/MTD(f), `tk-eval`, `tk-tablebase`, `tk-nnue`, `tk-agents`).

@@ -1,6 +1,6 @@
 # Phase 4 Plan — NNUE
 
-Reference: `PROJECT_BRIEF.md` §5 Phase 4, §6 (GPU training, self-play/data generation is the bottleneck, not training), §7 (experimental methodology: SPRT mandatory, Elo ladder). ADR that will justify it: 0015 (to be written in Step 0). Phase 3 closed in `docs/history/fase-3.md` §Closing.
+Reference: `docs/history/project-brief.md` §5 Phase 4, §6 (GPU training, self-play/data generation is the bottleneck, not training), §7 (experimental methodology: SPRT mandatory, Elo ladder). ADR that will justify it: 0015 (to be written in Step 0). Phase 3 closed in `docs/history/fase-3.md` §Closing.
 
 ## Objective
 

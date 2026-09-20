@@ -4,6 +4,25 @@
 - **Date:** 2026-09-17
 - **Phase:** 6
 
+## Current status (2026-09-20)
+
+D1-D4 stand: `tk-engine` plays with `az` via `NetFile`, exclusive over
+`NnueFile`/`EvalFile` — but the 2026-09-17 addendum clarifies that
+`TbPath` and `BookFile` are complements, not alternatives, after a bug
+let "network + tablebases" silently ignore the tablebases. D5's
+adaptive time manager did not beat the trivial one by SPRT (-2.2 Elo
+at `clock=8000+80`) and was reverted; it stays implemented and
+selectable, tracked for a decision in `docs/roadmap.md` §8.2. D6's
+`CHECK_EVERY` constant was kept at 1, but the real fix for `uct`'s
+clock overruns was a fixed-capacity children array removing a `Drop`
+cost, not the check cadence (2026-09-17). The +62.0 Elo TKP-vs-in-process
+anomaly closed as measurement noise (2026-09-19): both paths run the
+identical `search_gumbel_resumable`. `TimeControl`/`ClockManager`
+moved to the new `tk-clock` crate (2026-09-20); `tk-arena::referee`
+re-exports `ClockManager`/`TimeControl`. `tk-protocol` depends on
+`tk-clock` for the budget formula (`clock_budget_trivial`) and
+re-exports nothing of it.
+
 ## Context
 
 The project's strongest agent (`az`, with the champion network

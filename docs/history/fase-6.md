@@ -1,6 +1,6 @@
 # Phase 6 Plan — Competitive consolidation
 
-Reference: `PROJECT_BRIEF.md` §5 Phase 6 and §7 (methodology). Phase 5
+Reference: `docs/history/project-brief.md` §5 Phase 6 and §7 (methodology). Phase 5
 closed in `docs/history/fase-5.md` §Closing. It's the brief's last phase:
 what enters here is what turns the engine into something playable and
 defensible outside the lab.
@@ -378,7 +378,7 @@ fixed here:
 
 ## Closing (2026-09-18)
 
-Phase 6 closed. It's **the brief's last phase** (`PROJECT_BRIEF.md` §5
+Phase 6 closed. It's **the brief's last phase** (`docs/history/project-brief.md` §5
 defines no later phase). Of the six acceptance criteria fixed above,
 four are met with margin, one is measured and not met (with an
 anomaly and a root-cause finding in the middle), and one isn't met
@@ -547,7 +547,7 @@ the numbers in the criteria table:
 
 ### Project status as this phase closes
 
-With Phase 6 closed, the brief's six phases (`PROJECT_BRIEF.md` §5)
+With Phase 6 closed, the brief's six phases (`docs/history/project-brief.md` §5)
 are closed. The project has a complete chain: rules core verified by
 *perft* (Phase 0), arena and baseline agents (Phase 1), classical
 engine with the TKP protocol (Phase 2), endgame tablebases by

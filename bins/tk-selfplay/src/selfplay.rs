@@ -1,4 +1,4 @@
-//! Parallel self-play engine (`PROJECT_BRIEF.md` §5 Fase 5, Paso 5-6).
+//! Parallel self-play engine (`docs/history/project-brief.md` §5 Fase 5, Paso 5-6).
 //!
 //! One game = one root index `0..cfg.games`, each with its own reproducible
 //! seed derived from [`tk_agents::mix`]. Threading follows the same pattern

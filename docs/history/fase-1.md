@@ -1,6 +1,6 @@
 # Phase 1 Plan — Arena and baseline agents
 
-Reference: `PROJECT_BRIEF.md` §5 Phase 1, §4.2 (agent contract), §7 (methodology). ADRs that justify it: 0009 (agent contract and `Score`), 0010 (arena: pairing, pentanomial, SPRT, results). Phase 0 closed in `docs/history/fase-0.md`.
+Reference: `docs/history/project-brief.md` §5 Phase 1, §4.2 (agent contract), §7 (methodology). ADRs that justify it: 0009 (agent contract and `Score`), 0010 (arena: pairing, pentanomial, SPRT, results). Phase 0 closed in `docs/history/fase-0.md`.
 
 ## Objective
 

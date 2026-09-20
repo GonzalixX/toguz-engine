@@ -1,6 +1,6 @@
 # Phase 3 Plan — Endgame tablebases by retrograde analysis
 
-Reference: `PROJECT_BRIEF.md` §5 Phase 3, §6 (machine environment: disk/memory intensive, not GPU). ADR that justifies it: 0014 (index, algorithm, format). Phase 2 closed in `docs/history/fase-2.md`.
+Reference: `docs/history/project-brief.md` §5 Phase 3, §6 (machine environment: disk/memory intensive, not GPU). ADR that justifies it: 0014 (index, algorithm, format). Phase 2 closed in `docs/history/fase-2.md`.
 
 ## Objective
 

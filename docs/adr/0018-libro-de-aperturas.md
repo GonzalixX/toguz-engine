@@ -4,6 +4,19 @@
 - **Date:** 2026-09-17
 - **Phase:** 6
 
+## Current status (2026-09-20)
+
+D1-D6 stand, with two corrections. The probability-from-weights formula
+lives in `tk-book`, not `tk-agents` (2026-09-18), so `bins/tk-play`'s
+book explorer and the playing agent read the same function. The book
+stores all nine legal moves' weights (already searched anyway) but
+only expands a smaller, separately configured set — a book that stores
+nine is a different, unmeasured book relative to the one that passed
+SPRT (2026-09-18). The effective on-disk path and extension are
+`data/books/*.tkb`, not D1's planned
+`experiments/books/<ruleset>/*.tkbk` (2026-09-18) — D1's format /
+no-`serde` / gitignored decision is otherwise unchanged.
+
 ## Context
 
 Brief §5 Phase 6 asks for an opening book built with the project's

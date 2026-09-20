@@ -27,9 +27,11 @@ the network, and the book if closed the other way from today's default.
 
 ## Project direction
 
-Goal: the **strongest open engine in the world** for this game. Full
-vision, decisions already made, and the phase-by-phase plan are in
-[`PROJECT_BRIEF.md`](PROJECT_BRIEF.md) (Spanish).
+Goal: the **strongest open engine in the world** for this game. The
+founding vision and the original phase-by-phase plan are in
+[`docs/history/project-brief.md`](docs/history/project-brief.md); its
+rules, contracts, phase criteria and methodology have since moved to the
+documents named at that file's top.
 
 Working principles:
 
@@ -42,6 +44,31 @@ Working principles:
   version.
 - One relevant design decision = one ADR in `docs/adr/`. ADRs are never
   rewritten: dated addenda are appended instead.
+
+### What success looks like
+
+1. **Short term:** an open-source engine that beats an external anchor at
+   equal time (the third-party AlphaZero engine, via
+   `python/alphazero-bridge/`, ADR 0013) — done: 46 of 48 games in the
+   Phase 5 champion duel ([`docs/external-contenders.md`](docs/external-contenders.md)).
+2. **Medium term:** published endgame tablebases (an original,
+   publishable contribution) and a neural agent that clearly beats the
+   classical engine.
+3. **Long term:** a training tool strong enough to train a human against,
+   and an engine that holds its own against the best Kazakh programs.
+
+### References worth keeping handy
+
+| Topic | Source |
+| --- | --- |
+| Rules and variants | `mancala.fandom.com/wiki/Toguz_Kumalak` · `en.wikipedia.org/wiki/Togyzkumalak` · `en.wikipedia.org/wiki/Toguz_korgool` |
+| Kyrgyz rulebook | `worldnomadgames.org` · `toguzkorgool.com` |
+| Champion engine's architecture | Shambayev's article at `sports.ru/health/blogs/3229359.html` · `yernarsha.github.io` · `steveking.ru` |
+| Awari solved (retrograde analysis) | Romein & Bal, _Solving the Game of Awari using Parallel Retrograde Analysis_, IEEE Computer 36(10), 2003 |
+| Kalah solved (MTD(f) + endgame databases) | Irving, Donkers & Uiterwijk, _Solving Kalah_, ICGA Journal 23(3), 2000 |
+| AlphaZero scaling in mancala | Neumann & Gros, arXiv:2210.00849 and arXiv:2412.11979 |
+| External strength anchor | via the TKP bridge `python/alphazero-bridge/`; provenance and license in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) |
+| Prior reinforcement-learning environment | `github.com/zhasulan/gym-togyzkumalak` |
 
 ## Current state
 
@@ -220,7 +247,6 @@ having the network first: `tk-tools book build`.
 
 ```
 toguz/
-├── PROJECT_BRIEF.md      # vision, decisions, and phase-by-phase plan
 ├── crates/               # libraries: no main.rs, no CLI parsing
 │   ├── tk-core/          # rules, board, moves, Zobrist, TK-FEN/TKN, perft
 │   ├── tk-eval/          # linear-feature evaluation, weights from YAML
@@ -260,12 +286,14 @@ Per-crate detail, kept up to date: [`docs/architecture.md`](docs/architecture.md
 
 ## Where things are documented
 
-Project documentation is written in Spanish; code and doc comments are in
-English.
+Documentation has been written in English since ADR 0021; a handful of
+older documents are still Spanish and are migrated one at a time
+(`docs/roadmap.md` §8.1 tracks what's left). Code and doc comments have
+always been English.
 
 | Document | Content |
 | --- | --- |
-| [`PROJECT_BRIEF.md`](PROJECT_BRIEF.md) | Full vision, decisions already made, phase-by-phase plan with acceptance criteria |
+| [`docs/history/project-brief.md`](docs/history/project-brief.md) | Founding document: original vision, decisions and phase-by-phase plan (superseded piece by piece, see its own top note) |
 | [`docs/adr/`](docs/adr/index.md) | Design decisions, one per file, with dated addenda |
 | [`docs/architecture.md`](docs/architecture.md) | Per-crate architecture, kept up to date |
 | [`docs/roadmap.md`](docs/roadmap.md) | What is still pending, in priority order; finished work is removed, not archived |

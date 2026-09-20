@@ -2,13 +2,10 @@
 
 Windows 11, `--release`, **kazakh** ruleset, champion network
 `experiments/nets/kazakh/az-gen7.onnx`, commit `25eb52b` (includes the
-`092efa4` fix: the `Score` `az` reports now comes from the search's
-`best_value`, not from the static value before searching). Repeats exactly
-the measurement from the "Phase 6 — Step 4" section above, which with the
-old binary had given **-272.4 Elo** for the book. Machine confirmed free
-of `tk-*` processes before each launch; `--threads 4` in both SPRTs (few
-threads, no external engines involved, same criterion as the rest of this
-session).
+`092efa4` fix: `az`'s reported `Score` now comes from the search's
+`best_value`, not the static pre-search value). Repeats the "Phase 6 —
+Step 4" measurement, which with the old binary gave **-272.4 Elo** for
+the book. Machine confirmed free; `--threads 4` in both SPRTs.
 
 ### 1. Sanity check: do the weights change with the budget?
 
@@ -37,21 +34,16 @@ budgets (30x):
 | 19 weight -3853 | 76 weight -4107 |
 | 32 weight -6840 | 19 weight -5067 |
 
-**The weights are no longer identical between budgets** (before the fix,
-two books with budgets orders of magnitude apart came out digit-for-digit
-equal) — this check's stopping criterion wasn't triggered, so it went
-ahead.
+**Weights are no longer identical between budgets** (before the fix, they
+were digit-for-digit equal orders of magnitude apart) — stopping
+criterion not triggered, went ahead.
 
-Contrast with the masters' knowledge from brief §5 Phase 2 (`76` the
-best, also strong `43`/`87`/`21`, `19` loses almost immediately), using
-the larger budget (`movetime=1500`, more reliable): `19` correctly ends
-up **last** (most negative weight, -5067). `21` and `43` come 1st and
-2nd, within the "also strong" group. But `87` (4th, already negative
-weight) and above all `76` — the move the brief marks as the **best** —
-ends up **8th of 9, with a very negative weight (-4107)**, almost as
-poorly rated as `19`. The fix really does change the weights, but doesn't
-fix `76`'s disagreement with the masters' knowledge; noted, nothing
-touched to "fix" it.
+Vs masters' knowledge (brief §5 Phase 2: `76` best, also strong
+`43`/`87`/`21`, `19` loses almost immediately), at `movetime=1500`: `19`
+correctly last (-5067); `21`/`43` 1st/2nd (within "also strong"). But
+`87` (4th, negative) and especially `76` — the brief's **best** — ends
+**8th of 9** (-4107), almost as poor as `19`. The fix changes the
+weights but doesn't fix `76`'s disagreement; nothing touched to "fix" it.
 
 ### 2. The real book
 
@@ -79,11 +71,10 @@ posición inicial:
   54 peso 1113
 ```
 
-For contrast, the old book (unfixed binary) had, for the starting
-position, `21` (3719), `76` (1323), `87` (621) — a completely different
-set and order from the new one (`43`, `21`, `54`). `76` and `87`, which
-used to be in the top 3, no longer appear; `54` does. `76` (the brief's
-best move) still doesn't appear in any top 3, neither before nor now.
+Old book (unfixed): `21` (3719), `76` (1323), `87` (621) — a completely
+different set/order from the new one (`43`, `21`, `54`); `76`/`87` drop
+out, `54` enters. `76` (brief's best move) never makes top 3, before or
+now.
 
 ### 3. SPRT (`elo0=0, elo1=5, α=β=0.05`, `--sprt-min-pairs 200`, `--opening-plies 0`, `movetime=100`)
 
@@ -96,30 +87,20 @@ Zero `illegal-move`/`timeout`/`crash` in the 800 games across the two
 runs. Total time for the measurement (sanity check + book + two SPRTs):
 14.1 s + 2365.6 s + 1400.2 s + 1456.2 s ≈ **5236.1 s (~87.3 min)**.
 
-**Complete reversal from the earlier measurement with the unfixed
-binary**: where the book used to lose -272.4 Elo (direct H0, confirmation
-+242.2 favoring playing without a book), now the book **wins with the
-same force in the opposite direction**: +372.2 Elo in the main match
-(direct H1) and -401.9 Elo for "no book improves" in the confirmation
-(H0, equivalent to H1 for the book). Both matches decided at the 200-pair
-minimum for the same reason as always: the real difference is large and
-one-sided (pentanomial `[1, 0, 31, 18, 150]` in the main one, fully
-skewed toward the book).
+**Complete reversal from the unfixed binary**: book went from -272.4 Elo
+(H0, confirmation +242.2 favoring no book) to **+372.2** Elo (direct H1)
+and -401.9 for "no book improves" (H0, equivalent to H1 for the book).
+Both decided at the 200-pair minimum, large one-sided difference
+(pentanomial `[1, 0, 31, 18, 150]` in the main match, skewed to the book).
 
-**Phase 6 Step 4's acceptance criterion MET** with the fixed binary: the
-engine with a book clearly beats the engine without one by SPRT, in both
-directions of the comparison. The root cause that invalidated the earlier
-measurement (static `Score` instead of the search's `best_value`, commit
-`092efa4`) is confirmed as the explanation: with the same kind of book,
-built with the same procedure and budget, the only change is the binary,
-and the result flips completely.
+**Phase 6 Step 4's acceptance criterion MET** with the fixed binary. The
+root cause (static `Score` instead of `best_value`, commit `092efa4`) is
+confirmed: same book procedure/budget, only the binary changes, result
+flips completely.
 
-The specific disagreement with masters' knowledge about `76` (documented
-in section 1 above) remains unresolved: the fixed book doesn't pick it
-either, and yet it still clearly beats playing without a book — the
-comparison that matters for the acceptance criterion (book vs. no book)
-is independent of whether the book agrees with masters' theory on the
-detail of exactly which move is best.
+`76`'s disagreement with masters' knowledge remains unresolved — the
+fixed book still doesn't pick it, yet still clearly beats no book; the
+acceptance criterion (book vs no book) is independent of that detail.
 
 Reproduction commands:
 

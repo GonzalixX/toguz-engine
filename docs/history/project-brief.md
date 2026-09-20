@@ -1,6 +1,11 @@
 # PROJECT BRIEF — Toguz Korgool / Togyzkumalak Engine and AI Lab
 
-> Later, in each new session, it's enough to say: _"Continue with Phase N of `PROJECT_BRIEF.md`. First check `docs/adr/` and `experiments/ELO.md` to see where we are."_
+> Founding document, written 2026-09-13. Superseded piece by piece: rules
+> by `docs/rules-*.md` and `docs/rules-open-questions.md`; contracts by
+> the code and ADR 0009; phases and closing criteria by `docs/history/`;
+> methodology by ADR 0010 and ADR 0019; working rules by `CLAUDE.md`.
+> Kept because citations of the form "brief §N" across the repository
+> resolve here; section numbers below are unchanged.
 
 ---
 

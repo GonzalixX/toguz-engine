@@ -4,6 +4,25 @@
 - **Date:** 2026-09-18
 - **Phase:** 7
 
+## Current status (2026-09-20)
+
+D1-D7 stand as the project's measurement protocol: two-stage SPRT
+screening (`nodes=1000`, `elo0=0`/`elo1=20`) then a fixed-N decision at
+`movetime=100` without `--sprt`, `--opening-plies 8`, power-of-two seed
+separation, no arena opening book, gated champion selection. It
+validated itself in production (2026-09-18): `normalise_q` passed
+screening and failed decision, which the single-stage protocol it
+replaced would have missed. Four 2026-09-20 addenda extend it without
+changing D1-D7: aggregate nodes/s over games is not a speed measure
+except under `movetime=`; search quality, search speed, and playing
+strength are three separate quantities, each measured a different way
+(fixed nodes / `benches/mcts.rs` / clock); a speedup buys Elo under
+`movetime=`/`clock=` or wall-clock under `nodes=`, never both; and
+"machine idle" must be checked by load, not process name. A
+transcription error in Block D's generation-8 pair count (431 → 100)
+was corrected the same day. Open, per the ADR's own §"What this ADR
+does not resolve": the A1 dispersion anomaly.
+
 ## Context
 
 `docs/history/fase-7.md` diagnoses that every strength decision made by

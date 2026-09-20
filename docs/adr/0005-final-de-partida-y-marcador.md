@@ -4,6 +4,17 @@
 - **Date:** 2026-09-13
 - **Phase:** 0
 
+## Current status (2026-09-20)
+
+The end-of-game order (win threshold → atsyrau → empty board → move
+limit) and the "kazans as-is, no board distribution" score convention
+stand as decided. The 2026-09-13 addendum refines step 2 from "no
+stones in own row" to "no legal move at all" and adds
+`Termination::Atsyrau` for virtual adjudication outside `make_move`,
+plus the rule that stones swept during atsyrau/move-limit adjudication
+go to a tuzdik's owner, not to whoever is sweeping — both implemented
+and tested, not just proposed. No open item.
+
 ## Context
 
 The brief describes three ways a game can end (≥ 82 stones, 81–81,

@@ -1,6 +1,6 @@
 # Workspace architecture
 
-Operational summary per crate. The rationale behind each decision is in `docs/adr/`; the long-term vision and contracts are in `PROJECT_BRIEF.md` §1.2 and §4. Update this file as the code evolves.
+Operational summary per crate. The rationale behind each decision is in `docs/adr/`; the long-term vision and original contracts are in `docs/history/project-brief.md` §1.2 and §4. Update this file as the code evolves.
 
 ## Repository layout (ADR 0022)
 

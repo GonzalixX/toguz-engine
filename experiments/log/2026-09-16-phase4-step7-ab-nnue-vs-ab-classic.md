@@ -25,35 +25,25 @@ practical pace (~28.7 s for 60 games, ~0.48 s/game).
 | Does the control improve ≥20 Elo over the network? (order as the task requested, A = control) | `ab-classic` vs `ab-nnue:nnue=…/nnue-v3.safetensors` | 200 | -223.7 | [-262.5, -189.3] | -26.20 | H0 (equivalent to H1 for "the network improves" when the order is inverted, see note) | `experiments/results/2026-09-16_paso7-ab-nnue-vs-ab-classic.json` |
 | Does the network improve ≥20 Elo over the control? (confirmation, order inverted, A = network) | `ab-nnue:nnue=…/nnue-v3.safetensors` vs `ab-classic` | 200 | **+194.3** | [+160.9, +231.4] | +18.91 | **H1** | `experiments/results/2026-09-16_paso7-ab-nnue-vs-ab-classic-confirmacion.json` |
 
-Same reading pattern as Phase 3's Step 4 (above): the first match was
-launched with label A = control exactly as the task specifies, and the
-SPRT decided H0 for the literal question "does A improve ≥20 Elo over B?"
-— but A's relative Elo is strongly negative (-223.7, 95% CI far from
-zero), so this is exactly equivalent to H1 for the question that actually
-matters ("does `ab-nnue` improve ≥20 Elo?"). The confirmation, launched
-with the labels inverted (network = A, seed 21) so the table reads in the
-right direction, decides H1 directly (+194.3 Elo [+160.9, +231.4]), with a
-magnitude consistent with the first run (~194-224 Elo) and with the
-earlier quick check (+70.0 Elo at `depth=4`, a control far less demanding
-in nodes per move — the order of magnitude rises with fixed nodes because
-the search margin between the two evaluations is exploited more at equal
-nodes than at equal depth). Both matches decided at the 200-pair minimum
-(`--sprt-min-pairs`) because the real difference is large and one-sided,
-the same as other cases already seen in earlier phases (Phase 3 Step 4,
-`eval-tuzdik-arena`, `extend=2`/`extend=10`).
+Same reading pattern as Phase 3's Step 4: the first match (A = control as
+requested) decided H0 for "does A improve ≥20 Elo?", but A's Elo is
+strongly negative (-223.7, CI off zero) — equivalent to H1 for "does
+`ab-nnue` improve?". The confirmation (network = A, seed 21) decides H1
+directly (+194.3 [+160.9, +231.4]), consistent with the first run
+(~194-224 Elo) and with the earlier quick check (+70.0 Elo at `depth=4`;
+the margin widens at fixed nodes vs fixed depth). Both decided at the
+200-pair minimum, same pattern as Phase 3 Step 4 and Phase 2's
+`eval-tuzdik-arena`/`extend=2`/`extend=10`.
 
-No faults (`illegal-move`/`timeout`/`crash`) for either agent in either
-match (`forfeits` at 0 in both JSON files). Total time: 28.7 s (test
+No faults for either agent in either match. Total time: 28.7 s (test
 match, 30 pairs) + 171.0 s (first run, 266.7 M nodes) + 178.1 s
 (confirmation, 278.4 M nodes) ≈ 378 s (~6.3 min).
 
-**Brief's acceptance criterion for Phase 4 met**: `ab-nnue` beats
-`ab-classic` by SPRT with `elo1=20` — the confirmation decides H1 directly
-(+194.3 Elo [+160.9, +231.4]), and the run with the task's literal order
-is equivalent (H0 with -223.7 Elo for the control). With this evidence,
-closing Phase 4 and deciding whether `ab-nnue` becomes the default agent
-is left to the coordinator's judgment (this measurement doesn't change
-code, per the task's scope).
+**Brief's acceptance criterion for Phase 4 met**: the confirmation
+decides H1 directly (+194.3 [+160.9, +231.4]), the literal-order run is
+equivalent (H0, -223.7 for the control). Closing Phase 4 and making
+`ab-nnue` the default agent is left to the coordinator's judgment; this
+measurement doesn't change code.
 
 Reproduction commands:
 

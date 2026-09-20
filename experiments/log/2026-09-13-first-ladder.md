@@ -32,14 +32,10 @@ with statistically significant Elo, a narrow CI, and no crossing of zero.
 
 ### SPRT (`elo0=0, elo1=5, α=β=0.05`)
 
-`fase1-sprt-greedy-capture-vs-random.json`: decides H1 after only 2 pairs
-(LLR 7.63, upper bound 2.94). Correct for an Elo difference this large
-(+647), but **not representative of how the SPRT behaves for the small
-differences that will matter in Phase 2**: with a fully one-sided pentanomial
-(all the weight on "greedy-capture wins"), the 10⁻³ regularization from
-ADR 0010 leaves a tiny variance and the LLR crosses the bound almost
-immediately. **Resolved** in commit `ea450f7`: the SPRT no longer decides
-before `--sprt-min-pairs` (200 by default), precisely to avoid closing a
-pairing on too small a sample if the real difference were only a few Elo
-(ADR 0010, addendum; see also Criterion 5, Step 9b SPSA).
+`fase1-sprt-greedy-capture-vs-random.json` decided H1 after 2 pairs (LLR
+7.63, bound 2.94) — correct for +647 Elo, but not representative of small
+differences: a fully one-sided pentanomial plus ADR 0010's 10⁻³
+regularization crosses the bound almost immediately. **Resolved** in
+`ea450f7`: SPRT no longer decides before `--sprt-min-pairs` (200 default)
+(ADR 0010 addendum; see also Criterion 5, Step 9b SPSA).
 

@@ -1,4 +1,4 @@
-//! Static evaluation for Toguz Korgool positions (`PROJECT_BRIEF.md` §4.2 and
+//! Static evaluation for Toguz Korgool positions (`docs/history/project-brief.md` §4.2 and
 //! §5 Fase 2, ADR 0009, ADR 0012).
 //!
 //! A single linear evaluation over the features listed in

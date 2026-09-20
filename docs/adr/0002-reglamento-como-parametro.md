@@ -4,6 +4,15 @@
 - **Date:** 2026-09-13
 - **Phase:** 0
 
+## Current status (2026-09-20)
+
+The design (`Ruleset` as a runtime value, `Position` sized for the
+largest board) stands unchanged. The 2026-09-19 addendum adds a policy
+unrelated to this design: training and strength-measurement campaigns
+target the `kazakh` ruleset only (ADR 0021 D6). `Ruleset::kyrgyz()`
+stays available in `tk-core` for perft and tests, not as a campaign
+target.
+
 ## Context
 
 There are four rulesets (togyzqumalaq, toguz korgool, kozdatu,
