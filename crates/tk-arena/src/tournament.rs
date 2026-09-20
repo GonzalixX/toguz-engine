@@ -585,10 +585,11 @@ pub fn run(
 mod tests {
     use super::*;
     use crate::openings::random_openings;
-    use crate::referee::{clock_budget, clock_budget_trivial, ClockManager, Forfeit};
+    use crate::referee::Forfeit;
     use crate::stats::{GamePoints, SprtDecision};
     use std::sync::Arc;
     use tk_agents::{build, RandomAgent};
+    use tk_clock::{clock_budget, clock_budget_trivial, ClockManager};
     use tk_core::{Agent, AgentReport, Position, Score};
 
     fn spec(name: &str) -> AgentSpec {

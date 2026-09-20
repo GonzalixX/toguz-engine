@@ -15,6 +15,7 @@ workspace = true
 tk-core = { path = "../tk-core" }
 tk-agents = { path = "../tk-agents" }
 tk-protocol = { path = "../tk-protocol" }
+tk-clock = { path = "../tk-clock" }
 
 # Only the `ort_thread_scaling` example needs these: it builds ONNX sessions
 # and MCTS searches directly to measure how they scale with concurrency.

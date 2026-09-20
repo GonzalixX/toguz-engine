@@ -13,3 +13,4 @@ workspace = true
 
 [dependencies]
 tk-core = { path = "../tk-core" }
+tk-clock = { path = "../tk-clock" }

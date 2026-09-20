@@ -29,6 +29,7 @@ test-engine = []
 
 [dependencies]
 tk-core = { path = "../../crates/tk-core" }
+tk-clock = { path = "../../crates/tk-clock" }
 tk-protocol = { path = "../../crates/tk-protocol" }
 tk-book = { path = "../../crates/tk-book" }
 clap = { workspace = true }

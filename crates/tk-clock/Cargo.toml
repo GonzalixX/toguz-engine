@@ -1,0 +1,15 @@
+[package]
+name = "tk-clock"
+description = "Time controls and per-move clock budgeting, shared by the tournament arena, the TKP protocol, and engine binaries."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["mancala", "togyzkumalak", "toguz-korgool", "game-engine"]
+categories = ["games"]
+
+[lints]
+workspace = true
+
+[dependencies]
+tk-core = { path = "../tk-core" }

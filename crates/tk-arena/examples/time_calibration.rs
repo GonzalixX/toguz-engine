@@ -6,7 +6,7 @@
 //! and for every ply reached during the game records
 //! `(stones_on_board, plies_remaining_from_here)`. The printed table,
 //! bucketed by stones on board, is the evidence pasted into the doc comment
-//! of [`tk_protocol::clock_budget`] and into this task's final report.
+//! of `tk_clock::clock_budget` and into this task's final report.
 //!
 //! ```text
 //! cargo run -p tk-arena --release --example time_calibration -- kazakh 400
