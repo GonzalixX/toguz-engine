@@ -726,3 +726,84 @@ of data that turns `bins/tk-play`'s board into an experimentation tool,
 not just a playing one. `search_gumbel` (the non-*watched* version)
 remains what `bins/tk-selfplay` and the arena use, without the extra cost
 of checking `cancel`.
+
+## Addendum (2026-09-20) — batched inference in `search_gumbel`: the batch axis is the candidate axis
+
+D3 fixed `PolicyValueNet` with an `evaluate_batch` that nothing called:
+every simulation paid a batch-of-one `Session::run`. This addendum records
+how batching was introduced without changing what the search does. Design
+and closing criteria: `docs/plans/search-speed.md`. Measurements:
+`benches/RESULTS.md`.
+
+**The observation the whole change rests on.** Within one sequential-halving
+step, a simulation is pinned to a root candidate through
+`forced_root_child`, which overrides selection at the root. So two
+simulations pinned to *different* candidates share only the root node, and
+they never read its statistics on the way down — `best_child`, the only
+function that reads `visits`/`value_sum`, is skipped at step 0. Below the
+root their subtrees are disjoint, and they stay disjoint because this tree
+has no transposition detection at all: `finish_expand` always pushes a new
+node, so a position reached by two paths is two nodes with one parent each.
+
+Therefore **collecting one descent per live candidate, evaluating them as a
+single batch, and resolving them afterwards visits exactly the same leaves
+in the same order** as the sequential loop. No virtual loss is needed, and
+none was added. The invariant that makes this true — a batch never carries
+the same candidate twice — is guarded by a `debug_assert`; if it were
+violated the failure would not be benign, since two descents would reach the
+same unexpanded leaf and `finish_expand` would duplicate its children.
+
+In `kazakh` a default round's batch sizes are `[9, 5, 3, 3, 2, 2, 2, 2]`:
+28 simulations in 8 network calls instead of 28. `m = 16` never binds,
+because `m_initial = min(opts.m, num_legal)` and the board has 9 pits.
+
+**The one behavioural change, and its exact scope.** Batching on the
+candidate axis forces the loop from *candidate-major* (all repetitions of
+one candidate, then the next) to *repetition-major* (one repetition of each
+candidate, then the next round of repetitions). When
+`sims_per_candidate > 1`, that reorders the global sequence of simulations.
+
+- For a **deterministic** evaluator — `NetworkEvaluator`, the production
+  one, which holds no random state — nothing changes. Each candidate's
+  subtree is touched only by that candidate's own simulations and its
+  descents read nothing outside it, so the subtree is identical in both
+  orders. `search_gumbel_reordering_does_not_change_a_deterministic_evaluators_output`
+  asserts this against a hand-written candidate-major reference. Two things
+  do differ and neither is observable: arena indices (the tree is
+  isomorphic, not identical as an array) and the accumulation order of
+  `nodes[0].value_sum`, which nothing reads on the Gumbel path.
+- For `UniformRollout`, which has one shared stateful RNG, the reordering
+  changes which random numbers each rollout consumes.
+  `normalise_q_false_reproduces_the_pre_fase_7_target` pinned exact `f32`
+  bits from such a search and was **re-pinned** on this date. `best_move`
+  did not change; `best_value` did, and so did `policy_target` — visits
+  `[0,0,24,0,0,8,8,0,24]` became `[0,0,8,0,0,8,24,0,24]`, a different
+  candidate surviving as runner-up, not float drift. Re-seeding
+  `UniformRollout` per leaf from the position's Zobrist key would have kept
+  the test green, and was rejected: `UniformRollout` is the `uct` agent's
+  evaluator and `uct` has its own rungs on the Elo ladder, so changing how
+  it samples changes how a measured agent plays. Not worth it for a test.
+
+**Two contracts kept deliberately.** `Budget::nodes` stays a hard cap: the
+batch is clipped to `round_n - round_simulated`, which cannot introduce a
+repeated candidate, and a small-budget test fixes it (the previous test used
+`nodes(50)` and passed by luck, not coverage). The wall-clock and `cancel`
+check moves to batch granularity; the overshoot grows by at most
+`current_m - 1` simulations, at most 8 in `kazakh`, and for `az` that is
+one network call, not eight.
+
+**What batching is not.** It is not bit-exact against the unbatched path:
+ONNX Runtime may pick a different kernel for batch-N than for batch-1, so a
+move decided by a last-ulp tie can flip. `az` stays deterministic — batch
+composition is deterministic — but "same moves as before" is a claim about
+the reordering, not about the arithmetic.
+
+**Where it applies.** `MctsSearcher::search` (plain UCT/PUCT) keeps its
+one-leaf-at-a-time path untouched. `LeafEvaluator::evaluate_batch` has a
+default implementation that iterates, so every existing evaluator kept
+working — which is also how the change nearly missed its own target:
+`tk-selfplay`'s `TimedEvaluator` wraps the network evaluator on every game
+and fell through to that default, silently keeping self-play unbatched,
+where this ADR measured 94-98% of the time. It now forwards to the inner
+evaluator's batch method, and `tk-selfplay --stats` reports the
+inference/search split.
