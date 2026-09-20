@@ -49,7 +49,7 @@
 //! boundary cases).
 
 use tk_core::{Move, MoveList, Position, Ruleset, Score};
-use tk_net::PolicyValueNet;
+use tk_net::{NetEval, PolicyValueNet};
 use tk_search::mcts::{LeafEval, LeafEvaluator};
 use tk_tablebase::Probe;
 
@@ -85,24 +85,20 @@ impl<'a> NetworkEvaluator<'a> {
             tablebase: Some(tablebase),
         }
     }
-}
 
-/// Converts a tablebase [`Score`] (a stone margin, ADR 0014 D2) into the
-/// `[-1, 1]` scale [`LeafEval::value`] contracts to: the sign of the margin
-/// (module doc comment explains why sign, not a scaled magnitude).
-fn tablebase_value(score: Score) -> f32 {
-    match score.raw().signum() {
-        1 => 1.0,
-        -1 => -1.0,
-        _ => 0.0,
-    }
-}
-
-impl<'a> LeafEvaluator for NetworkEvaluator<'a> {
-    /// Evaluates `pos` with the network, masks the policy head's logits down
-    /// to `legal`'s moves, and softmaxes only over those (the pits with no
-    /// legal move in this position are not real alternatives here and must
-    /// not compete for probability mass, ADR 0016 D3 consequences).
+    /// Turns one [`tk_net::NetEval`] into a [`LeafEval`]: masks the policy
+    /// head's logits down to `legal`'s moves and softmaxes only over those
+    /// (the pits with no legal move in this position are not real
+    /// alternatives here and must not compete for probability mass, ADR 0016
+    /// D3 consequences), then substitutes the tablebase's exact value for
+    /// `net_eval.value` when one is loaded and covers `pos` (module doc
+    /// comment).
+    ///
+    /// Shared by [`NetworkEvaluator::evaluate`] (one leaf, one network call)
+    /// and [`NetworkEvaluator::evaluate_batch`] (one row of a batched
+    /// network call) so this masking/renormalisation/tablebase logic exists
+    /// in exactly one place, applied per row exactly as it always was
+    /// applied per leaf (roadmap 1.2, `docs/plans/search-speed.md` §4.1).
     ///
     /// `margin` from [`tk_net::NetEval`] is deliberately ignored, not just
     /// discarded into a bare `_`: it is a training-time auxiliary signal
@@ -120,9 +116,14 @@ impl<'a> LeafEvaluator for NetworkEvaluator<'a> {
     /// and this first version does not attempt to work around that; the
     /// main target rule set, `kazakh`, has `tuzdik_mandatory = true` by
     /// default, so this does not arise in the primary case.
-    fn evaluate(&mut self, rs: &Ruleset, pos: &Position, legal: &MoveList) -> LeafEval {
-        debug_assert!(!legal.is_empty(), "evaluate() requires a legal move");
-        let net_eval = self.net.evaluate(rs, pos);
+    fn finish_leaf_eval(
+        &mut self,
+        rs: &Ruleset,
+        pos: &Position,
+        legal: &MoveList,
+        net_eval: &NetEval,
+    ) -> LeafEval {
+        debug_assert!(!legal.is_empty(), "finish_leaf_eval requires a legal move");
 
         let logits: Vec<f32> = legal
             .iter()
@@ -156,6 +157,54 @@ impl<'a> LeafEvaluator for NetworkEvaluator<'a> {
         };
 
         LeafEval { priors, value }
+    }
+}
+
+/// Converts a tablebase [`Score`] (a stone margin, ADR 0014 D2) into the
+/// `[-1, 1]` scale [`LeafEval::value`] contracts to: the sign of the margin
+/// (module doc comment explains why sign, not a scaled magnitude).
+fn tablebase_value(score: Score) -> f32 {
+    match score.raw().signum() {
+        1 => 1.0,
+        -1 => -1.0,
+        _ => 0.0,
+    }
+}
+
+impl<'a> LeafEvaluator for NetworkEvaluator<'a> {
+    /// Evaluates `pos` with a single network call; see
+    /// `NetworkEvaluator::finish_leaf_eval` (private, so written in
+    /// backticks rather than as a doc link that would never resolve) for
+    /// the masking, renormalisation and tablebase substitution applied to
+    /// its output.
+    fn evaluate(&mut self, rs: &Ruleset, pos: &Position, legal: &MoveList) -> LeafEval {
+        debug_assert!(!legal.is_empty(), "evaluate() requires a legal move");
+        let net_eval = self.net.evaluate(rs, pos);
+        self.finish_leaf_eval(rs, pos, legal, &net_eval)
+    }
+
+    /// Evaluates every position in `items` with a single batched network
+    /// call ([`tk_net::PolicyValueNet::evaluate_batch`], roadmap 1.2,
+    /// `docs/plans/search-speed.md` §4.1) instead of one call per leaf, then
+    /// applies the same masking/renormalisation/tablebase logic
+    /// (`NetworkEvaluator::finish_leaf_eval`, private) to each row exactly as
+    /// [`NetworkEvaluator::evaluate`] does for a single leaf.
+    fn evaluate_batch(&mut self, rs: &Ruleset, items: &[(Position, MoveList)]) -> Vec<LeafEval> {
+        if items.is_empty() {
+            return Vec::new();
+        }
+        let positions: Vec<Position> = items.iter().map(|&(pos, _)| pos).collect();
+        let net_evals = self.net.evaluate_batch(rs, &positions);
+        debug_assert_eq!(
+            net_evals.len(),
+            items.len(),
+            "evaluate_batch must return exactly one row per input position"
+        );
+        items
+            .iter()
+            .zip(net_evals.iter())
+            .map(|(&(pos, legal), net_eval)| self.finish_leaf_eval(rs, &pos, &legal, net_eval))
+            .collect()
     }
 }
 
@@ -477,5 +526,56 @@ mod prior_masking_tests {
             sum > 0.0,
             "evaluate's own softmax sum was non-positive: {sum}"
         );
+    }
+
+    /// Order test for roadmap 1.2's batched inference
+    /// (`docs/plans/search-speed.md` §4.1, `NetworkEvaluator::evaluate_batch`):
+    /// row `i` of the result must correspond to `items[i]`, checked via each
+    /// item's own legal-move set (each item here is a different position
+    /// with different legal moves) rather than by comparing floats against a
+    /// separate per-item `evaluate` call -- `docs/plans/search-speed.md`
+    /// §4.4 notes ONNX Runtime may pick a different kernel per batch size,
+    /// so a batch-of-`N` value is not guaranteed bit-identical to the same
+    /// leaf evaluated alone; what must never change, regardless of that, is
+    /// which legal moves each row's priors are over.
+    #[test]
+    fn evaluate_batch_returns_rows_in_input_order() {
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let legal = pos.legal_move_list(&rs);
+        assert!(
+            legal.len() >= 4,
+            "test needs at least 4 distinct legal moves from the initial position"
+        );
+
+        let items: Vec<(Position, MoveList)> = legal
+            .as_slice()
+            .iter()
+            .take(4)
+            .map(|&mv| {
+                let mut child = pos;
+                let _ = child.make_move(&rs, mv);
+                let child_legal = child.legal_move_list(&rs);
+                (child, child_legal)
+            })
+            .collect();
+
+        let mut evaluator = NetworkEvaluator::new(&net);
+        let rows = evaluator.evaluate_batch(&rs, &items);
+        assert_eq!(
+            rows.len(),
+            items.len(),
+            "evaluate_batch must return exactly one row per input item"
+        );
+
+        for (i, (row, &(_, legal_i))) in rows.iter().zip(items.iter()).enumerate() {
+            let row_moves: HashSet<Move> = row.priors.iter().map(|&(mv, _)| mv).collect();
+            let expected_moves: HashSet<Move> = legal_i.iter().copied().collect();
+            assert_eq!(
+                row_moves, expected_moves,
+                "row {i} does not correspond to item {i}'s own legal moves"
+            );
+        }
     }
 }

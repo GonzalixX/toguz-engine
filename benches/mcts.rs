@@ -104,6 +104,35 @@ impl LeafEvaluator for NetworkLikeEvaluator {
         std::hint::black_box(acc);
         self.rollout.evaluate(rs, pos, legal)
     }
+
+    /// Overridden (review fix, 2026-09-20) so this evaluator stays
+    /// representative if a future benchmark ever points `search_gumbel` at
+    /// it: burns the busy-loop *once for the whole batch*, not once per
+    /// item, because the entire point of `evaluate_batch` (roadmap 1.2,
+    /// `docs/plans/search-speed.md` §4.1) is that a real network's
+    /// `Session::run` amortises its per-call cost across a batch instead of
+    /// paying it once per item -- the trait's default implementation
+    /// (iterate `evaluate`) would pay the full busy-loop for every item
+    /// regardless of batch size, silently making any curve built on this
+    /// evaluator show *zero* benefit from batching. No group in this file
+    /// exercises this path today: `NetworkLikeEvaluator` is only ever handed
+    /// to [`MctsSearcher::search`] (`bench_clock_overshoot`), which never
+    /// batches; `mcts_gumbel_time_budget` uses the real
+    /// [`tk_agents::net_eval::NetworkEvaluator`] instead.
+    fn evaluate_batch(&mut self, rs: &Ruleset, items: &[(Position, MoveList)]) -> Vec<LeafEval> {
+        if items.is_empty() {
+            return Vec::new();
+        }
+        let mut acc = 0u64;
+        for i in 0..self.busy_iters {
+            acc = acc.wrapping_add(i).wrapping_mul(0x_2545_F491_4F6C_DD1D);
+        }
+        std::hint::black_box(acc);
+        items
+            .iter()
+            .map(|(pos, legal)| self.rollout.evaluate(rs, pos, legal))
+            .collect()
+    }
 }
 
 fn bench_instant_now(c: &mut Criterion) {
