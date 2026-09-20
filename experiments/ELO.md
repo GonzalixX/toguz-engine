@@ -823,7 +823,7 @@ Reproduction commands:
 ```sh
 cargo build --release -p tk-arena-cli -p tk-agents
 
-# match de prueba (no registrado como fichero, solo confirma ausencia de faltas)
+# smoke-test match (not saved as a file, only confirms there are no forfeits)
 ./target/release/tk-arena-cli match \
   --agent ab --agent "ab:tb=experiments/tablebases/bestemshi" \
   --ruleset bestemshi --tc nodes=20000 --pairs 30 --seed 15 --threads 15 --quiet
@@ -920,7 +920,7 @@ Reproduction commands:
 ```sh
 cargo build --release -p tk-arena-cli -p tk-agents
 
-# match de prueba (no registrado como fichero, solo confirma ausencia de faltas)
+# smoke-test match (not saved as a file, only confirms there are no forfeits)
 ./target/release/tk-arena-cli match \
   --agent ab-classic --agent "ab-nnue:nnue=experiments/nets/kazakh/nnue-v3.safetensors" \
   --ruleset kazakh --tc nodes=5000 --pairs 30 --seed 15 --threads 15 --quiet
