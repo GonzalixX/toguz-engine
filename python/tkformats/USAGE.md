@@ -1,0 +1,79 @@
+# `python/tkformats` — Python readers for the `.tkds` dataset formats
+
+`uv` project with no engine-specific logic: it only reproduces, byte for
+byte, the two on-disk `.tkds` formats whose source of truth is
+`crates/tk-formats` (ADR 0015 D1, ADR 0016 D5). It does not train anything
+and does not offer any `torch.utils.data.Dataset` wrapper — that is
+training-side logic and stays in `python/az` and `python/nnue`, which depend
+on this package instead of duplicating its readers.
+
+## Files
+
+| File | Format | Rust source of truth |
+| --- | --- | --- |
+| `src/tkformats/nnue_dataset.py` | NNUE dataset (ADR 0015 D1) | `crates/tk-formats/src/nnue_dataset.rs` |
+| `src/tkformats/selfplay_dataset.py` | Self-play dataset (ADR 0016 D5), versions 1 and 2 | `crates/tk-formats/src/selfplay_dataset.rs` |
+
+Both modules only *read*: a corrupt file, a version mismatch, an unknown
+`ruleset_tag`, or a wrong `input_len`/`policy_len` fails here with the same
+criterion as in Rust, never in silence.
+
+### `tkformats.nnue_dataset`
+
+- `read_tkds(path) -> TkdsData`: reads a whole `.tkds` NNUE file into NumPy
+  arrays (`input`, `eval_score`, `game_result`, `tablebase_value`, with
+  `NONE_TABLEBASE_VALUE` as the "absent" sentinel).
+- `TkdsData`, `TkdsError`.
+- Layout constants: `INPUT_LEN` (237), `FORMAT_VERSION`, `HEADER_LEN` (21),
+  `RECORD_LEN`, `NONE_TABLEBASE_VALUE`, `RULESET_NAMES`.
+
+### `tkformats.selfplay_dataset`
+
+- `read_tksp(path) -> TkspData`: reads a whole `.tksp`-layout `.tkds`
+  self-play file, accepting both format versions. Version-1 files get
+  `game_id=-1`, `root_value=0.0`, `flags=0` filled in and
+  `TkspData.has_game_id=False` (see the class docstring).
+- `read_tksp_header(path) -> TkspHeader`: header only, without decoding the
+  body — used where only `ruleset_tag`/`record_count`/etc. matter.
+- `TkspData`, `TkspHeader`, `TkspError`.
+- Layout constants: `INPUT_LEN` (237), `POLICY_LEN` (9), `MAGIC` (`b"TKSP"`),
+  `FORMAT_VERSION_V1`/`FORMAT_VERSION_V2`, `SUPPORTED_VERSIONS`,
+  `HEADER_LEN` (29), `RECORD_LEN_V1`/`RECORD_LEN_V2`, `ROOT_VALUE_SCALE`,
+  `RULESET_NAMES`.
+
+Neither module offers `train_val_split`, `read_tksp_many`, or any dataset
+windowing: that lives in `python/nnue/dataset.py` and `python/az/dataset.py`
+respectively, each importing this package rather than reimplementing its
+reader.
+
+## How `az` and `nnue` depend on it
+
+`python/az/pyproject.toml` and `python/nnue/pyproject.toml` both declare
+`tk-formats` as a dependency resolved to this directory by path:
+
+```toml
+[tool.uv.sources]
+tk-formats = { path = "../tkformats", editable = true }
+```
+
+so `uv sync` in either project installs this package in editable mode from
+`python/tkformats`; there is no published package, and no copy of the reader
+code in `python/az` or `python/nnue`.
+
+## Installation and tests
+
+```
+cd python/tkformats
+uv sync
+uv run pytest -q
+```
+
+`tests/test_nnue_dataset.py` and `tests/test_selfplay_dataset.py` pack
+records by hand with `struct`/`zlib` (mirroring the Rust unit tests in
+`crates/tk-formats/src/nnue_dataset.rs` and
+`crates/tk-formats/src/selfplay_dataset.rs`: round trip, checksum mismatch,
+bad version, unknown ruleset, length mismatch) — no compiled binary or
+generated dataset is required. `tests/test_selfplay_dataset.py` was moved
+here from `python/az/tests/test_dataset.py` when this package was split out;
+`python/az`'s own tests now only cover its training-side
+`train_val_split`/`train_val_split_many`.

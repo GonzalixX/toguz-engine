@@ -1,5 +1,5 @@
 """SPSA (Simultaneous Perturbation Stochastic Approximation) skeleton for
-`tk-eval` weights (Fase 2, Paso 9b, `docs/plans/fase-2.md`).
+`tk-eval` weights (Fase 2, Paso 9b, `docs/history/fase-2.md`).
 
 Functional but deliberately not exercised end-to-end in tests or in this
 session: a real iteration launches `tk-arena-cli match` (release build,

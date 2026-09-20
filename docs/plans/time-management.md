@@ -70,7 +70,7 @@ position at all** — today it responds only to the clock.
 `remaining / 20` asserts "20 moves left for me" at every point of every
 game. This project's own calibration says otherwise: fit on ~600
 `greedy-eval` self-play games per rule set (`MOVES_LEFT_*` in
-`crates/tk-protocol/src/message.rs`), a nearly full board has **~40** moves
+`crates/tk-clock/src/budget.rs`), a nearly full board has **~40** moves
 left for the side to move, and the curve plateaus there.
 
 At ply 5 the engine therefore spends roughly **twice** what a moves-left

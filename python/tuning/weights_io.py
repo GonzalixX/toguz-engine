@@ -42,7 +42,7 @@ KEYS: list[str] = [
 ]
 
 # The 3 keys that are not linear weights but integer thresholds shaping how
-# atsyrau/transit/big_pit are computed (D5, docs/plans/fase-2.md Paso 9b).
+# atsyrau/transit/big_pit are computed (D5, docs/history/fase-2.md Paso 9b).
 # Not touched by texel.py's L-BFGS-B fit.
 THRESHOLD_KEYS: list[str] = ["atsyrau_threshold", "transit_pits", "big_pit_threshold"]
 

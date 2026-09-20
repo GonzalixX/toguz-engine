@@ -81,7 +81,7 @@ not distinguished from it (−2.2 Elo [−23.0, +18.6], no decision,
 `experiments/log/2026-09-17-phase6-step2-rerun-adaptive-vs-trivial.md`),
 so the TKP server went back to the
 trivial one and stayed there. `clock_budget` remains implemented and
-reachable (`tk_arena::referee::ClockManager::Adaptive`), it's just not
+reachable (`tk_clock::ClockManager::Adaptive`), it's just not
 the default for any consumer.
 
 ## 2. Responses from the engine to the arbiter
@@ -195,11 +195,12 @@ Example: `tkp:cmd=./tk-engine,timeout=30000,Hash=128` launches
 For each move, if the time control is `TimeControl::Clock`, the arena
 itself computes the budget with the `ClockManager` set for that side
 (`ClockManager::Trivial` by default, which wraps
-`tk_protocol::clock_budget_trivial`; `ClockManager::Adaptive`, opt-in,
-which wraps `tk_protocol::clock_budget` — see the test
-`clock_budget_agrees_with_tk_protocol` in
-`crates/tk-arena/src/referee.rs` for the mathematical equivalence of
-each one with its `tk-protocol` counterpart) and sends `go movetime
+`tk_clock::clock_budget_trivial`; `ClockManager::Adaptive`, opt-in,
+which wraps `tk_clock::clock_budget` — see the test
+`clock_budget_trivial_agrees_with_tk_clock` in
+`crates/tk-protocol/src/message.rs` for the mathematical equivalence of
+`tk-protocol`'s own `clock_budget_trivial` wrapper with its `tk-clock`
+counterpart) and sends `go movetime
 <ms>`, never `go wtime/btime`: the external engine doesn't need to
 keep its own game clock, just respond to `movetime`. With
 `TimeControl::MoveTime` the arena likewise sends `movetime`; with

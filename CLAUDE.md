@@ -2,9 +2,9 @@ Actualiza este archivo y la documentación del repositorio según avance el proy
 
 # Qué es esto
 
-Motor de IA para Toguz Korgool / Togyzkumalak (mancala, 2x9 + 2 kazanes, 162 piedras). Visión y decisiones: `PROJECT_BRIEF.md`. Decisiones de diseño: `docs/adr/`. Arquitectura por crate, al día: `docs/architecture.md`. Dudas de reglas: `docs/rules-open-questions.md`. Planes de fase: `docs/plans/fase-N.md`. Estado del arte externo: `docs/external-contenders.md`. Revisión del estado del motor y del rumbo (2026-09-20), de la que sale el orden del roadmap: `docs/reviews/2026-09-20-engine-review.md`.
+Motor de IA para Toguz Korgool / Togyzkumalak (mancala, 2x9 + 2 kazanes, 162 piedras). Visión y decisiones: `PROJECT_BRIEF.md`. Decisiones de diseño: `docs/adr/`. Arquitectura por crate, al día: `docs/architecture.md`. Dudas de reglas: `docs/rules-open-questions.md`. Fases cerradas: `docs/history/fase-N.md`. Planes vivos (los que quedan tras cerrar una fase): `docs/plans/`. Estado del arte externo: `docs/external-contenders.md`. Revisiones de estado del motor y del rumbo: `docs/reviews/` (la del 2026-09-20 dio origen al roadmap actual y a ADR 0022).
 
-Ocho fases (0-7) cerradas, ninguna abierta. El trabajo vivo está en `docs/roadmap.md`, que lista **solo lo que falta**, en orden. Agente campeón: `az` con `experiments/nets/kazakh/az-p7-gen6.onnx`, tablas de finales del juego real (`kazakh`, `s = 0..7`) y libro de aperturas.
+Ocho fases (0-7) cerradas, ninguna abierta. El trabajo vivo está en `docs/roadmap.md`, que lista **solo lo que falta**, en orden. Cada medición concreta vive fechada en `experiments/log/AAAA-MM-DD-*.md`; `experiments/ELO.md` es solo la escalera de una pantalla y el índice hacia esos ficheros. Agente campeón: `az` con `data/nets/kazakh/az-p7-gen6.onnx`, tablas de finales del juego real (`kazakh`, `s = 0..7`) y libro de aperturas (`data/books/kazakh-az-gen7-book-fixed.tkb`).
 
 **Objetivo (Gonza, 2026-09-20): el motor más fuerte de este juego a *todos* los controles** — cortos, medios, largos y sin límite. No solo a `movetime=100`, que es donde está medida casi toda la escalera. El motor y el gestor de reloj son cosas separadas, y el motor tiene que poder medirse sin que la gestión del tiempo forme parte de la respuesta.
 
@@ -25,6 +25,7 @@ Antes de tocar código: lee `docs/adr/index.md`, `docs/architecture.md` y `docs/
 - La sesión de ONNX Runtime se carga con **un solo hilo intra-op** (`SessionThreads::SINGLE_THREADED`), no con los defectos de ORT: hay una sesión por partida concurrente y los defectos crean un pool por core y por sesión. Vale 2,1×. Si cambia el tamaño de la red, hay que rehacer la rejilla con `crates/tk-arena/examples/ort_thread_scaling.rs`.
 - Las rondas de `search_gumbel` **doblan hasta que una no cabría en el reloj, y entonces se dimensionan** a lo que quepa (ADR 0016, addendum 2026-09-20). Antes doblaban a ciegas y la ronda cortada se tiraba: eso se comía el 28,2 % de cada jugada. Consecuencia: a igual reloj la jugada puede diferir de la de cualquier medición anterior al 2026-09-20.
 - `Budget` sin tiempo y sin nodos no es «ilimitado»: son **32 simulaciones** en una sola ronda, o sea el modo más débil que hay. Decidido por Gonza que pase a ser un error (`docs/roadmap.md` §5), pendiente de implementar.
+- `experiments/` son registros (mediciones, campañas, revisiones); lo que un binario lee o escribe (redes, datasets, tablas de finales, libros, partidas) vive bajo `data/`.
 - La única diferencia de reglas entre `tk-core` y la variante `togyzkumalak` de PlayStrategy es el tope de 500 medias jugadas (`max_plies`), que PlayStrategy no tiene; su Bot API manda los jugadores como `p1`/`p2` aunque el ejemplo de su propia especificación diga `white`/`black` (ADR 0020).
 
 # Crates
@@ -40,9 +41,12 @@ Detalle completo y al día de cada uno: `docs/architecture.md`.
 - `tk-nnue`: codificación de entrada y cuantización NNUE.
 - `tk-net`: inferencia ONNX de la red de política/valor/margen.
 - `tk-book`: libro de aperturas, formato binario indexado por Zobrist.
-- `bins/tk-tools`, `tk-arena-cli`, `tk-engine`, `tk-tbgen`, `tk-selfplay`, `tk-play`: ver `docs/cli.md` para su uso.
-- `python/alphazero-bridge`, `nnue`, `az`, `tuning`, `plots`, `playstrategy-bot`: entrenamiento, puente externo y el bot de PlayStrategy (ADR 0020; cuenta BOT `Priapo`, juega con `tk-engine` por TKP, retos salientes opt-in y casuales por defecto), todos con `uv`. Uso de cada uno en su propio `USAGE.md`.
-- Modelos entrenados versionados en `experiments/nets/kazakh/`; la campeona es `az-p7-gen6.onnx`. Datasets y tablas de finales quedan fuera de git.
+- `tk-clock`: control de tiempo (`TimeControl`, `ClockManager`, `clock_budget*`), depende solo de `tk-core`; `tk-arena`/`tk-protocol`/`tk-play` lo usan.
+- `tk-formats`: formatos de dataset en disco que Rust escribe (NNUE y autojuego), leídos en Python vía `python/tkformats`.
+- `bins/tk-tools`, `tk-arena-cli`, `tk-engine`, `tk-tbgen`, `tk-selfplay`: ver `docs/cli.md` para su uso.
+- `apps/tk-play`: no un binario fino, una aplicación (juego, análisis, tablero servido en el navegador).
+- `python/alphazero-bridge`, `nnue`, `az`, `tkformats`, `tuning`, `plots`, `playstrategy-bot`: entrenamiento, puente externo, lectores de dataset compartidos (`tkformats`) y el bot de PlayStrategy (ADR 0020; cuenta BOT `Priapo`, juega con `tk-engine` por TKP, retos salientes opt-in y casuales por defecto), todos con `uv`. Uso de cada uno en su propio `USAGE.md`.
+- Modelos entrenados versionados en `data/nets/kazakh/`; la campeona es `az-p7-gen6.onnx`. Datasets y tablas de finales quedan fuera de git.
 
 # Comandos
 

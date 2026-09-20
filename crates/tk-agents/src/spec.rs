@@ -652,7 +652,7 @@ fn construct_az(spec: &AgentSpec, p: ParsedSpec) -> Result<AzAgent, BuildError> 
 /// seed formula here, on purpose (Fase 7 Bloque 2 report: a second
 /// construction path for the same agent is exactly the kind of drift the
 /// unexplained +62 Elo anomaly between `bins/tk-engine` and an in-process
-/// agent, `docs/plans/fase-6.md` §Closing finding 3, is a standing warning
+/// agent, `docs/history/fase-6.md` §Closing finding 3, is a standing warning
 /// about).
 ///
 /// # Errors

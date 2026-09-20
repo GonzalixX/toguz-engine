@@ -52,7 +52,7 @@ pub(crate) struct ResumableGame {
     pub ruleset: String,
     /// What can be recovered about this saved game's own external-session
     /// metadata, for the resume form to propose before the human player submits
-    /// anything (`docs/plans/fase-7.md`'s task for this file). See
+    /// anything (`docs/history/fase-7.md`'s task for this file). See
     /// [`ExternalHint`].
     pub external_hint: ExternalHint,
 }

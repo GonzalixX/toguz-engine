@@ -331,7 +331,7 @@ fn request_move(session: &mut Session, request: &Request) -> Result<String, Move
 /// Asks the engine to answer the move `/api/move` just confirmed
 /// (`Session::play_engine_reply`) -- a request of its own, so the page never
 /// has to wait for the engine to finish thinking before it can trust the
-/// board `/api/move` just handed it (`docs/plans/fase-7.md`'s task for this
+/// board `/api/move` just handed it (`docs/history/fase-7.md`'s task for this
 /// file).
 ///
 /// `from_ply` guards this exactly like `/api/move`'s own does: the ply the

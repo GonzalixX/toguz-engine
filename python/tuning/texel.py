@@ -1,11 +1,11 @@
-"""Texel tuning for `tk-eval` weights (Fase 2, Paso 9b, `docs/plans/fase-2.md`).
+"""Texel tuning for `tk-eval` weights (Fase 2, Paso 9b, `docs/history/fase-2.md`).
 
 Fits the 15 non-`kazan` linear weights of `tk_eval::Weights` (`kazan` stays
 fixed at 100, the evaluation's scale, per D5) by logistic regression against
 real game results, following the classic Texel-tuning recipe:
 
 1. Load a `tk-tools dataset` CSV (see the header in `synthetic.py` /
-   `docs/plans/fase-2.md` Paso 9b) with 16 linear-feature columns
+   `docs/history/fase-2.md` Paso 9b) with 16 linear-feature columns
    (`kazan` .. `big_pit`, matching `tk_eval::FEATURE_NAMES` exactly),
    `result` (1/0.5/0 from the mover's point of view) and `static_eval`
    (`= margin`, the Sigma weight*feature value at the CSV's current weights).

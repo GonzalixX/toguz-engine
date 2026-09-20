@@ -92,7 +92,7 @@ fn champion_net_path() -> String {
 /// naming so a future failure is diagnosed correctly:
 ///
 /// 1. **A node budget, not a clock.** With `budget.nodes` set,
-///    `search_gumbel_resumable` (`crates/tk-search/src/mcts.rs`) takes
+///    `search_gumbel_resumable` (`crates/tk-search/src/mcts/gumbel.rs`) takes
 ///    `single_round = true` and runs exactly `round_n = N` simulations, with
 ///    no clock-dependent round schedule. This test uses
 ///    `TimeControl::Nodes(1000)`; using `movetime` instead would make the

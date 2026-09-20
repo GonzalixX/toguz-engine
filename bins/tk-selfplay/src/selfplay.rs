@@ -26,7 +26,7 @@ use tk_search::mcts::{
 use crate::selfplay_dataset::Record;
 
 /// Which leaf evaluator every self-play game uses inside its Gumbel search
-/// (`docs/plans/fase-5.md` Step 6).
+/// (`docs/history/fase-5.md` Step 6).
 #[derive(Debug, Clone)]
 pub enum EvalSource {
     /// Evaluate leaves with [`PolicyValueNet`], loaded from this path once
@@ -40,7 +40,7 @@ pub enum EvalSource {
     ///
     /// This is a network-free cold start for bootstrapping the very first
     /// dataset before any network has been trained
-    /// (`docs/plans/fase-5.md` Step 6: "red mínima o `ab-nnue`-guiado como
+    /// (`docs/history/fase-5.md` Step 6: "red mínima o `ab-nnue`-guiado como
     /// arranque en frío si hace falta *bootstrap*"), not a substitute for a
     /// trained network: [`UniformRollout`] hands out uniform priors, so the
     /// root's Gumbel top-*k* sampling draws from a uniform distribution too,
@@ -80,7 +80,7 @@ pub struct SelfplayConfig {
     /// Number of half-moves to play uniformly at random from the legal
     /// moves, with no search at all, at the start of every game; none of
     /// them are recorded in the dataset (Fase 7, Bloque C, sub-paso C2,
-    /// `docs/plans/fase-7.md`). `0` (the default) reproduces today's
+    /// `docs/history/fase-7.md`). `0` (the default) reproduces today's
     /// behaviour bit for bit: every one of a run's games starting from
     /// exactly the same opening was the diagnosed lack of diversity this
     /// option exists to fix.
@@ -125,7 +125,7 @@ pub struct SelfplayStats {
     /// Total time spent inside the leaf evaluator (the network, or
     /// [`UniformRollout`]'s random playout with [`EvalSource::Rollout`]),
     /// summed over every game (subset of `total_nanos`); the ratio of the
-    /// two is the simulation/evaluator split `docs/plans/fase-5.md` Step 5
+    /// two is the simulation/evaluator split `docs/history/fase-5.md` Step 5
     /// asks to measure before optimising anything.
     pub inference_nanos: u128,
 }

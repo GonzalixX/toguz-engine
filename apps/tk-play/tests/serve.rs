@@ -188,7 +188,7 @@ fn poll_thinking_until_done(server: &TestServer) -> (u16, String) {
 /// reply through `/api/engine-move` and polls until it is done
 /// ([`poll_thinking_until_done`]), returning the final `(status, body)` --
 /// mirroring the single round trip `/api/move` itself used to be before the
-/// two were split (`docs/plans/fase-7.md`'s task for this file). Most of
+/// two were split (`docs/history/fase-7.md`'s task for this file). Most of
 /// this test file's own game-flow tests only care about the state once both
 /// have happened, not about the intermediate one `/api/move` alone now
 /// answers with (covered on its own by
@@ -299,7 +299,7 @@ fn a_move_for_a_position_that_has_moved_on_is_rejected_as_a_conflict() {
 
     // Sent for the position it is actually at: played, then the engine
     // answers it (`/api/move` alone only ever advances the game by the human player's
-    // own move now, `docs/plans/fase-7.md`'s task for this file).
+    // own move now, `docs/history/fase-7.md`'s task for this file).
     let (status, body) = server.post("/api/move", "source=1&decline=false&from_ply=0");
     assert_eq!(status, 200, "body: {body}");
     assert_eq!(field(&body, "ply"), "1", "body: {body}");
@@ -811,7 +811,7 @@ fn state_exposes_the_rivals_settings_for_the_opponent_card() {
 /// `/api/move`'s response carries the board right after the human player's own move,
 /// before the engine's reply (`afterHumanMove`), for the embedded page's own
 /// move animation -- and, since the two are now separate requests
-/// (`docs/plans/fase-7.md`'s task for this file, closing the bug where the
+/// (`docs/history/fase-7.md`'s task for this file, closing the bug where the
 /// landing pit stayed wrong on screen for however long the engine took to
 /// think), the top-level state alongside it is *also* only that far: the
 /// engine has not been asked to reply yet, and only `/api/engine-move`
@@ -956,7 +956,7 @@ fn form_encode(s: &str) -> String {
 /// The web form's third time-control choice: the engine still gets a
 /// per-move budget, but the human player's own clock does not exist, so no amount of
 /// real wall-clock time spent before he submits a move can adjudicate a loss
-/// against him -- the bug (`docs/plans/fase-7.md`'s task for this file) this
+/// against him -- the bug (`docs/history/fase-7.md`'s task for this file) this
 /// mode exists to make structurally impossible, not just less likely.
 #[test]
 fn unlimited_time_control_never_adjudicates_the_human_on_time() {

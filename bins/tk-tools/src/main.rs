@@ -84,7 +84,7 @@ enum Command {
         #[arg(long)]
         json: Option<PathBuf>,
     },
-    /// Build a Texel/SPSA training dataset (Fase 2, Paso 9b, `docs/plans/fase-2.md`):
+    /// Build a Texel/SPSA training dataset (Fase 2, Paso 9b, `docs/history/fase-2.md`):
     /// samples non-terminal, post-opening positions from real games, runs a
     /// short fixed-depth search on each and writes one CSV row per sample
     /// with the search score, the static evaluation of the PV leaf, its
@@ -120,7 +120,7 @@ enum Command {
         ruleset: String,
     },
     /// Measures tablebase layer sizes without generating anything (Fase 3,
-    /// ADR 0014 D6, plan `docs/plans/fase-3.md` Step 2): a closed-form
+    /// ADR 0014 D6, plan `docs/history/fase-3.md` Step 2): a closed-form
     /// combinatorial bound per layer, plus a time-bounded reachability
     /// estimate (BFS forward from the initial position), and a cabe/no cabe
     /// verdict against a memory/disk budget. This is the mandatory

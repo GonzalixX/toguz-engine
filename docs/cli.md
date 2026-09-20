@@ -76,8 +76,8 @@ in release mode; in debug mode it would be unfeasible.
 `dataset`, `tablebase-stats` and `nnue-dataset` have their own help
 (`tk-tools <subcommand> --help`); `tablebase-stats` is documented in the
 context of the endgame tablebases (`docs/tablebase-format.md`,
-`docs/plans/fase-3.md`) and `nnue-dataset` in the context of NNUE
-(`docs/nnue-encoding.md`, `docs/plans/fase-4.md`).
+`docs/history/fase-3.md`) and `nnue-dataset` in the context of NNUE
+(`docs/nnue-encoding.md`, `docs/history/fase-4.md`).
 
 ## `tk-arena-cli`
 
@@ -142,15 +142,16 @@ every result that changes the ladder.
 **Phase 7 rule (ADR 0019 D3): the SPRT decides, a fixed-N match
 estimates.** The Elo of a run that ends because the SPRT hit its
 boundary is biased by optional stopping and its confidence interval
-doesn't have the coverage it appears to. Since `experiments/ELO.md`
-§"Phase 7", every Elo figure published comes from a run **without**
-`--sprt` (fixed N); `--sprt` is used to decide whether a candidate
-passes a screening, not to produce the final number.
+doesn't have the coverage it appears to. Since Phase 7
+(`experiments/log/2026-09-18-phase7-blockE-three-publishable-measurements.md`),
+every Elo figure published comes from a run **without** `--sprt` (fixed
+N); `--sprt` is used to decide whether a candidate passes a screening,
+not to produce the final number.
 
 ## `tk-selfplay`
 
 Parallel self-play with Gumbel top-*k* + *sequential halving* that
-generates `az`'s training dataset (ADR 0016 D5, `docs/plans/fase-5.md`
+generates `az`'s training dataset (ADR 0016 D5, `docs/history/fase-5.md`
 Step 5; full commands in `CLAUDE.md` §Comandos and
 `experiments/az-training.md` §"How the data is generated"). Shares the
 Gumbel hyperparameters with `tk-arena-cli`/`tk-agents`'s `az` agent
@@ -185,7 +186,7 @@ difference, stones in row, tuzdik with a per-pit weight, parity,
 mobility, proximity to the opponent's atsyrau, stones in transit, large
 opponent pits; exact definitions in
 [`docs/evaluation-features.md`](evaluation-features.md)) with `i16`
-weights loadable from plain YAML (`experiments/configs/eval-*.yaml`);
+weights loadable from plain YAML (`data/eval/eval-*.yaml`);
 the default weights come from a Texel tuning pass over self-play data
 (Step 9b, ADR 0012 addendum).
 
@@ -197,10 +198,10 @@ same parameters `tk-arena-cli --agent` accepts:
 --agent ab:depth=6,hash=64
 
 # weights from a custom YAML file, MTD(f) instead of PVS
---agent ab:eval=experiments/configs/eval-tuzdik-uniform.yaml,algo=mtdf
+--agent ab:eval=data/eval/eval-tuzdik-uniform.yaml,algo=mtdf
 
 # with endgame tablebase probe and NNUE network loaded
---agent ab:tb=experiments/tablebases/bestemshi,nnue=experiments/nets/kazakh/red.safetensors
+--agent ab:tb=data/tablebases/bestemshi,nnue=data/nets/kazakh/red.safetensors
 
 # with opening book (ADR 0018): book moves played without searching while it covers the position
 --agent ab:book=data/books/kazakh-az-gen7-book-fixed.tkb
@@ -282,14 +283,14 @@ book is played directly, with or without `NetFile` active. All three are
 empty by default, with no effect on behavior predating their existence:
 
 ```sh
-printf 'tkp\nnewgame\nposition startpos\nsetoption name NetFile value experiments/nets/kazakh/az-gen7.onnx\nsetoption name BookFile value data/books/kazakh-az-gen7-book-fixed.tkb\ngo movetime 500\nquit\n' \
+printf 'tkp\nnewgame\nposition startpos\nsetoption name NetFile value data/nets/kazakh/az-gen7.onnx\nsetoption name BookFile value data/books/kazakh-az-gen7-book-fixed.tkb\ngo movetime 500\nquit\n' \
   | ./target/release/tk-engine
 ```
 
 ## `tk-tools solve`
 
 Exact resolution by alpha-beta search in `prove` mode
-(`docs/plans/fase-2.md` §Decisions consulted, D9): unlimited depth,
+(`docs/history/fase-2.md` §Decisions consulted, D9): unlimited depth,
 full window, stops as soon as one complete iteration needed no static
 leaf evaluation at all (every line ended at a real terminal position, so
 the root value is exact by game theory, not an estimate).
@@ -302,7 +303,7 @@ the root value is exact by game theory, not an estimate).
 Bestemshi (starting position) was not solved within the one-hour budget
 in Phase 2: depth 31, 13.7·10⁹ nodes, estimated value **+1.55 stones**
 (unproven), principal variation in the output JSON. Exact verification
-came in Phase 3, by retrograde analysis (`docs/plans/fase-3.md` §Closing).
+came in Phase 3, by retrograde analysis (`docs/history/fase-3.md` §Closing).
 
 ## `tk-tools book`: opening book
 
@@ -329,7 +330,7 @@ posición inicial:
 ```
 
 `book build` options: `--agent` (mandatory, same syntax as
-`tk-arena-cli --agent`, e.g. `az:net=experiments/nets/kazakh/az-gen7.onnx`
+`tk-arena-cli --agent`, e.g. `az:net=data/nets/kazakh/az-gen7.onnx`
 or `ab:depth=8`), `--ruleset` (`kazakh` by default), `--tc` (search
 budget per position evaluated, same syntax as `tk-arena-cli --tc`;
 `movetime=200` by default), `--depth` (book depth ceiling, in half-moves
@@ -351,7 +352,7 @@ from the `ab`/`az` agents (`book=<path>`, see
 
 ## `tk-play`: playing and analysing your own games
 
-`bins/tk-play` (Phase 6 Step 6) speaks TKP with an external engine
+`apps/tk-play` (Phase 6 Step 6) speaks TKP with an external engine
 (`tk-engine` or another) just like `tk-arena-cli --agent tkp:...`, but
 for interactive use, without an arena or statistics: subcommands `play`
 (one game against the engine), `analyse` (review an already-played game
@@ -417,8 +418,8 @@ On startup it prints the URL to open on `stdout`
 only listens on `127.0.0.1` (never on `0.0.0.0`): it's a single-user
 tool, not an exposed service. It must be launched **from the repository
 root**: discovering which networks/NNUE/tablebases/books are available
-to offer in the interface scans `experiments/nets/<ruleset>/`,
-`experiments/tablebases/<ruleset>/` and `data/books/*.tkb` from the
+to offer in the interface scans `data/nets/<ruleset>/`,
+`data/tablebases/<ruleset>/` and `data/books/*.tkb` from the
 current working directory (`std::env::current_dir()`); there is no
 option to point it at a different root.
 
@@ -449,7 +450,7 @@ It's used in the arena like any `tkp:` engine:
   --ruleset kazakh --pairs 200 --seed 1 --tc movetime=100
 ```
 
-Result (`experiments/ELO.md` §"Criterion 5"): **all three controls are
+Result (`experiments/log/2026-09-14-criterion5-alphazero-external-anchor.md`): **all three controls are
 passed**. `ab` wins by a crushing margin at `movetime=100` (+1039.5
 Elo¹, 200/200 pairs) and `movetime=500` (+821.4 Elo, 200/200 pairs);
 `movetime=1000` was stopped with a partial result (112/200 pairs, +746.6
@@ -465,7 +466,7 @@ was the operating system suspending, not the game or the bridge. The
 ¹ The `movetime=100` JSON has `elo: null` (edge case of the formula);
 this figure and the one for `movetime=1000` (no `.json`, match not
 completed) come from `tk-arena-cli`'s progress log, not a JSON file —
-detail in `experiments/ELO.md` §"Criterion 5".
+detail in `experiments/log/2026-09-14-criterion5-alphazero-external-anchor.md`.
 
 ## PlayStrategy bot (`python/playstrategy-bot/`)
 

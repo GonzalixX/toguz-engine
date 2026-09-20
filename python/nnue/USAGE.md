@@ -55,8 +55,8 @@ With the `tk-tools` binary compiled (`cargo build --release -p tk-tools`):
 ```
 tk-tools nnue-dataset --ruleset bestemshi --games 2000 --play-depth 6 \
     --label-depth 6 --skip-plies 8 --seed 1 \
-    --tablebase experiments/tablebases/bestemshi \
-    --out experiments/datasets/bestemshi/selfplay-v1.tkds
+    --tablebase data/tablebases/bestemshi \
+    --out data/datasets/bestemshi/selfplay-v1.tkds
 ```
 
 `--tablebase` is optional but recommended when tablebases exist
@@ -67,8 +67,8 @@ for the ruleset (Bestemshi has them, `s = 0..20`): it replaces
 
 ```
 uv run python train_nnue.py \
-    --dataset ../../experiments/datasets/bestemshi/selfplay-v1.tkds \
-    --out ../../experiments/nets/bestemshi/nnue-v1
+    --dataset ../../data/datasets/bestemshi/selfplay-v1.tkds \
+    --out ../../data/nets/bestemshi/nnue-v1
 ```
 
 Trains a 512-32-32-1 MLP (`model.py`) with a mixed loss over the three
@@ -98,7 +98,8 @@ depth, the trained network played **worse** than `ab-classic`
 game's final result is a noisier signal than the search
 evaluation that generated it, and weighting it equally pushed the network in
 the wrong direction. Lowering it to `0.2` gave +194.3 Elo by SPRT
-(`experiments/ELO.md` "Phase 4 — Step 7"). If you change the self-play
+(`experiments/log/2026-09-16-phase4-step7-ab-nnue-vs-ab-classic.md`
+"Phase 4 — Step 7"). If you change the self-play
 methodology (variable depth, different agents, more games per
 position) this figure might stop being the best one — remeasure with
 a quick check (a few hundred pairs of `tk-arena-cli match`

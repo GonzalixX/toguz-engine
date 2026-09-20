@@ -4,7 +4,7 @@
 the linear weights of `tk_eval::Weights`: first by logistic
 regression (Texel tuning) over a dataset of played positions,
 then optionally by SPSA playing head-to-head games with
-`tk-arena-cli`. See `docs/plans/fase-2.md` §Step 9b for the full plan and
+`tk-arena-cli`. See `docs/history/fase-2.md` §Step 9b for the full plan and
 `docs/adr/` (ADR 0012) for the evaluation's design decisions.
 
 ## Installation
@@ -39,11 +39,11 @@ tree (the same criterion `python/alphazero-bridge` already follows).
   Usage:
 
   ```
-  uv run python texel.py --csv experiments/corpus/algo.csv --out mi-sufijo
-  # writes experiments/configs/eval-texel-mi-sufijo.yaml
+  uv run python texel.py --csv data/corpus/algo.csv --out mi-sufijo
+  # writes data/eval/eval-texel-mi-sufijo.yaml
   ```
 
-  `--base-weights` (default `experiments/configs/eval-default.yaml`) gives
+  `--base-weights` (default `data/eval/eval-default.yaml`) gives
   the fit's starting point and, above all, the 3 integer thresholds
   (`atsyrau_threshold`, `transit_pits`, `big_pit_threshold`) that this script
   **never** optimizes (D5: they are not linear weights, they define how the
@@ -61,9 +61,9 @@ tree (the same criterion `python/alphazero-bridge` already follows).
   move, multiplied by `--iterations`):
 
   ```
-  uv run python spsa.py --start-weights experiments/configs/eval-texel-mi-sufijo.yaml \
+  uv run python spsa.py --start-weights data/eval/eval-texel-mi-sufijo.yaml \
       --iterations 200 --pairs-per-iter 300 --nodes 20000 --threads 6 --out mi-sufijo
-  # writes experiments/configs/eval-spsa-mi-sufijo.yaml
+  # writes data/eval/eval-spsa-mi-sufijo.yaml
   # and experiments/results/spsa-mi-sufijo-trace.csv (convergence trace)
   ```
 
@@ -85,7 +85,7 @@ tree (the same criterion `python/alphazero-bridge` already follows).
   plausible order of magnitude relative to `Weights::default()`'s scale
   and, per this result, too conservative: they need real tuning
   against SPRT/Elo before another round. Full detail in
-  `experiments/ELO.md` §"Step 9b — SPSA on the Texel weights" and ADR 0012,
+  `experiments/log/2026-09-13-phase2-ab-classical-search.md` §"Step 9b — SPSA on the Texel weights" and ADR 0012,
   addendum 2026-09-15.
 
 ## Known limitation: threshold sweep (`--grid-*`)

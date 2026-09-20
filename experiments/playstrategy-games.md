@@ -51,7 +51,7 @@ stake and no rating was earned. Its account shows `count.all: 1`,
 
 `bins/tk-engine` over TKP, driven by `python/playstrategy-bot`:
 
-- Network `experiments/nets/kazakh/az-p7-gen6.onnx` (the champion).
+- Network `data/nets/kazakh/az-p7-gen6.onnx` (the champion).
 - Opening book `data/books/kazakh-az-gen7-book-fixed.tkb`.
 - Time manager `clock_budget_trivial` (`remaining/20 + inc/2`), the
   default, with the bot holding back a 500 ms latency margin.

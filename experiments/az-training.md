@@ -8,7 +8,7 @@ This complements, and does not replace, the other two records:
 
 - `experiments/ELO.md` is the project's Elo ladder: that's where the formal
   SPRT runs and the results that decide acceptance criteria go.
-- `<net>.train.json` (next to each `.pt`/`.onnx` in `experiments/nets/`) is
+- `<net>.train.json` (next to each `.pt`/`.onnx` in `data/nets/`) is
   the raw, complete record of each training run: resolved hyperparameters,
   actual device, dataset header and checksum, per-epoch series with the
   loss broken down by head, and interpretable metrics (policy top-1
@@ -134,17 +134,17 @@ dataset). Both coincidences are checked, not a copy-paste error.
 # Cold start (no network: leaf evaluation via random rollout)
 ./target/release/tk-selfplay --rollout --ruleset kazakh --games 18000 \
   --threads 12 --seed <s> --simulations 32 --stats \
-  --out experiments/datasets/kazakh/selfplay-az-v1.tkds
+  --out data/datasets/kazakh/selfplay-az-v1.tkds
 
 # Following generations (guided by the previous network)
-./target/release/tk-selfplay --net experiments/nets/kazakh/az-vN.onnx \
+./target/release/tk-selfplay --net data/nets/kazakh/az-vN.onnx \
   --ruleset kazakh --games <n> --threads 12 --seed <s> --simulations <k> \
-  --stats --out experiments/datasets/kazakh/selfplay-az-vN+1.tkds
+  --stats --out data/datasets/kazakh/selfplay-az-vN+1.tkds
 
 # Training (GPU) + export to ONNX in a single step
 cd python/az && uv run python train_az.py \
-  --dataset ../../experiments/datasets/kazakh/selfplay-az-vN.tkds \
-  --out ../../experiments/nets/kazakh/az-vN --epochs 12
+  --dataset ../../data/datasets/kazakh/selfplay-az-vN.tkds \
+  --out ../../data/nets/kazakh/az-vN --epochs 12
 ```
 
 The datasets are in `.gitignore` (they weigh GBs, and are regenerable with
@@ -1077,7 +1077,7 @@ the point, and also at equal nodes (+154 to +168). The brief §5 Phase 5
 acceptance criterion is decided by the SPRT logged in
 `experiments/ELO.md`.
 
-- **Champion network: `experiments/nets/kazakh/az-gen7.onnx`.** Generation
+- **Champion network: `data/nets/kazakh/az-gen7.onnx`.** Generation
   7 of the first generational campaign, 256×256 trunk, trained with
   `--w-result 1.0 --w-margin 0.01`, 16 epochs with early stopping.
 - Starting point of this session, to scale the journey: the best network

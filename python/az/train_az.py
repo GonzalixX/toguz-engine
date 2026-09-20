@@ -46,7 +46,7 @@ from model import HIDDEN, INPUT_LEN, POLICY_LEN, PolicyValueMarginNet
 from tkformats.selfplay_dataset import read_tksp, read_tksp_header
 
 # Tramos de `ply` para la vigilancia de la pérdida por fase de partida
-# (`docs/plans/fase-5.md` §Risks, pendiente que la Fase 4 aplazó y esta
+# (`docs/history/fase-5.md` §Risks, pendiente que la Fase 4 aplazó y esta
 # fase se comprometió a no repetir). Elegidos como una partición gruesa
 # apertura/medio juego/final que no depende del reglamento concreto: los
 # cuatro reglamentos (`crates/tk-core/src/ruleset.rs`) tienen `max_plies =
@@ -74,7 +74,7 @@ def resolve_device(requested: str) -> tuple[torch.device, bool]:
 
     `"auto"` (el valor por defecto) es donde esta fase diverge
     **deliberadamente** de ADR 0015 (ver el addendum 2026-09-17 de ADR 0016 y
-    `docs/plans/fase-5.md` "GPU training stack"): si no hay CUDA,
+    `docs/history/fase-5.md` "GPU training stack"): si no hay CUDA,
     NO para con un error -- avisa de forma bien visible y sigue en CPU. Lo
     que ADR 0015 no toleraba no era el *fallback* a CPU en sí, sino que
     pasara en **silencio** (una sola línea de log fácil de no ver, en las
@@ -354,7 +354,7 @@ def evaluate(
     pérdida ponderada, las tres pérdidas por cabeza sin ponderar y las tres
     métricas interpretables (acierto *top-1* de política, MAE de valor y de
     margen en piedras). `"bins"` desglosa lo mismo por tramo de `PLY_BINS` --
-    la vigilancia explícita que `docs/plans/fase-5.md` §Risks exige desde
+    la vigilancia explícita que `docs/history/fase-5.md` §Risks exige desde
     la primera ronda: una red que aprende bien en el medio juego pero mal en
     el final (o al revés) se ve aquí, no solo en el agregado. Un tramo sin
     ninguna fila en el split de validación tiene `"n": 0` y el resto de

@@ -46,10 +46,10 @@ Working principles:
 ## Current state
 
 Eight phases (0–7) are closed; none is currently open. Per-phase criteria,
-figures, and reproduction commands: [`docs/plans/`](docs/plans) and
+figures, and reproduction commands: [`docs/history/`](docs/history) and
 [`experiments/ELO.md`](experiments/ELO.md).
 
-The current champion network is `experiments/nets/kazakh/az-p7-gen6.onnx`,
+The current champion network is `data/nets/kazakh/az-p7-gen6.onnx`,
 run by the `az` agent. It beats the previous champion (`az-gen7`) by
 **+162.3 Elo** [+144.9, +180.5] and `ab-nnue` (the classic alpha-beta engine
 with an NNUE evaluation) by **+131.6 Elo** [+112.4, +151.6], both at 600
@@ -87,8 +87,8 @@ projects (training and the AlphaZero bridge).
 Two conditions that are not obvious:
 
 - Building any binary that links `tk-net` —`tk-tools`, `tk-arena-cli`,
-  `tk-engine`, `tk-selfplay`, i.e. four of the six (`tk-tbgen` and
-  `tk-play` are free of it)— **downloads ONNX Runtime during
+  `tk-engine`, `tk-selfplay`, i.e. four of the five `bins/` (`tk-tbgen`
+  is free of it; `apps/tk-play` too)— **downloads ONNX Runtime during
   `cargo build`**, because `ort` uses the `download-binaries` feature.
   Internet access is needed on the first build; there is no need to
   install `onnxruntime` separately.
@@ -147,7 +147,7 @@ the next section): right after cloning you already get **"Classic
 network (Gumbel AlphaZero)"**, plus the opening-book checkbox, because the
 corresponding models ship inside the repository. The only level missing
 right after cloning is **"Neural network + endgame tables"**, because
-`experiments/tablebases/` is not versioned and has to be generated
+`data/tablebases/` is not versioned and has to be generated
 separately (see below). Every level appears automatically as soon as its
 files exist; no extra configuration is needed.
 
@@ -183,12 +183,12 @@ can already pick "Neural network (Gumbel AlphaZero)" or "NNUE" in
 
 | File | What it is |
 | --- | --- |
-| `experiments/nets/kazakh/az-p7-gen6.onnx` | **Current champion network** |
-| `experiments/nets/kazakh/az-gen7.onnx` | Previous champion; still the network behind the current opening book |
-| `experiments/nets/kazakh/az-gen4..az-gen15.onnx` | First self-play campaign's generational line (12 generations) |
-| `experiments/nets/kazakh/az-p7-gen1..az-p7-gen8.onnx` | Second campaign's generational line (8 generations, including gated rejects) |
-| `experiments/nets/kazakh/*.train.json` | Raw training log for each run: resolved hyperparameters, dataset checksum, and per-epoch series |
-| `experiments/nets/kazakh/nnue-v3.safetensors` | The NNUE network used by the `ab-nnue` agent |
+| `data/nets/kazakh/az-p7-gen6.onnx` | **Current champion network** |
+| `data/nets/kazakh/az-gen7.onnx` | Previous champion; still the network behind the current opening book |
+| `data/nets/kazakh/az-gen4..az-gen15.onnx` | First self-play campaign's generational line (12 generations) |
+| `data/nets/kazakh/az-p7-gen1..az-p7-gen8.onnx` | Second campaign's generational line (8 generations, including gated rejects) |
+| `data/nets/kazakh/*.train.json` | Raw training log for each run: resolved hyperparameters, dataset checksum, and per-epoch series |
+| `data/nets/kazakh/nnue-v3.safetensors` | The NNUE network used by the `ab-nnue` agent |
 | `data/books/kazakh-az-gen7-book-fixed.tkb` | The opening book, built on `az-gen7` |
 
 The **self-play datasets** that produced those networks are not versioned:
@@ -221,33 +221,38 @@ having the network first: `tk-tools book build`.
 ```
 toguz/
 ├── PROJECT_BRIEF.md      # vision, decisions, and phase-by-phase plan
-├── crates/
+├── crates/               # libraries: no main.rs, no CLI parsing
 │   ├── tk-core/          # rules, board, moves, Zobrist, TK-FEN/TKN, perft
 │   ├── tk-eval/          # linear-feature evaluation, weights from YAML
-│   ├── tk-search/        # PVS/MTD(f), TT, ordering, MCTS/PUCT/Gumbel (mcts)
+│   ├── tk-search/        # PVS/MTD(f), TT, ordering, MCTS/PUCT/Gumbel (mcts/)
 │   ├── tk-agents/        # agents and factory by name (random, greedy-*, ab, uct, az)
 │   ├── tk-arena/         # arbiter, tournaments, statistics, reports
 │   ├── tk-protocol/      # TKP protocol: messages, server, ProcessAgent
 │   ├── tk-tablebase/     # endgame tables via retrograde analysis
-│   ├── tk-nnue/          # NNUE input encoding and dataset
+│   ├── tk-nnue/          # NNUE input encoding and quantised inference
 │   ├── tk-net/           # ONNX inference for the policy/value/margin network
-│   └── tk-book/          # opening book: binary format and Zobrist index
-├── bins/
+│   ├── tk-book/          # opening book: binary format and Zobrist index
+│   ├── tk-clock/         # time controls and clock-budget formulas
+│   └── tk-formats/       # on-disk NNUE and self-play dataset formats
+├── bins/                 # thin CLIs over the crates
 │   ├── tk-tools/         # perft, tkfen, tkn check, solve, dataset, tablebase-stats, nnue-dataset, book
 │   ├── tk-arena-cli/     # match, round-robin, gauntlet, SPRT
 │   ├── tk-engine/        # TKP engine: tk-search + tk-eval, or the az agent with NetFile/BookFile
 │   ├── tk-tbgen/         # offline endgame-table generation
-│   ├── tk-selfplay/      # parallel self-play for Gumbel AlphaZero training
+│   └── tk-selfplay/      # parallel self-play for Gumbel AlphaZero training
+├── apps/                 # applications with their own UI/state
 │   └── tk-play/          # play against the engine and analyse your own games (play/analyse/serve)
 ├── python/
 │   ├── alphazero-bridge/ # TKP bridge to the third-party AlphaZero engine (external anchor)
 │   ├── playstrategy-bot/ # PlayStrategy bot: plays with tk-engine over the Bot API (ADR 0020)
 │   ├── nnue/             # NNUE network training
 │   ├── az/               # policy/value/margin network training (Gumbel AlphaZero)
+│   ├── tkformats/        # shared Python readers for the tk-formats datasets
 │   ├── tuning/           # automatic weight tuning for tk-eval (Texel, SPSA)
 │   └── plots/            # documentation charts (matplotlib) from experiments/
 ├── tests/, benches/       # tk-tests and tk-benches packages
-├── experiments/           # ELO.md (ladder), az-training.md (campaign notebook), results/
+├── data/                  # everything a binary reads or writes: nets, datasets, tablebases, books, eval weights, games
+├── experiments/           # records only: ELO.md (ladder), log/ (dated measurements), az-training.md
 └── docs/                  # see the table below
 ```
 
@@ -264,8 +269,10 @@ English.
 | [`docs/adr/`](docs/adr/index.md) | Design decisions, one per file, with dated addenda |
 | [`docs/architecture.md`](docs/architecture.md) | Per-crate architecture, kept up to date |
 | [`docs/roadmap.md`](docs/roadmap.md) | What is still pending, in priority order; finished work is removed, not archived |
-| [`docs/plans/`](docs/plans) | Plan and closure for each phase (`fase-N.md`), plus standalone plans for roadmap items |
-| [`docs/time-management-plan.md`](docs/time-management-plan.md) | Why the clock budget is blind to the position, and the four-step plan to fix it |
+| [`docs/history/`](docs/history) | Plan and closure for each closed phase (`fase-N.md`) |
+| [`docs/plans/`](docs/plans) | Standalone plans for roadmap items still open |
+| [`docs/plans/time-management.md`](docs/plans/time-management.md) | Why the clock budget is blind to the position, and the four-step plan to fix it |
+| [`docs/reviews/`](docs/reviews) | Point-in-time reviews of the engine's state and direction |
 | [`docs/cli.md`](docs/cli.md) | Command-line usage: subcommands, options, examples |
 | [`docs/tkp-protocol.md`](docs/tkp-protocol.md) | TKP protocol (external engines, `tk-engine`) |
 | [`docs/notation.md`](docs/notation.md) | TK-FEN and TKN notation |
@@ -276,7 +283,7 @@ English.
 | [`docs/external-contenders.md`](docs/external-contenders.md) | Inventory of external rivals: what's automatable today, what has proven strength but isn't measurable |
 | [`docs/img/graphs.md`](docs/img/graphs.md) | Documentation charts: what each one shows, with what data, and how to regenerate them |
 | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | Attribution and license for the third-party engine used as an external anchor |
-| [`experiments/ELO.md`](experiments/ELO.md) | Live Elo ladder, with every SPRT result |
+| [`experiments/ELO.md`](experiments/ELO.md) | One-screen champion ladder and index; every dated measurement is in `experiments/log/` |
 | [`experiments/az-training.md`](experiments/az-training.md) | Notebook of the self-play campaign that trained the champion network; required reading before touching training |
 | [`CLAUDE.md`](CLAUDE.md) | Commands and high-level architecture for working in this repository |
 

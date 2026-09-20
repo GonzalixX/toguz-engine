@@ -1,5 +1,5 @@
 //! `tablebase-stats` subcommand (Fase 3, ADR 0014 D6, plan
-//! `docs/plans/fase-3.md` Step 2): measures tablebase layer sizes without
+//! `docs/history/fase-3.md` Step 2): measures tablebase layer sizes without
 //! generating anything -- a closed-form combinatorial bound per layer, plus
 //! a time-bounded reachability estimate (BFS forward from the initial
 //! position), and a cabe/no cabe verdict against a memory/disk budget. This

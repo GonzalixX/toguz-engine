@@ -28,7 +28,7 @@ support CUDA 12.6, adjust the index (`cu124`, `cu128`, ...) according to what
 warns very visibly (several lines, not one easy-to-miss log line) and
 **continues on CPU**, instead of stopping with an error like
 `python/nnue/train_nnue.py` does. It is a deliberate decision for this phase (ADR
-0016, addendum 2026-09-17, `docs/plans/fase-5.md` "GPU training
+0016, addendum 2026-09-17, `docs/history/fase-5.md` "GPU training
 stack"): what is not tolerated is *silence* (Phase 4's first three rounds
 trained on CPU with nobody noticing), not the *fallback* itself.
 If you want to require GPU and fail if there is none, request `--device cuda`
@@ -45,20 +45,20 @@ previous round for iterative *bootstrap*):
 ```
 tk-selfplay --ruleset bestemshi --net crates/tk-net/tests/fixtures/dummy.onnx \
     --games 2000 --threads 4 --seed 1 \
-    --out experiments/datasets/bestemshi/selfplay-az-v1.tkds
+    --out data/datasets/bestemshi/selfplay-az-v1.tkds
 ```
 
-Exact format of the resulting file: `dataset.py` (29-byte header with
-magic `TKSP`, 990-byte records with encoded input + Gumbel target
-policy + result + margin + ply) — the source of truth is
-`bins/tk-selfplay/src/dataset.rs`.
+Exact format of the resulting file: `tkformats.selfplay_dataset` (29-byte
+header with magic `TKSP`, 990-byte records with encoded input + Gumbel
+target policy + result + margin + ply) — the source of truth is
+`crates/tk-formats/src/selfplay_dataset.rs`.
 
 ## 2. Train
 
 ```
 uv run python train_az.py \
-    --dataset ../../experiments/datasets/bestemshi/selfplay-az-v1.tkds \
-    --out ../../experiments/nets/bestemshi/az-v1
+    --dataset ../../data/datasets/bestemshi/selfplay-az-v1.tkds \
+    --out ../../data/nets/bestemshi/az-v1
 ```
 
 Trains `PolicyValueMarginNet` (`model.py`, MLP trunk with two hidden layers
@@ -108,7 +108,7 @@ SPRT, same criterion as `python/nnue`.
 aggregate `train_loss`/`val_loss`, the validation loss is printed
 broken down by `ply` segments (`PLY_BINS` in `train_az.py`:
 opening `< 10`, midgame `10-29`, endgame `>= 30`) — the pending item Phase 4
-postponed (`docs/plans/fase-5.md` §Risks) and that this phase committed
+postponed (`docs/history/fase-5.md` §Risks) and that this phase committed
 to checking from the first round on, not at closing.
 
 The train/validation split is by **contiguous index block**, not
@@ -128,12 +128,12 @@ latest one:
 
 ```
 uv run python train_az.py \
-    --dataset ../../experiments/datasets/bestemshi/selfplay-az-gen1.tkds \
-              ../../experiments/datasets/bestemshi/selfplay-az-gen2.tkds \
-    --out ../../experiments/nets/bestemshi/az-gen2
+    --dataset ../../data/datasets/bestemshi/selfplay-az-gen1.tkds \
+              ../../data/datasets/bestemshi/selfplay-az-gen2.tkds \
+    --out ../../data/nets/bestemshi/az-gen2
 ```
 
-`train()` reads each file **only once** (`dataset.read_tksp`, the same
+`train()` reads each file **only once** (`tkformats.selfplay_dataset.read_tksp`, the same
 header/checksum validation as always) and validates that they all share
 `ruleset_tag` with `dataset.require_matching_ruleset_tag` directly on
 that single read — deliberately it does *not* go through `dataset.read_tksp_many`
@@ -222,14 +222,14 @@ outputs `"policy"` `[batch, 9]`, `"value"` `[batch, 1]`, `"margin"` `[batch,
 ## 4. Use the network with the agent
 
 ```
-./target/release/tk-arena-cli match --agent "az:net=experiments/nets/bestemshi/az-v1.onnx" \
+./target/release/tk-arena-cli match --agent "az:net=data/nets/bestemshi/az-v1.onnx" \
     --agent ab-nnue --pairs 200 --seed 1 --out az-vs-ab-nnue
 ```
 
 ## Tests
 
 `uv run pytest -q`. `test_dataset.py` generates a synthetic self-play
-`.tkds` by hand (the exact same layout `bins/tk-selfplay/src/dataset.rs`
+`.tkds` by hand (the exact same layout `crates/tk-formats/src/selfplay_dataset.rs`
 writes) without depending on any compiled binary, and also checks that
 checksum/magic/version-mismatch detection fails loudly.
 `test_model.py` checks the shapes of the three outputs. `test_export.py`

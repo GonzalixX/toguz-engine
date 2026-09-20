@@ -2,6 +2,43 @@
 
 Operational summary per crate. The rationale behind each decision is in `docs/adr/`; the long-term vision and contracts are in `PROJECT_BRIEF.md` §1.2 and §4. Update this file as the code evolves.
 
+## Repository layout (ADR 0022)
+
+Three tiers, workspace members `["crates/*", "bins/*", "apps/*", "tests", "benches"]`:
+
+- **`crates/`**: libraries. No `main.rs`, no CLI parsing, no process
+  lifecycle. Depended on by binaries, apps, other crates and (through
+  `python/tkformats`) by Python.
+- **`bins/`**: thin CLIs over the crates — argument parsing and dispatch,
+  no state beyond one invocation (`tk-tools`, `tk-arena-cli`, `tk-engine`,
+  `tk-tbgen`, `tk-selfplay`).
+- **`apps/`**: applications with their own UI or long-lived state. Today
+  only `tk-play` (interactive play, analysis, a served web board); it
+  moved here from `bins/` on 2026-09-20 once it reached 8,700 lines of
+  Rust plus a 4,100-line frontend — well past what "thin" describes.
+
+**A module past ~1,500 lines becomes a directory** (ADR 0022 D7): applied
+2026-09-20 to `crates/tk-search/src/mcts.rs` (5,194 lines → `mcts/{mod,
+node, evaluator, options, searcher, gumbel, session, tests,
+gumbel_tests}.rs`, public API unchanged) and to `bins/tk-tools/src/main.rs`
+(1,887 → 457 lines, one file per subcommand: `perft`, `tkfen`, `tkn`,
+`solve`, `dataset`, `tablebase_stats`, `nnue_dataset`, `book`).
+
+**`data/` holds everything a binary reads or writes**: trained networks
+(`data/nets/`), datasets (`data/datasets/`), tablebases
+(`data/tablebases/`), opening books (`data/books/`), the evaluation weight
+sets (`data/eval/`), the reference corpus (`data/corpus/`) and recorded
+bot games (`data/games/playstrategy/`). **`experiments/` holds only
+records**: dated measurement logs (`experiments/log/`), the champion
+ladder and index (`experiments/ELO.md`), and narrative accounts
+(`experiments/az-training.md`, `experiments/az-p7-campaign-kazakh.csv`).
+Moved from `experiments/{nets,datasets,tablebases,corpus,configs}` on
+2026-09-20; the two directories used to mix data and records. Closed
+phase plans live in `docs/history/`; only live plans stay in
+`docs/plans/`. `third_party/MANIFEST.md` pins the commit of the external
+anchor (`python/alphazero-bridge`'s upstream), previously unrecorded
+anywhere.
+
 ## `tk-core`
 
 One module per file in `crates/tk-core/src/`, with no dependencies between
@@ -48,7 +85,7 @@ Static evaluation via linear features:
   `docs/evaluation-features.md` for the exact values and their provenance).
   On-disk format: flat `key: value` (a subset of YAML),
   `Weights::{from_yaml, load, to_yaml, get, set}`;
-  `experiments/configs/eval-*.yaml` are the weight sets used in the
+  `data/eval/eval-*.yaml` are the weight sets used in the
   experiments.
 - `evaluate(&Position, &Ruleset, &Weights) -> Score`: each feature is computed
   as `f(us) − f(opponent)`, antisymmetric and without move generation
@@ -81,7 +118,7 @@ are no "quiet" moves to skip).
   slots indexed by `m.raw() & 0x1F` (source pit and the "decline
   tuzdik" bit mixed into the same index, not two separate
   dimensions) — a deviation from the original three-dimensional design of
-  ADR 0011, documented in `docs/plans/fase-2.md` §Deviations. Killers and
+  ADR 0011, documented in `docs/history/fase-2.md` §Deviations. Killers and
   static ordering by gain were measured via SPRT and **removed**
   from the code (not just disabled).
 - MTD(f) exists as an alternative algorithm to PVS (`Algo::Mtdf`) but measures
@@ -110,12 +147,15 @@ any key of `tk_eval::Weights` directly (e.g. `ab:kazan=120`).
 - `referee`: `play_game(setup) -> GameRecord`; time controls
   `TimeControl::{MoveTime{per_move, grace}, Nodes(u64), Depth(u8),
   Unlimited, Clock{base, inc, grace, white_manager, black_manager}}` —
-  `Clock` is a Fischer-style clock (base + increment per move, ADR 0013).
+  `TimeControl` and `ClockManager` themselves live in `tk-clock` (below,
+  moved there 2026-09-20); `referee` re-exports both under their original
+  names, so this section still describes the API a caller of `tk-arena`
+  sees. `Clock` is a Fischer-style clock (base + increment per move, ADR 0013).
   Each side carries its own `ClockManager::{Trivial, Adaptive}` (not one
   shared by both colors, ADR 0017 D5), and the budget that side's agent
   receives is computed with the manager set for it and delivered
   as `Budget::time` (`go movetime`, never `go wtime/btime` — a deviation
-  documented in ADR 0013 and `docs/plans/fase-2.md` §Deviations).
+  documented in ADR 0013 and `docs/history/fase-2.md` §Deviations).
   `ClockManager::Trivial` is the default everywhere (`Adaptive` did not win
   under SPRT); `ClockManager::Adaptive` remains implemented and selectable via
   `clock=<base>[+<inc>][,manager=<m>|<white>:<black>]`. Failures
@@ -144,7 +184,7 @@ any key of `tk_eval::Weights` directly (e.g. `ab:kazan=120`).
   `MatchResult::totals_a`/`totals_b`.
 - `tk-arena-cli`: subcommands `match`, `round-robin`, `gauntlet` (same
   options, `CommonArgs`); `--sprt` is a flag, not a separate subcommand
-  (`docs/plans/fase-1.md` §Deviations). `--tc movetime=…|nodes=…|depth=…|unlimited|clock=…`,
+  (`docs/history/fase-1.md` §Deviations). `--tc movetime=…|nodes=…|depth=…|unlimited|clock=…`,
   `--threads N`.
 
 Key contracts: the **pair** (same opening, colors swapped) is the
@@ -154,10 +194,32 @@ for each pair is deterministically derived from `(seed, index)`;
 what guarantees that running with `T` threads and with 1 thread produce
 exactly the same games.
 
+## `tk-clock` (ADR 0010 §Referee, ADR 0013, ADR 0017 D5)
+
+Time controls and per-move clock budgeting, factored out of `tk-arena`'s
+referee and `tk-protocol` on 2026-09-20 so both — and any future engine
+binary — share one implementation instead of each carrying its own.
+Depends only on `tk-core` (for `Budget`), same criterion as `tk-tablebase`/
+`tk-nnue`/`tk-book`.
+
+- `time_control`: `TimeControl::{MoveTime, Nodes, Depth, Unlimited,
+  Clock}` and `ClockManager::{Trivial, Adaptive}` — see the `tk-arena`
+  section above for the field-level detail, unchanged by the move.
+- `budget`: `clock_budget` (the adaptive formula) and
+  `clock_budget_trivial` (the default), plus `estimate_moves_left`.
+- Consumers: `tk-arena::referee` re-exports `TimeControl`/`ClockManager`
+  under their original names; `tk-protocol` depends on it for the same
+  two formulas; `apps/tk-play` depends on it directly for its own
+  clock-budget calculation, though it keeps its own smaller
+  `TimeControl` in `apps/tk-play/src/tc.rs` (fewer variants on purpose,
+  not a duplicate — it never needs `Nodes`/`Depth` for an interactive
+  session).
+
 ## `tk-protocol`, `bins/tk-engine` (ADR 0013)
 
 TKP: a text protocol between a referee and a Toguz Korgool engine
-(`docs/tkp-protocol.md`). Depends only on `tk-core`. Three parts:
+(`docs/tkp-protocol.md`). Depends on `tk-core` and, for the two
+clock-budget formulas it re-exports, `tk-clock`. Three parts:
 
 - `message`: the line format, no I/O — `Command` (`tkp`, `newgame`,
   `position`, `go`, `stop`, `quit`, `isready`, `setoption`, …),
@@ -175,11 +237,12 @@ TKP: a text protocol between a referee and a Toguz Korgool engine
   remain `PartialEq`): `f32` has no total order, and `Info::policy`
   introduces it into the type. Nothing in the workspace specifically depended on `Eq`
   (`assert_eq!` only requires `PartialEq + Debug`), but it's a contract
-  change all the same. This is also where the two clock managers from ADR
-  0013/ADR 0017 D5 live: `clock_budget_trivial` (the trivial one, the default) and
-  `clock_budget` (the adaptive one, opt-in) — see `docs/tkp-protocol.md` for
-  their formulas and `crates/tk-arena::referee::ClockManager` for how they're
-  selected from outside the engine.
+  change all the same. `message` re-exports the two clock-budget formulas
+  from `tk-clock` (ADR 0013/ADR 0017 D5): `clock_budget_trivial` (the
+  trivial one, the default) and `clock_budget` (the adaptive one,
+  opt-in) — see `docs/tkp-protocol.md` for their formulas and
+  `crates/tk-arena::referee::ClockManager` for how they're selected from
+  outside the engine.
 - `server`: `serve(engine: impl Engine, ...)`, the event loop on the
   engine side; `bins/tk-engine` instantiates it over `tk-search`/`tk-eval` and, for
   the `NetFile` path, over `AzAgent::choose_with_insight` to populate
@@ -324,9 +387,9 @@ like without `EvalFile`).
   does support tuzdik; it's a matter of running `tk-tbgen`, not of code
   still to be written).
 - Layer files go to
-  `experiments/tablebases/<ruleset>/<s>/<kazan_blanco>.tbz` (Bestemshi,
+  `data/tablebases/<ruleset>/<s>/<kazan_blanco>.tbz` (Bestemshi,
   flat format) or
-  `experiments/tablebases/<ruleset>/<s>/<kazan_blanco>/<tuzdik_key_ordinal>.tbz`
+  `data/tablebases/<ruleset>/<s>/<kazan_blanco>/<tuzdik_key_ordinal>.tbz`
   (rulesets with tuzdik), not versioned (`.gitignore`); see
   `docs/tablebase-format.md` for the exact format and what's actually
   generated today (Bestemshi `s = 0..20`, kazakh `s = 0..7`).
@@ -347,16 +410,12 @@ Depends only on `tk-core`, no cycles (same criterion as ADR 0014 D1 with
   (exact parity up to 6, seventh bucket "7 or more"), explicit parity,
   `in_row`; plus the two tuzdik masks, the two normalized kazans and a
   turn plane.
-- `dataset`: a homegrown binary format for the labeled dataset (ADR 0015 D1),
-  same style as `tk-tablebase::format` (fixed-length header +
-  body with CRC-32 checksum from `tk_core::checksum`, no external
-  serialization dependency). Each record (`Record`) carries the already-encoded
-  input vector plus three labels, all relative to the mover:
-  `eval_score` (`ab-classic` search at fixed depth), `game_result`
-  (real final margin of the game) and `tablebase_value: Option<i16>`
-  (exact margin when a tablebase covers the position; sentinel
-  `i16::MIN` on disk for `None`, out of range of any real
-  margin).
+- The on-disk labelled dataset format (`Record`: the already-encoded input
+  vector plus `eval_score`/`game_result`/`tablebase_value`, ADR 0015 D1)
+  used to live here as `dataset`; it moved verbatim to
+  `tk_formats::nnue_dataset` (2026-09-20, see `tk-formats` below) so the
+  format doesn't have to live inside whichever crate first needed it.
+  `tk-nnue` now has only `encoding` and `quant`.
 - `bins/tk-tools nnue-dataset`: generates the dataset via self-play. Plays
   games with `ab-classic` (`tk_agents`/`tk_arena::referee::play_game`,
   random openings from `tk_arena::openings`), samples intermediate
@@ -463,7 +522,7 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
   blind doubling on 2026-09-20, after the discarded round was measured to eat
   28.2% of every move's budget (ADR 0016's addendum of that date).
 - `MctsSearcher::search_gumbel_watched(&Position, &Ruleset, Budget, &GumbelOptions, seed, &AtomicBool, &mut dyn FnMut(&GumbelProgress)) -> GumbelReport`
-  (`crates/tk-search/src/mcts.rs`): same computation as `search_gumbel`, with
+  (`crates/tk-search/src/mcts/gumbel.rs`): same computation as `search_gumbel`, with
   a cancellation flag and an observational `on_progress`. `cancel`
   is checked at the same cadence as `Budget::time` (every `CHECK_EVERY`
   simulations, plus once between rounds); when observed, it cuts the round in
@@ -555,7 +614,7 @@ cost of `ort`.
   runtime a tensor shape different from the one validated at
   load time. The alternative of silently degrading to a
   uniform policy/zero value is exactly the failure mode that
-  `docs/plans/fase-5.md` warns is hard to detect at a glance
+  `docs/history/fase-5.md` warns is hard to detect at a glance
   (the tree would keep playing moves that look reasonable). There's also a
   `try_evaluate_batch` fallible variant, with `Result<Vec<NetEval>,
   NetError>`, for whoever actually needs to recover instead of treating it
@@ -581,11 +640,11 @@ cost of `ort`.
   `Mutex<Session>` and concurrent calls are serialized instead of each
   one having its own session.
 - There are real trained networks (`python/az`, below) in
-  `experiments/nets/kazakh/az-*.onnx`. `az-gen4.onnx` through `az-gen15.onnx` and
+  `data/nets/kazakh/az-*.onnx`. `az-gen4.onnx` through `az-gen15.onnx` and
   `az-p7-gen1.onnx` through `az-p7-gen8.onnx` (with their `.train.json`) are
   versioned — an explicit exception to `.gitignore`, so a clone
   can play and reproduce the Elo curve without training —; the rest of the
-  networks under `experiments/nets/`, such as the campaign's starting network
+  networks under `data/nets/`, such as the campaign's starting network
   (`az-v3rm-sims64.onnx`), and the datasets remain outside. **That doesn't change
   this crate's tests**: they still use the same minimal network with random
   weights built by hand (`crates/tk-net/tests/fixtures/dummy.onnx`,
@@ -680,7 +739,7 @@ the Gumbel tree isn't reused between moves anyway.
   shares parameter parsing and construction with `build()` instead of
   duplicating them. It exists because the project carries an unexplained
   anomaly (the engine measures +62 Elo over the protocol
-  compared to the same agent in-process, `docs/plans/fase-6.md` §Closing)
+  compared to the same agent in-process, `docs/history/fase-6.md` §Closing)
   and a second build path would be exactly where a divergence like
   that gets planted unnoticed. An integration test plays several
   moves via both paths and compares report by report.
@@ -715,10 +774,12 @@ game, and writing its own training dataset.
   seeds generate independent sets of games, not just a
   reshuffling of the same games. `tk-arena::openings` uses a
   different scheme (`mix(seed)` over a single stream, `openings.rs:14`).
-- Dataset (`bins/tk-selfplay/src/dataset.rs`, `.tkds` format, same
-  directory `experiments/datasets/<ruleset>/` as `tk-nnue::dataset` but
-  a deliberately different format): 4-byte `TKSP` magic at the start (which
-  `tk_nnue::dataset` doesn't carry, so as not to confuse the two readers),
+- Dataset (`crates/tk-formats/src/selfplay_dataset.rs`, `.tkds` format,
+  same directory `data/datasets/<ruleset>/` as `tk_formats::nnue_dataset`
+  but a deliberately different format, moved here verbatim from
+  `bins/tk-selfplay/src/dataset.rs` 2026-09-20, see `tk-formats` below):
+  4-byte `TKSP` magic at the start (which `tk_formats::nnue_dataset`
+  doesn't carry, so as not to confuse the two readers),
   29-byte header (magic + version + `ruleset` + input/policy
   lengths + record count + CRC-32). **997-byte** records
   (version 2, ADR 0016): `input: [f32; 237]` from
@@ -747,14 +808,18 @@ game, and writing its own training dataset.
   The natural batching axis would be between games, not within a Gumbel
   search (which evaluates one leaf at a time); exploiting it requires the
   tree to be suspendable at the leaves, a redesign not yet undertaken.
-- No dedicated Python reader: it's consumed by `python/az/dataset.py` (below),
-  which is its only real consumer.
+- The Python reader (`python/tkformats/src/tkformats/selfplay_dataset.py`,
+  below) is a dedicated module now, not code duplicated inside
+  `python/az`; `python/az/dataset.py` (below) imports it and adds only
+  the training-specific logic (windowing, train/validation split).
 
 ### `python/az` (ADR 0016)
 
-`uv` training project, same pattern as `python/nnue/`:
-`dataset.py` (a `.tkds` self-play reader, with a repetition window —
-`train_val_split_many` splits train/validation **per file before
+`uv` training project, same pattern as `python/nnue/`, depending on
+`python/tkformats` by path for the `.tkds` format itself:
+`dataset.py` (the training-specific layer over
+`tkformats.selfplay_dataset` — windowing across generations and
+`train_val_split_many`, which splits train/validation **per file before
 concatenating**, so that each generation's validation doesn't fall entirely
 into the most recent dataset in the window), `model.py`
 (`PolicyValueMarginNet`, an MLP trunk with two hidden layers of 256, measured
@@ -783,10 +848,40 @@ D3-D4 contract: `"input"` input `[batch, 237]`, `"policy"`
   training, export and use with the `az` agent; not
   repeated here.
 
+## `tk-formats`, `python/tkformats` (ADR 0022 D4, addenda to ADR 0015 and ADR 0016)
+
+Both on-disk dataset formats that Rust writes and Python reads used to be
+scattered across whichever crate or binary happened to write them first:
+the NNUE dataset lived in `tk-nnue::dataset`, the self-play dataset in
+`bins/tk-selfplay/src/dataset.rs`. Moved verbatim (bytes and extensions
+unchanged) into `crates/tk-formats` on 2026-09-20, alongside a new Python
+package that unifies what `python/az` and `python/nnue` were each
+duplicating.
+
+- `crates/tk-formats`: depends only on `tk-core` (checksum,
+  `MAX_PITS_PER_SIDE`) and `tk-nnue` (for `encoding::INPUT_LEN`, the width
+  both record layouts embed) — never `tk-search`/`tk-eval`/`tk-agents`.
+  Two public modules, `nnue_dataset` (from `tk-nnue`) and
+  `selfplay_dataset` (from `bins/tk-selfplay`); see the `tk-nnue` and
+  `bins/tk-selfplay` sections above for what each format holds. Consumers:
+  `bins/tk-selfplay` (writer), `bins/tk-tools nnue-dataset` (writer), and,
+  via `python/tkformats`, `python/az` and `python/nnue` (readers).
+- `python/tkformats` (distribution `tk-formats`, importable as
+  `tkformats`): a `uv` project with no training logic of its own, only the
+  two readers (`tkformats.nnue_dataset`, `tkformats.selfplay_dataset`),
+  each a direct port of the matching Rust module. `python/az` and
+  `python/nnue` depend on it by path; there is no re-export facade in
+  either project (ADR 0021 D7) — importers point at the new package
+  directly. CI runs `pytest` here too.
+- The `.tksp` extension for the self-play format (today both formats are
+  `.tkds`, distinguished only by the `TKSP` magic) is deferred to Gonza
+  (`docs/roadmap.md` §7): a disk-format change, one of ADR 0021 D7's two
+  exceptions.
+
 ## Competitive consolidation (ADR 0017, ADR 0018)
 
 The following three sections (`tk-book`, `tk-engine`'s `NetFile`
-option, `bins/tk-play`) cover the opening book, the network's
+option, `apps/tk-play`) cover the opening book, the network's
 integration into the TKP engine, and the play/analysis interface.
 
 ## `tk-book`, `bins/tk-tools book`, `bins/tk-engine` (`BookFile`), `ab`/`az` (`book=`) (ADR 0018)
@@ -824,7 +919,7 @@ construction produced.
   `Entry::weight`), and the two named temperatures,
   `DEFAULT_TEMPERATURE_STONES = 0.25` (the measured one, the one that passed SPRT)
   and `VARIED_TEMPERATURE_STONES` (for whoever wants explicit variety). Lives
-  here, not in `tk-agents` (ADR 0018): `bins/tk-play`'s book
+  here, not in `tk-agents` (ADR 0018): `apps/tk-play`'s book
   explorer **can't depend on `tk-agents`** without dragging in
   `tk-search`/`tk-net`/`ort`, so the arithmetic that decides "how
   likely was this move" lives where it can be read without duplicating it, by
@@ -838,7 +933,7 @@ construction produced.
   a clone can use the book-equipped level without building one. They're not
   grouped by ruleset in the directory: a book isn't specific to
   a ruleset by path, even though its header does declare its own
-  (`bins/tk-play/src/discovery.rs`).
+  (`apps/tk-play/src/discovery.rs`).
 - `bins/tk-tools book build`: *best-first* expansion of the tree from the
   starting position, with a real agent (same `AgentSpec` syntax as
   `tk-arena-cli --agent`, typically `az:net=<path.onnx>` or `ab:depth=N`) and
@@ -918,13 +1013,13 @@ dependency has spread from `tk-net` to a binary:
 `bins/tk-selfplay` already depends on `tk-net` directly, and
 `tk-arena-cli`/`tk-tools` already drag it in via `tk-agents` (`AzAgent`). With
 `bins/tk-engine`, four of the workspace's six binaries now
-link ONNX Runtime; the two that don't are `bins/tk-play` and
+link ONNX Runtime; the two that don't are `apps/tk-play` and
 `bins/tk-tbgen` (neither depends on `tk-agents` nor `tk-net`). With
 `NetFile` empty, the engine's behavior doesn't change; it's documented as a
 risk (with a Cargo *feature* to build without the network branch as a
-possible outcome, not implemented) in `docs/plans/fase-6.md`.
+possible outcome, not implemented) in `docs/history/fase-6.md`.
 
-## `bins/tk-play`
+## `apps/tk-play`
 
 A minimal interface for playing against the engine, for analyzing an already-
 played own game, and for serving a playable board in the browser (`serve`). No
@@ -932,13 +1027,21 @@ new third-party dependency beyond `clap` (already used across
 the rest of the workspace) and its own hand-written HTTP server: no
 desktop or terminal GUI (`ratatui`/`crossterm`
 ruled out), no web framework (`axum`/`actix` ruled out too).
-Depends on `tk-core`, `tk-protocol` and `tk-book`: it speaks TKP with `tk-engine`
-(or any TKP engine) as an external process via `tk_protocol::ProcessAgent`,
-without duplicating game or search logic — legality, tuzdik and
-termination always come from `tk_core::Game`, the engine's move always comes
-from `ProcessAgent`; `tk-book` is so `serve`'s book explorer
-can read and display a `.tkb` without dragging in `tk-agents`/`tk-net`/
-`ort`.
+Depends on `tk-core`, `tk-protocol`, `tk-book` and `tk-clock`: it speaks TKP
+with `tk-engine` (or any TKP engine) as an external process via
+`tk_protocol::ProcessAgent`, without duplicating game or search logic —
+legality, tuzdik and termination always come from `tk_core::Game`, the
+engine's move always comes from `ProcessAgent`; `tk-book` is so `serve`'s
+book explorer can read and display a `.tkb` without dragging in
+`tk-agents`/`tk-net`/`ort`; `tk-clock` for the same per-move budget
+formula `tk-arena` and `tk-protocol` use (see `tk-clock` above), behind
+this crate's own smaller `TimeControl` (`tc.rs`).
+
+It moved from `bins/tk-play` to `apps/tk-play` on 2026-09-20 (ADR 0022
+D1): 8,700 lines of Rust and 4,100 of frontend make it an application, not
+a thin CLI. `lib.rs` declares the modules; `main.rs` is 221 lines of
+`clap` and dispatch. Only what `main.rs` calls is `pub`; everything else
+is `pub(crate)`.
 
 - `play`: a full game between Gonza (via `stdin`/`stdout`) and a TKP engine,
   with clock control (`--tc movetime=<ms>[+<grace>]` or
@@ -980,7 +1083,7 @@ can read and display a `.tkb` without dragging in `tk-agents`/`tk-net`/
   a search (a long `go` runs on its own worker thread), the connection
   queue never gets stuck behind it. Discovering which networks/NNUE/tables/
   books are available to offer in the interface (`discovery.rs`)
-  scans `experiments/nets/<ruleset>/`, `experiments/tablebases/<ruleset>/`
+  scans `data/nets/<ruleset>/`, `data/tablebases/<ruleset>/`
   and `data/books/*.tkb` from `std::env::current_dir()` — no flag
   to change the root, so `tk-play serve` has to be launched from the
   repository root.
@@ -990,8 +1093,10 @@ can read and display a `.tkb` without dragging in `tk-agents`/`tk-net`/
   `timeout=` parameters plus any `--opt Name=Value` as a `setoption`, same as
   `tkp:` in `tk-arena-cli`) and parsing `--tc` with the same syntax as
   `tk-arena-cli` (reimplemented instead of reusing `tk_arena::TimeControl`,
-  so as not to drag `tk-agents`/`tk-net`/`ort` into this binary just to
-  parse a command-line option). `api`/`book_view`/`discovery`/
+  so as not to drag `tk-agents`/`tk-net`/`ort` into this app just to parse
+  a command-line option; `tk_clock::TimeControl`, which would not drag
+  any of that, still has more variants than an interactive session needs
+  — see `tk-clock` above). `api`/`book_view`/`discovery`/
   `gains`/`http`/`json`/`serve`/`session` and `web/` belong to `serve`, see
   above. The per-move budget under a clock comes from
   `clock_budget_trivial` (ADR 0013), **the same manager used by default by

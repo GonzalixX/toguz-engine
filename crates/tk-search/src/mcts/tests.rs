@@ -264,8 +264,9 @@ fn same_seed_same_position_is_deterministic() {
 fn search_time_budget_does_not_overrun_the_grace_margin_with_a_large_tree() {
     // Regression test for Fase 6 Paso 2: the `uct` agent measured 19
     // timeouts out of 24 games at `movetime=1000` in the arena
-    // (`experiments/ELO.md` §"Anomaly: `uct` runs out of clock at
-    // `movetime=1000`") because `UniformRollout`'s cheap simulations grow
+    // (`experiments/log/2026-09-17-champion-network-duel-whole-panel.md`
+    // §"Anomaly: `uct` runs out of clock at `movetime=1000`") because
+    // `UniformRollout`'s cheap simulations grow
     // a large tree quickly, and the arena used to overrun its
     // `Budget::time` by lopping off a large chunk (checking the clock
     // every 32 simulations, and — the dominant contributor, found only
@@ -979,7 +980,7 @@ fn search_gumbel_with_a_single_legal_move_and_time_budget_returns_promptly() {
 fn search_gumbel_policy_target_argmax_matches_exhaustive_optimum_with_four_root_candidates() {
     // Kazakh fixture with 4 legal root moves that each resolve the game
     // by themselves, in a single ply (matching
-    // `docs/plans/fase-5.md:59`'s requirement to check the *policy
+    // `docs/history/fase-5.md:59`'s requirement to check the *policy
     // target*, not just `best_move`, against the true optimum when
     // every legal move is a Gumbel candidate, while keeping the toy
     // exhaustive minimax below tractable: a fixture where some branches

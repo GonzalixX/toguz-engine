@@ -90,7 +90,8 @@ fn estimate_moves_left(stones_on_board: u16, total_stones: u16) -> u64 {
 /// against each other by SPRT, same agent on both sides, and
 /// [`clock_budget_ms`] did not distinguish itself from this one: −2,2 Elo
 /// [−23,0, +18,6], 400 pairs at `clock=8000+80`, no SPRT decision
-/// (`experiments/ELO.md` §"Phase 6"). [`clock_budget_ms`] stays implemented
+/// (`experiments/log/2026-09-17-phase6-step2-rerun-adaptive-vs-trivial.md`
+/// §"Phase 6"). [`clock_budget_ms`] stays implemented
 /// and reachable by name (`ClockManager::Adaptive`) because its calibration
 /// on real self-play data is still valid work, not because it is expected to
 /// win a rematch.
@@ -124,7 +125,7 @@ fn clock_budget_trivial_ms(remaining_ms: u64, inc_ms: u64) -> u64 {
 /// No longer the default anywhere (see [`clock_budget_trivial_ms`]'s doc
 /// comment for the SPRT result that reverted it): `tk-protocol`'s own
 /// `crate::server` went back to [`clock_budget_trivial_ms`], and
-/// `tk_arena::referee::ClockManager::Adaptive` — the only way to still
+/// `tk_clock::ClockManager::Adaptive` — the only way to still
 /// select this estimator — is opt-in.
 #[must_use]
 fn clock_budget_ms(remaining_ms: u64, inc_ms: u64, stones_on_board: u16, total_stones: u16) -> u64 {
