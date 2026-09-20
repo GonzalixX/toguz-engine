@@ -16,7 +16,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from dataset import (
+from diagnose import PLY_BINS, build_report, policy_stats, search_value_stats, value_stats
+from tkformats.selfplay_dataset import (
     FORMAT_VERSION_V1,
     FORMAT_VERSION_V2,
     HEADER_LEN,
@@ -24,7 +25,6 @@ from dataset import (
     MAGIC,
     POLICY_LEN,
 )
-from diagnose import PLY_BINS, build_report, policy_stats, search_value_stats, value_stats
 
 _HEADER_STRUCT = struct.Struct("<4sIBIIQI")
 

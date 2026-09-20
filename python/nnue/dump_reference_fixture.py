@@ -27,9 +27,10 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from dataset import read_tkds, train_val_split
+from dataset import train_val_split
 from export import export_checkpoint
 from model import Nnue
+from tkformats.nnue_dataset import read_tkds
 
 
 def main() -> None:

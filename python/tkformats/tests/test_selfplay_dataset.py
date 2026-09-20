@@ -1,0 +1,195 @@
+"""Tests for `tkformats.selfplay_dataset`'s pure format reader.
+
+Moved here from `python/az/tests/test_dataset.py` (Fase de refactor
+`tk-formats`): only the header/CRC-32/record-decoding contract, not any
+training-side windowing or splitting -- that stays in `python/az`, which has
+its own tests against its own `train_val_split`/`train_val_split_many`.
+"""
+
+from __future__ import annotations
+
+import struct
+import zlib
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from tkformats.selfplay_dataset import (
+    FORMAT_VERSION_V1,
+    FORMAT_VERSION_V2,
+    HEADER_LEN,
+    INPUT_LEN,
+    MAGIC,
+    POLICY_LEN,
+    RECORD_LEN_V1,
+    RECORD_LEN_V2,
+    ROOT_VALUE_SCALE,
+    TkspError,
+    read_tksp,
+    read_tksp_header,
+)
+
+_HEADER_STRUCT = struct.Struct("<4sIBIIQI")
+
+
+def _pack_record(seed: float, ply: int) -> bytes:
+    input_values = np.array([seed + i * 0.5 for i in range(INPUT_LEN)], dtype="<f4")
+    policy_values = np.array([i / POLICY_LEN for i in range(POLICY_LEN)], dtype="<f4")
+    body = input_values.tobytes() + policy_values.tobytes()
+    body += struct.pack("<hhH", 1, 12, ply)
+    assert len(body) == RECORD_LEN_V1
+    return body
+
+
+def _write_tksp(path: Path, ruleset_tag: int, records: list[bytes]) -> None:
+    body = b"".join(records)
+    checksum = zlib.crc32(body) & 0xFFFFFFFF
+    header = _HEADER_STRUCT.pack(
+        MAGIC, FORMAT_VERSION_V1, ruleset_tag, INPUT_LEN, POLICY_LEN, len(records), checksum
+    )
+    assert len(header) == HEADER_LEN
+    path.write_bytes(header + body)
+
+
+def _pack_record_v2(
+    seed: float, ply: int, game_id: int, root_value_quantized: int, flags: int = 0
+) -> bytes:
+    input_values = np.array([seed + i * 0.5 for i in range(INPUT_LEN)], dtype="<f4")
+    policy_values = np.array([i / POLICY_LEN for i in range(POLICY_LEN)], dtype="<f4")
+    body = input_values.tobytes() + policy_values.tobytes()
+    body += struct.pack("<hhH", 1, 12, ply)
+    body += struct.pack("<IhB", game_id, root_value_quantized, flags)
+    assert len(body) == RECORD_LEN_V2
+    return body
+
+
+def _write_tksp_v2(path: Path, ruleset_tag: int, records: list[bytes]) -> None:
+    body = b"".join(records)
+    checksum = zlib.crc32(body) & 0xFFFFFFFF
+    header = _HEADER_STRUCT.pack(
+        MAGIC, FORMAT_VERSION_V2, ruleset_tag, INPUT_LEN, POLICY_LEN, len(records), checksum
+    )
+    assert len(header) == HEADER_LEN
+    path.write_bytes(header + body)
+
+
+def test_round_trip_preserves_shape_and_ruleset(tmp_path: Path) -> None:
+    path = tmp_path / "sample.tkds"
+    records = [_pack_record(1.0, 0), _pack_record(-3.5, 7)]
+    _write_tksp(path, ruleset_tag=3, records=records)
+
+    data = read_tksp(path)
+
+    assert data.ruleset_tag == 3
+    assert data.total_stones == 50
+    assert len(data) == 2
+    assert data.inputs.shape == (2, INPUT_LEN)
+    assert data.policy.shape == (2, POLICY_LEN)
+    assert data.result.shape == (2,)
+    assert data.margin.shape == (2,)
+    assert data.ply.tolist() == [0, 7]
+    np.testing.assert_allclose(data.result, [1.0, 1.0])
+    np.testing.assert_allclose(data.margin, [12.0, 12.0])
+
+
+def test_bad_magic_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "bad-magic.tkds"
+    _write_tksp(path, ruleset_tag=0, records=[_pack_record(0.0, 0)])
+
+    raw = bytearray(path.read_bytes())
+    raw[0:4] = b"NOPE"
+    path.write_bytes(bytes(raw))
+
+    with pytest.raises(TkspError, match="magia"):
+        read_tksp(path)
+
+
+def test_bad_version_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "bad-version.tkds"
+    _write_tksp(path, ruleset_tag=0, records=[_pack_record(0.0, 0)])
+
+    raw = bytearray(path.read_bytes())
+    raw[4:8] = (99).to_bytes(4, "little")
+    path.write_bytes(bytes(raw))
+
+    with pytest.raises(TkspError, match="versión"):
+        read_tksp(path)
+
+
+def test_bad_checksum_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "bad-checksum.tkds"
+    _write_tksp(path, ruleset_tag=0, records=[_pack_record(0.0, 0)])
+
+    raw = bytearray(path.read_bytes())
+    raw[-1] ^= 0xFF
+    path.write_bytes(bytes(raw))
+
+    with pytest.raises(TkspError, match="checksum"):
+        read_tksp(path)
+
+
+def test_unknown_ruleset_tag_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "bad-ruleset.tkds"
+    _write_tksp(path, ruleset_tag=0, records=[_pack_record(0.0, 0)])
+
+    raw = bytearray(path.read_bytes())
+    raw[8] = 200
+    path.write_bytes(bytes(raw))
+
+    with pytest.raises(TkspError, match="ruleset_tag"):
+        read_tksp(path)
+
+
+def test_truncated_body_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "truncated.tkds"
+    _write_tksp(path, ruleset_tag=0, records=[_pack_record(0.0, 0), _pack_record(1.0, 1)])
+
+    raw = path.read_bytes()[:-3]
+    path.write_bytes(raw)
+
+    with pytest.raises(TkspError, match="truncado"):
+        read_tksp(path)
+
+
+def test_read_tksp_v2_round_trips_the_new_fields(tmp_path: Path) -> None:
+    path = tmp_path / "v2.tkds"
+    records = [
+        _pack_record_v2(1.0, 0, game_id=0, root_value_quantized=5000, flags=0),
+        _pack_record_v2(2.0, 1, game_id=0, root_value_quantized=-10000, flags=1),
+        _pack_record_v2(3.0, 0, game_id=1, root_value_quantized=10000, flags=0),
+    ]
+    _write_tksp_v2(path, ruleset_tag=0, records=records)
+
+    data = read_tksp(path)
+
+    assert data.has_game_id is True
+    assert len(data) == 3
+    assert data.game_id.tolist() == [0, 0, 1]
+    assert data.flags.tolist() == [0, 1, 0]
+    np.testing.assert_allclose(data.root_value, [5000 / ROOT_VALUE_SCALE, -1.0, 1.0], atol=1e-6)
+
+
+def test_read_tksp_header_accepts_v2(tmp_path: Path) -> None:
+    path = tmp_path / "v2.tkds"
+    _write_tksp_v2(
+        path, ruleset_tag=3, records=[_pack_record_v2(0.0, 0, game_id=0, root_value_quantized=0)]
+    )
+
+    header = read_tksp_header(path)
+
+    assert header.ruleset_tag == 3
+    assert header.record_count == 1
+
+
+def test_read_tksp_v1_still_reads_with_game_id_disabled(tmp_path: Path) -> None:
+    path = tmp_path / "v1.tkds"
+    records = [_pack_record(1.0, 0), _pack_record(2.0, 5)]
+    _write_tksp(path, ruleset_tag=0, records=records)
+
+    data = read_tksp(path)
+
+    assert data.has_game_id is False
+    assert data.game_id.tolist() == [-1, -1]
+    np.testing.assert_allclose(data.root_value, [0.0, 0.0])
+    assert data.flags.tolist() == [0, 0]

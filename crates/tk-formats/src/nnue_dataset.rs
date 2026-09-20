@@ -2,7 +2,7 @@
 //!
 //! A dataset file is a small header followed by a flat sequence of
 //! fixed-size records, each holding an already-encoded input vector
-//! ([`crate::encoding::encode`]) plus its three training labels. No
+//! ([`tk_nnue::encoding::encode`]) plus its three training labels. No
 //! external serialisation crate: the layout is fixed and small enough to
 //! read/write by hand, matching the tablebase layer file convention
 //! (`tk-tablebase::format`, ADR 0014 D5) and using the same shared checksum
@@ -13,8 +13,7 @@ use std::io::{Read, Write};
 use std::path::Path;
 
 use tk_core::checksum::crc32;
-
-use crate::encoding::INPUT_LEN;
+use tk_nnue::encoding::INPUT_LEN;
 
 /// Format version written by [`write_dataset`]. Bump on any incompatible
 /// change to the header or record layout (including a change to
@@ -112,7 +111,7 @@ pub struct Header {
     /// Rule set every sampled position was played under.
     pub ruleset: RulesetTag,
     /// Length of the encoded input vector in every record
-    /// (`crate::encoding::INPUT_LEN` at write time).
+    /// (`tk_nnue::encoding::INPUT_LEN` at write time).
     pub input_len: u32,
     /// Number of records in the body.
     pub record_count: u64,
@@ -124,7 +123,7 @@ pub struct Header {
 /// three labels (ADR 0015 D1).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Record {
-    /// The encoded input vector (`crate::encoding::encode`).
+    /// The encoded input vector (`tk_nnue::encoding::encode`).
     pub input: [f32; INPUT_LEN],
     /// Margin, in stones, from a fixed-depth search from the position's
     /// side to move (Fase 2, `ab-classic`).
@@ -156,7 +155,7 @@ pub enum DatasetError {
     /// The header's `input_len` does not match [`INPUT_LEN`]: this file was
     /// written by a different version of the input encoding.
     InputLenMismatch {
-        /// Length this crate's [`crate::encoding`] produces today.
+        /// Length [`tk_nnue::encoding`] produces today.
         expected: u32,
         /// Length declared by the file.
         found: u32,

@@ -15,5 +15,6 @@ tk-core = { path = "../../crates/tk-core" }
 tk-search = { path = "../../crates/tk-search" }
 tk-net = { path = "../../crates/tk-net" }
 tk-nnue = { path = "../../crates/tk-nnue" }
+tk-formats = { path = "../../crates/tk-formats" }
 tk-agents = { path = "../../crates/tk-agents" }
 clap = { workspace = true }

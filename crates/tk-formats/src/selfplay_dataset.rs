@@ -1,20 +1,20 @@
 //! On-disk format for a `tk-selfplay` self-play dataset (ADR 0016 D5).
 //!
-//! Same spirit and layout as [`tk_nnue::dataset`] (ADR 0015 D1): a small
+//! Same spirit and layout as [`crate::nnue_dataset`] (ADR 0015 D1): a small
 //! header followed by a flat sequence of fixed-size records, each holding an
 //! already-encoded input vector ([`tk_nnue::encoding::encode`]) plus its
 //! training labels, closed with a CRC-32 checksum of the body. Deliberately
-//! *not* the same format, and living here in the binary rather than in a
-//! shared crate: ADR 0016 D5 fixes this dataset's shape as "policy target +
-//! result + margin", not NNUE's "eval score + game result + tablebase
-//! value", and neither `tk-search` nor `tk-net` ever need to read it back
-//! (only Python does, offline) -- same reasoning `bins/tk-tools`'s
-//! `nnue-dataset` subcommand already used to *not* justify a shared crate for
-//! its own dataset writer.
+//! *not* the same format: ADR 0016 D5 fixes this dataset's shape as "policy
+//! target + result + margin", not NNUE's "eval score + game result +
+//! tablebase value", and neither `tk-search` nor `tk-net` ever need to read
+//! it back (only Python does, offline). The two formats do share this crate
+//! (`tk-formats`), though: both are read from Python (`python/tkformats`),
+//! and both used to duplicate the same header/CRC-32/truncation plumbing
+//! before it moved here.
 //!
 //! Both formats use the same `.tkds` extension and the same
 //! `experiments/datasets/<ruleset>/` directory (ADR 0016 D5), so a 4-byte
-//! magic (`TKSP`, absent from [`tk_nnue::dataset`]) is added at the very
+//! magic (`TKSP`, absent from [`crate::nnue_dataset`]) is added at the very
 //! front: feeding a self-play dataset to the NNUE reader, or vice versa,
 //! must fail loudly as "wrong magic" rather than silently succeed on a
 //! record layout that happens to overlap in size, or worse, silently
@@ -75,12 +75,15 @@ pub const ROOT_VALUE_SCALE: f32 = 10_000.0;
 /// Rule set a dataset was generated for, stored as a single byte in the
 /// header.
 ///
-/// A deliberate duplicate of `tk_nnue::dataset::RulesetTag` (same four
-/// values, same byte assignment, same tie-break comment below): this format
-/// is not allowed to depend on that crate's private layout, and a shared
-/// crate for a four-variant enum used by two dataset writers is not worth
-/// it (unlike the CRC-32 checksum both writers use, which is common enough
-/// and self-contained enough to live in `tk_core::checksum` instead).
+/// A deliberate duplicate of `crate::nnue_dataset::RulesetTag` (same four
+/// values, same byte assignment, same tie-break comment below), even though
+/// both now live in this crate (unlike the CRC-32 checksum both writers use,
+/// which is common enough and self-contained enough to live in
+/// `tk_core::checksum` instead): adding a variant for a new ruleset to a
+/// shared enum would silently change which tag bytes the *other* format's
+/// `from_byte` accepts, since both would derive their byte assignment from
+/// the same variant order. The same duplication is deliberate precedent in
+/// `tk_book::format::RulesetTag` and `tk_tablebase::format::RulesetTag`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RulesetTag {
     /// `tk_core::Ruleset::kazakh()`.
@@ -106,7 +109,7 @@ impl RulesetTag {
     /// tagged `Kazakh` here, since `Kazakh` is checked first. The two rule
     /// sets behave identically either way, so this cannot mislabel any
     /// dataset content, only the tag byte -- documented rather than
-    /// resolved by cuenta propia, same as `tk_nnue::dataset::RulesetTag`.
+    /// resolved by cuenta propia, same as `crate::nnue_dataset::RulesetTag`.
     #[must_use]
     pub fn of(rs: &tk_core::Ruleset) -> Option<Self> {
         if *rs == tk_core::Ruleset::kazakh() {
@@ -182,7 +185,7 @@ pub struct Record {
     pub result: i16,
     /// Real final margin, in stones, from the point of view of whoever was
     /// to move in this position (same perspective convention as `result`,
-    /// and as `tk_nnue::dataset::Record::game_result`).
+    /// and as `crate::nnue_dataset::Record::game_result`).
     pub margin: i16,
     /// Ply number of this position within its game (`0` = the initial
     /// position). Not part of ADR 0016 D5's original record shape; added so
@@ -196,17 +199,18 @@ pub struct Record {
     /// across both splits inflates the validation metric (Fase 7, Bloque C,
     /// sub-paso C3, `docs/plans/fase-7.md`).
     pub game_id: u32,
-    /// [`tk_search::mcts::GumbelReport::best_value`] at this position: the
+    /// `tk_search::mcts::GumbelReport::best_value` at this position: the
     /// search's own value for the surviving move, from the point of view of
     /// whoever is to move, in `[-1, 1]`. Stored for a future blend of the
     /// value target between the real game result and the search's own
     /// estimate; not read by anything yet. Quantized on disk as an `i16` at
     /// [`ROOT_VALUE_SCALE`] (see that constant's doc comment for the exact
-    /// round trip); despite the name, this is [`tk_search::mcts::GumbelReport::best_value`],
-    /// not [`tk_search::mcts::GumbelReport::root_value`] (the latter is the evaluator's raw,
+    /// round trip); despite the name, this is `tk_search::mcts::GumbelReport::best_value`,
+    /// not `tk_search::mcts::GumbelReport::root_value` (the latter is the evaluator's raw,
     /// pre-search opinion and never changes as the search budget grows --
     /// the field name here follows this dataset's own naming, not
-    /// `tk-search`'s two similarly named fields).
+    /// `tk-search`'s two similarly named fields; this crate does not depend
+    /// on `tk-search`, so these are plain code spans, not doc links).
     pub root_value: f32,
     /// Bits of per-position status. Always `0` today. See
     /// [`FLAG_PCR_LOW_PLAYOUTS`].
@@ -220,12 +224,6 @@ pub struct Record {
 /// scope for Fase 7 (`docs/plans/fase-7.md`, table "Lo que queda fuera de
 /// alcance"). No writer in this codebase sets this bit yet; it exists so a
 /// future writer can start setting it without another format-version bump.
-///
-/// `#[allow(dead_code)]`: nothing in `bin/main`'s reachable code sets or
-/// reads this bit today (only this module's own tests exercise it), and
-/// `tk-selfplay` is a binary crate, so `pub` alone does not exempt an
-/// otherwise-unused item from `dead_code` the way it would in a library.
-#[allow(dead_code)]
 pub const FLAG_PCR_LOW_PLAYOUTS: u8 = 1 << 0;
 
 /// Why a dataset file could not be written or read.
@@ -234,7 +232,7 @@ pub enum DatasetError {
     /// Could not read or write the file.
     Io(String),
     /// The file does not start with the expected magic bytes: it is not a
-    /// `tk-selfplay` dataset (e.g. it is a `tk_nnue::dataset` file, or
+    /// `tk-selfplay` dataset (e.g. it is a `crate::nnue_dataset` file, or
     /// something unrelated entirely).
     BadMagic,
     /// The file is shorter than its declared header or body.
@@ -267,7 +265,7 @@ pub enum DatasetError {
     /// `header.record_count` cannot possibly describe a real body: either
     /// `record_count * RECORD_LEN` overflows `u64`, or the resulting byte
     /// count does not fit in a `usize` on this platform (same rationale as
-    /// `tk_nnue::dataset::DatasetError::HeaderOutOfRange`).
+    /// `crate::nnue_dataset::DatasetError::HeaderOutOfRange`).
     HeaderOutOfRange {
         /// The `record_count` value read from the header.
         record_count: u64,
@@ -342,10 +340,10 @@ fn write_record(out: &mut Vec<u8>, record: &Record) {
     out.push(record.flags);
 }
 
-/// Deserialises one record from a [`RECORD_LEN`]-byte slice. Test-only, like
-/// [`read_dataset`] (its only caller): production reads only ever go through
-/// [`read_header`], which never parses individual records.
-#[cfg(test)]
+/// Deserialises one record from a [`RECORD_LEN`]-byte slice. Used only by
+/// [`read_dataset`] (its only caller): `tk-selfplay`'s own production reads
+/// only ever go through [`read_header`], which never parses individual
+/// records.
 fn read_record(bytes: &[u8]) -> Record {
     debug_assert_eq!(bytes.len(), RECORD_LEN);
     let mut input = [0f32; INPUT_LEN];
@@ -568,17 +566,17 @@ pub fn read_header(path: impl AsRef<Path>) -> Result<Header, DatasetError> {
 }
 
 /// Reads and fully parses a dataset file written by [`write_dataset`],
-/// including every record. Test-only: `tk-selfplay`'s own `main` only needs
-/// [`read_header`] (record parsing is Python's job, offline); this is kept
-/// `pub(crate)` so both this module's tests and `main`'s own end-to-end
-/// `run` -> `write_dataset` -> `read_dataset` test can assert on parsed
+/// including every record. `tk-selfplay`'s own `main` only needs
+/// [`read_header`] (record parsing is Python's job, offline); this is `pub`
+/// so both this module's tests and `tk-selfplay`'s own end-to-end
+/// `run` -> `write_dataset` -> `read_dataset` test (now living in
+/// `bins/tk-selfplay`, an external crate to this one) can assert on parsed
 /// record content.
 ///
 /// # Errors
 ///
 /// Same as [`read_header`].
-#[cfg(test)]
-pub(crate) fn read_dataset(path: impl AsRef<Path>) -> Result<(Header, Vec<Record>), DatasetError> {
+pub fn read_dataset(path: impl AsRef<Path>) -> Result<(Header, Vec<Record>), DatasetError> {
     let mut raw = Vec::new();
     std::fs::File::open(path)
         .and_then(|mut f| f.read_to_end(&mut raw))

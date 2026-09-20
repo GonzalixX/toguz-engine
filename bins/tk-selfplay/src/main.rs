@@ -5,7 +5,11 @@
 //! (`--rollout`) uses no network at all and evaluates leaves with a uniformly
 //! random rollout instead; plays `--games` self-play games under `--ruleset`
 //! with Gumbel top-*k* + *sequential halving* at every move, and writes
-//! every sampled position as a [`dataset::Record`] to `--out`.
+//! every sampled position as a [`selfplay_dataset::Record`] to `--out`.
+//!
+//! The on-disk format itself lives in `tk_formats::selfplay_dataset`
+//! (ADR 0016 D5), shared with `python/tkformats`; this binary only drives
+//! generation and calls that module's writer/header-check.
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -16,7 +20,8 @@ use tk_core::{Ruleset, RULESET_NAMES};
 use tk_net::PolicyValueNet;
 use tk_search::mcts::GumbelOptions;
 
-mod dataset;
+use tk_formats::selfplay_dataset;
+
 mod selfplay;
 
 /// Default root simulation budget `N`, matching `tk-agents`'s `az` agent
@@ -225,7 +230,7 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let tag = match dataset::RulesetTag::of(&rs) {
+    let tag = match selfplay_dataset::RulesetTag::of(&rs) {
         Some(tag) => tag,
         None => {
             eprintln!("el ruleset '{}' no tiene tag de dataset", cli.ruleset);
@@ -312,21 +317,21 @@ fn main() {
     let (records, stats) = selfplay::run(&cfg);
     let wall_nanos = wall_start.elapsed().as_nanos().max(1);
 
-    if let Err(err) = dataset::write_dataset(&cli.out, tag, &records) {
+    if let Err(err) = selfplay_dataset::write_dataset(&cli.out, tag, &records) {
         eprintln!("no se puede escribir {}: {err}", cli.out.display());
         std::process::exit(1);
     }
     let bytes = std::fs::metadata(&cli.out).map(|m| m.len()).unwrap_or(0);
 
     // Read the just-written file's header back and check it against its body
-    // (length and CRC-32, `dataset::read_header`): the dataset is training
+    // (length and CRC-32, `selfplay_dataset::read_header`): the dataset is training
     // input for a separate process (Python), so catching a corrupt write
     // here, immediately, is far cheaper than discovering it mid-training.
     // This does not parse the body into records (that would defeat the
     // point of `write_dataset` streaming instead of holding everything in
     // memory at once) -- the byte-for-byte round trip is covered by
-    // `dataset`'s own tests instead.
-    if let Err(err) = dataset::read_header(&cli.out) {
+    // `selfplay_dataset`'s own tests instead.
+    if let Err(err) = selfplay_dataset::read_header(&cli.out) {
         eprintln!("el dataset se escribió pero no se pudo releer/verificar: {err}");
         std::process::exit(1);
     }
@@ -363,13 +368,16 @@ mod tests {
     use super::*;
 
     /// Field-by-field comparison of a `write_dataset`/`read_dataset` round
-    /// trip, tolerant of [`dataset::Record::root_value`]'s quantization
-    /// ([`dataset::ROOT_VALUE_SCALE`]): every other field must match exactly.
+    /// trip, tolerant of [`selfplay_dataset::Record::root_value`]'s quantization
+    /// ([`selfplay_dataset::ROOT_VALUE_SCALE`]): every other field must match exactly.
     /// A blanket `assert_eq!(read_records, records)` would be wrong now that
     /// `root_value` round-trips through a lossy fixed-point encoding by
-    /// design, not by bug -- `dataset`'s own tests already check that
+    /// design, not by bug -- `selfplay_dataset`'s own tests already check that
     /// `<= 1e-4` tolerance directly.
-    fn assert_round_trip_matches(records: &[dataset::Record], read_records: &[dataset::Record]) {
+    fn assert_round_trip_matches(
+        records: &[selfplay_dataset::Record],
+        read_records: &[selfplay_dataset::Record],
+    ) {
         assert_eq!(records.len(), read_records.len());
         for (orig, back) in records.iter().zip(read_records.iter()) {
             assert_eq!(orig.input, back.input);
@@ -394,15 +402,15 @@ mod tests {
     }
 
     /// End-to-end test of `main`'s real path: `selfplay::run` produces
-    /// records, `dataset::write_dataset` writes them, and reading them back
-    /// with `dataset::read_dataset` gives exactly the same records --
-    /// `main` itself only checks the header (`dataset::read_header`, faster
+    /// records, `selfplay_dataset::write_dataset` writes them, and reading them back
+    /// with `selfplay_dataset::read_dataset` gives exactly the same records --
+    /// `main` itself only checks the header (`selfplay_dataset::read_header`, faster
     /// and streaming), but this test is what makes sure that shortcut is
     /// safe: the full body really does round-trip.
     #[test]
     fn run_write_read_round_trip_matches_the_real_main_path() {
         let rs = Ruleset::bestemshi();
-        let tag = dataset::RulesetTag::of(&rs).expect("bestemshi has a dataset tag");
+        let tag = selfplay_dataset::RulesetTag::of(&rs).expect("bestemshi has a dataset tag");
         let cfg = selfplay::SelfplayConfig {
             ruleset: rs,
             games: 2,
@@ -432,8 +440,8 @@ mod tests {
             std::process::id(),
             line!()
         ));
-        dataset::write_dataset(&out, tag, &records).expect("write");
-        let (header, read_records) = dataset::read_dataset(&out).expect("read");
+        selfplay_dataset::write_dataset(&out, tag, &records).expect("write");
+        let (header, read_records) = selfplay_dataset::read_dataset(&out).expect("read");
 
         assert_eq!(header.record_count as usize, records.len());
         assert_round_trip_matches(&records, &read_records);
@@ -447,7 +455,7 @@ mod tests {
     #[test]
     fn run_write_read_round_trip_works_with_rollout_too() {
         let rs = Ruleset::bestemshi();
-        let tag = dataset::RulesetTag::of(&rs).expect("bestemshi has a dataset tag");
+        let tag = selfplay_dataset::RulesetTag::of(&rs).expect("bestemshi has a dataset tag");
         let cfg = selfplay::SelfplayConfig {
             ruleset: rs,
             games: 2,
@@ -477,8 +485,8 @@ mod tests {
             std::process::id(),
             line!()
         ));
-        dataset::write_dataset(&out, tag, &records).expect("write");
-        let (header, read_records) = dataset::read_dataset(&out).expect("read");
+        selfplay_dataset::write_dataset(&out, tag, &records).expect("write");
+        let (header, read_records) = selfplay_dataset::read_dataset(&out).expect("read");
 
         assert_eq!(header.record_count as usize, records.len());
         assert_round_trip_matches(&records, &read_records);

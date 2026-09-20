@@ -38,7 +38,7 @@ from pathlib import Path
 
 import numpy as np
 
-from dataset import read_tksp, read_tksp_header
+from tkformats.selfplay_dataset import read_tksp, read_tksp_header
 
 # Same bins `train_az.py` reports its validation metrics in, so a loss that
 # looks odd in one place can be traced to a target that looks odd here.

@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from dataset import INPUT_LEN, read_tkds, train_val_split
+from dataset import train_val_split
+from tkformats.nnue_dataset import INPUT_LEN, read_tkds
 
 
 @pytest.fixture

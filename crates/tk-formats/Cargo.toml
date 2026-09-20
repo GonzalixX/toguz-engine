@@ -1,0 +1,16 @@
+[package]
+name = "tk-formats"
+description = "On-disk dataset formats shared by Rust writers and Python readers: the NNUE training dataset (ADR 0015 D1) and the self-play dataset (ADR 0016 D5)."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["mancala", "togyzkumalak", "toguz-korgool", "game-engine"]
+categories = ["games"]
+
+[lints]
+workspace = true
+
+[dependencies]
+tk-core = { path = "../tk-core" }
+tk-nnue = { path = "../tk-nnue" }

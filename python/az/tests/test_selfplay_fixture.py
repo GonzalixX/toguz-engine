@@ -21,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
-from dataset import INPUT_LEN, POLICY_LEN, read_tksp
+from tkformats.selfplay_dataset import INPUT_LEN, POLICY_LEN, read_tksp
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "selfplay-fixture.tkds"
 
