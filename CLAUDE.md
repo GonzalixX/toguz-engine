@@ -4,15 +4,27 @@ Actualiza este archivo y la documentación del repositorio según avance el proy
 
 Motor de IA para Toguz Korgool / Togyzkumalak (mancala, 2x9 + 2 kazanes, 162 piedras). Visión y decisiones: `PROJECT_BRIEF.md`. Decisiones de diseño: `docs/adr/`. Arquitectura por crate, al día: `docs/architecture.md`. Dudas de reglas: `docs/rules-open-questions.md`. Planes de fase: `docs/plans/fase-N.md`. Estado del arte externo: `docs/external-contenders.md`.
 
-Ocho fases (0-7) cerradas, ninguna abierta. Agente campeón: `az` con `experiments/nets/kazakh/az-p7-gen6.onnx`, tablas de finales del juego real (`kazakh`, `s = 0..7`) y libro de aperturas. Protocolo de medición vigente (ADR 0019): cribado barato con SPRT, decisión a N fijo sin `--sprt` — solo la decisión entra en `experiments/ELO.md`.
+Ocho fases (0-7) cerradas, ninguna abierta. El trabajo vivo está en `docs/roadmap.md`, que lista **solo lo que falta**, en orden. Agente campeón: `az` con `experiments/nets/kazakh/az-p7-gen6.onnx`, tablas de finales del juego real (`kazakh`, `s = 0..7`) y libro de aperturas.
 
-Antes de tocar código: lee `docs/adr/index.md`, `docs/architecture.md` y el plan de la última fase (`docs/plans/fase-7.md`).
+**Objetivo (Gonza, 2026-09-20): el motor más fuerte de este juego a *todos* los controles** — cortos, medios, largos y sin límite. No solo a `movetime=100`, que es donde está medida casi toda la escalera. El motor y el gestor de reloj son cosas separadas, y el motor tiene que poder medirse sin que la gestión del tiempo forme parte de la respuesta.
+
+Protocolo de medición (ADR 0019 y sus addenda del 2026-09-20, **léelos antes de medir nada**): cribado barato con SPRT, decisión a N fijo sin `--sprt`, y solo la decisión entra en `experiments/ELO.md`. Encima de eso, cuatro reglas que costaron un día entero de aprender:
+
+- **Calidad de búsqueda se mide a nodos fijos**, velocidad con el bench, y fuerza de juego bajo reloj. La escalera histórica a `movetime=100` mezcla las tres.
+- **Una aceleración se cobra en Elo o en tiempo, nunca en las dos.** Bajo `movetime=`/`clock=` da fuerza y no devuelve reloj; bajo `nodes=` o en autojuego devuelve reloj y no da fuerza. «Pares por minuto» no mide velocidad de motor bajo `movetime=`.
+- **Nodos/s agregado sobre partidas no mide nada aquí**: lo domina un ~1,2 % de semijugadas en régimen terminal, donde una simulación no llama a la red y cuesta ~65 ns frente a ~12 µs.
+- **«Máquina libre» se comprueba por carga**, no por lista de nombres de proceso. Ocho `yes.exe` huérfanos contaminaron 18 horas de medición sin que ninguna comprobación los viera.
+
+Antes de tocar código: lee `docs/adr/index.md`, `docs/architecture.md` y `docs/roadmap.md`.
 
 **Gotchas que no son obvias por el código:**
 
 - `az`, `ab-nnue`, `uct` y la sonda de tablas de finales **no son el agente por defecto** de ningún binario: siempre opt-in explícito por `net=`/`nnue=`/`tb=`.
 - `AzAgent::score` refleja el **resultado** de la partida, no el margen en piedras: no lo trates como centipeones.
 - Kozdatu y kyrgyz no tienen tablas de finales generadas.
+- La sesión de ONNX Runtime se carga con **un solo hilo intra-op** (`SessionThreads::SINGLE_THREADED`), no con los defectos de ORT: hay una sesión por partida concurrente y los defectos crean un pool por core y por sesión. Vale 2,1×. Si cambia el tamaño de la red, hay que rehacer la rejilla con `crates/tk-arena/examples/ort_thread_scaling.rs`.
+- Las rondas de `search_gumbel` **doblan hasta que una no cabría en el reloj, y entonces se dimensionan** a lo que quepa (ADR 0016, addendum 2026-09-20). Antes doblaban a ciegas y la ronda cortada se tiraba: eso se comía el 28,2 % de cada jugada. Consecuencia: a igual reloj la jugada puede diferir de la de cualquier medición anterior al 2026-09-20.
+- `Budget` sin tiempo y sin nodos no es «ilimitado»: son **32 simulaciones** en una sola ronda, o sea el modo más débil que hay. Está fichado en `docs/roadmap.md` §1.7.
 - La única diferencia de reglas entre `tk-core` y la variante `togyzkumalak` de PlayStrategy es el tope de 500 medias jugadas (`max_plies`), que PlayStrategy no tiene; su Bot API manda los jugadores como `p1`/`p2` aunque el ejemplo de su propia especificación diga `white`/`black` (ADR 0020).
 
 # Crates
