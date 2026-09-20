@@ -3,8 +3,8 @@
 Uso:
 
     uv run python train_nnue.py \
-        --dataset ../../experiments/datasets/kazakh/nnue-v3.tkds \
-        --out ../../experiments/nets/kazakh/nnue-v3
+        --dataset ../../data/datasets/kazakh/nnue-v3.tkds \
+        --out ../../data/nets/kazakh/nnue-v3
 
 Escribe `<out>.pt` (state_dict + config) y `<out>.safetensors` (ADR 0015 D4,
 vía `export.py`).

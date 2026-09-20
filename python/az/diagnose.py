@@ -26,7 +26,7 @@ Reports, for the dataset as a whole and per ply bin:
 Usage:
 
     cd python/az && uv run python diagnose.py \
-        --dataset ../../experiments/datasets/kazakh/selfplay-p7b.tkds
+        --dataset ../../data/datasets/kazakh/selfplay-p7b.tkds
 """
 
 from __future__ import annotations

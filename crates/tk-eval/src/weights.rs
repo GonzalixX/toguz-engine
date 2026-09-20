@@ -1,7 +1,7 @@
 //! Evaluation weights and their on-disk representation (ADR 0012).
 //!
 //! Weights live in a flat `key: value` file — a subset of YAML — so every
-//! experiment configuration in `experiments/configs/` is both human-editable
+//! experiment configuration in `data/eval/` is both human-editable
 //! and readable by any YAML tool, without pulling `serde` into the tree.
 
 use std::fmt;
@@ -46,10 +46,10 @@ impl Default for Weights {
     fn default() -> Self {
         Weights {
             // Texel-tuned (Step 9b, experiments/ELO.md; python/tuning/texel.py
-            // over experiments/corpus/texel-{a,b,c}.tkn): confirmed by SPRT
+            // over data/corpus/texel-{a,b,c}.tkn): confirmed by SPRT
             // at fixed nodes and at fixed time against the Step 9 values,
             // both favourable (+35 to +37 Elo). Those previous values are
-            // kept at experiments/configs/eval-pre-paso9b.yaml.
+            // kept at data/eval/eval-pre-paso9b.yaml.
             kazan: 100,
             row_stones: 33,
             tuzdik_pit: [1088, 1359, 518, 189, 22, 276, 412, 32, 280],

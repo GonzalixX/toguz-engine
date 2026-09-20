@@ -4,7 +4,7 @@
     "first": 7,
     "last": 12
   },
-  "seed_net": "experiments/nets/kazakh/az-p7-gen6.onnx",
+  "seed_net": "data/nets/kazakh/az-p7-gen6.onnx",
   "ruleset": "kazakh",
   "selfplay": {
     "games": 15000,

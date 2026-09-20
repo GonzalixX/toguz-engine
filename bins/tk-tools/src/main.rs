@@ -206,7 +206,7 @@ enum BookCommand {
     /// an agent specification (same syntax as `tk-arena-cli --agent`) to score
     /// every candidate move.
     Build {
-        /// Agent specification, e.g. `az:net=experiments/nets/kazakh/az-gen7.onnx`
+        /// Agent specification, e.g. `az:net=data/nets/kazakh/az-gen7.onnx`
         /// or `ab:depth=8`.
         #[arg(long)]
         agent: String,

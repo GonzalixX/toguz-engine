@@ -51,7 +51,7 @@ At iteration k (1-indexed):
 ## What is NOT implemented
 
 - Automatic promotion of the final `theta` to `Weights::default()` /
-  `experiments/configs/eval-default.yaml` -- Paso 9b's own validation step
+  `data/eval/eval-default.yaml` -- Paso 9b's own validation step
   (SPRT + fixed-time confirmation against the weights currently in
   production) is a separate, manual step per the plan.
 - Parallel iterations / resuming a partial run.
@@ -77,7 +77,7 @@ from texel import FEATURE_NAMES, KAZAN_WEIGHT
 from weights_io import THRESHOLD_KEYS, load_weights, save_weights
 
 ROOT = Path(__file__).resolve().parents[2]  # python/tuning/spsa.py -> repo root
-CONFIGS_DIR = ROOT / "experiments" / "configs"
+CONFIGS_DIR = ROOT / "data" / "eval"
 RESULTS_DIR = ROOT / "experiments" / "results"
 ARENA_CLI = ROOT / "target" / "release" / ("tk-arena-cli.exe" if os.name == "nt" else "tk-arena-cli")
 
@@ -118,7 +118,7 @@ def spsa_update(
 
 def run_match(theta_plus: dict[str, int], theta_minus: dict[str, int], args: argparse.Namespace, iteration: int) -> dict:
     """Runs one `tk-arena-cli match` between the two perturbed weight sets
-    and returns the parsed JSON report (see `experiments/corpus/texel-a.json`
+    and returns the parsed JSON report (see `data/corpus/texel-a.json`
     for the schema: `matches[0]["score"]` is agent A's win rate).
     """
     with tempfile.TemporaryDirectory(prefix=f"spsa-{args.out}-{iteration}-") as tmp:

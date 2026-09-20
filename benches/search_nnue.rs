@@ -47,7 +47,7 @@ const HASH_MB: usize = 16;
 /// The full-game network (Fase 4, Paso 3); gitignored, may be absent.
 const KAZAKH_NET: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../experiments/nets/kazakh/nnue-v1.safetensors"
+    "/../data/nets/kazakh/nnue-v1.safetensors"
 );
 
 /// Always-present Bestemshi fixture, used when `KAZAKH_NET` is missing.

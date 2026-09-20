@@ -4,7 +4,7 @@
 It is not real YAML: one `key: value` pair per line, `#` starts a comment
 (inline or full-line), blank lines and a lone `---` are ignored. This module
 mirrors that exact grammar in Python so `texel.py` and `spsa.py` can read
-`experiments/configs/*.yaml` and write new ones the Rust side accepts
+`data/eval/*.yaml` and write new ones the Rust side accepts
 byte-for-byte, without pulling in a real YAML dependency for a format that
 deliberately isn't one.
 

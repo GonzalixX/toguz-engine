@@ -6,13 +6,13 @@ use rand::{Rng, SeedableRng};
 use tk_core::{Color, MoveList, Position, Ruleset, Score};
 use tk_eval::{evaluate, Weights};
 
-/// `experiments/configs/eval-default.yaml` must spell out exactly
+/// `data/eval/eval-default.yaml` must spell out exactly
 /// `Weights::default()`: the file is the versioned record of the defaults.
 #[test]
 fn default_weights_file_matches_default() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../experiments/configs/eval-default.yaml"
+        "/../data/eval/eval-default.yaml"
     );
     let from_file = Weights::load(path).expect("eval-default.yaml parses");
     assert_eq!(from_file, Weights::default());

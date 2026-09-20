@@ -18,9 +18,9 @@ real game results, following the classic Texel-tuning recipe:
    against `result`. Gradients are computed analytically (see
    `_logistic_loss_and_grad`), so this is exact logistic-regression fitting,
    not a numerical-diff approximation.
-4. Round every fitted weight to `i16` and write an `experiments/configs/
+4. Round every fitted weight to `i16` and write an `data/eval/
    eval-texel-<suffix>.yaml` in the same flat format as
-   `experiments/configs/eval-default.yaml`, carrying the 3 threshold keys
+   `data/eval/eval-default.yaml`, carrying the 3 threshold keys
    (`atsyrau_threshold`, `transit_pits`, `big_pit_threshold`) over unchanged
    from `--base-weights` (default: `eval-default.yaml`) since they are not
    linear weights and this script never touches them (D5).
@@ -54,8 +54,8 @@ from scipy.optimize import minimize, minimize_scalar
 from weights_io import KEYS, THRESHOLD_KEYS, load_weights, save_weights
 
 ROOT = Path(__file__).resolve().parents[2]  # python/tuning/texel.py -> repo root
-DEFAULT_BASE_WEIGHTS = ROOT / "experiments" / "configs" / "eval-default.yaml"
-CONFIGS_DIR = ROOT / "experiments" / "configs"
+DEFAULT_BASE_WEIGHTS = ROOT / "data" / "eval" / "eval-default.yaml"
+CONFIGS_DIR = ROOT / "data" / "eval"
 
 # Same order as `tk_eval::FEATURE_NAMES` / the tail of the CSV header.
 FEATURE_NAMES: list[str] = [k for k in KEYS if k not in THRESHOLD_KEYS]
@@ -215,7 +215,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--out",
         required=True,
-        help="sufijo de salida: escribe experiments/configs/eval-texel-<out>.yaml",
+        help="sufijo de salida: escribe data/eval/eval-texel-<out>.yaml",
     )
     parser.add_argument(
         "--base-weights",

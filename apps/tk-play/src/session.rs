@@ -2227,9 +2227,9 @@ mod tests {
 
     fn discovery_with_kazakh_net() -> (tempfile_root::TempRoot, Discovery) {
         let root = tempfile_root::TempRoot::new();
-        root.touch("experiments/nets/kazakh/az-test.onnx");
-        root.touch("experiments/nets/kazakh/nnue-test.safetensors");
-        root.mkdir("experiments/tablebases/kazakh/0");
+        root.touch("data/nets/kazakh/az-test.onnx");
+        root.touch("data/nets/kazakh/nnue-test.safetensors");
+        root.mkdir("data/tablebases/kazakh/0");
         root.write_book("data/books/test-book.tkb");
         let d = discovery::discover(root.path());
         (root, d)

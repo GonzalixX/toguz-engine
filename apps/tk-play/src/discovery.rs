@@ -2,9 +2,9 @@
 //! (`tk-play serve`) never offers something that would fail to load.
 //!
 //! Scans a fixed layout, no configuration beyond the repository root:
-//! `experiments/nets/<ruleset>/*.onnx` (Gumbel AlphaZero networks),
-//! `experiments/nets/<ruleset>/*.safetensors` (NNUE weights),
-//! `experiments/tablebases/<ruleset>/` (endgame tablebases: existence and
+//! `data/nets/<ruleset>/*.onnx` (Gumbel AlphaZero networks),
+//! `data/nets/<ruleset>/*.safetensors` (NNUE weights),
+//! `data/tablebases/<ruleset>/` (endgame tablebases: existence and
 //! non-emptiness is all this binary checks, the layer file format itself is
 //! `tk-tablebase`'s concern) and `data/books/*.tkb` (opening books, not
 //! ruleset-specific: a book built for a different rule set simply never
@@ -22,11 +22,11 @@ use std::time::SystemTime;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct RulesetFiles {
     /// File stems (no directory, no extension) of `.onnx` networks under
-    /// `experiments/nets/<ruleset>/`, sorted for a stable menu order.
+    /// `data/nets/<ruleset>/`, sorted for a stable menu order.
     pub nets: Vec<String>,
     /// File stems of `.safetensors` NNUE weights under the same directory.
     pub nnue: Vec<String>,
-    /// Whether `experiments/tablebases/<ruleset>/` exists and contains at
+    /// Whether `data/tablebases/<ruleset>/` exists and contains at
     /// least one entry.
     pub has_tablebase: bool,
 }
@@ -331,8 +331,8 @@ fn list_resumable_games(dir: &Path) -> Vec<ResumableGame> {
 pub(crate) fn discover(root: &Path) -> Discovery {
     let mut rulesets = Vec::with_capacity(tk_core::RULESET_NAMES.len());
     for &name in tk_core::RULESET_NAMES {
-        let net_dir = root.join("experiments").join("nets").join(name);
-        let tb_dir = root.join("experiments").join("tablebases").join(name);
+        let net_dir = root.join("data").join("nets").join(name);
+        let tb_dir = root.join("data").join("tablebases").join(name);
         let files = RulesetFiles {
             nets: list_with_ext(&net_dir, "onnx"),
             nnue: list_with_ext(&net_dir, "safetensors"),
@@ -353,7 +353,7 @@ pub(crate) fn discover(root: &Path) -> Discovery {
 /// Path to a discovered `.onnx` network for `ruleset`.
 #[must_use]
 pub(crate) fn net_path(root: &Path, ruleset: &str, stem: &str) -> std::path::PathBuf {
-    root.join("experiments")
+    root.join("data")
         .join("nets")
         .join(ruleset)
         .join(format!("{stem}.onnx"))
@@ -362,7 +362,7 @@ pub(crate) fn net_path(root: &Path, ruleset: &str, stem: &str) -> std::path::Pat
 /// Path to a discovered `.safetensors` NNUE file for `ruleset`.
 #[must_use]
 pub(crate) fn nnue_path(root: &Path, ruleset: &str, stem: &str) -> std::path::PathBuf {
-    root.join("experiments")
+    root.join("data")
         .join("nets")
         .join(ruleset)
         .join(format!("{stem}.safetensors"))
@@ -371,7 +371,7 @@ pub(crate) fn nnue_path(root: &Path, ruleset: &str, stem: &str) -> std::path::Pa
 /// Path to `ruleset`'s tablebase directory.
 #[must_use]
 pub(crate) fn tablebase_dir(root: &Path, ruleset: &str) -> std::path::PathBuf {
-    root.join("experiments").join("tablebases").join(ruleset)
+    root.join("data").join("tablebases").join(ruleset)
 }
 
 /// Path to a discovered `.tkb` opening book.
@@ -429,17 +429,17 @@ mod tests {
         let dir =
             std::env::temp_dir().join(format!("tk-play-discovery-{}-{}", std::process::id(), "a"));
         let _ = std::fs::remove_dir_all(&dir);
-        touch(&dir.join("experiments/nets/kazakh/az-gen7.onnx"));
-        touch(&dir.join("experiments/nets/kazakh/nnue-v3.safetensors"));
-        touch(&dir.join("experiments/nets/kazakh/notes.txt"));
+        touch(&dir.join("data/nets/kazakh/az-gen7.onnx"));
+        touch(&dir.join("data/nets/kazakh/nnue-v3.safetensors"));
+        touch(&dir.join("data/nets/kazakh/notes.txt"));
         write_test_book(
             &dir.join("data/books/kazakh-book.tkb"),
             5,
             3,
             Duration::ZERO,
         );
-        std::fs::create_dir_all(dir.join("experiments/tablebases/bestemshi/0")).unwrap();
-        touch(&dir.join("experiments/tablebases/bestemshi/0/0.tbz"));
+        std::fs::create_dir_all(dir.join("data/tablebases/bestemshi/0")).unwrap();
+        touch(&dir.join("data/tablebases/bestemshi/0/0.tbz"));
 
         let d = discover(&dir);
         let kazakh = d.for_ruleset("kazakh").expect("kazakh is a known ruleset");

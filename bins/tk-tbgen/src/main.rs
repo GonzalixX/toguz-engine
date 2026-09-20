@@ -117,7 +117,7 @@ struct Cli {
     /// `<ruleset>/<s>/<kazan_blanco>/<tuzdik_key_ordinal>.tbz` for a
     /// tuzdik-enabled one (ADR 0014 D5 as updated by the 2026-09-15
     /// addenda, `docs/tablebase-format.md`).
-    #[arg(long, default_value = "experiments/tablebases")]
+    #[arg(long, default_value = "data/tablebases")]
     out_dir: PathBuf,
 }
 
@@ -478,20 +478,14 @@ mod tests {
 
     #[test]
     fn layer_path_matches_the_adr_0014_d5_layout() {
-        let path = layer_path(Path::new("experiments/tablebases"), "bestemshi", 7, 12);
-        assert_eq!(
-            path,
-            PathBuf::from("experiments/tablebases/bestemshi/7/12.tbz")
-        );
+        let path = layer_path(Path::new("data/tablebases"), "bestemshi", 7, 12);
+        assert_eq!(path, PathBuf::from("data/tablebases/bestemshi/7/12.tbz"));
     }
 
     #[test]
     fn tuzdik_layer_path_matches_the_three_level_layout() {
-        let path = tuzdik_layer_path(Path::new("experiments/tablebases"), "kazakh", 7, 12, 3);
-        assert_eq!(
-            path,
-            PathBuf::from("experiments/tablebases/kazakh/7/12/3.tbz")
-        );
+        let path = tuzdik_layer_path(Path::new("data/tablebases"), "kazakh", 7, 12, 3);
+        assert_eq!(path, PathBuf::from("data/tablebases/kazakh/7/12/3.tbz"));
     }
 
     #[test]

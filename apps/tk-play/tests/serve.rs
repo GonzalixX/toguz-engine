@@ -608,8 +608,8 @@ fn plays_a_short_game_entirely_through_the_api() {
 fn discovery_only_offers_files_that_were_actually_created() {
     let dir = std::env::temp_dir().join("tk-play-serve-discovery");
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("experiments/nets/kazakh")).unwrap();
-    std::fs::write(dir.join("experiments/nets/kazakh/az-int-test.onnx"), b"").unwrap();
+    std::fs::create_dir_all(dir.join("data/nets/kazakh")).unwrap();
+    std::fs::write(dir.join("data/nets/kazakh/az-int-test.onnx"), b"").unwrap();
 
     let server = TestServer::start(&dir);
     let (status, body) = server.get("/api/opponents");

@@ -2,9 +2,9 @@
 # Hundredths of a stone per unit unless the key is a threshold or a pit count.
 # Must equal Weights::default(): tests/eval.rs checks it.
 # Texel-tuned in the Paso 9b SPSA/Texel pass (python/tuning/texel.py, over
-# experiments/corpus/texel-{a,b,c}.tkn) and confirmed favourable by SPRT
+# data/corpus/texel-{a,b,c}.tkn) and confirmed favourable by SPRT
 # (experiments/ELO.md §Paso 9b). The previous (Paso 9) values are kept at
-# experiments/configs/eval-pre-paso9b.yaml.
+# data/eval/eval-pre-paso9b.yaml.
 kazan: 100
 row_stones: 33
 tuzdik_pit_1: 1088

@@ -199,7 +199,7 @@ impl Layer {
     /// Overflow is impossible in practice and not guarded by hand. Inputs
     /// and activations live in `[0, QSCALE]` and the widest layer is `fc1`
     /// (`237` inputs), so the bound is `237 * QSCALE * max|w_q|`; with the
-    /// real trained weights of `experiments/nets/kazakh/nnue-v1` that is
+    /// real trained weights of `data/nets/kazakh/nnue-v1` that is
     /// `≈ 7.8e7`, 27 times below `i32::MAX`. A network whose weights broke
     /// that bound would be caught by the overflow checks that `dev`/`test`
     /// builds enable (this workspace does not turn them off), which panic
