@@ -4,8 +4,8 @@
 Uso:
 
     uv run python train_az.py \
-        --dataset ../../experiments/datasets/kazakh/selfplay-az-gen7.tkds \
-        --out ../../experiments/nets/kazakh/az-gen7
+        --dataset ../../data/datasets/kazakh/selfplay-az-gen7.tkds \
+        --out ../../data/nets/kazakh/az-gen7
 
 `--dataset` acepta varias rutas para entrenar sobre una ventana de
 repetición de varias generaciones de autojuego (ver `dataset.py`,
@@ -16,9 +16,9 @@ paso pero está pensada para otros llamadores sin la misma restricción de
 memoria):
 
     uv run python train_az.py \
-        --dataset ../../experiments/datasets/kazakh/selfplay-az-gen6.tkds \
-                  ../../experiments/datasets/kazakh/selfplay-az-gen7.tkds \
-        --out ../../experiments/nets/kazakh/az-gen8
+        --dataset ../../data/datasets/kazakh/selfplay-az-gen6.tkds \
+                  ../../data/datasets/kazakh/selfplay-az-gen7.tkds \
+        --out ../../data/nets/kazakh/az-gen8
 
 Escribe `<out>.pt` (state_dict + config) y `<out>.onnx` (ADR 0016 D3-D4, vía
 `export.py`), listo para `az:net=<out>.onnx` en `tk-agents`.

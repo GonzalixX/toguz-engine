@@ -688,16 +688,9 @@ mod tests {
 
     #[test]
     fn layer_file_path_with_tuzdik_key_matches_the_three_level_layout() {
-        let path = layer_file_path_with_tuzdik_key(
-            std::path::Path::new("experiments/tablebases"),
-            7,
-            12,
-            3,
-        );
-        assert_eq!(
-            path,
-            std::path::PathBuf::from("experiments/tablebases/7/12/3.tbz")
-        );
+        let path =
+            layer_file_path_with_tuzdik_key(std::path::Path::new("data/tablebases"), 7, 12, 3);
+        assert_eq!(path, std::path::PathBuf::from("data/tablebases/7/12/3.tbz"));
     }
 
     #[test]

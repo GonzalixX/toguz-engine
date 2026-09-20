@@ -166,7 +166,7 @@ jobs:
   # minutos en vez de segundos. Solo corren bajo demanda o en el cron
   # semanal, nunca en cada push/PR. Excluidos deliberadamente los `#[ignore]`
   # de `tk-tablebase`/`tk-tools`/`tk-engine`: exigen capas ya generadas en
-  # `experiments/tablebases/`, que no existen en un runner limpio.
+  # `data/tablebases/`, que no existen en un runner limpio.
   slow-tests:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest

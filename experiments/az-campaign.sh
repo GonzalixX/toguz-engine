@@ -40,7 +40,7 @@
 #   experiments/az-campaign.sh <primera_gen> <ultima_gen> <campeona_inicial.onnx> [args de train_az.py...]
 #
 # Ejemplo:
-#   experiments/az-campaign.sh 1 8 experiments/nets/kazakh/az-gen7.onnx \
+#   experiments/az-campaign.sh 1 8 data/nets/kazakh/az-gen7.onnx \
 #       --epochs 48 --lr-schedule cosine
 #
 # Los datasets pesan ~1,6 GB cada uno; solo se conservan los de la ventana.
@@ -82,8 +82,8 @@ GATE_ALPHA=0.05
 GATE_BETA=0.05
 PREFIX=${PREFIX:-az-p7}
 
-NETS="experiments/nets/$RULESET"
-DATA="experiments/datasets/$RULESET"
+NETS="data/nets/$RULESET"
+DATA="data/datasets/$RULESET"
 RESULTS=experiments/results
 LOG="experiments/${PREFIX}-campaign-$RULESET.csv"
 CONFIG="experiments/${PREFIX}-campaign-config.json"

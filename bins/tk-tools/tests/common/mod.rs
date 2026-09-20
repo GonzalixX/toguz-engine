@@ -19,10 +19,10 @@ use tk_tablebase::decode;
 
 /// `cargo test` runs this binary with the package's own manifest directory
 /// as the working directory (`bins/tk-tools`), not the workspace root where
-/// `bins/tk-tbgen` actually writes `experiments/tablebases/` -- resolve
+/// `bins/tk-tbgen` actually writes `data/tablebases/` -- resolve
 /// relative to `CARGO_MANIFEST_DIR` instead of trusting the process cwd.
 pub fn tablebases_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../experiments/tablebases")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/tablebases")
 }
 
 /// The inclusive range of `kazan_blanco` values for which the position `s`

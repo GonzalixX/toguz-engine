@@ -66,7 +66,7 @@ fn tkp_engine_matches_the_internal_ab_agent_move_for_move() {
     assert_eq!(mixed.game.moves(), internal.game.moves());
 }
 
-/// Path to the champion network (`experiments/nets/kazakh/az-gen7.onnx`),
+/// Path to the champion network (`data/nets/kazakh/az-gen7.onnx`),
 /// not committed (models are versioned but kept out of the tests' own tree),
 /// so callers must check [`std::path::Path::exists`] before using it and
 /// fail with a clear message rather than a raw `ort` error when it is
@@ -74,7 +74,7 @@ fn tkp_engine_matches_the_internal_ab_agent_move_for_move() {
 fn champion_net_path() -> String {
     concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../experiments/nets/kazakh/az-gen7.onnx"
+        "/../../data/nets/kazakh/az-gen7.onnx"
     )
     .to_string()
 }
@@ -109,8 +109,8 @@ fn champion_net_path() -> String {
 ///    `bins/tk-engine/src/main.rs` and this test's own `seed` arguments
 ///    before blaming the anomaly this test exists to close.
 ///
-/// Ignored: needs `experiments/nets/kazakh/az-gen7.onnx`, which is a trained
-/// model and not committed (versioned models live under `experiments/nets/`
+/// Ignored: needs `data/nets/kazakh/az-gen7.onnx`, which is a trained
+/// model and not committed (versioned models live under `data/nets/`
 /// but are kept out of git, same reason `tk-tablebase`'s generated-data tests
 /// are `#[ignore]`d, e.g.
 /// `crates/tk-tablebase/tests/kazakh_layer_consistency.rs`). Run with:
@@ -119,14 +119,14 @@ fn champion_net_path() -> String {
 /// cargo test -p tk-engine --test arena -- --ignored --nocapture
 /// ```
 #[test]
-#[ignore = "requires experiments/nets/kazakh/az-gen7.onnx (a trained model, not committed); run \
+#[ignore = "requires data/nets/kazakh/az-gen7.onnx (a trained model, not committed); run \
             with `cargo test -p tk-engine --test arena -- --ignored --nocapture`"]
 fn tkp_engine_matches_the_internal_az_agent_move_for_move() {
     let net = champion_net_path();
     assert!(
         std::path::Path::new(&net).exists(),
         "missing {net}: this test needs the trained champion network \
-         (experiments/nets/kazakh/az-gen7.onnx), which is not committed -- generate or fetch it \
+         (data/nets/kazakh/az-gen7.onnx), which is not committed -- generate or fetch it \
          before running this test with --ignored"
     );
 

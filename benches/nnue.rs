@@ -38,7 +38,7 @@ const SAMPLES: usize = 256;
 /// a fresh checkout.
 const KAZAKH_NET: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../experiments/nets/kazakh/nnue-v1.safetensors"
+    "/../data/nets/kazakh/nnue-v1.safetensors"
 );
 
 /// The Bestemshi fixture used by `tk-nnue`'s own correspondence tests, always

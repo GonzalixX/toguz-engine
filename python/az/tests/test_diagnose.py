@@ -3,7 +3,7 @@
 Mirrors the synthetic-file pattern already used by `tests/test_dataset.py`
 (`_pack_record`/`_write_tksp` for format version 1, their `_v2` counterparts
 for version 2) rather than reading any real dataset from
-`experiments/datasets/`.
+`data/datasets/`.
 """
 
 from __future__ import annotations

@@ -6,7 +6,8 @@
 The token comes from ``PLAYSTRATEGY_TOKEN`` (scope ``bot:play``); nothing
 here reads or writes it anywhere else. Every game gets its own engine
 process (``NetFile`` + ``BookFile`` by default: the Fase 7 champion and the
-versioned book), its own thread and its own TKN file under ``games/``.
+versioned book), its own thread and its own TKN file under
+``data/games/playstrategy/``.
 
 Rules stay in ``ps_moves``/``tkrules``: this module only turns PlayStrategy
 JSON into TKP lines and back.
@@ -39,9 +40,9 @@ log = logging.getLogger("bot")
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 DEFAULT_ENGINE = REPO / "target" / "release" / ("tk-engine.exe" if os.name == "nt" else "tk-engine")
-DEFAULT_NET = REPO / "experiments" / "nets" / "kazakh" / "az-p7-gen6.onnx"
+DEFAULT_NET = REPO / "data" / "nets" / "kazakh" / "az-p7-gen6.onnx"
 DEFAULT_BOOK = REPO / "data" / "books" / "kazakh-az-gen7-book-fixed.tkb"
-DEFAULT_GAMES_DIR = HERE / "games"
+DEFAULT_GAMES_DIR = REPO / "data" / "games" / "playstrategy"
 # Longest pause between reconnections to an event stream that keeps closing
 # empty. Bounded from above by how long a challenge waits to be answered.
 IDLE_RECONNECT_CAP_S = 10

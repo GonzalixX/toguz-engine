@@ -72,7 +72,7 @@ def test_real_eval_default_yaml_parses(repo_root):
 
     Values as of the Step 9b Texel-tuned weights (`experiments/ELO.md` sec.
     "Step 9b"); `kazan` stays fixed at 100 (D5) across every weight set."""
-    path = repo_root / "experiments" / "configs" / "eval-default.yaml"
+    path = repo_root / "data" / "eval" / "eval-default.yaml"
     parsed = load_weights(path)
     assert parsed["kazan"] == 100
     assert parsed["tuzdik_pit_1"] == 1088

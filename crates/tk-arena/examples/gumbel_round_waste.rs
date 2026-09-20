@@ -156,8 +156,9 @@ fn measure(
 fn champion_net_path() -> PathBuf {
     match std::env::var_os("TK_BENCH_NET") {
         Some(p) => PathBuf::from(p),
-        None => Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../experiments/nets/kazakh/az-p7-gen6.onnx"),
+        None => {
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/nets/kazakh/az-p7-gen6.onnx")
+        }
     }
 }
 

@@ -13,7 +13,7 @@
 //! before it moved here.
 //!
 //! Both formats use the same `.tkds` extension and the same
-//! `experiments/datasets/<ruleset>/` directory (ADR 0016 D5), so a 4-byte
+//! `data/datasets/<ruleset>/` directory (ADR 0016 D5), so a 4-byte
 //! magic (`TKSP`, absent from [`crate::nnue_dataset`]) is added at the very
 //! front: feeding a self-play dataset to the NNUE reader, or vice versa,
 //! must fail loudly as "wrong magic" rather than silently succeed on a
@@ -442,7 +442,7 @@ fn expected_body_len(header: &Header) -> Result<usize, DatasetError> {
 /// of it) in memory at once, unlike building it up in a `Vec<u8>` first --
 /// the on-disk bytes are identical either way. Creates any missing parent
 /// directories first: the conventional path
-/// (`experiments/datasets/<ruleset>/...`, ADR 0016 D5) may not exist yet.
+/// (`data/datasets/<ruleset>/...`, ADR 0016 D5) may not exist yet.
 ///
 /// # Errors
 ///

@@ -556,16 +556,16 @@ fn netfile_then_a_missing_tbpath_reports_an_error_naming_the_path() {
 /// `NetFile` + a real generated Bestemshi tablebase (Fase 6 Paso 5): with the
 /// starting position of that rule set covered by layer `s = 0`, the `az`
 /// agent must still build and play a legal move. Marked `#[ignore]` because
-/// it depends on `experiments/tablebases/bestemshi/` being present on disk;
+/// it depends on `data/tablebases/bestemshi/` being present on disk;
 /// regenerate it with
 /// `tk-tbgen --ruleset bestemshi --from-layer 0 --to-layer 50` (or however
 /// many layers are missing) if it is not.
 #[test]
-#[ignore = "requires experiments/tablebases/bestemshi/ on disk, see doc comment"]
+#[ignore = "requires data/tablebases/bestemshi/ on disk, see doc comment"]
 fn netfile_with_the_real_bestemshi_tablebase_plays_a_legal_move() {
     let tb_dir = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../experiments/tablebases/bestemshi"
+        "/../../data/tablebases/bestemshi"
     )
     .to_string();
     let mut agent = ProcessAgent::spawn(

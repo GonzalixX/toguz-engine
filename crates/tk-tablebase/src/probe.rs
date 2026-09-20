@@ -66,7 +66,7 @@ use crate::{tuzdik_key_index, TuzdikKey};
 type TuzdikCache = HashMap<(u32, u16, TuzdikKey), Option<(u32, Vec<i16>)>>;
 
 /// Lazily loads and caches tablebase layers rooted at one ruleset
-/// directory, e.g. `experiments/tablebases/bestemshi`.
+/// directory, e.g. `data/tablebases/bestemshi`.
 pub struct Probe {
     root: PathBuf,
     /// `!tuzdik_enabled` sub-graphs, keyed `(s, kazan_blanco)`
