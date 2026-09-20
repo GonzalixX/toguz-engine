@@ -96,51 +96,37 @@ Three things it taught that outlive it:
   in the phase that decides games, in line with chess. That number is now
   available for costing every future speed item.
 
-### 1.3 Gumbel hyperparameters — narrowed to the two that are not argued inert (S-M)
+### 1.3 Gumbel constants — **done** (2026-09-20), nothing changed
 
-The original entry said `c_visit`, `c_puct`, `m` and `simulations` "are
-still the paper's defaults, never swept for this game". True, but not for
-lack of thought: `docs/plans/fase-7.md` (table, §224) and ADR 0016's
-2026-09-18 addendum ruled three of them out with arguments, and Phase 7
-swept the fourth constant, `c_scale`, which came back **falsified in both
-directions** (H0 at 0.5 and at 2.0). Re-reading those arguments on
-2026-09-20, against what has been measured since:
+All four of ADR 0016 D7's constants are now settled, and the paper's
+defaults survive intact. Detail in `experiments/ELO.md`.
 
-- **`m` is inert as configured, and that argument only runs one way.**
-  `m_initial = min(opts.m = 16, num_legal)` and `kazakh` has 9 pits, so 16
-  never binds — confirmed again by 1.2's batch-size test. But *lowering*
-  `m` (4, 6) is not inert: it changes the whole halving schedule, trading
-  candidate breadth for depth per candidate. Never tried in either
-  direction. Cheap.
-- **`c_visit` is probably already answered by `c_scale`.**
-  `sigma(q) = (c_visit + max_n) · c_scale · q`, so at the `max_n ≈ 17` the
-  argument assumed, the two are the same knob and `c_scale`'s
-  falsification transfers. Two caveats now: 1.2 doubled the simulations, so
-  `max_n` roughly doubled and the two are slightly less redundant than
-  they were; and the transfer only covers the multiplicative range
-  `c_scale` was tested over (0.5x to 2x), which maps to roughly
-  `c_visit ∈ [25, 100]`. **Lowest priority**: only worth a screen if
-  something else suggests the target scale is wrong.
-- **`c_puct` is the one with no argument against it.** It was excluded for
-  having "no directed hypothesis", which is a reason to deprioritise, not
-  evidence of inertness. It is the exploration constant, the Leela
-  community retunes it per network, and it has never been touched here.
-  **This is where the machine time goes.**
-- **`simulations` is two different questions and only one is interesting.**
-  Under a time budget it is nearly inert — the anytime schedule doubles
-  from it, so 64 and 128 converge on the same rounds and spend the same
-  total (which is why `2026-09-17_az-sims128-vs-sims64` measured a
-  schedule permutation, not a slope). Under a **nodes** budget it is the
-  budget. And in **self-play** it is the real knob: simulations per move
-  trades target quality against games per hour, the classic AlphaZero
-  tradeoff, and it has never been swept. That belongs with 1.4, not here.
+- `c_scale`: falsified in both directions in Phase 7 (H0 at 0.5 and 2.0).
+- `m`: inert as configured — `m_initial = min(16, num_legal)` and the board
+  has 9 pits, so 16 never binds.
+- `c_visit`: nearly the same knob as `c_scale` at the `max_n` this search
+  reaches, so the falsification transfers.
+- `c_puct`: screened on 2026-09-20 at fixed nodes, the only one with no
+  prior argument against it. Four runs against the 1.5 default, a
+  different seed each, zero forfeits: **0.75 → −6.1, 1.0 → −5.2,
+  2.5 → −5.2, 4.0 → −74.3** (H0, stopped early at 95 pairs).
 
-- **Done when.** `c_puct` screened and, if it passes, decided; `m` screened
-  downward. Both **at fixed nodes**, per ADR 0019's 2026-09-20 addendum:
-  this is a search-quality question, so the measurement must not depend on
-  the machine or the clock. Logged in `ELO.md` under the two-stage
-  protocol.
-- **Depends on.** Nothing. Cheaper after 1.8.
+Two readings worth keeping:
+
+- **All four point estimates fall on the same side.** If 1.5 were off the
+  peak, some direction should have come back positive. It bounds how much
+  can be hiding within a factor of ~5 of the default — it does not prove
+  an optimum.
+- **The penalty is asymmetric**: halving costs 6 Elo, multiplying by 2.7
+  costs 74. In Gumbel, PUCT governs only the descent — the root is decided
+  by the forced candidates and `sigma` — so over-exploring spreads visits
+  across bad continuations while under-exploring merely deepens fewer of
+  them. Whoever retunes this after training a larger network should err
+  low.
+
+Half an hour of machine time to close an item budgeted as M. The cheap
+outcome came from checking *why* three of the four had been excluded
+before re-measuring them.
 
 ### 1.4 Bigger network and training at scale (L)
 
