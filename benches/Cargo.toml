@@ -50,7 +50,9 @@ harness = false
 [dev-dependencies]
 criterion = { workspace = true }
 rand = { workspace = true }
+tk-agents = { path = "../crates/tk-agents" }
 tk-core = { path = "../crates/tk-core" }
 tk-eval = { path = "../crates/tk-eval" }
+tk-net = { path = "../crates/tk-net" }
 tk-nnue = { path = "../crates/tk-nnue" }
 tk-search = { path = "../crates/tk-search" }

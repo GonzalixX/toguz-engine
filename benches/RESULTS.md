@@ -1,6 +1,7 @@
 # Resultados de rendimiento de `tk-core`
 
-Registro histórico de las mediciones de `benches/movegen.rs`, `benches/eval.rs` y `benches/search.rs`. Cada entrada
+Registro histórico de las mediciones de `benches/movegen.rs`, `benches/eval.rs`, `benches/search.rs` y
+`benches/mcts.rs`. Cada entrada
 anota máquina, compilador y commit medido; sin esos tres datos las cifras no
 son comparables entre sí.
 
@@ -803,3 +804,170 @@ las de la sección anterior y ambas son más caras: SIMD manual con `unsafe`
 y detección en tiempo de ejecución, o recortar la arquitectura (`fc1` es el
 87 % de los MAC, y 512 neuronas ocultas sobre 237 entradas es mucha red para
 este juego).
+
+---
+
+## 2026-09-20 — `search_gumbel` bajo presupuesto de tiempo: `NODE_CAPACITY_CAP` no frena nada
+
+| Dato | Valor |
+| --- | --- |
+| CPU | AMD Ryzen 7 8845HS w/ Radeon 780M (8 núcleos / 16 hilos, 3,80 GHz nominal) |
+| Sistema | Windows 11 Pro 10.0.26100 |
+| Toolchain | `rustc 1.98.1 (48a229cea 2026-09-01)`, host `x86_64-pc-windows-msvc` |
+| Perfil | `bench` (hereda `release`) |
+| Criterion | 0.5.1, muestreo **plano**, 10 muestras de una búsqueda por punto (más una de calentamiento) |
+| Red | `experiments/nets/kazakh/az-p7-gen6.onnx` (la campeona), `ort` con su configuración por defecto |
+| Reglamento | `kazakh` |
+| Commit medido | `fc5c3eb` (`docs(roadmap): corrige el mecanismo que explicaria el 32 % de nodos`) |
+| Estado de la máquina | sin ningún `tk-*`, `cargo`, `rustc`, `python` ni `uv` ajeno corriendo, comprobado antes de cada tanda |
+
+Motivo: `docs/roadmap.md` (ítem 1.2, "loose end") anotó que el mismo agente con
+la misma red rendía 134 962 contra 104 541 nodos/s según el gestor de reloj, y
+propuso como candidato `time_budget_capacity_hint`, que satura en
+`NODE_CAPACITY_CAP` por encima de 1,11 s de presupuesto. Esta entrada mide esa
+hipótesis. **Resultado: falsa.** Lo que sí explica la cifra está en el punto 5.
+
+Benchmark nuevo: grupo `mcts_gumbel_time_budget` en `benches/mcts.rs`, el
+primero que mide simulaciones por segundo de `search_gumbel` (hasta ahora no
+había ninguno; el hueco lo pedía el propio ítem 1.2). Para medir la red de
+verdad, `tk-benches` pasa a depender de `tk-net` y `tk-agents` en
+`dev-dependencies`: dónde muerde el tope depende del coste real por
+simulación, y un bucle de espera calibrado no puede situar ese umbral.
+
+### 1. Curva base, con el tope actual (2 000 000)
+
+Simulaciones por segundo, una búsqueda por muestra, 11 búsquedas por punto:
+
+| Posición | 0,25 s | 0,5 s | 1,0 s | 1,5 s | 2,0 s | 3,0 s | 4,0 s |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `startpos` | 53 651 | 42 276 | 42 202 | 42 060 | 42 012 | 41 688 | 41 685 |
+| `ply040` | 42 764 | 42 193 | 40 612 | 42 254 | 42 306 | 41 875 | 41 785 |
+| `ply090` | 42 974 | 42 817 | 42 925 | 41 509 | 42 492 | 41 188 | 41 387 |
+| `ply130` | 12 036 779 | 14 053 030 | 14 191 301 | 13 953 213 | 15 217 627 | 15 105 164 | 15 735 147 |
+
+**No hay rodilla, ni en 1,11 s ni en ningún otro sitio.** Las tres posiciones
+del régimen "una simulación es una llamada a la red" son planas dentro del 3 %
+entre 0,25 s y 4 s, y el número de simulaciones es lineal en el presupuesto
+(`startpos`: 42 318 / 63 251 / 84 264 / 125 358 / 167 130 a 1 / 1,5 / 2 / 3 / 4 s).
+El 53 651 de la primera celda es el único valor alto de la tabla y es el primer
+punto que ejecuta el binario, con la CPU todavía fría.
+
+### 2. Instrumentación del arena: 0 realojos en 231 búsquedas
+
+Parche temporal en `search_gumbel_resumable` (retirado al terminar), tras la
+última ronda y antes de construir el informe: imprime `capacity_hint`,
+`nodes.len()` y `nodes.capacity()`. Sobre las 231 búsquedas de una curva
+completa:
+
+| `capacity_hint` | Búsquedas | `len` media | `len` máxima | Ocupación pico | Realojos |
+| --- | --- | --- | --- | --- | --- |
+| 450 000 (0,25 s) | 33 | 92 814 | 106 759 | 23,7 % | **0** |
+| 900 000 (0,5 s) | 33 | 188 658 | 209 095 | 23,2 % | **0** |
+| 1 800 000 (1,0 s) | 33 | 364 419 | 416 998 | 23,2 % | **0** |
+| 2 000 000 (1,11 s o más, saturado) | 132 | 944 729 | **1 571 398** | 78,6 % | **0** |
+
+`nodes.capacity()` coincidió con `capacity_hint` en las 231 búsquedas: el
+`Vec` no creció **ni una sola vez**. La razón es aritmética: se miden 7,13
+nodos por simulación, así que el arena llega a 2 000 000 de nodos a las 280 641
+simulaciones, es decir, a unos **6,7 s** de presupuesto al ritmo medido
+(unos 5,6 s al ritmo de 50 k/s de una máquina fría). El presupuesto individual
+más grande del experimento que levantó la sospecha era de 3,3 s: el tope no
+llegaba ni a tocarse.
+
+### 3. La misma curva con el tope subido a 32 000 000
+
+Comparación intercalada con dos binarios separados (`2M`, `32M`) ejecutados en
+orden `2M, 32M, 2M, 32M` para que la deriva térmica afecte por igual a ambos.
+Media de las dos rondas, simulaciones por segundo:
+
+| Punto | Tope 2 M (antes) | Tope 32 M (después) | Diferencia |
+| --- | --- | --- | --- |
+| `startpos` 1,0 s (control: mismo `hint` en ambos) | 44 674 | 44 957 | +0,6 % |
+| `startpos` 2,0 s | 41 484 | 41 625 | +0,3 % |
+| `startpos` 3,0 s | 41 296 | 41 659 | +0,9 % |
+| `startpos` 4,0 s | 41 218 | 41 577 | +0,9 % |
+| `ply090` 1,0 s (control) | 42 018 | 42 115 | +0,2 % |
+| `ply090` 2,0 s | 41 692 | 42 331 | +1,5 % |
+| `ply090` 3,0 s | 41 793 | 42 585 | +1,9 % |
+| `ply090` 4,0 s | 42 072 | 42 299 | +0,5 % |
+
+Todas las diferencias son menores que la dispersión del **mismo** binario entre
+sus dos rondas (hasta 3,7 %: `ply090` 3,0 s con tope 2 M dio 41 038 y 42 547).
+Y los dos puntos de control a 1,0 s, donde `time_budget_capacity_hint` devuelve
+1 800 000 en ambas compilaciones y el código ejecutado es idéntico, se mueven lo
+mismo que el resto: eso es exactamente la magnitud del ruido. **Subir el tope no
+cambia nada, porque no había nada que arreglar.**
+
+### 4. Aviso de método: la máquina deriva un 20 % entre tandas
+
+Una primera curva completa, con la máquina fría, dio 49 800–53 900 sim/s en las
+posiciones ligadas a la red; una hora de carga sostenida después, el mismo
+binario en los mismos puntos daba 40 600–45 300. La deriva (en torno al 20 %) es
+mucho mayor que cualquier efecto que se estuviera buscando, y es la razón de que
+la comparación de tope se haya hecho intercalada y no como "curva A, luego curva
+B". Una primera ejecución de la curva con tope 32 M, medida sin intercalar,
+parecía mostrar una caída del 17 % que resultó ser esto: la caída afectaba
+también a puntos (`ply090` a 0,25 s) donde las dos compilaciones generan el
+mismo `capacity_hint` y ejecutan el mismo código. Descartada.
+
+### 5. Lo que sí explica el 32 %: el régimen terminal
+
+La tasa de simulación de `search_gumbel` no depende del presupuesto, pero
+depende brutalmente de la posición, y no por el factor de ramificación:
+
+| Posición | Piedras en juego | Simulaciones/s a 1 s | Nodos en el arena |
+| --- | --- | --- | --- |
+| `startpos` | 162 | 42 202 | unos 390 000 |
+| `ply090` | 30 | 42 925 | unos 390 000 |
+| `ply110` | 25 | 44 221 | unos 390 000 |
+| `ply150` | 20 | 333 849 | 210 000 |
+| `ply130` | 31 | **14 191 301** | **70 342** |
+
+Tres órdenes de magnitud. El mecanismo es que una simulación que termina en un
+nodo ya expandido y terminal **no llama a la red**: cuesta un descenso por el
+árbol y nada más. En `ply130` el árbol se satura en 70 342 nodos y deja de
+crecer: a 4 s la búsqueda declara 62 963 527 simulaciones sobre un árbol que
+lleva segundos congelado en esos mismos 70 342 nodos.
+
+Con eso, la anomalía del roadmap se cierra sin necesidad de ningún fallo:
+
+- El torneo (`2026-09-19_roadmap-1.6-paso0_adaptive-vs-trivial-clock60000.json`)
+  declara 9 372 067 176 simulaciones en 6 778,23 s de reloj, es decir
+  **1,383 M simulaciones/s** de máquina. Medido aquí con 12 búsquedas `az`
+  concurrentes (lo que hace `--threads 12`), esta máquina da 18 900–23 900
+  sim/s por búsqueda, es decir **unos 260 000 sim/s agregados**: 5,3 veces
+  menos. En el régimen ligado a la red esa cifra del torneo es imposible.
+- Es alcanzable, y de sobra, mezclando semijugadas del régimen terminal. La
+  media de nodos por semijugada de una partida está **dominada por completo**
+  por un puñado de finales saturados a 10^5–10^7 sim/s; las semijugadas de
+  apertura y medio juego, a 4·10^4, no pesan nada en ella.
+- Los dos gestores reparten su tiempo de forma distinta entre esos regímenes
+  (A: 2100 a 975 ms, factor 2,2; B: 3300 a 600 ms, factor 5,5). B vuelca su
+  tiempo en la apertura cara y estrangula el final barato; A hace lo contrario.
+  Mismo tiempo total, recuentos de simulaciones muy distintos. El 32 % no es
+  rendimiento: es composición de la media.
+
+Consecuencia de método, más importante que el número: **"nodos/s" agregado
+sobre una partida no es una métrica de rendimiento de este motor** y no debería
+usarse para comparar dos configuraciones. La métrica utilizable es la de esta
+entrada: simulaciones por segundo a presupuesto fijo sobre posiciones fijas,
+separando los regímenes.
+
+### 6. Hallazgo colateral: `size_of::<Node>` son 232 B, no 104
+
+`cargo test -p tk-search --release diag_single_simulation_latency -- --ignored`
+imprime `size_of::<Node> = 232`. Los comentarios de `CHECK_EVERY` y de
+`NODE_CAPACITY_CAP` en `crates/tk-search/src/mcts.rs` dicen 104 bytes por nodo y
+derivan de ahí el "~208 MiB" con el que se justifica el valor del tope. La
+reserva real en el caso saturado es de 2 000 000 × 232 = **442,5 MiB por
+búsqueda**, no 208; con `--threads 12` son 5,3 GiB de reserva simultánea (solo
+se tocan las páginas que se escriben: el pico real observado son 1 571 398 nodos
+= 348 MiB). Subir el tope a 32 M, como se probó aquí, pediría 7,1 GiB por
+búsqueda a 4 s. No es un fallo de comportamiento, pero sí una cifra equivocada
+justo en el sitio donde se decide cuánta memoria reservar.
+
+### Veredicto
+
+El tope **no** explica la diferencia del 32 %, y la explicación sí está medida:
+es la mezcla de regímenes dentro de la media por partida. `NODE_CAPACITY_CAP` se
+deja en 2 000 000 tal cual estaba. No hay nada que optimizar aquí.
