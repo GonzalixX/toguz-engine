@@ -807,3 +807,86 @@ and fell through to that default, silently keeping self-play unbatched,
 where this ADR measured 94-98% of the time. It now forwards to the inner
 evaluator's batch method, and `tk-selfplay --stats` reports the
 inference/search split.
+
+## Addendum (2026-09-20) — the last round is sized to the clock left, instead of doubling into a cut
+
+The "Paso 4 (corrección)" addendum fixed two rules together: rounds double
+(`saturating_mul(2)`) while there is clock left, and a round the clock cuts
+mid-way is **discarded**, with the last completed round's result used
+instead. The discard rule was reasoned: a half-finished round hands some
+candidates more simulations than others, and a lopsided partial round can
+flip the winner unfairly.
+
+**The discard rule stands, untouched. The doubling rule does not.** What
+this addendum changes is that a round is no longer started knowing it
+cannot finish.
+
+**What it cost.** Measured 2026-09-20 over 19 budgets spaced by √2
+(`benches/RESULTS.md`, harness
+`crates/tk-arena/examples/gumbel_round_waste.rs`): **28.2% of every move's
+budget, on average, went into a round that was then thrown away**, ranging
+from 1.3% to 49.7%. The waste is a sawtooth with a period of exactly one
+octave — because each round costs as much as every round before it
+combined, so where a budget falls on that staircase decides everything —
+and the measured average lands on the `1 − 1/(2 ln 2) = 27.87%` that theory
+predicts for a log-uniform budget. The 50% maximum is structural. (A grid
+spaced by octaves would have sampled one phase of that sawtooth and
+reported 20.4%; the measurement brief asked for exactly that grid and was
+wrong.)
+
+**The rule now.** Before starting a round, estimate whether the doubled
+size fits in the clock that is left, using a rate **measured inside this
+same search** — simulations and elapsed time of the rounds already
+completed — because the simulation rate spans three orders of magnitude
+between the opening and a frozen endgame tree, so no constant would do.
+If the doubled size fits, double exactly as before. If it does not, size
+the round to `remaining × rate × 0.8` so that it **completes**, and keep
+it. Below a floor of `num_fases × m_initial`, start nothing and return the
+last completed round.
+
+**Why this is the discard rule's own logic, not an exception to it.** The
+addendum discards a cut round because its halving is unbalanced. Sizing the
+round removes the cut, so the halving is balanced and there is nothing to
+discard. And that is provable rather than hoped for: with
+`round_n ≥ num_fases × m_initial` every phase gets
+`⌊round_n / (num_fases × m_j)⌋ ≥ 1` and the total spend is
+`Σ ⌊round_n/(num_fases·m_j)⌋·m_j ≤ round_n`, so a sized round **never**
+trips `round_budget_hit` and therefore never ends in the `keep = 1`
+best-effort collapse. It completes the whole ladder with an equal share per
+live candidate. That is exactly the property the discard rule protects.
+Below the floor the guarantee fails, which is what the floor is for.
+
+**The failure mode is a tie, never a loss.** If the rate is overestimated
+the sized round gets cut and discarded — precisely the old behaviour, and
+the clock overrun stays bounded by one batch, as before. If it is
+underestimated, some clock goes unused, which is still less waste than the
+28% it replaces.
+
+**What it changes that the previous rules did not.** At equal clock, the
+move returned can differ: a final round that is not a power of two splits
+the sequential halving differently. That is the intended effect — more
+search reaches the answer — and it makes this the first of the day's three
+speed changes that is *not* neutral. Batched inference and the ONNX thread
+configuration both left the search bit-identical; this one does not, and it
+has to be measured as a strength change rather than as a speedup.
+
+Measured after the change: waste falls to essentially zero at every budget
+and in both rate regimes.
+
+**An accidental confirmation worth recording.** The test that guards the
+discard rule itself —
+`search_gumbel_discards_a_clock_cut_rounds_simulations_from_policy_target_and_visits`,
+written for the "Paso 4 (corrección)" addendum — became intermittent after
+this change, failing 10-25% of runs with *"none of the 40 seeds showed a
+discarded round"*. Its scenario had been chosen because blind doubling
+produced a cut reliably; sizing made cuts rare, so the test could no longer
+find one. That is the change working, observed from an angle nobody aimed
+at.
+
+The test was rewritten as a white-box one that hands the session a
+deliberately **optimistic** carried rate, so the sized round is launched,
+does not fit, and is cut — deterministically. It now also pins the benign
+failure mode this addendum claims ("if the rate is overestimated the sized
+round gets cut and discarded"), which until then was only an assertion in a
+comment. A path that is now rarely taken is exactly the one that rots
+unnoticed, so it gets a deterministic test rather than a relaxed one.

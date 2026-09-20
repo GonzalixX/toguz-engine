@@ -874,12 +874,36 @@ pub struct GumbelSession {
     m_initial: usize,
     num_fases: u32,
     v_root: f32,
-    /// Next round's own simulation budget: keeps doubling across
+    /// The pure doubling schedule's own position: keeps doubling across
     /// `continue_gumbel_session` calls rather than resetting to
     /// `opts.root_simulations`, so the schedule reads as one continuously
     /// deepening search split across several calls, not several unrelated
     /// small ones.
-    round_n: u32,
+    ///
+    /// This is deliberately *not* the size of whatever round actually last
+    /// ran. Round-sizing (`docs/roadmap.md` item 1.7, second half) can
+    /// shrink an individual round to fit the clock left in one call, but
+    /// that must never leak into where the *schedule* itself is: shrinking
+    /// this field to match would silently reset the doubling progression
+    /// every time a call happened to end on a clock-constrained round,
+    /// contradicting this field's own contract above. `run_anytime_rounds`
+    /// reads this field to size the round it is about to run, but only
+    /// ever writes back `schedule_n.saturating_mul(2)` to it -- see the
+    /// comment at that call site.
+    schedule_n: u32,
+    /// Simulations-per-second measured over the *previous* call on this
+    /// session (`docs/roadmap.md` item 1.7, second half), used to size the
+    /// very first round of the *next* `continue_gumbel_session` call before
+    /// that call has completed a round of its own to measure a fresher rate
+    /// from. Without this, a continuation's first round ran at whatever
+    /// `schedule_n` had grown to, unsized, and if the clock could not fit
+    /// it the *entire* new budget was spent on a round that got discarded
+    /// (`run_anytime_rounds`'s own doc comment covers why this is not a
+    /// correctness bug -- `result` still falls back to the previous call's
+    /// -- but it defeats the point of this item for exactly the calls
+    /// `ThinkingKind::ThinkMore` exists for). `None` until some call on this
+    /// session has completed at least one round with nonzero elapsed time.
+    last_rate: Option<f64>,
     total_simulated: u64,
     result: Option<(usize, GumbelSnapshot)>,
 }
@@ -1439,7 +1463,12 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         // Round-budget schedule (ADR 0016 addendum "Paso 1 para Gumbel"):
         // see this function's doc comment for the three cases. The starting
         // point for `continue_gumbel_session`'s own doubling later, too.
-        let mut round_n: u32 = match (budget.nodes, budget.time) {
+        // `schedule_n` (not `round_n`): this is the pure doubling
+        // progression `GumbelSession` persists, kept separate from
+        // whatever size a clock-constrained round actually runs
+        // (`GumbelSession::schedule_n`'s own doc comment; `docs/roadmap.md`
+        // item 1.7, second half).
+        let mut schedule_n: u32 = match (budget.nodes, budget.time) {
             (Some(n), _) => (n.min(u64::from(u32::MAX)) as u32).max(1),
             (None, Some(_)) => opts
                 .root_simulations
@@ -1449,6 +1478,14 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         };
 
         let mut total_simulated: u64 = 0;
+        // No earlier call on this (about to be created) session to measure
+        // a rate from yet -- `GumbelSession::last_rate`'s own doc comment.
+        // `run_anytime_rounds`'s round-sizing degrades to running
+        // `schedule_n` unsized whenever no rate is available, which is
+        // exactly the desired behaviour for a session's very first round:
+        // it was never thrown away, so there is nothing item 1.7's second
+        // half needs to fix here.
+        let mut last_rate: Option<f64> = None;
         // `(best_idx, policy_target, visits, best_value)` frozen at the end
         // of the last *completed* round (ADR 0016 addendum "Paso 4
         // (corrección)", extended to `best_value` by the "el Score de az no
@@ -1464,8 +1501,8 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             // the clock is tightest, in endgames). `run_gumbel_round`'s own
             // `while candidates.len() > 1` loop would never execute and
             // return instantly, every time, with `time_cut = false`; looping
-            // below would just keep doubling `round_n` and calling it again
-            // for nothing, burning the entire time budget spinning without
+            // below would just keep doubling `schedule_n` and calling it
+            // again for nothing, burning the entire time budget spinning without
             // simulating a single node (Fase 6 Paso 2 finding, measured in
             // the arena as forced endgame moves eating their full
             // `movetime`). Skip the round mechanism outright: the sole
@@ -1492,9 +1529,10 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                 budget,
                 cancel,
                 on_progress,
-                &mut round_n,
+                &mut schedule_n,
                 &mut total_simulated,
                 &mut result,
+                &mut last_rate,
             );
         }
 
@@ -1518,7 +1556,8 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             m_initial,
             num_fases,
             v_root,
-            round_n,
+            schedule_n,
+            last_rate,
             total_simulated,
             result,
         };
@@ -1537,10 +1576,11 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// [`MctsSearcher::search_gumbel_resumable`] — re-sampling them here
     /// would make "think more" pick a *different* set of candidates to
     /// favour, not just spend more effort on the same ones), and the
-    /// round-size schedule *when `budget` is itself time-based* (`round_n`
-    /// keeps doubling from wherever the session left off, rather than
-    /// resetting to `opts.root_simulations` — the exact rule is in this
-    /// method's own body, right where `round_n` is recomputed). A
+    /// round-size schedule *when `budget` is itself time-based*
+    /// (`GumbelSession::schedule_n` keeps doubling from wherever the
+    /// session left off, rather than resetting to `opts.root_simulations`
+    /// — the exact rule is in this method's own body, right where
+    /// `schedule_n` is recomputed). A
     /// nodes-based `budget` is different on purpose: it sizes its round
     /// directly from the number given, the same rule a fresh call already
     /// follows, since a caller naming an exact node count means exactly
@@ -1554,7 +1594,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// **What this does not promise:** the same result as a single
     /// `search_gumbel_resumable` call given `budget` *plus* every budget
     /// already spent on this session, from the start. The two differ in at
-    /// least one real way — a fresh call's `round_n` schedule is timed
+    /// least one real way — a fresh call's `schedule_n` schedule is timed
     /// against one continuous `Instant::now()`, so how many rounds fit
     /// depends on wall-clock pacing across the *whole* accumulated budget;
     /// resuming instead re-anchors elapsed-time checks to a new
@@ -1583,7 +1623,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         on_progress: &mut dyn FnMut(&GumbelProgress),
     ) -> (GumbelReport, GumbelSession) {
         if session.m_initial >= 2 {
-            session.round_n = match (budget.nodes, budget.time) {
+            session.schedule_n = match (budget.nodes, budget.time) {
                 // A nodes-based continuation budget sizes its own round
                 // directly, the exact same rule a fresh call already
                 // follows for this case (`search_gumbel_resumable`'s own
@@ -1603,16 +1643,21 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                 // on this session), and not left at exactly its last value
                 // either (a round of that size already ran; the next one in
                 // the sequence is double it, the same place an
-                // uninterrupted single call would already be by now).
+                // uninterrupted single call would already be by now). This
+                // is `schedule_n`, not the size of whatever round last
+                // actually ran (`GumbelSession::schedule_n`'s own doc
+                // comment) -- doubling from the schedule keeps this correct
+                // even when the previous call's last round was sized down
+                // to fit its own clock.
                 (None, Some(_)) => session
-                    .round_n
+                    .schedule_n
                     .saturating_mul(2)
                     .max(u32::try_from(session.m_initial).unwrap_or(u32::MAX))
                     .max(1),
                 // No explicit new budget at all: nothing tells this call to
                 // grow the schedule, so it does not -- one more round the
                 // same size as the last.
-                (None, None) => session.round_n.max(1),
+                (None, None) => session.schedule_n.max(1),
             };
             self.run_anytime_rounds(
                 &mut session.nodes,
@@ -1628,9 +1673,10 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                 budget,
                 cancel,
                 on_progress,
-                &mut session.round_n,
+                &mut session.schedule_n,
                 &mut session.total_simulated,
                 &mut session.result,
+                &mut session.last_rate,
             );
         }
         // `session.m_initial < 2`: nothing to do, `session.result` from
@@ -1650,8 +1696,8 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
 
     /// Runs anytime rounds against `budget` until the schedule says to stop,
     /// shared by [`MctsSearcher::search_gumbel_resumable`] (a fresh
-    /// `round_n`/`total_simulated`/`result`) and
-    /// [`MctsSearcher::continue_gumbel_session`] (the same three, carried
+    /// `schedule_n`/`total_simulated`/`result`/`last_rate`) and
+    /// [`MctsSearcher::continue_gumbel_session`] (the same four, carried
     /// over from a previous call) — the exact loop `search_gumbel_watched`
     /// used to run inline before Fase 7 Bloque 3 factored it out so both
     /// callers share one copy of it, not two that could drift apart.
@@ -1661,6 +1707,38 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// call's own extra budget is a single round or several anytime ones is
     /// a property of the budget just given to it, independent of what kind
     /// of budget any earlier call on the same session used.
+    ///
+    /// When there *are* several rounds (`budget.time` only, `single_round`
+    /// false), each round is sized to what the clock has left instead of
+    /// unconditionally doubling (`docs/roadmap.md` item 1.7, second half;
+    /// see the comment at the sizing site, right at the top of the loop
+    /// below, for the full argument and why it does not reopen ADR 0016's
+    /// "Paso 4 (corrección)"). With plenty of clock left this reduces to
+    /// the old doubling exactly; only near the deadline does a *queue* of
+    /// progressively smaller rounds take over -- the geometric schedule
+    /// means that tail is naturally several rounds long, not one, each
+    /// smaller than the last -- shrinking each of them, or stopping
+    /// outright, instead of letting the clock cut one short and throw it
+    /// away. `on_progress` fires once per round in that queue too, i.e.
+    /// more often near the end of a search than the old doubling schedule
+    /// did; harmless here (`GumbelProgress` is a read-only copy handed
+    /// out), but worth knowing for a caller that feeds those callbacks back
+    /// into its own rate estimate -- `bins/tk-engine`'s `info` lines,
+    /// written inside the same timed budget, are one such caller. That
+    /// feedback is conservative, not the reverse: more, smaller samples
+    /// pull a rate estimate down, and a round that undershoots its clock
+    /// leaves slack unused rather than overrunning it.
+    ///
+    /// `schedule_n` is the pure doubling progression: read here to size a
+    /// round, but only ever written back as `schedule_n.saturating_mul(2)`
+    /// (`GumbelSession::schedule_n`'s own doc comment explains why sizing
+    /// must never leak into it). `last_rate` carries this call's own
+    /// aggregate simulation rate out for the *next* call on the same
+    /// session (`GumbelSession::last_rate`'s own doc comment) -- without
+    /// it, a continuation's first round has nothing of its own yet to
+    /// measure a rate from and would run unsized, at whatever `schedule_n`
+    /// had grown to, risking the clock cutting it and discarding the
+    /// *entire* new budget for nothing.
     #[allow(clippy::too_many_arguments)]
     fn run_anytime_rounds(
         &mut self,
@@ -1677,18 +1755,139 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         budget: Budget,
         cancel: &AtomicBool,
         on_progress: &mut dyn FnMut(&GumbelProgress),
-        round_n: &mut u32,
+        schedule_n: &mut u32,
         total_simulated: &mut u64,
         result: &mut Option<(usize, GumbelSnapshot)>,
+        last_rate: &mut Option<f64>,
     ) {
         let single_round = budget.nodes.is_some() || budget.time.is_none();
         let start = Instant::now();
+        // Baseline for the round-sizing rate estimate below: `total_simulated`
+        // is a session-wide counter (`GumbelSession`), so on a
+        // `continue_gumbel_session` call it can already be non-zero before
+        // this call's own first round runs. The rate has to be "simulations
+        // this call has run" over "time this call has taken", not the
+        // session's lifetime average.
+        let total_simulated_at_start = *total_simulated;
+        // Margin below 1: the measured rate itself drifts (13% between a
+        // 100ms and a 4s round in `startpos`, RESULTS.md 2026-09-20) as the
+        // tree grows, and a round has some fixed overhead (halving
+        // bookkeeping, node-vector growth) beyond pure simulate time that
+        // the rate alone doesn't capture. 0.8 covers that drift and
+        // overhead with a bit to spare. Either failure direction stays
+        // benign: overestimating means the round gets cut and discarded
+        // exactly as today (never worse than the status quo); underestimating
+        // just leaves some clock unused, which is still less waste than
+        // today's 28% average.
+        const RATE_MARGIN: f64 = 0.8;
         // Early-stop bookkeeping (Fase 7 Bloque 4, only touched when
         // `opts.early_stop.is_some()`): starts fresh on every call, on
         // purpose (`EarlyStopHeuristic::stable_rounds`'s own doc comment).
         let mut stable_idx: Option<usize> = None;
         let mut stable_rounds_seen: u32 = 0;
         loop {
+            // Size *this* round from the clock left instead of always
+            // running `schedule_n` unsized and letting the clock cut it
+            // short (`docs/roadmap.md` item 1.7, second half; measured
+            // 2026-09-20, `benches/RESULTS.md`: blind doubling wastes 28.2%
+            // of the budget on average, up to 49.7%, in a sawtooth with
+            // one-octave period). This does not reopen ADR 0016's "Paso 4
+            // (corrección)" -- that decision discards an unfinished round
+            // because its halving is unfairly lopsided, and this change
+            // never keeps one of those. It removes the reason a round gets
+            // cut in the first place: a round sized to fit completes, and a
+            // *completed* round's sequential halving is as fair as any
+            // other. What does change, honestly: a round that lands on a
+            // non-power-of-two size splits the halving differently than
+            // today, so the move returned at a given clock can differ --
+            // expected, not a bug (RESULTS.md's own caveat).
+            //
+            // The rate is measured from this call's own rounds so far, or,
+            // if this call has none of its own yet, from `last_rate`
+            // carried over from the previous call on this session -- not a
+            // constant: `benches/RESULTS.md`'s ONNX-threads entry alone
+            // spans opening (~172k sims/s) to a frozen terminal tree
+            // (~18M sims/s), three orders of magnitude, so no fixed number
+            // would be right almost anywhere.
+            let (this_round_n, was_sized) = if single_round {
+                (*schedule_n, false)
+            } else {
+                let elapsed = start.elapsed();
+                let sims_this_call = *total_simulated - total_simulated_at_start;
+                let rate = if sims_this_call > 0 && elapsed > Duration::ZERO {
+                    Some(sims_this_call as f64 / elapsed.as_secs_f64())
+                } else {
+                    *last_rate
+                };
+                match (budget.time, rate) {
+                    (Some(limit), Some(rate)) => match limit.checked_sub(elapsed) {
+                        Some(remaining) => {
+                            let scheduled = u64::from(*schedule_n);
+                            let fits = (remaining.as_secs_f64() * rate * RATE_MARGIN) as u64;
+                            if fits >= scheduled {
+                                // Plenty of clock left for the normal
+                                // schedule: run it unsized, exactly as
+                                // before. The floor below only matters once
+                                // the clock itself is the constraint -- it
+                                // must never cut short a round the old
+                                // schedule would have run anyway.
+                                (scheduled.clamp(1, u64::from(u32::MAX)) as u32, false)
+                            } else {
+                                // Floor: below `num_fases * m_initial`, a
+                                // sized round no longer has room to give
+                                // every phase's live candidates at least
+                                // one simulation each before its own
+                                // `round_simulated` budget (inside
+                                // `run_gumbel_round`) runs out mid-phase --
+                                // `round_budget_hit` fires, forcing
+                                // `cut_short` and `keep = 1`: the same
+                                // lopsided halving ADR 0016 "Paso 4
+                                // (corrección)" exists to prevent, now
+                                // self-inflicted by a round the clock never
+                                // even touched. At or above the floor this
+                                // cannot happen: in phase `j` (live
+                                // candidates `current_m = m_j <=
+                                // m_initial`), `sims_per_candidate =
+                                // floor(round_n / (num_fases * m_j)) >= 1`
+                                // once `round_n >= num_fases * m_initial`,
+                                // and the round's total spend across every
+                                // phase, `sum_j floor(round_n /
+                                // (num_fases * m_j)) * m_j`, is then bounded
+                                // above by `sum_j round_n / num_fases =
+                                // round_n` -- so a round sized at or above
+                                // this floor never trips `round_budget_hit`
+                                // and always completes the full halving
+                                // schedule with an even split among the
+                                // candidates still alive at each phase.
+                                // Below the floor there is nothing sizing
+                                // can offer: stop instead of starting a
+                                // round that would corrupt its own
+                                // fairness.
+                                let floor = u64::from(num_fases) * m_initial as u64;
+                                if fits < floor {
+                                    break;
+                                }
+                                (fits.clamp(1, u64::from(u32::MAX)) as u32, true)
+                            }
+                        }
+                        // The clock ran out between the checks that already
+                        // let this loop iteration start and here: nothing
+                        // left to size a round into.
+                        None => break,
+                    },
+                    // No rate to size with yet -- either this call's very
+                    // first round (nothing of its own to measure, and no
+                    // earlier call on this session left a `last_rate`
+                    // behind either) or a nodes/no-time budget, already
+                    // covered by `single_round` above: run `schedule_n`
+                    // unsized, the old behaviour. A brand-new session's
+                    // very first round always lands here, which is
+                    // intentional -- it was never thrown away by anything,
+                    // so item 1.7's second half has nothing to fix for it.
+                    _ => (*schedule_n, false),
+                }
+            };
+
             let outcome = self.run_gumbel_round(
                 nodes,
                 rs,
@@ -1698,7 +1897,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                 order,
                 m_initial,
                 num_fases,
-                *round_n,
+                this_round_n,
                 opts,
                 v_root,
                 budget.time,
@@ -1747,25 +1946,46 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                 }
             }
             if let Some(stop) = opts.early_stop {
-                // Only a real, *completed* round updates this (the
+                // Only a real, *completed*, *unsized* round updates this --
+                // `EarlyStopHeuristic::stable_rounds`'s own doc comment
+                // already covers why a clock-cut round must not count (the
                 // `outcome.time_cut` branch above already returned before
-                // reaching here) — see `EarlyStopHeuristic::stable_rounds`'s
-                // own doc comment for why a cut-short round must not count.
-                if Some(outcome.best_idx) == stable_idx && best_value.abs() >= stop.saturation {
-                    stable_rounds_seen += 1;
-                } else {
-                    stable_idx = Some(outcome.best_idx);
-                    stable_rounds_seen = 1;
-                }
-                if stable_rounds_seen >= stop.stable_rounds.max(1) {
-                    // Heuristic stop (`EarlyStopHeuristic`'s own doc
-                    // comment): this is not the same as the `cancel`/clock
-                    // breaks above, which cannot change the move a
-                    // completed search would have returned. This one can.
-                    break;
+                // reaching here for one of those), and the same argument
+                // applies to a round item 1.7's sizing shrank: a handful of
+                // rounds of a few dozen simulations each, right at the tail
+                // of the clock, are not evidence of a stable answer, and
+                // counting them would let that tail manufacture a stop this
+                // heuristic never intended.
+                if !was_sized {
+                    if Some(outcome.best_idx) == stable_idx && best_value.abs() >= stop.saturation {
+                        stable_rounds_seen += 1;
+                    } else {
+                        stable_idx = Some(outcome.best_idx);
+                        stable_rounds_seen = 1;
+                    }
+                    if stable_rounds_seen >= stop.stable_rounds.max(1) {
+                        // Heuristic stop (`EarlyStopHeuristic`'s own doc
+                        // comment): this is not the same as the
+                        // `cancel`/clock breaks above, which cannot change
+                        // the move a completed search would have returned.
+                        // This one can.
+                        break;
+                    }
                 }
             }
-            *round_n = round_n.saturating_mul(2);
+            *schedule_n = schedule_n.saturating_mul(2);
+        }
+
+        // Hand this call's own aggregate rate to whatever
+        // `continue_gumbel_session` call comes next on this session
+        // (`GumbelSession::last_rate`'s own doc comment), computed over
+        // every round this call ran -- sized or not -- rather than only
+        // the last one, for the same reason the sizing rate above averages
+        // over the whole call instead of a single round: less noisy.
+        let final_elapsed = start.elapsed();
+        let sims_this_call = *total_simulated - total_simulated_at_start;
+        if sims_this_call > 0 && final_elapsed > Duration::ZERO {
+            *last_rate = Some(sims_this_call as f64 / final_elapsed.as_secs_f64());
         }
     }
 
@@ -3801,6 +4021,131 @@ mod tests {
     }
 
     #[test]
+    fn continue_gumbel_session_first_round_uses_the_carried_rate_instead_of_wasting_the_whole_budget(
+    ) {
+        // Review finding (`docs/roadmap.md` item 1.7, second half): a
+        // continuation's own first round has nothing of *this* call's own
+        // to measure a rate from -- only `GumbelSession::last_rate`, carried
+        // from the previous call, can size it. Without that, the first
+        // round of a continuation runs unsized, at whatever `schedule_n`
+        // had grown to; if the clock cannot fit that (a real risk after
+        // several earlier calls have doubled `schedule_n` a long way), the
+        // clock cuts it, and since the session already has a `result` from
+        // an earlier call, ADR 0016 "Paso 4 (corrección)" discards it --
+        // spending the *entire* new budget on a round that contributes
+        // nothing.
+        //
+        // This is a white-box test (`mod tests` is a child of the module
+        // that defines `GumbelSession`, so its private fields are visible
+        // here): it forces exactly the two conditions above -- `schedule_n`
+        // grown far past what a tiny continuation budget could ever run
+        // unsized, and `last_rate` present or absent -- instead of racing
+        // real wall-clock timing to reproduce them, which real timing
+        // cannot do reliably for a rate this fast (real hardware would need
+        // a fresh call's own schedule to have already doubled dozens of
+        // times, minutes of continued search, to reach a `schedule_n` this
+        // large).
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let opts = gumbel_opts(64, 9);
+
+        let build_session = || {
+            let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(3));
+            let (report, session) = searcher.search_gumbel_resumable(
+                &pos,
+                &rs,
+                Budget::nodes(5_000),
+                &opts,
+                1,
+                &AtomicBool::new(false),
+                &mut |_| {},
+            );
+            let session =
+                session.expect("a non-terminal root with several candidates returns a session");
+            (searcher, report, session)
+        };
+        let visited_of = |report: &GumbelReport| -> u64 {
+            report.visits.iter().map(|&(_, v)| u64::from(v)).sum()
+        };
+
+        // `Budget::nodes` still runs real simulations over real (tiny) wall
+        // time, so `run_anytime_rounds` already leaves a real `last_rate`
+        // behind for it -- confirms the mechanism fires at all before case
+        // B below overrides the value with a controlled one of its own
+        // (real wall-clock timing is noisy enough under a parallel test
+        // run's own CPU contention that racing the real, just-measured rate
+        // against a fresh continuation call was flaky; a synthetic rate
+        // deliberately far below anything this evaluator could plausibly
+        // fall to keeps the case deterministic instead).
+        let (_, setup_report, setup_session) = build_session();
+        assert!(
+            setup_session.last_rate.is_some(),
+            "a nodes-budget call should still leave a measured rate behind for the next call"
+        );
+        let visited_before = visited_of(&setup_report);
+
+        const HUGE_SCHEDULE: u32 = 100_000_000;
+        // Deliberately pessimistic: real `UniformRollout` throughput on
+        // this position stays several orders of magnitude above this even
+        // under heavy contention (measured elsewhere in this module in the
+        // hundred-thousands to millions of simulations/sec), so sizing
+        // against it asks for far fewer simulations than the clock below
+        // could actually deliver -- the round is guaranteed to complete,
+        // not merely likely to.
+        const CONSERVATIVE_RATE: f64 = 5_000.0;
+        // Generous relative to `CONSERVATIVE_RATE`: sizing targets roughly
+        // `CONSERVATIVE_RATE * CONTINUATION_BUDGET * 0.8 = 200` simulations
+        // in case B, comfortably above the `num_fases * m_initial` floor
+        // (`opts.m = 9` here) with room to spare.
+        const CONTINUATION_BUDGET: Duration = Duration::from_millis(50);
+
+        // Case A: no carried rate (the gap this item closes) -- the
+        // continuation's first round runs `HUGE_SCHEDULE` unsized, the
+        // clock cuts it long before it could finish, and it gets discarded
+        // wholesale: no new work reaches the report.
+        {
+            let (mut searcher, _, mut session) = build_session();
+            session.schedule_n = HUGE_SCHEDULE;
+            session.last_rate = None;
+            let (report, _) = searcher.continue_gumbel_session(
+                session,
+                Budget::time(CONTINUATION_BUDGET),
+                &AtomicBool::new(false),
+                &mut |_| {},
+            );
+            assert_eq!(
+                visited_of(&report),
+                visited_before,
+                "with no carried rate, an unsized first round should get cut and discarded, \
+                 contributing nothing on top of the setup call"
+            );
+        }
+
+        // Case B: same `HUGE_SCHEDULE`, but with a (conservatively low)
+        // carried rate in place -- the fix. The first round now sizes
+        // itself against `CONTINUATION_BUDGET` instead of running
+        // `HUGE_SCHEDULE` unsized, completes well within the clock, and its
+        // work reaches the report.
+        {
+            let (mut searcher, _, mut session) = build_session();
+            session.schedule_n = HUGE_SCHEDULE;
+            session.last_rate = Some(CONSERVATIVE_RATE);
+            let (report, _) = searcher.continue_gumbel_session(
+                session,
+                Budget::time(CONTINUATION_BUDGET),
+                &AtomicBool::new(false),
+                &mut |_| {},
+            );
+            assert!(
+                visited_of(&report) > visited_before,
+                "with a carried rate, the continuation's sized first round should complete \
+                 and add real visits on top of the setup call's {visited_before}, got {}",
+                visited_of(&report)
+            );
+        }
+    }
+
+    #[test]
     fn search_gumbel_time_budget_spends_across_multiple_root_candidates_via_anytime_rounds() {
         // Regression test for the critical review finding (ADR 0016
         // addendum "Paso 1 para Gumbel"): with only a time budget, the
@@ -3837,7 +4182,7 @@ mod tests {
     }
 
     #[test]
-    fn search_gumbel_discards_a_clock_cut_rounds_simulations_from_policy_target_and_visits() {
+    fn continue_gumbel_session_discards_a_clock_cut_first_round_from_policy_target_and_visits() {
         // Regression test for ADR 0016 addendum "Paso 4 (corrección)": when
         // the clock cuts a round short, `best_move`, `policy_target` and
         // `visits` must all come from the *previous*, completed round, not
@@ -3857,47 +4202,329 @@ mod tests {
         // `max_n` over every root move), so they are allowed to disagree
         // regardless of any clock.
         //
-        // What *does* distinguish "the aborted round's work was discarded"
-        // from "it leaked into the report" is `report.nodes` (total
-        // simulations run across every round, including a discarded one,
-        // per `GumbelReport::nodes`'s own contract) versus the total visits
-        // reflected in `report.visits` (every simulation forces exactly one
-        // root child, so this sum equals the total simulations run across
-        // only the *completed* rounds folded into the frozen snapshot).
-        // Before this fix, the two were always equal (the report always
-        // reflected the live tree, aborted round included); after it, a
-        // real discard makes `report.nodes` strictly greater. Run across
-        // many seeds so the assertion does not depend on any one of them
-        // happening to hit a cut mid-round.
+        // 2026-09-20 (`docs/roadmap.md` item 1.7, second half): this used to
+        // sweep 40 seeds of `search_gumbel` with `Budget::time(40ms)`,
+        // relying on the pre-item-1.7 schedule's blind doubling to land mid-
+        // round reliably enough that at least one of the 40 would show a
+        // real discard. Once round-sizing started fitting rounds to the
+        // clock instead of doubling past it, that scenario went from
+        // "reliably triggers a cut" to "occasionally does, under real
+        // system jitter" -- the discard path stayed exactly as important
+        // (arguably more so: a rarely-exercised path is exactly the one
+        // that rots unnoticed), but the *scenario* reaching it stopped
+        // being deterministic, so the test itself became flaky. This is
+        // now a white-box test instead (`mod tests` is a child of the
+        // module defining `GumbelSession`, so its private fields are
+        // visible here), forcing the cut directly rather than racing wall-
+        // clock timing to reproduce it: `session.last_rate` is set
+        // deliberately *optimistic* (mirroring
+        // `continue_gumbel_session_first_round_uses_the_carried_rate_instead_of_wasting_the_whole_budget`'s
+        // own technique, with the opposite bias) so that sizing predicts a
+        // huge `schedule_n` round fits and runs it unsized, and the real
+        // clock then cuts it for real. This is exactly the "rate
+        // overestimated" branch of the benign-failure-mode the sizing
+        // comment promises ("if the rate is overestimated, the round
+        // doesn't fit, it gets cut and discarded -- exactly what happened
+        // before this item, never worse") -- this test is what checks that
+        // promise, not just states it.
         let rs = Ruleset::kazakh();
         let pos = Position::initial(&rs);
         let opts = gumbel_opts(8, 8);
-        let mut saw_a_real_discard = false;
-        for seed in 0..40u64 {
-            let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(seed + 1));
-            let report = searcher.search_gumbel(
+        let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(1));
+
+        let (first_report, session) = searcher.search_gumbel_resumable(
+            &pos,
+            &rs,
+            Budget::nodes(2_000),
+            &opts,
+            1,
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
+        let mut session =
+            session.expect("a non-terminal root with several candidates returns a session");
+        assert_eq!(
+            first_report.nodes,
+            first_report
+                .visits
+                .iter()
+                .map(|&(_, v)| u64::from(v))
+                .sum::<u64>(),
+            "setup call has no clock at all (Budget::nodes), so nothing here should already \
+             be discarded"
+        );
+
+        // Deliberately huge and deliberately optimistic: `fits`, computed
+        // from `OPTIMISTIC_RATE`, comes out far above `HUGE_SCHEDULE`, so
+        // sizing predicts the round fits and runs it unsized -- the
+        // "overestimated" branch above. No real evaluator gets anywhere
+        // near `OPTIMISTIC_RATE` (`UniformRollout` on `kazakh` runs in the
+        // hundred-thousands to low millions of simulations/sec, measured
+        // elsewhere in this module), so `HUGE_SCHEDULE` simulations cannot
+        // possibly complete inside `CONTINUATION_BUDGET`: the clock cuts
+        // the round for real, every time, regardless of machine speed.
+        const HUGE_SCHEDULE: u32 = 100_000_000;
+        const OPTIMISTIC_RATE: f64 = 1e15;
+        const CONTINUATION_BUDGET: Duration = Duration::from_millis(2);
+        session.schedule_n = HUGE_SCHEDULE;
+        session.last_rate = Some(OPTIMISTIC_RATE);
+
+        let (report, session) = searcher.continue_gumbel_session(
+            session,
+            Budget::time(CONTINUATION_BUDGET),
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
+
+        // The property this test exists for: the cut round must not leak
+        // into what gets reported.
+        assert_eq!(report.best_move, first_report.best_move);
+        assert_eq!(report.policy_target, first_report.policy_target);
+        assert_eq!(
+            report.visits, first_report.visits,
+            "the clock-cut round's simulations must not appear in report.visits"
+        );
+
+        // The other half, just as important: `report.nodes` (which counts
+        // every simulation, discarded ones included --
+        // `GumbelReport::nodes`'s own contract) must show real, nonzero
+        // work happened before the cut, or this construction would not
+        // actually be exercising the discard path at all -- it would just
+        // be a no-op continuation.
+        assert!(
+            report.nodes > first_report.nodes,
+            "the clock-cut round should have run some real simulations before being cut (got \
+             report.nodes = {}, setup call's own = {}) -- otherwise this construction isn't \
+             actually forcing a cut mid-round",
+            report.nodes,
+            first_report.nodes
+        );
+        assert_eq!(session.nodes(), report.nodes);
+    }
+
+    // ---- Round-sizing to the clock left (docs/roadmap.md item 1.7,
+    // second half) -------------------------------------------------------
+
+    #[test]
+    fn search_gumbel_node_budget_schedule_is_untouched_by_round_sizing() {
+        // `run_anytime_rounds`'s round-sizing (item 1.7, second half) only
+        // ever reads `budget.time`; with `Budget::nodes`, `single_round`
+        // (`budget.nodes.is_some() || budget.time.is_none()`) is true and
+        // the loop breaks right after its one and only round, before the
+        // sizing code this change added is ever reached. Pin that down
+        // directly: exactly one `on_progress` callback, regardless of how
+        // large the node budget is (large enough here to span every
+        // halving phase several times over, so a schedule -- if one
+        // existed -- would have had room to run more than one round).
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let opts = gumbel_opts(8, 9);
+        for node_budget in [8u64, 64, 10_000] {
+            let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(1));
+            let mut rounds = 0u32;
+            let report = searcher.search_gumbel_watched(
                 &pos,
                 &rs,
-                Budget::time(std::time::Duration::from_millis(40)),
+                Budget::nodes(node_budget),
                 &opts,
-                seed,
+                7,
+                &AtomicBool::new(false),
+                &mut |_| rounds += 1,
             );
-            let visited_total: u64 = report.visits.iter().map(|&(_, v)| u64::from(v)).sum();
+            assert_eq!(
+                rounds, 1,
+                "a node budget of {node_budget} should run exactly one round (single_round), \
+                 got {rounds}"
+            );
+            assert!(pos.legal_move_list(&rs).contains(report.best_move));
+        }
+    }
+
+    #[test]
+    fn search_gumbel_time_budget_does_not_overrun_the_grace_margin() {
+        // Same property `search_time_budget_does_not_overrun_the_grace_margin_with_a_large_tree`
+        // already pins for `search`, here for `search_gumbel`'s own anytime
+        // rounds: round-sizing must never make the search take meaningfully
+        // longer than before. `run_anytime_rounds`'s own sizing at the top
+        // of its loop only ever produces `this_round_n <= schedule_n` at
+        // that point (`scheduled` unsized when there is slack, `fits` --
+        // which is only chosen once it is below `scheduled` -- when there
+        // is not, or the loop stops before starting a round at all), never
+        // a round bigger than plain doubling would already have asked for,
+        // so this budget/margin pair -- picked before this change, for
+        // `search` -- should hold for `search_gumbel` unchanged too.
+        const MOVETIME: Duration = Duration::from_millis(300);
+        const MARGIN: Duration = Duration::from_millis(200);
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let opts = gumbel_opts(32, 9);
+        for seed in 0..5u64 {
+            let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(seed + 1));
+            let start = Instant::now();
+            let report = searcher.search_gumbel(&pos, &rs, Budget::time(MOVETIME), &opts, seed);
+            let elapsed = start.elapsed();
+            assert!(pos.legal_move_list(&rs).contains(report.best_move));
             assert!(
-                visited_total <= report.nodes,
-                "seed {seed}: visited_total ({visited_total}) must never exceed report.nodes \
-                 ({}), which counts every simulation including a discarded round's",
+                elapsed <= MOVETIME + MARGIN,
+                "seed {seed}: search_gumbel took {elapsed:?}, more than the {MOVETIME:?} \
+                 budget plus a {MARGIN:?} margin (tree size: {} nodes)",
                 report.nodes
             );
-            if visited_total < report.nodes {
-                saw_a_real_discard = true;
-            }
         }
-        assert!(
-            saw_a_real_discard,
-            "none of the 40 seeds showed a discarded round's simulations excluded from \
-             report.visits -- the scenario needs adjusting to actually exercise the discard path"
+    }
+
+    #[test]
+    fn search_gumbel_time_budget_uses_most_of_the_clock() {
+        // Review finding: neither the waste test below nor the grace-margin
+        // one above rules out a degenerate implementation that just stops
+        // the moment `fits < scheduled` once, instead of actually sizing
+        // and running a (queue of) smaller round(s). That degenerate
+        // version would report 0% waste (nothing ever gets discarded, since
+        // nothing past the first shrink ever runs) and would trivially
+        // respect the time margin (it returns early) -- both tests above
+        // would pass it. Pin the property those two miss directly: the
+        // search has to spend most of what it was given, not give up on
+        // it. With the geometric schedule this item relies on, real
+        // utilisation is above 99% (each round costs roughly as much as
+        // every round before it combined, so even a search that stops one
+        // round short of the deadline has already spent almost all of it);
+        // 80% leaves generous room for scheduling overhead and measurement
+        // noise while still failing the "shrink once and stop" degenerate
+        // case, which spends only a small, arbitrary fraction of the clock.
+        const MOVETIME: Duration = Duration::from_millis(200);
+        const MIN_UTILISATION: f64 = 0.8;
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let opts = gumbel_opts(32, 9);
+        for seed in 0..5u64 {
+            let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(seed + 1));
+            let start = Instant::now();
+            let report = searcher.search_gumbel(&pos, &rs, Budget::time(MOVETIME), &opts, seed);
+            let elapsed = start.elapsed();
+            assert!(pos.legal_move_list(&rs).contains(report.best_move));
+            assert!(
+                elapsed.as_secs_f64() >= MOVETIME.as_secs_f64() * MIN_UTILISATION,
+                "seed {seed}: search_gumbel used only {elapsed:?} of the {MOVETIME:?} budget \
+                 ({} nodes) -- round-sizing must shrink/queue rounds to fit the clock, not \
+                 give up on spending it",
+                report.nodes
+            );
+        }
+    }
+
+    #[test]
+    fn search_gumbel_wastes_much_less_at_a_budget_that_used_to_land_mid_round() {
+        // docs/roadmap.md item 1.7, second half; measured 2026-09-20
+        // (`benches/RESULTS.md`): blind doubling discards up to 49.7% of
+        // the budget when the clock lands shortly before the round it
+        // cannot finish, in a sawtooth with one-octave period. This
+        // reproduces that "unlucky" landing spot from this engine's own
+        // timing -- the whole reason 1.7 measures a rate instead of
+        // assuming one -- rather than hard-coding a simulation rate that
+        // would be wrong on a different machine.
+        //
+        // Phase 1 calibrates: any run with a time budget eventually reaches
+        // a tail where round-sizing shrinks or queues rounds (that tail is
+        // the whole point of this item), so *some* suffix of these
+        // timestamps already reflects sizing, not plain doubling -- picking
+        // a boundary by counting back a fixed number of rounds from the end
+        // risks landing inside that already-sized tail instead of on a
+        // genuinely doubled round. Pick by structural signature instead:
+        // the schedule's defining property is that each round costs
+        // roughly as much as every round before it combined
+        // (`docs/roadmap.md` item 1.7's own argument for why the old,
+        // unsized schedule wastes up to ~50%), so the boundary used below
+        // is the *last* consecutive pair of timestamps whose interval is at
+        // least the sum of every interval before it -- i.e. the last round
+        // this calibration run can show that plain doubling, not sizing,
+        // produced.
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let opts = gumbel_opts(8, 9);
+        let seed = 12_345u64;
+
+        const CALIBRATION_BUDGET: Duration = Duration::from_millis(400);
+        let mut round_times = Vec::new();
+        let calib_start = Instant::now();
+        let mut calibrator = MctsSearcher::for_gumbel(UniformRollout::new(seed + 1));
+        let _ = calibrator.search_gumbel_watched(
+            &pos,
+            &rs,
+            Budget::time(CALIBRATION_BUDGET),
+            &opts,
+            seed,
+            &AtomicBool::new(false),
+            &mut |_progress| round_times.push(calib_start.elapsed()),
         );
+        assert!(
+            round_times.len() >= 5,
+            "need several completed rounds to pick a mid-schedule budget, got only {}",
+            round_times.len()
+        );
+
+        // `round_times[i]` is cumulative elapsed time after round `i + 1`;
+        // `round_times[i] - round_times[i - 1]` (with `round_times[-1] ==
+        // 0`) is that round's own interval, i.e. its own cost. A round
+        // whose own cost is at least the sum of every earlier round's cost
+        // (`round_times[i] >= 2 * round_times[i - 1]`) is a doubled one.
+        let doubled_boundary = (1..round_times.len())
+            .rfind(|&i| round_times[i] >= round_times[i - 1].saturating_mul(2));
+        let r = doubled_boundary.unwrap_or_else(|| {
+            panic!(
+                "no round in the calibration run cost at least as much as every round before \
+                 it combined (the geometric schedule's own defining property) -- \
+                 round_times = {round_times:?}"
+            )
+        });
+        let t_r = round_times[r - 1];
+        let t_next = round_times[r];
+        // Median of a few repetitions per point, not a single sample: a
+        // sized round's own rate estimate comes from *this call's* earlier
+        // rounds (`run_anytime_rounds`'s own sizing comment), so a transient
+        // CPU stall between measuring that rate and spending it -- real
+        // under a parallel test run's own contention, not hypothetical --
+        // can occasionally overestimate and get a round cut anyway (the
+        // explicitly accepted "benign failure mode" documented at the
+        // sizing site: this never behaves *worse* than the old schedule,
+        // just not better that one time). `crates/tk-arena/examples/gumbel_round_waste.rs`
+        // takes a median over repetitions for the exact same reason;
+        // mirrored here at a smaller scale instead of tolerating a wider
+        // single-sample threshold, which would hide a real regression
+        // instead of just noise.
+        const REPS: usize = 5;
+        for frac in [0.5, 0.7, 0.85, 0.95] {
+            let target = t_r + (t_next - t_r).mul_f64(frac);
+            let mut waste_samples = [0.0f64; REPS];
+            for sample in &mut waste_samples {
+                let mut kept = 0u64;
+                let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(seed + 1));
+                let report = searcher.search_gumbel_watched(
+                    &pos,
+                    &rs,
+                    Budget::time(target),
+                    &opts,
+                    seed,
+                    &AtomicBool::new(false),
+                    &mut |progress| kept = progress.nodes,
+                );
+                let discarded = report.nodes.saturating_sub(kept);
+                *sample = if report.nodes == 0 {
+                    0.0
+                } else {
+                    100.0 * discarded as f64 / report.nodes as f64
+                };
+            }
+            waste_samples.sort_by(|a, b| a.partial_cmp(b).expect("waste_pct is never NaN"));
+            let median_waste = waste_samples[REPS / 2];
+            assert!(
+                median_waste < 25.0,
+                "{:.0}% into a round boundary (budget {target:?}, t_r={t_r:?}, \
+                 t_next={t_next:?}): median waste over {REPS} reps should be far below the \
+                 ~50% the old blind-doubling schedule could leave there, got {median_waste:.1}% \
+                 (samples: {waste_samples:?})",
+                frac * 100.0,
+            );
+        }
     }
 
     // ---- `EarlyStopHeuristic` (Fase 7 Bloque 4) -----------------------
