@@ -3422,3 +3422,119 @@ throughput.
 
 Reproduction command: see above (verbatim, including the "before"
 binary's build).
+
+## Roadmap item 1.3, closing the Gumbel-constants sweep: `c_puct` screening at fixed nodes, 2026-09-20
+
+Roadmap item 1.3 sweeps the four constants Gumbel search exposes:
+`c_scale`, `c_visit`, `m`, and `c_puct`. By this point in the roadmap,
+three were already resolved without needing this run: `c_scale` came back
+falsified in both directions (a change either way loses Elo), `m` is
+inert because the board only has 9 root children, and `c_visit` is
+nearly redundant with `c_scale` (same knob under a different name in
+practice). `c_puct` was the only one left with no directed hypothesis —
+grounds to postpone it earlier in the roadmap, not evidence it does
+nothing. This section screens it and, with the result below, closes item
+1.3 in full.
+
+**Design.** Champion network on both sides, `az:net=experiments/nets/kazakh/az-p7-gen6.onnx`
+pealed. Side A adds `c_puct=<value>`, side B is the bare agent (paper
+default `c_puct=1.5`, unset). Four independent runs, one value each,
+covering a ~5x factor around the default: **0.75, 1.0, 2.5, 4.0** — two
+below, two above. A different seed per run (1301/1302/1303/1304), so the
+four don't share the same 200 openings — the exact confound behind the
+`+62.0` anomaly closed above (roadmap item 2.1).
+
+**Control: `--tc nodes=8000`, one round, not comparable to `movetime=`.**
+Per ADR 0019's addenda (2026-09-20), search *quality* is measured at
+fixed nodes: the result doesn't depend on the machine or the clock, and
+it's deterministic. But `Budget::nodes` runs the search in a single
+round (`single_round`); under `movetime=` the search runs the
+doubling-round schedule instead. These are different shapes of search, so
+a `c_puct` that wins at fixed nodes does **not** automatically transfer to
+play under a real clock — this is screening, confirmation at the
+control that's actually played (fixed time) is a separate, later step.
+`nodes=8000` was chosen to approximate the ~8,500 simulations/half-move
+`movetime=100` reaches today after this morning's two search-speed
+changes (batching, `intra_op=1`).
+
+**Screening, not the Elo ladder.** All four runs used `--sprt --elo0 0
+--elo1 10 --alpha 0.05 --beta 0.05 --sprt-min-pairs 80`, capped at 200
+pairs. Per ADR 0019 criterion C8, no figure from a run with `--sprt`
+active enters the Elo ladder on its own — these four are cribado
+(screening), reported here for what they show about the shape of
+`c_puct`, not as ladder entries.
+
+Command (repeated per value/seed, machine confirmed free of
+`cargo`/`rustc`/`tk-*`/`python`/`uv` beforehand):
+
+```sh
+./target/release/tk-arena-cli match \
+  --agent "az:net=experiments/nets/kazakh/az-p7-gen6.onnx,c_puct=<VALUE>" \
+  --agent "az:net=experiments/nets/kazakh/az-p7-gen6.onnx" \
+  --ruleset kazakh --pairs 200 --seed <SEED> --opening-plies 8 \
+  --tc nodes=8000 --threads 12 \
+  --sprt --elo0 0 --elo1 10 --alpha 0.05 --beta 0.05 --sprt-min-pairs 80 \
+  --event roadmap-1.3-cpuct-<VALUE> \
+  --out 2026-09-20_roadmap-1.3_cpuct-<VALUE>-vs-default
+```
+
+| `c_puct` | Seed | `--out` | Pairs played | Score (A) | Elo (A) | 95% CI | Pentanomial | LLR | SPRT verdict | Forfeits (A/B) | Time |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0.75 | 1301 | `2026-09-20_roadmap-1.3_cpuct-0.75-vs-default` | 200/200 | 0.491 | -6.1 | [-25.9, +13.7] | [15, 13, 149, 10, 13] | -1.09 | no decision (`continue`) | 0/0 — 0/0 | 514.5 s |
+| 1.0 | 1302 | `2026-09-20_roadmap-1.3_cpuct-1.0-vs-default` | 200/200 | 0.492 | -5.2 | [-25.5, +15.1] | [19, 4, 154, 10, 13] | -0.95 | no decision (`continue`) | 0/0 — 0/0 | 495.7 s |
+| 2.5 | 1303 | `2026-09-20_roadmap-1.3_cpuct-2.5-vs-default` | 200/200 | 0.492 | -5.2 | [-26.0, +15.5] | [17, 10, 151, 6, 16] | -0.92 | no decision (`continue`) | 0/0 — 0/0 | 508.6 s |
+| 4.0 | 1304 | `2026-09-20_roadmap-1.3_cpuct-4.0-vs-default` | **95/200** | 0.395 | **-74.3** | [-108.4, -41.5] | [20, 6, 65, 2, 2] | -2.95 | **H0** (rejects the `+10` alternative) | 0/0 — 0/0 | 282.9 s |
+
+Zero `timeout`/`illegal-move`/`crash` on either side, all four runs — the
+`c_puct=4.0` effect is a search effect, not a fault (see reading below).
+
+Final table exactly as `tk-arena-cli` prints it (`summary_table`), one
+line per run:
+
+```
+az:net=experiments/nets/kazakh/az-p7-gen6.onnx,c_puct=0.75 vs az:net=experiments/nets/kazakh/az-p7-gen6.onnx: +185 =23 -192  score 0.491  elo -6.1 [-25.9, +13.7]  pentanomial [15, 13, 149, 10, 13]  sprt continue (llr -1.09)
+az:net=experiments/nets/kazakh/az-p7-gen6.onnx,c_puct=1.0 vs az:net=experiments/nets/kazakh/az-p7-gen6.onnx: +187 =20 -193  score 0.492  elo -5.2 [-25.5, +15.1]  pentanomial [19, 4, 154, 10, 13]  sprt continue (llr -0.95)
+az:net=experiments/nets/kazakh/az-p7-gen6.onnx,c_puct=2.5 vs az:net=experiments/nets/kazakh/az-p7-gen6.onnx: +189 =16 -195  score 0.492  elo -5.2 [-26.0, +15.5]  pentanomial [17, 10, 151, 6, 16]  sprt continue (llr -0.92)
+az:net=experiments/nets/kazakh/az-p7-gen6.onnx,c_puct=4.0 vs az:net=experiments/nets/kazakh/az-p7-gen6.onnx: +71 =8 -111  score 0.395  elo -74.3 [-108.4, -41.5]  pentanomial [20, 6, 65, 2, 2]  sprt H0 (llr -2.95)
+```
+
+### Reading
+
+**Not a bug: `c_puct` only governs the descent below the root.** In
+Gumbel search the root's action selection is decided by the forced
+candidates and `sigma`, not by PUCT — `c_puct` only shapes exploration
+*below* the root, during the descent through the tree. Raising it to 4.0
+spreads visits across bad continuations instead of concentrating them on
+the good ones, and with 8,000 simulations split across 9 root children,
+that misallocation is expensive. A strong degradation on the high side
+with a flat optimum near the paper default is the textbook shape for
+this constant. Zero forfeits across all four runs backs this reading:
+the effect is search quality, not an engine fault.
+
+**1. All four point estimates are negative** (-6.1, -5.2, -5.2, -74.3).
+If 1.5 weren't near the optimum, some direction — presumably the side
+closer to the default — would be expected to come back positive instead
+of merely "no decision". That all four land on the same side, with the
+three close values inside the noise and only the far one outside it, is
+consistent with **1.5 sitting at or very near the peak**. This is a
+reading, not a proof: three "no decision" results don't demonstrate an
+optimum by themselves, but together they do bound that there is no large
+improvement hiding in a ~5x factor around the default.
+
+**2. The penalty is asymmetric.** Halving `c_puct` (to 0.75) costs -6.1
+Elo; multiplying it by 2.7x (to 4.0) costs -74.3 Elo — roughly an order
+of magnitude worse for a comparably sized move in the other direction.
+Under-exploring is cheap, over-exploring is expensive. Useful for
+whoever revisits this constant later — e.g. after training a larger
+network, where the optimum could shift: if this constant has to be
+wrong, better wrong on the low side.
+
+### Verdict: item 1.3 closes, default stays
+
+With `c_scale` falsified in both directions, `m` inert on a 9-hole
+board, `c_visit` near-redundant with `c_scale`, and now `c_puct` showing
+a flat-to-negative response across a 5x factor around 1.5 with no
+positive direction in sight — **the paper's default `c_puct=1.5` stays
+unchanged**. This closes roadmap item 1.3, and with it the whole
+Gumbel-constants sweep (`c_scale`, `c_visit`, `m`, `c_puct`). No engine
+code was touched to produce this measurement.
