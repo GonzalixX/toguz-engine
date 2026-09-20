@@ -71,7 +71,7 @@ def test_bad_version_is_rejected(tmp_path: Path) -> None:
     raw[0:4] = (99).to_bytes(4, "little")
     path.write_bytes(bytes(raw))
 
-    with pytest.raises(TkdsError, match="versión"):
+    with pytest.raises(TkdsError, match="version"):
         read_tkds(path)
 
 
@@ -118,5 +118,5 @@ def test_truncated_body_is_rejected(tmp_path: Path) -> None:
     raw = path.read_bytes()[:-3]
     path.write_bytes(raw)
 
-    with pytest.raises(TkdsError, match="truncado"):
+    with pytest.raises(TkdsError, match="truncated"):
         read_tkds(path)

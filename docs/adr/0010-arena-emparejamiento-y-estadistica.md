@@ -12,12 +12,11 @@ the results format stand as written. The 2026-09-13 addendum adds
 a false H0. The 2026-09-20 addendum gives up this ADR's "T threads and
 1 thread play identical games" guarantee for the shared evaluation
 queue (roadmap item 1.8 at the time): above one thread, games are
-reproducible only statistically; `--threads 1` must stay bit-exact. As
-of this session `docs/roadmap.md` §9 lists that same queue as parked,
-superseded in intent by item 2.1 — the addendum's "build it and accept
-the cost" framing and the roadmap's current parking read as two
-different calls on the same item; roadmap §7 lists the choice as
-Gonza's.
+reproducible only statistically; `--threads 1` must stay bit-exact.
+Gonza decided later the same evening (dated addendum below) that the
+queue stays parked behind in-process inference (roadmap item 2.1): this
+ADR's identical-games guarantee is not given up, and the earlier
+addendum is the decision on record only if the queue is ever built.
 
 ## Context
 
@@ -193,3 +192,21 @@ this has not implemented the decision.
 *the pair is still the unit (same opening, colours swapped), and
 `--threads 1` still reproduces exactly; above one thread, games are
 reproducible only statistically.*
+
+## Addendum (2026-09-20, later) — the queue stays parked; the identical-games invariant is not given up
+
+Gonza's decision the same evening, closing the item `docs/roadmap.md`
+§7 listed as his call: the shared evaluation queue (former roadmap
+1.8) stays parked behind in-process inference (roadmap 2.1), as the
+day's rewrite of the roadmap already had it in §9. This supersedes the
+addendum above's "build it and accept the cost" framing — that framing
+was itself superseded within the same day, before anything was built.
+
+Nothing in this ADR is given up. `--threads T` and `--threads 1`
+continue to produce byte-for-byte identical games, exactly as this
+ADR's referee decision specifies; there is no shared session across
+concurrent games, so there is nothing to batch and no float-arithmetic
+ordering to diverge on.
+The addendum above stays on record as what would have to hold — in
+particular, `--threads 1` staying bit-exact — if the queue is ever
+built instead of superseded by 2.1.

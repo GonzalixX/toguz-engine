@@ -13,7 +13,9 @@ D1's design unaffected). D3's `evaluate_batch` went unused until
 (candidate-axis batching; deterministic evaluators unaffected,
 `UniformRollout`'s output reordered but `best_move` is not). D5's
 dataset format gained a `TKSP` magic and a `ply` field (2026-09-17),
-then moved to `tk-formats::selfplay_dataset` (2026-09-20). D6 stands,
+moved to `tk-formats::selfplay_dataset` (2026-09-20), and gained its
+own `.tksp` extension in place of the shared `.tkds` (2026-09-20,
+later; same bytes). D6 stands,
 but training switched the value head's target from normalized margin
 to game result (`--w-result 1.0`, worth +221 Elo) — the type contract
 is unchanged, only what the number means. D7's schedule was fixed
@@ -591,7 +593,7 @@ both 1 and 2 (`SUPPORTED_VERSIONS = (1, 2)`), because it is the only side
 that genuinely needs to be able to read old files: datasets generated
 before this Block C are not going to be regenerated just because the
 format changed. There are two contract files in `python/az/tests/fixtures/`:
-`selfplay-fixture.tkds` (v1) and `selfplay-fixture-v2.tkds` (v2), generated
+`selfplay-fixture.tksp` (v1) and `selfplay-fixture-v2.tksp` (v2), generated
 with the same command, the same seed, and the same parameters. The version
 1 one is **deliberately frozen** — it is not regenerated — because it is
 the only real proof (not synthetic, unlike `test_dataset.py`, which builds
@@ -606,7 +608,7 @@ important part for whoever touches this later. The test
 and compares, record by record, the five fields that already existed in
 version 1 (`inputs`, `policy`, `result`, `margin`, `ply`) with
 `np.array_equal` — exact, no tolerance. It is not a unit test against
-itself: `selfplay-fixture.tkds` and `selfplay-fixture-v2.tkds` are two real
+itself: `selfplay-fixture.tksp` and `selfplay-fixture-v2.tksp` are two real
 artifacts, produced by two different versions of the `tk-selfplay` binary,
 with the new options at their default values. That the test is green is
 the proof that bumping the format and adding diversity to self-play are
@@ -944,3 +946,21 @@ and `tk-nnue`'s own. `tk-formats` (`docs/adr/0022-repository-layout.md`
 D4) now holds both dataset formats verbatim, and `python/tkformats`
 holds the one Python reader each format needs. `bins/tk-selfplay` keeps
 writing the format, just no longer defining it.
+
+## Addendum (2026-09-20, later) — D5: the self-play dataset gets its own `.tksp` extension
+
+Gonza's decision, closing `docs/adr/0022-repository-layout.md` D4's
+deferred question (`docs/roadmap.md` §7): the self-play dataset format
+this ADR's D5 specifies moves from the shared `.tkds` extension to its
+own `.tksp` extension. Bytes are unchanged: same 29-byte header, same
+997-byte v2 record, same 4-byte `TKSP` magic this ADR already writes
+at the start of the file (2026-09-17 addendum) — only the file suffix
+changes, from `selfplay-az-*.tkds` to `selfplay-az-*.tksp`. NNUE
+datasets (ADR 0015 D1, now `tk-formats::nnue_dataset`) keep `.tkds`;
+the two formats were never the same format, only the same extension,
+and the `TKSP` magic already existed precisely so a reader fed the
+wrong one would fail loudly instead of misreading it. Readers keep
+accepting any path — they check the magic, not the extension — so this
+is a rename, not a new compatibility mode (ADR 0021 D7's disk-format
+exception; renaming existing files on disk, if any exist outside a
+regenerable dataset, is implementation, not part of this decision).

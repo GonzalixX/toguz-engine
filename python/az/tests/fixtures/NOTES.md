@@ -1,6 +1,6 @@
-# `selfplay-fixture.tkds` y `selfplay-fixture-v2.tkds`
+# `selfplay-fixture.tksp` y `selfplay-fixture-v2.tksp`
 
-Dos ficheros `.tkds` reales, generados por `bins/tk-selfplay` (no fabricados
+Dos ficheros `.tksp` reales, generados por `bins/tk-selfplay` (no fabricados
 a mano), usados como ancla de contrato entre el escritor Rust
 (`crates/tk-formats/src/selfplay_dataset.rs`) y el lector Python
 (`tkformats.selfplay_dataset`): ver `test_selfplay_fixture.py` y, del lado
@@ -8,8 +8,8 @@ Rust, `crates/tk-formats/src/selfplay_dataset.rs::tests::the_shared_python_fixtu
 
 | fichero | versión del formato | quién lo lee |
 | --- | --- | --- |
-| `selfplay-fixture.tkds` | 1 (990 bytes/registro) | solo Python |
-| `selfplay-fixture-v2.tkds` | 2 (997 bytes/registro) | Python y Rust |
+| `selfplay-fixture.tksp` | 1 (990 bytes/registro) | solo Python |
+| `selfplay-fixture-v2.tksp` | 2 (997 bytes/registro) | Python y Rust |
 
 **El fichero de la versión 1 está congelado a propósito.** Desde la Fase 7 el
 escritor de Rust solo produce la versión 2 y su lector solo acepta la
@@ -32,7 +32,7 @@ siempre) con, desde la raíz del repositorio:
 
 ```
 cargo build --release -p tk-selfplay
-./target/release/tk-selfplay --rollout --ruleset bestemshi --games 3 --threads 1 --seed 1 --simulations 8 --m 4 --stats --out python/az/tests/fixtures/selfplay-fixture-v2.tkds
+./target/release/tk-selfplay --rollout --ruleset bestemshi --games 3 --threads 1 --seed 1 --simulations 8 --m 4 --stats --out python/az/tests/fixtures/selfplay-fixture-v2.tksp
 ```
 
 `--rollout` evita necesitar una red entrenada (arranque en frío); `bestemshi`

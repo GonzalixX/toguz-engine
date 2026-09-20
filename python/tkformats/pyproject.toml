@@ -1,7 +1,7 @@
 [project]
 name = "tk-formats"
 version = "0.1.0"
-description = "Lectores Python de los formatos .tkds compartidos (ADR 0015 D1, ADR 0016 D5): dataset NNUE y dataset de autojuego, fuente de verdad en crates/tk-formats"
+description = "Python readers for the on-disk dataset formats (.tkds for NNUE, .tksp for self-play; ADR 0015 D1, ADR 0016 D5), source of truth in crates/tk-formats"
 requires-python = ">=3.11"
 license = "GPL-3.0-only"
 dependencies = [

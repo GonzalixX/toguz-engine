@@ -21,7 +21,7 @@ Phase 5 never built the equivalent for this network (ADR 0016's
 
 **(d) Mixing search value into the value target.** `train_az.py`'s value
 target is `(1 - w_result)·margin_normalized + w_result·target_result`
-with `w_result = 1.0` adopted, i.e. pure game outcome; the `.tkds` v2
+with `w_result = 1.0` adopted, i.e. pure game outcome; the `.tksp` v2
 `root_value` field is written by self-play and no line of `train_az.py`
 reads it. Phase 4 learned this lesson once already in the opposite
 direction — ADR 0015's `w_result` history is the record of it.

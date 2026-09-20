@@ -1045,7 +1045,7 @@ mod tests {
         }
 
         let path = std::env::temp_dir().join(format!(
-            "tk-selfplay-root-value-roundtrip-{}-{}.tkds",
+            "tk-selfplay-root-value-roundtrip-{}-{}.tksp",
             std::process::id(),
             line!()
         ));

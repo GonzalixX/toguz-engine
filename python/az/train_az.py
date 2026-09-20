@@ -1,10 +1,10 @@
 """Entrena la red de política/valor/margen sobre un dataset de autojuego
-`.tkds` (Fase 5, Paso 6, ADR 0016).
+`.tksp` (Fase 5, Paso 6, ADR 0016).
 
 Uso:
 
     uv run python train_az.py \
-        --dataset ../../data/datasets/kazakh/selfplay-az-gen7.tkds \
+        --dataset ../../data/datasets/kazakh/selfplay-az-gen7.tksp \
         --out ../../data/nets/kazakh/az-gen7
 
 `--dataset` acepta varias rutas para entrenar sobre una ventana de
@@ -16,8 +16,8 @@ paso pero está pensada para otros llamadores sin la misma restricción de
 memoria):
 
     uv run python train_az.py \
-        --dataset ../../data/datasets/kazakh/selfplay-az-gen6.tkds \
-                  ../../data/datasets/kazakh/selfplay-az-gen7.tkds \
+        --dataset ../../data/datasets/kazakh/selfplay-az-gen6.tksp \
+                  ../../data/datasets/kazakh/selfplay-az-gen7.tksp \
         --out ../../data/nets/kazakh/az-gen8
 
 Escribe `<out>.pt` (state_dict + config) y `<out>.onnx` (ADR 0016 D3-D4, vía
@@ -662,7 +662,7 @@ def parse_args() -> argparse.Namespace:
         required=True,
         nargs="+",
         help=(
-            "Ruta a uno o varios ficheros .tkds de autojuego. Pasar varios forma una "
+            "Ruta a uno o varios ficheros .tksp de autojuego. Pasar varios forma una "
             "ventana de repetición (replay buffer) de varias generaciones de "
             "autojuego: cada uno se lee una sola vez (read_tksp) y se concatena en "
             "el orden dado, y cada uno aporta su propio corte de validación antes "

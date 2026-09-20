@@ -1,4 +1,4 @@
-"""Cheap offline diagnostics for a self-play `.tkds` dataset (Fase 7, Bloque B).
+"""Cheap offline diagnostics for a self-play `.tksp` dataset (Fase 7, Bloque B).
 
 The point of this tool is to spend seconds of CPU before spending minutes of
 GPU: a training cell whose policy target is already degenerate (an exact
@@ -17,7 +17,7 @@ Reports, for the dataset as a whole and per ply bin:
   `f32` (see the doc comment on `GumbelReport::policy_logits`).
 * **value target**: how the recorded game results and final margins are
   distributed.
-* **search value** (`.tkds` v2 only): how well `root_value` -- the search's
+* **search value** (`.tksp` v2 only): how well `root_value` -- the search's
   own value at the position -- agrees with the eventual result. A value head
   trained on the result alone learns from a label that is constant across a
   whole game; how much extra signal a mixed result/search target could carry
@@ -26,7 +26,7 @@ Reports, for the dataset as a whole and per ply bin:
 Usage:
 
     cd python/az && uv run python diagnose.py \
-        --dataset ../../data/datasets/kazakh/selfplay-p7b.tkds
+        --dataset ../../data/datasets/kazakh/selfplay-p7b.tksp
 """
 
 from __future__ import annotations
@@ -106,7 +106,7 @@ def build_report(path: Path) -> dict[str, object]:
     header = read_tksp_header(path)
     data = read_tksp(path)
 
-    # `.tkds` v1 files carry none of the v2 per-record fields, and the reader
+    # `.tksp` v1 files carry none of the v2 per-record fields, and the reader
     # fills them in with placeholders; `has_game_id` is what says whether the
     # game-level statistics below mean anything at all.
     has_game_id = bool(getattr(data, "has_game_id", False))
@@ -151,7 +151,7 @@ def print_report(report: dict[str, object]) -> None:
     if games:
         print(f"partidas     : {games:,}  ({report['records'] / games:.1f} posiciones por partida)")
     else:
-        print("partidas     : n/d (fichero .tkds v1, sin game_id)")
+        print("partidas     : n/d (fichero .tksp v1, sin game_id)")
 
     print()
     print("objetivo de politica")
@@ -180,7 +180,7 @@ def print_report(report: dict[str, object]) -> None:
         sv = report["search_value"]["total"]  # type: ignore[index]
         corr = sv["corr_with_result"]
         print()
-        print("valor de la busqueda (root_value, .tkds v2)")
+        print("valor de la busqueda (root_value, .tksp v2)")
         print(f"  |root_value| medio            : {sv['root_value_abs_mean']:.4f}")
         print(f"  correlacion con el resultado  : {corr:.4f}" if corr is not None else "  correlacion : n/d")
         print(f"  MAE contra el resultado       : {sv['mae_vs_result']:.4f}")
@@ -192,7 +192,7 @@ def main() -> None:
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--dataset", required=True, help="Ruta a un fichero .tkds de autojuego")
+    parser.add_argument("--dataset", required=True, help="Ruta a un fichero .tksp de autojuego")
     parser.add_argument("--json", default=None, help="Si se da, escribe el informe completo en ese fichero")
     args = parser.parse_args()
 

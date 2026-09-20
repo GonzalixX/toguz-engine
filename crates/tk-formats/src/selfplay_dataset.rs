@@ -12,7 +12,8 @@
 //! and both used to duplicate the same header/CRC-32/truncation plumbing
 //! before it moved here.
 //!
-//! Both formats use the same `.tkds` extension and the same
+//! The self-play format uses the `.tksp` extension while the NNUE format
+//! keeps `.tkds`, but both live under the same
 //! `data/datasets/<ruleset>/` directory (ADR 0016 D5), so a 4-byte
 //! magic (`TKSP`, absent from [`crate::nnue_dataset`]) is added at the very
 //! front: feeding a self-play dataset to the NNUE reader, or vice versa,
@@ -624,7 +625,7 @@ mod tests {
 
     fn temp_path(tag: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!(
-            "tk-selfplay-{tag}-{}-{}.tkds",
+            "tk-selfplay-{tag}-{}-{}.tksp",
             std::process::id(),
             line!()
         ))
@@ -844,7 +845,7 @@ mod tests {
         std::fs::remove_file(&path).ok();
     }
 
-    /// Path to the `.tkds` fixture shared with `python/az/tests` (see
+    /// Path to the `.tksp` fixture shared with `python/az/tests` (see
     /// `python/az/tests/fixtures/NOTES.md` for the exact command that
     /// generated it): a *real* file written by `write_dataset` through
     /// `tk-selfplay`'s own binary, not fabricated by a test helper on either
@@ -853,16 +854,16 @@ mod tests {
     /// implementations (e.g. swapping `result`/`margin`, both `i16`) shows up
     /// as a concrete, wrong value here rather than as two readers each
     /// passing only against themselves.
-    /// The `.tkds` v2 fixture shared with the Python reader.
+    /// The `.tksp` v2 fixture shared with the Python reader.
     ///
-    /// Its v1 sibling (`selfplay-fixture.tkds`, same seed and parameters) is
+    /// Its v1 sibling (`selfplay-fixture.tksp`, same seed and parameters) is
     /// deliberately kept next to it and frozen: `python/az/dataset.py` still
     /// reads both versions, and that older file is the only real -- not
     /// synthetic -- artefact proving it. This reader accepts `FORMAT_VERSION`
     /// only, so the Rust side of the contract anchors on the v2 file.
     fn shared_fixture_path() -> std::path::PathBuf {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../python/az/tests/fixtures/selfplay-fixture-v2.tkds")
+            .join("../../python/az/tests/fixtures/selfplay-fixture-v2.tksp")
     }
 
     #[test]

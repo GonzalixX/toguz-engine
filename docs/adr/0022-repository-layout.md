@@ -4,6 +4,15 @@
 - **Date:** 2026-09-20
 - **Phase:** post-7 / repository health
 
+## Current status (2026-09-20)
+
+D1-D7 stand as decided. D4's deferred question is closed the same
+evening (dated addendum below): the self-play dataset gets its own
+`.tksp` extension, decided in `docs/adr/0016-mcts-gumbel-alphazero.md`'s
+dated addendum; NNUE datasets keep `.tkds`. The other open question,
+whether `tk_clock`'s `TimeControl` and `apps/tk-play`'s own should
+merge, is unchanged and stays in §"What this ADR does not resolve".
+
 ## Context
 
 `docs/reviews/2026-09-20-engine-review.md` §5 found the repository's
@@ -115,3 +124,23 @@ and `apps/tk-play`'s own, deliberately smaller one) should ever merge
 are both left open, the first explicitly pending Gonza, the second
 because the two serve different call sites with different needs, not
 because it is unresolved.
+
+## Addendum (2026-09-20, later) — D4's deferred question is closed: the self-play dataset gets its own `.tksp` extension
+
+Gonza's call, the same evening: split it. The self-play dataset format
+(`crates/tk-formats::selfplay_dataset`, ADR 0016 D5) moves from the
+`.tkds` extension it shared with the NNUE dataset format
+(`crates/tk-formats::nnue_dataset`, ADR 0015 D1) onto its own `.tksp`
+extension. Bytes, header layout, record layout and the `TKSP` magic
+are all unchanged — this is a rename of the file suffix, not a
+disk-format change to either format's content, though it falls under
+ADR 0021 D7's disk-format exception because it changes what a file on
+disk is named and any glob that matches it by extension. Full decision
+recorded in `docs/adr/0016-mcts-gumbel-alphazero.md`'s dated addendum,
+since D5 (the format itself) lives there; this addendum only closes
+the question D4 deferred. `docs/roadmap.md` §9's code-quality backlog
+entry stops waiting on Gonza; `docs/architecture.md` is updated the
+same session. Renaming the
+already-generated `.tkds` self-play files on disk to `.tksp`, if any
+exist worth keeping, is separate implementation work, not part of this
+decision.

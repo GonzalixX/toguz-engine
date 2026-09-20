@@ -1,22 +1,20 @@
-"""Lógica de entrenamiento sobre el dataset de autojuego `.tkds` (ADR 0016
-D5, addendum "Paso 5"; extendido a la versión 2 del formato en la Fase 7,
-Bloque C).
+"""Training-side logic over the self-play `.tksp` dataset (ADR 0016 D5,
+addendum "Step 5"; extended to format version 2 in Phase 7, Block C).
 
-El lector del formato en sí (cabecera, checksum, layout de registro, ambas
-versiones) vive en `tkformats.selfplay_dataset` (fuente de verdad en Rust:
-`crates/tk-formats/src/selfplay_dataset.rs`); quien necesite esos nombres de
-formato (`TkspHeader`, `read_tksp_header`, las constantes de layout, etc.)
-los importa directamente de ahí, no de este módulo. Este módulo solo importa
-internamente lo que usa y añade la lógica propia de entrenamiento que no
-tiene sentido en un lector genérico: ventaneo de varias generaciones
-(`read_tksp_many`, `_concat_datas`), y partición entrenamiento/validación
-consciente de límites de partida (`train_val_split`/`train_val_split_many`).
+The format reader itself (header, checksum, record layout, both versions)
+lives in `tkformats.selfplay_dataset` (source of truth in Rust:
+`crates/tk-formats/src/selfplay_dataset.rs`); whoever needs those format
+names (`TkspHeader`, `read_tksp_header`, the layout constants, etc.) imports
+them directly from there, not from this module. This module only imports
+internally what it uses and adds the training-specific logic that does not
+belong in a generic reader: windowing across several generations
+(`read_tksp_many`, `_concat_datas`), and a training/validation split aware
+of game boundaries (`train_val_split`/`train_val_split_many`).
 
-`result` y `margin` van desde el punto de vista de quien mueve en esa
-posicion, no desde blancas (mismo criterio que `tkformats.nnue_dataset`). El
-campo `ply` es el que permite la vigilancia de la perdida por fase de
-partida que `docs/history/fase-5.md` §Risks exige (ver `PLY_BINS` en
-`train_az.py`).
+`result` and `margin` are from the perspective of whoever moves in that
+position, not from white's (same criterion as `tkformats.nnue_dataset`). The
+`ply` field is what enables the by-game-phase loss monitoring that
+`docs/history/fase-5.md` §Risks requires (see `PLY_BINS` in `train_az.py`).
 """
 
 from __future__ import annotations
@@ -65,7 +63,7 @@ def _concat_datas(datas: Sequence[TkspData]) -> TkspData:
     one degrades to `False` for the whole result, since the -1 filler would
     otherwise be indistinguishable from a real id.
 
-    `game_id` needs care: two different `.tkds` files independently number
+    `game_id` needs care: two different `.tksp` files independently number
     their games starting at 0, so naively concatenating the `game_id` column
     would collide ids that came from different files. When `has_game_id` is
     `True`, each file's ids are shifted by the running maximum id seen so far
@@ -99,22 +97,21 @@ def _concat_datas(datas: Sequence[TkspData]) -> TkspData:
 def require_matching_ruleset_tag(
     paths: Sequence[str | Path], datas: Sequence[TkspData]
 ) -> None:
-    """Lanza `TkspError` si dos de `datas` (ya leídos de los `paths`
-    correspondientes, mismo orden, misma longitud) declaran un `ruleset_tag`
-    distinto -- nombra los dos primeros ficheros en desacuerdo.
+    """Raises `TkspError` if two of `datas` (already read from the
+    corresponding `paths`, same order, same length) declare a different
+    `ruleset_tag` -- names the first two files that disagree.
 
-    Factorizada aparte de `read_tksp_many` (que la usa) para que
-    `train_az.py` pueda validar una ventana de repetición que ya ha leído
-    del disco **una sola vez** sin repetir esta comprobación a mano ni volver
-    a leer los ficheros solo para revalidar -- ver `train_az.py::train`, que
-    la llama directamente sobre la lista de `TkspData` que también usa para
-    `train_val_split_many`.
+    Factored out of `read_tksp_many` (which uses it) so that `train_az.py`
+    can validate a replay window it has already read from disk **only
+    once** without repeating this check by hand or reading the files again
+    just to revalidate -- see `train_az.py::train`, which calls it directly
+    on the list of `TkspData` it also uses for `train_val_split_many`.
     """
     path_list = list(paths)
     data_list = list(datas)
     if len(path_list) != len(data_list):
         raise ValueError(
-            f"paths y datas deben tener la misma longitud ({len(path_list)} frente a "
+            f"paths and datas must have the same length ({len(path_list)} vs "
             f"{len(data_list)})"
         )
     if not data_list:
@@ -124,41 +121,39 @@ def require_matching_ruleset_tag(
     for path, data in zip(path_list[1:], data_list[1:]):
         if data.ruleset_tag != first_data.ruleset_tag:
             raise TkspError(
-                "ruleset_tag no coincide entre los ficheros .tkds de la ventana de "
-                f"entrenamiento: {first_path} declara {first_data.ruleset_tag} "
-                f"({RULESET_NAMES[first_data.ruleset_tag]}), {path} declara "
-                f"{data.ruleset_tag} ({RULESET_NAMES[data.ruleset_tag]}) -- mezclar "
-                "reglamentos distintos en un mismo entrenamiento no tiene sentido"
+                "ruleset_tag mismatch between the .tksp files of the training "
+                f"window: {first_path} declares {first_data.ruleset_tag} "
+                f"({RULESET_NAMES[first_data.ruleset_tag]}), {path} declares "
+                f"{data.ruleset_tag} ({RULESET_NAMES[data.ruleset_tag]}) -- mixing "
+                "different rulesets in a single training run makes no sense"
             )
 
 
 def read_tksp_many(paths: Sequence[str | Path]) -> TkspData:
-    """Lee y concatena varios ficheros `.tkds` de autojuego en un solo `TkspData`.
+    """Reads and concatenates several self-play `.tksp` files into a single `TkspData`.
 
-    Pensado para entrenar sobre una ventana de repetición de varias
-    generaciones de autojuego (`train_az.py --dataset gen1.tkds gen2.tkds
-    ...`): cada fichero se lee y valida por separado con `read_tksp` de
-    siempre (misma magia, versión, longitudes y checksum CRC-32 -- ningún
-    camino nuevo de validación) y solo después se concatenan los arrays
-    (`_concat_datas`), en el mismo orden en que vienen las rutas. Con una
-    sola ruta devuelve exactamente el mismo `TkspData` que `read_tksp(ruta)`.
+    Meant for training over a replay window of several self-play
+    generations (`train_az.py --dataset gen1.tksp gen2.tksp ...`): each file
+    is read and validated separately with the usual `read_tksp` (same
+    magic, version, lengths, and CRC-32 checksum -- no new validation path)
+    and only afterwards are the arrays concatenated (`_concat_datas`), in
+    the same order the paths come in. With a single path it returns exactly
+    the same `TkspData` as `read_tksp(path)`.
 
-    Lanza `TkspError` (vía `require_matching_ruleset_tag`) si dos de los
-    ficheros declaran un `ruleset_tag` distinto en su cabecera -- mezclar
-    reglamentos distintos en un mismo entrenamiento no tiene sentido
-    (tablero, `total_stones` y semántica de `margin` distintos entre
-    reglamentos).
+    Raises `TkspError` (via `require_matching_ruleset_tag`) if two of the
+    files declare a different `ruleset_tag` in their header -- mixing
+    different rulesets in a single training run makes no sense (board,
+    `total_stones`, and `margin` semantics differ between rulesets).
 
-    Nota de memoria: esta función lee cada fichero de la lista, por lo que
-    llamarla y luego volver a llamar a `read_tksp`/`read_tksp_many` sobre las
-    mismas rutas duplica el pico de memoria (todo el contenido decodificado
-    dos veces a la vez). `train_az.py` evita justo eso: lee cada fichero una
-    sola vez y usa `require_matching_ruleset_tag` directamente en vez de
-    volver a llamar aquí.
+    Memory note: this function reads every file in the list, so calling it
+    and then calling `read_tksp`/`read_tksp_many` again on the same paths
+    doubles the peak memory (the whole decoded content twice at once).
+    `train_az.py` avoids exactly that: it reads each file once and uses
+    `require_matching_ruleset_tag` directly instead of calling this again.
     """
     path_list = [Path(p) for p in paths]
     if not path_list:
-        raise ValueError("read_tksp_many requiere al menos una ruta")
+        raise ValueError("read_tksp_many requires at least one path")
 
     datas = [read_tksp(p) for p in path_list]
     require_matching_ruleset_tag(path_list, datas)
@@ -166,13 +161,13 @@ def read_tksp_many(paths: Sequence[str | Path]) -> TkspData:
 
 
 class TkspDataset(Dataset):
-    """Envuelve un `TkspData` como `torch.utils.data.Dataset` para `DataLoader`.
+    """Wraps a `TkspData` as a `torch.utils.data.Dataset` for `DataLoader`.
 
-    Cada elemento es una tupla `(input, policy, result, margin, ply)` de
-    tensores -- exactamente cinco, sin cambios por la versión 2 del formato:
-    `game_id`, `root_value` y `flags` solo se usan para decidir la partición
-    train/val (`train_val_split`/`train_val_split_many`), no viajan dentro
-    del lote de entrenamiento.
+    Each element is a tuple `(input, policy, result, margin, ply)` of
+    tensors -- exactly five, unchanged by format version 2: `game_id`,
+    `root_value`, and `flags` are only used to decide the train/val split
+    (`train_val_split`/`train_val_split_many`), they do not travel inside
+    the training batch.
     """
 
     def __init__(self, data: TkspData, indices: np.ndarray | slice | None = None) -> None:
@@ -198,45 +193,44 @@ class TkspDataset(Dataset):
 
 
 class Split(NamedTuple):
-    """Partición entrenamiento/validación de un `TkspData`."""
+    """Training/validation split of a `TkspData`."""
 
     train: TkspDataset
     val: TkspDataset
 
 
-# Si la fracción de validación realmente conseguida por el corte de partida
-# más cercano se aleja de la pedida más de esto (en valor absoluto), avisamos
-# en vez de fallar: un entrenamiento desatendido no debe morir por una
-# desviación que sigue siendo un `val_fraction` razonable, solo distinto del
-# pedido.
+# If the validation fraction actually achieved by the nearest game boundary
+# cut strays from the requested one by more than this (in absolute value),
+# we warn instead of failing: an unattended training run should not die over
+# a deviation that is still a reasonable `val_fraction`, just different from
+# the one requested.
 _VAL_FRACTION_WARN_TOLERANCE = 0.05
 
 
 def _nearest_game_boundary_split(game_id: np.ndarray, val_fraction: float, context: str) -> int:
-    """Devuelve `n_train` tal que `data[:n_train]` es entrenamiento y
-    `data[n_train:]` es validación, cortando en el límite de partida (el
-    punto donde `game_id` cambia de valor) más cercano al punto fraccional
-    `n * (1 - val_fraction)` -- el punto que daría exactamente `val_fraction`
-    si se pudiera cortar por registro suelto.
+    """Returns `n_train` such that `data[:n_train]` is training and
+    `data[n_train:]` is validation, cutting at the game boundary (the point
+    where `game_id` changes value) closest to the fractional point
+    `n * (1 - val_fraction)` -- the point that would give exactly
+    `val_fraction` if a cut at any single record were possible.
 
-    Solo considera límites interiores (entre el índice 1 y `n - 1`). Si la
-    fracción de validación realmente conseguida se aleja de la pedida en más
-    de `_VAL_FRACTION_WARN_TOLERANCE`, emite un `warnings.warn` con la
-    fracción pedida, la conseguida y cuántas partidas tiene el fichero --
-    esto puede pasar con pocas partidas grandes, donde los límites
-    interiores están lejos entre sí (p. ej. dos partidas de 9.000 registros
-    solo tienen un límite interior, en 9.000, así que cualquier
-    `val_fraction` que no sea 0.5 queda desviado).
+    Only considers interior boundaries (between index 1 and `n - 1`). If the
+    validation fraction actually achieved strays from the requested one by
+    more than `_VAL_FRACTION_WARN_TOLERANCE`, issues a `warnings.warn` with
+    the requested fraction, the achieved one, and how many games the file
+    has -- this can happen with few, large games, where interior boundaries
+    are far apart (e.g. two games of 9,000 records each have only one
+    interior boundary, at 9,000, so any `val_fraction` other than 0.5 ends
+    up skewed).
 
-    Si no existe ningún límite interior -- es decir, todo `game_id` es el
-    mismo valor (una sola partida en todo el fichero/split) -- degrada al
-    corte contiguo aproximado de siempre (`max(1, round(n * val_fraction))`
-    registros de cola, mismo criterio que la rama `has_game_id=False`) y
-    avisa con `warnings.warn` explicando por qué, en vez de lanzar
-    `ValueError`: un entrenamiento desatendido no debe abortar a mitad de una
-    campaña solo porque un fichero de la ventana resultó tener una sola
-    partida. `context` identifica el fichero/dataset responsable en el
-    mensaje.
+    If there is no interior boundary at all -- i.e. every `game_id` is the
+    same value (a single game across the whole file/split) -- it degrades to
+    the usual approximate contiguous cut (`max(1, round(n * val_fraction))`
+    trailing records, same criterion as the `has_game_id=False` branch) and
+    warns with `warnings.warn` explaining why, instead of raising
+    `ValueError`: an unattended training run should not abort mid-campaign
+    just because one file in the window turned out to have a single game.
+    `context` identifies the responsible file/dataset in the message.
     """
     n = len(game_id)
     target = n * (1.0 - val_fraction)
@@ -246,14 +240,14 @@ def _nearest_game_boundary_split(game_id: np.ndarray, val_fraction: float, conte
         n_train = n - n_val
         if n_train <= 0:
             raise ValueError(
-                f"val_fraction={val_fraction} deja 0 registros de entrenamiento sobre "
-                f"{n} totales en {context} (una sola partida, sin corte por límite posible)"
+                f"val_fraction={val_fraction} leaves 0 training records out of "
+                f"{n} total in {context} (a single game, no boundary cut possible)"
             )
         warnings.warn(
-            f"{context} contiene una sola partida (game_id constante, n={n}): no hay "
-            "ningún límite de partida donde cortar, se degrada al corte contiguo "
-            f"aproximado de siempre ({n_train} entrenamiento / {n_val} validación) en "
-            "vez de fallar",
+            f"{context} contains a single game (constant game_id, n={n}): there is "
+            "no game boundary to cut at, degrading to the usual approximate "
+            f"contiguous cut ({n_train} training / {n_val} validation) instead of "
+            "failing",
             stacklevel=2,
         )
         return n_train
@@ -264,52 +258,50 @@ def _nearest_game_boundary_split(game_id: np.ndarray, val_fraction: float, conte
     achieved_fraction = (n - n_train) / n
     if abs(achieved_fraction - val_fraction) > _VAL_FRACTION_WARN_TOLERANCE:
         warnings.warn(
-            f"{context}: val_fraction pedido {val_fraction:.4f}, conseguido "
-            f"{achieved_fraction:.4f} tras cortar en el límite de partida más cercano "
-            f"({games} partidas en el fichero, n={n} registros)",
+            f"{context}: val_fraction requested {val_fraction:.4f}, achieved "
+            f"{achieved_fraction:.4f} after cutting at the nearest game boundary "
+            f"({games} games in the file, n={n} records)",
             stacklevel=2,
         )
     return n_train
 
 
 def train_val_split(data: TkspData, val_fraction: float = 0.1) -> Split:
-    """Divide `data` en entrenamiento/validación.
+    """Splits `data` into training/validation.
 
-    Dos ramas, según `data.has_game_id`:
+    Two branches, depending on `data.has_game_id`:
 
-    - `has_game_id` es `True` (fichero de formato versión 2, o una ventana
-      concatenada de varios -- ver `_concat_datas`): el corte se ajusta al
-      límite de partida más cercano a `val_fraction`
-      (`_nearest_game_boundary_split`), de modo que ninguna partida completa
-      queda repartida entre entrenamiento y validación. Las posiciones de una
-      misma partida están fuertemente correlacionadas (comparten la mayor
-      parte del tablero y, sobre todo, el mismo resultado/margen final);
-      repartirlas entre los dos lados es fuga de información y hace que la
-      pérdida de validación parezca mejor de lo que es.
+    - `has_game_id` is `True` (a format version 2 file, or a window
+      concatenated from several -- see `_concat_datas`): the cut is adjusted
+      to the game boundary closest to `val_fraction`
+      (`_nearest_game_boundary_split`), so that no complete game ends up
+      split between training and validation. Positions from the same game
+      are strongly correlated (they share most of the board and, above all,
+      the same final result/margin); splitting them between the two sides is
+      information leakage and makes the validation loss look better than it
+      really is.
 
-    - `has_game_id` es `False` (fichero de formato versión 1, sin
-      identificador de partida por registro): comportamiento **exactamente
-      el de antes** de que existiera esta partición consciente de partida --
-      un corte contiguo aproximado al final del fichero
-      (`max(1, round(n * val_fraction))` registros de cola), con la misma
-      justificación de siempre: los registros de un `.tkds` de autojuego
-      están agrupados por partida en el orden en que se escribieron, así que
-      un corte contiguo al final se aproxima a una partición por partida
-      completa sin que el formato necesite guardar un identificador
-      explícito.
+    - `has_game_id` is `False` (a format version 1 file, with no per-record
+      game identifier): behaviour is **exactly the same as before** this
+      game-aware split existed -- an approximate contiguous cut at the end
+      of the file (`max(1, round(n * val_fraction))` trailing records), with
+      the usual justification: records in a self-play `.tksp` file are
+      grouped by game in the order they were written, so a contiguous cut at
+      the end approximates a split by whole games without the format needing
+      to store an explicit identifier.
     """
     if not 0.0 < val_fraction < 1.0:
-        raise ValueError(f"val_fraction debe estar en (0, 1), recibido {val_fraction}")
+        raise ValueError(f"val_fraction must be in (0, 1), got {val_fraction}")
 
     n = len(data)
     if data.has_game_id:
-        n_train = _nearest_game_boundary_split(data.game_id, val_fraction, context="el dataset")
+        n_train = _nearest_game_boundary_split(data.game_id, val_fraction, context="the dataset")
     else:
         n_val = max(1, int(round(n * val_fraction)))
         n_train = n - n_val
         if n_train <= 0:
             raise ValueError(
-                f"val_fraction={val_fraction} deja 0 registros de entrenamiento sobre {n} totales"
+                f"val_fraction={val_fraction} leaves 0 training records out of {n} total"
             )
 
     train_slice = slice(0, n_train)
@@ -318,80 +310,79 @@ def train_val_split(data: TkspData, val_fraction: float = 0.1) -> Split:
 
 
 def train_val_split_many(datas: list[TkspData], val_fraction: float = 0.1) -> Split:
-    """Divide varios `TkspData` (una ventana de repetición de varias
-    generaciones de autojuego) en entrenamiento/validación, cortando **cada
-    fichero por separado** antes de concatenar.
+    """Splits several `TkspData` (a replay window of several self-play
+    generations) into training/validation, cutting **each file
+    separately** before concatenating.
 
-    **Consume `datas`:** esta función vacía la lista recibida (`pop()`, ver
-    la nota de memoria más abajo) a medida que procesa cada elemento, para
-    poder soltar cada `TkspData` en cuanto ha aportado sus dos trozos sin
-    esperar a que la función entera termine. El llamador no debe volver a
-    usar `datas` después de esta llamada -- por eso la firma pide una `list`
-    explícita (no un `Sequence` de solo lectura): una tupla u otra secuencia
-    inmutable no se puede vaciar y perdería la liberación progresiva en
-    silencio.
+    **Consumes `datas`:** this function empties the list it receives
+    (`pop()`, see the memory note below) as it processes each element, so it
+    can drop each `TkspData` as soon as it has contributed its two chunks
+    without waiting for the whole function to finish. The caller must not
+    reuse `datas` after this call -- that is why the signature asks for an
+    explicit `list` (not a read-only `Sequence`): a tuple or other immutable
+    sequence cannot be emptied and would silently lose the progressive
+    release.
 
-    El corte de cada fichero sigue el mismo criterio que `train_val_split`:
-    si `all(d.has_game_id for d in datas)` es `True`, cada fichero se corta
-    en su límite de partida más cercano a `val_fraction`
-    (`_nearest_game_boundary_split`); si algún fichero de la ventana es de
-    formato versión 1 (sin `game_id` real), los ocho se tratan como si
-    ninguno lo tuviera y se usa el corte contiguo aproximado de siempre
-    (`max(1, round(n * val_fraction))` registros de cola por fichero) --
-    mezclar los dos criterios dentro de una misma ventana sería inconsistente
-    sin aportar nada, ya que el resultado igualmente perdería la garantía de
-    "ninguna partida partida" en los ficheros de versión 1. Toma
-    `ruleset_tag` de `datas[0]` sin validar que el resto coincida --
-    contrato del llamador (`train_az.py::train` ya valida la ventana
-    completa con `require_matching_ruleset_tag` antes de llamar aquí).
+    Each file's cut follows the same criterion as `train_val_split`: if
+    `all(d.has_game_id for d in datas)` is `True`, each file is cut at its
+    game boundary closest to `val_fraction`
+    (`_nearest_game_boundary_split`); if any file in the window is format
+    version 1 (with no real `game_id`), all of them are treated as if none
+    had it and the usual approximate contiguous cut is used
+    (`max(1, round(n * val_fraction))` trailing records per file) -- mixing
+    the two criteria within a single window would be inconsistent without
+    adding anything, since the result would equally lose the "no game
+    split" guarantee for version 1 files. Takes `ruleset_tag` from
+    `datas[0]` without validating that the rest match -- a caller contract
+    (`train_az.py::train` already validates the whole window with
+    `require_matching_ruleset_tag` before calling here).
 
-    Motivo (por qué esto no es simplemente concatenar todo y llamar a
-    `train_val_split` una vez): si se concatenara primero todos los ficheros
-    y se cortara un único bloque contiguo al final del conjunto resultante,
-    la validación caería entera dentro del último dataset de la ventana
-    (el más reciente, normalmente el más pequeño) y dejaría de medir lo que
-    de verdad se está entrenando -- una ventana con varias generaciones
-    antiguas de fondo. Cortando por fichero, cada generación de la ventana
-    aporta su propio corte final como validación (por límite de partida si
-    `has_game_id`, por bloque contiguo aproximado si no) y los recortes se
-    concatenan por un lado (entrenamiento) y por otro (validación), en el
-    mismo orden en que vienen los ficheros.
+    Rationale (why this is not simply concatenating everything and calling
+    `train_val_split` once): if all files were concatenated first and a
+    single contiguous block were cut off the end of the resulting set,
+    validation would fall entirely within the last dataset in the window
+    (the most recent one, usually the smallest) and would stop measuring
+    what is actually being trained -- a window with several older
+    generations in the background. Cutting per file, each generation in the
+    window contributes its own final cut as validation (by game boundary if
+    `has_game_id`, by approximate contiguous block if not) and the chunks
+    are concatenated on one side (training) and the other (validation), in
+    the same order the files come in.
 
-    `game_id` en el resultado recibe el mismo tratamiento que en
-    `_concat_datas`: cuando `has_game_id` es `True`, cada fichero desplaza
-    sus ids por el máximo acumulado visto hasta el momento + 1, para que no
-    colisionen ids de ficheros distintos que numeraron sus partidas desde
-    cero de forma independiente.
+    `game_id` in the result gets the same treatment as in `_concat_datas`:
+    when `has_game_id` is `True`, each file shifts its ids by the running
+    maximum id seen so far + 1, so that ids from different files that
+    numbered their games from zero independently do not collide.
 
-    Con una sola entrada en `datas`, el resultado coincide con
+    With a single entry in `datas`, the result matches
     `train_val_split(datas[0], val_fraction)`.
 
-    Nota de memoria (por qué esto no hace `np.concatenate` sobre trozos
-    partidos con slicing): un slice de un array de NumPy es una vista, no una
-    copia -- sigue reteniendo vivo el array completo del fichero de origen.
-    Partir cada `TkspData` en dos vistas (entrenamiento/validación) y luego
-    concatenar cada lado por separado obligaría a tener en memoria a la vez
-    los `TkspData` de entrada completos *y* los dos resultados ya
-    concatenados, justo el problema de doblar el pico de memoria que esta
-    función existe para evitar (ver el addendum de `train_az.py::train`: una
-    ventana de dos generaciones son ~4,5 GB decodificados, y la máquina de
-    referencia solo tiene ~7 GB libres). En su lugar, esta función reserva de
-    antemano los arrays de salida del tamaño final exacto (`DATA_FIELDS`/
-    `DATA_FIELD_SPECS`) y copia el trozo de cada fichero directamente a su
-    hueco; en cuanto un fichero ha aportado sus dos trozos, esta función lo
-    saca de `datas` con `pop(0)` -- al terminar, `datas` queda **vacía** (no
-    una lista de `None`: eso seguiría siendo un estado que un llamador futuro
-    podría leer por descuido sin darse cuenta de que ya no es válido) -- para
-    que, si el llamador tampoco conserva otra referencia propia, ese fichero
-    se libere de verdad antes de procesar el siguiente, en vez de esperar a
-    que la función entera termine. Por eso `train_az.py` no vuelve a usar su
-    lista `per_file_data` después de llamar aquí: pasarla tal cual (no una
-    copia) es lo que hace efectiva esta liberación progresiva.
+    Memory note (why this does not do `np.concatenate` over chunks split
+    with slicing): a slice of a NumPy array is a view, not a copy -- it
+    keeps the whole source file's array alive. Splitting each `TkspData`
+    into two views (training/validation) and then concatenating each side
+    separately would force keeping in memory at once the complete input
+    `TkspData`s *and* the two already-concatenated results, exactly the
+    doubled-peak-memory problem this function exists to avoid (see the
+    addendum to `train_az.py::train`: a two-generation window is ~4.5 GB
+    decoded, and the reference machine only has ~7 GB free). Instead, this
+    function preallocates the output arrays at their exact final size
+    (`DATA_FIELDS`/`DATA_FIELD_SPECS`) and copies each file's chunk directly
+    into its slot; as soon as a file has contributed its two chunks, this
+    function removes it from `datas` with `pop(0)` -- when it finishes,
+    `datas` is left **empty** (not a list of `None`: that would still be a
+    state a future caller could read by mistake without noticing it is no
+    longer valid) -- so that, if the caller does not keep another reference
+    of its own either, that file is actually freed before processing the
+    next one, instead of waiting for the whole function to finish. That is
+    why `train_az.py` does not reuse its `per_file_data` list after calling
+    here: passing it as-is (not a copy) is what makes this progressive
+    release effective.
     """
     if not 0.0 < val_fraction < 1.0:
-        raise ValueError(f"val_fraction debe estar en (0, 1), recibido {val_fraction}")
+        raise ValueError(f"val_fraction must be in (0, 1), got {val_fraction}")
     if not datas:
-        raise ValueError("train_val_split_many requiere al menos un TkspData")
+        raise ValueError("train_val_split_many requires at least one TkspData")
 
     has_game_id = all(d.has_game_id for d in datas)
 
@@ -400,7 +391,7 @@ def train_val_split_many(datas: list[TkspData], val_fraction: float = 0.1) -> Sp
         n = len(data)
         if has_game_id:
             n_train = _nearest_game_boundary_split(
-                data.game_id, val_fraction, context=f"el fichero de índice {index} de la ventana"
+                data.game_id, val_fraction, context=f"the file at index {index} of the window"
             )
             n_val = n - n_train
         else:
@@ -408,8 +399,8 @@ def train_val_split_many(datas: list[TkspData], val_fraction: float = 0.1) -> Sp
             n_train = n - n_val
             if n_train <= 0:
                 raise ValueError(
-                    f"val_fraction={val_fraction} deja 0 registros de entrenamiento sobre "
-                    f"{n} totales en el fichero de índice {index} de la ventana (n={n})"
+                    f"val_fraction={val_fraction} leaves 0 training records out of "
+                    f"{n} total in the file at index {index} of the window (n={n})"
                 )
         splits.append((n_train, n_val))
 
@@ -430,25 +421,26 @@ def train_val_split_many(datas: list[TkspData], val_fraction: float = 0.1) -> Sp
     val_offset = 0
     game_id_offset = 0
     for n_train, n_val in splits:
-        # pop(0) en vez de indexar: saca este `TkspData` de `datas` antes de
-        # copiar sus dos trozos, así `datas` queda vacía al terminar (ver
-        # nota de memoria del docstring) y, si el llamador no conserva otra
-        # referencia propia, este objeto queda libre para el recolector de
-        # basura en cuanto `data` se reasigna en la siguiente vuelta.
+        # pop(0) instead of indexing: takes this `TkspData` out of `datas`
+        # before copying its two chunks, so `datas` ends up empty when done
+        # (see the docstring's memory note) and, if the caller does not
+        # keep another reference of its own, this object becomes free for
+        # the garbage collector as soon as `data` is reassigned in the next
+        # iteration.
         data = datas.pop(0)
 
         for field in DATA_FIELDS:
             if field == "game_id":
-                continue  # tratado aparte, más abajo: necesita un desplazamiento por fichero
+                continue  # handled separately below: needs a per-file shift
             arr = getattr(data, field)
             train_arrays[field][train_offset : train_offset + n_train] = arr[:n_train]
             val_arrays[field][val_offset : val_offset + n_val] = arr[n_train:]
 
-        # Mismo motivo que en `_concat_datas`: dos ficheros distintos numeran
-        # sus partidas desde 0 de forma independiente, así que hace falta
-        # desplazar cada uno por el máximo id visto hasta ahora + 1 para que
-        # no colisionen en el resultado. Cuando `has_game_id` es `False` esto
-        # es un no-op en la práctica (todo `game_id` es el -1 de relleno).
+        # Same reason as in `_concat_datas`: two different files number
+        # their games from 0 independently, so each one needs to be shifted
+        # by the maximum id seen so far + 1 so they do not collide in the
+        # result. When `has_game_id` is `False` this is a no-op in
+        # practice (every `game_id` is the -1 filler).
         shifted_game_id = data.game_id + game_id_offset if has_game_id else data.game_id
         train_arrays["game_id"][train_offset : train_offset + n_train] = shifted_game_id[:n_train]
         val_arrays["game_id"][val_offset : val_offset + n_val] = shifted_game_id[n_train:]

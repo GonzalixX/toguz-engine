@@ -612,10 +612,14 @@ cost of `ort`.
 - `PolicyValueNet::{evaluate, evaluate_batch}` do not return `Result`:
   they **panic** if inference fails or if the graph produces at
   runtime a tensor shape different from the one validated at
-  load time. The alternative of silently degrading to a
-  uniform policy/zero value is exactly the failure mode that
-  `docs/history/fase-5.md` warns is hard to detect at a glance
-  (the tree would keep playing moves that look reasonable). There's also a
+  load time. The first implementation silently degraded to a
+  uniform policy/zero value instead; a `reviewer` flagged it as the
+  most dangerous kind of silent failure for this agent — the tree
+  would keep playing legal, reasonable-looking moves, indistinguishable
+  at a glance from a network that is simply weak, the same risk
+  `docs/history/fase-5.md` §Risks names for a poorly implemented Gumbel
+  in general (`docs/adr/0016-mcts-gumbel-alphazero.md`, addendum
+  "Paso 2"). There's also a
   `try_evaluate_batch` fallible variant, with `Result<Vec<NetEval>,
   NetError>`, for whoever actually needs to recover instead of treating it
   as a programming error; `evaluate`/`evaluate_batch` are thin wrappers
@@ -763,7 +767,7 @@ game, and writing its own training dataset.
   writes into `slots[i]`, the exact same pattern as
   `tk_arena::tournament::run_match`, because that's the only thing that guarantees the
   repository's non-negotiable invariant: `--threads 1` and `--threads N`
-  produce byte-for-byte identical `.tkds` files (verified, also with a
+  produce byte-for-byte identical `.tksp` files (verified, also with a
   real trained network, with 1/4/12 threads).
 - `--net <path.onnx>` (`PolicyValueNet` evaluator) or `--rollout`
   (`UniformRollout`, without loading any `.onnx`) are mutually exclusive;
@@ -774,9 +778,10 @@ game, and writing its own training dataset.
   seeds generate independent sets of games, not just a
   reshuffling of the same games. `tk-arena::openings` uses a
   different scheme (`mix(seed)` over a single stream, `openings.rs:14`).
-- Dataset (`crates/tk-formats/src/selfplay_dataset.rs`, `.tkds` format,
-  same directory `data/datasets/<ruleset>/` as `tk_formats::nnue_dataset`
-  but a deliberately different format, moved here verbatim from
+- Dataset (`crates/tk-formats/src/selfplay_dataset.rs`, `.tksp` format
+  (its own extension since 2026-09-20, same bytes as before), same
+  directory `data/datasets/<ruleset>/` as `tk_formats::nnue_dataset`
+  (`.tkds`) but a deliberately different format, moved here verbatim from
   `bins/tk-selfplay/src/dataset.rs` 2026-09-20, see `tk-formats` below):
   4-byte `TKSP` magic at the start (which `tk_formats::nnue_dataset`
   doesn't carry, so as not to confuse the two readers),
@@ -816,7 +821,7 @@ game, and writing its own training dataset.
 ### `python/az` (ADR 0016)
 
 `uv` training project, same pattern as `python/nnue/`, depending on
-`python/tkformats` by path for the `.tkds` format itself:
+`python/tkformats` by path for the `.tksp` format itself:
 `dataset.py` (the training-specific layer over
 `tkformats.selfplay_dataset` — windowing across generations and
 `train_val_split_many`, which splits train/validation **per file before
@@ -873,10 +878,12 @@ duplicating.
   `python/nnue` depend on it by path; there is no re-export facade in
   either project (ADR 0021 D7) — importers point at the new package
   directly. CI runs `pytest` here too.
-- The `.tksp` extension for the self-play format (today both formats are
-  `.tkds`, distinguished only by the `TKSP` magic) is deferred to Gonza
-  (`docs/roadmap.md` §7): a disk-format change, one of ADR 0021 D7's two
-  exceptions.
+- The self-play format has its own `.tksp` extension (decided
+  2026-09-20, `docs/adr/0016-mcts-gumbel-alphazero.md` dated addendum,
+  closing `docs/adr/0022-repository-layout.md` D4's deferred
+  question); the NNUE format keeps `.tkds`. Same bytes and the same
+  `TKSP` magic as before — readers still key on the magic, not the
+  extension — so this is a rename, not a new format.
 
 ## Competitive consolidation (ADR 0017, ADR 0018)
 

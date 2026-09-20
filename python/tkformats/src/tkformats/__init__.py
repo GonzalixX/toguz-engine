@@ -1,4 +1,5 @@
-"""Python readers for the on-disk `.tkds` dataset formats written by Rust.
+"""Python readers for the on-disk dataset formats written by Rust (`.tkds`
+for NNUE, `.tksp` for self-play).
 
 Two independent formats, one per submodule:
 

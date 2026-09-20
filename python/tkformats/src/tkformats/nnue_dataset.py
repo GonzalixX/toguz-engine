@@ -1,28 +1,29 @@
-"""Lector del formato de dataset NNUE `.tkds` (ADR 0015 D1).
+"""Reader for the NNUE dataset format `.tkds` (ADR 0015 D1).
 
-La fuente de verdad del formato es `crates/tk-formats/src/nnue_dataset.rs`
-(`write_dataset`/`read_dataset`, ya escrito y probado en Rust). Este módulo
-no reinterpreta nada: se limita a reproducir en Python la misma cabecera y
-el mismo layout de registro, para que un fichero corrupto o de otra versión
-falle aquí con el mismo criterio que en Rust (nunca en silencio).
+The source of truth for the format is `crates/tk-formats/src/nnue_dataset.rs`
+(`write_dataset`/`read_dataset`, already written and tested in Rust). This
+module does not reinterpret anything: it just reproduces in Python the same
+header and the same record layout, so that a corrupt file or one from a
+different version fails here with the same criterion as in Rust (never in
+silence).
 
-Cabecera (21 bytes, little-endian):
-    version: u32 (4)          -- debe ser FORMAT_VERSION (1)
+Header (21 bytes, little-endian):
+    version: u32 (4)          -- must be FORMAT_VERSION (1)
     ruleset_tag: u8 (1)       -- 0=kazakh, 1=kyrgyz, 2=kozdatu, 3=bestemshi
-    input_len: u32 (4)        -- debe ser INPUT_LEN (237)
+    input_len: u32 (4)        -- must be INPUT_LEN (237)
     record_count: u64 (8)
-    checksum: u32 (4)         -- CRC-32 IEEE 802.3 del cuerpo
+    checksum: u32 (4)         -- CRC-32 IEEE 802.3 of the body
 
-Cuerpo: `record_count` registros de 954 bytes cada uno:
+Body: `record_count` records of 954 bytes each:
     input: 237 x f32 little-endian
     eval_score: i16 little-endian
     game_result: i16 little-endian
-    tablebase_value: i16 little-endian (centinela i16::MIN == ausente)
+    tablebase_value: i16 little-endian (sentinel i16::MIN == absent)
 
-Solo lee: no ofrece `train_val_split` ni ningún envoltorio de
-`torch.utils.data.Dataset` -- eso es lógica de entrenamiento y vive en
-`python/nnue/dataset.py`, que importa este módulo en vez de reimplementar el
-lector.
+Read-only: it offers no `train_val_split` nor any
+`torch.utils.data.Dataset` wrapper -- that is training-side logic and lives
+in `python/nnue/dataset.py`, which imports this module instead of
+reimplementing the reader.
 """
 
 from __future__ import annotations
@@ -46,8 +47,8 @@ RULESET_NAMES = {0: "kazakh", 1: "kyrgyz", 2: "kozdatu", 3: "bestemshi"}
 
 _HEADER_STRUCT = struct.Struct("<IBIQI")  # version, ruleset_tag, input_len, record_count, checksum
 
-# Un registro como bloque estructurado de NumPy: 237 f32 + 3 i16, todo
-# little-endian, exactamente el layout que escribe `write_record` en Rust.
+# A record as a structured NumPy block: 237 f32 + 3 i16, all little-endian,
+# exactly the layout `write_record` writes in Rust.
 _RECORD_DTYPE = np.dtype(
     [
         ("input", "<f4", (INPUT_LEN,)),
@@ -59,17 +60,17 @@ _RECORD_DTYPE = np.dtype(
 
 
 class TkdsError(ValueError):
-    """Fichero `.tkds` corrupto, truncado o de una versión/codificación distinta."""
+    """A corrupt, truncated, or different-version/encoding `.tkds` file."""
 
 
 @dataclass
 class TkdsData:
-    """Contenido ya decodificado de un fichero `.tkds`.
+    """Already-decoded contents of a `.tkds` file.
 
-    `tablebase_value` usa `np.nan` donde el centinela de Rust indicaba
-    ausencia -- más idiomático en NumPy/PyTorch que seguir cargando el
-    centinela entero, y permite usar `np.isnan`/`~mask` directamente en vez
-    de comparar contra un número mágico en cada sitio que lo consume.
+    `tablebase_value` uses `np.nan` where Rust's sentinel indicated absence
+    -- more idiomatic in NumPy/PyTorch than keeping the integer sentinel
+    around, and it lets callers use `np.isnan`/`~mask` directly instead of
+    comparing against a magic number at every consumption site.
     """
 
     ruleset_tag: int
@@ -84,49 +85,49 @@ class TkdsData:
 
 
 def read_tkds(path: str | Path) -> TkdsData:
-    """Lee y valida un fichero `.tkds` escrito por
+    """Reads and validates a `.tkds` file written by
     `tk_formats::nnue_dataset::write_dataset`.
 
-    Lanza `TkdsError` ante cualquier discrepancia de cabecera (versión,
-    `input_len`, checksum) o cuerpo truncado -- nunca falla en silencio ni
-    intenta "adivinar" un formato distinto.
+    Raises `TkdsError` on any header mismatch (version, `input_len`,
+    checksum) or truncated body -- never fails silently nor tries to "guess"
+    a different format.
     """
     path = Path(path)
     raw = path.read_bytes()
 
     if len(raw) < HEADER_LEN:
         raise TkdsError(
-            f"fichero .tkds truncado: cabecera de {HEADER_LEN} bytes esperada, "
-            f"{len(raw)} encontrados ({path})"
+            f"truncated .tkds file: expected a {HEADER_LEN}-byte header, "
+            f"found {len(raw)} ({path})"
         )
 
     version, ruleset_tag, input_len, record_count, checksum = _HEADER_STRUCT.unpack_from(raw, 0)
 
     if version != FORMAT_VERSION:
         raise TkdsError(
-            f"versión de formato .tkds no soportada: {version} (se esperaba {FORMAT_VERSION}) en {path}"
+            f"unsupported .tkds format version: {version} (expected {FORMAT_VERSION}) in {path}"
         )
     if ruleset_tag not in RULESET_NAMES:
-        raise TkdsError(f"ruleset_tag desconocido en cabecera .tkds: {ruleset_tag} en {path}")
+        raise TkdsError(f"unknown ruleset_tag in .tkds header: {ruleset_tag} in {path}")
     if input_len != INPUT_LEN:
         raise TkdsError(
-            f"input_len de .tkds no coincide con esta codificación: fichero declara "
-            f"{input_len}, se esperaba {INPUT_LEN} en {path}"
+            f".tkds input_len does not match this encoding: file declares "
+            f"{input_len}, expected {INPUT_LEN} in {path}"
         )
 
     expected_body_len = record_count * RECORD_LEN
     body = raw[HEADER_LEN:]
     if len(body) != expected_body_len:
         raise TkdsError(
-            f"fichero .tkds truncado: cuerpo de {expected_body_len} bytes esperado "
-            f"({record_count} registros), {len(body)} encontrados en {path}"
+            f"truncated .tkds file: expected a {expected_body_len}-byte body "
+            f"({record_count} records), found {len(body)} in {path}"
         )
 
     computed = zlib.crc32(body) & 0xFFFFFFFF
     if computed != checksum:
         raise TkdsError(
-            f"checksum .tkds no coincide (fichero corrupto): cabecera dice "
-            f"{checksum:#010x}, cuerpo calcula {computed:#010x} en {path}"
+            f".tkds checksum mismatch (corrupt file): header says "
+            f"{checksum:#010x}, body computes {computed:#010x} in {path}"
         )
 
     records = np.frombuffer(body, dtype=_RECORD_DTYPE, count=record_count)
