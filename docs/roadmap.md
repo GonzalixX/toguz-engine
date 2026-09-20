@@ -168,16 +168,51 @@ budget, and it changes how agents get built in the arena.
   same 93% of time inside the network, and unlike 1.1 it speeds up
   self-play and tournaments, not just single-game play.
 
-### 1.3 Gumbel hyperparameters: `c_visit`, `c_puct`, `m`, simulations (M)
+### 1.3 Gumbel hyperparameters — narrowed to the two that are not argued inert (S-M)
 
-- **What.** `c_visit = 50`, `c_puct = 1.5`, `m = 16` and
-  `simulations = 32` are still the paper's defaults, never swept for this
-  game.
-- **Why.** Cheap relative to a training campaign, and a bad default here
-  silently caps every future generation regardless of network size.
-- **Done when.** Each parameter gets a stage-1 screen and, if it passes, a
-  stage-2 measurement, both logged in `ELO.md` under ADR 0019's protocol.
-- **Depends on.** Benefits from 1.1+1.2, doesn't require them.
+The original entry said `c_visit`, `c_puct`, `m` and `simulations` "are
+still the paper's defaults, never swept for this game". True, but not for
+lack of thought: `docs/plans/fase-7.md` (table, §224) and ADR 0016's
+2026-09-18 addendum ruled three of them out with arguments, and Phase 7
+swept the fourth constant, `c_scale`, which came back **falsified in both
+directions** (H0 at 0.5 and at 2.0). Re-reading those arguments on
+2026-09-20, against what has been measured since:
+
+- **`m` is inert as configured, and that argument only runs one way.**
+  `m_initial = min(opts.m = 16, num_legal)` and `kazakh` has 9 pits, so 16
+  never binds — confirmed again by 1.2's batch-size test. But *lowering*
+  `m` (4, 6) is not inert: it changes the whole halving schedule, trading
+  candidate breadth for depth per candidate. Never tried in either
+  direction. Cheap.
+- **`c_visit` is probably already answered by `c_scale`.**
+  `sigma(q) = (c_visit + max_n) · c_scale · q`, so at the `max_n ≈ 17` the
+  argument assumed, the two are the same knob and `c_scale`'s
+  falsification transfers. Two caveats now: 1.2 doubled the simulations, so
+  `max_n` roughly doubled and the two are slightly less redundant than
+  they were; and the transfer only covers the multiplicative range
+  `c_scale` was tested over (0.5x to 2x), which maps to roughly
+  `c_visit ∈ [25, 100]`. **Lowest priority**: only worth a screen if
+  something else suggests the target scale is wrong.
+- **`c_puct` is the one with no argument against it.** It was excluded for
+  having "no directed hypothesis", which is a reason to deprioritise, not
+  evidence of inertness. It is the exploration constant, the Leela
+  community retunes it per network, and it has never been touched here.
+  **This is where the machine time goes.**
+- **`simulations` is two different questions and only one is interesting.**
+  Under a time budget it is nearly inert — the anytime schedule doubles
+  from it, so 64 and 128 converge on the same rounds and spend the same
+  total (which is why `2026-09-17_az-sims128-vs-sims64` measured a
+  schedule permutation, not a slope). Under a **nodes** budget it is the
+  budget. And in **self-play** it is the real knob: simulations per move
+  trades target quality against games per hour, the classic AlphaZero
+  tradeoff, and it has never been swept. That belongs with 1.4, not here.
+
+- **Done when.** `c_puct` screened and, if it passes, decided; `m` screened
+  downward. Both **at fixed nodes**, per ADR 0019's 2026-09-20 addendum:
+  this is a search-quality question, so the measurement must not depend on
+  the machine or the clock. Logged in `ELO.md` under the two-stage
+  protocol.
+- **Depends on.** Nothing. Cheaper after 1.8.
 
 ### 1.4 Bigger network and training at scale (L)
 
