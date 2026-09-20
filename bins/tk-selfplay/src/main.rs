@@ -81,7 +81,7 @@ struct Cli {
     /// is required.
     #[arg(long)]
     rollout: bool,
-    /// Where to write the resulting self-play dataset (`.tkds`).
+    /// Where to write the resulting self-play dataset (`.tksp`).
     #[arg(long)]
     out: PathBuf,
     /// Rule set to play under.
@@ -436,7 +436,7 @@ mod tests {
         assert_eq!(stats.games, 2);
 
         let out = std::env::temp_dir().join(format!(
-            "tk-selfplay-main-e2e-{}-{}.tkds",
+            "tk-selfplay-main-e2e-{}-{}.tksp",
             std::process::id(),
             line!()
         ));
@@ -481,7 +481,7 @@ mod tests {
         assert_eq!(stats.games, 2);
 
         let out = std::env::temp_dir().join(format!(
-            "tk-selfplay-main-e2e-rollout-{}-{}.tkds",
+            "tk-selfplay-main-e2e-rollout-{}-{}.tksp",
             std::process::id(),
             line!()
         ));

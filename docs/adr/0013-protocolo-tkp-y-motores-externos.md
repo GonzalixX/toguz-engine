@@ -9,8 +9,16 @@
 The protocol (brief §4.3 plus `isready`/`stop`/`setoption`),
 `ProcessAgent`, and `bins/tk-engine` stand as designed. Later addenda:
 the Fairy-Stockfish adapter was never built (2026-09-13) — no such
-binary exists, per the Step 7 investigation, an open item for Gonza on
-the brief's external-anchor criterion; a `go`'s `timeout` is now a
+binary exists, per the Step 7 investigation. This is closed, not open:
+Phase 2's criterion 5 (external-anchor) was met with an approved
+deviation, substituting the third-party AlphaZero engine
+(`third_party/alpha_zero_toguz_Qumalaq`) via the TKP bridge
+(`python/alphazero-bridge/tkp_bridge.py`) for Fairy-Stockfish, and
+exceeded on all three controls measured
+(`experiments/log/2026-09-14-criterion5-alphazero-external-anchor.md`,
+`docs/history/fase-2.md` §Closing). Fairy-Stockfish itself is ruled
+out, doubly: no fork implements `togyzkumalak`
+(`docs/external-contenders.md` §2). A `go`'s `timeout` is now a
 floor over the movetime-based wait, and a failed `spawn` no longer
 aborts a whole tournament (2026-09-14); `Info::policy` was added to
 carry `az`'s root policy, and a filter bug that silently dropped it was

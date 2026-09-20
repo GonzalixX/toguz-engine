@@ -1,11 +1,11 @@
 """Ancla de contrato entre el escritor real (`bins/tk-selfplay`, Rust) y el
-lector real (`tkformats.selfplay_dataset`, Python) del formato `.tkds` (ADR 0016 D5).
+lector real (`tkformats.selfplay_dataset`, Python) del formato `.tksp` (ADR 0016 D5).
 
-A diferencia de `test_dataset.py` (que fabrica sus propios ficheros `.tkds`
+A diferencia de `test_dataset.py` (que fabrica sus propios ficheros `.tksp`
 con `_pack_record`/`_HEADER_STRUCT`, una reimplementación del formato solo
 para probar el lector Python contra sí mismo), este test lee un fichero
-generado de verdad por `tk-selfplay` (`fixtures/selfplay-fixture.tkds`, ver
-`fixtures/README.md` para el comando exacto) con el lector real
+generado de verdad por `tk-selfplay` (`fixtures/selfplay-fixture.tksp`, ver
+`fixtures/NOTES.md` para el comando exacto) con el lector real
 (`read_tksp`), y compara campo a campo contra valores conocidos.
 
 Esto es lo que un desacuerdo de layout entre los dos lados -- por ejemplo,
@@ -23,7 +23,7 @@ import numpy as np
 
 from tkformats.selfplay_dataset import INPUT_LEN, POLICY_LEN, read_tksp
 
-FIXTURE_PATH = Path(__file__).parent / "fixtures" / "selfplay-fixture.tkds"
+FIXTURE_PATH = Path(__file__).parent / "fixtures" / "selfplay-fixture.tksp"
 
 
 def test_fixture_shape_and_ruleset() -> None:
@@ -119,8 +119,8 @@ def test_fixture_last_record_matches_known_values() -> None:
 
 # --- Ancla entre versiones del formato (Fase 7, C3) -------------------------
 #
-# `selfplay-fixture-v2.tkds` se genero con el MISMO comando, la misma semilla
-# y los mismos parametros que `selfplay-fixture.tkds`, pero con el escritor
+# `selfplay-fixture-v2.tksp` se genero con el MISMO comando, la misma semilla
+# y los mismos parametros que `selfplay-fixture.tksp`, pero con el escritor
 # ya subido a la version 2 del formato. Los tres campos nuevos de v2
 # (`game_id`, `root_value`, `flags`) son informacion que antes no se
 # guardaba; las opciones nuevas de `tk-selfplay` (`--opening-plies`,
@@ -133,7 +133,7 @@ def test_fixture_last_record_matches_known_values() -> None:
 # dar, porque compara dos artefactos reales generados por dos versiones
 # distintas del binario, no dos llamadas a la misma version.
 
-FIXTURE_V2_PATH = Path(__file__).parent / "fixtures" / "selfplay-fixture-v2.tkds"
+FIXTURE_V2_PATH = Path(__file__).parent / "fixtures" / "selfplay-fixture-v2.tksp"
 
 
 def test_el_fixture_v2_se_lee_y_trae_los_campos_nuevos():

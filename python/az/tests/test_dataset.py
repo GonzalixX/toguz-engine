@@ -53,7 +53,7 @@ def _write_tksp(path: Path, ruleset_tag: int, records: list[bytes]) -> None:
 
 
 def test_train_val_split_does_not_mix_the_cut(tmp_path: Path) -> None:
-    path = tmp_path / "split.tkds"
+    path = tmp_path / "split.tksp"
     records = [_pack_record(float(i), i) for i in range(20)]
     _write_tksp(path, ruleset_tag=0, records=records)
 
@@ -66,7 +66,7 @@ def test_train_val_split_does_not_mix_the_cut(tmp_path: Path) -> None:
 
 
 def test_read_tksp_many_single_path_matches_read_tksp(tmp_path: Path) -> None:
-    path = tmp_path / "sample.tkds"
+    path = tmp_path / "sample.tksp"
     records = [_pack_record(1.0, 0), _pack_record(-3.5, 7)]
     _write_tksp(path, ruleset_tag=3, records=records)
 
@@ -82,8 +82,8 @@ def test_read_tksp_many_single_path_matches_read_tksp(tmp_path: Path) -> None:
 
 
 def test_read_tksp_many_concatenates_in_order(tmp_path: Path) -> None:
-    path_a = tmp_path / "a.tkds"
-    path_b = tmp_path / "b.tkds"
+    path_a = tmp_path / "a.tksp"
+    path_b = tmp_path / "b.tksp"
     _write_tksp(path_a, ruleset_tag=3, records=[_pack_record(1.0, 0), _pack_record(2.0, 1)])
     _write_tksp(path_b, ruleset_tag=3, records=[_pack_record(3.0, 2)])
 
@@ -98,8 +98,8 @@ def test_read_tksp_many_concatenates_in_order(tmp_path: Path) -> None:
 
 
 def test_read_tksp_many_rejects_mismatched_ruleset_tag(tmp_path: Path) -> None:
-    path_a = tmp_path / "a.tkds"
-    path_b = tmp_path / "b.tkds"
+    path_a = tmp_path / "a.tksp"
+    path_b = tmp_path / "b.tksp"
     _write_tksp(path_a, ruleset_tag=3, records=[_pack_record(1.0, 0)])
     _write_tksp(path_b, ruleset_tag=0, records=[_pack_record(2.0, 1)])
 
@@ -108,7 +108,7 @@ def test_read_tksp_many_rejects_mismatched_ruleset_tag(tmp_path: Path) -> None:
 
 
 def test_train_val_split_many_single_dataset_matches_train_val_split(tmp_path: Path) -> None:
-    path = tmp_path / "sample.tkds"
+    path = tmp_path / "sample.tksp"
     records = [_pack_record(float(i), i) for i in range(20)]
     _write_tksp(path, ruleset_tag=0, records=records)
     data = read_tksp(path)
@@ -129,8 +129,8 @@ def test_train_val_split_many_consumes_the_input_list(tmp_path: Path) -> None:
     sigue siendo válida, y una segunda llamada con la misma lista fallaría
     con un error opaco en vez de "lista vacía".
     """
-    path_a = tmp_path / "a.tkds"
-    path_b = tmp_path / "b.tkds"
+    path_a = tmp_path / "a.tksp"
+    path_b = tmp_path / "b.tksp"
     _write_tksp(path_a, ruleset_tag=0, records=[_pack_record(float(i), i) for i in range(20)])
     _write_tksp(path_b, ruleset_tag=0, records=[_pack_record(float(100 + i), i) for i in range(8)])
 
@@ -146,7 +146,7 @@ def test_train_val_split_many_rounding_to_zero_floors_to_one_val_record(tmp_path
     por fichero garantiza al menos un registro de validación en vez de
     fallar o dejarlo sin validación -- sin lanzar `ValueError`.
     """
-    path = tmp_path / "small.tkds"
+    path = tmp_path / "small.tksp"
     _write_tksp(path, ruleset_tag=0, records=[_pack_record(float(i), i) for i in range(5)])
     data = read_tksp(path)
 
@@ -164,11 +164,11 @@ def test_train_val_split_many_rejects_a_single_record_file(tmp_path: Path) -> No
     único registro disponible y no deja nada para entrenar. El error debe
     nombrar el índice y el `n` del fichero responsable.
     """
-    path = tmp_path / "one.tkds"
+    path = tmp_path / "one.tksp"
     _write_tksp(path, ruleset_tag=0, records=[_pack_record(0.0, 0)])
     data = read_tksp(path)
 
-    with pytest.raises(ValueError, match=r"índice 0.*n=1"):
+    with pytest.raises(ValueError, match=r"index 0.*n=1"):
         train_val_split_many([data], val_fraction=0.1)
 
 
@@ -181,8 +181,8 @@ def test_train_val_split_many_effective_val_fraction_is_at_least_nominal(
     ventana empuja la fracción global por encima de la nominal en vez de
     diluirla.
     """
-    path_big = tmp_path / "big.tkds"
-    path_small = tmp_path / "small.tkds"
+    path_big = tmp_path / "big.tksp"
+    path_small = tmp_path / "small.tksp"
     _write_tksp(
         path_big, ruleset_tag=0, records=[_pack_record(float(i), i) for i in range(200)]
     )
@@ -205,8 +205,8 @@ def test_train_val_split_many_effective_val_fraction_is_at_least_nominal(
 
 
 def test_train_val_split_many_splits_each_file_before_concatenating(tmp_path: Path) -> None:
-    path_a = tmp_path / "a.tkds"
-    path_b = tmp_path / "b.tkds"
+    path_a = tmp_path / "a.tksp"
+    path_b = tmp_path / "b.tksp"
     # Offset de 100 en b para que sus filas sean distinguibles de las de a.
     records_a = [_pack_record(float(i), i) for i in range(20)]
     records_b = [_pack_record(float(100 + i), i) for i in range(8)]
@@ -262,7 +262,7 @@ def _write_tksp_v2(path: Path, ruleset_tag: int, records: list[bytes]) -> None:
 
 
 def _write_tksp_v2_games(path: Path, ruleset_tag: int, game_sizes: list[int]) -> None:
-    """Writes a v2 `.tkds` file made of consecutive games, one game per
+    """Writes a v2 `.tksp` file made of consecutive games, one game per
     entry of `game_sizes`, sequential `game_id` starting at 0, `ply`
     resetting to 0 at the start of each game -- for tests of the by-game
     split logic.
@@ -281,8 +281,8 @@ def _write_tksp_v2_games(path: Path, ruleset_tag: int, game_sizes: list[int]) ->
 
 
 def test_concat_v1_and_v2_gives_has_game_id_false(tmp_path: Path) -> None:
-    path_v1 = tmp_path / "v1.tkds"
-    path_v2 = tmp_path / "v2.tkds"
+    path_v1 = tmp_path / "v1.tksp"
+    path_v2 = tmp_path / "v2.tksp"
     _write_tksp(path_v1, ruleset_tag=0, records=[_pack_record(1.0, 0)])
     _write_tksp_v2(
         path_v2, ruleset_tag=0, records=[_pack_record_v2(2.0, 0, game_id=0, root_value_quantized=0)]
@@ -295,8 +295,8 @@ def test_concat_v1_and_v2_gives_has_game_id_false(tmp_path: Path) -> None:
 
 
 def test_concat_two_v2_gives_has_game_id_true_and_unique_game_ids(tmp_path: Path) -> None:
-    path_a = tmp_path / "a.tkds"
-    path_b = tmp_path / "b.tkds"
+    path_a = tmp_path / "a.tksp"
+    path_b = tmp_path / "b.tksp"
     # a tiene partidas 0, 1, 2; b también numera sus partidas 0, 1 -- sin el
     # desplazamiento se solaparían con las de a.
     _write_tksp_v2_games(path_a, ruleset_tag=0, game_sizes=[2, 2, 2])
@@ -312,7 +312,7 @@ def test_concat_two_v2_gives_has_game_id_true_and_unique_game_ids(tmp_path: Path
 
 
 def test_train_val_split_by_game_does_not_cut_any_game(tmp_path: Path) -> None:
-    path = tmp_path / "games.tkds"
+    path = tmp_path / "games.tksp"
     # Partidas de tamaños 10, 15, 5, 20, 10 (total 60). Límites interiores:
     # 10, 25, 30, 50. val_fraction=0.2 -> objetivo = 60*0.8 = 48, el límite
     # más cercano es 50 (partida de índice 3 completa cae en entrenamiento).
@@ -350,8 +350,8 @@ def _expected_seeds(game_sizes: list[int]) -> list[float]:
 def test_train_val_split_many_by_game_does_not_cut_any_game_across_files(
     tmp_path: Path,
 ) -> None:
-    path_a = tmp_path / "a.tkds"
-    path_b = tmp_path / "b.tkds"
+    path_a = tmp_path / "a.tksp"
+    path_b = tmp_path / "b.tksp"
     # a: 3 partidas de 10 (total 30). val_fraction=0.3 -> objetivo=21,
     # límites interiores [10, 20], el más cercano es 20 -> n_train=20 (2
     # partidas), n_val=10 (1 partida).
@@ -390,11 +390,11 @@ def test_train_val_split_by_game_degrades_to_contiguous_on_a_single_game(
     fichero) ya no se lanza `ValueError`: se degrada al corte contiguo
     aproximado de siempre, con un aviso explicando por qué.
     """
-    path = tmp_path / "one-game.tkds"
+    path = tmp_path / "one-game.tksp"
     _write_tksp_v2_games(path, ruleset_tag=0, game_sizes=[20])
     data = read_tksp(path)
 
-    with pytest.warns(UserWarning, match="una sola partida"):
+    with pytest.warns(UserWarning, match="a single game"):
         split = train_val_split(data, val_fraction=0.2)
 
     # Mismo criterio que la rama has_game_id=False: max(1, round(20*0.2)) = 4.
@@ -409,11 +409,11 @@ def test_train_val_split_by_game_warns_when_achieved_fraction_is_far_off(
     límite interior está en 9.000 -- un 50/50 muy lejos de lo pedido -- y eso
     debe avisar, no fallar en silencio.
     """
-    path = tmp_path / "two-big-games.tkds"
+    path = tmp_path / "two-big-games.tksp"
     _write_tksp_v2_games(path, ruleset_tag=0, game_sizes=[9000, 9000])
     data = read_tksp(path)
 
-    with pytest.warns(UserWarning, match=r"pedido 0\.1000, conseguido 0\.5000"):
+    with pytest.warns(UserWarning, match=r"requested 0\.1000, achieved 0\.5000"):
         split = train_val_split(data, val_fraction=0.1)
 
     assert len(split.train) == 9000
@@ -424,7 +424,7 @@ def test_train_val_split_by_game_does_not_warn_when_close_enough(tmp_path: Path)
     """Con un límite de partida razonablemente cerca de lo pedido, no debe
     emitirse ningún aviso.
     """
-    path = tmp_path / "close-enough.tkds"
+    path = tmp_path / "close-enough.tksp"
     # Partidas de 90 y 10 (total 100). val_fraction=0.1 -> objetivo=90, el
     # único límite interior es justo 90: conseguido == pedido, sin aviso.
     _write_tksp_v2_games(path, ruleset_tag=0, game_sizes=[90, 10])
@@ -446,15 +446,15 @@ def test_train_val_split_many_warns_when_a_single_window_file_has_one_game(
     ese fichero se degrada al corte contiguo con un aviso, pero el resto de
     la ventana (y el entrenamiento entero) no aborta.
     """
-    path_multi = tmp_path / "multi.tkds"
-    path_single = tmp_path / "single.tkds"
+    path_multi = tmp_path / "multi.tksp"
+    path_single = tmp_path / "single.tksp"
     _write_tksp_v2_games(path_multi, ruleset_tag=0, game_sizes=[10, 10, 10])
     _write_tksp_v2_games(path_single, ruleset_tag=0, game_sizes=[20])
 
     data_multi = read_tksp(path_multi)
     data_single = read_tksp(path_single)
 
-    with pytest.warns(UserWarning, match="una sola partida"):
+    with pytest.warns(UserWarning, match="a single game"):
         split = train_val_split_many([data_multi, data_single], val_fraction=0.2)
 
     # multi: n=30, objetivo=24, límites interiores [10, 20] -> el más cercano
@@ -470,7 +470,7 @@ def test_train_val_split_has_game_id_false_matches_pre_existing_cut(tmp_path: Pa
     debe seguir siendo exactamente el bloque contiguo aproximado de siempre,
     no el corte por límite de partida.
     """
-    path = tmp_path / "v1.tkds"
+    path = tmp_path / "v1.tksp"
     records = [_pack_record(float(i), i) for i in range(20)]
     _write_tksp(path, ruleset_tag=0, records=records)
     data = read_tksp(path)

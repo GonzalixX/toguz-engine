@@ -20,8 +20,14 @@ strength are three separate quantities, each measured a different way
 `movetime=`/`clock=` or wall-clock under `nodes=`, never both; and
 "machine idle" must be checked by load, not process name. A
 transcription error in Block D's generation-8 pair count (431 → 100)
-was corrected the same day. Open, per the ADR's own §"What this ADR
-does not resolve": the A1 dispersion anomaly.
+was corrected the same day. A fifth 2026-09-20 addendum (later)
+changes D7 point (3): the per-generation campaign gate is now
+asymmetric, rejecting a candidate only when the screening SPRT shows
+it is clearly worse (`elo0=-20, elo1=0`, reject on H0), instead of
+requiring it to prove +20 to advance; the published-champion decision
+at fixed N every ten generations, D7's own guard against crowning the
+maximum of noisy estimates, is unchanged. Open, per the ADR's own
+§"What this ADR does not resolve": the A1 dispersion anomaly.
 
 ## Context
 
@@ -472,3 +478,41 @@ here too, per ADR practice, without editing the paragraph above: read
 change the addendum's point — generation 8's early SPRT stop breaks the
 growth pattern regardless of which of the two numbers is used, since
 both are far below the trend the first seven generations set.
+
+## Addendum (2026-09-20, later) — the per-generation campaign gate becomes asymmetric: reject only if clearly worse
+
+Gonza's decision, closing the item `docs/roadmap.md` §7 listed for
+roadmap 3.3 as an ADR 0019 D7 addendum, Gonza's call.
+
+D7's point (3) gated each generation on "wins the gate (stage 1 of
+this same protocol, SPRT `[0, 20]`)" — the screening SPRT had to prove
+the candidate at least +20 Elo over the reigning champion before it
+could replace it and seed the next generation's self-play. That is now
+asymmetric:
+
+- **A candidate is rejected only when the screening SPRT decides it is
+  clearly worse**: `elo0 = -20`, `elo1 = 0`, reject on H0.
+- **On H1, or undecided at the pair cap, the candidate replaces the
+  self-play network.** It no longer has to prove +20 to advance the
+  campaign; it only has to fail to prove it is worse.
+
+This changes D7 point (3) only. The rest of D7 stands exactly as
+written: no prefixed maximum of N generations, and self-play always
+runs with the best already-accepted network, never the last one
+trained. In particular, D7's own reason for existing — never crown the
+maximum of N noisy estimates, `az-gen13`'s +190.8-Elo-to-+46.6 collapse
+is the precedent — is kept where it matters: **the published champion
+is still chosen at a stage-2 fixed-N decision against the previous
+published champion, every ten generations**, not by which
+self-play-network swap looked best along the way. The per-generation
+gate and the published-champion gate are two different questions with
+two different answers now: the first tolerates "not proven worse" to
+keep the campaign moving cheaply generation to generation; the second
+still requires a proper fixed-N decision before a network is called
+the champion.
+
+Rationale on record (`docs/reviews/2026-09-20-engine-review.md` §2,
+cited by `docs/roadmap.md` 3.3): the symmetric +20 gate rejects on the
+order of +10 Elo/generation candidates by design, and the "plateau"
+observed at generation 7-8 of Block D was never demonstrated to be a
+real plateau rather than an artifact of that gate.

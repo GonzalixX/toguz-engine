@@ -181,7 +181,7 @@ _ONE_HOT = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
 
 def test_build_report_on_v1_file_has_no_game_metadata_or_search_value(tmp_path: Path) -> None:
-    path = tmp_path / "v1.tkds"
+    path = tmp_path / "v1.tksp"
     # plys: 0, 5 -> apertura (2); 15, 25 -> medio juego (2); 35 -> final (1).
     plys = [0, 5, 15, 25, 35]
     records = [
@@ -208,7 +208,7 @@ def test_build_report_on_v1_file_has_no_game_metadata_or_search_value(tmp_path: 
 
 
 def test_build_report_on_v2_file_has_game_metadata_and_search_value(tmp_path: Path) -> None:
-    path = tmp_path / "v2.tkds"
+    path = tmp_path / "v2.tksp"
     # Game 0: three plies, all apertura. Game 1: one ply per bin.
     records = [
         _pack_record_v2(0.0, _ONE_HOT, 1, 4, ply=0, game_id=0, root_value_quantized=1000),

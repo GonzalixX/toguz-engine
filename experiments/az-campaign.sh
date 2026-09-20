@@ -151,7 +151,7 @@ champion="$SEED_NET"
 
 for gen in $(seq "$FIRST_GEN" "$LAST_GEN"); do
     started=$(date +%s)
-    dataset="$DATA/selfplay-$PREFIX-gen$gen.tkds"
+    dataset="$DATA/selfplay-$PREFIX-gen$gen.tksp"
     net="$NETS/$PREFIX-gen$gen"
     run="$(date +%Y-%m-%d)_fase7-D-gen$gen-vs-campeona"
 
@@ -165,7 +165,7 @@ for gen in $(seq "$FIRST_GEN" "$LAST_GEN"); do
     echo "=== generacion $gen: entrenamiento ==="
     window_args=()
     for w in $(seq $((gen - WINDOW + 1)) "$gen"); do
-        [ -f "$DATA/selfplay-$PREFIX-gen$w.tkds" ] && window_args+=("../../$DATA/selfplay-$PREFIX-gen$w.tkds")
+        [ -f "$DATA/selfplay-$PREFIX-gen$w.tksp" ] && window_args+=("../../$DATA/selfplay-$PREFIX-gen$w.tksp")
     done
     echo "    ventana de repeticion: ${#window_args[@]} dataset(s)"
     ( cd python/az && uv run python train_az.py \
@@ -249,7 +249,7 @@ PY
     echo "=== generacion $gen: puerta $gate; campeona = $(basename "$champion") ==="
 
     old=$((gen - WINDOW))
-    [ -f "$DATA/selfplay-$PREFIX-gen$old.tkds" ] && rm -f "$DATA/selfplay-$PREFIX-gen$old.tkds"
+    [ -f "$DATA/selfplay-$PREFIX-gen$old.tksp" ] && rm -f "$DATA/selfplay-$PREFIX-gen$old.tksp"
 done
 
 echo "campana terminada; campeona final $(basename "$champion"); registro en $LOG"

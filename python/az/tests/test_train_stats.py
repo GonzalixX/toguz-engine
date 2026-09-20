@@ -1,6 +1,6 @@
 """Comprueba el registro estructurado `<out>.train.json` de `train_az.py`.
 
-Construye un `.tkds` sintético a mano (mismo layout que
+Construye un `.tksp` sintético a mano (mismo layout que
 `tests/test_dataset.py::_pack_record`/`_write_tksp`, con variación por fila
 para que el dataset diminuto no sea degenerado) y entrena unas pocas épocas
 en CPU, sin depender de ningún binario compilado ni de un dataset real.
@@ -62,7 +62,7 @@ def _write_tksp(path: Path, records: list[bytes]) -> None:
 
 
 def test_train_writes_structured_stats_json(tmp_path: Path) -> None:
-    dataset_path = tmp_path / "toy.tkds"
+    dataset_path = tmp_path / "toy.tksp"
     n = 40
     _write_tksp(dataset_path, [_pack_record(row) for row in range(n)])
 
@@ -197,7 +197,7 @@ def test_train_writes_structured_stats_json(tmp_path: Path) -> None:
 
 
 def test_train_respects_custom_stats_path(tmp_path: Path) -> None:
-    dataset_path = tmp_path / "toy.tkds"
+    dataset_path = tmp_path / "toy.tksp"
     n = 40
     _write_tksp(dataset_path, [_pack_record(row) for row in range(n)])
 
@@ -236,8 +236,8 @@ def test_train_accepts_a_replay_window_of_several_datasets(tmp_path: Path) -> No
     """`--dataset` con varias rutas entrena sobre la concatenación de todas
     (ventana de repetición) y las registra todas en `metadata.dataset.files`.
     """
-    dataset_path_a = tmp_path / "gen1.tkds"
-    dataset_path_b = tmp_path / "gen2.tkds"
+    dataset_path_a = tmp_path / "gen1.tksp"
+    dataset_path_b = tmp_path / "gen2.tksp"
     n_a, n_b = 40, 24
     _write_tksp(dataset_path_a, [_pack_record(row) for row in range(n_a)])
     _write_tksp(dataset_path_b, [_pack_record(row) for row in range(n_b)])
@@ -285,7 +285,7 @@ def test_train_accepts_a_replay_window_of_several_datasets(tmp_path: Path) -> No
 def test_train_reads_each_dataset_body_exactly_once(
     tmp_path: Path, monkeypatch: "pytest.MonkeyPatch"
 ) -> None:
-    """Guarda contra reintroducir la doble lectura de `.tkds` que `train()`
+    """Guarda contra reintroducir la doble lectura de `.tksp` que `train()`
     evita a propósito (ver el comentario sobre `per_file_data` en
     `train_az.py::train`): una versión que derivara metadatos/validación con
     `read_tksp_many` y luego releyera para el split pediría ~9 GB
@@ -306,8 +306,8 @@ def test_train_reads_each_dataset_body_exactly_once(
     hacía la versión que este test existe para prevenir), ese segundo parche
     es el que lo detectaría.
     """
-    dataset_path_a = tmp_path / "gen1.tkds"
-    dataset_path_b = tmp_path / "gen2.tkds"
+    dataset_path_a = tmp_path / "gen1.tksp"
+    dataset_path_b = tmp_path / "gen2.tksp"
     _write_tksp(dataset_path_a, [_pack_record(row) for row in range(8)])
     _write_tksp(dataset_path_b, [_pack_record(row) for row in range(6)])
 
@@ -349,7 +349,7 @@ def test_train_reads_each_dataset_body_exactly_once(
         str(dataset_path_a): 1,
         str(dataset_path_b): 1,
     }, (
-        "train() debe leer el cuerpo de cada fichero .tkds exactamente una vez; "
+        "train() debe leer el cuerpo de cada fichero .tksp exactamente una vez; "
         f"lecturas observadas: {call_counts!r}. Una segunda lectura por fichero "
         "(p. ej. derivar metadatos con read_tksp_many y releer para el split) "
         "duplica el pico de memoria y no arrancaba en la máquina de referencia "
@@ -359,7 +359,7 @@ def test_train_reads_each_dataset_body_exactly_once(
 
 
 def test_train_lr_schedule_constant_keeps_lr_fixed(tmp_path: Path) -> None:
-    dataset_path = tmp_path / "toy.tkds"
+    dataset_path = tmp_path / "toy.tksp"
     n = 40
     _write_tksp(dataset_path, [_pack_record(row) for row in range(n)])
 
@@ -394,7 +394,7 @@ def test_train_lr_schedule_constant_keeps_lr_fixed(tmp_path: Path) -> None:
 
 
 def test_train_lr_schedule_cosine_decreases_lr_and_records_it(tmp_path: Path) -> None:
-    dataset_path = tmp_path / "toy.tkds"
+    dataset_path = tmp_path / "toy.tksp"
     n = 40
     _write_tksp(dataset_path, [_pack_record(row) for row in range(n)])
 

@@ -1,8 +1,9 @@
-# `python/tkformats` — Python readers for the `.tkds` dataset formats
+# `python/tkformats` — Python readers for the on-disk dataset formats
 
 `uv` project with no engine-specific logic: it only reproduces, byte for
-byte, the two on-disk `.tkds` formats whose source of truth is
-`crates/tk-formats` (ADR 0015 D1, ADR 0016 D5). It does not train anything
+byte, the two on-disk formats (`.tkds` for NNUE, `.tksp` for self-play)
+whose source of truth is `crates/tk-formats` (ADR 0015 D1, ADR 0016 D5). It
+does not train anything
 and does not offer any `torch.utils.data.Dataset` wrapper — that is
 training-side logic and stays in `python/az` and `python/nnue`, which depend
 on this package instead of duplicating its readers.
@@ -29,8 +30,8 @@ criterion as in Rust, never in silence.
 
 ### `tkformats.selfplay_dataset`
 
-- `read_tksp(path) -> TkspData`: reads a whole `.tksp`-layout `.tkds`
-  self-play file, accepting both format versions. Version-1 files get
+- `read_tksp(path) -> TkspData`: reads a whole `.tksp` self-play file,
+  accepting both format versions. Version-1 files get
   `game_id=-1`, `root_value=0.0`, `flags=0` filled in and
   `TkspData.has_game_id=False` (see the class docstring).
 - `read_tksp_header(path) -> TkspHeader`: header only, without decoding the

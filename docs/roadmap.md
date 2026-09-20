@@ -87,10 +87,14 @@ plan and closing criteria.
 ### 2.2 Vectorised NNUE (S after 1.2, then M)
 
 - **What.** Whatever 1.2 leaves on the table: restructure the `i16`
-  accumulation so LLVM vectorises it, then explicit SIMD — `std::simd`,
-  or intrinsics as the one measured hot spot brief §8 allows `unsafe`
-  for. Lifting `#![forbid(unsafe_code)]` in `tk-nnue` is **Gonza's call**
-  (§7).
+  accumulation so LLVM vectorises it, then explicit SIMD if 1.2's
+  measurement still leaves a gap. Decided 2026-09-20 (`docs/adr/0015-nnue.md`
+  dated addendum): the one measured hot spot brief §8 allows `unsafe`
+  for is `Layer::dot`, stable intrinsics only (no nightly, no
+  `std::simd`); the workspace lint moves `unsafe_code` from `forbid` to
+  `deny`, `tk-nnue`'s crate root moves from `#![forbid(unsafe_code)]` to
+  `#![deny(unsafe_code)]`, `#[allow(unsafe_code)]` goes on `Layer::dot`
+  only, `#![forbid(unsafe_code)]` unchanged in every other crate.
 - **Target.** ≤ 3 µs per leaf; `search_nnue` above 1M nodes/s.
 - **Done when.** `benches/RESULTS.md` before/after, `correspondence.rs`
   still green.
@@ -115,7 +119,7 @@ line points here).
 
 ### 3.1 Mix the search value into the value target (S)
 
-- **What.** `train_az.py` reads `root_value` from `.tkds` v2 and trains
+- **What.** `train_az.py` reads `root_value` from `.tksp` v2 and trains
   the value head on `(1 − λ)·z + λ·q` with λ swept over a small set
   (0.5, 0.75 to start). The data is already on disk and unread.
 - **Done when.** One generation trained per λ over the current champion's
@@ -143,7 +147,9 @@ line points here).
   generations.
 - **Why.** The current gate rejects +10 Elo per generation by design; the
   "plateau" at generation 7-8 is not demonstrated. Full argument: the
-  review §2. Needs an **ADR 0019 addendum, Gonza's call** (§7).
+  review §2. The asymmetric gate above is decided, 2026-09-20
+  (`docs/adr/0019-protocolo-de-medicion-y-seleccion-de-modelo.md`
+  dated addendum).
 - **Depends on.** 3.1 and 3.2 first; 2.1 makes every generation cheaper
   but is not a hard dependency.
 
@@ -250,10 +256,6 @@ at `clock=3600000` for forfeits and memory. Former item 2.2.
 
 ## 7. Waiting on Gonza
 
-- **`unsafe` in `tk-nnue`** for 2.2's explicit SIMD, or `std::simd` on
-  nightly, or neither. Brief §8 allows one measured hot spot.
-- **The gate for 3.3.** Reject-only-if-worse instead of prove-+20; an
-  ADR 0019 D7 addendum.
 - **Q5, repetition/draw rule.** Not implemented; matters more the longer
   the control. Implement or wait for a primary source. Evidence in
   `docs/rules-open-questions.md`.
@@ -262,13 +264,6 @@ at `clock=3600000` for forfeits and memory. Former item 2.2.
   device.
 - **PlayStrategy.** Outgoing challenges have little reach; the
   alternative is running the bot passively so opponents challenge it.
-- **Evaluation queue (former 1.8).** Build as decided in ADR 0010's
-  addendum, or keep parked behind 2.1.
-- **`.tksp` extension for the self-play dataset.** `tk-formats` now owns
-  both `tk-nnue`'s and `bins/tk-selfplay`'s formats verbatim; splitting
-  the self-play one onto its own `.tksp` extension (today both are
-  `.tkds`, distinguished by the `TKSP` magic) is a disk-format change
-  (ADR 0021 D7's exception) — Gonza's call.
 
 ---
 
@@ -305,11 +300,10 @@ explicit call, not neglect:
 Kept so nothing is silently forgotten; none of it is scheduled:
 
 - **Cross-game evaluation queue** (former 1.8, `docs/plans/evaluation-queue.md`).
-  Gonza decided to build it and accept its cost (ADR 0010 addendum
-  2026-09-20). Parked later the same day by this rewrite: superseded by
-  2.1 in intent, which attacks the same cost without giving up the
-  identical-games invariant. See §7. Researched against KataGo, Leela
-  Chess Zero and fishtest on 2026-09-20; sources and numbers in
+  Stays parked behind in-process inference (2.1), Gonza's final call
+  2026-09-20 (ADR 0010's later dated addendum): the identical-games
+  invariant is not given up. Researched against KataGo, Leela Chess
+  Zero and fishtest on 2026-09-20; sources and numbers in
   `docs/external-engine-practice.md`.
 - **Adjudication and per-move evaluations in `.tkn`** (former 1.9).
   Score-based adjudication measured and rejected; evaluation-based
@@ -325,11 +319,14 @@ Kept so nothing is silently forgotten; none of it is scheduled:
 - **Any `kyrgyz` or other secondary-ruleset self-play campaign.**
 - **Code-quality backlog:** `ort`/`tk-net` feature-gating (moot after
   2.1), merging the two `TimeControl` implementations, magic numbers in
-  `.tkb`/`.tkds`/`.tbz`, `missing_docs` lint, `python/plots` tests,
+  `.tkb`/`.tkds`/`.tksp`/`.tbz`, `missing_docs` lint, `python/plots` tests,
   CPU-only Torch in CI, `tablebase-stats` RAM model, missing MCTS/Gumbel
-  benchmarks. (`.tksp` extension split moved to §7, pending Gonza;
-  splitting `tk-tools`/`mcts.rs` and `tk-play` as its own crate/app and a
-  shared `python/common` are done, `docs/adr/0022-repository-layout.md`.)
+  benchmarks. (Splitting `tk-tools`/`mcts.rs` and `tk-play` as its own
+  crate/app and a shared `python/common` are done,
+  `docs/adr/0022-repository-layout.md`; the `.tksp` extension split was
+  decided 2026-09-20 (`docs/adr/0016-mcts-gumbel-alphazero.md` dated
+  addendum) — renaming the files on disk is the implementation still
+  pending.)
 
 ---
 

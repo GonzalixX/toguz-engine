@@ -1,13 +1,13 @@
-"""Envoltorio de entrenamiento sobre el dataset NNUE `.tkds` (ADR 0015 D1).
+"""Training-side wrapper over the NNUE dataset `.tkds` (ADR 0015 D1).
 
-El lector del formato en sí (cabecera, checksum, layout de registro) vive en
-`tkformats.nnue_dataset` (fuente de verdad en Rust:
-`crates/tk-formats/src/nnue_dataset.rs`); quien necesite esos nombres de
-formato los importa directamente de ahí, no de este módulo. Este módulo solo
-importa internamente lo que usa y añade lo específico de entrenamiento que
-no tiene sentido en un lector genérico: el envoltorio
-`torch.utils.data.Dataset` (`TkdsDataset`) y la partición
-entrenamiento/validación por bloque contiguo (`train_val_split`).
+The format reader itself (header, checksum, record layout) lives in
+`tkformats.nnue_dataset` (source of truth in Rust:
+`crates/tk-formats/src/nnue_dataset.rs`); whoever needs those format names
+imports them directly from there, not from this module. This module only
+imports internally what it uses and adds the training-specific bits that do
+not belong in a generic reader: the `torch.utils.data.Dataset` wrapper
+(`TkdsDataset`) and the training/validation split by contiguous block
+(`train_val_split`).
 """
 
 from __future__ import annotations
@@ -28,13 +28,13 @@ __all__ = [
 
 
 class TkdsDataset(Dataset):
-    """Envuelve un `TkdsData` como `torch.utils.data.Dataset` para `DataLoader`.
+    """Wraps a `TkdsData` as a `torch.utils.data.Dataset` for `DataLoader`.
 
-    Cada elemento es una tupla `(input, eval_score, game_result,
-    tablebase_value, has_tablebase)` de tensores; `tablebase_value` puede
-    ser NaN cuando `has_tablebase` es `False` -- el llamador (la función de
-    pérdida mixta de `train_nnue.py`) es responsable de enmascarar antes de
-    usarlo, nunca de promediar un NaN sin más.
+    Each element is a tuple `(input, eval_score, game_result,
+    tablebase_value, has_tablebase)` of tensors; `tablebase_value` can be
+    NaN when `has_tablebase` is `False` -- the caller (`train_nnue.py`'s
+    mixed loss function) is responsible for masking it before use, never
+    for averaging a NaN outright.
     """
 
     def __init__(self, data: TkdsData, indices: np.ndarray | slice | None = None) -> None:
@@ -65,31 +65,30 @@ class Split(NamedTuple):
 
 
 def train_val_split(data: TkdsData, val_fraction: float = 0.1) -> Split:
-    """Divide `data` en entrenamiento/validación por bloque contiguo de índice.
+    """Splits `data` into training/validation by contiguous index block.
 
-    Deliberadamente NO baraja registros individuales al azar. Los registros
-    de un fichero `.tkds` están agrupados por partida de autojuego: cada
-    partida aporta un bloque contiguo de posiciones (las de sus plies
-    muestreados, en orden) antes de que empiece el bloque de la siguiente
-    partida. Un barajado aleatorio por registro individual mezclaría
-    posiciones de la misma partida entre entrenamiento y validación --
-    fuga de información, porque posiciones consecutivas de una partida
-    están muy correlacionadas (comparten la mayor parte del tablero y, si
-    hay tabla de finales, a menudo el mismo resultado final). Un corte
-    contiguo al final del fichero, en cambio, con miles de partidas por
-    fichero y cada partida aportando solo un puñado de posiciones, se
-    aproxima a una partición por partida completa sin que el formato
-    `.tkds` necesite guardar un identificador de partida por registro.
+    Deliberately does NOT shuffle individual records at random. Records in
+    a `.tkds` file are grouped by self-play game: each game contributes a
+    contiguous block of positions (its sampled plies, in order) before the
+    next game's block starts. A random per-record shuffle would mix
+    positions from the same game between training and validation --
+    information leakage, because consecutive positions from a game are
+    strongly correlated (they share most of the board and, when there is a
+    tablebase, often the same final result). A contiguous cut at the end of
+    the file, on the other hand, with thousands of games per file and each
+    game contributing only a handful of positions, approximates a split by
+    whole games without the `.tkds` format needing to store a per-record
+    game identifier.
     """
     if not 0.0 < val_fraction < 1.0:
-        raise ValueError(f"val_fraction debe estar en (0, 1), recibido {val_fraction}")
+        raise ValueError(f"val_fraction must be in (0, 1), got {val_fraction}")
 
     n = len(data)
     n_val = max(1, int(round(n * val_fraction)))
     n_train = n - n_val
     if n_train <= 0:
         raise ValueError(
-            f"val_fraction={val_fraction} deja 0 registros de entrenamiento sobre {n} totales"
+            f"val_fraction={val_fraction} leaves 0 training records out of {n} total"
         )
 
     train_slice = slice(0, n_train)

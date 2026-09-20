@@ -1,56 +1,56 @@
-"""Lector del formato de dataset de autojuego `.tkds` (ADR 0016 D5, addendum
-"Paso 5"; extendido a la versión 2 del formato en la Fase 7, Bloque C).
+"""Reader for the self-play dataset format `.tksp` (ADR 0016 D5, addendum
+"Step 5"; extended to format version 2 in Phase 7, Block C).
 
-La fuente de verdad del formato es `crates/tk-formats/src/selfplay_dataset.rs`
-(`write_dataset`/`read_dataset`, ya escrito y probado en Rust). Este módulo
-no reinterpreta nada: reproduce en Python la misma cabecera y el mismo
-layout de registro, para que un fichero corrupto, de otra versión, o el
-fichero `.tkds` equivocado (el de `tkformats.nnue_dataset`, formato hermano
-pero distinto) falle aquí con el mismo criterio que en Rust -- nunca en
-silencio.
+The source of truth for the format is
+`crates/tk-formats/src/selfplay_dataset.rs` (`write_dataset`/`read_dataset`,
+already written and tested in Rust). This module does not reinterpret
+anything: it reproduces in Python the same header and the same record
+layout, so that a corrupt file, one from a different version, or the wrong
+`.tksp` file (the one from `tkformats.nnue_dataset`, a sibling but distinct
+format) fails here with the same criterion as in Rust -- never in silence.
 
-Cabecera (29 bytes, little-endian, sin cambios entre versión 1 y 2):
-    magic: b"TKSP" (4)        -- distingue este formato del de nnue_dataset
-    version: u32 (4)          -- 1 o 2 (`SUPPORTED_VERSIONS`)
+Header (29 bytes, little-endian, unchanged between version 1 and 2):
+    magic: b"TKSP" (4)        -- distinguishes this format from nnue_dataset's
+    version: u32 (4)          -- 1 or 2 (`SUPPORTED_VERSIONS`)
     ruleset_tag: u8 (1)       -- 0=kazakh, 1=kyrgyz, 2=kozdatu, 3=bestemshi
-    input_len: u32 (4)        -- debe ser INPUT_LEN (237)
-    policy_len: u32 (4)       -- debe ser POLICY_LEN (9)
+    input_len: u32 (4)        -- must be INPUT_LEN (237)
+    policy_len: u32 (4)       -- must be POLICY_LEN (9)
     record_count: u64 (8)
-    checksum: u32 (4)         -- CRC-32 IEEE 802.3 del cuerpo
+    checksum: u32 (4)         -- CRC-32 IEEE 802.3 of the body
 
-Cuerpo, formato de fichero versión 1: `record_count` registros de 990 bytes:
+Body, file format version 1: `record_count` records of 990 bytes:
     input: 237 x f32 little-endian     -- tk_nnue::encoding::encode
-    policy: 9 x f32 little-endian      -- objetivo de politica de Gumbel,
-                                           indexado por Move::source()
-    result: i16 little-endian          -- {-1, 0, 1}, perspectiva de quien mueve
-    margin: i16 little-endian          -- piedras, perspectiva de quien mueve
-    ply: u16 little-endian             -- 0 = posicion inicial de la partida
+    policy: 9 x f32 little-endian      -- Gumbel policy target,
+                                           indexed by Move::source()
+    result: i16 little-endian          -- {-1, 0, 1}, from the mover's perspective
+    margin: i16 little-endian          -- stones, from the mover's perspective
+    ply: u16 little-endian             -- 0 = the game's initial position
 
-Cuerpo, formato de fichero versión 2: los mismos cinco campos de arriba
-seguidos de tres más, 997 bytes por registro en total:
-    game_id: u32 little-endian     -- indice de la partida dentro de la
-                                       corrida que escribio el fichero
-    root_value: i16 little-endian  -- valor de la raiz cuantizado; el valor
-                                       real en [-1, 1] es campo / ROOT_VALUE_SCALE
-    flags: u8                      -- mapa de bits por posicion; bit 0
-                                       reservado para playout cap
-                                       randomization (fuera de alcance de
-                                       esta fase, siempre 0 por ahora)
+Body, file format version 2: the same five fields as above followed by
+three more, 997 bytes per record in total:
+    game_id: u32 little-endian     -- index of the game within the run
+                                       that wrote the file
+    root_value: i16 little-endian  -- quantized root value; the real value
+                                       in [-1, 1] is field / ROOT_VALUE_SCALE
+    flags: u8                      -- per-position bit map; bit 0 reserved
+                                       for playout cap randomization (out
+                                       of scope for this phase, always 0
+                                       for now)
 
-`result` y `margin` van desde el punto de vista de quien mueve en esa
-posicion, no desde blancas (mismo criterio que `tkformats.nnue_dataset`).
+`result` and `margin` are from the perspective of whoever moves in that
+position, not from white's (same criterion as `tkformats.nnue_dataset`).
 
-Los ficheros de version 1 se siguen leyendo sin cambios de comportamiento:
-`read_tksp`/`read_tksp_header` aceptan ambas versiones, y `TkspData` rellena
-los tres campos nuevos (`game_id=-1`, `root_value=0.0`, `flags=0`) y marca
-`has_game_id=False` cuando el fichero de origen es de version 1 -- ver el
-docstring de `TkspData`.
+Version 1 files keep being read with no change in behaviour: `read_tksp`/
+`read_tksp_header` accept both versions, and `TkspData` fills the three new
+fields (`game_id=-1`, `root_value=0.0`, `flags=0`) and sets
+`has_game_id=False` when the source file is version 1 -- see `TkspData`'s
+docstring.
 
-Solo lee: no ofrece `train_val_split`, `read_tksp_many` ni ningún envoltorio
-de `torch.utils.data.Dataset` -- eso es lógica de entrenamiento (ventaneo de
-varias generaciones, partición por límite de partida) y vive en
-`python/az/dataset.py`, que importa este módulo en vez de reimplementar el
-lector.
+Read-only: it offers no `train_val_split`, `read_tksp_many`, nor any
+`torch.utils.data.Dataset` wrapper -- that is training-side logic (windowing
+across several generations, splitting by game boundary) and lives in
+`python/az/dataset.py`, which imports this module instead of reimplementing
+the reader.
 """
 
 from __future__ import annotations
@@ -70,28 +70,28 @@ SUPPORTED_VERSIONS = (FORMAT_VERSION_V1, FORMAT_VERSION_V2)
 MAGIC = b"TKSP"
 HEADER_LEN = 29
 
-# El valor real de `root_value` en [-1, 1] es el campo cuantizado del
-# registro dividido por esta constante (contrato fijado por
-# `crates/tk-formats/src/selfplay_dataset.rs`, no una eleccion de este
-# modulo).
+# The real value of `root_value` in [-1, 1] is the record's quantized field
+# divided by this constant (a contract fixed by
+# `crates/tk-formats/src/selfplay_dataset.rs`, not a choice made by this
+# module).
 ROOT_VALUE_SCALE = 10_000.0
 
 RULESET_NAMES = {0: "kazakh", 1: "kyrgyz", 2: "kozdatu", 3: "bestemshi"}
 
-# total_stones() por ruleset_tag, derivado de `Ruleset::total_stones()`
+# total_stones() per ruleset_tag, derived from `Ruleset::total_stones()`
 # (`crates/tk-core/src/ruleset.rs`: `initial_stones * 2 * pits_per_side`).
-# No hay forma de leerlo del fichero .tkds (el formato no lo guarda), así
-# que se cablea aquí a partir de las cuatro constructoras canónicas de
-# `tk_core::Ruleset`: kazakh/kyrgyz 9x9x2=162, kozdatu 7x7x2=98, bestemshi
+# There is no way to read it from the .tksp file (the format does not store
+# it), so it is hardcoded here from `tk_core::Ruleset`'s four canonical
+# constructors: kazakh/kyrgyz 9x9x2=162, kozdatu 7x7x2=98, bestemshi
 # 5x5x2=50.
 TOTAL_STONES = {0: 162, 1: 162, 2: 98, 3: 50}
 
 _HEADER_STRUCT = struct.Struct("<4sIBIIQI")
 # magic, version, ruleset_tag, input_len, policy_len, record_count, checksum
 
-# Campos comunes a las dos versiones del formato, en el orden en que
-# aparecen en el fichero. `None` como "shape" marca un campo escalar (sin
-# dimensión adicional); `(N,)` marca un vector de N elementos por registro.
+# Fields common to both versions of the format, in the order they appear in
+# the file. `None` as "shape" marks a scalar field (no extra dimension);
+# `(N,)` marks a vector of N elements per record.
 _COMMON_FIELDS: list[tuple[str, str, tuple[int, ...] | None]] = [
     ("input", "<f4", (INPUT_LEN,)),
     ("policy", "<f4", (POLICY_LEN,)),
@@ -100,7 +100,7 @@ _COMMON_FIELDS: list[tuple[str, str, tuple[int, ...] | None]] = [
     ("ply", "<u2", None),
 ]
 
-# Campos que la versión 2 añade a continuación de los comunes.
+# Fields version 2 adds after the common ones.
 _V2_EXTRA_FIELDS: list[tuple[str, str, tuple[int, ...] | None]] = [
     ("game_id", "<u4", None),
     ("root_value", "<i2", None),
@@ -118,9 +118,9 @@ def _record_dtype(fields: list[tuple[str, str, tuple[int, ...] | None]]) -> np.d
 _RECORD_DTYPE_V1 = _record_dtype(_COMMON_FIELDS)
 _RECORD_DTYPE_V2 = _record_dtype(_COMMON_FIELDS + _V2_EXTRA_FIELDS)
 
-# Tamaño en bytes de un registro de formato versión 1 (990). `SUPPORTED_VERSIONS`
-# es la única fuente sobre qué versiones acepta el lector; estas dos
-# constantes solo describen el layout de cada una.
+# Size in bytes of a format version 1 record (990). `SUPPORTED_VERSIONS` is
+# the only source of which versions the reader accepts; these two constants
+# only describe each one's layout.
 RECORD_LEN_V1 = _RECORD_DTYPE_V1.itemsize
 RECORD_LEN_V2 = _RECORD_DTYPE_V2.itemsize
 
@@ -129,18 +129,17 @@ _RECORD_LEN_BY_VERSION = {FORMAT_VERSION_V1: RECORD_LEN_V1, FORMAT_VERSION_V2: R
 
 
 class TkspError(ValueError):
-    """Fichero `.tkds` de autojuego corrupto, truncado, o de otro formato/version."""
+    """A corrupt, truncated, or different-format/version `.tksp` self-play file."""
 
 
 @dataclass
 class TkspHeader:
-    """Cabecera decodificada de un fichero `.tkds`, sin leer el cuerpo.
+    """Decoded header of a `.tksp` file, without reading the body.
 
-    Usado por `train_az.py` para registrar la procedencia exacta de un
-    dataset (incluido el `checksum`, la única forma de afirmar sin dudas que
-    dos rondas de entrenamiento se entrenaron sobre los mismos datos) en los
-    metadatos de la ronda, sin repetir la lectura y validación completas que
-    `read_tksp` ya hace.
+    Used by `train_az.py` to record a dataset's exact provenance (including
+    the `checksum`, the only way to state without doubt that two training
+    rounds trained on the same data) in the round's metadata, without
+    repeating the full read and validation that `read_tksp` already does.
     """
 
     ruleset_tag: int
@@ -152,14 +151,14 @@ class TkspHeader:
 
 
 def read_tksp_header(path: str | Path) -> TkspHeader:
-    """Lee solo la cabecera (29 bytes) de un fichero `.tkds`.
+    """Reads only the header (29 bytes) of a `.tksp` file.
 
-    Valida magia, versión (acepta `SUPPORTED_VERSIONS`, es decir 1 y 2) y
-    `ruleset_tag` (mismo criterio que `read_tksp`) pero no lee ni valida el
-    cuerpo (ni siquiera el checksum contra el cuerpo real) -- para eso está
-    `read_tksp`, que ya se llama por separado. Esta función existe solo para
-    no volver a cargar el fichero entero cuando lo único que hace falta es
-    su procedencia.
+    Validates the magic, version (accepts `SUPPORTED_VERSIONS`, i.e. 1 and
+    2), and `ruleset_tag` (same criterion as `read_tksp`) but does not read
+    or validate the body (not even the checksum against the real body) --
+    that is what `read_tksp` is for, which is already called separately.
+    This function exists only to avoid reloading the whole file when all
+    that is needed is its provenance.
     """
     path = Path(path)
     with open(path, "rb") as f:
@@ -167,8 +166,8 @@ def read_tksp_header(path: str | Path) -> TkspHeader:
 
     if len(raw) < HEADER_LEN:
         raise TkspError(
-            f"fichero .tkds truncado: cabecera de {HEADER_LEN} bytes esperada, "
-            f"{len(raw)} encontrados ({path})"
+            f"truncated .tksp file: expected a {HEADER_LEN}-byte header, "
+            f"found {len(raw)} ({path})"
         )
 
     magic, version, ruleset_tag, input_len, policy_len, record_count, checksum = (
@@ -177,16 +176,16 @@ def read_tksp_header(path: str | Path) -> TkspHeader:
 
     if magic != MAGIC:
         raise TkspError(
-            f"magia .tkds incorrecta: {magic!r} (se esperaba {MAGIC!r}) en {path} -- "
-            "¿es un dataset de tkformats.nnue_dataset en vez de uno de autojuego?"
+            f"wrong .tksp magic: {magic!r} (expected {MAGIC!r}) in {path} -- "
+            "is this a tkformats.nnue_dataset dataset instead of a self-play one?"
         )
     if version not in SUPPORTED_VERSIONS:
         raise TkspError(
-            f"versión de formato .tkds no soportada: {version} (se esperaba una de "
-            f"{SUPPORTED_VERSIONS}) en {path}"
+            f"unsupported .tksp format version: {version} (expected one of "
+            f"{SUPPORTED_VERSIONS}) in {path}"
         )
     if ruleset_tag not in RULESET_NAMES:
-        raise TkspError(f"ruleset_tag desconocido en cabecera .tkds: {ruleset_tag} en {path}")
+        raise TkspError(f"unknown ruleset_tag in .tksp header: {ruleset_tag} in {path}")
 
     return TkspHeader(
         ruleset_tag=int(ruleset_tag),
@@ -200,44 +199,44 @@ def read_tksp_header(path: str | Path) -> TkspHeader:
 
 @dataclass
 class TkspData:
-    """Contenido ya decodificado de un fichero `.tkds` de autojuego.
+    """Already-decoded contents of a `.tksp` self-play file.
 
-    `game_id`, `root_value` y `flags` solo existen de verdad en ficheros de
-    formato versión 2 (`FORMAT_VERSION_V2`). Al leer un fichero de versión 1
-    (`read_tksp`), estos tres campos se rellenan con `-1`, `0.0` y `0`
-    respectivamente y `has_game_id` queda en `False` -- para que el código de
-    entrenamiento (`python/az/dataset.py`'s `train_val_split`/
-    `train_val_split_many`) pueda leer estos campos incondicionalmente sin
-    comprobar antes qué versión de fichero los produjo, y decida su
-    comportamiento mirando solo `has_game_id`.
+    `game_id`, `root_value`, and `flags` only really exist in format version
+    2 files (`FORMAT_VERSION_V2`). When reading a version 1 file
+    (`read_tksp`), these three fields are filled with `-1`, `0.0`, and `0`
+    respectively and `has_game_id` is left `False` -- so that training code
+    (`python/az/dataset.py`'s `train_val_split`/`train_val_split_many`) can
+    read these fields unconditionally without checking beforehand which file
+    version produced them, and decide its behaviour by looking only at
+    `has_game_id`.
     """
 
     ruleset_tag: int
     inputs: np.ndarray  # (N, 237) float32
     policy: np.ndarray  # (N, 9) float32
-    result: np.ndarray  # (N,) float32, en {-1, 0, 1}
-    margin: np.ndarray  # (N,) float32, piedras
+    result: np.ndarray  # (N,) float32, in {-1, 0, 1}
+    margin: np.ndarray  # (N,) float32, stones
     ply: np.ndarray  # (N,) int64
-    game_id: np.ndarray  # (N,) int64, -1 de relleno si has_game_id es False
-    root_value: np.ndarray  # (N,) float32, en [-1, 1] (ya desescalado), 0.0 de relleno
-    flags: np.ndarray  # (N,) uint8, 0 de relleno si has_game_id es False
-    has_game_id: bool  # True solo si el fichero de origen es de formato versión 2
+    game_id: np.ndarray  # (N,) int64, filler -1 if has_game_id is False
+    root_value: np.ndarray  # (N,) float32, in [-1, 1] (already unscaled), filler 0.0
+    flags: np.ndarray  # (N,) uint8, filler 0 if has_game_id is False
+    has_game_id: bool  # True only if the source file is format version 2
 
     def __len__(self) -> int:
         return self.inputs.shape[0]
 
     @property
     def total_stones(self) -> int:
-        """`total_stones()` del reglamento con el que se generó este fichero."""
+        """`total_stones()` of the ruleset this file was generated under."""
         return TOTAL_STONES[self.ruleset_tag]
 
 
-# Nombres de los campos por registro que `TkspData` expone como arrays de
-# longitud N (todos sus atributos salvo `ruleset_tag` y `has_game_id`, que no
-# lo son), en el mismo orden que los atributos de la dataclase. El código de
-# ventaneo de entrenamiento (`python/az/dataset.py`'s `_concat_datas` y
-# `train_val_split_many`) recorre esta lista en vez de repetir un bloque
-# idéntico por campo.
+# Names of the per-record fields that `TkspData` exposes as length-N arrays
+# (all of its attributes except `ruleset_tag` and `has_game_id`, which are
+# not), in the same order as the dataclass's attributes. Training-side
+# windowing code (`python/az/dataset.py`'s `_concat_datas` and
+# `train_val_split_many`) iterates this list instead of repeating an
+# identical block per field.
 DATA_FIELDS: tuple[str, ...] = (
     "inputs",
     "policy",
@@ -249,9 +248,9 @@ DATA_FIELDS: tuple[str, ...] = (
     "flags",
 )
 
-# Forma adicional (sin contar el eje N) y dtype de cada campo de
-# `DATA_FIELDS`, usado por `train_val_split_many` para reservar de antemano
-# los arrays de salida del tamaño final exacto.
+# Extra shape (not counting the N axis) and dtype of each `DATA_FIELDS`
+# field, used by `train_val_split_many` to preallocate the output arrays at
+# their exact final size.
 DATA_FIELD_SPECS: dict[str, tuple[tuple[int, ...], type]] = {
     "inputs": ((INPUT_LEN,), np.float32),
     "policy": ((POLICY_LEN,), np.float32),
@@ -265,23 +264,22 @@ DATA_FIELD_SPECS: dict[str, tuple[tuple[int, ...], type]] = {
 
 
 def read_tksp(path: str | Path) -> TkspData:
-    """Lee y valida un fichero `.tkds` de autojuego escrito por
-    `crates/tk-formats/src/selfplay_dataset.rs`'s `write_dataset`, formato
-    versión 1 o 2.
+    """Reads and validates a `.tksp` self-play file written by
+    `crates/tk-formats/src/selfplay_dataset.rs`'s `write_dataset`, format
+    version 1 or 2.
 
-    Lanza `TkspError` ante cualquier discrepancia de cabecera (magia,
-    versión, `input_len`, `policy_len`, checksum) o cuerpo truncado -- nunca
-    falla en silencio ni intenta "adivinar" un formato distinto. El tamaño de
-    registro esperado (990 u 997 bytes) se elige según el campo `version` de
-    la cabecera.
+    Raises `TkspError` on any header mismatch (magic, version, `input_len`,
+    `policy_len`, checksum) or truncated body -- never fails silently nor
+    tries to "guess" a different format. The expected record size (990 or
+    997 bytes) is chosen based on the header's `version` field.
     """
     path = Path(path)
     raw = path.read_bytes()
 
     if len(raw) < HEADER_LEN:
         raise TkspError(
-            f"fichero .tkds truncado: cabecera de {HEADER_LEN} bytes esperada, "
-            f"{len(raw)} encontrados ({path})"
+            f"truncated .tksp file: expected a {HEADER_LEN}-byte header, "
+            f"found {len(raw)} ({path})"
         )
 
     magic, version, ruleset_tag, input_len, policy_len, record_count, checksum = (
@@ -290,49 +288,49 @@ def read_tksp(path: str | Path) -> TkspData:
 
     if magic != MAGIC:
         raise TkspError(
-            f"magia .tkds incorrecta: {magic!r} (se esperaba {MAGIC!r}) en {path} -- "
-            "¿es un dataset de tkformats.nnue_dataset en vez de uno de autojuego?"
+            f"wrong .tksp magic: {magic!r} (expected {MAGIC!r}) in {path} -- "
+            "is this a tkformats.nnue_dataset dataset instead of a self-play one?"
         )
     if version not in SUPPORTED_VERSIONS:
         raise TkspError(
-            f"versión de formato .tkds no soportada: {version} (se esperaba una de "
-            f"{SUPPORTED_VERSIONS}) en {path}"
+            f"unsupported .tksp format version: {version} (expected one of "
+            f"{SUPPORTED_VERSIONS}) in {path}"
         )
     if ruleset_tag not in RULESET_NAMES:
-        raise TkspError(f"ruleset_tag desconocido en cabecera .tkds: {ruleset_tag} en {path}")
+        raise TkspError(f"unknown ruleset_tag in .tksp header: {ruleset_tag} in {path}")
     if input_len != INPUT_LEN:
         raise TkspError(
-            f"input_len de .tkds no coincide con esta codificación: fichero declara "
-            f"{input_len}, se esperaba {INPUT_LEN} en {path}"
+            f".tksp input_len does not match this encoding: file declares "
+            f"{input_len}, expected {INPUT_LEN} in {path}"
         )
     if policy_len != POLICY_LEN:
         raise TkspError(
-            f"policy_len de .tkds no coincide con esta codificación: fichero declara "
-            f"{policy_len}, se esperaba {POLICY_LEN} en {path}"
+            f".tksp policy_len does not match this encoding: file declares "
+            f"{policy_len}, expected {POLICY_LEN} in {path}"
         )
 
     record_dtype = _RECORD_DTYPE_BY_VERSION[version]
     record_len = _RECORD_LEN_BY_VERSION[version]
 
     expected_body_len = record_count * record_len
-    # memoryview en vez de slicing de bytes: un slice de `bytes` copia el
-    # cuerpo entero, dejando `raw` y `body` vivos a la vez (el fichero
-    # completo duplicado en memoria mientras se decodifica). Una vista no
-    # copia; `zlib.crc32` y `np.frombuffer` aceptan un `memoryview` igual que
-    # `bytes`, con el mismo resultado (comprobado con un fichero de prueba).
+    # memoryview instead of bytes slicing: a `bytes` slice copies the whole
+    # body, keeping `raw` and `body` alive at once (the whole file
+    # duplicated in memory while decoding). A view does not copy;
+    # `zlib.crc32` and `np.frombuffer` accept a `memoryview` just like
+    # `bytes`, with the same result (checked with a test file).
     body = memoryview(raw)[HEADER_LEN:]
     if len(body) != expected_body_len:
         raise TkspError(
-            f"fichero .tkds truncado: cuerpo de {expected_body_len} bytes esperado "
-            f"({record_count} registros de {record_len} bytes), {len(body)} "
-            f"encontrados en {path}"
+            f"truncated .tksp file: expected a {expected_body_len}-byte body "
+            f"({record_count} records of {record_len} bytes), found {len(body)} "
+            f"in {path}"
         )
 
     computed = zlib.crc32(body) & 0xFFFFFFFF
     if computed != checksum:
         raise TkspError(
-            f"checksum .tkds no coincide (fichero corrupto): cabecera dice "
-            f"{checksum:#010x}, cuerpo calcula {computed:#010x} en {path}"
+            f".tksp checksum mismatch (corrupt file): header says "
+            f"{checksum:#010x}, body computes {computed:#010x} in {path}"
         )
 
     records = np.frombuffer(body, dtype=record_dtype, count=record_count)
