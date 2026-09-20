@@ -90,3 +90,51 @@ instead of leaving them scattered across roadmap commits.
   reach out to a federation (D6) is a new decision, not a silent reversal of
   this one — it gets its own addendum here or, if it is substantial enough,
   its own ADR.
+
+## Addendum (2026-09-20) — D7: no backward compatibility in the code
+
+Gonza's decision, 2026-09-20. **When a change supersedes something, the old
+thing is deleted in the same commit.** No deprecated variants, no
+compatibility flags, no two implementations of the same idea living side by
+side, no dead code kept "just in case". Only the best version stays.
+
+This extends to measured failures. An option that was implemented,
+measured, and did not win is not kept as a selectable alternative: it is
+deleted. Its record survives where records belong — the ADR that decided
+it and the row in `experiments/ELO.md` that measured it — not as a branch
+in the tree that every future reader has to evaluate and every future
+refactor has to carry.
+
+**Rationale.** This is a single-author research engine with no downstream
+consumers of its Rust API. Every compatibility shim costs reading time
+forever and buys nothing, and a second path that nobody exercises is a
+second path that silently rots — the roadmap's own 2.1 anomaly cost days of
+measurement partly because two construction paths existed where one would
+have done, and `crates/tk-agents/src/spec.rs` carries a comment warning
+against exactly that.
+
+**The two exceptions, and they are the only ones.**
+
+- **On-disk formats** (`.tkb`, `.tkds`, `.tbz`). Data already generated is
+  expensive to recreate: `kazakh` `s = 0..7` is 5.75 GiB of retrograde
+  analysis, gitignored, machine-days to regenerate. Breaking one of these
+  formats is a decision to take deliberately, not a consequence of a
+  refactor.
+- **TKP.** It talks to programs this project does not control.
+
+Everywhere else, deleting is the default and keeping needs the argument.
+
+**What this makes due now.** Two things in the tree are exactly what D7
+describes — implemented, measured, not adopted, kept as selectable:
+
+- `ClockManager::Adaptive` (`crates/tk-arena/src/referee.rs`), measured
+  twice against the trivial manager and never distinguishing itself
+  (−2.2 Elo at `clock=8000+80`, +8.7 at `clock=60000+600`, neither
+  decided).
+- `EarlyStopHeuristic` (`crates/tk-search/src/mcts.rs`), off by default
+  since it measured H0 (−11.4 Elo).
+
+Neither is deleted by this addendum. Both are named here so the decision is
+taken explicitly rather than by neglect, and it is filed in
+`docs/roadmap.md` — the `Adaptive` case in particular is entangled with
+roadmap item 1.6, which is parked rather than closed.

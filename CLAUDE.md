@@ -60,6 +60,7 @@ Manual completo de subcomandos y opciones de cada binario: `docs/cli.md`. CI eje
 
 - Un ADR por decisión relevante; los existentes no se reescriben, se añaden addenda fechados.
 - Medir con `criterion` antes de optimizar. Nada de `unsafe` salvo un punto caliente medido y justificado.
+- **Nada de retrocompatibilidad en el código** (ADR 0021 D7). Cuando un cambio sustituye a algo, lo viejo se borra en el mismo commit: sin variantes en desuso, sin banderas de compatibilidad, sin dos implementaciones de la misma cosa conviviendo, sin código muerto «por si acaso». Solo se queda lo mejor hecho. Si algo se midió y no ganó, se borra; su registro vive en el ADR y en `experiments/ELO.md`, no en el árbol. Las dos excepciones, y son las únicas: los **formatos en disco** (`.tkb`/`.tkds`/`.tbz`), porque hay datos ya generados que costarían días de máquina regenerar, y **TKP**, que habla con programas de terceros — en esos dos, romper es una decisión que se consulta.
 - Preguntar antes de cambiar un contrato público de `tk-core`, añadir una dependencia pesada, o tocar algo de terceros.
 - Una duda de reglas genuina va a `docs/rules-open-questions.md`, nunca se resuelve por cuenta propia.
 - Commits convencionales en español (`feat(core):`, `fix:`, `perf:`, `test:`, `docs:`, `chore:`). Nunca poner a Claude como autor ni coautor.
