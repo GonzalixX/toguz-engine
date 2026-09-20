@@ -51,7 +51,7 @@ All examples are run from the repo root.
   - `--engine`: path to the `tk-engine` binary (default
     `target/release/tk-engine[.exe]`).
   - `--net` / `--book`: the engine's `NetFile`/`BookFile`; by default the
-    versioned champion `experiments/nets/kazakh/az-p7-gen6.onnx` and the book
+    versioned champion `data/nets/kazakh/az-p7-gen6.onnx` and the book
     `data/books/kazakh-az-gen7-book-fixed.tkb`. `--net ''` uses the classic
     searcher with no network; `--book ''` plays without a book.
   - `--hash`: the engine's `Hash` option in MiB (`0` = engine default).
@@ -65,7 +65,7 @@ All examples are run from the repo root.
   - `--latency-ms`: network margin subtracted from its own clock before
     passing it to the engine (default 500 ms).
   - `--games-dir`: where finished games are saved (default
-    `games/`).
+    `data/games/playstrategy/`).
   - `--no-greeting`: does not send the chat greeting when a game starts.
   - Outgoing challenges (opt-in, ADR 0020 D4): `--matchmaking` (challenge
     connected humans while free), `--challenge USER` (repeatable, implies
@@ -98,12 +98,12 @@ All examples are run from the repo root.
 
 ## Where games end up
 
-Every finished game is saved as TKN in `games/` (gitignored, along with
-`state.json`: these are runtime data, not part of the repository). They are reviewable
-just like any other game in the project:
+Every finished game is saved as TKN in `data/games/playstrategy/` (gitignored,
+along with `state.json`: these are runtime data, not part of the repository).
+They are reviewable just like any other game in the project:
 
 ```
-./target/release/tk-play analyse --tkn python/playstrategy-bot/games/<fichero>.tkn --engine ./target/release/tk-engine
+./target/release/tk-play analyse --tkn data/games/playstrategy/<fichero>.tkn --engine ./target/release/tk-engine
 ```
 
 ## Square and player mapping

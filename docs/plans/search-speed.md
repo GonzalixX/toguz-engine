@@ -41,7 +41,7 @@ What the measurement said, against what this plan predicted:
 
 ## 1. Where the time goes today
 
-`MctsSearcher::simulate_with` (`crates/tk-search/src/mcts.rs`) descends from
+`MctsSearcher::simulate_with` (`crates/tk-search/src/mcts/searcher.rs`) descends from
 the root to an unexpanded or terminal node, calls
 `LeafEvaluator::evaluate` on it through `expand`, and backpropagates. One
 network call per simulation, always with a batch of exactly one position.

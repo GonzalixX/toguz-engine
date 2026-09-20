@@ -21,8 +21,8 @@ hay, y es el motivo de que este documento exista, son tres hallazgos de método
 | --- | --- |
 | Motor | `./target/release/tk-engine` (TKP), `tk-engine 0.0.1` |
 | Agente | Gumbel AlphaZero (`az`) |
-| Red | `experiments/nets/kazakh/az-gen7.onnx` (red campeona de la Fase 5) |
-| Tablas de finales | `experiments/tablebases/kazakh` (`TbPath`) |
+| Red | `data/nets/kazakh/az-gen7.onnx` (red campeona de la Fase 5) |
+| Tablas de finales | `data/tablebases/kazakh` (`TbPath`) |
 | Libro de aperturas | `data/books/kazakh-az-gen7-book-fixed.tkb` (`BookFile`) |
 | Reglamento | `Ruleset = kazakh` |
 | Control de tiempo | `go movetime 5000` (partidas 1 y 2), `4000` (partida 3) |
@@ -32,7 +32,7 @@ El motor se consultó **sin estado**, una invocación por jugada, reconstruyendo
 la partida desde el inicio cada vez:
 
 ```
-printf 'tkp\nsetoption name Ruleset value kazakh\nsetoption name NetFile value experiments/nets/kazakh/az-gen7.onnx\nsetoption name TbPath value experiments/tablebases/kazakh\nsetoption name BookFile value data/books/kazakh-az-gen7-book-fixed.tkb\nnewgame\nposition startpos moves <historial>\ngo movetime 5000\nquit\n' | ./target/release/tk-engine
+printf 'tkp\nsetoption name Ruleset value kazakh\nsetoption name NetFile value data/nets/kazakh/az-gen7.onnx\nsetoption name TbPath value data/tablebases/kazakh\nsetoption name BookFile value data/books/kazakh-az-gen7-book-fixed.tkb\nnewgame\nposition startpos moves <historial>\ngo movetime 5000\nquit\n' | ./target/release/tk-engine
 ```
 
 Se empezó usando el modo de sesión externa de `tk-play serve`
@@ -305,7 +305,7 @@ cualquier tamaño de muestra que dé un intervalo útil.
 **El ancla externa de verdad que este proyecto ya tiene es el motor AlphaZero
 de terceros por el puente TKP (`python/alphazero-bridge/`)**: es automatizable,
 corre en la arena con pares e igualdad de condiciones, y ya está medido —
-`docs/plans/fase-2.md` §Cierre y §Desviaciones, cifras en
+`docs/history/fase-2.md` §Closing y §Deviations, cifras en
 `experiments/ELO.md`. Si en algún momento se quiere una segunda ancla, el
 criterio debería ser el mismo: un motor que hable un protocolo y se pueda
 lanzar mil veces, no una web que hay que clicar.

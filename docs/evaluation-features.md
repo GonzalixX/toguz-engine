@@ -6,7 +6,7 @@ The evaluation **does not** check whether the position is terminal: the search c
 
 ## Weights file
 
-Flat `key: value` format, one key per line, comments with `#`, blank lines and `---` ignored. It is a subset of YAML: any YAML tool can read it. Missing keys keep their default value; an unknown key or an out-of-range value is an error. `experiments/configs/eval-default.yaml` contains exactly `Weights::default()` (test `default_weights_file_matches_default`). API: `Weights::from_yaml`, `Weights::load(path)`, `Weights::to_yaml`, `Weights::set(key, value)` (also accepts the aliases `row` = `row_stones` and `tuzdik` = all nine `tuzdik_pit_*` at once), `Weights::get`.
+Flat `key: value` format, one key per line, comments with `#`, blank lines and `---` ignored. It is a subset of YAML: any YAML tool can read it. Missing keys keep their default value; an unknown key or an out-of-range value is an error. `data/eval/eval-default.yaml` contains exactly `Weights::default()` (test `default_weights_file_matches_default`). API: `Weights::from_yaml`, `Weights::load(path)`, `Weights::to_yaml`, `Weights::set(key, value)` (also accepts the aliases `row` = `row_stones` and `tuzdik` = all nine `tuzdik_pit_*` at once), `Weights::get`.
 
 From the arena: `greedy-eval:kazan=120,mobility=0` accepts any of these keys; the `ab` agent also accepts `eval=<path>` to load a full file.
 
@@ -28,7 +28,7 @@ From the arena: `greedy-eval:kazan=120,mobility=0` accepts any of these keys; th
 
 Notes:
 
-- **Tuzdik per pit.** The brief records the masters' hierarchy (5-6-7 > 3-4 > 2-8 > 1) and Toguz Arena's discrepancy (pit 3 is optimal for "traffic"). Pit 9 can never be a tuzdik under the default rulesets (`forbid_last_pit_tuzdik`), its weight is only used with rulesets that allow it. Step 9 measured (SPRT) the uniform weight as the winner against the masters' hierarchy; since Step 9b the nine weights are Texel-tuned (`experiments/log/2026-09-13-phase2-ab-classical-search.md` §Step 9b) and are no longer uniform among themselves. The previous weight sets remain in `experiments/configs/eval-tuzdik-*.yaml` and `experiments/configs/eval-pre-paso9b.yaml`.
+- **Tuzdik per pit.** The brief records the masters' hierarchy (5-6-7 > 3-4 > 2-8 > 1) and Toguz Arena's discrepancy (pit 3 is optimal for "traffic"). Pit 9 can never be a tuzdik under the default rulesets (`forbid_last_pit_tuzdik`), its weight is only used with rulesets that allow it. Step 9 measured (SPRT) the uniform weight as the winner against the masters' hierarchy; since Step 9b the nine weights are Texel-tuned (`experiments/log/2026-09-13-phase2-ab-classical-search.md` §Step 9b) and are no longer uniform among themselves. The previous weight sets remain in `data/eval/eval-tuzdik-*.yaml` and `data/eval/eval-pre-paso9b.yaml`.
 - **Parity** has its weight Texel-tuned in Step 9b (`experiments/log/2026-09-13-phase2-ab-classical-search.md` §Step 9b); before the tuning it had been disabled (weight 0) since Step 9 due to lack of SPRT-proven improvement.
 - **Mobility** is the brief's tempo feature ("whoever runs out of useful moves loses stones"). It is counted by playable pits, without generating moves: same value with mandatory tuzdik and O(9) per side.
 - **Atsyrau.** When the rival's row falls below the threshold, each missing stone is worth `atsyrau` hundredths: it brings the rival closer to running out of moves (atsyrau, ADR 0005) and reflects that the stones it still has will largely end up on our side.

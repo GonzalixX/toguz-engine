@@ -25,3 +25,4 @@ One decision per file, numbered `NNNN-titulo.md`. Format: context, options, deci
 | [0019](0019-protocolo-de-medicion-y-seleccion-de-modelo.md) | Measurement protocol and model selection | Accepted | 7 |
 | [0020](0020-bot-de-playstrategy.md) | PlayStrategy bot: dedicated TKP bridge, challenge management, and game saving | Accepted | post-7 / exploitation |
 | [0021](0021-convenciones-de-documentacion-y-repositorio.md) | Documentation and repository conventions | Accepted | post-7 / repository health |
+| [0022](0022-repository-layout.md) | Repository layout: `crates`/`bins`/`apps`, `data` vs `experiments`, `tk-clock`, `tk-formats` | Accepted | post-7 / repository health |

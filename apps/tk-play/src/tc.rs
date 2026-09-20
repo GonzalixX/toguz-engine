@@ -146,13 +146,15 @@ impl ClockState {
     /// The budget `color` gets for their next move, from
     /// [`tk_clock::clock_budget_trivial`] (ADR 0013): `remaining / 20 +
     /// increment / 2`, the same estimator `crates/tk-protocol/src/server.rs`
-    /// and `tk_arena::referee::ClockManager::default` use.
+    /// and `tk_clock::ClockManager::default` use.
     ///
     /// Not the position-aware `tk_clock::clock_budget` of ADR 0017 D5: the
     /// two were measured directly against each other by SPRT, same agent on
     /// both sides, and the estimator did not distinguish itself from this
     /// one (−2,2 Elo [−23,0, +18,6], 400 pairs at `clock=8000+80`, no SPRT
-    /// decision; `experiments/ELO.md` §"Phase 6"), so the trivial manager
+    /// decision;
+    /// `experiments/log/2026-09-17-phase6-step2-rerun-adaptive-vs-trivial.md`
+    /// §"Phase 6"), so the trivial manager
     /// stayed the default everywhere and `tk-play` follows it here too.
     #[must_use]
     pub(crate) fn budget(&self, color: Color) -> Budget {

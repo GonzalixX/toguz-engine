@@ -28,10 +28,10 @@ transcribía cada jugada del bot (negras) en la interfaz local del proyecto
 intento contra Toguz Arena). En ese modo, el color que Gonza declara como
 propio **lo juega automáticamente nuestro propio motor**, no Gonza: está en
 el código, en el doc comment de `ExternalMeta::gonza_color`
-(`bins/tk-play/src/session.rs`) — «the colour Gonza plays online himself,
+(`apps/tk-play/src/session.rs`) — «the colour Gonza plays online himself,
 automatically played by our own engine» —, y lo confirma el test
 `external_session_with_gonza_white_makes_the_engine_open`
-(`bins/tk-play/tests/serve.rs`); el `.session.json` de esta partida registra
+(`apps/tk-play/tests/serve.rs`); el `.session.json` de esta partida registra
 `"gonzaColor":"white"`. Así que fue el motor, no Gonza, quien decidió de
 forma autónoma las 68 jugadas de las blancas, con la red campeona de la
 Fase 5-6 (`az-gen7`) más el libro de aperturas versionado
@@ -159,7 +159,7 @@ esos 41.100.362 parámetros y 172 h de GPU, reporta el nivel 4 como «reto
 abierto» (cita textual más arriba). El nuestro, con 129.547 parámetros, ganó
 una partida completa al nivel 4. Es coherente con la conclusión central de la
 Fase 7 — que la palanca fue la diversidad de los datos de autojuego y no el
-tamaño de la red (`docs/plans/fase-7.md` §Cierre) — pero **no es una prueba
+tamaño de la red (`docs/history/fase-7.md` §Closing) — pero **no es una prueba
 de ello**: son proyectos distintos, contra apps con toda probabilidad
 distintas, con metodologías distintas. Y, sobre todo, **no hemos jugado
 contra su agente**: que nuestro motor, jugando también en solitario, lograra
@@ -177,7 +177,7 @@ la medida de lo raro que es este tipo de dato en este dominio.
 ## 3. Qué dice el análisis
 
 El análisis se hizo con `tk-play analyse` sobre el `.tkn` de la partida, con
-la red campeona nueva de la Fase 7 (`experiments/nets/kazakh/az-p7-gen6.onnx`)
+la red campeona nueva de la Fase 7 (`data/nets/kazakh/az-p7-gen6.onnx`)
 a `nodes=8000` por posición, umbral de aviso de 2 piedras. Como ninguna
 jugada fue decisión de Gonza (§1), esta tabla no mide obediencia humana:
 mide, jugada a jugada, si el motor que jugó cada bando eligió lo mismo que
@@ -235,7 +235,7 @@ ausencia sí podría costar precisión.
 
 1. **No es una medición de fuerza.** No hay Elo ni intervalo de confianza; el
    propio proyecto tiene un protocolo para eso — P7-SPRT (ADR 0019,
-   `docs/plans/fase-7.md` §"El protocolo P7-SPRT") — que exige cientos de
+   `docs/history/fase-7.md` §"The P7-SPRT protocol") — que exige cientos de
    pares antes de publicar una cifra. Una victoria es una anécdota trazable
    (partida completa, versión de app, fecha), no una estadística.
 2. **No es una victoria sobre el agente de Zhussupova (2026).** Nuestro motor
@@ -263,7 +263,7 @@ nivel se jugó, no solo con qué nombre.
 Además, ahora hay una comparación obvia sin hacer: esta partida se ganó con
 `az-gen7`, la campeona de la Fase 6. La Fase 7 produjo `az-p7-gen6`, que le
 gana a `az-gen7` por **+162,3 Elo [+144,9, +180,5]** con N fijo
-(`experiments/ELO.md` §"Phase 7 — Block E"). El resultado de esta partida se
+(`experiments/log/2026-09-18-phase7-blockE-three-publishable-measurements.md` §"Phase 7 — Block E"). El resultado de esta partida se
 consiguió con la red **antigua**; repetir el experimento con `az-p7-gen6`,
 varias veces y alternando color, es el siguiente experimento obvio y es lo
 que convertiría esto en una medición y no en una partida.

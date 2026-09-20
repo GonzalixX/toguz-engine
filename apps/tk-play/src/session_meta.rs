@@ -9,7 +9,7 @@
 //! the human player's own archive); the mode of one particular session, its rival and
 //! its platform are a fact about *this application*, not about the game, so
 //! they do not belong inside a format other tools have to keep parsing
-//! (`docs/plans/fase-7.md`'s addendum for this task, reversing an earlier
+//! (`docs/history/fase-7.md`'s addendum for this task, reversing an earlier
 //! version of it that did put them there). The precedent for a companion
 //! file next to a saved game is not new here either:
 //! [`crate::session::Session::save_external`] already writes a `.md` report

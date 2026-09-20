@@ -84,7 +84,7 @@ cargo build --release -p tk-play -p tk-engine
 ```sh
 ./target/release/tk-play play \
   --engine target/release/tk-engine \
-  --opt NetFile=experiments/nets/kazakh/az-gen7.onnx \
+  --opt NetFile=data/nets/kazakh/az-gen7.onnx \
   --opt BookFile=experiments/books/kazakh/az-gen7.tkbk \
   --ruleset kazakh \
   --tc movetime=2000 \
@@ -118,7 +118,7 @@ Y para el análisis posterior, dónde se perdió o se ganó:
 ```sh
 ./target/release/tk-play analyse --tkn experiments/results/manual/master-pro-01.tkn \
   --engine target/release/tk-engine \
-  --opt NetFile=experiments/nets/kazakh/az-gen7.onnx \
+  --opt NetFile=data/nets/kazakh/az-gen7.onnx \
   --tc movetime=2000 --threshold 1.0
 ```
 

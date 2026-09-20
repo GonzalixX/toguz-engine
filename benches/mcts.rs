@@ -4,14 +4,16 @@
 //!
 //! `MctsSearcher::search` and `search_gumbel` only look at the wall clock
 //! every `CHECK_EVERY` simulations, and the `uct` agent measured 19 timeouts
-//! out of 24 games at `movetime=1000` (`experiments/ELO.md` §"Anomaly: `uct`
-//! runs out of clock at `movetime=1000`"). This file answers the question the
+//! out of 24 games at `movetime=1000`
+//! (`experiments/log/2026-09-17-champion-network-duel-whole-panel.md`
+//! §"Anomaly: `uct` runs out of clock at `movetime=1000`"). This file
+//! answers the question the
 //! plan asks before choosing a fix: how much does consulting `Instant::now()`
 //! on every single simulation actually cost, in throughput terms, against
 //! the two extremes of per-simulation cost — [`UniformRollout`] (cheapest:
 //! the clock check is *relatively* most expensive here) and a
 //! network-sized evaluator? And, once that turned out not to be the
-//! dominant cause on its own (see `crates/tk-search/src/mcts.rs`'s
+//! dominant cause on its own (see `crates/tk-search/src/mcts/node.rs`'s
 //! `CHECK_EVERY`/`Children` doc comments for the rest of the investigation,
 //! which this benchmark's `mcts_clock_overshoot` group also exercises
 //! end-to-end), how far past the requested budget does a real search

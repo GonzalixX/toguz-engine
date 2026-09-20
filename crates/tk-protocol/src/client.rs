@@ -531,7 +531,7 @@ mod tests {
     // `bins/tk-engine/tests/*` honours `movetime` tightly and cannot be made
     // to overrun it on demand), and `go_wait` is exactly the code that
     // decides how long `choose` waits — the same style already used for
-    // `clock_budget` in `crates/tk-arena/src/referee.rs`.
+    // `clock_budget` in `crates/tk-clock/src/budget.rs`.
 
     #[test]
     fn explicit_timeout_is_a_floor_over_a_short_time_budget() {

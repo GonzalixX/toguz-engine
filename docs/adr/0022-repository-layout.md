@@ -1,0 +1,117 @@
+# ADR 0022 — Repository layout
+
+- **Status:** Accepted
+- **Date:** 2026-09-20
+- **Phase:** post-7 / repository health
+
+## Context
+
+`docs/reviews/2026-09-20-engine-review.md` §5 found the repository's
+organisation had drifted from the code it describes: two 5,000+/1,800+
+line files each doing the job of several modules
+(`crates/tk-search/src/mcts.rs`, `bins/tk-tools/src/main.rs`); an
+application (`tk-play`, 8,700 lines of Rust plus 4,100 of frontend)
+living under `bins/` next to genuinely thin CLIs; time-control logic
+duplicated between `tk-arena` and `tk-protocol`; a dataset format
+duplicated between `tk-nnue` and `bins/tk-selfplay`, and its Python
+reader duplicated again between `python/az` and `python/nnue`;
+`experiments/` mixing generated data (trained networks, tablebases,
+datasets) with the records about them (measurement logs, campaign
+notebooks); and closed-phase plans sitting in `docs/plans/` alongside
+the handful of plans still open. None of this touches game rules or a
+public contract that brief §1 reserves for discussion — it is
+repository organisation, ADR 0021's territory extended to the same
+kind of decision.
+
+## Options considered
+
+- **Leave it and document the drift.** Rejected: the two oversized files
+  were already hard to review in one pass, and the duplicated formats
+  had drifted (two Python readers for the same on-disk layout is exactly
+  the kind of drift ADR 0021 D7 exists to prevent).
+- **Reorganise now, in one review-driven pass, ADR first.** Chosen: the
+  review already did the analysis; turning it into seven independent
+  refactor commits same-day, each with its own scope, kept every commit
+  reviewable and bisectable.
+
+## Decision
+
+- **D1 — Three tiers: `crates/`, `bins/`, `apps/`.** `crates/` are
+  libraries with no `main.rs` and no CLI parsing. `bins/` are thin CLIs
+  over the crates. `apps/` are applications with their own UI or
+  long-lived state; today only `tk-play`, moved here from `bins/` once
+  it reached 8,700 lines of Rust plus 4,100 of frontend — an
+  application, not a thin CLI, with `lib.rs` declaring its modules and
+  a 221-line `main.rs` left with only `clap` and dispatch. `"apps/*"`
+  joins the workspace members alongside `"crates/*"` and `"bins/*"`.
+- **D2 — `data/` is for what a binary reads or writes; `experiments/`
+  is for records.** Trained networks, datasets, tablebases, opening
+  books, evaluation weight sets and recorded bot games moved from
+  `experiments/{nets,datasets,tablebases,corpus,configs}` and
+  `data/games/playstrategy/` (the last previously nested inside the
+  bot's own project directory) to `data/{nets,datasets,tablebases,
+  corpus,eval,games}`. `experiments/` keeps only the champion ladder,
+  dated measurement logs and campaign notebooks — nothing a binary
+  consumes as input or produces as its primary output.
+- **D3 — `tk-clock` owns time control.** `TimeControl` and
+  `ClockManager` (and the `clock_budget`/`clock_budget_trivial`/
+  `estimate_moves_left` formulas) moved out of `tk-arena`'s referee and
+  `tk-protocol`'s message module, which had each accumulated their own
+  copy, into a new crate depending only on `tk-core`. Both re-export
+  the same API under its original names.
+- **D4 — `tk-formats` and `python/tkformats` own the dataset formats.**
+  The NNUE dataset format (`tk-nnue::dataset`) and the self-play dataset
+  format (`bins/tk-selfplay/src/dataset.rs`) moved verbatim into a new
+  `crates/tk-formats`, and their two independently-duplicated Python
+  readers (in `python/az` and `python/nnue`) were unified into a new
+  `python/tkformats` package that both depend on by path. Bytes,
+  extensions and version numbers are unchanged; splitting the self-play
+  format onto its own `.tksp` extension (today both formats are
+  `.tkds`, distinguished only by the `TKSP` magic) is deferred — a
+  disk-format change, one of ADR 0021 D7's two exceptions, needs
+  Gonza's call (`docs/roadmap.md` §7).
+- **D5 — `docs/history/` for closed phases, `experiments/log/` for
+  dated measurements, one screen for the champion ladder.**
+  `docs/plans/fase-0..7.md` moved to `docs/history/`, leaving
+  `docs/plans/` with only the plans still open.
+  `experiments/ELO.md` (3,763 lines, no single view of the current
+  state) was split into a 102-line champion ladder and index, with
+  every dated measurement moved verbatim to its own file in
+  `experiments/log/`, headings preserved so existing citations by
+  heading keep resolving after the path change.
+- **D6 — `third_party/MANIFEST.md` pins the external anchor's
+  commit.** `third_party/` is fully gitignored (ADR 0013); nothing
+  recorded, in version control, which commit and checkpoint of
+  `alpha_zero_toguz_Qumalaq` actually produced the measurements in
+  `experiments/ELO.md`. This file now does.
+- **D7 — a module past ~1,500 lines becomes a directory.** Applied to
+  `crates/tk-search/src/mcts.rs` (5,194 lines → a `mcts/` directory of
+  nine files) and `bins/tk-tools/src/main.rs` (1,887 → 457 lines, one
+  file per subcommand). No change to public APIs, output, flags or exit
+  codes in either case.
+
+## Consequences
+
+- `docs/architecture.md`, `CLAUDE.md`, `docs/cli.md`, `README.md` and
+  `CHANGELOG.md` are updated in the same effort as this ADR, including
+  every citation to a path that moved.
+- ADR 0015 (dataset module), ADR 0016 (D1, D5) and ADR 0017 (clock
+  managers) get dated addenda pointing here, since D3 and D4 relocate
+  code their original decisions specified; the decisions themselves are
+  unchanged.
+- `docs/roadmap.md` §9's code-quality backlog loses the three items D1
+  and D7 close (splitting `tk-tools`/`mcts.rs`, `tk-play` as its own
+  app, a shared Python package for dataset readers); the `.tksp`
+  extension split moves to §7, waiting on Gonza.
+- No disk format changed, and TKP is untouched: both of ADR 0021 D7's
+  exceptions to "no backward compatibility" were respected — this ADR
+  moves code and documents, not bytes on disk or wire format.
+
+## What this ADR does not resolve
+
+Whether the self-play dataset should get its own `.tksp` extension
+(D4) and whether the two `TimeControl` implementations (`tk_clock`'s
+and `apps/tk-play`'s own, deliberately smaller one) should ever merge
+are both left open, the first explicitly pending Gonza, the second
+because the two serve different call sites with different needs, not
+because it is unresolved.

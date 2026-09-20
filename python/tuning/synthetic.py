@@ -1,6 +1,6 @@
 """Synthetic `tk-tools dataset` CSV generator, used only while the real
 dataset command (implemented in parallel by another session, see
-`docs/plans/fase-2.md` Paso 9b) does not exist yet, and by the tests to check
+`docs/history/fase-2.md` Paso 9b) does not exist yet, and by the tests to check
 that `texel.py` actually recovers known weights from noisy data.
 
 Not part of the tuning pipeline itself: nothing in `texel.py` or `spsa.py`

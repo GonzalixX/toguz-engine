@@ -436,3 +436,20 @@ for six budgets spaced by octaves. The quantity being measured turned out
 to be periodic with a period of exactly one octave, so those six points all
 sampled nearly the same phase and would have reported 20.4% where the true
 average is 28.2%. When a schedule doubles, do not sample it in doublings.
+
+## Addendum (2026-09-20) — Block D generation 8 was 100 pairs, not 431
+
+The "Phase 7 closing" addendum above lists the pairs needed to decide
+across Block D's eight generations as "(129, 100, 279, 476, 600, 370,
+557, 431)". The last figure is wrong: generation 8 is recorded with
+**100** pairs in `experiments/az-p7-campaign-kazakh.csv` and its JSON,
+not 431. The 431 figure belongs to no generation in the campaign data;
+it was carried over from a transcription error, caught during the
+2026-09-20 repository review (`docs/reviews/2026-09-20-engine-review.md`
+§5) and already corrected in `docs/history/fase-7.md` §"Honesty note on
+the order of the criteria" the same day. This addendum makes the fix
+here too, per ADR practice, without editing the paragraph above: read
+"129, 100, 279, 476, 600, 370, 557, 100" for that sequence. It does not
+change the addendum's point — generation 8's early SPRT stop breaks the
+growth pattern regardless of which of the two numbers is used, since
+both are far below the trend the first seven generations set.

@@ -406,7 +406,7 @@ impl PolicyValueNet {
     /// expected to handle. The tree that calls this during search (Fase 5,
     /// Paso 3) is built on that assumption -- a real run-time failure here
     /// would otherwise degrade silently to a uniform policy and zero value,
-    /// exactly the failure mode `docs/plans/fase-5.md` warns is hard to
+    /// exactly the failure mode `docs/history/fase-5.md` warns is hard to
     /// notice. Use [`PolicyValueNet::try_evaluate_batch`] instead if a
     /// caller genuinely needs to recover from this.
     #[must_use]

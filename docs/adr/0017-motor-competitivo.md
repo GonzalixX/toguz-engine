@@ -338,3 +338,20 @@ noise stream. It does not explain this anomaly — the noise is symmetric and a
 game averages over ~145 independent draws — but it is a contract defect, it
 touches TKP's public surface, and it is filed in `docs/roadmap.md` rather
 than fixed in passing.
+
+## Addendum (2026-09-20) — `TimeControl`/`ClockManager` moved to `tk-clock`
+
+D5's two clock managers (`ClockManager::{Trivial, Adaptive}`) and the
+`TimeControl` enum they serve moved out of `tk-arena`'s referee and
+`tk-protocol`'s `message` module into a new `tk-clock` crate, depending
+only on `tk-core` (`docs/adr/0022-repository-layout.md` D3): both
+crates had grown their own copy of the same budgeting formulas.
+`tk-arena::referee` re-exports `TimeControl`/`ClockManager` under their
+original names, and `tk-protocol` re-exports `clock_budget`/
+`clock_budget_trivial`, so nothing outside either crate's own source
+changes — this is the same API D5 describes, relocated. `apps/tk-play`
+(`bins/tk-play` at the time) also takes `tk-clock` as a direct
+dependency for `clock_budget_trivial`, but keeps its own smaller
+`TimeControl` in `apps/tk-play/src/tc.rs`: fewer variants than
+`tk_clock::TimeControl` on purpose (an interactive session never needs
+`Nodes`/`Depth`), not a duplicate of it.

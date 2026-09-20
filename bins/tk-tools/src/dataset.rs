@@ -1,4 +1,4 @@
-//! `dataset` subcommand (Fase 2, Paso 9b, `docs/plans/fase-2.md`): samples
+//! `dataset` subcommand (Fase 2, Paso 9b, `docs/history/fase-2.md`): samples
 //! non-terminal, post-opening positions from real games, runs a short
 //! fixed-depth search on each and writes one CSV row per sample with the
 //! search score, the static evaluation of the PV leaf, its feature vector,

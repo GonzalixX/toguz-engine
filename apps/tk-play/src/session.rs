@@ -128,7 +128,7 @@ pub(crate) struct NewGameRequest {
     /// simply does not exist under this mode, so [`Session::play_human_move`]
     /// can never adjudicate a loss against him on time -- the bug this field
     /// exists to make impossible again (a human game lost by timeout under a
-    /// forgotten 5-minute clock default, `docs/plans/fase-7.md`'s task for
+    /// forgotten 5-minute clock default, `docs/history/fase-7.md`'s task for
     /// this file). In practice this only ever changes the time-control
     /// label's own wording (`tc_label`): whenever this is `true`, `tc` is
     /// already
@@ -146,7 +146,7 @@ pub(crate) struct NewGameRequest {
 }
 
 /// What the web page asked for when resuming a previously saved game
-/// (`docs/plans/fase-7.md`'s task for this file): the saved game's own file
+/// (`docs/history/fase-7.md`'s task for this file): the saved game's own file
 /// stem, plus everything a fresh [`NewGameRequest`] also needs -- the human player's
 /// colour, the rival, the book, the time control -- since a `.tkn` file
 /// records only a position and a move history, none of that.
@@ -156,7 +156,7 @@ pub(crate) struct NewGameRequest {
 /// even be able to replay its moves under a different one). `external` *is*
 /// a field, unlike an earlier version of this type: resuming into an
 /// external anchor session was out of scope when this type was first
-/// written, and no longer is (`docs/plans/fase-7.md`'s task for this file,
+/// written, and no longer is (`docs/history/fase-7.md`'s task for this file,
 /// prompted by the human player's own real archived session being exactly this case).
 #[derive(Debug)]
 pub(crate) struct ResumeGameRequest {
@@ -1048,7 +1048,7 @@ impl Session {
     ///
     /// Resuming into an external anchor session (`req.external`) is
     /// supported like [`Session::new_game`] supports starting one
-    /// (`docs/plans/fase-7.md`'s task for this file): `req.external` becomes
+    /// (`docs/history/fase-7.md`'s task for this file): `req.external` becomes
     /// this session's own [`Active::external`] going forward, exactly like a
     /// fresh game. Nothing about it is read from or written to the `.tkn`
     /// itself here -- see `crate::session_meta`'s own doc comment for why,
@@ -1293,7 +1293,7 @@ impl Session {
     /// where it gets applied ([`ThinkingKind::EngineMove`] plays the move;
     /// [`ThinkingKind::Hint`] leaves the game untouched) and the engine
     /// reclaimed back to idle. The embedded page calls this in a short poll
-    /// loop after starting a search (`docs/plans/fase-7.md`'s Bloque 1 task).
+    /// loop after starting a search (`docs/history/fase-7.md`'s Bloque 1 task).
     ///
     /// A search abandoned by [`Session::cancel_thinking`] is reclaimed the
     /// same way once its worker thread actually finishes, but resolves to
@@ -1477,7 +1477,7 @@ impl Session {
     /// screen for however long the engine took to think -- up to its whole
     /// budget, worse under a loaded machine -- because the confirmed board
     /// only ever arrived bundled with the engine's own answer
-    /// (`docs/plans/fase-7.md`'s task for this file, the bug it exists to
+    /// (`docs/history/fase-7.md`'s task for this file, the bug it exists to
     /// close). Splitting the two calls means the truth about the human player's own
     /// move reaches the page the moment it is known, not whenever the
     /// engine happens to finish.

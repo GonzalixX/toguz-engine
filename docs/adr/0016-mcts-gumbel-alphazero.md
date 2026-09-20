@@ -896,3 +896,29 @@ failure mode this addendum claims ("if the rate is overestimated the sized
 round gets cut and discarded"), which until then was only an assertion in a
 comment. A path that is now rarely taken is exactly the one that rots
 unnoticed, so it gets a deterministic test rather than a relaxed one.
+
+## Addendum (2026-09-20) — D1: `mcts.rs` became a module directory; D5: the self-play dataset format left this crate's binary
+
+**D1.** `crates/tk-search/src/mcts.rs` had grown to 5,194 lines. Split
+into `crates/tk-search/src/mcts/{mod, node, evaluator, options,
+searcher, gumbel, session, tests, gumbel_tests}.rs`
+(`docs/adr/0022-repository-layout.md` D7: a module past ~1,500 lines
+becomes a directory), with no change to the public API — the same
+twelve `pub` items re-export from `mod.rs`, and everything D1's design
+described (the arena tree, `LeafEvaluator`, `UniformRollout`, the
+`Uct`/`Puct` selection formulas) is unaffected, just relocated within
+the crate.
+
+**D5.** The self-play dataset format (`.tkds`, the `TKSP`-tagged 997-byte
+v2 record this ADR's D5 specifies) moved out of
+`bins/tk-selfplay/src/dataset.rs` into `crates/tk-formats::selfplay_dataset`,
+bytes and version unchanged. D5's original criterion for keeping the
+format inside the binary that writes it was "only Python consumes it,
+and only one Python project at that" — by Phase 7 that was no longer
+true: `python/az` and `python/nnue` had each grown their own copy of
+the reader (header parsing, CRC-32 check, record layout), the same
+duplication ADR 0015's dataset format had against `tk-tablebase::format`
+and `tk-nnue`'s own. `tk-formats` (`docs/adr/0022-repository-layout.md`
+D4) now holds both dataset formats verbatim, and `python/tkformats`
+holds the one Python reader each format needs. `bins/tk-selfplay` keeps
+writing the format, just no longer defining it.

@@ -147,8 +147,8 @@ determined as `total_stones(rs) - s - kazan_blanco`) are completely
 independent of each other — no edge connects them (ADR 0014, 2026-09-15
 addendum, "the real solution is simpler"). That's why the file is keyed
 by `(ruleset, s, kazan_blanco)`, not just `(ruleset, s)`: path
-`experiments/tablebases/<ruleset>/<s>/<kazan_blanco>.tbz` (not versioned,
-like `experiments/corpus/`; regenerated with `bins/tk-tbgen`).
+`data/tablebases/<ruleset>/<s>/<kazan_blanco>.tbz` (not versioned,
+like `data/corpus/`; regenerated with `bins/tk-tbgen`).
 `kazan_blanco` ranges over `0..=total_stones(rs) - s`, i.e.
 `total_stones(rs) - s + 1` files per layer (most of them trivial: see
 "Trivial sub-graphs by threshold" below).
@@ -177,7 +177,7 @@ from here) is `0` at every position, without building any graph.
 zeros) so that resolution stays uniform and summarizable, but it does not
 run the fixed-point engine to generate them.
 
-**Historical note.** Before this fix, `experiments/tablebases/` could
+**Historical note.** Before this fix, `data/tablebases/` could
 contain `.tbz` files (`s = 0..20` of Bestemshi, gitignored, not
 committed) generated with a synthetic single kazan split per layer that
 did not match the real game from `s = 3` onward (ADR 0014, 2026-09-14/15
@@ -264,7 +264,7 @@ tree already exposes a CRC-32 (CLAUDE.md). Standard test vectors:
 Two levels for a ruleset without tuzdik (Bestemshi, plain format):
 
 ```
-experiments/tablebases/<ruleset>/<s>/<kazan_blanco>.tbz
+data/tablebases/<ruleset>/<s>/<kazan_blanco>.tbz
 ```
 
 Three levels for a ruleset with tuzdik (kazakh, kyrgyz, Kozdatu): one
@@ -272,14 +272,14 @@ more directory, indexed by the `TuzdikKey`'s ordinal within
 `valid_tuzdik_keys(rs)`:
 
 ```
-experiments/tablebases/<ruleset>/<s>/<kazan_blanco>/<tuzdik_key_ordinal>.tbz
+data/tablebases/<ruleset>/<s>/<kazan_blanco>/<tuzdik_key_ordinal>.tbz
 ```
 
 `crate::layer_file_path` builds the first path, `crate::
 layer_file_path_with_tuzdik_key` the second; they are the sole source of
 truth for the layout, shared between `tk-tbgen` (which writes) and
 `Probe` (which reads). Neither directory is versioned (`.gitignore`,
-like `experiments/corpus/`); they are regenerated with `bins/tk-tbgen`.
+like `data/corpus/`); they are regenerated with `bins/tk-tbgen`.
 
 ## Turn symmetry (Phase 6 Step 3b)
 

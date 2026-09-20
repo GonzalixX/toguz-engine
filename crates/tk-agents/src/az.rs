@@ -17,7 +17,7 @@ use crate::rng::Rng;
 /// the search settled on (Fase 7 Bloque 2, ADR 0016 addendum "Bloque 2"):
 /// what the network proposed (`policy_logits`) against what the search ended
 /// up preferring after simulating (`policy_target`), hoyo por hoyo -- the
-/// diagnostic `docs/plans/fase-7.md`'s task singles out as its highest
+/// diagnostic `docs/history/fase-7.md`'s task singles out as its highest
 /// value. `None` from [`AzAgent::choose_with_insight`] exactly when no
 /// search actually ran (a book hit, `AgentReport::nodes == 0`): there is
 /// nothing to build this from in that case, not an omission.

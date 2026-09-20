@@ -505,7 +505,7 @@ mod prior_masking_tests {
     /// own doc comment (`tk_search::mcts`) says the *tree* falls back to a
     /// uniform distribution if the sum of priors it receives is not
     /// positive -- but that fallback lives in `MctsSearcher`'s node
-    /// expansion (`crates/tk-search/src/mcts.rs`), not in
+    /// expansion (`crates/tk-search/src/mcts/searcher.rs`), not in
     /// `NetworkEvaluator::evaluate` itself. `evaluate`'s own softmax always
     /// includes the logit equal to `max_logit`, whose term is `exp(0) =
     /// 1.0` exactly, so its `sum` is always `>= 1.0` and can never be

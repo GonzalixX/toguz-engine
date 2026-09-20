@@ -152,8 +152,9 @@ pub(super) fn q_from_parent(nodes: &[Node], child: usize) -> f32 {
 ///
 /// Checking more often alone turned out **not** to be the dominant fix for
 /// the `uct` agent's 19 timeouts out of 24 games at `movetime=1000`
-/// (`experiments/ELO.md` §"Anomaly: `uct` runs out of clock at
-/// `movetime=1000`"): measured with the old `CHECK_EVERY = 32`, overshoot
+/// (`experiments/log/2026-09-17-champion-network-duel-whole-panel.md`
+/// §"Anomaly: `uct` runs out of clock at `movetime=1000`"): measured with
+/// the old `CHECK_EVERY = 32`, overshoot
 /// past the requested budget was ~11-28 ms (mean ~16.6 ms); with
 /// `CHECK_EVERY = 1` alone, still ~11-18 ms (mean ~13.8 ms, not a
 /// statistically significant drop per `benches/mcts.rs`'s own criterion

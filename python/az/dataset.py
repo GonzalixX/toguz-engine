@@ -15,7 +15,7 @@ consciente de límites de partida (`train_val_split`/`train_val_split_many`).
 `result` y `margin` van desde el punto de vista de quien mueve en esa
 posicion, no desde blancas (mismo criterio que `tkformats.nnue_dataset`). El
 campo `ply` es el que permite la vigilancia de la perdida por fase de
-partida que `docs/plans/fase-5.md` §Risks exige (ver `PLY_BINS` en
+partida que `docs/history/fase-5.md` §Risks exige (ver `PLY_BINS` en
 `train_az.py`).
 """
 

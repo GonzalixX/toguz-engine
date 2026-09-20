@@ -2,9 +2,9 @@
 
 Dos ficheros `.tkds` reales, generados por `bins/tk-selfplay` (no fabricados
 a mano), usados como ancla de contrato entre el escritor Rust
-(`bins/tk-selfplay/src/dataset.rs`) y el lector Python
-(`python/az/dataset.py`): ver `test_selfplay_fixture.py` y, del lado Rust,
-`bins/tk-selfplay/src/dataset.rs::tests::the_shared_python_fixture_*`.
+(`crates/tk-formats/src/selfplay_dataset.rs`) y el lector Python
+(`tkformats.selfplay_dataset`): ver `test_selfplay_fixture.py` y, del lado
+Rust, `crates/tk-formats/src/selfplay_dataset.rs::tests::the_shared_python_fixture_*`.
 
 | fichero | versión del formato | quién lo lee |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ a mano), usados como ancla de contrato entre el escritor Rust
 
 **El fichero de la versión 1 está congelado a propósito.** Desde la Fase 7 el
 escritor de Rust solo produce la versión 2 y su lector solo acepta la
-versión 2, pero `python/az/dataset.py` sigue leyendo las dos, y este fichero
+versión 2, pero `tkformats.selfplay_dataset` sigue leyendo las dos, y este fichero
 es el único artefacto **real** —no sintético— que lo demuestra. No se
 regenera: si alguna vez deja de leerse, la compatibilidad hacia atrás se ha
 roto de verdad.

@@ -72,7 +72,7 @@ struct Cli {
     /// (`tk_search::mcts::UniformRollout`) instead of a network: no `.onnx`
     /// is loaded at all. A network-free cold start for bootstrapping the
     /// very first dataset before any network has been trained
-    /// (`docs/plans/fase-5.md` Step 6). With this mode the root's Gumbel
+    /// (`docs/history/fase-5.md` Step 6). With this mode the root's Gumbel
     /// top-*k* sampling draws from uniform priors (rollout has nothing else
     /// to offer), so the resulting policy target carries only the signal
     /// `completedQ` (the simulated outcomes) provides, not a learned
@@ -123,7 +123,7 @@ struct Cli {
     /// recorded in the dataset. `0` (the default) reproduces today's
     /// behaviour bit for bit: every game in a run starting from the exact
     /// same position was the diagnosed lack of opening diversity this option
-    /// exists to fix (Fase 7, Bloque C, sub-paso C2, `docs/plans/fase-7.md`).
+    /// exists to fix (Fase 7, Bloque C, sub-paso C2, `docs/history/fase-7.md`).
     /// Rejected above `MAX_OPENING_PLIES` (see that constant's doc comment
     /// for why).
     #[arg(long, default_value_t = DEFAULT_OPENING_PLIES)]
@@ -148,7 +148,7 @@ struct Cli {
     /// Print extra timing statistics (positions/second, share of time spent
     /// inside the leaf evaluator -- the network, or `UniformRollout` with
     /// `--rollout` --, mean time per evaluation): the measurement
-    /// `docs/plans/fase-5.md` Step 5 requires before deciding whether
+    /// `docs/history/fase-5.md` Step 5 requires before deciding whether
     /// batched inference is worth implementing.
     #[arg(long)]
     stats: bool,
@@ -261,7 +261,7 @@ fn main() {
     // Same validation `crates/tk-agents/src/spec.rs` applies to the `az`
     // agent's `m`/`simulations` (`BuildError::BadValue`): with `--m 1`,
     // `MctsSearcher::search_gumbel`'s `while candidates.len() > 1` loop
-    // (`crates/tk-search/src/mcts.rs`) never runs, so no simulation happens
+    // (`crates/tk-search/src/mcts/gumbel.rs`) never runs, so no simulation happens
     // at all and every game silently self-distills the network's raw policy
     // instead of an improved one -- an expensive way to produce a useless
     // dataset. `--simulations 0` is the same failure by a different door.

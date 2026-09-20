@@ -33,7 +33,7 @@ def export_safetensors(
     """Escribe `state_dict` como `.safetensors` con la metadata que el futuro
     lector en Rust (Paso 4, todavía no implementado) necesita para rechazar
     un fichero de pesos con una forma que no espera, en vez de fallar en
-    silencio -- mismo criterio defensivo que `tk_nnue::dataset` y
+    silencio -- mismo criterio defensivo que `tk_formats::nnue_dataset` y
     `tk_tablebase::format` con sus propias cabeceras.
     """
     tensors = {k: v.detach().to("cpu").contiguous() for k, v in state_dict.items()}

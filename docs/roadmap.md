@@ -7,7 +7,9 @@ lives in the ADRs, `experiments/ELO.md` and git history.
 `docs/reviews/2026-09-20-engine-review.md`.** That document holds the
 argument for the order below; this file holds only the items, their
 closing criteria and the order. Items are renumbered; §10 maps the old
-numbers cited elsewhere to the new ones.
+numbers cited elsewhere to the new ones. The same review's §5
+(repository health) is the source for the reorganisation recorded in
+`docs/adr/0022-repository-layout.md`.
 
 **The goal, stated by Gonza on 2026-09-20: the strongest engine for this
 game at *every* time control — short, medium, long, and unlimited.** Not
@@ -222,7 +224,7 @@ alone. Needs the equivalence fixture of 2.1. Absorbs former item 1.4.
 
 Unchanged from before: Adaptive vs Trivial at `clock=60000+600`, one
 measurement, one-line default. Steps 1-3 of
-`docs/time-management-plan.md` stay parked until a peer opponent exists.
+`docs/plans/time-management.md` stay parked until a peer opponent exists.
 
 ### 4.6 Long-control measurement of the full pipeline (M, machine)
 
@@ -250,14 +252,6 @@ at `clock=3600000` for forfeits and memory. Former item 2.2.
 
 ## 6. Measurement credibility and data hygiene
 
-- **A one-screen ladder (S).** The current champion against each rival
-  at 100 ms, 1 s and 5 s, fixed N, at the top of `experiments/ELO.md`.
-  Nobody, human or agent, can read the state of the engine from 3,763
-  lines.
-- **Generation 8 of Phase 7** is recorded with 100 pairs in
-  `experiments/az-p7-campaign-kazakh.csv` and its JSON and with 431 in
-  `ELO.md` Block D and `docs/plans/fase-7.md`. Find which is right and
-  fix the other. **S.**
 - **YAML reproducibility (M).** New subcommand, config schema, new
   dependency — **ask first**. Every experiment is already a literal
   command line in `ELO.md`; this is versioning, not reproducibility.
@@ -281,6 +275,11 @@ at `clock=3600000` for forfeits and memory. Former item 2.2.
   device.
 - **PlayStrategy.** Outgoing challenges have little reach; the
   alternative is running the bot passively so opponents challenge it.
+- **`.tksp` extension for the self-play dataset.** `tk-formats` now owns
+  both `tk-nnue`'s and `bins/tk-selfplay`'s formats verbatim; splitting
+  the self-play one onto its own `.tksp` extension (today both are
+  `.tkds`, distinguished by the `TKSP` magic) is a disk-format change
+  (ADR 0021 D7's exception) — Gonza's call.
 
 ---
 
@@ -288,12 +287,14 @@ at `clock=3600000` for forfeits and memory. Former item 2.2.
 
 ### 8.1 Finish the English migration
 
-Unchanged from before: `experiments/ELO.md` (the last Spanish document,
-migrated with its citations in the same commit), the reports under
-`experiments/results/`, the dangling citations in Rust and Python
-comments listed in the previous version of this file (git history,
-`docs(roadmap)` commits of 2026-09-20), and what the binaries print.
-`git mv` and translation in one commit; never two language copies.
+`experiments/ELO.md` is migrated: 102 lines, one screen, index and
+reference machine, English. What is still Spanish is the per-measurement
+detail it now points to, `experiments/log/*.md`, one file per dated
+measurement, plus the reports under `experiments/results/`, the dangling
+citations in Rust and Python comments listed in the previous version of
+this file (git history, `docs(roadmap)` commits of 2026-09-20), and what
+the binaries print. `git mv` and translation in one commit; never two
+language copies.
 
 ### 8.2 Delete what was measured and not adopted
 
@@ -330,10 +331,11 @@ Kept so nothing is silently forgotten; none of it is scheduled:
 - **Any `kyrgyz` or other secondary-ruleset self-play campaign.**
 - **Code-quality backlog:** `ort`/`tk-net` feature-gating (moot after
   2.1), merging the two `TimeControl` implementations, magic numbers in
-  `.tkb`/`.tkds`/`.tbz`, `.tksp` extension split, `missing_docs` lint,
-  splitting `tk-tools`/`mcts.rs`, `tk-play` as its own crate,
-  `python/common`, `python/plots` tests, CPU-only Torch in CI,
-  `tablebase-stats` RAM model, missing MCTS/Gumbel benchmarks.
+  `.tkb`/`.tkds`/`.tbz`, `missing_docs` lint, `python/plots` tests,
+  CPU-only Torch in CI, `tablebase-stats` RAM model, missing MCTS/Gumbel
+  benchmarks. (`.tksp` extension split moved to §7, pending Gonza;
+  splitting `tk-tools`/`mcts.rs` and `tk-play` as its own crate/app and a
+  shared `python/common` are done, `docs/adr/0022-repository-layout.md`.)
 
 ---
 

@@ -412,7 +412,7 @@ fn parse_tc(form: &HashMap<String, String>) -> Result<(TimeControl, bool), Strin
 ///
 /// Shared by [`parse_new_game_request`] and [`parse_resume_game_request`]
 /// rather than duplicated between them, so a resumed external session is
-/// validated exactly like a fresh one (`docs/plans/fase-7.md`'s task for
+/// validated exactly like a fresh one (`docs/history/fase-7.md`'s task for
 /// this file).
 ///
 /// # Errors

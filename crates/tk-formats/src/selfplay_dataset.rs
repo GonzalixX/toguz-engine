@@ -41,7 +41,7 @@ const MAGIC: [u8; 4] = *b"TKSP";
 /// [`INPUT_LEN`] or [`MAX_PITS_PER_SIDE`] themselves, guarded by
 /// [`DatasetError::InputLenMismatch`] / [`DatasetError::PolicyLenMismatch`]).
 ///
-/// `2` (Fase 7, Bloque C, sub-paso C3, `docs/plans/fase-7.md`): the record
+/// `2` (Fase 7, Bloque C, sub-paso C3, `docs/history/fase-7.md`): the record
 /// grew three fields (`game_id`, `root_value`, `flags`, see [`Record`]'s doc
 /// comments) on top of version 1's `input`/`policy`/`result`/`margin`/`ply`.
 /// The header itself did not change shape, only this number.
@@ -189,7 +189,7 @@ pub struct Record {
     pub margin: i16,
     /// Ply number of this position within its game (`0` = the initial
     /// position). Not part of ADR 0016 D5's original record shape; added so
-    /// `docs/plans/fase-5.md` §Risks's per-game-phase loss can be computed
+    /// `docs/history/fase-5.md` §Risks's per-game-phase loss can be computed
     /// straight from the dataset in Python, without replaying every game.
     pub ply: u16,
     /// Index of the game (within the `tk-selfplay` run that wrote this file)
@@ -197,7 +197,7 @@ pub struct Record {
     /// train/validation by whole game rather than by loose position: the
     /// positions of one game are strongly correlated, and scattering them
     /// across both splits inflates the validation metric (Fase 7, Bloque C,
-    /// sub-paso C3, `docs/plans/fase-7.md`).
+    /// sub-paso C3, `docs/history/fase-7.md`).
     pub game_id: u32,
     /// `tk_search::mcts::GumbelReport::best_value` at this position: the
     /// search's own value for the surviving move, from the point of view of
@@ -221,7 +221,7 @@ pub struct Record {
 /// randomization* scheme (a fraction of moves searched with a much smaller
 /// simulation budget than the rest, to cut self-play cost without losing the
 /// occasional full-strength search a network needs to learn from): out of
-/// scope for Fase 7 (`docs/plans/fase-7.md`, table "Lo que queda fuera de
+/// scope for Fase 7 (`docs/history/fase-7.md`, table "Lo que queda fuera de
 /// alcance"). No writer in this codebase sets this bit yet; it exists so a
 /// future writer can start setting it without another format-version bump.
 pub const FLAG_PCR_LOW_PLAYOUTS: u8 = 1 << 0;

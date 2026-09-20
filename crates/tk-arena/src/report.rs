@@ -1,7 +1,7 @@
 //! JSON and TKN reports for a [`TournamentResult`] (ADR 0010 §Resultados).
 //!
 //! The JSON writer is a small tree of `Json` values rendered by hand (no
-//! `serde`, ADR 0010/D3 in `docs/plans/fase-1.md`).
+//! `serde`, ADR 0010/D3 in `docs/history/fase-1.md`).
 
 use std::fmt::Write as _;
 
@@ -182,7 +182,8 @@ fn forfeits_json(counts: &[u64; 3]) -> Json {
 
 /// One agent's [`AgentTotals`] as `{time_s, nodes, plies}`, used to tell
 /// apart CPU/time actually consumed by each *agent* rather than by colour
-/// (`experiments/ELO.md` §"The sign anomaly").
+/// (`experiments/log/2026-09-17-phase6-step1-tkp-engine-vs-inprocess.md`
+/// §"The sign anomaly").
 fn agent_totals_json(totals: &AgentTotals) -> Json {
     Json::Object(vec![
         ("time_s", Json::Float(totals.elapsed.as_secs_f64())),

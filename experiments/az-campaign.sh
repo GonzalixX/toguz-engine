@@ -27,7 +27,7 @@
 #      sale de un maximo sino de una cadena de puertas.
 #   4. Cada celda del CSV sale del **JSON** de la corrida
 #      (`experiments/results/<nombre>.json`), no de una traza de texto
-#      parseada con `sed` (criterio C7 de `docs/plans/fase-7.md`). La version
+#      parseada con `sed` (criterio C7 de `docs/history/fase-7.md`). La version
 #      anterior ya se habia dejado el intervalo de confianza a medias una vez
 #      por un `.*[` gloton que se comia el pentanomial.
 #
@@ -68,7 +68,7 @@ WINDOW=${WINDOW:-2}
 OPENING_PLIES=${OPENING_PLIES:-4}
 TEMPERATURE=${TEMPERATURE:-1.0}
 TEMPERATURE_PLIES=${TEMPERATURE_PLIES:-12}
-# Puerta: etapa 1 del protocolo P7-SPRT (`docs/plans/fase-7.md`).
+# Puerta: etapa 1 del protocolo P7-SPRT (`docs/history/fase-7.md`).
 GATE_PAIRS=${GATE_PAIRS:-600}
 GATE_TC=${GATE_TC:-nodes=1000}
 GATE_PLIES=${GATE_PLIES:-8}
