@@ -62,13 +62,13 @@ stake and no rating was earned. Its account shows `count.all: 1`,
   instantly. The book did its job in a real game.
 - **Ply 5 was the first real search**: 499 100 nodes in 16,1 s at 30 923
   nps. That single move cost 1/20 of the clock, which is the time policy
-  working as designed, not a fault — see `docs/time-management-plan.md`.
+  working as designed, not a fault — see `docs/plans/time-management.md`.
 - **Two tuzdiks were created**, one by each side: `44x` by Black on move 2
   and `81x` by White on move 7 (the `x` suffix, `docs/notation.md` §1).
 - **The evaluation settled early and never moved again.** From ply 25 to
   ply 51 the root score sat at ~16 160, flat, while the engine kept
   spending 6–10 s per move on a position that was already decided. That
-  observation is the origin of step 1 of `docs/time-management-plan.md`.
+  observation is the origin of step 1 of `docs/plans/time-management.md`.
 - Node throughput swung between 13 101 and 32 503 nps for comparable
   budgets — the machine was not idle, and it shows.
 

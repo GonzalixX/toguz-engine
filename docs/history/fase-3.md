@@ -1,6 +1,6 @@
 # Phase 3 Plan — Endgame tablebases by retrograde analysis
 
-Reference: `PROJECT_BRIEF.md` §5 Phase 3, §6 (machine environment: disk/memory intensive, not GPU). ADR that justifies it: 0014 (index, algorithm, format). Phase 2 closed in `docs/plans/fase-2.md`.
+Reference: `PROJECT_BRIEF.md` §5 Phase 3, §6 (machine environment: disk/memory intensive, not GPU). ADR that justifies it: 0014 (index, algorithm, format). Phase 2 closed in `docs/history/fase-2.md`.
 
 ## Objective
 
@@ -15,7 +15,7 @@ Bestemshi solved layer by layer by retrograde analysis as far as fits on the mac
 - `bins/tk-tbgen`: offline generation of a layer or a range of layers, with progress and an option to resume after interruption (a layer can take hours).
 - `tk-search::Searcher::probe_tablebase`: stops being a stub; loads solved layers by path (the `ab` agent's `TbPath` option, like `EvalFile`) and queries them during search when the position's stones-in-play count falls within what's loaded.
 - `docs/tablebase-format.md`: file format, index function and its inverse, checksum.
-- `experiments/tablebases/` (not versioned, like `experiments/corpus/`) and an entry in `docs/plans/fase-3.md` §Closing with the table of solved layers and their real size.
+- `experiments/tablebases/` (not versioned, like `experiments/corpus/`) and an entry in `docs/history/fase-3.md` §Closing with the table of solved layers and their real size.
 
 **Out:** NNUE (Phase 4), neural self-play (Phase 5), move inversion in `tk-core` (only if ADR 0014's D4 proves impractical and an addendum opens), full 9×9 game generation if D6 determines it doesn't fit (documented and stopped, as the brief expressly requires).
 
@@ -87,7 +87,7 @@ This is a manual step Gonza decides and runs when he wants to try it; it isn't l
 
 **Real result (2026-09-15):** implemented. `crates/tk-tablebase/src/probe.rs` (`Probe`, lazy loading by `(s, kazan_blanco)`, in-memory cache with no eviction) wired into `Searcher::probe_tablebase`, with two entry points: `ab:tb=<path>` (`crates/tk-agents/src/spec.rs`, fails fast if the directory doesn't exist) and the TKP option `TbPath` (`bins/tk-engine`, same pattern as `EvalFile`). Independent review (`reviewer`) found and fixed two real bugs before measuring: (1) a `Ruleset` with a `pits_per_side` different from the loaded data's (e.g. Bestemshi's `TbPath` while playing Kozdatu) could make `canonical_index::index` panic or read with the wrong index — fixed by checking `layer_len(rs.pits_per_side, s)` against the file's real length before indexing; (2) `Searcher::negamax` was also cutting at the search's own root position (`ply == 0`), so a real game whose root fell in a covered layer would return the exact table value without traversing any move, leaving `AgentReport::best_move` as `Move::NONE` (illegal) — fixed by restricting the cut to `ply > 0` (full detail, with each bug's regression tests, in ADR 0014, addendum 2026-09-15 "search probe in `tk-search` implemented", the last one in the document). `cargo fmt`/`clippy -D warnings`/`cargo test --workspace` green.
 
-**Acceptance criterion met**, with a wide margin: fixed-node SPRT (`--tc nodes=20000`) on Bestemshi, `ab` (control) vs `ab:tb=experiments/tablebases/bestemshi` (probe), **+263.4 Elo [+226.8, +305.8]** favoring the probe (direct H1 verdict, confirmed with inverted labels against a first match that decided H0 for the opposite question with the same Elo in the other direction, −251.9; no faults, no adjudicated games). Full detail in `experiments/ELO.md` §"Phase 3 — Step 4". Turning the probe on by default (without explicitly passing `tb=`/`TbPath`) for Bestemshi hasn't been implemented in this round — just like `tk-eval`'s weights, the probe stays opt-in by path (ADR 0014 D1: "all of them are optional, loaded by path"); it remains a product decision, not this step's, whether `ab` should ever load tablebases automatically for a ruleset with available data.
+**Acceptance criterion met**, with a wide margin: fixed-node SPRT (`--tc nodes=20000`) on Bestemshi, `ab` (control) vs `ab:tb=experiments/tablebases/bestemshi` (probe), **+263.4 Elo [+226.8, +305.8]** favoring the probe (direct H1 verdict, confirmed with inverted labels against a first match that decided H0 for the opposite question with the same Elo in the other direction, −251.9; no faults, no adjudicated games). Full detail in `experiments/log/2026-09-15-phase3-step4-tablebase-probe-search.md` §"Phase 3 — Step 4". Turning the probe on by default (without explicitly passing `tb=`/`TbPath`) for Bestemshi hasn't been implemented in this round — just like `tk-eval`'s weights, the probe stays opt-in by path (ADR 0014 D1: "all of them are optional, loaded by path"); it remains a product decision, not this step's, whether `ab` should ever load tablebases automatically for a ruleset with available data.
 
 ### Step 5 — Kozdatu and the full game (resource-conditional, `feat(tablebase):` + `experiments/ELO.md` if reached)
 
@@ -105,14 +105,14 @@ Not in this round (Step 5 stays open, conditional on the above): the three-level
 
 ### Step 6 — Documentation and closing (`docs:`)
 
-- `README.md`, `CLAUDE.md` (status, `tk-tablebase`, `tk-tbgen`, `tablebase-stats`), `docs/architecture.md`, `docs/adr/README.md`, `docs/tablebase-format.md` if it needs adjustments after the real implementation, `docs/plans/fase-3.md` §Closing with the table of solved/verified layers by ruleset and the commits.
+- `README.md`, `CLAUDE.md` (status, `tk-tablebase`, `tk-tbgen`, `tablebase-stats`), `docs/architecture.md`, `docs/adr/README.md`, `docs/tablebase-format.md` if it needs adjustments after the real implementation, `docs/history/fase-3.md` §Closing with the table of solved/verified layers by ruleset and the commits.
 
 ## Acceptance criteria (map, brief §5 Phase 3)
 
 | # | Brief criterion | Where it's checked |
 | --- | --- | --- |
 | 1 | Bestemshi solved and cross-checked against independent exhaustive search | Step 3 (up to whatever layer fits, ADR 0014 D7), Step 6 §Closing documents the real scope |
-| 2 | Probe integrated into the search with an Elo gain proven by SPRT | **Met** (2026-09-15): +263.4 Elo [+226.8, +305.8], Step 4, `experiments/ELO.md` §"Phase 3 — Step 4" |
+| 2 | Probe integrated into the search with an Elo gain proven by SPRT | **Met** (2026-09-15): +263.4 Elo [+226.8, +305.8], Step 4, `experiments/log/2026-09-15-phase3-step4-tablebase-probe-search.md` §"Phase 3 — Step 4" |
 | 3 | Documented file format with a checksum | Step 1, `docs/tablebase-format.md` |
 
 ## Risks
@@ -133,8 +133,8 @@ stop and report it").
 
 | # | Brief criterion | Status | Evidence |
 | --- | --- | --- | --- |
-| 1 | Bestemshi solved and cross-checked against independent exhaustive search | Met with documented scope: `s = 0..20` of the 51 layers (`s = 0..50`) generated and verified by two independent methods — cross-check against `tk-tools solve` (0 discrepancies, but only converges up to `s ≈ 6-7`) and inter-layer consistency against `tk-core`'s real legal moves (9,406/9,406 samples, `s ∈ {0,1,2,4,6,10,14,18,20}`, scales to any `s`). `s = 21` onward doesn't fit within the default budget (11.35 GiB peak) and wasn't generated — a documented limit, not a failure | Step 3, `docs/plans/fase-3.md` §Step 3, `experiments/tablebases/bestemshi/{0..20}` (gitignored) |
-| 2 | Probe integrated into the search with an Elo gain proven by SPRT | Met, with a wide margin | Step 4: **+263.4 Elo [+226.8, +305.8]**, fixed-node SPRT, `experiments/ELO.md` §"Phase 3 — Step 4" |
+| 1 | Bestemshi solved and cross-checked against independent exhaustive search | Met with documented scope: `s = 0..20` of the 51 layers (`s = 0..50`) generated and verified by two independent methods — cross-check against `tk-tools solve` (0 discrepancies, but only converges up to `s ≈ 6-7`) and inter-layer consistency against `tk-core`'s real legal moves (9,406/9,406 samples, `s ∈ {0,1,2,4,6,10,14,18,20}`, scales to any `s`). `s = 21` onward doesn't fit within the default budget (11.35 GiB peak) and wasn't generated — a documented limit, not a failure | Step 3, `docs/history/fase-3.md` §Step 3, `experiments/tablebases/bestemshi/{0..20}` (gitignored) |
+| 2 | Probe integrated into the search with an Elo gain proven by SPRT | Met, with a wide margin | Step 4: **+263.4 Elo [+226.8, +305.8]**, fixed-node SPRT, `experiments/log/2026-09-15-phase3-step4-tablebase-probe-search.md` §"Phase 3 — Step 4" |
 | 3 | Documented file format with a checksum | Met | Step 1, `docs/tablebase-format.md` (21-byte header, CRC-32, corruption detection proven with a flipped bit) |
 
 ### Real scope for Kozdatu and the full game
@@ -189,4 +189,4 @@ generation is picked back up.
 | 5 — Kozdatu and the full game (partial) | `23eaa88` | Non-trivial `TuzdikKey` designed and implemented to measure; real Kozdatu measurement (`s = 0..9` fits); fix of a HIGH bug in `peak_ram_bytes`; real generation not undertaken |
 | 6 — Documentation and closing | (this commit) | `README.md`, `CLAUDE.md`, `docs/architecture.md`, `docs/tablebase-format.md`, this `§Closing` |
 
-**Phase 3 closed.** Phase 4 (NNUE) begins, plan in `docs/plans/fase-4.md`.
+**Phase 3 closed.** Phase 4 (NNUE) begins, plan in `docs/history/fase-4.md`.

@@ -13,7 +13,7 @@ over TKP the options `Hash`, `EvalFile`, `TbPath` and `NnueFile`
 (`bins/tk-engine/src/main.rs`), but there is no way for the engine that
 speaks the protocol to play with the network. Everything else in Phase 6
 (opening book, interface, game analysis, external anchors) goes through this
-binary, so it comes first (`docs/plans/fase-6.md` §Step 1).
+binary, so it comes first (`docs/history/fase-6.md` §Step 1).
 
 The mapping from `go` to `Budget` already exists and covers `movetime`,
 `depth`, `nodes` and the clock (`wtime`/`btime`/`winc`/`binc` via
@@ -26,7 +26,8 @@ never-measured placeholder: `remaining / 20 + inc / 2`. Separately, the
 cadence at which `tk-search::mcts` checks the clock (`CHECK_EVERY = 32`
 simulations, `crates/tk-search/src/mcts.rs:370`) already produced 19 time
 losses for `uct` out of 24 games at `movetime=1000`
-(`experiments/ELO.md` §"Anomaly: `uct` runs out of clock at `movetime=1000`").
+(`experiments/log/2026-09-17-champion-network-duel-whole-panel.md`
+§"Anomaly: `uct` runs out of clock at `movetime=1000`").
 With controls of up to 3 h per player and 7-minute blitz (brief §2.1), both
 risks matter more, not less.
 
@@ -80,7 +81,7 @@ risks matter more, not less.
   transitively, on `tk-net` and `ort`) as a normal dependency, not only a
   development one. Accepted consequence: the engine binary drags in ONNX
   Runtime, the first time that native dependency leaves `tk-net` towards a
-  binary (`docs/plans/fase-6.md` §Prerequisites). The option of a Cargo
+  binary (`docs/history/fase-6.md` §Prerequisites). The option of a Cargo
   *feature* to build the engine without the network stays documented as an
   escape hatch if cross-platform compilation becomes a practical problem;
   it is not implemented now.
@@ -112,7 +113,7 @@ risks matter more, not less.
 - Accepted cost: `tk-engine` drags in ONNX Runtime even when `NetFile` is
   left empty. Mitigated by D1 (default behavior unchanged) and documented
   as a risk with its escape hatch (Cargo *feature*) in
-  `docs/plans/fase-6.md` §Risks.
+  `docs/history/fase-6.md` §Risks.
 - Check that D1-D4 do not introduce protocol overhead: an arena control
   match between `tkp:cmd=tk-engine,NetFile=…` and `az:net=…` (same network
   file, same clock control) should not show a significant strength
@@ -128,7 +129,8 @@ risks matter more, not less.
 ## Addendum (2026-09-17) — D6 measured: clock cadence was not the dominant cause
 
 D6 assumed that the clock overrun that took down `uct` at `movetime=1000`
-(19 `timeout` out of 24 games, `experiments/ELO.md` §"Anomaly") came from
+(19 `timeout` out of 24 games,
+`experiments/log/2026-09-17-champion-network-duel-whole-panel.md` §"Anomaly") came from
 `mcts` only checking the clock every 32 simulations. Measured with
 `criterion` before touching anything, as D6 itself required, **that
 hypothesis was incomplete**, and it's worth writing down why so nobody

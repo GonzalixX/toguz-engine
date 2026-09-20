@@ -4,8 +4,9 @@ Brief §5 requires beating an external anchor at equal time, and §7.5 also
 asks for a contrast against human players. The anchor in use since Phase 2
 (`third_party/alpha_zero_toguz_Qumalaq`, via `python/alphazero-bridge/`) has
 run out of discriminating power: in the Phase 5 champion-network duel it
-lost **46 of 48 games** (`experiments/ELO.md` §"External engine
-`alpha_zero_toguz_Qumalaq`"). This document inventories what else exists in
+lost **46 of 48 games**
+(`experiments/log/2026-09-17-champion-network-duel-whole-panel.md`
+§"External engine `alpha_zero_toguz_Qumalaq`"). This document inventories what else exists in
 the world today and which of it is usable for measurement. Investigated on
 2026-09-18, in Spanish, English, Russian, Kazakh and Kyrgyz.
 

@@ -6,7 +6,7 @@
 
 ## Context
 
-`docs/plans/fase-5.md` (Paso 0) leaves open the implementation decisions the brief (§5 Phase 5, §3) does not fix: the brief says *what* to build (a baseline MCTS/UCT with no network, the main Gumbel AlphaZero agent, a network with three heads, parallel self-play in Rust with batched inference) but not *how* it fits into the already-existing workspace (Phases 0-4 closed: `tk-core`, `tk-search` with PVS/MTD(f), `tk-eval`, `tk-tablebase`, `tk-nnue`, `tk-agents`).
+`docs/history/fase-5.md` (Paso 0) leaves open the implementation decisions the brief (§5 Phase 5, §3) does not fix: the brief says *what* to build (a baseline MCTS/UCT with no network, the main Gumbel AlphaZero agent, a network with three heads, parallel self-play in Rust with batched inference) but not *how* it fits into the already-existing workspace (Phases 0-4 closed: `tk-core`, `tk-search` with PVS/MTD(f), `tk-eval`, `tk-tablebase`, `tk-nnue`, `tk-agents`).
 
 Important starting constraint: **a parallel session of Gonza's is deciding, on its own, which GPU library to use to train the network in Python** (training framework/backend choice). This ADR and the Phase 5 plan decide nothing about that piece: they fix the data contract (self-play dataset format) and the weight contract (ONNX) that connect it to the Rust side, so both lines of work can move forward without blocking each other or stepping on each other's files.
 
@@ -78,7 +78,7 @@ Not fixed in D2: the first implementation let `budget.nodes`/`budget.time` only 
 
 ## Addendum 2026-09-16 — Paso 2: `PolicyValueNet::evaluate`/`evaluate_batch` are infallible by contract, they do not degrade silently
 
-D3 fixed the signature of `evaluate`/`evaluate_batch` with no `Result`, but did not say what to do if `ort::Session::run` failed at runtime (it should not, if `load` validated shapes correctly, but it would be possible in the face of a validation bug). The first implementation degraded to a `NetEval` with everything set to zero. A `reviewer` flagged it as the most dangerous kind of silent failure possible for this agent: the tree would keep playing legal and "reasonable" moves with a uniform policy and zero value, indistinguishable at a glance from a network that is simply weak (the same risk `docs/plans/fase-5.md` already noted for a poorly implemented Gumbel). Fixed: `evaluate`/`evaluate_batch` keep the `Result`-free signature but `panic!` with the real `NetError` if inference fails — it is a programming error (`load`'s validation should have prevented it), not an expected condition in normal use, and its `# Panics` documents this. `try_evaluate_batch(&self, rs, positions) -> Result<Vec<NetEval>, NetError>` was also added as a recoverable variant for whoever needs it. In passing, `load()` was made stricter: the batch dimension must be dynamic (not a fixed integer) in both the input and the three outputs, and the graph must declare exactly one input — before, an `.onnx` exported with a static batch size passed `load` and only failed (silently, with the bug above) on the first `evaluate_batch` call with more than one position.
+D3 fixed the signature of `evaluate`/`evaluate_batch` with no `Result`, but did not say what to do if `ort::Session::run` failed at runtime (it should not, if `load` validated shapes correctly, but it would be possible in the face of a validation bug). The first implementation degraded to a `NetEval` with everything set to zero. A `reviewer` flagged it as the most dangerous kind of silent failure possible for this agent: the tree would keep playing legal and "reasonable" moves with a uniform policy and zero value, indistinguishable at a glance from a network that is simply weak (the same risk `docs/history/fase-5.md` already noted for a poorly implemented Gumbel). Fixed: `evaluate`/`evaluate_batch` keep the `Result`-free signature but `panic!` with the real `NetError` if inference fails — it is a programming error (`load`'s validation should have prevented it), not an expected condition in normal use, and its `# Panics` documents this. `try_evaluate_batch(&self, rs, positions) -> Result<Vec<NetEval>, NetError>` was also added as a recoverable variant for whoever needs it. In passing, `load()` was made stricter: the batch dimension must be dynamic (not a fixed integer) in both the input and the three outputs, and the graph must declare exactly one input — before, an `.onnx` exported with a static batch size passed `load` and only failed (silently, with the bug above) on the first `evaluate_batch` call with more than one position.
 
 ## Addendum 2026-09-16 — Paso 4: exact formulas for Gumbel top-*k* + sequential halving
 
@@ -99,13 +99,13 @@ The starting constraint from §Context ("a parallel session of Gonza's is decidi
 
 **New nuance relative to ADR 0015, deliberately adopted only for this phase:** if CUDA is not available, this phase's training warns very visibly and continues on CPU, instead of stopping with an error as ADR 0015 decides (`resolve_device`, `python/nnue/train_nnue.py`) for `python/nnue`. ADR 0015's underlying reason still holds — what is not tolerated is training running on CPU without anyone noticing, as happened with no clear warning in Phase 4's three rounds — but here the adopted criterion is to warn visibly, not to stop. It is a real difference in criteria between phases, not an accidental inconsistency: it is made explicit here so that whoever picks up either training project does not read it as an oversight.
 
-Paso 6 of the plan (`docs/plans/fase-5.md`: create the training project in `python/`, train the first network from a `bins/tk-selfplay` dataset, and export it to ONNX) becomes work for this same line of work, not an external delivery being waited on.
+Paso 6 of the plan (`docs/history/fase-5.md`: create the training project in `python/`, train the first network from a `bins/tk-selfplay` dataset, and export it to ONNX) becomes work for this same line of work, not an external delivery being waited on.
 
 **What does not change:** the two Python↔Rust contracts fixed in this ADR — D5 (self-play dataset file format) and D3/D4 (input/output shape of the `.onnx` that `tk-net::PolicyValueNet::load` validates) — stay exactly the same. Nothing already implemented in Pasos 1-5 (generic tree engine, `tk-net`, `LeafEvaluator` adapter, Gumbel top-*k* + sequential halving) is reopened by this change.
 
 ## Addendum 2026-09-17 — Paso 4 (corrección): with only a clock, Gumbel's schedule proceeds in rounds of doubled budget
 
-Addendum "Paso 4" fixes the simulation split as a function of an `N` **known in advance**, and addendum "Paso 1" says that a time-only budget is equivalent to a cap of `u32::MAX` simulations. The two rules together are incompatible: a `reviewer` caught it before the commit. With `budget.time = Some(t)` and `budget.nodes = None`, `sims_per_candidate = ⌊u32::MAX / (num_fases · current_m)⌋ ≈ 10⁸`, so **the entire search was consumed within the first phase, on the first candidate**: zero sequential halving, an exact one-hot `policy_target`, and `best_move` degraded to a sample of the policy contrasted against `v_root`. Measured before the fix (kazakh, starting position, `UniformRollout`, `m = 16`): `movetime=1000` spent 131,488 nodes with only **one** of the root's 9 moves visited. This is exactly the failure mode `docs/plans/fase-5.md` §Risks anticipates for Gumbel (it plays legally and plausibly, it is not visible at a glance), and it affects precisely the time control used to measure the brief's acceptance criterion in Paso 7 ("at equal real time").
+Addendum "Paso 4" fixes the simulation split as a function of an `N` **known in advance**, and addendum "Paso 1" says that a time-only budget is equivalent to a cap of `u32::MAX` simulations. The two rules together are incompatible: a `reviewer` caught it before the commit. With `budget.time = Some(t)` and `budget.nodes = None`, `sims_per_candidate = ⌊u32::MAX / (num_fases · current_m)⌋ ≈ 10⁸`, so **the entire search was consumed within the first phase, on the first candidate**: zero sequential halving, an exact one-hot `policy_target`, and `best_move` degraded to a sample of the policy contrasted against `v_root`. Measured before the fix (kazakh, starting position, `UniformRollout`, `m = 16`): `movetime=1000` spent 131,488 nodes with only **one** of the root's 9 moves visited. This is exactly the failure mode `docs/history/fase-5.md` §Risks anticipates for Gumbel (it plays legally and plausibly, it is not visible at a glance), and it affects precisely the time control used to measure the brief's acceptance criterion in Paso 7 ("at equal real time").
 
 Addendum "Paso 1"'s rule cannot be carried over here as is: `search` (UCT) does not need to know `N` in advance, each simulation is independent of the others; Gumbel's schedule, by contrast, **splits `N` in advance** among candidates and phases.
 
@@ -138,7 +138,7 @@ Measured after the fix (kazakh, starting position, `Budget::time(40 ms)`, `m = 8
 D5 fixes the self-play dataset format in prose ("header + fixed-size records + CRC-32, each record = encoded input + improved policy + result + margin"). This is what ended up implemented in `bins/tk-selfplay`, with two additions relative to D5 documented here because they touch the Python↔Rust contract:
 
 - **A 4-byte `TKSP` magic number at the start**, which `tk_nnue::dataset` (ADR 0015 D1) does not have. The two formats share an extension (`.tkds`) and directory (`experiments/datasets/<ruleset>/`), so the magic number turns "feeding a self-play dataset to the NNUE reader", or the reverse, into a loud error instead of a garbage read.
-- **A `ply: u16` field per record** (the ply number of the position within its game, 0 = starting position), which D5 did not foresee. Without it, the **loss-by-game-phase vigilance** `docs/plans/fase-5.md` §Risks requires for Paso 6 — the pending item Phase 4 postponed and this phase committed to not repeating — cannot be computed from Python without replaying the games.
+- **A `ply: u16` field per record** (the ply number of the position within its game, 0 = starting position), which D5 did not foresee. Without it, the **loss-by-game-phase vigilance** `docs/history/fase-5.md` §Risks requires for Paso 6 — the pending item Phase 4 postponed and this phase committed to not repeating — cannot be computed from Python without replaying the games.
 
 Header (29 bytes, little-endian): magic (4) + `version: u32` (1) + `ruleset: u8` + `input_len: u32` + `policy_len: u32` + `record_count: u64` + `checksum: u32` (CRC-32 IEEE 802.3 of the body). Record (990 bytes): `input: [f32; 237]` (`tk_nnue::encoding::encode`, D4) + `policy: [f32; 9]` + `result: i16` + `margin: i16` + `ply: u16`. The policy is indexed by `Move::source()`, the same convention `NetworkEvaluator` uses to read `policy_logits`, and the probabilities of two legal moves that share an origin pit (the `declining` case with `tuzdik_mandatory = false`) are **summed** into the same slot. `result` and `margin` are from the point of view of whoever moves in that position, not from White's. `result ∈ {-1, 0, 1}` (result) and `margin` in stones (final margin) are two separate labels on purpose: D6 asks for three heads and leaves it to the training phase to choose which mix to use as the value target, so the dataset carries both and does not prejudge.
 
@@ -428,7 +428,7 @@ magnitude, not rescaling `q` to `[0, 1]`. And `--c-scale` is already a CLI
 flag (`bins/tk-selfplay/src/main.rs`, `crates/tk-agents/src/spec.rs` for
 the `az`/`gumbel-az` agent), available to be measured by SPRT without
 touching a single extra line of code — the lowest-cost path to explore
-this hypothesis, flagged as such in `docs/plans/fase-7.md` §"Out of
+this hypothesis, flagged as such in `docs/history/fase-7.md` §"Out of
 scope, and why".
 
 **An uncomfortable corollary, which has to be said without softening it.**
@@ -482,7 +482,7 @@ this guarantee: it compares bit for bit the result with `normalise_q =
 false` against the behavior before Phase 7. It remains pending, as it was
 before this addendum, to measure `normalise_q = true` (and the `c_scale`
 sweep, which is the lower-cost alternative) by SPRT against the current
-champion — `docs/plans/fase-7.md` §"Out of scope, and why" records why
+champion — `docs/history/fase-7.md` §"Out of scope, and why" records why
 it does not enter this phase's Block A.
 
 ## Addendum 2026-09-18 — Bloque C (sub-step C3): `.tkds` moves up to version 2, eight fields per record
@@ -555,7 +555,7 @@ in this exact order:
   smaller simulation budget than the rest, to make self-play cheaper
   without losing the full-strength search a network occasionally needs to
   learn from) — deliberately out of scope for Phase 7
-  (`docs/plans/fase-7.md`, table "Out of scope, and why"). It is
+  (`docs/history/fase-7.md`, table "Out of scope, and why"). It is
   reserved now so adopting it later does not cost another format version
   bump.
 
@@ -663,15 +663,19 @@ This closes the two questions the previous addendum explicitly left
 pending ("it remains pending ... to measure `normalise_q = true` ... by
 SPRT") and adds a code hook that did not exist when it was written: the
 observable, cancellable search the interface uses. Full figures and
-commands are in `experiments/ELO.md` §§"Phase 7 — Block B" and "Block D";
-the plan's verdict is in `docs/plans/fase-7.md` §Closing.
+commands are in `experiments/log/2026-09-18-phase7-blockB-offline-diagnosis-retraining.md`
+("Phase 7 — Block B") and `experiments/log/2026-09-18-phase7-blockD-generational-loop-gate.md`
+("Phase 7 — Block D"); the plan's verdict is in `docs/history/fase-7.md`
+§Closing.
 
 **1. `normalise_q`: it passes the screening, it does not pass the
 decision.** Under the two-stage P7-SPRT protocol (ADR 0019 D1): stage 1
 (`nodes=1000`, SPRT `[0, 20]`) gives **H1, +18.0 Elo [+3.6, +32.4]**, 464
-of 600 pairs (`experiments/ELO.md` §"Phase 7 — Block B", B2); stage 2
+of 600 pairs (`experiments/log/2026-09-18-phase7-blockB-offline-diagnosis-retraining.md`
+§"Phase 7 — Block B", B2); stage 2
 (`movetime=100`, fixed N, 600 pairs, no `--sprt`) gives **−2.32 Elo, 95%
-CI [−13.76, +9.12]** (`experiments/ELO.md` §"Phase 7 — Block E", E3), with
+CI [−13.76, +9.12]** (`experiments/log/2026-09-18-phase7-blockE-three-publishable-measurements.md`
+§"Phase 7 — Block E", E3), with
 zero inside the interval. `normalise_q` **stays at `false`**, the same
 decision already in force by default — but now it is a measured decision,
 not a wait. A nuance that has to be left unresolved: the two stages differ
@@ -690,7 +694,8 @@ falsified in both directions.** `c_scale = 0.5` gives H0 (−4.1 Elo
 [−23.1, +14.9], 254 of 600 pairs) and `c_scale = 2.0` also gives H0
 (−14.7 Elo [−39.7, +10.2], 166 of 600 pairs) — neither halving nor
 doubling the default value (`1.0`) changes the strength in a way the
-screening detects (`experiments/ELO.md` §"Phase 7 — Block B", B1a/B1b).
+screening detects (`experiments/log/2026-09-18-phase7-blockB-offline-diagnosis-retraining.md`
+§"Phase 7 — Block B", B1a/B1b).
 The explanation is not that the instrument lacks power (the same screening
 does detect Block A's synthetic simulation control, +37.5 Elo, and
 `normalise_q`'s own +18.0 Elo above): it is that the premise that
@@ -698,8 +703,9 @@ motivated measuring `c_scale` — that the policy target saturates to a
 one-hot in general — is narrower than this ADR led one to believe. Block
 B's offline diagnosis (`python/az/diagnose.py` over 2,165,446 real
 positions) measures **2.38%** exact one-hot over the whole dataset and
-**0.00%** in the opening and middlegame (`experiments/ELO.md` §"Phase 7 —
-Block B", B0): if there is no mass already concentrated on a single point
+**0.00%** in the opening and middlegame
+(`experiments/log/2026-09-18-phase7-blockB-offline-diagnosis-retraining.md`
+§"Phase 7 — Block B", B0): if there is no mass already concentrated on a single point
 in the vast majority of positions, there is nothing for `c_scale`'s
 scaling to spread out or compress, and the result stops being surprising.
 D7's other three candidates (`c_visit`, `c_puct`, `m`) still have no

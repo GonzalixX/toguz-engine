@@ -112,7 +112,7 @@ referee does not change. Chosen: (b).
   premise. The `tk-protocol::fairy` adapter **is not implemented**:
   there is no binary to adapt to. What to do about acceptance criterion
   5 (external strength anchor) is a brief decision that belongs to
-  Gonza; see `docs/plans/fase-2.md` §Deviations.
+  Gonza; see `docs/history/fase-2.md` §Deviations.
 
 ## Addendum (2026-09-14) — a `go`'s `timeout` as a floor, and a failed `spawn` no longer aborts the tournament
 

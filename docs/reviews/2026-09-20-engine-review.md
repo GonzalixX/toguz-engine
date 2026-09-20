@@ -65,7 +65,8 @@ large fraction of today's 9 µs.
 
 - **The `ab-nnue` line was sidelined on a measurement biased by the
   implementation.** `az` beats `ab-nnue` by +131.6 Elo at `movetime=100`
-  (`ELO.md` Block E). `ab-nnue` in that match ran 15-25× below reachable
+  (`experiments/log/2026-09-18-phase7-blockE-three-publishable-measurements.md`
+  Block E). `ab-nnue` in that match ran 15-25× below reachable
   speed: about four doublings. Alpha-beta gains 50-80 Elo per doubling
   at these depths, so +200-300 Elo is on the table for the classical
   line, more than the current gap. Chess is the precedent: Stockfish
@@ -96,7 +97,8 @@ large fraction of today's 9 µs.
 **Measured.** The Phase 7 loop ran eight rounds in 3 h 45 min including
 gates; self-play is ~6 min per generation, ~1.9M positions each, replay
 window of 2, so each network trained on ~3.8M positions for 48 epochs
-(`ELO.md` Block D, `experiments/az-p7-campaign-kazakh.csv`). Campaign 1
+(`experiments/log/2026-09-18-phase7-blockD-generational-loop-gate.md`
+Block D, `experiments/az-p7-campaign-kazakh.csv`). Campaign 1
 before it: fifteen generations of the same order. KataGo and Leela are
 orders of magnitude beyond this, and here a generation costs minutes.
 
@@ -196,7 +198,10 @@ measurements, and keep the state of the engine on one screen.
 
 One data-hygiene item found on the way: Phase 7 generation 8 is recorded
 with **100 pairs** in `experiments/az-p7-campaign-kazakh.csv` and its
-JSON, and with **431** in `ELO.md` Block D and `docs/plans/fase-7.md`.
+JSON, and had been recorded with **431** in
+`experiments/log/2026-09-18-phase7-blockD-generational-loop-gate.md`
+Block D and `docs/history/fase-7.md` — fixed 2026-09-20 to 100, the
+JSON/CSV figure, in both prose locations.
 
 ## What was not verified
 

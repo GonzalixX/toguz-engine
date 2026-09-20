@@ -1,7 +1,7 @@
 # Phase 7 Plan — Measure well, then improve the network
 
 Reference: `PROJECT_BRIEF.md` §5 defines no phase after 6
-(`docs/plans/fase-6.md` §Closing). As Phase 6 already did on reaching
+(`docs/history/fase-6.md` §Closing). As Phase 6 already did on reaching
 the end of the brief, this phase sets its own criteria.
 
 ## Context
@@ -86,7 +86,7 @@ it within this budget, not just null improvements.
 - **Measurement always happens in-process, with `az:net=…`, never
   through `tkp:cmd=tk-engine`**, for as long as the +62.0 Elo anomaly
   of the TKP engine against the in-process agent
-  (`docs/plans/fase-6.md` §Closing, finding 3, with the same network
+  (`docs/history/fase-6.md` §Closing, finding 3, with the same network
   and the same control) stays without a confirmed code explanation.
   That anomaly is a live threat to any measurement made through the
   protocol.
@@ -127,7 +127,7 @@ figures with half-widths of up to ±61, from which the maximum was
 picked — `experiments/az-training.md`, table "The campaign at a glance"). Here, 22% of the phase's budget goes into that.
 
 Exact figures, reproduction commands and the full detail of each step
-(A0-A5) are in `experiments/ELO.md` §"Phase 7 — Block A: validating
+(A0-A5) are in `experiments/log/2026-09-18-phase7-blockA-validating-instrument.md` §"Phase 7 — Block A: validating
 the instrument". Summary:
 
 - **A0 — cost calibration**: 66.8 pairs/min at `nodes=1000`, below the
@@ -231,7 +231,7 @@ Block A (for instance A5's: "tie within noise → the larger `P`
 wins"), were **declared before measuring** — but in a plan file
 approved by Gonza that lives outside this repository
 (`~/.claude/plans/`), not in the repository itself. What appears in
-`docs/plans/fase-7.md` (this file) and in `experiments/ELO.md` is a
+`docs/history/fase-7.md` (this file) and in `experiments/ELO.md` is a
 **transcription made after the measurements**, even though the
 transcribed content is identical to the previous external file's.
 
@@ -328,8 +328,12 @@ with no comparison inherited from a run with `--sprt` (ADR 0019 D3).
    many epochs are enough, only that 16 weren't.
 4. **The generational loop's plateau.** Pairs needed to decide grow
    as the per-round improvement shrinks (129, 100, 279, 476, 600, 370,
-   557, 431 — Block D), the signature of approaching screening's
-   20-Elo threshold. The two-consecutive-rejections stopping rule
+   557 — Block D, generations 1-7), the signature of approaching
+   screening's 20-Elo threshold. Generation 8's **100** pairs (not 431,
+   corrected 2026-09-20) breaks that growth pattern: it is an early SPRT
+   stop at `--sprt-min-pairs`, not a plateau data point — the effect was
+   large and negative (-50.7 Elo), decided fast, not a close call near
+   the threshold. The two-consecutive-rejections stopping rule
    (generations 7 and 8, both `H0`) was declared **before** measuring
    generation 8, not after seeing it, and it closed the loop at round
    8 of a planned maximum of 12 (see ADR 0019, Phase 7 closing
@@ -339,7 +343,7 @@ with no comparison inherited from a run with `--sprt` (ADR 0019 D3).
    the width of their own individual intervals predicts) is still
    unexplained. The **+62.0 Elo** anomaly of the TKP engine against
    the in-process agent, inherited from Phase 6
-   (`docs/plans/fase-6.md` §Closing, finding 3), **stays open** — and
+   (`docs/history/fase-6.md` §Closing, finding 3), **stays open** — and
    this phase added a new reason not to make it worse by accident, not
    an explanation: `tk_agents::build_az` (ADR 0016, Phase 7 closing
    addendum) unifies `az` agent construction between the `build()`
@@ -363,12 +367,12 @@ with no comparison inherited from a run with `--sprt` (ADR 0019 D3).
    | Block | Budget | Real cost |
    | --- | --- | --- |
    | Build + A0 | 15 min | included in A's figure below |
-   | A — Instrument (A0-A5) | 62 min | **~67 min** (`experiments/ELO.md` §"Phase 7 — Block A", A0) |
+   | A — Instrument (A0-A5) | 62 min | **~67 min** (`experiments/log/2026-09-18-phase7-blockA-validating-instrument.md` §"Phase 7 — Block A", A0) |
    | C1-C4 checkpoint | 8 min | — |
    | B — Epochs, `weight_decay`, `c_scale` | 80 min | no aggregate figure of its own in `ELO.md` (six arena runs at `nodes=1000` plus two network trainings; see the section's reproduction commands) |
    | C — Code changes | development time | completed: C1-C5, plus the unbudgeted `bins/tk-play`/`tk-protocol` work (non-blocking search, `Info::policy`) done in the same stretch of the phase |
    | D — Gated loop, 8 of 12 planned rounds | 90-135 min (gate) | gate alone: **≈2757 s (~46 min)**, eight gates; self-play + training + gate for all eight full rounds: **≈13,513 s (~3 h 45 min)** (`experiments/az-p7-campaign-kazakh.csv`, column `segundos`) |
-   | E — The three publishable measurements | 45 min | **≈4297.5 s (~71.6 min)**: 1554.7 s (E1) + 1342.5 s (E2) + 1400.3 s (E3) (`experiments/ELO.md` §"Phase 7 — Block E") |
+   | E — The three publishable measurements | 45 min | **≈4297.5 s (~71.6 min)**: 1554.7 s (E1) + 1342.5 s (E2) + 1400.3 s (E3) (`experiments/log/2026-09-18-phase7-blockE-three-publishable-measurements.md` §"Phase 7 — Block E") |
    | Reserve | 40 min | — |
    | Documentation closing | 40 min | this batch |
 

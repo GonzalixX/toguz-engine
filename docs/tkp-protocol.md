@@ -78,7 +78,8 @@ of always assuming 20 moves remaining (`clock_budget(60_000, 1_000, 162,
 `bins/tk-engine` uses by default: it was measured by SPRT directly
 against `clock_budget_trivial`, the same agent on both sides, and was
 not distinguished from it (−2.2 Elo [−23.0, +18.6], no decision,
-`experiments/ELO.md` §Phase 6), so the TKP server went back to the
+`experiments/log/2026-09-17-phase6-step2-rerun-adaptive-vs-trivial.md`),
+so the TKP server went back to the
 trivial one and stayed there. `clock_budget` remains implemented and
 reachable (`tk_arena::referee::ClockManager::Adaptive`), it's just not
 the default for any consumer.

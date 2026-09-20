@@ -48,11 +48,11 @@ RAM / 50 GiB disk), Bestemshi "fits" up to `s = 20` (7.93 GiB, close
 to the limit) and "DOES NOT FIT" from `s = 21` on (11.35 GiB). The
 on-disk file format did not change in this round (same
 `Header`/`FORMAT_VERSION = 1`, no `kazan_blanco` in the header;
-robustness risk documented in `docs/plans/fase-3.md` §Risks).
+robustness risk documented in `docs/history/fase-3.md` §Risks).
 **Bestemshi's `s = 0..20` is complete and verified** in
 `experiments/tablebases/bestemshi/{0..20}` (gitignored, not
 committed); `s = 21` onward does not fit the current budget and
-remains a documented manual step, not generated (`docs/plans/fase-3.md`
+remains a documented manual step, not generated (`docs/history/fase-3.md`
 §Step 3). A turn symmetry not exploited in the canonical index, which
 could halve compute and storage, was documented as explicit future
 work in the 2026-09-15 addendum "turn symmetry not exploited". It is
@@ -747,7 +747,7 @@ rewritten) as a record of what was thought at the time.
 ## Addendum (2026-09-15) — turn symmetry not exploited, explicit future work, not implemented by express decision
 
 With Bestemshi's `s = 0..20` already generated and verified
-(`docs/plans/fase-3.md` §Step 3) and `s = 20` at the edge of the
+(`docs/history/fase-3.md` §Step 3) and `s = 20` at the edge of the
 default budget (7.93 GiB peak against 8 GiB, `s = 21` no longer fits),
 a symmetry of the canonical index
 (`crates/tk-tablebase/src/canonical_index.rs`) has been identified
@@ -790,7 +790,7 @@ difference between a layer fitting or not.
 ## Addendum (2026-09-15) — Step 4 implemented: tablebase probe in `tk-search`
 
 With Bestemshi's `s = 0..20` generated and verified (previous
-addendum), Step 4 of the plan (`docs/plans/fase-3.md` §Step 4) —
+addendum), Step 4 of the plan (`docs/history/fase-3.md` §Step 4) —
 connecting those tables to real search — is implemented and its tests
 pass.
 
@@ -967,7 +967,7 @@ problem's order of magnitude).
   entirely (with care around compositions that are their own mirror,
   a Burnside-style fixed-point case that must be counted separately,
   not ignored). Impact measured on Kozdatu's real cutoff
-  (`docs/plans/fase-3.md` Step 5): `s = 9` goes from 5.48 to
+  (`docs/history/fase-3.md` Step 5): `s = 9` goes from 5.48 to
   ~2.74 GiB, and `s = 10` from 12.22 to ~6.11 GiB — **enough for
   `s = 10` to fit too** within the default budget, but `s = 11`
   (following the same ×2.23 per-layer growth factor observed between
@@ -1034,7 +1034,7 @@ The stated goal is not to solve the game or come close: it is for the
 project's stated competitive edge ("nobody has published endgame
 tables for this game", brief §5 Phase 3) to stop existing only in
 Bestemshi, where today it doesn't contribute a single Elo point in a
-real `kazakh` game. Full plan in `docs/plans/fase-6.md` §Step 3; this
+real `kazakh` game. Full plan in `docs/history/fase-6.md` §Step 3; this
 addendum fixes which of what was already identified in the two
 previous addenda (2026-09-15 "turn symmetry not exploited" and
 2026-09-16 "two optimizations identified") moves from future work to

@@ -174,6 +174,6 @@ in `experiments/playstrategy-games.md`; the validated record is in
 `experiments/results/manual/playstrategy-gwb76iHJ.tkn`.
 
 That game also produced the material for
-`docs/time-management-plan.md`: the evaluation stayed pinned from
+`docs/plans/time-management.md`: the evaluation stayed pinned from
 half-move 25 onward while the engine kept spending 6 to 10 s per move
 in an already-decided position.

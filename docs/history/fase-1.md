@@ -1,6 +1,6 @@
 # Phase 1 Plan — Arena and baseline agents
 
-Reference: `PROJECT_BRIEF.md` §5 Phase 1, §4.2 (agent contract), §7 (methodology). ADRs that justify it: 0009 (agent contract and `Score`), 0010 (arena: pairing, pentanomial, SPRT, results). Phase 0 closed in `docs/plans/fase-0.md`.
+Reference: `PROJECT_BRIEF.md` §5 Phase 1, §4.2 (agent contract), §7 (methodology). ADRs that justify it: 0009 (agent contract and `Score`), 0010 (arena: pairing, pentanomial, SPRT, results). Phase 0 closed in `docs/history/fase-0.md`.
 
 ## Objective
 
@@ -18,7 +18,7 @@ A reproducible arena to measure any agent against any other, and three trivial a
 - `experiments/ELO.md`, `experiments/results/` (small JSON files versioned; bulky TKN in `.gitignore`).
 - Integration tests in `tests/` and arena benches in `benches/` if measurement is needed.
 
-**Out:** search (Phase 2), TKP protocol (Phase 2; the adapter planned then for an external engine, Fairy-Stockfish, turned out not to apply — it doesn't implement `togyzkumalak`, see ADR 0013 and `docs/plans/fase-2.md` §Deviations), clock with increment (`wtime/btime`; arrives with TKP), opening book (Phase 6), YAML experiment configs (§7.6; deferred until there's more than one kind of experiment — the results JSON includes the full config needed to reproduce it).
+**Out:** search (Phase 2), TKP protocol (Phase 2; the adapter planned then for an external engine, Fairy-Stockfish, turned out not to apply — it doesn't implement `togyzkumalak`, see ADR 0013 and `docs/history/fase-2.md` §Deviations), clock with increment (`wtime/btime`; arrives with TKP), opening book (Phase 6), YAML experiment configs (§7.6; deferred until there's more than one kind of experiment — the results JSON includes the full config needed to reproduce it).
 
 ## Prerequisites
 
@@ -77,7 +77,7 @@ Each step ends with fmt, clippy `-D warnings`, green tests and a conventional co
 
 ### Step 8 — Documentation and closing (`docs:`)
 
-- `README.md` (arena usage), `CLAUDE.md` (status, commands, architecture of the new crates), `docs/adr/README.md` (0009, 0010), addenda if anything deviated, `docs/plans/fase-1.md` §Closing.
+- `README.md` (arena usage), `CLAUDE.md` (status, commands, architecture of the new crates), `docs/adr/README.md` (0009, 0010), addenda if anything deviated, `docs/history/fase-1.md` §Closing.
 
 ## Acceptance criteria (map)
 

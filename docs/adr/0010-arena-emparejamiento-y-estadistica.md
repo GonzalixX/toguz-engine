@@ -123,7 +123,8 @@ Per A–B pairing, with A as white in the pair's first game:
   zero — the opposite result from the original `H0` and consistent
   with Step 9's final reading. Figure and file
   (`experiments/results/fase2-eval-tuzdik-arena-1000.json`) verified in
-  `experiments/ELO.md` (section "Step 9 — evaluation tuning").
+  `experiments/log/2026-09-13-phase2-ab-classical-search.md` (section
+  "Step 9 — evaluation tuning").
 
 ## Addendum (2026-09-20) — the identical-games invariant is given up for the shared evaluation queue, with one guarantee kept
 

@@ -6,7 +6,7 @@
 
 ## Context
 
-`docs/plans/fase-7.md` diagnoses that every strength decision made by
+`docs/history/fase-7.md` diagnoses that every strength decision made by
 Phase 5's self-play campaign (`experiments/az-training.md`) relied on
 matches of 24-60 pairs, whose own null control (Phase 5, Ronda 8, two
 byte-for-byte identical networks) measured a noise floor of **~±91 Elo**.
@@ -17,7 +17,7 @@ measurement was repeated with 60 new pairs (`experiments/az-training.md`
 Ronda 12).
 
 Before spending machine budget on improving the network (Blocks B-E of
-`docs/plans/fase-7.md`), a measurement protocol is needed that resolves a
+`docs/history/fase-7.md`), a measurement protocol is needed that resolves a
 reasonable threshold — the brief and the rest of the project already use
 `elo1 = 20` as the reference for "an improvement that matters" (ADR 0010,
 gauntlets from Phases 4-6) — with a sample that fits the phase's machine
@@ -27,7 +27,8 @@ budget (6-8 h).
 
 - **A single measurement stage, directly at `movetime=`.** This is what
   the project has done so far. Discarded: at `movetime=100` the measured
-  noise floor (`experiments/ELO.md` §"Phase 7 — Block A", A4) is
+  noise floor (`experiments/log/2026-09-18-phase7-blockA-validating-instrument.md`
+  §"Phase 7 — Block A", A4) is
   ±15.45 Elo with 400 pairs and ±12.61 with 600 — usable for deciding,
   but each run costs ~25 min at 400 pairs, and screening out bad
   candidates at that cost would exhaust the phase's budget before
@@ -36,14 +37,15 @@ budget (6-8 h).
   Fishtest's mandatory STC→LTC procedure (Stockfish's testing engine).
   Chosen: the screening stage uses a much cheaper control (`nodes=1000`
   measures at 66.8 pairs/min versus 24.9 for `movetime=100`,
-  `experiments/ELO.md` A0/A4) to discard candidates with no effect before
+  `experiments/log/2026-09-18-phase7-blockA-validating-instrument.md`
+  A0/A4) to discard candidates with no effect before
   spending the expensive control on them.
 - **Screening control by time (short `movetime=`) or by nodes
   (`nodes=`).** `nodes=` is chosen for the screening stage: it is
   deterministic (same number of nodes on any machine, any load) and
   immune to contention — exactly the kind of confounding variable that
   already produced the +62.0 Elo anomaly of the TKP engine in Phase 6
-  (`docs/plans/fase-6.md` §Closing, finding 3), where CPU sharing between
+  (`docs/history/fase-6.md` §Closing, finding 3), where CPU sharing between
   processes was never instrumented. A time-based control for screening
   would inherit the same risk needlessly.
 - **What each stage does: SPRT in both, fixed N in both, or one of
@@ -59,11 +61,12 @@ budget (6-8 h).
   --sprt-min-pairs 100`, cap 600 pairs. Stage 2, `--tc movetime=100`,
   **fixed N, without `--sprt`**, 600 pairs. Only candidates that pass
   stage 1 get to spend stage-2 time. Full detail, with reproduction
-  commands, in `docs/plans/fase-7.md` §"The P7-SPRT protocol".
+  commands, in `docs/history/fase-7.md` §"The P7-SPRT protocol".
 
 - **D2 — `elo0 = 0`, `elo1 = 20` in the screening stage.** Justified with
   the variance measured in Phase 7's Block A
-  (`experiments/ELO.md` §"Phase 7 — Block A", var/pair ≈ 0.056-0.064 at
+  (`experiments/log/2026-09-18-phase7-blockA-validating-instrument.md`
+  §"Phase 7 — Block A", var/pair ≈ 0.056-0.064 at
   `nodes=1000`): the project's usual SPRT default (`elo1 = 5`, used in
   most of the repository's previous measurements) would need
   **~7,280 pairs just to accept the null with that variance** — more
@@ -98,7 +101,7 @@ budget (6-8 h).
   Block A exist to quantify. **They are not corrected retroactively** —
   recalculating them would require replaying every match at fixed N,
   outside this phase's scope — but the rule is fixed going forward
-  (criterion C8 of `docs/plans/fase-7.md`): no new Elo figure enters
+  (criterion C8 of `docs/history/fase-7.md`): no new Elo figure enters
   `experiments/ELO.md` from a run with `--sprt` active.
 
 - **D4 — Seeds separated by high powers of two
@@ -124,19 +127,22 @@ budget (6-8 h).
   2-6% and therefore irrelevant. What actually governs the cost of a
   measurement here is the **central cell of the pentanomial** (the
   probability that a pair ends "one win for each color"), which in `az`
-  versus `az` sits at 0.68-0.74 (`experiments/ELO.md` §"Phase 7 — Block
-  A", A1 and A4) and is full of **crossed decisives**: the color decides
-  which side wins, the pair cancels out that effect and leaves only the
-  real signal. That alone already buys a **2.3×** factor of effective
-  sample without needing any book. The degenerate mode that an
-  overly-unbalanced book would trigger is already documented with real
+  versus `az` sits at 0.68-0.74
+  (`experiments/log/2026-09-18-phase7-blockA-validating-instrument.md`
+  §"Phase 7 — Block A", A1 and A4) and is full of **crossed decisives**:
+  the color decides which side wins, the pair cancels out that effect and
+  leaves only the real signal. That alone already buys a **2.3×** factor
+  of effective sample without needing any book. The degenerate mode that
+  an overly-unbalanced book would trigger is already documented with real
   data from the repository:
   `experiments/results/fase2-sprt-spsa-paso9b.json` has a pentanomial
   `[0, 0, 200, 0, 0]` (zero variance, SPRT structurally blocked, neither
   H0 nor H1 ever reachable).
 
 - **D6 — `--opening-plies 8` as this phase's policy**, decided by
-  measurement A5 of Block A (`experiments/ELO.md` §"Phase 7 — Block A"):
+  measurement A5 of Block A
+  (`experiments/log/2026-09-18-phase7-blockA-validating-instrument.md`
+  §"Phase 7 — Block A"):
   with a fixed real difference between two known networks, `P = 8` needs
   fewer expected pairs to decision (103) than the project's default,
   `P = 4` (116). `P = 6` measures a slightly better point (98), but the
@@ -153,7 +159,7 @@ budget (6-8 h).
   repeated with 60 new pairs (`experiments/az-training.md` Ronda 12) —
   the campaign's real champion, `az-gen7`, was not the highest figure in
   the column, it was the one that held up on repeat. Block D of
-  `docs/plans/fase-7.md` adopts a loop where (1) there is no prefixed
+  `docs/history/fase-7.md` adopts a loop where (1) there is no prefixed
   maximum of N generations (avoiding the structural selection bias of
   "take the best of N"), (2) the next generation's self-play always runs
   with the **best already-accepted network**, not the last one trained
@@ -167,7 +173,7 @@ budget (6-8 h).
 ## Consequences
 
 - Every measurement in this phase that decides something (criteria C1-C8
-  of `docs/plans/fase-7.md`) follows the two-stage protocol; the
+  of `docs/history/fase-7.md`) follows the two-stage protocol; the
   instrument's own calibration measurements (Block A) don't need it
   because they don't decide between candidates, they only characterize
   the noise of the instrument itself.
@@ -179,8 +185,9 @@ budget (6-8 h).
 
 ## What this ADR does not resolve
 
-- **A1's dispersion anomaly** (`experiments/ELO.md` §"Phase 7 — Block
-  A"): the four runs of the aggregate null control have a standard
+- **A1's dispersion anomaly**
+  (`experiments/log/2026-09-18-phase7-blockA-validating-instrument.md`
+  §"Phase 7 — Block A"): the four runs of the aggregate null control have a standard
   deviation among themselves (1.79 Elo) much smaller than what the
   width of their own individual intervals predicts (~8.2 Elo expected).
   It is ~4.6× more consistent than pure chance would give (p ≈ 1.4%
@@ -196,7 +203,7 @@ budget (6-8 h).
   a noise-floor reference in a later phase.
 - **The +62.0 Elo anomaly of the TKP engine** (Phase 6) still lacks a
   confirmed code explanation; this ADR only sidesteps it (rule "always
-  measure in-process", `docs/plans/fase-7.md`), it does not resolve it.
+  measure in-process", `docs/history/fase-7.md`), it does not resolve it.
 - The starting values of `c_visit`/`c_puct`/`m` from ADR 0016 D7 still
   haven't been swept by SPRT under this protocol; only `c_scale` has a
   directed hypothesis and a CLI flag ready to be measured (ADR 0016,
@@ -205,14 +212,22 @@ budget (6-8 h).
 ## Addendum (2026-09-18) — Phase 7 closing: the protocol validated itself in production
 
 Two confirmations, neither foreseen in this ADR's original text, both
-with figures in `experiments/ELO.md` §§"Phase 7 — Block B", "Block D"
-and "Block E", and with full detail in `docs/plans/fase-7.md` §Closing.
+with figures in
+`experiments/log/2026-09-18-phase7-blockB-offline-diagnosis-retraining.md`
+("Phase 7 — Block B"),
+`experiments/log/2026-09-18-phase7-blockD-generational-loop-gate.md`
+("Block D") and
+`experiments/log/2026-09-18-phase7-blockE-three-publishable-measurements.md`
+("Block E"), and with full detail in `docs/history/fase-7.md` §Closing.
 
 **1. `normalise_q` is the real case that D1 and D3 predicted in the
 abstract, now with this project's own numbers.** It passes screening
-stage 1 (`experiments/ELO.md` §"Phase 7 — Block B", B2: H1, +18.0 Elo
+stage 1
+(`experiments/log/2026-09-18-phase7-blockB-offline-diagnosis-retraining.md`
+§"Phase 7 — Block B", B2: H1, +18.0 Elo
 [+3.6, +32.4], 464 of 600 pairs) and fails decision stage 2
-(`experiments/ELO.md` §"Phase 7 — Block E", E3: -2.32 Elo, 95% CI
+(`experiments/log/2026-09-18-phase7-blockE-three-publishable-measurements.md`
+§"Phase 7 — Block E", E3: -2.32 Elo, 95% CI
 [-13.76, +9.12], zero inside it). Under the single-stage criterion that
 governed the project before this phase — screen by SPRT and publish
 without more — `normalise_q` would be **enabled by default today**,
@@ -231,7 +246,7 @@ measured here) in `docs/adr/0016-mcts-gumbel-alphazero.md`, addendum
 
 **2. Block D's stopping rule (two consecutive rejections close the
 loop) was declared before measuring generation 8, consistent with D7
-and with `docs/plans/fase-7.md` §"Honesty note on the order of the
+and with `docs/history/fase-7.md` §"Honesty note on the order of the
 criteria".** The generational loop ran eight rounds out of a
 planned maximum of twelve
 (`experiments/az-p7-campaign-kazakh.csv`); generations 7 and 8 gave H0

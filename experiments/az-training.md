@@ -183,7 +183,7 @@ randomly-weighted one from `tk-net`'s tests. With it, the leaf value is
 pure noise and MCTS has nothing to order anything by, so the dataset
 wouldn't have usable signal. With `UniformRollout` the value comes from
 random games played to completion: weak but real signal. This is the cold
-start that `docs/plans/fase-5.md` Step 6 anticipated.
+start that `docs/history/fase-5.md` Step 6 anticipated.
 
 **Configuration.** `selfplay-az-v1.tkds`: kazakh, 18,000 games, 32
 simulations, seed 20260917, 1,504,817 positions (checksum 2405073382).
@@ -1009,11 +1009,11 @@ exactly what measuring with a ±91 Elo floor would predict: a column of
 twelve Elo figures with half-widths of up to ±61
 (`az-campaign-kazakh.csv`), from which the point maximum was picked
 (`az-gen13`, +190.8), and that maximum deflated to +46.6 as soon as it
-was repeated with new data (Round 12). Phase 7 (`docs/plans/fase-7.md`)
+was repeated with new data (Round 12). Phase 7 (`docs/history/fase-7.md`)
 inverts the order on purpose: first validate that the instrument
 distinguishes what it's meant to measure, and only then use it against
 real candidates. Full detail, figures, and commands in
-`experiments/ELO.md` §"Phase 7 — Block A: validating the instrument";
+`experiments/log/2026-09-18-phase7-blockA-validating-instrument.md` §"Phase 7 — Block A: validating the instrument";
 here goes only the reasoning.
 
 **Why a null control isn't enough, and a power control is also needed.**
@@ -1056,7 +1056,7 @@ confidence which of the two candidate champion networks (`az-gen7` or
 in hindsight, not by design. Spending the time upfront characterizing
 the noise is cheaper than discovering it mid-campaign.
 
-**Decision.** Block A closes with criteria C1-C4 of `docs/plans/fase-7.md`
+**Decision.** Block A closes with criteria C1-C4 of `docs/history/fase-7.md`
 met. The rest of the phase (Blocks B-E) measures against `az-gen7` and
 between candidates using the two-stage P7-SPRT protocol (ADR 0019), with
 `--opening-plies 8` (decided in A5, not the project's default of 4) and
@@ -1150,9 +1150,9 @@ acceptance criterion is decided by the SPRT logged in
   against the clock budget: with a clock, the agent uses doubled rounds,
   so this parameter only fixes the first one.
 
-Phase 7 (`docs/plans/fase-7.md`) measured that the policy target only
+Phase 7 (`docs/history/fase-7.md`) measured that the policy target only
 saturates to one-hot in 2.38% of the dataset (0.00% in the opening and
 midgame), so the Round 6 "one-hot saturation" point in this diary is
 qualified, not confirmed as a general cause. The project's current
 champion is no longer `az-gen7` but `az-p7-gen6`
-(`experiments/ELO.md` §"Phase 7 — Block E: the three publishable measurements").
+(`experiments/log/2026-09-18-phase7-blockE-three-publishable-measurements.md` §"Phase 7 — Block E: the three publishable measurements").
