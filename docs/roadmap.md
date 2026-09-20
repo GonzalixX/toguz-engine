@@ -536,12 +536,22 @@ Two things in the tree predate that rule and are exactly what it describes:
   baseline they would rebuild from, so deleting it is not obviously right.
   **Decide with Gonza**, do not delete by default.
 - **`EarlyStopHeuristic`** (`crates/tk-search/src/mcts.rs`). Off by default
-  since it measured H0 (−11.4 Elo [−34.4, +11.5]). But the 2026-09-20 bench
-  found the case it was written for and could not previously see: at
-  `ply130` a 4-second search runs 63M simulations on a tree frozen at
-  70,342 nodes. That earlier measurement could not separate regimes. So
-  this one has a live reason to be re-measured before being deleted, and
-  deleting it now would throw away work that is about to become testable.
+  since it measured H0 (−11.4 Elo [−34.4, +11.5]) at `clock=10000+100`.
+  **Do not delete it yet, and the reason changed on 2026-09-20.** It was
+  measured as a *strength* feature under a clock, correctly — `ELO.md`
+  argues that under `movetime=` stopping early cannot buy Elo by
+  construction, since the budget is per move and the same move gets
+  played. That argument is also the point: under `movetime=`, which is
+  where most of the Elo ladder lives, early stopping is **wall-clock saved
+  from the test bench at no strength cost**, and that has never been
+  measured. The bench then found how large the waste is: at `ply130` a
+  4-second search runs 63M simulations on a tree frozen at 70,342 nodes.
+  The honest caveat is `ELO.md`'s own — sequential halving can flip the
+  winner in a round the heuristic no longer runs — so "the same move gets
+  played" is an expectation, not a guarantee, and the experiment has to
+  check games for identity, not just measure the time saved. Run it as an
+  experiment-throughput question at `movetime=100`: wall-clock saved, and
+  how many games differ. Then delete or adopt on that evidence.
 
 Both are named so the call is made explicitly rather than by neglect. The
 honest position is that D7 is right in general and these two are its two
