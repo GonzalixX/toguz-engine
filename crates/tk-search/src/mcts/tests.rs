@@ -1,5 +1,5 @@
 use super::*;
-use tk_core::{Budget, Color, Move, Outcome, Position, Ruleset, Termination};
+use tk_core::{Budget, Color, Move, MoveList, Outcome, Position, Ruleset, Termination};
 
 /// Diagnostic (Fase 6 Paso 2), not a regression test: runs
 /// [`MctsSearcher::simulate`] directly (bypassing [`MctsSearcher::search`]
@@ -1315,4 +1315,248 @@ fn search_gumbel_best_value_freezes_at_the_last_completed_round_not_a_later_one(
     // and the rest of its snapshot are simply never looked at again, and
     // the call reports `best_value_1` -- exactly the value captured
     // above, before round 2 ran at all.
+}
+
+/// Leaf values from a fixed verdict, "White is `white_value` ahead" whoever
+/// is to move, so every unproven line looks alike to the search.
+struct VerdictEval {
+    white_value: f32,
+}
+
+impl LeafEvaluator for VerdictEval {
+    fn evaluate(&mut self, _rs: &Ruleset, pos: &Position, legal: &MoveList) -> LeafEval {
+        let uniform = 1.0 / legal.len().max(1) as f32;
+        LeafEval {
+            priors: legal.iter().map(|&mv| (mv, uniform)).collect(),
+            value: if pos.side() == Color::White {
+                self.white_value
+            } else {
+                -self.white_value
+            },
+        }
+    }
+}
+
+fn puct_searcher(white_value: f32) -> MctsSearcher<VerdictEval> {
+    MctsSearcher::new(
+        VerdictEval { white_value },
+        MctsOptions {
+            selection: Selection::Puct { c_puct: 1.5 },
+            simulations: 1,
+        },
+    )
+}
+
+#[test]
+fn a_proven_win_beats_any_estimate_in_both_searches() {
+    // The reported bug: a win reached inside the tree was worth only its
+    // stone margin, so lines rated higher by value or visits beat a move
+    // that ends the game. `kazakh`, White to move, kazans 81-72: `Move(8)`
+    // sows its one stone onto Black's first pit, makes it two and captures
+    // them, 83 and the game by 11 stones (0.07); every other line is rated
+    // +0.99 for White. Only the proof can pick `Move(8)`.
+    let rs = Ruleset::kazakh();
+    let pits = [1, 0, 0, 0, 1, 1, 2, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 1];
+    let pos = Position::from_parts(&rs, &pits, [81, 72], [0, 0], Color::White, 0);
+    let win = Move::new(8);
+    let mut after = pos;
+    let _ = after.make_move(&rs, win);
+    assert_eq!(
+        after.is_terminal(&rs).map(|o| o.winner),
+        Some(tk_core::Winner::White)
+    );
+
+    let report = puct_searcher(0.99).search(&pos, &rs, Budget::nodes(2_000));
+    let most_visited = report
+        .visits
+        .iter()
+        .max_by_key(|&&(_, v)| v)
+        .map(|&(mv, _)| mv);
+    assert_ne!(
+        most_visited,
+        Some(win),
+        "the fixture no longer needs the proof to pick the win: {report:?}"
+    );
+    assert_eq!(report.best_move, win, "{report:?}");
+    assert_eq!(report.pv.first(), Some(&win), "{report:?}");
+
+    // `m = 1` skips halving altogether and `m = 2` may never sample the
+    // win: the root's own expansion proves it either way.
+    let legal = pos.legal_move_list(&rs).len();
+    for m in [legal, 2, 1] {
+        let report = MctsSearcher::for_gumbel(VerdictEval { white_value: 0.99 }).search_gumbel(
+            &pos,
+            &rs,
+            Budget::nodes(2_000),
+            &gumbel_opts(2_000, m),
+            1,
+        );
+        assert_eq!(report.best_move, win, "m = {m}: {report:?}");
+        assert_eq!(report.best_value, 1.0, "m = {m}: {report:?}");
+    }
+}
+
+/// Depth-limited negamax straight over the rules and `Outcome::winner`,
+/// with the distance conventions of [`Proof`]; `None` when a line it needs
+/// runs past `depth`. When it answers, the answer is exact.
+fn reference_proof(rs: &Ruleset, pos: &Position, depth: u32) -> Option<Proof> {
+    if let Some(outcome) = pos.is_terminal(rs) {
+        let mover_is_white = pos.side() == Color::White;
+        return Some(match outcome.winner {
+            tk_core::Winner::Draw => Proof::Draw { distance: 0 },
+            tk_core::Winner::White if mover_is_white => Proof::Win { distance: 0 },
+            tk_core::Winner::Black if !mover_is_white => Proof::Win { distance: 0 },
+            _ => Proof::Loss { distance: 0 },
+        });
+    }
+    if depth == 0 {
+        return None;
+    }
+    let (mut win, mut draw, mut loss, mut open) = (None::<u16>, None::<u16>, None::<u16>, false);
+    for &mv in pos.legal_move_list(rs).iter() {
+        let mut child = *pos;
+        let _ = child.make_move(rs, mv);
+        match reference_proof(rs, &child, depth - 1) {
+            Some(Proof::Loss { distance: d }) => win = Some(win.map_or(d, |w| w.min(d))),
+            Some(Proof::Draw { distance: d }) => draw = Some(draw.map_or(d, |w| w.min(d))),
+            Some(Proof::Win { distance: d }) => loss = Some(loss.map_or(d, |w| w.max(d))),
+            None => open = true,
+        }
+    }
+    if let Some(d) = win {
+        return Some(Proof::Win { distance: d + 1 });
+    }
+    if open {
+        return None;
+    }
+    draw.map(|d| Proof::Draw { distance: d + 1 })
+        .or(loss.map(|d| Proof::Loss { distance: d + 1 }))
+}
+
+#[test]
+fn tree_proofs_match_a_reference_solver_on_small_endgames() {
+    // Random `kazakh` endgames with a few stones left and both kazans near
+    // the 81-81 draw, so that wins, losses and draws all turn up. Every
+    // position the reference solves must come out of the tree identical,
+    // outcome and distance, once the tree has seen all of it.
+    let rs = Ruleset::kazakh();
+    let mut rng = Xorshift64::new(0x5eed);
+    let (mut wins, mut draws, mut losses) = (0, 0, 0);
+    let mut checked = 0;
+    while checked < 24 {
+        let rest = 1 + (rng.next_u64() % 6) as u8;
+        let white = 81 - (rng.next_u64() % 5) as u8;
+        let Some(black) = (162 - u16::from(white) - u16::from(rest))
+            .try_into()
+            .ok()
+            .filter(|&b: &u8| b < 82)
+        else {
+            continue;
+        };
+        let mut pits = [0u8; 18];
+        for _ in 0..rest {
+            pits[(rng.next_u64() % 18) as usize] += 1;
+        }
+        let side = if rng.next_u64().is_multiple_of(2) {
+            Color::White
+        } else {
+            Color::Black
+        };
+        let pos = Position::from_parts(&rs, &pits, [white, black], [0, 0], side, 0);
+        if pos.is_terminal(&rs).is_some() {
+            continue;
+        }
+        let Some(expected) = reference_proof(&rs, &pos, 8) else {
+            continue;
+        };
+        let mut searcher = MctsSearcher::new(
+            UniformRollout::new(1),
+            MctsOptions {
+                selection: Selection::Uct { c: 1.4 },
+                simulations: 1,
+            },
+        );
+        let mut nodes = vec![Node::new(pos, None, 1.0, &rs)];
+        for _ in 0..20_000 {
+            searcher.simulate(&mut nodes, &rs);
+        }
+        assert_eq!(nodes[0].proof, Some(expected), "{}", pos.to_tkfen(&rs));
+        match expected {
+            Proof::Win { .. } => wins += 1,
+            Proof::Draw { .. } => draws += 1,
+            Proof::Loss { .. } => losses += 1,
+        }
+        checked += 1;
+    }
+    assert!(
+        wins > 0 && draws > 0 && losses > 0,
+        "the sample must exercise every kind of proof: {wins} wins, {draws} draws, {losses} losses"
+    );
+}
+
+#[test]
+fn a_forced_win_three_plies_deep_is_proven_through_backpropagation() {
+    // `kazakh`, White to move, kazans 80-75, no winning move on the spot:
+    // after `Move(0)`, 3, 4 or 5 every Black reply leaves White a capture
+    // to 82. The evaluator calls every unproven line lost for White, so the
+    // root can only become a win through proofs climbing from those
+    // terminals.
+    let rs = Ruleset::kazakh();
+    let pits = [1, 0, 0, 1, 1, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+    let pos = Position::from_parts(&rs, &pits, [80, 75], [0, 0], Color::White, 0);
+    let mut searcher = puct_searcher(-0.99);
+    let mut nodes = vec![Node::new(pos, None, 1.0, &rs)];
+    for _ in 0..5_000 {
+        searcher.simulate(&mut nodes, &rs);
+    }
+    assert_eq!(nodes[0].proof, Some(Proof::Win { distance: 3 }));
+    let i = fastest_proven_win(&nodes, &nodes[0].children).expect("the root is proven won");
+    assert!([0, 3, 4, 5]
+        .map(Move::new)
+        .contains(&nodes[0].children[i].0));
+}
+
+#[test]
+fn combine_children_proof_follows_the_mcts_solver_rules() {
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    let arena = |kids: &[Option<Proof>]| {
+        let mut nodes = vec![Node::new(pos, None, 1.0, &rs)];
+        for (i, &proof) in kids.iter().enumerate() {
+            let mut child = Node::new(pos, Some(0), 1.0, &rs);
+            child.proof = proof;
+            nodes.push(child);
+            nodes[0].children.push((Move::new(i as u8), i + 1));
+        }
+        nodes
+    };
+    let win = |distance| Some(Proof::Win { distance });
+    let draw = |distance| Some(Proof::Draw { distance });
+    let loss = |distance| Some(Proof::Loss { distance });
+
+    // One child lost for the opponent is enough, open siblings or not, and
+    // the fastest such child sets the distance.
+    let nodes = arena(&[None, loss(3), win(0), loss(1)]);
+    assert_eq!(combine_children_proof(&nodes, 0), win(2));
+    assert_eq!(fastest_proven_win(&nodes, &nodes[0].children), Some(3));
+    // Without one, a single open child keeps the node open.
+    assert_eq!(
+        combine_children_proof(&arena(&[win(1), draw(0), None]), 0),
+        None
+    );
+    // All children proven: a draw beats losing, the fastest draw counts.
+    assert_eq!(
+        combine_children_proof(&arena(&[win(1), draw(4), draw(2)]), 0),
+        draw(3)
+    );
+    // All children won by the opponent: lost, at the longest defence.
+    assert_eq!(
+        combine_children_proof(&arena(&[win(1), win(5)]), 0),
+        loss(6)
+    );
+    // Equal distances go to the earliest move.
+    let nodes = arena(&[loss(2), loss(2)]);
+    assert_eq!(fastest_proven_win(&nodes, &nodes[0].children), Some(0));
+    // A node without children proves nothing.
+    assert_eq!(combine_children_proof(&arena(&[]), 0), None);
 }
