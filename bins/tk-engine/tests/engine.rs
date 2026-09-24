@@ -5,6 +5,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use tk_agents::{build_az, AgentSpec};
 use tk_core::{Agent, Budget, Position, Ruleset};
 use tk_protocol::ProcessAgent;
 
@@ -580,6 +581,155 @@ fn netfile_with_the_real_bestemshi_tablebase_plays_a_legal_move() {
     .expect("spawn tk-engine");
 
     let rs = Ruleset::bestemshi();
+    agent.new_game(&rs);
+    let pos = Position::initial(&rs);
+    let report = agent.choose(&pos, Budget::depth(1));
+    assert!(pos.legal_move_list(&rs).contains(report.best_move));
+}
+
+/// `setoption name Seed value 7` (roadmap §5) must be accepted without an
+/// `info string error` line, and `Seed` must appear in the `tkp` handshake's
+/// own option list, the same way `BookSeed` already does.
+#[test]
+fn seed_is_accepted_and_listed_in_the_options() {
+    let mut child = Command::new(engine_cmd())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .expect("spawn tk-engine");
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+
+    writeln!(stdin, "tkp").unwrap();
+    let mut saw_seed_option = false;
+    for line in &mut lines {
+        let line = line.unwrap();
+        if line.starts_with("option name Seed") {
+            saw_seed_option = true;
+        }
+        if line == "tkpok" {
+            break;
+        }
+    }
+    assert!(saw_seed_option, "Seed missing from the option list");
+
+    writeln!(stdin, "setoption name Seed value 7").unwrap();
+    writeln!(stdin, "isready").unwrap();
+    for line in &mut lines {
+        let line = line.unwrap();
+        assert!(
+            !line.starts_with("info string error"),
+            "unexpected error setting Seed: {line:?}"
+        );
+        if line == "readyok" {
+            break;
+        }
+    }
+
+    writeln!(stdin, "quit").unwrap();
+    let _ = child.wait();
+}
+
+/// `Seed` (roadmap §5) must actually reach `az`'s own search, not merely be
+/// accepted and ignored: `tk-engine` behind TKP with `NetFile`+`Seed=s` must
+/// play the exact same moves as the in-process `az:net=<path>` agent built
+/// with that same `s` ([`build_az`]), the two sharing the single seed
+/// mixing/construction code `tk-agents`'s own
+/// `build_az_matches_build_move_for_move` regression test already checks --
+/// this is that same property, played over TKP instead.
+///
+/// A test that instead compared two `tkp` sessions to each other (as an
+/// earlier version of this test did) would pass even if `Seed` were silently
+/// ignored, since both sessions would then fall back to the same hardcoded
+/// default seed; comparing against a fresh in-process `az` built with the
+/// exact seed under test is what actually exercises the wiring.
+///
+/// Checked in both `setoption` arrival orders (`Seed` before `NetFile` and
+/// the reverse -- `setoption` carries no guarantee about order, `TkEngine`'s
+/// own struct doc comment), and across a `new_game` boundary within the same
+/// session: `net_seed`, unlike `book_seed`, is never reset there, so the
+/// second game must still agree with a *freshly built* in-process `az` using
+/// the same seed.
+///
+/// `s` is `u64::MAX`, above `i64::MAX` on purpose: the arena's own seed
+/// mixing (`tk_agents::spec::mix`, reached through `build_agent`'s automatic
+/// `Seed`) can produce seeds in that upper half of the `u64` range, and this
+/// whole path (TKP wire text, `str::parse`, `OptionKind::Spin`'s own
+/// `i64`-typed `default`/`min`/`max` metadata) must not silently truncate or
+/// reject one.
+#[test]
+fn seed_reaches_azs_search_in_either_setoption_order() {
+    let net = dummy_net_path();
+    let s: u64 = u64::MAX;
+    let rs = Ruleset::kazakh();
+    let spec = AgentSpec::parse(&format!("az:net={net}")).unwrap();
+
+    for seed_first in [true, false] {
+        let options = if seed_first {
+            vec![
+                ("Seed".to_string(), s.to_string()),
+                ("NetFile".to_string(), net.clone()),
+            ]
+        } else {
+            vec![
+                ("NetFile".to_string(), net.clone()),
+                ("Seed".to_string(), s.to_string()),
+            ]
+        };
+        let mut tkp =
+            ProcessAgent::spawn(&engine_cmd(), &[], &options, Some(Duration::from_secs(30)))
+                .unwrap_or_else(|e| panic!("spawn tk-engine (seed_first={seed_first}): {e}"));
+
+        // Two games, `new_game` between them, each compared against a
+        // *freshly built* in-process `az` agent using the same seed: `Seed`
+        // must keep applying past `new_game`, not just to the first game of
+        // the session.
+        for game in 0..2 {
+            let mut in_process = build_az(&spec, s).expect("build in-process az");
+            tkp.new_game(&rs);
+            in_process.new_game(&rs);
+            let mut pos = Position::initial(&rs);
+
+            for _ in 0..6 {
+                if pos.is_terminal(&rs).is_some() {
+                    break;
+                }
+                let report_tkp = tkp.choose(&pos, Budget::nodes(32));
+                let report_in_process = in_process.choose(&pos, Budget::nodes(32));
+                assert_eq!(
+                    report_tkp.best_move, report_in_process.best_move,
+                    "seed_first={seed_first}, game={game}"
+                );
+                assert_eq!(
+                    report_tkp.score, report_in_process.score,
+                    "seed_first={seed_first}, game={game}"
+                );
+                pos.make_move(&rs, report_tkp.best_move);
+            }
+        }
+    }
+}
+
+/// `ProcessAgent::try_set_option` for an option `tk-engine` does not know at
+/// all must return `Ok`, and the engine must keep playing legal moves
+/// afterwards -- the rejection is tolerated, not treated as the process
+/// being broken.
+#[test]
+fn try_set_option_tolerates_an_unknown_option_and_the_engine_keeps_working() {
+    let mut agent = ProcessAgent::spawn(
+        &engine_cmd(),
+        &[],
+        &[("Hash".to_string(), "16".to_string())],
+        Some(Duration::from_secs(30)),
+    )
+    .expect("spawn tk-engine");
+
+    agent
+        .try_set_option("Bogus", "1")
+        .expect("an unknown option must be tolerated, not fail the call");
+
+    let rs = Ruleset::kazakh();
     agent.new_game(&rs);
     let pos = Position::initial(&rs);
     let report = agent.choose(&pos, Budget::depth(1));

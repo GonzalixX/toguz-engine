@@ -993,6 +993,10 @@ construction produced.
   `BookTemperature` (widens the choice toward moves the engine
   considers worse; defaults to `tk_book::DEFAULT_TEMPERATURE_STONES`). The
   default doesn't change without a new measurement backing it (brief §7.1).
+- `Seed` (ADR 0010 addendum 2026-09-24) seeds the `az` agent behind
+  `NetFile`, not the book; the arena sends each `tkp` seat its per-seat
+  seed through it, tolerating only an unknown-option rejection
+  (`ProcessAgent::try_set_option`).
 
 ## `bins/tk-engine`: `NetFile` option (ADR 0017)
 
