@@ -222,9 +222,26 @@ AlphaZero `.onnx` network; when given a value, the engine plays with
 Step 1), `BookFile` (`string`, path to an opening book `.tkb`; a
 covered position is played directly without searching, with or without
 `NetFile`, ADR 0018, Phase 6 Step 4), `BookSeed` (`spin default 0 min 0
-max 9223372036854775807`, the book RNG's seed), and `BookTemperature`
-(`spin default 25 min 1 max 10000`, in hundredths of a stone). All
-strings are empty by default, with no effect on behavior prior to their
-existence until given a value.
+max 9223372036854775807`, the book RNG's seed), `BookTemperature`
+(`spin default 25 min 1 max 10000`, in hundredths of a stone), and
+`Seed` (`spin default 0 min 0 max 9223372036854775807`, roadmap §5: the
+seed `NetFile`'s `az` agent is built with; rebuilds `net_agent` in place
+when one already exists). `Seed` drives `az`'s own search only -- the
+book keeps `BookSeed` as its only seed, entirely unaffected, with no
+change to its default behaviour from `Seed` existing. `Seed` carries a
+full `u64`; the `spin`'s `max` above (`i64::MAX`) is only the largest
+value the wire's `spin` metadata can describe, not an actual limit
+(`tk-engine` parses the value straight into a `u64`, no range check
+against that metadata). All strings are empty by default, with no
+effect on behavior prior to their existence until given a value.
+
+`tk-arena`'s `build_agent` (`crates/tk-arena/src/agents.rs`) sends its
+own per-seat `seed` to a `tkp:` agent as `Seed` automatically, unless
+the spec sets `Seed` itself. Sent with `ProcessAgent::try_set_option`
+rather than through the usual `spec`-params-become-`setoption`s path,
+so an engine that rejects `Seed` as an unknown option does not forfeit
+the match over it, unlike every other `tkp:` option; any other kind of
+rejection (the option is known but the value is bad, say) still fails
+loudly.
 
 See also: ADR 0013, `docs/notation.md`.

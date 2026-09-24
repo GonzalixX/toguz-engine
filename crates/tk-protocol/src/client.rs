@@ -55,6 +55,14 @@ fn go_wait(budget_time: Option<Duration>, timeout: Option<Duration>) -> Duration
     by_budget.max(timeout.unwrap_or(Duration::ZERO))
 }
 
+/// Prefix of the diagnostic text an engine's catch-all `set_option` arm is
+/// expected to send for an option name it does not recognise at all, e.g.
+/// `bins/tk-engine/src/main.rs`'s `other => Err(format!("unknown option
+/// {other:?}"))`. [`ProcessAgent::try_set_option`] treats only a rejection
+/// with this exact shape as "the engine has never heard of this option" and
+/// tolerates it; any other engine error text still propagates.
+const UNKNOWN_OPTION_PREFIX: &str = "unknown option ";
+
 /// How often [`ProcessAgent::choose_watched`]'s wait loop wakes up to check
 /// `cancel` and report progress, instead of sleeping for the whole remaining
 /// wait in one [`Receiver::recv_timeout`] call the way [`ProcessAgent::wait_for`]
@@ -202,6 +210,39 @@ impl ProcessAgent {
         let cmd =
             cmd.ok_or_else(|| ProtocolError::Syntax("missing 'cmd' parameter".to_string()))?;
         ProcessAgent::spawn(&cmd, &args, &options, timeout)
+    }
+
+    /// Sends `setoption name <name> value <value>` and waits for `readyok`,
+    /// treating specifically an *unknown-option* rejection
+    /// ([`ProtocolError::Engine`] whose text starts with
+    /// [`UNKNOWN_OPTION_PREFIX`]) as success rather than failure.
+    ///
+    /// This is for options the caller sends automatically rather than at the
+    /// user's own request (`tk-arena`'s `build_agent` sending `Seed` to a
+    /// `tkp` agent): an engine that predates the option, or simply does not
+    /// implement it, must not fail the whole match over it. A `setoption`
+    /// the user asked for explicitly should keep failing loudly through
+    /// [`ProcessAgent::from_params`]/[`ProcessAgent::spawn`] instead, which
+    /// this method is not used for.
+    ///
+    /// Any other engine rejection (the name is known but the value is bad,
+    /// say) still propagates: only "this engine has never heard of this
+    /// option" is tolerated, not "this engine rejected it for a real
+    /// reason". I/O errors, a timeout and the process exiting also still
+    /// propagate, same as always.
+    ///
+    /// # Errors
+    ///
+    /// Whatever [`ProcessAgent::wait_for_ready`] returns, except an
+    /// unknown-option [`ProtocolError::Engine`].
+    pub fn try_set_option(&mut self, name: &str, value: &str) -> Result<(), ProtocolError> {
+        self.send(&format!("setoption name {name} value {value}"))?;
+        self.send("isready")?;
+        let wait = self.timeout.unwrap_or(DEFAULT_HANDSHAKE_TIMEOUT);
+        match self.wait_for_ready(wait) {
+            Err(ProtocolError::Engine(msg)) if msg.starts_with(UNKNOWN_OPTION_PREFIX) => Ok(()),
+            other => other,
+        }
     }
 
     /// Writes one line to the engine's stdin.

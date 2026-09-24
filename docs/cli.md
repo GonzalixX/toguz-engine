@@ -251,6 +251,7 @@ option name NetFile type string default <empty>
 option name BookFile type string default <empty>
 option name BookSeed type spin default 0 min 0 max 9223372036854775807
 option name BookTemperature type spin default 25 min 1 max 10000
+option name Seed type spin default 0 min 0 max 9223372036854775807
 tkpok
 info depth 1 nodes ... time ... nps ... score ... pv 76
 ...
@@ -263,6 +264,27 @@ is the seed of the random generator the engine uses to pick among
 equally-weighted book moves; `BookTemperature` is in hundredths of a
 stone (the default value, `25`, is
 `tk_book::DEFAULT_TEMPERATURE_STONES * 100`).
+
+`Seed` (roadmap §5) is the seed the `NetFile` agent (`az`) is built
+with, mixed the same way an in-process `az` agent's own `seed=` spec
+parameter would be. It drives `az`'s own search only: the book keeps
+`BookSeed` as its only seed, entirely unaffected by `Seed`, with no
+change to its default behaviour from this option existing. `BookSeed`
+reseeds the book's own weighted choice every `new_game`; `Seed` instead
+seeds `az`'s search and only changes when set, never automatically at
+`new_game`. Setting `Seed` rebuilds `net_agent` in place, the same way
+`TbPath`/`BookFile` already do. Defaults to `0`, so a session that
+never sends it behaves exactly as before this option existed. The
+option carries a full `u64`; the `spin`'s `max` shown above is only
+`i64::MAX`, the largest value the wire's `spin` metadata can describe,
+not an actual limit on the values `tk-engine` accepts (`str::parse`
+into a `u64` directly, no range check against that metadata). The
+arena's `build_agent` (`crates/tk-arena/src/agents.rs`) sends its own
+per-seat seed as `Seed` automatically to a `tkp:` agent -- unless the
+`tkp:` spec sets `Seed` itself, which wins. An engine that does not
+know `Seed` (built before it existed) is not broken by this: the arena
+tolerates that one option being rejected as unknown, unlike every other
+`tkp:` option.
 
 An integration test checks that `tk-engine` at a fixed depth produces
 exactly the same moves as the in-process `ab` agent: the protocol

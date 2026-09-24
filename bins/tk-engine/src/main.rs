@@ -88,11 +88,25 @@ struct TkEngine {
     /// the search rated worse, which is a thing a human may want for his own
     /// games and never something a measurement should get by accident.
     book_temperature: f32,
-    /// Reset every `new_game` (ADR 0018 D3): TKP has no per-game seed option
-    /// of its own, so this is a fixed constant rather than user-configurable
-    /// -- the same book file always makes the same sequence of weighted
-    /// choices across the moves of one game.
+    /// Reset every `new_game` from `book_seed` (ADR 0018 D3), never from
+    /// `Seed` (roadmap §5): `Seed` drives `az`'s own search only (see
+    /// `net_seed` below), the engine-level book keeps `BookSeed` as its only
+    /// seed, unaffected by this option -- there was no default change to the
+    /// book's own behaviour here. Without a reseed every `new_game`, every
+    /// game of a session would replay the same opening, which is what made
+    /// the book look deterministic to a human playing twice in a row.
     book_rng: tk_agents::Rng,
+    /// `Seed` (roadmap §5): the seed [`build_net_agent`] builds `az` with,
+    /// mixed the same way an in-process `az` agent's own `seed=` spec
+    /// parameter would be ([`tk_agents::build_az`]'s `seed` argument). Drives
+    /// `az`'s own search only (Gumbel's root noise) -- never the book, which
+    /// keeps reading `book_seed`/`BookSeed` exclusively, see the doc comment
+    /// on `book_rng` above. Unlike `book_seed`, `net_seed` only changes when
+    /// `Seed` is set or `net_agent` is rebuilt for another reason, never
+    /// automatically at `new_game`. Defaults to `0`, matching
+    /// [`build_net_agent`]'s previous hardcoded seed, so a session that never
+    /// sends `Seed` behaves exactly as before this option existed.
+    net_seed: u64,
     /// The rule set of the last `new_game` (defaults to the server's own
     /// default, [`Ruleset::kazakh`]), replayed into a freshly rebuilt
     /// `net_agent` ([`build_net_agent`]) so a `TbPath`/`BookFile` that
@@ -107,7 +121,16 @@ struct TkEngine {
 /// regardless of when it arrived relative to `NetFile` itself. Fails the
 /// same way [`tk_agents::build`] does: eagerly, with an error naming the
 /// offending path, never a silent fallback.
-fn build_net_agent(net_path: &str, tb_path: &str, book_path: &str) -> Result<AzAgent, String> {
+///
+/// `seed` is `TkEngine::net_seed` (`Seed`, roadmap §5), threaded through
+/// every call site so a rebuild triggered by `TbPath`/`BookFile`/`NetFile`
+/// itself never silently resets it back to `0`.
+fn build_net_agent(
+    net_path: &str,
+    tb_path: &str,
+    book_path: &str,
+    seed: u64,
+) -> Result<AzAgent, String> {
     let mut text = format!("az:net={net_path}");
     if !tb_path.is_empty() {
         text.push_str(&format!(",tb={tb_path}"));
@@ -123,7 +146,7 @@ fn build_net_agent(net_path: &str, tb_path: &str, book_path: &str) -> Result<AzA
     // parsing/construction code (`tk_agents::spec::parse_params`/
     // `construct_az`), on purpose, so this can never quietly diverge from
     // what `tk_agents::build("az:net=…")` would have built.
-    build_az(&spec, 0).map_err(|e| e.to_string())
+    build_az(&spec, seed).map_err(|e| e.to_string())
 }
 
 /// Seed [`TkEngine::new_game`] resets `book_rng` from unless `BookSeed` says
@@ -155,6 +178,7 @@ impl TkEngine {
             book_seed: BOOK_SEED,
             book_temperature: tk_book::DEFAULT_TEMPERATURE_STONES,
             book_rng: tk_agents::Rng::new(BOOK_SEED),
+            net_seed: 0,
             rs: Ruleset::kazakh(),
         }
     }
@@ -224,6 +248,14 @@ impl Engine for TkEngine {
                     max: 10_000,
                 },
             },
+            OptionDesc {
+                name: "Seed".to_string(),
+                kind: OptionKind::Spin {
+                    default: 0,
+                    min: 0,
+                    max: i64::MAX,
+                },
+            },
         ]
     }
 
@@ -267,7 +299,8 @@ impl Engine for TkEngine {
                     // `net_agent` already exists: rebuild it so the new
                     // tablebase reaches it too, whether `NetFile` or
                     // `TbPath` was set first (struct doc comment above).
-                    let mut agent = build_net_agent(&self.net_path, value, &self.book_path)?;
+                    let mut agent =
+                        build_net_agent(&self.net_path, value, &self.book_path, self.net_seed)?;
                     agent.new_game(&self.rs);
                     self.net_agent = Some(agent);
                     // A tree built against the old `net_agent` (no
@@ -298,7 +331,8 @@ impl Engine for TkEngine {
                 // engine silently playing alpha-beta. Combines whichever of
                 // `TbPath`/`BookFile` were already set (struct doc comment
                 // above), since `NetFile` may arrive after either of them.
-                let mut agent = build_net_agent(value, &self.tb_path, &self.book_path)?;
+                let mut agent =
+                    build_net_agent(value, &self.tb_path, &self.book_path, self.net_seed)?;
                 agent.new_game(&self.rs);
                 self.net_agent = Some(agent);
                 self.net_session = None;
@@ -310,7 +344,8 @@ impl Engine for TkEngine {
                     self.book_path.clear();
                     self.book = None;
                     if !self.net_path.is_empty() {
-                        let mut agent = build_net_agent(&self.net_path, &self.tb_path, "")?;
+                        let mut agent =
+                            build_net_agent(&self.net_path, &self.tb_path, "", self.net_seed)?;
                         agent.new_game(&self.rs);
                         self.net_agent = Some(agent);
                         self.net_session = None;
@@ -320,7 +355,8 @@ impl Engine for TkEngine {
                 let book = tk_book::Book::load(value).map_err(|e| e.to_string())?;
                 self.book = Some(book);
                 if !self.net_path.is_empty() {
-                    let mut agent = build_net_agent(&self.net_path, &self.tb_path, value)?;
+                    let mut agent =
+                        build_net_agent(&self.net_path, &self.tb_path, value, self.net_seed)?;
                     agent.new_game(&self.rs);
                     self.net_agent = Some(agent);
                     self.net_session = None;
@@ -343,6 +379,30 @@ impl Engine for TkEngine {
                     return Err(format!("BookTemperature out of range: {hundredths}"));
                 }
                 self.book_temperature = hundredths as f32 / 100.0;
+                Ok(())
+            }
+            "Seed" => {
+                self.net_seed = value
+                    .parse()
+                    .map_err(|_| format!("bad Seed value {value:?}"))?;
+                // Follows `NetFile`/`TbPath`/`BookFile`'s own pattern
+                // (struct doc comment above): rebuild `net_agent` in place
+                // when one already exists, so a `Seed` arriving mid-session
+                // reaches the very next search rather than only the next
+                // `NetFile`. Left `None` when no network is loaded yet --
+                // `net_seed` is stored regardless and reaches `net_agent`
+                // whenever it is eventually built.
+                if !self.net_path.is_empty() {
+                    let mut agent = build_net_agent(
+                        &self.net_path,
+                        &self.tb_path,
+                        &self.book_path,
+                        self.net_seed,
+                    )?;
+                    agent.new_game(&self.rs);
+                    self.net_agent = Some(agent);
+                    self.net_session = None;
+                }
                 Ok(())
             }
             other => Err(format!("unknown option {other:?}")),
