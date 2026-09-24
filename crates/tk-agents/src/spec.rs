@@ -6,6 +6,7 @@
 
 use std::fmt;
 use std::str::FromStr;
+use std::time::Duration;
 
 use tk_core::Agent;
 use tk_eval::Weights;
@@ -200,6 +201,14 @@ struct ParsedSpec {
     /// `early_stop_saturation` for exactly how the two combine.
     az_early_stop_rounds: Option<u32>,
     az_early_stop_saturation: f32,
+    /// `Some(d)` when `movetime=<ms>` was given (`ms > 0`), `None` (the
+    /// default: the caller's own [`tk_core::Budget::time`] applies
+    /// unmodified) otherwise. Caps the wall-clock time [`crate::az::AzAgent`]
+    /// actually spends per move, letting an arena run a single common `--tc
+    /// movetime=` for both sides while one of them is given a smaller
+    /// effective budget (roadmap 1.1: `az` at budget `2T` against `az` at
+    /// budget `T`, both under `--tc movetime=2T` so neither loses on time).
+    az_movetime: Option<Duration>,
     /// `mix(spec_seed ^ seed)`: `spec_seed` is the spec's own `seed=`
     /// parameter (default `0`), `seed` is the caller-supplied one — the
     /// same combination every agent kind uses, computed exactly once here.
@@ -253,6 +262,7 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
     let mut az_normalise_q = DEFAULT_NORMALISE_Q;
     let mut az_early_stop_rounds: Option<u32> = None;
     let mut az_early_stop_saturation = DEFAULT_EARLY_STOP_SATURATION;
+    let mut az_movetime: Option<Duration> = None;
 
     for (key, value) in &spec.params {
         match key.as_str() {
@@ -337,6 +347,19 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
                         param: key.clone(),
                         value: value.clone(),
                     })?;
+            }
+            "movetime" if is_az => {
+                let ms = value.parse::<u64>().map_err(|_| BuildError::BadValue {
+                    param: key.clone(),
+                    value: value.clone(),
+                })?;
+                if ms == 0 {
+                    return Err(BuildError::BadValue {
+                        param: key.clone(),
+                        value: value.clone(),
+                    });
+                }
+                az_movetime = Some(Duration::from_millis(ms));
             }
             "eval" if is_ab => {
                 // Already handled above.
@@ -431,6 +454,7 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
         az_normalise_q,
         az_early_stop_rounds,
         az_early_stop_saturation,
+        az_movetime,
         effective_seed: mix(spec_seed ^ seed),
     })
 }
@@ -525,6 +549,24 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
 /// this on: it is a heuristic, not a proof, and this project's rule is that
 /// a change of playing strength moves only behind an SPRT — nothing in this
 /// crate has run one for this yet.
+///
+/// `movetime=<ms>` (roadmap 1.1) caps the wall-clock time `az`/`gumbel-az`
+/// actually spends per move via [`crate::az::AzAgent::with_movetime_cap`],
+/// regardless of the caller's own [`tk_core::Budget::time`]: it only ever
+/// shrinks that budget (or supplies one, if the caller gave none), it never
+/// grows it. This lets an arena run a single `--tc movetime=` for both
+/// agents while one of them plays at a smaller effective budget, without
+/// either side losing on time against the referee's clock, which is measured
+/// against the common `--tc` value. `ms` must be greater than `0`.
+///
+/// This key is meant for `--tc movetime=`/`clock=` runs only. Combined with
+/// `--tc nodes=` it still applies: [`AzAgent::effective_budget`] adds a real
+/// wall-clock cut on top of the node limit, which makes the number of
+/// completed simulations depend on how fast the machine happens to be at the
+/// time, not just on the node count — the same reproducibility `--threads T`
+/// otherwise guarantees byte-for-byte against `--threads 1`
+/// (`tournament.rs`'s own test of that) stops holding for this agent once
+/// `movetime=` is given under `nodes=`.
 ///
 /// See [`build_az`] for a sibling of this function that returns the
 /// concrete [`AzAgent`] instead of a boxed [`Agent`], for a caller that
@@ -629,6 +671,9 @@ fn construct_az(spec: &AgentSpec, p: ParsedSpec) -> Result<AzAgent, BuildError> 
             }),
     };
     let mut agent = AzAgent::new(net, gumbel, p.effective_seed);
+    if let Some(cap) = p.az_movetime {
+        agent = agent.with_movetime_cap(cap);
+    }
     if let Some(path) = p.tb_path {
         agent = agent.with_tablebase(path);
     }
@@ -1104,6 +1149,40 @@ mod tests {
             BuildError::BadValue {
                 param: "simulations".to_string(),
                 value: "0".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn az_accepts_movetime() {
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},movetime=250")).unwrap();
+        let agent = build(&spec, 0).unwrap();
+        assert_eq!(agent.name(), "az");
+    }
+
+    #[test]
+    fn az_rejects_movetime_of_zero() {
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},movetime=0")).unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::BadValue {
+                param: "movetime".to_string(),
+                value: "0".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn az_rejects_a_non_numeric_movetime() {
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},movetime=abc")).unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::BadValue {
+                param: "movetime".to_string(),
+                value: "abc".to_string(),
             }
         );
     }

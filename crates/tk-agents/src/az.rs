@@ -5,6 +5,7 @@
 //! 0016 D7-D8).
 
 use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
 use tk_core::{Agent, AgentReport, Budget, Move, Position, Ruleset, Score};
 use tk_net::PolicyValueNet;
@@ -89,6 +90,10 @@ pub struct AzAgent {
     /// tablebase was loaded: every leaf then uses the network's own value,
     /// same as before this addendum.
     tablebase: Option<tk_tablebase::Probe>,
+    /// Wall-clock cap set by [`AzAgent::with_movetime_cap`] (roadmap 1.1).
+    /// `None` when no cap was set: every search then uses the caller's own
+    /// [`Budget::time`] unmodified, same as before this addendum.
+    movetime_cap: Option<Duration>,
 }
 
 impl AzAgent {
@@ -106,7 +111,23 @@ impl AzAgent {
             rng: Rng::new(seed),
             book: None,
             tablebase: None,
+            movetime_cap: None,
         }
+    }
+
+    /// Caps the wall-clock time every search this agent runs may spend on one
+    /// move (roadmap 1.1, `tk_agents::spec` `movetime=<ms>`): lets an arena
+    /// run a single common `--tc movetime=` for both agents while this one
+    /// plays at a smaller effective budget, without ever exceeding it and
+    /// losing on time against the referee's clock (which is measured against
+    /// the common, larger `--tc` value). See [`AzAgent::effective_budget`]
+    /// for exactly how this combines with a caller-supplied
+    /// [`Budget::time`]: it only ever shrinks that budget, or supplies one
+    /// when the caller gave none, never grows it.
+    #[must_use]
+    pub fn with_movetime_cap(mut self, cap: Duration) -> Self {
+        self.movetime_cap = Some(cap);
+        self
     }
 
     /// Adds a tablebase probe loaded from `root` (Fase 6 Paso 3e, same
@@ -217,6 +238,30 @@ impl From<tk_search::mcts::GumbelReport> for GumbelReportOwned {
 }
 
 impl AzAgent {
+    /// Applies [`AzAgent::with_movetime_cap`]'s cap, if any, to `budget`: with
+    /// no cap set, `budget` passes through unchanged. With a cap `c` set,
+    /// [`Budget::time`] becomes `Some(min(t, c))` when the caller gave a time
+    /// budget `t`, or `Some(c)` when it gave none at all (a `None` time
+    /// budget is not "unlimited time" for this agent once a cap is set, the
+    /// same reasoning [`Budget::UNLIMITED`]'s own doc comment gives for why
+    /// it is only meaningful to agents that terminate on their own).
+    /// [`Budget::nodes`] and [`Budget::depth`] are never touched — the cap is
+    /// purely a wall-clock ceiling.
+    ///
+    /// The single place every search entry point ([`AzAgent::choose_resumable`],
+    /// [`AzAgent::continue_thinking`], and transitively [`AzAgent::choose`]/
+    /// [`AzAgent::choose_with_insight`]) applies the cap, so there is exactly
+    /// one copy of this rule.
+    fn effective_budget(&self, budget: Budget) -> Budget {
+        match self.movetime_cap {
+            None => budget,
+            Some(cap) => Budget {
+                time: Some(budget.time.map_or(cap, |t| t.min(cap))),
+                ..budget
+            },
+        }
+    }
+
     /// Checks `self.book` for `pos`, returning a book-move `AgentReport`
     /// when it applies (Fase 7 Bloque 3: factored out of
     /// [`AzAgent::choose_resumable`] so [`AzAgent::choose_with_insight`]'s
@@ -297,6 +342,7 @@ impl AzAgent {
             return (report, None, None);
         }
 
+        let budget = self.effective_budget(budget);
         let evaluator = match self.tablebase.as_mut() {
             Some(tb) => NetworkEvaluator::with_tablebase(&self.net, tb),
             None => NetworkEvaluator::new(&self.net),
@@ -326,6 +372,15 @@ impl AzAgent {
     /// first place (`AzAgent::choose_resumable`'s own doc comment), so
     /// unlike that method this one always has a real insight to report --
     /// no `Option` needed on it here.
+    ///
+    /// [`AzAgent::with_movetime_cap`]'s cap, if any, also applies to
+    /// `extra_budget` (via [`AzAgent::effective_budget`]) exactly as it does
+    /// to [`AzAgent::choose_resumable`]'s own `budget`: `extra_budget` is
+    /// itself a fresh per-call wall-clock allowance (`continue_gumbel_session`
+    /// spends it in one more anytime round on top of `session`'s existing
+    /// nodes), not a share of a single whole-move budget the cap already
+    /// bounded once, so bounding it again here is the same rule applied to
+    /// the same kind of quantity, not a second, smaller cap stacked on it.
     pub fn continue_thinking(
         &mut self,
         session: GumbelSession,
@@ -333,6 +388,7 @@ impl AzAgent {
         cancel: &AtomicBool,
         on_progress: &mut dyn FnMut(&GumbelProgress),
     ) -> (AgentReport, GumbelInsight, GumbelSession) {
+        let extra_budget = self.effective_budget(extra_budget);
         let evaluator = match self.tablebase.as_mut() {
             Some(tb) => NetworkEvaluator::with_tablebase(&self.net, tb),
             None => NetworkEvaluator::new(&self.net),
@@ -545,6 +601,132 @@ mod tests {
             report_small.score, report_large.score,
             "score must depend on the search budget: got {:?} at 8 nodes and {:?} at 4096 nodes",
             report_small.score, report_large.score
+        );
+    }
+
+    // ---- `with_movetime_cap` / `effective_budget` (roadmap 1.1) ------
+
+    #[test]
+    fn effective_budget_is_unchanged_with_no_cap_set() {
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let agent = AzAgent::new(net, default_opts(), 1);
+        let budget = Budget {
+            time: Some(Duration::from_millis(50)),
+            nodes: Some(10),
+            depth: None,
+        };
+        assert_eq!(agent.effective_budget(budget), budget);
+        assert_eq!(agent.effective_budget(Budget::nodes(10)), Budget::nodes(10));
+    }
+
+    #[test]
+    fn effective_budget_fills_in_the_cap_when_no_time_budget_was_given() {
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let cap = Duration::from_millis(100);
+        let agent = AzAgent::new(net, default_opts(), 1).with_movetime_cap(cap);
+        let effective = agent.effective_budget(Budget::nodes(64));
+        assert_eq!(effective.time, Some(cap));
+        assert_eq!(effective.nodes, Some(64));
+    }
+
+    #[test]
+    fn effective_budget_shrinks_a_larger_time_budget_to_the_cap() {
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let cap = Duration::from_millis(100);
+        let agent = AzAgent::new(net, default_opts(), 1).with_movetime_cap(cap);
+        let effective = agent.effective_budget(Budget::time(Duration::from_millis(500)));
+        assert_eq!(effective.time, Some(cap));
+    }
+
+    #[test]
+    fn effective_budget_leaves_a_smaller_time_budget_unchanged() {
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let cap = Duration::from_millis(100);
+        let agent = AzAgent::new(net, default_opts(), 1).with_movetime_cap(cap);
+        let small = Duration::from_millis(20);
+        let effective = agent.effective_budget(Budget::time(small));
+        assert_eq!(effective.time, Some(small));
+    }
+
+    #[test]
+    fn a_movetime_cap_still_respects_a_node_budget() {
+        let rs = Ruleset::kazakh();
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let mut agent =
+            AzAgent::new(net, default_opts(), 1).with_movetime_cap(Duration::from_secs(10));
+        agent.new_game(&rs);
+        let pos = Position::initial(&rs);
+        let report = agent.choose(&pos, Budget::nodes(32));
+        assert!(pos.legal_move_list(&rs).contains(report.best_move));
+        assert!(report.nodes <= 32);
+    }
+
+    /// End-to-end regression for the cap actually reaching the search loop
+    /// (as opposed to only `effective_budget` computing the right value in
+    /// isolation, which every test above this one already checks): a
+    /// `movetime=` far below the caller's own [`Budget::time`] must make
+    /// [`Agent::choose`] return in far less than that caller budget. Built
+    /// through [`crate::spec::build_az`], the real construction path
+    /// `tk-arena-cli`'s `--tc movetime=2T` / `az:...,movetime=T` recipe
+    /// actually goes through, not just `AzAgent::new` +
+    /// `with_movetime_cap` directly.
+    #[test]
+    fn a_movetime_cap_bounds_choose_far_below_a_much_larger_caller_budget() {
+        use crate::spec::{build_az, AgentSpec};
+        use std::time::Instant;
+
+        let rs = Ruleset::kazakh();
+        let spec = AgentSpec::parse(&format!("az:net={},movetime=20", fixture_path().display()))
+            .expect("valid spec");
+        let mut agent = build_az(&spec, 0).expect("agent should build");
+        agent.new_game(&rs);
+        let pos = Position::initial(&rs);
+
+        let start = Instant::now();
+        let report = agent.choose(&pos, Budget::time(Duration::from_secs(30)));
+        let elapsed = start.elapsed();
+
+        assert!(pos.legal_move_list(&rs).contains(report.best_move));
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "choose took {elapsed:?}, the 20ms movetime cap should have bounded it far below \
+             the caller's 30s budget"
+        );
+    }
+
+    /// Same as [`a_movetime_cap_bounds_choose_far_below_a_much_larger_caller_budget`]
+    /// but for [`AzAgent::continue_thinking`]'s own `extra_budget`, the other
+    /// entry point [`AzAgent::effective_budget`] applies the cap to.
+    #[test]
+    fn a_movetime_cap_bounds_continue_thinking_far_below_a_much_larger_extra_budget() {
+        use crate::spec::{build_az, AgentSpec};
+        use std::time::Instant;
+
+        let rs = Ruleset::kazakh();
+        let spec = AgentSpec::parse(&format!("az:net={},movetime=20", fixture_path().display()))
+            .expect("valid spec");
+        let mut agent = build_az(&spec, 0).expect("agent should build");
+        agent.new_game(&rs);
+        let pos = Position::initial(&rs);
+
+        let (_first_report, _insight, session) =
+            agent.choose_resumable(&pos, Budget::nodes(8), &AtomicBool::new(false), &mut |_| {});
+        let session = session.expect("a real search always returns a session");
+
+        let start = Instant::now();
+        let (report, _insight, _session) = agent.continue_thinking(
+            session,
+            Budget::time(Duration::from_secs(30)),
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
+        let elapsed = start.elapsed();
+
+        assert!(pos.legal_move_list(&rs).contains(report.best_move));
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "continue_thinking took {elapsed:?}, the 20ms movetime cap should have bounded it \
+             far below the caller's 30s extra_budget"
         );
     }
 
