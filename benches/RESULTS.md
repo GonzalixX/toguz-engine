@@ -1537,3 +1537,225 @@ log2 del presupuesto, no una constante.
 Esta medición **no cambia ningún valor por defecto ni ninguna línea de
 `tk-search`**. El arnés se queda en el árbol para poder rehacer la rejilla el
 día que el calendario de rondas cambie.
+
+---
+
+## 2026-09-25 — target-cpu=x86-64-v3 (roadmap 1.2)
+
+| Item | Value |
+| --- | --- |
+| CPU | AMD Ryzen 7 8845HS w/ Radeon 780M Graphics (8 cores / 16 threads, Zen 4) |
+| System | Windows 11 Pro 10.0.26100 |
+| Toolchain | `rustc 1.98.1 (48a229cea 2026-09-01)`, host `x86_64-pc-windows-msvc` |
+| Profile | `bench` (inherits `release`: thin LTO, `codegen-units = 1`) |
+| Commit | `a9e3d74` on both sides; the only difference is `.cargo/config.toml` |
+| Before (`v1`) | `RUSTFLAGS="-C target-cpu=x86-64"` (the rustc default, set explicitly so the config cannot apply), `CARGO_TARGET_DIR=target-v1` |
+| After (`v3`) | `.cargo/config.toml`: `[target.'cfg(target_arch = "x86_64")'] rustflags = ["-C", "target-cpu=x86-64-v3"]`, `CARGO_TARGET_DIR=target-v3` |
+| Networks | `nnue`/`search_nnue`: `data/nets/kazakh/nnue-v1.safetensors` (the kazakh network, not the Bestemshi fallback); `mcts`: `data/nets/kazakh/az-p7-gen6.onnx` (the champion, through ONNX Runtime) |
+| Codegen check | `objdump -d` of the `nnue` bench binary: 257 lines with `ymm` registers in `v1`, 12 688 in `v3` |
+
+Commands. Both variants were built first (`cargo bench -p tk-benches --no-run`)
+and the bench executables were then run directly, so no `cargo` was running
+during measurement:
+
+```
+<target-vN>/release/deps/movegen-*.exe     --bench --noplot
+<target-vN>/release/deps/nnue-*.exe        --bench --noplot
+<target-vN>/release/deps/search_nnue-*.exe --bench --noplot
+<target-vN>/release/deps/mcts-*.exe        --bench --noplot 'mcts_gumbel_time_budget/.*/(250|1000|4000)ms$'
+```
+
+`mcts_gumbel_time_budget` ran three of its seven budgets (250 ms, 1 s, 4 s) on
+all four positions, to keep one batch near 12 minutes.
+
+**Method.** Two rounds, interleaved `v1, v3, v1, v3`. A third, reversed round
+was cancelled by the coordinator to save wall-clock. Before every batch a
+script required two things, and slept 60 s whenever either failed (ADR 0019,
+third 2026-09-20 addendum):
+
+- no `cargo`, `rustc` or bench process in `tasklist`;
+- three readings of `Win32_Processor.LoadPercentage` below 10 %.
+
+During the batches `tasklist` was polled every 30 s for foreign builds; none
+appeared.
+
+| Batch | Start | Loads at the idle check | Waited for |
+| --- | --- | --- | --- |
+| r1 `v1` | 10:11 | 0 / 3 / 3 % | a foreign `cargo` + `rustc` build (another worktree), 10:09-10:11 |
+| r1 `v3` | 10:24 | 4 / 4 / 3 % | one reading of 27 %, no build running |
+| r2 `v1` | 10:37 | 8 / 4 / 3 % | — |
+| r2 `v3` | 11:00 | 3 / 3 / 5 % | 10 min of readings between 2 and 23 % with no build running (see below) |
+
+During that last wait:
+
+- **Top consumers by current CPU:** `Taskmgr` (11 %), then `WmiPrvSE`,
+  `svchost` and the Claude CLI at 5 % each.
+- **Top consumers by accumulated CPU time:** the Claude CLI processes,
+  Cloudflare WARP and OneDrive. There was nothing like the orphaned
+  `yes.exe` of 2026-09-20.
+
+Medians are criterion's point estimate. **Speed-up** is before/after for times
+and after/before for rates, so above 1 means `v3` is faster.
+
+### 1. `nnue`: one full forward pass of the quantised network (256 positions per iteration)
+
+| Benchmark | r1 before | r1 after | r1 | r2 before | r2 after | r2 | Mean |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `nnue/opening` | 3.53 ms | 2.26 ms | 1.56× | 3.52 ms | 2.25 ms | 1.57× | **1.57×** |
+| `nnue/midgame` | 3.65 ms | 2.37 ms | 1.54× | 3.60 ms | 2.36 ms | 1.52× | **1.53×** |
+| `nnue/endgame` | 3.67 ms | 2.41 ms | 1.52× | 3.65 ms | 2.39 ms | 1.53× | **1.52×** |
+| `nnue_encode/opening` | 14.4 µs | 15.7 µs | 0.92× | 14.6 µs | 15.7 µs | 0.92× | 0.92× |
+| `nnue_encode/midgame` | 14.8 µs | 15.9 µs | 0.93× | 14.7 µs | 15.9 µs | 0.92× | 0.93× |
+| `nnue_encode/endgame` | 13.9 µs | 14.6 µs | 0.95× | 14.0 µs | 14.6 µs | 0.96× | 0.96× |
+
+Per leaf this goes from **13.8 µs to 8.8 µs**, still about three times roadmap
+2.2's ≤ 3 µs target. `nnue_encode` is 4-8 % slower: about 4 ns per position,
+on about 56 ns. That is 0.05 % of a leaf, and the end-to-end numbers below
+already include it.
+
+### 2. `search_nnue`: alpha-beta at depth 5, classical vs NNUE evaluation
+
+| Benchmark | r1 before | r1 after | r1 | r2 before | r2 after | r2 | Mean |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `nnue/ply000` | 42.1 ms | 26.7 ms | 1.58× | 41.7 ms | 26.5 ms | 1.57× | **1.57×** |
+| `nnue/ply010` | 24.4 ms | 15.3 ms | 1.59× | 25.2 ms | 15.5 ms | 1.63× | **1.61×** |
+| `nnue/ply020` | 39.2 ms | 25.2 ms | 1.56× | 39.7 ms | 25.0 ms | 1.59× | **1.57×** |
+| `nnue/ply030` | 13.6 ms | 8.53 ms | 1.60× | 13.7 ms | 8.55 ms | 1.60× | **1.60×** |
+| `nnue/ply040` | 765 µs | 440 µs | 1.74× | 794 µs | 440 µs | 1.80× | **1.77×** |
+| `nnue/ply050` | 30.3 ms | 19.0 ms | 1.59× | 30.9 ms | 19.0 ms | 1.62× | **1.61×** |
+| `nnue/ply060` | 9.84 ms | 6.14 ms | 1.60× | 9.85 ms | 5.99 ms | 1.64× | **1.62×** |
+| `nnue/ply070` | 18.8 ms | 12.0 ms | 1.56× | 18.6 ms | 11.9 ms | 1.57× | **1.57×** |
+| `nnue/ply080` | 13.7 ms | 8.59 ms | 1.59× | 13.7 ms | 8.56 ms | 1.60× | **1.59×** |
+| `nnue/ply090` | 25.1 ms | 15.9 ms | 1.58× | 24.9 ms | 15.9 ms | 1.57× | **1.57×** |
+| `classic/ply000` | 307 µs | 281 µs | 1.09× | 323 µs | 291 µs | 1.11× | 1.10× |
+| `classic/ply010` | 126 µs | 124 µs | 1.01× | 151 µs | 122 µs | 1.24× | 1.13× |
+| `classic/ply020` | 220 µs | 209 µs | 1.05× | 260 µs | 225 µs | 1.16× | 1.10× |
+| `classic/ply030` | 104 µs | 99.0 µs | 1.05× | 109 µs | 100 µs | 1.09× | 1.07× |
+| `classic/ply040` | 13.4 µs | 11.5 µs | 1.17× | 12.8 µs | 12.1 µs | 1.06× | 1.12× |
+| `classic/ply050` | 87.8 µs | 82.6 µs | 1.06× | 90.2 µs | 83.9 µs | 1.08× | 1.07× |
+| `classic/ply060` | 70.0 µs | 68.2 µs | 1.03× | 70.8 µs | 68.8 µs | 1.03× | 1.03× |
+| `classic/ply070` | 141 µs | 127 µs | 1.11× | 139 µs | 129 µs | 1.07× | 1.09× |
+| `classic/ply080` | 86.5 µs | 79.6 µs | 1.09× | 83.7 µs | 81.8 µs | 1.02× | 1.06× |
+| `classic/ply090` | 78.4 µs | 75.9 µs | 1.03× | 79.5 µs | 75.3 µs | 1.06× | 1.04× |
+
+NNUE alpha-beta goes from **0.107 to 0.168 M nodes/s** at `ply000`.
+
+- **NNUE rows:** each binary's figures change by at most 4 % between rounds.
+- **Classical rows:** these are microsecond-scale searches, and the same
+  binary moved by up to 20 % between rounds (`classic/ply010` before: 126
+  vs 151 µs). All twenty cells show a speed-up, but its size is only
+  roughly known: somewhere in 3-13 %.
+
+### 3. `mcts_gumbel_time_budget`: `search_gumbel` with the champion network, simulations/s
+
+This group uses the **real network through ONNX Runtime**
+(`tk_net::PolicyValueNet`), not a synthetic evaluator. ORT is a prebuilt
+library that picks its own SIMD kernels at run time, so our `rustflags` do not
+reach the forward pass. They only affect the Rust side: tree, input encoding
+and batching.
+
+| Position | Budget | r1 before | r1 after | r1 | r2 before | r2 after | r2 | Mean |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `startpos` | 0.25 s | 161 432 | 164 392 | 1.02× | 160 987 | 161 417 | 1.00× | 1.01× |
+| `startpos` | 1 s | 154 414 | 156 367 | 1.01× | 154 691 | 155 177 | 1.00× | 1.01× |
+| `startpos` | 4 s | 142 206 | 142 836 | 1.00× | 140 676 | 143 905 | 1.02× | 1.01× |
+| `ply040` | 0.25 s | 164 729 | 168 137 | 1.02× | 161 636 | 166 981 | 1.03× | 1.03× |
+| `ply040` | 1 s | 155 172 | 157 688 | 1.02× | 152 209 | 156 752 | 1.03× | 1.02× |
+| `ply040` | 4 s | 140 234 | 143 117 | 1.02× | 136 411 | 136 277 | 1.00× | 1.01× |
+| `ply090` | 0.25 s | 162 189 | 169 547 | 1.05× | 159 367 | 155 491 | 0.98× | 1.01× |
+| `ply090` | 1 s | 153 756 | 159 350 | 1.04× | 153 747 | 151 477 | 0.99× | 1.01× |
+| `ply090` | 4 s | 146 158 | 149 351 | 1.02× | 141 830 | 142 462 | 1.00× | 1.01× |
+| `ply130` (terminal) | 0.25 s | 16 657 455 | 17 214 729 | 1.03× | 16 289 819 | 16 847 811 | 1.03× | 1.03× |
+| `ply130` (terminal) | 1 s | 17 569 746 | 17 769 976 | 1.01× | 17 243 410 | 16 864 820 | 0.98× | 0.99× |
+| `ply130` (terminal) | 4 s | 18 460 617 | 18 935 608 | 1.03× | 17 621 972 | 18 615 487 | 1.06× | 1.04× |
+
+- **Network-bound regime:** neutral to +3 %, within the ±3 % the same binary
+  moves between rounds. That is what we expected, because `az` spends its
+  time inside ORT.
+- **Terminal regime** (`ply130`, no network call): 0-4 %.
+- **Absolute rates:** `startpos` runs at 142-161 k simulations/s. That is
+  consistent with the 150-184 k clean-machine figure in ADR 0019's third
+  2026-09-20 addendum.
+
+### 4. `movegen` (control)
+
+| Benchmark | r1 before | r1 after | r1 | r2 before | r2 after | r2 | Mean |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `perft/kazakh/depth6` | 1.94 ms | 1.93 ms | 1.01× | 1.94 ms | 1.93 ms | 1.01× | 1.01× |
+| `make_unmake/kazakh/opening` | 11.5 µs | 11.6 µs | 0.99× | 11.8 µs | 11.4 µs | 1.04× | 1.02× |
+| `make_unmake/kazakh/midgame` | 9.02 µs | 9.24 µs | 0.98× | 9.04 µs | 9.00 µs | 1.00× | 0.99× |
+| `make_unmake/kazakh/endgame` | 5.78 µs | 5.93 µs | 0.97× | 5.79 µs | 5.83 µs | 0.99× | 0.98× |
+| `legal_moves/kazakh/opening` | 569 ns | 573 ns | 0.99× | 577 ns | 565 ns | 1.02× | 1.01× |
+| `legal_moves/kazakh/midgame` | 560 ns | 558 ns | 1.00× | 566 ns | 556 ns | 1.02× | 1.01× |
+| `legal_moves/kazakh/endgame` | 521 ns | 520 ns | 1.00× | 530 ns | 517 ns | 1.02× | 1.01× |
+| `compute_key/kazakh/opening` | 371 ns | 400 ns | 0.93× | 371 ns | 398 ns | 0.93× | 0.93× |
+| `compute_key/kazakh/midgame` | 371 ns | 413 ns | 0.90× | 372 ns | 400 ns | 0.93× | 0.91× |
+| `compute_key/kazakh/endgame` | 370 ns | 423 ns | 0.88× | 372 ns | 402 ns | 0.93× | 0.90× |
+
+The kozdatu and bestemshi rows follow the same pattern:
+
+- `legal_moves` and `make_unmake`: 0.99-1.02× in both rounds. The exception
+  is `bestemshi/midgame` in round 1, where one slow "before" run (400 ns;
+  355 ns in round 2) makes it 1.14×.
+- `compute_key`: 0.87-0.95× in both rounds, apart from that same noisy
+  `bestemshi/midgame` cell.
+
+Move generation, make/unmake and perft are unchanged: 0.98-1.02×, within
+noise.
+
+`compute_key` is reproducibly 7-10 % slower, about 0.4 ns on a 5.8 ns full
+Zobrist recompute. We did not profile why. Its only callers are the two
+`Position` constructors (`crates/tk-core/src/position.rs`, lines 187 and 235);
+search updates the key incrementally in make/unmake.
+
+### 5. Results unchanged
+
+- **Workspace tests.** `cargo test --workspace --quiet --no-fail-fast` with
+  the flag (`CARGO_TARGET_DIR=<absolute>/target-v3`): every binary reports
+  `test result: ok`, **684 passed, 0 failed, 14 ignored**. That covers:
+  - `tests/perft.rs`: `kazakh_depths_1_to_8 ... ok`,
+    `kozdatu_depths_1_to_8 ... ok`, `bestemshi_depths_1_to_10 ... ok`;
+  - `tests/search.rs`: 12 passed;
+  - the MCTS fixed-node tests in `tk-search`;
+  - `tk-nnue/tests/correspondence.rs`.
+- **Fixed-node match in both builds.** Command:
+  `tk-arena-cli match --agent az:net=data/nets/kazakh/az-p7-gen6.onnx --agent ab-nnue:nnue=data/nets/kazakh/nnue-v1.safetensors --tc nodes=2000 --pairs 6 --seed 1048576 --threads 1`.
+  The two `.tkn` game records are **byte-identical** (12 games, 21 820
+  bytes), with `+10 =1 -1` in both runs.
+- **Why this was expected.** Rust never fuses `a * b + c` into an FMA unless
+  asked. Enabling AVX2/FMA changes which instructions are selected, not the
+  floating-point results. The NNUE forward pass is integer arithmetic
+  anyway.
+
+A first test run used a *relative* `CARGO_TARGET_DIR` and failed two
+`tk-play` `analyse` tests with
+`fake_engine not found at "...\\target-v3\\debug\\fake_engine.exe" after building it`.
+Those tests spawn a child `cargo build`, which resolves a relative target
+directory from `apps/tk-play/`. This comes from how the measurement was set
+up, not from the flag: with an absolute path both tests pass.
+
+### Verdict
+
+**Adopt.**
+
+- **Gains.** The NNUE evaluation is 1.52-1.57× faster per call, and NNUE
+  alpha-beta 1.57-1.77× faster end to end; the two rounds agree within 4 %.
+  Classical alpha-beta gains 3-13 %.
+- **Neutral.** `search_gumbel` does not change, because its cost is inside
+  ONNX Runtime.
+- **Regressions.** Nothing search spends time on regresses beyond noise.
+  Two regressions do reproduce, but both are off the hot path and already
+  counted in the end-to-end figures:
+  - `compute_key`: 7-10 % slower, and it runs only when a `Position` is
+    constructed;
+  - `nnue_encode`: 4-8 % slower, about 4 ns out of an 8.8 µs leaf.
+- **Correctness.** Games are identical move by move at fixed nodes.
+
+The flag stays in `.cargo/config.toml`.
+
+Consequences for the roadmap:
+
+- **2.2:** autovectorisation alone leaves the NNUE leaf at 8.8 µs against the
+  ≤ 3 µs target, so restructuring the `i16` accumulation is still needed.
+- **2.1:** when `az`'s forward pass moves from ORT into Rust, this flag will
+  apply to it as well.
