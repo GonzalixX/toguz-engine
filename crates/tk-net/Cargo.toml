@@ -13,5 +13,6 @@ workspace = true
 
 [dependencies]
 ort = { workspace = true }
+safetensors = { workspace = true }
 tk-core = { path = "../tk-core" }
 tk-nnue = { path = "../tk-nnue" }

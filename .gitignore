@@ -62,3 +62,9 @@ __pycache__/
 # El token OAuth vive solo en la variable de entorno PLAYSTRATEGY_TOKEN.
 python/playstrategy-bot/state.json
 .env
+
+# Roadmap 2.1: the same tracked networks as `.safetensors` state dicts, the
+# format the in-process Rust forward pass (`tk_net`, `mlp.rs`) reads.
+!data/nets/kazakh/az-gen[4-9].safetensors
+!data/nets/kazakh/az-gen1[0-5].safetensors
+!data/nets/kazakh/az-p7-gen[1-8].safetensors

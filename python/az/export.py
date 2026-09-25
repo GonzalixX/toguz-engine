@@ -1,18 +1,30 @@
-"""Exporta un checkpoint `.pt` de `train_az.py` a ONNX (ADR 0016 D3-D4).
+"""Exports a `train_az.py` checkpoint (`.pt`) to ONNX (ADR 0016 D3-D4) and,
+alongside it, to `.safetensors` (roadmap item 2.1: precondition for an
+in-process Rust forward pass that replaces ONNX Runtime).
 
-El contrato exacto lo fija `tk_net::PolicyValueNet::load` (ADR 0016 D3,
-addendum "Paso 2"): una única entrada `"input"` de forma `[batch, 237]` con
-lote dinámico, y tres salidas `"policy"` `[batch, 9]`, `"value"` `[batch,
-1]`, `"margin"` `[batch, 1]`, también con lote dinámico. Copia las opciones
-de exportación de `crates/tk-net/tests/fixtures/gen_dummy_onnx.py`, la
-fixture que ya pasa esa validación.
+The exact contract for the ONNX file is fixed by
+`tk_net::PolicyValueNet::load` (ADR 0016 D3, addendum "Paso 2"): a single
+`"input"` entry of shape `[batch, 237]` with dynamic batch, and three
+outputs `"policy"` `[batch, 9]`, `"value"` `[batch, 1]`, `"margin"` `[batch,
+1]`, also with dynamic batch. It copies the export options from
+`crates/tk-net/tests/fixtures/gen_dummy_onnx.py`, the fixture that already
+passes that validation.
 
-Uso como script:
+The `.safetensors` file (same stem as the `.onnx`, `save_file` from
+`safetensors.torch`) carries the raw `state_dict` tensor names
+(`trunk.0.weight`, `trunk.0.bias`, ..., `policy_head.weight`,
+`policy_head.bias`, `value_head.weight`, `value_head.bias`,
+`margin_head.weight`, `margin_head.bias`), all `float32` and contiguous, as
+PyTorch stores them: no ONNX operator graph, just the weights. The consumer
+is `tk_net::PolicyValueNet::load`'s native (`.safetensors`) backend (roadmap
+item 2.1, `crates/tk-net/src/mlp.rs`), not ONNX Runtime.
+
+Used as a script:
 
     uv run python export.py --checkpoint out.pt --out out.onnx
 
-También se importa desde `train_az.py` (`export_checkpoint_state`) para no
-duplicar la lógica de exportación en los dos sitios.
+Also imported from `train_az.py` (`export_state_dict`) so the export logic
+is not duplicated in both places.
 """
 
 from __future__ import annotations
@@ -21,6 +33,7 @@ import argparse
 from pathlib import Path
 
 import torch
+from safetensors.torch import save_file
 
 from model import INPUT_LEN, PolicyValueMarginNet
 
@@ -30,7 +43,7 @@ OPSET_VERSION = 17
 
 
 def load_checkpoint(path: str | Path) -> tuple[dict[str, torch.Tensor], dict]:
-    """Carga un `.pt` escrito por `train_az.py`: `{"state_dict": ..., "config": ...}`."""
+    """Loads a `.pt` file written by `train_az.py`: `{"state_dict": ..., "config": ...}`."""
     checkpoint = torch.load(path, map_location="cpu", weights_only=False)
     return checkpoint["state_dict"], checkpoint["config"]
 
@@ -40,9 +53,11 @@ def export_state_dict(
     hidden: tuple[int, ...],
     out_path: str | Path,
 ) -> None:
-    """Reconstruye `PolicyValueMarginNet(hidden)`, carga `state_dict` y exporta
-    a `out_path` (`.onnx`) con el contrato exacto que valida
-    `tk_net::PolicyValueNet::load`.
+    """Rebuilds `PolicyValueMarginNet(hidden)`, loads `state_dict`, and writes
+    both `out_path` (`.onnx`, the exact contract `tk_net::PolicyValueNet::load`
+    validates) and `out_path` with a `.safetensors` extension (the raw
+    `state_dict`, f32 and contiguous, for the in-process Rust forward pass of
+    roadmap item 2.1).
     """
     model = PolicyValueMarginNet(hidden=hidden)
     model.load_state_dict(state_dict)
@@ -66,6 +81,12 @@ def export_state_dict(
         dynamo=False,
     )
 
+    safetensors_path = Path(out_path).with_suffix(".safetensors")
+    contiguous_state_dict = {
+        name: tensor.to(dtype=torch.float32).contiguous() for name, tensor in model.state_dict().items()
+    }
+    save_file(contiguous_state_dict, str(safetensors_path))
+
 
 def export_checkpoint(checkpoint_path: str | Path, out_path: str | Path) -> None:
     """Carga `checkpoint_path` (`.pt`) y escribe `out_path` (`.onnx`)."""
@@ -80,7 +101,7 @@ def main() -> None:
     args = parser.parse_args()
 
     export_checkpoint(args.checkpoint, args.out)
-    print(f"escrito {args.out}")
+    print(f"escrito {args.out} y {Path(args.out).with_suffix('.safetensors')}")
 
 
 if __name__ == "__main__":

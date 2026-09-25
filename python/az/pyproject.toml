@@ -8,12 +8,15 @@ dependencies = [
     "torch",
     "numpy",
     "tk-formats",
+    "safetensors>=0.8.0",
 ]
 
 [dependency-groups]
-# `onnx` solo lo necesitan los tests (`tests/test_export.py` inspecciona el
-# grafo exportado); `export.py`/`train_az.py` usan `torch.onnx.export`
-# directamente y no importan el paquete `onnx`.
+# `onnx` lo necesitan los tests (`tests/test_export.py` inspecciona el grafo
+# exportado) y `onnx_to_safetensors.py` (conversor puntual de checkpoints
+# `.onnx` ya existentes a `.safetensors`, roadmap 2.1; se borra junto con
+# ORT). `export.py`/`train_az.py` usan `torch.onnx.export` directamente y no
+# importan el paquete `onnx`.
 dev = ["pytest", "onnx"]
 
 [tool.uv]
