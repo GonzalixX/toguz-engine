@@ -84,6 +84,7 @@ text discards it). If a section carries no other mark, it is `[current]`.
 - [Roadmap item 1.2, follow-up: single ORT thread (`intra_op=1`) at equal time, 2026-09-20](log/2026-09-20-roadmap-1.2-followup-single-ort-thread.md#roadmap-item-12-follow-up-single-ort-thread-intra_op1-at-equal-time-2026-09-20) `[current]`
 - [Roadmap item 1.3, closing the Gumbel-constants sweep: `c_puct` screening at fixed nodes, 2026-09-20](log/2026-09-20-roadmap-1.3-closing-gumbel-sweep.md#roadmap-item-13-closing-the-gumbel-constants-sweep-c_puct-screening-at-fixed-nodes-2026-09-20) `[current]`
 - [Roadmap item 1.7, round sizing at the clock: `movetime=100` and `movetime=1600`, 2026-09-20](log/2026-09-20-roadmap-1.7-round-sizing-clock.md#roadmap-item-17-round-sizing-at-the-clock-movetime100-and-movetime1600-2026-09-20) `[current]`
+- [MCTS-Solver: the tree proves wins and plays the shortest one, 2026-09-24](log/2026-09-24-mcts-solver-proven-wins.md#mcts-solver-the-tree-proves-wins-and-plays-the-shortest-one-2026-09-24) `[current]`
 
 ## Reference machine
 
