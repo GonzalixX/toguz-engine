@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use tk_core::{Color, Move, Outcome, Position, Ruleset, MAX_PITS_PER_SIDE};
+use tk_core::{Color, Move, Outcome, Position, Ruleset, Winner, MAX_PITS_PER_SIDE};
 
 /// Converts a terminal [`Outcome`] reached at `pos` into a value in
 /// `[-1, 1]` from the point of view of `pos.side()`.
@@ -15,6 +15,105 @@ pub(super) fn outcome_value(rs: &Ruleset, pos: &Position, outcome: &Outcome) -> 
         -raw
     };
     f32::from(for_mover) / f32::from(rs.total_stones())
+}
+
+/// A node's game-theoretic result, proven by the search itself reaching real
+/// terminal positions (MCTS-Solver, Winands, Björnsson & Saito 2008), never
+/// inferred from a [`super::LeafEvaluator`] estimate. From the node's own
+/// `pos.side()`'s point of view; `distance` counts plies to the proven
+/// terminal (0 at the terminal itself). The stone margin plays no part:
+/// among proven wins only the distance ranks them, the way a chess engine
+/// ranks mates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Proof {
+    /// The side to move forces a win.
+    Win {
+        /// Plies to the terminal along the fastest forced win.
+        distance: u16,
+    },
+    /// Neither side can do better than a draw.
+    Draw {
+        /// Plies to the terminal along the fastest forced draw.
+        distance: u16,
+    },
+    /// The side to move loses whatever it plays.
+    Loss {
+        /// Plies to the terminal along the longest defence.
+        distance: u16,
+    },
+}
+
+impl Proof {
+    fn terminal(pos: &Position, outcome: &Outcome) -> Self {
+        let mover_won = match outcome.winner {
+            Winner::White => pos.side() == Color::White,
+            Winner::Black => pos.side() == Color::Black,
+            Winner::Draw => return Proof::Draw { distance: 0 },
+        };
+        if mover_won {
+            Proof::Win { distance: 0 }
+        } else {
+            Proof::Loss { distance: 0 }
+        }
+    }
+}
+
+/// `idx`'s [`Proof`] as implied by its children's, or `None` while that is
+/// still undecided: one child the opponent loses in makes `idx` a win (the
+/// fastest such child sets the distance); otherwise `idx` stays open until
+/// every child is proven, and then it is a draw if any child draws, else a
+/// loss at its longest defence.
+pub(super) fn combine_children_proof(nodes: &[Node], idx: usize) -> Option<Proof> {
+    let children = &nodes[idx].children;
+    let mut fastest_win: Option<u16> = None;
+    let mut fastest_draw: Option<u16> = None;
+    let mut longest_loss: Option<u16> = None;
+    let mut any_open = false;
+    for &(_, child) in children {
+        match nodes[child].proof {
+            Some(Proof::Loss { distance }) => {
+                fastest_win = Some(fastest_win.map_or(distance, |d| d.min(distance)));
+            }
+            Some(Proof::Draw { distance }) => {
+                fastest_draw = Some(fastest_draw.map_or(distance, |d| d.min(distance)));
+            }
+            Some(Proof::Win { distance }) => {
+                longest_loss = Some(longest_loss.map_or(distance, |d| d.max(distance)));
+            }
+            None => any_open = true,
+        }
+    }
+    if let Some(d) = fastest_win {
+        return Some(Proof::Win {
+            distance: d.saturating_add(1),
+        });
+    }
+    if any_open || children.is_empty() {
+        return None;
+    }
+    if let Some(d) = fastest_draw {
+        return Some(Proof::Draw {
+            distance: d.saturating_add(1),
+        });
+    }
+    longest_loss.map(|d| Proof::Loss {
+        distance: d.saturating_add(1),
+    })
+}
+
+/// Position in `children` of the child that gives the side to move its
+/// fastest proven win (a child proven lost for *its* mover), ties going to
+/// the earliest entry; `None` if no child is a proven win.
+pub(super) fn fastest_proven_win(nodes: &[Node], children: &[(Move, usize)]) -> Option<usize> {
+    let mut best: Option<(usize, u16)> = None;
+    for (i, &(_, child)) in children.iter().enumerate() {
+        if let Some(Proof::Loss { distance }) = nodes[child].proof {
+            if best.is_none_or(|(_, d)| distance < d) {
+                best = Some((i, distance));
+            }
+        }
+    }
+    best.map(|(i, _)| i)
 }
 
 /// Fixed-capacity list of `(move, child node index)` pairs for one
@@ -109,11 +208,17 @@ pub(super) struct Node {
     pub(super) expanded: bool,
     /// The outcome if this position is terminal, computed once at creation.
     pub(super) terminal: Option<Outcome>,
+    /// Proven result, set at creation for a terminal node and recomputed by
+    /// [`combine_children_proof`] on expansion and on every backpropagation.
+    pub(super) proof: Option<Proof>,
 }
 
 impl Node {
     pub(super) fn new(pos: Position, parent: Option<usize>, prior: f32, rs: &Ruleset) -> Self {
         let terminal = pos.is_terminal(rs);
+        let proof = terminal
+            .as_ref()
+            .map(|outcome| Proof::terminal(&pos, outcome));
         Node {
             pos,
             parent,
@@ -123,6 +228,7 @@ impl Node {
             prior,
             expanded: false,
             terminal,
+            proof,
         }
     }
 }
