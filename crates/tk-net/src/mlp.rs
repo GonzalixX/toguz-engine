@@ -144,9 +144,10 @@ const LANES: usize = 8;
 /// `bias + sum x * weight_t[i][col..col + K * LANES]` over `active`, in
 /// the order given: output-stationary, so the `K` accumulator blocks stay
 /// in registers for the whole pass and each step only loads one weight row
-/// segment (no output is loaded or stored per input). Each step is a
-/// separate `f32` multiply and add, not a fused multiply-add, so every
-/// output is rounded the same way whichever batch its position is in.
+/// segment (no output is loaded or stored per input). Each step is one
+/// fused multiply-add (`vfmadd` under `x86-64-v3`, a single rounding), and
+/// every position goes through this same function whatever batch it is in,
+/// so a batch is bit-identical to one call per position.
 fn accumulate_tile<const K: usize>(
     active: &[Active],
     weight_t: &[f32],
@@ -160,7 +161,7 @@ fn accumulate_tile<const K: usize>(
         let row = weight_t[start..start + K * LANES].as_chunks::<LANES>().0;
         for (a, w) in acc.iter_mut().zip(row) {
             for l in 0..LANES {
-                a[l] += x * w[l];
+                a[l] = x.mul_add(w[l], a[l]);
             }
         }
     }

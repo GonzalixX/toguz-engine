@@ -2211,7 +2211,7 @@ inflated and are not to be quoted.
 | Batch loop with tiles outside and positions inside, so a tile's weight rows stay in L1 across sibling leaves | `native_batch{2..9}`, sims/s, two rounds | 2-7 % slower than positions-outside at every batch size; sims/s equal | **Reverted**: the weights are L2-resident and L2 bandwidth (~75 B/ns measured) is not the limit |
 | `ReLU` as one `vmaxps` per accumulator block before compaction | `net_evaluate`, sims/s | within noise in the microbench; sims/s 0.84-0.97× of the kernel without it, under 100 % load | **Reverted**: no measurable gain |
 | Weights stored tile-major (`Vec<[[f32; 8]; 8]>`, one contiguous block per tile) | same | batch 3-5 0.79-0.95×, single ±5 %, sims/s 0.88-0.95× | **Reverted**: not a clear win |
-| `f32::mul_add` (a real `vfmadd`) instead of multiply plus add | same run as the table | a further 5-12 % in the microbench; sims/s +0-5 %, within noise | **Not kept**: it changes output bits (fingerprint differs; still within 1e-5 of PyTorch), so search at fixed nodes changes. It is a coordinator decision (below), not an optimisation |
+| `f32::mul_add` (a real `vfmadd`) instead of multiply plus add | same run as the table | a further 5-12 % in the microbench; sims/s +0-5 %, within noise | **Adopted afterwards**, by coordinator decision (see "FMA adopted" below) |
 
 ### Where the time goes now (warm, single position, `startpos`, loaded machine)
 
@@ -2222,10 +2222,22 @@ The kernel sits close to its issue bound: 4 tiles × 8 multiplies per active
 input, on two FP multiply pipes. What remains is the dependent chain of
 unfused multiply-add, which FMA would halve.
 
-### Proposal (needs the coordinator)
+### FMA adopted (coordinator decision, same day)
 
-- **FMA in the native kernel.** Worth 5-12 % more per forward pass and
-  within noise in simulations/s. It breaks bit-identity with `8ccc84e` (not
-  with PyTorch, max error stays around 1e-7), so any fixed-node result
-  recorded with the native backend would change. It is only worth doing if
-  no such record needs replaying.
+The kernel's step is now `a = x.mul_add(w, a)`: one `vfmadd231ps` per
+eight outputs (checked in the final bench binary), one rounding instead of
+two.
+
+- **Why this was allowed.** It changes output bits: the fingerprint above
+  differs from `8ccc84e`, so search at fixed nodes changes. No fixed-node
+  result had yet been recorded with the native backend, so nothing needs
+  replaying.
+- **What still holds.** `evaluate_batch` stays bit-identical to `evaluate`,
+  because both go through the same kernel. PyTorch equivalence: max |diff|
+  policy 8.2e-8, value 6.0e-8, margin 3.4e-8 (tolerance 1e-5).
+- **Relative gain.**
+  - Three-round table above: a further 5-12 % in `net_evaluate`.
+  - A one-round sanity check against the unfused kernel (load 36-43 %):
+    `net_evaluate` at parity (0.99-1.05×) and simulations/s 1.07× at both
+    `startpos` and `ply090`.
+  - Within this run's noise either way, and never a loss.
