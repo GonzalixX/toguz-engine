@@ -209,6 +209,14 @@ struct ParsedSpec {
     /// effective budget (roadmap 1.1: `az` at budget `2T` against `az` at
     /// budget `T`, both under `--tc movetime=2T` so neither loses on time).
     az_movetime: Option<Duration>,
+    /// `Some(n)` when `nodes=<n>` was given (`n > 0`), `None` (the default:
+    /// the caller's own [`tk_core::Budget::nodes`] applies unmodified)
+    /// otherwise. Twin of `az_movetime` for `--tc nodes=` scaling runs
+    /// (roadmap 1.1): caps the number of nodes [`crate::az::AzAgent`]
+    /// actually spends per move, letting an arena run a single common `--tc
+    /// nodes=` for both sides while one of them is given a smaller effective
+    /// budget (`az` at `2N` against `az` at `N`, both under `--tc nodes=2N`).
+    az_nodes: Option<u64>,
     /// `mix(spec_seed ^ seed)`: `spec_seed` is the spec's own `seed=`
     /// parameter (default `0`), `seed` is the caller-supplied one — the
     /// same combination every agent kind uses, computed exactly once here.
@@ -263,6 +271,7 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
     let mut az_early_stop_rounds: Option<u32> = None;
     let mut az_early_stop_saturation = DEFAULT_EARLY_STOP_SATURATION;
     let mut az_movetime: Option<Duration> = None;
+    let mut az_nodes: Option<u64> = None;
 
     for (key, value) in &spec.params {
         match key.as_str() {
@@ -361,6 +370,19 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
                 }
                 az_movetime = Some(Duration::from_millis(ms));
             }
+            "nodes" if is_az => {
+                let n = value.parse::<u64>().map_err(|_| BuildError::BadValue {
+                    param: key.clone(),
+                    value: value.clone(),
+                })?;
+                if n == 0 {
+                    return Err(BuildError::BadValue {
+                        param: key.clone(),
+                        value: value.clone(),
+                    });
+                }
+                az_nodes = Some(n);
+            }
             "eval" if is_ab => {
                 // Already handled above.
             }
@@ -455,6 +477,7 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
         az_early_stop_rounds,
         az_early_stop_saturation,
         az_movetime,
+        az_nodes,
         effective_seed: mix(spec_seed ^ seed),
     })
 }
@@ -568,6 +591,18 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
 /// (`tournament.rs`'s own test of that) stops holding for this agent once
 /// `movetime=` is given under `nodes=`.
 ///
+/// `nodes=<n>` (roadmap 1.1) is the twin of `movetime=` for `--tc nodes=`
+/// scaling curves measured at fixed nodes rather than under a clock: it caps
+/// the number of nodes `az`/`gumbel-az` actually spends per move via
+/// [`crate::az::AzAgent::with_nodes_cap`], regardless of the caller's own
+/// [`tk_core::Budget::nodes`] — it only ever shrinks that budget (or
+/// supplies one, if the caller gave none), it never grows it. This lets an
+/// arena run a single `--tc nodes=` for both agents while one of them plays
+/// at a smaller effective node budget (`az:...,nodes=N` under `--tc
+/// nodes=2N`). `n` must be greater than `0`. Combined with a clock
+/// (`movetime=`/`--tc movetime=`) it acts as a node cap under time, same as
+/// any other [`tk_core::Budget::nodes`] value would.
+///
 /// See [`build_az`] for a sibling of this function that returns the
 /// concrete [`AzAgent`] instead of a boxed [`Agent`], for a caller that
 /// needs more than the trait gives access to.
@@ -673,6 +708,9 @@ fn construct_az(spec: &AgentSpec, p: ParsedSpec) -> Result<AzAgent, BuildError> 
     let mut agent = AzAgent::new(net, gumbel, p.effective_seed);
     if let Some(cap) = p.az_movetime {
         agent = agent.with_movetime_cap(cap);
+    }
+    if let Some(cap) = p.az_nodes {
+        agent = agent.with_nodes_cap(cap);
     }
     if let Some(path) = p.tb_path {
         agent = agent.with_tablebase(path);
@@ -1182,6 +1220,40 @@ mod tests {
             expect_build_err(&spec),
             BuildError::BadValue {
                 param: "movetime".to_string(),
+                value: "abc".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn az_accepts_nodes() {
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},nodes=16")).unwrap();
+        let agent = build(&spec, 0).unwrap();
+        assert_eq!(agent.name(), "az");
+    }
+
+    #[test]
+    fn az_rejects_nodes_of_zero() {
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},nodes=0")).unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::BadValue {
+                param: "nodes".to_string(),
+                value: "0".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn az_rejects_a_non_numeric_nodes() {
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},nodes=abc")).unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::BadValue {
+                param: "nodes".to_string(),
                 value: "abc".to_string(),
             }
         );
