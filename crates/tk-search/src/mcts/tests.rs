@@ -1339,7 +1339,6 @@ fn puct_searcher(white_value: f32) -> MctsSearcher<VerdictEval> {
         VerdictEval { white_value },
         MctsOptions {
             selection: Selection::Puct { c_puct: 1.5 },
-            simulations: 1,
         },
     )
 }
@@ -1470,7 +1469,6 @@ fn tree_proofs_match_a_reference_solver_on_small_endgames() {
             UniformRollout::new(1),
             MctsOptions {
                 selection: Selection::Uct { c: 1.4 },
-                simulations: 1,
             },
         );
         let mut nodes = vec![Node::new(pos, None, 1.0, &rs)];
