@@ -258,8 +258,38 @@ const MIDGAME_SEED: u64 = 0x_7047_557A_0000_0028;
 /// plies.
 const SAMPLED_PLIES: [u16; 3] = [40, 90, 130];
 
-/// Where the champion network lives, relative to this package. Overridable
-/// with `TK_BENCH_NET` for anyone who wants the curve for a different net.
+/// Inference backends the network groups run against, as `(id suffix,
+/// file extension)`: `tk_net::PolicyValueNet::load` picks the backend from
+/// the extension, and the champion exists under both (roadmap item 2.1).
+/// The entries are interleaved within one run so both see the same machine
+/// state; when ONNX Runtime goes, its entry goes and nothing else changes.
+const BACKENDS: [(&str, &str); 2] = [("ort", "onnx"), ("native", "safetensors")];
+
+/// Loads the champion once per entry of [`BACKENDS`], or `None` (after
+/// saying why) if any of them is missing: a missing model is not a
+/// benchmark failure.
+fn load_backends(group: &str) -> Option<Vec<(&'static str, PolicyValueNet)>> {
+    let base = champion_net_path();
+    let mut nets = Vec::new();
+    for (id, ext) in BACKENDS {
+        let path = base.with_extension(ext);
+        match PolicyValueNet::load(&path) {
+            Ok(net) => nets.push((id, net)),
+            Err(e) => {
+                println!(
+                    "{group}: SKIPPED, no usable network at {} ({e}; set TK_BENCH_NET to override)",
+                    path.display()
+                );
+                return None;
+            }
+        }
+    }
+    Some(nets)
+}
+
+/// Where the champion network lives, relative to this package; each entry
+/// of [`BACKENDS`] substitutes its own extension. Overridable with
+/// `TK_BENCH_NET` for anyone who wants the curve for a different net.
 fn champion_net_path() -> PathBuf {
     match std::env::var_os("TK_BENCH_NET") {
         Some(p) => PathBuf::from(p),
@@ -389,25 +419,13 @@ fn timed_gumbel(
 /// Skipped, loudly, when the network is not available (see
 /// [`champion_net_path`]): a missing model is not a benchmark failure.
 fn bench_gumbel_time_budget(c: &mut Criterion) {
-    let net_path = champion_net_path();
-    let Ok(net) = PolicyValueNet::load(&net_path) else {
-        println!(
-            "mcts_gumbel_time_budget: SKIPPED, no usable network at {} \
-             (set TK_BENCH_NET to override)",
-            net_path.display()
-        );
+    let Some(nets) = load_backends("mcts_gumbel_time_budget") else {
         return;
     };
 
     let rs = Ruleset::kazakh();
     let opts = az_default_gumbel_options();
-    let mut positions = vec![("startpos".to_string(), Position::initial(&rs))];
-    for ply in SAMPLED_PLIES {
-        positions.push((
-            format!("ply{ply:03}"),
-            sample_position(&rs, ply, MIDGAME_SEED ^ u64::from(ply)),
-        ));
-    }
+    let positions = bench_positions(&rs);
 
     for (label, pos) in &positions {
         println!(
@@ -433,49 +451,56 @@ fn bench_gumbel_time_budget(c: &mut Criterion) {
 
     for (label, pos) in &positions {
         for ms in GUMBEL_BUDGETS_MS {
-            let limit = Duration::from_millis(ms);
-            // Exactly one search per sample: criterion's flat sampling
-            // derives iterations-per-sample from
-            // `measurement_time / (sample_size * warm_up_mean)`, and
-            // `warm_up_mean` here *is* `limit`, so any slack added on top of
-            // `limit * GUMBEL_SAMPLES` rounds that ratio up to 2 and doubles
-            // the cost of the whole group for nothing.
-            group.measurement_time(limit * (GUMBEL_SAMPLES as u32));
-            let tally = Cell::new(SimTally::default());
-            let id = BenchmarkId::new(label, format!("{ms}ms"));
-            group.bench_function(id, |b| {
-                b.iter_custom(|iters| {
-                    let mut total = Duration::ZERO;
-                    for _ in 0..iters {
-                        let (elapsed, sims) = timed_gumbel(&net, pos, &rs, &opts, limit);
-                        let mut t = tally.get();
-                        t.add(sims, elapsed);
-                        tally.set(t);
-                        total += elapsed;
-                    }
-                    total
-                })
-            });
-            let t = tally.get();
-            println!(
-                "mcts_gumbel_time_budget/{label}/{ms}ms: {} searches, {:.0} sims/search, \
+            for (backend, net) in &nets {
+                let label = format!("{label}_{backend}");
+                let limit = Duration::from_millis(ms);
+                // Exactly one search per sample: criterion's flat sampling
+                // derives iterations-per-sample from
+                // `measurement_time / (sample_size * warm_up_mean)`, and
+                // `warm_up_mean` here *is* `limit`, so any slack added on top of
+                // `limit * GUMBEL_SAMPLES` rounds that ratio up to 2 and doubles
+                // the cost of the whole group for nothing.
+                group.measurement_time(limit * (GUMBEL_SAMPLES as u32));
+                let tally = Cell::new(SimTally::default());
+                let id = BenchmarkId::new(&label, format!("{ms}ms"));
+                group.bench_function(id, |b| {
+                    b.iter_custom(|iters| {
+                        let mut total = Duration::ZERO;
+                        for _ in 0..iters {
+                            let (elapsed, sims) = timed_gumbel(net, pos, &rs, &opts, limit);
+                            let mut t = tally.get();
+                            t.add(sims, elapsed);
+                            tally.set(t);
+                            total += elapsed;
+                        }
+                        total
+                    })
+                });
+                let t = tally.get();
+                // Points a criterion filter skipped never ran.
+                if t.searches == 0 {
+                    continue;
+                }
+                println!(
+                    "mcts_gumbel_time_budget/{label}/{ms}ms: {} searches, {:.0} sims/search, \
                  {:.1} ms/search, {:.0} sims/s",
-                t.searches,
-                t.sims_per_search(),
-                t.ms_per_search(),
-                t.sims_per_sec(),
-            );
-            summary.push((label.clone(), ms, t));
+                    t.searches,
+                    t.sims_per_search(),
+                    t.ms_per_search(),
+                    t.sims_per_sec(),
+                );
+                summary.push((label, ms, t));
+            }
         }
     }
 
     group.finish();
 
     println!("\nmcts_gumbel_time_budget summary (simulations/second vs budget):");
-    println!("  position   budget   sims/search   ms/search    sims/s");
+    println!("  position         budget   sims/search   ms/search    sims/s");
     for (label, ms, t) in &summary {
         println!(
-            "  {label:<10} {ms:>5}ms   {:>11.0}   {:>9.1}   {:>7.0}",
+            "  {label:<16} {ms:>5}ms   {:>11.0}   {:>9.1}   {:>7.0}",
             t.sims_per_search(),
             t.ms_per_search(),
             t.sims_per_sec(),
@@ -483,10 +508,51 @@ fn bench_gumbel_time_budget(c: &mut Criterion) {
     }
 }
 
+/// The positions both network groups run on: the opening, then one
+/// seeded random-game position at each of [`SAMPLED_PLIES`].
+fn bench_positions(rs: &Ruleset) -> Vec<(String, Position)> {
+    let mut positions = vec![("startpos".to_string(), Position::initial(rs))];
+    for ply in SAMPLED_PLIES {
+        positions.push((
+            format!("ply{ply:03}"),
+            sample_position(rs, ply, MIDGAME_SEED ^ u64::from(ply)),
+        ));
+    }
+    positions
+}
+
+/// Cost of one `PolicyValueNet::evaluate` (encoding plus a batch-of-one
+/// forward pass) per backend, on the same positions as
+/// `mcts_gumbel_time_budget`, and of one `evaluate_batch` of
+/// [`az::DEFAULT_M`] copies of each: the widest batch `search_gumbel` hands
+/// the network, so per position the price the search actually pays.
+fn bench_net_evaluate(c: &mut Criterion) {
+    let Some(nets) = load_backends("net_evaluate") else {
+        return;
+    };
+    let rs = Ruleset::kazakh();
+    let positions = bench_positions(&rs);
+    let mut group = c.benchmark_group("net_evaluate");
+    for (label, pos) in &positions {
+        for (backend, net) in &nets {
+            group.bench_function(BenchmarkId::new(*backend, label), |b| {
+                b.iter(|| net.evaluate(&rs, std::hint::black_box(pos)))
+            });
+            let batch = vec![*pos; az::DEFAULT_M];
+            let id = BenchmarkId::new(format!("{backend}_batch{}", az::DEFAULT_M), label);
+            group.bench_function(id, |b| {
+                b.iter(|| net.evaluate_batch(&rs, std::hint::black_box(&batch)))
+            });
+        }
+    }
+    group.finish();
+}
+
 criterion_group!(
     benches,
     bench_instant_now,
     bench_clock_overshoot,
+    bench_net_evaluate,
     bench_gumbel_time_budget
 );
 criterion_main!(benches);
