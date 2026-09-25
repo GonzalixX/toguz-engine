@@ -106,7 +106,7 @@ struct AnalyseArgs {
     /// `nodes=<n>` or `depth=<d>` (`clock=<base>` is accepted too, but
     /// treated as a flat `movetime=<base>` for every position, ignoring the
     /// increment: there is no running clock across independent analyses).
-    #[arg(long = "tc", default_value = "movetime=500")]
+    #[arg(long = "tc", default_value = analyse::DEFAULT_TC)]
     tc: String,
     /// Which game to analyse (1-based), if the file has more than one.
     #[arg(long = "game")]

@@ -30,7 +30,7 @@ pub mod rules;
 pub mod ruleset;
 pub mod zobrist;
 
-pub use agent::{Agent, AgentReport, Budget, Score};
+pub use agent::{Agent, AgentReport, Budget, BudgetError, Score};
 pub use game::{Game, IllegalMoveError, TknWriteOptions};
 pub use moves::{Move, MoveList};
 pub use notation::{NotationError, ParseMoveError};

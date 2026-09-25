@@ -34,6 +34,12 @@ go wtime 60000 btime 58000 winc 1000 binc 1000
 go infinite
 ```
 
+`go infinite` searches until `stop` arrives, with no time limit for the
+engine to reason about internally either: `tk_protocol::server::serve`
+implements this as a real `Budget::time` of one year
+(`server::INFINITE_GO_TIME`), not a distinct "unbounded" search mode
+(roadmap §5).
+
 The `moves` moves use the two-digit notation from `docs/notation.md`
 §1 (suffix `x` when the move creates a tuzdik). The `tkfen` field is the
 seven TK-FEN fields (`docs/notation.md` §2) as-is, space-separated; the
@@ -66,9 +72,12 @@ budget = min(remaining / 20 + increment / 2, remaining - 30 ms), with a minimum 
 ```
 
 Examples: `clock_budget_trivial(60000, 1000) == 3500`,
-`clock_budget_trivial(20, 0) == 1`. If there is no clock either, the
-engine searches without limit (`go infinite`), and only stops on `stop`
-or the searcher's internal depth limit (`tk_search::MAX_PLY`).
+`clock_budget_trivial(20, 0) == 1`. If there is no clock either (a bare
+`go` with none of `movetime`/`nodes`/`depth`/`wtime`/`btime`/`infinite`), the
+engine no longer searches without limit: it rejects the command with
+`info string error: go needs a limit: movetime <ms>, nodes <n>, depth <d>,
+wtime/btime <ms>, or infinite` followed by `bestmove none`, instead of
+silently falling back to a fixed simulation count.
 
 There is also `clock_budget` (four arguments: remaining time, increment,
 stones on the board, and total stones of the ruleset), the adaptive
@@ -204,8 +213,15 @@ counterpart) and sends `go movetime
 <ms>`, never `go wtime/btime`: the external engine doesn't need to
 keep its own game clock, just respond to `movetime`. With
 `TimeControl::MoveTime` the arena likewise sends `movetime`; with
-`Nodes`/`Depth`/`Unlimited` it sends `nodes`/`depth`/`infinite`
-instead (`ProcessAgent::choose`, `crates/tk-protocol/src/client.rs`).
+`Nodes`/`Depth` it sends `nodes`/`depth` instead
+(`ProcessAgent::choose`, `crates/tk-protocol/src/client.rs`). There is no
+`TimeControl::Unlimited` any more (roadmap §5): a `Budget` that sets none of
+time/nodes/depth is an error, and `ProcessAgent::choose_watched` asserts this
+before ever building a `go` string — it never sends the literal `infinite`
+token itself; only `tk_protocol::server::serve` (the TKP server loop every
+engine binary, including `bins/tk-engine`, is built on) parses `infinite` as
+a distinct `go` argument, for a caller other than `ProcessAgent` that sends
+it.
 
 ## 6. `bins/tk-engine`
 

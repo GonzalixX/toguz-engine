@@ -192,6 +192,16 @@ impl Engine for TkEngine {
         )
     }
 
+    /// `NetFile` set (`net_agent` is `Some`) means every search goes through
+    /// Gumbel MCTS, which ignores depth (roadmap §5); the classic path
+    /// (`net_agent` is `None`) accepts a depth-only budget the same way it
+    /// always has.
+    fn check_budget(&self, budget: &Budget) -> Result<(), String> {
+        budget
+            .check(self.net_agent.is_none())
+            .map_err(|e| e.to_string())
+    }
+
     fn options(&self) -> Vec<OptionDesc> {
         vec![
             OptionDesc {
@@ -476,10 +486,11 @@ impl Engine for TkEngine {
             // between anytime rounds the way `budget.time` alone was
             // already self-bounding this before), and every completed
             // round gets its own `info` line instead of just one at the
-            // very end. `go infinite` (an unbounded `Budget`) still runs
-            // the agent's default single root round and returns quickly
-            // rather than spinning until interrupted, unchanged from before
-            // this addendum.
+            // very end. `go infinite` is a real time-bounded `Budget`
+            // now (`tk_protocol::server::INFINITE_GO_TIME`, roadmap §5:
+            // an unbounded `Budget` is rejected outright, not a search
+            // mode), so this path spins normally until `stop` arrives,
+            // the same as any other `movetime`-bounded search.
             //
             // Fase 7 Bloque 3: `continue_thinking` only actually resumes
             // when `net_session` has a tree for this *exact* position --
