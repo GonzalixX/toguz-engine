@@ -471,8 +471,8 @@ impl PolicyValueNet {
         // `evaluate_input`, rather than routing through `evaluate_batch`'s
         // one-element `Vec<Position>`/`Vec<NetEval>` -- for the native
         // backend this drops two of the three heap allocations a batch of
-        // one would otherwise cost (the third, two `max_width`-sized
-        // scratch buffers inside the forward pass, stays: the network's
+        // one would otherwise cost (the third, the forward pass's
+        // `2 * max_width` active-entry scratch buffer, stays: the network's
         // width is a run-time property of the loaded file, not a
         // compile-time constant, so avoiding it would need either an
         // upper-bound stack array sized for the largest network this build

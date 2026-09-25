@@ -2112,3 +2112,120 @@ bit.
    `experiment-runner` measurement. Proposal only.
 5. Not worth doing: encoding directly into the kernel's buffer (encode is
    2.4 % in all), trimming the per-batch `Vec`s, and the clock check.
+
+## 2026-09-26 — native kernel shape
+
+Goal: make `crates/tk-net/src/mlp.rs`'s forward pass faster at the batch sizes
+`search_gumbel` actually sends (2-9 leaves, mean about 3.5; previous section),
+without changing a single output bit.
+
+| Item | Value |
+| --- | --- |
+| CPU | AMD Ryzen 7 8845HS (Zen 4, 8 cores / 16 threads, 32 KiB L1D, 1 MiB L2 per core) |
+| System | Windows 11 Pro 10.0.26100 |
+| Toolchain | `rustc 1.98.1 (48a229cea 2026-09-01)`, `target-cpu=x86-64-v3`, `bench` profile |
+| Before | `8ccc84e` (tiled axpy kernel of `9f78f74`) |
+| Network | `data/nets/kazakh/az-p7-gen6.safetensors`: 237 → 256 → 256 → fused 16-wide head |
+
+**Machine NOT idle for most of it.** A fixed-node `tk-arena-cli` experiment ran
+until about 23:05. `Win32_Processor.LoadPercentage` read 100 % before round 1
+of the final comparison and 12-32 % before rounds 2 and 3. Every figure below
+is a **ratio within one interleaved run** (binaries built once, copied, and
+run alternately `head, new, fma, head, new, fma, ...`). Absolute figures are
+inflated and are not to be quoted.
+
+### What the kernel does now
+
+- **Sparse activations everywhere.** Each layer's input is a list of its
+  non-zero `(index, value)` entries in ascending order. The encoded input has
+  about 73 of 237 non-zero at `startpos`; after `ReLU` about 126 and 109 of
+  256 survive. The input list is built branch-free, and so is each layer's
+  output list, straight from the accumulators.
+- **Output-stationary tiles.** For each block of 64 outputs, eight `[f32; 8]`
+  accumulators stay in eight ymm registers while the kernel walks the active
+  inputs. Per input it does one `vbroadcastss`, eight `vmulps` with the weight
+  row as memory operand and eight `vaddps`. No output is loaded or stored per
+  input. The fused head is the same kernel with two accumulators.
+- **Bit-identical to `8ccc84e`.** It performs the same unfused multiply and
+  add, per output, in the same ascending input order, skipping the same exact
+  zeros. A fingerprint over the `f32` bits of all outputs, for 5 170 positions
+  from 40 seeded random games on three networks (champion, `equiv_net`,
+  `dummy`), single and batched, is the same before and after. Search at fixed
+  nodes is therefore unchanged. PyTorch equivalence: max |diff| policy
+  8.2e-8, value 6.7e-8, margin 4.5e-8 (tolerance 1e-5).
+- A batch runs positions one after another through the same kernel, with one
+  scratch buffer. Single and batch are bit-identical by construction.
+  `9f78f74`'s tiled kernel (`TILE`, `forward_relu_tile`) is deleted.
+
+### Asm findings
+
+- **The `.s` from `cargo rustc --release -- --emit asm` is misleading here.**
+  With `lto = "thin"`, rustc emits the pre-link module, and in that module the
+  loop and SLP vectorisers have not run yet. The same kernel showed up there as
+  scalar `vmulss`/`vaddss` over stack slots. Inspect with
+  `CARGO_PROFILE_RELEASE_LTO=off cargo rustc --release -p tk-net --lib --
+  --emit asm -C llvm-args=-x86-asm-syntax=intel`, or disassemble the final
+  bench binary (`objdump -d -M intel`). This probably explains why
+  "not vectorised" was inferred from the asm in earlier attempts.
+- **What vectorises.** Accumulators as `[[f32; 8]; K]` (const `K`), rows taken
+  as `as_chunks::<8>()`, and an inner `for l in 0..8 { a[l] += x * w[l] }`.
+  In the final binary, the trunk tile loop keeps all eight accumulators in
+  ymm1-ymm8, has no spills, and has one bounds check (two compares) per active
+  input. A flat `[f32; 64]` accumulator also vectorises, but it is stored back
+  to memory on every iteration.
+- The per-lane compaction to the next layer's active list is scalar, about
+  7 instructions per output.
+
+### Relative numbers (3 interleaved rounds, mean; ratio to `head`)
+
+| Id | `head` | new kernel | new + FMA (not kept) |
+| --- | --- | --- | --- |
+| `net_evaluate/native/startpos` | 1.00 | 0.91 | 0.81 |
+| `net_evaluate/native/ply040` | 1.00 | 0.91 | 0.86 |
+| `net_evaluate/native/ply090` | 1.00 | 0.93 | 0.85 |
+| `native_batch2` (startpos / ply040 / ply090) | 1.00 | 0.77 / 0.78 / 0.81 | 0.68 / 0.71 / 0.78 |
+| `native_batch3` | 1.00 | 0.76 / 0.84 / 0.84 | 0.70 / 0.71 / 0.75 |
+| `native_batch5` | 1.00 | 0.80 / 0.81 / 0.88 | 0.76 / 0.74 / 0.78 |
+| `native_batch9` | 1.00 | 0.88 / 0.90 / 0.91 | 0.79 / 0.80 / 0.82 |
+| `mcts_gumbel_time_budget/startpos_native/1000ms` (sims/s) | 1.00 | **1.38×** | 1.38× |
+| `…/ply040_native/1000ms` | 1.00 | **1.35×** | 1.40× |
+| `…/ply090_native/1000ms` | 1.00 | **1.31×** | 1.36× |
+| `…/{startpos,ply040,ply090}_ort/1000ms` (control) | 1.00 | 1.00 / 1.05 / 1.01 | 0.99 / 0.97 / 0.99 |
+| `net_evaluate/ort*` (control) | 1.00 | 0.86-1.11 | 0.92-1.13 |
+
+- The ORT rows are the control: they do not use this code. Their spread,
+  ±5-10 % between binaries, is the noise floor of this run.
+- The microbench gain (7-9 % single, 12-24 % at batch 2-5) is smaller than the
+  search gain (+31-38 % simulations/s). The old kernel read and wrote a
+  1 KiB output row once per active input. Inside the search, where the tree
+  evicts the network from L1/L2 (previous section, table 3), that traffic cost
+  more than it does in a warm microbench.
+- An earlier two-round comparison against the same `head`, at 60-100 % load,
+  gave the same picture: single 0.83-0.89, batch 2-5 0.71-0.83, simulations/s
+  1.21-1.39×.
+
+### Variants tried and not kept
+
+| Variant | Metric | Result | Verdict |
+| --- | --- | --- | --- |
+| Batch loop with tiles outside and positions inside, so a tile's weight rows stay in L1 across sibling leaves | `native_batch{2..9}`, sims/s, two rounds | 2-7 % slower than positions-outside at every batch size; sims/s equal | **Reverted**: the weights are L2-resident and L2 bandwidth (~75 B/ns measured) is not the limit |
+| `ReLU` as one `vmaxps` per accumulator block before compaction | `net_evaluate`, sims/s | within noise in the microbench; sims/s 0.84-0.97× of the kernel without it, under 100 % load | **Reverted**: no measurable gain |
+| Weights stored tile-major (`Vec<[[f32; 8]; 8]>`, one contiguous block per tile) | same | batch 3-5 0.79-0.95×, single ±5 %, sims/s 0.88-0.95× | **Reverted**: not a clear win |
+| `f32::mul_add` (a real `vfmadd`) instead of multiply plus add | same run as the table | a further 5-12 % in the microbench; sims/s +0-5 %, within noise | **Not kept**: it changes output bits (fingerprint differs; still within 1e-5 of PyTorch), so search at fixed nodes changes. It is a coordinator decision (below), not an optimisation |
+
+### Where the time goes now (warm, single position, `startpos`, loaded machine)
+
+Gather of the input about 0.25 µs, layer 1 (73 active) about 1.4 µs, layer 2
+(126 active) about 2.2 µs, head about 0.1 µs. A synthetic layer 1 that
+repeats one row runs at about 0.9 µs, against 1.25 µs with 73 distinct rows.
+The kernel sits close to its issue bound: 4 tiles × 8 multiplies per active
+input, on two FP multiply pipes. What remains is the dependent chain of
+unfused multiply-add, which FMA would halve.
+
+### Proposal (needs the coordinator)
+
+- **FMA in the native kernel.** Worth 5-12 % more per forward pass and
+  within noise in simulations/s. It breaks bit-identity with `8ccc84e` (not
+  with PyTorch, max error stays around 1e-7), so any fixed-node result
+  recorded with the native backend would change. It is only worth doing if
+  no such record needs replaying.
