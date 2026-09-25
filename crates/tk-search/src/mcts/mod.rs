@@ -49,7 +49,7 @@ use evaluator::Xorshift64;
 #[cfg(test)]
 use gumbel::{gumbel_policy_snapshot, halve_candidates};
 #[cfg(test)]
-use node::{outcome_value, Node};
+use node::{combine_children_proof, fastest_proven_win, outcome_value, Node, Proof};
 #[cfg(test)]
 use options::{QScale, Q_RANGE_EPSILON};
 #[cfg(test)]

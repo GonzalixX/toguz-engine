@@ -563,11 +563,36 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
     always returning after exactly `opts.simulations` simulations.
   - Neither one (`Budget::UNLIMITED`, or a depth-only budget, which
     MCTS ignores): uses the agent's `opts.simulations` default.
-  `MctsReport` includes `best_move` (most visits, ties broken by lowest move
-  index), `root_value`, `visits` per root move, `pv` (follows the
-  most-visited child, stops at an unexpanded node or one with no visited
-  children, capped at 32 plies), `nodes` (simulations actually run) and
-  `depth` (maximum depth reached by any simulation).
+  `MctsReport` includes `best_move` (the fastest proven win if there is
+  one, see below; otherwise most visits, ties broken by lowest move
+  index), `root_value`, `visits` per root move, `pv` (follows the fastest
+  proven win where there is one and the most-visited child otherwise,
+  stops at an unexpanded node or one with no visited children, capped at
+  32 plies), `nodes` (simulations actually run) and `depth` (maximum
+  depth reached by any simulation).
+- **Proven results (MCTS-Solver, ADR 0016 addendum 2026-09-24).** Every
+  `Node` carries `proof: Option<Proof>`, `Proof::{Win, Draw, Loss} {
+  distance }` from the node's own mover's view, `distance` in plies to
+  the proven terminal. Set at `Node::new` for a real terminal (from
+  `Outcome::winner`, never the margin); `combine_children_proof`
+  recomputes it when a node is expanded (`finish_expand`: a move that
+  ends the game is proven the moment its parent is expanded, with no
+  simulation) and up the backpropagation path only while an ancestor's
+  proof keeps changing (`finish_simulation`). Rule: one child lost for
+  its mover makes the node a win, the fastest such child sets the
+  distance; otherwise the node stays open until every child is proven,
+  then it is a draw if any child draws, else a loss at its longest
+  defence. `fastest_proven_win` decides the move whenever a root child is
+  proven lost for its mover: in `search` (over max visits) and in
+  `search_gumbel` (over the halving survivor, in every round and again
+  after the round loop, so a proof found in a round the clock cut is not
+  lost; there only `best_value` follows it, `policy_target`/`visits` stay
+  from the last completed round). A proven win reports `best_value =
+  1.0`. Proofs never touch `best_child`, PUCT/UCT selection or the
+  Gumbel ranking: when nothing is proven, the search is bit-for-bit what
+  it was. The stone margin never ranks wins. Tablebase leaves are not
+  proofs (the tablebase stores no distance; `net_eval` passes only their
+  sign as a value).
 - Tests: stone conservation and rollout termination across all four
   rulesets, always-legal move, determinism with a fixed seed,
   agreement with exhaustive minimax (not with `tk-tablebase`, deliberate —
