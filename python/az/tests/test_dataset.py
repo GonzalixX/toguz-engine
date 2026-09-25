@@ -323,10 +323,10 @@ def test_train_val_split_by_game_does_not_cut_any_game(tmp_path: Path) -> None:
 
     assert len(split.train) == 50
     assert len(split.val) == 10
-    # `TkspDataset` no expone `game_id` (no cambia de aridad), así que la
-    # comprobación de "ninguna partida partida" mira los ids en `data`
-    # (la fuente sin partir) en los mismos rangos de índice que produjo
-    # `train_val_split`.
+    # `TkspDataset` no expone `game_id` (no es uno de los campos de
+    # `TkspDataset.__getitem__`), así que la comprobación de "ninguna
+    # partida partida" mira los ids en `data` (la fuente sin partir) en
+    # los mismos rangos de índice que produjo `train_val_split`.
     train_ids = set(data.game_id[:50].tolist())
     val_ids = set(data.game_id[50:].tolist())
     assert train_ids == {0, 1, 2, 3}
@@ -338,7 +338,7 @@ def _expected_seeds(game_sizes: list[int]) -> list[float]:
     """Reproduces the `seed` sequence that `_write_tksp_v2_games` bakes into
     `input[:, 0]` (`input_values[0] == seed`, see `_pack_record_v2`), so a
     test can check exactly which rows ended up on which side of a split
-    without `TkspDataset` needing to expose `game_id`.
+    without `TkspDataset` needing to expose `game_id` as one of its fields.
     """
     seeds = []
     for game_id, size in enumerate(game_sizes):
@@ -368,7 +368,7 @@ def test_train_val_split_many_by_game_does_not_cut_any_game_across_files(
     assert len(split.train) == 20 + 15
     assert len(split.val) == 10 + 5
 
-    # `TkspDataset` no expone `game_id` (no cambia de aridad, ver
+    # `TkspDataset` no expone `game_id` (no es uno de los campos de
     # `TkspDataset.__getitem__`): esta comprobación usa `input[:, 0]` (== el
     # `seed` con el que se generó cada fila) para verificar, fila a fila, que
     # entrenamiento y validación contienen exactamente los bloques por

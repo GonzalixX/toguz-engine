@@ -104,6 +104,25 @@ Before deviating from them, remeasure with a few
 hundred pairs of `tk-arena-cli match` before investing in a full
 SPRT, same criterion as `python/nnue`.
 
+**`--value-mix λ` (default `0.0`, roadmap 3.1)** mixes the search's own root
+value into the value head's target, on top of the `w_result` mixture above:
+`value_target = (1 - λ) * z + λ * root_value`, where `z` is exactly the
+`(1 - w_result) * normalized_margin + w_result * result` target described
+above and `root_value` is `Record::root_value` from a `.tksp` **format
+version 2** file (the search's root value at that position, already in
+`[-1, 1]`, from the perspective of whoever moves there -- same convention as
+`result`/`margin`, checked against `bins/tk-selfplay/src/selfplay.rs`: both
+come from `p.side`, the mover at record time). `λ = 0.0` reproduces
+today's target bit for bit (`0.0 * root_value` is always exactly `0.0`,
+whatever `root_value` says, since it is always finite). A `.tksp` format
+version 1 file has no real `root_value` (only the `0.0` filler documented in
+`tkformats.selfplay_dataset.TkspData`) -- passing it to `--dataset` together
+with `--value-mix > 0` makes `train()` raise `TkspError` immediately,
+naming the offending file(s), instead of silently mixing that filler into
+the target with a non-zero weight. This also applies file by file inside a
+replay window: one version 1 file among several version 2 ones is still
+rejected.
+
 **Loss monitoring by game phase.** At the end of each epoch, in addition to the
 aggregate `train_loss`/`val_loss`, the validation loss is printed
 broken down by `ply` segments (`PLY_BINS` in `train_az.py`:
