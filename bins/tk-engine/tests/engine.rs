@@ -186,8 +186,8 @@ fn stop_aborts_an_infinite_search_quickly() {
 
 /// `NetFile` pointed at a real (if untrained) network makes the engine play
 /// with the Gumbel AlphaZero agent instead of `Searcher`: a legal move comes
-/// back both under a depth budget and under a movetime budget (Fase 6 Paso
-/// 1, ADR 0017).
+/// back both under a node budget and under a movetime budget (Fase 6 Paso
+/// 1, ADR 0017). Not a depth budget: this agent ignores depth (roadmap §5).
 #[test]
 fn netfile_agent_plays_a_legal_move() {
     let mut agent = ProcessAgent::spawn(
@@ -202,13 +202,74 @@ fn netfile_agent_plays_a_legal_move() {
     agent.new_game(&rs);
     let pos = Position::initial(&rs);
 
-    let report = agent.choose(&pos, Budget::depth(1));
+    let report = agent.choose(&pos, Budget::nodes(32));
     assert!(pos.legal_move_list(&rs).contains(report.best_move));
 
     let start = Instant::now();
     let report = agent.choose(&pos, Budget::time(Duration::from_millis(200)));
     assert!(start.elapsed() < Duration::from_secs(2));
     assert!(pos.legal_move_list(&rs).contains(report.best_move));
+}
+
+/// `go depth 1` with `NetFile` set must be rejected (roadmap §5: the Gumbel
+/// MCTS path ignores depth), with an `info string error` line naming the
+/// reason followed by `bestmove none` -- not a silent fallback to some
+/// default simulation count.
+#[test]
+fn netfile_rejects_a_depth_only_go() {
+    let mut child = Command::new(engine_cmd())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .expect("spawn tk-engine");
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+
+    writeln!(stdin, "tkp").unwrap();
+    for line in &mut lines {
+        if line.unwrap() == "tkpok" {
+            break;
+        }
+    }
+
+    writeln!(stdin, "setoption name NetFile value {}", dummy_net_path()).unwrap();
+    writeln!(stdin, "isready").unwrap();
+    for line in &mut lines {
+        let line = line.unwrap();
+        assert!(
+            !line.starts_with("info string error"),
+            "unexpected error setting NetFile: {line:?}"
+        );
+        if line == "readyok" {
+            break;
+        }
+    }
+
+    writeln!(stdin, "newgame").unwrap();
+    writeln!(stdin, "position startpos").unwrap();
+    writeln!(stdin, "go depth 1").unwrap();
+    let mut saw_error = false;
+    let mut saw_bestmove_none = false;
+    for line in &mut lines {
+        let line = line.unwrap();
+        if line.starts_with("info string error") {
+            assert!(
+                line.contains("ignores depth"),
+                "error line does not explain why: {line:?}"
+            );
+            saw_error = true;
+        }
+        if line == "bestmove none" {
+            saw_bestmove_none = true;
+            break;
+        }
+    }
+    assert!(saw_error, "expected an info string error line");
+    assert!(saw_bestmove_none, "expected bestmove none");
+
+    writeln!(stdin, "quit").unwrap();
+    let _ = child.wait();
 }
 
 /// Fase 7 Bloque 1+2 regression, end to end through the real `tk-engine`
@@ -429,7 +490,7 @@ fn netfile_and_tbpath_together_play_a_legal_move() {
     let rs = Ruleset::kazakh();
     agent.new_game(&rs);
     let pos = Position::initial(&rs);
-    let report = agent.choose(&pos, Budget::depth(1));
+    let report = agent.choose(&pos, Budget::nodes(32));
     assert!(pos.legal_move_list(&rs).contains(report.best_move));
 
     std::fs::remove_dir_all(&dir).ok();
@@ -471,8 +532,8 @@ fn netfile_and_tbpath_setoption_order_does_not_change_the_move() {
     tb_then_net.new_game(&rs);
     let pos = Position::initial(&rs);
 
-    let report_a = net_then_tb.choose(&pos, Budget::depth(1));
-    let report_b = tb_then_net.choose(&pos, Budget::depth(1));
+    let report_a = net_then_tb.choose(&pos, Budget::nodes(32));
+    let report_b = tb_then_net.choose(&pos, Budget::nodes(32));
     assert_eq!(report_a.best_move, report_b.best_move);
     assert_eq!(report_a.score, report_b.score);
 
@@ -538,9 +599,10 @@ fn netfile_then_a_missing_tbpath_reports_an_error_naming_the_path() {
 
     // The failed `TbPath` must not have broken the `az` agent `NetFile`
     // already built: a `go` right after still returns a legal move.
+    // `nodes`, not `depth`: this agent ignores depth (roadmap §5).
     writeln!(stdin, "newgame").unwrap();
     writeln!(stdin, "position startpos").unwrap();
-    writeln!(stdin, "go depth 1").unwrap();
+    writeln!(stdin, "go nodes 32").unwrap();
     let mut saw_bestmove = false;
     for line in &mut lines {
         if line.unwrap().starts_with("bestmove") {
@@ -583,7 +645,7 @@ fn netfile_with_the_real_bestemshi_tablebase_plays_a_legal_move() {
     let rs = Ruleset::bestemshi();
     agent.new_game(&rs);
     let pos = Position::initial(&rs);
-    let report = agent.choose(&pos, Budget::depth(1));
+    let report = agent.choose(&pos, Budget::nodes(32));
     assert!(pos.legal_move_list(&rs).contains(report.best_move));
 }
 

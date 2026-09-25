@@ -214,8 +214,8 @@ impl ProcessAgent {
 
     /// Sends `setoption name <name> value <value>` and waits for `readyok`,
     /// treating specifically an *unknown-option* rejection
-    /// ([`ProtocolError::Engine`] whose text starts with
-    /// [`UNKNOWN_OPTION_PREFIX`]) as success rather than failure.
+    /// ([`ProtocolError::Engine`] whose text starts with this module's own
+    /// `UNKNOWN_OPTION_PREFIX`) as success rather than failure.
     ///
     /// This is for options the caller sends automatically rather than at the
     /// user's own request (`tk-arena`'s `build_agent` sending `Seed` to a
@@ -233,8 +233,8 @@ impl ProcessAgent {
     ///
     /// # Errors
     ///
-    /// Whatever [`ProcessAgent::wait_for_ready`] returns, except an
-    /// unknown-option [`ProtocolError::Engine`].
+    /// Whatever this agent's own ready-wait returns, except an unknown-option
+    /// [`ProtocolError::Engine`].
     pub fn try_set_option(&mut self, name: &str, value: &str) -> Result<(), ProtocolError> {
         self.send(&format!("setoption name {name} value {value}"))?;
         self.send("isready")?;
@@ -400,7 +400,10 @@ impl ProcessAgent {
     ///
     /// Same as [`Agent::choose`]: any I/O failure, a wait that exhausts
     /// `go_wait` (`cancel` does not shorten it, see above), or an illegal or
-    /// missing `bestmove` panics with the engine's own diagnosis.
+    /// missing `bestmove` panics with the engine's own diagnosis. Also
+    /// asserts `budget.check(true)` up front (roadmap §5): a `Budget` that
+    /// sets none of time/nodes/depth is a caller bug, not something worth
+    /// sending over the wire only to have the server reject it.
     pub fn choose_watched(
         &mut self,
         pos: &Position,
@@ -410,6 +413,9 @@ impl ProcessAgent {
         on_info: &mut dyn FnMut(&Info),
     ) -> AgentReport {
         let name = self.name.clone();
+        if let Err(err) = budget.check(true) {
+            panic!("tkp engine {name}: {err}");
+        }
         let rs = self
             .rs
             .unwrap_or_else(|| panic!("tkp engine {name}: choose called before new_game"));
@@ -427,9 +433,6 @@ impl ProcessAgent {
         if let Some(d) = budget.depth {
             go.push_str(&format!(" depth {d}"));
         }
-        if go == "go" {
-            go.push_str(" infinite");
-        }
         if continue_thinking {
             go.push_str(" continue");
         }
@@ -440,6 +443,12 @@ impl ProcessAgent {
         let mut stop_sent = false;
         let mut last_info: Option<Info> = None;
         let mut best_text: Option<String> = None;
+        // The text of the last `info string error: ...` diagnostic seen, if
+        // any: `bestmove none` is legitimate (a malformed `go`, or a budget
+        // the engine rejects, roadmap §5) rather than "no move for a
+        // position that has one", and the panic below should say why instead
+        // of leaving the caller to go dig through the engine's own log.
+        let mut last_error: Option<String> = None;
 
         loop {
             let now = Instant::now();
@@ -473,7 +482,11 @@ impl ProcessAgent {
                                 // `AgentReport::depth` is always `0` for
                                 // this agent), so that old test silently
                                 // dropped every one of them.
-                                if info.string.is_none() {
+                                if let Some(text) = &info.string {
+                                    if let Some(err) = text.strip_prefix("error: ") {
+                                        last_error = Some(err.to_string());
+                                    }
+                                } else {
                                     on_info(&info);
                                     last_info = Some(info);
                                 }
@@ -500,7 +513,10 @@ impl ProcessAgent {
 
         let text = best_text.unwrap_or_else(|| panic!("tkp engine {name}: no bestmove received"));
         if text == "none" {
-            panic!("tkp engine {name}: reported no move for a position that has one");
+            match last_error {
+                Some(err) => panic!("tkp engine {name}: {err}"),
+                None => panic!("tkp engine {name}: reported no move for a position that has one"),
+            }
         }
         let best_move: Move = pos
             .parse_move(&rs, &text)

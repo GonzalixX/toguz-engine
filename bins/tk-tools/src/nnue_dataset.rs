@@ -126,7 +126,11 @@ fn records_for_opening(
     let setup = tk_arena::referee::GameSetup {
         rs: *rs,
         opening,
-        tc: tk_arena::referee::TimeControl::Unlimited,
+        // The `ab` agent above already stops at `play_depth`, so the time
+        // control given here never actually bounds anything (roadmap §5:
+        // `TimeControl::Unlimited` no longer exists, and this is not really
+        // an unlimited search anyway).
+        tc: tk_arena::referee::TimeControl::Depth(play_depth),
         headers: Vec::new(),
     };
     let Ok(record) = tk_arena::referee::play_game(&setup, white.as_mut(), black.as_mut()) else {

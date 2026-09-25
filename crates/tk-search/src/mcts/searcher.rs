@@ -104,7 +104,6 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             evaluator,
             MctsOptions {
                 selection: Selection::Puct { c_puct: 1.0 },
-                simulations: 1,
             },
         )
     }
@@ -118,26 +117,28 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     ///
     /// Debug builds assert that `pos` is not already terminal: the caller
     /// (an [`tk_core::Agent`] implementation) guarantees this by contract.
+    /// Every build also asserts `budget.check(false)` (roadmap §5): a budget
+    /// with neither time nor nodes is an error here, not a silent fallback.
     pub fn search(&mut self, pos: &Position, rs: &Ruleset, budget: Budget) -> MctsReport {
         debug_assert!(
             pos.is_terminal(rs).is_none(),
             "MctsSearcher::search called on a terminal position"
         );
+        if let Err(err) = budget.check(false) {
+            panic!("MctsSearcher::search: {err}");
+        }
 
-        // `budget.nodes` is a hard cap that stands on its own (does not
-        // shrink towards `opts.simulations`, only towards `u32::MAX`); a
-        // time-only budget has no node cap at all short of `u32::MAX`, since
-        // the wall-clock check below is the only thing meant to stop it;
-        // only the fully unbounded case (`Budget::UNLIMITED`, or a
-        // depth-only budget, which MCTS ignores) falls back to the agent's
-        // own `opts.simulations` default. This makes a real-time control
-        // like `movetime=1000` actually spend that time (Fase 5 Paso 7
-        // acceptance criterion), instead of always returning after exactly
-        // `opts.simulations` simulations.
-        let effective = match (budget.nodes, budget.time) {
-            (Some(n), _) => (n.min(u64::from(u32::MAX)) as u32).max(1),
-            (None, Some(_)) => u32::MAX,
-            (None, None) => self.opts.simulations.max(1),
+        // `budget.nodes` is a hard cap that stands on its own (saturates
+        // only towards `u32::MAX`); a time-only budget has no node cap at
+        // all short of `u32::MAX`, since the wall-clock check below is the
+        // only thing meant to stop it -- `budget.check` above rules out the
+        // case that used to fall back to `opts.simulations` here. This makes
+        // a real-time control like `movetime=1000` actually spend that time
+        // (Fase 5 Paso 7 acceptance criterion), instead of always returning
+        // after a fixed number of simulations.
+        let effective = match budget.nodes {
+            Some(n) => (n.min(u64::from(u32::MAX)) as u32).max(1),
+            None => u32::MAX,
         };
 
         // A time-only budget sizes the arena from `budget.time` itself

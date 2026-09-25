@@ -7,11 +7,6 @@ use tk_search::{Options, Searcher};
 
 use crate::rng::Rng;
 
-/// Depth used when [`AbAgent::choose`] is given a budget with no limit at
-/// all (neither time, nodes nor depth) and no `depth_cap` was configured
-/// either. Every agent must terminate on its own (ADR 0009).
-pub const DEFAULT_DEPTH: u8 = 6;
-
 /// Classical alpha-beta agent: iterative deepening PVS/MTD(f) over
 /// [`tk_eval::evaluate`].
 pub struct AbAgent {
@@ -91,8 +86,11 @@ impl AbAgent {
         Ok(self)
     }
 
-    /// Combines `budget` with `self.depth_cap`, then falls back to
-    /// [`DEFAULT_DEPTH`] if the result still has no limit at all.
+    /// Combines `budget` with `self.depth_cap`, taking the smaller depth
+    /// when both are set (an agent-level ceiling on top of whatever the
+    /// caller asks for). `budget` itself is guaranteed usable by
+    /// [`Agent::choose`]'s own assert before this ever runs (roadmap §5), so
+    /// there is no further fallback here.
     fn effective_budget(&self, budget: Budget) -> Budget {
         let depth = match (budget.depth, self.depth_cap) {
             (Some(b), Some(c)) => Some(b.min(c)),
@@ -100,11 +98,7 @@ impl AbAgent {
             (None, Some(c)) => Some(c),
             (None, None) => None,
         };
-        let mut effective = Budget { depth, ..budget };
-        if effective.time.is_none() && effective.nodes.is_none() && effective.depth.is_none() {
-            effective.depth = Some(DEFAULT_DEPTH);
-        }
-        effective
+        Budget { depth, ..budget }
     }
 }
 
@@ -124,6 +118,9 @@ impl Agent for AbAgent {
     }
 
     fn choose(&mut self, pos: &Position, budget: Budget) -> AgentReport {
+        if let Err(err) = budget.check(true) {
+            panic!("ab: {err}");
+        }
         if let Some(book) = &self.book {
             let hits = book.moves(pos.zobrist());
             if !hits.is_empty() {
@@ -161,13 +158,18 @@ mod tests {
     }
 
     #[test]
-    fn unlimited_budget_terminates_at_default_depth() {
+    #[should_panic(expected = "budget sets no limit")]
+    fn rejects_an_unbounded_budget() {
         let rs = Ruleset::kazakh();
         let mut agent = AbAgent::new(Weights::default(), Options::default(), None);
         agent.new_game(&rs);
         let pos = Position::initial(&rs);
-        let report = agent.choose(&pos, Budget::UNLIMITED);
-        assert_eq!(report.depth, DEFAULT_DEPTH);
+        let unbounded = Budget {
+            time: None,
+            nodes: None,
+            depth: None,
+        };
+        let _ = agent.choose(&pos, unbounded);
     }
 
     #[test]

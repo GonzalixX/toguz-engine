@@ -303,3 +303,17 @@ This is `bins/tk-engine`'s business, not the protocol's:
 announces. In particular, `python/alphazero-bridge/tkp_bridge.py`
 still announces `Threads` on its own — it is a third-party engine
 speaking TKP, not `tk-engine`, and this withdrawal does not reach it.
+
+## Addendum (2026-09-24) — `go` needs a limit; `go infinite` searches until `stop`
+
+Consequence of the ADR 0009 addendum of the same date. A `go` with no
+limit is a protocol error: the server answers
+`info string error: go needs a limit: …` and `bestmove none` (the
+`bestmove` is required: `ProcessAgent` would otherwise wait forever).
+`go infinite` is a real search until `stop`, internally a one-year time
+budget; before, the `az` path ran 32 simulations and returned. The
+server asks the engine's new `Engine::check_budget` (default: accept)
+before searching, so `tk-engine` with `NetFile` rejects a depth-only
+`go` the same way. The client never sends `go infinite` for a limitless
+budget any more; it asserts the budget instead. `python/alphazero-bridge`
+is a third-party engine and keeps its own behaviour.

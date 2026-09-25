@@ -69,8 +69,10 @@ Source of correctness truth: exact perft and histograms from brief §5 (ADR 0007
 A red perft blocks all progress.
 
 `tk-core::agent` (ADR 0009): `Score` (`i16`, hundredths of a stone,
-saturating arithmetic), `Budget` (`time`/`nodes`/`depth`, `Default` =
-unlimited), `AgentReport` (`best_move, score, pv, nodes, depth`), trait
+saturating arithmetic), `Budget` (`time`/`nodes`/`depth`, no `Default`: a
+`Budget` that sets none of the three is an error, not "unlimited",
+`Budget::check(honours_depth) -> Result<(), BudgetError>`, roadmap §5),
+`AgentReport` (`best_move, score, pv, nodes, depth`), trait
 `Agent: Send { name, new_game(&Ruleset), choose(&Position, Budget) ->
 AgentReport }`. Types and the trait only; `tk-core` still has no AI logic.
 
@@ -146,7 +148,9 @@ any key of `tk_eval::Weights` directly (e.g. `ab:kazan=120`).
 
 - `referee`: `play_game(setup) -> GameRecord`; time controls
   `TimeControl::{MoveTime{per_move, grace}, Nodes(u64), Depth(u8),
-  Unlimited, Clock{base, inc, grace, white_manager, black_manager}}` —
+  Clock{base, inc, grace, white_manager, black_manager}}` (no `Unlimited`
+  variant: removed by roadmap §5, "unlimited" is now a rejected `--tc`
+  value) —
   `TimeControl` and `ClockManager` themselves live in `tk-clock` (below,
   moved there 2026-09-20); `referee` re-exports both under their original
   names, so this section still describes the API a caller of `tk-arena`
@@ -184,8 +188,8 @@ any key of `tk_eval::Weights` directly (e.g. `ab:kazan=120`).
   `MatchResult::totals_a`/`totals_b`.
 - `tk-arena-cli`: subcommands `match`, `round-robin`, `gauntlet` (same
   options, `CommonArgs`); `--sprt` is a flag, not a separate subcommand
-  (`docs/history/fase-1.md` §Deviations). `--tc movetime=…|nodes=…|depth=…|unlimited|clock=…`,
-  `--threads N`.
+  (`docs/history/fase-1.md` §Deviations). `--tc movetime=…|nodes=…|depth=…|clock=…`
+  (`unlimited` rejected, roadmap §5), `--threads N`.
 
 Key contracts: the **pair** (same opening, colors swapped) is the
 statistical and reproducibility unit, not the individual game; the seed
@@ -202,7 +206,7 @@ binary — share one implementation instead of each carrying its own.
 Depends only on `tk-core` (for `Budget`), same criterion as `tk-tablebase`/
 `tk-nnue`/`tk-book`.
 
-- `time_control`: `TimeControl::{MoveTime, Nodes, Depth, Unlimited,
+- `time_control`: `TimeControl::{MoveTime, Nodes, Depth,
   Clock}` and `ClockManager::{Trivial, Adaptive}` — see the `tk-arena`
   section above for the field-level detail, unchanged by the move.
 - `budget`: `clock_budget` (the adaptive formula) and
@@ -246,7 +250,16 @@ clock-budget formulas it re-exports, `tk-clock`. Three parts:
 - `server`: `serve(engine: impl Engine, ...)`, the event loop on the
   engine side; `bins/tk-engine` instantiates it over `tk-search`/`tk-eval` and, for
   the `NetFile` path, over `AzAgent::choose_with_insight` to populate
-  `Info::policy` in every progress line.
+  `Info::policy` in every progress line. A bare `go` with no limit at all is
+  rejected (roadmap §5: `info string error: go needs a limit: ...` then
+  `bestmove none`, never a silent fallback); `go infinite` becomes a real
+  `Budget::time` of one year (`INFINITE_GO_TIME`), not an unbounded budget.
+  `Engine::check_budget(&Budget) -> Result<(), String>` (default `Ok`) lets
+  an engine reject a budget its active search mode cannot honour beyond
+  that generic bound — `bins/tk-engine` overrides it to reject a depth-only
+  `go` while `NetFile` is set (Gumbel MCTS ignores depth) — reported the
+  same way, `info string error: <text>` then `bestmove none`, before
+  `Engine::search` is ever called.
 - `client`: `ProcessAgent`, a `tk_core::Agent` that launches an external
   process and speaks TKP to it — this is how the arena plays against
   external engines (`tkp:cmd=...,args=...,timeout=...,Key=Value` in
@@ -500,7 +513,11 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
   a root-only thing).
 - `MctsSearcher::search_gumbel(&Position, &Ruleset, Budget, &GumbelOptions, seed) -> GumbelReport`
   (ADR 0016 D7): Gumbel top-*k* + *sequential halving* at the root.
-  `GumbelOptions { root_simulations, m, c_visit, c_scale, c_puct }` —
+  `GumbelOptions { root_simulations, m, c_visit, c_scale, c_puct }`
+  (`root_simulations` only sizes the *first* round under a time-only
+  `Budget`, roadmap §5; a `Budget::nodes` overrides it outright, and
+  `Budget`s that set neither are rejected before ever reaching this
+  function) —
   starting values from the paper not yet swept via SPRT (`m = 16`,
   `c_visit = 50.0`, `c_scale = 1.0`, `c_puct = 1.5`). `GumbelReport {
   best_move, policy_target, root_value, visits, nodes, depth }`:
@@ -531,7 +548,7 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
   one). **It's not a heuristic**: it cannot change which move gets chosen if the
   search is left to finish, it only allows waiting for it less. `on_progress` reports at
   most once per completed anytime round (a search with a single
-  round — `Budget::nodes` or no time/node budget — reports once,
+  round — `Budget::nodes` — reports once,
   near the end: there's no "in progress" to invent before that). Sole
   caller: `tk_agents::az::AzAgent::choose_with_insight`, which in turn is used by
   `bins/tk-engine` on its `NetFile` path so a `go` with a real `movetime`
@@ -549,20 +566,18 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
   disabled by default (no decisive gain measured; ADR 0016).
 - `MctsSearcher<E: LeafEvaluator>::search(&Position, &Ruleset, Budget) -> MctsReport`.
   `budget.depth` is always ignored (MCTS's depth is emergent, not
-  a search parameter). **Anytime** budget semantics: it's
-  not just a cap on `MctsOptions::simulations`, it replaces it.
+  a search parameter), so a depth-only (or fully empty) `Budget` is rejected
+  with `assert!` before any simulation runs (`budget.check(false)`, roadmap
+  §5: `MctsOptions` no longer has a `simulations` fallback field at all).
   - `budget.nodes = Some(n)`: a hard cap that governs on its own (saturates to
-    `u32::MAX`, not clamped toward `opts.simulations`).
+    `u32::MAX`).
   - `budget.nodes = None, budget.time = Some(t)`: no node cap other than
     `u32::MAX`; the only brake is the clock, checked every `CHECK_EVERY = 1`
     simulations (checking every simulation has no measurable cost; the
     time overrun of a real clock control didn't come from this check's cadence
     but from freeing the tree on the heap inside the timed
     call, ADR 0017). This is what makes a real time control
-    (`movetime=1000`) actually spend that time, instead of
-    always returning after exactly `opts.simulations` simulations.
-  - Neither one (`Budget::UNLIMITED`, or a depth-only budget, which
-    MCTS ignores): uses the agent's `opts.simulations` default.
+    (`movetime=1000`) actually spend that time.
   `MctsReport` includes `best_move` (most visits, ties broken by lowest move
   index), `root_value`, `visits` per root move, `pv` (follows the
   most-visited child, stops at an unexpanded node or one with no visited
@@ -583,9 +598,11 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
 `tk_core::Agent` contract. Entry aliases `mcts`/`uct` in `AgentSpec::parse`
 (`is_uct`), same pattern as `ab`/`ab-classic`/`ab-nnue`: `Agent::name()`
 always returns `"uct"`, the canonical name (`"mcts"` doesn't appear in
-`AGENT_NAMES`, it's only accepted when parsing the spec). Parameters
-`simulations` (default `DEFAULT_SIMULATIONS = 200`) and `c` (default
-`DEFAULT_C = √2`). `new_game` rebuilds the rollout generator from the
+`AGENT_NAMES`, it's only accepted when parsing the spec). Only parameter:
+`c` (default `DEFAULT_C = √2`) — no `simulations` (removed by roadmap §5:
+the caller's `Budget` decides the search size, and `choose` asserts
+`budget.check(false)` since this agent ignores depth). `new_game` rebuilds
+the rollout generator from the
 agent's own seed, so the same seed always plays the
 same game regardless of how many moves a previous game
 had requested.
