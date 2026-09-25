@@ -161,6 +161,39 @@ fn dummy_safetensors_loads_and_evaluate_matches_evaluate_batch() {
     }
 }
 
+/// `evaluate_batch`'s tiled kernel (`mlp::TrunkLayer::forward_relu_tile`,
+/// roadmap item 2.1) must produce results bit-identical to calling
+/// `evaluate` position by position, on the champion architecture
+/// (`equiv_net.safetensors`, `hidden=(256, 256)`), across batch sizes that
+/// straddle the tile boundary (`TILE = 16`): smaller than one tile, exactly
+/// one tile, one more than a tile, and several tiles with a partial last
+/// tile.
+#[test]
+fn evaluate_batch_is_bit_identical_to_evaluate_on_the_real_architecture() {
+    let net_path = fixtures_dir().join("equiv_net.safetensors");
+    let net = PolicyValueNet::load(&net_path).expect("equiv_net.safetensors should load");
+
+    let rs = Ruleset::kazakh();
+    let positions = random_legal_positions(&rs, 1048576, 64);
+    assert!(
+        positions.len() >= 40,
+        "expected at least 40 distinct positions from the random game"
+    );
+
+    for &n in &[1usize, 3, 16, 17, 40] {
+        let batch = &positions[..n];
+        let batch_evals = net.evaluate_batch(&rs, batch);
+        assert_eq!(batch_evals.len(), n);
+        for (pos, batch_eval) in batch.iter().zip(batch_evals.iter()) {
+            let single_eval = net.evaluate(&rs, pos);
+            assert_eq!(
+                *batch_eval, single_eval,
+                "batch size {n}: evaluate_batch and evaluate must agree bit-exactly"
+            );
+        }
+    }
+}
+
 /// One entry of a hand-built `.safetensors` state dict: dtype, shape, and
 /// raw little-endian bytes.
 type RawTensor = (Dtype, Vec<usize>, Vec<u8>);

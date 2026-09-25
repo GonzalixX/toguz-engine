@@ -30,6 +30,23 @@ const VALUE_COLUMN: usize = 9;
 /// Column of the fused head output holding the margin head's raw output.
 const MARGIN_COLUMN: usize = 10;
 
+/// Number of positions [`MlpWeights::evaluate_batch_inputs`] processes
+/// together in one weight-row-outer-loop pass over the trunk.
+///
+/// Chosen for two independent reasons that happen to agree:
+/// - It is exactly the batch size `search_gumbel` sends per round (ADR
+///   0016), so the common caller never splits into more than one tile.
+/// - For the champion architecture's widest layer (`hidden=256`, see
+///   `python/az/model.py`), one tile needs two `TILE * 256 * 4` byte
+///   ping-pong buffers (activations in, activations out): `16 * 256 * 4 *
+///   2 = 32 KiB`, comfortably inside a typical 32-48 KiB L1 data cache, so
+///   both the row being streamed from `weight_t` and the tile's worth of
+///   activations stay cache-resident for the whole inner loop. A wider
+///   future network (say `hidden=1024`) would still fit `16 * 1024 * 4 * 2
+///   = 128 KiB` inside a typical 256 KiB-1 MiB L2, so the same constant
+///   keeps working, just one cache level down.
+const TILE: usize = 16;
+
 // Ties the three constants above to `MAX_PITS_PER_SIDE` at compile time:
 // `VALUE_COLUMN`/`MARGIN_COLUMN` must sit right after the policy columns
 // and both fit strictly inside `HEAD_WIDTH`, so a future change to
@@ -142,6 +159,49 @@ impl TrunkLayer {
         }
         for o in out.iter_mut() {
             *o = o.max(0.0);
+        }
+    }
+
+    /// Same computation as [`TrunkLayer::forward_relu`], for up to
+    /// `tile_len` positions at once, with the loop nest inverted so each
+    /// row of `weight_t` is read from memory once and applied to every
+    /// position in the tile, instead of re-reading the whole weight matrix
+    /// once per position.
+    ///
+    /// `act`/`out` are row-major buffers with a fixed row stride of
+    /// `stride` positions apart (`stride` must be at least
+    /// `max(self.in_features, self.out_features)`, i.e. the network's
+    /// widest layer, so every layer's rows fit in one shared buffer);
+    /// only rows `0..tile_len`, columns `0..in_features` of `act` and
+    /// `0..out_features` of `out` are read/written. For a fixed row `b`
+    /// this accumulates `bias` then `input[i] * weight_t[i]` for `i`
+    /// ascending, skipping exact zeros -- the exact same order and the
+    /// exact same floating-point operations as [`TrunkLayer::forward_relu`]
+    /// on that row alone, so the two are bit-identical.
+    fn forward_relu_tile(&self, act: &[f32], out: &mut [f32], stride: usize, tile_len: usize) {
+        debug_assert!(tile_len <= stride.min(act.len() / stride.max(1)));
+        debug_assert!(stride >= self.in_features);
+        debug_assert!(stride >= self.out_features);
+        for b in 0..tile_len {
+            out[b * stride..b * stride + self.out_features].copy_from_slice(&self.bias);
+        }
+        for i in 0..self.in_features {
+            let row = &self.weight_t[i * self.out_features..(i + 1) * self.out_features];
+            for b in 0..tile_len {
+                let xi = act[b * stride + i];
+                if xi == 0.0 {
+                    continue;
+                }
+                let out_row = &mut out[b * stride..b * stride + self.out_features];
+                for (o, &w) in out_row.iter_mut().zip(row.iter()) {
+                    *o += xi * w;
+                }
+            }
+        }
+        for b in 0..tile_len {
+            for o in out[b * stride..b * stride + self.out_features].iter_mut() {
+                *o = o.max(0.0);
+            }
         }
     }
 }
@@ -433,14 +493,64 @@ impl MlpWeights {
         self.forward_into(input, &mut a, &mut b)
     }
 
-    /// Evaluates every input in `inputs`, reusing one pair of scratch
-    /// buffers across the whole batch (no per-position allocation).
+    /// Evaluates every input in `inputs`, processing it [`TILE`] positions
+    /// at a time with the trunk's weight-row-outer-loop kernel
+    /// ([`TrunkLayer::forward_relu_tile`]): each weight row is streamed
+    /// from memory once per tile instead of once per position, which is
+    /// the whole point at the batch sizes `search_gumbel` actually sends
+    /// (`benches/RESULTS.md`, 2026-09-25).
+    ///
+    /// Allocates exactly one pair of `TILE * self.max_width` scratch
+    /// buffers (the activation ping-pong), reused across every tile of the
+    /// batch -- no per-position allocation, no per-tile allocation beyond
+    /// the first.
     pub(crate) fn evaluate_batch_inputs(&self, inputs: &[[f32; INPUT_LEN]]) -> Vec<NetEval> {
-        let mut a = vec![0.0f32; self.max_width];
-        let mut b = vec![0.0f32; self.max_width];
-        inputs
-            .iter()
-            .map(|input| self.forward_into(input, &mut a, &mut b))
-            .collect()
+        if inputs.is_empty() {
+            return Vec::new();
+        }
+        let stride = self.max_width;
+        let mut buf_a = vec![0.0f32; TILE * stride];
+        let mut buf_b = vec![0.0f32; TILE * stride];
+        let mut results = Vec::with_capacity(inputs.len());
+
+        for chunk in inputs.chunks(TILE) {
+            let tile_len = chunk.len();
+            for (b, input) in chunk.iter().enumerate() {
+                buf_a[b * stride..b * stride + INPUT_LEN].copy_from_slice(input);
+            }
+
+            // Same ping-pong idiom as `forward_into`: each round reads
+            // `cur` and writes `nxt`, then the two bindings swap, so no
+            // reference is ever carried across a round and the borrow
+            // checker sees no conflict -- no `unsafe` needed.
+            let mut cur: &mut [f32] = &mut buf_a;
+            let mut nxt: &mut [f32] = &mut buf_b;
+            let mut out_features = INPUT_LEN;
+            for layer in &self.trunk {
+                layer.forward_relu_tile(cur, nxt, stride, tile_len);
+                out_features = layer.out_features;
+                std::mem::swap(&mut cur, &mut nxt);
+            }
+
+            // The head is only 16 columns wide (one row is 64 bytes), so
+            // re-streaming it once per position rather than tiling it too
+            // costs far less than the trunk did; reusing `HeadLayer::
+            // forward` here keeps this bit-identical with the
+            // single-position path by construction instead of by a second,
+            // separately-maintained tiled head kernel.
+            for b in 0..tile_len {
+                let row = &cur[b * stride..b * stride + out_features];
+                let mut head_out = [0.0f32; HEAD_WIDTH];
+                self.head.forward(row, &mut head_out);
+                let mut policy_logits = [0.0f32; tk_core::MAX_PITS_PER_SIDE];
+                policy_logits.copy_from_slice(&head_out[..tk_core::MAX_PITS_PER_SIDE]);
+                results.push(NetEval {
+                    policy_logits,
+                    value: head_out[VALUE_COLUMN].tanh(),
+                    margin: head_out[MARGIN_COLUMN],
+                });
+            }
+        }
+        results
     }
 }
