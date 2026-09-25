@@ -264,6 +264,17 @@ at `clock=3600000` for forfeits and memory. Former item 2.2.
   device.
 - **PlayStrategy.** Outgoing challenges have little reach; the
   alternative is running the bot passively so opponents challenge it.
+- **Distance in the tablebases.** Since 2026-09-24 the MCTS tree proves
+  wins and plays the shortest (ADR 0016 addendum). Tablebase leaves are
+  not proofs because the layers store only a margin; storing
+  distance-to-terminal too (like chess DTZ) would make every covered
+  position a proof at once. Breaks the `.tbz` format (ADR 0014) and
+  means regenerating `kazakh` `s = 0..7`. Discussed, not decided.
+- **Discounted value target for the next network generation.** Outside
+  what the tree can prove, the network's value is trained on the bare
+  result, so it has no reason to prefer a faster win. Training on
+  `sign(z) · γ^(plies to the end)` would give it one. Gonza deferred it
+  on 2026-09-24: first see whether proofs alone are enough.
 
 ---
 
