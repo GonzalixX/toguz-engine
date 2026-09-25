@@ -7,7 +7,10 @@ use std::time::{Duration, Instant};
 use tk_core::{Budget, Move, Position, Ruleset};
 
 use super::evaluator::{LeafEvaluator, Xorshift64};
-use super::node::{outcome_value, time_budget_capacity_hint, Children, Node, NODE_CAPACITY_CAP};
+use super::node::{
+    fastest_proven_win, outcome_value, time_budget_capacity_hint, Children, Node, Proof,
+    NODE_CAPACITY_CAP,
+};
 use super::options::{GumbelOptions, QScale};
 use super::searcher::MctsSearcher;
 use super::session::GumbelSession;
@@ -24,6 +27,33 @@ fn completed_q(nodes: &[Node], child: usize, v_root: f32) -> f32 {
         -(node.value_sum / node.visits as f32)
     } else {
         v_root
+    }
+}
+
+/// `Some(1.0)`, the value of a won game, when `child` is proven lost for its
+/// own mover; its visit average would understate an exact result, or not
+/// exist at all for a child never visited.
+fn proven_win_value(nodes: &[Node], child: usize) -> Option<f32> {
+    matches!(nodes[child].proof, Some(Proof::Loss { .. })).then_some(1.0)
+}
+
+/// Points `result` at the root's fastest proven win when the tree holds one
+/// and `result` names another move. Only `best_value` follows it:
+/// `policy_target`, `policy_logits` and `visits` stay those of the last
+/// completed round, so a round the clock cut short still skews none of them
+/// (ADR 0016 addendum "Paso 4 (corrección)"), while its exact proof is kept.
+fn adopt_proven_win(
+    nodes: &[Node],
+    root_children: &[(Move, usize)],
+    result: &mut Option<(usize, GumbelSnapshot)>,
+) {
+    if let (Some((idx, snapshot)), Some(win)) =
+        (result.as_mut(), fastest_proven_win(nodes, root_children))
+    {
+        if *idx != win {
+            *idx = win;
+            snapshot.best_value = 1.0;
+        }
     }
 }
 
@@ -189,7 +219,8 @@ pub(super) fn gumbel_policy_snapshot(
         .iter()
         .map(|&(mv, child)| (mv, nodes[child].visits))
         .collect();
-    let best_value = completed_q(nodes, root_children[best_idx].1, v_root);
+    let best_value = proven_win_value(nodes, root_children[best_idx].1)
+        .unwrap_or_else(|| completed_q(nodes, root_children[best_idx].1, v_root));
     GumbelSnapshot {
         policy_target,
         policy_logits,
@@ -255,8 +286,9 @@ pub(super) fn finish_gumbel_report(
 /// What [`MctsSearcher::search_gumbel`] reports.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GumbelReport {
-    /// The single candidate surviving *sequential halving* (or the only
-    /// legal move, if there was just one).
+    /// The root's fastest proven win if the tree proved one, otherwise the
+    /// single candidate surviving *sequential halving* (or the only legal
+    /// move, if there was just one).
     pub best_move: Move,
     /// `softmax(logit_a + sigma(completedQ(a)))` over *every* legal move at
     /// the root, not just the `m` candidates sampled initially (ADR 0016
@@ -632,7 +664,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             // every `continue_gumbel_session` call on this same session
             // (`GumbelSession::no_halving`): a forced move stays forced no
             // matter how much longer anyone thinks about it.
-            let idx = order[0];
+            let idx = fastest_proven_win(&nodes, &root_children).unwrap_or(order[0]);
             let snapshot =
                 gumbel_policy_snapshot(&nodes, &root_children, &logits, v_root, opts, idx);
             result = Some((idx, snapshot));
@@ -968,6 +1000,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             }
             *schedule_n = schedule_n.saturating_mul(2);
         }
+        adopt_proven_win(nodes, root_children, result);
 
         // Hand this call's own aggregate rate to whatever
         // `continue_gumbel_session` call comes next on this session
@@ -1115,8 +1148,11 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             }
         }
 
+        // A proven win outranks whatever halving kept, even a root child
+        // halving never sampled: one that ends the game at once is proven by
+        // the root's own expansion, without a single simulation.
         RoundOutcome {
-            best_idx: candidates[0],
+            best_idx: fastest_proven_win(nodes, root_children).unwrap_or(candidates[0]),
             time_cut,
         }
     }

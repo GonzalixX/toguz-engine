@@ -33,6 +33,7 @@ Cheap screening with SPRT at `--tc nodes=…`, decision at fixed N without `--sp
 
 - `az`, `ab-nnue`, `uct` and the tablebase probe are **not the default agent** of any binary: always explicit opt-in via `net=`/`nnue=`/`tb=`.
 - `AzAgent::score` reflects the game **result**, not the stone margin: it is not centipawns.
+- The MCTS tree **proves** wins (MCTS-Solver, ADR 0016 addendum 2026-09-24): when a root move is a proven win, `best_move` is the fastest one whatever visits or Gumbel halving say, and `best_value` is 1.0. The stone margin never ranks wins.
 - Kozdatu and kyrgyz have no generated tablebases. Training and measurement target `kazakh` only (ADR 0021 D6).
 - The ONNX Runtime session runs with **one intra-op thread** (`SessionThreads::SINGLE_THREADED`), one session per concurrent game. Worth 2.1×. If the network size changes, redo the grid with `crates/tk-arena/examples/ort_thread_scaling.rs`.
 - `search_gumbel` rounds **double until one would not fit the clock, then size to what fits** (ADR 0016, addendum 2026-09-20). At equal clock a move can differ from any measurement before that date.
