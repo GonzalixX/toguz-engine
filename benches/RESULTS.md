@@ -1896,3 +1896,219 @@ without losing throughput. What would recover the missing factor:
 - a batched native kernel, in which each weight row loaded is applied to all
   positions of the batch (register-blocked over positions, still safe Rust);
 - a profile of the non-network half of a simulation.
+
+## 2026-09-25 — where a Gumbel simulation spends its time
+
+The question: the previous section prices a `search_gumbel` simulation at about
+6.2-7 µs in the network-bound regime, while `net_evaluate` prices the forward
+pass at about 2.7-2.9 µs per position at batch 16. Where do the other
+3.5-4 µs go?
+
+**The short answer is that they mostly do not exist.** The batch-16 figure is
+not the price the search pays:
+
+- On `kazakh` a root has at most 9 legal moves, so `m = min(DEFAULT_M = 16,
+  legal moves)` is at most 9. The halving phases send batches of 9, 5, 3 and 2
+  leaves, each phase with the same number of simulations. That averages
+  **3.5 leaves per `evaluate_batch` call** (3.49 measured at `startpos` and
+  `ply040`, 3.36 at `ply090`). Batch 16 never happens.
+- The native kernel's cost per position does not fall with the batch size in
+  any case (table 2).
+- In the search, the forward pass costs **about 1.3× its warm microbench**
+  (8.4 µs against 6.0-6.9 µs per position in the same run). The tree's
+  traffic evicts the 519 KB of weights between calls (table 3).
+
+The forward pass is about **70 % of a simulation**. The tree takes about
+24 %, and encoding and softmax about 2.5-3 % each. The rules themselves cost
+nothing measurable.
+
+| Item | Value |
+| --- | --- |
+| CPU | AMD Ryzen 7 8845HS w/ Radeon 780M Graphics (8 cores / 16 threads, Zen 4) |
+| System | Windows 11 Pro 10.0.26100 |
+| Toolchain | `rustc 1.98.1 (48a229cea 2026-09-01)`, `target-cpu=x86-64-v3`, `bench` profile |
+| Commit | `9f78f74` (branch `roadmap-2.1-inproc-inference`, tiled native kernel) plus the bench change below |
+| Network | `data/nets/kazakh/az-p7-gen6.safetensors` (native backend), `az` defaults, no tablebase |
+
+**Machine NOT idle.** A 12-thread fixed-node experiment (`tk-arena-cli`) ran
+the whole time. `Win32_Processor.LoadPercentage` read 68-97 % before every
+batch, and `tk-arena-cli` was the top consumer by accumulated CPU, far ahead
+of the Claude CLI processes. Every absolute figure below is inflated, by
+about 1.8× judging by the real search (12 µs/simulation against 6.2-7 µs
+idle) and the native single call (5.7-6.5 µs against 2.6-3.7 µs idle).
+**Only ratios within one run are meaningful**, and the share of each stage
+may itself shift somewhat on an idle machine: memory-bound and compute-bound
+code do not slow down equally under load. Repeat on an idle machine before
+quoting any absolute figure.
+
+### Method
+
+`benches/mcts.rs` gets a new group, `mcts_gumbel_breakdown`. For each bench
+position it runs `search_gumbel` at fixed nodes (`Budget::nodes(60 000)`, one
+round, `GUMBEL_SEED`, `az` defaults, native champion). Each criterion
+iteration runs four searches back to back, 11 iterations per position, and the
+table reports the median of each column:
+
+1. **real**: `tk_agents::net_eval::NetworkEvaluator`, unprofiled.
+2. **profiled**: a bench-only copy of that evaluator that times its three
+   stages with `Instant::now()`: collect and encode, `PolicyValueNet::
+   evaluate_batch`, and masked softmax into `LeafEval`. `evaluate_batch`
+   encodes again internally, so the encode is run once more on its own just
+   to time it; `forward` is `evaluate_batch` minus that encode. Everything
+   outside the evaluator is `tree(prof)`.
+3. **memo**: answers each leaf from a table recorded, by Zobrist key, during
+   an earlier real search of the same position. It grows **the same tree**
+   while evaluation costs a hash lookup. `tree(memo)` is its time minus the
+   lookups: the tree and the rules with no network in the cache.
+4. **zero**: uniform priors and value 0. It grows a different, flatter tree,
+   so it bounds the tree overhead rather than measuring it.
+
+Every iteration asserts that the real, profiled and memo `GumbelReport`s are
+equal to a reference search: the copy cannot drift, and the memo tree is the
+real one. Profiling overhead is nil: `prof-enc` matches `real` to within 1 %.
+
+Commands:
+
+```
+cargo bench -p tk-benches --bench mcts --no-run
+target/release/deps/mcts-*.exe --bench --noplot 'net_evaluate|mcts_gumbel_breakdown'
+TK_BENCH_BREAKDOWN_NODES=3000 target/release/deps/mcts-*.exe --bench --noplot 'mcts_gumbel_breakdown/(startpos|ply090)'   # and 15000, 200000
+```
+
+`net_evaluate` now also times batches of 2, 3, 5 and 9, the sizes the search
+actually sends.
+
+### 1. Breakdown, µs per simulation (loaded machine, 60 000 nodes, median of 11)
+
+Run at 20:49; loads 76 / 86 / 85 %.
+
+| Position | batch | real | encode | forward | finish | tree (in real run) | tree (memo) | zero |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `startpos` | 3.49 | 12.09 | 0.31 | 8.41 | 0.34 | 2.97 | 2.36 | 2.09 |
+| `ply040` | 3.49 | 11.91 | 0.28 | 8.37 | 0.34 | 2.89 | 2.39 | 1.96 |
+| `ply090` | 3.36 | 11.60 | 0.26 | 8.33 | 0.31 | 2.60 | 2.15 | 1.89 |
+| `ply130` (terminal) | 0.04 | 0.25 | 0.01 | 0.12 | 0.02 | 0.15 | 0.13 | 0.31 |
+
+Share of a simulation, network-bound positions: **forward 69-72 %**,
+**tree 22-25 %**, encode 2.2-2.6 %, finish (softmax, three `Vec`s per leaf)
+2.7-2.8 %.
+
+- The tree costs 0.45-0.6 µs more in the real run than in the memo run on the
+  same tree. The network and the tree evict each other.
+- Scaling the shares to the idle 6.2-7 µs gives roughly forward 4.5 µs, tree
+  1.5 µs and encode plus softmax 0.35 µs. That is an estimate, not a
+  measurement.
+- `ply130` is the terminal regime (0.04 leaves per batch). `zero` is slower
+  than `real` there because uniform priors grow a different tree.
+
+### 2. `net_evaluate`, native and ORT, µs per call (same run as table 1)
+
+| Position | native single | native b2 | b3 | b5 | b9 | b16 | per position, b2..b16 | ORT b3 per position |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `startpos` | 5.70 | 13.8 | 19.2 | 30.1 | 53.2 | 94.3 | 6.9 / 6.4 / 6.0 / 5.9 / 5.9 | 10.6 |
+| `ply040` | 6.49 | 14.5 | 20.6 | 33.5 | 57.4 | 101.5 | 7.2 / 6.9 / 6.7 / 6.4 / 6.3 | 10.6 |
+| `ply090` | 6.41 | 15.1 | 21.1 | 33.8 | 58.1 | 103.8 | 7.6 / 7.0 / 6.8 / 6.5 / 6.5 | 10.4 |
+
+- **The tiled native kernel buys nothing per position.** A single call costs
+  5.7-6.5 µs. Batches cost 5.9-7.6 µs per position, and batch 16 is no
+  cheaper than one position.
+- Weight reuse therefore is not the bottleneck at this size: the weights fit
+  in L2. The inner axpy loads and stores its output row once per input
+  feature, so the kernel is bound by loads and stores, not by FLOPs or weight
+  bandwidth.
+- At the batch the search really sends (about 3), ORT costs about 10.5 µs per
+  position against native's 6.4-7.0 µs. The batch-16 comparison of the
+  previous section is the one point where ORT looks as good.
+
+### 3. The tree's cost grows with the tree, and so does the forward pass's
+
+Same binary, `TK_BENCH_BREAKDOWN_NODES` varied. Each size ran as a separate
+batch of runs (loads 84 / 68 / 90 / 80 %), so compare columns within one row
+before comparing rows.
+
+| Nodes | `startpos` forward | tree (memo) | real | `ply090` forward | tree (memo) | real |
+| --- | --- | --- | --- | --- | --- | --- |
+| 3 000 | 5.91 | 1.35 | 8.19 | 5.89 | 0.88 | 7.64 |
+| 15 000 | 6.91 | 1.91 | 9.55 | 7.81 | 1.62 | 10.44 |
+| 60 000 | 8.19 | 2.33 | 12.05 | 8.19 | 2.09 | 11.37 |
+| 200 000 | 8.39 | 2.76 | 12.29 | 8.11 | 2.41 | 12.29 |
+
+- At 3 000 nodes (about 27 000 nodes of 232 bytes, roughly 6 MB, which fits
+  in L3), the in-search forward pass costs what the warm microbench says.
+- At 60 000 nodes and more (125 MB of arena), the forward pass costs
+  2.2-2.5 µs more and the tree 1-1.3 µs more.
+- The arena is sized up front for `nodes × 9` nodes, and every expansion
+  writes 9 × 232 bytes into pages touched for the first time. A synthetic
+  test of exactly that write pattern (540 000 fresh 232-byte pushes) costs
+  0.33 µs per 9 nodes on fresh pages and 0.13 µs on pages already mapped.
+
+### 4. Tree details
+
+- **Rules are free.** `legal_move_list` plus nine times (copy, `make_move`,
+  `is_terminal`), which is everything an expansion asks of `tk-core`, costs
+  **21-23 ns** per expansion. That is under 1 % of the tree's share. Rules
+  are not where the time goes, and no legal-move generation is redundant:
+  `descend_with` generates the leaf's moves once and `finish_expand` reuses
+  them.
+- **Node size.** Padding `Node` from 232 to 384 bytes (+65 %), with two
+  interleaved runs per binary, cost +0.45-0.6 µs per simulation in `real`
+  (+4-5 %) and +0.5 µs in the tree, and left `forward` unchanged. By linear
+  extrapolation, shrinking `Node` to about 96 bytes would save about
+  0.4 µs/simulation (~3-4 %) under this load.
+- The clock check (`Instant::now()` once per batch, about 0.3 per simulation)
+  and the per-batch `Vec`s (`descents`, `eval_items`, `positions`, `inputs`,
+  `results`) are inside the memo run's 2.1-2.4 µs. There they are dwarfed by
+  the tree's memory traffic.
+
+### Changes tried
+
+| Change | Metric | Before | After | Verdict |
+| --- | --- | --- | --- | --- |
+| `MlpWeights::evaluate_batch_inputs` sizes its two scratch buffers to `min(batch, TILE)` rows instead of always `TILE` (zeroing 32 KiB per call at 3.5 leaves per call) | `net_evaluate/native_batch{2,3,5}`, two interleaved runs per binary | 11.8-32.0 µs | 12.5-32.6 µs | within noise, both signs; **reverted** |
+
+No change to engine code is kept. The bench additions are the only diff:
+`mcts_gumbel_breakdown`, and batch sizes 2/3/5/9 in `net_evaluate`.
+`cargo test --workspace --quiet` is green. The breakdown group itself asserts,
+on every iteration, that its replicas reproduce the real `GumbelReport` bit for
+bit.
+
+### Proposals, ranked by expected gain
+
+1. **An output-stationary forward kernel in `tk-net`** (expected 1.3-1.6×
+   simulations/s in the network-bound regime).
+   - For a block of outputs, for example 16-32 floats, and each position of
+     the tile, keep the accumulators in registers and walk the input features
+     in ascending order, skipping zeros (for the sparse first layer, gather
+     the non-zero indices first).
+   - Each weight vector is then loaded once per step and no output row is
+     loaded or stored per input. That removes the load/store bound of table 2.
+   - Per output it performs the same multiplies and adds in the same order as
+     today, so the result can stay **bit-identical**, in safe Rust over
+     fixed-size arrays.
+   - Arithmetic: the trunk is 70 % of a simulation. If it becomes 2× faster,
+     a simulation drops from 1 to 0.65 of its cost, i.e. 1.5×.
+   - The tiled kernel of `9f78f74` would then be superseded and deleted
+     (ADR 0021 D7).
+2. **Compact the MCTS node, then split hot from cold** (expected 3-8 %).
+   - `Children` is 152 of `Node`'s 232 bytes, but siblings are always pushed
+     contiguously. `first_child: u32` plus the moves (or the move stored in
+     the child) and `parent: Option<u32>` bring `Node` to about 96 bytes.
+   - A further step would move `visits`, `value_sum` and `prior` into a
+     separate array, so that `best_child` reads 2 cache lines per level
+     instead of 9 and evicts fewer of the network's weights (table 3).
+   - The change is private to `tk_search::mcts` (about 70 sites plus tests)
+     and results stay bit-identical. Of the whole list, it is the item that
+     attacks the forward pass's own 30 % cache penalty.
+3. **Allocation-free leaf finishing** (at most 2-3 %).
+   - `finish_leaf_eval` builds three `Vec`s per leaf, and `finish_expand` a
+     fourth plus an O(n²) move lookup.
+   - Stack arrays of `MAX_PITS_PER_SIDE` with the same operation order,
+     including `finish_expand`'s renormalising division, keep the results
+     identical.
+   - The gain is small; do it only if it comes out readable.
+4. **Smaller weights** (f16 or i8 storage, 519 KB down to 130-260 KB) would
+   keep the network in L2 despite the tree. It changes the network's outputs,
+   and hence the search at fixed nodes, so it needs an ADR and an
+   `experiment-runner` measurement. Proposal only.
+5. Not worth doing: encoding directly into the kernel's buffer (encode is
+   2.4 % in all), trimming the per-batch `Vec`s, and the clock check.
