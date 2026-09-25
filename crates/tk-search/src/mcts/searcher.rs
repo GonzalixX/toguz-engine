@@ -7,7 +7,8 @@ use tk_core::{Budget, Move, MoveList, Position, Ruleset, MAX_PITS_PER_SIDE};
 
 use super::evaluator::{LeafEval, LeafEvaluator};
 use super::node::{
-    outcome_value, q_from_parent, time_budget_capacity_hint, Node, CHECK_EVERY, NODE_CAPACITY_CAP,
+    combine_children_proof, fastest_proven_win, outcome_value, q_from_parent,
+    time_budget_capacity_hint, Node, CHECK_EVERY, NODE_CAPACITY_CAP,
 };
 use super::options::{MctsOptions, Selection};
 
@@ -43,16 +44,17 @@ pub(super) fn best_child(nodes: &[Node], parent: usize, selection: &Selection) -
 /// What [`MctsSearcher::search`] reports.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MctsReport {
-    /// The move with the most visits at the root (ties keep the lowest move
-    /// index).
+    /// The root's fastest proven win if the tree proved one, otherwise the
+    /// move with the most visits (ties keep the lowest move index either way).
     pub best_move: Move,
     /// Root value (`Q`), from `pos.side()`'s point of view.
     pub root_value: f32,
     /// Visit count of every root move, in [`Position::legal_move_list`]
     /// order.
     pub visits: Vec<(Move, u32)>,
-    /// Principal variation: follows the most-visited child from the root,
-    /// stopping at an unexpanded or terminal node, capped at 32 plies.
+    /// Principal variation: follows the fastest proven win where there is
+    /// one and the most-visited child otherwise, from the root, stopping at an
+    /// unexpanded or terminal node, capped at 32 plies.
     pub pv: Vec<Move>,
     /// Simulations actually run.
     pub nodes: u64,
@@ -184,6 +186,9 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                 best_move = mv;
             }
         }
+        if let Some(i) = fastest_proven_win(&nodes, &root.children) {
+            best_move = root.children[i].0;
+        }
         let root_value = if root.visits > 0 {
             root.value_sum / root.visits as f32
         } else {
@@ -208,7 +213,9 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                     best_child_idx = child;
                 }
             }
-            if best_v <= 0 {
+            if let Some(i) = fastest_proven_win(&nodes, &node.children) {
+                (best_mv, best_child_idx) = node.children[i];
+            } else if best_v <= 0 {
                 // The best next child has never been visited (the node was
                 // just expanded but no simulation has descended past it
                 // yet): stop the PV here instead of reporting an
@@ -533,6 +540,7 @@ fn finish_expand(
         nodes[idx].children.push((*mv, child_idx));
     }
     nodes[idx].expanded = true;
+    nodes[idx].proof = combine_children_proof(nodes, idx);
     leaf.value
 }
 
@@ -562,12 +570,17 @@ pub(super) fn finish_simulation(
         leaf,
     } = descent;
 
-    let leaf_value = match leaf {
-        DescentLeaf::Terminal(v) => v,
+    // A proof can only appear where a node is expanded: a terminal leaf's
+    // was already counted when its parent was expanded, and a node's proof
+    // is a function of its children's alone. So it climbs from a leaf proven
+    // just now, and only as far as each ancestor's proof keeps changing.
+    let (leaf_value, mut proof_changed) = match leaf {
+        DescentLeaf::Terminal(v) => (v, false),
         DescentLeaf::Eval(pos, legal) => {
             let leaf_eval = leaf_eval
                 .expect("finish_simulation: an Eval leaf requires a LeafEval to finish it");
-            finish_expand(nodes, leaf_idx, &pos, &legal, leaf_eval, rs)
+            let v = finish_expand(nodes, leaf_idx, &pos, &legal, leaf_eval, rs);
+            (v, nodes[leaf_idx].proof.is_some())
         }
     };
 
@@ -576,6 +589,11 @@ pub(super) fn finish_simulation(
         nodes[idx].visits += 1;
         nodes[idx].value_sum += value;
         value = -value;
+        if proof_changed && idx != leaf_idx {
+            let proof = combine_children_proof(nodes, idx);
+            proof_changed = proof != nodes[idx].proof;
+            nodes[idx].proof = proof;
+        }
     }
     let depth = u8::try_from(path.len() - 1).unwrap_or(u8::MAX);
     (depth, path)
