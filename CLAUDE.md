@@ -35,6 +35,7 @@ Cheap screening with SPRT at `--tc nodes=…`, decision at fixed N without `--sp
 - `AzAgent::score` reflects the game **result**, not the stone margin: it is not centipawns.
 - The MCTS tree **proves** wins (MCTS-Solver, ADR 0016 addendum 2026-09-24): when a root move is a proven win, `best_move` is the fastest one whatever visits or Gumbel halving say, and `best_value` is 1.0. The stone margin never ranks wins.
 - Kozdatu and kyrgyz have no generated tablebases. Training and measurement target `kazakh` only (ADR 0021 D6).
+- x86_64 builds use `-C target-cpu=x86-64-v3` from `.cargo/config.toml` (roadmap 1.2, NNUE 1.55×). A `RUSTFLAGS` environment variable **replaces** config `rustflags` entirely: setting it silently drops AVX2.
 - The ONNX Runtime session runs with **one intra-op thread** (`SessionThreads::SINGLE_THREADED`), one session per concurrent game. Worth 2.1×. If the network size changes, redo the grid with `crates/tk-arena/examples/ort_thread_scaling.rs`.
 - `search_gumbel` rounds **double until one would not fit the clock, then size to what fits** (ADR 0016, addendum 2026-09-20). At equal clock a move can differ from any measurement before that date.
 - `Budget` with no time and no nodes is not "unlimited": it is **32 simulations** in one round, the weakest mode there is. Gonza decided it should become an error instead (`docs/roadmap.md` §5), not yet implemented.
