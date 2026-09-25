@@ -161,13 +161,12 @@ fn dummy_safetensors_loads_and_evaluate_matches_evaluate_batch() {
     }
 }
 
-/// `evaluate_batch`'s tiled kernel (`mlp::TrunkLayer::forward_relu_tile`,
-/// roadmap item 2.1) must produce results bit-identical to calling
-/// `evaluate` position by position, on the champion architecture
-/// (`equiv_net.safetensors`, `hidden=(256, 256)`), across batch sizes that
-/// straddle the tile boundary (`TILE = 16`): smaller than one tile, exactly
-/// one tile, one more than a tile, and several tiles with a partial last
-/// tile.
+/// `evaluate_batch` (roadmap item 2.1) must produce results bit-identical
+/// to calling `evaluate` position by position, on the champion
+/// architecture (`equiv_net.safetensors`, `hidden=(256, 256)`), across
+/// batch sizes from one to several dozen: the native backend reuses one
+/// scratch buffer across the whole batch, so no position may leak state
+/// into the next.
 #[test]
 fn evaluate_batch_is_bit_identical_to_evaluate_on_the_real_architecture() {
     let net_path = fixtures_dir().join("equiv_net.safetensors");
