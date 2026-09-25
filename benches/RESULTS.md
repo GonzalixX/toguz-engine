@@ -1759,3 +1759,140 @@ Consequences for the roadmap:
   ≤ 3 µs target, so restructuring the `i16` accumulation is still needed.
 - **2.1:** when `az`'s forward pass moves from ORT into Rust, this flag will
   apply to it as well.
+
+## 2026-09-25 — in-process Rust inference vs ONNX Runtime (roadmap 2.1)
+
+| Item | Value |
+| --- | --- |
+| CPU | AMD Ryzen 7 8845HS w/ Radeon 780M Graphics (8 cores / 16 threads, Zen 4) |
+| System | Windows 11 Pro 10.0.26100 |
+| Toolchain | `rustc 1.98.1 (48a229cea 2026-09-01)`, host `x86_64-pc-windows-msvc` |
+| Profile | `bench` (inherits `release`: thin LTO, `codegen-units = 1`) |
+| Codegen | `.cargo/config.toml` `target-cpu=x86-64-v3` (roadmap 1.2, merged in); no `RUSTFLAGS` in the environment |
+| Commit | `5cd704c` (branch `roadmap-2.1-inproc-inference`) plus the uncommitted bench change below |
+| `ort` backend | `data/nets/kazakh/az-p7-gen6.onnx`, ONNX Runtime, `SessionThreads::SINGLE_THREADED` |
+| `native` backend | `data/nets/kazakh/az-p7-gen6.safetensors`, `crates/tk-net/src/mlp.rs` (`f32`, sparse-input axpy per layer, one position at a time) |
+
+Both backends are the same champion weights loaded through
+`PolicyValueNet::load`, which picks the backend from the extension.
+`benches/mcts.rs` now runs `mcts_gumbel_time_budget` once per backend (ids
+`<position>_ort` / `<position>_native`). The backend is the innermost loop, so
+every `ort` point is immediately followed by the same `native` point in the same
+process. A new `net_evaluate` group times one `PolicyValueNet::evaluate` and one
+`evaluate_batch` of `az::DEFAULT_M` = 16 copies of the position (the widest
+batch `search_gumbel` sends), for each backend on the same four positions. The
+ORT half is the `("ort", "onnx")` entry of `BACKENDS` and nothing else.
+
+Commands:
+
+```
+cargo bench -p tk-benches --bench mcts -- --noplot 'net_evaluate|mcts_gumbel_time_budget/.*/(250|1000|1500|3000|4000)ms$'   # round 1
+target/release/deps/mcts-*.exe --bench --noplot 'net_evaluate|mcts_gumbel_time_budget/.*/(250|1000|1500|3000|4000)ms$'     # round 2
+target/release/deps/mcts-*.exe --bench --noplot 'net_evaluate'                                                              # round 3, microbench only
+```
+
+Budgets 1.5 s and 3 s were added to the three requested (0.25 s, 1 s, 4 s)
+because those three are exactly two octaves apart. They would all sample the
+same phase of `search_gumbel`'s doubling round schedule (ADR 0019, third
+2026-09-20 addendum, "do not sample it in doublings").
+
+**Idle checks** (ADR 0019, third 2026-09-20 addendum). Before each batch,
+`tasklist` showed no `cargo`/`rustc`/`yes.exe` other than our own, and three
+readings of `Win32_Processor.LoadPercentage` were taken. By accumulated CPU,
+the top consumers were the Claude CLI processes, `Taskmgr`, Cloudflare WARP and
+OneDrive. During round 2, `tasklist` was polled every 30 s and showed no
+foreign build.
+
+| Batch | Start | Loads |
+| --- | --- | --- |
+| r1 (full, under `cargo bench`) | ~19:04 | 12 / 9 / 8 % |
+| r2 (full, executable run directly) | 19:21 | 10 / 10 / 2 % |
+| r3 (`net_evaluate` only) | 19:39 | 0 / 7 / 10 % |
+
+### 1. `net_evaluate`: price of one network call
+
+Criterion point estimates. Batch rows are per call (16 positions); the last
+column divides the r2/r3 mean by 16.
+
+| Position | `ort` single r1 / r2 / r3 | `native` single r1 / r2 / r3 | `ort` batch16 r2 / r3 | per position | `native` batch16 r2 / r3 | per position |
+| --- | --- | --- | --- | --- | --- | --- |
+| `startpos` | 11.6 / 12.2 / 12.0 µs | 2.90 / 2.64 / 3.15 µs | 42.7 / 42.8 µs | 2.67 µs | 48.6 / 44.5 µs | 2.91 µs |
+| `ply040` | 11.6 / 12.1 / 12.0 µs | 3.27 / 2.89 / 3.60 µs | 43.0 / 43.3 µs | 2.69 µs | 45.0 / 49.8 µs | 2.96 µs |
+| `ply090` | 11.6 / 11.9 / 12.1 µs | 3.73 / 2.98 / 3.40 µs | 43.0 / 42.6 µs | 2.67 µs | 46.6 / 44.5 µs | 2.85 µs |
+| `ply130` | 11.7 / 11.9 / 12.5 µs | 3.55 / 3.58 / 3.15 µs | 42.8 / 43.1 µs | 2.68 µs | 54.9 / 49.4 µs | 3.26 µs |
+
+- **One position:** native is **3.3-4.5× faster** (2.6-3.7 µs against
+  11.6-12.5 µs). Almost all of ORT's single-call time is a fixed cost per
+  `Session::run`.
+- **Batch of 16:** ORT amortises that fixed cost and runs a real GEMM, so it
+  gets down to **2.7 µs per position**. Native runs the positions one after
+  another and reuses no weights between them, so it stays at 2.8-3.3 µs per
+  position: **0.87-0.96× of ORT**, i.e. slower.
+- **Noise:** native's single-call figure moves by up to 20 % between rounds of
+  the same binary, and ORT's by 3-7 %.
+
+### 2. `mcts_gumbel_time_budget`: `search_gumbel` simulations/s, `ort` vs `native`
+
+Ratio is native/ort, so above 1 means native is faster.
+
+| Position | Budget | r1 ort | r1 native | r1 | r2 ort | r2 native | r2 | Mean |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `startpos` | 0.25 s | 162 448 | 167 162 | 1.03× | 155 653 | 150 800 | 0.97× | **1.00×** |
+| `startpos` | 1 s | 154 952 | 158 753 | 1.02× | 150 896 | 149 627 | 0.99× | **1.01×** |
+| `startpos` | 1.5 s | 149 730 | 157 003 | 1.05× | 149 872 | 149 902 | 1.00× | **1.02×** |
+| `startpos` | 3 s | 146 433 | 155 069 | 1.06× | 144 925 | 141 712 | 0.98× | **1.02×** |
+| `startpos` | 4 s | 142 057 | 144 895 | 1.02× | 140 862 | 143 194 | 1.02× | **1.02×** |
+| `ply040` | 0.25 s | 159 153 | 179 710 | 1.13× | 161 835 | 165 513 | 1.02× | **1.08×** |
+| `ply040` | 1 s | 152 384 | 161 662 | 1.06× | 155 907 | 151 545 | 0.97× | **1.02×** |
+| `ply040` | 1.5 s | 153 362 | 162 176 | 1.06× | 149 455 | 151 937 | 1.02× | **1.04×** |
+| `ply040` | 3 s | 145 163 | 155 373 | 1.07× | 143 054 | 141 746 | 0.99× | **1.03×** |
+| `ply040` | 4 s | 139 909 | 145 500 | 1.04× | 138 016 | 139 024 | 1.01× | **1.02×** |
+| `ply090` | 0.25 s | 160 947 | 183 356 | 1.14× | 162 008 | 164 015 | 1.01× | **1.08×** |
+| `ply090` | 1 s | 151 196 | 170 376 | 1.13× | 154 160 | 156 406 | 1.01× | **1.07×** |
+| `ply090` | 1.5 s | 150 115 | 172 670 | 1.15× | 142 006 | 157 371 | 1.11× | **1.13×** |
+| `ply090` | 3 s | 136 214 | 163 229 | 1.20× | 141 959 | 147 057 | 1.04× | **1.12×** |
+| `ply090` | 4 s | 142 137 | 163 297 | 1.15× | 145 725 | 147 576 | 1.01× | **1.08×** |
+| `ply130` (terminal) | 0.25 s | 15 493 101 | 18 606 301 | 1.20× | 15 221 766 | 18 481 697 | 1.21× | **1.21×** |
+| `ply130` (terminal) | 1 s | 16 555 531 | 18 281 525 | 1.10× | 16 617 576 | 17 958 042 | 1.08× | **1.09×** |
+| `ply130` (terminal) | 1.5 s | 15 629 634 | 17 158 989 | 1.10× | 15 424 160 | 16 978 521 | 1.10× | **1.10×** |
+| `ply130` (terminal) | 3 s | 17 352 994 | 18 416 245 | 1.06× | 17 106 129 | 18 118 433 | 1.06× | **1.06×** |
+| `ply130` (terminal) | 4 s | 17 349 200 | 18 147 128 | 1.05× | 17 394 214 | 17 950 319 | 1.03× | **1.04×** |
+
+- **Network-bound regime** (`startpos`, `ply040`, `ply090`):
+  - Round 1 has native ahead by 2-20 %. Round 2 has the two at parity (0.97-1.04×
+    everywhere except `ply090` at 1.5 s, 1.11×).
+  - ORT's own figures agree between rounds to within about 4 %. Native's do not
+    (`ply090` at 3 s: 163 k in r1, 147 k in r2), in line with its noisier
+    microbench.
+  - Across both rounds: **parity at `startpos`, +2-8 % at `ply040`, +7-13 % at
+    `ply090`**.
+- **Terminal regime** (`ply130`): **+4-21 %**, the same in both rounds. The
+  gain shrinks as the budget grows. Short searches still expand non-terminal
+  leaves, and there the native call, which has no fixed cost per call, wins.
+  Deeper trees end mostly on terminal nodes, which call no network at all.
+
+**Verdict.** Measured end to end, the native forward pass is **not the 2-4× the
+roadmap estimated**: parity to +13 % in the network-bound regime and +4-21 % in
+the terminal regime. The microbench explains why:
+
+- **Where native wins, and why it barely shows.** It removes ORT's fixed cost
+  per call (about 9 µs of a 12 µs single call). Since item 1.2, though,
+  `search_gumbel` sends batches of up to 16 positions, and at batch 16 ORT
+  already costs 2.7 µs per position.
+- **Where native loses.** At batch 16 it costs 2.8-3.3 µs per position, because
+  it evaluates positions one at a time. What it gains on small batches, it
+  gives back on the widest ones.
+- **What the rest of a simulation costs.** A simulation costs about 6.2-7 µs
+  (140-165 k/s), and the network takes at most about 3 µs of that on either
+  backend. The rest (encoding, softmax/masking, tree, allocation) is now at
+  least as large as the forward pass, so making the forward pass even twice
+  faster would buy at most about 25 %. This split is inferred from the two
+  benches, not profiled.
+
+The speed-up alone does not justify adopting native. The case for it is the
+other half of 2.1: it removes the `ort` dependency and the per-call fixed cost
+without losing throughput. What would recover the missing factor:
+
+- a batched native kernel, in which each weight row loaded is applied to all
+  positions of the batch (register-blocked over positions, still safe Rust);
+- a profile of the non-network half of a simulation.
