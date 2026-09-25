@@ -45,19 +45,12 @@ plan and closing criteria.
 - **Done when.** A four-row table in `ELO.md`, and this item's entry
   replaced by a one-line pointer to it. Whatever it shows re-orders §4.
 
-### 1.2 `target-cpu` and the inference benches (S)
+### 1.2 `target-cpu` — done 2026-09-25
 
-- **What.** Add `-C target-cpu=x86-64-v3` (AVX2, safe on the CI runners
-  and on the reference machine; `native` is not reproducible) through
-  `.cargo/config.toml`, and run the existing benches before and after:
-  `nnue`, `search_nnue`, `mcts_gumbel_time_budget`, and `movegen` as a
-  control.
-- **Why.** Both neural evaluators run scalar code on baseline `x86-64`;
-  autovectorisation alone may return a large factor. Full argument: the
-  review §1.
-- **Done when.** `benches/RESULTS.md` records the before/after for every
-  group, the flag is adopted or rejected on that evidence, and the
-  perft/fixed-node tests confirm results are unchanged.
+Adopted: `.cargo/config.toml` builds x86_64 with `x86-64-v3`. NNUE leaf
+13.8 → 8.8 µs (1.55×), `search_nnue` 1.6×, `az` unchanged (ORT picks its
+own kernels), results identical at fixed nodes. Record:
+`benches/RESULTS.md`, section 2026-09-25.
 
 ---
 
@@ -86,7 +79,8 @@ plan and closing criteria.
 
 ### 2.2 Vectorised NNUE (S after 1.2, then M)
 
-- **What.** Whatever 1.2 leaves on the table: restructure the `i16`
+- **What.** Whatever 1.2 left on the table (a leaf is 8.8 µs with
+  `x86-64-v3`, about 3× the target below): restructure the `i16`
   accumulation so LLVM vectorises it, then explicit SIMD if 1.2's
   measurement still leaves a gap. Decided 2026-09-20 (`docs/adr/0015-nnue.md`
   dated addendum): the one measured hot spot brief §8 allows `unsafe`
