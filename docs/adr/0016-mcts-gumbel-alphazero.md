@@ -27,6 +27,9 @@ whole constant sweep closed on 2026-09-20 (roadmap 1.3):
 `m` is inert at 9 root children, `c_visit` is near-redundant with
 `c_scale`, `c_puct` is flat-to-negative across a 5x range, and
 `c_puct = 1.5` stays (`experiments/log/2026-09-20-roadmap-1.3-closing-gumbel-sweep.md`).
+Since 2026-09-24 the tree proves wins (MCTS-Solver) and a proven win
+decides the move, fastest first, whatever D6's value, the visits or D7's
+halving say (addendum 2026-09-24).
 
 ## Context
 
@@ -964,3 +967,65 @@ accepting any path — they check the magic, not the extension — so this
 is a rename, not a new compatibility mode (ADR 0021 D7's disk-format
 exception; renaming existing files on disk, if any exist outside a
 regenerable dataset, is implementation, not part of this decision).
+
+## Addendum 2026-09-24 — MCTS-Solver: a proven win decides the move
+
+**Problem.** A player testing the champion reported that `az` sometimes
+does not take a win it has: it avoids reaching 82 and plays on. D2 and
+the "Pasos 6 y 7" addendum left `outcome_value` (the value of a real
+terminal reached inside the tree) as the normalised stone margin, while
+the value head moved to the game result. So a win found in the tree was
+worth `margin / 162`, often less than what the network said about lines
+that decide nothing yet, and neither `search`'s most-visited rule nor
+D7's halving had any notion of "this move ends the game". Measured in
+self-play at `nodes=1000`: 679 half-moves in 200 games where the side to
+move had an immediate win and played something else.
+
+**Decision (Gonza, 2026-09-24): win first, then the shortest path, the
+margin ignored**, the way a chess engine ranks mates. Implemented as
+MCTS-Solver (Winands, Björnsson & Saito, *Monte-Carlo Tree Search
+Solver*, 2008), in `crates/tk-search/src/mcts/`, so it applies to `az`
+and `uct` alike:
+
+- `Node::proof: Option<Proof>`, `Proof::{Win, Draw, Loss} { distance }`
+  from the node's own mover's view, `distance` = plies to the proven
+  terminal. Set at `Node::new` for a real terminal, from
+  `Outcome::winner` (never the margin).
+- `combine_children_proof`, negamax over proofs: one child lost for its
+  mover makes the node a win at `1 + ` the smallest such distance;
+  otherwise the node is open while any child is; with every child
+  proven, a draw at `1 + ` the smallest draw distance if any child
+  draws, else a loss at `1 + ` the longest defence. Run when a node is
+  expanded (children are created eagerly, so a move that ends the game
+  is proven with no simulation at all) and up the backpropagation path
+  while each ancestor's proof keeps changing.
+- `fastest_proven_win` overrides the move choice whenever a root child is
+  proven lost for its mover: `search`'s most-visited `best_move` (and its
+  PV), and `search_gumbel`'s halving survivor, in `run_gumbel_round` and
+  again after the anytime round loop. The second point matters under a
+  clock: "Paso 4 (corrección)" discards a round the clock cuts short, and
+  a proof found in that round is exact, so it is kept; only `best_value`
+  follows it, `policy_target`/`policy_logits`/`visits` stay from the last
+  completed round, so the skew that addendum guards against does not
+  reach the dataset. A proven win reports `best_value = 1.0`.
+
+**What does not change.** `best_child` (PUCT/UCT selection), D7's
+ranking and `sigma`, `outcome_value`, the network and its training
+target, the tablebase format, alpha-beta. With nothing proven the search
+is bit-for-bit what it was. Tablebase leaves are not proofs: the layers
+store a margin, not a distance, and `net_eval` passes only its sign.
+No time-discount factor in the tree or in training (Gonza's call; the
+discounted value target and tablebase distance are listed in
+`docs/roadmap.md` §7 as open).
+
+**Evidence** (`experiments/log/2026-09-24-mcts-solver-proven-wins.md`,
+not an ADR 0019 decision measurement): self-play before/after at
+`nodes=1000`, 200 games: missed immediate wins 679 → 0, mean length
+151.8 → 122.0 plies, draws 15 → 10, ten results changed and all ten in
+favour of the side that took the proven win. New against old at
+`nodes=2000`, 300 games: Elo +4.6 [−0.9, +10.2], pentanomial
+`[0, 0, 147, 2, 1]`, no pair worse, time per half-move unchanged. Tests
+in `crates/tk-search/src/mcts/tests.rs` include a regression that picks
+the losing line with the override disabled and a cross-check of tree
+proofs, outcome and distance, against a depth-limited negamax on random
+`kazakh` endgames covering wins, draws and losses.
