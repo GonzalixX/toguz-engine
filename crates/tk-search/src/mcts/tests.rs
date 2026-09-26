@@ -21,7 +21,6 @@ fn diag_single_simulation_latency() {
         UniformRollout::new(1),
         MctsOptions {
             selection: Selection::Uct { c: 1.4 },
-            simulations: 1,
         },
     );
     let mut nodes = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
@@ -69,7 +68,6 @@ fn diag_arena_drop_cost() {
         UniformRollout::new(1),
         MctsOptions {
             selection: Selection::Uct { c: 1.4 },
-            simulations: 1,
         },
     );
     let mut nodes = Vec::with_capacity(1_800_000);
@@ -229,7 +227,6 @@ fn searcher_always_plays_a_legal_move() {
                 selection: Selection::Uct {
                     c: std::f32::consts::SQRT_2,
                 },
-                simulations: 64,
             },
         );
         let report = searcher.search(&pos, &rs, Budget::nodes(64));
@@ -248,7 +245,6 @@ fn same_seed_same_position_is_deterministic() {
         selection: Selection::Uct {
             c: std::f32::consts::SQRT_2,
         },
-        simulations: 200,
     };
     let mut a = MctsSearcher::new(UniformRollout::new(123), opts);
     let mut b = MctsSearcher::new(UniformRollout::new(123), opts);
@@ -284,7 +280,6 @@ fn search_time_budget_does_not_overrun_the_grace_margin_with_a_large_tree() {
             selection: Selection::Uct {
                 c: std::f32::consts::SQRT_2,
             },
-            simulations: 1,
         },
     );
     let start = Instant::now();
@@ -361,7 +356,6 @@ fn matches_exhaustive_search_on_a_near_terminal_bestemshi_position() {
             selection: Selection::Uct {
                 c: std::f32::consts::SQRT_2,
             },
-            simulations: 3000,
         },
     );
     let report = searcher.search(&pos, &rs, Budget::nodes(3000));
@@ -401,7 +395,6 @@ fn matches_exhaustive_search_on_a_near_terminal_bestemshi_position_black_to_move
             selection: Selection::Uct {
                 c: std::f32::consts::SQRT_2,
             },
-            simulations: 3000,
         },
     );
     let report = searcher.search(&pos, &rs, Budget::nodes(3000));
@@ -912,13 +905,17 @@ fn search_gumbel_nodes_budget_caps_reported_nodes() {
 }
 
 #[test]
-fn search_gumbel_unlimited_budget_terminates() {
+#[should_panic(expected = "budget sets no limit")]
+fn search_gumbel_rejects_an_unbounded_budget() {
     let rs = Ruleset::kazakh();
     let pos = Position::initial(&rs);
     let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(1));
-    let report = searcher.search_gumbel(&pos, &rs, Budget::UNLIMITED, &gumbel_opts(64, 9), 1);
-    assert!(pos.legal_move_list(&rs).contains(report.best_move));
-    assert!(report.nodes <= 64);
+    let unbounded = Budget {
+        time: None,
+        nodes: None,
+        depth: None,
+    };
+    let _ = searcher.search_gumbel(&pos, &rs, unbounded, &gumbel_opts(64, 9), 1);
 }
 
 #[test]
@@ -1340,7 +1337,6 @@ fn puct_searcher(white_value: f32) -> MctsSearcher<VerdictEval> {
         VerdictEval { white_value },
         MctsOptions {
             selection: Selection::Puct { c_puct: 1.5 },
-            simulations: 1,
         },
     )
 }
@@ -1471,7 +1467,6 @@ fn tree_proofs_match_a_reference_solver_on_small_endgames() {
             UniformRollout::new(1),
             MctsOptions {
                 selection: Selection::Uct { c: 1.4 },
-                simulations: 1,
             },
         );
         let mut nodes = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
@@ -1601,7 +1596,6 @@ fn search_never_grows_the_arena_past_its_node_cap() {
             selection: Selection::Uct {
                 c: std::f32::consts::SQRT_2,
             },
-            simulations: 1,
         },
     )
     .with_node_cap_for_test(TINY_CAP);

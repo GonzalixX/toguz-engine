@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/az-p7-gen6.onnx,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh,nodes=8600",
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/az-p7-gen6.onnx,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=17200",
+    "pairs": 300,
+    "opening_plies": 8,
+    "seed": 11534336,
+    "threads": 12,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/az-p7-gen6.onnx,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh,nodes=8600",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/az-p7-gen6.onnx,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "pairs": 300,
+      "games": 600,
+      "pentanomial": [
+        45,
+        11,
+        229,
+        2,
+        13
+      ],
+      "wins": 257,
+      "draws": 13,
+      "losses": 330,
+      "score": 0.43916666666666665,
+      "elo": -42.48177960457213,
+      "elo_ci95": [
+        -59.968596565249776,
+        -25.20671102647772
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 867821205,
+      "totals": {
+        "a": {
+          "time_s": 4645.2391323,
+          "nodes": 288223194,
+          "plies": 34066
+        },
+        "b": {
+          "time_s": 9261.3927682,
+          "nodes": 579598011,
+          "plies": 34094
+        }
+      },
+      "elapsed_s": 1179.5349209,
+      "games_per_s": 0.5086750628308592
+    }
+  ],
+  "games_file": "2026-09-25_az-node-scaling_N100.tkn",
+  "elapsed_s": 1179.6074542,
+  "games_per_s": 0.5086437847299932
+}

@@ -85,16 +85,17 @@ def test_train_writes_structured_stats_json(tmp_path: Path) -> None:
         device="cpu",
         weight_decay=0.01,
         lr_schedule="constant",
+        value_mix=0.0,
     )
 
     train(args)
 
     stats_path = out_prefix.with_suffix(".train.json")
     checkpoint_path = out_prefix.with_suffix(".pt")
-    onnx_path = out_prefix.with_suffix(".onnx")
+    safetensors_path = out_prefix.with_suffix(".safetensors")
     assert stats_path.exists()
     assert checkpoint_path.exists()
-    assert onnx_path.exists()
+    assert safetensors_path.exists()
 
     stats = json.loads(stats_path.read_text(encoding="utf-8"))
 
@@ -192,7 +193,7 @@ def test_train_writes_structured_stats_json(tmp_path: Path) -> None:
     # -- outputs ----------------------------------------------------------
     outputs = stats["outputs"]
     assert Path(outputs["checkpoint"]) == checkpoint_path
-    assert Path(outputs["onnx"]) == onnx_path
+    assert Path(outputs["safetensors"]) == safetensors_path
     assert Path(outputs["stats"]) == stats_path
 
 
@@ -221,6 +222,7 @@ def test_train_respects_custom_stats_path(tmp_path: Path) -> None:
         device="cpu",
         weight_decay=0.01,
         lr_schedule="constant",
+        value_mix=0.0,
     )
 
     train(args)
@@ -261,6 +263,7 @@ def test_train_accepts_a_replay_window_of_several_datasets(tmp_path: Path) -> No
         device="cpu",
         weight_decay=0.01,
         lr_schedule="constant",
+        value_mix=0.0,
     )
 
     train(args)
@@ -341,6 +344,7 @@ def test_train_reads_each_dataset_body_exactly_once(
         device="cpu",
         weight_decay=0.01,
         lr_schedule="constant",
+        value_mix=0.0,
     )
 
     train(args)
@@ -382,6 +386,7 @@ def test_train_lr_schedule_constant_keeps_lr_fixed(tmp_path: Path) -> None:
         device="cpu",
         weight_decay=0.01,
         lr_schedule="constant",
+        value_mix=0.0,
     )
 
     train(args)
@@ -417,6 +422,7 @@ def test_train_lr_schedule_cosine_decreases_lr_and_records_it(tmp_path: Path) ->
         device="cpu",
         weight_decay=0.01,
         lr_schedule="cosine",
+        value_mix=0.0,
     )
 
     train(args)

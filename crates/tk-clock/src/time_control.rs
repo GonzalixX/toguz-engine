@@ -88,8 +88,6 @@ pub enum TimeControl {
     Nodes(u64),
     /// A fixed depth budget per move.
     Depth(u8),
-    /// No limit at all; the agent must terminate on its own.
-    Unlimited,
     /// A Fischer-style clock: each player starts with `base` for the whole
     /// game and gains `inc` after each of their own moves (ADR 0013). The
     /// grace period tolerated before a timeout uses
@@ -140,7 +138,6 @@ impl TimeControl {
             TimeControl::MoveTime { per_move, .. } => Budget::time(*per_move),
             TimeControl::Nodes(n) => Budget::nodes(*n),
             TimeControl::Depth(d) => Budget::depth(*d),
-            TimeControl::Unlimited => Budget::UNLIMITED,
             TimeControl::Clock {
                 base,
                 inc,
@@ -171,7 +168,6 @@ impl TimeControl {
             }
             TimeControl::Nodes(n) => format!("nodes={n}"),
             TimeControl::Depth(d) => format!("depth={d}"),
-            TimeControl::Unlimited => "unlimited".to_string(),
             TimeControl::Clock {
                 base,
                 inc,
@@ -244,8 +240,10 @@ impl FromStr for TimeControl {
 
     /// Parses `"movetime=100"` (milliseconds, default grace), `"movetime=100+20"`
     /// (milliseconds plus grace in milliseconds), `"nodes=N"`, `"depth=D"`,
-    /// `"unlimited"`, or `"clock=60000+1000"` (milliseconds of base time plus
-    /// milliseconds of increment; `"clock=60000"` means no increment).
+    /// or `"clock=60000+1000"` (milliseconds of base time plus milliseconds
+    /// of increment; `"clock=60000"` means no increment). `"unlimited"` is
+    /// rejected (roadmap §5): a time control that sets no limit at all is an
+    /// error, not a silent 32-simulation search.
     /// A clock optionally takes a `,manager=<m>` or `,manager=<w>:<b>`
     /// suffix (`m`/`w`/`b` each `"adaptive"` or `"trivial"`,
     /// [`ClockManager`]): the one-token form sets both sides to `<m>`
@@ -254,7 +252,11 @@ impl FromStr for TimeControl {
     /// `"clock=60000+1000,manager=trivial:adaptive"`.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         if s == "unlimited" {
-            return Ok(TimeControl::Unlimited);
+            return Err(
+                "\"unlimited\" is no longer a time control: pass movetime=<ms>, \
+                 clock=<base_ms>[+<inc_ms>], nodes=<n> or depth=<d>"
+                    .to_string(),
+            );
         }
         let (key, value) = s
             .split_once('=')
@@ -382,7 +384,6 @@ mod tests {
             "movetime=100+20",
             "nodes=1000",
             "depth=1",
-            "unlimited",
             "clock=60000+1000",
             "clock=5000",
             "clock=60000+1000,manager=adaptive",
@@ -396,6 +397,14 @@ mod tests {
             assert_eq!(tc.to_string(), text);
         }
         assert!("foo".parse::<TimeControl>().is_err());
+    }
+
+    #[test]
+    fn unlimited_is_rejected_as_a_time_control() {
+        let err = "unlimited".parse::<TimeControl>().unwrap_err();
+        assert!(err.contains("movetime="));
+        assert!(err.contains("nodes="));
+        assert!(err.contains("depth="));
     }
 
     #[test]

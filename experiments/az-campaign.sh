@@ -37,10 +37,10 @@
 # Bloque E, con N fijo y sin `--sprt`.
 #
 # Uso:
-#   experiments/az-campaign.sh <primera_gen> <ultima_gen> <campeona_inicial.onnx> [args de train_az.py...]
+#   experiments/az-campaign.sh <primera_gen> <ultima_gen> <campeona_inicial.safetensors> [args de train_az.py...]
 #
 # Ejemplo:
-#   experiments/az-campaign.sh 1 8 data/nets/kazakh/az-gen7.onnx \
+#   experiments/az-campaign.sh 1 8 data/nets/kazakh/az-gen7.safetensors \
 #       --epochs 48 --lr-schedule cosine
 #
 # Los datasets pesan ~1,6 GB cada uno; solo se conservan los de la ventana.
@@ -174,7 +174,7 @@ for gen in $(seq "$FIRST_GEN" "$LAST_GEN"); do
 
     echo "=== generacion $gen: puerta contra la campeona vigente ==="
     ./target/release/tk-arena-cli match \
-        --agent "az:net=$net.onnx" --agent "az:net=$champion" \
+        --agent "az:net=$net.safetensors" --agent "az:net=$champion" \
         --ruleset "$RULESET" --pairs "$GATE_PAIRS" \
         --seed $((1048576 * (100 + gen))) --opening-plies "$GATE_PLIES" \
         --tc "$GATE_TC" --threads "$GATE_THREADS" \
@@ -240,7 +240,7 @@ PY
 
     if [ "$verdict" = "H1" ]; then
         gate=aceptada
-        champion="$net.onnx"
+        champion="$net.safetensors"
     else
         gate=rechazada
     fi

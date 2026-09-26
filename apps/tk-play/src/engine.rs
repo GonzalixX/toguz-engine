@@ -31,7 +31,7 @@ pub fn spawn(
     }
     for opt in opts {
         let (name, value) = opt.split_once('=').ok_or_else(|| {
-            format!("malformed --opt {opt:?}, expected Name=Value (e.g. NetFile=path.onnx)")
+            format!("malformed --opt {opt:?}, expected Name=Value (e.g. NetFile=path.safetensors)")
         })?;
         params.push((name.to_string(), value.to_string()));
     }
