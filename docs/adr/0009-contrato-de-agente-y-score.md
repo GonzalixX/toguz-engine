@@ -66,3 +66,34 @@ values.
 - Changing `Score`'s unit or width, or `choose`'s signature, is a
   change to `tk-core`'s public contract and requires asking first
   (brief §8).
+
+## Addendum (2026-09-24) — no budget without a limit
+
+Decided by Gonza on 2026-09-20 (roadmap §5), implemented 2026-09-24. The
+`Default` = unlimited budget of this ADR is withdrawn: `Budget::UNLIMITED`
+and `Budget`'s `Default` are deleted. An unbounded MCTS/Gumbel search was
+not unlimited at all but a single silent round of 32 simulations, the
+weakest mode the engine has.
+
+- **R1.** Every budget sets at least one of `time`, `nodes`, `depth`.
+- **R2.** Agents that ignore depth (`uct`/`mcts`, `az`/`gumbel-az`, and
+  `MctsSearcher`'s searches) also need `time` or `nodes`. `ab` accepts a
+  depth-only budget; `greedy-*` and `random` ignore the budget.
+- `Budget::check(honours_depth) -> Result<(), BudgetError>` states the
+  rule once; `BudgetError`'s message says what to pass. Boundaries return
+  it as an error (`--tc` parsing, the arena's pre-flight
+  `ArenaError::Budget`, TKP `go`); agents and searches `assert` it as a
+  release-mode backstop, which the arena turns into a Crash forfeit. The
+  `Agent` trait is unchanged.
+- `TimeControl::Unlimited` and `--tc unlimited` are gone. The old `ab`
+  depth ladders run under `--tc unlimited` with `ab:depth=N` reproduce
+  exactly with `--tc depth=255`. The A3b experiment (`az` with
+  `simulations=64` against `56` under `--tc unlimited`) cannot be re-run
+  as recorded; `simulations=` survives only as the size of the first
+  Gumbel round under a time-only budget, and the uct `simulations=` key
+  is deleted.
+- Self-play now passes `Budget::nodes(root_simulations)`, byte-identical
+  to the old unbounded call (verified with a temporary A/B test and
+  `.tksp` comparison: rollout, rollout `--threads 4`, dummy network).
+- `tk-play analyse` keeps `movetime=500` as a named default
+  (`DEFAULT_TC`).
