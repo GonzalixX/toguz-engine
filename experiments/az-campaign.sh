@@ -185,7 +185,7 @@ for gen in $(seq "$FIRST_GEN" "$LAST_GEN"); do
         --ruleset "$RULESET" --pairs "$GATE_PAIRS" \
         --seed $((1048576 * (100 + gen))) --opening-plies "$GATE_PLIES" \
         --tc "$GATE_TC" --threads "$GATE_THREADS" \
-        --sprt --elo0 "$GATE_ELO0" --elo1 "$GATE_ELO1" --alpha "$GATE_ALPHA" --beta "$GATE_BETA" \
+        --sprt --elo0="$GATE_ELO0" --elo1="$GATE_ELO1" --alpha="$GATE_ALPHA" --beta="$GATE_BETA" \
         --sprt-min-pairs "$GATE_MIN_PAIRS" \
         --event "fase7-puerta-gen$gen" --out "$run" || exit 1
 
