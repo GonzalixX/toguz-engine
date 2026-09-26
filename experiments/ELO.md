@@ -85,6 +85,7 @@ text discards it). If a section carries no other mark, it is `[current]`.
 - [Roadmap item 1.3, closing the Gumbel-constants sweep: `c_puct` screening at fixed nodes, 2026-09-20](log/2026-09-20-roadmap-1.3-closing-gumbel-sweep.md#roadmap-item-13-closing-the-gumbel-constants-sweep-c_puct-screening-at-fixed-nodes-2026-09-20) `[current]`
 - [Roadmap item 1.7, round sizing at the clock: `movetime=100` and `movetime=1600`, 2026-09-20](log/2026-09-20-roadmap-1.7-round-sizing-clock.md#roadmap-item-17-round-sizing-at-the-clock-movetime100-and-movetime1600-2026-09-20) `[current]`
 - [MCTS-Solver: the tree proves wins and plays the shortest one, 2026-09-24](log/2026-09-24-mcts-solver-proven-wins.md#mcts-solver-the-tree-proves-wins-and-plays-the-shortest-one-2026-09-24) `[current]`
+- [Roadmap 3.1, stage 2 decision: `v31-mix075`/`v31-mix05` vs champion at `movetime=100`, 2026-09-26](log/2026-09-25-roadmap-3.1-value-mix.md#gate-stage-2-decision---tc-movetime100-2026-09-26) `[current]` — both candidates beat the champion (`v31-mix075` +26.1 [+12.1, +40.2]; `v31-mix05` +18.3 [+5.3, +31.2], 600 pairs each, zero inside CI in both cases); champion promotion is the coordinator's call, not made here
 
 ## Reference machine
 
