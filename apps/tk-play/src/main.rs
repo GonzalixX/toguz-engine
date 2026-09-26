@@ -54,7 +54,7 @@ struct EngineArgs {
     /// Repeatable.
     #[arg(long = "engine-arg")]
     engine_arg: Vec<String>,
-    /// Engine option as `Name=Value` (e.g. `NetFile=path.onnx`, `Hash=256`,
+    /// Engine option as `Name=Value` (e.g. `NetFile=path.safetensors`, `Hash=256`,
     /// `TbPath=...`). Repeatable.
     #[arg(long = "opt")]
     opt: Vec<String>,

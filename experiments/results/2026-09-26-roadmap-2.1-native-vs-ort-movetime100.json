@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/az-p7-gen6.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/az-p7-gen6.onnx,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=100",
+    "pairs": 300,
+    "opening_plies": 8,
+    "seed": 421527552,
+    "threads": 12,
+    "sprt": null,
+    "event": "roadmap-2.1-native-vs-ort-mt100"
+  },
+  "matches": [
+    {
+      "a": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/az-p7-gen6.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/az-p7-gen6.onnx,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "pairs": 300,
+      "games": 600,
+      "pentanomial": [
+        15,
+        6,
+        240,
+        4,
+        35
+      ],
+      "wins": 313,
+      "draws": 12,
+      "losses": 275,
+      "score": 0.5316666666666666,
+      "elo": 22.033745260840444,
+      "elo_ci95": [
+        5.747280735231265,
+        38.41756292302377
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 1087024026,
+      "totals": {
+        "a": {
+          "time_s": 3497.0009896,
+          "nodes": 661164859,
+          "plies": 35124
+        },
+        "b": {
+          "time_s": 3486.0047031,
+          "nodes": 425859167,
+          "plies": 35118
+        }
+      },
+      "elapsed_s": 603.4136517,
+      "games_per_s": 0.9943427668724719
+    }
+  ],
+  "games_file": "2026-09-26-roadmap-2.1-native-vs-ort-movetime100.tkn",
+  "elapsed_s": 603.4953956,
+  "games_per_s": 0.9942080824054591
+}

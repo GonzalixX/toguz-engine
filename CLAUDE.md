@@ -4,7 +4,7 @@ Keep this file and the repository docs current as the project moves. This file i
 
 AI engine for Toguz Korgool / Togyzkumalak (mancala, 2x9 pits + 2 kazans, 162 stones). Vision and status: `README.md`; founding brief (historical, superseded piece by piece): `docs/history/project-brief.md`. Design decisions: `docs/adr/` (start at `docs/adr/index.md`). Per-crate architecture, kept current: `docs/architecture.md`. Rules doubts: `docs/rules-open-questions.md`. Closed phases: `docs/history/fase-N.md`. Live plans (what remains after closing a phase): `docs/plans/`. External state of the art: `docs/external-contenders.md`. Engine and direction status reviews: `docs/reviews/` (the 2026-09-20 one produced the current roadmap and ADR 0022).
 
-**Live work is `docs/roadmap.md`**: pending items only, in the order of its §10. Each concrete measurement lives dated in `experiments/log/YYYY-MM-DD-*.md`; `experiments/ELO.md` is only the one-screen ladder and the index to those files. Champion agent: `az` with `data/nets/kazakh/az-p7-gen6.onnx`, real-game tablebases (`kazakh`, `s = 0..7`) and the opening book (`data/books/kazakh-az-gen7-book-fixed.tkb`).
+**Live work is `docs/roadmap.md`**: pending items only, in the order of its §10. Each concrete measurement lives dated in `experiments/log/YYYY-MM-DD-*.md`; `experiments/ELO.md` is only the one-screen ladder and the index to those files. Champion agent: `az` with `data/nets/kazakh/az-p7-gen6.safetensors`, real-game tablebases (`kazakh`, `s = 0..7`) and the opening book (`data/books/kazakh-az-gen7-book-fixed.tkb`).
 
 **Goal (Gonza, 2026-09-20): the strongest engine for this game at *every* time control** — short, medium, long and unlimited, not only at `movetime=100`, where almost all of the ladder was measured. The engine and the clock manager are separate things; the engine must be measurable without time management being part of the answer.
 
@@ -36,7 +36,7 @@ Cheap screening with SPRT at `--tc nodes=…`, decision at fixed N without `--sp
 - The MCTS tree **proves** wins (MCTS-Solver, ADR 0016 addendum 2026-09-24): when a root move is a proven win, `best_move` is the fastest one whatever visits or Gumbel halving say, and `best_value` is 1.0. The stone margin never ranks wins.
 - Kozdatu and kyrgyz have no generated tablebases. Training and measurement target `kazakh` only (ADR 0021 D6).
 - x86_64 builds use `-C target-cpu=x86-64-v3` from `.cargo/config.toml` (roadmap 1.2, NNUE 1.55×). A `RUSTFLAGS` environment variable **replaces** config `rustflags` entirely: setting it silently drops AVX2.
-- The ONNX Runtime session runs with **one intra-op thread** (`SessionThreads::SINGLE_THREADED`), one session per concurrent game. Worth 2.1×. If the network size changes, redo the grid with `crates/tk-arena/examples/ort_thread_scaling.rs`.
+- `cargo rustc --emit asm` with thin LTO shows the pre-link, unvectorised module; inspect the final binary with objdump, or emit with `CARGO_PROFILE_RELEASE_LTO=off`.
 - `search_gumbel` rounds **double until one would not fit the clock, then size to what fits** (ADR 0016, addendum 2026-09-20). At equal clock a move can differ from any measurement before that date.
 - A `Budget` that sets none of time/nodes/depth is an error (`Budget::check`, `BudgetError`), not "unlimited" and not a silent 32-simulation search (roadmap §5, implemented). `Budget::UNLIMITED` and `TimeControl::Unlimited` no longer exist; `"unlimited"` is a rejected `--tc` value (a bare `go` with no limit is separately rejected by the TKP server; `go infinite` still works, as a real one-year time budget). `uct`/`mcts` and `az`/`gumbel-az` ignore depth, so a depth-only budget is also rejected for them (`honours_depth = false`); `ab` and everything else accept depth-only.
 - `experiments/` holds records (measurements, campaigns, reviews); whatever a binary reads or writes (networks, datasets, tablebases, books, games) lives under `data/`.
@@ -52,13 +52,13 @@ Full detail: `docs/architecture.md`. Usage of every binary: `docs/cli.md`.
 - `tk-search`: alpha-beta (PVS/MTD(f)) and MCTS/PUCT/Gumbel (`mcts`), optional tablebase probe.
 - `tk-agents`: agent factory by name (`random`, `greedy-*`, `ab`/`ab-classic`/`ab-nnue`, `uct`, `az`).
 - `tk-arena`: referee, tournaments, statistics. `tk-protocol`: TKP protocol.
-- `tk-tablebase`: retrograde tablebases, with tuzdik. `tk-nnue`: NNUE input encoding and quantisation. `tk-net`: ONNX inference. `tk-book`: opening book, binary format indexed by Zobrist.
+- `tk-tablebase`: retrograde tablebases, with tuzdik. `tk-nnue`: NNUE input encoding and quantisation. `tk-net`: in-process Rust inference for the AlphaZero network. `tk-book`: opening book, binary format indexed by Zobrist.
 - `tk-clock`: time control (`TimeControl`, `ClockManager`, `clock_budget*`), depends only on `tk-core`; used by `tk-arena`/`tk-protocol`/`tk-play`.
 - `tk-formats`: on-disk dataset formats Rust writes (NNUE and self-play), read from Python via `python/tkformats`.
 - `bins/`: `tk-tools`, `tk-arena-cli`, `tk-engine`, `tk-tbgen`, `tk-selfplay`.
 - `apps/tk-play`: not a thin binary, an application (play, analysis, board served in the browser).
 - `python/`: `alphazero-bridge`, `nnue`, `az`, `tkformats`, `tuning`, `plots`, `playstrategy-bot` (ADR 0020; BOT account `Priapo`, plays `tk-engine` over TKP). All with `uv`; each has its own `USAGE.md`.
-- Trained models are versioned in `data/nets/kazakh/`; the champion is `az-p7-gen6.onnx`. Datasets and tablebases stay out of git.
+- Trained models are versioned in `data/nets/kazakh/`; the champion is `az-p7-gen6.safetensors`. Datasets and tablebases stay out of git.
 
 # Commands
 

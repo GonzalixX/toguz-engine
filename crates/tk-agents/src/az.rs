@@ -377,7 +377,8 @@ mod tests {
     use tk_core::Position;
 
     fn fixture_path() -> std::path::PathBuf {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tk-net/tests/fixtures/dummy.onnx")
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tk-net/tests/fixtures/dummy.safetensors")
     }
 
     fn default_opts() -> GumbelOptions {

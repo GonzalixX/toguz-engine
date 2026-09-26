@@ -27,7 +27,6 @@ You optimise the Toguz Korgool engine without breaking correctness. Historical f
 - No `unsafe`: every crate in `crates/` has `#![forbid(unsafe_code)]`. If you believe a binary needs it, propose it with the measured gain you expect.
 - Do not change the public API, the representation of `Position`, or the transposition table format without warning: that needs an ADR and the coordinator decides.
 - An optimisation that changes the search result at fixed nodes (different move or value) is not an optimisation, it is a bug, unless the roadmap entry says otherwise.
-- The ONNX session runs single-threaded intra-op on purpose (2.1× at match concurrency); if the network size changes, redo the grid with `crates/tk-arena/examples/ort_thread_scaling.rs` before touching it.
 - Readability counts: a 3 % gain does not justify cryptic code. Delete the slow path you replaced (ADR 0021 D7); do not keep both.
 
 ## Final report

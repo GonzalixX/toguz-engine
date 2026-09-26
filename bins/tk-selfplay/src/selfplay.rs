@@ -34,7 +34,7 @@ pub enum EvalSource {
     /// network shared across threads (see [`run`]'s doc comment for why).
     Net(PathBuf),
     /// Evaluate leaves with [`UniformRollout`] instead of a network: no
-    /// `.onnx` is loaded at all. Each game seeds its rollout the same way it
+    /// `.safetensors` is loaded at all. Each game seeds its rollout the same way it
     /// seeds its own move choices (see [`run`]'s per-game seed derivation),
     /// so the determinism guarantee is unaffected.
     ///
@@ -230,14 +230,18 @@ type Slot = Option<(Vec<Record>, GameStats)>;
 ///
 /// With [`EvalSource::Net`], each worker thread loads its own
 /// [`PolicyValueNet`] from that path exactly once, when the thread starts --
-/// never once per game, and never one network shared across threads.
-/// [`PolicyValueNet`] serialises concurrent `evaluate` calls behind an
-/// internal [`Mutex`] (`ort::Session::run` requires `&mut Session`), so
-/// sharing a single loaded network across worker threads would turn the
+/// never once per game, and never one network shared across threads. This
+/// predates the native backend (roadmap item 2.1): with the ONNX Runtime
+/// backend, [`PolicyValueNet`] serialised concurrent `evaluate` calls behind
+/// an internal `Mutex` (`ort::Session::run` required `&mut Session`), so
+/// sharing a single loaded network across worker threads turned the
 /// 94-98% of self-play time spent in the network into one global critical
 /// section: measured, that made `--threads 4` slower than `--threads 1`
 /// (3,372 vs. 4,930 positions/s). One network per thread keeps inference
-/// embarrassingly parallel instead. A load failure inside a
+/// embarrassingly parallel instead. The native backend holds no interior
+/// mutable state, so this constraint no longer applies, but one network per
+/// thread is still the simpler design and costs only a few duplicated
+/// weight buffers. A load failure inside a
 /// worker thread is not silently swallowed: it is reported on `stderr` and
 /// the whole process exits with a non-zero status, the same as the
 /// pre-flight load `bins/tk-selfplay/src/main.rs` already performs before
@@ -617,7 +621,7 @@ mod tests {
 
     fn fixture_path() -> std::path::PathBuf {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../crates/tk-net/tests/fixtures/dummy.onnx")
+            .join("../../crates/tk-net/tests/fixtures/dummy.safetensors")
     }
 
     fn default_game_opts(game_id: u32) -> GameOptions {
