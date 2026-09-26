@@ -69,8 +69,10 @@ Source of correctness truth: exact perft and histograms from brief §5 (ADR 0007
 A red perft blocks all progress.
 
 `tk-core::agent` (ADR 0009): `Score` (`i16`, hundredths of a stone,
-saturating arithmetic), `Budget` (`time`/`nodes`/`depth`, `Default` =
-unlimited), `AgentReport` (`best_move, score, pv, nodes, depth`), trait
+saturating arithmetic), `Budget` (`time`/`nodes`/`depth`, no `Default`: a
+`Budget` that sets none of the three is an error, not "unlimited",
+`Budget::check(honours_depth) -> Result<(), BudgetError>`, roadmap §5),
+`AgentReport` (`best_move, score, pv, nodes, depth`), trait
 `Agent: Send { name, new_game(&Ruleset), choose(&Position, Budget) ->
 AgentReport }`. Types and the trait only; `tk-core` still has no AI logic.
 
@@ -146,7 +148,9 @@ any key of `tk_eval::Weights` directly (e.g. `ab:kazan=120`).
 
 - `referee`: `play_game(setup) -> GameRecord`; time controls
   `TimeControl::{MoveTime{per_move, grace}, Nodes(u64), Depth(u8),
-  Unlimited, Clock{base, inc, grace, white_manager, black_manager}}` —
+  Clock{base, inc, grace, white_manager, black_manager}}` (no `Unlimited`
+  variant: removed by roadmap §5, "unlimited" is now a rejected `--tc`
+  value) —
   `TimeControl` and `ClockManager` themselves live in `tk-clock` (below,
   moved there 2026-09-20); `referee` re-exports both under their original
   names, so this section still describes the API a caller of `tk-arena`
@@ -184,8 +188,8 @@ any key of `tk_eval::Weights` directly (e.g. `ab:kazan=120`).
   `MatchResult::totals_a`/`totals_b`.
 - `tk-arena-cli`: subcommands `match`, `round-robin`, `gauntlet` (same
   options, `CommonArgs`); `--sprt` is a flag, not a separate subcommand
-  (`docs/history/fase-1.md` §Deviations). `--tc movetime=…|nodes=…|depth=…|unlimited|clock=…`,
-  `--threads N`.
+  (`docs/history/fase-1.md` §Deviations). `--tc movetime=…|nodes=…|depth=…|clock=…`
+  (`unlimited` rejected, roadmap §5), `--threads N`.
 
 Key contracts: the **pair** (same opening, colors swapped) is the
 statistical and reproducibility unit, not the individual game; the seed
@@ -202,7 +206,7 @@ binary — share one implementation instead of each carrying its own.
 Depends only on `tk-core` (for `Budget`), same criterion as `tk-tablebase`/
 `tk-nnue`/`tk-book`.
 
-- `time_control`: `TimeControl::{MoveTime, Nodes, Depth, Unlimited,
+- `time_control`: `TimeControl::{MoveTime, Nodes, Depth,
   Clock}` and `ClockManager::{Trivial, Adaptive}` — see the `tk-arena`
   section above for the field-level detail, unchanged by the move.
 - `budget`: `clock_budget` (the adaptive formula) and
@@ -246,7 +250,16 @@ clock-budget formulas it re-exports, `tk-clock`. Three parts:
 - `server`: `serve(engine: impl Engine, ...)`, the event loop on the
   engine side; `bins/tk-engine` instantiates it over `tk-search`/`tk-eval` and, for
   the `NetFile` path, over `AzAgent::choose_with_insight` to populate
-  `Info::policy` in every progress line.
+  `Info::policy` in every progress line. A bare `go` with no limit at all is
+  rejected (roadmap §5: `info string error: go needs a limit: ...` then
+  `bestmove none`, never a silent fallback); `go infinite` becomes a real
+  `Budget::time` of one year (`INFINITE_GO_TIME`), not an unbounded budget.
+  `Engine::check_budget(&Budget) -> Result<(), String>` (default `Ok`) lets
+  an engine reject a budget its active search mode cannot honour beyond
+  that generic bound — `bins/tk-engine` overrides it to reject a depth-only
+  `go` while `NetFile` is set (Gumbel MCTS ignores depth) — reported the
+  same way, `info string error: <text>` then `bestmove none`, before
+  `Engine::search` is ever called.
 - `client`: `ProcessAgent`, a `tk_core::Agent` that launches an external
   process and speaks TKP to it — this is how the arena plays against
   external engines (`tkp:cmd=...,args=...,timeout=...,Key=Value` in
@@ -500,7 +513,11 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
   a root-only thing).
 - `MctsSearcher::search_gumbel(&Position, &Ruleset, Budget, &GumbelOptions, seed) -> GumbelReport`
   (ADR 0016 D7): Gumbel top-*k* + *sequential halving* at the root.
-  `GumbelOptions { root_simulations, m, c_visit, c_scale, c_puct }` —
+  `GumbelOptions { root_simulations, m, c_visit, c_scale, c_puct }`
+  (`root_simulations` only sizes the *first* round under a time-only
+  `Budget`, roadmap §5; a `Budget::nodes` overrides it outright, and
+  `Budget`s that set neither are rejected before ever reaching this
+  function) —
   starting values from the paper not yet swept via SPRT (`m = 16`,
   `c_visit = 50.0`, `c_scale = 1.0`, `c_puct = 1.5`). `GumbelReport {
   best_move, policy_target, root_value, visits, nodes, depth }`:
@@ -531,7 +548,7 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
   one). **It's not a heuristic**: it cannot change which move gets chosen if the
   search is left to finish, it only allows waiting for it less. `on_progress` reports at
   most once per completed anytime round (a search with a single
-  round — `Budget::nodes` or no time/node budget — reports once,
+  round — `Budget::nodes` — reports once,
   near the end: there's no "in progress" to invent before that). Sole
   caller: `tk_agents::az::AzAgent::choose_with_insight`, which in turn is used by
   `bins/tk-engine` on its `NetFile` path so a `go` with a real `movetime`
@@ -549,20 +566,18 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
   disabled by default (no decisive gain measured; ADR 0016).
 - `MctsSearcher<E: LeafEvaluator>::search(&Position, &Ruleset, Budget) -> MctsReport`.
   `budget.depth` is always ignored (MCTS's depth is emergent, not
-  a search parameter). **Anytime** budget semantics: it's
-  not just a cap on `MctsOptions::simulations`, it replaces it.
+  a search parameter), so a depth-only (or fully empty) `Budget` is rejected
+  with `assert!` before any simulation runs (`budget.check(false)`, roadmap
+  §5: `MctsOptions` no longer has a `simulations` fallback field at all).
   - `budget.nodes = Some(n)`: a hard cap that governs on its own (saturates to
-    `u32::MAX`, not clamped toward `opts.simulations`).
+    `u32::MAX`).
   - `budget.nodes = None, budget.time = Some(t)`: no node cap other than
     `u32::MAX`; the only brake is the clock, checked every `CHECK_EVERY = 1`
     simulations (checking every simulation has no measurable cost; the
     time overrun of a real clock control didn't come from this check's cadence
     but from freeing the tree on the heap inside the timed
     call, ADR 0017). This is what makes a real time control
-    (`movetime=1000`) actually spend that time, instead of
-    always returning after exactly `opts.simulations` simulations.
-  - Neither one (`Budget::UNLIMITED`, or a depth-only budget, which
-    MCTS ignores): uses the agent's `opts.simulations` default.
+    (`movetime=1000`) actually spend that time.
   `MctsReport` includes `best_move` (the fastest proven win if there is
   one, see below; otherwise most visits, ties broken by lowest move
   index), `root_value`, `visits` per root move, `pv` (follows the fastest
@@ -608,96 +623,90 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
 `tk_core::Agent` contract. Entry aliases `mcts`/`uct` in `AgentSpec::parse`
 (`is_uct`), same pattern as `ab`/`ab-classic`/`ab-nnue`: `Agent::name()`
 always returns `"uct"`, the canonical name (`"mcts"` doesn't appear in
-`AGENT_NAMES`, it's only accepted when parsing the spec). Parameters
-`simulations` (default `DEFAULT_SIMULATIONS = 200`) and `c` (default
-`DEFAULT_C = √2`). `new_game` rebuilds the rollout generator from the
+`AGENT_NAMES`, it's only accepted when parsing the spec). Only parameter:
+`c` (default `DEFAULT_C = √2`) — no `simulations` (removed by roadmap §5:
+the caller's `Budget` decides the search size, and `choose` asserts
+`budget.check(false)` since this agent ignores depth). `new_game` rebuilds
+the rollout generator from the
 agent's own seed, so the same seed always plays the
 same game regardless of how many moves a previous game
 had requested.
 
-### `crates/tk-net` (ADR 0016 D3-D4)
+### `crates/tk-net` (ADR 0016 D3-D4, native backend adopted by roadmap item 2.1)
 
-New crate, the only one in the workspace that links `ort`/ONNX Runtime
-(`ort = "2.0.0-rc.13"`, features `std`/`api-27`/`download-binaries`/
-`tls-rustls`). Depends only on `tk-core` and `tk-nnue` (the latter only for
-`encoding::encode`, ADR 0016 D4 — the network's input is exactly the
-already-verified 237-value encoding, without duplicating it); it doesn't depend on
-`tk-search` or `tk-agents` (ADR 0016 D3): a `cargo build` that doesn't touch
-the `az`/`gumbel-az` agent or `bins/tk-selfplay` doesn't pay the compile/link
-cost of `ort`.
+Depends only on `tk-core`, `tk-nnue` (only for `encoding::encode`, ADR 0016
+D4 — the network's input is exactly the already-verified 237-value encoding,
+without duplicating it) and `safetensors`; it doesn't depend on `tk-search`
+or `tk-agents` (ADR 0016 D3). Runs inference in-process (`mlp.rs`, plain
+`f32` arithmetic over `Vec<f32>`), no external runtime, no GPU: ONNX Runtime
+(`ort`) was the original backend and was removed once benchmarks showed the
+native forward pass ahead in simulations/s at the batch sizes the search
+sends. That 1.3-1.4x figure is chained from two `benches/RESULTS.md`
+sections, not one direct measurement: "2026-09-25 — in-process Rust
+inference vs ONNX Runtime" found the first native kernel only at parity to
++13% against `ort` end to end, and "2026-09-26 — native kernel shape" then
+measured the output-stationary kernel that replaced it at 1.31-1.38x that
+first native kernel's simulations/s, with `ort` unchanged as its own
+control in the same run.
 
-- `PolicyValueNet::load(path) -> Result<Self, NetError>`: validates on load
-  that the graph declares exactly one `"input"` tensor of shape
-  `[batch, INPUT_LEN]` and three outputs `"policy"` `[batch, MAX_PITS_PER_SIDE]`,
-  `"value"`/`"margin"` `[batch, 1]`, all `f32` and with a **dynamic**
-  batch dimension (not fixed to a specific size by the export) —
-  it explicitly rejects a graph exported with a fixed batch, which would pass
-  a naive "-1 accepts anything" check but would fail on
-  any call with a batch size other than the fixed one.
-- `PolicyValueNet::{evaluate, evaluate_batch}` do not return `Result`:
-  they **panic** if inference fails or if the graph produces at
-  runtime a tensor shape different from the one validated at
-  load time. The first implementation silently degraded to a
-  uniform policy/zero value instead; a `reviewer` flagged it as the
-  most dangerous kind of silent failure for this agent — the tree
-  would keep playing legal, reasonable-looking moves, indistinguishable
-  at a glance from a network that is simply weak, the same risk
-  `docs/history/fase-5.md` §Risks names for a poorly implemented Gumbel
-  in general (`docs/adr/0016-mcts-gumbel-alphazero.md`, addendum
-  "Paso 2"). There's also a
-  `try_evaluate_batch` fallible variant, with `Result<Vec<NetEval>,
-  NetError>`, for whoever actually needs to recover instead of treating it
-  as a programming error; `evaluate`/`evaluate_batch` are thin wrappers
-  around it that `panic!` on the `Err` case. `evaluate_batch`
-  isn't a late optimization: a single inference call over a
-  stacked `[N, INPUT_LEN]` tensor, not a loop of `N` calls to
-  `evaluate` — it would be the mechanism that makes self-play cheap against
-  the GPU if something called it in batches (brief, ADR 0016 D3). **Today it has
-  no caller** outside the crate's own tests: `bins/tk-selfplay`
-  evaluates one leaf at a time with `evaluate` (below, "batched
-  inference against GPU remains deferred"), so it's not a hot path
-  in use today — the plan to use it is still valid, it just hasn't been undertaken.
+- `PolicyValueNet::load(path) -> Result<Self, NetError>`: only accepts a
+  `.safetensors` extension; `NetError::UnknownExtension` for anything else.
+  Validates the file against the fixed
+  `PolicyValueMarginNet` state-dict contract: a trunk of `Linear + ReLU`
+  layers named `trunk.{2k}.{weight,bias}` for a contiguous `k = 0..K`, each
+  layer's input width chaining from the previous layer's output (the first
+  from `INPUT_LEN`), and `{policy,value,margin}_head.{weight,bias}` with the
+  fixed output widths (`MAX_PITS_PER_SIDE`, `1`, `1`) — every tensor `F32`
+  and no tensor outside that fixed name set (ADR 0021 D7: no silently
+  ignored extra tensor). See `mlp::NativeNetError` for the exact failure
+  variants.
+- `PolicyValueNet::{evaluate, evaluate_batch}` do not return `Result`: the
+  native forward pass has no failure mode past `load` (no I/O, no runtime
+  shape mismatch to hit), so there is nothing left for them to report.
+  `evaluate_batch` reuses one scratch buffer across the whole batch and
+  evaluates each position through the exact same per-position kernel as
+  `evaluate`, so a batch's result is bit-identical to calling `evaluate`
+  once per position — no separate "batched" numerical path to diverge from
+  the single-position one, unlike an external runtime that might pick a
+  different kernel per batch size.
 - `NetEval { policy_logits: [f32; MAX_PITS_PER_SIDE], value: f32, margin: f32 }`.
   `policy_logits` isn't masked against a specific position's legal moves
   — `tk-net` doesn't know about `tk-search::mcts::MoveList`, that's the job
   of whoever consumes it (the `NetworkEvaluator` adapter, below). `margin` isn't
   used by the search tree (ADR 0016 D6): it's an auxiliary
   signal only for training.
-- `ort::Session::run` requires `&mut Session`; `PolicyValueNet::evaluate`/
-  `evaluate_batch` take `&self` (same shape as
-  `tk_nnue::quant::QuantizedNetwork`), so the session lives behind a
-  `Mutex<Session>` and concurrent calls are serialized instead of each
-  one having its own session.
+- The native forward pass holds no interior mutable state (`MlpWeights` is
+  plain immutable `Vec<f32>` weights); `PolicyValueNet::evaluate`/
+  `evaluate_batch` take `&self` with no lock at all, unlike the removed ONNX
+  Runtime backend, whose session required `&mut Session` and therefore a
+  `Mutex` serializing concurrent callers.
 - There are real trained networks (`python/az`, below) in
-  `data/nets/kazakh/az-*.onnx`. `az-gen4.onnx` through `az-gen15.onnx` and
-  `az-p7-gen1.onnx` through `az-p7-gen8.onnx` (with their `.train.json`) are
-  versioned — an explicit exception to `.gitignore`, so a clone
-  can play and reproduce the Elo curve without training —; the rest of the
-  networks under `data/nets/`, such as the campaign's starting network
-  (`az-v3rm-sims64.onnx`), and the datasets remain outside. **That doesn't change
-  this crate's tests**: they still use the same minimal network with random
-  weights built by hand (`crates/tk-net/tests/fixtures/dummy.onnx`,
-  via `crates/tk-net/tests/fixtures/gen_dummy_onnx.py`) and check the shape
+  `data/nets/kazakh/az-*.safetensors`. `az-gen4.safetensors` through
+  `az-gen15.safetensors` and `az-p7-gen1.safetensors` through
+  `az-p7-gen8.safetensors` (with their `.train.json`) are versioned — an
+  explicit exception to `.gitignore`, so a clone can play and reproduce the
+  Elo curve without training —; the rest of the networks under
+  `data/nets/`, such as the campaign's starting network
+  (`az-v3rm-sims64.safetensors`), and the datasets remain outside. **That
+  doesn't change this crate's tests**: they still use the same minimal
+  network with random weights, built by
+  `crates/tk-net/tests/fixtures/gen_equivalence.py`
+  (`dummy.safetensors`), and check the shape
   and finiteness of the outputs, agreement between `evaluate` and `evaluate_batch`
   row by row, and `load`'s rejections (missing file, garbage bytes,
-  wrong shape/type/fixed batch) — not whether the network plays well, which is what
-  `bins/tk-selfplay`/`tk-arena-cli` measure against a real network, not
-  this crate.
-- Environment note: `download-binaries` downloads a prebuilt static
-  ONNX Runtime binary; `load-dynamic` was considered as an alternative and
-  discarded, because it requires the user to manually supply an
-  `onnxruntime.dll`, the exact problem `download-binaries`
-  exists to avoid.
-- On **Windows**, linking `ort` requires a modern MSVC toolchain
-  installed (tested with Visual Studio Community 17.14.41); without it the
-  link fails.
+  wrong shape/type/dtype, malformed trunk, unexpected tensor) — not whether
+  the network plays well, which is what `bins/tk-selfplay`/`tk-arena-cli`
+  measure against a real network, not this crate. `tests/native_backend.rs`
+  additionally checks numerical agreement against the PyTorch reference
+  implementation on the real architecture (`equiv_net.safetensors`/
+  `equiv_cases.safetensors`).
 
 ### `crates/tk-agents::net_eval` — `NetworkEvaluator` (ADR 0016 D3)
 
 An adapter implementing `tk_search::mcts::LeafEvaluator` for
 `tk_net::PolicyValueNet`, the exact point where the two crates that
 ADR 0016 D3 deliberately keeps free of mutual dependency (`tk-search` doesn't
-know about `ort`, `tk-net` doesn't know about `MoveList`) cross. Borrows the
+know about `tk-net`, `tk-net` doesn't know about `MoveList`) cross. Borrows the
 network (`&'a PolicyValueNet`, doesn't own it) so a single loaded network can back
 several searches/agents at once, the same pattern as `Searcher`'s NNUE.
 
@@ -708,8 +717,8 @@ several searches/agents at once, the same pattern as `Searcher`'s NNUE.
   `margin` is deliberately ignored (D6, training-only signal). `value`
   is clamped to `[-1, 1]` with `.clamp`: `tk-net` documents that it passes the
   network's value unclamped and `LeafEval::value` requires it bounded (with
-  a `debug_assert` in the tree) — an `.onnx` exported without `tanh` in the value
-  head no longer breaks the *debug* build because of this clamp.
+  a `debug_assert` in the tree) — a network whose value head is not bounded
+  no longer breaks the *debug* build because of this clamp.
 - **Known limitation, not fixed here**: with `tuzdik_mandatory = false`
   there can be two legal moves with the same `Move::source()` (the normal
   move and `Move::declining`, which declines the tuzdik). The
@@ -727,7 +736,7 @@ doesn't appear in `AGENT_NAMES`). Doesn't hold an `MctsSearcher` as a field — 
 `choose` builds a new `NetworkEvaluator`/`MctsSearcher`, which is cheap, since
 the Gumbel tree isn't reused between moves anyway.
 
-- `net=<path.onnx>` is **required** (not optional like `tb=`/`nnue=` in
+- `net=<path.safetensors>` is **required** (not optional like `tb=`/`nnue=` in
   `ab`): without priors from a network there's nothing to sample with Gumbel.
   Fails fast at build time (`BuildError::BadValue`/`BuildError::Syntax`) if
   it's missing or the path doesn't load — same defensive criterion as `tb=`/`nnue=`.
@@ -794,8 +803,8 @@ game, and writing its own training dataset.
   repository's non-negotiable invariant: `--threads 1` and `--threads N`
   produce byte-for-byte identical `.tksp` files (verified, also with a
   real trained network, with 1/4/12 threads).
-- `--net <path.onnx>` (`PolicyValueNet` evaluator) or `--rollout`
-  (`UniformRollout`, without loading any `.onnx`) are mutually exclusive;
+- `--net <path.safetensors>` (`PolicyValueNet` evaluator) or `--rollout`
+  (`UniformRollout`, without loading any network) are mutually exclusive;
   `--rollout` is the cold start for generating the first dataset before
   any trained network exists.
 - `--seed` derives each game's seed with `mix(mix(cfg.seed) ^ i as
@@ -855,9 +864,10 @@ into the most recent dataset in the window), `model.py`
 (`PolicyValueMarginNet`, an MLP trunk with two hidden layers of 256, measured
 against 128 with no clear gain), `train_az.py` (weighted mixed loss over
 the three heads, structured logging in `<out>.train.json` with loss
-broken down by head and by `ply` bucket), `export.py` (to ONNX,
-D3-D4 contract: `"input"` input `[batch, 237]`, `"policy"`
-`[batch, 9]`/`"value"`/`"margin"` `[batch, 1]` outputs, dynamic batch).
+broken down by head and by `ply` bucket), `export.py` (to `.safetensors`,
+roadmap item 2.1: the raw `PolicyValueMarginNet` state dict, `trunk.{2k}.
+{weight,bias}` plus the three heads, `f32` and contiguous, the exact
+contract `tk_net::PolicyValueNet::load`'s native backend validates).
 
 - **GPU nuance different from `python/nnue`** (ADR 0016): `--device auto`
   without CUDA available warns visibly and **stays on CPU**, doesn't stop
@@ -953,7 +963,7 @@ construction produced.
   and `VARIED_TEMPERATURE_STONES` (for whoever wants explicit variety). Lives
   here, not in `tk-agents` (ADR 0018): `apps/tk-play`'s book
   explorer **can't depend on `tk-agents`** without dragging in
-  `tk-search`/`tk-net`/`ort`, so the arithmetic that decides "how
+  `tk-search`/`tk-net`, so the arithmetic that decides "how
   likely was this move" lives where it can be read without duplicating it, by
   both the agent that plays and the screen that explains it — an explainer with its
   own copy of the formula could contradict what it explains.
@@ -968,7 +978,7 @@ construction produced.
   (`apps/tk-play/src/discovery.rs`).
 - `bins/tk-tools book build`: *best-first* expansion of the tree from the
   starting position, with a real agent (same `AgentSpec` syntax as
-  `tk-arena-cli --agent`, typically `az:net=<path.onnx>` or `ab:depth=N`) and
+  `tk-arena-cli --agent`, typically `az:net=<path.safetensors>` or `ab:depth=N`) and
   a fixed budget per position (`--tc`, same syntax as
   `tk-arena-cli --tc`). Priority queue (`BinaryHeap`) ordered by each
   position's evaluation from the point of view of whoever moves there: a
@@ -1018,6 +1028,10 @@ construction produced.
   `BookTemperature` (widens the choice toward moves the engine
   considers worse; defaults to `tk_book::DEFAULT_TEMPERATURE_STONES`). The
   default doesn't change without a new measurement backing it (brief §7.1).
+- `Seed` (ADR 0010 addendum 2026-09-24) seeds the `az` agent behind
+  `NetFile`, not the book; the arena sends each `tkp` seat its per-seat
+  seed through it, tolerating only an unknown-option rejection
+  (`ProcessAgent::try_set_option`).
 
 ## `bins/tk-engine`: `NetFile` option (ADR 0017)
 
@@ -1039,17 +1053,11 @@ real error (`NetError`/`BuildError`) instead of silently degrading to alpha-beta
 same criterion as `net=` in the `az` agent and as `tb=`/`nnue=`.
 
 Accepted consequence of this option (ADR 0017 D3): `bins/tk-engine` becomes
-dependent on `tk-agents` as a regular dependency, not just a dev one, and thus
-transitively drags `tk-net` and `ort` (ONNX Runtime) into the engine binary. This isn't the first time that native
-dependency has spread from `tk-net` to a binary:
-`bins/tk-selfplay` already depends on `tk-net` directly, and
-`tk-arena-cli`/`tk-tools` already drag it in via `tk-agents` (`AzAgent`). With
-`bins/tk-engine`, four of the workspace's six binaries now
-link ONNX Runtime; the two that don't are `apps/tk-play` and
-`bins/tk-tbgen` (neither depends on `tk-agents` nor `tk-net`). With
-`NetFile` empty, the engine's behavior doesn't change; it's documented as a
-risk (with a Cargo *feature* to build without the network branch as a
-possible outcome, not implemented) in `docs/history/fase-6.md`.
+dependent on `tk-agents` as a regular dependency, not just a dev one, and
+thus transitively drags `tk-net` into the engine binary -- a cheap
+consequence since roadmap item 2.1, since `tk-net` is now pure Rust with no
+external inference runtime to link. With `NetFile` empty, the engine's
+behavior doesn't change.
 
 ## `apps/tk-play`
 
@@ -1065,7 +1073,7 @@ with `tk-engine` (or any TKP engine) as an external process via
 legality, tuzdik and termination always come from `tk_core::Game`, the
 engine's move always comes from `ProcessAgent`; `tk-book` is so `serve`'s
 book explorer can read and display a `.tkb` without dragging in
-`tk-agents`/`tk-net`/`ort`; `tk-clock` for the same per-move budget
+`tk-agents`/`tk-net`; `tk-clock` for the same per-move budget
 formula `tk-arena` and `tk-protocol` use (see `tk-clock` above), behind
 this crate's own smaller `TimeControl` (`tc.rs`).
 
@@ -1125,7 +1133,7 @@ is `pub(crate)`.
   `timeout=` parameters plus any `--opt Name=Value` as a `setoption`, same as
   `tkp:` in `tk-arena-cli`) and parsing `--tc` with the same syntax as
   `tk-arena-cli` (reimplemented instead of reusing `tk_arena::TimeControl`,
-  so as not to drag `tk-agents`/`tk-net`/`ort` into this app just to parse
+  so as not to drag `tk-agents`/`tk-net` into this app just to parse
   a command-line option; `tk_clock::TimeControl`, which would not drag
   any of that, still has more variants than an interactive session needs
   — see `tk-clock` above). `api`/`book_view`/`discovery`/

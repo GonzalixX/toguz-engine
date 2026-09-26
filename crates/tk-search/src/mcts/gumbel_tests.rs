@@ -1287,7 +1287,7 @@ fn search_gumbel_batches_root_candidates_and_reproduces_deterministically() {
             batch_sizes: Vec::new(),
         };
         let mut searcher = MctsSearcher::for_gumbel(spy);
-        let report = searcher.search_gumbel(&pos, &rs, Budget::UNLIMITED, &opts, seed);
+        let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(32), &opts, seed);
         (report, searcher.evaluator.batch_sizes)
     };
 
@@ -1327,7 +1327,7 @@ fn search_gumbel_batches_root_candidates_and_reproduces_deterministically() {
 /// batch start), then a second, *untrimmed* batch of 5 unconditionally,
 /// reaching `report.nodes == 14`, not the requested `10`.
 /// `search_gumbel_batches_root_candidates_and_reproduces_deterministically`
-/// above does not catch this: its `Budget::UNLIMITED` config
+/// above does not catch this: its `Budget::nodes(32)` config
 /// (`root_simulations = 32`) is, by construction of that worked example,
 /// an exact multiple of every batch size along the way, so it never
 /// needs trimming to land exactly on budget.

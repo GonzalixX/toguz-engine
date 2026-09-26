@@ -367,6 +367,9 @@ impl AzAgent {
         cancel: &AtomicBool,
         on_progress: &mut dyn FnMut(&GumbelProgress),
     ) -> (AgentReport, Option<GumbelInsight>, Option<GumbelSession>) {
+        if let Err(err) = budget.check(false) {
+            panic!("az: {err}");
+        }
         if let Some(report) = self.book_move(pos) {
             return (report, None, None);
         }
@@ -417,6 +420,9 @@ impl AzAgent {
         cancel: &AtomicBool,
         on_progress: &mut dyn FnMut(&GumbelProgress),
     ) -> (AgentReport, GumbelInsight, GumbelSession) {
+        if let Err(err) = extra_budget.check(false) {
+            panic!("az: {err}");
+        }
         let extra_budget = self.effective_budget(extra_budget);
         let evaluator = match self.tablebase.as_mut() {
             Some(tb) => NetworkEvaluator::with_tablebase(&self.net, tb),
@@ -456,7 +462,8 @@ mod tests {
     use tk_core::Position;
 
     fn fixture_path() -> std::path::PathBuf {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tk-net/tests/fixtures/dummy.onnx")
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tk-net/tests/fixtures/dummy.safetensors")
     }
 
     fn default_opts() -> GumbelOptions {

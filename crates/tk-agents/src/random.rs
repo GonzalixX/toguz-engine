@@ -67,7 +67,7 @@ mod tests {
             if pos.is_terminal(&rs).is_some() {
                 break;
             }
-            let report = agent.choose(&pos, Budget::UNLIMITED);
+            let report = agent.choose(&pos, Budget::depth(1));
             assert!(pos.legal_move_list(&rs).contains(report.best_move));
             pos.make_move(&rs, report.best_move);
             chosen.push(report.best_move);

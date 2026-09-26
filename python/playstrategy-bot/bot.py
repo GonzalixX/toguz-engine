@@ -40,7 +40,7 @@ log = logging.getLogger("bot")
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 DEFAULT_ENGINE = REPO / "target" / "release" / ("tk-engine.exe" if os.name == "nt" else "tk-engine")
-DEFAULT_NET = REPO / "data" / "nets" / "kazakh" / "az-p7-gen6.onnx"
+DEFAULT_NET = REPO / "data" / "nets" / "kazakh" / "az-p7-gen6.safetensors"
 DEFAULT_BOOK = REPO / "data" / "books" / "kazakh-az-gen7-book-fixed.tkb"
 DEFAULT_GAMES_DIR = REPO / "data" / "games" / "playstrategy"
 # Longest pause between reconnections to an event stream that keeps closing
@@ -543,7 +543,7 @@ def main(argv: list[str] | None = None) -> None:
 
     play = sub.add_parser("play", help="accept challenges and play")
     play.add_argument("--engine", default=str(DEFAULT_ENGINE))
-    play.add_argument("--net", default=str(DEFAULT_NET), help="NetFile (.onnx); '' for the classic searcher")
+    play.add_argument("--net", default=str(DEFAULT_NET), help="NetFile (.safetensors); '' for the classic searcher")
     play.add_argument("--book", default=str(DEFAULT_BOOK), help="BookFile (.tkb); '' for none")
     play.add_argument("--hash", type=int, default=0, help="Hash option in MiB (0 = engine default)")
     play.add_argument("--opt", action="append", metavar="Name=Value", help="extra setoption (repeatable)")

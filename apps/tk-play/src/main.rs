@@ -54,7 +54,7 @@ struct EngineArgs {
     /// Repeatable.
     #[arg(long = "engine-arg")]
     engine_arg: Vec<String>,
-    /// Engine option as `Name=Value` (e.g. `NetFile=path.onnx`, `Hash=256`,
+    /// Engine option as `Name=Value` (e.g. `NetFile=path.safetensors`, `Hash=256`,
     /// `TbPath=...`). Repeatable.
     #[arg(long = "opt")]
     opt: Vec<String>,
@@ -106,7 +106,7 @@ struct AnalyseArgs {
     /// `nodes=<n>` or `depth=<d>` (`clock=<base>` is accepted too, but
     /// treated as a flat `movetime=<base>` for every position, ignoring the
     /// increment: there is no running clock across independent analyses).
-    #[arg(long = "tc", default_value = "movetime=500")]
+    #[arg(long = "tc", default_value = analyse::DEFAULT_TC)]
     tc: String,
     /// Which game to analyse (1-based), if the file has more than one.
     #[arg(long = "game")]

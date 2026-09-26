@@ -12,9 +12,22 @@ use crate::tournament::ArenaError;
 ///
 /// The agent named `"tkp"` is an external process speaking TKP, built with
 /// [`ProcessAgent::from_params`] from `spec`'s parameters (`cmd`, `args`,
-/// `timeout`, and any other key as a `setoption`); `seed` is unused for it,
-/// since external engines seed themselves. Every other name goes through
-/// [`tk_agents::build`], combined with `seed` as usual.
+/// `timeout`, and any other key as a `setoption`). Every other name goes
+/// through [`tk_agents::build`], combined with `seed` as usual.
+///
+/// For `"tkp"`, `seed` is also sent as the TKP option `Seed` (roadmap §5) --
+/// unless `spec`'s own parameters already set `Seed` explicitly, in which
+/// case that value reaches the engine instead and `seed` is not sent at all:
+/// an explicit spec always wins over the arena's own default. On
+/// `bins/tk-engine`, the only engine `Seed` is defined for today, it drives
+/// `az`'s own search (`NetFile`'s agent) exclusively; the engine-level book
+/// keeps `BookSeed` as its only seed, entirely unaffected by `Seed`. The
+/// automatic `Seed` is sent with [`ProcessAgent::try_set_option`], which
+/// tolerates the engine rejecting it as an unknown option, unlike every
+/// other option in `spec`'s parameters (those still fail the whole match,
+/// via `from_params`, exactly as before this option existed): an engine
+/// built before `Seed` existed, or one that never implements it, must keep
+/// working.
 ///
 /// # Errors
 ///
@@ -23,10 +36,56 @@ use crate::tournament::ArenaError;
 /// has invalid parameters.
 pub fn build_agent(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, ArenaError> {
     if spec.name == "tkp" {
-        let agent = ProcessAgent::from_params(&spec.params)
+        let mut agent = ProcessAgent::from_params(&spec.params)
             .map_err(|e| ArenaError::External(e.to_string()))?;
+        if let Some((name, value)) = automatic_seed_option(spec, seed) {
+            agent
+                .try_set_option(name, &value)
+                .map_err(|e| ArenaError::External(e.to_string()))?;
+        }
         Ok(Box::new(agent))
     } else {
         tk_agents::build(spec, seed).map_err(ArenaError::Build)
+    }
+}
+
+/// Decides the `Seed` option [`build_agent`] sends a `tkp` agent
+/// automatically: `("Seed", seed.to_string())` unless `spec`'s own
+/// parameters already set `Seed` explicitly, in which case `None` -- an
+/// explicit spec always wins over the arena's own default, and `seed` is
+/// then never sent at all.
+///
+/// A separate, pure function so this decision is testable on its own,
+/// without spawning a process: [`build_agent`] itself needs a live `tkp`
+/// engine to exercise past this point.
+fn automatic_seed_option(spec: &AgentSpec, seed: u64) -> Option<(&'static str, String)> {
+    if spec.params.iter().any(|(key, _)| key == "Seed") {
+        None
+    } else {
+        Some(("Seed", seed.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A `tkp` spec with no `Seed` of its own gets the arena's per-seat
+    /// `seed` sent automatically.
+    #[test]
+    fn automatic_seed_option_sends_the_arena_seed_when_the_spec_has_none() {
+        let spec = AgentSpec::parse("tkp:cmd=tk-engine,Hash=16").unwrap();
+        assert_eq!(
+            automatic_seed_option(&spec, 42),
+            Some(("Seed", "42".to_string()))
+        );
+    }
+
+    /// A `tkp` spec that already sets `Seed` itself wins: the arena does not
+    /// send its own `seed` on top of it.
+    #[test]
+    fn automatic_seed_option_defers_to_an_explicit_spec_seed() {
+        let spec = AgentSpec::parse("tkp:cmd=tk-engine,Seed=7").unwrap();
+        assert_eq!(automatic_seed_option(&spec, 42), None);
     }
 }
