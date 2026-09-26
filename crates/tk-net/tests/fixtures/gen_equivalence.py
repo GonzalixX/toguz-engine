@@ -2,8 +2,7 @@
 Rust forward pass (roadmap item 2.1, precondition before writing the Rust
 side): a real-architecture network plus a batch of `(input, policy, value,
 margin)` cases computed by PyTorch, so Rust's forward pass can be checked
-bit-for-bit-close against the reference implementation instead of only
-against `tk_net::PolicyValueNet` (ONNX Runtime), which this item replaces.
+bit-for-bit-close against the reference implementation.
 
 Writes, next to this script:
 
@@ -17,13 +16,12 @@ Writes, next to this script:
                                  `torch.no_grad()`).
     dummy.safetensors        -- the tiny `PolicyValueMarginNet(hidden=(32,))`
                                  fixture (same architecture family as
-                                 `equiv_net.safetensors`, much smaller),
-                                 replacing the throwaway network
-                                 `gen_dummy_onnx.py` used to define ad hoc
-                                 for ONNX-only tests. `dummy.onnx` and
-                                 `gen_dummy_onnx.py` are untouched here: ORT
-                                 and its fixtures are removed together in a
-                                 later step of this same roadmap item.
+                                 `equiv_net.safetensors`, much smaller), the
+                                 only network `tk-net`'s own small-network
+                                 tests need. The ONNX Runtime backend and its
+                                 own throwaway fixture (`dummy.onnx`,
+                                 `gen_dummy_onnx.py`) were removed together
+                                 by this same roadmap item's later step.
 
 `inputs` in `equiv_cases.safetensors` are 256 real encodings taken from
 `data/datasets/kazakh/selfplay-az-gen15.tksp` (the most recent generation at

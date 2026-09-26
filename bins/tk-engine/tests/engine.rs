@@ -19,7 +19,7 @@ fn engine_cmd() -> String {
 fn dummy_net_path() -> String {
     concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../crates/tk-net/tests/fixtures/dummy.onnx"
+        "/../../crates/tk-net/tests/fixtures/dummy.safetensors"
     )
     .to_string()
 }
@@ -354,7 +354,7 @@ fn netfile_with_a_missing_network_reports_an_error_naming_the_path() {
         }
     }
 
-    let bad_path = missing_path("red-campeona.onnx");
+    let bad_path = missing_path("red-campeona.safetensors");
     writeln!(stdin, "setoption name NetFile value {bad_path}").unwrap();
 
     // `{bad_path:?}`, not `bad_path` itself: `AgentSpec`'s own error message

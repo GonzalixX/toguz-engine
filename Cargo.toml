@@ -13,12 +13,6 @@ rand = "0.9"
 criterion = "0.5"
 rayon = "1"
 clap = { version = "4", features = ["derive"] }
-ort = { version = "2.0.0-rc.13", default-features = false, features = [
-    "std",
-    "api-27",
-    "download-binaries",
-    "tls-rustls",
-] }
 safetensors = "0.8.0"
 
 [workspace.lints.rust]

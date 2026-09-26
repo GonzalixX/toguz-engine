@@ -17,10 +17,10 @@ tk-agents = { path = "../tk-agents" }
 tk-protocol = { path = "../tk-protocol" }
 tk-clock = { path = "../tk-clock" }
 
-# Only the `ort_thread_scaling` example needs these: it builds ONNX sessions
-# and MCTS searches directly to measure how they scale with concurrency.
-# Both crates are already in this package's dependency graph through
-# `tk-agents`, so this adds no new code to the build.
+# Only the `gumbel_round_waste` example needs these: it builds a network and
+# runs MCTS searches directly. Both crates are already in this package's
+# dependency graph through `tk-agents`, so this adds no new code to the
+# build.
 [dev-dependencies]
 rand = { workspace = true }
 tk-net = { path = "../tk-net" }
