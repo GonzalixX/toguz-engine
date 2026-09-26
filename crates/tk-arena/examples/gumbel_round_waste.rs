@@ -156,9 +156,8 @@ fn measure(
 fn champion_net_path() -> PathBuf {
     match std::env::var_os("TK_BENCH_NET") {
         Some(p) => PathBuf::from(p),
-        None => {
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/nets/kazakh/az-p7-gen6.onnx")
-        }
+        None => Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../data/nets/kazakh/az-p7-gen6.safetensors"),
     }
 }
 
@@ -331,8 +330,9 @@ fn main() {
         );
     }
 
-    // Warm-up only: ONNX Runtime does part of its setup on the first call,
-    // which must not land inside a measured search.
+    // Warm-up only: brings the network's weights into cache before any
+    // measured search runs, so the first sample does not pay a cold-cache
+    // cost the rest do not.
     let _ = net.evaluate(&rs, &positions[0].1);
 
     // (position, budget) -> one sample per rep.

@@ -31,62 +31,45 @@ plan and closing criteria.
 
 ## 1. Measure first
 
-### 1.1 The time-scaling curve of `az` (S, mostly machine time)
+### 1.1 The time-scaling curve of `az` — measured at fixed nodes 2026-09-26
 
-- **What.** `az` at budget 2T against `az` at budget T, same network,
-  same binary, for T = 100, 400, 1600, 6400 ms. Fixed N, no `--sprt`,
-  100-300 pairs per cell (fewer at the long end, and say so).
-- **Why.** Cheapest information for the stated goal: where the +60
-  Elo/doubling slope flattens is the ceiling to attack. Full argument:
-  the review §3.
-- **Caution.** At 6.4 s a single search reserves on the order of 1.5 GB
-  (§4.2); do not run twelve of them at once. `--threads 4` or fewer for
-  that cell, and record the machine's load per ADR 0019's third addendum.
-- **Done when.** A four-row table in `ELO.md`, and this item's entry
-  replaced by a one-line pointer to it. Whatever it shows re-orders §4.
+2N vs N: +42.5 [+25.2, +60.0] at 8.6k simulations (≈100 ms), +53.7
+[+36.3, +71.4] at 38k (≈400 ms), +28.7 [+10.8, +46.8] at 180k
+(≈1.6 s); no flattening demonstrated. The 750k cell (≈6.4 s) does not
+fit in 16 GB at `--threads 12` (3.7 GB per search) and moves to 4.2's
+closing criterion. Still open: two time anchors under a clock (400 vs
+800 ms, 3200 vs 6400 ms) with the post-2.1 binary. Record:
+`experiments/log/2026-09-25-roadmap-1.1-az-node-scaling.md`.
 
-### 1.2 `target-cpu` and the inference benches (S)
+### 1.2 `target-cpu` — done 2026-09-25
 
-- **What.** Add `-C target-cpu=x86-64-v3` (AVX2, safe on the CI runners
-  and on the reference machine; `native` is not reproducible) through
-  `.cargo/config.toml`, and run the existing benches before and after:
-  `nnue`, `search_nnue`, `mcts_gumbel_time_budget`, and `movegen` as a
-  control.
-- **Why.** Both neural evaluators run scalar code on baseline `x86-64`;
-  autovectorisation alone may return a large factor. Full argument: the
-  review §1.
-- **Done when.** `benches/RESULTS.md` records the before/after for every
-  group, the flag is adopted or rejected on that evidence, and the
-  perft/fixed-node tests confirm results are unchanged.
+Adopted: `.cargo/config.toml` builds x86_64 with `x86-64-v3`. NNUE leaf
+13.8 → 8.8 µs (1.55×), `search_nnue` 1.6×, `az` unchanged (ORT picks its
+own kernels), results identical at fixed nodes. Record:
+`benches/RESULTS.md`, section 2026-09-25.
 
 ---
 
 ## 2. Speed of the neural evaluation
 
-### 2.1 In-process inference for the `az` network, ORT out of the hot path (M)
+### 2.1 In-process inference — done 2026-09-26
 
-- **What.** A forward pass written in Rust for the 237→256→256 trunk and
-  its three heads, loading weights the training exports (a `safetensors`
-  export next to the ONNX one in `python/az/export.py`; the crate is
-  already a dependency of `tk-nnue`). `f32` first; `i16`/`i8`
-  quantisation afterwards on the same pattern as `tk_nnue::quant`, only if
-  the `f32` version is measured and adopted. The batch API of
-  `LeafEvaluator` stays.
-- **Why.** Estimated 2-4× simulations per second, +60-120 Elo at every
-  control by the measured slope, and it unblocks 4.3 and parks §9's
-  evaluation queue. Full argument: the review §1.
-- **Precondition, and it is the same test §3.6 needs.** A PyTorch↔Rust
-  numerical equivalence fixture (same `input`, `1e-5` tolerance; Phase 4
-  has the model in `crates/tk-nnue/tests/correspondence.rs`).
-- **Done when.** Fixed-node datasets byte-identical (or within a declared
-  tolerance) against the ORT path, simulations/s per regime in
-  `benches/RESULTS.md`, an equal-time match in `ELO.md`, and `ort` removed
-  from the workspace in the same commit (ADR 0021 D7; ADR 0016 D3 gets an
-  addendum).
+ONNX Runtime is gone; `tk-net` runs the network in safe Rust from a
+`.safetensors` state dict (`crates/tk-net/src/mlp.rs`: sparse active-input
+list, 64 outputs held in registers, FMA). Equal time against ORT with the
+same net: +22.0 [+5.7, +38.4] at `movetime=100`, +52.5 [+27.4, +78.2] at
+`movetime=1000`. Simulations/s 1.3-1.4× (chained, `benches/RESULTS.md`
+2026-09-25/26); the review's 2-4× assumed batch-16 calls, but the search
+sends ~3.5 leaves per call. Datasets at fixed nodes match ORT within
+atol = rtol = 1e-4 (same games, results and margins). Records:
+`experiments/log/2026-09-26-roadmap-2.1-native-vs-ort-equal-time.md`,
+ADR 0016 addendum 2026-09-26 (D3). Not done: `i16`/`i8` weights (they
+change the search's outputs; only if a later measurement asks for it).
 
 ### 2.2 Vectorised NNUE (S after 1.2, then M)
 
-- **What.** Whatever 1.2 leaves on the table: restructure the `i16`
+- **What.** Whatever 1.2 left on the table (a leaf is 8.8 µs with
+  `x86-64-v3`, about 3× the target below): restructure the `i16`
   accumulation so LLVM vectorises it, then explicit SIMD if 1.2's
   measurement still leaves a gap. Decided 2026-09-20 (`docs/adr/0015-nnue.md`
   dated addendum): the one measured hot spot brief §8 allows `unsafe`
@@ -117,25 +100,25 @@ plan and closing criteria.
 Plan and sub-item detail: `docs/plans/training-campaign.md` (its status
 line points here).
 
-### 3.1 Mix the search value into the value target (S)
+### 3.1 Mix the search value into the value target — done 2026-09-26
 
-- **What.** `train_az.py` reads `root_value` from `.tksp` v2 and trains
-  the value head on `(1 − λ)·z + λ·q` with λ swept over a small set
-  (0.5, 0.75 to start). The data is already on disk and unread.
-- **Done when.** One generation trained per λ over the current champion's
-  window, gate and stage-2 decision per ADR 0019.
+`train_az.py --value-mix 0.75` (value target `0.25·z + 0.75·q`) over a
+regenerated two-generation window of the champion: `v31-mix075`, +26.1
+[+12.1, +40.2] over `az-p7-gen6` at `movetime=100` (600 pairs), new
+champion; λ = 0.5 gave +18.3, the λ = 0 control −7 in screening. Record:
+`experiments/log/2026-09-25-roadmap-3.1-value-mix.md`. Follow-up: the
+opening book's value for this net under a clock (≈0 at `nodes=1000`).
 
-### 3.2 Record the opening (S)
+### 3.2 Record the opening — measured 2026-09-26, not adopted
 
-- **What.** Randomise openings in a fraction of self-play games (half,
-  to start) and record from ply 0 in the rest, instead of never recording
-  plies 0-3.
-- **Why.** The network has never seen the starting position, which is why
-  the book is worth +372 Elo when a book should be worth tens. Full
-  finding: the review §2.
-- **Done when.** The opening-bin loss drops in the training monitor, and
-  bare `az` vs `az` with book at `--opening-plies 0` narrows measurably
-  from the Phase 6 figure.
+`tk-selfplay --opening-fraction 0.5` (half the games from the initial
+position, recorded from ply 0) cut the opening-bin loss 9.26 → 3.72 but
+bought no strength over the same training without it (−22.6 Elo
+[−45.2, −0.2] at `--opening-plies 2`, −6.1 at 1, +0 at 8). The gap it
+targeted is closed by 3.1 instead: at `--opening-plies 2` the book is
+worth +32 to the champion, −6 to `v31-mix075`, −34 to the 3.2 candidate.
+The branch was not merged (ADR 0021 D7). Record:
+`experiments/log/2026-09-26-roadmap-3.2-record-opening.md`.
 
 ### 3.3 A long unattended campaign (M, machine time overnight)
 
@@ -229,13 +212,6 @@ at `clock=3600000` for forfeits and memory. Former item 2.2.
 
 ## 5. Decided by Gonza, pending implementation
 
-- **Explicit budget.** A `Budget` with neither a clock nor a node cap is
-  an error, not a silent 32-simulation search (decided 2026-09-20).
-  `Budget::UNLIMITED` and every caller go; `tk-play analyse` gets a named
-  budget; ADR 0009 addendum; the error says what to pass. **S.**
-- **TKP `Seed` option** (approved 2026-09-20). `tk-engine` exposes it,
-  `build_agent` passes the per-seat seed to `tkp` agents, ADR 0010
-  addendum. Additive. **S.**
 - **Round-sizing mechanism, optional.** Count completed halving rounds
   before and after `d6d24cf` at 100 and 1600 ms with
   `gumbel_round_waste.rs`; if the tail adds about the same number of

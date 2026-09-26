@@ -9,15 +9,17 @@ data/**
 # de la Fase 6. Sin el, el nivel con libro no existe en un clon recien hecho.
 !data/books/kazakh-az-gen7-book-fixed.tkb
 # Redes entrenadas (Fases 4 y 5), regenerables. Se exceptuan la red campeona
-# del proyecto y la NNUE que usa `ab-nnue`: son pequenas (~510 KiB cada una) y
-# sin ellas un clon no puede jugar al nivel medido en experiments/ELO.md.
-!data/nets/kazakh/az-gen7.onnx
+# de la primera campana (`az-gen7`, superseded por `az-p7-gen6` en la Fase 7
+# pero aun la red detras del libro de aperturas versionado) y la NNUE que usa
+# `ab-nnue`: son pequenas (~510 KiB cada una) y sin ellas un clon no puede
+# jugar al nivel medido en experiments/ELO.md.
+!data/nets/kazakh/az-gen7.safetensors
 !data/nets/kazakh/nnue-v3.safetensors
 # ...y la linea generacional completa de la campana (gen 4..15, ~510 KiB cada
 # una), que es la serie que dibuja docs/img/az-campana-elo-*.svg y la que
 # permite reproducir la curva de Elo sin volver a entrenar nada.
-!data/nets/kazakh/az-gen[4-9].onnx
-!data/nets/kazakh/az-gen1[0-5].onnx
+!data/nets/kazakh/az-gen[4-9].safetensors
+!data/nets/kazakh/az-gen1[0-5].safetensors
 !data/nets/kazakh/az-gen[4-9].train.json
 !data/nets/kazakh/az-gen1[0-5].train.json
 
@@ -27,7 +29,7 @@ data/**
 # tan parte del resultado como las que pasaron la puerta. Asi un clon puede
 # reproducir la campana entera y jugar con la campeona sin entrenar nada.
 # `az-p7-gen6` es la campeona de la fase (`experiments/ELO.md`, Bloque E).
-!data/nets/kazakh/az-p7-gen[1-8].onnx
+!data/nets/kazakh/az-p7-gen[1-8].safetensors
 !data/nets/kazakh/az-p7-gen[1-8].train.json
 # Configuraciones de evaluacion (entrada de tk-eval): curadas a mano, no
 # regenerables, y antes vivian sin excepcion en experiments/configs/.
@@ -62,3 +64,8 @@ __pycache__/
 # El token OAuth vive solo en la variable de entorno PLAYSTRATEGY_TOKEN.
 python/playstrategy-bot/state.json
 .env
+# Roadmap 3.1 (2026-09-26): champion after az-p7-gen6, value target mixed
+# with the search value (lambda 0.75). Stored only as a state dict: the
+# native forward pass (roadmap 2.1) reads `.safetensors`.
+!data/nets/kazakh/v31-mix075.safetensors
+!data/nets/kazakh/v31-mix075.train.json

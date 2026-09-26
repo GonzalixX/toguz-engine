@@ -1,20 +1,18 @@
 [project]
 name = "tk-az-train"
 version = "0.1.0"
-description = "Entrenamiento de la red de politica/valor/margen del agente Gumbel AlphaZero (Fase 5, Paso 6, ADR 0016): PyTorch + GPU, exportacion a ONNX (ADR 0016 D3-D4)"
+description = "Entrenamiento de la red de politica/valor/margen del agente Gumbel AlphaZero (Fase 5, Paso 6, ADR 0016): PyTorch + GPU, exportacion a safetensors (ADR 0016 D3-D4, roadmap item 2.1)"
 requires-python = ">=3.11"
 license = "GPL-3.0-only"
 dependencies = [
     "torch",
     "numpy",
     "tk-formats",
+    "safetensors>=0.8.0",
 ]
 
 [dependency-groups]
-# `onnx` solo lo necesitan los tests (`tests/test_export.py` inspecciona el
-# grafo exportado); `export.py`/`train_az.py` usan `torch.onnx.export`
-# directamente y no importan el paquete `onnx`.
-dev = ["pytest", "onnx"]
+dev = ["pytest"]
 
 [tool.uv]
 package = false

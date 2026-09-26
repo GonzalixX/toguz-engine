@@ -432,7 +432,7 @@ mod tests {
     }
 
     #[test]
-    fn sleepy_agent_times_out_under_movetime_but_not_unlimited() {
+    fn sleepy_agent_times_out_under_movetime() {
         let rs = Ruleset::kazakh();
         let setup = GameSetup {
             rs,
@@ -447,17 +447,6 @@ mod tests {
         let mut black = random_agent(2);
         let record = play_game(&setup, &mut white, black.as_mut()).unwrap();
         assert_eq!(record.forfeit, Some((Color::White, Forfeit::Timeout)));
-
-        let setup_unlimited = GameSetup {
-            rs,
-            opening: &[],
-            tc: TimeControl::Unlimited,
-            headers: Vec::new(),
-        };
-        let mut white = SleepyAgent;
-        let mut black = random_agent(3);
-        let record = play_game(&setup_unlimited, &mut white, black.as_mut()).unwrap();
-        assert_ne!(record.forfeit, Some((Color::White, Forfeit::Timeout)));
     }
 
     #[test]
@@ -659,7 +648,7 @@ mod tests {
 
     #[test]
     fn a_timed_out_moves_nodes_still_count_on_its_own_colours_side() {
-        // Mirrors `sleepy_agent_times_out_under_movetime_but_not_unlimited`:
+        // Mirrors `sleepy_agent_times_out_under_movetime`:
         // the agent did answer (with `AgentReport::trivial`, `nodes == 1`),
         // just too slowly. That node still has to be attributed to the
         // colour that spent it, White here.
