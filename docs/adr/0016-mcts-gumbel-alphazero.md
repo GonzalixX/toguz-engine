@@ -1052,3 +1052,15 @@ ORT paid a fixed ~12 µs per call; the kernel shape that won, and the two
 that lost, are in `benches/RESULTS.md` (2026-09-25/26). Output bits differ
 from ORT's (FMA, summation order): self-play at fixed nodes reproduces
 ORT's games, results and margins, with policy targets within 3e-5.
+
+## Addendum 2026-09-26 — the value target mixes in the search value
+
+Roadmap 3.1. The value head was trained on the game result alone
+(`w_result = 1.0`); `.tksp` v2 already stored the search's root value
+(`root_value`, `completedQ(best_move)` from the mover's point of view, a
+proven win reporting 1.0) and nothing read it. `train_az.py --value-mix λ`
+trains on `(1 − λ)·z + λ·q`. Over the same regenerated window and seed:
+λ = 0 −7 (control, screening H0), λ = 0.5 +18.3 and λ = 0.75 +26.1
+[+12.1, +40.2] over `az-p7-gen6` at `movetime=100`, 600 pairs. λ = 0.75
+is adopted for the next generations and `v31-mix075` is the champion. A
+`.tksp` v1 file (no `root_value`) is rejected when λ > 0.

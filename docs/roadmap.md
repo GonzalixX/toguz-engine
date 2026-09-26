@@ -104,25 +104,25 @@ change the search's outputs; only if a later measurement asks for it).
 Plan and sub-item detail: `docs/plans/training-campaign.md` (its status
 line points here).
 
-### 3.1 Mix the search value into the value target (S)
+### 3.1 Mix the search value into the value target — done 2026-09-26
 
-- **What.** `train_az.py` reads `root_value` from `.tksp` v2 and trains
-  the value head on `(1 − λ)·z + λ·q` with λ swept over a small set
-  (0.5, 0.75 to start). The data is already on disk and unread.
-- **Done when.** One generation trained per λ over the current champion's
-  window, gate and stage-2 decision per ADR 0019.
+`train_az.py --value-mix 0.75` (value target `0.25·z + 0.75·q`) over a
+regenerated two-generation window of the champion: `v31-mix075`, +26.1
+[+12.1, +40.2] over `az-p7-gen6` at `movetime=100` (600 pairs), new
+champion; λ = 0.5 gave +18.3, the λ = 0 control −7 in screening. Record:
+`experiments/log/2026-09-25-roadmap-3.1-value-mix.md`. Follow-up: the
+opening book's value for this net under a clock (≈0 at `nodes=1000`).
 
-### 3.2 Record the opening (S)
+### 3.2 Record the opening — measured 2026-09-26, not adopted
 
-- **What.** Randomise openings in a fraction of self-play games (half,
-  to start) and record from ply 0 in the rest, instead of never recording
-  plies 0-3.
-- **Why.** The network has never seen the starting position, which is why
-  the book is worth +372 Elo when a book should be worth tens. Full
-  finding: the review §2.
-- **Done when.** The opening-bin loss drops in the training monitor, and
-  bare `az` vs `az` with book at `--opening-plies 0` narrows measurably
-  from the Phase 6 figure.
+`tk-selfplay --opening-fraction 0.5` (half the games from the initial
+position, recorded from ply 0) cut the opening-bin loss 9.26 → 3.72 but
+bought no strength over the same training without it (−22.6 Elo
+[−45.2, −0.2] at `--opening-plies 2`, −6.1 at 1, +0 at 8). The gap it
+targeted is closed by 3.1 instead: at `--opening-plies 2` the book is
+worth +32 to the champion, −6 to `v31-mix075`, −34 to the 3.2 candidate.
+The branch was not merged (ADR 0021 D7). Record:
+`experiments/log/2026-09-26-roadmap-3.2-record-opening.md`.
 
 ### 3.3 A long unattended campaign (M, machine time overnight)
 

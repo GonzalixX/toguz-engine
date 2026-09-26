@@ -44,7 +44,7 @@ from torch.utils.data import DataLoader
 from dataset import TkspDataset, require_matching_ruleset_tag, train_val_split_many
 from export import export_state_dict
 from model import HIDDEN, INPUT_LEN, POLICY_LEN, PolicyValueMarginNet
-from tkformats.selfplay_dataset import read_tksp, read_tksp_header
+from tkformats.selfplay_dataset import TkspError, read_tksp, read_tksp_header
 
 # Tramos de `ply` para la vigilancia de la pérdida por fase de partida
 # (`docs/history/fase-5.md` §Risks, pendiente que la Fase 4 aplazó y esta
@@ -119,6 +119,7 @@ def move_to_device(ds: TkspDataset, device: torch.device) -> TkspDataset:
     ds.result = ds.result.to(device)
     ds.margin = ds.margin.to(device)
     ds.ply = ds.ply.to(device)
+    ds.root_value = ds.root_value.to(device)
     return ds
 
 
@@ -146,6 +147,7 @@ def iter_batches(ds: TkspDataset, batch_size: int, shuffle: bool):
             ds.result[idx],
             ds.margin[idx],
             ds.ply[idx],
+            ds.root_value[idx],
         )
 
 
@@ -156,8 +158,10 @@ def per_row_losses(
     target_policy: torch.Tensor,
     target_result: torch.Tensor,
     target_margin: torch.Tensor,
+    target_root_value: torch.Tensor,
     total_stones: float,
     w_result: float,
+    value_mix: float,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Pérdida sin reducir (una por fila del lote) de las tres cabezas.
 
@@ -165,9 +169,9 @@ def per_row_losses(
     pérdidas `(B,)` -- sin reducir para que el llamador pueda promediar por
     lote entero (el bucle de entrenamiento) o por tramo de `ply` (`evaluate`,
     la vigilancia de pérdida por fase de partida) -- y `value_target` `(B,)`,
-    el objetivo de la cabeza de valor ya mezclado, para que el llamador
-    pueda derivar de él el error absoluto medio en piedras sin recalcular la
-    mezcla de `w_result` por su cuenta.
+    el objetivo final de la cabeza de valor (ya mezclado por `w_result` y por
+    `value_mix`), para que el llamador pueda derivar de él el error absoluto
+    medio en piedras sin recalcular la mezcla por su cuenta.
 
     Política: entropía cruzada estable contra el objetivo blando `policy`
     del registro, vía log-softmax + suma de `target * log_prob` en vez de
@@ -179,10 +183,21 @@ def per_row_losses(
     divide por nada y es exactamente 0 para las entradas con `target == 0`,
     sea cual sea la predicción.
 
-    Valor: MSE contra `(1 - w_result) * margen_normalizado + w_result *
-    result`, donde `margen_normalizado = clamp(margin / total_stones, -1,
-    1)` es la semántica que ADR 0016 D2 fija para `LeafEval::value`. La
-    Fase 4 aprendió por las malas que `w_result` importa mucho (ADR 0015
+    Valor: MSE contra `value_target = (1 - value_mix) * z + value_mix *
+    root_value`, donde `z = (1 - w_result) * margen_normalizado + w_result *
+    result` es exactamente el objetivo de antes de que `--value-mix`
+    existiera (`margen_normalizado = clamp(margin / total_stones, -1, 1)` es
+    la semántica que ADR 0016 D2 fija para `LeafEval::value`), y
+    `root_value` es el valor de raíz de la búsqueda que generó ese registro
+    (`.tksp` v2, ya en `[-1, 1]`, roadmap 3.1; `0.0` de relleno en un
+    fichero v1 -- el llamador (`train`) valida que `value_mix > 0` nunca se
+    combine con un fichero v1, así que ese relleno nunca llega mezclado aquí
+    con un peso no nulo). Con `value_mix = 0.0` (el valor por defecto)
+    `value_target` es exactamente `z`, bit a bit: `0.0 * root_value` es
+    `0.0` sea cual sea `root_value` (siempre finito), y sumarlo a `z` no lo
+    cambia.
+
+    La Fase 4 aprendió por las malas que `w_result` importa mucho (ADR 0015
     addendum "Paso 7"); esta fase lo midió con un experimento factorial de
     tres celdas, 24 pares a `movetime=100` contra la red de control (ronda 3
     de la campaña de autojuego, `experiments/az-training.md`, no un SPRT), y
@@ -199,7 +214,8 @@ def per_row_losses(
     policy_loss = -(target_policy * log_probs).sum(dim=-1)
 
     margin_normalized = (target_margin / total_stones).clamp(-1.0, 1.0)
-    value_target = (1.0 - w_result) * margin_normalized + w_result * target_result
+    z = (1.0 - w_result) * margin_normalized + w_result * target_result
+    value_target = (1.0 - value_mix) * z + value_mix * target_root_value
     value_loss = (value.squeeze(-1) - value_target) ** 2
 
     margin_loss = (margin.squeeze(-1) - target_margin) ** 2
@@ -226,8 +242,10 @@ def row_stats(
     target_policy: torch.Tensor,
     target_result: torch.Tensor,
     target_margin: torch.Tensor,
+    target_root_value: torch.Tensor,
     total_stones: float,
     w_result: float,
+    value_mix: float,
     w_policy: float,
     w_value: float,
     w_margin: float,
@@ -251,7 +269,7 @@ def row_stats(
     """
     policy_loss, value_loss, margin_loss, value_target = per_row_losses(
         policy_logits, value, margin, target_policy, target_result, target_margin,
-        total_stones, w_result,
+        target_root_value, total_stones, w_result, value_mix,
     )
     row_loss = weighted_total(policy_loss, value_loss, margin_loss, w_policy, w_value, w_margin)
 
@@ -341,13 +359,16 @@ class LossAccumulator:
 @torch.no_grad()
 def evaluate(
     model: nn.Module,
-    loader: Iterable[tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]],
+    loader: Iterable[
+        tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]
+    ],
     device: torch.device,
     total_stones: float,
     w_policy: float,
     w_value: float,
     w_margin: float,
     w_result: float,
+    value_mix: float,
 ) -> dict[str, dict]:
     """Devuelve `{"total": resumen, "bins": {etiqueta: resumen}}`.
 
@@ -366,17 +387,18 @@ def evaluate(
     total_acc = LossAccumulator()
     bin_acc = {label: LossAccumulator() for label, _, _ in PLY_BINS}
 
-    for inputs, target_policy, target_result, target_margin, ply in loader:
+    for inputs, target_policy, target_result, target_margin, ply, target_root_value in loader:
         inputs = inputs.to(device)
         target_policy = target_policy.to(device)
         target_result = target_result.to(device)
         target_margin = target_margin.to(device)
         ply = ply.to(device)
+        target_root_value = target_root_value.to(device)
 
         policy_logits, value, margin = model(inputs)
         stats = row_stats(
             policy_logits, value, margin, target_policy, target_result, target_margin,
-            total_stones, w_result, w_policy, w_value, w_margin,
+            target_root_value, total_stones, w_result, value_mix, w_policy, w_value, w_margin,
         )
         total_acc.add(stats)
         for label, low, high in PLY_BINS:
@@ -415,6 +437,9 @@ def train(args: argparse.Namespace) -> None:
     run_start = time.time()
     start_time_iso = datetime.now().astimezone().isoformat()
 
+    if not 0.0 <= args.value_mix <= 1.0:
+        raise ValueError(f"value_mix must be in [0, 1], got {args.value_mix}")
+
     torch.manual_seed(args.seed)
 
     device, cpu_fallback = resolve_device(args.device)
@@ -432,6 +457,30 @@ def train(args: argparse.Namespace) -> None:
     headers = [read_tksp_header(p) for p in args.dataset]
     per_file_data = [read_tksp(p) for p in args.dataset]
     require_matching_ruleset_tag(args.dataset, per_file_data)
+
+    # `--value-mix > 0` mixes `root_value` into the value target
+    # (`per_row_losses`), and `root_value` only exists for real in a format
+    # version 2 `.tksp` file -- a version 1 file fills it with the `0.0`
+    # filler (`tkformats.selfplay_dataset.TkspData`'s docstring), which is
+    # not a real search value and must never be silently mixed in with a
+    # non-zero weight. `TkspData.has_game_id` is `False` exactly on a
+    # version 1 file (both `game_id` and `root_value` are format version 2
+    # additions filled the same way), so it doubles as the check here
+    # instead of adding a second, redundant flag.
+    if args.value_mix > 0.0:
+        v1_paths = [
+            str(path)
+            for path, data in zip(args.dataset, per_file_data)
+            if not data.has_game_id
+        ]
+        if v1_paths:
+            raise TkspError(
+                f"--value-mix {args.value_mix} > 0 mixes root_value into the value "
+                "target, but the following .tksp file(s) are format version 1 (no "
+                f"real root_value, only the 0.0 filler): {', '.join(v1_paths)}. "
+                "Regenerate them with a current tk-selfplay (format version 2), or "
+                "train with --value-mix 0.0 (the default)."
+            )
 
     ruleset_tag = per_file_data[0].ruleset_tag
     total_stones = float(per_file_data[0].total_stones)
@@ -502,17 +551,19 @@ def train(args: argparse.Namespace) -> None:
         # epoch, not the one that will apply to the next one.
         epoch_lr = optimizer.param_groups[0]["lr"]
 
-        for inputs, target_policy, target_result, target_margin, _ply in train_loader():
+        for inputs, target_policy, target_result, target_margin, _ply, target_root_value in train_loader():
             inputs = inputs.to(device)
             target_policy = target_policy.to(device)
             target_result = target_result.to(device)
             target_margin = target_margin.to(device)
+            target_root_value = target_root_value.to(device)
 
             optimizer.zero_grad()
             policy_logits, value, margin = model(inputs)
             stats = row_stats(
                 policy_logits, value, margin, target_policy, target_result, target_margin,
-                total_stones, args.w_result, args.w_policy, args.w_value, args.w_margin,
+                target_root_value, total_stones, args.w_result, args.value_mix,
+                args.w_policy, args.w_value, args.w_margin,
             )
             loss = stats["row_loss"].mean()
             loss.backward()
@@ -524,7 +575,7 @@ def train(args: argparse.Namespace) -> None:
         train_loss = train_summary["loss"]
         val_stats = evaluate(
             model, val_loader(), device, total_stones,
-            args.w_policy, args.w_value, args.w_margin, args.w_result,
+            args.w_policy, args.w_value, args.w_margin, args.w_result, args.value_mix,
         )
         val_loss = val_stats["total"]["loss"]
         dt = time.time() - t0
@@ -732,6 +783,20 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--value-mix",
+        type=float,
+        default=0.0,
+        help=(
+            "Mezcla del valor de raiz de la busqueda (root_value, .tksp v2) en el "
+            "objetivo de la cabeza de valor: value_target = (1 - value_mix) * z + "
+            "value_mix * root_value, donde z es el objetivo de siempre (la mezcla de "
+            "--w-result). Por defecto 0.0: comportamiento identico bit a bit al de "
+            "antes de que esta bandera existiera. Un dataset .tksp version 1 (sin "
+            "root_value real, solo el relleno 0.0) con --value-mix > 0 hace que train() "
+            "falle alto y claro en vez de mezclar ese relleno en silencio (roadmap 3.1)."
+        ),
+    )
+    parser.add_argument(
         "--weight-decay",
         type=float,
         default=0.01,
@@ -765,7 +830,10 @@ def parse_args() -> argparse.Namespace:
             "y para con error si no hay. 'cpu' fuerza CPU explícitamente."
         ),
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    if not 0.0 <= args.value_mix <= 1.0:
+        parser.error(f"--value-mix must be in [0, 1], got {args.value_mix}")
+    return args
 
 
 def main() -> None:

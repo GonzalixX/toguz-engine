@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v31-mix075.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/az-p7-gen6.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=100",
+    "pairs": 600,
+    "opening_plies": 8,
+    "seed": 419430400,
+    "threads": 12,
+    "sprt": null,
+    "event": "roadmap-3.1-stage2-v31mix075"
+  },
+  "matches": [
+    {
+      "a": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v31-mix075.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/az-p7-gen6.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "pairs": 600,
+      "games": 1200,
+      "pentanomial": [
+        53,
+        9,
+        428,
+        15,
+        95
+      ],
+      "wins": 633,
+      "draws": 24,
+      "losses": 543,
+      "score": 0.5375,
+      "elo": 26.10669260503662,
+      "elo_ci95": [
+        12.133351760988258,
+        40.16488941922337
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 2272123489,
+      "totals": {
+        "a": {
+          "time_s": 7207.9201039,
+          "nodes": 1110943458,
+          "plies": 72127
+        },
+        "b": {
+          "time_s": 7143.0767966,
+          "nodes": 1161180031,
+          "plies": 72066
+        }
+      },
+      "elapsed_s": 1207.785514,
+      "games_per_s": 0.9935538935433863
+    }
+  ],
+  "games_file": "2026-09-26-roadmap-3.1-stage2-v31mix075-vs-champion.tkn",
+  "elapsed_s": 1207.7869905,
+  "games_per_s": 0.9935526789398714
+}

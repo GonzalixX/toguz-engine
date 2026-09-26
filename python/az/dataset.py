@@ -163,11 +163,13 @@ def read_tksp_many(paths: Sequence[str | Path]) -> TkspData:
 class TkspDataset(Dataset):
     """Wraps a `TkspData` as a `torch.utils.data.Dataset` for `DataLoader`.
 
-    Each element is a tuple `(input, policy, result, margin, ply)` of
-    tensors -- exactly five, unchanged by format version 2: `game_id`,
-    `root_value`, and `flags` are only used to decide the train/val split
-    (`train_val_split`/`train_val_split_many`), they do not travel inside
-    the training batch.
+    Each element is a tuple `(input, policy, result, margin, ply,
+    root_value)` of tensors. `root_value` was added for `--value-mix`
+    (roadmap 3.1): it is the record's search root value, already unscaled
+    to `[-1, 1]` by `tkformats.selfplay_dataset.read_tksp` (`0.0` filler on
+    a format version 1 file, see `TkspData`'s docstring). `game_id` and
+    `flags` are still not carried into the batch: they are only used to
+    decide the train/val split (`train_val_split`/`train_val_split_many`).
     """
 
     def __init__(self, data: TkspData, indices: np.ndarray | slice | None = None) -> None:
@@ -178,6 +180,7 @@ class TkspDataset(Dataset):
         self.result = torch.from_numpy(np.ascontiguousarray(data.result[indices]))
         self.margin = torch.from_numpy(np.ascontiguousarray(data.margin[indices]))
         self.ply = torch.from_numpy(np.ascontiguousarray(data.ply[indices]))
+        self.root_value = torch.from_numpy(np.ascontiguousarray(data.root_value[indices]))
 
     def __len__(self) -> int:
         return self.inputs.shape[0]
@@ -189,6 +192,7 @@ class TkspDataset(Dataset):
             self.result[idx],
             self.margin[idx],
             self.ply[idx],
+            self.root_value[idx],
         )
 
 
