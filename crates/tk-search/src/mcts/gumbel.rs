@@ -399,9 +399,6 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// - [`Budget::nodes`]: a single round with that many simulations, same
     ///   behaviour as before this addendum. A simultaneous [`Budget::time`]
     ///   can still cut it short.
-    /// - Neither `nodes` nor `time` set (a fully unbounded budget, or one
-    ///   MCTS ignores such as depth-only): a single round of
-    ///   `opts.root_simulations`.
     /// - [`Budget::time`] alone: *successive* rounds, reusing the same tree
     ///   (so later rounds start from better statistics) and the same
     ///   candidate set (reset to the initial top-*m* at the start of every
@@ -479,8 +476,8 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// shorter search, not just a shorter wait.
     ///
     /// `on_progress` reports the only granularity this search actually has
-    /// to offer: a single-round call (`Budget::nodes`, or no time/node
-    /// budget at all) reports at most once, at/near the very end -- there
+    /// to offer: a single-round call (`Budget::nodes`) reports at most once,
+    /// at/near the very end -- there
     /// is no meaningful "in progress" to report before that, and this does
     /// not invent one. This callback is purely observational: it cannot
     /// influence the search (no `&mut self` access), and the value it is
@@ -534,6 +531,9 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             pos.is_terminal(rs).is_none(),
             "MctsSearcher::search_gumbel called on a terminal position"
         );
+        if let Err(err) = budget.check(false) {
+            panic!("MctsSearcher::search_gumbel: {err}");
+        }
         // Release-mode degradation for a terminal root (a contract
         // violation the debug_assert above already flags): unlike `search`,
         // this function unconditionally expands the root to build its
@@ -569,9 +569,11 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                 .saturating_mul(rs.pits_per_side as usize)
                 .clamp(1, NODE_CAPACITY_CAP),
             (None, Some(limit)) => time_budget_capacity_hint(limit, rs.pits_per_side),
-            (None, None) => (opts.root_simulations.max(1) as usize)
-                .saturating_mul(rs.pits_per_side as usize)
-                .clamp(1, NODE_CAPACITY_CAP),
+            // `budget.check(false)` above guarantees `nodes` or `time` is
+            // set, so this arm is unreachable in practice; kept exhaustive
+            // rather than folded into the one above, since there is no
+            // `limit` value to fall back to here.
+            (None, None) => unreachable!("budget.check(false) above rejects this case"),
         };
         let mut nodes = Vec::with_capacity(capacity_hint);
         nodes.push(Node::new(*pos, None, 1.0, rs));
@@ -621,11 +623,12 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         // item 1.7, second half).
         let mut schedule_n: u32 = match (budget.nodes, budget.time) {
             (Some(n), _) => (n.min(u64::from(u32::MAX)) as u32).max(1),
-            (None, Some(_)) => opts
+            // `budget.check(false)` above guarantees `nodes` or `time` is
+            // set, so this is really `(None, Some(_))`.
+            (None, _) => opts
                 .root_simulations
                 .max(u32::try_from(m_initial).unwrap_or(u32::MAX))
                 .max(1),
-            (None, None) => opts.root_simulations.max(1),
         };
 
         let mut total_simulated: u64 = 0;
@@ -723,8 +726,9 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// used to run inline before Fase 7 Bloque 3 factored it out so both
     /// callers share one copy of it, not two that could drift apart.
     ///
-    /// `single_round` (`budget.nodes.is_some() || budget.time.is_none()`) is
-    /// recomputed from `budget` every call, deliberately: whether *this*
+    /// `single_round` (`budget.nodes.is_some()`, given that `budget.check`
+    /// already guarantees `nodes` or `time` is set) is recomputed from
+    /// `budget` every call, deliberately: whether *this*
     /// call's own extra budget is a single round or several anytime ones is
     /// a property of the budget just given to it, independent of what kind
     /// of budget any earlier call on the same session used.
@@ -781,7 +785,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         result: &mut Option<(usize, GumbelSnapshot)>,
         last_rate: &mut Option<f64>,
     ) {
-        let single_round = budget.nodes.is_some() || budget.time.is_none();
+        let single_round = budget.nodes.is_some();
         let start = Instant::now();
         // Baseline for the round-sizing rate estimate below: `total_simulated`
         // is a session-wide counter (`GumbelSession`), so on a

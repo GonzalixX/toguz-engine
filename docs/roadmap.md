@@ -223,13 +223,6 @@ at `clock=3600000` for forfeits and memory. Former item 2.2.
 
 ## 5. Decided by Gonza, pending implementation
 
-- **Explicit budget.** A `Budget` with neither a clock nor a node cap is
-  an error, not a silent 32-simulation search (decided 2026-09-20).
-  `Budget::UNLIMITED` and every caller go; `tk-play analyse` gets a named
-  budget; ADR 0009 addendum; the error says what to pass. **S.**
-- **TKP `Seed` option** (approved 2026-09-20). `tk-engine` exposes it,
-  `build_agent` passes the per-seat seed to `tkp` agents, ADR 0010
-  addendum. Additive. **S.**
 - **Round-sizing mechanism, optional.** Count completed halving rounds
   before and after `d6d24cf` at 100 and 1600 ms with
   `gumbel_round_waste.rs`; if the tail adds about the same number of

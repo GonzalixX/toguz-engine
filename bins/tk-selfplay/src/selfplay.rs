@@ -510,7 +510,6 @@ fn play_game<E: LeafEvaluator>(
         selection: Selection::Puct {
             c_puct: gumbel.c_puct,
         },
-        simulations: gumbel.root_simulations,
     };
     let mut searcher = MctsSearcher::new(timed, mcts_opts);
 
@@ -536,13 +535,21 @@ fn play_game<E: LeafEvaluator>(
 
     let mut pending: Vec<PendingRecord> = Vec::new();
 
+    // A node cap of exactly `root_simulations`, not an unbounded budget
+    // (roadmap §5, no longer expressible at all): `search_gumbel` never ran
+    // more than `root_simulations` root simulations on its own even before
+    // this change, so this is not a new limit, only an explicit one --
+    // verified by a temporary A/B test and a `.tksp` byte comparison when
+    // this change was made.
+    let budget = Budget::nodes(u64::from(gumbel.root_simulations));
+
     while pos.is_terminal(rs).is_none() {
         if let Some(positions) = positions.as_deref_mut() {
             positions.push(pos);
         }
 
         let move_seed = rng.next_u64();
-        let report = searcher.search_gumbel(&pos, rs, Budget::UNLIMITED, gumbel, move_seed);
+        let report = searcher.search_gumbel(&pos, rs, budget, gumbel, move_seed);
 
         let input = tk_nnue::encoding::encode(rs, &pos);
         let policy = policy_from_target(&report.policy_target);

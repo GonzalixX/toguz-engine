@@ -25,14 +25,6 @@ pub enum Selection {
 pub struct MctsOptions {
     /// Node-selection formula.
     pub selection: Selection,
-    /// Number of simulations to run per [`crate::mcts::MctsSearcher::search`] call when
-    /// the caller's [`tk_core::Budget`] does not itself bound the search
-    /// (i.e. [`tk_core::Budget::UNLIMITED`], or a depth-only budget, which
-    /// MCTS ignores). A [`tk_core::Budget::nodes`] budget overrides this
-    /// value outright (it is not merely a ceiling on it) and a
-    /// [`tk_core::Budget::time`] budget makes the search run until the clock
-    /// runs out instead, both regardless of `simulations`.
-    pub simulations: u32,
 }
 
 /// Options for [`crate::mcts::MctsSearcher::search_gumbel`] (ADR 0016 D7, addendum "Paso
@@ -40,9 +32,11 @@ pub struct MctsOptions {
 /// (without Gumbel noise) everywhere else in the tree.
 #[derive(Debug, Clone, Copy)]
 pub struct GumbelOptions {
-    /// Total root simulation budget `N` used when the caller's
-    /// [`tk_core::Budget`] does not itself bound the search, same fallback
-    /// role as [`MctsOptions::simulations`] plays for [`crate::mcts::MctsSearcher::search`].
+    /// Size of the first round under a time-only budget (roadmap §5): with
+    /// no node cap, `search_gumbel` doubles the round size until one would
+    /// not fit the clock, then sizes the last round to what fits, starting
+    /// from `max(root_simulations, m_initial)`. A [`tk_core::Budget::nodes`]
+    /// budget uses that node cap directly instead and ignores this field.
     pub root_simulations: u32,
     /// Ceiling `m` on the number of candidates sampled at the root via the
     /// Gumbel-top-*k* trick; the actual candidate count is
