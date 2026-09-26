@@ -310,9 +310,9 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         forced_root_child: Option<usize>,
     ) -> u8 {
         let path = std::mem::take(&mut self.path);
-        let descent = descend_with(nodes, rs, selection, forced_root_child, path);
+        let descent = descend_with(nodes, rs, selection, forced_root_child, path, self.node_cap);
         let leaf_eval = match &descent.leaf {
-            DescentLeaf::Terminal(_) => None,
+            DescentLeaf::Terminal(_) | DescentLeaf::CappedMean(_) => None,
             DescentLeaf::Eval(pos, legal) => Some(self.evaluator.evaluate(rs, pos, legal)),
         };
         let (depth, path) = finish_simulation(nodes, rs, descent, leaf_eval, self.node_cap);
@@ -415,21 +415,28 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         for &cand in candidates {
             let path = self.take_path_buf();
             let root_child = root_children[cand].1;
-            descents.push(descend_with(nodes, rs, selection, Some(root_child), path));
+            descents.push(descend_with(
+                nodes,
+                rs,
+                selection,
+                Some(root_child),
+                path,
+                self.node_cap,
+            ));
         }
 
         let eval_items: Vec<(Position, MoveList)> = descents
             .iter()
             .filter_map(|d| match &d.leaf {
                 DescentLeaf::Eval(pos, legal) => Some((*pos, *legal)),
-                DescentLeaf::Terminal(_) => None,
+                DescentLeaf::Terminal(_) | DescentLeaf::CappedMean(_) => None,
             })
             .collect();
         let mut eval_results = self.evaluator.evaluate_batch(rs, &eval_items).into_iter();
 
         for descent in descents {
             let leaf_eval = match &descent.leaf {
-                DescentLeaf::Terminal(_) => None,
+                DescentLeaf::Terminal(_) | DescentLeaf::CappedMean(_) => None,
                 DescentLeaf::Eval(..) => Some(eval_results.next().expect(
                     "evaluate_batch must return exactly one LeafEval per input item, in order",
                 )),
@@ -464,6 +471,18 @@ pub(super) enum DescentLeaf {
     /// The leaf was already terminal: its value, from the terminal
     /// position's own point of view (`pos.side()` at that node).
     Terminal(f32),
+    /// The leaf is unexpanded, past the node cap, and has already been
+    /// visited at least once (roadmap 4.2): its own already-known mean
+    /// value (`value_sum / visits`, the same convention as `Terminal`'s
+    /// value and every other backpropagated value in this engine), backed
+    /// up without calling [`LeafEvaluator::evaluate`] again. Once a leaf is
+    /// past the cap it never expands (the arena only grows, so "past the
+    /// cap" never reverts to "within it" for the same node), so every
+    /// revisit past the first would otherwise re-run a full evaluator call
+    /// (a network, for any evaluator that is not free like
+    /// [`super::UniformRollout`]) for a value this engine already has an
+    /// estimate of.
+    CappedMean(f32),
     /// The leaf is unexpanded and needs evaluation: its position and legal
     /// moves, exactly what [`LeafEvaluator::evaluate`]/`evaluate_batch`
     /// expect.
@@ -483,12 +502,20 @@ pub(super) enum DescentLeaf {
 /// pulled from [`MctsSearcher::descent_path_pool`] via
 /// [`MctsSearcher::take_path_buf`] -- without every descent allocating
 /// afresh. It is cleared here regardless of what it held on entry.
+///
+/// `node_cap` (the same cap [`expand_within_cap`] enforces) lets this avoid
+/// a wasted [`LeafEvaluator::evaluate`] call on a leaf it already knows
+/// [`expand_within_cap`] will refuse to expand: an unexpanded, non-root leaf
+/// with at least one visit already, reached again once the arena is past
+/// `node_cap`, backs up its own stored mean instead
+/// ([`DescentLeaf::CappedMean`]'s own doc comment).
 pub(super) fn descend_with(
     nodes: &[Node],
     rs: &Ruleset,
     selection: Selection,
     forced_root_child: Option<usize>,
     mut path: Vec<usize>,
+    node_cap: usize,
 ) -> Descent {
     path.clear();
     path.push(0usize);
@@ -499,8 +526,12 @@ pub(super) fn descend_with(
             break DescentLeaf::Terminal(margin_value(rs, &nodes[current].pos, margin));
         }
         if !nodes[current].is_expanded() {
-            let pos = nodes[current].pos;
+            let node = &nodes[current];
+            let pos = node.pos;
             let legal = pos.legal_move_list(rs);
+            if current != 0 && node.visits > 0 && nodes.len() + legal.len() > node_cap {
+                break DescentLeaf::CappedMean(node.value_sum / node.visits as f32);
+            }
             break DescentLeaf::Eval(pos, legal);
         }
         let child = if current == 0 {
@@ -582,6 +613,27 @@ fn finish_expand(
 /// the tree past this point again. The length check happens before any
 /// child is pushed, so the arena's length never exceeds `node_cap` even by
 /// the handful of children one expansion would otherwise add.
+///
+/// `idx == 0` (the root) is exempt from the cap check: reached only through
+/// [`MctsSearcher::search`]'s own simulation loop, which -- unlike
+/// `search_gumbel`'s explicit, always-unconditional root
+/// [`MctsSearcher::expand`] call before any simulation runs -- expands the
+/// root through this same cap-checked path on its very first simulation. A
+/// search needs the root's own children to report any move at all, so this
+/// exempts it exactly the way `search_gumbel`'s separate root expansion call
+/// already is; the root only ever adds up to
+/// [`tk_core::MAX_PITS_PER_SIDE`] nodes once, so this cannot itself blow the
+/// cap by more than that fixed, bounded amount.
+///
+/// Reserves capacity explicitly (`reserve_exact`, doubling but clamped to
+/// `node_cap`) whenever the new children would not fit in what is already
+/// reserved, instead of leaving it to [`Vec::push`]'s own default growth:
+/// unchecked, that growth doubles the arena's *entire current capacity*
+/// regardless of `node_cap`, which for a resumed [`super::GumbelSession`]
+/// (whose arena keeps growing call after call, never restarting from a
+/// sized reservation the way a fresh [`MctsSearcher::search`] call does) can
+/// reserve close to twice `node_cap` worth of memory for a search meant to
+/// be bounded to exactly that much.
 fn expand_within_cap(
     nodes: &mut Vec<Node>,
     idx: usize,
@@ -591,8 +643,13 @@ fn expand_within_cap(
     rs: &Ruleset,
     node_cap: usize,
 ) -> f32 {
-    if nodes.len() + legal.len() > node_cap {
+    if idx != 0 && nodes.len() + legal.len() > node_cap {
         return leaf.value;
+    }
+    if nodes.len() + legal.len() > nodes.capacity() {
+        let capacity = nodes.capacity();
+        let target = capacity.saturating_mul(2).min(node_cap);
+        nodes.reserve_exact(target.saturating_sub(nodes.len()));
     }
     finish_expand(nodes, idx, pos, legal, leaf, rs)
 }
@@ -629,7 +686,7 @@ pub(super) fn finish_simulation(
     // is a function of its children's alone. So it climbs from a leaf proven
     // just now, and only as far as each ancestor's proof keeps changing.
     let (leaf_value, mut proof_changed) = match leaf {
-        DescentLeaf::Terminal(v) => (v, false),
+        DescentLeaf::Terminal(v) | DescentLeaf::CappedMean(v) => (v, false),
         DescentLeaf::Eval(pos, legal) => {
             let leaf_eval = leaf_eval
                 .expect("finish_simulation: an Eval leaf requires a LeafEval to finish it");

@@ -979,9 +979,10 @@ fn run_batch_matches_evaluating_one_descent_at_a_time() {
                 Selection::Puct { c_puct },
                 Some(root_child),
                 path,
+                NODE_CAPACITY_CAP,
             );
             let leaf_eval = match &descent.leaf {
-                DescentLeaf::Terminal(_) => None,
+                DescentLeaf::Terminal(_) | DescentLeaf::CappedMean(_) => None,
                 DescentLeaf::Eval(p, l) => Some(searcher.evaluator.evaluate(&rs, p, l)),
             };
             let (_, path) = finish_simulation(nodes, &rs, descent, leaf_eval, NODE_CAPACITY_CAP);
@@ -1063,9 +1064,10 @@ fn run_gumbel_round_candidate_major<E: LeafEvaluator>(
                     },
                     Some(root_child),
                     path,
+                    NODE_CAPACITY_CAP,
                 );
                 let leaf_eval = match &descent.leaf {
-                    DescentLeaf::Terminal(_) => None,
+                    DescentLeaf::Terminal(_) | DescentLeaf::CappedMean(_) => None,
                     DescentLeaf::Eval(p, l) => Some(searcher.evaluator.evaluate(rs, p, l)),
                 };
                 let (_, path) = finish_simulation(nodes, rs, descent, leaf_eval, NODE_CAPACITY_CAP);

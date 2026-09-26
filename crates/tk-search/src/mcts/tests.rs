@@ -1487,6 +1487,124 @@ fn tree_proofs_match_a_reference_solver_on_small_endgames() {
     );
 }
 
+/// Same endgame generator as
+/// `tree_proofs_match_a_reference_solver_on_small_endgames`, but with a node
+/// cap tight enough to bind well before 20,000 simulations would otherwise
+/// build a full tree (roadmap 4.2, reviewer follow-up): a search that hits
+/// the cap must never fabricate a wrong proof, and a node the cap left
+/// unexpanded must never carry one at all -- `combine_children_proof` only
+/// ever runs on a node that was just expanded or one of its ancestors, so an
+/// unexpanded node's `proof` must stay exactly what `Node::new` set it to
+/// (`None`, for every non-terminal position, capped or not).
+#[test]
+fn tree_proofs_stay_correct_with_a_tiny_node_cap() {
+    let rs = Ruleset::kazakh();
+    let mut rng = Xorshift64::new(0x5eed);
+    let mut checked = 0;
+    const TINY_CAP: usize = 300;
+    while checked < 24 {
+        let rest = 1 + (rng.next_u64() % 6) as u8;
+        let white = 81 - (rng.next_u64() % 5) as u8;
+        let Some(black) = (162 - u16::from(white) - u16::from(rest))
+            .try_into()
+            .ok()
+            .filter(|&b: &u8| b < 82)
+        else {
+            continue;
+        };
+        let mut pits = [0u8; 18];
+        for _ in 0..rest {
+            pits[(rng.next_u64() % 18) as usize] += 1;
+        }
+        let side = if rng.next_u64().is_multiple_of(2) {
+            Color::White
+        } else {
+            Color::Black
+        };
+        let pos = Position::from_parts(&rs, &pits, [white, black], [0, 0], side, 0);
+        if pos.is_terminal(&rs).is_some() {
+            continue;
+        }
+        let Some(expected) = reference_proof(&rs, &pos, 8) else {
+            continue;
+        };
+        let mut searcher = MctsSearcher::new(
+            UniformRollout::new(1),
+            MctsOptions {
+                selection: Selection::Uct { c: 1.4 },
+            },
+        )
+        .with_node_cap_for_test(TINY_CAP);
+        let mut nodes = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
+        for _ in 0..20_000 {
+            searcher.simulate(&mut nodes, &rs);
+        }
+        assert!(
+            nodes.len() <= TINY_CAP + tk_core::MAX_PITS_PER_SIDE,
+            "arena grew to {} past its {TINY_CAP}-node cap",
+            nodes.len()
+        );
+        if let Some(proof) = nodes[0].proof {
+            assert_eq!(proof, expected, "{}", pos.to_tkfen(&rs));
+        }
+        for node in &nodes {
+            if node.terminal.is_none() && !node.is_expanded() {
+                assert!(
+                    node.proof.is_none(),
+                    "an unexpanded, non-terminal node (capped or not) must never carry a proof"
+                );
+            }
+        }
+        checked += 1;
+    }
+}
+
+/// Roadmap 4.2, reviewer follow-up: the arena must stay within its node cap
+/// not just across a single `search_gumbel` call but across a
+/// `continue_gumbel_session` continuation too -- the case the review found
+/// `Vec`'s own default growth (rather than the explicit, cap-clamped
+/// `reserve_exact` `expand_within_cap` now does) could double past the cap
+/// for, since a resumed session's arena keeps growing call after call
+/// instead of starting from a freshly sized reservation.
+#[test]
+fn gumbel_session_stays_within_a_tiny_node_cap_across_a_continuation() {
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    const TINY_CAP: usize = 150;
+    let mut searcher =
+        MctsSearcher::for_gumbel(UniformRollout::new(1)).with_node_cap_for_test(TINY_CAP);
+    let opts = gumbel_opts(64, 8);
+    let (report, session) = searcher.search_gumbel_resumable(
+        &pos,
+        &rs,
+        Budget::nodes(500),
+        &opts,
+        1,
+        &AtomicBool::new(false),
+        &mut |_| {},
+    );
+    assert!(pos.legal_move_list(&rs).contains(report.best_move));
+    let session = session.expect("a non-terminal root always returns a session");
+    assert!(
+        session.nodes.len() <= TINY_CAP + tk_core::MAX_PITS_PER_SIDE,
+        "arena grew to {} past its {TINY_CAP}-node cap after the first call",
+        session.nodes.len()
+    );
+
+    let (report2, session2) = searcher.continue_gumbel_session(
+        session,
+        Budget::nodes(5_000),
+        &AtomicBool::new(false),
+        &mut |_| {},
+    );
+    assert!(pos.legal_move_list(&rs).contains(report2.best_move));
+    assert!(
+        session2.nodes.len() <= TINY_CAP + tk_core::MAX_PITS_PER_SIDE,
+        "arena grew to {} past its {TINY_CAP}-node cap after continue_gumbel_session",
+        session2.nodes.len()
+    );
+}
+
 #[test]
 fn a_forced_win_three_plies_deep_is_proven_through_backpropagation() {
     // `kazakh`, White to move, kazans 80-75, no winning move on the spot:
