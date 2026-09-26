@@ -1,5 +1,5 @@
-//! Tree arena: [`Node`], [`Children`] and the sizing helpers that keep the
-//! arena from reallocating mid-search.
+//! Tree arena: [`Node`], the [`Children`] detached-snapshot helper and the
+//! sizing/cap helpers that keep the arena from growing unbounded.
 
 use std::time::Duration;
 
@@ -8,11 +8,20 @@ use tk_core::{Color, Move, Outcome, Position, Ruleset, Winner, MAX_PITS_PER_SIDE
 /// Converts a terminal [`Outcome`] reached at `pos` into a value in
 /// `[-1, 1]` from the point of view of `pos.side()`.
 pub(super) fn outcome_value(rs: &Ruleset, pos: &Position, outcome: &Outcome) -> f32 {
-    let raw = outcome.margin();
+    margin_value(rs, pos, outcome.margin())
+}
+
+/// Converts a raw stone `margin` (White's kazan minus Black's, the same
+/// convention as [`Outcome::margin`]) into a value in `[-1, 1]` from the
+/// point of view of `pos.side()`. Split out of [`outcome_value`] so
+/// [`Node`]'s own `terminal` field (a bare `Option<i16>` margin, not a full
+/// [`Outcome`] -- [`Node`]'s own doc comment explains why) can be turned back
+/// into a value without reconstructing an [`Outcome`] it never kept.
+pub(super) fn margin_value(rs: &Ruleset, pos: &Position, margin: i16) -> f32 {
     let for_mover = if pos.side() == Color::White {
-        raw
+        margin
     } else {
-        -raw
+        -margin
     };
     f32::from(for_mover) / f32::from(rs.total_stones())
 }
@@ -63,13 +72,18 @@ impl Proof {
 /// fastest such child sets the distance); otherwise `idx` stays open until
 /// every child is proven, and then it is a draw if any child draws, else a
 /// loss at its longest defence.
+// `child` is meaningful data here (an arena index looked up in `nodes`, not
+// merely used to visit its own elements in order): the range is a subset of
+// `nodes`, not the whole thing, so clippy's usual "iterate the collection
+// instead" rewrite does not apply.
+#[allow(clippy::needless_range_loop)]
 pub(super) fn combine_children_proof(nodes: &[Node], idx: usize) -> Option<Proof> {
-    let children = &nodes[idx].children;
+    let (start, end) = children_range(nodes, idx);
     let mut fastest_win: Option<u16> = None;
     let mut fastest_draw: Option<u16> = None;
     let mut longest_loss: Option<u16> = None;
     let mut any_open = false;
-    for &(_, child) in children {
+    for child in start..end {
         match nodes[child].proof {
             Some(Proof::Loss { distance }) => {
                 fastest_win = Some(fastest_win.map_or(distance, |d| d.min(distance)));
@@ -88,7 +102,7 @@ pub(super) fn combine_children_proof(nodes: &[Node], idx: usize) -> Option<Proof
             distance: d.saturating_add(1),
         });
     }
-    if any_open || children.is_empty() {
+    if any_open || start == end {
         return None;
     }
     if let Some(d) = fastest_draw {
@@ -116,27 +130,19 @@ pub(super) fn fastest_proven_win(nodes: &[Node], children: &[(Move, usize)]) -> 
     best.map(|(i, _)| i)
 }
 
-/// Fixed-capacity list of `(move, child node index)` pairs for one
-/// [`Node`]'s children: capacity [`tk_core::MAX_PITS_PER_SIDE`] (one child
-/// per legal move; the same bound [`tk_core::MoveList`] already assumes for
-/// the same reason), stack-allocated instead of a heap-allocated `Vec`.
+/// Fixed-capacity list of `(move, child node index)` pairs, capacity
+/// [`tk_core::MAX_PITS_PER_SIDE`] (one child per legal move; the same bound
+/// [`tk_core::MoveList`] already assumes for the same reason), stack-allocated
+/// instead of a heap-allocated `Vec`.
 ///
-/// This is not tidiness: profiling the arena's timeouts (Fase 6 Paso 2,
-/// `mcts::tests::diag_arena_drop_cost`, an `#[ignore]`d one-off diagnostic
-/// kept for anyone who needs to re-derive this) found that the *dominant*
-/// cost of a `movetime`-bounded search overrunning its
-/// [`tk_core::Budget::time`] grace margin was neither the wall-clock check
-/// cadence nor the arena `Vec<Node>` reallocating while growing (both
-/// investigated and ruled out first, see [`CHECK_EVERY`]'s doc comment) but
-/// *dropping* that same arena at the end of the call: with one
-/// heap-allocated `Vec` per expanded node (what this field used to be),
-/// dropping a real ~850k-node arena (measured: a 1-second `UniformRollout`
-/// search on `kazakh`) cost ~16 ms on its own, entirely inside the timed
-/// `MctsSearcher::search` call. A node's own children own no heap memory of
-/// their own, so `Node` as a whole no longer does either, which makes
-/// `Vec<Node>` itself trivial to drop (the standard library skips the
-/// per-element destructor pass entirely for a type that does not need
-/// dropping) instead of paying for one small `free()` per node.
+/// This is **not** how [`Node`] itself stores its children any more (see
+/// [`Node`]'s own doc comment for why): it is a detached, `Copy` snapshot,
+/// used only for the handful of root-candidate lists a Gumbel search carries
+/// around across a whole call (`root_children`/[`super::GumbelSession`]'s own
+/// field of the same name) -- one instance per search, not one per node, so
+/// its 152-byte size here does not repeat the mistake [`Node`]'s doc comment
+/// describes. [`node_children`] builds one of these from a live node's
+/// compact storage on demand.
 #[derive(Clone, Copy)]
 pub(super) struct Children {
     entries: [(Move, usize); MAX_PITS_PER_SIDE],
@@ -186,16 +192,61 @@ impl<'a> IntoIterator for &'a Children {
     }
 }
 
+/// Sentinel [`Node::parent`] value for a node with no parent (the root).
+/// A plain `u32` instead of `Option<u32>` (which niche-optimises to the same
+/// four bytes on this target anyway, but spells the "no parent" case out as
+/// an explicit, documented constant rather than relying on that not being
+/// guaranteed): the arena never holds anywhere near `u32::MAX` nodes (see
+/// [`NODE_CAPACITY_CAP`]), so this value can never collide with a real index.
+pub(super) const NO_PARENT: u32 = u32::MAX;
+
 /// One node of the search tree.
+///
+/// Children are **not** stored as a list owned by this node (that was
+/// [`Children`], 152 bytes on its own, dominating the 232-byte [`Node`] this
+/// replaces -- see `docs/roadmap.md` item 4.2 and the ADR 0016 addendum on
+/// [`NODE_CAPACITY_CAP`]): [`MctsSearcher::expand`]/`finish_expand` always
+/// push a node's children to the arena contiguously, immediately after one
+/// another (never interleaved with some other node's own children), so a
+/// node only needs to remember where its own run of children starts
+/// (`first_child`) and how many there are (`num_children`); the move that
+/// produced *this* node from its parent moves with it, into `mv_from_parent`,
+/// instead of living in the parent's own list. [`node_children`] rebuilds a
+/// `(move, child index)` list on demand (a [`Children`], detached and
+/// `Copy`) for the few callers that still want one (`fastest_proven_win`'s
+/// two in-tree callers); every hot, per-simulation reader
+/// (`best_child`/`combine_children_proof`/`descend_with`/`finish_expand`)
+/// walks `first_child..first_child + num_children` directly instead,
+/// touching no more memory than before.
+///
+/// A node is "expanded" exactly when `num_children > 0`: a real terminal
+/// node (`terminal.is_some()`) never gets children (`descend_with` stops at
+/// a terminal leaf before expansion is even considered), and a non-terminal
+/// node always has at least one legal move once expanded (an
+/// [`tk_core::Ruleset`] with no legal move but stones still on the board is
+/// the `Atsyrau` terminal condition, already caught by `terminal`), so
+/// `num_children == 0` unambiguously means "not expanded" -- whether because
+/// no simulation has reached this node yet, or because it was reached after
+/// [`NODE_CAPACITY_CAP`] and the search chose to evaluate it as a leaf
+/// instead of growing the arena further (that doc comment covers the
+/// policy). This removed the separate `expanded: bool` field this struct
+/// used to carry.
 pub(super) struct Node {
     /// Position this node stands for.
     pub(super) pos: Position,
-    /// Parent node index, `None` for the root. Read back only to check tree
-    /// consistency in debug builds (see [`MctsSearcher::simulate`]).
-    pub(super) parent: Option<usize>,
-    /// `(move, child index)` pairs, in the order [`Position::legal_move_list`]
-    /// produced them. Empty until the node is expanded.
-    pub(super) children: Children,
+    /// Parent node index, [`NO_PARENT`] for the root. Read back only to
+    /// check tree consistency in debug builds (see
+    /// [`MctsSearcher::simulate`]).
+    pub(super) parent: u32,
+    /// Absolute arena index of this node's first child, meaningful only when
+    /// `num_children > 0`.
+    pub(super) first_child: u32,
+    /// Number of children, `0` until the node is expanded (see this struct's
+    /// own doc comment for why that doubles as the "expanded" flag).
+    pub(super) num_children: u8,
+    /// The move that produced this node from its parent; [`Move::NONE`] for
+    /// the root.
+    pub(super) mv_from_parent: Move,
     /// Number of times this node has been part of a simulation's path.
     pub(super) visits: u32,
     /// Sum of backpropagated values, from this node's own point of view
@@ -204,33 +255,107 @@ pub(super) struct Node {
     /// Prior probability assigned by the parent's evaluation; `1.0` for the
     /// root.
     pub(super) prior: f32,
-    /// Whether [`Node::children`] has been populated.
-    pub(super) expanded: bool,
-    /// The outcome if this position is terminal, computed once at creation.
-    pub(super) terminal: Option<Outcome>,
+    /// The stone margin (White's kazan minus Black's, [`Outcome::margin`]'s
+    /// own convention) if this position is terminal, computed once at
+    /// creation; `None` otherwise. A bare margin, not the full [`Outcome`]
+    /// this used to store: every reader past [`Node::new`] only ever turns
+    /// this back into a value via [`margin_value`] (`descend_with`), never
+    /// reads `winner`/`termination` again -- [`Proof::terminal`], the one
+    /// thing that does need the full `Outcome`, runs once, right here in
+    /// [`Node::new`], before it is thrown away.
+    pub(super) terminal: Option<i16>,
     /// Proven result, set at creation for a terminal node and recomputed by
     /// [`combine_children_proof`] on expansion and on every backpropagation.
     pub(super) proof: Option<Proof>,
 }
 
 impl Node {
-    pub(super) fn new(pos: Position, parent: Option<usize>, prior: f32, rs: &Ruleset) -> Self {
-        let terminal = pos.is_terminal(rs);
-        let proof = terminal
+    pub(super) fn new(
+        pos: Position,
+        parent: u32,
+        mv_from_parent: Move,
+        prior: f32,
+        rs: &Ruleset,
+    ) -> Self {
+        let terminal_outcome = pos.is_terminal(rs);
+        let proof = terminal_outcome
             .as_ref()
             .map(|outcome| Proof::terminal(&pos, outcome));
+        let terminal = terminal_outcome.as_ref().map(Outcome::margin);
         Node {
             pos,
             parent,
-            children: Children::new(),
+            first_child: 0,
+            num_children: 0,
+            mv_from_parent,
             visits: 0,
             value_sum: 0.0,
             prior,
-            expanded: false,
             terminal,
             proof,
         }
     }
+
+    /// Whether this node has been expanded (see this struct's own doc
+    /// comment for why `num_children > 0` is exactly that).
+    pub(super) fn is_expanded(&self) -> bool {
+        self.num_children > 0
+    }
+}
+
+/// `(start, end)` absolute arena indices of `nodes[idx]`'s children: an empty
+/// range (`start == end`) when unexpanded.
+fn children_range(nodes: &[Node], idx: usize) -> (usize, usize) {
+    let node = &nodes[idx];
+    let start = node.first_child as usize;
+    (start, start + node.num_children as usize)
+}
+
+/// Rebuilds `nodes[idx]`'s children as a detached [`Children`] snapshot,
+/// pairing each child's own [`Node::mv_from_parent`] with its arena index --
+/// the same `(move, child index)` shape [`Node`] used to store directly, for
+/// the few callers that still want a list rather than walking the range
+/// themselves (`fastest_proven_win`'s two in-tree callers in
+/// `MctsSearcher::search`; [`super::gumbel`]'s own root-candidate list is
+/// built the same way, once, right after root expansion).
+#[allow(clippy::needless_range_loop)]
+pub(super) fn node_children(nodes: &[Node], idx: usize) -> Children {
+    let (start, end) = children_range(nodes, idx);
+    let mut out = Children::new();
+    for child in start..end {
+        out.push((nodes[child].mv_from_parent, child));
+    }
+    out
+}
+
+/// Appends `child` to the arena and attaches it as one more child of
+/// `parent`, keeping [`Node::first_child`]/[`Node::num_children`] correct.
+///
+/// # Panics
+///
+/// Debug builds assert `parent`'s children (if it already has any) sit
+/// immediately before the new one: every production caller
+/// (`finish_expand`) already pushes one node's children in one contiguous
+/// run, and every other node in the arena is unaffected by this node's
+/// insertion (unlike the old `Children::push`, this now depends on `nodes`'
+/// own append order, which is exactly what makes the compact
+/// `first_child`/`num_children` representation possible at all).
+pub(super) fn attach_child(nodes: &mut Vec<Node>, parent: usize, child: Node) -> usize {
+    let child_idx = nodes.len();
+    let p = &mut nodes[parent];
+    if p.num_children == 0 {
+        p.first_child = child_idx as u32;
+    } else {
+        debug_assert_eq!(
+            p.first_child as usize + p.num_children as usize,
+            child_idx,
+            "attach_child requires children to be pushed contiguously, right after \
+             their parent's already-attached children"
+        );
+    }
+    p.num_children += 1;
+    nodes.push(child);
+    child_idx
 }
 
 /// `Q` of `child`, as seen from its parent: the negation of `child`'s own
@@ -270,7 +395,7 @@ pub(super) fn q_from_parent(nodes: &[Node], child: usize) -> f32 {
 /// re-derive this) found the real cause: individual calls to
 /// [`MctsSearcher::simulate`] occasionally take multiple milliseconds (up
 /// to ~13-19 ms observed) regardless of `CHECK_EVERY`, because the node
-/// arena (`Vec<Node>`, 232 bytes/node) occasionally has to grow past its
+/// arena (`Vec<Node>`) occasionally has to grow past its
 /// current capacity mid-search, and a single `Vec` reallocation's cost is
 /// proportional to the arena's *entire* current size (every existing
 /// element has to move) — several hundred thousand nodes into a
@@ -291,38 +416,38 @@ pub(super) fn q_from_parent(nodes: &[Node], child: usize) -> f32 {
 /// duration exceeds the capacity estimate's assumption.
 pub(super) const CHECK_EVERY: u32 = 1;
 
-/// Upper bound on the node-arena capacity preallocated by
-/// [`MctsSearcher::search`] and [`MctsSearcher::search_gumbel`], however
-/// large a [`tk_core::Budget::time`]-derived estimate
-/// ([`ASSUMED_SIMS_PER_SEC`]) or a [`tk_core::Budget::nodes`] value would
-/// otherwise ask for: caps worst-case memory (`NODE_CAPACITY_CAP * 232`
-/// bytes, ~442 MiB at the value below -- per concurrent search, so ~5.3
-/// GiB reserved at `--threads 12`) instead of eagerly reserving
-/// gigabytes for a pathologically long control; beyond this the arena still
-/// grows correctly, just back to paying [`Vec`]'s normal amortised-doubling
-/// cost for it (see [`CHECK_EVERY`]'s doc comment for why that is a real,
-/// if bounded-in-practice, cost). Sized at 2,000,000: comfortably above the
-/// ~80k-116k nodes a 1-second `UniformRollout` search on `kazakh` was
-/// measured to reach (`benches/mcts.rs`), the exact control that produced
-/// the arena's timeouts.
+/// One search's node arena is never allowed to exceed this many [`Node`]s
+/// (roadmap 4.2): past this point, [`MctsSearcher::expand`]'s cap-checked
+/// sibling (used everywhere except the mandatory, unconditional root
+/// expansion) leaves a newly reached leaf unexpanded and simply returns its
+/// evaluator's own value to backpropagate, exactly the way it already
+/// treats a leaf whose evaluation is still pending -- so a search that hits
+/// this ceiling keeps running and keeps improving the root's own visit
+/// statistics (later simulations still descend into whatever *was* expanded
+/// and still update `visits`/`value_sum` all the way up), it just stops
+/// growing the tree any further. This is a **hard** cap, not the reservation
+/// hint it used to be: the arena's `Vec<Node>` never needs to reallocate
+/// past it, because nothing ever pushes past it (`finish_simulation`'s own
+/// cap check happens *before* a leaf's children are pushed, all-or-nothing,
+/// so the arena's length never overshoots this value either).
 ///
-/// Re-measured 2026-09-20 against the champion network under a real time
-/// budget (`benches/RESULTS.md`): this cap never binds at the controls the
-/// project plays. Peak arena occupancy was 78.6% and **zero** reallocations
-/// happened across 231 searches; at the measured 7.13 nodes per simulation
-/// and ~42k simulations/s, 2,000,000 nodes was reached at a budget of about
-/// 6.7 s, well past the 3.3 s longest single budget of a `60000+600` game.
-/// **Batched inference (same day) doubled the rate to ~85k simulations/s,
-/// which halves that threshold to about 3.4 s** — no longer comfortably
-/// past the budgets this project plays. The cap still did not bind in any
-/// measured search, but it is now close enough that the next speedup is
-/// the point to re-check it, not something to assume.
-/// The value stays as it is. What that measurement did expose is that
-/// [`ASSUMED_SIMS_PER_SEC`] overestimates the real rate by ~4x, so every
-/// short-budget search reserves about four times the arena it uses; that is
-/// a memory question, not a speed one, and it is filed in
-/// `docs/roadmap.md` rather than changed here.
-pub(super) const NODE_CAPACITY_CAP: usize = 2_000_000;
+/// Derived from a fixed byte budget ([`NODE_ARENA_BYTE_BUDGET`]) rather than
+/// picked directly, so that `Node` shrinking (this same roadmap item, 232 ->
+/// well under 100 bytes) raises this cap automatically instead of leaving an
+/// unrelated node-count constant stale. At the byte budget below this is
+/// still comfortably above every measured real search (`benches/RESULTS.md`,
+/// 2026-09-20: ~2,000,000 nodes was itself never reached at any control this
+/// project plays, and this is now several times that).
+pub(super) const NODE_CAPACITY_CAP: usize = NODE_ARENA_BYTE_BUDGET / std::mem::size_of::<Node>();
+
+/// Byte budget behind [`NODE_CAPACITY_CAP`]: 1 GiB per concurrent search (so
+/// `--threads T` reserves up to `T` times this in the worst case) -- a round
+/// number comfortably above what any control this project plays has ever
+/// been measured to need (see [`NODE_CAPACITY_CAP`]'s own doc comment),
+/// while still bounding a pathologically long or unbounded search (e.g. an
+/// analysis session with no time or node limit) to a fixed, known amount of
+/// memory instead of growing forever.
+const NODE_ARENA_BYTE_BUDGET: usize = 1 << 30;
 
 /// Conservative estimate of [`MctsSearcher::simulate`] calls per second,
 /// used only to size the node arena's initial capacity for a
@@ -332,8 +457,8 @@ pub(super) const NODE_CAPACITY_CAP: usize = 2_000_000;
 /// evaluator and so the one that reaches the largest tree for a given
 /// amount of wall-clock time — a network-backed evaluator is slower per
 /// call and so needs less capacity for the same duration, not more.
-/// Over-estimating costs a larger upfront allocation (bounded by
-/// [`NODE_CAPACITY_CAP`] regardless); under-estimating brings back the
+/// Over-estimating costs a larger upfront allocation (bounded by the search's
+/// own node cap regardless); under-estimating brings back the
 /// reallocation spike this constant exists to avoid.
 const ASSUMED_SIMS_PER_SEC: u64 = 200_000;
 
@@ -342,11 +467,12 @@ const ASSUMED_SIMS_PER_SEC: u64 = 200_000;
 /// need to grow mid-search (see [`CHECK_EVERY`]'s doc comment): converts
 /// [`ASSUMED_SIMS_PER_SEC`] and `limit` into an expected simulation count,
 /// then applies the same `simulations * pits_per_side` proxy for total node
-/// count that [`tk_core::Budget::nodes`] already uses, clamped to
-/// [`NODE_CAPACITY_CAP`].
-pub(super) fn time_budget_capacity_hint(limit: Duration, pits_per_side: u8) -> usize {
+/// count that [`tk_core::Budget::nodes`] already uses, clamped to `cap`
+/// (the search's own node cap, [`NODE_CAPACITY_CAP`] by default, smaller
+/// only in a test that overrides it).
+pub(super) fn time_budget_capacity_hint(limit: Duration, pits_per_side: u8, cap: usize) -> usize {
     let estimated_sims = (ASSUMED_SIMS_PER_SEC as f64 * limit.as_secs_f64()).max(1.0) as u64;
     (estimated_sims as usize)
         .saturating_mul(pits_per_side as usize)
-        .clamp(1, NODE_CAPACITY_CAP)
+        .clamp(1, cap)
 }

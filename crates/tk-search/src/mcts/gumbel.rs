@@ -8,8 +8,8 @@ use tk_core::{Budget, Move, Position, Ruleset};
 
 use super::evaluator::{LeafEvaluator, Xorshift64};
 use super::node::{
-    fastest_proven_win, outcome_value, time_budget_capacity_hint, Children, Node, Proof,
-    NODE_CAPACITY_CAP,
+    fastest_proven_win, node_children, outcome_value, time_budget_capacity_hint, Children, Node,
+    Proof, NO_PARENT,
 };
 use super::options::{GumbelOptions, QScale};
 use super::searcher::MctsSearcher;
@@ -567,19 +567,21 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         let capacity_hint = match (budget.nodes, budget.time) {
             (Some(n), _) => (n.min(u64::from(u32::MAX)) as usize)
                 .saturating_mul(rs.pits_per_side as usize)
-                .clamp(1, NODE_CAPACITY_CAP),
-            (None, Some(limit)) => time_budget_capacity_hint(limit, rs.pits_per_side),
+                .clamp(1, self.node_cap),
+            (None, Some(limit)) => {
+                time_budget_capacity_hint(limit, rs.pits_per_side, self.node_cap)
+            }
             (None, None) => (opts.root_simulations.max(1) as usize)
                 .saturating_mul(rs.pits_per_side as usize)
-                .clamp(1, NODE_CAPACITY_CAP),
+                .clamp(1, self.node_cap),
         };
         let mut nodes = Vec::with_capacity(capacity_hint);
-        nodes.push(Node::new(*pos, None, 1.0, rs));
+        nodes.push(Node::new(*pos, NO_PARENT, Move::NONE, 1.0, rs));
 
         // Root expansion: same `expand` path `search` uses when it first
         // reaches an unexpanded node, reused rather than duplicated.
         let v_root = self.expand(&mut nodes, 0, rs);
-        let root_children = nodes[0].children;
+        let root_children = node_children(&nodes, 0);
         let num_legal = root_children.len();
         debug_assert!(
             num_legal > 0,

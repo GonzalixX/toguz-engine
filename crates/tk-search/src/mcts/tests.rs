@@ -24,7 +24,7 @@ fn diag_single_simulation_latency() {
             simulations: 1,
         },
     );
-    let mut nodes = vec![Node::new(pos, None, 1.0, &rs)];
+    let mut nodes = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
     eprintln!(
         "diag: size_of::<Node> = {}, needs_drop::<Node> = {}",
         std::mem::size_of::<Node>(),
@@ -73,7 +73,7 @@ fn diag_arena_drop_cost() {
         },
     );
     let mut nodes = Vec::with_capacity(1_800_000);
-    nodes.push(Node::new(pos, None, 1.0, &rs));
+    nodes.push(Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs));
     let start = std::time::Instant::now();
     while start.elapsed() < Duration::from_millis(1000) {
         searcher.simulate(&mut nodes, &rs);
@@ -90,14 +90,12 @@ fn diag_arena_drop_cost() {
 fn root_with_two_children(visits: [(u32, f32); 2], parent_visits: u32) -> Vec<Node> {
     let rs = Ruleset::kazakh();
     let pos = Position::initial(&rs);
-    let mut nodes = vec![Node::new(pos, None, 1.0, &rs)];
-    for &(v, value_sum) in &visits {
-        let mut child = Node::new(pos, Some(0), 0.5, &rs);
+    let mut nodes = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
+    for (i, &(v, value_sum)) in visits.iter().enumerate() {
+        let mut child = Node::new(pos, 0, Move::new(i as u8), 0.5, &rs);
         child.visits = v;
         child.value_sum = value_sum;
-        let idx = nodes.len();
-        nodes.push(child);
-        nodes[0].children.push((Move::new(idx as u8 - 1), idx));
+        attach_child(&mut nodes, 0, child);
     }
     nodes[0].visits = parent_visits;
     nodes
@@ -464,14 +462,14 @@ fn synthetic_root_children(
         entries.len() <= legal.len(),
         "synthetic_root_children needs at most as many entries as legal moves"
     );
-    let mut nodes = vec![Node::new(*pos, None, 1.0, rs)];
+    let mut nodes = vec![Node::new(*pos, NO_PARENT, Move::NONE, 1.0, rs)];
     let mut root_children = Vec::new();
     let uniform_prior = 1.0 / entries.len() as f32;
     for (i, &mv) in legal.iter().enumerate().take(entries.len()) {
         let (q, visits) = entries[i];
         let mut child_pos = *pos;
         let _ = child_pos.make_move(rs, mv);
-        let mut node = Node::new(child_pos, Some(0), uniform_prior, rs);
+        let mut node = Node::new(child_pos, 0, mv, uniform_prior, rs);
         if visits > 0 {
             node.visits = visits;
             // completed_q(...) = -(value_sum / visits); solved for
@@ -1204,9 +1202,9 @@ fn search_gumbel_best_value_freezes_at_the_last_completed_round_not_a_later_one(
     let opts = gumbel_opts(8, 4);
 
     let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(3));
-    let mut nodes = vec![Node::new(pos, None, 1.0, &rs)];
+    let mut nodes = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
     let v_root = searcher.expand(&mut nodes, 0, &rs);
-    let root_children = nodes[0].children;
+    let root_children = node_children(&nodes, 0);
     let num_legal = root_children.len();
 
     let mut grng = Xorshift64::new(11);
@@ -1476,7 +1474,7 @@ fn tree_proofs_match_a_reference_solver_on_small_endgames() {
                 simulations: 1,
             },
         );
-        let mut nodes = vec![Node::new(pos, None, 1.0, &rs)];
+        let mut nodes = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
         for _ in 0..20_000 {
             searcher.simulate(&mut nodes, &rs);
         }
@@ -1505,15 +1503,14 @@ fn a_forced_win_three_plies_deep_is_proven_through_backpropagation() {
     let pits = [1, 0, 0, 1, 1, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1];
     let pos = Position::from_parts(&rs, &pits, [80, 75], [0, 0], Color::White, 0);
     let mut searcher = puct_searcher(-0.99);
-    let mut nodes = vec![Node::new(pos, None, 1.0, &rs)];
+    let mut nodes = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
     for _ in 0..5_000 {
         searcher.simulate(&mut nodes, &rs);
     }
     assert_eq!(nodes[0].proof, Some(Proof::Win { distance: 3 }));
-    let i = fastest_proven_win(&nodes, &nodes[0].children).expect("the root is proven won");
-    assert!([0, 3, 4, 5]
-        .map(Move::new)
-        .contains(&nodes[0].children[i].0));
+    let root_children = node_children(&nodes, 0);
+    let i = fastest_proven_win(&nodes, &root_children).expect("the root is proven won");
+    assert!([0, 3, 4, 5].map(Move::new).contains(&root_children[i].0));
 }
 
 #[test]
@@ -1521,12 +1518,11 @@ fn combine_children_proof_follows_the_mcts_solver_rules() {
     let rs = Ruleset::kazakh();
     let pos = Position::initial(&rs);
     let arena = |kids: &[Option<Proof>]| {
-        let mut nodes = vec![Node::new(pos, None, 1.0, &rs)];
+        let mut nodes = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
         for (i, &proof) in kids.iter().enumerate() {
-            let mut child = Node::new(pos, Some(0), 1.0, &rs);
+            let mut child = Node::new(pos, 0, Move::new(i as u8), 1.0, &rs);
             child.proof = proof;
-            nodes.push(child);
-            nodes[0].children.push((Move::new(i as u8), i + 1));
+            attach_child(&mut nodes, 0, child);
         }
         nodes
     };
@@ -1538,7 +1534,10 @@ fn combine_children_proof_follows_the_mcts_solver_rules() {
     // the fastest such child sets the distance.
     let nodes = arena(&[None, loss(3), win(0), loss(1)]);
     assert_eq!(combine_children_proof(&nodes, 0), win(2));
-    assert_eq!(fastest_proven_win(&nodes, &nodes[0].children), Some(3));
+    assert_eq!(
+        fastest_proven_win(&nodes, &node_children(&nodes, 0)),
+        Some(3)
+    );
     // Without one, a single open child keeps the node open.
     assert_eq!(
         combine_children_proof(&arena(&[win(1), draw(0), None]), 0),
@@ -1556,7 +1555,86 @@ fn combine_children_proof_follows_the_mcts_solver_rules() {
     );
     // Equal distances go to the earliest move.
     let nodes = arena(&[loss(2), loss(2)]);
-    assert_eq!(fastest_proven_win(&nodes, &nodes[0].children), Some(0));
+    assert_eq!(
+        fastest_proven_win(&nodes, &node_children(&nodes, 0)),
+        Some(0)
+    );
     // A node without children proves nothing.
     assert_eq!(combine_children_proof(&arena(&[]), 0), None);
+}
+
+/// Regression guard for roadmap 4.2 (`docs/roadmap.md`): [`Node`] shrank from
+/// 232 bytes (a per-node, heap-free `Children` of `[(Move, usize); 9]` plus a
+/// length byte) to a compact `first_child`/`num_children`/`mv_from_parent`
+/// representation. Pinned to an exact constant, not just an upper bound, so
+/// any regression back towards the old size is caught immediately rather
+/// than silently eaten by "still under some loose limit".
+#[test]
+fn node_size_is_pinned() {
+    assert_eq!(
+        std::mem::size_of::<Node>(),
+        72,
+        "Node's size changed -- update this constant deliberately (and re-check \
+         NODE_CAPACITY_CAP's derived value) if the change is intentional"
+    );
+}
+
+/// Roadmap 4.2's memory policy: once the arena has reached its node cap, a
+/// search stops *expanding* new leaves (no new [`Node`]s ever get pushed past
+/// the cap) but keeps *simulating* -- a leaf beyond the cap is evaluated and
+/// backpropagated exactly like one whose evaluation is still pending, so the
+/// root's own visit statistics keep improving instead of the search
+/// stalling. A tiny cap (`with_node_cap_for_test`), well below what even a
+/// short search would otherwise reach, exercises this deterministically
+/// without needing an actual 1 GiB arena.
+#[test]
+fn search_never_grows_the_arena_past_its_node_cap() {
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    // Small enough that plain UCT, given thousands of simulations, would
+    // build a far larger tree without the cap; large enough to hold the
+    // root plus a handful of expansions (kazakh has up to 9 legal moves).
+    const TINY_CAP: usize = 40;
+    let mut searcher = MctsSearcher::new(
+        UniformRollout::new(1),
+        MctsOptions {
+            selection: Selection::Uct {
+                c: std::f32::consts::SQRT_2,
+            },
+            simulations: 1,
+        },
+    )
+    .with_node_cap_for_test(TINY_CAP);
+
+    let mut nodes = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
+    let mut max_len_seen = 0usize;
+    for _ in 0..5_000 {
+        searcher.simulate(&mut nodes, &rs);
+        max_len_seen = max_len_seen.max(nodes.len());
+        assert!(
+            nodes.len() <= TINY_CAP,
+            "arena grew to {} nodes, past its {TINY_CAP}-node cap",
+            nodes.len()
+        );
+    }
+
+    assert!(
+        max_len_seen + tk_core::MAX_PITS_PER_SIDE > TINY_CAP,
+        "the arena should fill up close to its cap of {TINY_CAP} (within one \
+         more expansion's worth of children), not stop far short: reached \
+         {max_len_seen}"
+    );
+    assert!(
+        nodes[0].visits as usize > TINY_CAP,
+        "root visits ({}) should keep growing well past the node cap ({TINY_CAP}), \
+         proving simulations past the cap still backpropagate instead of the \
+         search stalling once it can no longer expand",
+        nodes[0].visits
+    );
+    let root_children = node_children(&nodes, 0);
+    let best = root_children
+        .iter()
+        .max_by_key(|&&(_, child)| nodes[child].visits)
+        .expect("root must have at least one child");
+    assert!(pos.legal_move_list(&rs).contains(best.0));
 }
