@@ -75,11 +75,18 @@ GATE_PLIES=${GATE_PLIES:-8}
 GATE_MIN_PAIRS=${GATE_MIN_PAIRS:-100}
 GATE_THREADS=${GATE_THREADS:-12}
 # Umbral SPRT de la puerta (`--elo0`/`--elo1`/`--alpha`/`--beta` de
-# `tk-arena-cli match`, fijos, no configurables por variable de entorno hoy).
-GATE_ELO0=0
-GATE_ELO1=20
-GATE_ALPHA=0.05
-GATE_BETA=0.05
+# `tk-arena-cli match`). Por defecto la puerta de la Fase 7: exige +20
+# probado. Roadmap 3.3 (ADR 0019, addendum 2026-09-20) usa la puerta
+# asimetrica GATE_ELO0=-20 GATE_ELO1=0 GATE_ACCEPT=not-h0: solo rechaza una
+# candidata claramente peor.
+GATE_ELO0=${GATE_ELO0:-0}
+GATE_ELO1=${GATE_ELO1:-20}
+GATE_ALPHA=${GATE_ALPHA:-0.05}
+GATE_BETA=${GATE_BETA:-0.05}
+# `h1`: acepta solo con H1 (Fase 7). `not-h0`: acepta salvo H0, tambien si
+# el SPRT llega a GATE_PAIRS sin decidir.
+GATE_ACCEPT=${GATE_ACCEPT:-h1}
+case "$GATE_ACCEPT" in h1|not-h0) ;; *) echo "GATE_ACCEPT debe ser h1 o not-h0" >&2; exit 2;; esac
 PREFIX=${PREFIX:-az-p7}
 
 NETS="data/nets/$RULESET"
@@ -238,7 +245,7 @@ PY
 
     verdict=$(echo "$row" | cut -d, -f6)
 
-    if [ "$verdict" = "H1" ]; then
+    if [ "$verdict" = "H1" ] || { [ "$GATE_ACCEPT" = "not-h0" ] && [ "$verdict" != "H0" ]; }; then
         gate=aceptada
         champion="$net.safetensors"
     else
