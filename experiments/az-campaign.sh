@@ -81,19 +81,18 @@ GATE_PLIES=${GATE_PLIES:-8}
 GATE_MIN_PAIRS=${GATE_MIN_PAIRS:-100}
 GATE_THREADS=${GATE_THREADS:-12}
 # Umbral SPRT de la puerta (`--elo0`/`--elo1`/`--alpha`/`--beta` de
-# `tk-arena-cli match`, fijos, no configurables por variable de entorno hoy).
-GATE_ELO0=0
-GATE_ELO1=20
-GATE_ALPHA=0.05
-GATE_BETA=0.05
-# Veredicto de `--sprt` que hace que la generacion se acepte como campeona
-# (ver la comprobacion de "$verdict" mas abajo). Hoy siempre "H1" (sin
-# cambio de comportamiento); se deja configurable y se registra en
-# $CONFIG (config["gate"]["accept"]) para no tener que adivinarlo de una
-# corrida antigua, y porque el addendum asimetrico de ADR 0019 D7
-# (roadmap 3.3: rechazar solo si la SPRT prueba "claramente peor") cambiara
-# este criterio el dia que se implemente -- no lo hace esta tarea.
-GATE_ACCEPT=${GATE_ACCEPT:-H1}
+# `tk-arena-cli match`). Por defecto la puerta de la Fase 7: exige +20
+# probado. Roadmap 3.3 (ADR 0019, addendum 2026-09-20) usa la puerta
+# asimetrica GATE_ELO0=-20 GATE_ELO1=0 GATE_ACCEPT=not-h0: solo rechaza una
+# candidata claramente peor.
+GATE_ELO0=${GATE_ELO0:-0}
+GATE_ELO1=${GATE_ELO1:-20}
+GATE_ALPHA=${GATE_ALPHA:-0.05}
+GATE_BETA=${GATE_BETA:-0.05}
+# `h1`: acepta solo con H1 (Fase 7). `not-h0`: acepta salvo H0, tambien si
+# el SPRT llega a GATE_PAIRS sin decidir.
+GATE_ACCEPT=${GATE_ACCEPT:-h1}
+case "$GATE_ACCEPT" in h1|not-h0) ;; *) echo "GATE_ACCEPT debe ser h1 o not-h0" >&2; exit 2;; esac
 PREFIX=${PREFIX:-az-p7}
 # Roadmap 3.4: si esta a 1, cada generacion pasa --init <campeona vigente>
 # a train_az.py (arranque en caliente) en vez de inicializacion aleatoria.
@@ -207,7 +206,7 @@ for gen in $(seq "$FIRST_GEN" "$LAST_GEN"); do
         --ruleset "$RULESET" --pairs "$GATE_PAIRS" \
         --seed $((1048576 * (100 + gen))) --opening-plies "$GATE_PLIES" \
         --tc "$GATE_TC" --threads "$GATE_THREADS" \
-        --sprt --elo0 "$GATE_ELO0" --elo1 "$GATE_ELO1" --alpha "$GATE_ALPHA" --beta "$GATE_BETA" \
+        --sprt --elo0="$GATE_ELO0" --elo1="$GATE_ELO1" --alpha="$GATE_ALPHA" --beta="$GATE_BETA" \
         --sprt-min-pairs "$GATE_MIN_PAIRS" \
         --event "fase7-puerta-gen$gen" --out "$run" || exit 1
 
@@ -267,7 +266,7 @@ PY
 
     verdict=$(echo "$row" | cut -d, -f6)
 
-    if [ "$verdict" = "$GATE_ACCEPT" ]; then
+    if [ "$verdict" = "H1" ] || { [ "$GATE_ACCEPT" = "not-h0" ] && [ "$verdict" != "H0" ]; }; then
         gate=aceptada
         champion="$net.safetensors"
     else
