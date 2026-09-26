@@ -36,16 +36,28 @@ criterion as in Rust, never in silence.
   `TkspData.has_game_id=False` (see the class docstring).
 - `read_tksp_header(path) -> TkspHeader`: header only, without decoding the
   body — used where only `ruleset_tag`/`record_count`/etc. matter.
-- `TkspData`, `TkspHeader`, `TkspError`.
+- `open_tksp_memmap(path, *, verify_checksum=False) -> TkspMemmap`
+  (roadmap 3.4): maps the body with `numpy.memmap` instead of decoding it,
+  so a caller can hold a window of several files open at once without
+  materialising all of them in RAM. `TkspMemmap.gather(indices) -> TkspData`
+  decodes only the rows requested; `TkspMemmap.game_ids()` reads only the
+  `game_id` column (a single-column strided read), which is all a
+  train/validation split needs to decide where to cut. Checksum
+  verification defaults to off (computing it touches the whole body
+  regardless, which is the cost a memmap is meant to avoid on the common
+  path); pass `verify_checksum=True` to check it anyway (streamed in
+  fixed-size chunks, `_stream_crc32`, never the whole body in memory at
+  once).
+- `TkspData`, `TkspHeader`, `TkspMemmap`, `TkspError`.
 - Layout constants: `INPUT_LEN` (237), `POLICY_LEN` (9), `MAGIC` (`b"TKSP"`),
   `FORMAT_VERSION_V1`/`FORMAT_VERSION_V2`, `SUPPORTED_VERSIONS`,
   `HEADER_LEN` (29), `RECORD_LEN_V1`/`RECORD_LEN_V2`, `ROOT_VALUE_SCALE`,
   `RULESET_NAMES`.
 
-Neither module offers `train_val_split`, `read_tksp_many`, or any dataset
-windowing: that lives in `python/nnue/dataset.py` and `python/az/dataset.py`
-respectively, each importing this package rather than reimplementing its
-reader.
+Neither module offers any dataset windowing or train/validation split:
+that lives in `python/nnue/dataset.py` and `python/az/dataset.py`
+(`TkspWindow`/`TkspSplit`, roadmap 3.4) respectively, each importing this
+package rather than reimplementing its reader.
 
 ## How `az` and `nnue` depend on it
 
@@ -77,4 +89,4 @@ bad version, unknown ruleset, length mismatch) — no compiled binary or
 generated dataset is required. `tests/test_selfplay_dataset.py` was moved
 here from `python/az/tests/test_dataset.py` when this package was split out;
 `python/az`'s own tests now only cover its training-side
-`train_val_split`/`train_val_split_many`.
+`TkspWindow`/`TkspSplit` (roadmap 3.4).

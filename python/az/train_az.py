@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 import subprocess
 import time
@@ -392,12 +393,43 @@ def _git_commit() -> str | None:
         return None
 
 
+_SHA256_CHUNK_BYTES = 8 * 1024 * 1024
+
+
+def _epoch_seed(seed: int, epoch: int) -> int:
+    """Derives a per-epoch seed from `--seed` and the 1-based epoch number
+    (roadmap 3.4): deterministic given `(seed, epoch)`, but different for
+    every epoch, so that both the training shuffle order and (with
+    `--window-max-records`) the subsampled subset are redrawn each epoch
+    instead of the exact same one repeating for the whole run.
+
+    The multiplier is large enough that nearby `--seed` values do not
+    produce overlapping epoch-seed ranges for any realistic epoch count.
+    """
+    return seed * 1_000_003 + epoch
+
+
+def _sha256_file(path: str | Path) -> str:
+    """SHA-256 hex digest of `path`'s contents, streamed in fixed-size
+    chunks (roadmap 3.4, `--init` provenance): a `--init` checkpoint can be
+    a full-size network, so this never holds the whole file in memory at
+    once just to record its hash in `metadata.init`.
+    """
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(_SHA256_CHUNK_BYTES), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def train(args: argparse.Namespace) -> None:
     run_start = time.time()
     start_time_iso = datetime.now().astimezone().isoformat()
 
     if not 0.0 <= args.value_mix <= 1.0:
         raise ValueError(f"value_mix must be in [0, 1], got {args.value_mix}")
+    if args.window_max_records is not None and args.window_max_records <= 0:
+        raise ValueError(f"--window-max-records must be > 0, got {args.window_max_records}")
 
     torch.manual_seed(args.seed)
 
@@ -416,8 +448,13 @@ def train(args: argparse.Namespace) -> None:
     # This is what lifts the old ~2-file cap (a two-generation window was
     # ~4.5 GB decoded, and the reference machine only had ~7 GB free): a
     # window of any size can be opened, because opening one no longer means
-    # decoding it.
-    window = TkspWindow(args.dataset, val_fraction=args.val_fraction)
+    # decoding it. `verify_checksum=True`: unlike a screening `open_tksp_memmap`
+    # call that reopens the same window every batch, a training round opens
+    # each file exactly once for its whole run, so paying the CRC-32 streamed
+    # once per file per round (`_stream_crc32`, chunked, never the whole body
+    # in memory at once) is cheap next to the training that follows it, and
+    # catches a corrupt or truncated window file before any epoch runs on it.
+    window = TkspWindow(args.dataset, val_fraction=args.val_fraction, verify_checksum=True)
 
     # `--value-mix > 0` mixes `root_value` into the value target
     # (`per_row_losses`), and `root_value` only exists for real in a format
@@ -450,6 +487,11 @@ def train(args: argparse.Namespace) -> None:
         f"ruleset_tag={ruleset_tag}, total_stones={total_stones}"
     )
 
+    # A representative split just for the sizes reported below and for
+    # `metadata.split` at the end -- `len()` does not depend on which seed
+    # drew the subsample, only on `window_max_records` vs. what is
+    # available, so this one does not need to be the same object each
+    # epoch actually trains on.
     train_split = window.train_split(max_records=args.window_max_records, seed=args.seed)
     val_split = window.val_split()
     print(
@@ -457,7 +499,7 @@ def train(args: argparse.Namespace) -> None:
         "(corte contiguo por fichero, ventana en disco vía numpy.memmap)"
         + (
             f" -- entrenamiento submuestreado a {args.window_max_records} de "
-            f"{window.n_train()} disponibles"
+            f"{window.n_train()} disponibles, redibujado cada época"
             if args.window_max_records is not None and args.window_max_records < window.n_train()
             else ""
         )
@@ -466,13 +508,19 @@ def train(args: argparse.Namespace) -> None:
     def train_loader(epoch: int) -> Iterator[
         tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]
     ]:
-        # Seed varies by epoch (still deterministic given `--seed`) so each
-        # epoch sees a different shuffle order, not the exact same
-        # permutation repeated every time -- `TkspSplit.iter_batches` itself
-        # is stateless across calls, unlike the old `torch.randperm`-based
+        # A fresh `TkspSplit` every epoch, not the `train_split` above
+        # reused: with `--window-max-records`, `window.train_split(...)`
+        # is what redraws the subsampled subset (`TkspSplit.__init__`'s
+        # `rng.choice`), so reusing one `TkspSplit` object across epochs
+        # would train on the exact same subset every time. The shuffle
+        # order also varies by epoch (still deterministic given `--seed`),
+        # via the same per-epoch seed -- `TkspSplit.iter_batches` itself is
+        # stateless across calls, unlike the old `torch.randperm`-based
         # loop, which advanced PyTorch's global RNG from one epoch to the
         # next.
-        return train_split.iter_batches(args.batch_size, shuffle=True, seed=args.seed * 1_000_003 + epoch)
+        epoch_seed = _epoch_seed(args.seed, epoch)
+        epoch_split = window.train_split(max_records=args.window_max_records, seed=epoch_seed)
+        return epoch_split.iter_batches(args.batch_size, shuffle=True, seed=epoch_seed)
 
     def val_loader() -> Iterator[
         tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]
@@ -494,18 +542,33 @@ def train(args: argparse.Namespace) -> None:
             inferred_hidden = infer_hidden_from_state_dict(state_dict)
         except KeyError as exc:
             raise TkspError(f"--init {args.init}: {exc}") from exc
-        if tuple(args.hidden) != inferred_hidden:
+        # `--hidden` defaults to `None` (not `HIDDEN`) precisely so this
+        # check can tell "the user did not pass --hidden at all" (use the
+        # checkpoint's own widths, no complaint) apart from "the user passed
+        # --hidden explicitly, and it happens to disagree with the
+        # checkpoint" (fail loud and clear) -- with a `HIDDEN` default there
+        # would be no way to tell those two cases apart, and the common case
+        # (warm start, no --hidden given) would demand redundantly typing
+        # out the checkpoint's own architecture just to avoid a spurious
+        # mismatch error.
+        if args.hidden is not None and tuple(args.hidden) != inferred_hidden:
             raise ValueError(
                 f"--init {args.init} carries a network with hidden={list(inferred_hidden)}, "
                 f"but --hidden={args.hidden} was requested -- these must match to warm-start "
-                "from this checkpoint (pass --hidden matching the file, or omit --init)"
+                "from this checkpoint (pass --hidden matching the file, or omit --hidden "
+                "entirely to use the checkpoint's own widths)"
             )
         hidden = inferred_hidden
         model = PolicyValueMarginNet(hidden=hidden).to(device)
         model.load_state_dict(state_dict)
-        print(f"pesos iniciales cargados de {args.init} (warm start, hidden={list(hidden)})")
+        init_sha256 = _sha256_file(args.init)
+        print(
+            f"pesos iniciales cargados de {args.init} (warm start, hidden={list(hidden)}, "
+            f"sha256={init_sha256})"
+        )
     else:
-        hidden = tuple(args.hidden)
+        init_sha256 = None
+        hidden = tuple(args.hidden) if args.hidden is not None else HIDDEN
         model = PolicyValueMarginNet(hidden=hidden).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
 
@@ -673,6 +736,9 @@ def train(args: argparse.Namespace) -> None:
             "policy_len": POLICY_LEN,
             "num_parameters": sum(p.numel() for p in model.parameters()),
         },
+        "init": (
+            {"path": str(args.init), "sha256": init_sha256} if args.init is not None else None
+        ),
     }
     if git_commit is not None:
         metadata["git_commit"] = git_commit
@@ -725,12 +791,16 @@ def parse_args() -> argparse.Namespace:
         "--hidden",
         type=int,
         nargs="+",
-        default=list(HIDDEN),
+        default=None,
         help=(
-            "Anchos de las capas ocultas del tronco, en orden (por defecto 256 256). "
-            "Ver model.py sobre por qué el valor por defecto es pequeño: el criterio "
-            "de aceptación de esta fase se mide a igualdad de tiempo real, con el "
-            "coste de inferencia incluido."
+            "Anchos de las capas ocultas del tronco, en orden. Por defecto `None`, "
+            "no una lista fija: sin --init, `None` se resuelve a HIDDEN (256 256, "
+            "ver model.py sobre por qué el valor por defecto es pequeño -- el "
+            "criterio de aceptación de esta fase se mide a igualdad de tiempo real, "
+            "con el coste de inferencia incluido); con --init, `None` usa los anchos "
+            "que el propio fichero declara (infer_hidden_from_state_dict) en vez de "
+            "obligar a repetirlos a mano. Si se pasa explícitamente junto con --init "
+            "y no coincide con lo que el fichero declara, train() falla alto y claro."
         ),
     )
     parser.add_argument("--w-policy", type=float, default=1.0, help="Peso de la pérdida de política")
@@ -826,13 +896,15 @@ def parse_args() -> argparse.Namespace:
         type=int,
         default=None,
         help=(
-            "Si se da y es menor que el total de registros de entrenamiento "
-            "disponibles en la ventana, submuestrea uniformemente (semilla "
-            "determinista --seed) hasta ese número en vez de entrenar sobre la "
-            "ventana entera (roadmap 3.4) -- pensado para una ventana de varias "
-            "generaciones demasiado grande para que una época entera sobre ella "
-            "sea asequible. La validación nunca se submuestrea con este mando: "
-            "sigue siendo la ventana de validación completa (ver "
+            "Debe ser > 0. Si se da y es menor que el total de registros de "
+            "entrenamiento disponibles en la ventana, submuestrea uniformemente "
+            "hasta ese número en vez de entrenar sobre la ventana entera "
+            "(roadmap 3.4) -- pensado para una ventana de varias generaciones "
+            "demasiado grande para que una época entera sobre ella sea asequible. "
+            "El subconjunto se redibuja en cada época (semilla derivada de --seed "
+            "y del número de época, ver _epoch_seed), no el mismo subconjunto fijo "
+            "durante toda la corrida. La validación nunca se submuestrea con este "
+            "mando: sigue siendo la ventana de validación completa (ver "
             "dataset.TkspWindow.train_split)."
         ),
     )
@@ -850,6 +922,8 @@ def parse_args() -> argparse.Namespace:
     args = parser.parse_args()
     if not 0.0 <= args.value_mix <= 1.0:
         parser.error(f"--value-mix must be in [0, 1], got {args.value_mix}")
+    if args.window_max_records is not None and args.window_max_records <= 0:
+        parser.error(f"--window-max-records must be > 0, got {args.window_max_records}")
     return args
 
 
