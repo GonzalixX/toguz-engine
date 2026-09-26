@@ -32,6 +32,19 @@ pub trait Engine: Send {
     /// Resets per-game state for a new game under `rs`.
     fn new_game(&mut self, rs: &Ruleset);
 
+    /// Checks whether this engine can search under `budget` at all, beyond
+    /// the generic bound `serve`'s own `go` handling already enforces
+    /// (roadmap §5). `Err` is reported back over TKP as `info string error: <text>`
+    /// followed by `bestmove none`, the same way a malformed `go` is.
+    ///
+    /// The default accepts every budget `budget_from` could produce: most
+    /// engines have nothing extra to check. An engine whose active search
+    /// mode ignores depth (e.g. Gumbel MCTS behind a network option)
+    /// overrides this to reject a depth-only `go`.
+    fn check_budget(&self, _budget: &Budget) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Searches `pos` under `budget`, honouring `stop`, and reports every
     /// completed iteration through `info`.
     ///
@@ -75,6 +88,15 @@ impl<W: Write> Clone for SharedWriter<W> {
     }
 }
 
+/// Stand-in for "no time limit at all" (`go infinite`): a
+/// [`Budget::time`] of one year, chosen so `go infinite` is still a bounded
+/// [`Budget`] (roadmap §5: an unbounded one is an error, not a search mode)
+/// while never actually running out before `stop` is sent by hand, the whole
+/// point of `infinite` in TKP. `Instant::now().checked_add(INFINITE_GO_TIME)`
+/// must stay `Some` (tested below): a value that overflows `Instant`'s range
+/// would defeat the point by panicking instead of just running very long.
+const INFINITE_GO_TIME: Duration = Duration::from_secs(365 * 86_400);
+
 /// Builds the [`Budget`] a `go` command asks for, from the point of view of
 /// the side to move in `pos` (only that side's clock fields are consulted).
 ///
@@ -89,9 +111,15 @@ impl<W: Write> Clone for SharedWriter<W> {
 /// server has no such selection knob, so it falls back to the one with the
 /// positive (or at least not negative) result, same as before ADR 0017 D5
 /// existed.
-fn budget_from(params: &GoParams, pos: &Position) -> Budget {
+///
+/// # Errors
+///
+/// A `go` with none of `movetime`/`nodes`/`depth`/`wtime`/`btime`/`infinite`
+/// sets no limit at all and is rejected (roadmap §5), instead of silently
+/// falling back to a 32-simulation search.
+fn budget_from(params: &GoParams, pos: &Position) -> Result<Budget, String> {
     if params.infinite {
-        return Budget::UNLIMITED;
+        return Ok(Budget::time(INFINITE_GO_TIME));
     }
     let mut budget = Budget {
         time: None,
@@ -110,9 +138,12 @@ fn budget_from(params: &GoParams, pos: &Position) -> Budget {
         }
     }
     if budget.time.is_none() && budget.nodes.is_none() && budget.depth.is_none() {
-        return Budget::UNLIMITED;
+        return Err(
+            "go needs a limit: movetime <ms>, nodes <n>, depth <d>, wtime/btime <ms>, or infinite"
+                .to_string(),
+        );
     }
-    budget
+    Ok(budget)
 }
 
 /// Runs the TKP engine loop: reads commands from `reader`, drives `engine`,
@@ -279,7 +310,20 @@ pub fn serve<R: BufRead, W: Write + Send + 'static>(
                     writer.line(&Response::BestMove("none".to_string()).to_string())?;
                     continue;
                 }
-                let budget = budget_from(&params, &pos);
+                let budget = match budget_from(&params, &pos) {
+                    Ok(budget) => budget,
+                    Err(err) => {
+                        writer.line(&format!("info string error: {err}"))?;
+                        writer.line(&Response::BestMove("none".to_string()).to_string())?;
+                        continue;
+                    }
+                };
+                let eng_ref = engine.as_deref().expect("engine present when not busy");
+                if let Err(err) = eng_ref.check_budget(&budget) {
+                    writer.line(&format!("info string error: {err}"))?;
+                    writer.line(&Response::BestMove("none".to_string()).to_string())?;
+                    continue;
+                }
                 let continue_thinking = params.continue_thinking;
                 let mut eng = engine.take().expect("engine present when not busy");
                 let flag = Arc::new(AtomicBool::new(false));
@@ -351,6 +395,7 @@ fn drain_worker(worker: &mut Option<std::thread::JoinHandle<()>>) {
 mod tests {
     use super::*;
     use std::io::Cursor;
+    use std::time::Instant;
     use tk_core::{Move, Score};
 
     #[derive(Clone)]
@@ -514,5 +559,95 @@ mod tests {
         let rs = Ruleset::bestemshi();
         let pos = Position::initial(&rs);
         assert!(pos.parse_move(&rs, mv_text).is_ok());
+    }
+
+    /// A bare `go` (no `movetime`/`nodes`/`depth`/`wtime`/`btime`/`infinite`)
+    /// sets no limit at all (roadmap §5): `budget_from` rejects it before
+    /// any engine is ever asked to search.
+    #[test]
+    fn bare_go_with_no_limit_is_rejected() {
+        let out = run("tkp\nposition startpos\ngo\nquit\n");
+        let error = out
+            .lines()
+            .find(|l| l.starts_with("info string error"))
+            .expect("an info string error line");
+        assert!(
+            error.contains("go needs a limit"),
+            "unexpected error text: {error:?}"
+        );
+        assert!(out.lines().any(|l| l == "bestmove none"));
+    }
+
+    /// An [`Engine::check_budget`] override that always rejects: `serve`
+    /// must report the same `info string error: <text>` then `bestmove
+    /// none` pair a malformed `go` gets, and must never call
+    /// [`Engine::search`] at all.
+    struct RejectingEngine(Arc<AtomicBool>);
+
+    impl Engine for RejectingEngine {
+        fn id(&self) -> (String, String) {
+            ("rejecting-engine".to_string(), "tests".to_string())
+        }
+        fn options(&self) -> Vec<OptionDesc> {
+            vec![]
+        }
+        fn set_option(&mut self, _name: &str, _value: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn new_game(&mut self, _rs: &Ruleset) {}
+        fn check_budget(&self, _budget: &Budget) -> Result<(), String> {
+            Err("this agent ignores depth: pass a time or a node cap".to_string())
+        }
+        fn search(
+            &mut self,
+            _pos: &Position,
+            _rs: &Ruleset,
+            _budget: Budget,
+            _continue_thinking: bool,
+            _stop: Arc<AtomicBool>,
+            _info: &mut dyn FnMut(Info),
+        ) -> AgentReport {
+            self.0.store(true, Ordering::SeqCst);
+            panic!("search must not be called when check_budget rejects the budget");
+        }
+    }
+
+    #[test]
+    fn an_engine_rejecting_the_budget_never_searches() {
+        let searched = Arc::new(AtomicBool::new(false));
+        let out = {
+            let out = Arc::new(Mutex::new(Vec::new()));
+            let writer = SinkWriter(Arc::clone(&out));
+            let reader = Cursor::new(b"tkp\nposition startpos\ngo depth 1\nquit\n".to_vec());
+            serve(
+                reader,
+                writer,
+                Box::new(RejectingEngine(Arc::clone(&searched))),
+            )
+            .unwrap();
+            let bytes = out.lock().unwrap().clone();
+            String::from_utf8(bytes).unwrap()
+        };
+        let error = out
+            .lines()
+            .find(|l| l.starts_with("info string error"))
+            .expect("an info string error line");
+        assert!(
+            error.contains("ignores depth"),
+            "unexpected error text: {error:?}"
+        );
+        assert!(out.lines().any(|l| l == "bestmove none"));
+        assert!(
+            !searched.load(Ordering::SeqCst),
+            "Engine::search must not run once check_budget rejects the budget"
+        );
+    }
+
+    /// `INFINITE_GO_TIME`'s own doc comment promises this: a year is far
+    /// short of overflowing `Instant`'s range, so `go infinite` never panics
+    /// building its deadline.
+    #[test]
+    fn infinite_go_time_never_overflows_an_instant() {
+        assert!(Instant::now().checked_add(INFINITE_GO_TIME).is_some());
     }
 }
