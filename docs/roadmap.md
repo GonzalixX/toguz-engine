@@ -31,19 +31,15 @@ plan and closing criteria.
 
 ## 1. Measure first
 
-### 1.1 The time-scaling curve of `az` (S, mostly machine time)
+### 1.1 The time-scaling curve of `az` — measured at fixed nodes 2026-09-26
 
-- **What.** `az` at budget 2T against `az` at budget T, same network,
-  same binary, for T = 100, 400, 1600, 6400 ms. Fixed N, no `--sprt`,
-  100-300 pairs per cell (fewer at the long end, and say so).
-- **Why.** Cheapest information for the stated goal: where the +60
-  Elo/doubling slope flattens is the ceiling to attack. Full argument:
-  the review §3.
-- **Caution.** At 6.4 s a single search reserves on the order of 1.5 GB
-  (§4.2); do not run twelve of them at once. `--threads 4` or fewer for
-  that cell, and record the machine's load per ADR 0019's third addendum.
-- **Done when.** A four-row table in `ELO.md`, and this item's entry
-  replaced by a one-line pointer to it. Whatever it shows re-orders §4.
+2N vs N: +42.5 [+25.2, +60.0] at 8.6k simulations (≈100 ms), +53.7
+[+36.3, +71.4] at 38k (≈400 ms), +28.7 [+10.8, +46.8] at 180k
+(≈1.6 s); no flattening demonstrated. The 750k cell (≈6.4 s) does not
+fit in 16 GB at `--threads 12` (3.7 GB per search) and moves to 4.2's
+closing criterion. Still open: two time anchors under a clock (400 vs
+800 ms, 3200 vs 6400 ms) with the post-2.1 binary. Record:
+`experiments/log/2026-09-25-roadmap-1.1-az-node-scaling.md`.
 
 ### 1.2 `target-cpu` — done 2026-09-25
 
