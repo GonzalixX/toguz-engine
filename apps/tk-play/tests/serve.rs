@@ -604,12 +604,25 @@ fn plays_a_short_game_entirely_through_the_api() {
     assert!(tkn.contains("Event"), "tkn: {tkn}");
 }
 
+/// Writes a `.safetensors` file at `path` whose header names a
+/// `policy_head.weight` tensor, so `discovery::discover` (roadmap item 2.1:
+/// AlphaZero networks and NNUE weights share the `.safetensors` extension,
+/// told apart by their own header) classifies it as a Gumbel AlphaZero
+/// network rather than silently omitting an empty file.
+fn write_az_net_fixture(path: &std::path::Path) {
+    let header =
+        "{\"policy_head.weight\":{\"dtype\":\"F32\",\"shape\":[1],\"data_offsets\":[0,4]}}";
+    let mut bytes = (header.len() as u64).to_le_bytes().to_vec();
+    bytes.extend_from_slice(header.as_bytes());
+    std::fs::write(path, bytes).unwrap();
+}
+
 #[test]
 fn discovery_only_offers_files_that_were_actually_created() {
     let dir = std::env::temp_dir().join("tk-play-serve-discovery");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("data/nets/kazakh")).unwrap();
-    std::fs::write(dir.join("data/nets/kazakh/az-int-test.onnx"), b"").unwrap();
+    write_az_net_fixture(&dir.join("data/nets/kazakh/az-int-test.safetensors"));
 
     let server = TestServer::start(&dir);
     let (status, body) = server.get("/api/opponents");

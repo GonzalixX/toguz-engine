@@ -1,8 +1,8 @@
 //! Adapter wiring [`tk_net::PolicyValueNet`] into
 //! [`tk_search::mcts::LeafEvaluator`] (Fase 5 Paso 3, ADR 0016 D3).
 //!
-//! `tk-search` defines the generic MCTS tree without knowing `tk-net`/`ort`
-//! exist (ADR 0016 D3); `tk-net` in turn has no notion of which moves are
+//! `tk-search` defines the generic MCTS tree without knowing `tk-net`
+//! exists (ADR 0016 D3); `tk-net` in turn has no notion of which moves are
 //! legal in a given position (it only produces one logit per source pit).
 //! [`NetworkEvaluator`] is the piece that sits between the two: it turns a
 //! [`tk_net::NetEval`] into the [`tk_search::mcts::LeafEval`] the tree
@@ -149,9 +149,9 @@ impl<'a> NetworkEvaluator<'a> {
                 // `LeafEval::value` is contractually in `[-1, 1]` (the
                 // tree's own `debug_assert` enforces it). This is exactly
                 // the seam where those two contracts meet, so this is
-                // where the clamp belongs: an `.onnx` exported without a
-                // bounded value head must not panic every debug build or
-                // MCTS test that touches it.
+                // where the clamp belongs: a network whose value head is
+                // not bounded must not panic every debug build or MCTS test
+                // that touches it.
                 net_eval.value.clamp(-1.0, 1.0)
             }
         };
@@ -214,7 +214,8 @@ mod tests {
     use tk_search::mcts::{MctsOptions, MctsSearcher, Selection};
 
     fn fixture_path() -> std::path::PathBuf {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tk-net/tests/fixtures/dummy.onnx")
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tk-net/tests/fixtures/dummy.safetensors")
     }
 
     fn search_from(rs: &Ruleset, pos: &Position) {
@@ -380,7 +381,8 @@ mod prior_masking_tests {
     use tk_core::Color;
 
     fn fixture_path() -> std::path::PathBuf {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tk-net/tests/fixtures/dummy.onnx")
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tk-net/tests/fixtures/dummy.safetensors")
     }
 
     /// Absolute tolerance for the priors summing to 1: the dummy fixture

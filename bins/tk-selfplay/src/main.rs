@@ -63,13 +63,13 @@ const MAX_OPENING_PLIES: u16 = 40;
     about = "Parallel self-play dataset generator (Fase 5, Paso 5)"
 )]
 struct Cli {
-    /// Path to the ONNX policy/value/margin network to self-play with.
-    /// Mutually exclusive with `--rollout`, and exactly one of the two is
-    /// required.
+    /// Path to the `.safetensors` policy/value/margin network to self-play
+    /// with. Mutually exclusive with `--rollout`, and exactly one of the two
+    /// is required.
     #[arg(long)]
     net: Option<PathBuf>,
     /// Evaluate leaves with a uniformly random rollout
-    /// (`tk_search::mcts::UniformRollout`) instead of a network: no `.onnx`
+    /// (`tk_search::mcts::UniformRollout`) instead of a network: no `.safetensors`
     /// is loaded at all. A network-free cold start for bootstrapping the
     /// very first dataset before any network has been trained
     /// (`docs/history/fase-5.md` Step 6). With this mode the root's Gumbel
@@ -282,7 +282,7 @@ fn main() {
         }
     };
 
-    // Fail fast on a broken `.onnx` before spawning any worker thread, even
+    // Fail fast on a broken `.safetensors` before spawning any worker thread, even
     // though each thread loads its own copy later (`selfplay::run`'s doc
     // comment): a bad path/file should not surface only after some threads
     // have already started playing games.
@@ -398,7 +398,7 @@ mod tests {
 
     fn fixture_path() -> PathBuf {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../crates/tk-net/tests/fixtures/dummy.onnx")
+            .join("../../crates/tk-net/tests/fixtures/dummy.safetensors")
     }
 
     /// End-to-end test of `main`'s real path: `selfplay::run` produces

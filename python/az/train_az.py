@@ -20,8 +20,9 @@ memoria):
                   ../../data/datasets/kazakh/selfplay-az-gen7.tksp \
         --out ../../data/nets/kazakh/az-gen8
 
-Escribe `<out>.pt` (state_dict + config) y `<out>.onnx` (ADR 0016 D3-D4, vía
-`export.py`), listo para `az:net=<out>.onnx` en `tk-agents`.
+Escribe `<out>.pt` (state_dict + config) y `<out>.safetensors` (ADR 0016
+D3-D4, roadmap item 2.1, vía `export.py`), listo para `az:net=<out>.safetensors`
+en `tk-agents`.
 """
 
 from __future__ import annotations
@@ -646,9 +647,9 @@ def train(args: argparse.Namespace) -> None:
     torch.save({"state_dict": best_state_dict, "config": config}, checkpoint_path)
     print(f"escrito {checkpoint_path} (mejor val_loss={best_val_loss:.4f})")
 
-    onnx_path = out_path.with_suffix(".onnx")
-    export_state_dict(best_state_dict, hidden, onnx_path)
-    print(f"escrito {onnx_path}")
+    safetensors_path = out_path.with_suffix(".safetensors")
+    export_state_dict(best_state_dict, hidden, safetensors_path)
+    print(f"escrito {safetensors_path}")
 
     stats_path = Path(args.stats) if args.stats else out_path.with_suffix(".train.json")
     stats_path.parent.mkdir(parents=True, exist_ok=True)
@@ -698,7 +699,7 @@ def train(args: argparse.Namespace) -> None:
         "best_epoch": {"epoch": best_epoch_number, "val_loss": best_val_loss},
         "outputs": {
             "checkpoint": str(checkpoint_path),
-            "onnx": str(onnx_path),
+            "safetensors": str(safetensors_path),
             "stats": str(stats_path),
         },
     }

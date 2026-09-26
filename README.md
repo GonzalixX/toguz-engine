@@ -76,7 +76,7 @@ Eight phases (0–7) are closed; none is currently open. Per-phase criteria,
 figures, and reproduction commands: [`docs/history/`](docs/history) and
 [`experiments/ELO.md`](experiments/ELO.md).
 
-The current champion network is `data/nets/kazakh/az-p7-gen6.onnx`,
+The current champion network is `data/nets/kazakh/az-p7-gen6.safetensors`,
 run by the `az` agent. It beats the previous champion (`az-gen7`) by
 **+162.3 Elo** [+144.9, +180.5] and `ab-nnue` (the classic alpha-beta engine
 with an NNUE evaluation) by **+131.6 Elo** [+112.4, +151.6], both at 600
@@ -111,18 +111,9 @@ Rust via `rustup` (`rust-toolchain.toml` pins `1.98.1` +
 `rustfmt`/`clippy`); [`uv`](https://docs.astral.sh/uv/) for the `python/`
 projects (training and the AlphaZero bridge).
 
-Two conditions that are not obvious:
-
-- Building any binary that links `tk-net` —`tk-tools`, `tk-arena-cli`,
-  `tk-engine`, `tk-selfplay`, i.e. four of the five `bins/` (`tk-tbgen`
-  is free of it; `apps/tk-play` too)— **downloads ONNX Runtime during
-  `cargo build`**, because `ort` uses the `download-binaries` feature.
-  Internet access is needed on the first build; there is no need to
-  install `onnxruntime` separately.
-- On **Windows** you need a modern MSVC toolchain or linking `ort` fails
-  (documented case and fix in
-  [`docs/architecture.md`](docs/architecture.md), with Visual Studio
-  Community 17.14.41).
+`tk-net` runs inference in-process (plain Rust `f32` arithmetic, roadmap
+item 2.1): no external inference runtime to install or download, and no
+special toolchain requirement beyond the Rust one above.
 
 ```sh
 cargo fmt --all -- --check
@@ -210,10 +201,10 @@ can already pick "Neural network (Gumbel AlphaZero)" or "NNUE" in
 
 | File | What it is |
 | --- | --- |
-| `data/nets/kazakh/az-p7-gen6.onnx` | **Current champion network** |
-| `data/nets/kazakh/az-gen7.onnx` | Previous champion; still the network behind the current opening book |
-| `data/nets/kazakh/az-gen4..az-gen15.onnx` | First self-play campaign's generational line (12 generations) |
-| `data/nets/kazakh/az-p7-gen1..az-p7-gen8.onnx` | Second campaign's generational line (8 generations, including gated rejects) |
+| `data/nets/kazakh/az-p7-gen6.safetensors` | **Current champion network** |
+| `data/nets/kazakh/az-gen7.safetensors` | Previous champion; still the network behind the current opening book |
+| `data/nets/kazakh/az-gen4..az-gen15.safetensors` | First self-play campaign's generational line (12 generations) |
+| `data/nets/kazakh/az-p7-gen1..az-p7-gen8.safetensors` | Second campaign's generational line (8 generations, including gated rejects) |
 | `data/nets/kazakh/*.train.json` | Raw training log for each run: resolved hyperparameters, dataset checksum, and per-epoch series |
 | `data/nets/kazakh/nnue-v3.safetensors` | The NNUE network used by the `ab-nnue` agent |
 | `data/books/kazakh-az-gen7-book-fixed.tkb` | The opening book, built on `az-gen7` |
@@ -256,7 +247,7 @@ toguz/
 │   ├── tk-protocol/      # TKP protocol: messages, server, ProcessAgent
 │   ├── tk-tablebase/     # endgame tables via retrograde analysis
 │   ├── tk-nnue/          # NNUE input encoding and quantised inference
-│   ├── tk-net/           # ONNX inference for the policy/value/margin network
+│   ├── tk-net/           # In-process inference for the policy/value/margin network
 │   ├── tk-book/          # opening book: binary format and Zobrist index
 │   ├── tk-clock/         # time controls and clock-budget formulas
 │   └── tk-formats/       # on-disk NNUE and self-play dataset formats
