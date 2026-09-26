@@ -2,8 +2,9 @@
 //! (`tk-play serve`) never offers something that would fail to load.
 //!
 //! Scans a fixed layout, no configuration beyond the repository root:
-//! `data/nets/<ruleset>/*.onnx` (Gumbel AlphaZero networks),
-//! `data/nets/<ruleset>/*.safetensors` (NNUE weights),
+//! `data/nets/<ruleset>/*.safetensors` (both Gumbel AlphaZero networks and
+//! NNUE weights live here since roadmap item 2.1 retired ONNX Runtime; see
+//! [`discover`]'s own doc comment for how the two are told apart),
 //! `data/tablebases/<ruleset>/` (endgame tablebases: existence and
 //! non-emptiness is all this binary checks, the layer file format itself is
 //! `tk-tablebase`'s concern) and `data/books/*.tkb` (opening books, not
@@ -15,14 +16,16 @@
 //! right next to the file that is actually meant to be offered, and nothing
 //! about a `.tkb` extension tells the two apart.
 
+use std::io::Read;
 use std::path::Path;
 use std::time::SystemTime;
 
 /// One rule set's discovered opponent files.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct RulesetFiles {
-    /// File stems (no directory, no extension) of `.onnx` networks under
-    /// `data/nets/<ruleset>/`, sorted for a stable menu order.
+    /// File stems (no directory, no extension) of Gumbel AlphaZero
+    /// `.safetensors` networks under `data/nets/<ruleset>/`, sorted for a
+    /// stable menu order.
     pub nets: Vec<String>,
     /// File stems of `.safetensors` NNUE weights under the same directory.
     pub nnue: Vec<String>,
@@ -173,6 +176,52 @@ fn list_with_ext(dir: &Path, ext: &str) -> Vec<String> {
 /// Whether `dir` exists and has at least one directory entry.
 fn dir_has_entries(dir: &Path) -> bool {
     std::fs::read_dir(dir).is_ok_and(|mut it| it.next().is_some())
+}
+
+/// Which architecture a `.safetensors` file's own header identifies it as
+/// -- see [`classify_safetensors`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NetKind {
+    /// Header names a `policy_head.weight` tensor: `tk_net`'s
+    /// `PolicyValueMarginNet` state dict (a Gumbel AlphaZero network).
+    AlphaZero,
+    /// Header names an `fc1.weight` tensor: `tk_nnue`'s quantized MLP state
+    /// dict (NNUE weights).
+    Nnue,
+}
+
+/// Largest `.safetensors` header this reads before giving up on a file: real
+/// headers here (tensor names, shapes, dtypes -- no data) are a few KiB, so
+/// 1 MiB is generous headroom against a corrupt or unrelated file whose
+/// first eight bytes happen to decode as a huge length, without ever trying
+/// to load an unbounded amount of "header" into memory.
+const MAX_SAFETENSORS_HEADER: u64 = 1024 * 1024;
+
+/// Classifies `path` as [`NetKind::AlphaZero`] or [`NetKind::Nnue`] by
+/// reading its own `.safetensors` header (the little-endian `u64` header
+/// length at offset 0, then that many bytes of JSON tensor metadata), not by
+/// its filename -- see [`discover`]'s doc comment for why. Returns `None`
+/// for a file that cannot be read, whose declared header length is `0` or
+/// exceeds [`MAX_SAFETENSORS_HEADER`], is not valid UTF-8, or whose header
+/// names neither a `policy_head.weight` nor an `fc1.weight` tensor.
+fn classify_safetensors(path: &Path) -> Option<NetKind> {
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut len_bytes = [0u8; 8];
+    file.read_exact(&mut len_bytes).ok()?;
+    let header_len = u64::from_le_bytes(len_bytes);
+    if header_len == 0 || header_len > MAX_SAFETENSORS_HEADER {
+        return None;
+    }
+    let mut header_bytes = vec![0u8; header_len as usize];
+    file.read_exact(&mut header_bytes).ok()?;
+    let header = std::str::from_utf8(&header_bytes).ok()?;
+    if header.contains("\"policy_head.weight\"") {
+        Some(NetKind::AlphaZero)
+    } else if header.contains("\"fc1.weight\"") {
+        Some(NetKind::Nnue)
+    } else {
+        None
+    }
 }
 
 /// One `.tkb` file in `dir` that actually parsed as a book, with what its own
@@ -327,15 +376,34 @@ fn list_resumable_games(dir: &Path) -> Vec<ResumableGame> {
 /// Scans `root` (normally the current directory `tk-play serve` was
 /// launched from, the repository root) for every opponent file the web UI
 /// can offer.
+///
+/// Since roadmap item 2.1 retired ONNX Runtime, Gumbel AlphaZero networks
+/// and NNUE weights both live under `data/nets/<ruleset>/*.safetensors`, so
+/// this cannot tell the two apart by extension any more: it reads each
+/// file's own header (`classify_safetensors`) and sorts it into `nets` or
+/// `nnue` by which tensor name that header declares (`policy_head.weight`
+/// vs. `fc1.weight`) -- what the file actually is, not what it happens to be
+/// named. A `.safetensors` file whose header names neither is silently
+/// omitted from both lists rather than guessed at.
 #[must_use]
 pub(crate) fn discover(root: &Path) -> Discovery {
     let mut rulesets = Vec::with_capacity(tk_core::RULESET_NAMES.len());
     for &name in tk_core::RULESET_NAMES {
         let net_dir = root.join("data").join("nets").join(name);
         let tb_dir = root.join("data").join("tablebases").join(name);
+        let mut nets = Vec::new();
+        let mut nnue = Vec::new();
+        for stem in list_with_ext(&net_dir, "safetensors") {
+            let path = net_dir.join(format!("{stem}.safetensors"));
+            match classify_safetensors(&path) {
+                Some(NetKind::AlphaZero) => nets.push(stem),
+                Some(NetKind::Nnue) => nnue.push(stem),
+                None => {}
+            }
+        }
         let files = RulesetFiles {
-            nets: list_with_ext(&net_dir, "onnx"),
-            nnue: list_with_ext(&net_dir, "safetensors"),
+            nets,
+            nnue,
             has_tablebase: dir_has_entries(&tb_dir),
         };
         rulesets.push((name.to_string(), files));
@@ -350,13 +418,13 @@ pub(crate) fn discover(root: &Path) -> Discovery {
     }
 }
 
-/// Path to a discovered `.onnx` network for `ruleset`.
+/// Path to a discovered `.safetensors` AlphaZero network for `ruleset`.
 #[must_use]
 pub(crate) fn net_path(root: &Path, ruleset: &str, stem: &str) -> std::path::PathBuf {
     root.join("data")
         .join("nets")
         .join(ruleset)
-        .join(format!("{stem}.onnx"))
+        .join(format!("{stem}.safetensors"))
 }
 
 /// Path to a discovered `.safetensors` NNUE file for `ruleset`.
@@ -400,6 +468,20 @@ mod tests {
         std::fs::write(path, b"").unwrap();
     }
 
+    /// Writes a `.safetensors` file at `path` whose header names
+    /// `tensor_name` -- `discover` classifies a `.safetensors` file by this
+    /// header, not by its name or its mere existence (an empty `touch`ed
+    /// file has no header at all and is silently omitted).
+    fn write_safetensors_header(path: &Path, tensor_name: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let header = format!(
+            "{{\"{tensor_name}\":{{\"dtype\":\"F32\",\"shape\":[1],\"data_offsets\":[0,4]}}}}"
+        );
+        let mut bytes = (header.len() as u64).to_le_bytes().to_vec();
+        bytes.extend_from_slice(header.as_bytes());
+        std::fs::write(path, bytes).unwrap();
+    }
+
     /// Writes a real, parseable book file at `path` with `entry_count`
     /// distinct-key entries and `max_ply` in its header, then backdates its
     /// last-modified time by `age` (relative to "now") so tests can control
@@ -429,8 +511,14 @@ mod tests {
         let dir =
             std::env::temp_dir().join(format!("tk-play-discovery-{}-{}", std::process::id(), "a"));
         let _ = std::fs::remove_dir_all(&dir);
-        touch(&dir.join("data/nets/kazakh/az-gen7.onnx"));
-        touch(&dir.join("data/nets/kazakh/nnue-v3.safetensors"));
+        write_safetensors_header(
+            &dir.join("data/nets/kazakh/az-gen7.safetensors"),
+            "policy_head.weight",
+        );
+        write_safetensors_header(
+            &dir.join("data/nets/kazakh/nnue-v3.safetensors"),
+            "fc1.weight",
+        );
         touch(&dir.join("data/nets/kazakh/notes.txt"));
         write_test_book(
             &dir.join("data/books/kazakh-book.tkb"),
@@ -461,6 +549,50 @@ mod tests {
         );
 
         assert_eq!(d.books, vec!["kazakh-book".to_string()]);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn classifies_by_header_not_by_filename() {
+        let dir = std::env::temp_dir().join(format!(
+            "tk-play-discovery-{}-{}",
+            std::process::id(),
+            "header-not-name"
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        // Named like an NNUE file, but its header declares a
+        // `policy_head.weight` tensor: it must land in `nets`, not `nnue`.
+        write_safetensors_header(
+            &dir.join("data/nets/kazakh/nnue-x.safetensors"),
+            "policy_head.weight",
+        );
+
+        let d = discover(&dir);
+        let kazakh = d.for_ruleset("kazakh").unwrap();
+        assert_eq!(kazakh.nets, vec!["nnue-x".to_string()]);
+        assert!(kazakh.nnue.is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn omits_a_safetensors_file_with_an_unrecognised_header() {
+        let dir = std::env::temp_dir().join(format!(
+            "tk-play-discovery-{}-{}",
+            std::process::id(),
+            "unrecognised-header"
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        write_safetensors_header(
+            &dir.join("data/nets/kazakh/mystery.safetensors"),
+            "some_other_tensor.weight",
+        );
+
+        let d = discover(&dir);
+        let kazakh = d.for_ruleset("kazakh").unwrap();
+        assert!(kazakh.nets.is_empty());
+        assert!(kazakh.nnue.is_empty());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

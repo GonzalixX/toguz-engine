@@ -45,48 +45,35 @@ plan and closing criteria.
 - **Done when.** A four-row table in `ELO.md`, and this item's entry
   replaced by a one-line pointer to it. Whatever it shows re-orders §4.
 
-### 1.2 `target-cpu` and the inference benches (S)
+### 1.2 `target-cpu` — done 2026-09-25
 
-- **What.** Add `-C target-cpu=x86-64-v3` (AVX2, safe on the CI runners
-  and on the reference machine; `native` is not reproducible) through
-  `.cargo/config.toml`, and run the existing benches before and after:
-  `nnue`, `search_nnue`, `mcts_gumbel_time_budget`, and `movegen` as a
-  control.
-- **Why.** Both neural evaluators run scalar code on baseline `x86-64`;
-  autovectorisation alone may return a large factor. Full argument: the
-  review §1.
-- **Done when.** `benches/RESULTS.md` records the before/after for every
-  group, the flag is adopted or rejected on that evidence, and the
-  perft/fixed-node tests confirm results are unchanged.
+Adopted: `.cargo/config.toml` builds x86_64 with `x86-64-v3`. NNUE leaf
+13.8 → 8.8 µs (1.55×), `search_nnue` 1.6×, `az` unchanged (ORT picks its
+own kernels), results identical at fixed nodes. Record:
+`benches/RESULTS.md`, section 2026-09-25.
 
 ---
 
 ## 2. Speed of the neural evaluation
 
-### 2.1 In-process inference for the `az` network, ORT out of the hot path (M)
+### 2.1 In-process inference — done 2026-09-26
 
-- **What.** A forward pass written in Rust for the 237→256→256 trunk and
-  its three heads, loading weights the training exports (a `safetensors`
-  export next to the ONNX one in `python/az/export.py`; the crate is
-  already a dependency of `tk-nnue`). `f32` first; `i16`/`i8`
-  quantisation afterwards on the same pattern as `tk_nnue::quant`, only if
-  the `f32` version is measured and adopted. The batch API of
-  `LeafEvaluator` stays.
-- **Why.** Estimated 2-4× simulations per second, +60-120 Elo at every
-  control by the measured slope, and it unblocks 4.3 and parks §9's
-  evaluation queue. Full argument: the review §1.
-- **Precondition, and it is the same test §3.6 needs.** A PyTorch↔Rust
-  numerical equivalence fixture (same `input`, `1e-5` tolerance; Phase 4
-  has the model in `crates/tk-nnue/tests/correspondence.rs`).
-- **Done when.** Fixed-node datasets byte-identical (or within a declared
-  tolerance) against the ORT path, simulations/s per regime in
-  `benches/RESULTS.md`, an equal-time match in `ELO.md`, and `ort` removed
-  from the workspace in the same commit (ADR 0021 D7; ADR 0016 D3 gets an
-  addendum).
+ONNX Runtime is gone; `tk-net` runs the network in safe Rust from a
+`.safetensors` state dict (`crates/tk-net/src/mlp.rs`: sparse active-input
+list, 64 outputs held in registers, FMA). Equal time against ORT with the
+same net: +22.0 [+5.7, +38.4] at `movetime=100`, +52.5 [+27.4, +78.2] at
+`movetime=1000`. Simulations/s 1.3-1.4× (chained, `benches/RESULTS.md`
+2026-09-25/26); the review's 2-4× assumed batch-16 calls, but the search
+sends ~3.5 leaves per call. Datasets at fixed nodes match ORT within
+atol = rtol = 1e-4 (same games, results and margins). Records:
+`experiments/log/2026-09-26-roadmap-2.1-native-vs-ort-equal-time.md`,
+ADR 0016 addendum 2026-09-26 (D3). Not done: `i16`/`i8` weights (they
+change the search's outputs; only if a later measurement asks for it).
 
 ### 2.2 Vectorised NNUE (S after 1.2, then M)
 
-- **What.** Whatever 1.2 leaves on the table: restructure the `i16`
+- **What.** Whatever 1.2 left on the table (a leaf is 8.8 µs with
+  `x86-64-v3`, about 3× the target below): restructure the `i16`
   accumulation so LLVM vectorises it, then explicit SIMD if 1.2's
   measurement still leaves a gap. Decided 2026-09-20 (`docs/adr/0015-nnue.md`
   dated addendum): the one measured hot spot brief §8 allows `unsafe`

@@ -4,9 +4,9 @@
 //!
 //! `tk-play` does not depend on `tk-arena` for this: `tk_arena::TimeControl`
 //! would be the obvious reuse, but `tk-arena` depends on `tk-agents` (and
-//! transitively `tk-net`/`ort`), which would drag ONNX Runtime into this
-//! binary just to parse a CLI flag. The parser is small enough to
-//! reimplement; the per-move share of a [`TimeControl::Clock`] reuses
+//! transitively `tk-net`), which would drag the Gumbel AlphaZero network
+//! stack into this binary just to parse a CLI flag. The parser is small
+//! enough to reimplement; the per-move share of a [`TimeControl::Clock`] reuses
 //! [`tk_clock::clock_budget_trivial`], the same trivial estimator
 //! `crates/tk-protocol/src/server.rs` and `tk-arena`'s default
 //! `ClockManager` use (ADR 0013).

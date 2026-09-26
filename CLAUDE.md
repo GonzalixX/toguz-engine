@@ -35,7 +35,8 @@ Cheap screening with SPRT at `--tc nodes=…`, decision at fixed N without `--sp
 - `AzAgent::score` reflects the game **result**, not the stone margin: it is not centipawns.
 - The MCTS tree **proves** wins (MCTS-Solver, ADR 0016 addendum 2026-09-24): when a root move is a proven win, `best_move` is the fastest one whatever visits or Gumbel halving say, and `best_value` is 1.0. The stone margin never ranks wins.
 - Kozdatu and kyrgyz have no generated tablebases. Training and measurement target `kazakh` only (ADR 0021 D6).
-- The ONNX Runtime session runs with **one intra-op thread** (`SessionThreads::SINGLE_THREADED`), one session per concurrent game. Worth 2.1×. If the network size changes, redo the grid with `crates/tk-arena/examples/ort_thread_scaling.rs`.
+- x86_64 builds use `-C target-cpu=x86-64-v3` from `.cargo/config.toml` (roadmap 1.2, NNUE 1.55×). A `RUSTFLAGS` environment variable **replaces** config `rustflags` entirely: setting it silently drops AVX2.
+- `cargo rustc --emit asm` with thin LTO shows the pre-link, unvectorised module; inspect the final binary with objdump, or emit with `CARGO_PROFILE_RELEASE_LTO=off`.
 - `search_gumbel` rounds **double until one would not fit the clock, then size to what fits** (ADR 0016, addendum 2026-09-20). At equal clock a move can differ from any measurement before that date.
 - `Budget` with no time and no nodes is not "unlimited": it is **32 simulations** in one round, the weakest mode there is. Gonza decided it should become an error instead (`docs/roadmap.md` §5), not yet implemented.
 - `experiments/` holds records (measurements, campaigns, reviews); whatever a binary reads or writes (networks, datasets, tablebases, books, games) lives under `data/`.
@@ -51,13 +52,13 @@ Full detail: `docs/architecture.md`. Usage of every binary: `docs/cli.md`.
 - `tk-search`: alpha-beta (PVS/MTD(f)) and MCTS/PUCT/Gumbel (`mcts`), optional tablebase probe.
 - `tk-agents`: agent factory by name (`random`, `greedy-*`, `ab`/`ab-classic`/`ab-nnue`, `uct`, `az`).
 - `tk-arena`: referee, tournaments, statistics. `tk-protocol`: TKP protocol.
-- `tk-tablebase`: retrograde tablebases, with tuzdik. `tk-nnue`: NNUE input encoding and quantisation. `tk-net`: ONNX inference. `tk-book`: opening book, binary format indexed by Zobrist.
+- `tk-tablebase`: retrograde tablebases, with tuzdik. `tk-nnue`: NNUE input encoding and quantisation. `tk-net`: in-process Rust inference for the AlphaZero network. `tk-book`: opening book, binary format indexed by Zobrist.
 - `tk-clock`: time control (`TimeControl`, `ClockManager`, `clock_budget*`), depends only on `tk-core`; used by `tk-arena`/`tk-protocol`/`tk-play`.
 - `tk-formats`: on-disk dataset formats Rust writes (NNUE and self-play), read from Python via `python/tkformats`.
 - `bins/`: `tk-tools`, `tk-arena-cli`, `tk-engine`, `tk-tbgen`, `tk-selfplay`.
 - `apps/tk-play`: not a thin binary, an application (play, analysis, board served in the browser).
 - `python/`: `alphazero-bridge`, `nnue`, `az`, `tkformats`, `tuning`, `plots`, `playstrategy-bot` (ADR 0020; BOT account `Priapo`, plays `tk-engine` over TKP). All with `uv`; each has its own `USAGE.md`.
-- Trained models are versioned in `data/nets/kazakh/`; the champion is `az-p7-gen6.onnx`. Datasets and tablebases stay out of git.
+- Trained models are versioned in `data/nets/kazakh/`; the champion is `az-p7-gen6.safetensors`. Datasets and tablebases stay out of git.
 
 # Commands
 

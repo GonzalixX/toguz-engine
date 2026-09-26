@@ -19,11 +19,10 @@ tk-core = { path = "../../crates/tk-core" }
 tk-protocol = { path = "../../crates/tk-protocol" }
 tk-search = { path = "../../crates/tk-search" }
 tk-eval = { path = "../../crates/tk-eval" }
-# Pulls in `tk-net` and, with it, `ort` (ONNX Runtime): the first time a
-# native heavy dependency reaches a binary instead of staying inside
-# `tk-net`, accepted so `tk-engine` can play with the Gumbel AlphaZero agent
-# (`NetFile`, Fase 6 Paso 1, ADR 0017). `NetFile` left empty keeps the
-# engine's own behaviour identical to before this dependency existed.
+# Pulls in `tk-net` (in-process Rust forward pass, roadmap item 2.1) so
+# `tk-engine` can play with the Gumbel AlphaZero agent (`NetFile`, Fase 6
+# Paso 1, ADR 0017). `NetFile` left empty keeps the engine's own behaviour
+# identical to before this dependency existed.
 tk-agents = { path = "../../crates/tk-agents" }
 tk-book = { path = "../../crates/tk-book" }
 

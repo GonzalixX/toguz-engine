@@ -494,7 +494,7 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
 /// Gumbel AlphaZero agent ([`crate::az::AzAgent`]): [`tk_core::Agent::name`]
 /// always reports `"az"`, the canonical name in [`AGENT_NAMES`]
 /// (`"gumbel-az"` is accepted here but not listed there, the same convention
-/// as `"mcts"`). They require `net=<path.onnx>`, which loads the
+/// as `"mcts"`). They require `net=<path.safetensors>`, which loads the
 /// policy/value network via [`tk_net::PolicyValueNet::load`] and fails fast
 /// at build time if it does not load (shape/type validation included, same
 /// criterion as `nnue=`); there is no network-free fallback, `uct` is the
@@ -587,7 +587,7 @@ fn construct_az(spec: &AgentSpec, p: ParsedSpec) -> Result<AzAgent, BuildError> 
     // at all — `uct` is the network-free baseline.
     let path = p.az_net_path.ok_or_else(|| {
         BuildError::Syntax(format!(
-            "agent {:?} requires the mandatory parameter net=<path.onnx>",
+            "agent {:?} requires the mandatory parameter net=<path.safetensors>",
             spec.name
         ))
     })?;
@@ -943,7 +943,7 @@ mod tests {
     fn dummy_net_path() -> String {
         concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../tk-net/tests/fixtures/dummy.onnx"
+            "/../tk-net/tests/fixtures/dummy.safetensors"
         )
         .to_string()
     }
@@ -974,7 +974,7 @@ mod tests {
 
     #[test]
     fn az_rejects_a_network_that_fails_to_load() {
-        let path = missing_path("az-net.onnx");
+        let path = missing_path("az-net.safetensors");
         let spec = AgentSpec::parse(&format!("az:net={path}")).unwrap();
         assert_eq!(
             expect_build_err(&spec),
@@ -1194,7 +1194,7 @@ mod tests {
     #[test]
     fn build_az_reports_the_same_errors_as_build_for_the_same_spec() {
         let net = dummy_net_path();
-        let missing_net = missing_path("build-az-net.onnx");
+        let missing_net = missing_path("build-az-net.safetensors");
         for (spec_text, expected) in [
             (
                 format!("az:net={missing_net}"),

@@ -217,7 +217,7 @@ path to a `Weights::load` weights file), `TbPath` (`string`, path to a
 tablebase layer directory — same pattern as `EvalFile`, Phase 3 Step 4,
 ADR 0014, optional), `NnueFile` (`string`, path to a quantized NNUE
 network, ADR 0015, Phase 4), `NetFile` (`string`, path to a Gumbel
-AlphaZero `.onnx` network; when given a value, the engine plays with
+AlphaZero `.safetensors` network; when given a value, the engine plays with
 `az:net=<path>` instead of the classic `Searcher`, ADR 0017, Phase 6
 Step 1), `BookFile` (`string`, path to an opening book `.tkb`; a
 covered position is played directly without searching, with or without
