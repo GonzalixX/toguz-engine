@@ -18,7 +18,15 @@ The session model is the **coordinator**: it picks the item, designs, writes clo
 4. **Verify**: `verifier` reports fmt, clippy and tests green; `reviewer` returns "ready to commit". Nothing from sonnet/haiku reaches a commit without the coordinator or `reviewer`.
 5. **Measure** every claim about strength or search quality through `experiment-runner` under ADR 0019 (below). A speed claim goes to `perf-optimizer`'s bench first, and to `experiment-runner` only for the Elo the extra search buys at equal time. Training rounds go through `training-runner`; rules doubts and external evidence through `rules-researcher`; the closing text through `docs-writer`. A subagent prompt carries the task only (goal, files, ADRs, success criterion, what not to touch), never its role or the path to its definition.
 6. **Close**: `/close-roadmap-item` (roadmap entry, ADR addendum, `docs/architecture.md`, this file's gotchas, `experiments/ELO.md`). Delete what the change superseded in the same commit (ADR 0021 D7).
-7. **Commit** in Spanish conventional style and push the branch; open a draft PR. Never push to `main` from a worktree; Gonza merges.
+7. **Commit** in Spanish conventional style, push the branch, open a PR. **The coordinator merges it itself** once CI is green and the reviewer said ready (Gonza, 2026-09-26: the coordinator is the project lead and works autonomously for days). Never push commits directly to `main`; merge through the PR, bringing `main` into the branch first and re-running the tests after any conflict. Remove the worktree and the branch after the merge.
+
+# Mandates from Gonza (standing)
+
+- **Decide, don't ask** (2026-09-24/26): pick by the repo's goals and record the decision where it belongs (PR body, ADR addendum, roadmap entry). Ask only for what §2 above lists, and even then prefer the decision already on record.
+- **Pilot before any multi-hour run**: ~10 minutes of the real command to check it works (caps applied, no forfeits, RAM) and to estimate the full cost per cell; only then launch the whole thing.
+- **Launch long runs as independent processes** (`nohup … &` with the log in a file), not as a subagent's foreground wait: agents die with rate limits and sessions. Before launching, check with `tasklist` that the same run is not already going; when a wait loop is no longer needed, kill it. Orphaned watchers accumulate.
+- **Use the machine fully, honestly**: work that is deterministic (fixed nodes, fixed simulations, fixed seeds, GPU training) may share the machine; anything under a clock, and benches, get it alone. Say which was which in every record.
+- **Every number with its evidence**: say when a figure is chained, loaded, screening or decision; never round a failure into a success.
 
 # Measuring (ADR 0019 and its 2026-09-20 addenda — read them before measuring anything)
 
@@ -27,7 +35,11 @@ Cheap screening with SPRT at `--tc nodes=…`, decision at fixed N without `--sp
 - **Search quality is measured at fixed nodes**, speed with the bench, playing strength under a clock. The historical `movetime=100` ladder mixes the three.
 - **A speedup is cashed as Elo or as wall-clock, never both.** Under `movetime=`/`clock=` it gives strength and returns no clock; under `nodes=` or in self-play it returns clock and gives no strength. "Pairs per minute" does not measure engine speed under `movetime=`.
 - **Aggregate nodes/s over games measures nothing here**: ~1.2 % of half-moves sit in a terminal regime where a simulation skips the network and costs ~70 ns instead of ~12 µs.
-- **"Machine idle" is checked by load**, not by a list of process names. Eight orphaned `yes.exe` contaminated 18 hours of measurement without any check seeing them.
+- **"Machine idle" is checked by load**, not by a list of process names. Eight orphaned `yes.exe` contaminated 18 hours of measurement without any check seeing them. `Get-Counter` fails on this Spanish Windows; read `(Get-CimInstance Win32_Processor).LoadPercentage` three times, and accept < 15 % because each `powershell` start itself spikes the reading.
+- **Fixed-node results are immune to load; wall-clock figures are not.** Compile, train and self-play alongside a `--tc nodes=` match freely; never alongside `movetime=`/`clock=` or a bench.
+- **A curve that will outlive an engine speedup is measured in nodes**, and converted to milliseconds with the bench of each version (roadmap 1.1).
+- **RAM bounds concurrency at long searches**: a Gumbel search holds ~9 nodes per simulation × `size_of::<Node>()`; 1.5M simulations asked for 3.7 GB, so twelve concurrent games did not fit in 16 GB (roadmap 4.2).
+- **Negative SPRT bounds need `=`**: `--elo0=-20`, not `--elo0 -20` (clap reads `-20` as a flag).
 
 # Gotchas not obvious from the code
 
@@ -36,6 +48,7 @@ Cheap screening with SPRT at `--tc nodes=…`, decision at fixed N without `--sp
 - The MCTS tree **proves** wins (MCTS-Solver, ADR 0016 addendum 2026-09-24): when a root move is a proven win, `best_move` is the fastest one whatever visits or Gumbel halving say, and `best_value` is 1.0. The stone margin never ranks wins.
 - Kozdatu and kyrgyz have no generated tablebases. Training and measurement target `kazakh` only (ADR 0021 D6).
 - x86_64 builds use `-C target-cpu=x86-64-v3` from `.cargo/config.toml` (roadmap 1.2, NNUE 1.55×). A `RUSTFLAGS` environment variable **replaces** config `rustflags` entirely: setting it silently drops AVX2.
+- A Gumbel search sends **~3.5 leaves per `evaluate_batch`**, not 16 (`m ≤ 9` in kazakh, then halving): benchmark the network at batch 1-5, where the search lives (roadmap 2.1).
 - `cargo rustc --emit asm` with thin LTO shows the pre-link, unvectorised module; inspect the final binary with objdump, or emit with `CARGO_PROFILE_RELEASE_LTO=off`.
 - `search_gumbel` rounds **double until one would not fit the clock, then size to what fits** (ADR 0016, addendum 2026-09-20). At equal clock a move can differ from any measurement before that date.
 - A `Budget` that sets none of time/nodes/depth is an error (`Budget::check`, `BudgetError`), not "unlimited" and not a silent 32-simulation search (roadmap §5, implemented). `Budget::UNLIMITED` and `TimeControl::Unlimited` no longer exist; `"unlimited"` is a rejected `--tc` value (a bare `go` with no limit is separately rejected by the TKP server; `go infinite` still works, as a real one-year time budget). `uct`/`mcts` and `az`/`gumbel-az` ignore depth, so a depth-only budget is also rejected for them (`honours_depth = false`); `ab` and everything else accept depth-only.
@@ -73,7 +86,7 @@ cargo build --release -p tk-tools -p tk-arena-cli -p tk-engine -p tk-tbgen -p tk
 ./target/release/tk-arena-cli match --agent A --agent B --pairs 2000 --seed 1 --out name [--sprt] [--tc movetime=…|nodes=…|depth=…] [--threads N]
 printf 'tkp\nnewgame\nposition startpos\ngo depth 6\nquit\n' | ./target/release/tk-engine
 ./target/release/tk-play serve --engine ./target/release/tk-engine   # playable board in the browser, 127.0.0.1 only
-uv run --project python/<proj> pytest -q                   # one Python project; CI runs all of them
+(cd python/<proj> && uv run pytest -q)                     # one Python project, from inside it; CI runs all of them
 ```
 
 CI runs fmt, clippy `-D warnings`, test, bench `--no-run`, `cargo doc -D warnings` and `pytest` in the five `python/` projects that have tests (`plots` has none); every commit must pass them.
