@@ -293,6 +293,9 @@ impl AzAgent {
         cancel: &AtomicBool,
         on_progress: &mut dyn FnMut(&GumbelProgress),
     ) -> (AgentReport, Option<GumbelInsight>, Option<GumbelSession>) {
+        if let Err(err) = budget.check(false) {
+            panic!("az: {err}");
+        }
         if let Some(report) = self.book_move(pos) {
             return (report, None, None);
         }
@@ -333,6 +336,9 @@ impl AzAgent {
         cancel: &AtomicBool,
         on_progress: &mut dyn FnMut(&GumbelProgress),
     ) -> (AgentReport, GumbelInsight, GumbelSession) {
+        if let Err(err) = extra_budget.check(false) {
+            panic!("az: {err}");
+        }
         let evaluator = match self.tablebase.as_mut() {
             Some(tb) => NetworkEvaluator::with_tablebase(&self.net, tb),
             None => NetworkEvaluator::new(&self.net),

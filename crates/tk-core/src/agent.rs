@@ -107,7 +107,15 @@ impl fmt::Display for Score {
 
 /// What an agent may spend on one move. `None` means "no limit" for that
 /// dimension; an agent must honour the most restrictive limit present.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+///
+/// A `Budget` that sets none of the three is not "unlimited": it is an error
+/// (roadmap §5, decided 2026-09-20). Every construction site that turns
+/// caller input (a TKP command, a CLI flag, an arena time control) into a
+/// `Budget` must reject that case explicitly; every agent that receives one
+/// must call [`Budget::check`] before searching. There is deliberately no
+/// `Default` impl: a `Budget` field defaulting silently to "no limit" is
+/// exactly the bug this type exists to make impossible.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Budget {
     /// Wall-clock time available for this move.
     pub time: Option<Duration>,
@@ -118,14 +126,6 @@ pub struct Budget {
 }
 
 impl Budget {
-    /// No limits at all. Only meaningful for agents that terminate on their
-    /// own (fixed-depth or trivial agents).
-    pub const UNLIMITED: Budget = Budget {
-        time: None,
-        nodes: None,
-        depth: None,
-    };
-
     /// A budget limited only by wall-clock time.
     #[must_use]
     pub const fn time(time: Duration) -> Budget {
@@ -155,7 +155,58 @@ impl Budget {
             depth: Some(depth),
         }
     }
+
+    /// Checks that this budget is usable by an agent, given whether that
+    /// agent honours [`Budget::depth`] at all (`honours_depth`).
+    ///
+    /// Alpha-beta accepts a depth-only budget (`honours_depth = true`): it
+    /// terminates on depth alone. MCTS-family searches (`uct`/`mcts`,
+    /// `az`/`gumbel-az`) do not: depth there is emergent, not a search
+    /// parameter, so a depth-only budget for them is as unusable as an empty
+    /// one (`honours_depth = false`).
+    pub const fn check(&self, honours_depth: bool) -> Result<(), BudgetError> {
+        if self.time.is_some() || self.nodes.is_some() {
+            return Ok(());
+        }
+        if self.depth.is_some() {
+            return if honours_depth {
+                Ok(())
+            } else {
+                Err(BudgetError::DepthIgnored)
+            };
+        }
+        Err(BudgetError::Unbounded)
+    }
 }
+
+/// Why a [`Budget`] is not usable by a particular agent (`Budget::check`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BudgetError {
+    /// The budget sets no limit at all: neither time, nodes, nor depth.
+    Unbounded,
+    /// The budget only sets a depth, but the agent ignores depth (MCTS
+    /// depth is emergent, not a search parameter).
+    DepthIgnored,
+}
+
+impl fmt::Display for BudgetError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            BudgetError::Unbounded => write!(
+                f,
+                "budget sets no limit: pass a time (movetime=<ms> or clock=<base_ms>[+<inc_ms>]), \
+                 a node cap (nodes=<n>), or for ab a depth (depth=<d>)"
+            ),
+            BudgetError::DepthIgnored => write!(
+                f,
+                "this agent ignores depth: pass a time (movetime=<ms> or clock=<base_ms>[+<inc_ms>]) \
+                 or a node cap (nodes=<n>)"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for BudgetError {}
 
 /// What an agent reports after choosing a move.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -266,14 +317,48 @@ mod tests {
     }
 
     #[test]
-    fn budget_default_is_unlimited() {
-        assert_eq!(Budget::default(), Budget::UNLIMITED);
+    fn budget_constructors_set_exactly_one_field() {
         assert_eq!(Budget::depth(3).depth, Some(3));
         assert_eq!(Budget::nodes(10).nodes, Some(10));
         assert_eq!(
             Budget::time(Duration::from_millis(5)).time,
             Some(Duration::from_millis(5))
         );
+    }
+
+    #[test]
+    fn check_accepts_time_or_nodes_regardless_of_honours_depth() {
+        assert_eq!(Budget::time(Duration::from_millis(5)).check(false), Ok(()));
+        assert_eq!(Budget::time(Duration::from_millis(5)).check(true), Ok(()));
+        assert_eq!(Budget::nodes(10).check(false), Ok(()));
+        assert_eq!(Budget::nodes(10).check(true), Ok(()));
+    }
+
+    #[test]
+    fn check_accepts_depth_only_for_agents_that_honour_it() {
+        assert_eq!(Budget::depth(4).check(true), Ok(()));
+        assert_eq!(
+            Budget::depth(4).check(false),
+            Err(BudgetError::DepthIgnored)
+        );
+    }
+
+    #[test]
+    fn check_rejects_an_empty_budget_regardless_of_honours_depth() {
+        let empty = Budget {
+            time: None,
+            nodes: None,
+            depth: None,
+        };
+        assert_eq!(empty.check(true), Err(BudgetError::Unbounded));
+        assert_eq!(empty.check(false), Err(BudgetError::Unbounded));
+    }
+
+    #[test]
+    fn budget_error_messages_name_the_flags_to_pass() {
+        assert!(BudgetError::Unbounded.to_string().contains("movetime="));
+        assert!(BudgetError::Unbounded.to_string().contains("nodes="));
+        assert!(BudgetError::DepthIgnored.to_string().contains("movetime="));
     }
 
     #[test]

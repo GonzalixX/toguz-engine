@@ -187,6 +187,16 @@ pub enum ArenaError {
         /// The underlying error.
         source: IllegalMoveError,
     },
+    /// `cfg.tc`'s [`tk_core::Budget`] is not usable by one of the two agents
+    /// (roadmap §5), caught at the same pre-flight stage as
+    /// [`ArenaError::Build`]/[`ArenaError::External`], before any game is
+    /// played.
+    Budget {
+        /// The offending agent's spec text.
+        agent: String,
+        /// The underlying error.
+        source: tk_core::BudgetError,
+    },
 }
 
 impl fmt::Display for ArenaError {
@@ -196,6 +206,9 @@ impl fmt::Display for ArenaError {
             ArenaError::External(e) => write!(f, "failed to build external agent: {e}"),
             ArenaError::Opening { pair, source } => {
                 write!(f, "pair {pair}: illegal opening move: {source}")
+            }
+            ArenaError::Budget { agent, source } => {
+                write!(f, "agent {agent:?}: {source}")
             }
         }
     }
@@ -207,6 +220,7 @@ impl Error for ArenaError {
             ArenaError::Build(e) => Some(e),
             ArenaError::External(_) => None,
             ArenaError::Opening { source, .. } => Some(source),
+            ArenaError::Budget { source, .. } => Some(source),
         }
     }
 }
@@ -422,10 +436,24 @@ pub fn run_match(
     b: &AgentSpec,
     progress: Option<ProgressFn<'_>>,
 ) -> Result<MatchResult, ArenaError> {
-    // Pre-flight: prove both agents can be built at all before starting the
-    // match. `seed` is irrelevant here (the agent is dropped immediately);
-    // reusing `cfg.seed` keeps this deterministic without needing a new
-    // seed source.
+    // Pre-flight: prove `cfg.tc`'s budget is usable by both agents (roadmap
+    // §5) before proving they can be built at all. `tk_agents::check_budget`
+    // works from `spec` alone (no agent needed), so this runs even for a
+    // `tkp` spec, which `tk_agents::build` itself does not know how to
+    // build.
+    let budget = cfg.tc.budget();
+    tk_agents::check_budget(a, budget).map_err(|source| ArenaError::Budget {
+        agent: a.to_string(),
+        source,
+    })?;
+    tk_agents::check_budget(b, budget).map_err(|source| ArenaError::Budget {
+        agent: b.to_string(),
+        source,
+    })?;
+
+    // Prove both agents can be built at all before starting the match.
+    // `seed` is irrelevant here (the agent is dropped immediately); reusing
+    // `cfg.seed` keeps this deterministic without needing a new seed source.
     drop(build_agent(a, cfg.seed)?);
     drop(build_agent(b, cfg.seed ^ 1)?);
 
@@ -942,6 +970,28 @@ mod tests {
         let b = AgentSpec::parse("nope").unwrap();
         let err = run_match(&cfg, &a, &b, None).unwrap_err();
         assert!(matches!(err, ArenaError::Build(_)));
+    }
+
+    /// `uct` ignores depth (roadmap §5): a depth-only `TimeControl` must be
+    /// rejected at the pre-flight stage, before any game is played, naming
+    /// the `uct` spec and covering `tk_agents::check_budget` from the arena
+    /// side.
+    #[test]
+    fn a_depth_only_tc_aborts_the_match_with_budget_error_for_uct() {
+        let rs = Ruleset::kazakh();
+        let openings = random_openings(&rs, 2, 2, 1);
+        let mut cfg = base_config(openings, 1, None);
+        cfg.tc = TimeControl::Depth(1);
+        let a = spec("uct");
+        let b = spec("random");
+        let err = run_match(&cfg, &a, &b, None).unwrap_err();
+        match err {
+            ArenaError::Budget { agent, source } => {
+                assert_eq!(agent, a.to_string());
+                assert_eq!(source, tk_core::BudgetError::DepthIgnored);
+            }
+            other => panic!("expected ArenaError::Budget, got {other:?}"),
+        }
     }
 
     #[test]

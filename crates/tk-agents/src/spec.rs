@@ -7,7 +7,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use tk_core::Agent;
+use tk_core::{Agent, Budget, BudgetError};
 use tk_eval::Weights;
 use tk_net::PolicyValueNet;
 use tk_search::mcts::{EarlyStopHeuristic, GumbelOptions};
@@ -19,7 +19,7 @@ use crate::az::{
     DEFAULT_M, DEFAULT_NORMALISE_Q, DEFAULT_ROOT_SIMULATIONS,
 };
 use crate::greedy::{GreedyCapture, GreedyEval};
-use crate::mcts::{MctsAgent, DEFAULT_C, DEFAULT_SIMULATIONS};
+use crate::mcts::{MctsAgent, DEFAULT_C};
 use crate::random::RandomAgent;
 use crate::rng::mix;
 
@@ -185,7 +185,6 @@ struct ParsedSpec {
     tb_path: Option<String>,
     nnue_path: Option<String>,
     book_path: Option<String>,
-    uct_simulations: u32,
     uct_c: f32,
     az_net_path: Option<String>,
     az_root_simulations: u32,
@@ -242,7 +241,6 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
     let mut tb_path: Option<String> = None;
     let mut nnue_path: Option<String> = None;
     let mut book_path: Option<String> = None;
-    let mut uct_simulations = DEFAULT_SIMULATIONS;
     let mut uct_c = DEFAULT_C;
     let mut az_net_path: Option<String> = None;
     let mut az_root_simulations = DEFAULT_ROOT_SIMULATIONS;
@@ -258,12 +256,6 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
         match key.as_str() {
             "seed" => {
                 spec_seed = value.parse::<u64>().map_err(|_| BuildError::BadValue {
-                    param: key.clone(),
-                    value: value.clone(),
-                })?;
-            }
-            "simulations" if is_uct => {
-                uct_simulations = value.parse::<u32>().map_err(|_| BuildError::BadValue {
                     param: key.clone(),
                     value: value.clone(),
                 })?;
@@ -420,7 +412,6 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
         tb_path,
         nnue_path,
         book_path,
-        uct_simulations,
         uct_c,
         az_net_path,
         az_root_simulations,
@@ -486,9 +477,10 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
 /// network-free MCTS baseline agent ([`crate::mcts::MctsAgent`]):
 /// [`tk_core::Agent::name`] always reports `"uct"`, the canonical name in
 /// [`AGENT_NAMES`] (`"mcts"` is accepted here but not listed there, the same
-/// convention as `"ab-nnue"`). They accept `simulations` (simulations per
-/// move, default [`crate::mcts::DEFAULT_SIMULATIONS`]) and `c` (UCT
-/// exploration constant, default [`crate::mcts::DEFAULT_C`]).
+/// convention as `"ab-nnue"`). They accept `c` (UCT exploration constant,
+/// default [`crate::mcts::DEFAULT_C`]); there is no `simulations` parameter
+/// (roadmap §5): the caller's [`tk_core::Budget`] must itself set a time or
+/// node limit, this agent ignoring depth, same as `az`/`gumbel-az`.
 ///
 /// `az`/`gumbel-az` (ADR 0016 D7-D8, Fase 5 Paso 4) are pure aliases for the
 /// Gumbel AlphaZero agent ([`crate::az::AzAgent`]): [`tk_core::Agent::name`]
@@ -561,11 +553,7 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
             }
             Ok(Box::new(agent))
         }
-        "mcts" | "uct" => Ok(Box::new(MctsAgent::new(
-            p.uct_simulations,
-            p.uct_c,
-            p.effective_seed,
-        ))),
+        "mcts" | "uct" => Ok(Box::new(MctsAgent::new(p.uct_c, p.effective_seed))),
         "az" | "gumbel-az" => Ok(Box::new(construct_az(spec, p)?)),
         other => Err(BuildError::UnknownAgent(other.to_string())),
     }
@@ -665,6 +653,22 @@ pub fn build_az(spec: &AgentSpec, seed: u64) -> Result<AzAgent, BuildError> {
     }
     let p = parse_params(spec, seed)?;
     construct_az(spec, p)
+}
+
+/// Checks whether `budget` is usable by the agent `spec` would build
+/// (roadmap §5), without building it: `uct`/`mcts` and `az`/`gumbel-az`
+/// ignore depth (MCTS depth is emergent, not a search parameter), so a
+/// depth-only budget is rejected for them ([`Budget::check`] with
+/// `honours_depth = false`); every other name, including a `tkp` process
+/// agent (`tk_arena` has no static agent kind for those, only a spec text),
+/// accepts a depth-only budget (`honours_depth = true`).
+///
+/// # Errors
+///
+/// See [`BudgetError`].
+pub fn check_budget(spec: &AgentSpec, budget: Budget) -> Result<(), BudgetError> {
+    let ignores_depth = matches!(spec.name.as_str(), "uct" | "mcts" | "az" | "gumbel-az");
+    budget.check(!ignores_depth)
 }
 
 #[cfg(test)]
@@ -775,10 +779,24 @@ mod tests {
     }
 
     #[test]
-    fn uct_accepts_simulations_and_c_params() {
-        let spec = AgentSpec::parse("uct:simulations=32,c=1.0").unwrap();
+    fn uct_accepts_the_c_param() {
+        let spec = AgentSpec::parse("uct:c=1.0").unwrap();
         let agent = build(&spec, 0).unwrap();
         assert_eq!(agent.name(), "uct");
+    }
+
+    #[test]
+    fn uct_no_longer_accepts_simulations() {
+        // Removed by roadmap §5: the caller's `Budget` decides the search
+        // size now, not a per-agent fallback simulation count.
+        let spec = AgentSpec::parse("uct:simulations=32").unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::UnknownParam {
+                agent: "uct".to_string(),
+                param: "simulations".to_string(),
+            }
+        );
     }
 
     #[test]
@@ -933,8 +951,8 @@ mod tests {
         agent_a.new_game(&rs);
         agent_b.new_game(&rs);
         let pos = Position::initial(&rs);
-        let report_a = agent_a.choose(&pos, Budget::UNLIMITED);
-        let report_b = agent_b.choose(&pos, Budget::UNLIMITED);
+        let report_a = agent_a.choose(&pos, Budget::depth(4));
+        let report_b = agent_b.choose(&pos, Budget::depth(4));
         assert_eq!(report_a, report_b);
     }
 
