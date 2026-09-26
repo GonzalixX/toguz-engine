@@ -91,10 +91,10 @@ def test_train_writes_structured_stats_json(tmp_path: Path) -> None:
 
     stats_path = out_prefix.with_suffix(".train.json")
     checkpoint_path = out_prefix.with_suffix(".pt")
-    onnx_path = out_prefix.with_suffix(".onnx")
+    safetensors_path = out_prefix.with_suffix(".safetensors")
     assert stats_path.exists()
     assert checkpoint_path.exists()
-    assert onnx_path.exists()
+    assert safetensors_path.exists()
 
     stats = json.loads(stats_path.read_text(encoding="utf-8"))
 
@@ -192,7 +192,7 @@ def test_train_writes_structured_stats_json(tmp_path: Path) -> None:
     # -- outputs ----------------------------------------------------------
     outputs = stats["outputs"]
     assert Path(outputs["checkpoint"]) == checkpoint_path
-    assert Path(outputs["onnx"]) == onnx_path
+    assert Path(outputs["safetensors"]) == safetensors_path
     assert Path(outputs["stats"]) == stats_path
 
 

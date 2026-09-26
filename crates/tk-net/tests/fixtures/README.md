@@ -1,11 +1,6 @@
 # `tk-net` test fixtures
 
-- `dummy.onnx` / `gen_dummy_onnx.py`: throwaway ONNX network exercising
-  `tk-net`'s existing ONNX Runtime wiring. Untouched by roadmap item 2.1;
-  removed together with ORT once the in-process Rust forward pass replaces
-  it.
-
-- `dummy.safetensors`: the same tiny architecture (`PolicyValueMarginNet(hidden=(32,))`
+- `dummy.safetensors`: a tiny architecture (`PolicyValueMarginNet(hidden=(32,))`
   from `python/az/model.py`) as `.safetensors`, `state_dict` tensor names,
   for the in-process forward pass's own small-network tests. Regenerate
   with:

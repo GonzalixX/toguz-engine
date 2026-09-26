@@ -398,13 +398,3 @@ fn load_rejects_an_unknown_extension() {
         "{err:?}"
     );
 }
-
-#[test]
-fn load_with_threads_rejects_a_safetensors_path() {
-    let path = fixtures_dir().join("dummy.safetensors");
-    let err = PolicyValueNet::load_with_threads(&path, tk_net::SessionThreads::ORT_DEFAULTS).err();
-    assert!(
-        matches!(err, Some(NetError::ThreadsNotApplicableToNativeBackend)),
-        "{err:?}"
-    );
-}

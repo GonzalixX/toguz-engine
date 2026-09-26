@@ -2227,8 +2227,8 @@ mod tests {
 
     fn discovery_with_kazakh_net() -> (tempfile_root::TempRoot, Discovery) {
         let root = tempfile_root::TempRoot::new();
-        root.touch("data/nets/kazakh/az-test.onnx");
-        root.touch("data/nets/kazakh/nnue-test.safetensors");
+        root.write_az_net("data/nets/kazakh/az-test.safetensors");
+        root.write_nnue_net("data/nets/kazakh/nnue-test.safetensors");
         root.mkdir("data/tablebases/kazakh/0");
         root.write_book("data/books/test-book.tkb");
         let d = discovery::discover(root.path());
@@ -2258,10 +2258,33 @@ mod tests {
                 &self.0
             }
 
-            pub fn touch(&self, rel: &str) {
+            /// Writes a `.safetensors` file at `rel` whose header names a
+            /// `policy_head.weight` tensor: `discovery::discover` (roadmap
+            /// item 2.1) classifies a `.safetensors` file as a Gumbel
+            /// AlphaZero network or NNUE weights by its own header, not by
+            /// an empty `touch`ed file or its name, so tests that expect a
+            /// file to be discovered as a network need a real, if minimal,
+            /// header.
+            pub fn write_az_net(&self, rel: &str) {
+                self.write_safetensors_header(rel, "policy_head.weight");
+            }
+
+            /// Same as [`Self::write_az_net`], but with an `fc1.weight`
+            /// header, so `discovery::discover` classifies it as NNUE
+            /// weights.
+            pub fn write_nnue_net(&self, rel: &str) {
+                self.write_safetensors_header(rel, "fc1.weight");
+            }
+
+            fn write_safetensors_header(&self, rel: &str, tensor_name: &str) {
                 let path = self.0.join(rel);
                 std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-                std::fs::write(&path, b"").unwrap();
+                let header = format!(
+                    "{{\"{tensor_name}\":{{\"dtype\":\"F32\",\"shape\":[1],\"data_offsets\":[0,4]}}}}"
+                );
+                let mut bytes = (header.len() as u64).to_le_bytes().to_vec();
+                bytes.extend_from_slice(header.as_bytes());
+                std::fs::write(&path, bytes).unwrap();
             }
 
             /// Writes a real, parseable book file at `rel`, covering more
