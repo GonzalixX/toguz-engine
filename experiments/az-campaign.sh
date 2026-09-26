@@ -114,7 +114,7 @@ from datetime import datetime, timezone
     path, first_gen, last_gen, seed_net, ruleset,
     games, sims, threads, window, opening_plies, temperature, temperature_plies,
     gate_pairs, gate_tc, gate_plies, gate_min_pairs, gate_threads,
-    gate_elo0, gate_elo1, gate_alpha, gate_beta,
+    gate_elo0, gate_elo1, gate_alpha, gate_beta, gate_accept,
     *train_args
 ) = sys.argv[1:]
 
@@ -143,6 +143,7 @@ config = {
         "elo1": float(gate_elo1),
         "alpha": float(gate_alpha),
         "beta": float(gate_beta),
+        "accept": gate_accept,
         "seed_formula": "1048576 * (100 + gen)",
     },
     "train_args": train_args,
