@@ -55,6 +55,15 @@ set -u
 FIRST_GEN="$1"; LAST_GEN="$2"; SEED_NET="$3"; shift 3
 TRAIN_ARGS=("$@")
 
+# Resuelto a ruta absoluta desde el arranque: `champion` (mas abajo) hereda
+# de aqui y se re-resuelve igual cada vez que cambia, para que `--init
+# "$champion"` funcione dentro del `cd python/az` de la ronda de
+# entrenamiento sin tener que adivinar cuantos "../" hacen falta -- antes de
+# este cambio, un SEED_NET ya absoluto rompia ese prefijo relativo
+# ("../../" + ruta absoluta no es la misma ruta).
+_seed_net_input="$SEED_NET"
+SEED_NET="$(realpath -e "$SEED_NET")" || { echo "SEED_NET no existe: $_seed_net_input" >&2; exit 2; }
+
 RULESET=kazakh
 GAMES=${GAMES:-18000}
 SIMS=${SIMS:-64}
@@ -101,6 +110,7 @@ PREFIX=${PREFIX:-az-p7}
 # entrenamiento ya no decodifica la ventana entera en RAM, ver
 # python/az/dataset.py).
 WARM_START=${WARM_START:-0}
+case "$WARM_START" in 0|1) ;; *) echo "WARM_START debe ser 0 o 1" >&2; exit 2;; esac
 
 NETS="data/nets/$RULESET"
 DATA="data/datasets/$RULESET"
@@ -192,7 +202,11 @@ for gen in $(seq "$FIRST_GEN" "$LAST_GEN"); do
     echo "    ventana de repeticion: ${#window_args[@]} dataset(s)"
     init_args=()
     if [ "$WARM_START" = "1" ]; then
-        init_args=(--init "../../$champion")
+        # $champion es siempre una ruta absoluta (ver su resolucion con
+        # realpath, tanto la inicial como la de cada generacion aceptada
+        # mas abajo), asi que no necesita ningun prefijo relativo para
+        # funcionar dentro del `cd python/az` de abajo.
+        init_args=(--init "$champion")
         echo "    arranque en caliente: --init $champion"
     fi
     ( cd python/az && uv run python train_az.py \
@@ -268,7 +282,9 @@ PY
 
     if [ "$verdict" = "H1" ] || { [ "$GATE_ACCEPT" = "not-h0" ] && [ "$verdict" != "H0" ]; }; then
         gate=aceptada
-        champion="$net.safetensors"
+        # realpath, no solo "$net.safetensors": mantiene $champion absoluto
+        # de generacion en generacion, igual que SEED_NET al arrancar.
+        champion="$(realpath -e "$net.safetensors")"
     else
         gate=rechazada
     fi

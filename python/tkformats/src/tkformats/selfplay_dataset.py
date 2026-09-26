@@ -244,10 +244,13 @@ class TkspData:
     2 files (`FORMAT_VERSION_V2`). When reading a version 1 file
     (`read_tksp`), these three fields are filled with `-1`, `0.0`, and `0`
     respectively and `has_game_id` is left `False` -- so that training code
-    (`python/az/dataset.py`'s `train_val_split`/`train_val_split_many`) can
-    read these fields unconditionally without checking beforehand which file
-    version produced them, and decide its behaviour by looking only at
-    `has_game_id`.
+    (`python/az/dataset.py`'s `TkspWindow`/`TkspSplit`) can read these
+    fields unconditionally without checking beforehand which file version
+    produced them, and decide its behaviour by looking only at
+    `has_game_id`. A window mixing a version 1 and a version 2 file still
+    splits **each file separately** by its own criterion (contiguous cut for
+    the version 1 file, game-boundary-aware for the version 2 one) -- see
+    `TkspWindow`'s docstring.
     """
 
     ruleset_tag: int
@@ -269,37 +272,6 @@ class TkspData:
         """`total_stones()` of the ruleset this file was generated under."""
         return TOTAL_STONES[self.ruleset_tag]
 
-
-# Names of the per-record fields that `TkspData` exposes as length-N arrays
-# (all of its attributes except `ruleset_tag` and `has_game_id`, which are
-# not), in the same order as the dataclass's attributes. Training-side
-# windowing code (`python/az/dataset.py`'s `_concat_datas` and
-# `train_val_split_many`) iterates this list instead of repeating an
-# identical block per field.
-DATA_FIELDS: tuple[str, ...] = (
-    "inputs",
-    "policy",
-    "result",
-    "margin",
-    "ply",
-    "game_id",
-    "root_value",
-    "flags",
-)
-
-# Extra shape (not counting the N axis) and dtype of each `DATA_FIELDS`
-# field, used by `train_val_split_many` to preallocate the output arrays at
-# their exact final size.
-DATA_FIELD_SPECS: dict[str, tuple[tuple[int, ...], type]] = {
-    "inputs": ((INPUT_LEN,), np.float32),
-    "policy": ((POLICY_LEN,), np.float32),
-    "result": ((), np.float32),
-    "margin": ((), np.float32),
-    "ply": ((), np.int64),
-    "game_id": ((), np.int64),
-    "root_value": ((), np.float32),
-    "flags": ((), np.uint8),
-}
 
 
 def read_tksp(path: str | Path) -> TkspData:

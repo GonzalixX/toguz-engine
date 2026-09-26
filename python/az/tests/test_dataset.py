@@ -35,6 +35,7 @@ from tkformats.selfplay_dataset import (
     POLICY_LEN,
     RECORD_LEN_V1,
     RECORD_LEN_V2,
+    ROOT_VALUE_SCALE,
     TkspError,
     open_tksp_memmap,
     read_tksp,
@@ -110,6 +111,43 @@ def _expected_seeds(game_sizes: list[int]) -> list[float]:
         for ply in range(size):
             seeds.append(float(game_id * 100 + ply))
     return seeds
+
+
+def _pack_record_v2_from_seed(seed: int) -> bytes:
+    """A v2 record whose `ply`/`result`/`margin`/`game_id`/`root_value` are
+    all pure functions of `seed`, and `input[0] == float(seed)` -- so a test
+    can recover a row's exact identity from `inputs[:, 0]` alone and
+    recompute every other field independently (`_expected_fields_from_seed`)
+    without needing a separate lookup table.
+    """
+    input_values = np.array(
+        [float(seed)] + [seed * 0.001 + i * 0.001 for i in range(1, INPUT_LEN)], dtype="<f4"
+    )
+    policy_values = np.array([i / POLICY_LEN for i in range(POLICY_LEN)], dtype="<f4")
+    ply = seed % 100
+    result = 1 if seed % 2 == 0 else -1
+    margin = (seed % 21) - 10
+    game_id = seed % 5
+    root_value_quantized = ((seed * 37) % 2001) - 1000
+    body = input_values.tobytes() + policy_values.tobytes()
+    body += struct.pack("<hhH", result, margin, ply)
+    body += struct.pack("<IhB", game_id, root_value_quantized, 0)
+    assert len(body) == RECORD_LEN_V2
+    return body
+
+
+def _expected_fields_from_seed(seed: int) -> dict[str, float | int]:
+    """The same formula `_pack_record_v2_from_seed` used to write a record,
+    recomputed independently -- ground truth for the tests below that do
+    not want to depend on `read_tksp` alone.
+    """
+    return {
+        "ply": seed % 100,
+        "result": 1.0 if seed % 2 == 0 else -1.0,
+        "margin": float((seed % 21) - 10),
+        "game_id": seed % 5,
+        "root_value": (((seed * 37) % 2001) - 1000) / ROOT_VALUE_SCALE,
+    }
 
 
 def _collect(split: TkspSplit) -> tuple[torch.Tensor, ...]:
@@ -384,3 +422,94 @@ def test_iter_batches_shuffle_is_a_permutation_covering_every_record(tmp_path: P
     expected_rows = {tuple(row) for row in full.inputs[:40]}
     seen_rows = {tuple(row) for row in all_inputs}
     assert seen_rows == expected_rows
+
+
+# -- chunked shuffle: multi-file, formula-derived fields, throughput (roadmap 3.4 §6) --
+
+
+def test_iter_batches_shuffle_spans_files_and_every_row_matches_formula_and_read_tksp(
+    tmp_path: Path,
+) -> None:
+    """A 3-file v2 window where every record's `ply`/`result`/`margin`/
+    `game_id`/`root_value` derive from `input[0]` (`_pack_record_v2_from_seed`):
+    shuffled batches (with a small `chunk_size`/`buffer_chunks` so the
+    chunk-and-buffer machinery actually has several chunks to work with,
+    not just one) must still reproduce every field exactly, both against
+    the pure formula and against `read_tksp`'s own decode of that row, and
+    must span more than one file.
+    """
+    file_seed_ranges = [range(0, 17), range(1000, 1013), range(2000, 2009)]
+    paths = []
+    for i, seed_range in enumerate(file_seed_ranges):
+        path = tmp_path / f"gen{i}.tksp"
+        _write_tksp_v2(path, ruleset_tag=0, records=[_pack_record_v2_from_seed(s) for s in seed_range])
+        paths.append(path)
+
+    fulls = [read_tksp(p) for p in paths]
+
+    window = TkspWindow(paths, val_fraction=0.2)
+    train = window.train_split()
+
+    # seed -> (file_index, local_index), restricted to the training range of
+    # each file (the same range `train` iterates over).
+    seed_location: dict[int, tuple[int, int]] = {}
+    for file_i, (full, (start, end)) in enumerate(zip(fulls, window._train_ranges)):
+        for local_i in range(start, end):
+            seed = int(round(float(full.inputs[local_i, 0])))
+            seed_location[seed] = (file_i, local_i)
+
+    seen_files: set[int] = set()
+    seen_seeds: set[int] = set()
+    for batch in train.iter_batches(batch_size=6, shuffle=True, seed=99, chunk_size=5, buffer_chunks=2):
+        inputs, policy, result, margin, ply, root_value = batch
+        for row in range(inputs.shape[0]):
+            seed = int(round(float(inputs[row, 0])))
+            assert seed in seed_location, f"unexpected seed {seed} in a batch"
+            file_i, local_i = seed_location[seed]
+            seen_files.add(file_i)
+            seen_seeds.add(seed)
+
+            expected = _expected_fields_from_seed(seed)
+            assert int(ply[row]) == expected["ply"]
+            assert float(result[row]) == pytest.approx(expected["result"])
+            assert float(margin[row]) == pytest.approx(expected["margin"])
+            assert float(root_value[row]) == pytest.approx(expected["root_value"], abs=1e-6)
+
+            full = fulls[file_i]
+            np.testing.assert_allclose(inputs[row].numpy(), full.inputs[local_i], atol=1e-5)
+            np.testing.assert_allclose(policy[row].numpy(), full.policy[local_i], atol=1e-6)
+            assert float(result[row]) == pytest.approx(float(full.result[local_i]))
+            assert float(margin[row]) == pytest.approx(float(full.margin[local_i]))
+            assert int(ply[row]) == int(full.ply[local_i])
+            assert float(root_value[row]) == pytest.approx(float(full.root_value[local_i]), abs=1e-6)
+
+    assert seen_seeds == set(seed_location.keys())
+    assert len(seen_files) >= 2, "the test setup should make batches span more than one file"
+
+
+def test_iter_batches_shuffle_same_seed_same_order_different_seed_different_order(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "sample.tksp"
+    _write_tksp(path, ruleset_tag=0, records=[_pack_record(float(i), i) for i in range(80)])
+    window = TkspWindow([path], val_fraction=0.1)
+    train = window.train_split()
+
+    def collect(seed: int) -> np.ndarray:
+        return np.concatenate(
+            [
+                b[0].numpy()[:, 0]
+                for b in train.iter_batches(
+                    batch_size=7, shuffle=True, seed=seed, chunk_size=10, buffer_chunks=3
+                )
+            ]
+        )
+
+    a = collect(42)
+    b = collect(42)
+    c = collect(43)
+
+    np.testing.assert_array_equal(a, b)
+    assert not np.array_equal(a, c)
+    # Both are still full, duplicate-free permutations of the same content.
+    assert sorted(a.tolist()) == sorted(c.tolist())

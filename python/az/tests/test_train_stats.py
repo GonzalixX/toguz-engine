@@ -26,7 +26,7 @@ from tkformats.selfplay_dataset import (
     POLICY_LEN,
     RECORD_LEN_V1,
 )
-from train_az import train
+from train_az import _epoch_seed, train
 
 _HEADER_STRUCT = struct.Struct("<4sIBIIQI")
 _RULESET_TAG = 3  # bestemshi -> total_stones = 50 (tkformats.selfplay_dataset.TOTAL_STONES)
@@ -132,6 +132,10 @@ def test_train_writes_structured_stats_json(tmp_path: Path) -> None:
     assert model_meta["input_len"] == INPUT_LEN
     assert model_meta["policy_len"] == POLICY_LEN
     assert model_meta["num_parameters"] > 0
+
+    # Sin --init, metadata.init es None (roadmap 3.4): no hay checkpoint de
+    # arranque en caliente que registrar.
+    assert metadata["init"] is None
 
     # git_commit es opcional (se omite si no se pudo obtener), pero si está
     # presente debe ser una cadena no vacía.
@@ -437,6 +441,105 @@ def test_train_lr_schedule_cosine_decreases_lr_and_records_it(tmp_path: Path) ->
     assert stats["metadata"]["args"]["lr_schedule"] == "cosine"
 
 
+def test_epoch_seed_changes_per_epoch_and_is_deterministic() -> None:
+    seeds_at_seed_0 = {_epoch_seed(0, epoch) for epoch in range(1, 21)}
+    assert len(seeds_at_seed_0) == 20  # no two epochs share a seed
+
+    # Deterministic: same (seed, epoch) always gives the same result.
+    assert _epoch_seed(3, 5) == _epoch_seed(3, 5)
+    # Different --seed values give different epoch seeds for the same epoch.
+    assert _epoch_seed(3, 5) != _epoch_seed(4, 5)
+
+
+def test_train_window_max_records_redraws_the_subset_every_epoch(tmp_path: Path) -> None:
+    """With `--window-max-records` smaller than the available training
+    split, two different epochs of the same run must not train on the
+    exact same subsampled subset (roadmap 3.4) -- guarded here by
+    monkeypatching `TkspWindow.train_split` to record every subset it is
+    asked to draw over the run.
+    """
+    import dataset as dataset_module
+
+    dataset_path = tmp_path / "toy.tksp"
+    _write_tksp(dataset_path, [_pack_record(row) for row in range(200)])
+
+    seen_seeds: list[int] = []
+    real_train_split = dataset_module.TkspWindow.train_split
+
+    def recording_train_split(self, *, max_records=None, seed=0):
+        seen_seeds.append(seed)
+        return real_train_split(self, max_records=max_records, seed=seed)
+
+    out_prefix = tmp_path / "toy-net"
+    args = argparse.Namespace(
+        dataset=[str(dataset_path)],
+        out=str(out_prefix),
+        stats=None,
+        val_fraction=0.1,
+        epochs=3,
+        batch_size=1024,
+        lr=1e-2,
+        patience=10,  # no early stopping: all 3 epochs run
+        hidden=[8, 8],
+        w_policy=1.0,
+        w_value=1.0,
+        w_margin=0.1,
+        w_result=0.0,
+        seed=0,
+        device="cpu",
+        weight_decay=0.01,
+        lr_schedule="constant",
+        value_mix=0.0,
+        init=None,
+        window_max_records=20,
+    )
+
+    original = dataset_module.TkspWindow.train_split
+    dataset_module.TkspWindow.train_split = recording_train_split
+    try:
+        train(args)
+    finally:
+        dataset_module.TkspWindow.train_split = original
+
+    # One call for the representative split (sizes/logging) plus one per
+    # epoch (3): every epoch's seed must be distinct from the others.
+    assert len(seen_seeds) == 1 + args.epochs
+    per_epoch_seeds = seen_seeds[1:]
+    assert len(set(per_epoch_seeds)) == len(per_epoch_seeds)
+
+
+def test_train_window_max_records_rejects_non_positive_values(tmp_path: Path) -> None:
+    dataset_path = tmp_path / "toy.tksp"
+    _write_tksp(dataset_path, [_pack_record(row) for row in range(40)])
+
+    out_prefix = tmp_path / "toy-net"
+    args = argparse.Namespace(
+        dataset=[str(dataset_path)],
+        out=str(out_prefix),
+        stats=None,
+        val_fraction=0.25,
+        epochs=1,
+        batch_size=1024,
+        lr=1e-2,
+        patience=5,
+        hidden=[8, 8],
+        w_policy=1.0,
+        w_value=1.0,
+        w_margin=0.1,
+        w_result=0.0,
+        seed=0,
+        device="cpu",
+        weight_decay=0.01,
+        lr_schedule="constant",
+        value_mix=0.0,
+        init=None,
+        window_max_records=0,
+    )
+
+    with pytest.raises(ValueError, match="window-max-records"):
+        train(args)
+
+
 def test_train_window_max_records_subsamples_the_training_split(tmp_path: Path) -> None:
     """`--window-max-records` (roadmap 3.4) caps the training split, never
     the validation one -- `n_train` in the recorded split metadata reflects
@@ -479,3 +582,43 @@ def test_train_window_max_records_subsamples_the_training_split(tmp_path: Path) 
     assert split_meta["n_train_available"] == 90
     assert split_meta["n_val"] == 10
     assert split_meta["window_max_records"] == 20
+
+
+def test_train_hidden_none_without_init_uses_the_module_default(tmp_path: Path) -> None:
+    """`--hidden` defaults to `None`, not a fixed list, so this must resolve
+    to `model.HIDDEN` when there is no `--init` to infer widths from
+    instead (roadmap 3.4).
+    """
+    from model import HIDDEN
+
+    dataset_path = tmp_path / "toy.tksp"
+    _write_tksp(dataset_path, [_pack_record(row) for row in range(40)])
+
+    out_prefix = tmp_path / "toy-net"
+    args = argparse.Namespace(
+        dataset=[str(dataset_path)],
+        out=str(out_prefix),
+        stats=None,
+        val_fraction=0.25,
+        epochs=1,
+        batch_size=1024,
+        lr=1e-2,
+        patience=5,
+        hidden=None,
+        w_policy=1.0,
+        w_value=1.0,
+        w_margin=0.1,
+        w_result=0.0,
+        seed=0,
+        device="cpu",
+        weight_decay=0.01,
+        lr_schedule="constant",
+        value_mix=0.0,
+        init=None,
+        window_max_records=None,
+    )
+
+    train(args)
+
+    stats = json.loads(out_prefix.with_suffix(".train.json").read_text(encoding="utf-8"))
+    assert stats["metadata"]["model"]["hidden"] == list(HIDDEN)

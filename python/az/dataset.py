@@ -157,6 +157,25 @@ def _file_split_point(
     return n_train
 
 
+# Defaults for the chunked shuffle `iter_batches` uses when `shuffle=True`
+# (roadmap 3.4, throughput for a window larger than RAM): a plain
+# `rng.permutation(n)` scatters consecutive dataset-local indices uniformly
+# at random, which on a window backed by `numpy.memmap` turns every batch
+# into a fully random-access read pattern -- fine once the OS page cache
+# already holds the window, ruinous the first time through a window larger
+# than RAM. Instead, records are grouped into contiguous `_CHUNK_SIZE`-sized
+# chunks (each chunk is a sequential read), the *order of chunks* is
+# shuffled, and a buffer of `_BUFFER_CHUNKS` chunks at a time is loaded and
+# shuffled *within itself* before batches are drawn from it -- the same
+# shuffle-buffer trick tf.data/WebDataset use for sequential-file training.
+# This does not produce a uniform-random permutation of the whole split (a
+# record can only land next to records from its own buffer of chunks, not
+# any record in the split), but it is close enough for SGD while keeping
+# every read within a chunk sequential.
+_CHUNK_SIZE = 65_536
+_BUFFER_CHUNKS = 8
+
+
 class TkspSplit:
     """One side (training or validation) of a replay window, backed by
     `numpy.memmap` (roadmap 3.4): holds a reference to the window's already-
@@ -178,6 +197,12 @@ class TkspSplit:
         self._ranges = ranges
         sizes = [end - start for start, end in ranges]
         self._cum_sizes = np.concatenate([[0], np.cumsum(sizes)])
+        # Precomputed once here, not rebuilt on every `_resolve` call: the
+        # per-row Python list this used to be (`[self._ranges[i][0] for i in
+        # file_index]`, one Python-level iteration per row of every batch)
+        # showed up as real overhead over a window large enough that a
+        # batch's `file_index` array is not tiny.
+        self._range_starts = np.array([start for start, _ in ranges], dtype=np.int64)
         total = int(self._cum_sizes[-1])
 
         # `_active` maps a dataset-local index (what `__len__`/`iter_batches`
@@ -201,54 +226,119 @@ class TkspSplit:
         """Maps window offsets (as defined in `__init__`) to `(file_index,
         local_index)` pairs, `local_index` already shifted by each file's
         range start so it can index straight into `TkspMemmap.records`.
+        Fully vectorised: no per-row Python loop, however large
+        `window_offsets` is.
         """
         file_index = np.searchsorted(self._cum_sizes, window_offsets, side="right") - 1
         file_index = np.clip(file_index, 0, len(self._ranges) - 1)
-        local_index = window_offsets - self._cum_sizes[file_index] + np.array(
-            [self._ranges[i][0] for i in file_index]
-        )
+        local_index = window_offsets - self._cum_sizes[file_index] + self._range_starts[file_index]
         return file_index, local_index
 
+    def _gather_batch(
+        self, local_order: np.ndarray
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Decodes the dataset-local indices `local_order` (in the order
+        given) into one `(inputs, policy, result, margin, ply, root_value)`
+        batch, grouped by file so a batch spanning several files of the
+        window issues one `TkspMemmap.gather` call per file involved, not
+        one per row. Within each file, the indices are sorted before
+        `gather` (`TkspMemmap.gather`'s fancy indexing turns into a
+        sequential read when its argument is sorted, a random-access one
+        otherwise) and the rows are reordered back to `local_order`'s
+        original order afterwards, so sorting here is purely a throughput
+        detail: the returned batch's row order still matches `local_order`.
+        """
+        window_offsets = self._active[local_order]
+        file_index, local_index = self._resolve(window_offsets)
+
+        input_chunks, policy_chunks, result_chunks = [], [], []
+        margin_chunks, ply_chunks, root_value_chunks = [], [], []
+        # Output position (within this batch) of each row gathered below,
+        # built up file by file so the concatenation at the end can be
+        # permuted back into `local_order`'s original order in one shot.
+        output_positions: list[np.ndarray] = []
+
+        for file_i in np.unique(file_index):
+            mask = file_index == file_i
+            positions = np.nonzero(mask)[0]
+            idx = local_index[mask]
+            sort_order = np.argsort(idx)
+            data = self._memmaps[file_i].gather(idx[sort_order])
+            input_chunks.append(data.inputs)
+            policy_chunks.append(data.policy)
+            result_chunks.append(data.result)
+            margin_chunks.append(data.margin)
+            ply_chunks.append(data.ply)
+            root_value_chunks.append(data.root_value)
+            output_positions.append(positions[sort_order])
+
+        # `inverse[k]` is where row `k` of the (file-grouped, sorted) gather
+        # belongs in the batch's final row order -- applying it undoes both
+        # the grouping by file and the sort-for-sequential-read within each
+        # file in a single fancy-index pass.
+        inverse = np.empty(len(local_order), dtype=np.int64)
+        inverse[np.concatenate(output_positions)] = np.arange(len(local_order))
+
+        return (
+            torch.from_numpy(np.concatenate(input_chunks)[inverse]),
+            torch.from_numpy(np.concatenate(policy_chunks)[inverse]),
+            torch.from_numpy(np.concatenate(result_chunks)[inverse]),
+            torch.from_numpy(np.concatenate(margin_chunks)[inverse]),
+            torch.from_numpy(np.concatenate(ply_chunks)[inverse]),
+            torch.from_numpy(np.concatenate(root_value_chunks)[inverse]),
+        )
+
     def iter_batches(
-        self, batch_size: int, *, shuffle: bool, seed: int | None = None
+        self,
+        batch_size: int,
+        *,
+        shuffle: bool,
+        seed: int | None = None,
+        chunk_size: int = _CHUNK_SIZE,
+        buffer_chunks: int = _BUFFER_CHUNKS,
     ) -> Iterator[tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]]:
         """Yields `(inputs, policy, result, margin, ply, root_value)`
         batches, decoding from the underlying memmaps only the rows each
-        batch needs (`TkspMemmap.gather`), grouped by file so that a batch
-        spanning several files of the window issues one `gather` call per
-        file involved, not one per row.
+        batch needs.
+
+        `shuffle=False`: dataset-local indices `0..len(self)` in order,
+        batched contiguously -- already sequential per file, nothing to
+        buffer.
+
+        `shuffle=True`: the chunk-and-buffer shuffle this module uses
+        instead of a single `rng.permutation(len(self))` (see the module
+        constants `_CHUNK_SIZE`/`_BUFFER_CHUNKS` for why). Every record is
+        yielded exactly once per call, in some order determined by `seed`
+        (same `seed` -> same order; a different `seed` -> a different one).
         """
         n = len(self)
-        order = (
-            np.random.default_rng(seed).permutation(n)
-            if shuffle
-            else np.arange(n)
-        )
-        for start in range(0, n, batch_size):
-            local_order = order[start : start + batch_size]
-            window_offsets = self._active[local_order]
-            file_index, local_index = self._resolve(window_offsets)
+        if not shuffle:
+            order = np.arange(n)
+            for start in range(0, n, batch_size):
+                yield self._gather_batch(order[start : start + batch_size])
+            return
 
-            input_chunks, policy_chunks, result_chunks = [], [], []
-            margin_chunks, ply_chunks, root_value_chunks = [], [], []
-            for file_i in np.unique(file_index):
-                mask = file_index == file_i
-                data = self._memmaps[file_i].gather(local_index[mask])
-                input_chunks.append(data.inputs)
-                policy_chunks.append(data.policy)
-                result_chunks.append(data.result)
-                margin_chunks.append(data.margin)
-                ply_chunks.append(data.ply)
-                root_value_chunks.append(data.root_value)
+        rng = np.random.default_rng(seed)
+        chunk_starts = np.arange(0, n, chunk_size)
+        chunk_order = rng.permutation(len(chunk_starts))
 
-            yield (
-                torch.from_numpy(np.concatenate(input_chunks)),
-                torch.from_numpy(np.concatenate(policy_chunks)),
-                torch.from_numpy(np.concatenate(result_chunks)),
-                torch.from_numpy(np.concatenate(margin_chunks)),
-                torch.from_numpy(np.concatenate(ply_chunks)),
-                torch.from_numpy(np.concatenate(root_value_chunks)),
-            )
+        leftover = np.empty(0, dtype=np.int64)
+        for buf_start in range(0, len(chunk_order), buffer_chunks):
+            buf_chunk_ids = chunk_order[buf_start : buf_start + buffer_chunks]
+            buf_parts = [leftover] + [
+                np.arange(chunk_starts[c], min(chunk_starts[c] + chunk_size, n))
+                for c in buf_chunk_ids
+            ]
+            buf_indices = rng.permutation(np.concatenate(buf_parts))
+
+            n_full_batches = len(buf_indices) // batch_size
+            n_full = n_full_batches * batch_size
+            for start in range(0, n_full, batch_size):
+                yield self._gather_batch(buf_indices[start : start + batch_size])
+            leftover = buf_indices[n_full:]
+
+        if len(leftover) > 0:
+            yield self._gather_batch(leftover)
 
 
 class TkspWindow:

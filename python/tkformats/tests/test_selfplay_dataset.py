@@ -1,9 +1,10 @@
 """Tests for `tkformats.selfplay_dataset`'s pure format reader.
 
 Moved here from `python/az/tests/test_dataset.py` (Fase de refactor
-`tk-formats`): only the header/CRC-32/record-decoding contract, not any
-training-side windowing or splitting -- that stays in `python/az`, which has
-its own tests against its own `train_val_split`/`train_val_split_many`.
+`tk-formats`): only the header/CRC-32/record-decoding/memmap contract, not
+any training-side windowing or splitting -- that stays in `python/az`,
+which has its own tests against its own `TkspWindow`/`TkspSplit`
+(roadmap 3.4).
 """
 
 from __future__ import annotations

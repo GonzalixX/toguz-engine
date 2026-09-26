@@ -11,6 +11,7 @@ binary or real dataset either.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import struct
 import zlib
@@ -69,7 +70,7 @@ def _base_args(dataset_path: Path, out: Path, **overrides) -> argparse.Namespace
         batch_size=1024,
         lr=1e-2,
         patience=5,
-        hidden=[8, 8],
+        hidden=None,
         w_policy=1.0,
         w_value=1.0,
         w_margin=0.1,
@@ -132,6 +133,24 @@ def test_init_loads_the_exact_weights_before_any_training_step(tmp_path: Path) -
     assert recorded_val_loss == pytest.approx(expected["total"]["loss"], rel=1e-5)
 
 
+def test_init_records_path_and_sha256_in_metadata(tmp_path: Path) -> None:
+    dataset_path = tmp_path / "toy.tksp"
+    _write_tksp(dataset_path, [_pack_record(row) for row in range(40)])
+
+    seed_net = PolicyValueMarginNet(hidden=(8, 8))
+    seed_path = tmp_path / "seed.safetensors"
+    save_file(seed_net.state_dict(), str(seed_path))
+    expected_sha256 = hashlib.sha256(seed_path.read_bytes()).hexdigest()
+
+    out_prefix = tmp_path / "warm-net"
+    args = _base_args(dataset_path, out_prefix, init=str(seed_path), hidden=[8, 8], epochs=1)
+
+    train(args)
+
+    stats = json.loads(out_prefix.with_suffix(".train.json").read_text(encoding="utf-8"))
+    assert stats["metadata"]["init"] == {"path": str(seed_path), "sha256": expected_sha256}
+
+
 def test_init_infers_hidden_from_the_checkpoint(tmp_path: Path) -> None:
     dataset_path = tmp_path / "toy.tksp"
     _write_tksp(dataset_path, [_pack_record(row) for row in range(40)])
@@ -141,10 +160,10 @@ def test_init_infers_hidden_from_the_checkpoint(tmp_path: Path) -> None:
     save_file(seed_net.state_dict(), str(seed_path))
 
     out_prefix = tmp_path / "warm-net"
-    # --hidden left at the default in _base_args's override set: pass the
-    # matching architecture explicitly, since a caller warm-starting from a
-    # checkpoint of unknown shape must discover it, not guess it.
-    args = _base_args(dataset_path, out_prefix, init=str(seed_path), hidden=[16, 8, 4], epochs=1)
+    # --hidden left at None (the default): infer_hidden_from_state_dict
+    # must discover (16, 8, 4) from the checkpoint's own tensor shapes, not
+    # be told about it.
+    args = _base_args(dataset_path, out_prefix, init=str(seed_path), epochs=1)
 
     train(args)
 
