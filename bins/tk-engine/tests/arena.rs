@@ -186,9 +186,12 @@ fn tkp_vs_random_match_completes_without_forfeits() {
     let openings = random_openings(&rs, 4, 2, 1);
     let cfg = MatchConfig {
         rs,
+        // A generous grace, not `DEFAULT_GRACE`: this test checks the TKP
+        // wiring, not the referee's timing, and a 50 ms grace forfeited on a
+        // loaded machine (process start-up and pipe round trips count).
         tc: TimeControl::MoveTime {
             per_move: Duration::from_millis(50),
-            grace: TimeControl::DEFAULT_GRACE,
+            grace: Duration::from_millis(1000),
         },
         openings,
         seed: 1,
