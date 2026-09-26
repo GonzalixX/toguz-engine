@@ -126,7 +126,7 @@ impl AzAgent {
     /// run a single common `--tc movetime=` for both agents while this one
     /// plays at a smaller effective budget, without ever exceeding it and
     /// losing on time against the referee's clock (which is measured against
-    /// the common, larger `--tc` value). See [`AzAgent::effective_budget`]
+    /// the common, larger `--tc` value). See `AzAgent::effective_budget`
     /// for exactly how this combines with a caller-supplied
     /// [`Budget::time`]: it only ever shrinks that budget, or supplies one
     /// when the caller gave none, never grows it.
@@ -140,7 +140,7 @@ impl AzAgent {
     /// one move (roadmap 1.1, `tk_agents::spec` `nodes=<n>`): the twin of
     /// [`AzAgent::with_movetime_cap`] for scaling curves measured at fixed
     /// nodes (`--tc nodes=2N` with one side capped to `N`) rather than under
-    /// a clock. See [`AzAgent::effective_budget`] for exactly how this
+    /// a clock. See `AzAgent::effective_budget` for exactly how this
     /// combines with a caller-supplied [`Budget::nodes`]: it only ever
     /// shrinks that budget, or supplies one when the caller gave none, never
     /// grows it. [`Budget::time`] and [`Budget::depth`] are untouched by
@@ -406,7 +406,7 @@ impl AzAgent {
     /// no `Option` needed on it here.
     ///
     /// [`AzAgent::with_movetime_cap`]'s cap, if any, also applies to
-    /// `extra_budget` (via [`AzAgent::effective_budget`]) exactly as it does
+    /// `extra_budget` (via `AzAgent::effective_budget`) exactly as it does
     /// to [`AzAgent::choose_resumable`]'s own `budget`: `extra_budget` is
     /// itself a fresh per-call wall-clock allowance (`continue_gumbel_session`
     /// spends it in one more anytime round on top of `session`'s existing
@@ -732,7 +732,7 @@ mod tests {
 
     /// Same as [`a_movetime_cap_bounds_choose_far_below_a_much_larger_caller_budget`]
     /// but for [`AzAgent::continue_thinking`]'s own `extra_budget`, the other
-    /// entry point [`AzAgent::effective_budget`] applies the cap to.
+    /// entry point `AzAgent::effective_budget` applies the cap to.
     #[test]
     fn a_movetime_cap_bounds_continue_thinking_far_below_a_much_larger_extra_budget() {
         use crate::spec::{build_az, AgentSpec};

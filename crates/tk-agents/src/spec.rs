@@ -575,7 +575,7 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
 /// against the common `--tc` value. `ms` must be greater than `0`.
 ///
 /// This key is meant for `--tc movetime=`/`clock=` runs only. Combined with
-/// `--tc nodes=` it still applies: [`AzAgent::effective_budget`] adds a real
+/// `--tc nodes=` it still applies: `AzAgent::effective_budget` adds a real
 /// wall-clock cut on top of the node limit, which makes the number of
 /// completed simulations depend on how fast the machine happens to be at the
 /// time, not just on the node count — the same reproducibility `--threads T`
