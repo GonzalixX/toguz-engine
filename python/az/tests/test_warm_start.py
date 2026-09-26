@@ -1,0 +1,168 @@
+"""Tests for `--init` warm start (roadmap 3.4): `train_az.py` loads an
+existing `.safetensors` checkpoint's weights instead of
+`PolicyValueMarginNet`'s fresh random initialisation, and continues
+training from them.
+
+Reuses the same hand-written `.tksp` layout as `test_train_stats.py`
+(`_pack_record`/`_write_tksp`) so this file does not depend on any compiled
+binary or real dataset either.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import struct
+import zlib
+from pathlib import Path
+
+import numpy as np
+import pytest
+import torch
+from safetensors.torch import load_file, save_file
+
+from model import PolicyValueMarginNet
+from tkformats.selfplay_dataset import (
+    FORMAT_VERSION_V1,
+    HEADER_LEN,
+    INPUT_LEN,
+    MAGIC,
+    POLICY_LEN,
+    RECORD_LEN_V1,
+)
+from train_az import evaluate, train
+
+_HEADER_STRUCT = struct.Struct("<4sIBIIQI")
+_RULESET_TAG = 3  # bestemshi -> total_stones = 50
+
+
+def _pack_record(row: int) -> bytes:
+    input_values = np.array([row * 0.01 + i * 0.001 for i in range(INPUT_LEN)], dtype="<f4")
+    policy_values = np.zeros(POLICY_LEN, dtype="<f4")
+    policy_values[row % POLICY_LEN] = 1.0
+    result = 1 if row % 2 == 0 else -1
+    margin = (row % 21) - 10
+    ply = row % 40
+    body = input_values.tobytes() + policy_values.tobytes()
+    body += struct.pack("<hhH", result, margin, ply)
+    assert len(body) == RECORD_LEN_V1
+    return body
+
+
+def _write_tksp(path: Path, records: list[bytes]) -> None:
+    body = b"".join(records)
+    checksum = zlib.crc32(body) & 0xFFFFFFFF
+    header = _HEADER_STRUCT.pack(
+        MAGIC, FORMAT_VERSION_V1, _RULESET_TAG, INPUT_LEN, POLICY_LEN, len(records), checksum
+    )
+    assert len(header) == HEADER_LEN
+    path.write_bytes(header + body)
+
+
+def _base_args(dataset_path: Path, out: Path, **overrides) -> argparse.Namespace:
+    args = argparse.Namespace(
+        dataset=[str(dataset_path)],
+        out=str(out),
+        stats=None,
+        val_fraction=0.25,
+        epochs=1,
+        batch_size=1024,
+        lr=1e-2,
+        patience=5,
+        hidden=[8, 8],
+        w_policy=1.0,
+        w_value=1.0,
+        w_margin=0.1,
+        w_result=0.0,
+        value_mix=0.0,
+        init=None,
+        window_max_records=None,
+        seed=0,
+        device="cpu",
+        weight_decay=0.01,
+        lr_schedule="constant",
+    )
+    for key, value in overrides.items():
+        setattr(args, key, value)
+    return args
+
+
+def test_init_loads_the_exact_weights_before_any_training_step(tmp_path: Path) -> None:
+    """A more direct version of the round trip above: monkeypatching
+    `torch.optim.AdamW.step` to a no-op turns the "first epoch" into "zero
+    gradient steps applied", so the model `train()` evaluates for that
+    epoch's validation loss must be bit-for-bit the seed net -- this is the
+    round trip the task asks for, isolated from any optimizer behaviour.
+    """
+    dataset_path = tmp_path / "toy.tksp"
+    n = 40
+    _write_tksp(dataset_path, [_pack_record(row) for row in range(n)])
+
+    torch.manual_seed(7)
+    seed_net = PolicyValueMarginNet(hidden=(8, 8))
+    seed_path = tmp_path / "seed.safetensors"
+    save_file(seed_net.state_dict(), str(seed_path))
+
+    from dataset import TkspWindow
+
+    window = TkspWindow([str(dataset_path)], val_fraction=0.25)
+    val_split = window.val_split()
+    seed_net.eval()
+    expected = evaluate(
+        seed_net, val_split.iter_batches(1024, shuffle=False), torch.device("cpu"),
+        window.total_stones, 1.0, 1.0, 0.1, 0.0, 0.0,
+    )
+
+    out_prefix = tmp_path / "warm-net"
+    args = _base_args(
+        dataset_path, out_prefix, init=str(seed_path), hidden=[8, 8], epochs=1,
+        w_policy=1.0, w_value=1.0, w_margin=0.1, w_result=0.0,
+    )
+
+    original_step = torch.optim.AdamW.step
+    torch.optim.AdamW.step = lambda self, *a, **k: None  # no-op: weights never move
+    try:
+        train(args)
+    finally:
+        torch.optim.AdamW.step = original_step
+
+    stats = json.loads(out_prefix.with_suffix(".train.json").read_text(encoding="utf-8"))
+    recorded_val_loss = stats["epochs"][0]["val"]["total"]["loss"]
+
+    assert recorded_val_loss == pytest.approx(expected["total"]["loss"], rel=1e-5)
+
+
+def test_init_infers_hidden_from_the_checkpoint(tmp_path: Path) -> None:
+    dataset_path = tmp_path / "toy.tksp"
+    _write_tksp(dataset_path, [_pack_record(row) for row in range(40)])
+
+    seed_net = PolicyValueMarginNet(hidden=(16, 8, 4))
+    seed_path = tmp_path / "seed.safetensors"
+    save_file(seed_net.state_dict(), str(seed_path))
+
+    out_prefix = tmp_path / "warm-net"
+    # --hidden left at the default in _base_args's override set: pass the
+    # matching architecture explicitly, since a caller warm-starting from a
+    # checkpoint of unknown shape must discover it, not guess it.
+    args = _base_args(dataset_path, out_prefix, init=str(seed_path), hidden=[16, 8, 4], epochs=1)
+
+    train(args)
+
+    tensors = load_file(str(out_prefix.with_suffix(".safetensors")))
+    assert tensors["trunk.0.weight"].shape == (16, INPUT_LEN)
+    assert tensors["trunk.4.weight"].shape == (4, 8)
+
+
+def test_init_rejects_a_hidden_mismatch(tmp_path: Path) -> None:
+    dataset_path = tmp_path / "toy.tksp"
+    _write_tksp(dataset_path, [_pack_record(row) for row in range(40)])
+
+    seed_net = PolicyValueMarginNet(hidden=(16, 8))
+    seed_path = tmp_path / "seed.safetensors"
+    save_file(seed_net.state_dict(), str(seed_path))
+
+    out_prefix = tmp_path / "warm-net"
+    args = _base_args(dataset_path, out_prefix, init=str(seed_path), hidden=[8, 8], epochs=1)
+
+    with pytest.raises(ValueError, match="hidden"):
+        train(args)

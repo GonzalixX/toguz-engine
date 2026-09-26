@@ -44,6 +44,12 @@
 #       --epochs 48 --lr-schedule cosine
 #
 # Los datasets pesan ~1,6 GB cada uno; solo se conservan los de la ventana.
+#
+# WARM_START=1 arranca cada generacion desde la campeona vigente en vez de
+# inicializacion aleatoria (roadmap 3.4, python/az/train_az.py --init).
+# WINDOW ya no esta limitado a 2 por RAM (python/az/dataset.py entrena sobre
+# la ventana respaldada en disco vía numpy.memmap); por defecto (WARM_START=0)
+# el comportamiento es identico al de antes de que esta variable existiera.
 set -u
 
 FIRST_GEN="$1"; LAST_GEN="$2"; SEED_NET="$3"; shift 3
@@ -80,7 +86,22 @@ GATE_ELO0=0
 GATE_ELO1=20
 GATE_ALPHA=0.05
 GATE_BETA=0.05
+# Veredicto de `--sprt` que hace que la generacion se acepte como campeona
+# (ver la comprobacion de "$verdict" mas abajo). Hoy siempre "H1" (sin
+# cambio de comportamiento); se deja configurable y se registra en
+# $CONFIG (config["gate"]["accept"]) para no tener que adivinarlo de una
+# corrida antigua, y porque el addendum asimetrico de ADR 0019 D7
+# (roadmap 3.3: rechazar solo si la SPRT prueba "claramente peor") cambiara
+# este criterio el dia que se implemente -- no lo hace esta tarea.
+GATE_ACCEPT=${GATE_ACCEPT:-H1}
 PREFIX=${PREFIX:-az-p7}
+# Roadmap 3.4: si esta a 1, cada generacion pasa --init <campeona vigente>
+# a train_az.py (arranque en caliente) en vez de inicializacion aleatoria.
+# Por defecto 0: comportamiento identico al de antes de que esta variable
+# existiera. Con WARM_START=1, WINDOW puede superar el 2 de siempre (el
+# entrenamiento ya no decodifica la ventana entera en RAM, ver
+# python/az/dataset.py).
+WARM_START=${WARM_START:-0}
 
 NETS="data/nets/$RULESET"
 DATA="data/datasets/$RULESET"
@@ -98,7 +119,7 @@ fi
 python - "$CONFIG" "$FIRST_GEN" "$LAST_GEN" "$SEED_NET" "$RULESET" \
     "$GAMES" "$SIMS" "$THREADS" "$WINDOW" "$OPENING_PLIES" "$TEMPERATURE" "$TEMPERATURE_PLIES" \
     "$GATE_PAIRS" "$GATE_TC" "$GATE_PLIES" "$GATE_MIN_PAIRS" "$GATE_THREADS" \
-    "$GATE_ELO0" "$GATE_ELO1" "$GATE_ALPHA" "$GATE_BETA" \
+    "$GATE_ELO0" "$GATE_ELO1" "$GATE_ALPHA" "$GATE_BETA" "$GATE_ACCEPT" "$WARM_START" \
     "${TRAIN_ARGS[@]}" <<'PY'
 import json, sys
 from datetime import datetime, timezone
@@ -107,7 +128,7 @@ from datetime import datetime, timezone
     path, first_gen, last_gen, seed_net, ruleset,
     games, sims, threads, window, opening_plies, temperature, temperature_plies,
     gate_pairs, gate_tc, gate_plies, gate_min_pairs, gate_threads,
-    gate_elo0, gate_elo1, gate_alpha, gate_beta,
+    gate_elo0, gate_elo1, gate_alpha, gate_beta, gate_accept, warm_start,
     *train_args
 ) = sys.argv[1:]
 
@@ -136,8 +157,10 @@ config = {
         "elo1": float(gate_elo1),
         "alpha": float(gate_alpha),
         "beta": float(gate_beta),
+        "accept": gate_accept,
         "seed_formula": "1048576 * (100 + gen)",
     },
+    "warm_start": bool(int(warm_start)),
     "train_args": train_args,
 }
 
@@ -168,8 +191,14 @@ for gen in $(seq "$FIRST_GEN" "$LAST_GEN"); do
         [ -f "$DATA/selfplay-$PREFIX-gen$w.tksp" ] && window_args+=("../../$DATA/selfplay-$PREFIX-gen$w.tksp")
     done
     echo "    ventana de repeticion: ${#window_args[@]} dataset(s)"
+    init_args=()
+    if [ "$WARM_START" = "1" ]; then
+        init_args=(--init "../../$champion")
+        echo "    arranque en caliente: --init $champion"
+    fi
     ( cd python/az && uv run python train_az.py \
         --dataset "${window_args[@]}" --out "../../$net" \
+        "${init_args[@]}" \
         "${TRAIN_ARGS[@]}" ) || exit 1
 
     echo "=== generacion $gen: puerta contra la campeona vigente ==="
@@ -238,7 +267,7 @@ PY
 
     verdict=$(echo "$row" | cut -d, -f6)
 
-    if [ "$verdict" = "H1" ]; then
+    if [ "$verdict" = "$GATE_ACCEPT" ]; then
         gate=aceptada
         champion="$net.safetensors"
     else

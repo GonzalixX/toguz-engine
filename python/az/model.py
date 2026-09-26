@@ -69,3 +69,36 @@ class PolicyValueMarginNet(nn.Module):
         value = torch.tanh(self.value_head(h))
         margin = self.margin_head(h)
         return policy_logits, value, margin
+
+
+def infer_hidden_from_state_dict(state_dict: dict[str, torch.Tensor]) -> tuple[int, ...]:
+    """Infers the `hidden` widths a `state_dict` was trained with, from the
+    shapes of its `trunk.{2*i}.weight` tensors (roadmap 3.4, `--init` warm
+    start: a `.safetensors` file carries no explicit `hidden` metadata, only
+    the raw tensors -- see `export.py`'s docstring -- so the architecture
+    has to be read back out of their shapes to reconstruct a matching
+    `PolicyValueMarginNet` before `load_state_dict` can work).
+
+    `PolicyValueMarginNet.__init__` builds `self.trunk` as an
+    `nn.Sequential` alternating `nn.Linear`/`nn.ReLU` per hidden layer, so
+    the `i`-th `nn.Linear` sits at index `2*i` (`trunk.0`, `trunk.2`,
+    `trunk.4`, ...); each one's `weight` has shape `(width, in_features)`,
+    so `width` is `weight.shape[0]`.
+
+    Raises `KeyError` if `trunk.0.weight` is missing (not a
+    `PolicyValueMarginNet` state dict at all) via the surrounding
+    `KeyError` `state_dict["trunk.0.weight"]` naturally raises -- the
+    caller (`train_az.py`) is expected to turn that into a clearer error
+    message naming the file.
+    """
+    hidden = []
+    i = 0
+    while f"trunk.{2 * i}.weight" in state_dict:
+        hidden.append(int(state_dict[f"trunk.{2 * i}.weight"].shape[0]))
+        i += 1
+    if not hidden:
+        raise KeyError(
+            "no 'trunk.0.weight' tensor found in state_dict -- not a "
+            "PolicyValueMarginNet checkpoint"
+        )
+    return tuple(hidden)

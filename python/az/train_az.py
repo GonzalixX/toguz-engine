@@ -8,12 +8,10 @@ Uso:
         --out ../../data/nets/kazakh/az-gen7
 
 `--dataset` acepta varias rutas para entrenar sobre una ventana de
-repetición de varias generaciones de autojuego (ver `dataset.py`,
-`read_tksp`/`train_val_split_many`; `train()` lee cada fichero una sola vez
-con `read_tksp` a propósito -- ver el comentario sobre `per_file_data` más
-abajo -- y no pasa por `read_tksp_many`, que sí lee y concatena en un único
-paso pero está pensada para otros llamadores sin la misma restricción de
-memoria):
+repetición de varias generaciones de autojuego, respaldada en disco vía
+`numpy.memmap` (`dataset.TkspWindow`, roadmap 3.4): ningún fichero de la
+ventana se decodifica entero en RAM, así que el tamaño de la ventana ya no
+está acotado por la memoria disponible:
 
     uv run python train_az.py \
         --dataset ../../data/datasets/kazakh/selfplay-az-gen6.tksp \
@@ -32,19 +30,19 @@ import copy
 import json
 import subprocess
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 import torch
 from torch import nn
-from torch.utils.data import DataLoader
 
-from dataset import TkspDataset, require_matching_ruleset_tag, train_val_split_many
+from dataset import TkspWindow
 from export import export_state_dict
-from model import HIDDEN, INPUT_LEN, POLICY_LEN, PolicyValueMarginNet
-from tkformats.selfplay_dataset import TkspError, read_tksp, read_tksp_header
+from model import HIDDEN, INPUT_LEN, POLICY_LEN, PolicyValueMarginNet, infer_hidden_from_state_dict
+from safetensors.torch import load_file
+from tkformats.selfplay_dataset import TkspError, read_tksp_header
 
 # Tramos de `ply` para la vigilancia de la pérdida por fase de partida
 # (`docs/history/fase-5.md` §Risks, pendiente que la Fase 4 aplazó y esta
@@ -110,45 +108,6 @@ def resolve_device(requested: str) -> tuple[torch.device, bool]:
     print("pyproject.toml. Para exigir GPU y fallar si no hay, usa --device cuda.")
     print("=" * 78)
     return torch.device("cpu"), True
-
-
-def move_to_device(ds: TkspDataset, device: torch.device) -> TkspDataset:
-    """Moves every tensor backing `ds` to `device` in place, returns `ds`."""
-    ds.inputs = ds.inputs.to(device)
-    ds.policy = ds.policy.to(device)
-    ds.result = ds.result.to(device)
-    ds.margin = ds.margin.to(device)
-    ds.ply = ds.ply.to(device)
-    ds.root_value = ds.root_value.to(device)
-    return ds
-
-
-def iter_batches(ds: TkspDataset, batch_size: int, shuffle: bool):
-    """Yields batches straight from `ds`'s own tensors, no `DataLoader`.
-
-    Same rationale as `python/nnue/train_nnue.py::iter_batches`: for a
-    network this small, a `DataLoader` over `Dataset.__getitem__` plus a
-    host->device transfer per batch costs more wall-clock time than the
-    matmuls themselves, once the whole split already lives on the target
-    device (`move_to_device`). Only used when `ds`'s tensors already live on
-    the target device; the caller falls back to `DataLoader` otherwise.
-    """
-    n = len(ds)
-    perm = (
-        torch.randperm(n, device=ds.inputs.device)
-        if shuffle
-        else torch.arange(n, device=ds.inputs.device)
-    )
-    for start in range(0, n, batch_size):
-        idx = perm[start : start + batch_size]
-        yield (
-            ds.inputs[idx],
-            ds.policy[idx],
-            ds.result[idx],
-            ds.margin[idx],
-            ds.ply[idx],
-            ds.root_value[idx],
-        )
 
 
 def per_row_losses(
@@ -446,32 +405,34 @@ def train(args: argparse.Namespace) -> None:
     print(f"dispositivo: {device}" + (" (fallback desde CUDA no disponible)" if cpu_fallback else ""))
     gpu_name = torch.cuda.get_device_name(device) if device.type == "cuda" else None
 
-    # Cada fichero se lee una sola vez: una versión anterior de este script
-    # volvía a leerlos todos por segunda vez (una para validar/derivar
-    # metadatos con read_tksp_many, otra para el split), y con una ventana de
-    # dos generaciones de autojuego (~4,5 GB decodificados) eso pedía ~9 GB
-    # simultáneos y moría por falta de memoria en la máquina de referencia
-    # (~7 GB libres). `per_file_data` es la única lectura; de ahí se deriva
-    # tanto la validación (`require_matching_ruleset_tag`, sin volver a leer
-    # nada) como la partición (`train_val_split_many`, más abajo).
+    # Header-only metadata (cheap, 29 bytes/file) for the round's provenance
+    # record, same as before this rewrite.
     headers = [read_tksp_header(p) for p in args.dataset]
-    per_file_data = [read_tksp(p) for p in args.dataset]
-    require_matching_ruleset_tag(args.dataset, per_file_data)
+
+    # Disk-backed window (roadmap 3.4): `TkspWindow` opens each file with
+    # `numpy.memmap` (`tkformats.selfplay_dataset.open_tksp_memmap`) and
+    # decides the per-file train/validation split point from a cheap
+    # `game_id`-only read -- none of the window's records are decoded here.
+    # This is what lifts the old ~2-file cap (a two-generation window was
+    # ~4.5 GB decoded, and the reference machine only had ~7 GB free): a
+    # window of any size can be opened, because opening one no longer means
+    # decoding it.
+    window = TkspWindow(args.dataset, val_fraction=args.val_fraction)
 
     # `--value-mix > 0` mixes `root_value` into the value target
     # (`per_row_losses`), and `root_value` only exists for real in a format
     # version 2 `.tksp` file -- a version 1 file fills it with the `0.0`
     # filler (`tkformats.selfplay_dataset.TkspData`'s docstring), which is
     # not a real search value and must never be silently mixed in with a
-    # non-zero weight. `TkspData.has_game_id` is `False` exactly on a
+    # non-zero weight. `TkspMemmap.has_game_id` is `False` exactly on a
     # version 1 file (both `game_id` and `root_value` are format version 2
     # additions filled the same way), so it doubles as the check here
     # instead of adding a second, redundant flag.
     if args.value_mix > 0.0:
         v1_paths = [
             str(path)
-            for path, data in zip(args.dataset, per_file_data)
-            if not data.has_game_id
+            for path, mm in zip(args.dataset, window.memmaps)
+            if not mm.has_game_id
         ]
         if v1_paths:
             raise TkspError(
@@ -482,49 +443,70 @@ def train(args: argparse.Namespace) -> None:
                 "train with --value-mix 0.0 (the default)."
             )
 
-    ruleset_tag = per_file_data[0].ruleset_tag
-    total_stones = float(per_file_data[0].total_stones)
-    total_records = sum(len(d) for d in per_file_data)
+    ruleset_tag = window.ruleset_tag
+    total_stones = float(window.total_stones)
     print(
-        f"dataset: {len(args.dataset)} fichero(s), {total_records} registros, "
+        f"dataset: {len(args.dataset)} fichero(s), {window.record_count} registros, "
         f"ruleset_tag={ruleset_tag}, total_stones={total_stones}"
     )
 
-    # train_val_split_many consume `per_file_data` en el sitio (la vacía con
-    # `pop(0)` en cuanto copia los dos trozos de cada fichero a los arrays de
-    # salida, ver su docstring) para no tener a la vez la ventana completa y
-    # su partición en memoria -- por eso no se vuelve a usar `per_file_data`
-    # después de esta llamada.
-    split = train_val_split_many(per_file_data, val_fraction=args.val_fraction)
+    train_split = window.train_split(max_records=args.window_max_records, seed=args.seed)
+    val_split = window.val_split()
     print(
-        f"split: {len(split.train)} entrenamiento, {len(split.val)} validación "
-        "(corte contiguo por fichero)"
+        f"split: {len(train_split)} entrenamiento, {len(val_split)} validación "
+        "(corte contiguo por fichero, ventana en disco vía numpy.memmap)"
+        + (
+            f" -- entrenamiento submuestreado a {args.window_max_records} de "
+            f"{window.n_train()} disponibles"
+            if args.window_max_records is not None and args.window_max_records < window.n_train()
+            else ""
+        )
     )
 
-    # Mismo patrón que python/nnue/train_nnue.py: mover el split entero a la
-    # GPU una vez al arrancar, en vez de un .to(device) por lote, evita que
-    # la transferencia domine el tiempo de entrenamiento para una red tan
-    # pequeña. Si no cupiera, cae a DataLoader con transferencia por lote.
-    on_device = False
-    if device.type == "cuda":
+    def train_loader(epoch: int) -> Iterator[
+        tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]
+    ]:
+        # Seed varies by epoch (still deterministic given `--seed`) so each
+        # epoch sees a different shuffle order, not the exact same
+        # permutation repeated every time -- `TkspSplit.iter_batches` itself
+        # is stateless across calls, unlike the old `torch.randperm`-based
+        # loop, which advanced PyTorch's global RNG from one epoch to the
+        # next.
+        return train_split.iter_batches(args.batch_size, shuffle=True, seed=args.seed * 1_000_003 + epoch)
+
+    def val_loader() -> Iterator[
+        tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]
+    ]:
+        return val_split.iter_batches(args.batch_size, shuffle=False)
+
+    # `--init` (roadmap 3.4, warm start): load an existing `.safetensors`
+    # checkpoint's weights instead of PolicyValueMarginNet's fresh random
+    # initialisation, and continue training from them. Only the weights
+    # carry over -- the optimizer below is always created fresh (AdamW's
+    # momentum/variance state from a previous round is not saved anywhere,
+    # and warm-starting it would need re-deriving from that round's own
+    # gradient history, which this phase does not attempt); see
+    # `python/az/USAGE.md` for recommended hyperparameters when warm
+    # starting (fewer epochs, lower LR).
+    if args.init is not None:
+        state_dict = load_file(args.init)
         try:
-            move_to_device(split.train, device)
-            move_to_device(split.val, device)
-            on_device = True
-        except torch.cuda.OutOfMemoryError:
-            print("aviso: el dataset no cabe en la GPU, se transfiere lote a lote (mas lento)")
-
-    if on_device:
-        train_loader = lambda: iter_batches(split.train, args.batch_size, shuffle=True)  # noqa: E731
-        val_loader = lambda: iter_batches(split.val, args.batch_size, shuffle=False)  # noqa: E731
+            inferred_hidden = infer_hidden_from_state_dict(state_dict)
+        except KeyError as exc:
+            raise TkspError(f"--init {args.init}: {exc}") from exc
+        if tuple(args.hidden) != inferred_hidden:
+            raise ValueError(
+                f"--init {args.init} carries a network with hidden={list(inferred_hidden)}, "
+                f"but --hidden={args.hidden} was requested -- these must match to warm-start "
+                "from this checkpoint (pass --hidden matching the file, or omit --init)"
+            )
+        hidden = inferred_hidden
+        model = PolicyValueMarginNet(hidden=hidden).to(device)
+        model.load_state_dict(state_dict)
+        print(f"pesos iniciales cargados de {args.init} (warm start, hidden={list(hidden)})")
     else:
-        train_dl = DataLoader(split.train, batch_size=args.batch_size, shuffle=True)
-        val_dl = DataLoader(split.val, batch_size=args.batch_size, shuffle=False)
-        train_loader = lambda: train_dl  # noqa: E731
-        val_loader = lambda: val_dl  # noqa: E731
-
-    hidden = tuple(args.hidden)
-    model = PolicyValueMarginNet(hidden=hidden).to(device)
+        hidden = tuple(args.hidden)
+        model = PolicyValueMarginNet(hidden=hidden).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
 
     # 'constant' (the default) keeps every epoch at --lr, unchanged from
@@ -551,7 +533,7 @@ def train(args: argparse.Namespace) -> None:
         # epoch, not the one that will apply to the next one.
         epoch_lr = optimizer.param_groups[0]["lr"]
 
-        for inputs, target_policy, target_result, target_margin, _ply, target_root_value in train_loader():
+        for inputs, target_policy, target_result, target_margin, _ply, target_root_value in train_loader(epoch):
             inputs = inputs.to(device)
             target_policy = target_policy.to(device)
             target_result = target_result.to(device)
@@ -678,8 +660,10 @@ def train(args: argparse.Namespace) -> None:
             "policy_len": headers[0].policy_len,
         },
         "split": {
-            "n_train": len(split.train),
-            "n_val": len(split.val),
+            "n_train": len(train_split),
+            "n_val": len(val_split),
+            "n_train_available": window.n_train(),
+            "window_max_records": args.window_max_records,
             "val_fraction": args.val_fraction,
             "seed": args.seed,
         },
@@ -716,10 +700,10 @@ def parse_args() -> argparse.Namespace:
         help=(
             "Ruta a uno o varios ficheros .tksp de autojuego. Pasar varios forma una "
             "ventana de repetición (replay buffer) de varias generaciones de "
-            "autojuego: cada uno se lee una sola vez (read_tksp) y se concatena en "
-            "el orden dado, y cada uno aporta su propio corte de validación antes "
-            "de concatenar (train_val_split_many) -- ver dataset.py. Todos deben compartir "
-            "ruleset_tag."
+            "autojuego, respaldada en disco vía numpy.memmap (dataset.TkspWindow, "
+            "roadmap 3.4): ningún fichero se decodifica entero en RAM, y cada uno "
+            "aporta su propio corte de validación antes de concatenar -- ver "
+            "dataset.py. Todos deben compartir ruleset_tag."
         ),
     )
     parser.add_argument("--out", required=True, help="Prefijo de salida (sin extensión)")
@@ -817,6 +801,39 @@ def parse_args() -> argparse.Namespace:
             "comportamiento idéntico al de antes de que esta bandera existiera. "
             "'cosine' usa torch.optim.lr_scheduler.CosineAnnealingLR(T_max=--epochs), "
             "con un scheduler.step() por época tras la validación de esa época."
+        ),
+    )
+    parser.add_argument(
+        "--init",
+        default=None,
+        help=(
+            "Ruta a un .safetensors existente (p. ej. un campeón previo) para "
+            "arrancar en caliente (roadmap 3.4): carga sus pesos en vez de la "
+            "inicialización aleatoria de PolicyValueMarginNet y continúa entrenando "
+            "desde ahí. El estado del optimizador (momentos de AdamW) nunca se "
+            "conserva entre rondas: cada ronda crea un optimizador nuevo, "
+            "arranque en caliente o no. Los anchos ocultos se infieren de las "
+            "formas de los tensores del fichero (infer_hidden_from_state_dict); si "
+            "--hidden también se pasa explícitamente y no coincide con lo inferido, "
+            "train() falla alto y claro en vez de intentar encajar pesos "
+            "incompatibles. Ver python/az/USAGE.md para valores recomendados de "
+            "--epochs/--lr con arranque en caliente (a medir, no un valor fijado a "
+            "ciegas)."
+        ),
+    )
+    parser.add_argument(
+        "--window-max-records",
+        type=int,
+        default=None,
+        help=(
+            "Si se da y es menor que el total de registros de entrenamiento "
+            "disponibles en la ventana, submuestrea uniformemente (semilla "
+            "determinista --seed) hasta ese número en vez de entrenar sobre la "
+            "ventana entera (roadmap 3.4) -- pensado para una ventana de varias "
+            "generaciones demasiado grande para que una época entera sobre ella "
+            "sea asequible. La validación nunca se submuestrea con este mando: "
+            "sigue siendo la ventana de validación completa (ver "
+            "dataset.TkspWindow.train_split)."
         ),
     )
     parser.add_argument("--seed", type=int, default=0)

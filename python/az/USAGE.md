@@ -130,17 +130,63 @@ opening `< 10`, midgame `10-29`, endgame `>= 30`) — the pending item Phase 4
 postponed (`docs/history/fase-5.md` §Risks) and that this phase committed
 to checking from the first round on, not at closing.
 
-The train/validation split is by **contiguous index block**, not
-randomly shuffled records (see the `train_val_split` docstring in
-`dataset.py`): it avoids information leakage between positions from the same
-game. Fixed seed (`--seed`), early stopping by `val_loss`
-(`--patience`), the best checkpoint is saved, not the last one.
+The train/validation split is by **contiguous index block per file**, not
+randomly shuffled records (see `dataset.TkspWindow`): it avoids information
+leakage between positions from the same game. Fixed seed (`--seed`), early
+stopping by `val_loss` (`--patience`), the best checkpoint is saved, not
+the last one.
+
+## Warm start: continuing training from an existing network (`--init`)
+
+```
+uv run python train_az.py \
+    --dataset ../../data/datasets/kazakh/selfplay-az-gen8.tksp \
+    --out ../../data/nets/kazakh/az-gen9 \
+    --init ../../data/nets/kazakh/az-gen8.safetensors \
+    --epochs 6 --lr 3e-4 --lr-schedule cosine
+```
+
+`--init <path>` loads that `.safetensors` file's weights into a fresh
+`PolicyValueMarginNet` and continues training from them, instead of the
+usual random initialisation (roadmap 3.4, for a continuous generational
+campaign that no longer trains each generation from scratch). The hidden
+widths are **inferred from the checkpoint's own tensor shapes**
+(`model.infer_hidden_from_state_dict`, reading `trunk.{2*i}.weight.shape[0]`
+for each hidden layer): `--hidden` is not required when using `--init`, but
+if it is also passed and does not match what the checkpoint declares,
+`train()` fails loud and clear instead of trying to load incompatible
+weights.
+
+**The optimizer is never warm-started.** AdamW's per-parameter momentum
+and variance estimates from whatever round trained `--init`'s checkpoint
+are not saved anywhere (`<out>.pt`/`.safetensors` carry only the model's
+`state_dict`) and are not reconstructed — every round, warm-started or not,
+creates a fresh `torch.optim.AdamW` and starts its internal state from
+zero. This is a deliberate simplification for this phase, not a technical
+limitation: re-deriving optimizer state would need that round's own
+gradient history, which is not recorded.
+
+**Recommended hyperparameters differ from a from-scratch round, and are
+still to be tuned by measurement, not fixed here as policy:** something in
+the range `--epochs 4-8 --lr 3e-4 --lr-schedule cosine` is a reasonable
+starting point (fewer epochs and a lower learning rate than the
+from-scratch defaults of `--epochs 16 --lr 1e-3`, since the network is
+already close to a reasonable optimum and a large step could undo more
+than it improves), but the right values for this project's own data and
+schedule have not been swept — measure before committing to a value for a
+real campaign, same criterion this project applies to every other
+hyperparameter.
+
+`experiments/az-campaign.sh` (roadmap 3.3) can drive this automatically:
+`WARM_START=1` makes each generation pass `--init <current champion
+.safetensors>` to `train_az.py`, and `WINDOW` may then exceed the old cap
+of 2 (see that script's own comments).
 
 Writes `<out>.pt` (state_dict + config), `<out>.safetensors` (ADR 0016
 D3-D4, roadmap item 2.1), and `<out>.train.json` (path configurable with
 `--stats`).
 
-### Replay window: several datasets at once
+### Replay window: several datasets at once, disk-backed (roadmap 3.4)
 
 `--dataset` accepts several paths to train over a replay
 window (*replay buffer*) of several self-play generations, not just the
@@ -153,26 +199,45 @@ uv run python train_az.py \
     --out ../../data/nets/bestemshi/az-gen2
 ```
 
-`train()` reads each file **only once** (`tkformats.selfplay_dataset.read_tksp`, the same
-header/checksum validation as always) and validates that they all share
-`ruleset_tag` with `dataset.require_matching_ruleset_tag` directly on
-that single read — deliberately it does *not* go through `dataset.read_tksp_many`
-(which also reads and concatenates, but as a separate step): with a
-multi-generation window, reading the files once to validate/concatenate and
-again to split into training/validation asked for ~9 GB at once and
-would not start on the reference machine (~7 GB free, a window of ~4.5 GB
-decoded). `read_tksp_many` still exists for other callers without
-that memory constraint; do not reintroduce it into `train()`. The
-files are concatenated in the given order. The train/validation split
-(`dataset.train_val_split_many`) is done **per file before
-concatenating**: each generation in the window contributes its own final
-contiguous block as validation, and the training chunks are then concatenated on
-one side and the validation chunks on the other. If everything were concatenated
-first and the end of the merged set were cut off, validation would fall
-entirely within the last dataset in the window (the most recent one) and would stop
-measuring what is actually being trained. With a single path, the
-behavior (split, seeds, result) is identical to before this option
-existed.
+`train()` opens each file with `numpy.memmap`
+(`tkformats.selfplay_dataset.open_tksp_memmap`, via `dataset.TkspWindow`)
+instead of decoding it into RAM: **the window is no longer capped by how
+much decoded data fits in memory at once** (the old in-RAM path — the
+`TkspDataset`/`read_tksp_many`/`train_val_split`/`train_val_split_many`
+family, and the GPU-resident-tensor fast path in `train_az.py` — is gone,
+ADR 0021 D7; a two-generation window used to be ~4.5 GB decoded and would
+not start on a ~7 GB-free machine, which is exactly the constraint this
+rewrite removes). Each file is opened exactly once and shared between the
+training and validation sides; `TkspSplit.iter_batches` decodes only the
+rows a batch actually needs (`TkspMemmap.gather`), grouped by file so a
+batch spanning several files of the window issues one `gather` call per
+file involved. Checksum verification against a window file is **off by
+default** (`open_tksp_memmap(verify_checksum=False)`): computing it would
+mean reading the whole body regardless, defeating the point of a memmap
+for a file this same machine likely just wrote and already validated once
+at write time.
+
+The train/validation split (`dataset.TkspWindow`, `_file_split_point`) is
+done **per file before concatenating**, same criterion as before this
+rewrite: each generation in the window contributes its own final
+contiguous block (by game boundary if the file has real `game_id`s,
+otherwise an approximate contiguous cut) as validation, and the training
+chunks are concatenated on one side, validation on the other, in the given
+file order. If everything were concatenated first and the end of the
+merged set were cut off, validation would fall entirely within the last
+dataset in the window (the most recent one) and would stop measuring what
+is actually being trained. With a single path, the split point (and hence
+`n_train`/`n_val`) is identical to before this option existed.
+
+**`--window-max-records N`** subsamples the **training** split uniformly
+at random down to at most `N` records (seeded by `--seed`, so the sample
+is deterministic and reproducible) when the window's full training split
+is larger than `N` — for a window spanning enough generations that a full
+epoch over it is not affordable. Validation is never subsampled by this
+flag: it stays the full validation split, so the reported validation loss
+does not get noisier as a side effect of controlling training cost. Omit
+it (the default, `None`) to train on the whole window, same as before this
+flag existed.
 
 `metadata.dataset` in `<out>.train.json` records the window's datasets:
 `files` (a list with `path`, `record_count`, and `checksum` for each
@@ -247,15 +312,25 @@ The resulting `.safetensors` carries the raw `state_dict` tensor names
 
 ## Tests
 
-`uv run pytest -q`. `test_dataset.py` generates a synthetic self-play
-`.tksp` by hand (the exact same layout `crates/tk-formats/src/selfplay_dataset.rs`
-writes) without depending on any compiled binary, and also checks that
-checksum/magic/version-mismatch detection fails loudly.
-`test_model.py` checks the shapes of the three outputs. `test_export.py`
-exports a tiny checkpoint to `.safetensors` and checks that the resulting
-file has the required tensor names, shapes and dtype.
-`test_train_stats.py` trains a few epochs on CPU on a tiny
-synthetic dataset (the same hand-written `.tksp` pattern as
-`test_dataset.py`) and checks that `<out>.train.json` is written with one
-entry per epoch run, all three blocks complete, and that `best_epoch`
-matches the epoch with the lowest `val_loss`.
+`uv run pytest -q`. Pure format-reading tests (header/CRC-32/record-decoding,
+both `.tksp` format versions, and the `numpy.memmap` reader) live in
+`python/tkformats/tests/test_selfplay_dataset.py`, not here.
+
+`test_dataset.py` exercises `dataset.TkspWindow`/`TkspSplit` (roadmap
+3.4's disk-backed windowing/splitting) against synthetic self-play `.tksp`
+files written by hand, checking that the per-file, game-boundary-aware
+split point matches the pre-rewrite behaviour, that batches read back via
+`iter_batches` cover every record exactly once (with and without shuffle),
+and that `--window-max-records` subsampling is deterministic given a seed.
+`test_model.py` checks the shapes of the three outputs and
+`infer_hidden_from_state_dict`. `test_export.py` exports a tiny checkpoint
+to `.safetensors` and checks that the resulting file has the required
+tensor names, shapes and dtype. `test_train_stats.py` trains a few epochs
+on CPU on a tiny synthetic dataset and checks that `<out>.train.json` is
+written with one entry per epoch run, all three blocks complete, that
+`best_epoch` matches the epoch with the lowest `val_loss`, and that
+`--window-max-records` caps only the training split's recorded size.
+`test_warm_start.py` checks `--init`'s round trip (a no-op optimizer step
+makes the first epoch's validation loss match the loaded checkpoint's own
+loss bit for bit), hidden-width inference from the checkpoint, and the
+error on a hidden-width mismatch.

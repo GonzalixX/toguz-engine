@@ -18,7 +18,6 @@ import numpy as np
 import pytest
 
 import dataset
-import train_az
 from tkformats.selfplay_dataset import (
     FORMAT_VERSION_V1,
     HEADER_LEN,
@@ -86,6 +85,8 @@ def test_train_writes_structured_stats_json(tmp_path: Path) -> None:
         weight_decay=0.01,
         lr_schedule="constant",
         value_mix=0.0,
+        init=None,
+        window_max_records=None,
     )
 
     train(args)
@@ -223,6 +224,8 @@ def test_train_respects_custom_stats_path(tmp_path: Path) -> None:
         weight_decay=0.01,
         lr_schedule="constant",
         value_mix=0.0,
+        init=None,
+        window_max_records=None,
     )
 
     train(args)
@@ -264,6 +267,8 @@ def test_train_accepts_a_replay_window_of_several_datasets(tmp_path: Path) -> No
         weight_decay=0.01,
         lr_schedule="constant",
         value_mix=0.0,
+        init=None,
+        window_max_records=None,
     )
 
     train(args)
@@ -285,29 +290,20 @@ def test_train_accepts_a_replay_window_of_several_datasets(tmp_path: Path) -> No
     assert split_meta["n_train"] == (n_a + n_b) - 16
 
 
-def test_train_reads_each_dataset_body_exactly_once(
+def test_train_opens_each_dataset_file_exactly_once(
     tmp_path: Path, monkeypatch: "pytest.MonkeyPatch"
 ) -> None:
-    """Guarda contra reintroducir la doble lectura de `.tksp` que `train()`
-    evita a propósito (ver el comentario sobre `per_file_data` en
-    `train_az.py::train`): una versión que derivara metadatos/validación con
-    `read_tksp_many` y luego releyera para el split pediría ~9 GB
-    simultáneos en la máquina de referencia (~7 GB libres, ventana de ~4,5
-    GB decodificados) y no arrancaría, aunque todo el resto de tests siga en
-    verde -- por eso este test no comprueba un resultado, sino cuántas veces
-    se lee el cuerpo de cada fichero.
+    """Guarda contra reintroducir una segunda apertura por fichero (roadmap
+    3.4): `train()` construye un único `dataset.TkspWindow`, que abre cada
+    `.tksp` de la ventana con `open_tksp_memmap` una sola vez y comparte esa
+    misma referencia entre `train_split()`/`val_split()` -- una versión que
+    abriera cada fichero por separado para entrenamiento y para validación
+    volvería a mapear el mismo fichero dos veces sin necesidad.
 
-    Se parchea el nombre en **dos** sitios, no solo `dataset.read_tksp`:
-    `train_az.py` hace `from tkformats.selfplay_dataset import read_tksp`,
-    así que ese `import` capturó su propia referencia al objeto función en el
-    namespace de `train_az` -- parchear solo `dataset.read_tksp` no
-    interceptaría la llamada directa dentro de `train()`. `dataset.read_tksp`
-    también hace falta parcheado aparte porque `read_tksp_many` (la otra vía
-    de lectura de cuerpo que existe, ver `dataset.py`) resuelve `read_tksp`
-    como global de su propio módulo en cada llamada: si `train()` volviera a
-    apoyarse en `read_tksp_many` para derivar metadatos/validación (como
-    hacía la versión que este test existe para prevenir), ese segundo parche
-    es el que lo detectaría.
+    Se parchea `dataset.open_tksp_memmap` (el nombre que `dataset.py`
+    resuelve como global al llamarlo dentro de `TkspWindow.__init__`), no
+    `train_az.open_tksp_memmap` (`train_az.py` no importa ese nombre
+    directamente, solo a través de `dataset.TkspWindow`).
     """
     dataset_path_a = tmp_path / "gen1.tksp"
     dataset_path_b = tmp_path / "gen2.tksp"
@@ -315,15 +311,14 @@ def test_train_reads_each_dataset_body_exactly_once(
     _write_tksp(dataset_path_b, [_pack_record(row) for row in range(6)])
 
     call_counts: dict[str, int] = {}
-    real_read_tksp = dataset.read_tksp
+    real_open_tksp_memmap = dataset.open_tksp_memmap
 
-    def counting_read_tksp(path):
+    def counting_open_tksp_memmap(path, **kwargs):
         key = str(path)
         call_counts[key] = call_counts.get(key, 0) + 1
-        return real_read_tksp(path)
+        return real_open_tksp_memmap(path, **kwargs)
 
-    monkeypatch.setattr(dataset, "read_tksp", counting_read_tksp)
-    monkeypatch.setattr(train_az, "read_tksp", counting_read_tksp)
+    monkeypatch.setattr(dataset, "open_tksp_memmap", counting_open_tksp_memmap)
 
     out_prefix = tmp_path / "toy-net"
     args = argparse.Namespace(
@@ -345,6 +340,8 @@ def test_train_reads_each_dataset_body_exactly_once(
         weight_decay=0.01,
         lr_schedule="constant",
         value_mix=0.0,
+        init=None,
+        window_max_records=None,
     )
 
     train(args)
@@ -353,12 +350,8 @@ def test_train_reads_each_dataset_body_exactly_once(
         str(dataset_path_a): 1,
         str(dataset_path_b): 1,
     }, (
-        "train() debe leer el cuerpo de cada fichero .tksp exactamente una vez; "
-        f"lecturas observadas: {call_counts!r}. Una segunda lectura por fichero "
-        "(p. ej. derivar metadatos con read_tksp_many y releer para el split) "
-        "duplica el pico de memoria y no arrancaba en la máquina de referencia "
-        "(~7 GB libres frente a ~9 GB necesarios con una ventana real) -- ver el "
-        "comentario sobre `per_file_data` en train_az.py::train."
+        "train() debe abrir cada fichero .tksp de la ventana exactamente una vez; "
+        f"aperturas observadas: {call_counts!r}."
     )
 
 
@@ -387,6 +380,8 @@ def test_train_lr_schedule_constant_keeps_lr_fixed(tmp_path: Path) -> None:
         weight_decay=0.01,
         lr_schedule="constant",
         value_mix=0.0,
+        init=None,
+        window_max_records=None,
     )
 
     train(args)
@@ -423,6 +418,8 @@ def test_train_lr_schedule_cosine_decreases_lr_and_records_it(tmp_path: Path) ->
         weight_decay=0.01,
         lr_schedule="cosine",
         value_mix=0.0,
+        init=None,
+        window_max_records=None,
     )
 
     train(args)
@@ -438,3 +435,47 @@ def test_train_lr_schedule_cosine_decreases_lr_and_records_it(tmp_path: Path) ->
     # menor que la anterior.
     assert all(lrs[i] > lrs[i + 1] for i in range(len(lrs) - 1))
     assert stats["metadata"]["args"]["lr_schedule"] == "cosine"
+
+
+def test_train_window_max_records_subsamples_the_training_split(tmp_path: Path) -> None:
+    """`--window-max-records` (roadmap 3.4) caps the training split, never
+    the validation one -- `n_train` in the recorded split metadata reflects
+    the cap, `n_val` does not change, and `n_train_available` still reports
+    the full window's training size.
+    """
+    dataset_path = tmp_path / "toy.tksp"
+    n = 100
+    _write_tksp(dataset_path, [_pack_record(row) for row in range(n)])
+
+    out_prefix = tmp_path / "toy-net"
+    args = argparse.Namespace(
+        dataset=[str(dataset_path)],
+        out=str(out_prefix),
+        stats=None,
+        val_fraction=0.1,  # n_val=10, n_train=90 available
+        epochs=1,
+        batch_size=1024,
+        lr=1e-2,
+        patience=5,
+        hidden=[8, 8],
+        w_policy=1.0,
+        w_value=1.0,
+        w_margin=0.1,
+        w_result=0.0,
+        seed=0,
+        device="cpu",
+        weight_decay=0.01,
+        lr_schedule="constant",
+        value_mix=0.0,
+        init=None,
+        window_max_records=20,
+    )
+
+    train(args)
+
+    stats = json.loads(out_prefix.with_suffix(".train.json").read_text(encoding="utf-8"))
+    split_meta = stats["metadata"]["split"]
+    assert split_meta["n_train"] == 20
+    assert split_meta["n_train_available"] == 90
+    assert split_meta["n_val"] == 10
+    assert split_meta["window_max_records"] == 20

@@ -102,6 +102,8 @@ def _base_args(dataset_paths: list[str], out: str, value_mix: float) -> argparse
         w_margin=0.1,
         w_result=1.0,
         value_mix=value_mix,
+        init=None,
+        window_max_records=None,
         seed=0,
         device="cpu",
         weight_decay=0.01,
