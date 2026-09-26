@@ -164,6 +164,9 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         cancel: &AtomicBool,
         on_progress: &mut dyn FnMut(&GumbelProgress),
     ) -> (GumbelReport, GumbelSession) {
+        if let Err(err) = budget.check(false) {
+            panic!("MctsSearcher::continue_gumbel_session: {err}");
+        }
         if session.m_initial >= 2 {
             session.schedule_n = match (budget.nodes, budget.time) {
                 // A nodes-based continuation budget sizes its own round
@@ -191,15 +194,13 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                 // comment) -- doubling from the schedule keeps this correct
                 // even when the previous call's last round was sized down
                 // to fit its own clock.
-                (None, Some(_)) => session
+                // `budget.check(false)` above guarantees `nodes` or `time`
+                // is set, so this is really `(None, Some(_))`.
+                (None, _) => session
                     .schedule_n
                     .saturating_mul(2)
                     .max(u32::try_from(session.m_initial).unwrap_or(u32::MAX))
                     .max(1),
-                // No explicit new budget at all: nothing tells this call to
-                // grow the schedule, so it does not -- one more round the
-                // same size as the last.
-                (None, None) => session.schedule_n.max(1),
             };
             self.run_anytime_rounds(
                 &mut session.nodes,

@@ -175,7 +175,6 @@ fn bench_clock_overshoot(c: &mut Criterion) {
                     UniformRollout::new(i + 1),
                     MctsOptions {
                         selection: Selection::Uct { c: 1.4 },
-                        simulations: 1,
                     },
                 );
                 let (overshoot, nodes) = timed_overshoot(&mut searcher, &pos, &rs);
@@ -197,7 +196,6 @@ fn bench_clock_overshoot(c: &mut Criterion) {
                     NetworkLikeEvaluator::new(i + 1, Duration::from_micros(6)),
                     MctsOptions {
                         selection: Selection::Uct { c: 1.4 },
-                        simulations: 1,
                     },
                 );
                 let (overshoot, nodes) = timed_overshoot(&mut searcher, &pos, &rs);

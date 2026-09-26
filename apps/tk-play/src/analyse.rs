@@ -20,6 +20,12 @@ use tk_protocol::ProcessAgent;
 
 use crate::tc::TimeControl;
 
+/// Default `--tc` for `analyse` (roadmap §5 keeps this at 500 ms: `analyse`
+/// runs one independent search per position, not a running game, so there is
+/// no clock to size it from; `movetime=500` was already the default before
+/// an unbounded budget became an error, and stays the default now).
+pub const DEFAULT_TC: &str = "movetime=500";
+
 /// Everything `run` needs to analyse one or more games out of a `.tkn` file.
 pub struct AnalyseConfig {
     /// Path to the `.tkn` file.
@@ -214,12 +220,27 @@ fn analyse_one_game(
 
 /// Calls `engine.choose`, turning a crashed/unresponsive process (a panic
 /// from `ProcessAgent`, per its own documented contract) into a clean error
-/// instead of unwinding out of `main`.
+/// instead of unwinding out of `main`. The panic's own message (e.g. a
+/// [`Budget`] this engine rejects, roadmap §5) is included when it downcasts
+/// to `String` or `&str`, which every panic site in `ProcessAgent` uses; a
+/// panic payload of any other type (not something this codebase produces
+/// itself) falls back to a generic message instead of losing the error
+/// entirely.
 fn choose(
     engine: &mut ProcessAgent,
     pos: &Position,
     budget: Budget,
 ) -> Result<AgentReport, String> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine.choose(pos, budget)))
-        .map_err(|_| "el motor ha fallado o no responde durante el análisis".to_string())
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine.choose(pos, budget))).map_err(
+        |payload| {
+            let text = payload
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| payload.downcast_ref::<&str>().map(|s| (*s).to_string()));
+            match text {
+                Some(text) => format!("el motor ha fallado durante el análisis: {text}"),
+                None => "el motor ha fallado o no responde durante el análisis".to_string(),
+            }
+        },
+    )
 }

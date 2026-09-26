@@ -210,3 +210,22 @@ ordering to diverge on.
 The addendum above stays on record as what would have to hold — in
 particular, `--threads 1` staying bit-exact — if the queue is ever
 built instead of superseded by 2.1.
+
+## Addendum (2026-09-24) — the per-seat seed reaches engines behind TKP
+
+Roadmap §5, approved by Gonza on 2026-09-20. `tk-engine` exposes a TKP
+option `Seed` (a full `u64`; default 0, so an engine that is never sent it
+behaves exactly as before). It seeds the `az` agent behind `NetFile` and
+survives `NetFile`/`TbPath`/`BookFile` rebuilds and `newgame`, in either
+`setoption` order. It does **not** seed the engine-level opening book,
+which stays on `BookSeed`: changing that would change every existing
+`BookFile` arena run, a default change nothing has measured.
+
+The arena's `build_agent` sends each `tkp` seat its per-seat seed as
+`Seed`, the same seed an in-process agent in that seat receives. An
+explicit `Seed` in the `tkp:` spec wins. An engine that answers the
+automatic `Seed` with its unknown-option rejection keeps playing (older
+engines, third-party engines); any other rejection fails the game, as any
+explicit option does. Seats are still built per game from seeds that
+depend only on the pair index, so `--threads T` keeps reproducing
+`--threads 1` byte for byte.
