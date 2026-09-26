@@ -319,19 +319,21 @@ Kept so nothing is silently forgotten; none of it is scheduled:
 
 ## 10. Order, and the renumbering map
 
-1. **1.1 and 1.2** — one afternoon of machine time each, and they price
-   everything below.
-2. **2.1** — the multiplier: every control, self-play, threads,
-   determinism kept.
-3. **3.1 and 3.2** — one session each, data already on disk.
+Status 2026-09-26: 1.1 (nodes; time anchors open), 1.2, 2.1, 3.1, 3.2
+(not adopted) and §5 are closed; 3.3 is running; 4.2 is in progress
+because 1.1 hit the memory wall first.
+
+1. **3.3** (running), then its stage-2 decisions under a clock, then
+   **3.4** and **3.5**.
+2. **4.2** — binding now: the 6.4 s cell of 1.1 does not fit in RAM.
+   Then **4.1**.
+3. **1.1's time anchors** and the opening book's value for the new
+   champion, whenever the machine is idle.
 4. **2.2 and 2.3** — decide whether the alpha-beta line lives.
-5. **3.3**, overnight, then **3.4** and **3.5**.
-6. **4.1 and 4.2** — what 1.1 says is binding first.
-7. **4.3**, then **4.4**, **4.6**.
-8. **3.6** — only with 2.1's fixture and 3.3's data behind it.
-9. **§5** whenever a session has slack; **§6** first bullet early, it is
-   an hour.
-10. **§7** as Gonza answers; **§8** opportunistically.
+5. **4.3**, then **4.4**, **4.6**.
+6. **3.6** — with 2.1's fixture and 3.3's data behind it.
+7. **§6** first bullet early, it is an hour; **§7** as Gonza answers;
+   **§8** opportunistically.
 
 Old numbers cited in ADRs, plans and code comments, and where they went:
 
