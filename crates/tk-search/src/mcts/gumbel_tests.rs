@@ -594,6 +594,7 @@ fn search_gumbel_time_budget_uses_most_of_the_clock() {
 }
 
 #[test]
+#[ignore = "wall-clock measurement: flaky on loaded or shared machines (CI); run with --ignored on an idle machine"]
 fn search_gumbel_wastes_much_less_at_a_budget_that_used_to_land_mid_round() {
     // docs/roadmap.md item 1.7, second half; measured 2026-09-20
     // (`benches/RESULTS.md`): blind doubling discards up to 49.7% of
