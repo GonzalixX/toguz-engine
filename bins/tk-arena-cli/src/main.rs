@@ -59,10 +59,11 @@ struct CommonArgs {
     /// Number of worker threads. Defaults to the number of available cores.
     #[arg(long)]
     threads: Option<usize>,
-    /// Time control: `movetime=<ms>[+<grace_ms>]`, `nodes=<n>`, `depth=<d>`,
-    /// `unlimited` or `clock=<base_ms>[+<inc_ms>]` (Fischer clock: each
-    /// player starts with `base_ms` for the whole game and gains `inc_ms`
-    /// after each of their own moves).
+    /// Time control: `movetime=<ms>[+<grace_ms>]`, `nodes=<n>`, `depth=<d>`
+    /// or `clock=<base_ms>[+<inc_ms>]` (Fischer clock: each player starts
+    /// with `base_ms` for the whole game and gains `inc_ms` after each of
+    /// their own moves). `unlimited` is rejected (roadmap §5): a time
+    /// control that sets no limit at all is an error.
     #[arg(long = "tc", default_value = "depth=1")]
     tc: String,
     /// Stop each pairing as soon as an SPRT decision is reached.

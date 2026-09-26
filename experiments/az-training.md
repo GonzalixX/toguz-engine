@@ -924,3 +924,93 @@ midgame), so the Round 6 "one-hot saturation" point in this diary is
 qualified, not confirmed as a general cause. The project's current
 champion is no longer `az-gen7` but `az-p7-gen6`
 (`experiments/log/2026-09-18-phase7-blockE-three-publishable-measurements.md` §"Phase 7 — Block E: the three publishable measurements").
+
+## 2026-09-25 — Roadmap 3.1: mixing the search value into the value target
+
+Full detail: `experiments/log/2026-09-25-roadmap-3.1-value-mix.md`,
+`experiments/v31-value-mix-kazakh.csv`. Branch
+`roadmap-3.1-value-mix`, commit `d29f204` adds `train_az.py --value-mix
+λ` (`value_target = (1-λ)·z + λ·root_value`, `.tksp` v2's `root_value`).
+
+**Hypothesis.** The champion's original 2-generation training window is
+gone from disk; regenerating it with the champion (`az-p7-gen6`,
+same self-play config as the P7 campaign) and training three
+otherwise-identical candidates that only differ in `--value-mix` (0.0
+control, 0.5, 0.75) tells us whether mixing the search's own root value
+into the value target helps at fixed everything else.
+
+**Configuration.** Two fresh `.tksp` v2 datasets (15,000 games each, 64
+simulations, `--opening-plies 4`, `--temperature 1.0
+--temperature-plies 12`, champion net), trained from scratch (the
+campaign never fine-tunes from the champion — confirmed by reading
+`train_az.py` and `az-campaign.sh`: no init/resume flag exists), same
+`train_args` as the campaign (`--epochs 48 --lr-schedule cosine
+--patience 48`).
+
+**Observation.** Stage-1 screening (`--tc nodes=1000`, SPRT `[0, 20]`):
+control `H0` (-7.1 Elo, expected — same target, new data, no reason to
+beat the champion); λ=0.5 **H1** (+20.5 Elo [+4.1, +37.0], 441 pairs);
+λ=0.75 **H1** (+20.2 Elo [+4.1, +36.4], 482 pairs). Both non-control
+candidates clear screening. `val_loss` fell monotonically with λ
+(3.3848 → 3.1024 → 3.0307), but that comparison is **not evidence of
+strength**: `--value-mix` changes the value head's own target
+(`root_value` is lower-variance than the ±1 result at `w_result=1.0`),
+so the loss shrinking is partly mechanical — only the gate outcome
+speaks to playing strength.
+
+**Decision.** Pending: stage 2 (fixed N at `--tc movetime=100`, the
+number that would actually enter `experiments/ELO.md`) has **not**
+been run for λ=0.5 or λ=0.75. ADR 0019 requires the machine dedicated
+for a `movetime=` measurement; a sibling `roadmap-1.1-az-movetime`
+experiment was still active when stage 1 finished, and the coordinator's
+authorization to share the machine covered only the deterministic
+`nodes=`-based steps of this round, not stage 2. The coordinator decides
+when to run stage 2 and, from its result, whether either candidate
+becomes the published champion.
+
+## 2026-09-26 — Roadmap 3.2: recording the opening
+
+Full detail: `experiments/log/2026-09-26-roadmap-3.2-record-opening.md`,
+`experiments/v32-opening-kazakh.csv`. Worktrees `.claude/worktrees/opening`
+(branch `roadmap-3.2-record-opening`, adds `tk-selfplay --opening-fraction`)
+and `.claude/worktrees/training` (branch `roadmap-3.1-value-mix`,
+`--value-mix`). Ran under the same kind of shared-machine authorization as
+3.1 (a concurrent 12-thread fixed-node match); no `movetime=` stage-2 run.
+
+**Hypothesis.** Half the self-play games from 3.1's window regenerated with
+`--opening-fraction 0.5` (the rest unchanged: random 4-ply opening,
+unrecorded), training one candidate at the same λ=0.75 value-mix that
+cleared 3.1's screening, tells us whether recording the opening fixes the
+two "done when" criteria the roadmap names: the opening-bin loss should
+drop, and the bare-vs-book Elo gap should narrow.
+
+**Configuration.** Two fresh `.tksp` v2 datasets (`v32-window-a/-b`, same
+seeds as 3.1's window-a/-b, `--opening-fraction 0.5` added), one candidate
+`v32-open05-mix075` trained identically to 3.1's λ=0.75 run. A third,
+separate self-play set (`v32-heldout-opening`, `--opening-fraction 0.0`,
+fresh seed) for a like-for-like validation comparison against `v31-mix075`.
+
+**Observation.**
+
+- Opening-bin loss (held-out set, both networks scored with
+  `train_az.py`'s own `evaluate()`): `v31-mix075` 9.264 -> `v32-open05-mix075`
+  3.717 (policy top-1 accuracy 0.29 -> 0.95). **Criterion met.**
+- Stage-1 screening vs champion `az-p7-gen6` (`--tc nodes=1000`, SPRT
+  `[0, 20]`): **H1**, +18.1 Elo [+3.6, +32.7], 600 pairs.
+- Stage-1 vs `v31-mix075` directly (isolates the opening-recording effect
+  from the shared λ=0.75 value-mix): **H0**, +0.0 Elo [-16.0, +16.0], 446
+  pairs — no measurable head-to-head effect on top of value-mix alone.
+- Bare `az` vs `az`+book at `--opening-plies 0`, `--tc nodes=1000`, 200
+  pairs fixed N: champion's book gap -112.3 Elo (unchanged order of
+  magnitude from before); candidate's book gap **-474.1 Elo — wider, not
+  narrower**. **Criterion not met — the opposite happened.** No
+  crash/forfeit found; not explained further this round (see the log's
+  "Anomalies" section for a speculative, unconfirmed reading).
+
+**Decision.** `v32-open05-mix075` clears stage-1 screening exactly like
+3.1's candidates; no stage-2 run, no figure enters `experiments/ELO.md`.
+The book-gap result is flagged for the coordinator: recording the opening
+fixed the aggregate opening-bin loss but made the network's blind spot at
+the literal starting position measurably worse, not better — the roadmap's
+premise for 3.2 needs revisiting before any follow-on item builds on "the
+book should now be worth less".

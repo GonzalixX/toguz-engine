@@ -1,0 +1,4 @@
+gen,dataset,red,posiciones_gen,posiciones_ventana,val_loss,best_epoch,pares,veredicto,llr,elo,elo_lo,elo_hi,pentanomial,puerta,campeona,segundos
+mix0.0,"v31-window-a.tksp v31-window-b.tksp",v31-mix0,1562030,3119534,3.3848,48,271,H0,-2.953,-7.05,-28.16,14.0,"36 9 185 12 29",rechazada,az-p7-gen6.onnx,218
+mix0.5,"v31-window-a.tksp v31-window-b.tksp",v31-mix05,1562030,3119534,3.1024,47,441,H1,3.0169,20.51,4.14,36.96,"43 5 317 9 67",pendiente-stage2,az-p7-gen6.onnx,377
+mix0.75,"v31-window-a.tksp v31-window-b.tksp",v31-mix075,1562030,3119534,3.0307,48,482,H1,3.0064,20.21,4.05,36.45,"51 6 338 10 77",pendiente-stage2,az-p7-gen6.onnx,372

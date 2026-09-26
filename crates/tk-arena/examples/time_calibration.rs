@@ -53,7 +53,7 @@ fn main() {
             } else {
                 &mut black
             };
-            let report = agent.choose(&pos, Budget::UNLIMITED);
+            let report = agent.choose(&pos, Budget::depth(1));
             pos.make_move(&rs, report.best_move);
         }
 

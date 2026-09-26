@@ -5,12 +5,6 @@
 use tk_core::{Agent, AgentReport, Budget, Position, Ruleset, Score};
 use tk_search::mcts::{MctsOptions, MctsSearcher, Selection, UniformRollout};
 
-/// Simulations run per move when the caller's [`Budget`] does not itself cap
-/// the node count (e.g. [`Budget::UNLIMITED`] or a depth-only budget, which
-/// MCTS ignores, ADR 0016 D2). Every agent must terminate on its own (ADR
-/// 0009).
-pub const DEFAULT_SIMULATIONS: u32 = 200;
-
 /// Default UCT exploration constant.
 pub const DEFAULT_C: f32 = std::f32::consts::SQRT_2;
 
@@ -28,14 +22,15 @@ pub struct MctsAgent {
 }
 
 impl MctsAgent {
-    /// Creates an agent that runs `simulations` per move (unless a smaller
-    /// [`Budget::nodes`] applies) with UCT exploration constant `c`, and a
-    /// [`UniformRollout`] seeded with `seed`.
+    /// Creates an agent with UCT exploration constant `c` and a
+    /// [`UniformRollout`] seeded with `seed`. The caller's [`Budget`] must
+    /// set a time or node limit (roadmap §5): this agent ignores depth, so a
+    /// depth-only budget is rejected by [`MctsAgent::choose`], not silently
+    /// substituted with a default simulation count.
     #[must_use]
-    pub fn new(simulations: u32, c: f32, seed: u64) -> Self {
+    pub fn new(c: f32, seed: u64) -> Self {
         let opts = MctsOptions {
             selection: Selection::Uct { c },
-            simulations,
         };
         MctsAgent {
             seed,
@@ -61,6 +56,9 @@ impl Agent for MctsAgent {
     }
 
     fn choose(&mut self, pos: &Position, budget: Budget) -> AgentReport {
+        if let Err(err) = budget.check(false) {
+            panic!("uct: {err}");
+        }
         let report = self.searcher.search(pos, &self.rs, budget);
         let pv = if report.pv.is_empty() {
             vec![report.best_move]
@@ -89,17 +87,17 @@ mod tests {
     #[test]
     fn always_plays_a_legal_move() {
         let rs = Ruleset::kazakh();
-        let mut agent = MctsAgent::new(DEFAULT_SIMULATIONS, DEFAULT_C, 1);
+        let mut agent = MctsAgent::new(DEFAULT_C, 1);
         agent.new_game(&rs);
         let pos = Position::initial(&rs);
-        let report = agent.choose(&pos, Budget::depth(4));
+        let report = agent.choose(&pos, Budget::nodes(200));
         assert!(pos.legal_move_list(&rs).contains(report.best_move));
     }
 
     #[test]
     fn nodes_budget_caps_reported_nodes() {
         let rs = Ruleset::kazakh();
-        let mut agent = MctsAgent::new(DEFAULT_SIMULATIONS, DEFAULT_C, 1);
+        let mut agent = MctsAgent::new(DEFAULT_C, 1);
         agent.new_game(&rs);
         let pos = Position::initial(&rs);
         let report = agent.choose(&pos, Budget::nodes(50));
@@ -107,21 +105,20 @@ mod tests {
     }
 
     #[test]
-    fn unlimited_budget_terminates() {
+    #[should_panic(expected = "ignores depth")]
+    fn rejects_a_depth_only_budget() {
         let rs = Ruleset::kazakh();
-        let mut agent = MctsAgent::new(DEFAULT_SIMULATIONS, DEFAULT_C, 1);
+        let mut agent = MctsAgent::new(DEFAULT_C, 1);
         agent.new_game(&rs);
         let pos = Position::initial(&rs);
-        let report = agent.choose(&pos, Budget::UNLIMITED);
-        assert!(pos.legal_move_list(&rs).contains(report.best_move));
-        assert_eq!(report.nodes, u64::from(DEFAULT_SIMULATIONS));
+        let _ = agent.choose(&pos, Budget::depth(4));
     }
 
     #[test]
     fn new_game_resets_the_rollout_generator() {
         let rs = Ruleset::kazakh();
         let pos = Position::initial(&rs);
-        let mut a = MctsAgent::new(64, DEFAULT_C, 5);
+        let mut a = MctsAgent::new(DEFAULT_C, 5);
         a.new_game(&rs);
         let first = a.choose(&pos, Budget::nodes(64));
         a.new_game(&rs);

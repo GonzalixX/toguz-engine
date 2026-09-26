@@ -1029,3 +1029,38 @@ in `crates/tk-search/src/mcts/tests.rs` include a regression that picks
 the losing line with the override disabled and a cross-check of tree
 proofs, outcome and distance, against a depth-limited negamax on random
 `kazakh` endgames covering wins, draws and losses.
+
+## Addendum 2026-09-26 — D3: the network runs in Rust, from a `.safetensors` state dict
+
+Roadmap 2.1. The ONNX contract of D3 (graph with input `"input"` and
+outputs `"policy"`/`"value"`/`"margin"`, run by ONNX Runtime) is replaced
+by a state dict: `trunk.{2k}.weight/.bias`, `policy_head.*`, `value_head.*`,
+`margin_head.*`, f32, PyTorch names and layouts, written by
+`python/az/export.py` and read by `tk_net::PolicyValueNet::load`, which
+validates every tensor and the chained widths. The forward pass is safe
+Rust (`crates/tk-net/src/mlp.rs`); `evaluate_batch` is bit-identical to
+`evaluate`, and PyTorch equivalence is a test (max error ~1e-7 against a
+1e-5 tolerance, 256 real positions). `ort`, `SessionThreads` and every
+`.onnx` network are deleted in the same change (ADR 0021 D7); the tracked
+nets were converted from their ONNX initializers, whose names already
+matched.
+
+Measured with the same network at equal time: +22.0 [+5.7, +38.4] at
+`movetime=100` and +52.5 [+27.4, +78.2] at `movetime=1000` over ONNX
+Runtime. A search's batches average ~3.5 leaves (`m ≤ 9` in kazakh), where
+ORT paid a fixed ~12 µs per call; the kernel shape that won, and the two
+that lost, are in `benches/RESULTS.md` (2026-09-25/26). Output bits differ
+from ORT's (FMA, summation order): self-play at fixed nodes reproduces
+ORT's games, results and margins, with policy targets within 3e-5.
+
+## Addendum 2026-09-26 — the value target mixes in the search value
+
+Roadmap 3.1. The value head was trained on the game result alone
+(`w_result = 1.0`); `.tksp` v2 already stored the search's root value
+(`root_value`, `completedQ(best_move)` from the mover's point of view, a
+proven win reporting 1.0) and nothing read it. `train_az.py --value-mix λ`
+trains on `(1 − λ)·z + λ·q`. Over the same regenerated window and seed:
+λ = 0 −7 (control, screening H0), λ = 0.5 +18.3 and λ = 0.75 +26.1
+[+12.1, +40.2] over `az-p7-gen6` at `movetime=100`, 600 pairs. λ = 0.75
+is adopted for the next generations and `v31-mix075` is the champion. A
+`.tksp` v1 file (no `root_value`) is rejected when λ > 0.
