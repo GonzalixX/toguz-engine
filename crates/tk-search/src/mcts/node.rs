@@ -204,8 +204,8 @@ pub(super) const NO_PARENT: u32 = u32::MAX;
 ///
 /// Children are **not** stored as a list owned by this node (that was
 /// [`Children`], 152 bytes on its own, dominating the 232-byte [`Node`] this
-/// replaces -- see `docs/roadmap.md` item 4.2 and the ADR 0016 addendum on
-/// [`NODE_CAPACITY_CAP`]): [`MctsSearcher::expand`]/`finish_expand` always
+/// replaces -- see roadmap 4.2; ADR 0016 addendum 2026-09-26):
+/// [`MctsSearcher::expand`]/`finish_expand` always
 /// push a node's children to the arena contiguously, immediately after one
 /// another (never interleaved with some other node's own children), so a
 /// node only needs to remember where its own run of children starts
@@ -433,12 +433,25 @@ pub(super) const CHECK_EVERY: u32 = 1;
 ///
 /// Derived from a fixed byte budget ([`NODE_ARENA_BYTE_BUDGET`]) rather than
 /// picked directly, so that `Node` shrinking (this same roadmap item, 232 ->
-/// well under 100 bytes) raises this cap automatically instead of leaving an
-/// unrelated node-count constant stale. At the byte budget below this is
-/// still comfortably above every measured real search (`benches/RESULTS.md`,
-/// 2026-09-20: ~2,000,000 nodes was itself never reached at any control this
-/// project plays, and this is now several times that).
+/// 72 bytes) raises this cap automatically instead of leaving an unrelated
+/// node-count constant stale. At `Node`'s current 72-byte size this comes out
+/// to roughly 14.9 million nodes -- comfortably above the ~2,000,000-node
+/// ceiling `benches/RESULTS.md` (2026-09-20) measured no real control this
+/// project plays ever reaching at the *old*, 232-byte `Node` size, but not
+/// something to assume stays "comfortably above" forever: at the ~85k-116k
+/// simulations/s (roughly 7 nodes/simulation) that same benchmark measured,
+/// 14.9 million nodes is reached after roughly **14 seconds** of search --
+/// well within `go infinite` or a long analysis session's reach, which is
+/// exactly the case this cap exists to bound, not a case it is assumed to
+/// never see.
 pub(super) const NODE_CAPACITY_CAP: usize = NODE_ARENA_BYTE_BUDGET / std::mem::size_of::<Node>();
+
+// `NO_PARENT` (`u32::MAX`) must never collide with a real arena index: this
+// holds as long as the arena never holds that many nodes, which the hard cap
+// above guarantees on its own, but pinning it as a compile-time assertion
+// means a future change to either constant that breaks the invariant fails
+// the build immediately instead of silently corrupting `parent` pointers.
+const _: () = assert!(NODE_CAPACITY_CAP < NO_PARENT as usize);
 
 /// Byte budget behind [`NODE_CAPACITY_CAP`]: 1 GiB per concurrent search (so
 /// `--threads T` reserves up to `T` times this in the worst case) -- a round
@@ -447,6 +460,19 @@ pub(super) const NODE_CAPACITY_CAP: usize = NODE_ARENA_BYTE_BUDGET / std::mem::s
 /// while still bounding a pathologically long or unbounded search (e.g. an
 /// analysis session with no time or node limit) to a fixed, known amount of
 /// memory instead of growing forever.
+///
+/// This is also the *upfront* reservation a long enough [`tk_core::Budget::time`]
+/// asks for (`time_budget_capacity_hint`, clamped to [`NODE_CAPACITY_CAP`]):
+/// at [`ASSUMED_SIMS_PER_SEC`] and `kazakh`'s 9 pits per side, any budget of
+/// roughly **8.3 seconds or more** (so `go infinite`'s real one-year budget
+/// included) saturates the hint straight to this cap and so reserves the
+/// full 1 GiB immediately, not just whatever the search goes on to actually
+/// use -- up from ~464 MB at the old, 232-byte `Node` and 2,000,000-node cap
+/// this replaced (`NODE_CAPACITY_CAP`'s own doc comment covers why the count
+/// grew along with `Node` shrinking). A real concern only under `--threads T`
+/// with `T` long-budget searches concurrent; still not raised past 1 GiB
+/// per search here (roadmap 4.2 sets the ceiling, not the reservation
+/// strategy below it).
 const NODE_ARENA_BYTE_BUDGET: usize = 1 << 30;
 
 /// Conservative estimate of [`MctsSearcher::simulate`] calls per second,
