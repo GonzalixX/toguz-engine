@@ -110,13 +110,13 @@ Main options:
 
 | Option | Meaning | Default |
 | --- | --- | --- |
-| `--agent NAME[:k=v,...]` (repeatable) | Agent spec: `random`, `greedy-capture`, `greedy-eval`, `ab` (alias `ab-classic`; `ab-nnue` is the same agent with `nnue=<path>`), `uct` (alias `mcts`, MCTS/UCT baseline with no network, Phase 5), `az` (alias `gumbel-az`, Gumbel AlphaZero agent, requires `net=<path.safetensors>`, Phase 5) — real list in `AGENT_NAMES`, `crates/tk-agents/src/spec.rs`. Accepts `seed=`, and `greedy-eval`/`ab` also accept the evaluation weights (`greedy-eval` does **not** accept `tb=`/`nnue=`, only `ab` does). `tb=<path>` (endgame tablebase, ADR 0014) and `book=<path>` (opening book, ADR 0018) are accepted by `ab` **and** `az`; `nnue=<path>` (NNUE network, ADR 0015) only by `ab`. `az`/`gumbel-az` also accepts `simulations=`, `m=`, `c_visit=`, `c_scale=`, `c_puct=` (Gumbel top-*k* + *sequential halving* hyperparameters, ADR 0016 D7) and `normalise_q=true\|false` (default `false`, Phase 7, ADR 0016 2026-09-18 addendum — rescales `completedQ` to `[0,1]` before `sigma`, mathematically equivalent to an adaptive `c_scale`, **no effect by default** until it passes its own SPRT). Also `tkp:cmd=<path>[,...]`: an external engine that speaks TKP (`crates/tk-protocol`, ADR 0013) over its standard input/output. For `tkp`, `cmd` is mandatory; `args=a;b` passes arguments to the binary (separated by `;`); `timeout=<ms>` caps how long each response can take; any other key (`Hash=16`, `EvalFile=...`) is sent to the engine as `setoption name <key> value <value>` | — |
+| `--agent NAME[:k=v,...]` (repeatable) | Agent spec: `random`, `greedy-capture`, `greedy-eval`, `ab` (alias `ab-classic`; `ab-nnue` is the same agent with `nnue=<path>`), `uct` (alias `mcts`, MCTS/UCT baseline with no network, Phase 5, accepts `c=` only — no `simulations=`: MCTS ignores depth, and the caller's `--tc` budget alone decides the search size now, roadmap §5), `az` (alias `gumbel-az`, Gumbel AlphaZero agent, requires `net=<path.safetensors>`, Phase 5) — real list in `AGENT_NAMES`, `crates/tk-agents/src/spec.rs`. Accepts `seed=`, and `greedy-eval`/`ab` also accept the evaluation weights (`greedy-eval` does **not** accept `tb=`/`nnue=`, only `ab` does). `tb=<path>` (endgame tablebase, ADR 0014) and `book=<path>` (opening book, ADR 0018) are accepted by `ab` **and** `az`; `nnue=<path>` (NNUE network, ADR 0015) only by `ab`. `az`/`gumbel-az` also accepts `simulations=` (sizes only the first round under a time-only `--tc`; a `nodes=` `--tc` overrides it outright), `m=`, `c_visit=`, `c_scale=`, `c_puct=` (Gumbel top-*k* + *sequential halving* hyperparameters, ADR 0016 D7) and `normalise_q=true\|false` (default `false`, Phase 7, ADR 0016 2026-09-18 addendum — rescales `completedQ` to `[0,1]` before `sigma`, mathematically equivalent to an adaptive `c_scale`, **no effect by default** until it passes its own SPRT). Also `tkp:cmd=<path>[,...]`: an external engine that speaks TKP (`crates/tk-protocol`, ADR 0013) over its standard input/output. For `tkp`, `cmd` is mandatory; `args=a;b` passes arguments to the binary (separated by `;`); `timeout=<ms>` caps how long each response can take; any other key (`Hash=16`, `EvalFile=...`) is sent to the engine as `setoption name <key> value <value>` | — |
 | `--ruleset` | `kazakh`, `kyrgyz`, `kozdatu`, `bestemshi` | `kazakh` |
 | `--pairs` | Number of pairs per pairing (each opening is played twice, colors swapped) | 100 |
 | `--opening-plies` | Half-moves of the random opening | 4 |
 | `--seed` | Base seed; each pair's seed is deterministically derived from `(seed, index)` | 1 |
 | `--threads` | Worker threads; the result is identical for any number | available cores |
-| `--tc` | `movetime=<ms>[+<grace_ms>]`, `nodes=<n>`, `depth=<d>`, `unlimited` or `clock=<base_ms>[+<inc_ms>][,manager=<m>\|<white>:<black>]` (Fischer clock: each player starts the game with `base_ms` and gains `inc_ms` after each of their own moves; `manager=` picks the per-move budget manager, `trivial` by default or `adaptive`, ADR 0017 D5 — one value per color, or a single one for both) | `depth=1` |
+| `--tc` | `movetime=<ms>[+<grace_ms>]`, `nodes=<n>`, `depth=<d>` or `clock=<base_ms>[+<inc_ms>][,manager=<m>\|<white>:<black>]` (Fischer clock: each player starts the game with `base_ms` and gains `inc_ms` after each of their own moves; `manager=` picks the per-move budget manager, `trivial` by default or `adaptive`, ADR 0017 D5 — one value per color, or a single one for both). `unlimited` is rejected (roadmap §5): a time control that sets no limit at all is an error, not a fallback to a fixed simulation count. The default `depth=1` is itself rejected for `uct`/`mcts` and `az`/`gumbel-az` (they ignore depth): pick one of them and pass an explicit `--tc nodes=…`/`movetime=…`/`clock=…` | `depth=1` |
 | `--sprt` (+ `--elo0`, `--elo1`, `--alpha`, `--beta`, `--sprt-min-pairs`) | Stop the pairing as soon as the SPRT decides; `--sprt-min-pairs` (default 200) prevents deciding on a tiny sample, where the LLR can blow up from near-zero variance (ADR 0010, addendum) | off; `elo0=0, elo1=5, α=β=0.05, sprt-min-pairs=200` |
 | `--event` | `Event` header written into each game in the `.tkn` | `tk-arena` |
 | `--out NAME` | Writes `<NAME>.json` and `<NAME>.tkn` to `--results-dir` | does not write a file |
@@ -251,6 +251,7 @@ option name NetFile type string default <empty>
 option name BookFile type string default <empty>
 option name BookSeed type spin default 0 min 0 max 9223372036854775807
 option name BookTemperature type spin default 25 min 1 max 10000
+option name Seed type spin default 0 min 0 max 9223372036854775807
 tkpok
 info depth 1 nodes ... time ... nps ... score ... pv 76
 ...
@@ -263,6 +264,27 @@ is the seed of the random generator the engine uses to pick among
 equally-weighted book moves; `BookTemperature` is in hundredths of a
 stone (the default value, `25`, is
 `tk_book::DEFAULT_TEMPERATURE_STONES * 100`).
+
+`Seed` (roadmap §5) is the seed the `NetFile` agent (`az`) is built
+with, mixed the same way an in-process `az` agent's own `seed=` spec
+parameter would be. It drives `az`'s own search only: the book keeps
+`BookSeed` as its only seed, entirely unaffected by `Seed`, with no
+change to its default behaviour from this option existing. `BookSeed`
+reseeds the book's own weighted choice every `new_game`; `Seed` instead
+seeds `az`'s search and only changes when set, never automatically at
+`new_game`. Setting `Seed` rebuilds `net_agent` in place, the same way
+`TbPath`/`BookFile` already do. Defaults to `0`, so a session that
+never sends it behaves exactly as before this option existed. The
+option carries a full `u64`; the `spin`'s `max` shown above is only
+`i64::MAX`, the largest value the wire's `spin` metadata can describe,
+not an actual limit on the values `tk-engine` accepts (`str::parse`
+into a `u64` directly, no range check against that metadata). The
+arena's `build_agent` (`crates/tk-arena/src/agents.rs`) sends its own
+per-seat seed as `Seed` automatically to a `tkp:` agent -- unless the
+`tkp:` spec sets `Seed` itself, which wins. An engine that does not
+know `Seed` (built before it existed) is not broken by this: the arena
+tolerates that one option being rejected as unknown, unlike every other
+`tkp:` option.
 
 An integration test checks that `tk-engine` at a fixed depth produces
 exactly the same moves as the in-process `ab` agent: the protocol

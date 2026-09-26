@@ -224,7 +224,6 @@ mod tests {
             NetworkEvaluator::new(&net),
             MctsOptions {
                 selection: Selection::Puct { c_puct: 1.5 },
-                simulations: 50,
             },
         );
         let report = searcher.search(pos, rs, tk_core::Budget::nodes(50));

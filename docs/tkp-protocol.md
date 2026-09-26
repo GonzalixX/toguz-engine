@@ -34,6 +34,12 @@ go wtime 60000 btime 58000 winc 1000 binc 1000
 go infinite
 ```
 
+`go infinite` searches until `stop` arrives, with no time limit for the
+engine to reason about internally either: `tk_protocol::server::serve`
+implements this as a real `Budget::time` of one year
+(`server::INFINITE_GO_TIME`), not a distinct "unbounded" search mode
+(roadmap §5).
+
 The `moves` moves use the two-digit notation from `docs/notation.md`
 §1 (suffix `x` when the move creates a tuzdik). The `tkfen` field is the
 seven TK-FEN fields (`docs/notation.md` §2) as-is, space-separated; the
@@ -66,9 +72,12 @@ budget = min(remaining / 20 + increment / 2, remaining - 30 ms), with a minimum 
 ```
 
 Examples: `clock_budget_trivial(60000, 1000) == 3500`,
-`clock_budget_trivial(20, 0) == 1`. If there is no clock either, the
-engine searches without limit (`go infinite`), and only stops on `stop`
-or the searcher's internal depth limit (`tk_search::MAX_PLY`).
+`clock_budget_trivial(20, 0) == 1`. If there is no clock either (a bare
+`go` with none of `movetime`/`nodes`/`depth`/`wtime`/`btime`/`infinite`), the
+engine no longer searches without limit: it rejects the command with
+`info string error: go needs a limit: movetime <ms>, nodes <n>, depth <d>,
+wtime/btime <ms>, or infinite` followed by `bestmove none`, instead of
+silently falling back to a fixed simulation count.
 
 There is also `clock_budget` (four arguments: remaining time, increment,
 stones on the board, and total stones of the ruleset), the adaptive
@@ -204,8 +213,15 @@ counterpart) and sends `go movetime
 <ms>`, never `go wtime/btime`: the external engine doesn't need to
 keep its own game clock, just respond to `movetime`. With
 `TimeControl::MoveTime` the arena likewise sends `movetime`; with
-`Nodes`/`Depth`/`Unlimited` it sends `nodes`/`depth`/`infinite`
-instead (`ProcessAgent::choose`, `crates/tk-protocol/src/client.rs`).
+`Nodes`/`Depth` it sends `nodes`/`depth` instead
+(`ProcessAgent::choose`, `crates/tk-protocol/src/client.rs`). There is no
+`TimeControl::Unlimited` any more (roadmap §5): a `Budget` that sets none of
+time/nodes/depth is an error, and `ProcessAgent::choose_watched` asserts this
+before ever building a `go` string — it never sends the literal `infinite`
+token itself; only `tk_protocol::server::serve` (the TKP server loop every
+engine binary, including `bins/tk-engine`, is built on) parses `infinite` as
+a distinct `go` argument, for a caller other than `ProcessAgent` that sends
+it.
 
 ## 6. `bins/tk-engine`
 
@@ -222,9 +238,26 @@ AlphaZero `.safetensors` network; when given a value, the engine plays with
 Step 1), `BookFile` (`string`, path to an opening book `.tkb`; a
 covered position is played directly without searching, with or without
 `NetFile`, ADR 0018, Phase 6 Step 4), `BookSeed` (`spin default 0 min 0
-max 9223372036854775807`, the book RNG's seed), and `BookTemperature`
-(`spin default 25 min 1 max 10000`, in hundredths of a stone). All
-strings are empty by default, with no effect on behavior prior to their
-existence until given a value.
+max 9223372036854775807`, the book RNG's seed), `BookTemperature`
+(`spin default 25 min 1 max 10000`, in hundredths of a stone), and
+`Seed` (`spin default 0 min 0 max 9223372036854775807`, roadmap §5: the
+seed `NetFile`'s `az` agent is built with; rebuilds `net_agent` in place
+when one already exists). `Seed` drives `az`'s own search only -- the
+book keeps `BookSeed` as its only seed, entirely unaffected, with no
+change to its default behaviour from `Seed` existing. `Seed` carries a
+full `u64`; the `spin`'s `max` above (`i64::MAX`) is only the largest
+value the wire's `spin` metadata can describe, not an actual limit
+(`tk-engine` parses the value straight into a `u64`, no range check
+against that metadata). All strings are empty by default, with no
+effect on behavior prior to their existence until given a value.
+
+`tk-arena`'s `build_agent` (`crates/tk-arena/src/agents.rs`) sends its
+own per-seat `seed` to a `tkp:` agent as `Seed` automatically, unless
+the spec sets `Seed` itself. Sent with `ProcessAgent::try_set_option`
+rather than through the usual `spec`-params-become-`setoption`s path,
+so an engine that rejects `Seed` as an unknown option does not forfeit
+the match over it, unlike every other `tkp:` option; any other kind of
+rejection (the option is known but the value is bad, say) still fails
+loudly.
 
 See also: ADR 0013, `docs/notation.md`.
