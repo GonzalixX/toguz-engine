@@ -51,6 +51,37 @@ Data paths in the reproduction commands below and throughout
 agent as this ladder is written); the commands in `experiments/log/` are
 kept as run, not rewritten.
 
+## Roadmap 1.1 — `az` node-doubling curve (fixed nodes)
+
+`az` (champion network, no book) at budget `2N` (uncapped, spends the
+whole `--tc nodes=2N` per move) against itself capped at `nodes=N`, same
+binary, same network, in-process. Fixed N, no `--sprt` (ADR 0019 decision
+stage). `N` values are the simulation counts `az` reaches today at
+100/400/1600/6400 ms per move (pilot calibration, not re-measured here);
+the ms column is informational only — this measures search quality at
+fixed nodes, not wall-clock. Full run: `--opening-plies 8`, `--threads
+12`, seeds `1048576*K` with K=11..14 (fresh per cell, no reuse from the
+pilot's smaller-sample K=1,2,3,5). Commit `f4967fe`. Record:
+`experiments/log/2026-09-25-roadmap-1.1-az-node-scaling.md`.
+
+| N (ms-equivalent today) | pairs | Elo of 2N over N | 95% CI | forfeits |
+| --- | --- | --- | --- | --- |
+| 8600 (100 ms) | 300 | **+42.5** | [+25.2, +60.0] | none |
+| 38000 (400 ms) | 300 | **+53.7** | [+36.3, +71.4] | none |
+| 180000 (1600 ms) | 200 | **+28.7** | [+10.8, +46.8] | none |
+| 750000 (6400 ms) | — | deferred to roadmap 4.2 | — | — |
+
+N6400 was attempted twice at `--threads 12` (seed `1048576*14`) and
+crashed both times with a Rust allocator panic
+(`memory allocation of 3712000000 bytes failed`) before any game
+completed — twelve concurrent 1.5M-node searches ask for well over the
+machine's 16 GB RAM. No result exists to report; this is a process
+crash, not a game outcome, and is never a source of a published number.
+Deferred to roadmap 4.2 (smaller node footprint / policy at the memory
+cap), whose closing criterion is this same cell re-run successfully at
+`--threads 12`. Detail: the log file's "N6400 does not fit in RAM"
+section.
+
 ## Index
 
 Currency mark: `[current]` (the figure is still the correct reading),
@@ -78,6 +109,7 @@ text discards it). If a section carries no other mark, it is `[current]`.
 - [Phase 7 — Block D: generational loop with a gate (2026-09-18)](log/2026-09-18-phase7-blockD-generational-loop-gate.md#phase-7--block-d-generational-loop-with-a-gate-2026-09-18) `[current]`
 - [Phase 7 — Block E: the three publishable measurements (2026-09-18)](log/2026-09-18-phase7-blockE-three-publishable-measurements.md#phase-7--block-e-the-three-publishable-measurements-2026-09-18) `[current]`
 - [Phase 7 — F: the saturation stop, measured under clock (2026-09-18)](log/2026-09-18-phase7-f-saturation-stop.md#phase-7--f-the-saturation-stop-measured-under-clock-2026-09-18) `[current]`
+- [Roadmap 1.1 — `az` node-doubling curve (fixed nodes), 2026-09-25](log/2026-09-25-roadmap-1.1-az-node-scaling.md#roadmap-11--az-node-doubling-curve-fixed-nodes-2026-09-25) `[current; N6400 deferred to roadmap 4.2]`
 - [Closing roadmap item 2.1 — the `+62.0` Elo anomaly doesn't reproduce, 2026-09-19](log/2026-09-19-closing-roadmap-2.1-anomaly.md#closing-roadmap-item-21--the-620-elo-anomaly-doesnt-reproduce-2026-09-19) `[current]`
 - [Roadmap item 1.6, Step 0: adaptive clock manager at a long control, 2026-09-19](log/2026-09-19-roadmap-1.6-step0-adaptive-clock-long-control.md#roadmap-item-16-step-0-adaptive-clock-manager-at-a-long-control-2026-09-19) `[current]`
 - [Roadmap item 1.2, closing measurement: batched inference at equal time, and the nodes→Elo slope, 2026-09-20](log/2026-09-20-roadmap-1.2-closing-batched-inference.md#roadmap-item-12-closing-measurement-batched-inference-at-equal-time-and-the-nodeselo-slope-2026-09-20) `[current]`
