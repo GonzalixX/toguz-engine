@@ -867,11 +867,15 @@ fn assert_node_arenas_match_exactly(a: &[Node], b: &[Node]) {
             nb.prior.to_bits(),
             "node {i}: prior differs"
         );
-        assert_eq!(na.expanded, nb.expanded, "node {i}: expanded differs");
+        assert_eq!(
+            na.is_expanded(),
+            nb.is_expanded(),
+            "node {i}: expanded differs"
+        );
         assert_eq!(na.terminal, nb.terminal, "node {i}: terminal differs");
         assert_eq!(
-            na.children.iter().copied().collect::<Vec<_>>(),
-            nb.children.iter().copied().collect::<Vec<_>>(),
+            node_children(a, i).iter().copied().collect::<Vec<_>>(),
+            node_children(b, i).iter().copied().collect::<Vec<_>>(),
             "node {i}: children differ"
         );
     }
@@ -934,10 +938,10 @@ fn run_batch_matches_evaluating_one_descent_at_a_time() {
     let seed = 7;
 
     let build_root = || {
-        let mut nodes = vec![Node::new(pos, None, 1.0, &rs)];
+        let mut nodes = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
         let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(seed));
         searcher.expand(&mut nodes, 0, &rs);
-        let root_children: Vec<(Move, usize)> = nodes[0].children.iter().copied().collect();
+        let root_children: Vec<(Move, usize)> = node_children(&nodes, 0).iter().copied().collect();
         (nodes, searcher, root_children)
     };
 
@@ -980,7 +984,7 @@ fn run_batch_matches_evaluating_one_descent_at_a_time() {
                 DescentLeaf::Terminal(_) => None,
                 DescentLeaf::Eval(p, l) => Some(searcher.evaluator.evaluate(&rs, p, l)),
             };
-            let (_, path) = finish_simulation(nodes, &rs, descent, leaf_eval);
+            let (_, path) = finish_simulation(nodes, &rs, descent, leaf_eval, NODE_CAPACITY_CAP);
             searcher.return_path_buf(path);
         }
     };
@@ -998,7 +1002,7 @@ fn run_batch_matches_evaluating_one_descent_at_a_time() {
             assert!(
                 nodes_batched
                     .iter()
-                    .any(|n| matches!(n.parent, Some(p) if p != 0)),
+                    .any(|n| n.parent != NO_PARENT && n.parent != 0),
                 "warm-up did not reach depth >= 2; best_child was never exercised"
             );
         }
@@ -1064,7 +1068,7 @@ fn run_gumbel_round_candidate_major<E: LeafEvaluator>(
                     DescentLeaf::Terminal(_) => None,
                     DescentLeaf::Eval(p, l) => Some(searcher.evaluator.evaluate(rs, p, l)),
                 };
-                let (_, path) = finish_simulation(nodes, rs, descent, leaf_eval);
+                let (_, path) = finish_simulation(nodes, rs, descent, leaf_eval, NODE_CAPACITY_CAP);
                 searcher.return_path_buf(path);
                 round_simulated += 1;
             }
@@ -1128,10 +1132,11 @@ fn search_gumbel_reordering_does_not_change_a_deterministic_evaluators_output() 
     // hand, over a fresh tree/searcher, so the candidate-major reference
     // below starts from exactly the same state a real `search_gumbel`
     // call would.
-    let mut nodes_ref = vec![Node::new(pos, None, 1.0, &rs)];
+    let mut nodes_ref = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
     let mut searcher_ref = MctsSearcher::for_gumbel(ConstEval { value: 0.3 });
     let v_root = searcher_ref.expand(&mut nodes_ref, 0, &rs);
-    let root_children_ref: Vec<(Move, usize)> = nodes_ref[0].children.iter().copied().collect();
+    let root_children_ref: Vec<(Move, usize)> =
+        node_children(&nodes_ref, 0).iter().copied().collect();
     let num_legal = root_children_ref.len();
     let mut grng = Xorshift64::new(seed);
     let gumbel_noise: Vec<f32> = (0..num_legal).map(|_| grng.gumbel()).collect();
