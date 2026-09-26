@@ -56,26 +56,19 @@ own kernels), results identical at fixed nodes. Record:
 
 ## 2. Speed of the neural evaluation
 
-### 2.1 In-process inference for the `az` network, ORT out of the hot path (M)
+### 2.1 In-process inference — done 2026-09-26
 
-- **What.** A forward pass written in Rust for the 237→256→256 trunk and
-  its three heads, loading weights the training exports (a `safetensors`
-  export next to the ONNX one in `python/az/export.py`; the crate is
-  already a dependency of `tk-nnue`). `f32` first; `i16`/`i8`
-  quantisation afterwards on the same pattern as `tk_nnue::quant`, only if
-  the `f32` version is measured and adopted. The batch API of
-  `LeafEvaluator` stays.
-- **Why.** Estimated 2-4× simulations per second, +60-120 Elo at every
-  control by the measured slope, and it unblocks 4.3 and parks §9's
-  evaluation queue. Full argument: the review §1.
-- **Precondition, and it is the same test §3.6 needs.** A PyTorch↔Rust
-  numerical equivalence fixture (same `input`, `1e-5` tolerance; Phase 4
-  has the model in `crates/tk-nnue/tests/correspondence.rs`).
-- **Done when.** Fixed-node datasets byte-identical (or within a declared
-  tolerance) against the ORT path, simulations/s per regime in
-  `benches/RESULTS.md`, an equal-time match in `ELO.md`, and `ort` removed
-  from the workspace in the same commit (ADR 0021 D7; ADR 0016 D3 gets an
-  addendum).
+ONNX Runtime is gone; `tk-net` runs the network in safe Rust from a
+`.safetensors` state dict (`crates/tk-net/src/mlp.rs`: sparse active-input
+list, 64 outputs held in registers, FMA). Equal time against ORT with the
+same net: +22.0 [+5.7, +38.4] at `movetime=100`, +52.5 [+27.4, +78.2] at
+`movetime=1000`. Simulations/s 1.3-1.4× (chained, `benches/RESULTS.md`
+2026-09-25/26); the review's 2-4× assumed batch-16 calls, but the search
+sends ~3.5 leaves per call. Datasets at fixed nodes match ORT within
+atol = rtol = 1e-4 (same games, results and margins). Records:
+`experiments/log/2026-09-26-roadmap-2.1-native-vs-ort-equal-time.md`,
+ADR 0016 addendum 2026-09-26 (D3). Not done: `i16`/`i8` weights (they
+change the search's outputs; only if a later measurement asks for it).
 
 ### 2.2 Vectorised NNUE (S after 1.2, then M)
 

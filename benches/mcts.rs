@@ -19,7 +19,7 @@
 //! end-to-end), how far past the requested budget does a real search
 //! actually return?
 //!
-//! Three groups:
+//! Groups:
 //!
 //! - `mcts_instant_now`: the raw cost of one `Instant::now()` call, for
 //!   scale.
@@ -32,12 +32,15 @@
 //!   per call measured for a real (if minimal-weight) network in
 //!   `docs/adr/0016-mcts-gumbel-alphazero.md`'s addendum "Paso 5". A real
 //!   network evaluator (`tk_net::PolicyValueNet`) is not used here on
-//!   purpose: `tk-net` is the only crate in the workspace meant to link
-//!   `ort` (ADR 0016 D3), and pulling that into `tk-benches` just for this
-//!   one measurement would be a heavier dependency than the question
-//!   warrants; a calibrated busy loop reproduces the *relevant* property
-//!   (per-simulation cost roughly 3 orders of magnitude above
-//!   `UniformRollout`'s) without it.
+//!   purpose: this group only needs a per-simulation cost roughly 3 orders
+//!   of magnitude above `UniformRollout`'s, and a calibrated busy loop
+//!   reproduces that without depending on a real trained network file
+//!   being present.
+//! - `net_evaluate`: one `PolicyValueNet` call, single and batched, on the
+//!   same positions.
+//! - `mcts_gumbel_breakdown`: where one fixed-node `search_gumbel`
+//!   simulation spends its time (network stages against tree), see
+//!   [`bench_gumbel_breakdown`].
 //! - `mcts_gumbel_time_budget`: simulations/second of
 //!   [`tk_search::mcts::MctsSearcher::search_gumbel`] as a function of the
 //!   wall-clock budget it is given, with the champion network on `kazakh`
@@ -49,6 +52,7 @@
 //!   fills. A calibrated busy loop could not place that threshold.
 
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -56,10 +60,11 @@ use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Samplin
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use tk_agents::az;
 use tk_agents::net_eval::NetworkEvaluator;
-use tk_core::{Budget, MoveList, Position, Ruleset};
+use tk_core::{Budget, Move, MoveList, Position, Ruleset};
 use tk_net::PolicyValueNet;
 use tk_search::mcts::{
-    GumbelOptions, LeafEval, LeafEvaluator, MctsOptions, MctsSearcher, Selection, UniformRollout,
+    GumbelOptions, GumbelReport, LeafEval, LeafEvaluator, MctsOptions, MctsSearcher, Selection,
+    UniformRollout,
 };
 
 /// The `movetime` this file mimics: the exact control that produced the 19
@@ -111,8 +116,8 @@ impl LeafEvaluator for NetworkLikeEvaluator {
     /// representative if a future benchmark ever points `search_gumbel` at
     /// it: burns the busy-loop *once for the whole batch*, not once per
     /// item, because the entire point of `evaluate_batch` (roadmap 1.2,
-    /// `docs/plans/search-speed.md` §4.1) is that a real network's
-    /// `Session::run` amortises its per-call cost across a batch instead of
+    /// `docs/plans/search-speed.md` §4.1) is that a real network's batched
+    /// forward pass amortises its per-call cost across a batch instead of
     /// paying it once per item -- the trait's default implementation
     /// (iterate `evaluate`) would pay the full busy-loop for every item
     /// regardless of batch size, silently making any curve built on this
@@ -256,12 +261,36 @@ const MIDGAME_SEED: u64 = 0x_7047_557A_0000_0028;
 /// plies.
 const SAMPLED_PLIES: [u16; 3] = [40, 90, 130];
 
+/// Id suffix every network-comparison group's benchmark ids carry, kept from
+/// when this compared the native forward pass against ONNX Runtime (removed
+/// by roadmap item 2.1's later step) so ids stay stable if another backend
+/// is ever added and compared again.
+const NATIVE_BACKEND_ID: &str = "native";
+
+/// Loads the champion network, or `None` (after saying why) if it is
+/// missing: a missing model is not a benchmark failure.
+fn load_champion(group: &str) -> Option<PolicyValueNet> {
+    let path = champion_net_path();
+    match PolicyValueNet::load(&path) {
+        Ok(net) => Some(net),
+        Err(e) => {
+            println!(
+                "{group}: SKIPPED, no usable network at {} ({e}; set TK_BENCH_NET to override)",
+                path.display()
+            );
+            None
+        }
+    }
+}
+
 /// Where the champion network lives, relative to this package. Overridable
 /// with `TK_BENCH_NET` for anyone who wants the curve for a different net.
 fn champion_net_path() -> PathBuf {
     match std::env::var_os("TK_BENCH_NET") {
         Some(p) => PathBuf::from(p),
-        None => Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/nets/kazakh/az-p7-gen6.onnx"),
+        None => {
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/nets/kazakh/az-p7-gen6.safetensors")
+        }
     }
 }
 
@@ -387,25 +416,13 @@ fn timed_gumbel(
 /// Skipped, loudly, when the network is not available (see
 /// [`champion_net_path`]): a missing model is not a benchmark failure.
 fn bench_gumbel_time_budget(c: &mut Criterion) {
-    let net_path = champion_net_path();
-    let Ok(net) = PolicyValueNet::load(&net_path) else {
-        println!(
-            "mcts_gumbel_time_budget: SKIPPED, no usable network at {} \
-             (set TK_BENCH_NET to override)",
-            net_path.display()
-        );
+    let Some(net) = load_champion("mcts_gumbel_time_budget") else {
         return;
     };
 
     let rs = Ruleset::kazakh();
     let opts = az_default_gumbel_options();
-    let mut positions = vec![("startpos".to_string(), Position::initial(&rs))];
-    for ply in SAMPLED_PLIES {
-        positions.push((
-            format!("ply{ply:03}"),
-            sample_position(&rs, ply, MIDGAME_SEED ^ u64::from(ply)),
-        ));
-    }
+    let positions = bench_positions(&rs);
 
     for (label, pos) in &positions {
         println!(
@@ -431,6 +448,7 @@ fn bench_gumbel_time_budget(c: &mut Criterion) {
 
     for (label, pos) in &positions {
         for ms in GUMBEL_BUDGETS_MS {
+            let label = format!("{label}_{NATIVE_BACKEND_ID}");
             let limit = Duration::from_millis(ms);
             // Exactly one search per sample: criterion's flat sampling
             // derives iterations-per-sample from
@@ -440,7 +458,7 @@ fn bench_gumbel_time_budget(c: &mut Criterion) {
             // the cost of the whole group for nothing.
             group.measurement_time(limit * (GUMBEL_SAMPLES as u32));
             let tally = Cell::new(SimTally::default());
-            let id = BenchmarkId::new(label, format!("{ms}ms"));
+            let id = BenchmarkId::new(&label, format!("{ms}ms"));
             group.bench_function(id, |b| {
                 b.iter_custom(|iters| {
                     let mut total = Duration::ZERO;
@@ -455,6 +473,10 @@ fn bench_gumbel_time_budget(c: &mut Criterion) {
                 })
             });
             let t = tally.get();
+            // Points a criterion filter skipped never ran.
+            if t.searches == 0 {
+                continue;
+            }
             println!(
                 "mcts_gumbel_time_budget/{label}/{ms}ms: {} searches, {:.0} sims/search, \
                  {:.1} ms/search, {:.0} sims/s",
@@ -463,20 +485,383 @@ fn bench_gumbel_time_budget(c: &mut Criterion) {
                 t.ms_per_search(),
                 t.sims_per_sec(),
             );
-            summary.push((label.clone(), ms, t));
+            summary.push((label, ms, t));
         }
     }
 
     group.finish();
 
     println!("\nmcts_gumbel_time_budget summary (simulations/second vs budget):");
-    println!("  position   budget   sims/search   ms/search    sims/s");
+    println!("  position         budget   sims/search   ms/search    sims/s");
     for (label, ms, t) in &summary {
         println!(
-            "  {label:<10} {ms:>5}ms   {:>11.0}   {:>9.1}   {:>7.0}",
+            "  {label:<16} {ms:>5}ms   {:>11.0}   {:>9.1}   {:>7.0}",
             t.sims_per_search(),
             t.ms_per_search(),
             t.sims_per_sec(),
+        );
+    }
+}
+
+/// The positions both network groups run on: the opening, then one
+/// seeded random-game position at each of [`SAMPLED_PLIES`].
+fn bench_positions(rs: &Ruleset) -> Vec<(String, Position)> {
+    let mut positions = vec![("startpos".to_string(), Position::initial(rs))];
+    for ply in SAMPLED_PLIES {
+        positions.push((
+            format!("ply{ply:03}"),
+            sample_position(rs, ply, MIDGAME_SEED ^ u64::from(ply)),
+        ));
+    }
+    positions
+}
+
+/// Batch sizes `net_evaluate` times. On `kazakh` a root has at most 9
+/// legal moves, so `search_gumbel` never sends more than 9 leaves at once
+/// even though [`az::DEFAULT_M`] is 16: its halving phases send batches of
+/// 9, 5, 3 and 2 with the same number of simulations each, 3.5 leaves per
+/// batch on average (`benches/RESULTS.md`, 2026-09-25). 16 stays as the
+/// figure earlier sections quote.
+const NET_BATCH_SIZES: [usize; 5] = [2, 3, 5, 9, 16];
+
+/// Cost of one `PolicyValueNet::evaluate` (encoding plus a batch-of-one
+/// forward pass), on the same positions as `mcts_gumbel_time_budget`, and of
+/// one `evaluate_batch` of each size in [`NET_BATCH_SIZES`].
+fn bench_net_evaluate(c: &mut Criterion) {
+    let Some(net) = load_champion("net_evaluate") else {
+        return;
+    };
+    let rs = Ruleset::kazakh();
+    let positions = bench_positions(&rs);
+    let mut group = c.benchmark_group("net_evaluate");
+    for (label, pos) in &positions {
+        group.bench_function(BenchmarkId::new(NATIVE_BACKEND_ID, label), |b| {
+            b.iter(|| net.evaluate(&rs, std::hint::black_box(pos)))
+        });
+        for size in NET_BATCH_SIZES {
+            let batch = vec![*pos; size];
+            let id = BenchmarkId::new(format!("{NATIVE_BACKEND_ID}_batch{size}"), label);
+            group.bench_function(id, |b| {
+                b.iter(|| net.evaluate_batch(&rs, std::hint::black_box(&batch)))
+            });
+        }
+    }
+    group.finish();
+}
+
+// ---------------------------------------------------------------------------
+// `mcts_gumbel_breakdown`: where one `search_gumbel` simulation spends its
+// time in the network-bound regime (`benches/RESULTS.md`, 2026-09-25).
+// ---------------------------------------------------------------------------
+
+/// Simulations per `search_gumbel` call of the breakdown group, at fixed
+/// nodes (one round, so the tree does not depend on the clock). Roughly a
+/// half-second search on an idle machine. `TK_BENCH_BREAKDOWN_NODES`
+/// overrides it: the tree's share of a simulation grows with the tree.
+const BREAKDOWN_NODES: u64 = 60_000;
+
+/// [`BREAKDOWN_NODES`], or `TK_BENCH_BREAKDOWN_NODES` when set.
+fn breakdown_nodes() -> u64 {
+    std::env::var("TK_BENCH_BREAKDOWN_NODES").map_or(BREAKDOWN_NODES, |s| {
+        s.parse()
+            .expect("TK_BENCH_BREAKDOWN_NODES must be a node count")
+    })
+}
+
+/// Leaf table recorded from the real network, keyed by Zobrist key.
+type LeafTable = HashMap<u64, (Vec<(Move, f32)>, f32)>;
+
+/// Accumulated wall clock inside [`ProfiledNet`]'s three stages.
+#[derive(Default, Clone, Copy)]
+struct EvalProfile {
+    encode: Duration,
+    forward: Duration,
+    finish: Duration,
+    leaves: u64,
+    batches: u64,
+}
+
+/// Masked softmax over the legal moves, exactly as
+/// `tk_agents::net_eval::NetworkEvaluator` does it (no tablebase).
+fn softmax_leaf(legal: &MoveList, eval: &tk_net::NetEval) -> LeafEval {
+    let logits: Vec<f32> = legal
+        .iter()
+        .map(|mv| eval.policy_logits[mv.source() as usize])
+        .collect();
+    let max_logit = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let exps: Vec<f32> = logits.iter().map(|&l| (l - max_logit).exp()).collect();
+    let sum: f32 = exps.iter().sum();
+    let priors = legal
+        .iter()
+        .zip(exps.iter())
+        .map(|(&mv, &e)| (mv, e / sum))
+        .collect();
+    LeafEval {
+        priors,
+        value: eval.value.clamp(-1.0, 1.0),
+    }
+}
+
+/// A copy of `NetworkEvaluator` (no tablebase) that times its own stages.
+/// `encode` is run once more on its own, purely to time it: the search's
+/// total minus `encode` is what the unprofiled evaluator costs, and
+/// `forward` (which encodes again inside `PolicyValueNet::evaluate_batch`)
+/// minus `encode` is the forward pass. Its `GumbelReport` is checked against
+/// the real evaluator's, so the copy cannot drift silently.
+struct ProfiledNet<'a> {
+    net: &'a PolicyValueNet,
+    profile: &'a mut EvalProfile,
+}
+
+impl LeafEvaluator for ProfiledNet<'_> {
+    fn evaluate(&mut self, rs: &Ruleset, pos: &Position, legal: &MoveList) -> LeafEval {
+        self.evaluate_batch(rs, &[(*pos, *legal)])
+            .pop()
+            .expect("one item")
+    }
+
+    fn evaluate_batch(&mut self, rs: &Ruleset, items: &[(Position, MoveList)]) -> Vec<LeafEval> {
+        let t0 = Instant::now();
+        let positions: Vec<Position> = items.iter().map(|&(pos, _)| pos).collect();
+        for pos in &positions {
+            std::hint::black_box(tk_nnue::encoding::encode(rs, pos));
+        }
+        let t1 = Instant::now();
+        let evals = self.net.evaluate_batch(rs, &positions);
+        let t2 = Instant::now();
+        let out = items
+            .iter()
+            .zip(evals.iter())
+            .map(|((_, legal), eval)| softmax_leaf(legal, eval))
+            .collect();
+        let t3 = Instant::now();
+        self.profile.encode += t1 - t0;
+        self.profile.forward += t2 - t1;
+        self.profile.finish += t3 - t2;
+        self.profile.leaves += items.len() as u64;
+        self.profile.batches += 1;
+        out
+    }
+}
+
+/// Answers every leaf from a table recorded on an earlier search of the
+/// same position with the real network, so the tree it grows is the real
+/// one (checked by comparing reports) while evaluation costs one hash
+/// lookup: what is left is the tree and the rules.
+struct MemoEval<'a> {
+    table: &'a LeafTable,
+    lookup: &'a mut Duration,
+}
+
+impl LeafEvaluator for MemoEval<'_> {
+    fn evaluate(&mut self, rs: &Ruleset, pos: &Position, legal: &MoveList) -> LeafEval {
+        self.evaluate_batch(rs, &[(*pos, *legal)])
+            .pop()
+            .expect("one item")
+    }
+
+    fn evaluate_batch(&mut self, _rs: &Ruleset, items: &[(Position, MoveList)]) -> Vec<LeafEval> {
+        let t0 = Instant::now();
+        let out = items
+            .iter()
+            .map(|(pos, _)| {
+                let (priors, value) = &self.table[&pos.zobrist()];
+                LeafEval {
+                    priors: priors.clone(),
+                    value: *value,
+                }
+            })
+            .collect();
+        *self.lookup += t0.elapsed();
+        out
+    }
+}
+
+/// Records every leaf the real network evaluates, for [`MemoEval`].
+struct RecordingNet<'a> {
+    net: &'a PolicyValueNet,
+    table: &'a mut LeafTable,
+}
+
+impl LeafEvaluator for RecordingNet<'_> {
+    fn evaluate(&mut self, rs: &Ruleset, pos: &Position, legal: &MoveList) -> LeafEval {
+        self.evaluate_batch(rs, &[(*pos, *legal)])
+            .pop()
+            .expect("one item")
+    }
+
+    fn evaluate_batch(&mut self, rs: &Ruleset, items: &[(Position, MoveList)]) -> Vec<LeafEval> {
+        let positions: Vec<Position> = items.iter().map(|&(pos, _)| pos).collect();
+        let evals = self.net.evaluate_batch(rs, &positions);
+        items
+            .iter()
+            .zip(evals.iter())
+            .map(|((pos, legal), eval)| {
+                let leaf = softmax_leaf(legal, eval);
+                self.table
+                    .insert(pos.zobrist(), (leaf.priors.clone(), leaf.value));
+                leaf
+            })
+            .collect()
+    }
+}
+
+/// Uniform priors and value 0 at no cost: the cheapest possible evaluator.
+/// It grows a different (flatter) tree from the network's, so it bounds the
+/// tree overhead rather than measuring it.
+struct ZeroEval;
+
+impl LeafEvaluator for ZeroEval {
+    fn evaluate(&mut self, _rs: &Ruleset, _pos: &Position, legal: &MoveList) -> LeafEval {
+        let uniform = 1.0 / legal.len() as f32;
+        LeafEval {
+            priors: legal.iter().map(|&mv| (mv, uniform)).collect(),
+            value: 0.0,
+        }
+    }
+}
+
+/// One fixed-node `search_gumbel` from a fresh tree: `(elapsed, report)`.
+fn gumbel_nodes<E: LeafEvaluator>(
+    eval: E,
+    pos: &Position,
+    rs: &Ruleset,
+    opts: &GumbelOptions,
+) -> (Duration, GumbelReport) {
+    let mut searcher = MctsSearcher::for_gumbel(eval);
+    let start = Instant::now();
+    let report =
+        searcher.search_gumbel(pos, rs, Budget::nodes(breakdown_nodes()), opts, GUMBEL_SEED);
+    (start.elapsed(), report)
+}
+
+/// Columns of one breakdown sample, in µs per simulation.
+const BREAKDOWN_COLUMNS: usize = 9;
+
+/// Per-simulation breakdown of `search_gumbel` at fixed nodes with the
+/// native champion. Each criterion iteration runs, back to back on one
+/// position, the real evaluator, [`ProfiledNet`], [`MemoEval`] and
+/// [`ZeroEval`]; the printed table takes the median of every column over
+/// the iterations. Absolute figures move with machine load; the columns of
+/// one row are comparable with each other because they interleave.
+///
+/// Columns, in µs per simulation: `real` is the unprofiled search;
+/// `prof-enc` the profiled one minus its extra `encode` (should match
+/// `real`, which bounds the profiling overhead); `encode`, `forward` and
+/// `finish` (masked softmax and `LeafEval`) its evaluator's stages;
+/// `tree(prof)` everything outside the evaluator; `tree(memo)` the same
+/// tree grown by [`MemoEval`], minus its `lookup`; `zero` the whole search
+/// with [`ZeroEval`]. `batch` is the mean number of leaves per
+/// `evaluate_batch` call.
+fn bench_gumbel_breakdown(c: &mut Criterion) {
+    let Some(net) = load_champion("mcts_gumbel_breakdown") else {
+        return;
+    };
+    let net = &net;
+    let rs = Ruleset::kazakh();
+    let opts = az_default_gumbel_options();
+    let positions = bench_positions(&rs);
+
+    let mut group = c.benchmark_group("mcts_gumbel_breakdown");
+    group.sampling_mode(SamplingMode::Flat);
+    group.sample_size(10);
+    group.warm_up_time(Duration::from_millis(1));
+    group.measurement_time(Duration::from_millis(1));
+
+    let mut rows: Vec<(String, Vec<[f64; BREAKDOWN_COLUMNS]>, f64)> = Vec::new();
+    for (label, pos) in &positions {
+        let mut table = LeafTable::new();
+        let (_, reference) = gumbel_nodes(
+            RecordingNet {
+                net,
+                table: &mut table,
+            },
+            pos,
+            &rs,
+            &opts,
+        );
+        let mut samples: Vec<[f64; BREAKDOWN_COLUMNS]> = Vec::new();
+        let mut mean_batch = 0.0;
+        group.bench_function(label.as_str(), |b| {
+            b.iter_custom(|iters| {
+                let mut total = Duration::ZERO;
+                for _ in 0..iters {
+                    let (t_real, r_real) =
+                        gumbel_nodes(NetworkEvaluator::new(net), pos, &rs, &opts);
+                    let mut p = EvalProfile::default();
+                    let (t_prof, r_prof) = gumbel_nodes(
+                        ProfiledNet {
+                            net,
+                            profile: &mut p,
+                        },
+                        pos,
+                        &rs,
+                        &opts,
+                    );
+                    let mut lookup = Duration::ZERO;
+                    let (t_memo, r_memo) = gumbel_nodes(
+                        MemoEval {
+                            table: &table,
+                            lookup: &mut lookup,
+                        },
+                        pos,
+                        &rs,
+                        &opts,
+                    );
+                    let (t_zero, _) = gumbel_nodes(ZeroEval, pos, &rs, &opts);
+                    assert_eq!(r_real, reference, "{label}: real run not reproducible");
+                    assert_eq!(r_prof, reference, "{label}: ProfiledNet drifted");
+                    assert_eq!(r_memo, reference, "{label}: MemoEval grew another tree");
+                    let n = r_real.nodes as f64;
+                    let us = |d: Duration| d.as_secs_f64() * 1e6 / n;
+                    mean_batch = p.leaves as f64 / p.batches as f64;
+                    samples.push([
+                        us(t_real),
+                        us(t_prof.saturating_sub(p.encode)),
+                        us(p.encode),
+                        us(p.forward.saturating_sub(p.encode)),
+                        us(p.finish),
+                        us(t_prof.saturating_sub(p.encode + p.forward + p.finish)),
+                        us(t_memo.saturating_sub(lookup)),
+                        us(lookup),
+                        us(t_zero),
+                    ]);
+                    total += t_real;
+                }
+                total
+            })
+        });
+        if !samples.is_empty() {
+            rows.push((label.clone(), samples, mean_batch));
+        }
+    }
+    group.finish();
+
+    println!(
+        "\nmcts_gumbel_breakdown ({} nodes, native, median µs/simulation):",
+        breakdown_nodes()
+    );
+    println!(
+        "  position  runs  batch    real  prof-enc  encode  forward  finish  tree(prof)  tree(memo)  lookup   zero"
+    );
+    for (label, samples, mean_batch) in &rows {
+        let median = |k: usize| {
+            let mut v: Vec<f64> = samples.iter().map(|s| s[k]).collect();
+            v.sort_by(f64::total_cmp);
+            v[v.len() / 2]
+        };
+        println!(
+            "  {label:<9} {:>4}  {mean_batch:>5.2}  {:>6.3}  {:>8.3}  {:>6.3}  {:>7.3}  {:>6.3}  {:>10.3}  {:>10.3}  {:>6.3}  {:>5.3}",
+            samples.len(),
+            median(0),
+            median(1),
+            median(2),
+            median(3),
+            median(4),
+            median(5),
+            median(6),
+            median(7),
+            median(8),
         );
     }
 }
@@ -485,6 +870,8 @@ criterion_group!(
     benches,
     bench_instant_now,
     bench_clock_overshoot,
-    bench_gumbel_time_budget
+    bench_net_evaluate,
+    bench_gumbel_time_budget,
+    bench_gumbel_breakdown
 );
 criterion_main!(benches);
