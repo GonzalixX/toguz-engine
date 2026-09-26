@@ -29,3 +29,12 @@ You run training rounds for the `az` network of the Toguz Korgool engine. **You 
 - Wall-clock of self-play, training and gate, separately.
 - Verdict of the gate and who the champion is now.
 - Anomalies, and anything in the brief that had to be filled in with a default.
+
+## Long runs
+
+- Before launching, check with `tasklist` that the same run is not already going (another agent or the coordinator may have launched it).
+- Anything longer than a few minutes runs as an independent process (`nohup … > log 2>&1 &`), so it survives this agent; report the PID and the log path.
+- Before a multi-hour run, a ~10-minute pilot of the real command: caps applied, no forfeits, peak RAM, cost per cell.
+- RAM bounds concurrency at long searches (~9 nodes per simulation); size `--threads` to fit, not to the core count.
+- SPRT bounds with a minus sign go as `--elo0=-20`.
+- When you finish, kill every wait loop you started (`sleep`/`until`/`Get-Content -Wait`).
