@@ -62,3 +62,8 @@ __pycache__/
 # El token OAuth vive solo en la variable de entorno PLAYSTRATEGY_TOKEN.
 python/playstrategy-bot/state.json
 .env
+# Roadmap 3.1 (2026-09-26): champion after az-p7-gen6, value target mixed
+# with the search value (lambda 0.75). Stored only as a state dict: the
+# native forward pass (roadmap 2.1) reads `.safetensors`.
+!data/nets/kazakh/v31-mix075.safetensors
+!data/nets/kazakh/v31-mix075.train.json

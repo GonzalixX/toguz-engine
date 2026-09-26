@@ -117,13 +117,14 @@ plan and closing criteria.
 Plan and sub-item detail: `docs/plans/training-campaign.md` (its status
 line points here).
 
-### 3.1 Mix the search value into the value target (S)
+### 3.1 Mix the search value into the value target — done 2026-09-26
 
-- **What.** `train_az.py` reads `root_value` from `.tksp` v2 and trains
-  the value head on `(1 − λ)·z + λ·q` with λ swept over a small set
-  (0.5, 0.75 to start). The data is already on disk and unread.
-- **Done when.** One generation trained per λ over the current champion's
-  window, gate and stage-2 decision per ADR 0019.
+`train_az.py --value-mix 0.75` (value target `0.25·z + 0.75·q`) over a
+regenerated two-generation window of the champion: `v31-mix075`, +26.1
+[+12.1, +40.2] over `az-p7-gen6` at `movetime=100` (600 pairs), new
+champion; λ = 0.5 gave +18.3, the λ = 0 control −7 in screening. Record:
+`experiments/log/2026-09-25-roadmap-3.1-value-mix.md`. Follow-up: the
+opening book's value for this net under a clock (≈0 at `nodes=1000`).
 
 ### 3.2 Record the opening — measured 2026-09-26, not adopted
 
