@@ -71,9 +71,16 @@ pilot's smaller-sample K=1,2,3,5). Commit `f4967fe`. Record:
 | 180000 (1600 ms) | 200 | **+28.7** | [+10.8, +46.8] | none |
 | 750000 (6400 ms) | — | deferred to roadmap 4.2 | — | — |
 
-N6400 is not yet run: the coordinator asked to hold the machine idle for
-a concurrent clock-based measurement; it will be launched later with the
-same settings (seed `1048576*14`) and this row updated in place.
+N6400 was attempted twice at `--threads 12` (seed `1048576*14`) and
+crashed both times with a Rust allocator panic
+(`memory allocation of 3712000000 bytes failed`) before any game
+completed — twelve concurrent 1.5M-node searches ask for well over the
+machine's 16 GB RAM. No result exists to report; this is a process
+crash, not a game outcome, and is never a source of a published number.
+Deferred to roadmap 4.2 (smaller node footprint / policy at the memory
+cap), whose closing criterion is this same cell re-run successfully at
+`--threads 12`. Detail: the log file's "N6400 does not fit in RAM"
+section.
 
 ## Index
 
