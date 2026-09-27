@@ -209,14 +209,14 @@ def evaluate_net(
     from safetensors.torch import load_file
 
     from dataset import TkspWindow
-    from model import PolicyValueMarginNet, infer_hidden_from_state_dict
+    from model import PolicyValueMarginNet, infer_architecture_from_state_dict
     from train_az import PLY_BINS as TRAIN_PLY_BINS
     from train_az import per_row_losses
 
     dev = torch.device(device)
     state_dict = load_file(str(net_path))
-    hidden = infer_hidden_from_state_dict(state_dict)
-    model = PolicyValueMarginNet(hidden=hidden).to(dev)
+    hidden, res_blocks = infer_architecture_from_state_dict(state_dict)
+    model = PolicyValueMarginNet(hidden=hidden, res_blocks=res_blocks).to(dev)
     model.load_state_dict(state_dict)
     model.eval()
 
