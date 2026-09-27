@@ -83,6 +83,7 @@ def _base_args(dataset_path: Path, out: Path, **overrides) -> argparse.Namespace
         device="cpu",
         weight_decay=0.01,
         lr_schedule="constant",
+        ema_decay=0.9995,
     )
     for key, value in overrides.items():
         setattr(args, key, value)

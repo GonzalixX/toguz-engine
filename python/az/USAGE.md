@@ -153,6 +153,61 @@ leakage between positions from the same game. Fixed seed (`--seed`), early
 stopping by `val_loss` (`--patience`), the best checkpoint is saved, not
 the last one.
 
+## Exponential moving average of the weights (`--ema-decay`, roadmap 3.7)
+
+Every round keeps a second copy of the model's weights and buffers, an
+exponential moving average (EMA) updated after every optimizer step via
+`torch.optim.swa_utils.AveragedModel` with `get_ema_multi_avg_fn(d)` — no new
+dependency, this is part of PyTorch already. **EMA is always on**:
+`--ema-decay d` (a float in `(0, 1)`, default `0.9995`) is a hyperparameter,
+not a switch — there is no "raw only" mode to opt back into (ADR 0021 D7).
+
+**Measured, adopted (2026-09-27):** the EMA export beats the raw weights of
+the same run by **+14.5 [+3.6, +25.4] Elo** at `nodes=1000`, 600 pairs
+(`experiments/results/2026-09-27-ema-vs-raw-n1000.json`; one generation warm
+started from `v35a-gen65` over its 4-generation window, 6 epochs, decay
+`0.9995` — the value adopted as this flag's default). This confirms the
+Leela Chess Zero/KataGo experience that generation-to-generation noise in
+self-play training is visible even between adjacent rounds, and EMA is
+close to free Elo against it.
+
+```
+uv run python train_az.py \
+    --dataset ../../data/datasets/kazakh/selfplay-az-gen8.tksp \
+    --out ../../data/nets/kazakh/az-gen9 \
+    --ema-decay 0.9995
+```
+
+- Each epoch's validation runs **twice**: once with the raw (just-trained)
+  weights, once with the current EMA weights. Both are printed to the
+  console (the EMA block is clearly labelled `(ema)`/`(ema, decay=...)`) and
+  both are recorded in `<out>.train.json`'s per-epoch series, under `val`
+  (raw) and `val_ema` (EMA, same shape: `total`/`bins`, loss per head, and
+  the three interpretable metrics).
+- **Best-epoch selection and early stopping (`--patience`) use the EMA's own
+  validation loss**, not the raw one — the whole point of averaging is that
+  the EMA is expected to generalise at least as well as the noisiest raw
+  checkpoint, so the epoch to keep is chosen by the metric that is actually
+  exported. `<out>.train.json`'s `best_epoch` carries both `val_loss` (raw,
+  for reference) and `ema_val_loss` (the one that decided the selection);
+  `config` inside `<out>.pt` carries both `best_val_loss` and
+  `best_ema_val_loss` too.
+- **`<out>.safetensors` always carries the EMA weights**, not the raw ones —
+  every downstream consumer (`experiments/az-campaign.sh`, the arena,
+  `--init`) picks up the EMA network with no change on its side. The raw
+  weights at the selected epoch stay only inside `<out>.pt`'s `state_dict`
+  (enough for diagnostics) — there is no separate `<out>.raw.safetensors`.
+- **`--init` warm start initialises both copies from the same checkpoint**:
+  `AveragedModel` deepcopies the just-loaded (possibly warm-started, possibly
+  grown, roadmap 3.6) model at construction time, before any training step,
+  so both the raw and the EMA copy start identical to the checkpoint.
+- Works the same with `--res-blocks` and with growing blocks onto a warm
+  start: the EMA wraps whatever architecture `model` ends up with, nothing
+  EMA-specific depends on the trunk/residual-block shape.
+
+`metadata.args.ema_decay` in `<out>.train.json` records the decay used, same
+as every other CLI flag.
+
 ## Warm start: continuing training from an existing network (`--init`)
 
 ```
@@ -382,4 +437,10 @@ checkpoint's own loss bit for bit), architecture inference (`hidden` and
 blocks onto a warm-started net (`--res-blocks` above the checkpoint's own
 count): outputs identical to the seed on a random batch right after
 loading, and rejection of a checkpoint whose actual `res.*` tensors do not
-match the claimed count.
+match the claimed count. `test_ema.py` checks the closed-form EMA
+recurrence on a toy model, that `<out>.safetensors` carries the EMA weights
+(distinct from the raw ones kept inside `<out>.pt`, with no separate
+`<out>.raw.safetensors`) with both metric series present in
+`<out>.train.json`, that best-epoch selection follows the EMA's own
+validation loss, and that `--init` together with `--ema-decay` warm-starts
+both copies from the same checkpoint.
