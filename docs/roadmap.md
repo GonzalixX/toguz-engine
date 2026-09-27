@@ -161,7 +161,7 @@ waits for a recipe change (3.7, 3.10, 3.11, 3.8, 3.6).
 - **Done when.** EMA vs raw export of the same v35 generation at
   `nodes=1000`, fixed N; adopted or deleted.
 
-### 3.8 Move-consequence input features (step 0: P0, S; the rest: P1, M, gated on step 0)
+### 3.8 Move-consequence input features (step 0 passed 2026-09-27; the rest: P1, M)
 
 - **What.** A new input for the `az` network with, for the side to
   move's nine moves: landing pit, whether it captures and how many
@@ -176,22 +176,14 @@ waits for a recipe change (3.7, 3.10, 3.11, 3.8, 3.6).
   middlegame loss 2.3-2.6× the endgame's. This is confounded with an
   endgame effect (fewer stones, fewer legal moves, an easier prediction
   problem on its own). Full argument: model review §1.
-- **Step 0 (P0, S, Python only, no format change).** Every pit starts at
-  9 stones, so "any pit > 6" is near-constant through the opening and
-  middlegame and cannot separate the encoding hypothesis from the phase
-  confound there. Split instead by (a) the stone count of the recorded
-  move's own source pit (≤ 6 vs > 6, the count the encoding actually
-  degrades on) and (b) the number of pits above 6 stones in bins, both
-  within each game phase; report the size of every bin, since a phase
-  with an empty or tiny bin gives no evidence either way. `diagnose.py`
-  today reports target statistics per ply bin only; step 0 means
-  extending `python/az/diagnose.py` to also load a trained net and
-  report validation loss and policy top-1 per bin. The hypothesis
-  survives only if, inside a phase with populated bins on both sides,
-  the higher-count bin is clearly worse; a phase whose bins aren't both
-  populated gives no verdict for that phase. If no phase with populated
-  bins shows the effect, 3.8 is closed as not justified and the rest
-  below is not built.
+- **Step 0 — done 2026-09-27, passed.** `diagnose.py --net` on
+  `v34-gen60`'s validation split: in the endgame, positions whose
+  target move sows from a pit above 6 stones are predicted far worse
+  (top-1 0.48 vs 0.78, n = 9,863 vs 131,311), and in the middlegame and
+  endgame top-1 falls monotonically with the number of large pits
+  (middlegame 0.63 → 0.42); the opening shows no effect. The difficulty
+  confound is not removed; the full item's own comparison separates it.
+  Record: `experiments/log/2026-09-27-roadmap-3.8-step0-encoding-diagnostic.md`.
 - **Cost of the rest (M).** About 30 files cite `INPUT_LEN` (`tk-net`,
   `tk-formats`, `tk-selfplay`, `python/az` and their tests). Two separate
   cost terms, both per evaluation, not one: (a) sowing, ≈ 9 sowings per
@@ -474,7 +466,7 @@ on v34 generations 51-60) training on the GPU; Q5 being implemented
 (ADR 0023).
 
 1. **P0, alongside v35** (all fixed-node, share the machine freely):
-   3.7 weight averaging, 4.7 PUCT growth, **3.8 step 0** (one Python
+   3.7 weight averaging, 4.7 PUCT growth, **3.8 step 0** (done, passed; one Python
    diagnostic that decides whether 3.8 is worth its M), 1.10 opening
    suite, then 1.11 panel and joint rating. These change how every later
    result is trained or measured.
@@ -484,7 +476,7 @@ on v34 generations 51-60) training on the GPU; Q5 being implemented
 3. **3.6 screening at fixed nodes on the current encoding**, using the
    v34/v35 datasets already on disk: decides whether a larger network
    wins.
-4. **3.8 input features, only if step 0 passed** — before any larger
+4. **3.8 input features, step 0 passed 2026-09-27** — before any larger
    campaign, because it changes the data every later item trains on.
    If step 0 fails, 3.8 is closed and this step is skipped.
 5. **3.9 lockstep GPU self-play** (plan first) — only if step 3 showed a
