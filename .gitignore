@@ -77,3 +77,8 @@ python/playstrategy-bot/state.json
 # v34 with a four-generation window. State dict only, like v33-gen30.
 !data/nets/kazakh/v34-gen60.safetensors
 !data/nets/kazakh/v34-gen60.train.json
+
+# graphify knowledge graph: regenerated locally, never versioned
+graphify-out/
+# Stray datasets written to the repo root by a mangled path
+/*.tkds
