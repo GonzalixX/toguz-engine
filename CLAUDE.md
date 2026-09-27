@@ -18,7 +18,7 @@ The session model is the **coordinator**: it picks the item, designs, writes clo
 4. **Verify**: `verifier` reports fmt, clippy and tests green; `reviewer` returns "ready to commit". Nothing from sonnet/haiku reaches a commit without the coordinator or `reviewer`.
 5. **Measure** every claim about strength or search quality through `experiment-runner` under ADR 0019 (below). A speed claim goes to `perf-optimizer`'s bench first, and to `experiment-runner` only for the Elo the extra search buys at equal time. Training rounds go through `training-runner`; rules doubts and any external evidence (rival engines, platforms, techniques) through `researcher`; the closing text through `docs-writer`. A subagent prompt carries the task only (goal, files, ADRs, success criterion, what not to touch), never its role or the path to its definition.
 6. **Close**: `/close-roadmap-item` (roadmap entry, ADR addendum, `docs/architecture.md`, this file's gotchas, `experiments/ELO.md`). Delete what the change superseded in the same commit (ADR 0021 D7).
-7. **Commit** in Spanish conventional style, push the branch, open a PR. **The coordinator merges it itself** once CI is green and the reviewer said ready, **without asking Gonza** (2026-09-26/27: the coordinator is the project lead and works autonomously for days). Never push commits directly to `main`; merge through the PR, bringing `main` into the branch first and re-running the tests after any conflict. Remove the worktree and the branch after the merge.
+7. **Commit** in Spanish conventional style, push the branch, open a PR. **The coordinator merges it itself** once the reviewer said ready, **without asking Gonza**: `gh pr merge <N> --auto --merge` lands it when the required checks (`rust` on Windows, `python`) pass, with no CI polling (2026-09-26/27: the coordinator is the project lead and works autonomously for days). Never push commits directly to `main`; merge through the PR, bringing `main` into the branch first and re-running the tests after any conflict. Remove the worktree and the branch after the merge.
 
 # Mandates from Gonza (standing)
 
@@ -39,6 +39,7 @@ Cheap screening with SPRT at `--tc nodes=…`, decision at fixed N without `--sp
 - **Fixed-node results are immune to load; wall-clock figures are not.** Compile, train and self-play alongside a `--tc nodes=` match freely; never alongside `movetime=`/`clock=` or a bench.
 - **A curve that will outlive an engine speedup is measured in nodes**, and converted to milliseconds with the bench of each version (roadmap 1.1).
 - **RAM bounds concurrency at long searches**: a Gumbel search holds ~9 nodes per simulation × `size_of::<Node>()`; 1.5M simulations asked for 3.7 GB, so twelve concurrent games did not fit in 16 GB (roadmap 4.2).
+- **`az` keeps its tree between moves** (roadmap 4.1, always on): an arena game between two `az` agents holds two trees (up to the 1 GiB cap each) at once, so `--threads T` can hold 2T.
 - **Negative SPRT bounds need `=`**: `--elo0=-20`, not `--elo0 -20` (clap reads `-20` as a flag).
 
 # Gotchas not obvious from the code

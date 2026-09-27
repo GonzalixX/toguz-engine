@@ -15,12 +15,15 @@ game at *every* time control — short, medium, long, and unlimited.** Not
 the strongest at `movetime=100`, which is where almost every rung of
 `experiments/ELO.md` happens to have been measured.
 
-**Where the Elo is (2026-09-27).** v34 gained ≈ +77 in 30 generations
-without converging, on a 130k-parameter MLP fed ~0.58M games in
+**Where the Elo is (2026-09-27).** v34 gained ≈ +77 in 30 generations,
+then v35a (five more generations, same recipe) screened at +2.0
+[−10.1, +14.2] over `v34-gen60` at `nodes=1000` (600 pairs,
+`experiments/results/2026-09-27-v35a-gen65-vs-v34-gen60-n1000.json`): the
+current recipe has converged, on a 130k-parameter MLP fed ~0.58M games in
 `v34-gen60`'s training lineage (v34's 30 generations × 18,000 plus v33's
 gen 29/30 seed window); ~1.08M across v33+v34 at 64 simulations, with
-self-play inference on the CPU. The curve still rises
-with compute, so the next Elo comes from (a) a representation that shows
+self-play inference on the CPU. More generations of the same recipe buy
+nothing; the next Elo comes from changing the recipe: (a) a representation that shows
 the network the game's tactics, (b) self-play throughput (≤ ~2× today,
 more as the network grows), (c) capacity sized to each search budget, and
 (d) an instrument that wastes fewer pairs. Search work for long controls
@@ -140,9 +143,13 @@ Plan and sub-item detail for 3.1-3.6: `docs/plans/training-campaign.md`.
 ### 3.5 Self-play simulations and campaign v35 (P0, running)
 
 64 vs 128 simulations as two five-generation branches from `v34-gen60`
-(`experiments/v35-sims.sh`, launched 2026-09-27), then playout-cap
-randomisation (KataGo) if 128 wins. Whichever wins keeps running as v35
-until 3.8 changes the input.
+(`experiments/v35-sims.sh`, launched 2026-09-27). Branch v35a (64
+simulations, v34's recipe) screened at +2.0 [−10.1, +14.2] over
+`v34-gen60` at `nodes=1000` (600 pairs): the recipe has converged.
+Branch v35b (128 simulations) is running and is the answer to this item;
+playout-cap randomisation (KataGo) follows if 128 wins. No further
+generation of the unchanged recipe is worth running: the next campaign
+waits for a recipe change (3.7, 3.10, 3.11, 3.8, 3.6).
 
 ### 3.7 Weight averaging (P0, S)
 
@@ -332,12 +339,19 @@ inference cost. Done when each screens at fixed N; losers deleted.
 - **Done when.** Fixed-N screen at both budgets, then the 1.1 cell at
   750k re-run at 200 pairs with the winner.
 
-### 4.1 Reuse the tree between moves (P2, S-M, branch exists)
+### 4.1 Reuse the tree between moves — done 2026-09-27
 
-Keep the played subtree (and the opponent's reply) as the next root;
-Gumbel noise and candidates redrawn, visit statistics carried. Branch
-`roadmap-4.1-tree-reuse`. Done when: equal-time match and effective
-visits per move at two controls.
+Always on for `az` and `tk-engine` (not self-play): the next search
+resumes from the subtree of the position reached, found at depth 1 or 2;
+noise, candidates and schedule are redrawn. +15.9 [+6.1, +25.8] at
+`nodes=8600` (600 pairs, fixed N); under a clock +8.3 at `movetime=100`
+(400 pairs) and +5.2 at `movetime=1600` (100 pairs), neither significant
+alone. ADR 0016 addendum 2026-09-27; record
+`experiments/log/2026-09-27-roadmap-4.1-tree-reuse.md`. Still open
+(P2): the effective visits per move at two controls
+(`tree_reuse_visits` example, clock-bound, machine alone), and whether
+self-play should reuse too (it changes the training targets; measure as
+a campaign variant).
 
 ### 4.2 Smaller node and memory cap — done 2026-09-27
 
@@ -363,7 +377,7 @@ default. Steps 1-3 of `docs/plans/time-management.md` stay parked.
 
 ### 4.6 Long-control measurement of the full pipeline (P2, M, machine)
 
-After 4.1, 4.3 and 4.7: the champion (network + book + tablebases) at
+After 4.3 and 4.7 (4.1 is done): the champion (network + book + tablebases) at
 `movetime=1000`, `movetime=5000` and `clock=420000+0`, then a small
 series at `clock=3600000` for forfeits and memory, against `ab-nnue` and
 `ab-classic` (`movetime=1000` and `movetime=5000` fill the 1 s and 5 s
@@ -374,11 +388,10 @@ measured — roadmap 4.6" cells). Former item 2.2.
 
 ## 5. Decided, pending implementation
 
-- **Q5, repetition/draw rule (P2, S-M).** Gonza, 2026-09-27: follow the
-  game's rules; if they are unclear, the most widespread rule, or a
-  switch that allows both without harming training. Evidence in
-  `docs/rules-open-questions.md`; the rules researcher settles which
-  applies before implementing.
+- **Q5, repetition/draw rule (P2, S-M, in progress).** Gonza decided
+  2026-09-27: threefold repetition is an automatic draw, with a
+  `Ruleset` switch for PlayStrategy's rules; ADR 0023, being implemented
+  in parallel.
 - **Distance in the tablebases (P3, M).** Breaking `.tbz` authorised by
   Gonza 2026-09-27. Storing distance-to-terminal makes every covered
   position a proof for the MCTS-Solver. Worth more after 3.10 puts the
@@ -454,8 +467,11 @@ Kept so nothing is silently forgotten; none of it is scheduled:
 
 ## 10. Order
 
-Status 2026-09-27: 1.1 (nodes), 1.2, 2.1, 3.1-3.4, 4.2 closed; 3.5
-running (v35); `v36-*` networks of 3.6 in screening.
+Status 2026-09-27: 1.1 (nodes), 1.2, 2.1, 3.1-3.4, 4.1, 4.2 closed; v35a
+converged (+2.0 over `v34-gen60`), v35b (128 simulations) running for
+3.5; a from-scratch 3.6 architecture sweep (`mlp256x2`/`res3`/`mlp512x2`
+on v34 generations 51-60) training on the GPU; Q5 being implemented
+(ADR 0023).
 
 1. **P0, alongside v35** (all fixed-node, share the machine freely):
    3.7 weight averaging, 4.7 PUCT growth, **3.8 step 0** (one Python
@@ -475,7 +491,7 @@ running (v35); `v36-*` networks of 3.6 in screening.
    larger size winning; otherwise this item stays parked.
 6. **3.6's full sweep** (on 3.8's input if it landed, re-checking step
    3's winner on it), then 3.12 and 3.13.
-7. **Long controls:** 4.1 (branch exists), 4.3, 1.1's time anchors, 4.6,
+7. **Long controls:** 4.1's open follow-ups, 4.3, 1.1's time anchors, 4.6,
    Q5 (§5), then 4.4 and 4.5. 1.12 whenever the machine is idle.
 8. §5's remaining items (distance in the tablebases, round-sizing), §6
    and §8 opportunistically.
