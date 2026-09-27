@@ -246,6 +246,7 @@ pub(super) fn finish_gumbel_report(
     root_children: &Children,
     v_root: f32,
     total_simulated: u64,
+    carried_visits: u64,
     result: Option<(usize, GumbelSnapshot)>,
 ) -> GumbelReport {
     let (
@@ -271,6 +272,18 @@ pub(super) fn finish_gumbel_report(
         (-1.0..=1.0).contains(&best_value),
         "best value must stay within [-1, 1]"
     );
+    // Not a `debug_assert!`: `visits` is the last *completed* round's own
+    // frozen snapshot, which a discarded, clock-cut round deliberately never
+    // reaches (ADR 0016 addendum "Paso 4 (corrección)") even though
+    // `total_simulated`/`nodes` already counts its simulations -- so the
+    // sum of `visits` can genuinely fall short of `carried_visits + nodes`
+    // whenever a round was discarded. The invariant this module's own doc
+    // comments describe (`GumbelReport::carried_visits`) holds only in the
+    // common case this call never hit that discard path (single-round
+    // `Budget::nodes`, or a `Budget::time` call whose every round
+    // completed) -- true of every one of this crate's own tree-reuse tests,
+    // which do not exercise `Budget::time` discards, but not true in
+    // general, so it is not asserted here.
 
     GumbelReport {
         best_move,
@@ -280,6 +293,7 @@ pub(super) fn finish_gumbel_report(
         best_value,
         visits,
         nodes: total_simulated,
+        carried_visits,
     }
 }
 
@@ -341,6 +355,20 @@ pub struct GumbelReport {
     /// happens to be the one that expands the root and so counts towards its
     /// `nodes`.
     pub nodes: u64,
+    /// Sum of the root's own children's visits inherited from a reused
+    /// subtree of an earlier search (roadmap 4.1), before this call's own
+    /// simulations ran; `0` for a fresh search (no `previous` session given,
+    /// or none of its subtrees matched `pos`). When every round this call
+    /// ran completed (no round discarded by a `Budget::time` deadline, ADR
+    /// 0016 addendum "Paso 4 (corrección)" -- always true of a
+    /// `Budget::nodes` call, which only ever runs one round), the sum of
+    /// every root child's own [`GumbelReport::visits`] equals `carried_visits
+    /// + nodes` exactly: every root child's final visit count is exactly
+    /// what it carried over plus what this call itself simulated. A
+    /// discarded round breaks that equality (its simulations count towards
+    /// `nodes` but never reach `visits`, the same reporting rule every other
+    /// `Budget::time` call already follows), not something reuse changes.
+    pub carried_visits: u64,
 }
 
 /// What [`MctsSearcher::search_gumbel_watched`] reports once per completed
@@ -446,6 +474,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             budget,
             opts,
             seed,
+            None,
             &AtomicBool::new(false),
             &mut |_| {},
         )
@@ -503,7 +532,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         cancel: &AtomicBool,
         on_progress: &mut dyn FnMut(&GumbelProgress),
     ) -> GumbelReport {
-        self.search_gumbel_resumable(pos, rs, budget, opts, seed, cancel, on_progress)
+        self.search_gumbel_resumable(pos, rs, budget, opts, seed, None, cancel, on_progress)
             .0
     }
 
@@ -516,17 +545,39 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// exact same tree instead of starting over; drop it to get
     /// [`MctsSearcher::search_gumbel_watched`]'s own behaviour exactly (that
     /// is what it delegates to this method for, discarding the session).
+    ///
+    /// `previous` (roadmap 4.1): a session from an earlier call, whose tree
+    /// this call tries to reuse instead of expanding `pos` from scratch --
+    /// `None` (what [`MctsSearcher::search_gumbel`]/`search_gumbel_watched`
+    /// always pass) means "always fresh", the behaviour this method always
+    /// had before this addendum. When given, `previous` is consumed either
+    /// way: `GumbelSession::into_reuse_arena` frees an unmatched tree
+    /// immediately rather than leaving it to sit unused for the rest of this
+    /// call. A depth-1/depth-2 descendant of `previous`'s own root matching
+    /// `pos` exactly (`GumbelSession::into_reuse_arena`/`reuse::find_reuse_root`'s
+    /// own doc comments) becomes this call's new root instead of a freshly
+    /// expanded one, keeping every carried descendant's `visits`/
+    /// `value_sum`/`prior`/`proof`/`terminal` -- only the new root's own
+    /// value and its children's priors are re-evaluated
+    /// (`MctsSearcher::reevaluate_root`), since those belong to whatever
+    /// position the *old* root stood for. Gumbel noise, logits, candidate
+    /// order and the round schedule are always freshly drawn/computed for
+    /// *this* call regardless of reuse -- only tree statistics carry over,
+    /// never those. [`GumbelReport::carried_visits`] reports how much (`0`
+    /// with no match, or no `previous` at all).
     #[allow(clippy::too_many_arguments)]
     pub fn search_gumbel_resumable(
         &mut self,
         pos: &Position,
         rs: &Ruleset,
-        budget: Budget,
+        mut budget: Budget,
         opts: &GumbelOptions,
         seed: u64,
+        previous: Option<GumbelSession>,
         cancel: &AtomicBool,
         on_progress: &mut dyn FnMut(&GumbelProgress),
     ) -> (GumbelReport, Option<GumbelSession>) {
+        let call_start = Instant::now();
         debug_assert!(
             pos.is_terminal(rs).is_none(),
             "MctsSearcher::search_gumbel called on a terminal position"
@@ -542,7 +593,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         // `search`'s own loop happens to tolerate. Returning early here
         // mirrors `search`'s own degrade-to-`Move::NONE` outcome instead of
         // panicking on an out-of-range slice index. No session either: there
-        // is no tree here to resume.
+        // is no tree here to resume (`previous`, if any, is simply dropped).
         if let Some(outcome) = pos.is_terminal(rs) {
             let value = outcome_value(rs, pos, &outcome);
             return (
@@ -554,6 +605,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                     best_value: value,
                     visits: Vec::new(),
                     nodes: 0,
+                    carried_visits: 0,
                 },
                 None,
             );
@@ -577,12 +629,42 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             // `limit` value to fall back to here.
             (None, None) => unreachable!("budget.check(false) above rejects this case"),
         };
-        let mut nodes = Vec::with_capacity(capacity_hint);
-        nodes.push(Node::new(*pos, NO_PARENT, Move::NONE, 1.0, rs));
 
-        // Root expansion: same `expand` path `search` uses when it first
-        // reaches an unexpanded node, reused rather than duplicated.
-        let v_root = self.expand(&mut nodes, 0, rs);
+        let reused = previous.and_then(|s| s.into_reuse_arena(pos, rs));
+        let (mut nodes, v_root, carried_visits) = match reused {
+            None => {
+                let mut nodes = Vec::with_capacity(capacity_hint);
+                nodes.push(Node::new(*pos, NO_PARENT, Move::NONE, 1.0, rs));
+                // Root expansion: same `expand` path `search` uses when it
+                // first reaches an unexpanded node, reused rather than
+                // duplicated.
+                let v_root = self.expand(&mut nodes, 0, rs);
+                (nodes, v_root, 0u64)
+            }
+            Some(mut nodes) => {
+                // Grow the reused arena's own reservation for this call's
+                // budget on top of what it already holds, the same
+                // `reserve_exact`-and-clamp discipline `expand_within_cap`
+                // already applies mid-search (never past `self.node_cap`).
+                let target = (nodes.len() + capacity_hint).min(self.node_cap);
+                if nodes.capacity() < target {
+                    nodes.reserve_exact(target - nodes.len());
+                }
+                let v_root = self.reevaluate_root(&mut nodes, rs);
+                let carried_visits = node_children(&nodes, 0)
+                    .iter()
+                    .map(|&(_, child)| u64::from(nodes[child].visits))
+                    .sum();
+                // The compaction (`retain_subtree`) and this re-evaluation
+                // both took real wall-clock time before a single new
+                // simulation could run; a time budget must not silently
+                // give this call more clock than it was asked for.
+                if let Some(t) = budget.time {
+                    budget.time = Some(t.saturating_sub(call_start.elapsed()));
+                }
+                (nodes, v_root, carried_visits)
+            }
+        };
         let root_children = node_children(&nodes, 0);
         let num_legal = root_children.len();
         debug_assert!(
@@ -698,6 +780,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             &root_children,
             v_root,
             total_simulated,
+            carried_visits,
             result.clone(),
         );
         let session = GumbelSession {
@@ -712,6 +795,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             m_initial,
             num_fases,
             v_root,
+            carried_visits,
             schedule_n,
             last_rate,
             total_simulated,

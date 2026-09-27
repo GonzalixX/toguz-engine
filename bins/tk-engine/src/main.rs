@@ -51,6 +51,13 @@ const POLL_INTERVAL: Duration = Duration::from_millis(1);
 /// directly from an [`tk_agents::AgentSpec`] as it does built through this
 /// binary. Left empty, `book` stays `None` and every search behaves exactly
 /// as before this option existed.
+///
+/// `go continue`'s own tree (Fase 7 Bloque 3, ADR 0016 addendum "Bloque 3")
+/// lives inside `net_agent` itself, not in a field of this struct (roadmap
+/// 4.1): [`TkEngine::search`] asks `net_agent` directly, via
+/// `AzAgent::can_continue`/`continue_thinking`. `net_agent`'s own
+/// `new_game`/rebuild drop that tree at every point this struct itself would
+/// otherwise need to.
 struct TkEngine {
     searcher: Searcher,
     weights: Weights,
@@ -67,15 +74,6 @@ struct TkEngine {
     /// was never really generic in spirit -- just in the type it happened to
     /// be stored as, before this addendum.
     net_agent: Option<AzAgent>,
-    /// The tree `net_agent`'s last search left behind, if it is still worth
-    /// keeping (Fase 7 Bloque 3, ADR 0016 addendum "Bloque 3"): `go
-    /// continue` resumes onto this when it is `Some` and built for the
-    /// exact position being searched now (checked in [`TkEngine::search`],
-    /// not here). Dropped -- not merely left stale -- whenever it could not
-    /// possibly apply to the next search: a book hit, the classical search
-    /// path, or `net_agent` itself being rebuilt from a different network/
-    /// tablebase/book (see the `set_option` handlers below).
-    net_session: Option<tk_search::mcts::GumbelSession>,
     book_path: String,
     book: Option<tk_book::Book>,
     /// What `new_game` reseeds `book_rng` from (`BookSeed`). Without it every
@@ -172,7 +170,6 @@ impl TkEngine {
             nnue_path: String::new(),
             net_path: String::new(),
             net_agent: None,
-            net_session: None,
             book_path: String::new(),
             book: None,
             book_seed: BOOK_SEED,
@@ -313,10 +310,6 @@ impl Engine for TkEngine {
                         build_net_agent(&self.net_path, value, &self.book_path, self.net_seed)?;
                     agent.new_game(&self.rs);
                     self.net_agent = Some(agent);
-                    // A tree built against the old `net_agent` (no
-                    // tablebase, or a different one) is not valid for the
-                    // new one (Fase 7 Bloque 3).
-                    self.net_session = None;
                 }
                 self.searcher.load_tablebase(value);
                 self.tb_path = value.to_string();
@@ -331,7 +324,6 @@ impl Engine for TkEngine {
                 if value.is_empty() {
                     self.net_path.clear();
                     self.net_agent = None;
-                    self.net_session = None;
                     return Ok(());
                 }
                 // Reuses `tk_agents::build`'s own fail-fast validation of
@@ -345,7 +337,6 @@ impl Engine for TkEngine {
                     build_net_agent(value, &self.tb_path, &self.book_path, self.net_seed)?;
                 agent.new_game(&self.rs);
                 self.net_agent = Some(agent);
-                self.net_session = None;
                 self.net_path = value.to_string();
                 Ok(())
             }
@@ -358,7 +349,6 @@ impl Engine for TkEngine {
                             build_net_agent(&self.net_path, &self.tb_path, "", self.net_seed)?;
                         agent.new_game(&self.rs);
                         self.net_agent = Some(agent);
-                        self.net_session = None;
                     }
                     return Ok(());
                 }
@@ -369,7 +359,6 @@ impl Engine for TkEngine {
                         build_net_agent(&self.net_path, &self.tb_path, value, self.net_seed)?;
                     agent.new_game(&self.rs);
                     self.net_agent = Some(agent);
-                    self.net_session = None;
                 }
                 self.book_path = value.to_string();
                 Ok(())
@@ -411,7 +400,6 @@ impl Engine for TkEngine {
                     )?;
                     agent.new_game(&self.rs);
                     self.net_agent = Some(agent);
-                    self.net_session = None;
                 }
                 Ok(())
             }
@@ -422,9 +410,6 @@ impl Engine for TkEngine {
     fn new_game(&mut self, rs: &Ruleset) {
         self.rs = *rs;
         self.searcher.new_game();
-        // A fresh game means a fresh position; whatever tree `net_session`
-        // held was for a position in the previous game (Fase 7 Bloque 3).
-        self.net_session = None;
         if let Some(agent) = &mut self.net_agent {
             agent.new_game(rs);
         }
@@ -442,16 +427,19 @@ impl Engine for TkEngine {
     ) -> AgentReport {
         // `BookFile` sits in front of both search paths (ADR 0018 D3): a
         // covered position is played straight from the book, whether or not
-        // `NetFile` is also set. Also drops any cached `net_session` (Fase 7
-        // Bloque 3): the position is about to move on, so a tree built for
-        // it would be stale for every future `go continue` regardless --
-        // `search`'s own position-match check below would already refuse to
-        // resume onto it, this just stops holding onto the memory for
-        // nothing in the meantime.
+        // `NetFile` is also set. Also drops whatever tree `net_agent` was
+        // holding (roadmap 4.1, `AzAgent::forget_tree`): the position is
+        // about to move on, so a tree built for it would be stale for every
+        // future `go continue` regardless -- `net_agent`'s own
+        // `can_continue` check below would already refuse to resume onto
+        // it, this just stops holding onto the memory for nothing in the
+        // meantime.
         if let Some(book) = &self.book {
             let hits = book.moves(pos.zobrist());
             if !hits.is_empty() {
-                self.net_session = None;
+                if let Some(agent) = &mut self.net_agent {
+                    agent.forget_tree();
+                }
                 let owned: Vec<tk_book::Entry> = hits.to_vec();
                 let mv = tk_agents::book::pick_with_temperature(
                     &owned,
@@ -479,50 +467,39 @@ impl Engine for TkEngine {
         }
 
         if let Some(agent) = &mut self.net_agent {
-            // Fase 7 Bloque 1+2: `choose_with_insight`/`choose_resumable`
-            // give this path what `Agent::choose` alone cannot -- `stop`
-            // now has somewhere to feed (`search_gumbel_watched`'s own
-            // `cancel`, checked inside the simulation loop itself, not just
-            // between anytime rounds the way `budget.time` alone was
-            // already self-bounding this before), and every completed
-            // round gets its own `info` line instead of just one at the
-            // very end. `go infinite` is a real time-bounded `Budget`
-            // now (`tk_protocol::server::INFINITE_GO_TIME`, roadmap §5:
-            // an unbounded `Budget` is rejected outright, not a search
-            // mode), so this path spins normally until `stop` arrives,
-            // the same as any other `movetime`-bounded search.
+            // Fase 7 Bloque 1+2: `choose_with_insight` gives this path what
+            // `Agent::choose` alone cannot -- `stop` now has somewhere to
+            // feed (`search_gumbel_watched`'s own `cancel`, checked inside
+            // the simulation loop itself, not just between anytime rounds
+            // the way `budget.time` alone was already self-bounding this
+            // before), and every completed round gets its own `info` line
+            // instead of just one at the very end. `go infinite` is a real
+            // time-bounded `Budget` now (`tk_protocol::server::INFINITE_GO_TIME`,
+            // roadmap §5: an unbounded `Budget` is rejected outright, not a
+            // search mode), so this path spins normally until `stop`
+            // arrives, the same as any other `movetime`-bounded search.
             //
-            // Fase 7 Bloque 3: `continue_thinking` only actually resumes
-            // when `net_session` has a tree for this *exact* position --
-            // checked here, not assumed, because `go continue` is a
-            // request, not a promise the caller can be sure holds (a
-            // different position since the last `go`, or simply the first
-            // `go` of the session, both fall back to a fresh search below,
-            // silently and correctly).
+            // Fase 7 Bloque 3, roadmap 4.1: `continue_thinking` only
+            // actually resumes when `agent` itself has a tree for this
+            // *exact* position (`AzAgent::can_continue`) -- checked here,
+            // not assumed, because `go continue` is a request, not a
+            // promise the caller can be sure holds (a different position
+            // since the last `go`, or simply the first `go` of the
+            // session, both fall back to a fresh search below, silently
+            // and correctly).
             let start = Instant::now();
-            let resumable = continue_thinking
-                && self
-                    .net_session
-                    .as_ref()
-                    .is_some_and(|session| session.position() == pos);
-            let (report, insight, resumed) = if resumable {
-                let session = self
-                    .net_session
-                    .take()
-                    .expect("checked by `resumable` above");
-                let (report, insight, session) =
-                    agent.continue_thinking(session, budget, stop.as_ref(), &mut |progress| {
+            let resumed = continue_thinking && agent.can_continue(pos);
+            let (report, insight) = if resumed {
+                let (report, insight) = agent
+                    .continue_thinking(pos, budget, stop.as_ref(), &mut |progress| {
                         info(gumbel_progress_to_info(pos, rs, progress, true));
-                    });
-                self.net_session = Some(session);
-                (report, Some(insight), true)
+                    })
+                    .expect("checked by `resumed` above");
+                (report, Some(insight))
             } else {
-                let (report, insight, session) =
-                    agent.choose_resumable(pos, budget, stop.as_ref(), &mut |progress| {
-                        info(gumbel_progress_to_info(pos, rs, progress, false));
-                    });
-                self.net_session = session;
-                (report, insight, false)
+                agent.choose_with_insight(pos, budget, stop.as_ref(), &mut |progress| {
+                    info(gumbel_progress_to_info(pos, rs, progress, false));
+                })
             };
             info(report_to_info(
                 pos,
@@ -534,12 +511,6 @@ impl Engine for TkEngine {
             ));
             return report;
         }
-
-        // The classical search path never builds anything resumable; drop
-        // whatever `net_session` a previous `NetFile`-backed search left
-        // behind rather than let it sit in memory for a search path that
-        // can never use it again this side of another `NetFile`.
-        self.net_session = None;
 
         let searcher_stop = self.searcher.stop_flag();
         let done = Arc::new(AtomicBool::new(false));
