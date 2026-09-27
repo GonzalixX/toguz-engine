@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import pytest
 import torch
 
-from model import INPUT_LEN, POLICY_LEN, PolicyValueMarginNet
+from model import INPUT_LEN, POLICY_LEN, PolicyValueMarginNet, infer_hidden_from_state_dict
 
 
 def test_forward_shapes_are_batch_by_head_width() -> None:
@@ -48,3 +49,15 @@ def test_custom_hidden_widths_are_respected() -> None:
     assert policy.shape == (2, POLICY_LEN)
     assert value.shape == (2, 1)
     assert margin.shape == (2, 1)
+
+
+def test_infer_hidden_from_state_dict_matches_the_widths_it_was_built_with() -> None:
+    for hidden in [(256, 256), (16, 8, 8), (32,)]:
+        model = PolicyValueMarginNet(hidden=hidden)
+
+        assert infer_hidden_from_state_dict(model.state_dict()) == hidden
+
+
+def test_infer_hidden_from_state_dict_rejects_a_state_dict_with_no_trunk() -> None:
+    with pytest.raises(KeyError, match="trunk.0.weight"):
+        infer_hidden_from_state_dict({"some.other.tensor": torch.zeros(1)})
