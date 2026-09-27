@@ -41,7 +41,13 @@ from torch import nn
 
 from dataset import TkspWindow
 from export import export_state_dict
-from model import HIDDEN, INPUT_LEN, POLICY_LEN, PolicyValueMarginNet, infer_hidden_from_state_dict
+from model import (
+    HIDDEN,
+    INPUT_LEN,
+    POLICY_LEN,
+    PolicyValueMarginNet,
+    infer_architecture_from_state_dict,
+)
 from safetensors.torch import load_file
 from tkformats.selfplay_dataset import TkspError, read_tksp_header
 
@@ -316,6 +322,61 @@ class LossAccumulator:
         return out
 
 
+def load_state_dict_with_growth(
+    model: nn.Module,
+    state_dict: dict[str, torch.Tensor],
+    inferred_res_blocks: int,
+    res_blocks: int,
+    source_name: str,
+) -> int:
+    """Loads `state_dict` (from `source_name`, a checkpoint path, used only
+    for the error message) into `model`, a `PolicyValueMarginNet` already
+    built with `res_blocks` residual blocks.
+
+    If `res_blocks == inferred_res_blocks` this is a plain `load_state_dict`
+    (every tensor in `state_dict` has a matching slot in `model`). If
+    `res_blocks > inferred_res_blocks`, this grows fresh residual blocks
+    onto a warm-started net (roadmap 3.6): the checkpoint (which only has
+    `inferred_res_blocks` of them) is loaded with `strict=False`, and the
+    missing keys are required to be exactly the new blocks' `fc1`/`fc2`
+    weights and biases -- any other missing key, or any unexpected key,
+    means the checkpoint does not actually match this architecture and the
+    load is rejected with a `ValueError` naming the mismatch.
+    `ResidualBlock.fc2` is zero-initialised (see its docstring in
+    `model.py`), so the grown net computes exactly the same outputs as the
+    seed checkpoint at step 0.
+
+    Returns the number of blocks grown (`0` when `res_blocks ==
+    inferred_res_blocks`). Callers passing `res_blocks < inferred_res_blocks`
+    is a caller bug -- `train_az.py`'s CLI handling rejects that case before
+    calling this function, with a message about `--res-blocks`.
+    """
+    if res_blocks == inferred_res_blocks:
+        model.load_state_dict(state_dict)
+        return 0
+    load_result = model.load_state_dict(state_dict, strict=False)
+    expected_missing = {
+        f"res.{i}.{layer}.{param}"
+        for i in range(inferred_res_blocks, res_blocks)
+        for layer in ("fc1", "fc2")
+        for param in ("weight", "bias")
+    }
+    if set(load_result.missing_keys) != expected_missing or load_result.unexpected_keys:
+        raise ValueError(
+            f"--init {source_name}: growing res_blocks from {inferred_res_blocks} to "
+            f"{res_blocks} left unexpected keys mismatched -- missing="
+            f"{sorted(load_result.missing_keys)}, unexpected="
+            f"{sorted(load_result.unexpected_keys)}, expected missing="
+            f"{sorted(expected_missing)}"
+        )
+    grown = res_blocks - inferred_res_blocks
+    print(
+        f"grown {grown} new residual block(s) onto the warm start "
+        f"({inferred_res_blocks} -> {res_blocks}, zero-initialised, identical outputs at step 0)"
+    )
+    return grown
+
+
 @torch.no_grad()
 def evaluate(
     model: nn.Module,
@@ -539,7 +600,7 @@ def train(args: argparse.Namespace) -> None:
     if args.init is not None:
         state_dict = load_file(args.init)
         try:
-            inferred_hidden = infer_hidden_from_state_dict(state_dict)
+            inferred_hidden, inferred_res_blocks = infer_architecture_from_state_dict(state_dict)
         except KeyError as exc:
             raise TkspError(f"--init {args.init}: {exc}") from exc
         # `--hidden` defaults to `None` (not `HIDDEN`) precisely so this
@@ -550,7 +611,8 @@ def train(args: argparse.Namespace) -> None:
         # would be no way to tell those two cases apart, and the common case
         # (warm start, no --hidden given) would demand redundantly typing
         # out the checkpoint's own architecture just to avoid a spurious
-        # mismatch error.
+        # mismatch error. `--res-blocks` mirrors the same convention (roadmap
+        # 3.6).
         if args.hidden is not None and tuple(args.hidden) != inferred_hidden:
             raise ValueError(
                 f"--init {args.init} carries a network with hidden={list(inferred_hidden)}, "
@@ -559,17 +621,27 @@ def train(args: argparse.Namespace) -> None:
                 "entirely to use the checkpoint's own widths)"
             )
         hidden = inferred_hidden
-        model = PolicyValueMarginNet(hidden=hidden).to(device)
-        model.load_state_dict(state_dict)
+        if args.res_blocks is not None and args.res_blocks < inferred_res_blocks:
+            raise ValueError(
+                f"--init {args.init} carries a network with res_blocks={inferred_res_blocks}, "
+                f"but --res-blocks={args.res_blocks} was requested -- growing blocks needs "
+                f"--res-blocks >= {inferred_res_blocks} (pass --res-blocks matching the file, "
+                "omit --res-blocks entirely to use the checkpoint's own value, or a larger "
+                "value to grow new blocks onto it)"
+            )
+        res_blocks = args.res_blocks if args.res_blocks is not None else inferred_res_blocks
+        model = PolicyValueMarginNet(hidden=hidden, res_blocks=res_blocks).to(device)
+        load_state_dict_with_growth(model, state_dict, inferred_res_blocks, res_blocks, args.init)
         init_sha256 = _sha256_file(args.init)
         print(
             f"pesos iniciales cargados de {args.init} (warm start, hidden={list(hidden)}, "
-            f"sha256={init_sha256})"
+            f"res_blocks={res_blocks}, sha256={init_sha256})"
         )
     else:
         init_sha256 = None
         hidden = tuple(args.hidden) if args.hidden is not None else HIDDEN
-        model = PolicyValueMarginNet(hidden=hidden).to(device)
+        res_blocks = args.res_blocks if args.res_blocks is not None else 0
+        model = PolicyValueMarginNet(hidden=hidden, res_blocks=res_blocks).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
 
     # 'constant' (the default) keeps every epoch at --lr, unchanged from
@@ -686,6 +758,7 @@ def train(args: argparse.Namespace) -> None:
         "ruleset_tag": int(ruleset_tag),
         "input_len": INPUT_LEN,
         "hidden": list(hidden),
+        "res_blocks": res_blocks,
         "best_val_loss": best_val_loss,
     }
     checkpoint_path = out_path.with_suffix(".pt")
@@ -693,7 +766,7 @@ def train(args: argparse.Namespace) -> None:
     print(f"escrito {checkpoint_path} (mejor val_loss={best_val_loss:.4f})")
 
     safetensors_path = out_path.with_suffix(".safetensors")
-    export_state_dict(best_state_dict, hidden, safetensors_path)
+    export_state_dict(best_state_dict, hidden, safetensors_path, res_blocks=res_blocks)
     print(f"escrito {safetensors_path}")
 
     stats_path = Path(args.stats) if args.stats else out_path.with_suffix(".train.json")
@@ -732,6 +805,7 @@ def train(args: argparse.Namespace) -> None:
         },
         "model": {
             "hidden": list(hidden),
+            "res_blocks": res_blocks,
             "input_len": INPUT_LEN,
             "policy_len": POLICY_LEN,
             "num_parameters": sum(p.numel() for p in model.parameters()),
@@ -798,9 +872,26 @@ def parse_args() -> argparse.Namespace:
             "ver model.py sobre por qué el valor por defecto es pequeño -- el "
             "criterio de aceptación de esta fase se mide a igualdad de tiempo real, "
             "con el coste de inferencia incluido); con --init, `None` usa los anchos "
-            "que el propio fichero declara (infer_hidden_from_state_dict) en vez de "
+            "que el propio fichero declara (infer_architecture_from_state_dict) en vez de "
             "obligar a repetirlos a mano. Si se pasa explícitamente junto con --init "
             "y no coincide con lo que el fichero declara, train() falla alto y claro."
+        ),
+    )
+    parser.add_argument(
+        "--res-blocks",
+        type=int,
+        default=None,
+        help=(
+            "Número de bloques residuales (roadmap 3.6, model.ResidualBlock) tras el "
+            "tronco MLP, operando sobre el ancho de su última capa oculta. Por defecto "
+            "`None`, no una cifra fija: sin --init, `None` se resuelve a 0 (comportamiento "
+            "idéntico al de antes de que esta característica existiera: ningún tensor "
+            "'res.*' en el checkpoint); con --init, `None` usa el número de bloques que el "
+            "propio fichero declara (infer_architecture_from_state_dict) en vez de obligar "
+            "a repetirlo a mano. Con --init, un valor mayor que el del checkpoint hace crecer "
+            "bloques nuevos sobre la red ya entrenada (fc2 se inicializa a cero, misma salida "
+            "en el primer paso); un valor menor que el del checkpoint, o distinto de --hidden, "
+            "falla alto y claro."
         ),
     )
     parser.add_argument("--w-policy", type=float, default=1.0, help="Peso de la pérdida de política")
@@ -883,7 +974,7 @@ def parse_args() -> argparse.Namespace:
             "desde ahí. El estado del optimizador (momentos de AdamW) nunca se "
             "conserva entre rondas: cada ronda crea un optimizador nuevo, "
             "arranque en caliente o no. Los anchos ocultos se infieren de las "
-            "formas de los tensores del fichero (infer_hidden_from_state_dict); si "
+            "formas de los tensores del fichero (infer_architecture_from_state_dict); si "
             "--hidden también se pasa explícitamente y no coincide con lo inferido, "
             "train() falla alto y claro en vez de intentar encajar pesos "
             "incompatibles. Ver python/az/USAGE.md para valores recomendados de "

@@ -3,29 +3,43 @@
 Pending work only. Anything finished is removed from this file; its record
 lives in the ADRs, `experiments/ELO.md` and git history.
 
-**Rewritten on 2026-09-20 from the state-of-the-engine review,
-`docs/reviews/2026-09-20-engine-review.md`.** That document holds the
-argument for the order below; this file holds only the items, their
-closing criteria and the order. Items are renumbered; §10 maps the old
-numbers cited elsewhere to the new ones. The same review's §5
-(repository health) is the source for the reorganisation recorded in
-`docs/adr/0022-repository-layout.md`.
+**Re-ordered on 2026-09-27 from the model review,
+`docs/reviews/2026-09-27-model-review.md`**, which holds the argument for
+the new items and the new order; the 2026-09-20 engine review
+(`docs/reviews/2026-09-20-engine-review.md`) holds the argument for the
+items that predate it. Item numbers are stable: new items take new
+numbers inside their section, nothing was renumbered.
 
 **The goal, stated by Gonza on 2026-09-20: the strongest engine for this
 game at *every* time control — short, medium, long, and unlimited.** Not
 the strongest at `movetime=100`, which is where almost every rung of
 `experiments/ELO.md` happens to have been measured.
 
-**Ordering principle.** Elo per unit of *agentic* effort, at every
-control, with machine time treated as cheap (a self-play generation costs
-minutes, a 300-pair match under an hour) and the coordinator's attention
-as the scarce resource. Long unattended runs beat many short interactive
-measurements. Measurement rules are ADR 0019 and its 2026-09-20 addenda:
-search quality at fixed nodes, speed on the bench, strength under a clock,
-and only fixed-N figures enter `ELO.md`.
+**Where the Elo is (2026-09-27).** v34 gained ≈ +77 in 30 generations,
+then v35a (five more generations, same recipe) screened at +2.0
+[−10.1, +14.2] over `v34-gen60` at `nodes=1000` (600 pairs,
+`experiments/results/2026-09-27-v35a-gen65-vs-v34-gen60-n1000.json`): the
+current recipe has converged, on a 130k-parameter MLP fed ~0.58M games in
+`v34-gen60`'s training lineage (v34's 30 generations × 18,000 plus v33's
+gen 29/30 seed window); ~1.08M across v33+v34 at 64 simulations, with
+self-play inference on the CPU. More generations of the same recipe buy
+nothing; the next Elo comes from changing the recipe: (a) a representation that shows
+the network the game's tactics, (b) self-play throughput (≤ ~2× today,
+more as the network grows), (c) capacity sized to each search budget, and
+(d) an instrument that wastes fewer pairs. Search work for long controls
+comes after, except where it is a cheap check.
 
-**Effort:** **S** = one session, **M** = several, **L** = warrants its own
-plan and closing criteria.
+**Ordering principle.** Elo per unit of *agentic* effort, at every
+control, with machine time treated as cheap and the coordinator's
+attention as the scarce resource. Long unattended runs beat many short
+interactive measurements. Measurement rules are ADR 0019 and its
+2026-09-20 addenda: search quality at fixed nodes, speed on the bench,
+strength under a clock, and only fixed-N figures enter `ELO.md`.
+
+**Priority:** **P0** = do now, it changes how everything after it is
+measured or trained; **P1** = the main Elo bets; **P2** = long controls
+and follow-ups; **P3** = opportunistic. **Effort:** **S** = one session,
+**M** = several, **L** = warrants its own plan and closing criteria.
 
 ---
 
@@ -35,17 +49,54 @@ plan and closing criteria.
 
 2N vs N: +42.5 [+25.2, +60.0] at 8.6k simulations (≈100 ms), +53.7
 [+36.3, +71.4] at 38k (≈400 ms), +28.7 [+10.8, +46.8] at 180k (≈1.6 s),
-−13.9 [−53.8, +25.7] at 750k (≈6.4 s, 50 pairs): the curve flattens
-between 1.6 and 6.4 s. Still open: two time anchors under a clock (400 vs
-800 ms, 3200 vs 6400 ms). Record:
-`experiments/log/2026-09-25-roadmap-1.1-az-node-scaling.md`.
+−13.9 [−53.8, +25.7] at 750k (≈6.4 s, 50 pairs). The last cell is 50
+pairs and does **not** establish a plateau; 4.7 re-opens it. Still open:
+two time anchors under a clock (400 vs 800 ms, 3200 vs 6400 ms), **P2**.
+Record: `experiments/log/2026-09-25-roadmap-1.1-az-node-scaling.md`.
 
-### 1.2 `target-cpu` — done 2026-09-25
+### 1.10 A balanced opening suite for measurement (P0, S-M)
 
-Adopted: `.cargo/config.toml` builds x86_64 with `x86-64-v3`. NNUE leaf
-13.8 → 8.8 µs (1.55×), `search_nnue` 1.6×, `az` unchanged (ORT picks its
-own kernels), results identical at fixed nodes. Record:
-`benches/RESULTS.md`, section 2026-09-25.
+- **What.** Replace `--opening-plies 8` (random) in decisions with a
+  fixed suite of positions that are moderately unbalanced but not
+  decided, selected by the champion's own evaluation at a deep search
+  (the UHO idea from computer chess), both colours per position as
+  today. A new file under `data/`, loaded by `tk-arena-cli`.
+- **Why.** In the v34 stage-2 decision 426 of 600 pairs fell in the
+  pentanomial's middle bin (`12 5 426 25 132`): most pairs measured the
+  opening, not the networks.
+- **Done when.** Same pairing (`v34-gen60` vs `v33-gen30`) at
+  `nodes=1000` on random openings and on the suite, same pairs: the
+  suite gives a CI at least 1.5× narrower with the same sign. ADR 0019
+  addendum making the suite the default for decisions — the addendum
+  states explicitly that Elo on the balanced suite and on
+  `--opening-plies 8` are different scales, never chained: ladder
+  comparisons made across the switch need re-measurement on the suite.
+
+### 1.11 The every-control panel and a joint rating (P0, S)
+
+- **What.** (a) A fixed panel of budgets, `nodes=1000/8000/64000/512000`,
+  as the cheap, load-immune proxy for "every control"; every new
+  champion is rated at all four, the clock only confirms. (b) A joint
+  maximum-likelihood rating over every network and pairing measured
+  (Python, in `python/plots` or a sibling), replacing chained sums in
+  `ELO.md`'s champion ladder.
+- **Why.** The ladder is measured at `movetime=100` only and chained;
+  the goal is every control.
+- **Done when.** `v34-gen60`, `v33-gen30`, `v31-mix075`, `az-p7-gen6`
+  rated jointly at the four budgets on the 1.10 suite; `ELO.md` shows
+  that table. The joint rating is fit separately per opening set (the
+  1.10 suite vs `--opening-plies 8`): the two are different scales and
+  are never chained into one figure.
+
+### 1.12 Book and clock portrait of the champion (P2, S, machine idle)
+
+The opening book's value for `v34-gen60` under a clock, and its portrait
+against the panel at `movetime=100/1000/5000`. Moving the PlayStrategy
+bot's default net waits for this (`docs/cli.md`,
+`python/playstrategy-bot/USAGE.md`). Also runs the §2 `ab-nnue` revival
+trigger here: `az` vs `ab-nnue` at `movetime=100` and a very short
+control (e.g. `movetime=20`), fixed N. Revive the `ab-nnue` line (§9) if
+`ab-nnue` is within ~30 Elo of `az` at the shorter control.
 
 ---
 
@@ -53,116 +104,240 @@ own kernels), results identical at fixed nodes. Record:
 
 ### 2.1 In-process inference — done 2026-09-26
 
-ONNX Runtime is gone; `tk-net` runs the network in safe Rust from a
-`.safetensors` state dict (`crates/tk-net/src/mlp.rs`: sparse active-input
-list, 64 outputs held in registers, FMA). Equal time against ORT with the
-same net: +22.0 [+5.7, +38.4] at `movetime=100`, +52.5 [+27.4, +78.2] at
-`movetime=1000`. Simulations/s 1.3-1.4× (chained, `benches/RESULTS.md`
-2026-09-25/26); the review's 2-4× assumed batch-16 calls, but the search
-sends ~3.5 leaves per call. Datasets at fixed nodes match ORT within
-atol = rtol = 1e-4 (same games, results and margins). Records:
-`experiments/log/2026-09-26-roadmap-2.1-native-vs-ort-equal-time.md`,
-ADR 0016 addendum 2026-09-26 (D3). Not done: `i16`/`i8` weights (they
-change the search's outputs; only if a later measurement asks for it).
+`tk-net` runs the network in safe Rust from `.safetensors`; +22.0 at
+`movetime=100`, +52.5 at `movetime=1000` over ORT with the same net.
+Records: `experiments/log/2026-09-26-roadmap-2.1-native-vs-ort-equal-time.md`,
+ADR 0016 addendum 2026-09-26 (D3). `i16`/`i8` weights only if 3.6 makes
+the forward pass the bottleneck at play time.
 
-### 2.2 Vectorised NNUE (S after 1.2, then M)
+### 2.2 Vectorised NNUE and 2.3 `ab-nnue` vs `az` — parked 2026-09-27
 
-- **What.** Whatever 1.2 left on the table (a leaf is 8.8 µs with
-  `x86-64-v3`, about 3× the target below): restructure the `i16`
-  accumulation so LLVM vectorises it, then explicit SIMD if 1.2's
-  measurement still leaves a gap. Decided 2026-09-20 (`docs/adr/0015-nnue.md`
-  dated addendum): the one measured hot spot brief §8 allows `unsafe`
-  for is `Layer::dot`, stable intrinsics only (no nightly, no
-  `std::simd`); the workspace lint moves `unsafe_code` from `forbid` to
-  `deny`, `tk-nnue`'s crate root moves from `#![forbid(unsafe_code)]` to
-  `#![deny(unsafe_code)]`, `#[allow(unsafe_code)]` goes on `Layer::dot`
-  only, `#![forbid(unsafe_code)]` unchanged in every other crate.
-- **Target.** ≤ 3 µs per leaf; `search_nnue` above 1M nodes/s.
-- **Done when.** `benches/RESULTS.md` before/after, `correspondence.rs`
-  still green.
-
-### 2.3 Re-measure `ab-nnue` against `az` at equal time (S, machine)
-
-- **What.** After 2.1 and 2.2: `ab-nnue` vs `az` at `movetime=100`,
-  `1000` and `5000`, fixed N.
-- **Why.** `ab-nnue` was measured 15-25× below reachable speed, so the
-  earlier "`ab`-only work is out of scope" call turns conditional on this
-  re-measurement. Full argument: the review §1.
-- **If `ab-nnue` is competitive.** Retrain the NNUE on `az` self-play
-  data (labels from a stronger source than `ab-classic` at fixed depth),
-  and Lazy SMP comes back from §9.
+Moved to §9. `az` was +131.6 over `ab-nnue` with a network three
+champions ago, and the gap grows with time per move (screening on 12-24
+pairs with wide intervals: +81 → +150 → +232,
+`experiments/log/2026-09-17-champion-network-duel-whole-panel.md`).
+Revival trigger is now a concrete clock measurement, in 1.12: `az` vs
+`ab-nnue` at `movetime=100` and a very short control (e.g.
+`movetime=20`), fixed N; revive if `ab-nnue` is within ~30 Elo of `az`
+at the shorter control. The design (unsafe `Layer::dot`, stable
+intrinsics, ADR 0015 addendum 2026-09-20) stays decided on record.
 
 ---
 
 ## 3. Training
 
-Plan and sub-item detail: `docs/plans/training-campaign.md` (its status
-line points here).
+Plan and sub-item detail for 3.1-3.6: `docs/plans/training-campaign.md`.
 
-### 3.1 Mix the search value into the value target — done 2026-09-26
+### Closed
 
-`train_az.py --value-mix 0.75` (value target `0.25·z + 0.75·q`) over a
-regenerated two-generation window of the champion: `v31-mix075`, +26.1
-[+12.1, +40.2] over `az-p7-gen6` at `movetime=100` (600 pairs), new
-champion; λ = 0.5 gave +18.3, the λ = 0 control −7 in screening. Record:
-`experiments/log/2026-09-25-roadmap-3.1-value-mix.md`. Follow-up: the
-opening book's value for this net under a clock (≈0 at `nodes=1000`).
+- **3.1 Value mix** — done 2026-09-26, `--value-mix 0.75`
+  (`experiments/log/2026-09-25-roadmap-3.1-value-mix.md`).
+- **3.2 Record the opening** — measured 2026-09-26, not adopted
+  (`experiments/log/2026-09-26-roadmap-3.2-record-opening.md`).
+- **3.3 Long campaign (v33)** — done 2026-09-27; plateau after gen 10
+  (`experiments/log/2026-09-27-roadmap-3.3-v33-campaign.md`).
+- **3.4 Warm start and a four-generation window (v34)** — done
+  2026-09-27; `v34-gen60` +76.5 [+63.4, +89.8] over `v33-gen30`, new
+  champion (`experiments/log/2026-09-27-roadmap-3.4-v34-warm-start-campaign.md`).
 
-### 3.2 Record the opening — measured 2026-09-26, not adopted
+### 3.5 Self-play simulations and campaign v35 (P0, running)
 
-`tk-selfplay --opening-fraction 0.5` (half the games from the initial
-position, recorded from ply 0) cut the opening-bin loss 9.26 → 3.72 but
-bought no strength over the same training without it (−22.6 Elo
-[−45.2, −0.2] at `--opening-plies 2`, −6.1 at 1, +0 at 8). The gap it
-targeted is closed by 3.1 instead: at `--opening-plies 2` the book is
-worth +32 to the champion, −6 to `v31-mix075`, −34 to the 3.2 candidate.
-The branch was not merged (ADR 0021 D7). Record:
-`experiments/log/2026-09-26-roadmap-3.2-record-opening.md`.
+64 vs 128 simulations as two five-generation branches from `v34-gen60`
+(`experiments/v35-sims.sh`, launched 2026-09-27). Branch v35a (64
+simulations, v34's recipe) screened at +2.0 [−10.1, +14.2] over
+`v34-gen60` at `nodes=1000` (600 pairs): the recipe has converged.
+Branch v35b (128 simulations) is running and is the answer to this item;
+playout-cap randomisation (KataGo) follows if 128 wins. No further
+generation of the unchanged recipe is worth running: the next campaign
+waits for a recipe change (3.7, 3.10, 3.11, 3.8, 3.6).
 
-### 3.3 A long unattended campaign — done 2026-09-27
+### 3.7 Weight averaging (P0, S)
 
-Campaign v33: 30 generations from `v31-mix075`, training from scratch
-on a two-generation window, asymmetric gate (`elo0 = −20, elo1 = 0`,
-accept unless H0) at `nodes=1000`. The gate accepted 29 of 30, with
-point estimates from −10.4 to +27.9 per step (three accepted undecided
-at 600 pairs with negative estimates); their chained sum, +204, is not
-strength. Stage 2 at `movetime=100`: `v33-gen30` +24.4 [+11.5, +37.3]
-over `v31-mix075` and +54.9 [+41.4, +68.6] over `az-p7-gen6`, new
-champion; but `gen10` (+25.5) and `gen20` (+30.8) are level with it, so
-nothing measurable was gained after generation 10. Record:
-`experiments/log/2026-09-27-roadmap-3.3-v33-campaign.md`. Follow-up:
-campaign v34 warm-starts from the champion with a four-generation
-window (3.4) to test whether the plateau is the from-scratch training.
+- **What.** An exponential moving average (or SWA over the last epochs)
+  of the weights in `train_az.py`, exported instead of the raw weights
+  when it screens better.
+- **Why.** Generation-to-generation noise is visible (gen 45 above gens
+  50 and 55 at 300 pairs); near-free Elo in Leela Chess Zero and KataGo.
+- **Done when.** EMA vs raw export of the same v35 generation at
+  `nodes=1000`, fixed N; adopted or deleted.
 
-### 3.4 Replay window of 4-8 generations — done 2026-09-26
+### 3.8 Move-consequence input features (step 0: P0, S; the rest: P1, M, gated on step 0)
 
-`train_az.py --init` (warm start from the champion) and a disk-backed
-window (`numpy.memmap`), wired into `experiments/az-campaign.sh` as
-`WARM_START=1` and `WINDOW=N` (PR #15). First used by campaign v34.
+- **What.** A new input for the `az` network with, for the side to
+  move's nine moves: landing pit, whether it captures and how many
+  stones, whether it creates a tuzdik, the resulting kazan delta (the
+  rival's nine only if the side-to-move version wins, since it doubles
+  the cost). A separate encoding for `az` (a new module next to
+  `tk_nnue::encoding`), not a change to the NNUE layout: `nnue-v3` and
+  `ab-nnue` keep theirs. New `INPUT_LEN` in `.tksp`.
+- **Why.** The encoding shows exact counts only up to 6; captures and
+  tuzdiks depend on the exact count modulo the sowing cycle, which a
+  small MLP learns badly. Symptoms: policy top-1 0.61, opening and
+  middlegame loss 2.3-2.6× the endgame's. This is confounded with an
+  endgame effect (fewer stones, fewer legal moves, an easier prediction
+  problem on its own). Full argument: model review §1.
+- **Step 0 (P0, S, Python only, no format change).** Every pit starts at
+  9 stones, so "any pit > 6" is near-constant through the opening and
+  middlegame and cannot separate the encoding hypothesis from the phase
+  confound there. Split instead by (a) the stone count of the recorded
+  move's own source pit (≤ 6 vs > 6, the count the encoding actually
+  degrades on) and (b) the number of pits above 6 stones in bins, both
+  within each game phase; report the size of every bin, since a phase
+  with an empty or tiny bin gives no evidence either way. `diagnose.py`
+  today reports target statistics per ply bin only; step 0 means
+  extending `python/az/diagnose.py` to also load a trained net and
+  report validation loss and policy top-1 per bin. The hypothesis
+  survives only if, inside a phase with populated bins on both sides,
+  the higher-count bin is clearly worse; a phase whose bins aren't both
+  populated gives no verdict for that phase. If no phase with populated
+  bins shows the effect, 3.8 is closed as not justified and the rest
+  below is not built.
+- **Cost of the rest (M).** About 30 files cite `INPUT_LEN` (`tk-net`,
+  `tk-formats`, `tk-selfplay`, `python/az` and their tests). Two separate
+  cost terms, both per evaluation, not one: (a) sowing, ≈ 9 sowings per
+  leaf, ≈ 0.2-0.4 µs (make/unmake ≈ 22 ns, `benches/RESULTS.md`); (b) the
+  forward pass itself, which is likely the bigger term — `tk-net`'s first
+  layer iterates only over *active* (nonzero) inputs, each an
+  independent 256-wide row (`gather_active`/`accumulate_tile`,
+  `crates/tk-net/src/mlp.rs`), and the new features add an estimated
+  ~18-45 active inputs on top of today's ~70, i.e. roughly a quarter to
+  two-thirds more first-layer work. Per simulation (evaluation + search,
+  52 %/48 % split, `experiments/log/2026-09-27-model-review-evidence.md`):
+  sowing alone costs an estimated ~2-4 % more; sowing plus the first-layer
+  term together, an estimated ~10-25 % more per evaluation. These are
+  estimates from counting operations, not a measurement — the equal-time
+  `movetime=100` leg of "Done when" below is the real check. Machine cost
+  is low: the lineage is kept by warm-starting from `v34`/`v35` with the
+  new input columns of the first layer zero-initialised (the network
+  starts as the same function), and the window refills with new-format
+  data in four generations (≈ 8-18 min each at today's rate, sharing the
+  machine — v34's 30 generations averaged 8 min each over 4.0 h, v35a's
+  gen 61→62 took ≈ 18 min while sharing the machine — so ≈ 1 h for the
+  refill, not a fixed per-generation number); old `.tksp` files are
+  deleted, not converted.
+- **Format.** Breaking `.tksp` authorised by Gonza on 2026-09-27, with
+  the instruction to weigh effort against benefit (hence step 0 and the
+  gating). Recorded as an ADR 0016 addendum when built.
+- **Done when.** Same data budget, same architecture, old vs new input:
+  a fixed-N decision at `nodes=1000` on the 1.10 suite, then equal time
+  at `movetime=100` (the feature cost is paid at the clock), and the
+  1.11 panel for the winner.
 
-**Campaign v34 result (2026-09-27).** Warm start plus a four-generation
-window broke v33's plateau: 30 generations from `v33-gen30`,
-`v34-gen60` +76.5 [+63.4, +89.8] over `v33-gen30` at `movetime=100`
-(600 pairs, fixed N, decision), new champion; ≈+131 chained to
-`az-p7-gen6`, +99.0 [+73.7, +125.4] measured directly in a round robin
-(200 pairs). Record:
-`experiments/log/2026-09-27-roadmap-3.4-v34-warm-start-campaign.md`.
+### 3.9 Lockstep self-play on the GPU (P1, M-L, own plan, conditional on 3.6's screening)
 
-### 3.5 Self-play simulations, re-measured (S, machine)
+- **What.** K games (1,000-4,000) advance one simulation step together;
+  their leaves go to the GPU as one batch in a fixed game order, so the
+  games stay deterministic (GPU kernel determinism pinned and checked).
+  Play-time inference stays on the CPU (`tk-net`). Needs a plan in
+  `docs/plans/` choosing the bridge (a Rust CUDA/Torch binding, or Rust
+  search driving a Python inference server over shared memory); a heavy
+  new dependency is **asked** before adding.
+- **Why, and the Amdahl ceiling.** Self-play spends ~3.5 leaves per
+  `evaluate_batch` call (roadmap 2.1, `benches/RESULTS.md`); of the
+  self-play wall clock, 52 % is CPU inference and 48 % is search, with
+  12 self-play threads on 8 cores / 16 hardware threads (4 spare, not
+  measured as saturated)
+  (`experiments/log/2026-09-27-model-review-evidence.md`, excerpting
+  `experiments/log/v35-sims.log`; reference machine, `experiments/ELO.md`).
+  The Amdahl bound below assumes that 12-thread figure and ignores
+  whatever ≤ SMT-sized gain the spare hardware threads could still add,
+  which would only loosen the ceiling, not tighten it. Even
+  with inference cost driven to zero, Amdahl caps the speedup at
+  1 / (1 − 0.52) ≈ **2.1× with today's network** — not the ">10×" first
+  estimated in the model review. Its real value is different: it makes a
+  bigger network affordable in self-play, since a bigger network's
+  inference share would otherwise dominate self-play time and pay its
+  cost twice (once at play time, once generating data). Full argument:
+  model review §2 (verdict revised to match this ceiling).
+- **Order.** Not scheduled on its own: it is worth building only if 3.6's
+  fixed-node size screen (current encoding, existing data, independent
+  of 3.8, §10 step 3) shows a larger network winning. If
+  no size wins, this item stays parked.
+- **Done when.** Positions/hour before and after at 64 simulations;
+  datasets at fixed seeds reproducible run to run; one v-campaign
+  generation produced by it.
 
-64 vs 128 was fixed on 60 pairs with a ±90 Elo interval. Repeat at the
-protocol's sample after 3.1 and 3.2; also try KataGo's playout-cap
-randomisation if 128 wins.
+### 3.10 Tablebases in self-play (P1, S-M)
 
-### 3.6 A bigger network (M-L)
+- **What.** `tk-selfplay` probes the `kazakh` tablebases: a game ends at
+  tablebase entry with the exact result, and positions inside the
+  tablebase are labelled with it.
+- **Why.** 75 % of validation positions are at ply ≥ 30; compute and
+  label noise are spent on solved endgames. Model review §4.
+- **Done when.** Positions/hour and a fixed-N screen of one generation
+  with and without.
 
-Width/depth sweep (512×512, 4 layers, residual), **only after** 2.1 and
-3.1-3.3, and measured at fixed nodes **and** at equal time, never one
-alone. Needs the equivalence fixture of 2.1. Absorbs former item 1.4.
+### 3.11 Continuous training without a filtering gate (P1, S)
+
+- **What.** Train continuously on a window that grows with the data
+  (KataGo-style), promoting every few steps; the gate becomes a
+  catastrophe check (few pairs, e.g. `elo0 = −50`), not a filter.
+- **Why.** The gate accepted 29/30 (v33) and 30/30 (v34) and costs a
+  600-pair match per generation.
+- **Done when.** A campaign run this way against the same machine time
+  spent as v34: fixed-N decision of the two end points.
+
+### 3.6 A network per budget (P1, M-L)
+
+- **What.** Train a family of 2-3 sizes (the residual option on branch
+  `roadmap-3.6-residual`, wider MLPs, and one small transformer over the
+  20 board tokens as a screening candidate) on the same data; the engine
+  loads the network that fits the budget it is given (network choice by
+  budget, not by a clock policy: engine and time manager stay separate).
+  Absorbs pre-2026-09-20 item 1.4.
+- **Why.** Training and test-time compute trade at a stable rate (Jones
+  2021), so no single size is optimal at every control. Model review §3.
+- **Order.** Screening of the in-flight `v36-*` networks continues now.
+  The size screen itself — a fixed-nodes decision on the **current**
+  encoding, using the v34/v35 datasets already on disk — does not depend
+  on 3.8, so it does not wait for it: it decides whether a larger size
+  wins and 3.9 is worth building. The size result may shift once the
+  input changes, so if 3.8 passes its
+  step 0 and lands, the winning size(s) from this screen are
+  re-checked once on 3.8's data before the real, full sweep (every
+  size, both sides of the training/test-time compute trade-off) is
+  taken as final.
+- **Done when.** Every size rated on the 1.11 panel and at equal time at
+  two controls; the crossover budgets recorded; `tk-engine` picks by
+  budget.
+
+### 3.12 Reanalyse (P2, M)
+
+Re-label stored positions with the current network and a deeper search
+(MuZero Reanalyse); pairs with 3.6's larger networks. Done when a
+reanalysed window vs the raw one screens at fixed N.
+
+### 3.13 Auxiliary heads (P2, S-M)
+
+Opponent's reply policy and short-horizon value targets (KataGo), plus
+the discounted value `sign(z)·γ^plies` that Gonza delegated to the
+coordinator on 2026-09-27, tested as one more auxiliary target rather
+than as the value itself. Heads are dropped at play time, so no
+inference cost. Done when each screens at fixed N; losers deleted.
 
 ---
 
 ## 4. Long time controls
+
+### 4.7 PUCT exploration that grows with visits (P0, S, fixed nodes)
+
+- **What.** `c(N) = c_init + log((1 + N + c_base) / c_base)` (AlphaZero)
+  instead of the constant `c_puct = 1.5` (`DEFAULT_C_PUCT`,
+  `crates/tk-agents/src/az.rs`; the PUCT formula it feeds is in
+  `crates/tk-search/src/mcts/searcher.rs`); sweep `c_base` at 180k and
+  750k simulations.
+- **Why.** The 1.1 curve's last cell is 50 pairs, and its upper bound
+  (+25.7) overlaps the 180k cell (+28.7): the 2026-09-25 log's reading
+  ("at long controls the ceiling is the network's knowledge, not the
+  search") is withdrawn pending this item. `c_puct` was already swept
+  0.75-4.0 at a short control and kept at 1.5
+  (`experiments/log/2026-09-20-roadmap-1.3-closing-gumbel-sweep.md`);
+  this item differs because it changes the functional form (constant to
+  visit-growing) and sweeps at long-control node counts (180k, 750k)
+  instead of the short control the earlier sweep used, so it is not a
+  repeat of that closed sweep.
+- **Done when.** Fixed-N screen at both budgets, then the 1.1 cell at
+  750k re-run at 200 pairs with the winner.
 
 ### 4.1 Reuse the tree between moves — done 2026-09-27
 
@@ -171,119 +346,95 @@ resumes from the subtree of the position reached, found at depth 1 or 2;
 noise, candidates and schedule are redrawn. +15.9 [+6.1, +25.8] at
 `nodes=8600` (600 pairs, fixed N); under a clock +8.3 at `movetime=100`
 (400 pairs) and +5.2 at `movetime=1600` (100 pairs), neither significant
-alone. ADR 0016 addendum 2026-09-27. Still open: the effective visits per
-move at two controls (`tree_reuse_visits` example, clock-bound, machine
-alone), and whether self-play should reuse too (it changes the training
-targets; measure as a campaign variant).
+alone. ADR 0016 addendum 2026-09-27; record
+`experiments/log/2026-09-27-roadmap-4.1-tree-reuse.md`. Still open
+(P2): the effective visits per move at two controls
+(`tree_reuse_visits` example, clock-bound, machine alone), and whether
+self-play should reuse too (it changes the training targets; measure as
+a campaign variant).
 
-### 4.2 A smaller node and a policy at the memory cap — done 2026-09-27
+### 4.2 Smaller node and memory cap — done 2026-09-27
 
-`Node` 232 → 72 bytes, hard 1 GiB cap per search (ADR 0016 addendum
-2026-09-26). 1.1's 6.4 s cell now runs: 2N over N at 750k simulations is
-−13.9 [−53.8, +25.7], so search scaling flattens between ≈1.6 s and
-≈6.4 s per move; long controls are limited by the network.
+`Node` 232 → 72 bytes, 1 GiB cap per search (ADR 0016 addendum
+2026-09-26).
 
-### 4.3 Threads for a single game (M-L)
+### 4.3 Threads for a single game (P2, M-L)
 
-- **What.** Root-parallel over the sequential-halving candidates first
-  (each thread one candidate's simulations; deterministic by
-  construction), measured for 1, 2, 4, 8 threads with
-  `mcts_gumbel_time_budget`; leaf-parallel with virtual loss only if
-  root-parallel flattens at the last halving steps (2 candidates).
-  `Threads=N` through TKP.
-- **Why.** The earlier demotion only holds with a shared `Mutex<Session>`;
-  after 2.1, ~+150 Elo in a single game under a clock. Full argument: the
-  review §3.
-- **Depends on.** 2.1.
+Root-parallel over the sequential-halving candidates first
+(deterministic by construction), 1/2/4/8 threads; leaf-parallel with
+virtual loss only if root-parallel flattens. `Threads=N` through TKP.
+Full argument: 2026-09-20 review §3.
 
-### 4.4 Pondering (S-M)
+### 4.4 Pondering (P3, S-M)
 
 `ponder`/`ponderhit` in TKP and `tk-engine`; ADR 0013 addendum. After
 4.3.
 
-### 4.5 Time manager default (S)
+### 4.5 Time manager default (P3, S)
 
-Unchanged from before: Adaptive vs Trivial at `clock=60000+600`, one
-measurement, one-line default. Steps 1-3 of
-`docs/plans/time-management.md` stay parked until a peer opponent exists.
+Adaptive vs Trivial at `clock=60000+600`, one measurement, one-line
+default. Steps 1-3 of `docs/plans/time-management.md` stay parked.
 
-### 4.6 Long-control measurement of the full pipeline (M, machine)
+### 4.6 Long-control measurement of the full pipeline (P2, M, machine)
 
-After 4.1-4.3: `az` (network + book + tablebases) vs `ab-nnue` and
-`ab-classic` at `movetime=5000` and `clock=420000+0`, then a small series
-at `clock=3600000` for forfeits and memory. Former item 2.2.
+After 4.3 and 4.7 (4.1 is done): the champion (network + book + tablebases) at
+`movetime=1000`, `movetime=5000` and `clock=420000+0`, then a small
+series at `clock=3600000` for forfeits and memory, against `ab-nnue` and
+`ab-classic` (`movetime=1000` and `movetime=5000` fill the 1 s and 5 s
+columns of those two rows, restoring `experiments/ELO.md`'s "not
+measured — roadmap 4.6" cells). Former item 2.2.
 
 ---
 
-## 5. Decided by Gonza, pending implementation
+## 5. Decided, pending implementation
 
-- **Round-sizing mechanism, optional.** Count completed halving rounds
-  before and after `d6d24cf` at 100 and 1600 ms with
+- **Q5, repetition/draw rule (P2, S-M, in progress).** Gonza decided
+  2026-09-27: threefold repetition is an automatic draw, with a
+  `Ruleset` switch for PlayStrategy's rules; ADR 0023, being implemented
+  in parallel.
+- **Distance in the tablebases (P3, M).** Breaking `.tbz` authorised by
+  Gonza 2026-09-27. Storing distance-to-terminal makes every covered
+  position a proof for the MCTS-Solver. Worth more after 3.10 puts the
+  tablebases inside self-play.
+- **Round-sizing mechanism, optional (P3, S).** Count completed halving
+  rounds before and after `d6d24cf` at 100 and 1600 ms with
   `gumbel_round_waste.rs`; if the tail adds about the same number of
-  rounds at both, the constant-per-round model stands. **S.**
+  rounds at both, the constant-per-round model stands.
 
 ---
 
-## 6. Measurement credibility and data hygiene
+## 6. Measurement credibility and data hygiene (P3)
 
-- **YAML reproducibility (M).** New subcommand, config schema, new
-  dependency — **ask first**. Every experiment is already a literal
-  command line in `ELO.md`; this is versioning, not reproducibility.
-  Demoted.
-- **Tablebase probe hit-rate (S, only if it falls out of other work).**
-  Counters in `AgentReport`; decision as an ADR 0014 addendum.
+- **YAML reproducibility (M).** New subcommand and dependency, ask
+  first. Every experiment is already a literal command line; demoted.
+- **Tablebase probe hit-rate (S).** Counters in `AgentReport`; falls out
+  of 3.10 naturally.
 
 ---
 
 ## 7. Waiting on Gonza
 
-- **Q5, repetition/draw rule.** Not implemented; matters more the longer
-  the control. Implement or wait for a primary source. Evidence in
-  `docs/rules-open-questions.md`.
-- **Master Pro.** Manual protocol ready and unexecuted in
+- **Master Pro.** Manual protocol ready in
   `experiments/results/manual/master-pro-protocolo.md`; needs an Android
   device.
-- **PlayStrategy.** Outgoing challenges have little reach; the
-  alternative is running the bot passively so opponents challenge it.
-- **Distance in the tablebases.** Since 2026-09-24 the MCTS tree proves
-  wins and plays the shortest (ADR 0016 addendum). Tablebase leaves are
-  not proofs because the layers store only a margin; storing
-  distance-to-terminal too (like chess DTZ) would make every covered
-  position a proof at once. Breaks the `.tbz` format (ADR 0014) and
-  means regenerating `kazakh` `s = 0..7`. Discussed, not decided.
-- **Discounted value target for the next network generation.** Outside
-  what the tree can prove, the network's value is trained on the bare
-  result, so it has no reason to prefer a faster win. Training on
-  `sign(z) · γ^(plies to the end)` would give it one. Gonza deferred it
-  on 2026-09-24: first see whether proofs alone are enough.
+- **PlayStrategy.** Running the bot passively so opponents challenge it.
+- **3.9's bridge dependency**, when its plan is written.
 
 ---
 
-## 8. Repository health
+## 8. Repository health (P3)
 
 ### 8.1 Finish the English migration
 
-`experiments/ELO.md` is migrated: 102 lines, one screen, index and
-reference machine, English. What is still Spanish is the per-measurement
-detail it now points to, `experiments/log/*.md`, one file per dated
-measurement, plus the reports under `experiments/results/`, the dangling
-citations in Rust and Python comments listed in the previous version of
-this file (git history, `docs(roadmap)` commits of 2026-09-20), and what
-the binaries print. `git mv` and translation in one commit; never two
-language copies.
+`experiments/log/*.md`, `experiments/results/`, dangling citations in
+Rust and Python comments, and what the binaries print. `git mv` and
+translation in one commit; never two language copies.
 
 ### 8.2 Delete what was measured and not adopted
 
-ADR 0021 D7 makes deleting the default. Two cases predate it and need an
-explicit call, not neglect:
-
-- **`ClockManager::Adaptive`** — measured twice, never distinguished
-  itself; entangled with 4.5. Decide with Gonza.
-- **`EarlyStopHeuristic`** — H0 as a strength feature under a clock;
-  never measured as *test-bench wall-clock saved at `movetime=`*, which
-  is the one use where it could pay. Run that as a throughput
-  experiment (time saved, and how many games differ), then delete or
-  adopt.
+- **`ClockManager::Adaptive`** — entangled with 4.5.
+- **`EarlyStopHeuristic`** — run as a throughput experiment (test-bench
+  wall-clock saved at `movetime=`), then delete or adopt.
 
 ---
 
@@ -291,75 +442,88 @@ explicit call, not neglect:
 
 Kept so nothing is silently forgotten; none of it is scheduled:
 
-- **Cross-game evaluation queue** (former 1.8, `docs/plans/evaluation-queue.md`).
-  Stays parked behind in-process inference (2.1), Gonza's final call
-  2026-09-20 (ADR 0010's later dated addendum): the identical-games
-  invariant is not given up. Researched against KataGo, Leela Chess
-  Zero and fishtest on 2026-09-20; sources and numbers in
-  `docs/external-engine-practice.md`.
+- **Vectorised NNUE and `ab-nnue` vs `az` at equal time** (former 2.2
+  and 2.3, parked 2026-09-27; trigger in §2).
+- **Cross-game evaluation queue at play time** (former 1.8,
+  `docs/plans/evaluation-queue.md`). Distinct from 3.9, which batches
+  across self-play games in lockstep and keeps determinism.
 - **Adjudication and per-move evaluations in `.tkn`** (former 1.9).
-  Score-based adjudication measured and rejected; evaluation-based
-  needs a `.tkn` change Gonza declined for now. Chess-engine practice
-  (`cutechess-cli`, fishtest) and the Go practice this was checked
-  against: `docs/external-engine-practice.md`.
 - **Tablebase expansion beyond `s = 7`**, Kozdatu and kyrgyz generation.
-  +6.5/+16.5 Elo without significance, RAM-bound, 9.7 GB. Frozen: the
-  scientific contribution stands, the strength case does not.
-- **GPU inference.** Ruled out for a network this size; revisit only if
-  3.6 grows it by an order of magnitude.
-- **Lazy SMP / shared TT for alpha-beta.** Only if 2.3 revives the line.
+- **GPU inference at play time.** Only if 3.6 grows the network by an
+  order of magnitude and the CPU forward pass dominates the budget.
+- **Lazy SMP / shared TT for alpha-beta.** Only if §2's trigger fires.
+- **`uct`/`greedy-*`/`random`/external-anchor panel rows at `movetime=1000`/`5000`.**
+  Not planned: at the Elo gap already established at `movetime=100`
+  (`experiments/ELO.md`'s champion ladder), a 1 s or 5 s cell for these
+  rows carries no information the shorter control doesn't already give.
 - **Any `kyrgyz` or other secondary-ruleset self-play campaign.**
-- **Code-quality backlog:** `ort`/`tk-net` feature-gating (moot after
-  2.1), merging the two `TimeControl` implementations, magic numbers in
-  `.tkb`/`.tkds`/`.tksp`/`.tbz`, `missing_docs` lint, `python/plots` tests,
-  CPU-only Torch in CI, `tablebase-stats` RAM model, missing MCTS/Gumbel
-  benchmarks. (Splitting `tk-tools`/`mcts.rs` and `tk-play` as its own
-  crate/app and a shared `python/common` are done,
-  `docs/adr/0022-repository-layout.md`; the `.tksp` extension split was
-  decided 2026-09-20 (`docs/adr/0016-mcts-gumbel-alphazero.md` dated
-  addendum) — renaming the files on disk is the implementation still
-  pending.)
+- **Code-quality backlog:** merging the two `TimeControl`
+  implementations, magic numbers in `.tkb`/`.tkds`/`.tksp`/`.tbz`,
+  `missing_docs` lint, `python/plots` tests, CPU-only Torch in CI,
+  `tablebase-stats` RAM model, missing MCTS/Gumbel benchmarks, renaming
+  `.tksp` files on disk (decided in the ADR 0016 addendum of 2026-09-20).
 
 ---
 
-## 10. Order, and the renumbering map
+## 10. Order
 
-Status 2026-09-27: 1.1 (nodes; time anchors open), 1.2, 2.1, 3.1, 3.2
-(not adopted), 3.3, 3.4 (campaign v34 and its round robin done,
-`v34-gen60` crowned), 4.2 and §5 are closed; 3.6 is being built, since
-a v35 campaign continuing from `v34-gen60` is all fixed-node work.
+Status 2026-09-27: 1.1 (nodes), 1.2, 2.1, 3.1-3.4, 4.1, 4.2 closed; v35a
+converged (+2.0 over `v34-gen60`), v35b (128 simulations) running for
+3.5; a from-scratch 3.6 architecture sweep (`mlp256x2`/`res3`/`mlp512x2`
+on v34 generations 51-60) training on the GPU; Q5 being implemented
+(ADR 0023).
 
-1. **3.5**, then a v35 campaign continuing warm-start training from
-   `v34-gen60` (window 4, same machinery as 3.4) to see whether the
-   gain keeps compounding or v34 has already converged.
-2. **3.6** — alongside v35 (fixed-node quality first, equal time with
-   the machine free). 1.1 flattened between 1.6 and 6.4 s, so at long
-   controls the network is the lever.
-3. **1.1's time anchors** and the opening book's value for the new
-   champion, whenever the machine is idle.
-4. **4.1**, then **2.2 and 2.3** — decide whether the alpha-beta line
-   lives.
-5. **4.3**, then **4.4**, **4.6**.
-6. **§6** first bullet early, it is an hour; **§7** as Gonza answers;
-   **§8** opportunistically.
+1. **P0, alongside v35** (all fixed-node, share the machine freely):
+   3.7 weight averaging, 4.7 PUCT growth, **3.8 step 0** (one Python
+   diagnostic that decides whether 3.8 is worth its M), 1.10 opening
+   suite, then 1.11 panel and joint rating. These change how every later
+   result is trained or measured.
+2. **3.10 tablebases in self-play** and **3.11 continuous training
+   without a filtering gate**: S each, no format change, pay back on
+   every later campaign.
+3. **3.6 screening at fixed nodes on the current encoding**, using the
+   v34/v35 datasets already on disk: decides whether a larger network
+   wins.
+4. **3.8 input features, only if step 0 passed** — before any larger
+   campaign, because it changes the data every later item trains on.
+   If step 0 fails, 3.8 is closed and this step is skipped.
+5. **3.9 lockstep GPU self-play** (plan first) — only if step 3 showed a
+   larger size winning; otherwise this item stays parked.
+6. **3.6's full sweep** (on 3.8's input if it landed, re-checking step
+   3's winner on it), then 3.12 and 3.13.
+7. **Long controls:** 4.1's open follow-ups, 4.3, 1.1's time anchors, 4.6,
+   Q5 (§5), then 4.4 and 4.5. 1.12 whenever the machine is idle.
+8. §5's remaining items (distance in the tablebases, round-sizing), §6
+   and §8 opportunistically.
 
-Old numbers cited in ADRs, plans and code comments, and where they went:
+Former 2.2/2.3 (Vectorised NNUE, `ab-nnue` vs `az`) parked 2026-09-27 are
+in §9; trigger in §2/1.12. Other 2026-09-27 moves, and where they went:
+
+| Old (until 2026-09-27) | Item | Now |
+| --- | --- | --- |
+| §7 | Q5, repetition/draw rule | §5 (Gonza decided; §10 step 7) |
+| §7 | Distance in the tablebases | §5 |
+| §7 | Discounted value target | 3.13 (as an auxiliary target) |
+| §2 (2.2/2.3) | Vectorised NNUE / `ab-nnue` vs `az` | §9 |
+
+Old numbers cited in ADRs, plans and code comments (the pre-2026-09-20
+roadmap), and where they went:
 
 | Old | Item | Now |
 | --- | --- | --- |
 | 1.1 | Threads for `search_gumbel` | 4.3 |
 | 1.2 | Batched inference | done; record in `ELO.md` and `benches/RESULTS.md` |
 | 1.3 | Gumbel constants | done; nothing changed |
-| 1.4 | Bigger network and training at scale | 3.6 (and 3.1-3.5) |
+| 1.4 | Bigger network and training at scale | 3.6 (and 3.1-3.13) |
 | 1.5 | Pondering | 4.4 |
 | 1.6 | Time management default | 4.5 |
-| 1.7 | Clock into search / explicit budget | done (sizing); §5 (budget) |
+| 1.7 | Clock into search / explicit budget | done |
 | 1.8 | Cross-game evaluation queue | §9, parked |
 | 1.9 | Per-move evaluations, adjudication | §9, parked |
-| 2.1 | TKP seed | §5 |
+| 2.1 | TKP seed | done |
 | 2.2 | Long time controls | 4.6 |
 | 2.3 | YAML reproducibility | §6 |
 | 2.4 | Tablebase hit-rate | §6 |
 | 3 | Waiting on Gonza | §7 |
 | 4.1 / 4.2 | English migration / delete what lost | 8.1 / 8.2 |
-| 5 | Out of scope | §9 (with `ab` work now conditional on 2.3) |
+| 5 | Out of scope | §9 |

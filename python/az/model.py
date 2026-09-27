@@ -25,6 +25,8 @@ tamano/Elo por SPRT en vez de fijarlo a ciegas.
 
 from __future__ import annotations
 
+import re
+
 import torch
 from torch import nn
 
@@ -32,21 +34,68 @@ INPUT_LEN = 237
 POLICY_LEN = 9
 HIDDEN = (256, 256)
 
+# Matches a residual block's `fc1.weight` tensor name (`res.{i}.fc1.weight`),
+# capturing `i` -- used by `infer_architecture_from_state_dict` to find every
+# block index present without also matching `fc2.weight`/`.bias` tensors.
+_RES_INDEX_RE = re.compile(r"^res\.(\d+)\.fc1\.weight$")
 
-class PolicyValueMarginNet(nn.Module):
-    """`INPUT_LEN -> tronco MLP (ReLU) -> {policy: 9, value: 1 (tanh), margin: 1}`.
 
-    El tronco es una pila de capas lineales + ReLU de ancho `hidden` (por
-    defecto `HIDDEN = (256, 256)`, ver el docstring del modulo). Las tres
-    cabezas son capas lineales independientes sobre la salida del tronco,
-    sin compartir ningun parametro entre si mas alla de el.
+class ResidualBlock(nn.Module):
+    """One residual block appended after the MLP trunk (roadmap 3.6):
+    `forward(h) = relu(h + fc2(relu(fc1(h))))`, post-activation `ReLU` so
+    the block's own output stays non-negative and sparse -- the Rust
+    forward pass (`crates/tk-net/src/mlp.rs`) relies on that to gather only
+    the active entries of each block's output, the same way it already does
+    for every trunk layer.
+
+    `fc1` uses PyTorch's default `nn.Linear` initialisation; `fc2`'s weight
+    and bias are zero-initialised, so a freshly constructed block starts as
+    the identity map (`relu(h + 0) == h` for `h >= 0`, which the trunk's own
+    final `ReLU` guarantees) -- the standard trick for keeping early
+    residual training stable, and what makes appending blocks to an
+    existing warm-started net a safe, gradual change rather than an abrupt
+    one.
     """
 
-    def __init__(self, hidden: tuple[int, ...] = HIDDEN) -> None:
+    def __init__(self, width: int) -> None:
+        super().__init__()
+        self.fc1 = nn.Linear(width, width)
+        self.fc2 = nn.Linear(width, width)
+        nn.init.zeros_(self.fc2.weight)
+        nn.init.zeros_(self.fc2.bias)
+
+    def forward(self, h: torch.Tensor) -> torch.Tensor:
+        """`h`: `(B, width)`, non-negative (the trunk's last `ReLU`).
+        Returns `(B, width)`, also non-negative.
+        """
+        return torch.relu(h + self.fc2(torch.relu(self.fc1(h))))
+
+
+class PolicyValueMarginNet(nn.Module):
+    """`INPUT_LEN -> tronco MLP (ReLU) -> [bloques residuales] ->
+    {policy: 9, value: 1 (tanh), margin: 1}`.
+
+    El tronco es una pila de capas lineales + ReLU de ancho `hidden` (por
+    defecto `HIDDEN = (256, 256)`, ver el docstring del modulo). Tras el
+    tronco, `res_blocks` bloques residuales opcionales (roadmap 3.6,
+    `ResidualBlock`) operan sobre el ancho de la ultima capa oculta;
+    `res_blocks = 0` (el valor por defecto) no registra ningun submodulo en
+    `self.res` y por tanto no anade ninguna clave `res.*` al `state_dict`:
+    el conjunto de tensores, las formas y la salida son identicos a los de
+    antes de que esta caracteristica existiera. Las tres cabezas son capas
+    lineales independientes sobre la salida final (tronco o, si hay,
+    ultimo bloque residual), sin compartir ningun parametro entre si mas
+    alla de ella.
+    """
+
+    def __init__(self, hidden: tuple[int, ...] = HIDDEN, res_blocks: int = 0) -> None:
         super().__init__()
         if not hidden:
             raise ValueError("hidden no puede estar vacío: hace falta al menos una capa oculta")
+        if res_blocks < 0:
+            raise ValueError(f"res_blocks no puede ser negativo, se recibió {res_blocks}")
         self.hidden = tuple(hidden)
+        self.res_blocks = res_blocks
 
         layers: list[nn.Module] = []
         in_features = INPUT_LEN
@@ -55,6 +104,8 @@ class PolicyValueMarginNet(nn.Module):
             layers.append(nn.ReLU())
             in_features = width
         self.trunk = nn.Sequential(*layers)
+
+        self.res = nn.ModuleList([ResidualBlock(in_features) for _ in range(res_blocks)])
 
         self.policy_head = nn.Linear(in_features, POLICY_LEN)
         self.value_head = nn.Linear(in_features, 1)
@@ -65,31 +116,40 @@ class PolicyValueMarginNet(nn.Module):
         `(B, 9)`, `(B, 1)` en `[-1, 1]`, `(B, 1)` sin acotar (piedras).
         """
         h = self.trunk(x)
+        for block in self.res:
+            h = block(h)
         policy_logits = self.policy_head(h)
         value = torch.tanh(self.value_head(h))
         margin = self.margin_head(h)
         return policy_logits, value, margin
 
 
-def infer_hidden_from_state_dict(state_dict: dict[str, torch.Tensor]) -> tuple[int, ...]:
-    """Infers the `hidden` widths a `state_dict` was trained with, from the
-    shapes of its `trunk.{2*i}.weight` tensors (roadmap 3.4, `--init` warm
-    start: a `.safetensors` file carries no explicit `hidden` metadata, only
-    the raw tensors -- see `export.py`'s docstring -- so the architecture
-    has to be read back out of their shapes to reconstruct a matching
-    `PolicyValueMarginNet` before `load_state_dict` can work).
+def infer_architecture_from_state_dict(
+    state_dict: dict[str, torch.Tensor],
+) -> tuple[tuple[int, ...], int]:
+    """Infers the `(hidden, res_blocks)` a `state_dict` was trained with,
+    from the shapes of its `trunk.{2*i}.weight` and `res.{i}.fc1.weight`
+    tensors (roadmap 3.4, `--init` warm start, extended by roadmap 3.6 to
+    also cover the residual blocks: a `.safetensors` file carries no
+    explicit architecture metadata, only the raw tensors -- see
+    `export.py`'s docstring -- so the architecture has to be read back out
+    of their shapes to reconstruct a matching `PolicyValueMarginNet` before
+    `load_state_dict` can work).
 
     `PolicyValueMarginNet.__init__` builds `self.trunk` as an
     `nn.Sequential` alternating `nn.Linear`/`nn.ReLU` per hidden layer, so
     the `i`-th `nn.Linear` sits at index `2*i` (`trunk.0`, `trunk.2`,
     `trunk.4`, ...); each one's `weight` has shape `(width, in_features)`,
-    so `width` is `weight.shape[0]`.
+    so `width` is `weight.shape[0]`. `self.res` is an `nn.ModuleList`, so
+    its `i`-th block's tensors are named `res.{i}.fc1.weight` etc. directly
+    (no `ReLU` interleaved, unlike the trunk's `nn.Sequential`).
 
     Raises `KeyError` if `trunk.0.weight` is missing (not a
-    `PolicyValueMarginNet` state dict at all) via the surrounding
-    `KeyError` `state_dict["trunk.0.weight"]` naturally raises -- the
-    caller (`train_az.py`) is expected to turn that into a clearer error
-    message naming the file.
+    `PolicyValueMarginNet` state dict at all), or if the `res.*` indices
+    present are not the contiguous run `0, 1, .., N-1` (a gap) -- via the
+    surrounding `KeyError` `state_dict["trunk.0.weight"]` naturally raises
+    for the first case; the caller (`train_az.py`) is expected to turn
+    either into a clearer error message naming the file.
     """
     hidden = []
     i = 0
@@ -101,4 +161,20 @@ def infer_hidden_from_state_dict(state_dict: dict[str, torch.Tensor]) -> tuple[i
             "no 'trunk.0.weight' tensor found in state_dict -- not a "
             "PolicyValueMarginNet checkpoint"
         )
-    return tuple(hidden)
+
+    res_indices = sorted(
+        {
+            int(match.group(1))
+            for name in state_dict
+            if (match := _RES_INDEX_RE.match(name)) is not None
+        }
+    )
+    res_blocks = len(res_indices)
+    if res_indices != list(range(res_blocks)):
+        raise KeyError(
+            f"state_dict has 'res.*' tensors at indices {res_indices}, expected the "
+            f"contiguous run {list(range(res_blocks))} starting from 0 -- a gap in the "
+            "residual block indices"
+        )
+
+    return tuple(hidden), res_blocks

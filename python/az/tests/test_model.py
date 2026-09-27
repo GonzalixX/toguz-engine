@@ -3,7 +3,12 @@ from __future__ import annotations
 import pytest
 import torch
 
-from model import INPUT_LEN, POLICY_LEN, PolicyValueMarginNet, infer_hidden_from_state_dict
+from model import (
+    INPUT_LEN,
+    POLICY_LEN,
+    PolicyValueMarginNet,
+    infer_architecture_from_state_dict,
+)
 
 
 def test_forward_shapes_are_batch_by_head_width() -> None:
@@ -51,13 +56,58 @@ def test_custom_hidden_widths_are_respected() -> None:
     assert margin.shape == (2, 1)
 
 
-def test_infer_hidden_from_state_dict_matches_the_widths_it_was_built_with() -> None:
+def test_infer_architecture_from_state_dict_matches_what_it_was_built_with() -> None:
     for hidden in [(256, 256), (16, 8, 8), (32,)]:
-        model = PolicyValueMarginNet(hidden=hidden)
+        for res_blocks in [0, 3]:
+            model = PolicyValueMarginNet(hidden=hidden, res_blocks=res_blocks)
 
-        assert infer_hidden_from_state_dict(model.state_dict()) == hidden
+            assert infer_architecture_from_state_dict(model.state_dict()) == (hidden, res_blocks)
 
 
-def test_infer_hidden_from_state_dict_rejects_a_state_dict_with_no_trunk() -> None:
+def test_infer_architecture_from_state_dict_rejects_a_state_dict_with_no_trunk() -> None:
     with pytest.raises(KeyError, match="trunk.0.weight"):
-        infer_hidden_from_state_dict({"some.other.tensor": torch.zeros(1)})
+        infer_architecture_from_state_dict({"some.other.tensor": torch.zeros(1)})
+
+
+def test_infer_architecture_from_state_dict_rejects_a_gap_in_res_indices() -> None:
+    torch.manual_seed(0)
+    model = PolicyValueMarginNet(hidden=(16,), res_blocks=2)
+    state_dict = dict(model.state_dict())
+    # Rename block 1 to block 2, leaving a gap at index 1.
+    for name in list(state_dict):
+        if name.startswith("res.1."):
+            state_dict[name.replace("res.1.", "res.2.")] = state_dict.pop(name)
+
+    with pytest.raises(KeyError, match="res"):
+        infer_architecture_from_state_dict(state_dict)
+
+
+def test_zero_res_blocks_has_the_same_state_dict_keys_as_the_old_construction() -> None:
+    """`res_blocks = 0` (the default) must not register an empty
+    `ModuleList` observably: the key set is exactly what a `hidden=(256,)`
+    net built before roadmap 3.6 would have had, no `res.*` keys at all.
+    """
+    torch.manual_seed(0)
+    old_style = PolicyValueMarginNet(hidden=(256,))
+    torch.manual_seed(0)
+    zero_blocks = PolicyValueMarginNet(hidden=(256,), res_blocks=0)
+
+    assert set(old_style.state_dict().keys()) == set(zero_blocks.state_dict().keys())
+    assert not any(name.startswith("res.") for name in zero_blocks.state_dict())
+
+
+def test_fresh_residual_block_is_the_identity_on_non_negative_input() -> None:
+    """A freshly constructed block's `fc2` is zero-initialised, so
+    `forward(h) = relu(h + fc2(relu(fc1(h)))) == relu(h) == h` for
+    non-negative `h` (the trunk's own final `ReLU` guarantees this in
+    practice).
+    """
+    from model import ResidualBlock
+
+    torch.manual_seed(0)
+    block = ResidualBlock(width=16)
+    h = torch.rand(4, 16)  # non-negative
+
+    out = block(h)
+
+    assert torch.equal(out, h)
