@@ -56,18 +56,20 @@ status` after regenerating them for roadmap 3.6). Pass `--with-residual` to
 *additionally* write the residual-net fixtures below (roadmap 3.6), in a
 separate function (`_write_residual_fixtures`) called only then:
 
-    equiv_res_net.safetensors   -- `PolicyValueMarginNet(hidden=(256,),
-                                    res_blocks=3)`, `torch.manual_seed(1048577)`
-                                    (a different seed from the other
-                                    fixtures', so this file's bytes cannot be
-                                    confused with theirs), with every `fc2`
-                                    weight/bias overwritten by small random
-                                    values (`normal_(0, 0.05)`) after
-                                    construction -- the default zero-init
-                                    would make every block the identity map,
-                                    which would only exercise the trunk-only
-                                    code path all over again; this exercises
-                                    the residual sum for real.
+    equiv_res_net.safetensors   -- `PolicyValueMarginNet(hidden=(256, 256),
+                                    res_blocks=2)` (the champion's own trunk
+                                    width, ADR 0016 D3 addendum 2026-09-27),
+                                    `torch.manual_seed(1048577)` (a different
+                                    seed from the other fixtures', so this
+                                    file's bytes cannot be confused with
+                                    theirs), with every `fc2` weight/bias
+                                    overwritten by small random values
+                                    (`normal_(0, 0.05)`) after construction
+                                    -- the default zero-init would make every
+                                    block the identity map, which would only
+                                    exercise the trunk-only code path all
+                                    over again; this exercises the residual
+                                    sum for real.
     equiv_res_cases.safetensors -- the same 256 real inputs as
                                     `equiv_cases.safetensors`, `policy`/
                                     `value`/`margin` computed by
@@ -86,8 +88,8 @@ from safetensors.torch import save_file
 SEED = 1048576
 RESIDUAL_SEED = 1048577
 N_CASES = 256
-RESIDUAL_HIDDEN = (256,)
-RESIDUAL_BLOCKS = 3
+RESIDUAL_HIDDEN = (256, 256)
+RESIDUAL_BLOCKS = 2
 
 FIXTURES_DIR = Path(__file__).resolve().parent
 REPO_ROOT = FIXTURES_DIR.parents[3]
@@ -162,7 +164,7 @@ def main() -> None:
         action="store_true",
         help=(
             "Also write equiv_res_net.safetensors/equiv_res_cases.safetensors (roadmap 3.6). "
-            "Does not touch the pre-existing fixtures either way."
+            "Does not change the pre-existing fixtures' bytes."
         ),
     )
     args = parser.parse_args()

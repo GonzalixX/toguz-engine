@@ -39,14 +39,14 @@
 - `equiv_res_net.safetensors`/`equiv_res_cases.safetensors` (roadmap 3.6):
   the same idea as `equiv_net.safetensors`/`equiv_cases.safetensors`, but
   for a network with residual blocks after the trunk --
-  `PolicyValueMarginNet(hidden=(256,), res_blocks=3)`,
-  `torch.manual_seed(1048577)` (a different seed, so its bytes are never
-  confused with the other fixtures'), with every `fc2` weight/bias
-  overwritten by `normal_(0, 0.05)` after construction so the fixture
-  exercises the residual sum for real, not just the identity map a fresh
-  block starts as. `equiv_res_cases.safetensors` carries the same 256 real
-  inputs as `equiv_cases.safetensors`, evaluated by `equiv_res_net`
-  instead.
+  `PolicyValueMarginNet(hidden=(256, 256), res_blocks=2)` (the champion's
+  own trunk width, ADR 0016 D3 addendum 2026-09-27), `torch.manual_seed(1048577)`
+  (a different seed, so its bytes are never confused with the other
+  fixtures'), with every `fc2` weight/bias overwritten by `normal_(0, 0.05)`
+  after construction so the fixture exercises the residual sum for real, not
+  just the identity map a fresh block starts as. `equiv_res_cases.safetensors`
+  carries the same 256 real inputs as `equiv_cases.safetensors`, evaluated
+  by `equiv_res_net` instead.
 
   `gen_equivalence.py`'s `main()` always rewrites `equiv_net.safetensors`/
   `equiv_cases.safetensors`/`dummy.safetensors` regardless of this flag

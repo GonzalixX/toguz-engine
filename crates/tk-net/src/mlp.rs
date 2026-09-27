@@ -305,9 +305,13 @@ impl ResBlock {
             y_dense,
         );
         let mut n = 0;
-        for i in 0..self.width {
-            let v = (h_dense[i] + y_dense[i]).max(0.0);
-            h_dense[i] = v;
+        for (i, (h, &y)) in h_dense[..self.width]
+            .iter_mut()
+            .zip(&y_dense[..self.width])
+            .enumerate()
+        {
+            let v = (*h + y).max(0.0);
+            *h = v;
             out[n] = (i as u32, v);
             n += usize::from(v != 0.0);
         }

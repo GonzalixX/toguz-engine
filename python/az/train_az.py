@@ -322,6 +322,61 @@ class LossAccumulator:
         return out
 
 
+def load_state_dict_with_growth(
+    model: nn.Module,
+    state_dict: dict[str, torch.Tensor],
+    inferred_res_blocks: int,
+    res_blocks: int,
+    source_name: str,
+) -> int:
+    """Loads `state_dict` (from `source_name`, a checkpoint path, used only
+    for the error message) into `model`, a `PolicyValueMarginNet` already
+    built with `res_blocks` residual blocks.
+
+    If `res_blocks == inferred_res_blocks` this is a plain `load_state_dict`
+    (every tensor in `state_dict` has a matching slot in `model`). If
+    `res_blocks > inferred_res_blocks`, this grows fresh residual blocks
+    onto a warm-started net (roadmap 3.6): the checkpoint (which only has
+    `inferred_res_blocks` of them) is loaded with `strict=False`, and the
+    missing keys are required to be exactly the new blocks' `fc1`/`fc2`
+    weights and biases -- any other missing key, or any unexpected key,
+    means the checkpoint does not actually match this architecture and the
+    load is rejected with a `ValueError` naming the mismatch.
+    `ResidualBlock.fc2` is zero-initialised (see its docstring in
+    `model.py`), so the grown net computes exactly the same outputs as the
+    seed checkpoint at step 0.
+
+    Returns the number of blocks grown (`0` when `res_blocks ==
+    inferred_res_blocks`). Callers passing `res_blocks < inferred_res_blocks`
+    is a caller bug -- `train_az.py`'s CLI handling rejects that case before
+    calling this function, with a message about `--res-blocks`.
+    """
+    if res_blocks == inferred_res_blocks:
+        model.load_state_dict(state_dict)
+        return 0
+    load_result = model.load_state_dict(state_dict, strict=False)
+    expected_missing = {
+        f"res.{i}.{layer}.{param}"
+        for i in range(inferred_res_blocks, res_blocks)
+        for layer in ("fc1", "fc2")
+        for param in ("weight", "bias")
+    }
+    if set(load_result.missing_keys) != expected_missing or load_result.unexpected_keys:
+        raise ValueError(
+            f"--init {source_name}: growing res_blocks from {inferred_res_blocks} to "
+            f"{res_blocks} left unexpected keys mismatched -- missing="
+            f"{sorted(load_result.missing_keys)}, unexpected="
+            f"{sorted(load_result.unexpected_keys)}, expected missing="
+            f"{sorted(expected_missing)}"
+        )
+    grown = res_blocks - inferred_res_blocks
+    print(
+        f"grown {grown} new residual block(s) onto the warm start "
+        f"({inferred_res_blocks} -> {res_blocks}, zero-initialised, identical outputs at step 0)"
+    )
+    return grown
+
+
 @torch.no_grad()
 def evaluate(
     model: nn.Module,
@@ -565,17 +620,18 @@ def train(args: argparse.Namespace) -> None:
                 "from this checkpoint (pass --hidden matching the file, or omit --hidden "
                 "entirely to use the checkpoint's own widths)"
             )
-        if args.res_blocks is not None and args.res_blocks != inferred_res_blocks:
+        hidden = inferred_hidden
+        if args.res_blocks is not None and args.res_blocks < inferred_res_blocks:
             raise ValueError(
                 f"--init {args.init} carries a network with res_blocks={inferred_res_blocks}, "
-                f"but --res-blocks={args.res_blocks} was requested -- these must match to "
-                "warm-start from this checkpoint (pass --res-blocks matching the file, or "
-                "omit --res-blocks entirely to use the checkpoint's own value)"
+                f"but --res-blocks={args.res_blocks} was requested -- growing blocks needs "
+                f"--res-blocks >= {inferred_res_blocks} (pass --res-blocks matching the file, "
+                "omit --res-blocks entirely to use the checkpoint's own value, or a larger "
+                "value to grow new blocks onto it)"
             )
-        hidden = inferred_hidden
-        res_blocks = inferred_res_blocks
+        res_blocks = args.res_blocks if args.res_blocks is not None else inferred_res_blocks
         model = PolicyValueMarginNet(hidden=hidden, res_blocks=res_blocks).to(device)
-        model.load_state_dict(state_dict)
+        load_state_dict_with_growth(model, state_dict, inferred_res_blocks, res_blocks, args.init)
         init_sha256 = _sha256_file(args.init)
         print(
             f"pesos iniciales cargados de {args.init} (warm start, hidden={list(hidden)}, "
@@ -832,8 +888,10 @@ def parse_args() -> argparse.Namespace:
             "idéntico al de antes de que esta característica existiera: ningún tensor "
             "'res.*' en el checkpoint); con --init, `None` usa el número de bloques que el "
             "propio fichero declara (infer_architecture_from_state_dict) en vez de obligar "
-            "a repetirlo a mano. Si se pasa explícitamente junto con --init y no coincide "
-            "con lo que el fichero declara, train() falla alto y claro."
+            "a repetirlo a mano. Con --init, un valor mayor que el del checkpoint hace crecer "
+            "bloques nuevos sobre la red ya entrenada (fc2 se inicializa a cero, misma salida "
+            "en el primer paso); un valor menor que el del checkpoint, o distinto de --hidden, "
+            "falla alto y claro."
         ),
     )
     parser.add_argument("--w-policy", type=float, default=1.0, help="Peso de la pérdida de política")
