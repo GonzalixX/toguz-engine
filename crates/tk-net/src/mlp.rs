@@ -3,8 +3,23 @@
 //! `state_dict` tensor names `python/az/model.py`'s `PolicyValueMarginNet`
 //! produces: `trunk.{2k}.weight`/`trunk.{2k}.bias` for `k = 0..K` (a stack
 //! of `Linear + ReLU` pairs, `ReLU` sitting at the odd indices `torch`
-//! numbers but never storing parameters of its own), and
+//! numbers but never storing parameters of its own), an optional stack of
+//! `N` residual blocks after the trunk (roadmap 3.6)
+//! `res.{i}.fc1.{weight,bias}`/`res.{i}.fc2.{weight,bias}` for a contiguous
+//! `i = 0..N`, each operating on the width of the trunk's last layer, and
 //! `policy_head`/`value_head`/`margin_head` `.weight`/`.bias`.
+//!
+//! A residual block's forward step is `h = relu(h + fc2(relu(fc1(h))))`
+//! (`python/az/model.py::ResidualBlock`, post-activation `ReLU`): `fc1`'s
+//! output goes through `TrunkLayer::forward_relu` unchanged (it is exactly
+//! another `Linear + ReLU` layer of width `W -> W`), `fc2`'s output is
+//! computed densely with no `ReLU` (`accumulate_dense`, the tile loop's
+//! linear variant of [`accumulate_tile`]) since it feeds a residual sum
+//! rather than the next layer's sparse input, and the sum is `ReLU`'d and
+//! re-gathered into an active list before the next block or the heads.
+//! `N = 0` (the default, and every network trained before this feature
+//! existed) skips this stage entirely: no `res.*` tensor is expected, no
+//! extra scratch is touched, and the forward pass is exactly what it was.
 //!
 //! This replaces one ONNX Runtime session (`crate::PolicyValueNet`'s other
 //! backend) with plain float arithmetic over `Vec<f32>`, no external
@@ -58,6 +73,12 @@ pub enum NativeNetError {
     /// layer indices are not the contiguous even sequence `0, 2, 4, ...`
     /// this architecture requires.
     MalformedTrunk(String),
+    /// The `res.*` residual block tensors present (roadmap 3.6) are not the
+    /// contiguous run `res.0.*, res.1.*, ..` starting from `0` this
+    /// architecture requires (a gap in the block indices). A missing
+    /// tensor within an otherwise-present block index (e.g. `fc2` absent)
+    /// is [`NativeNetError::MissingTensor`] instead, not this variant.
+    MalformedResBlocks(String),
     /// A tensor this architecture requires is absent from the file.
     MissingTensor(String),
     /// A tensor present in the file is not one this fixed architecture
@@ -91,6 +112,9 @@ impl fmt::Display for NativeNetError {
             NativeNetError::Parse(e) => write!(f, "cannot parse native weights file: {e}"),
             NativeNetError::MalformedTrunk(msg) => {
                 write!(f, "native weights file has a malformed trunk: {msg}")
+            }
+            NativeNetError::MalformedResBlocks(msg) => {
+                write!(f, "native weights file has malformed residual blocks: {msg}")
             }
             NativeNetError::MissingTensor(name) => {
                 write!(f, "native weights file is missing tensor {name:?}")
@@ -168,6 +192,32 @@ fn accumulate_tile<const K: usize>(
     acc
 }
 
+/// Dense linear variant of [`accumulate_tile`]'s tile loop: like
+/// [`TrunkLayer::forward_relu`], but writes every output element (no
+/// `ReLU`, no gathering of non-zero entries) into `out[..out_features]`.
+/// Used by a residual block's `fc2` (roadmap 3.6), whose output feeds a
+/// residual sum rather than the next layer's sparse input, so it needs a
+/// dense result rather than an active list.
+fn accumulate_dense(
+    active: &[Active],
+    weight_t: &[f32],
+    bias: &[f32],
+    out_features: usize,
+    out_padded: usize,
+    out: &mut [f32],
+) {
+    for col in (0..out_padded).step_by(TRUNK_TILE) {
+        let bias_tile: [[f32; LANES]; TRUNK_TILE / LANES] = bias[col..col + TRUNK_TILE]
+            .as_chunks::<LANES>()
+            .0
+            .try_into()
+            .expect("a range of length TRUNK_TILE is TRUNK_TILE / LANES blocks");
+        let acc = accumulate_tile(active, weight_t, out_padded, col, bias_tile);
+        let live = TRUNK_TILE.min(out_features - col);
+        out[col..col + live].copy_from_slice(&acc.as_flattened()[..live]);
+    }
+}
+
 /// One `Linear + ReLU` trunk layer, weight stored TRANSPOSED
 /// (`[in_features][out_padded]`, contiguous by input index) so each active
 /// input contributes one contiguous row segment to a tile of outputs.
@@ -207,6 +257,64 @@ impl TrunkLayer {
     }
 }
 
+/// One residual block after the trunk (roadmap 3.6, `python/az/model.py`'s
+/// `ResidualBlock`): `fc1` (`Linear + ReLU`, `W -> W`) reuses [`TrunkLayer`]
+/// verbatim; `fc2` (`Linear`, `W -> W`, no `ReLU`) is stored the same way
+/// (transposed, output padded to a multiple of [`TRUNK_TILE`]) but
+/// evaluated through [`accumulate_dense`] instead, since its output feeds a
+/// residual sum rather than the next layer's sparse input.
+struct ResBlock {
+    fc1: TrunkLayer,
+    /// `[W][out_padded]`, flattened row-major, `fc2`'s weight transposed
+    /// the same way [`TrunkLayer::weight_t`] is.
+    fc2_weight_t: Vec<f32>,
+    /// `out_padded` entries, zero past `width`.
+    fc2_bias: Vec<f32>,
+    /// `W`, this block's (unpadded) width -- the last trunk layer's
+    /// `out_features`.
+    width: usize,
+    /// `width` rounded up to a multiple of [`TRUNK_TILE`].
+    out_padded: usize,
+}
+
+impl ResBlock {
+    /// One residual block's forward step: `a = relu(fc1(h))` (`fc1`, an
+    /// ordinary [`TrunkLayer`]), `y = fc2(a)` with no `ReLU`
+    /// ([`accumulate_dense`]), then `h_dense = relu(h_dense + y)` in place,
+    /// and the active (non-zero) entries of the result are gathered into
+    /// `out` in ascending index order. Returns how many.
+    ///
+    /// `a_scratch` holds `fc1`'s active output for the duration of this
+    /// call only (fully overwritten every call, safe to reuse across
+    /// blocks). `h_dense`/`y_dense` must have length at least `self.width`.
+    fn forward(
+        &self,
+        active: &[Active],
+        h_dense: &mut [f32],
+        y_dense: &mut [f32],
+        a_scratch: &mut [Active],
+        out: &mut [Active],
+    ) -> usize {
+        let n_a = self.fc1.forward_relu(active, a_scratch);
+        accumulate_dense(
+            &a_scratch[..n_a],
+            &self.fc2_weight_t,
+            &self.fc2_bias,
+            self.width,
+            self.out_padded,
+            y_dense,
+        );
+        let mut n = 0;
+        for i in 0..self.width {
+            let v = (h_dense[i] + y_dense[i]).max(0.0);
+            h_dense[i] = v;
+            out[n] = (i as u32, v);
+            n += usize::from(v != 0.0);
+        }
+        n
+    }
+}
+
 /// The three heads fused into one `[in_features][HEAD_WIDTH]` matrix:
 /// columns `0..9` are the policy logits, column `9` the value head's raw
 /// output (before `tanh`), column `10` the margin head, columns `11..16`
@@ -236,15 +344,39 @@ impl HeadLayer {
     }
 }
 
+/// Scratch buffers for [`MlpWeights::forward`], allocated once per call to
+/// [`MlpWeights::evaluate_input`]/[`MlpWeights::evaluate_batch_inputs`] and
+/// reused for the whole batch -- their contents on entry are irrelevant,
+/// every position's forward pass overwrites exactly what it reads first.
+///
+/// Sized by [`MlpWeights::scratch`] to exactly what this particular network
+/// needs, never more: with no residual blocks (`res_blocks = 0`, every
+/// network trained before roadmap 3.6), `active` is two
+/// [`Active`]-buffer-widths (the trunk's ping-ponged current/next active
+/// lists, same as before residual blocks existed) and `dense` is empty --
+/// no larger an allocation than before this feature existed. With residual
+/// blocks, `active` grows to three buffer-widths (the third holds a
+/// block's own `fc1` output) and `dense` to two `f32`-buffer-widths
+/// (`h_dense`, the running residual sum, and `y_dense`, one block's `fc2`
+/// output).
+struct ForwardScratch {
+    active: Vec<Active>,
+    dense: Vec<f32>,
+}
+
 /// A policy/value/margin network loaded from a `.safetensors` file,
 /// evaluated by a plain-`f32` forward pass on the calling thread -- no
 /// external inference runtime.
 pub(crate) struct MlpWeights {
     trunk: Vec<TrunkLayer>,
+    /// Residual blocks after the trunk (roadmap 3.6), empty for every
+    /// network trained before this feature existed (`res_blocks = 0`).
+    res: Vec<ResBlock>,
     head: HeadLayer,
     /// Most active entries any layer input can have: `max(INPUT_LEN, every
-    /// trunk layer's out_features)`, the length of each half of the
-    /// forward pass's scratch.
+    /// trunk layer's out_features)` -- a residual block's width is always
+    /// the last trunk layer's `out_features`, already covered by this same
+    /// maximum, so it does not need its own accounting.
     max_width: usize,
 }
 
@@ -325,6 +457,34 @@ fn trunk_depth(names: &[&str]) -> Result<usize, NativeNetError> {
     Ok(k)
 }
 
+/// Number of residual blocks (roadmap 3.6) whose `res.{i}.fc1.weight` names
+/// appear in `names`, i.e. `N` such that indices `0..N` are all present.
+/// Returns `0` if none are present at all (residual blocks are optional,
+/// `res_blocks = 0` the default and every network trained before this
+/// feature existed). Errors if the indices found are not exactly the
+/// contiguous run `0, 1, .., N-1` -- a gap.
+fn res_block_count(names: &[&str]) -> Result<usize, NativeNetError> {
+    let mut indices: Vec<usize> = names
+        .iter()
+        .filter_map(|n| n.strip_prefix("res.")?.strip_suffix(".fc1.weight"))
+        .filter_map(|idx| idx.parse::<usize>().ok())
+        .collect();
+    indices.sort_unstable();
+    indices.dedup();
+    if indices.is_empty() {
+        return Ok(0);
+    }
+    let n = indices.len();
+    let expected: Vec<usize> = (0..n).collect();
+    if indices != expected {
+        return Err(NativeNetError::MalformedResBlocks(format!(
+            "residual block indices are {indices:?}, expected the contiguous run {expected:?} \
+             starting from 0"
+        )));
+    }
+    Ok(n)
+}
+
 impl MlpWeights {
     /// Loads and validates `path` as a `.safetensors` `PolicyValueMarginNet`
     /// state dict: every trunk layer's input width chains from the
@@ -382,6 +542,47 @@ impl MlpWeights {
         let hidden = in_features;
         let policy_len = tk_core::MAX_PITS_PER_SIDE;
 
+        let res_blocks = res_block_count(&names)?;
+        let res_out_padded = hidden.div_ceil(TRUNK_TILE) * TRUNK_TILE;
+        let mut res = Vec::with_capacity(res_blocks);
+        for i in 0..res_blocks {
+            let fc1_weight_name = format!("res.{i}.fc1.weight");
+            let fc1_bias_name = format!("res.{i}.fc1.bias");
+            let fc2_weight_name = format!("res.{i}.fc2.weight");
+            let fc2_bias_name = format!("res.{i}.fc2.bias");
+
+            let fc1_weight_view = tensor(&tensors, &fc1_weight_name)?;
+            check_shape(fc1_weight_view.shape(), &fc1_weight_name, &[hidden, hidden])?;
+            let fc1_weight_flat = f32_data(&fc1_weight_view, &fc1_weight_name)?;
+
+            let fc1_bias_view = tensor(&tensors, &fc1_bias_name)?;
+            check_shape(fc1_bias_view.shape(), &fc1_bias_name, &[hidden])?;
+            let mut fc1_bias = f32_data(&fc1_bias_view, &fc1_bias_name)?;
+            fc1_bias.resize(res_out_padded, 0.0);
+
+            let fc2_weight_view = tensor(&tensors, &fc2_weight_name)?;
+            check_shape(fc2_weight_view.shape(), &fc2_weight_name, &[hidden, hidden])?;
+            let fc2_weight_flat = f32_data(&fc2_weight_view, &fc2_weight_name)?;
+
+            let fc2_bias_view = tensor(&tensors, &fc2_bias_name)?;
+            check_shape(fc2_bias_view.shape(), &fc2_bias_name, &[hidden])?;
+            let mut fc2_bias = f32_data(&fc2_bias_view, &fc2_bias_name)?;
+            fc2_bias.resize(res_out_padded, 0.0);
+
+            res.push(ResBlock {
+                fc1: TrunkLayer {
+                    out_features: hidden,
+                    out_padded: res_out_padded,
+                    weight_t: transpose(&fc1_weight_flat, hidden, hidden, res_out_padded),
+                    bias: fc1_bias,
+                },
+                fc2_weight_t: transpose(&fc2_weight_flat, hidden, hidden, res_out_padded),
+                fc2_bias,
+                width: hidden,
+                out_padded: res_out_padded,
+            });
+        }
+
         let load_head_weight =
             |name: &str, expected: &[usize]| -> Result<Vec<f32>, NativeNetError> {
                 let view = tensor(&tensors, name)?;
@@ -398,10 +599,16 @@ impl MlpWeights {
         // Every tensor name this architecture expects, so an extra one left
         // over (e.g. a stale head from a previous architecture) is caught
         // rather than silently ignored (ADR 0021 D7).
-        let mut expected_names: Vec<String> = Vec::with_capacity(2 * depth + 6);
+        let mut expected_names: Vec<String> = Vec::with_capacity(2 * depth + 4 * res_blocks + 6);
         for k in 0..depth {
             expected_names.push(format!("trunk.{}.weight", 2 * k));
             expected_names.push(format!("trunk.{}.bias", 2 * k));
+        }
+        for i in 0..res_blocks {
+            expected_names.push(format!("res.{i}.fc1.weight"));
+            expected_names.push(format!("res.{i}.fc1.bias"));
+            expected_names.push(format!("res.{i}.fc2.weight"));
+            expected_names.push(format!("res.{i}.fc2.bias"));
         }
         for head in ["policy_head", "value_head", "margin_head"] {
             expected_names.push(format!("{head}.weight"));
@@ -431,6 +638,7 @@ impl MlpWeights {
 
         Ok(MlpWeights {
             trunk,
+            res,
             head: HeadLayer {
                 weight_t: fused_out,
                 bias,
@@ -439,17 +647,36 @@ impl MlpWeights {
         })
     }
 
-    /// Runs the forward pass on one already-encoded input. `scratch`
-    /// holds the active entries of the current layer's input and output,
-    /// ping-ponged; it must have length at least `2 * self.max_width` and
-    /// its contents on entry are irrelevant.
-    fn forward(&self, input: &[f32; INPUT_LEN], scratch: &mut [Active]) -> NetEval {
-        let (mut cur, mut nxt) = scratch.split_at_mut(self.max_width);
+    /// Runs the forward pass on one already-encoded input. See
+    /// [`ForwardScratch`] for what `scratch` must hold on entry (its
+    /// contents are otherwise irrelevant, no state leaks between calls).
+    fn forward(&self, input: &[f32; INPUT_LEN], scratch: &mut ForwardScratch) -> NetEval {
+        let (part0, rest) = scratch.active.split_at_mut(self.max_width);
+        let (part1, part2) = rest.split_at_mut(self.max_width);
+        let mut cur = part0;
+        let mut nxt = part1;
+
         let mut n = gather_active(input, cur);
         for layer in &self.trunk {
             n = layer.forward_relu(&cur[..n], nxt);
             std::mem::swap(&mut cur, &mut nxt);
         }
+
+        if !self.res.is_empty() {
+            // `width` is the same for every residual block (the last
+            // trunk layer's `out_features`), so any block's `width` does.
+            let width = self.res[0].width;
+            let (h_dense, y_dense) = scratch.dense.split_at_mut(self.max_width);
+            h_dense[..width].fill(0.0);
+            for &(i, x) in &cur[..n] {
+                h_dense[i as usize] = x;
+            }
+            for block in &self.res {
+                n = block.forward(&cur[..n], h_dense, &mut y_dense[..width], part2, nxt);
+                std::mem::swap(&mut cur, &mut nxt);
+            }
+        }
+
         let head_out = self.head.forward(&cur[..n]);
 
         let mut policy_logits = [0.0f32; tk_core::MAX_PITS_PER_SIDE];
@@ -461,9 +688,22 @@ impl MlpWeights {
         }
     }
 
-    /// A zeroed scratch buffer for [`MlpWeights::forward`].
-    fn scratch(&self) -> Vec<Active> {
-        vec![(0, 0.0); 2 * self.max_width]
+    /// A zeroed scratch buffer for [`MlpWeights::forward`], sized to
+    /// exactly what this network needs (see [`ForwardScratch`]'s doc
+    /// comment): no larger than the pre-roadmap-3.6 `2 * max_width` when
+    /// there are no residual blocks.
+    fn scratch(&self) -> ForwardScratch {
+        if self.res.is_empty() {
+            ForwardScratch {
+                active: vec![(0, 0.0); 2 * self.max_width],
+                dense: Vec::new(),
+            }
+        } else {
+            ForwardScratch {
+                active: vec![(0, 0.0); 3 * self.max_width],
+                dense: vec![0.0; 2 * self.max_width],
+            }
+        }
     }
 
     /// Evaluates one already-encoded input.

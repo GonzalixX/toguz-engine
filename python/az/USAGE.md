@@ -83,6 +83,21 @@ the three heads:
 Weights of the three losses via CLI: `--w-policy` (1.0), `--w-value` (1.0),
 `--w-margin` (0.01), and `--w-result` (1.0, see below).
 
+**`--res-blocks N` (default `None`, roadmap 3.6)** appends `N` residual
+blocks (`model.ResidualBlock`) after the MLP trunk, operating on the width
+of its last hidden layer: `forward(h) = relu(h + fc2(relu(fc1(h))))`, `fc1`
+with PyTorch's default initialisation and `fc2`'s weight/bias
+zero-initialised, so a fresh block starts as the identity map. `--res-blocks`
+follows the same convention as `--hidden`: without `--init`, `None` resolves
+to `0` (no `res.*` tensors at all, bit-identical to a checkpoint trained
+before this flag existed); with `--init`, `None` uses the checkpoint's own
+number of blocks (`model.infer_architecture_from_state_dict`, reading the
+contiguous `res.{i}.fc1.weight` tensors present) instead of forcing it to be
+repeated by hand. Passing `--res-blocks` explicitly together with `--init`
+and disagreeing with what the checkpoint declares fails loud and clear, the
+same as a `--hidden` mismatch. The first candidate architecture measured by
+this item is `--hidden 256 --res-blocks 3` (≈ 0.46 M parameters).
+
 **`--w-result` matters a lot, and it has already been measured.** Phase 4 learned the hard
 way (ADR 0015 addendum "Paso 7") that weighting the game's raw
 result the same as the main signal can make the network play worse in real games even though the
@@ -150,12 +165,14 @@ uv run python train_az.py \
 `PolicyValueMarginNet` and continues training from them, instead of the
 usual random initialisation (roadmap 3.4, for a continuous generational
 campaign that no longer trains each generation from scratch). The hidden
-widths are **inferred from the checkpoint's own tensor shapes**
-(`model.infer_hidden_from_state_dict`, reading `trunk.{2*i}.weight.shape[0]`
-for each hidden layer): `--hidden` is not required when using `--init`, but
-if it is also passed and does not match what the checkpoint declares,
-`train()` fails loud and clear instead of trying to load incompatible
-weights.
+widths and the number of residual blocks are **inferred from the
+checkpoint's own tensor shapes**
+(`model.infer_architecture_from_state_dict`, reading
+`trunk.{2*i}.weight.shape[0]` for each hidden layer and the contiguous
+`res.{i}.fc1.weight` tensors present): neither `--hidden` nor
+`--res-blocks` is required when using `--init`, but if either is also
+passed and does not match what the checkpoint declares, `train()` fails
+loud and clear instead of trying to load incompatible weights.
 
 **The optimizer is never warm-started.** AdamW's per-parameter momentum
 and variance estimates from whatever round trained `--init`'s checkpoint
@@ -322,15 +339,20 @@ files written by hand, checking that the per-file, game-boundary-aware
 split point matches the pre-rewrite behaviour, that batches read back via
 `iter_batches` cover every record exactly once (with and without shuffle),
 and that `--window-max-records` subsampling is deterministic given a seed.
-`test_model.py` checks the shapes of the three outputs and
-`infer_hidden_from_state_dict`. `test_export.py` exports a tiny checkpoint
-to `.safetensors` and checks that the resulting file has the required
-tensor names, shapes and dtype. `test_train_stats.py` trains a few epochs
-on CPU on a tiny synthetic dataset and checks that `<out>.train.json` is
-written with one entry per epoch run, all three blocks complete, that
-`best_epoch` matches the epoch with the lowest `val_loss`, and that
-`--window-max-records` caps only the training split's recorded size.
-`test_warm_start.py` checks `--init`'s round trip (a no-op optimizer step
-makes the first epoch's validation loss match the loaded checkpoint's own
-loss bit for bit), hidden-width inference from the checkpoint, and the
-error on a hidden-width mismatch.
+`test_model.py` checks the shapes of the three outputs,
+`infer_architecture_from_state_dict` (both `hidden` and `res_blocks`, for
+`res_blocks = 0` and `> 0`, and its error on a gap in the `res.*` indices),
+that `res_blocks = 0` produces exactly the same `state_dict` keys as
+before roadmap 3.6, and that a fresh `ResidualBlock` is the identity map
+on non-negative input. `test_export.py` exports a tiny checkpoint to
+`.safetensors` and checks that the resulting file has the required tensor
+names, shapes and dtype, with and without residual blocks. `test_train_stats.py`
+trains a few epochs on CPU on a tiny synthetic dataset and checks that
+`<out>.train.json` is written with one entry per epoch run, all three
+blocks complete, that `best_epoch` matches the epoch with the lowest
+`val_loss`, and that `--window-max-records` caps only the training split's
+recorded size. `test_warm_start.py` checks `--init`'s round trip (a no-op
+optimizer step makes the first epoch's validation loss match the loaded
+checkpoint's own loss bit for bit), architecture inference (`hidden` and
+`res_blocks`) from the checkpoint, and the errors on a `hidden` or
+`res_blocks` mismatch.

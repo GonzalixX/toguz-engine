@@ -71,6 +71,7 @@ def _base_args(dataset_path: Path, out: Path, **overrides) -> argparse.Namespace
         lr=1e-2,
         patience=5,
         hidden=None,
+        res_blocks=None,
         w_policy=1.0,
         w_value=1.0,
         w_margin=0.1,
@@ -160,7 +161,7 @@ def test_init_infers_hidden_from_the_checkpoint(tmp_path: Path) -> None:
     save_file(seed_net.state_dict(), str(seed_path))
 
     out_prefix = tmp_path / "warm-net"
-    # --hidden left at None (the default): infer_hidden_from_state_dict
+    # --hidden left at None (the default): infer_architecture_from_state_dict
     # must discover (16, 8, 4) from the checkpoint's own tensor shapes, not
     # be told about it.
     args = _base_args(dataset_path, out_prefix, init=str(seed_path), epochs=1)
@@ -184,4 +185,50 @@ def test_init_rejects_a_hidden_mismatch(tmp_path: Path) -> None:
     args = _base_args(dataset_path, out_prefix, init=str(seed_path), hidden=[8, 8], epochs=1)
 
     with pytest.raises(ValueError, match="hidden"):
+        train(args)
+
+
+def test_init_from_a_residual_checkpoint_rebuilds_the_right_architecture(tmp_path: Path) -> None:
+    """`--init` from a checkpoint carrying residual blocks (roadmap 3.6)
+    must rebuild `PolicyValueMarginNet(hidden, res_blocks)` with the right
+    `res_blocks`, inferred from the checkpoint's own `res.*` tensors, not
+    just `hidden`.
+    """
+    dataset_path = tmp_path / "toy.tksp"
+    _write_tksp(dataset_path, [_pack_record(row) for row in range(40)])
+
+    seed_net = PolicyValueMarginNet(hidden=(16, 8), res_blocks=3)
+    seed_path = tmp_path / "seed.safetensors"
+    save_file(seed_net.state_dict(), str(seed_path))
+
+    out_prefix = tmp_path / "warm-net"
+    # Both --hidden and --res-blocks left at None: inferred from the
+    # checkpoint's own tensor shapes.
+    args = _base_args(dataset_path, out_prefix, init=str(seed_path), epochs=1)
+
+    train(args)
+
+    tensors = load_file(str(out_prefix.with_suffix(".safetensors")))
+    assert tensors["trunk.0.weight"].shape == (16, INPUT_LEN)
+    assert tensors["trunk.2.weight"].shape == (8, 16)
+    for i in range(3):
+        assert tensors[f"res.{i}.fc1.weight"].shape == (8, 8)
+        assert tensors[f"res.{i}.fc2.weight"].shape == (8, 8)
+
+    stats = json.loads(out_prefix.with_suffix(".train.json").read_text(encoding="utf-8"))
+    assert stats["metadata"]["model"]["res_blocks"] == 3
+
+
+def test_init_rejects_a_res_blocks_mismatch(tmp_path: Path) -> None:
+    dataset_path = tmp_path / "toy.tksp"
+    _write_tksp(dataset_path, [_pack_record(row) for row in range(40)])
+
+    seed_net = PolicyValueMarginNet(hidden=(16, 8), res_blocks=2)
+    seed_path = tmp_path / "seed.safetensors"
+    save_file(seed_net.state_dict(), str(seed_path))
+
+    out_prefix = tmp_path / "warm-net"
+    args = _base_args(dataset_path, out_prefix, init=str(seed_path), res_blocks=3, epochs=1)
+
+    with pytest.raises(ValueError, match="res_blocks"):
         train(args)

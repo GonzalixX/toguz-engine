@@ -31,6 +31,28 @@
 
   `--data-root` defaults to this checkout's own `data/`; pass it explicitly
   when running from a worktree that does not carry `data/` (datasets stay
-  out of git, see `docs/architecture.md`). Regenerating changes both
-  files' exact bytes (a different network, hence different outputs) but not
-  their shapes or names.
+  out of git, see `docs/architecture.md`). `main()` always rewrites these
+  two, and `dummy.safetensors`, every run: same seeds, same code, so
+  regenerating them is a no-op on their bytes (deterministic weights, the
+  same 256 records read in the same on-disk order).
+
+- `equiv_res_net.safetensors`/`equiv_res_cases.safetensors` (roadmap 3.6):
+  the same idea as `equiv_net.safetensors`/`equiv_cases.safetensors`, but
+  for a network with residual blocks after the trunk --
+  `PolicyValueMarginNet(hidden=(256,), res_blocks=3)`,
+  `torch.manual_seed(1048577)` (a different seed, so its bytes are never
+  confused with the other fixtures'), with every `fc2` weight/bias
+  overwritten by `normal_(0, 0.05)` after construction so the fixture
+  exercises the residual sum for real, not just the identity map a fresh
+  block starts as. `equiv_res_cases.safetensors` carries the same 256 real
+  inputs as `equiv_cases.safetensors`, evaluated by `equiv_res_net`
+  instead.
+
+  `gen_equivalence.py`'s `main()` always rewrites `equiv_net.safetensors`/
+  `equiv_cases.safetensors`/`dummy.safetensors` regardless of this flag
+  (their bytes are independent of the residual feature, see above); pass
+  `--with-residual` to *additionally* write these two:
+
+  ```
+  uv run --project python/az python crates/tk-net/tests/fixtures/gen_equivalence.py --data-root <path to a checkout with data/> --with-residual
+  ```
