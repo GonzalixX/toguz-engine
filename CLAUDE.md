@@ -4,7 +4,7 @@ Keep this file and the repository docs current as the project moves. This file i
 
 AI engine for Toguz Korgool / Togyzkumalak (mancala, 2x9 pits + 2 kazans, 162 stones). Vision and status: `README.md`; founding brief (historical, superseded piece by piece): `docs/history/project-brief.md`. Design decisions: `docs/adr/` (start at `docs/adr/index.md`). Per-crate architecture, kept current: `docs/architecture.md`. Rules doubts: `docs/rules-open-questions.md`. Closed phases: `docs/history/fase-N.md`. Live plans (what remains after closing a phase): `docs/plans/`. External state of the art: `docs/external-contenders.md`. Engine and direction status reviews: `docs/reviews/` (the 2026-09-20 one produced the current roadmap and ADR 0022).
 
-**Live work is `docs/roadmap.md`**: pending items only, in the order of its §10. Each concrete measurement lives dated in `experiments/log/YYYY-MM-DD-*.md`; `experiments/ELO.md` is only the one-screen ladder and the index to those files. Champion agent: `az` with `data/nets/kazakh/v33-gen30.safetensors` (roadmap 3.3, +24.4 over `v31-mix075` and +54.9 over `az-p7-gen6` at `movetime=100`) and real-game tablebases (`kazakh`, `s = 0..7`). The opening book (`data/books/kazakh-az-gen7-book-fixed.tkb`) was worth +32 to `az-p7-gen6` but ≈0 to `v31-mix075` in screening; its value for the current champion is unmeasured.
+**Live work is `docs/roadmap.md`**: pending items only, in the order of its §10. Each concrete measurement lives dated in `experiments/log/YYYY-MM-DD-*.md`; `experiments/ELO.md` is only the one-screen ladder and the index to those files. Champion agent: `az` with `data/nets/kazakh/v34-gen60.safetensors` (campaign v34, roadmap 3.4, +76.5 over `v33-gen30` at `movetime=100`, fixed N, decision; ≈+131 chained / +99.0 over `az-p7-gen6` in the round robin) and real-game tablebases (`kazakh`, `s = 0..7`). The opening book (`data/books/kazakh-az-gen7-book-fixed.tkb`) was worth +32 to `az-p7-gen6` but ≈0 to `v31-mix075` in screening; its value for the current champion is unmeasured.
 
 **Goal (Gonza, 2026-09-20): the strongest engine for this game at *every* time control** — short, medium, long and unlimited, not only at `movetime=100`, where almost all of the ladder was measured. The engine and the clock manager are separate things; the engine must be measurable without time management being part of the answer.
 
@@ -71,7 +71,7 @@ Full detail: `docs/architecture.md`. Usage of every binary: `docs/cli.md`.
 - `bins/`: `tk-tools`, `tk-arena-cli`, `tk-engine`, `tk-tbgen`, `tk-selfplay`.
 - `apps/tk-play`: not a thin binary, an application (play, analysis, board served in the browser).
 - `python/`: `alphazero-bridge`, `nnue`, `az`, `tkformats`, `tuning`, `plots`, `playstrategy-bot` (ADR 0020; BOT account `Priapo`, plays `tk-engine` over TKP). All with `uv`; each has its own `USAGE.md`.
-- Trained models are versioned in `data/nets/kazakh/`; the champion is `v33-gen30.safetensors`. Datasets and tablebases stay out of git.
+- Trained models are versioned in `data/nets/kazakh/`; the champion is `v34-gen60.safetensors`. Datasets and tablebases stay out of git.
 
 # Commands
 

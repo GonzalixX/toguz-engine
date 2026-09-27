@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v34-gen55.safetensors",
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v33-gen30.safetensors"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=1000",
+    "pairs": 300,
+    "opening_plies": 8,
+    "seed": 738197504,
+    "threads": 10,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v34-gen55.safetensors",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v33-gen30.safetensors",
+      "pairs": 300,
+      "games": 600,
+      "pentanomial": [
+        18,
+        4,
+        218,
+        6,
+        54
+      ],
+      "wins": 332,
+      "draws": 10,
+      "losses": 258,
+      "score": 0.5616666666666666,
+      "elo": 43.06966095263231,
+      "elo_ci95": [
+        23.905183454884906,
+        62.49876438699592
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 60448313,
+      "totals": {
+        "a": {
+          "time_s": 197.3177272,
+          "nodes": 30303347,
+          "plies": 30909
+        },
+        "b": {
+          "time_s": 201.4489689,
+          "nodes": 30144966,
+          "plies": 30867
+        }
+      },
+      "elapsed_s": 40.777655,
+      "games_per_s": 14.713940759957874
+    }
+  ],
+  "games_file": "2026-09-27-v34-gen55-vs-v33-gen30-n1000.tkn",
+  "elapsed_s": 40.7796602,
+  "games_per_s": 14.713217252359547
+}

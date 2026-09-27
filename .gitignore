@@ -73,3 +73,7 @@ python/playstrategy-bot/state.json
 # campaign with the asymmetric gate. State dict only, like v31-mix075.
 !data/nets/kazakh/v33-gen30.safetensors
 !data/nets/kazakh/v33-gen30.train.json
+# Roadmap 3.4 (2026-09-27): champion after v33-gen30, warm-start campaign
+# v34 with a four-generation window. State dict only, like v33-gen30.
+!data/nets/kazakh/v34-gen60.safetensors
+!data/nets/kazakh/v34-gen60.train.json
