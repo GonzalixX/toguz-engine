@@ -154,34 +154,67 @@ until 3.8 changes the input.
 - **Done when.** EMA vs raw export of the same v35 generation at
   `nodes=1000`, fixed N; adopted or deleted.
 
-### 3.8 Move-consequence input features (P1, M)
+### 3.8 Move-consequence input features (step 0: P0, S; the rest: P1, M, gated on step 0)
 
-- **What.** Extend the encoding with, for each side's nine moves:
-  landing pit, whether it captures and how many stones, whether it
-  creates a tuzdik, the resulting kazan delta. New `INPUT_LEN`; the
-  `.tksp` record and `tk_nnue::encoding` change together, and the
-  `ab-nnue` encoding keeps its own layout if it has to (it is parked).
+- **What.** A new input for the `az` network with, for the side to
+  move's nine moves: landing pit, whether it captures and how many
+  stones, whether it creates a tuzdik, the resulting kazan delta (the
+  rival's nine only if the side-to-move version wins, since it doubles
+  the cost). A separate encoding for `az` (a new module next to
+  `tk_nnue::encoding`), not a change to the NNUE layout: `nnue-v3` and
+  `ab-nnue` keep theirs. New `INPUT_LEN` in `.tksp`.
 - **Why.** The encoding shows exact counts only up to 6; captures and
   tuzdiks depend on the exact count modulo the sowing cycle, which a
   small MLP learns badly. Symptoms: policy top-1 0.61, opening and
   middlegame loss 2.3-2.6× the endgame's. This is confounded with an
   endgame effect (fewer stones, fewer legal moves, an easier prediction
-  problem on its own), so the first step below separates the two before
-  the encoding hypothesis is taken as established. Full argument: model
-  review §1.
-- **First step.** Split validation loss by whether any pit holds more
-  than 6 stones (the encoding hypothesis) as well as by game phase (the
-  endgame confound, already tracked as opening/middlegame/endgame); if
-  the >6-stones split doesn't separate from the phase split, the symptom
-  may be phase, not encoding.
-- **Format.** Breaks `.tksp`. **Not yet authorised**: Gonza's confirmation
-  is needed before implementing (§7). The only recorded authorisation to
-  break an on-disk format on 2026-09-27 is `.tbz`, for tablebase distance
-  (§5) — it does not cover `.tksp`. If confirmed: an ADR 0016 addendum,
-  old datasets regenerated, not converted.
+  problem on its own). Full argument: model review §1.
+- **Step 0 (P0, S, Python only, no format change).** Every pit starts at
+  9 stones, so "any pit > 6" is near-constant through the opening and
+  middlegame and cannot separate the encoding hypothesis from the phase
+  confound there. Split instead by (a) the stone count of the recorded
+  move's own source pit (≤ 6 vs > 6, the count the encoding actually
+  degrades on) and (b) the number of pits above 6 stones in bins, both
+  within each game phase; report the size of every bin, since a phase
+  with an empty or tiny bin gives no evidence either way. `diagnose.py`
+  today reports target statistics per ply bin only; step 0 means
+  extending `python/az/diagnose.py` to also load a trained net and
+  report validation loss and policy top-1 per bin. The hypothesis
+  survives only if, inside a phase with populated bins on both sides,
+  the higher-count bin is clearly worse; a phase whose bins aren't both
+  populated gives no verdict for that phase. If no phase with populated
+  bins shows the effect, 3.8 is closed as not justified and the rest
+  below is not built.
+- **Cost of the rest (M).** About 30 files cite `INPUT_LEN` (`tk-net`,
+  `tk-formats`, `tk-selfplay`, `python/az` and their tests). Two separate
+  cost terms, both per evaluation, not one: (a) sowing, ≈ 9 sowings per
+  leaf, ≈ 0.2-0.4 µs (make/unmake ≈ 22 ns, `benches/RESULTS.md`); (b) the
+  forward pass itself, which is likely the bigger term — `tk-net`'s first
+  layer iterates only over *active* (nonzero) inputs, each an
+  independent 256-wide row (`gather_active`/`accumulate_tile`,
+  `crates/tk-net/src/mlp.rs`), and the new features add an estimated
+  ~18-45 active inputs on top of today's ~70, i.e. roughly a quarter to
+  two-thirds more first-layer work. Per simulation (evaluation + search,
+  52 %/48 % split, `experiments/log/2026-09-27-model-review-evidence.md`):
+  sowing alone costs an estimated ~2-4 % more; sowing plus the first-layer
+  term together, an estimated ~10-25 % more per evaluation. These are
+  estimates from counting operations, not a measurement — the equal-time
+  `movetime=100` leg of "Done when" below is the real check. Machine cost
+  is low: the lineage is kept by warm-starting from `v34`/`v35` with the
+  new input columns of the first layer zero-initialised (the network
+  starts as the same function), and the window refills with new-format
+  data in four generations (≈ 8-18 min each at today's rate, sharing the
+  machine — v34's 30 generations averaged 8 min each over 4.0 h, v35a's
+  gen 61→62 took ≈ 18 min while sharing the machine — so ≈ 1 h for the
+  refill, not a fixed per-generation number); old `.tksp` files are
+  deleted, not converted.
+- **Format.** Breaking `.tksp` authorised by Gonza on 2026-09-27, with
+  the instruction to weigh effort against benefit (hence step 0 and the
+  gating). Recorded as an ADR 0016 addendum when built.
 - **Done when.** Same data budget, same architecture, old vs new input:
-  a fixed-N decision at `nodes=1000` on the 1.10 suite, and the panel of
-  1.11 for the winner.
+  a fixed-N decision at `nodes=1000` on the 1.10 suite, then equal time
+  at `movetime=100` (the feature cost is paid at the clock), and the
+  1.11 panel for the winner.
 
 ### 3.9 Lockstep self-play on the GPU (P1, M-L, own plan, conditional on 3.6's screening)
 
@@ -210,8 +243,8 @@ until 3.8 changes the input.
   cost twice (once at play time, once generating data). Full argument:
   model review §2 (verdict revised to match this ceiling).
 - **Order.** Not scheduled on its own: it is worth building only if 3.6's
-  fixed-node size screen (current encoding, existing data — depends on
-  neither 3.8 nor Gonza, §10 step 2) shows a larger network winning. If
+  fixed-node size screen (current encoding, existing data, independent
+  of 3.8, §10 step 3) shows a larger network winning. If
   no size wins, this item stays parked.
 - **Done when.** Positions/hour before and after at 64 simulations;
   datasets at fixed seeds reproducible run to run; one v-campaign
@@ -249,11 +282,11 @@ until 3.8 changes the input.
   2021), so no single size is optimal at every control. Model review §3.
 - **Order.** Screening of the in-flight `v36-*` networks continues now.
   The size screen itself — a fixed-nodes decision on the **current**
-  encoding, using the v34/v35 datasets already on disk — depends on
-  neither 3.8 nor Gonza's confirmation, so it does not wait for either:
-  it decides whether a larger size wins and 3.9 is worth building. The
-  size result may shift once the input changes, so if 3.8 is
-  authorised and lands, the winning size(s) from this screen are
+  encoding, using the v34/v35 datasets already on disk — does not depend
+  on 3.8, so it does not wait for it: it decides whether a larger size
+  wins and 3.9 is worth building. The size result may shift once the
+  input changes, so if 3.8 passes its
+  step 0 and lands, the winning size(s) from this screen are
   re-checked once on 3.8's data before the real, full sweep (every
   size, both sides of the training/test-time compute trade-off) is
   taken as final.
@@ -373,10 +406,6 @@ measured — roadmap 4.6" cells). Former item 2.2.
   device.
 - **PlayStrategy.** Running the bot passively so opponents challenge it.
 - **3.9's bridge dependency**, when its plan is written.
-- **3.8's `.tksp` break.** New `INPUT_LEN` for move-consequence features
-  needs Gonza's confirmation before implementing; the only on-disk-format
-  break authorised on 2026-09-27 is `.tbz`, for tablebase distance (§5),
-  which does not cover `.tksp`.
 
 ---
 
@@ -429,28 +458,26 @@ Status 2026-09-27: 1.1 (nodes), 1.2, 2.1, 3.1-3.4, 4.2 closed; 3.5
 running (v35); `v36-*` networks of 3.6 in screening.
 
 1. **P0, alongside v35** (all fixed-node, share the machine freely):
-   3.7 weight averaging, 4.7 PUCT growth, 1.10 opening suite, then 1.11
-   panel and joint rating. These change how every later result is
-   trained or measured.
-2. **3.6 screening at fixed nodes on the current encoding**, using the
-   v34/v35 datasets already on disk (no new self-play, no code change):
-   decides whether a larger network wins. Depends on neither 3.8 nor
-   Gonza's confirmation.
-3. **3.10 tablebases in self-play**, on the current encoding.
-4. **3.11 continuous training without a filtering gate**, folded into
-   the same campaign machinery as 3.10.
-5. **3.8 input features** — waits on Gonza's confirmation of the
-   `.tksp` break (§7). While it waits, steps 3 and 4 proceed on the
-   current encoding regardless.
-6. **3.9 lockstep GPU self-play** (plan first) — only if step 2 showed a
+   3.7 weight averaging, 4.7 PUCT growth, **3.8 step 0** (one Python
+   diagnostic that decides whether 3.8 is worth its M), 1.10 opening
+   suite, then 1.11 panel and joint rating. These change how every later
+   result is trained or measured.
+2. **3.10 tablebases in self-play** and **3.11 continuous training
+   without a filtering gate**: S each, no format change, pay back on
+   every later campaign.
+3. **3.6 screening at fixed nodes on the current encoding**, using the
+   v34/v35 datasets already on disk: decides whether a larger network
+   wins.
+4. **3.8 input features, only if step 0 passed** — before any larger
+   campaign, because it changes the data every later item trains on.
+   If step 0 fails, 3.8 is closed and this step is skipped.
+5. **3.9 lockstep GPU self-play** (plan first) — only if step 3 showed a
    larger size winning; otherwise this item stays parked.
-7. Once 3.8 lands (if authorised): re-check step 2's winning size(s) on
-   3.8's data, then **3.6's full sweep**, then 3.12 and 3.13. If 3.8 is
-   declined, run 3.6's full sweep, then 3.12 and 3.13, on the current
-   encoding after step 6.
-8. **Long controls:** 4.1 (branch exists), 4.3, 1.1's time anchors, 4.6,
+6. **3.6's full sweep** (on 3.8's input if it landed, re-checking step
+   3's winner on it), then 3.12 and 3.13.
+7. **Long controls:** 4.1 (branch exists), 4.3, 1.1's time anchors, 4.6,
    Q5 (§5), then 4.4 and 4.5. 1.12 whenever the machine is idle.
-9. §5's remaining items (distance in the tablebases, round-sizing), §6
+8. §5's remaining items (distance in the tablebases, round-sizing), §6
    and §8 opportunistically.
 
 Former 2.2/2.3 (Vectorised NNUE, `ab-nnue` vs `az`) parked 2026-09-27 are
@@ -458,7 +485,7 @@ in §9; trigger in §2/1.12. Other 2026-09-27 moves, and where they went:
 
 | Old (until 2026-09-27) | Item | Now |
 | --- | --- | --- |
-| §7 | Q5, repetition/draw rule | §5 (Gonza decided; §10 step 8) |
+| §7 | Q5, repetition/draw rule | §5 (Gonza decided; §10 step 7) |
 | §7 | Distance in the tablebases | §5 |
 | §7 | Discounted value target | 3.13 (as an auxiliary target) |
 | §2 (2.2/2.3) | Vectorised NNUE / `ab-nnue` vs `az` | §9 |

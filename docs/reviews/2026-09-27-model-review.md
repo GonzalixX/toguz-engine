@@ -54,14 +54,17 @@ causes. Roadmap 3.8's first step splits validation loss by whether any
 pit holds more than 6 stones, to check the encoding hypothesis
 independently of the phase confound before treating it as established.
 
-Proposal: per-move consequence features for both sides' nine moves
-(landing pit, captures and how many, tuzdik created, resulting kazan
-delta). They cost a handful of `make_move` per evaluation, and they are
-this game's counterpart of KataGo's ladder features. Estimate: the
-largest single gain available per unit of work, because it helps every
-network size and every time control. Breaks the `.tksp` record
-(`INPUT_LEN`) — not yet authorised, needs Gonza's confirmation (roadmap
-§7).
+Proposal: per-move consequence features for the side to move's nine
+moves (landing pit, captures and how many, tuzdik created, resulting
+kazan delta); the rival's own nine only if that doubled-cost version
+wins, aligned with roadmap 3.8. They cost a handful of `make_move` per
+evaluation, and they are
+this game's counterpart of KataGo's ladder features. Potentially a
+large gain, since it would help every network size and every control,
+but unproven: the confound above may explain the symptom alone. Gonza
+authorised breaking `.tksp` for it on 2026-09-27, asking to weigh effort
+against benefit, so roadmap 3.8 is gated on a one-hour Python diagnostic
+(step 0) before its M of implementation is spent.
 
 ## 2. Self-play throughput is capped by the CPU
 
@@ -90,9 +93,9 @@ share. The real value of this item is not raw throughput today: it is
 making a **bigger** network affordable in self-play, since a bigger
 network's inference share of that split would otherwise dominate and pay
 its cost twice, at play time and in data generation. Roadmap: 3.9 is now
-conditional on 3.6's fixed-node size screen — which itself needs neither
-3.8 nor Gonza, since it runs on the current encoding with data already on
-disk — showing a larger network wins; only then is the GPU bridge worth
+conditional on 3.6's fixed-node size screen — which does not need 3.8,
+since it runs on the current encoding with data already on disk —
+showing a larger network wins; only then is the GPU bridge worth
 building. Play-time inference stays on the CPU, as decided.
 
 ## 3. One network cannot be optimal at every control
