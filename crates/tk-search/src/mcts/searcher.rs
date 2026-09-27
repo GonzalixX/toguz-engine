@@ -336,6 +336,51 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         finish_expand(nodes, idx, &pos, &legal, leaf, rs)
     }
 
+    /// Re-evaluates the already-expanded root `nodes[0]` (roadmap 4.1: the
+    /// root of a search that reused a subtree of an earlier tree, whose own
+    /// `v_root`/children priors belong to whatever position that earlier
+    /// search's own root stood for, not this one's) and overwrites its
+    /// children's `prior` with the freshly normalised values -- the exact
+    /// normalisation [`finish_expand`] itself applies, via
+    /// [`normalised_priors`], so a reused root's priors are indistinguishable
+    /// from a freshly expanded one's. Does not touch `num_children`,
+    /// `first_child` or any child's own subtree: the children already exist
+    /// (this is only ever called on an expanded root) and keep every
+    /// statistic they carried over. Returns the root's own freshly evaluated
+    /// value (`v_root`).
+    ///
+    /// # Panics
+    ///
+    /// Debug builds assert that the root's existing children, in arena
+    /// order, are exactly `pos.legal_move_list(rs)`, in that same order --
+    /// true by construction for any subtree [`super::reuse::retain_subtree`]
+    /// produced (it discards nothing about a kept node's own children), so a
+    /// failure here means the caller handed this a root that was not really
+    /// re-rooted onto `pos` by that path.
+    pub(super) fn reevaluate_root(&mut self, nodes: &mut [Node], rs: &Ruleset) -> f32 {
+        let pos = nodes[0].pos;
+        let legal = pos.legal_move_list(rs);
+        let leaf = self.evaluator.evaluate(rs, &pos, &legal);
+        let priors = normalised_priors(&legal, &leaf);
+
+        let start = nodes[0].first_child as usize;
+        let end = start + nodes[0].num_children as usize;
+        debug_assert_eq!(
+            end - start,
+            legal.len(),
+            "reevaluate_root: the reused root's own children count must match its legal moves"
+        );
+        for (i, mv) in legal.iter().enumerate() {
+            debug_assert_eq!(
+                nodes[start + i].mv_from_parent,
+                *mv,
+                "reevaluate_root: the reused root's children must already be in legal_move_list order"
+            );
+            nodes[start + i].prior = priors[i];
+        }
+        leaf.value
+    }
+
     /// A pooled, empty path buffer for [`descend_with`] to fill (roadmap 1.2,
     /// `docs/plans/search-speed.md` §4.2-4.3): pops one from
     /// [`MctsSearcher::descent_path_pool`] if the pool has one spare (left
@@ -554,22 +599,12 @@ pub(super) fn descend_with(
     }
 }
 
-/// Builds `idx`'s children from `leaf`'s priors (normalising them, falling
-/// back to a uniform distribution over `legal` if they do not sum to
-/// something positive, [`LeafEval::priors`]'s own doc comment) and marks
-/// `idx` expanded. Returns the node's own value.
-///
-/// Shared by [`MctsSearcher::expand`] (the single-leaf path `search` and
-/// `search_gumbel`'s own root expansion use) and [`finish_simulation`] (the
-/// batched path) so this logic exists in exactly one place.
-fn finish_expand(
-    nodes: &mut Vec<Node>,
-    idx: usize,
-    pos: &Position,
-    legal: &MoveList,
-    leaf: LeafEval,
-    rs: &Ruleset,
-) -> f32 {
+/// Normalises `leaf`'s priors over `legal` (falling back to a uniform
+/// distribution if they do not sum to something positive,
+/// [`LeafEval::priors`]'s own doc comment), in `legal`'s own order. Split out
+/// of [`finish_expand`] (roadmap 4.1) so [`MctsSearcher::reevaluate_root`] can
+/// reuse the exact same normalisation without also creating new children.
+fn normalised_priors(legal: &MoveList, leaf: &LeafEval) -> Vec<f32> {
     let mut priors: Vec<f32> = legal
         .iter()
         .map(|mv| {
@@ -588,7 +623,25 @@ fn finish_expand(
         let uniform = 1.0 / legal.len() as f32;
         priors.fill(uniform);
     }
+    priors
+}
 
+/// Builds `idx`'s children from `leaf`'s priors (normalising them via
+/// [`normalised_priors`]) and marks `idx` expanded. Returns the node's own
+/// value.
+///
+/// Shared by [`MctsSearcher::expand`] (the single-leaf path `search` and
+/// `search_gumbel`'s own root expansion use) and [`finish_simulation`] (the
+/// batched path) so this logic exists in exactly one place.
+fn finish_expand(
+    nodes: &mut Vec<Node>,
+    idx: usize,
+    pos: &Position,
+    legal: &MoveList,
+    leaf: LeafEval,
+    rs: &Ruleset,
+) -> f32 {
+    let priors = normalised_priors(legal, &leaf);
     for (i, mv) in legal.iter().enumerate() {
         let mut child_pos = *pos;
         let _ = child_pos.make_move(rs, *mv);

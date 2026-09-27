@@ -25,6 +25,9 @@ mod gumbel;
 mod gumbel_tests;
 mod node;
 mod options;
+mod reuse;
+#[cfg(test)]
+mod reuse_tests;
 mod searcher;
 mod session;
 #[cfg(test)]
@@ -55,6 +58,10 @@ use node::{
 };
 #[cfg(test)]
 use options::{QScale, Q_RANGE_EPSILON};
+#[cfg(test)]
+use reuse::tree_is_consistent;
+#[cfg(test)]
+use reuse::{find_reuse_root, retain_subtree};
 #[cfg(test)]
 use searcher::{best_child, descend_with, finish_simulation, DescentLeaf};
 #[cfg(test)]
