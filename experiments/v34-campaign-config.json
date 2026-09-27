@@ -1,0 +1,43 @@
+{
+  "date": "2026-09-27T02:58:19.229597+00:00",
+  "generations": {
+    "first": 32,
+    "last": 60
+  },
+  "seed_net": "C:/Users/gonza/Documents/Proyectos/toguz/.claude/worktrees/v34/data/nets/kazakh/v34-gen31.safetensors",
+  "ruleset": "kazakh",
+  "selfplay": {
+    "games": 18000,
+    "simulations": 64,
+    "threads": 12,
+    "window": 4,
+    "opening_plies": 4,
+    "temperature": 1.0,
+    "temperature_plies": 12,
+    "seed_formula": "20260918 + gen * 7919"
+  },
+  "gate": {
+    "pairs": 600,
+    "tc": "nodes=1000",
+    "opening_plies": 8,
+    "min_pairs": 100,
+    "threads": 12,
+    "elo0": -20.0,
+    "elo1": 0.0,
+    "alpha": 0.05,
+    "beta": 0.05,
+    "accept": "not-h0",
+    "seed_formula": "1048576 * (100 + gen)"
+  },
+  "warm_start": true,
+  "train_args": [
+    "--value-mix",
+    "0.75",
+    "--epochs",
+    "6",
+    "--lr",
+    "3e-4",
+    "--lr-schedule",
+    "cosine"
+  ]
+}

@@ -76,15 +76,16 @@ Eight phases (0–7) are closed; none is currently open. Per-phase criteria,
 figures, and reproduction commands: [`docs/history/`](docs/history) and
 [`experiments/ELO.md`](experiments/ELO.md).
 
-The current champion network is `data/nets/kazakh/v33-gen30.safetensors`,
-run by the `az` agent. It beats the previous champion (`v31-mix075`) by
-**+24.4 Elo** [+11.5, +37.3] and the former champion `az-p7-gen6` by
-**+54.9 Elo** [+41.4, +68.6], both at 600 pairs, `movetime=100`, fixed pair
+The current champion network is `data/nets/kazakh/v34-gen60.safetensors`,
+run by the `az` agent. It beats the previous champion (`v33-gen30`) by
+**+76.5 Elo** [+63.4, +89.8] at 600 pairs, `movetime=100`, fixed pair
 count, no `--sprt` — the measurement protocol used for every headline
 figure from this point on (ADR 0019: a cheap SPRT screening stage, then a
-fixed-N decision stage; only the second is published). The opening book and
-endgame tables currently ship for `az-gen7`, not yet rebuilt against
-`v33-gen30`. Full architecture,
+fixed-N decision stage; only the second is published). Against the former
+champion `az-p7-gen6` it measures **+99.0 Elo** [+73.7, +125.4] directly
+in a 200-pair round robin (≈+131 chained through the intermediate
+crownings). The opening book and endgame tables currently ship for
+`az-gen7`, not yet rebuilt against `v34-gen60`. Full architecture,
 per-crate contracts, and current invariants:
 [`docs/architecture.md`](docs/architecture.md).
 
@@ -201,7 +202,8 @@ can already pick "Neural network (Gumbel AlphaZero)" or "NNUE" in
 
 | File | What it is |
 | --- | --- |
-| `data/nets/kazakh/v33-gen30.safetensors` | **Current champion network** |
+| `data/nets/kazakh/v34-gen60.safetensors` | **Current champion network** |
+| `data/nets/kazakh/v33-gen30.safetensors` | Champion 2026-09-27; +24.4 Elo [+11.5, +37.3] over `v31-mix075`; beaten by `v34-gen60` +76.5 Elo [+63.4, +89.8] |
 | `data/nets/kazakh/v31-mix075.safetensors` | Champion 2026-09-26; +26.1 Elo [+12.1, +40.2] over `az-p7-gen6` |
 | `data/nets/kazakh/az-p7-gen6.safetensors` | Former champion |
 | `data/nets/kazakh/az-gen7.safetensors` | Earlier champion; still the network behind the current opening book |
