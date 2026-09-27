@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v34-gen60.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v33-gen30.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=100",
+    "pairs": 600,
+    "opening_plies": 8,
+    "seed": 839909376,
+    "threads": 12,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v34-gen60.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v33-gen30.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "pairs": 600,
+      "games": 1200,
+      "pentanomial": [
+        12,
+        5,
+        426,
+        25,
+        132
+      ],
+      "wins": 714,
+      "draws": 32,
+      "losses": 454,
+      "score": 0.6083333333333333,
+      "elo": 76.49000087389534,
+      "elo_ci95": [
+        63.366778815110926,
+        89.83170180334386
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 2341657342,
+      "totals": {
+        "a": {
+          "time_s": 6662.3902592,
+          "nodes": 1210687706,
+          "plies": 67190
+        },
+        "b": {
+          "time_s": 6618.774626,
+          "nodes": 1130969636,
+          "plies": 67082
+        }
+      },
+      "elapsed_s": 1119.1464371,
+      "games_per_s": 1.0722457403425352
+    }
+  ],
+  "games_file": "2026-09-27-v34-gen60-vs-v33-gen30-mt100.tkn",
+  "elapsed_s": 1119.1479556,
+  "games_per_s": 1.0722442854811396
+}

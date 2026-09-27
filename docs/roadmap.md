@@ -140,6 +140,14 @@ window (3.4) to test whether the plateau is the from-scratch training.
 window (`numpy.memmap`), wired into `experiments/az-campaign.sh` as
 `WARM_START=1` and `WINDOW=N` (PR #15). First used by campaign v34.
 
+**Campaign v34 result (2026-09-27).** Warm start plus a four-generation
+window broke v33's plateau: 30 generations from `v33-gen30`,
+`v34-gen60` +76.5 [+63.4, +89.8] over `v33-gen30` at `movetime=100`
+(600 pairs, fixed N, decision), new champion; ≈+131 chained to
+`az-p7-gen6`, +99.0 [+73.7, +125.4] measured directly in a round robin
+(200 pairs). Record:
+`experiments/log/2026-09-27-roadmap-3.4-v34-warm-start-campaign.md`.
+
 ### 3.5 Self-play simulations, re-measured (S, machine)
 
 64 vs 128 was fixed on 60 pairs with a ±90 Elo interval. Repeat at the
@@ -314,14 +322,14 @@ Kept so nothing is silently forgotten; none of it is scheduled:
 ## 10. Order, and the renumbering map
 
 Status 2026-09-27: 1.1 (nodes; time anchors open), 1.2, 2.1, 3.1, 3.2
-(not adopted), 3.3, 3.4, 4.2 and §5 are closed; campaign v34 (warm
-start, window 4) is running; 3.6 is being built alongside it, since the
-campaign is all fixed-node work.
+(not adopted), 3.3, 3.4 (campaign v34 and its round robin done,
+`v34-gen60` crowned), 4.2 and §5 are closed; 3.6 is being built, since
+a v35 campaign continuing from `v34-gen60` is all fixed-node work.
 
-1. Campaign **v34** (running), then a round robin at `movetime=100`
-   of `az-p7-gen6`, `v31-mix075`, `v33-gen30` and v34's best, with the
-   stage-2 decision; then **3.5**.
-2. **3.6** — alongside v34 (fixed-node quality first, equal time with
+1. **3.5**, then a v35 campaign continuing warm-start training from
+   `v34-gen60` (window 4, same machinery as 3.4) to see whether the
+   gain keeps compounding or v34 has already converged.
+2. **3.6** — alongside v35 (fixed-node quality first, equal time with
    the machine free). 1.1 flattened between 1.6 and 6.4 s, so at long
    controls the network is the lever.
 3. **1.1's time anchors** and the opening book's value for the new

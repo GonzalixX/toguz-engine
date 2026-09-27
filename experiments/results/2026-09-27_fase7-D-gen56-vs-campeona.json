@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=data/nets/kazakh/v34-gen56.safetensors",
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/.claude/worktrees/v34/data/nets/kazakh/v34-gen55.safetensors"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=1000",
+    "pairs": 600,
+    "opening_plies": 8,
+    "seed": 163577856,
+    "threads": 12,
+    "sprt": {
+      "elo0": -20,
+      "elo1": 0,
+      "alpha": 0.05,
+      "beta": 0.05,
+      "min_pairs": 100
+    },
+    "event": "fase7-puerta-gen56"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/v34-gen56.safetensors",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/.claude/worktrees/v34/data/nets/kazakh/v34-gen55.safetensors",
+      "pairs": 562,
+      "games": 1124,
+      "pentanomial": [
+        50,
+        12,
+        448,
+        6,
+        46
+      ],
+      "wins": 546,
+      "draws": 18,
+      "losses": 560,
+      "score": 0.49377224199288255,
+      "elo": -4.327713308958005,
+      "elo_ci95": [
+        -16.481796905894193,
+        7.8157835929373825
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": 2.947240034760795,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H1"
+      },
+      "nodes": 113884031,
+      "totals": {
+        "a": {
+          "time_s": 432.0401671,
+          "nodes": 56890860,
+          "plies": 58153
+        },
+        "b": {
+          "time_s": 432.9253408,
+          "nodes": 56993171,
+          "plies": 58167
+        }
+      },
+      "elapsed_s": 75.334217,
+      "games_per_s": 14.92017896728123
+    }
+  ],
+  "games_file": "2026-09-27_fase7-D-gen56-vs-campeona.tkn",
+  "elapsed_s": 75.3368195,
+  "games_per_s": 14.919663551764353
+}

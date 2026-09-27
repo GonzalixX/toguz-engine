@@ -1,0 +1,536 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "round-robin",
+    "agents": [
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/az-p7-gen6.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v31-mix075.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v33-gen30.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v34-gen45.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v34-gen60.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=100",
+    "pairs": 200,
+    "opening_plies": 8,
+    "seed": 838860800,
+    "threads": 12,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/az-p7-gen6.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v31-mix075.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        29,
+        10,
+        145,
+        4,
+        12
+      ],
+      "wins": 173,
+      "draws": 14,
+      "losses": 213,
+      "score": 0.45,
+      "elo": -34.86007028756008,
+      "elo_ci95": [
+        -57.45875913279742,
+        -12.551988179639173
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 831168894,
+      "totals": {
+        "a": {
+          "time_s": 2361.7572238,
+          "nodes": 426027256,
+          "plies": 23969
+        },
+        "b": {
+          "time_s": 2381.8042221,
+          "nodes": 405141638,
+          "plies": 23999
+        }
+      },
+      "elapsed_s": 411.2150394,
+      "games_per_s": 0.972727068989588
+    },
+    {
+      "a": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/az-p7-gen6.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v33-gen30.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        50,
+        3,
+        135,
+        2,
+        10
+      ],
+      "wins": 157,
+      "draws": 5,
+      "losses": 238,
+      "score": 0.39875,
+      "elo": -71.34175732666029,
+      "elo_ci95": [
+        -97.647252318046,
+        -45.82030127489484
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 835249537,
+      "totals": {
+        "a": {
+          "time_s": 2473.7679143,
+          "nodes": 429106701,
+          "plies": 25164
+        },
+        "b": {
+          "time_s": 2511.2487863,
+          "nodes": 406142836,
+          "plies": 25213
+        }
+      },
+      "elapsed_s": 430.5421053,
+      "games_per_s": 0.9290612812915977
+    },
+    {
+      "a": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/az-p7-gen6.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v34-gen45.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        47,
+        7,
+        142,
+        1,
+        3
+      ],
+      "wins": 149,
+      "draws": 8,
+      "losses": 243,
+      "score": 0.3825,
+      "elo": -83.20220897682677,
+      "elo_ci95": [
+        -106.66681954084342,
+        -60.4605333815117
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 787488478,
+      "totals": {
+        "a": {
+          "time_s": 2393.8262569,
+          "nodes": 393644983,
+          "plies": 24459
+        },
+        "b": {
+          "time_s": 2444.8435336,
+          "nodes": 393843495,
+          "plies": 24510
+        }
+      },
+      "elapsed_s": 412.5989302,
+      "games_per_s": 0.9694644622711628
+    },
+    {
+      "a": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/az-p7-gen6.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v34-gen60.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        57,
+        8,
+        129,
+        1,
+        5
+      ],
+      "wins": 140,
+      "draws": 9,
+      "losses": 251,
+      "score": 0.36125,
+      "elo": -99.00922295126593,
+      "elo_ci95": [
+        -125.38457355548115,
+        -73.70209109427167
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 845130257,
+      "totals": {
+        "a": {
+          "time_s": 2426.2584812,
+          "nodes": 415793499,
+          "plies": 24753
+        },
+        "b": {
+          "time_s": 2473.1287765,
+          "nodes": 429336758,
+          "plies": 24814
+        }
+      },
+      "elapsed_s": 424.4209638,
+      "games_per_s": 0.9424605147178642
+    },
+    {
+      "a": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v31-mix075.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v33-gen30.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        28,
+        6,
+        146,
+        6,
+        14
+      ],
+      "wins": 180,
+      "draws": 12,
+      "losses": 208,
+      "score": 0.465,
+      "elo": -24.36033165250979,
+      "elo_ci95": [
+        -47.19919814525046,
+        -1.730028705817251
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 765299533,
+      "totals": {
+        "a": {
+          "time_s": 2208.01067,
+          "nodes": 382323444,
+          "plies": 22464
+        },
+        "b": {
+          "time_s": 2234.8854106,
+          "nodes": 382976089,
+          "plies": 22476
+        }
+      },
+      "elapsed_s": 387.4213125,
+      "games_per_s": 1.0324677220745309
+    },
+    {
+      "a": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v31-mix075.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v34-gen45.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        47,
+        6,
+        137,
+        3,
+        7
+      ],
+      "wins": 154,
+      "draws": 9,
+      "losses": 237,
+      "score": 0.39625,
+      "elo": -73.15514741350424,
+      "elo_ci95": [
+        -98.12164933458249,
+        -48.91280106284018
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 773543860,
+      "totals": {
+        "a": {
+          "time_s": 2285.093245,
+          "nodes": 382485902,
+          "plies": 23300
+        },
+        "b": {
+          "time_s": 2325.0931337,
+          "nodes": 391057958,
+          "plies": 23345
+        }
+      },
+      "elapsed_s": 400.4282714,
+      "games_per_s": 0.9989304666263881
+    },
+    {
+      "a": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v31-mix075.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v34-gen60.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        59,
+        4,
+        129,
+        3,
+        5
+      ],
+      "wins": 141,
+      "draws": 9,
+      "losses": 250,
+      "score": 0.36375,
+      "elo": -97.12991734034058,
+      "elo_ci95": [
+        -123.97454677837425,
+        -71.37201187524926
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 879498907,
+      "totals": {
+        "a": {
+          "time_s": 2445.0621113,
+          "nodes": 434911469,
+          "plies": 24964
+        },
+        "b": {
+          "time_s": 2492.0098774,
+          "nodes": 444587438,
+          "plies": 25026
+        }
+      },
+      "elapsed_s": 440.327235,
+      "games_per_s": 0.9084153061756446
+    },
+    {
+      "a": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v33-gen30.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v34-gen45.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        38,
+        1,
+        149,
+        4,
+        8
+      ],
+      "wins": 169,
+      "draws": 5,
+      "losses": 226,
+      "score": 0.42875,
+      "elo": -49.84883201083185,
+      "elo_ci95": [
+        -72.9387088995619,
+        -27.188769236672044
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 751255916,
+      "totals": {
+        "a": {
+          "time_s": 2191.593091,
+          "nodes": 370134378,
+          "plies": 22208
+        },
+        "b": {
+          "time_s": 2203.8475291,
+          "nodes": 381121538,
+          "plies": 22237
+        }
+      },
+      "elapsed_s": 387.2508359,
+      "games_per_s": 1.0329222377799907
+    },
+    {
+      "a": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v33-gen30.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v34-gen60.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        41,
+        7,
+        145,
+        2,
+        5
+      ],
+      "wins": 157,
+      "draws": 9,
+      "losses": 234,
+      "score": 0.40375,
+      "elo": -67.72634268360443,
+      "elo_ci95": [
+        -90.64221276242642,
+        -45.378759215020246
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 788455043,
+      "totals": {
+        "a": {
+          "time_s": 2213.6987712,
+          "nodes": 387241288,
+          "plies": 22458
+        },
+        "b": {
+          "time_s": 2228.7035464,
+          "nodes": 401213755,
+          "plies": 22486
+        }
+      },
+      "elapsed_s": 383.7786757,
+      "games_per_s": 1.0422673934929105
+    },
+    {
+      "a": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v34-gen45.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v34-gen60.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        20,
+        8,
+        159,
+        3,
+        10
+      ],
+      "wins": 181,
+      "draws": 13,
+      "losses": 206,
+      "score": 0.46875,
+      "elo": -21.74306492903707,
+      "elo_ci95": [
+        -41.157610825680166,
+        -2.4633261872137053
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 755369085,
+      "totals": {
+        "a": {
+          "time_s": 2189.2415554,
+          "nodes": 377999425,
+          "plies": 22137
+        },
+        "b": {
+          "time_s": 2186.1529978,
+          "nodes": 377369660,
+          "plies": 22150
+        }
+      },
+      "elapsed_s": 380.760631,
+      "games_per_s": 1.0505287769627634
+    }
+  ],
+  "games_file": "2026-09-27-rr5-mt100.tkn",
+  "elapsed_s": 4058.7633901,
+  "games_per_s": 0.9855218487869153
+}
