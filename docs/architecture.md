@@ -770,11 +770,26 @@ several searches/agents at once, the same pattern as `Searcher`'s NNUE.
 ### `crates/tk-agents::az` — `az`/`gumbel-az` agent (ADR 0016 D3+D7-D8)
 
 `AzAgent`, built on `PolicyValueNet` + `MctsSearcher::for_gumbel(NetworkEvaluator)`
-+ `search_gumbel`. Entry aliases `az`/`gumbel-az` in `AgentSpec::parse`,
++ `search_gumbel_resumable`. Entry aliases `az`/`gumbel-az` in `AgentSpec::parse`,
 same pattern as `mcts`/`uct`: `Agent::name()` always `"az"` (`"gumbel-az"`
 doesn't appear in `AGENT_NAMES`). Doesn't hold an `MctsSearcher` as a field — each
-`choose` builds a new `NetworkEvaluator`/`MctsSearcher`, which is cheap, since
-the Gumbel tree isn't reused between moves anyway.
+`choose` builds a new `NetworkEvaluator`/`MctsSearcher`, which is cheap regardless
+of the Gumbel tree itself being reused between moves (below): the tree lives
+in `self.tree`, not in the evaluator/searcher pair.
+
+Keeps its tree between moves and always tries to resume onto a subtree of
+it, whenever the position it is asked to search from is exactly one that
+subtree already covers at depth 1 or 2 below its own root (roadmap 4.1,
+ADR 0016 addendum 2026-09-27; measured +15.9 [+6.1, +25.8] Elo at fixed
+`nodes=8600` over always searching fresh): there is no parameter to turn
+this off — self-play (`bins/tk-selfplay`) is the one caller that never
+builds `AzAgent` and so keeps a fresh search per move. `Agent::new_game`
+and a book hit both clear the held tree; `AzAgent::forget_tree` lets a
+caller drop it from outside (`bins/tk-engine`'s own book path). `bins/tk-engine`'s
+ordinary `go` resumes the same way, since it calls `AzAgent::choose_with_insight`
+whenever `go continue` does not itself apply; `go continue`'s own semantics
+(an *intra*-move continuation of the exact same position via
+`AzAgent::continue_thinking`) are unchanged.
 
 - `net=<path.safetensors>` is **required** (not optional like `tb=`/`nnue=` in
   `ab`): without priors from a network there's nothing to sample with Gumbel.
