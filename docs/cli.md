@@ -508,7 +508,7 @@ uv run --project python/playstrategy-bot python python/playstrategy-bot/bot.py p
 ```
 
 By default it uses `NetFile=az-p7-gen6.safetensors` (its default net, champion
-until 2026-09-26 — the current champion is `v33-gen30`, but moving the bot's
+until 2026-09-26 — the current champion is `v34-gen60`, but moving the bot's
 default waits for its book/clock measurement, roadmap §10 step 3) and the
 versioned book's `BookFile`, accepts only the `togyzkumalak` variant with a
 real clock of at least 180 s, one game at a time, and saves each game as
