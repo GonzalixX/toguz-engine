@@ -556,7 +556,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// `proof`/`terminal`. That reused root was itself expanded from its own
     /// position by the earlier search, so its existing children's priors are
     /// already correct for this call's evaluator; it is re-evaluated anyway
-    /// (`MctsSearcher::reevaluate_root`) only because [`super::node::Node`]
+    /// (`MctsSearcher::reevaluate_root`) only because `Node`
     /// does not store `v_root`. Gumbel noise, logits, candidate order and the
     /// round schedule are always freshly drawn/computed for *this* call
     /// regardless of reuse -- only tree statistics carry over, never those.
