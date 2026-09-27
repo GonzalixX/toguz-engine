@@ -94,9 +94,11 @@ before this flag existed); with `--init`, `None` uses the checkpoint's own
 number of blocks (`model.infer_architecture_from_state_dict`, reading the
 contiguous `res.{i}.fc1.weight` tensors present) instead of forcing it to be
 repeated by hand. Passing `--res-blocks` explicitly together with `--init`
-and disagreeing with what the checkpoint declares fails loud and clear, the
-same as a `--hidden` mismatch. The first candidate architecture measured by
-this item is `--hidden 256 --res-blocks 3` (≈ 0.46 M parameters).
+at a value below the checkpoint's own count fails loud and clear, the same
+as a `--hidden` mismatch; a value above it grows fresh blocks onto the
+checkpoint instead (see "Growing residual blocks onto a warm-started net"
+below). The first candidate architecture measured by this item is
+`--hidden 256 --res-blocks 3` (≈ 0.46 M parameters).
 
 **`--w-result` matters a lot, and it has already been measured.** Phase 4 learned the hard
 way (ADR 0015 addendum "Paso 7") that weighting the game's raw
@@ -170,9 +172,30 @@ checkpoint's own tensor shapes**
 (`model.infer_architecture_from_state_dict`, reading
 `trunk.{2*i}.weight.shape[0]` for each hidden layer and the contiguous
 `res.{i}.fc1.weight` tensors present): neither `--hidden` nor
-`--res-blocks` is required when using `--init`, but if either is also
-passed and does not match what the checkpoint declares, `train()` fails
-loud and clear instead of trying to load incompatible weights.
+`--res-blocks` is required when using `--init`. `--hidden` must match the
+checkpoint's own widths exactly if passed; it fails loud and clear
+otherwise.
+
+**Growing residual blocks onto a warm-started net (roadmap 3.6).**
+`--res-blocks N` with `N` *greater* than the checkpoint's own block count
+is not a mismatch: it builds `PolicyValueMarginNet(hidden, res_blocks=N)`
+and loads the checkpoint's weights into it, leaving the `N` new blocks at
+their fresh zero-initialised `fc2` (see `model.ResidualBlock`'s docstring),
+so the grown net's outputs at step 0 are bit-identical to the checkpoint's
+own — training then proceeds from a strictly larger network without
+throwing away anything already learned. A log line reports how many
+blocks were grown. `--res-blocks N` with `N` *less than* the checkpoint's
+own block count still fails loud and clear (there is nothing to grow, it
+would have to drop blocks); `N` equal to the checkpoint's own count is a
+plain warm start, unchanged.
+
+```
+uv run python train_az.py \
+    --dataset ../../data/datasets/kazakh/selfplay-az-gen20.tksp \
+    --out ../../data/nets/kazakh/az-gen21-2res \
+    --init ../../data/nets/kazakh/az-gen20.safetensors \
+    --res-blocks 2 --epochs 6 --lr 3e-4 --lr-schedule cosine
+```
 
 **The optimizer is never warm-started.** AdamW's per-parameter momentum
 and variance estimates from whatever round trained `--init`'s checkpoint
@@ -354,5 +377,9 @@ blocks complete, that `best_epoch` matches the epoch with the lowest
 recorded size. `test_warm_start.py` checks `--init`'s round trip (a no-op
 optimizer step makes the first epoch's validation loss match the loaded
 checkpoint's own loss bit for bit), architecture inference (`hidden` and
-`res_blocks`) from the checkpoint, and the errors on a `hidden` or
-`res_blocks` mismatch.
+`res_blocks`) from the checkpoint, the errors on a `hidden` mismatch or a
+`--res-blocks` below the checkpoint's own count, and growing residual
+blocks onto a warm-started net (`--res-blocks` above the checkpoint's own
+count): outputs identical to the seed on a random batch right after
+loading, and rejection of a checkpoint whose actual `res.*` tensors do not
+match the claimed count.

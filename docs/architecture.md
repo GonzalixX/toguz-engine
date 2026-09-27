@@ -695,11 +695,15 @@ control in the same run.
   `PolicyValueMarginNet` state-dict contract: a trunk of `Linear + ReLU`
   layers named `trunk.{2k}.{weight,bias}` for a contiguous `k = 0..K`, each
   layer's input width chaining from the previous layer's output (the first
-  from `INPUT_LEN`), and `{policy,value,margin}_head.{weight,bias}` with the
-  fixed output widths (`MAX_PITS_PER_SIDE`, `1`, `1`) — every tensor `F32`
-  and no tensor outside that fixed name set (ADR 0021 D7: no silently
-  ignored extra tensor). See `mlp::NativeNetError` for the exact failure
-  variants.
+  from `INPUT_LEN`), optionally followed by `N` residual blocks
+  (`res.{i}.fc1.{weight,bias}`/`res.{i}.fc2.{weight,bias}` for a contiguous
+  `i = 0..N-1`, ADR 0016 D3 addendum 2026-09-27, roadmap 3.6) each operating
+  on the last trunk layer's width, and `{policy,value,margin}_head.{weight,bias}`
+  with the fixed output widths (`MAX_PITS_PER_SIDE`, `1`, `1`) — every tensor
+  `F32` and no tensor outside that fixed name set (ADR 0021 D7: no silently
+  ignored extra tensor). `N = 0` (no `res.*` tensor at all) is the default,
+  byte-for-byte what every network trained before residual blocks existed
+  already was. See `mlp::NativeNetError` for the exact failure variants.
 - `PolicyValueNet::{evaluate, evaluate_batch}` do not return `Result`: the
   native forward pass has no failure mode past `load` (no I/O, no runtime
   shape mismatch to hit), so there is nothing left for them to report.
@@ -739,7 +743,10 @@ control in the same run.
   measure against a real network, not this crate. `tests/native_backend.rs`
   additionally checks numerical agreement against the PyTorch reference
   implementation on the real architecture (`equiv_net.safetensors`/
-  `equiv_cases.safetensors`).
+  `equiv_cases.safetensors`) and, separately, on the champion's trunk with
+  two residual blocks appended (`equiv_res_net.safetensors`/
+  `equiv_res_cases.safetensors`, ADR 0016 D3 addendum 2026-09-27), including
+  `evaluate_batch`'s bit-identity to `evaluate` across both architectures.
 
 ### `crates/tk-agents::net_eval` — `NetworkEvaluator` (ADR 0016 D3)
 

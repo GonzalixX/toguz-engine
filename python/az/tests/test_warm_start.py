@@ -31,7 +31,7 @@ from tkformats.selfplay_dataset import (
     POLICY_LEN,
     RECORD_LEN_V1,
 )
-from train_az import evaluate, train
+from train_az import evaluate, load_state_dict_with_growth, train
 
 _HEADER_STRUCT = struct.Struct("<4sIBIIQI")
 _RULESET_TAG = 3  # bestemshi -> total_stones = 50
@@ -219,16 +219,84 @@ def test_init_from_a_residual_checkpoint_rebuilds_the_right_architecture(tmp_pat
     assert stats["metadata"]["model"]["res_blocks"] == 3
 
 
-def test_init_rejects_a_res_blocks_mismatch(tmp_path: Path) -> None:
+def test_init_rejects_fewer_res_blocks_than_the_checkpoint(tmp_path: Path) -> None:
+    """`--res-blocks` below the checkpoint's own count is not growth (there
+    is nothing to grow, it would have to drop blocks), so it still raises --
+    only `--res-blocks` at or above the checkpoint's count is accepted
+    (equal: plain warm start; above: growth, see the tests below).
+    """
     dataset_path = tmp_path / "toy.tksp"
     _write_tksp(dataset_path, [_pack_record(row) for row in range(40)])
 
-    seed_net = PolicyValueMarginNet(hidden=(16, 8), res_blocks=2)
+    seed_net = PolicyValueMarginNet(hidden=(16, 8), res_blocks=3)
     seed_path = tmp_path / "seed.safetensors"
     save_file(seed_net.state_dict(), str(seed_path))
 
     out_prefix = tmp_path / "warm-net"
-    args = _base_args(dataset_path, out_prefix, init=str(seed_path), res_blocks=3, epochs=1)
+    args = _base_args(dataset_path, out_prefix, init=str(seed_path), res_blocks=2, epochs=1)
 
     with pytest.raises(ValueError, match="res_blocks"):
         train(args)
+
+
+def test_init_rejects_growth_with_a_hidden_mismatch(tmp_path: Path) -> None:
+    """Growing blocks does not relax the trunk-width check: different
+    `--hidden` still raises, regardless of `--res-blocks`.
+    """
+    dataset_path = tmp_path / "toy.tksp"
+    _write_tksp(dataset_path, [_pack_record(row) for row in range(40)])
+
+    seed_net = PolicyValueMarginNet(hidden=(16, 8), res_blocks=1)
+    seed_path = tmp_path / "seed.safetensors"
+    save_file(seed_net.state_dict(), str(seed_path))
+
+    out_prefix = tmp_path / "warm-net"
+    args = _base_args(
+        dataset_path, out_prefix, init=str(seed_path), hidden=[8, 8], res_blocks=2, epochs=1
+    )
+
+    with pytest.raises(ValueError, match="hidden"):
+        train(args)
+
+
+def test_grow_res_blocks_onto_a_zero_block_seed_preserves_outputs(tmp_path: Path) -> None:
+    """Growing `--res-blocks 2` onto a checkpoint with 0 blocks must produce
+    a net whose outputs on a random batch are bit-for-bit (`atol=1e-6`) the
+    seed's, because the new blocks' `fc2` is zero-initialised (identity at
+    step 0, see `ResidualBlock`'s docstring).
+    """
+    torch.manual_seed(3)
+    seed_net = PolicyValueMarginNet(hidden=(8, 8), res_blocks=0)
+    seed_net.eval()
+    seed_path = tmp_path / "seed.safetensors"
+    save_file(seed_net.state_dict(), str(seed_path))
+
+    state_dict = load_file(str(seed_path))
+    grown_net = PolicyValueMarginNet(hidden=(8, 8), res_blocks=2)
+    grown = load_state_dict_with_growth(grown_net, state_dict, 0, 2, str(seed_path))
+    assert grown == 2
+    grown_net.eval()
+
+    x = torch.randn(5, INPUT_LEN)
+    with torch.no_grad():
+        seed_policy, seed_value, seed_margin = seed_net(x)
+        grown_policy, grown_value, grown_margin = grown_net(x)
+
+    assert torch.allclose(seed_policy, grown_policy, atol=1e-6)
+    assert torch.allclose(seed_value, grown_value, atol=1e-6)
+    assert torch.allclose(seed_margin, grown_margin, atol=1e-6)
+
+
+def test_grow_res_blocks_rejects_a_mismatched_checkpoint(tmp_path: Path) -> None:
+    """If the checkpoint's actual `res.*` tensors do not match the
+    `inferred_res_blocks` the caller claims (here: the checkpoint really has
+    1 block, not the claimed 0), the set of keys missing after `strict=False`
+    loading is not exactly the new blocks' -- rejected, not silently
+    partially loaded.
+    """
+    seed_net = PolicyValueMarginNet(hidden=(8, 8), res_blocks=1)
+    state_dict = seed_net.state_dict()
+
+    grown_net = PolicyValueMarginNet(hidden=(8, 8), res_blocks=2)
+    with pytest.raises(ValueError, match="growing res_blocks"):
+        load_state_dict_with_growth(grown_net, state_dict, 0, 2, "seed.safetensors")
