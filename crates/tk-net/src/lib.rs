@@ -17,7 +17,10 @@
 //! (`tests/fixtures/dummy.safetensors`,
 //! `equiv_net.safetensors`/`equiv_cases.safetensors`) to check the native
 //! backend both structurally and, against a real-sized network, numerically
-//! against the PyTorch reference implementation.
+//! against the PyTorch reference implementation. Roadmap 3.6 added an
+//! optional stack of residual blocks after the trunk (`mlp`'s doc comment
+//! has the exact forward-pass details) and its own equivalence fixture,
+//! `equiv_res_net.safetensors`/`equiv_res_cases.safetensors`.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
