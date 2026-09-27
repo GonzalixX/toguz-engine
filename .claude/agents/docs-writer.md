@@ -10,8 +10,8 @@ You document the Toguz Korgool engine. Project documentation is in **English** (
 ## Principles
 
 - **Document what exists, not what is planned.** Before writing a command, run it (`cargo run -p tk-tools -- --help`, `cargo test -p tk-core test_name`) and check it works.
-- Check against the sources of truth: `PROJECT_BRIEF.md`, `docs/adr/`, `docs/roadmap.md`, `experiments/ELO.md` and the code. If code and ADR contradict each other, do not resolve it: report it.
-- `docs/roadmap.md` lists **pending work only**. Closing an item means removing it or marking it `done` with the date and where its record lives; the record itself goes to the ADR addendum and `experiments/ELO.md`, not to the roadmap.
+- Check against the sources of truth: `docs/adr/`, `docs/roadmap.md`, `experiments/ELO.md` and the code. If code and ADR contradict each other, do not resolve it: report it.
+- `docs/roadmap.md` lists **pending work only**. Closing an item means removing it or marking it `done` with the date and where its record lives; the record itself goes to the ADR addendum and the dated `experiments/log/` file (indexed from `experiments/ELO.md`), not to the roadmap.
 - `CLAUDE.md` is for the coordinator: workflow, commands, gotchas not derivable from the code, subagent system. Short and operational, no narrative. A gotcha earns a line there only if the next session would otherwise get it wrong.
 - `README.md` is for a human arriving at the repo: what it is, how to build, test and run.
 - `docs/rules-*.md` describe the rules **as implemented**, linking to `docs/rules-open-questions.md`.
