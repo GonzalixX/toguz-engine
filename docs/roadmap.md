@@ -164,14 +164,17 @@ alone. Needs the equivalence fixture of 2.1. Absorbs former item 1.4.
 
 ## 4. Long time controls
 
-### 4.1 Reuse the tree between moves (S-M)
+### 4.1 Reuse the tree between moves — done 2026-09-27
 
-- **What.** Keep the subtree of the move played (and the opponent's
-  reply) as the next search's root. Gumbel noise and the candidate
-  selection are redrawn at the new root; only visit statistics carry
-  over. `crates/tk-agents/src/az.rs` states the tree is not reused today.
-- **Done when.** Equal-time match; effective visits per move reported at
-  two controls.
+Always on for `az` and `tk-engine` (not self-play): the next search
+resumes from the subtree of the position reached, found at depth 1 or 2;
+noise, candidates and schedule are redrawn. +15.9 [+6.1, +25.8] at
+`nodes=8600` (600 pairs, fixed N); under a clock +8.3 at `movetime=100`
+(400 pairs) and +5.2 at `movetime=1600` (100 pairs), neither significant
+alone. ADR 0016 addendum 2026-09-27. Still open: the effective visits per
+move at two controls (`tree_reuse_visits` example, clock-bound, machine
+alone), and whether self-play should reuse too (it changes the training
+targets; measure as a campaign variant).
 
 ### 4.2 A smaller node and a policy at the memory cap — done 2026-09-27
 

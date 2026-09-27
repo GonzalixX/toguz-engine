@@ -633,7 +633,7 @@ pub(crate) enum ThinkingKind {
     /// `go` this sends, asking the engine to resume the previous search's
     /// tree instead of starting a fresh one. A *request*, not a promise:
     /// the engine only actually resumes when it has something cached for
-    /// this exact position (`bins/tk-engine`'s own `net_session` doc
+    /// this exact position (`tk_agents::az::AzAgent::can_continue`'s own doc
     /// comment) and always says which one happened honestly
     /// (`EngineMoveInfo::resumed`) -- never claims a continuation that did
     /// not happen. Only ever meaningful against `az`/`NetFile`: the

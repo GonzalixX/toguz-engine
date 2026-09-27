@@ -30,6 +30,11 @@ pub struct GumbelInsight {
     pub policy_logits: Vec<(Move, f32)>,
     /// [`tk_search::mcts::GumbelReport::root_value`], unchanged.
     pub root_value: f32,
+    /// [`tk_search::mcts::GumbelReport::carried_visits`], unchanged
+    /// (roadmap 4.1): `0` unless the search actually reused a subtree of the
+    /// previous move's own tree (see [`AzAgent`]'s own doc comment: this is
+    /// always attempted between moves for this agent).
+    pub carried_visits: u64,
 }
 
 /// Default root simulation budget `N` (ADR 0016 addendum "Paso 4"), used
@@ -75,9 +80,21 @@ pub const DEFAULT_EARLY_STOP_SATURATION: f32 = 0.98;
 /// [`NetworkEvaluator`] borrows the network, which would make that
 /// self-referential alongside an owned `net` field. Instead
 /// [`Agent::choose`] builds a fresh [`NetworkEvaluator`]/[`MctsSearcher`]
-/// on every call — cheap, and the Gumbel tree is not reused between moves
-/// anyway (each call to `search_gumbel` starts a fresh arena from the
-/// current position).
+/// on every call — cheap regardless of the Gumbel tree itself being reused
+/// between moves (roadmap 4.1, always on): the tree lives in `self.tree`,
+/// not in this evaluator/searcher pair, which is rebuilt fresh every call
+/// either way.
+///
+/// Keeps its tree between moves and resumes onto a subtree of it whenever the
+/// position it is asked to search from is exactly one that subtree already
+/// covers, at depth 1 or 2 below its own root
+/// ([`tk_search::mcts::MctsSearcher::search_gumbel_resumable`]'s own
+/// `previous` parameter): measured +15.9 [+6.1, +25.8] Elo at fixed
+/// `nodes=8600` over always starting fresh, so this is the only behaviour
+/// (ADR 0021 D7, roadmap 4.1) — there is no parameter to turn it off.
+/// [`Agent::new_game`] and a book hit both clear the held tree; see
+/// [`AzAgent::forget_tree`] for a caller-driven drop outside this agent's own
+/// control.
 pub struct AzAgent {
     net: PolicyValueNet,
     rs: Ruleset,
@@ -85,6 +102,15 @@ pub struct AzAgent {
     seed: u64,
     rng: Rng,
     book: Option<tk_book::Book>,
+    /// The tree the most recent search left behind, if any (roadmap 4.1):
+    /// this agent owns it outright rather than handing it back to the
+    /// caller. [`AzAgent::choose_with_insight`] always stores its own
+    /// result here and always tries to resume onto it on the next call, so
+    /// [`AzAgent::continue_thinking`] also keeps working right after any
+    /// search; [`Agent::choose`] and [`AzAgent::new_game`] are the two
+    /// places that drop it when it would otherwise outlive its usefulness
+    /// (see their own doc comments).
+    tree: Option<GumbelSession>,
     /// Tablebase probe (Fase 6 Paso 3e, `tk_agents::net_eval` module doc
     /// comment), loaded via [`AzAgent::with_tablebase`]. `None` when no
     /// tablebase was loaded: every leaf then uses the network's own value,
@@ -115,6 +141,7 @@ impl AzAgent {
             seed,
             rng: Rng::new(seed),
             book: None,
+            tree: None,
             tablebase: None,
             movetime_cap: None,
             nodes_cap: None,
@@ -187,7 +214,7 @@ impl AzAgent {
 
 /// Turns a [`tk_search::mcts::GumbelReport`] into the `(AgentReport,
 /// GumbelInsight)` pair every real `az` search reports, one way or another
-/// (Fase 7 Bloque 3): shared by [`AzAgent::choose_resumable`] and
+/// (Fase 7 Bloque 3): shared by [`AzAgent::choose_with_insight`] and
 /// [`AzAgent::continue_thinking`] so the score-rescaling arithmetic and the
 /// "what counts as `pv`/`depth` for this agent" decisions live in exactly
 /// one place, the same reasoning `tk_agents::spec::parse_params`/
@@ -227,6 +254,7 @@ fn report_and_insight(rs: &Ruleset, report: GumbelReportOwned) -> (AgentReport, 
         policy_target: report.policy_target,
         policy_logits: report.policy_logits,
         root_value: report.root_value,
+        carried_visits: report.carried_visits,
     };
     (agent_report, insight)
 }
@@ -243,6 +271,7 @@ struct GumbelReportOwned {
     policy_target: Vec<(Move, f32)>,
     policy_logits: Vec<(Move, f32)>,
     root_value: f32,
+    carried_visits: u64,
 }
 
 impl From<tk_search::mcts::GumbelReport> for GumbelReportOwned {
@@ -254,6 +283,7 @@ impl From<tk_search::mcts::GumbelReport> for GumbelReportOwned {
             policy_target: r.policy_target,
             policy_logits: r.policy_logits,
             root_value: r.root_value,
+            carried_visits: r.carried_visits,
         }
     }
 }
@@ -271,7 +301,7 @@ impl AzAgent {
     /// applies the identical rule to [`Budget::nodes`]. [`Budget::depth`] is
     /// never touched — neither cap has anything to say about depth.
     ///
-    /// The single place every search entry point ([`AzAgent::choose_resumable`],
+    /// The single place every search entry point ([`AzAgent::choose_with_insight`],
     /// [`AzAgent::continue_thinking`], and transitively [`AzAgent::choose`]/
     /// [`AzAgent::choose_with_insight`]) applies both caps, so there is
     /// exactly one copy of this rule.
@@ -293,10 +323,9 @@ impl AzAgent {
 
     /// Checks `self.book` for `pos`, returning a book-move `AgentReport`
     /// when it applies (Fase 7 Bloque 3: factored out of
-    /// [`AzAgent::choose_resumable`] so [`AzAgent::choose_with_insight`]'s
-    /// old doc comment about "the only place `AzAgent` actually searches"
-    /// stays true of that method rather than of this one small piece of
-    /// it).
+    /// [`AzAgent::choose_with_insight`] so its own doc comment's claim of
+    /// being "the only place `AzAgent` actually searches" stays true of
+    /// that method rather than of this one small piece of it).
     ///
     /// # Errors
     /// A string error if `book`'s own fields are somehow invalid is not
@@ -335,13 +364,17 @@ impl AzAgent {
     /// ([`tk_search::mcts::MctsSearcher::search_gumbel_watched`], Fase 7
     /// Bloque 1+2 -- see that method's own doc comment for exactly what
     /// `cancel` guarantees). [`Agent::choose`] is a thin wrapper over this
-    /// method that discards all three (a fresh, never-set flag and a no-op
-    /// callback).
+    /// method that discards the insight.
     ///
-    /// A thin wrapper in its own right, since Fase 7 Bloque 3, over
-    /// [`AzAgent::choose_resumable`] (discarding the resumable session
-    /// alongside them) -- that is the *only* place `AzAgent` actually
-    /// searches now.
+    /// The *only* place `AzAgent` actually searches. Always stores whatever
+    /// tree the search left behind in `self.tree` (roadmap 4.1): that is
+    /// what lets [`AzAgent::continue_thinking`] work right after any call to
+    /// this method, and what lets the *next* call to this method itself try
+    /// to resume onto it (`self.tree.take()`, passed as
+    /// `search_gumbel_resumable`'s own `previous`). A book hit clears
+    /// `self.tree` and returns without searching at all -- nothing to resume
+    /// onto, and a stale tree for the position that was just decided from
+    /// the book would only cost memory.
     pub fn choose_with_insight(
         &mut self,
         pos: &Position,
@@ -349,29 +382,12 @@ impl AzAgent {
         cancel: &AtomicBool,
         on_progress: &mut dyn FnMut(&GumbelProgress),
     ) -> (AgentReport, Option<GumbelInsight>) {
-        let (report, insight, _session) = self.choose_resumable(pos, budget, cancel, on_progress);
-        (report, insight)
-    }
-
-    /// Same as [`AzAgent::choose_with_insight`], plus the resumable search
-    /// state ([`GumbelSession`], Fase 7 Bloque 3, ADR 0016 addendum "Bloque
-    /// 3") -- `None` alongside `insight` exactly when `insight` itself is
-    /// `None` (a book hit: nothing was searched, so there is nothing to
-    /// resume onto either). Pass the session to
-    /// [`AzAgent::continue_thinking`] to spend more budget on the exact
-    /// same tree instead of starting over.
-    pub fn choose_resumable(
-        &mut self,
-        pos: &Position,
-        budget: Budget,
-        cancel: &AtomicBool,
-        on_progress: &mut dyn FnMut(&GumbelProgress),
-    ) -> (AgentReport, Option<GumbelInsight>, Option<GumbelSession>) {
         if let Err(err) = budget.check(false) {
             panic!("az: {err}");
         }
         if let Some(report) = self.book_move(pos) {
-            return (report, None, None);
+            self.tree = None;
+            return (report, None);
         }
 
         let budget = self.effective_budget(budget);
@@ -380,6 +396,7 @@ impl AzAgent {
             None => NetworkEvaluator::new(&self.net),
         };
         let mut searcher = MctsSearcher::for_gumbel(evaluator);
+        let previous = self.tree.take();
         let move_seed = self.rng.next_u64();
         let (report, session) = searcher.search_gumbel_resumable(
             pos,
@@ -387,42 +404,63 @@ impl AzAgent {
             budget,
             &self.opts,
             move_seed,
+            previous,
             cancel,
             on_progress,
         );
         let (agent_report, insight) = report_and_insight(&self.rs, report.into());
-        (agent_report, Some(insight), session)
+        self.tree = session;
+        (agent_report, Some(insight))
     }
 
-    /// Spends `extra_budget` more searching `session` (previously returned
-    /// by [`AzAgent::choose_resumable`] or an earlier call to this same
-    /// method), continuing the same *anytime-round* schedule instead of
+    /// Whether [`AzAgent::continue_thinking`] would actually resume a search
+    /// right now: `self.tree` holds a tree, and it was built for exactly
+    /// `pos`.
+    #[must_use]
+    pub fn can_continue(&self, pos: &Position) -> bool {
+        self.tree
+            .as_ref()
+            .is_some_and(|session| session.position() == pos)
+    }
+
+    /// Spends `extra_budget` more searching `self.tree` (left behind by the
+    /// most recent [`AzAgent::choose_with_insight`] or `continue_thinking`
+    /// call), continuing the same *anytime-round* schedule instead of
     /// starting over -- see
     /// [`tk_search::mcts::MctsSearcher::continue_gumbel_session`]'s own doc
     /// comment for exactly what this preserves and what it does not (Fase 7
-    /// Bloque 3). A book move never produces a [`GumbelSession`] in the
-    /// first place (`AzAgent::choose_resumable`'s own doc comment), so
-    /// unlike that method this one always has a real insight to report --
-    /// no `Option` needed on it here.
+    /// Bloque 3). `None`, without searching at all, when
+    /// [`AzAgent::can_continue`] says `pos` does not match whatever tree is
+    /// currently held (no tree at all, or one built for a different
+    /// position) -- a caller asking to continue is a request, never a
+    /// promise this method is obliged to honour by searching from scratch
+    /// instead.
     ///
     /// [`AzAgent::with_movetime_cap`]'s cap, if any, also applies to
     /// `extra_budget` (via `AzAgent::effective_budget`) exactly as it does
-    /// to [`AzAgent::choose_resumable`]'s own `budget`: `extra_budget` is
+    /// to [`AzAgent::choose_with_insight`]'s own `budget`: `extra_budget` is
     /// itself a fresh per-call wall-clock allowance (`continue_gumbel_session`
-    /// spends it in one more anytime round on top of `session`'s existing
+    /// spends it in one more anytime round on top of the tree's existing
     /// nodes), not a share of a single whole-move budget the cap already
     /// bounded once, so bounding it again here is the same rule applied to
     /// the same kind of quantity, not a second, smaller cap stacked on it.
     pub fn continue_thinking(
         &mut self,
-        session: GumbelSession,
+        pos: &Position,
         extra_budget: Budget,
         cancel: &AtomicBool,
         on_progress: &mut dyn FnMut(&GumbelProgress),
-    ) -> (AgentReport, GumbelInsight, GumbelSession) {
+    ) -> Option<(AgentReport, GumbelInsight)> {
         if let Err(err) = extra_budget.check(false) {
             panic!("az: {err}");
         }
+        if !self.can_continue(pos) {
+            return None;
+        }
+        let session = self
+            .tree
+            .take()
+            .expect("can_continue just checked this is Some");
         let extra_budget = self.effective_budget(extra_budget);
         let evaluator = match self.tablebase.as_mut() {
             Some(tb) => NetworkEvaluator::with_tablebase(&self.net, tb),
@@ -432,7 +470,18 @@ impl AzAgent {
         let (report, session) =
             searcher.continue_gumbel_session(session, extra_budget, cancel, on_progress);
         let (agent_report, insight) = report_and_insight(&self.rs, report.into());
-        (agent_report, insight, session)
+        self.tree = Some(session);
+        Some((agent_report, insight))
+    }
+
+    /// Drops whatever tree [`AzAgent::choose_with_insight`]/`continue_thinking`
+    /// left behind, without touching anything else (roadmap 4.1): a caller
+    /// that is about to search or play a position outside this agent's own
+    /// control (e.g. `bins/tk-engine`'s own book hit, which this agent never
+    /// sees through [`Agent::choose`]) uses this to keep `self.tree` from
+    /// being reused onto a position it no longer applies to.
+    pub fn forget_tree(&mut self) {
+        self.tree = None;
     }
 }
 
@@ -448,11 +497,20 @@ impl Agent for AzAgent {
         // how many moves a previous game asked this agent to choose (same
         // criterion as `MctsAgent::new_game`).
         self.rng = Rng::new(self.seed);
+        // A fresh game means a fresh position: whatever tree the previous
+        // game's last search left behind (roadmap 4.1) cannot apply to it.
+        self.tree = None;
     }
 
     fn choose(&mut self, pos: &Position, budget: Budget) -> AgentReport {
-        self.choose_with_insight(pos, budget, &AtomicBool::new(false), &mut |_| {})
-            .0
+        let (report, _insight) =
+            self.choose_with_insight(pos, budget, &AtomicBool::new(false), &mut |_| {});
+        // `choose_with_insight` always stores the tree it just built, so a
+        // plain `Agent::choose` caller (an arena game, `bins/tk-selfplay`
+        // excepted -- it never builds `AzAgent`) keeps benefiting from tree
+        // reuse across moves the same way `choose_with_insight`'s own
+        // callers do.
+        report
     }
 }
 
@@ -745,17 +803,18 @@ mod tests {
         agent.new_game(&rs);
         let pos = Position::initial(&rs);
 
-        let (_first_report, _insight, session) =
-            agent.choose_resumable(&pos, Budget::nodes(8), &AtomicBool::new(false), &mut |_| {});
-        let session = session.expect("a real search always returns a session");
+        let _ =
+            agent.choose_with_insight(&pos, Budget::nodes(8), &AtomicBool::new(false), &mut |_| {});
 
         let start = Instant::now();
-        let (report, _insight, _session) = agent.continue_thinking(
-            session,
-            Budget::time(Duration::from_secs(30)),
-            &AtomicBool::new(false),
-            &mut |_| {},
-        );
+        let (report, _insight) = agent
+            .continue_thinking(
+                &pos,
+                Budget::time(Duration::from_secs(30)),
+                &AtomicBool::new(false),
+                &mut |_| {},
+            )
+            .expect("a tree for pos was just built");
         let elapsed = start.elapsed();
 
         assert!(pos.legal_move_list(&rs).contains(report.best_move));
@@ -849,16 +908,17 @@ mod tests {
         agent.new_game(&rs);
         let pos = Position::initial(&rs);
 
-        let (_first_report, _insight, session) =
-            agent.choose_resumable(&pos, Budget::nodes(8), &AtomicBool::new(false), &mut |_| {});
-        let session = session.expect("a real search always returns a session");
+        let _ =
+            agent.choose_with_insight(&pos, Budget::nodes(8), &AtomicBool::new(false), &mut |_| {});
 
-        let (report, _insight, _session) = agent.continue_thinking(
-            session,
-            Budget::nodes(4096),
-            &AtomicBool::new(false),
-            &mut |_| {},
-        );
+        let (report, _insight) = agent
+            .continue_thinking(
+                &pos,
+                Budget::nodes(4096),
+                &AtomicBool::new(false),
+                &mut |_| {},
+            )
+            .expect("a tree for pos was just built");
 
         assert!(pos.legal_move_list(&rs).contains(report.best_move));
         assert!(
@@ -944,45 +1004,177 @@ mod tests {
         );
     }
 
-    // ---- `choose_resumable` / `continue_thinking` (Fase 7 Bloque 3) -----
+    // ---- `continue_thinking`/`can_continue` (Fase 7 Bloque 3) -----------
 
     #[test]
-    fn choose_resumable_matches_choose_with_insight() {
+    fn continue_thinking_spends_real_additional_work_and_keeps_the_position() {
         let rs = Ruleset::kazakh();
-        let net_a = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
-        let net_b = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
-        let mut plain = AzAgent::new(net_a, default_opts(), 1);
-        let mut resumable = AzAgent::new(net_b, default_opts(), 1);
-        plain.new_game(&rs);
-        resumable.new_game(&rs);
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let mut agent = AzAgent::new(net, default_opts(), 1);
+        agent.new_game(&rs);
         let pos = Position::initial(&rs);
 
-        let (report_plain, insight_plain) = plain.choose_with_insight(
+        let (first_report, _insight) = agent.choose_with_insight(
             &pos,
             Budget::nodes(32),
             &AtomicBool::new(false),
             &mut |_| {},
         );
-        let (report_resumable, insight_resumable, session) = resumable.choose_resumable(
-            &pos,
-            Budget::nodes(32),
-            &AtomicBool::new(false),
-            &mut |_| {},
-        );
+        assert!(agent.can_continue(&pos));
 
-        assert_eq!(report_plain, report_resumable);
-        assert!(insight_plain.is_some());
-        let insight_plain = insight_plain.unwrap();
-        let insight_resumable = insight_resumable.expect("a real search always reports one");
-        assert_eq!(insight_plain.policy_target, insight_resumable.policy_target);
-        assert_eq!(insight_plain.policy_logits, insight_resumable.policy_logits);
-        assert_eq!(insight_plain.root_value, insight_resumable.root_value);
-        let session = session.expect("a real search always returns a session");
-        assert_eq!(session.position(), &pos);
+        let (second_report, insight) = agent
+            .continue_thinking(
+                &pos,
+                Budget::nodes(256),
+                &AtomicBool::new(false),
+                &mut |_| {},
+            )
+            .expect("a tree for pos was just built");
+        assert!(second_report.nodes > first_report.nodes);
+        assert!(pos.legal_move_list(&rs).contains(second_report.best_move));
+        assert_eq!(insight.policy_target.len(), pos.legal_move_list(&rs).len());
+        assert!(agent.can_continue(&pos));
     }
 
     #[test]
-    fn choose_resumable_returns_no_session_for_a_book_hit() {
+    fn continue_thinking_is_none_for_another_position() {
+        let rs = Ruleset::kazakh();
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let mut agent = AzAgent::new(net, default_opts(), 1);
+        agent.new_game(&rs);
+        let pos = Position::initial(&rs);
+        agent.choose_with_insight(
+            &pos,
+            Budget::nodes(32),
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
+
+        let legal = pos.legal_move_list(&rs);
+        let mut other = pos;
+        let _ = other.make_move(&rs, legal[0]);
+
+        assert!(!agent.can_continue(&other));
+        assert!(agent
+            .continue_thinking(
+                &other,
+                Budget::nodes(64),
+                &AtomicBool::new(false),
+                &mut |_| {}
+            )
+            .is_none());
+    }
+
+    // ---- Tree reuse between moves (roadmap 4.1) --------------------------
+
+    #[test]
+    fn reuse_carries_visits_after_the_opponents_reply() {
+        let rs = Ruleset::kazakh();
+        let net_w = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let net_b = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let mut white = AzAgent::new(net_w, default_opts(), 1);
+        let mut black = AzAgent::new(net_b, default_opts(), 2);
+        white.new_game(&rs);
+        black.new_game(&rs);
+        let mut pos = Position::initial(&rs);
+
+        let mut saw_carry = false;
+        for ply in 0..12 {
+            if pos.is_terminal(&rs).is_some() {
+                break;
+            }
+            let mover = if ply % 2 == 0 { &mut white } else { &mut black };
+            let (report, insight) = mover.choose_with_insight(
+                &pos,
+                Budget::nodes(512),
+                &AtomicBool::new(false),
+                &mut |_| {},
+            );
+            if insight.expect("real search").carried_visits > 0 {
+                saw_carry = true;
+            }
+            let _ = pos.make_move(&rs, report.best_move);
+        }
+        assert!(
+            saw_carry,
+            "at least one move should have reused a subtree carried from an earlier search"
+        );
+    }
+
+    #[test]
+    fn new_game_drops_the_retained_tree() {
+        let rs = Ruleset::kazakh();
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let mut agent = AzAgent::new(net, default_opts(), 1);
+        agent.new_game(&rs);
+        let pos = Position::initial(&rs);
+        agent.choose_with_insight(
+            &pos,
+            Budget::nodes(32),
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
+        assert!(agent.tree.is_some());
+
+        agent.new_game(&rs);
+        assert!(agent.tree.is_none());
+    }
+
+    #[test]
+    fn choose_also_retains_the_tree_for_reuse() {
+        // `Agent::choose` is a thin wrapper over `choose_with_insight` that
+        // discards the insight, not the tree: a caller that only ever calls
+        // `choose` (e.g. an arena game) still benefits from reuse across
+        // moves.
+        let rs = Ruleset::kazakh();
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let mut agent = AzAgent::new(net, default_opts(), 1);
+        agent.new_game(&rs);
+        let pos = Position::initial(&rs);
+
+        agent.choose(&pos, Budget::nodes(32));
+        assert!(agent.tree.is_some());
+    }
+
+    #[test]
+    fn same_seed_same_game_with_reuse() {
+        let rs = Ruleset::kazakh();
+        let play = |seed_w: u64, seed_b: u64| {
+            let net_w = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+            let net_b = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+            let mut white = AzAgent::new(net_w, default_opts(), seed_w);
+            let mut black = AzAgent::new(net_b, default_opts(), seed_b);
+            white.new_game(&rs);
+            black.new_game(&rs);
+            let mut pos = Position::initial(&rs);
+            let mut moves = Vec::new();
+            let mut carried = Vec::new();
+            for ply in 0..8 {
+                if pos.is_terminal(&rs).is_some() {
+                    break;
+                }
+                let mover = if ply % 2 == 0 { &mut white } else { &mut black };
+                let (report, insight) = mover.choose_with_insight(
+                    &pos,
+                    Budget::nodes(64),
+                    &AtomicBool::new(false),
+                    &mut |_| {},
+                );
+                moves.push(report.best_move);
+                carried.push(insight.expect("real search").carried_visits);
+                let _ = pos.make_move(&rs, report.best_move);
+            }
+            (moves, carried)
+        };
+
+        let (moves_a, carried_a) = play(1, 2);
+        let (moves_b, carried_b) = play(1, 2);
+        assert_eq!(moves_a, moves_b);
+        assert_eq!(carried_a, carried_b);
+    }
+
+    #[test]
+    fn book_hit_drops_the_tree() {
         let rs = Ruleset::kazakh();
         let pos = Position::initial(&rs);
         let legal = pos.legal_move_list(&rs);
@@ -995,7 +1187,20 @@ mod tests {
             .expect("book should load");
         agent.new_game(&rs);
 
-        let (report, insight, session) = agent.choose_resumable(
+        // A position the book does not cover: builds a real tree first.
+        let mut other = pos;
+        let _ = other.make_move(&rs, book_move);
+        agent.choose_with_insight(
+            &other,
+            Budget::nodes(32),
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
+        assert!(agent.tree.is_some());
+
+        // `pos` itself is covered by the book: must drop whatever tree was
+        // held.
+        let (report, insight) = agent.choose_with_insight(
             &pos,
             Budget::nodes(32),
             &AtomicBool::new(false),
@@ -1003,37 +1208,7 @@ mod tests {
         );
         assert_eq!(report.best_move, book_move);
         assert!(insight.is_none());
-        assert!(session.is_none());
+        assert!(agent.tree.is_none());
         std::fs::remove_file(&path).ok();
-    }
-
-    #[test]
-    fn continue_thinking_spends_real_additional_work_and_keeps_the_position() {
-        let rs = Ruleset::kazakh();
-        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
-        let mut agent = AzAgent::new(net, default_opts(), 1);
-        agent.new_game(&rs);
-        let pos = Position::initial(&rs);
-
-        let (first_report, _insight, session) = agent.choose_resumable(
-            &pos,
-            Budget::nodes(32),
-            &AtomicBool::new(false),
-            &mut |_| {},
-        );
-        let session = session.expect("a real search always returns a session");
-        assert_eq!(session.position(), &pos);
-
-        let (second_report, insight, session) = agent.continue_thinking(
-            session,
-            Budget::nodes(256),
-            &AtomicBool::new(false),
-            &mut |_| {},
-        );
-        assert!(session.nodes() > first_report.nodes);
-        assert_eq!(second_report.nodes, session.nodes());
-        assert!(pos.legal_move_list(&rs).contains(second_report.best_move));
-        assert_eq!(insight.policy_target.len(), pos.legal_move_list(&rs).len());
-        assert_eq!(session.position(), &pos);
     }
 }
