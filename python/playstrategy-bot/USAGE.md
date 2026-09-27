@@ -50,10 +50,12 @@ All examples are run from the repo root.
   `bot.py play --help`):
   - `--engine`: path to the `tk-engine` binary (default
     `target/release/tk-engine[.exe]`).
-  - `--net` / `--book`: the engine's `NetFile`/`BookFile`; by default the
-    versioned champion `data/nets/kazakh/az-p7-gen6.safetensors` and the book
-    `data/books/kazakh-az-gen7-book-fixed.tkb`. `--net ''` uses the classic
-    searcher with no network; `--book ''` plays without a book.
+  - `--net` / `--book`: the engine's `NetFile`/`BookFile`; by default
+    `data/nets/kazakh/az-p7-gen6.safetensors` (bot default, champion until
+    2026-09-26 — the current champion is `v33-gen30`, but moving the bot's
+    default waits for its book/clock measurement, roadmap §10 step 3) and the
+    book `data/books/kazakh-az-gen7-book-fixed.tkb`. `--net ''` uses the
+    classic searcher with no network; `--book ''` plays without a book.
   - `--hash`: the engine's `Hash` option in MiB (`0` = engine default).
   - `--opt Name=Value`: any other TKP option (repeatable).
   - `--min-initial` / `--min-increment`: minimum clock accepted on an

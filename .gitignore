@@ -69,3 +69,7 @@ python/playstrategy-bot/state.json
 # native forward pass (roadmap 2.1) reads `.safetensors`.
 !data/nets/kazakh/v31-mix075.safetensors
 !data/nets/kazakh/v31-mix075.train.json
+# Roadmap 3.3 (2026-09-27): champion after v31-mix075, 30-generation
+# campaign with the asymmetric gate. State dict only, like v31-mix075.
+!data/nets/kazakh/v33-gen30.safetensors
+!data/nets/kazakh/v33-gen30.train.json

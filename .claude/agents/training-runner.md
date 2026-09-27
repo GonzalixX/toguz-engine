@@ -18,7 +18,7 @@ You run training rounds for the `az` network of the Toguz Korgool engine. **You 
 
 ## Rules
 
-- Publish no Elo figure from the gate: it is a stage-1 SPRT. Crowning for `experiments/ELO.md` is a stage-2 fixed-N run against `az-p7-gen6`, and the coordinator orders it.
+- Publish no Elo figure from the gate: it is a stage-1 SPRT. Crowning for `experiments/ELO.md` is a stage-2 fixed-N run against the current champion, with `az-p7-gen6` as the fixed anchor, and the coordinator orders it.
 - Network quality is measured at fixed nodes; a bigger network measured at `movetime=` conflates "better" with "fewer simulations" (`docs/plans/training-campaign.md` §4).
 - Any `Crash`, `IllegalMove` or export that `tk_net::PolicyValueNet::load` rejects invalidates the round and is the first line of the report.
 - Long steps run in the background with a log file; you check progress, you do not dump it.
