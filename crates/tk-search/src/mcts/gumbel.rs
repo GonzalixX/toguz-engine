@@ -272,18 +272,9 @@ pub(super) fn finish_gumbel_report(
         (-1.0..=1.0).contains(&best_value),
         "best value must stay within [-1, 1]"
     );
-    // Not a `debug_assert!`: `visits` is the last *completed* round's own
-    // frozen snapshot, which a discarded, clock-cut round deliberately never
-    // reaches (ADR 0016 addendum "Paso 4 (corrección)") even though
-    // `total_simulated`/`nodes` already counts its simulations -- so the
-    // sum of `visits` can genuinely fall short of `carried_visits + nodes`
-    // whenever a round was discarded. The invariant this module's own doc
-    // comments describe (`GumbelReport::carried_visits`) holds only in the
-    // common case this call never hit that discard path (single-round
-    // `Budget::nodes`, or a `Budget::time` call whose every round
-    // completed) -- true of every one of this crate's own tree-reuse tests,
-    // which do not exercise `Budget::time` discards, but not true in
-    // general, so it is not asserted here.
+    // Not a `debug_assert!`: the equality this might otherwise check only
+    // holds in the common case, not in general -- see `GumbelReport::carried_visits`'s
+    // own doc comment for exactly when and why.
 
     GumbelReport {
         best_move,
@@ -550,21 +541,27 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// this call tries to reuse instead of expanding `pos` from scratch --
     /// `None` (what [`MctsSearcher::search_gumbel`]/`search_gumbel_watched`
     /// always pass) means "always fresh", the behaviour this method always
-    /// had before this addendum. When given, `previous` is consumed either
-    /// way: `GumbelSession::into_reuse_arena` frees an unmatched tree
-    /// immediately rather than leaving it to sit unused for the rest of this
-    /// call. A depth-1/depth-2 descendant of `previous`'s own root matching
-    /// `pos` exactly (`GumbelSession::into_reuse_arena`/`reuse::find_reuse_root`'s
-    /// own doc comments) becomes this call's new root instead of a freshly
-    /// expanded one, keeping every carried descendant's `visits`/
-    /// `value_sum`/`prior`/`proof`/`terminal` -- only the new root's own
-    /// value and its children's priors are re-evaluated
-    /// (`MctsSearcher::reevaluate_root`), since those belong to whatever
-    /// position the *old* root stood for. Gumbel noise, logits, candidate
-    /// order and the round schedule are always freshly drawn/computed for
-    /// *this* call regardless of reuse -- only tree statistics carry over,
-    /// never those. [`GumbelReport::carried_visits`] reports how much (`0`
-    /// with no match, or no `previous` at all).
+    /// had before this addendum. The caller must pass a session built by the
+    /// same evaluator this call itself runs with -- the ruleset is checked
+    /// (`reuse::find_reuse_root`), the evaluator is not, so a `previous` from
+    /// a different network would carry over visit statistics gathered under
+    /// a different policy/value function without any error. When given,
+    /// `previous` is consumed either way: `GumbelSession::into_reuse_arena`
+    /// frees an unmatched tree immediately rather than leaving it to sit
+    /// unused for the rest of this call. A depth-1/depth-2 descendant of
+    /// `previous`'s own root matching `pos` exactly
+    /// (`GumbelSession::into_reuse_arena`/`reuse::find_reuse_root`'s own doc
+    /// comments) becomes this call's new root instead of a freshly expanded
+    /// one, keeping every carried descendant's `visits`/`value_sum`/`prior`/
+    /// `proof`/`terminal`. That reused root was itself expanded from its own
+    /// position by the earlier search, so its existing children's priors are
+    /// already correct for this call's evaluator; it is re-evaluated anyway
+    /// (`MctsSearcher::reevaluate_root`) only because [`super::node::Node`]
+    /// does not store `v_root`. Gumbel noise, logits, candidate order and the
+    /// round schedule are always freshly drawn/computed for *this* call
+    /// regardless of reuse -- only tree statistics carry over, never those.
+    /// [`GumbelReport::carried_visits`] reports how much (`0` with no match,
+    /// or no `previous` at all).
     #[allow(clippy::too_many_arguments)]
     pub fn search_gumbel_resumable(
         &mut self,

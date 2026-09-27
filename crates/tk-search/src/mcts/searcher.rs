@@ -337,13 +337,15 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     }
 
     /// Re-evaluates the already-expanded root `nodes[0]` (roadmap 4.1: the
-    /// root of a search that reused a subtree of an earlier tree, whose own
-    /// `v_root`/children priors belong to whatever position that earlier
-    /// search's own root stood for, not this one's) and overwrites its
-    /// children's `prior` with the freshly normalised values -- the exact
-    /// normalisation [`finish_expand`] itself applies, via
-    /// [`normalised_priors`], so a reused root's priors are indistinguishable
-    /// from a freshly expanded one's. Does not touch `num_children`,
+    /// root of a search that reused a subtree of an earlier tree). This root
+    /// was expanded from its own position by that earlier search, so its
+    /// existing children's priors are already correct for the same
+    /// evaluator; re-evaluating happens only because [`Node`] does not itself
+    /// store `v_root`, not because the priors were ever wrong. Overwrites the
+    /// children's `prior` with the freshly normalised values regardless --
+    /// the exact normalisation [`finish_expand`] itself applies, via
+    /// [`normalised_priors`], so the result is bit-for-bit what a fresh
+    /// expansion would have produced. Does not touch `num_children`,
     /// `first_child` or any child's own subtree: the children already exist
     /// (this is only ever called on an expanded root) and keep every
     /// statistic they carried over. Returns the root's own freshly evaluated

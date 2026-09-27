@@ -39,6 +39,7 @@ Cheap screening with SPRT at `--tc nodes=…`, decision at fixed N without `--sp
 - **Fixed-node results are immune to load; wall-clock figures are not.** Compile, train and self-play alongside a `--tc nodes=` match freely; never alongside `movetime=`/`clock=` or a bench.
 - **A curve that will outlive an engine speedup is measured in nodes**, and converted to milliseconds with the bench of each version (roadmap 1.1).
 - **RAM bounds concurrency at long searches**: a Gumbel search holds ~9 nodes per simulation × `size_of::<Node>()`; 1.5M simulations asked for 3.7 GB, so twelve concurrent games did not fit in 16 GB (roadmap 4.2).
+- **`az` keeps its tree between moves** (roadmap 4.1, always on): an arena game between two `az` agents holds two trees (up to the 1 GiB cap each) at once, so `--threads T` can hold 2T.
 - **Negative SPRT bounds need `=`**: `--elo0=-20`, not `--elo0 -20` (clap reads `-20` as a flag).
 
 # Gotchas not obvious from the code

@@ -1,6 +1,7 @@
 //! How much of the previous move's own tree survives into the next one under
-//! tree reuse (roadmap 4.1)? Self-plays `az:net=…,reuse=1` against itself
-//! over random openings at one or more `movetime` controls and records,
+//! tree reuse (roadmap 4.1, always on for `az`)? Self-plays `az:net=…`
+//! against itself over random openings at one or more `movetime` controls
+//! and records,
 //! move by move, how many simulations came fresh out of that move's own
 //! search versus carried over from the opponent's reply already having
 //! landed inside the previous move's own subtree
@@ -9,7 +10,7 @@
 //! ```text
 //! cargo build --release -p tk-arena --example tree_reuse_visits
 //! cargo run -p tk-arena --release --example tree_reuse_visits -- \
-//!     --net data/nets/kazakh/v33-gen30.safetensors --movetime-ms 100,1600 --games 20
+//!     --net data/nets/kazakh/v34-gen60.safetensors --movetime-ms 100,1600 --games 20
 //! ```
 //!
 //! A clock-bound harness (`Budget::time`, not `Budget::nodes`): run alone,
@@ -46,7 +47,7 @@ struct Args {
 impl Args {
     fn parse() -> Args {
         let mut args = Args {
-            net: PathBuf::from("data/nets/kazakh/v33-gen30.safetensors"),
+            net: PathBuf::from("data/nets/kazakh/v34-gen60.safetensors"),
             tb: None,
             movetime_ms: vec![100, 1600],
             games: 20,
@@ -99,9 +100,10 @@ fn next_list(it: &mut impl Iterator<Item = String>, key: &str) -> Vec<String> {
         .collect()
 }
 
-/// Builds one `az:net=…,reuse=1[,tb=…]` agent for game `seed`.
+/// Builds one `az:net=…[,tb=…]` agent for game `seed` (tree reuse between
+/// moves is always on for `az`, roadmap 4.1).
 fn build_reuse_agent(net: &std::path::Path, tb: Option<&str>, seed: u64) -> AzAgent {
-    let mut text = format!("az:net={},reuse=1", net.display());
+    let mut text = format!("az:net={}", net.display());
     if let Some(tb) = tb {
         text.push_str(&format!(",tb={tb}"));
     }
@@ -110,8 +112,8 @@ fn build_reuse_agent(net: &std::path::Path, tb: Option<&str>, seed: u64) -> AzAg
 }
 
 /// Plays one game at `movetime_ms` from `opening`, alternating searches
-/// between two independent `az:...,reuse=1` agents, and records every move
-/// searched by either side.
+/// between two independent `az` agents, and records every move searched by
+/// either side.
 fn play_one(
     rs: &Ruleset,
     net: &std::path::Path,

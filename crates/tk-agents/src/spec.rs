@@ -216,11 +216,6 @@ struct ParsedSpec {
     /// nodes=` for both sides while one of them is given a smaller effective
     /// budget (`az` at `2N` against `az` at `N`, both under `--tc nodes=2N`).
     az_nodes: Option<u64>,
-    /// `reuse=0|1|true|false` (roadmap 4.1), default `false`: whether
-    /// [`crate::az::AzAgent`] may resume a search onto a subtree of the
-    /// previous move's own tree instead of always starting fresh (see
-    /// [`crate::az::AzAgent::with_tree_reuse`]).
-    az_reuse: bool,
     /// `mix(spec_seed ^ seed)`: `spec_seed` is the spec's own `seed=`
     /// parameter (default `0`), `seed` is the caller-supplied one — the
     /// same combination every agent kind uses, computed exactly once here.
@@ -275,7 +270,6 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
     let mut az_early_stop_saturation = DEFAULT_EARLY_STOP_SATURATION;
     let mut az_movetime: Option<Duration> = None;
     let mut az_nodes: Option<u64> = None;
-    let mut az_reuse = false;
 
     for (key, value) in &spec.params {
         match key.as_str() {
@@ -381,7 +375,6 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
                 }
                 az_nodes = Some(n);
             }
-            "reuse" if is_az => az_reuse = parse_bool(key, value)?,
             "eval" if is_ab => {
                 // Already handled above.
             }
@@ -476,7 +469,6 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
         az_early_stop_saturation,
         az_movetime,
         az_nodes,
-        az_reuse,
         effective_seed: mix(spec_seed ^ seed),
     })
 }
@@ -603,13 +595,11 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
 /// (`movetime=`/`--tc movetime=`) it acts as a node cap under time, same as
 /// any other [`tk_core::Budget::nodes`] value would.
 ///
-/// `reuse=0|1|true|false` (roadmap 4.1, default `false`) turns on
-/// [`crate::az::AzAgent::with_tree_reuse`]: a search may resume onto a
-/// subtree of the previous move's own tree, whenever the position it is
-/// asked to search from is exactly one covered by that subtree, instead of
-/// always expanding a fresh arena from scratch. Off by default: every
-/// existing measurement of this agent used a fresh search every move, and
-/// this key changes that only when explicitly given.
+/// `az`/`gumbel-az` always keeps its tree between moves and resumes onto a
+/// subtree of it whenever the position it is asked to search from is exactly
+/// one covered by that subtree (roadmap 4.1, measured +15.9 Elo at fixed
+/// nodes over always searching fresh): there is no parameter to turn this
+/// off.
 ///
 /// See [`build_az`] for a sibling of this function that returns the
 /// concrete [`AzAgent`] instead of a boxed [`Agent`], for a caller that
@@ -709,7 +699,7 @@ fn construct_az(spec: &AgentSpec, p: ParsedSpec) -> Result<AzAgent, BuildError> 
                 saturation: p.az_early_stop_saturation,
             }),
     };
-    let mut agent = AzAgent::new(net, gumbel, p.effective_seed).with_tree_reuse(p.az_reuse);
+    let mut agent = AzAgent::new(net, gumbel, p.effective_seed);
     if let Some(cap) = p.az_movetime {
         agent = agent.with_movetime_cap(cap);
     }
@@ -1289,41 +1279,6 @@ mod tests {
             BuildError::BadValue {
                 param: "nodes".to_string(),
                 value: "abc".to_string(),
-            }
-        );
-    }
-
-    #[test]
-    fn az_accepts_the_reuse_param() {
-        let net = dummy_net_path();
-        for value in ["0", "1", "true", "false"] {
-            let spec = AgentSpec::parse(&format!("az:net={net},reuse={value}")).unwrap();
-            let agent = build(&spec, 0).unwrap();
-            assert_eq!(agent.name(), "az");
-        }
-    }
-
-    #[test]
-    fn az_rejects_a_bad_reuse_value() {
-        let net = dummy_net_path();
-        let spec = AgentSpec::parse(&format!("az:net={net},reuse=2")).unwrap();
-        assert_eq!(
-            expect_build_err(&spec),
-            BuildError::BadValue {
-                param: "reuse".to_string(),
-                value: "2".to_string(),
-            }
-        );
-    }
-
-    #[test]
-    fn reuse_on_a_non_az_agent_is_an_unknown_param() {
-        let spec = AgentSpec::parse("uct:reuse=1").unwrap();
-        assert_eq!(
-            expect_build_err(&spec),
-            BuildError::UnknownParam {
-                agent: "uct".to_string(),
-                param: "reuse".to_string(),
             }
         );
     }

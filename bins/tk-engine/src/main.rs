@@ -52,10 +52,16 @@ const POLL_INTERVAL: Duration = Duration::from_millis(1);
 /// binary. Left empty, `book` stays `None` and every search behaves exactly
 /// as before this option existed.
 ///
-/// `go continue`'s own tree (Fase 7 Bloque 3, ADR 0016 addendum "Bloque 3")
-/// lives inside `net_agent` itself, not in a field of this struct (roadmap
-/// 4.1): [`TkEngine::search`] asks `net_agent` directly, via
-/// `AzAgent::can_continue`/`continue_thinking`. `net_agent`'s own
+/// The tree behind both `go continue` (Fase 7 Bloque 3, ADR 0016 addendum
+/// "Bloque 3") and ordinary tree reuse between moves (roadmap 4.1) lives
+/// inside `net_agent` itself, not in a field of this struct: `net_agent`
+/// always keeps its own tree and resumes onto it when the position it is
+/// asked to search from is exactly one that tree already covers, whether or
+/// not this was a `go continue` -- [`TkEngine::search`] only special-cases
+/// `go continue` to prefer `AzAgent::continue_thinking` (an *intra*-move
+/// continuation of the exact same position) over a fresh call to
+/// `choose_with_insight` (which itself resumes onto a subtree of a
+/// *different*, earlier position's tree, at depth 1 or 2). `net_agent`'s own
 /// `new_game`/rebuild drop that tree at every point this struct itself would
 /// otherwise need to.
 struct TkEngine {

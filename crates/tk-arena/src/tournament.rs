@@ -903,8 +903,8 @@ mod tests {
 
     /// Path to the minimal untrained network fixture `tk-net`'s own tests
     /// use, shared here (roadmap 4.1): a `--threads T` reproducibility test
-    /// for `reuse=1` needs a real `az` agent, but nothing about the network
-    /// itself.
+    /// for `az`'s always-on tree reuse needs a real `az` agent, but nothing
+    /// about the network itself.
     fn dummy_net_path() -> String {
         concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -913,26 +913,27 @@ mod tests {
         .to_string()
     }
 
-    /// `az:...,reuse=1` must reproduce `--threads 1` byte-for-byte exactly
-    /// like every other agent (`thread_count_does_not_change_the_report`'s
-    /// own invariant, `CLAUDE.md`'s "today `--threads T` reproduces
-    /// `--threads 1` exactly" gotcha): tree reuse only changes what one
-    /// searcher carries over between its own moves, never how threads share
-    /// (or rather, do not share) any state.
+    /// `az` must reproduce `--threads 1` byte-for-byte exactly like every
+    /// other agent (`thread_count_does_not_change_the_report`'s own
+    /// invariant, `CLAUDE.md`'s "today `--threads T` reproduces `--threads 1`
+    /// exactly" gotcha), including its always-on tree reuse between moves
+    /// (roadmap 4.1): tree reuse only changes what one searcher carries over
+    /// between its own moves, never how threads share (or rather, do not
+    /// share) any state.
     #[test]
     fn thread_count_does_not_change_the_report_with_tree_reuse() {
         let rs = Ruleset::kazakh();
         let openings = random_openings(&rs, 2, 2, 99);
         let net = dummy_net_path();
-        let a = AgentSpec::parse(&format!("az:net={net},reuse=1")).unwrap();
+        let a = AgentSpec::parse(&format!("az:net={net}")).unwrap();
         let b = AgentSpec::parse(&format!("az:net={net}")).unwrap();
 
         let cfg1 = MatchConfig {
-            tc: TimeControl::Nodes(64),
+            tc: TimeControl::Nodes(256),
             ..base_config(openings.clone(), 1, None)
         };
         let cfg2 = MatchConfig {
-            tc: TimeControl::Nodes(64),
+            tc: TimeControl::Nodes(256),
             ..base_config(openings, 2, None)
         };
 
