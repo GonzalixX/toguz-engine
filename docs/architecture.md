@@ -897,10 +897,11 @@ game, and writing its own training dataset.
 `uv` training project, same pattern as `python/nnue/`, depending on
 `python/tkformats` by path for the `.tksp` format itself:
 `dataset.py` (the training-specific layer over
-`tkformats.selfplay_dataset` — windowing across generations and
-`train_val_split_many`, which splits train/validation **per file before
-concatenating**, so that each generation's validation doesn't fall entirely
-into the most recent dataset in the window), `model.py`
+`tkformats.selfplay_dataset` — `TkspWindow`/`TkspSplit`, roadmap 3.4:
+disk-backed via `numpy.memmap`, windowing across generations with a
+train/validation split **per file before concatenating** so that each
+generation's validation doesn't fall entirely into the most recent dataset
+in the window, and no cap on window size from decoding it into RAM), `model.py`
 (`PolicyValueMarginNet`, an MLP trunk with two hidden layers of 256, measured
 against 128 with no clear gain), `train_az.py` (weighted mixed loss over
 the three heads, structured logging in `<out>.train.json` with loss
