@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=data/nets/kazakh/v33-gen30.safetensors,tb=data/tablebases/kazakh",
+      "az:net=data/nets/kazakh/v31-mix075.safetensors,tb=data/tablebases/kazakh"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=100",
+    "pairs": 600,
+    "opening_plies": 8,
+    "seed": 524288000,
+    "threads": 12,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/v33-gen30.safetensors,tb=data/tablebases/kazakh",
+      "b": "az:net=data/nets/kazakh/v31-mix075.safetensors,tb=data/tablebases/kazakh",
+      "pairs": 600,
+      "games": 1200,
+      "pentanomial": [
+        44,
+        8,
+        449,
+        18,
+        81
+      ],
+      "wins": 629,
+      "draws": 26,
+      "losses": 545,
+      "score": 0.535,
+      "elo": 24.36033165250981,
+      "elo_ci95": [
+        11.45601872697073,
+        37.33212681077222
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 2269389495,
+      "totals": {
+        "a": {
+          "time_s": 6980.5594841,
+          "nodes": 1143591948,
+          "plies": 69700
+        },
+        "b": {
+          "time_s": 6863.4545432,
+          "nodes": 1125797547,
+          "plies": 69641
+        }
+      },
+      "elapsed_s": 1168.5548415,
+      "games_per_s": 1.02690944180218
+    }
+  ],
+  "games_file": "2026-09-27-v33-gen30-vs-v31-mix075-mt100.tkn",
+  "elapsed_s": 1168.5575955,
+  "games_per_s": 1.0269070216316951
+}

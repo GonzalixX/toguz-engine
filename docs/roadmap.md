@@ -119,26 +119,26 @@ worth +32 to the champion, −6 to `v31-mix075`, −34 to the 3.2 candidate.
 The branch was not merged (ADR 0021 D7). Record:
 `experiments/log/2026-09-26-roadmap-3.2-record-opening.md`.
 
-### 3.3 A long unattended campaign (M, machine time overnight)
+### 3.3 A long unattended campaign — done 2026-09-27
 
-- **What.** Thirty to fifty generations without stopping, self-play
-  always with the current champion (ADR 0019 D7 keeps that), and a gate
-  that **rejects only a candidate clearly worse** (SPRT with
-  `elo0 = −20, elo1 = 0`, reject on H0) instead of requiring a proven
-  +20. Stage-2 decision at fixed N against `az-p7-gen6` every ten
-  generations.
-- **Why.** The current gate rejects +10 Elo per generation by design; the
-  "plateau" at generation 7-8 is not demonstrated. Full argument: the
-  review §2. The asymmetric gate above is decided, 2026-09-20
-  (`docs/adr/0019-protocolo-de-medicion-y-seleccion-de-modelo.md`
-  dated addendum).
-- **Depends on.** 3.1 and 3.2 first; 2.1 makes every generation cheaper
-  but is not a hard dependency.
+Campaign v33: 30 generations from `v31-mix075`, training from scratch
+on a two-generation window, asymmetric gate (`elo0 = −20, elo1 = 0`,
+accept unless H0) at `nodes=1000`. The gate accepted 29 of 30, with
+point estimates from −10.4 to +27.9 per step (three accepted undecided
+at 600 pairs with negative estimates); their chained sum, +204, is not
+strength. Stage 2 at `movetime=100`: `v33-gen30` +24.4 [+11.5, +37.3]
+over `v31-mix075` and +54.9 [+41.4, +68.6] over `az-p7-gen6`, new
+champion; but `gen10` (+25.5) and `gen20` (+30.8) are level with it, so
+nothing measurable was gained after generation 10. Record:
+`experiments/log/2026-09-27-roadmap-3.3-v33-campaign.md`. Follow-up:
+campaign v34 warm-starts from the champion with a four-generation
+window (3.4) to test whether the plateau is the from-scratch training.
 
-### 3.4 Replay window of 4-8 generations (M)
+### 3.4 Replay window of 4-8 generations — done 2026-09-26
 
-Disk-backed batching in `python/az/dataset.py`; today capped at 2 by
-RAM. Pays most once 3.3 is producing generations.
+`train_az.py --init` (warm start from the champion) and a disk-backed
+window (`numpy.memmap`), wired into `experiments/az-campaign.sh` as
+`WARM_START=1` and `WINDOW=N` (PR #15). First used by campaign v34.
 
 ### 3.5 Self-play simulations, re-measured (S, machine)
 
@@ -313,20 +313,23 @@ Kept so nothing is silently forgotten; none of it is scheduled:
 
 ## 10. Order, and the renumbering map
 
-Status 2026-09-26: 1.1 (nodes; time anchors open), 1.2, 2.1, 3.1, 3.2
-(not adopted) and §5 are closed; 3.3 is running; 4.2 is in progress
-because 1.1 hit the memory wall first.
+Status 2026-09-27: 1.1 (nodes; time anchors open), 1.2, 2.1, 3.1, 3.2
+(not adopted), 3.3, 3.4, 4.2 and §5 are closed; campaign v34 (warm
+start, window 4) is running; 3.6 is being built alongside it, since the
+campaign is all fixed-node work.
 
-1. **3.3** (running), then its stage-2 decisions under a clock, then
-   **3.4** and **3.5**.
-2. **4.2** — binding now: the 6.4 s cell of 1.1 does not fit in RAM.
-   Then **4.1**.
+1. Campaign **v34** (running), then a round robin at `movetime=100`
+   of `az-p7-gen6`, `v31-mix075`, `v33-gen30` and v34's best, with the
+   stage-2 decision; then **3.5**.
+2. **3.6** — alongside v34 (fixed-node quality first, equal time with
+   the machine free). 1.1 flattened between 1.6 and 6.4 s, so at long
+   controls the network is the lever.
 3. **1.1's time anchors** and the opening book's value for the new
    champion, whenever the machine is idle.
-4. **2.2 and 2.3** — decide whether the alpha-beta line lives.
+4. **4.1**, then **2.2 and 2.3** — decide whether the alpha-beta line
+   lives.
 5. **4.3**, then **4.4**, **4.6**.
-6. **3.6** — with 2.1's fixture and 3.3's data behind it.
-7. **§6** first bullet early, it is an hour; **§7** as Gonza answers;
+6. **§6** first bullet early, it is an hour; **§7** as Gonza answers;
    **§8** opportunistically.
 
 Old numbers cited in ADRs, plans and code comments, and where they went:
