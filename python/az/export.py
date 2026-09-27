@@ -28,7 +28,7 @@ from pathlib import Path
 import torch
 from safetensors.torch import save_file
 
-from model import PolicyValueMarginNet
+from model import PolicyValueMarginNet, infer_architecture_from_state_dict
 
 
 def load_checkpoint(path: str | Path) -> tuple[dict[str, torch.Tensor], dict]:
@@ -41,12 +41,15 @@ def export_state_dict(
     state_dict: dict[str, torch.Tensor],
     hidden: tuple[int, ...],
     out_path: str | Path,
+    res_blocks: int = 0,
 ) -> None:
-    """Rebuilds `PolicyValueMarginNet(hidden)`, loads `state_dict`, and writes
-    `out_path` (`.safetensors`, the raw `state_dict`, f32 and contiguous) for
-    the in-process Rust forward pass.
+    """Rebuilds `PolicyValueMarginNet(hidden, res_blocks)`, loads
+    `state_dict`, and writes `out_path` (`.safetensors`, the raw
+    `state_dict`, f32 and contiguous) for the in-process Rust forward pass.
+    `res_blocks` defaults to `0` (no residual blocks, roadmap 3.6), matching
+    every checkpoint written before that feature existed.
     """
-    model = PolicyValueMarginNet(hidden=hidden)
+    model = PolicyValueMarginNet(hidden=hidden, res_blocks=res_blocks)
     model.load_state_dict(state_dict)
     model.eval()
 
@@ -57,9 +60,18 @@ def export_state_dict(
 
 
 def export_checkpoint(checkpoint_path: str | Path, out_path: str | Path) -> None:
-    """Carga `checkpoint_path` (`.pt`) y escribe `out_path` (`.safetensors`)."""
-    state_dict, config = load_checkpoint(checkpoint_path)
-    export_state_dict(state_dict, tuple(config["hidden"]), out_path)
+    """Carga `checkpoint_path` (`.pt`) y escribe `out_path` (`.safetensors`).
+
+    La arquitectura (`hidden`, `res_blocks`) se infiere directamente de las
+    formas de los tensores del propio `state_dict`
+    (`infer_architecture_from_state_dict`), no de `config` -- la misma
+    fuente de verdad que `--init` usa en `train_az.py`, así que un
+    `config["hidden"]` desactualizado o sin `res_blocks` nunca puede
+    desacoplarse de los pesos reales que se exportan.
+    """
+    state_dict, _config = load_checkpoint(checkpoint_path)
+    hidden, res_blocks = infer_architecture_from_state_dict(state_dict)
+    export_state_dict(state_dict, hidden, out_path, res_blocks=res_blocks)
 
 
 def main() -> None:
