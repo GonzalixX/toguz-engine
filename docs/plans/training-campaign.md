@@ -4,7 +4,11 @@ Written 2026-09-20. Status and current item numbers: `docs/roadmap.md` §3
 (3.1 value target, 3.2 record the opening, 3.3 long unattended campaign,
 3.4 replay window, 3.5 self-play simulations, 3.6 bigger network); the
 order between them is roadmap §10. Item numbers cited in the body below
-are the old ones this plan was written under.
+are the old ones this plan was written under. Items 3.7-3.13 (weight
+averaging, move-consequence input features, lockstep GPU self-play,
+tablebases in self-play, continuous training, reanalyse, auxiliary
+heads), added by the 2026-09-27 model review, live in the roadmap only;
+this plan was not extended to cover them.
 
 The champion `v34-gen60` (same 237→256→256 architecture as `az-p7-gen6`,
 129,547 parameters) is a perceptron with three heads.

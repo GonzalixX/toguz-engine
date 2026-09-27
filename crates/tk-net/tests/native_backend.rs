@@ -110,6 +110,65 @@ fn native_backend_matches_pytorch_on_the_real_architecture() {
     );
 }
 
+/// Same as `native_backend_matches_pytorch_on_the_real_architecture`, but
+/// on `equiv_res_net.safetensors`/`equiv_res_cases.safetensors` (roadmap
+/// 3.6): a network with residual blocks after the trunk, whose `fc2`
+/// weights are non-zero (not the fresh-block identity map), so this
+/// exercises the residual sum for real.
+#[test]
+fn native_backend_matches_pytorch_on_the_residual_architecture() {
+    let net_path = fixtures_dir().join("equiv_res_net.safetensors");
+    let cases_path = fixtures_dir().join("equiv_res_cases.safetensors");
+
+    let net = PolicyValueNet::load(&net_path).expect("equiv_res_net.safetensors should load");
+
+    let cases_bytes = std::fs::read(&cases_path).expect("read equiv_res_cases.safetensors");
+    let (inputs_shape, inputs) = read_f32_tensor(&cases_bytes, "inputs");
+    let (policy_shape, policy) = read_f32_tensor(&cases_bytes, "policy");
+    let (value_shape, value) = read_f32_tensor(&cases_bytes, "value");
+    let (margin_shape, margin) = read_f32_tensor(&cases_bytes, "margin");
+
+    assert_eq!(inputs_shape[1], INPUT_LEN);
+    let n = inputs_shape[0];
+    assert_eq!(policy_shape, vec![n, tk_core::MAX_PITS_PER_SIDE]);
+    assert_eq!(value_shape, vec![n, 1]);
+    assert_eq!(margin_shape, vec![n, 1]);
+
+    let mut policy_err = MaxAbsError::default();
+    let mut value_err = MaxAbsError::default();
+    let mut margin_err = MaxAbsError::default();
+
+    for i in 0..n {
+        let mut input = [0.0f32; INPUT_LEN];
+        input.copy_from_slice(&inputs[i * INPUT_LEN..(i + 1) * INPUT_LEN]);
+        let eval = net.evaluate_input(&input);
+
+        for p in 0..tk_core::MAX_PITS_PER_SIDE {
+            policy_err.update(
+                eval.policy_logits[p],
+                policy[i * tk_core::MAX_PITS_PER_SIDE + p],
+            );
+        }
+        value_err.update(eval.value, value[i]);
+        margin_err.update(eval.margin, margin[i]);
+    }
+
+    eprintln!(
+        "native (residual) vs PyTorch max|diff|: policy={}, value={}, margin={}",
+        policy_err.value, value_err.value, margin_err.value
+    );
+    assert!(
+        policy_err.value <= EQUIV_TOLERANCE
+            && value_err.value <= EQUIV_TOLERANCE
+            && margin_err.value <= EQUIV_TOLERANCE,
+        "native forward pass diverges from PyTorch beyond tolerance {EQUIV_TOLERANCE} on the \
+         residual architecture: max|diff| policy={}, value={}, margin={}",
+        policy_err.value,
+        value_err.value,
+        margin_err.value
+    );
+}
+
 /// Plays `n` random legal half-moves from the initial position of `rs`,
 /// returning every position visited (including the initial one), using
 /// `tk_core::rng::splitmix64` for move selection -- deterministic, no
@@ -169,26 +228,32 @@ fn dummy_safetensors_loads_and_evaluate_matches_evaluate_batch() {
 /// into the next.
 #[test]
 fn evaluate_batch_is_bit_identical_to_evaluate_on_the_real_architecture() {
-    let net_path = fixtures_dir().join("equiv_net.safetensors");
-    let net = PolicyValueNet::load(&net_path).expect("equiv_net.safetensors should load");
+    // Both the trunk-only champion architecture and one with residual
+    // blocks (roadmap 3.6): the ping-ponged scratch a batch reuses across
+    // positions must not leak state either way.
+    for fixture in ["equiv_net.safetensors", "equiv_res_net.safetensors"] {
+        let net_path = fixtures_dir().join(fixture);
+        let net =
+            PolicyValueNet::load(&net_path).unwrap_or_else(|_| panic!("{fixture} should load"));
 
-    let rs = Ruleset::kazakh();
-    let positions = random_legal_positions(&rs, 1048576, 64);
-    assert!(
-        positions.len() >= 40,
-        "expected at least 40 distinct positions from the random game"
-    );
+        let rs = Ruleset::kazakh();
+        let positions = random_legal_positions(&rs, 1048576, 64);
+        assert!(
+            positions.len() >= 40,
+            "expected at least 40 distinct positions from the random game"
+        );
 
-    for &n in &[1usize, 3, 16, 17, 40] {
-        let batch = &positions[..n];
-        let batch_evals = net.evaluate_batch(&rs, batch);
-        assert_eq!(batch_evals.len(), n);
-        for (pos, batch_eval) in batch.iter().zip(batch_evals.iter()) {
-            let single_eval = net.evaluate(&rs, pos);
-            assert_eq!(
-                *batch_eval, single_eval,
-                "batch size {n}: evaluate_batch and evaluate must agree bit-exactly"
-            );
+        for &n in &[1usize, 3, 16, 17, 40] {
+            let batch = &positions[..n];
+            let batch_evals = net.evaluate_batch(&rs, batch);
+            assert_eq!(batch_evals.len(), n);
+            for (pos, batch_eval) in batch.iter().zip(batch_evals.iter()) {
+                let single_eval = net.evaluate(&rs, pos);
+                assert_eq!(
+                    *batch_eval, single_eval,
+                    "{fixture}, batch size {n}: evaluate_batch and evaluate must agree bit-exactly"
+                );
+            }
         }
     }
 }
@@ -379,6 +444,169 @@ fn load_rejects_a_wrong_dtype() {
             err,
             NetError::Native(NativeNetError::UnexpectedDtype { ref tensor, .. })
                 if tensor == "trunk.0.bias"
+        ),
+        "{err:?}"
+    );
+}
+
+/// Adds `res.{i}.fc1.weight/bias` and `res.{i}.fc2.weight/bias` (all-zero
+/// `F32`, `[hidden, hidden]`/`[hidden]`) to `dict` for `i` in `0..n`.
+fn add_res_blocks(dict: &mut HashMap<String, RawTensor>, hidden: usize, n: usize) {
+    let f32_zeros = |count: usize| vec![0u8; count * 4];
+    for i in 0..n {
+        dict.insert(
+            format!("res.{i}.fc1.weight"),
+            (Dtype::F32, vec![hidden, hidden], f32_zeros(hidden * hidden)),
+        );
+        dict.insert(
+            format!("res.{i}.fc1.bias"),
+            (Dtype::F32, vec![hidden], f32_zeros(hidden)),
+        );
+        dict.insert(
+            format!("res.{i}.fc2.weight"),
+            (Dtype::F32, vec![hidden, hidden], f32_zeros(hidden * hidden)),
+        );
+        dict.insert(
+            format!("res.{i}.fc2.bias"),
+            (Dtype::F32, vec![hidden], f32_zeros(hidden)),
+        );
+    }
+}
+
+/// `n` deterministic pseudo-random `f32` values in `[-1, 1]`, little-endian,
+/// via `splitmix64` -- no external RNG dependency, same generator
+/// `random_legal_positions` already uses.
+fn deterministic_f32_bytes(seed: u64, n: usize) -> Vec<u8> {
+    let mut state = seed;
+    let mut bytes = Vec::with_capacity(n * 4);
+    for _ in 0..n {
+        let bits = splitmix64(&mut state);
+        let v = ((bits >> 11) as f64 / (1u64 << 53) as f64) as f32 * 2.0 - 1.0;
+        bytes.extend_from_slice(&v.to_le_bytes());
+    }
+    bytes
+}
+
+#[test]
+fn load_accepts_a_well_formed_residual_block_set() {
+    let hidden = 4; // well under TRUNK_TILE (64): exercises the padding path.
+
+    // A non-trivial trunk (deterministic non-zero weights/bias), shared
+    // bit-for-bit between the plain and the residual variant below.
+    let mut dict_plain = minimal_state_dict(hidden);
+    dict_plain.insert(
+        "trunk.0.weight".to_string(),
+        (
+            Dtype::F32,
+            vec![hidden, INPUT_LEN],
+            deterministic_f32_bytes(1, hidden * INPUT_LEN),
+        ),
+    );
+    dict_plain.insert(
+        "trunk.0.bias".to_string(),
+        (Dtype::F32, vec![hidden], deterministic_f32_bytes(2, hidden)),
+    );
+
+    let mut dict_with_res = dict_plain.clone();
+    add_res_blocks(&mut dict_with_res, hidden, 3);
+    // `fc1` non-zero (exercises `TrunkLayer::forward_relu` and
+    // `accumulate_dense`'s `live < TRUNK_TILE` padding path for real, not
+    // on an all-zero input), `fc2` left all-zero (`add_res_blocks`'
+    // default): `fc2(a) == 0` whatever `a` is, so `h_dense = relu(h_dense +
+    // 0) == h_dense` for the non-negative `h_dense` the trunk's own `ReLU`
+    // guarantees -- every residual block must be the exact identity map on
+    // the trunk's output, regardless of how many blocks there are or what
+    // `fc1` computes.
+    for i in 0..3 {
+        dict_with_res.insert(
+            format!("res.{i}.fc1.weight"),
+            (
+                Dtype::F32,
+                vec![hidden, hidden],
+                deterministic_f32_bytes(100 + i as u64, hidden * hidden),
+            ),
+        );
+        dict_with_res.insert(
+            format!("res.{i}.fc1.bias"),
+            (
+                Dtype::F32,
+                vec![hidden],
+                deterministic_f32_bytes(200 + i as u64, hidden),
+            ),
+        );
+    }
+
+    let path_plain = write_safetensors(&dict_plain, "res-identity-plain");
+    let path_with_res = write_safetensors(&dict_with_res, "res-identity-blocks");
+    let net_plain = PolicyValueNet::load(&path_plain).expect("plain net should load");
+    let net_with_res = PolicyValueNet::load(&path_with_res).expect("residual net should load");
+    let _ = std::fs::remove_file(&path_plain);
+    let _ = std::fs::remove_file(&path_with_res);
+
+    for seed in [1u64, 2, 3, 4] {
+        let mut input = [0.0f32; INPUT_LEN];
+        let mut state = seed;
+        for x in input.iter_mut() {
+            let bits = splitmix64(&mut state);
+            *x = ((bits >> 11) as f64 / (1u64 << 53) as f64) as f32 * 2.0 - 1.0;
+        }
+        let eval_plain = net_plain.evaluate_input(&input);
+        let eval_with_res = net_with_res.evaluate_input(&input);
+        assert_eq!(
+            eval_plain, eval_with_res,
+            "an all-zero-fc2 residual stack must be the exact identity map on the trunk output"
+        );
+    }
+}
+
+#[test]
+fn load_rejects_a_gap_in_residual_block_indices() {
+    let mut dict = minimal_state_dict(4);
+    add_res_blocks(&mut dict, 4, 2);
+    // Rename block 1 to block 2, leaving indices {0, 2}: a gap at 1.
+    for suffix in ["fc1.weight", "fc1.bias", "fc2.weight", "fc2.bias"] {
+        let value = dict
+            .remove(&format!("res.1.{suffix}"))
+            .expect("res.1 tensor present");
+        dict.insert(format!("res.2.{suffix}"), value);
+    }
+    let err = load_err(&dict, "res-gap");
+    assert!(
+        matches!(err, NetError::Native(NativeNetError::MalformedResBlocks(_))),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn load_rejects_a_wrong_fc1_shape() {
+    let mut dict = minimal_state_dict(4);
+    add_res_blocks(&mut dict, 4, 1);
+    // `res.0.fc1.weight` should be [4, 4], make it [3, 4] instead.
+    dict.insert(
+        "res.0.fc1.weight".to_string(),
+        (Dtype::F32, vec![3, 4], vec![0u8; 3 * 4 * 4]),
+    );
+    let err = load_err(&dict, "res-fc1-shape");
+    assert!(
+        matches!(
+            err,
+            NetError::Native(NativeNetError::ShapeMismatch { ref tensor, .. })
+                if tensor == "res.0.fc1.weight"
+        ),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn load_rejects_a_partial_residual_block() {
+    let mut dict = minimal_state_dict(4);
+    add_res_blocks(&mut dict, 4, 1);
+    dict.remove("res.0.fc2.bias");
+    let err = load_err(&dict, "res-partial");
+    assert!(
+        matches!(
+            err,
+            NetError::Native(NativeNetError::MissingTensor(ref name)) if name == "res.0.fc2.bias"
         ),
         "{err:?}"
     );
