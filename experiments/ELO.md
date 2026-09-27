@@ -69,7 +69,7 @@ pilot's smaller-sample K=1,2,3,5). Commit `f4967fe`. Record:
 | 8600 (100 ms) | 300 | **+42.5** | [+25.2, +60.0] | none |
 | 38000 (400 ms) | 300 | **+53.7** | [+36.3, +71.4] | none |
 | 180000 (1600 ms) | 200 | **+28.7** | [+10.8, +46.8] | none |
-| 750000 (6400 ms) | — | deferred to roadmap 4.2 | — | — |
+| 750000 (6400 ms) | 50 | **−13.9** | [−53.8, +25.7] | none |
 
 N6400 was attempted twice at `--threads 12` (seed `1048576*14`) and
 crashed both times with a Rust allocator panic
