@@ -797,3 +797,53 @@ fn try_set_option_tolerates_an_unknown_option_and_the_engine_keeps_working() {
     let report = agent.choose(&pos, Budget::depth(1));
     assert!(pos.legal_move_list(&rs).contains(report.best_move));
 }
+
+/// An ordinary `go` (not `go continue`) also resumes onto `net_agent`'s own
+/// kept tree between moves (roadmap 4.1, always on for `az`): two
+/// consecutive `go nodes N` calls over `position startpos moves a b` then
+/// `... moves a b c d` (`a`/`b` the engine's own first two replies) must both
+/// play legally -- `Info::resumed`/`carried_visits` are not surfaced over
+/// TKP (only `go continue`'s own intra-move resumption sets
+/// `Info::resumed`), so legality across an evolving position is the
+/// strongest observable check available here. `newgame` must reset the held
+/// tree: a fresh session searching the initial position again must also
+/// still play legally, exactly as before any tree was ever built.
+#[test]
+fn netfile_agent_resumes_between_ordinary_moves_and_newgame_resets_it() {
+    let mut agent = ProcessAgent::spawn(
+        &engine_cmd(),
+        &[],
+        &[("NetFile".to_string(), dummy_net_path())],
+        Some(Duration::from_secs(30)),
+    )
+    .expect("spawn tk-engine");
+
+    let rs = Ruleset::kazakh();
+    agent.new_game(&rs);
+    let mut pos = Position::initial(&rs);
+
+    let report_a = agent.choose(&pos, Budget::nodes(32));
+    assert!(pos.legal_move_list(&rs).contains(report_a.best_move));
+    pos.make_move(&rs, report_a.best_move);
+
+    let report_b = agent.choose(&pos, Budget::nodes(32));
+    assert!(pos.legal_move_list(&rs).contains(report_b.best_move));
+    pos.make_move(&rs, report_b.best_move);
+
+    let report_c = agent.choose(&pos, Budget::nodes(32));
+    assert!(pos.legal_move_list(&rs).contains(report_c.best_move));
+    pos.make_move(&rs, report_c.best_move);
+
+    let report_d = agent.choose(&pos, Budget::nodes(32));
+    assert!(pos.legal_move_list(&rs).contains(report_d.best_move));
+
+    // `newgame` clears `net_agent`'s held tree: a fresh session over the
+    // initial position again must still play legally, unaffected by
+    // whatever tree the game above left behind.
+    agent.new_game(&rs);
+    let fresh_pos = Position::initial(&rs);
+    let fresh_report = agent.choose(&fresh_pos, Budget::nodes(32));
+    assert!(fresh_pos
+        .legal_move_list(&rs)
+        .contains(fresh_report.best_move));
+}

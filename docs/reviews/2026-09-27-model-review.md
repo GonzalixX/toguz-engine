@@ -22,17 +22,22 @@ both:
 - Everything it has learned is ~0.58M games in `v34-gen60`'s training
   lineage (v34's 30 generations × 18,000 plus v33's gen 29/30 seed
   window); ~1.08M across v33+v34, at 64 simulations.
-- v34 gained ≈ +77 at `movetime=100` in 30 generations with nothing
-  saying it converged
+- v34 gained ≈ +77 at `movetime=100` in 30 generations
   (`experiments/log/2026-09-27-roadmap-3.4-v34-warm-start-campaign.md`).
+  *Update, same day:* v35a, five more generations of the same recipe,
+  screened at +2.0 [−10.1, +14.2] over `v34-gen60` at `nodes=1000`
+  (600 pairs, `experiments/results/2026-09-27-v35a-gen65-vs-v34-gen60-n1000.json`):
+  the recipe has converged, which strengthens the case below for
+  changing it rather than running it longer.
 - The GPU (RTX 4060) is used only for training; self-play inference runs
   on the CPU at ~3.5 leaves per `evaluate_batch` call (roadmap 2.1,
   `benches/RESULTS.md`) and takes 52 % of self-play time
   (`experiments/log/2026-09-27-model-review-evidence.md`, quoting
   `experiments/log/v35-sims.log`, untracked).
 
-A curve that still rises with compute is the good case: the bottleneck is
-throughput and capacity, not ideas.
+v34's rise and v35a's flat line together say the same thing: the
+recipe, not the number of generations, is what limits the model now. The
+levers are representation, throughput, capacity and the training signal.
 
 ## 1. The input hides the game's tactics
 

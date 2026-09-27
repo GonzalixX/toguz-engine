@@ -9,6 +9,7 @@ use super::evaluator::LeafEvaluator;
 use super::gumbel::{finish_gumbel_report, GumbelProgress, GumbelReport, GumbelSnapshot};
 use super::node::{Children, Node};
 use super::options::GumbelOptions;
+use super::reuse::{find_reuse_root, retain_subtree};
 use super::searcher::MctsSearcher;
 
 /// A Gumbel AlphaZero search's own tree and per-round bookkeeping, kept
@@ -37,10 +38,21 @@ pub struct GumbelSession {
     /// `continue_gumbel_session` never takes a fresh `&GumbelOptions`, on
     /// purpose. Changing Gumbel/PUCT parameters mid-session would make the
     /// round schedule and candidate ranking incoherent with the rounds
-    /// already run.
+    /// already run. When this session was built by reusing a subtree of an
+    /// *earlier* session (roadmap 4.1), these are always the new call's own
+    /// `opts` -- never carried over from the session the subtree came from,
+    /// which may even have used different Gumbel/PUCT parameters.
     pub(super) opts: GumbelOptions,
     pub(super) nodes: Vec<Node>,
     pub(super) root_children: Children,
+    /// Sum of the root's own children's visits at the moment this session
+    /// was created (roadmap 4.1): `0` for a fresh search, or the visits
+    /// inherited from the subtree a `search_gumbel_resumable` call reused
+    /// from an earlier session's tree. Frozen at creation, the same as every
+    /// other field a `continue_gumbel_session` call on this session must not
+    /// silently redefine -- see [`GumbelReport::carried_visits`]'s own doc
+    /// comment for the invariant this feeds.
+    pub(super) carried_visits: u64,
     /// Drawn once, when the session was created: resuming reuses it rather
     /// than re-sampling, so "think more" spends more effort on the same
     /// candidates instead of drawing a different set to favour (see
@@ -102,6 +114,25 @@ impl GumbelSession {
     #[must_use]
     pub fn nodes(&self) -> u64 {
         self.total_simulated
+    }
+
+    /// Turns this session's own arena into the starting point of a *new*
+    /// search at `pos` under `rs` (roadmap 4.1), reusing whatever subtree of
+    /// it already covers `pos` instead of throwing the whole tree away --
+    /// `None` when `rs` does not match this session's own ruleset, or when
+    /// no depth-1/depth-2 descendant of the old root matches `pos`
+    /// ([`find_reuse_root`]'s own doc comment covers exactly which
+    /// candidates qualify). Consumes `self`: an unmatched tree is freed here,
+    /// before the caller goes on to allocate a fresh arena, rather than kept
+    /// alive for nothing.
+    pub(super) fn into_reuse_arena(self, pos: &Position, rs: &Ruleset) -> Option<Vec<Node>> {
+        if self.rs != *rs {
+            return None;
+        }
+        let r = find_reuse_root(&self.nodes, pos)?;
+        let mut nodes = self.nodes;
+        retain_subtree(&mut nodes, r);
+        Some(nodes)
     }
 }
 
@@ -232,6 +263,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             &session.root_children,
             session.v_root,
             session.total_simulated,
+            session.carried_visits,
             session.result.clone(),
         );
         (report, session)

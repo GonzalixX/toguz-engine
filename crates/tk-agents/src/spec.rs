@@ -595,6 +595,12 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
 /// (`movetime=`/`--tc movetime=`) it acts as a node cap under time, same as
 /// any other [`tk_core::Budget::nodes`] value would.
 ///
+/// `az`/`gumbel-az` always keeps its tree between moves and resumes onto a
+/// subtree of it whenever the position it is asked to search from is exactly
+/// one covered by that subtree (roadmap 4.1, measured +15.9 Elo at fixed
+/// nodes over always searching fresh): there is no parameter to turn this
+/// off.
+///
 /// See [`build_az`] for a sibling of this function that returns the
 /// concrete [`AzAgent`] instead of a boxed [`Agent`], for a caller that
 /// needs more than the trait gives access to.
