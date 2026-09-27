@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=data/nets/kazakh/v33-gen20.safetensors",
+      "az:net=data/nets/kazakh/v33-gen19.safetensors"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=1000",
+    "pairs": 600,
+    "opening_plies": 8,
+    "seed": 125829120,
+    "threads": 8,
+    "sprt": {
+      "elo0": -20,
+      "elo1": 0,
+      "alpha": 0.05,
+      "beta": 0.05,
+      "min_pairs": 100
+    },
+    "event": "fase7-puerta-gen20"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/v33-gen20.safetensors",
+      "b": "az:net=data/nets/kazakh/v33-gen19.safetensors",
+      "pairs": 162,
+      "games": 324,
+      "pentanomial": [
+        12,
+        4,
+        126,
+        1,
+        19
+      ],
+      "wins": 165,
+      "draws": 5,
+      "losses": 154,
+      "score": 0.5169753086419753,
+      "elo": 11.800187796158662,
+      "elo_ci95": [
+        -12.011449537966406,
+        35.72333001823401
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": 2.951034454601305,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H1"
+      },
+      "nodes": 32375415,
+      "totals": {
+        "a": {
+          "time_s": 109.2879493,
+          "nodes": 16208642,
+          "plies": 16524
+        },
+        "b": {
+          "time_s": 109.3526579,
+          "nodes": 16166773,
+          "plies": 16520
+        }
+      },
+      "elapsed_s": 30.4723628,
+      "games_per_s": 10.63258540620946
+    }
+  ],
+  "games_file": "2026-09-26_fase7-D-gen20-vs-campeona.tkn",
+  "elapsed_s": 30.4758375,
+  "games_per_s": 10.631373132895856
+}

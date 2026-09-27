@@ -6,8 +6,8 @@ Written 2026-09-20. Status and current item numbers: `docs/roadmap.md` §3
 order between them is roadmap §10. Item numbers cited in the body below
 are the old ones this plan was written under.
 
-The champion `az-p7-gen6` is a 237→256→256 perceptron with three heads,
-about 130k parameters.
+The champion `v33-gen30` (same 237→256→256 architecture as `az-p7-gen6`,
+129,547 parameters) is a perceptron with three heads.
 
 ---
 
