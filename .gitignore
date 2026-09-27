@@ -34,6 +34,10 @@ data/**
 # Configuraciones de evaluacion (entrada de tk-eval): curadas a mano, no
 # regenerables, y antes vivian sin excepcion en experiments/configs/.
 !data/eval/**
+# Roadmap 1.10: el README del formato de las suites de apertura fijas; las
+# propias suites (generadas y seleccionadas) no se versionan, solo su
+# documentacion.
+!data/openings/README.md
 *.log
 .DS_Store
 experiments/results/*.tkn
