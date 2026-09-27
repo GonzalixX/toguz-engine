@@ -23,11 +23,9 @@ concurrency:
 
 jobs:
   rust:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    # Solo Windows: es la plataforma donde corre y se mide el motor. Linux
+    # duplicaba el trabajo sin cubrir ningún despliegue real (2026-09-27).
+    runs-on: windows-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
