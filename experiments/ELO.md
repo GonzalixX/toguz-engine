@@ -33,11 +33,11 @@ flags as optimistic (optional-stopping bias), not final decisions.**
 | --- | --- | --- | --- |
 | `ab-nnue:nnue=nnue-v3.safetensors` | **+131.6** [+112.4, +151.6] (fixed N, decision) | not measured — roadmap 4.6 | not measured — roadmap 4.6 |
 | `ab-classic` | **+80.4** [+47.2, +115.2] (SPRT, screening) | not measured — roadmap 4.6 | not measured — roadmap 4.6 |
-| `uct` | **+449.4** [+395.1, +523.9] (SPRT, screening) | not measured — roadmap 4.6 | not measured — roadmap 4.6 |
-| `greedy-eval` | **+1159.3** [+970.1, +inf] (SPRT, screening) | not measured — roadmap 4.6 | not measured — roadmap 4.6 |
-| `greedy-capture` | **+1961.2**¹ [+1343.8, +inf] (SPRT, screening) | not measured — roadmap 4.6 | not measured — roadmap 4.6 |
-| `random` | **+1961.2**¹ [+1343.8, +inf] (SPRT, screening) | not measured — roadmap 4.6 | not measured — roadmap 4.6 |
-| `alpha_zero_toguz_Qumalaq` (external anchor, TKP bridge) | **+707.5**¹ [+515.3, +inf] (SPRT, screening) | not measured — roadmap 4.6 | not measured — roadmap 4.6 |
+| `uct` | **+449.4** [+395.1, +523.9] (SPRT, screening) | not planned (roadmap §9) | not planned (roadmap §9) |
+| `greedy-eval` | **+1159.3** [+970.1, +inf] (SPRT, screening) | not planned (roadmap §9) | not planned (roadmap §9) |
+| `greedy-capture` | **+1961.2**¹ [+1343.8, +inf] (SPRT, screening) | not planned (roadmap §9) | not planned (roadmap §9) |
+| `random` | **+1961.2**¹ [+1343.8, +inf] (SPRT, screening) | not planned (roadmap §9) | not planned (roadmap §9) |
+| `alpha_zero_toguz_Qumalaq` (external anchor, TKP bridge) | **+707.5**¹ [+515.3, +inf] (SPRT, screening) | not planned (roadmap §9) | not planned (roadmap §9) |
 
 ¹ Perfect sweep (0 losses in the sample): the estimator saturates, same
 caveat as at first appearance in the source section.
@@ -126,6 +126,7 @@ text discards it). If a section carries no other mark, it is `[current]`.
 - [Roadmap 3.3, the v33 campaign and its stage 2 decision at `movetime=100`, 2026-09-27](log/2026-09-27-roadmap-3.3-v33-campaign.md#stage-2-decision---tc-movetime100-fixed-n-no---sprt) `[current]` — `v33-gen30` crowned: +24.4 [+11.5, +37.3] over `v31-mix075` and +54.9 [+41.4, +68.6] over `az-p7-gen6` (600 pairs each); `gen20` +30.8 and `gen10` +25.5 over `v31-mix075` (300 pairs): no measurable gain after generation 10; `v33-gen30` was crowned 2026-09-27, then superseded the same day by `v34-gen60`
 - [Roadmap 3.4, campaign v34 (warm start, window 4) and its stage-2 decision at `movetime=100`, 2026-09-27](log/2026-09-27-roadmap-3.4-v34-warm-start-campaign.md#stage-2-decision---tc-movetime100-fixed-n-no---sprt) `[current]` — `v34-gen60` crowned: +76.5 [+63.4, +89.8] over `v33-gen30` (600 pairs, fixed N, decision); round robin at `movetime=100` (200 pairs) gives +99.0 [+73.7, +125.4] over `az-p7-gen6`, +97.1 [+71.4, +124.0] over `v31-mix075`, +67.7 [+45.4, +90.6] over `v33-gen30`; warm start with a four-generation window broke v33's plateau (v33 gained nothing measurable in its last 20 generations, v34 gained ≈+77 in 30)
 - [Roadmap 4.1, tree reuse between moves, 2026-09-27](log/2026-09-27-roadmap-4.1-tree-reuse.md) `[current]` — reuse vs fresh search, champion both sides: +15.9 [+6.1, +25.8] at `nodes=8600` (600 pairs, fixed N); +8.3 at `movetime=100` (400 pairs) and +5.2 at `movetime=1600` (100 pairs); adopted, always on
+- [2026-09-27 model review — quoted evidence from untracked v35/v36 logs](log/2026-09-27-model-review-evidence.md#2026-09-27--evidence-quoted-by-the-model-review-from-untracked-sources) `[current]` — not an ADR 0019 measurement, a citation record: pins the self-play inference/search split (52 %/48 %), the v36 per-phase validation loss and policy top-1, and the v35 campaign parameters that `docs/reviews/2026-09-27-model-review.md` and `docs/roadmap.md` cite from files that are not tracked
 
 ## Reference machine
 
