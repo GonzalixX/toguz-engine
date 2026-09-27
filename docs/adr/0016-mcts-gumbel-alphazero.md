@@ -1064,3 +1064,23 @@ trains on `(1 − λ)·z + λ·q`. Over the same regenerated window and seed:
 [+12.1, +40.2] over `az-p7-gen6` at `movetime=100`, 600 pairs. λ = 0.75
 is adopted for the next generations and `v31-mix075` is the champion. A
 `.tksp` v1 file (no `root_value`) is rejected when λ > 0.
+
+## Addendum 2026-09-26 — the node is 72 bytes and the tree has a hard memory cap
+
+Roadmap 4.2. `Node` went from 232 to 72 bytes: children are contiguous,
+so a node stores `first_child: u32` and `num_children: u8` instead of an
+inline list; `parent` is a `u32` with a `NO_PARENT` sentinel; a terminal
+keeps only its `i16` stone margin (the winner is read from the `Outcome`
+before it is dropped, so proofs and the "margin never ranks wins" rule are
+unchanged). Below the cap every report is byte-identical to before.
+
+`NODE_CAPACITY_CAP` is now a hard cap: 1 GiB of nodes per search
+(~14.9M nodes, reached after ~14 s of search today), never exceeded by
+the arena's reservation either. Past it a newly reached non-terminal leaf
+is not expanded: its first visit is evaluated and backed up, later visits
+back up its stored mean without calling the network, and it is never
+proven. The root always expands. The root statistics keep improving, so a
+long search degrades gracefully instead of failing an allocation, which is
+what ended roadmap 1.1's 6.4 s cell at `--threads 12` (3.7 GB per search
+with the old node). Cost recorded as a worst case: any time budget of
+≥ ~8.3 s, and `go infinite`, reserves the full 1 GiB up front.

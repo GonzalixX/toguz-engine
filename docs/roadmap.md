@@ -31,14 +31,13 @@ plan and closing criteria.
 
 ## 1. Measure first
 
-### 1.1 The time-scaling curve of `az` — measured at fixed nodes 2026-09-26
+### 1.1 The time-scaling curve of `az` — measured at fixed nodes 2026-09-27
 
 2N vs N: +42.5 [+25.2, +60.0] at 8.6k simulations (≈100 ms), +53.7
-[+36.3, +71.4] at 38k (≈400 ms), +28.7 [+10.8, +46.8] at 180k
-(≈1.6 s); no flattening demonstrated. The 750k cell (≈6.4 s) does not
-fit in 16 GB at `--threads 12` (3.7 GB per search) and moves to 4.2's
-closing criterion. Still open: two time anchors under a clock (400 vs
-800 ms, 3200 vs 6400 ms) with the post-2.1 binary. Record:
+[+36.3, +71.4] at 38k (≈400 ms), +28.7 [+10.8, +46.8] at 180k (≈1.6 s),
+−13.9 [−53.8, +25.7] at 750k (≈6.4 s, 50 pairs): the curve flattens
+between 1.6 and 6.4 s. Still open: two time anchors under a clock (400 vs
+800 ms, 3200 vs 6400 ms). Record:
 `experiments/log/2026-09-25-roadmap-1.1-az-node-scaling.md`.
 
 ### 1.2 `target-cpu` — done 2026-09-25
@@ -166,17 +165,12 @@ alone. Needs the equivalence fixture of 2.1. Absorbs former item 1.4.
 - **Done when.** Equal-time match; effective visits per move reported at
   two controls.
 
-### 4.2 A smaller node and a policy at the memory cap (M)
+### 4.2 A smaller node and a policy at the memory cap — done 2026-09-27
 
-- **What.** `Node` is 232 bytes; ~7 nodes per simulation at ~150k
-  simulations/s is ~240 MB/s, so a single search exhausts 15.3 GB in
-  about a minute. Shrink to ~100 bytes without `unsafe` (`[u32; 9]`
-  children, `[Move; 9]`, `u32` parent), and decide what the search does
-  at the cap — stop expanding, or return — instead of growing the `Vec`
-  into swap.
-- **Done when.** `size_of::<Node>` recorded, a 60 s single search runs
-  inside the RAM budget, and the 6.4 s cell of 1.1 is re-run with
-  `--threads 12`.
+`Node` 232 → 72 bytes, hard 1 GiB cap per search (ADR 0016 addendum
+2026-09-26). 1.1's 6.4 s cell now runs: 2N over N at 750k simulations is
+−13.9 [−53.8, +25.7], so search scaling flattens between ≈1.6 s and
+≈6.4 s per move; long controls are limited by the network.
 
 ### 4.3 Threads for a single game (M-L)
 

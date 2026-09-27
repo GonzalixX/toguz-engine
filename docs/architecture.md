@@ -493,6 +493,46 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
   owns its own complete `Position` (33 bytes, `Copy`, ADR 0003) instead of
   sharing a single position mutated with `make_move`/`unmake_move`: MCTS
   explores a tree, not a line.
+- **Node layout (roadmap 4.2).** `Node` is 72 bytes (pinned by a
+  `size_of::<Node>()` test), down from 232: a node no longer owns a
+  `Children` list of `(Move, child index)` pairs (152 bytes on its own,
+  `[(Move, usize); 9]` plus a length byte, sized for the worst case every
+  time regardless of how many children a node actually has). Instead every
+  node stores only `first_child: u32` and `num_children: u8`, since
+  `finish_expand` always pushes one node's children to the arena
+  contiguously; the move that produced a node from its parent moves with it
+  into `mv_from_parent: Move` instead of living in the parent's own list.
+  `parent: u32` (sentinel `NO_PARENT = u32::MAX` for the root) replaces
+  `Option<usize>`, and the terminal outcome is stored as a bare
+  `Option<i16>` stone margin rather than the full `Outcome` (`winner`/
+  `termination` are only ever needed once, at `Node::new`, to compute
+  `Proof::terminal`). `node_children` rebuilds a detached, `Copy` `(move,
+  child index)` list on demand for the few callers that still want one
+  (`fastest_proven_win`'s two in-tree callers in `MctsSearcher::search`); the
+  Gumbel path's own `root_children` (`GumbelSession`'s field of the same
+  name) is one such list, built once per search and unaffected by any of
+  this — it was never the per-node cost `Children` used to be. Every hot,
+  per-simulation reader (`best_child`, `combine_children_proof`,
+  `descend_with`, `finish_expand`) walks the compact `first_child ..
+  first_child + num_children` range directly. A node counts as "expanded"
+  exactly when `num_children > 0` (a real terminal node never gets children,
+  and a non-terminal one always has at least one legal move once expanded),
+  which removed the separate `expanded: bool` field this struct used to
+  carry.
+- **Node-arena memory cap (roadmap 4.2).** `NODE_CAPACITY_CAP` is a **hard**
+  ceiling now, derived from a fixed byte budget (`NODE_ARENA_BYTE_BUDGET =
+  1 GiB`) divided by `size_of::<Node>()`, not the reservation hint it used
+  to be: past this many `Node`s, a newly reached, non-terminal leaf is left
+  unexpanded (`MctsSearcher`'s cap-checked expansion path, everywhere except
+  the mandatory, unconditional root expansion) and its evaluator value is
+  simply returned to backpropagate, exactly as if evaluation were still
+  pending — later simulations that redescend into it still update its own
+  `visits`/`value_sum`, so the root's statistics keep improving, the tree
+  just stops growing past that point. The cap check happens before any
+  child is pushed, so the arena's `Vec<Node>` never needs to reallocate past
+  it either. `MctsSearcher::with_node_cap_for_test` overrides this per
+  searcher, test-only, so the policy is exercised without an actual 1 GiB
+  arena.
 - `trait LeafEvaluator { fn evaluate(&mut self, rs: &Ruleset, pos: &Position, legal: &MoveList) -> LeafEval }`,
   with `LeafEval { priors: Vec<(Move, f32)>, value: f32 }` (value in
   `[-1, 1]`, from the mover's point of view). The tree normalizes the
