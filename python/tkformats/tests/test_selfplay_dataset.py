@@ -1,9 +1,10 @@
 """Tests for `tkformats.selfplay_dataset`'s pure format reader.
 
 Moved here from `python/az/tests/test_dataset.py` (Fase de refactor
-`tk-formats`): only the header/CRC-32/record-decoding contract, not any
-training-side windowing or splitting -- that stays in `python/az`, which has
-its own tests against its own `train_val_split`/`train_val_split_many`.
+`tk-formats`): only the header/CRC-32/record-decoding/memmap contract, not
+any training-side windowing or splitting -- that stays in `python/az`,
+which has its own tests against its own `TkspWindow`/`TkspSplit`
+(roadmap 3.4).
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from tkformats.selfplay_dataset import (
     RECORD_LEN_V2,
     ROOT_VALUE_SCALE,
     TkspError,
+    open_tksp_memmap,
     read_tksp,
     read_tksp_header,
 )
@@ -193,3 +195,80 @@ def test_read_tksp_v1_still_reads_with_game_id_disabled(tmp_path: Path) -> None:
     assert data.game_id.tolist() == [-1, -1]
     np.testing.assert_allclose(data.root_value, [0.0, 0.0])
     assert data.flags.tolist() == [0, 0]
+
+
+# -- open_tksp_memmap / TkspMemmap (roadmap 3.4) -----------------------------
+
+
+def test_open_tksp_memmap_gather_matches_read_tksp_v1(tmp_path: Path) -> None:
+    path = tmp_path / "v1.tksp"
+    records = [_pack_record(float(i), i) for i in range(10)]
+    _write_tksp(path, ruleset_tag=3, records=records)
+
+    full = read_tksp(path)
+    mm = open_tksp_memmap(path)
+
+    assert mm.ruleset_tag == 3
+    assert mm.record_count == 10
+    assert mm.has_game_id is False
+    assert mm.total_stones == 50
+    np.testing.assert_array_equal(mm.game_ids(), full.game_id)
+
+    gathered = mm.gather(np.arange(10))
+    np.testing.assert_allclose(gathered.inputs, full.inputs)
+    np.testing.assert_allclose(gathered.policy, full.policy)
+    np.testing.assert_allclose(gathered.result, full.result)
+    np.testing.assert_allclose(gathered.margin, full.margin)
+    np.testing.assert_array_equal(gathered.ply, full.ply)
+    assert gathered.has_game_id is False
+
+
+def test_open_tksp_memmap_gather_matches_read_tksp_v2(tmp_path: Path) -> None:
+    path = tmp_path / "v2.tksp"
+    records = [
+        _pack_record_v2(1.0, 0, game_id=0, root_value_quantized=5000, flags=0),
+        _pack_record_v2(2.0, 1, game_id=0, root_value_quantized=-10000, flags=1),
+        _pack_record_v2(3.0, 0, game_id=1, root_value_quantized=10000, flags=0),
+    ]
+    _write_tksp_v2(path, ruleset_tag=0, records=records)
+
+    full = read_tksp(path)
+    mm = open_tksp_memmap(path)
+
+    assert mm.has_game_id is True
+    np.testing.assert_array_equal(mm.game_ids(), [0, 0, 1])
+
+    # A subset, out of order and repeating an index -- gather must not
+    # require sorted or unique indices.
+    subset = np.array([2, 0, 0])
+    gathered = mm.gather(subset)
+    np.testing.assert_allclose(gathered.inputs, full.inputs[subset])
+    np.testing.assert_array_equal(gathered.game_id, full.game_id[subset])
+    np.testing.assert_allclose(gathered.root_value, full.root_value[subset])
+    np.testing.assert_array_equal(gathered.flags, full.flags[subset])
+
+
+def test_open_tksp_memmap_detects_truncation_without_reading_the_body(tmp_path: Path) -> None:
+    path = tmp_path / "truncated.tksp"
+    _write_tksp(path, ruleset_tag=0, records=[_pack_record(0.0, 0), _pack_record(1.0, 1)])
+    raw = path.read_bytes()[:-3]
+    path.write_bytes(raw)
+
+    with pytest.raises(TkspError, match="truncated"):
+        open_tksp_memmap(path)
+
+
+def test_open_tksp_memmap_checksum_is_skipped_by_default(tmp_path: Path) -> None:
+    path = tmp_path / "bad-checksum.tksp"
+    _write_tksp(path, ruleset_tag=0, records=[_pack_record(0.0, 0)])
+    raw = bytearray(path.read_bytes())
+    raw[-1] ^= 0xFF
+    path.write_bytes(bytes(raw))
+
+    # Default: no checksum verification, opens fine despite the corruption.
+    mm = open_tksp_memmap(path)
+    assert mm.record_count == 1
+
+    # verify_checksum=True catches the same corruption `read_tksp` does.
+    with pytest.raises(TkspError, match="checksum"):
+        open_tksp_memmap(path, verify_checksum=True)
