@@ -1580,6 +1580,7 @@ fn gumbel_session_stays_within_a_tiny_node_cap_across_a_continuation() {
         Budget::nodes(500),
         &opts,
         1,
+        None,
         &AtomicBool::new(false),
         &mut |_| {},
     );

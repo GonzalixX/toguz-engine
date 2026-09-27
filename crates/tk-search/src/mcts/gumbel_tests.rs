@@ -90,6 +90,7 @@ fn search_gumbel_resumable_matches_search_gumbel_watched_when_the_session_is_dis
         Budget::nodes(64),
         &opts,
         5,
+        None,
         &AtomicBool::new(false),
         &mut |_| {},
     );
@@ -126,6 +127,7 @@ fn continue_gumbel_session_spends_real_additional_work_on_the_same_tree() {
         Budget::nodes(64),
         &opts,
         5,
+        None,
         &AtomicBool::new(false),
         &mut |_| {},
     );
@@ -183,6 +185,7 @@ fn continue_gumbel_session_on_a_forced_move_is_a_cheap_no_op() {
         Budget::nodes(64),
         &opts,
         1,
+        None,
         &AtomicBool::new(false),
         &mut |_| {},
     );
@@ -239,6 +242,7 @@ fn continue_gumbel_session_first_round_uses_the_carried_rate_instead_of_wasting_
             Budget::nodes(5_000),
             &opts,
             1,
+            None,
             &AtomicBool::new(false),
             &mut |_| {},
         );
@@ -419,6 +423,7 @@ fn continue_gumbel_session_discards_a_clock_cut_first_round_from_policy_target_a
         Budget::nodes(2_000),
         &opts,
         1,
+        None,
         &AtomicBool::new(false),
         &mut |_| {},
     );

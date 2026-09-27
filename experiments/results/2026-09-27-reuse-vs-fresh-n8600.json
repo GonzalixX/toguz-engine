@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v34-gen60.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh,reuse=1",
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v34-gen60.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=8600",
+    "pairs": 600,
+    "opening_plies": 8,
+    "seed": 4300210176,
+    "threads": 4,
+    "sprt": null,
+    "event": "reuse-n8600"
+  },
+  "matches": [
+    {
+      "a": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v34-gen60.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh,reuse=1",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v34-gen60.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "pairs": 600,
+      "games": 1200,
+      "pentanomial": [
+        22,
+        13,
+        500,
+        18,
+        47
+      ],
+      "wins": 611,
+      "draws": 33,
+      "losses": 556,
+      "score": 0.5229166666666667,
+      "elo": 15.935295656460086,
+      "elo_ci95": [
+        6.063708570761516,
+        25.83266738809297
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 1113825467,
+      "totals": {
+        "a": {
+          "time_s": 3172.1484463,
+          "nodes": 557468879,
+          "plies": 65716
+        },
+        "b": {
+          "time_s": 3168.3230931,
+          "nodes": 556356588,
+          "plies": 65711
+        }
+      },
+      "elapsed_s": 1588.2084538,
+      "games_per_s": 0.7555683242516689
+    }
+  ],
+  "games_file": "2026-09-27-reuse-vs-fresh-n8600.tkn",
+  "elapsed_s": 1588.2115251,
+  "games_per_s": 0.7555668631257687
+}

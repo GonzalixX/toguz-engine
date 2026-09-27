@@ -1084,3 +1084,73 @@ long search degrades gracefully instead of failing an allocation, which is
 what ended roadmap 1.1's 6.4 s cell at `--threads 12` (3.7 GB per search
 with the old node). Cost recorded as a worst case: any time budget of
 ≥ ~8.3 s, and `go infinite`, reserves the full 1 GiB up front.
+
+## Addendum 2026-09-27 — tree reuse between moves, always on for `az`/`tk-engine`
+
+Roadmap 4.1. `az` (and `bins/tk-engine`'s `NetFile` path) always keeps the
+tree its most recent search left behind and tries to resume onto it for
+the *next* move, instead of always expanding a fresh arena from scratch:
+measured a real win (+15.9 [+6.1, +25.8] Elo at fixed `nodes=8600`, 600
+pairs; +8.3 at `movetime=100`, 400 pairs; +5.2 at `movetime=1600`, 100
+pairs, all under a clock, machine alone), so per ADR 0021 D7 this is the
+only behaviour — there is no `reuse=` parameter to turn it off. Not
+`bins/tk-selfplay`: self-play keeps a fresh search per move on purpose,
+a separate decision.
+
+**Matching.** The new position is looked for as an exact match of a
+depth-1 or depth-2 descendant of the kept tree's own root
+(`reuse::find_reuse_root`): depth 1 covers the opponent's own reply to the
+move this agent just played; depth 2 covers this agent's own next move
+already having been searched once via `continue_thinking`/a previous
+call. No match (a different opening line, the first move of a game, a
+network/ruleset change) discards the held tree and searches fresh, same
+as before this addendum existed.
+
+**What carries over, what does not.** Only visit statistics
+(`visits`/`value_sum`/`prior`/`proof`/`terminal`) of the matched subtree's
+nodes carry over ([`GumbelReport::carried_visits`] reports how much). The
+new root is re-evaluated (`MctsSearcher::reevaluate_root`) purely because
+`Node` does not store `v_root`, not because its priors were ever wrong for
+the position it stands for — it was expanded from that very position by
+the earlier search, under the same evaluator. Gumbel noise, the initial
+candidate set and the anytime-round halving schedule are always freshly
+drawn/computed for the new call, exactly as they would be for a fresh
+search: only the tree's own statistics and any MCTS-Solver proof carry
+over. The caller must pass a tree built by the same evaluator the new
+call runs with; `search_gumbel_resumable` checks the ruleset, not the
+evaluator, so mixing networks between calls would silently carry over
+statistics gathered under a different policy/value function.
+
+**Budget accounting.** `Budget::nodes(N)` counts only the new call's own
+simulations, not whatever was carried over — the same convention
+`GumbelReport::nodes` already used before this addendum. Under a clock,
+the time spent compacting the previous tree into the new root
+(`GumbelSession::into_reuse_arena`) is real wall-clock work and comes out
+of the move's own budget, same as any other pre-search bookkeeping.
+
+**Memory.** An `AzAgent` holds its most recently searched tree (up to the
+1 GiB `NODE_CAPACITY_CAP`, ADR 0016's 2026-09-26 addendum) for as long as
+it is not asked to search again, including while the opponent is
+thinking: an arena game between two `az` agents therefore holds up to two
+such trees concurrently, and `--threads T` up to `2T` — the same RAM
+budgeting `docs/roadmap.md` §4.2 already accounts for per search, now
+multiplied by however many idle agents are holding one.
+
+**Reproducibility.** `--threads T` still reproduces `--threads 1`
+byte-for-byte for `az` (`crates/tk-arena/src/tournament.rs`'s own test):
+reuse only changes what one searcher carries over between its own moves,
+never how threads share state, which they still do not.
+
+**Engine/session integration.** `bins/tk-engine`'s ordinary `go` (not just
+`go continue`) resumes onto the kept tree exactly the way `AzAgent` itself
+does, since `TkEngine::search` calls `AzAgent::choose_with_insight` either
+way when `go continue` does not itself apply (a different position, or the
+first `go` of the session); `go continue`'s own semantics (an *intra*-move
+continuation of the exact same position via `AzAgent::continue_thinking`)
+are unchanged. `newgame` clears the held tree, same as `AzAgent::new_game`.
+`apps/tk-play`'s session drives `AzAgent` the same way and needed no
+separate change.
+
+Evidence: `experiments/results/2026-09-27-reuse-vs-fresh-n8600.json`,
+`experiments/results/2026-09-27-reuse-vs-fresh-mt100.json`,
+`experiments/results/2026-09-27-reuse-vs-fresh-mt1600.json`.
