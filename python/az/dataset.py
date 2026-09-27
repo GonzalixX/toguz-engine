@@ -1,15 +1,29 @@
 """Training-side logic over the self-play `.tksp` dataset (ADR 0016 D5,
-addendum "Step 5"; extended to format version 2 in Phase 7, Block C).
+addendum "Step 5"; extended to format version 2 in Phase 7, Block C;
+rewritten disk-backed in roadmap 3.4).
 
-The format reader itself (header, checksum, record layout, both versions)
-lives in `tkformats.selfplay_dataset` (source of truth in Rust:
+The format reader itself (header, checksum, record layout, both versions,
+and the `numpy.memmap` reader `open_tksp_memmap`/`TkspMemmap`) lives in
+`tkformats.selfplay_dataset` (source of truth in Rust:
 `crates/tk-formats/src/selfplay_dataset.rs`); whoever needs those format
-names (`TkspHeader`, `read_tksp_header`, the layout constants, etc.) imports
-them directly from there, not from this module. This module only imports
-internally what it uses and adds the training-specific logic that does not
-belong in a generic reader: windowing across several generations
-(`read_tksp_many`, `_concat_datas`), and a training/validation split aware
-of game boundaries (`train_val_split`/`train_val_split_many`).
+names imports them directly from there, not from this module. This module
+adds the training-specific logic that does not belong in a generic reader:
+windowing across several generations and a training/validation split aware
+of game boundaries, all **without decoding the window into RAM at once**
+(`TkspWindow`/`TkspSplit`, roadmap 3.4).
+
+**Roadmap 3.4 replaced the whole in-RAM path** (`TkspDataset`,
+`read_tksp_many`, `train_val_split`/`train_val_split_many`, the
+`move_to_device`/GPU-resident-tensor fast path in `train_az.py`) with this
+disk-backed one (ADR 0021 D7: no second implementation of the same idea
+kept around). The previous version capped the replay window at 2 files by
+RAM (~1.5 GB decoded each); this version opens each file with
+`numpy.memmap` and only ever decodes the rows a batch actually asks for
+(`TkspMemmap.gather`), so the window size is no longer bounded by how much
+decoded data fits in RAM at once. A `numpy.memmap` over a small file is
+about as fast as the old in-RAM path in practice (the OS page cache keeps
+its pages resident after the first read of an epoch), so there is no
+separate "small dataset" fast path to keep.
 
 `result` and `margin` are from the perspective of whoever moves in that
 position, not from white's (same criterion as `tkformats.nnue_dataset`). The
@@ -20,223 +34,96 @@ position, not from white's (same criterion as `tkformats.nnue_dataset`). The
 from __future__ import annotations
 
 import warnings
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
-from typing import NamedTuple
 
 import numpy as np
 import torch
-from torch.utils.data import Dataset
 
 from tkformats.selfplay_dataset import (
-    DATA_FIELD_SPECS,
-    DATA_FIELDS,
     RULESET_NAMES,
-    TkspData,
     TkspError,
-    read_tksp,
+    TkspMemmap,
+    open_tksp_memmap,
 )
 
 __all__ = [
-    "Split",
-    "TkspDataset",
-    "read_tksp_many",
+    "TkspSplit",
+    "TkspWindow",
     "require_matching_ruleset_tag",
-    "train_val_split",
-    "train_val_split_many",
 ]
 
 
-def _concat_datas(datas: Sequence[TkspData]) -> TkspData:
-    """Concatenates a sequence of `TkspData` that share `ruleset_tag`, in order.
-
-    Private helper with a single caller, `read_tksp_many`, which checks
-    `ruleset_tag` matches explicitly (raising `TkspError`) before calling
-    this -- that is why this function does not validate it itself. (Despite
-    an earlier version of this docstring claiming otherwise,
-    `train_val_split_many` never calls this: it builds its own
-    pre-allocated output arrays instead, see its docstring.) With a single
-    element it returns it as-is, no copy.
-
-    `has_game_id` on the result is `True` only if every input `TkspData` has
-    it -- concatenating a version 1 file (no real game id) with a version 2
-    one degrades to `False` for the whole result, since the -1 filler would
-    otherwise be indistinguishable from a real id.
-
-    `game_id` needs care: two different `.tksp` files independently number
-    their games starting at 0, so naively concatenating the `game_id` column
-    would collide ids that came from different files. When `has_game_id` is
-    `True`, each file's ids are shifted by the running maximum id seen so far
-    plus one, so the result has ids unique across the whole concatenation.
-    """
-    if len(datas) == 1:
-        return datas[0]
-    ruleset_tag = datas[0].ruleset_tag
-    has_game_id = all(d.has_game_id for d in datas)
-
-    fields = {
-        field: np.concatenate([getattr(d, field) for d in datas], axis=0)
-        for field in DATA_FIELDS
-        if field != "game_id"
-    }
-
-    if has_game_id:
-        shifted = []
-        offset = 0
-        for d in datas:
-            shifted.append(d.game_id + offset)
-            if len(d.game_id) > 0:
-                offset += int(d.game_id.max()) + 1
-        fields["game_id"] = np.concatenate(shifted, axis=0)
-    else:
-        fields["game_id"] = np.concatenate([d.game_id for d in datas], axis=0)
-
-    return TkspData(ruleset_tag=ruleset_tag, has_game_id=has_game_id, **fields)
-
-
 def require_matching_ruleset_tag(
-    paths: Sequence[str | Path], datas: Sequence[TkspData]
+    paths: Sequence[str | Path], memmaps: Sequence[TkspMemmap]
 ) -> None:
-    """Raises `TkspError` if two of `datas` (already read from the
+    """Raises `TkspError` if two of `memmaps` (already opened from the
     corresponding `paths`, same order, same length) declare a different
     `ruleset_tag` -- names the first two files that disagree.
-
-    Factored out of `read_tksp_many` (which uses it) so that `train_az.py`
-    can validate a replay window it has already read from disk **only
-    once** without repeating this check by hand or reading the files again
-    just to revalidate -- see `train_az.py::train`, which calls it directly
-    on the list of `TkspData` it also uses for `train_val_split_many`.
     """
     path_list = list(paths)
-    data_list = list(datas)
-    if len(path_list) != len(data_list):
+    memmap_list = list(memmaps)
+    if len(path_list) != len(memmap_list):
         raise ValueError(
-            f"paths and datas must have the same length ({len(path_list)} vs "
-            f"{len(data_list)})"
+            f"paths and memmaps must have the same length ({len(path_list)} vs "
+            f"{len(memmap_list)})"
         )
-    if not data_list:
+    if not memmap_list:
         return
 
-    first_path, first_data = path_list[0], data_list[0]
-    for path, data in zip(path_list[1:], data_list[1:]):
-        if data.ruleset_tag != first_data.ruleset_tag:
+    first_path, first_mm = path_list[0], memmap_list[0]
+    for path, mm in zip(path_list[1:], memmap_list[1:]):
+        if mm.ruleset_tag != first_mm.ruleset_tag:
             raise TkspError(
                 "ruleset_tag mismatch between the .tksp files of the training "
-                f"window: {first_path} declares {first_data.ruleset_tag} "
-                f"({RULESET_NAMES[first_data.ruleset_tag]}), {path} declares "
-                f"{data.ruleset_tag} ({RULESET_NAMES[data.ruleset_tag]}) -- mixing "
+                f"window: {first_path} declares {first_mm.ruleset_tag} "
+                f"({RULESET_NAMES[first_mm.ruleset_tag]}), {path} declares "
+                f"{mm.ruleset_tag} ({RULESET_NAMES[mm.ruleset_tag]}) -- mixing "
                 "different rulesets in a single training run makes no sense"
             )
 
 
-def read_tksp_many(paths: Sequence[str | Path]) -> TkspData:
-    """Reads and concatenates several self-play `.tksp` files into a single `TkspData`.
-
-    Meant for training over a replay window of several self-play
-    generations (`train_az.py --dataset gen1.tksp gen2.tksp ...`): each file
-    is read and validated separately with the usual `read_tksp` (same
-    magic, version, lengths, and CRC-32 checksum -- no new validation path)
-    and only afterwards are the arrays concatenated (`_concat_datas`), in
-    the same order the paths come in. With a single path it returns exactly
-    the same `TkspData` as `read_tksp(path)`.
-
-    Raises `TkspError` (via `require_matching_ruleset_tag`) if two of the
-    files declare a different `ruleset_tag` in their header -- mixing
-    different rulesets in a single training run makes no sense (board,
-    `total_stones`, and `margin` semantics differ between rulesets).
-
-    Memory note: this function reads every file in the list, so calling it
-    and then calling `read_tksp`/`read_tksp_many` again on the same paths
-    doubles the peak memory (the whole decoded content twice at once).
-    `train_az.py` avoids exactly that: it reads each file once and uses
-    `require_matching_ruleset_tag` directly instead of calling this again.
-    """
-    path_list = [Path(p) for p in paths]
-    if not path_list:
-        raise ValueError("read_tksp_many requires at least one path")
-
-    datas = [read_tksp(p) for p in path_list]
-    require_matching_ruleset_tag(path_list, datas)
-    return _concat_datas(datas)
-
-
-class TkspDataset(Dataset):
-    """Wraps a `TkspData` as a `torch.utils.data.Dataset` for `DataLoader`.
-
-    Each element is a tuple `(input, policy, result, margin, ply,
-    root_value)` of tensors. `root_value` was added for `--value-mix`
-    (roadmap 3.1): it is the record's search root value, already unscaled
-    to `[-1, 1]` by `tkformats.selfplay_dataset.read_tksp` (`0.0` filler on
-    a format version 1 file, see `TkspData`'s docstring). `game_id` and
-    `flags` are still not carried into the batch: they are only used to
-    decide the train/val split (`train_val_split`/`train_val_split_many`).
-    """
-
-    def __init__(self, data: TkspData, indices: np.ndarray | slice | None = None) -> None:
-        if indices is None:
-            indices = slice(None)
-        self.inputs = torch.from_numpy(np.ascontiguousarray(data.inputs[indices]))
-        self.policy = torch.from_numpy(np.ascontiguousarray(data.policy[indices]))
-        self.result = torch.from_numpy(np.ascontiguousarray(data.result[indices]))
-        self.margin = torch.from_numpy(np.ascontiguousarray(data.margin[indices]))
-        self.ply = torch.from_numpy(np.ascontiguousarray(data.ply[indices]))
-        self.root_value = torch.from_numpy(np.ascontiguousarray(data.root_value[indices]))
-
-    def __len__(self) -> int:
-        return self.inputs.shape[0]
-
-    def __getitem__(self, idx: int):
-        return (
-            self.inputs[idx],
-            self.policy[idx],
-            self.result[idx],
-            self.margin[idx],
-            self.ply[idx],
-            self.root_value[idx],
-        )
-
-
-class Split(NamedTuple):
-    """Training/validation split of a `TkspData`."""
-
-    train: TkspDataset
-    val: TkspDataset
-
-
-# If the validation fraction actually achieved by the nearest game boundary
-# cut strays from the requested one by more than this (in absolute value),
-# we warn instead of failing: an unattended training run should not die over
-# a deviation that is still a reasonable `val_fraction`, just different from
-# the one requested.
+# Same tolerance/rationale as before this rewrite: an unattended training run
+# should not die over a validation fraction that strays from the requested
+# one, just warn.
 _VAL_FRACTION_WARN_TOLERANCE = 0.05
 
 
-def _nearest_game_boundary_split(game_id: np.ndarray, val_fraction: float, context: str) -> int:
-    """Returns `n_train` such that `data[:n_train]` is training and
-    `data[n_train:]` is validation, cutting at the game boundary (the point
-    where `game_id` changes value) closest to the fractional point
-    `n * (1 - val_fraction)` -- the point that would give exactly
-    `val_fraction` if a cut at any single record were possible.
+def _file_split_point(
+    game_id: np.ndarray, has_game_id: bool, val_fraction: float, context: str
+) -> int:
+    """Returns `n_train` such that local indices `[0, n_train)` are training
+    and `[n_train, n)` are validation for one file of the window, cutting at
+    the game boundary (where `game_id` changes value) closest to the
+    fractional point `n * (1 - val_fraction)` -- same algorithm this module
+    used before the disk-backed rewrite, now fed `game_id` from
+    `TkspMemmap.game_ids()` (a single-column read) instead of a fully
+    decoded `TkspData`.
 
-    Only considers interior boundaries (between index 1 and `n - 1`). If the
-    validation fraction actually achieved strays from the requested one by
-    more than `_VAL_FRACTION_WARN_TOLERANCE`, issues a `warnings.warn` with
-    the requested fraction, the achieved one, and how many games the file
-    has -- this can happen with few, large games, where interior boundaries
-    are far apart (e.g. two games of 9,000 records each have only one
-    interior boundary, at 9,000, so any `val_fraction` other than 0.5 ends
-    up skewed).
+    `has_game_id=False` (a format version 1 file, where `game_ids()` returns
+    the `-1` filler for the whole file, not a real per-record id) always
+    takes the approximate contiguous cut `max(1, round(n * val_fraction))`
+    trailing records, silently -- exactly the behaviour this module had
+    before any by-game-boundary split existed, kept unchanged for that case.
 
-    If there is no interior boundary at all -- i.e. every `game_id` is the
-    same value (a single game across the whole file/split) -- it degrades to
-    the usual approximate contiguous cut (`max(1, round(n * val_fraction))`
-    trailing records, same criterion as the `has_game_id=False` branch) and
-    warns with `warnings.warn` explaining why, instead of raising
-    `ValueError`: an unattended training run should not abort mid-campaign
-    just because one file in the window turned out to have a single game.
-    `context` identifies the responsible file/dataset in the message.
+    `has_game_id=True` but every `game_id` in the file equal (a single real
+    game spanning the whole file) also degrades to that same contiguous
+    cut, but with a `warnings.warn` explaining why: an unattended training
+    run should not abort mid-campaign over one window file with a single
+    game, but this case is worth flagging since it usually was not
+    intended.
     """
     n = len(game_id)
+    if not has_game_id:
+        n_val = max(1, int(round(n * val_fraction)))
+        n_train = n - n_val
+        if n_train <= 0:
+            raise ValueError(
+                f"val_fraction={val_fraction} leaves 0 training records out of "
+                f"{n} total in {context} (n={n})"
+            )
+        return n_train
+
     target = n * (1.0 - val_fraction)
     boundaries = np.nonzero(np.diff(game_id) != 0)[0] + 1
     if boundaries.size == 0:
@@ -252,7 +139,7 @@ def _nearest_game_boundary_split(game_id: np.ndarray, val_fraction: float, conte
             "no game boundary to cut at, degrading to the usual approximate "
             f"contiguous cut ({n_train} training / {n_val} validation) instead of "
             "failing",
-            stacklevel=2,
+            stacklevel=3,
         )
         return n_train
 
@@ -265,195 +152,267 @@ def _nearest_game_boundary_split(game_id: np.ndarray, val_fraction: float, conte
             f"{context}: val_fraction requested {val_fraction:.4f}, achieved "
             f"{achieved_fraction:.4f} after cutting at the nearest game boundary "
             f"({games} games in the file, n={n} records)",
-            stacklevel=2,
+            stacklevel=3,
         )
     return n_train
 
 
-def train_val_split(data: TkspData, val_fraction: float = 0.1) -> Split:
-    """Splits `data` into training/validation.
+# Defaults for the chunked shuffle `iter_batches` uses when `shuffle=True`
+# (roadmap 3.4, throughput for a window larger than RAM): a plain
+# `rng.permutation(n)` scatters consecutive dataset-local indices uniformly
+# at random, which on a window backed by `numpy.memmap` turns every batch
+# into a fully random-access read pattern -- fine once the OS page cache
+# already holds the window, ruinous the first time through a window larger
+# than RAM. Instead, records are grouped into contiguous `_CHUNK_SIZE`-sized
+# chunks (each chunk is a sequential read), the *order of chunks* is
+# shuffled, and a buffer of `_BUFFER_CHUNKS` chunks at a time is loaded and
+# shuffled *within itself* before batches are drawn from it -- the same
+# shuffle-buffer trick tf.data/WebDataset use for sequential-file training.
+# This does not produce a uniform-random permutation of the whole split (a
+# record can only land next to records from its own buffer of chunks, not
+# any record in the split), but it is close enough for SGD while keeping
+# every read within a chunk sequential.
+_CHUNK_SIZE = 65_536
+_BUFFER_CHUNKS = 8
 
-    Two branches, depending on `data.has_game_id`:
 
-    - `has_game_id` is `True` (a format version 2 file, or a window
-      concatenated from several -- see `_concat_datas`): the cut is adjusted
-      to the game boundary closest to `val_fraction`
-      (`_nearest_game_boundary_split`), so that no complete game ends up
-      split between training and validation. Positions from the same game
-      are strongly correlated (they share most of the board and, above all,
-      the same final result/margin); splitting them between the two sides is
-      information leakage and makes the validation loss look better than it
-      really is.
+class TkspSplit:
+    """One side (training or validation) of a replay window, backed by
+    `numpy.memmap` (roadmap 3.4): holds a reference to the window's already-
+    opened `TkspMemmap`s and, per file, the local index range this side
+    covers -- no file content is copied at construction time.
 
-    - `has_game_id` is `False` (a format version 1 file, with no per-record
-      game identifier): behaviour is **exactly the same as before** this
-      game-aware split existed -- an approximate contiguous cut at the end
-      of the file (`max(1, round(n * val_fraction))` trailing records), with
-      the usual justification: records in a self-play `.tksp` file are
-      grouped by game in the order they were written, so a contiguous cut at
-      the end approximates a split by whole games without the format needing
-      to store an explicit identifier.
+    Not constructed directly; use `TkspWindow.train_split()`/`val_split()`.
     """
-    if not 0.0 < val_fraction < 1.0:
-        raise ValueError(f"val_fraction must be in (0, 1), got {val_fraction}")
 
-    n = len(data)
-    if data.has_game_id:
-        n_train = _nearest_game_boundary_split(data.game_id, val_fraction, context="the dataset")
-    else:
-        n_val = max(1, int(round(n * val_fraction)))
-        n_train = n - n_val
-        if n_train <= 0:
-            raise ValueError(
-                f"val_fraction={val_fraction} leaves 0 training records out of {n} total"
-            )
+    def __init__(
+        self,
+        memmaps: list[TkspMemmap],
+        ranges: list[tuple[int, int]],
+        *,
+        max_records: int | None = None,
+        seed: int = 0,
+    ) -> None:
+        self._memmaps = memmaps
+        self._ranges = ranges
+        sizes = [end - start for start, end in ranges]
+        self._cum_sizes = np.concatenate([[0], np.cumsum(sizes)])
+        # Precomputed once here, not rebuilt on every `_resolve` call: the
+        # per-row Python list this used to be (`[self._ranges[i][0] for i in
+        # file_index]`, one Python-level iteration per row of every batch)
+        # showed up as real overhead over a window large enough that a
+        # batch's `file_index` array is not tiny.
+        self._range_starts = np.array([start for start, _ in ranges], dtype=np.int64)
+        total = int(self._cum_sizes[-1])
 
-    train_slice = slice(0, n_train)
-    val_slice = slice(n_train, n)
-    return Split(train=TkspDataset(data, train_slice), val=TkspDataset(data, val_slice))
-
-
-def train_val_split_many(datas: list[TkspData], val_fraction: float = 0.1) -> Split:
-    """Splits several `TkspData` (a replay window of several self-play
-    generations) into training/validation, cutting **each file
-    separately** before concatenating.
-
-    **Consumes `datas`:** this function empties the list it receives
-    (`pop()`, see the memory note below) as it processes each element, so it
-    can drop each `TkspData` as soon as it has contributed its two chunks
-    without waiting for the whole function to finish. The caller must not
-    reuse `datas` after this call -- that is why the signature asks for an
-    explicit `list` (not a read-only `Sequence`): a tuple or other immutable
-    sequence cannot be emptied and would silently lose the progressive
-    release.
-
-    Each file's cut follows the same criterion as `train_val_split`: if
-    `all(d.has_game_id for d in datas)` is `True`, each file is cut at its
-    game boundary closest to `val_fraction`
-    (`_nearest_game_boundary_split`); if any file in the window is format
-    version 1 (with no real `game_id`), all of them are treated as if none
-    had it and the usual approximate contiguous cut is used
-    (`max(1, round(n * val_fraction))` trailing records per file) -- mixing
-    the two criteria within a single window would be inconsistent without
-    adding anything, since the result would equally lose the "no game
-    split" guarantee for version 1 files. Takes `ruleset_tag` from
-    `datas[0]` without validating that the rest match -- a caller contract
-    (`train_az.py::train` already validates the whole window with
-    `require_matching_ruleset_tag` before calling here).
-
-    Rationale (why this is not simply concatenating everything and calling
-    `train_val_split` once): if all files were concatenated first and a
-    single contiguous block were cut off the end of the resulting set,
-    validation would fall entirely within the last dataset in the window
-    (the most recent one, usually the smallest) and would stop measuring
-    what is actually being trained -- a window with several older
-    generations in the background. Cutting per file, each generation in the
-    window contributes its own final cut as validation (by game boundary if
-    `has_game_id`, by approximate contiguous block if not) and the chunks
-    are concatenated on one side (training) and the other (validation), in
-    the same order the files come in.
-
-    `game_id` in the result gets the same treatment as in `_concat_datas`:
-    when `has_game_id` is `True`, each file shifts its ids by the running
-    maximum id seen so far + 1, so that ids from different files that
-    numbered their games from zero independently do not collide.
-
-    With a single entry in `datas`, the result matches
-    `train_val_split(datas[0], val_fraction)`.
-
-    Memory note (why this does not do `np.concatenate` over chunks split
-    with slicing): a slice of a NumPy array is a view, not a copy -- it
-    keeps the whole source file's array alive. Splitting each `TkspData`
-    into two views (training/validation) and then concatenating each side
-    separately would force keeping in memory at once the complete input
-    `TkspData`s *and* the two already-concatenated results, exactly the
-    doubled-peak-memory problem this function exists to avoid (see the
-    addendum to `train_az.py::train`: a two-generation window is ~4.5 GB
-    decoded, and the reference machine only has ~7 GB free). Instead, this
-    function preallocates the output arrays at their exact final size
-    (`DATA_FIELDS`/`DATA_FIELD_SPECS`) and copies each file's chunk directly
-    into its slot; as soon as a file has contributed its two chunks, this
-    function removes it from `datas` with `pop(0)` -- when it finishes,
-    `datas` is left **empty** (not a list of `None`: that would still be a
-    state a future caller could read by mistake without noticing it is no
-    longer valid) -- so that, if the caller does not keep another reference
-    of its own either, that file is actually freed before processing the
-    next one, instead of waiting for the whole function to finish. That is
-    why `train_az.py` does not reuse its `per_file_data` list after calling
-    here: passing it as-is (not a copy) is what makes this progressive
-    release effective.
-    """
-    if not 0.0 < val_fraction < 1.0:
-        raise ValueError(f"val_fraction must be in (0, 1), got {val_fraction}")
-    if not datas:
-        raise ValueError("train_val_split_many requires at least one TkspData")
-
-    has_game_id = all(d.has_game_id for d in datas)
-
-    splits: list[tuple[int, int]] = []
-    for index, data in enumerate(datas):
-        n = len(data)
-        if has_game_id:
-            n_train = _nearest_game_boundary_split(
-                data.game_id, val_fraction, context=f"the file at index {index} of the window"
-            )
-            n_val = n - n_train
+        # `_active` maps a dataset-local index (what `__len__`/`iter_batches`
+        # expose) to a "global window offset" (an index into the
+        # concatenation of every file's covered range, in file order) --
+        # identity when there is no subsampling, a sorted uniform sample of
+        # size `max_records` otherwise. Sorting the sample keeps records
+        # from the same file adjacent, which is not required for
+        # correctness but avoids needlessly scattering every batch across
+        # every file in the window.
+        if max_records is not None and total > max_records:
+            rng = np.random.default_rng(seed)
+            self._active = np.sort(rng.choice(total, size=max_records, replace=False))
         else:
-            n_val = max(1, int(round(n * val_fraction)))
-            n_train = n - n_val
-            if n_train <= 0:
-                raise ValueError(
-                    f"val_fraction={val_fraction} leaves 0 training records out of "
-                    f"{n} total in the file at index {index} of the window (n={n})"
-                )
-        splits.append((n_train, n_val))
+            self._active = np.arange(total)
 
-    total_train = sum(n_train for n_train, _ in splits)
-    total_val = sum(n_val for _, n_val in splits)
-    ruleset_tag = datas[0].ruleset_tag
+    def __len__(self) -> int:
+        return int(self._active.shape[0])
 
-    train_arrays = {
-        field: np.empty((total_train, *shape), dtype=dtype)
-        for field, (shape, dtype) in DATA_FIELD_SPECS.items()
-    }
-    val_arrays = {
-        field: np.empty((total_val, *shape), dtype=dtype)
-        for field, (shape, dtype) in DATA_FIELD_SPECS.items()
-    }
+    def _resolve(self, window_offsets: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Maps window offsets (as defined in `__init__`) to `(file_index,
+        local_index)` pairs, `local_index` already shifted by each file's
+        range start so it can index straight into `TkspMemmap.records`.
+        Fully vectorised: no per-row Python loop, however large
+        `window_offsets` is.
+        """
+        file_index = np.searchsorted(self._cum_sizes, window_offsets, side="right") - 1
+        file_index = np.clip(file_index, 0, len(self._ranges) - 1)
+        local_index = window_offsets - self._cum_sizes[file_index] + self._range_starts[file_index]
+        return file_index, local_index
 
-    train_offset = 0
-    val_offset = 0
-    game_id_offset = 0
-    for n_train, n_val in splits:
-        # pop(0) instead of indexing: takes this `TkspData` out of `datas`
-        # before copying its two chunks, so `datas` ends up empty when done
-        # (see the docstring's memory note) and, if the caller does not
-        # keep another reference of its own, this object becomes free for
-        # the garbage collector as soon as `data` is reassigned in the next
-        # iteration.
-        data = datas.pop(0)
+    def _gather_batch(
+        self, local_order: np.ndarray
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Decodes the dataset-local indices `local_order` (in the order
+        given) into one `(inputs, policy, result, margin, ply, root_value)`
+        batch, grouped by file so a batch spanning several files of the
+        window issues one `TkspMemmap.gather` call per file involved, not
+        one per row. Within each file, the indices are sorted before
+        `gather` (`TkspMemmap.gather`'s fancy indexing turns into a
+        sequential read when its argument is sorted, a random-access one
+        otherwise) and the rows are reordered back to `local_order`'s
+        original order afterwards, so sorting here is purely a throughput
+        detail: the returned batch's row order still matches `local_order`.
+        """
+        window_offsets = self._active[local_order]
+        file_index, local_index = self._resolve(window_offsets)
 
-        for field in DATA_FIELDS:
-            if field == "game_id":
-                continue  # handled separately below: needs a per-file shift
-            arr = getattr(data, field)
-            train_arrays[field][train_offset : train_offset + n_train] = arr[:n_train]
-            val_arrays[field][val_offset : val_offset + n_val] = arr[n_train:]
+        input_chunks, policy_chunks, result_chunks = [], [], []
+        margin_chunks, ply_chunks, root_value_chunks = [], [], []
+        # Output position (within this batch) of each row gathered below,
+        # built up file by file so the concatenation at the end can be
+        # permuted back into `local_order`'s original order in one shot.
+        output_positions: list[np.ndarray] = []
 
-        # Same reason as in `_concat_datas`: two different files number
-        # their games from 0 independently, so each one needs to be shifted
-        # by the maximum id seen so far + 1 so they do not collide in the
-        # result. When `has_game_id` is `False` this is a no-op in
-        # practice (every `game_id` is the -1 filler).
-        shifted_game_id = data.game_id + game_id_offset if has_game_id else data.game_id
-        train_arrays["game_id"][train_offset : train_offset + n_train] = shifted_game_id[:n_train]
-        val_arrays["game_id"][val_offset : val_offset + n_val] = shifted_game_id[n_train:]
-        if has_game_id and len(data.game_id) > 0:
-            game_id_offset += int(data.game_id.max()) + 1
+        for file_i in np.unique(file_index):
+            mask = file_index == file_i
+            positions = np.nonzero(mask)[0]
+            idx = local_index[mask]
+            sort_order = np.argsort(idx)
+            data = self._memmaps[file_i].gather(idx[sort_order])
+            input_chunks.append(data.inputs)
+            policy_chunks.append(data.policy)
+            result_chunks.append(data.result)
+            margin_chunks.append(data.margin)
+            ply_chunks.append(data.ply)
+            root_value_chunks.append(data.root_value)
+            output_positions.append(positions[sort_order])
 
-        train_offset += n_train
-        val_offset += n_val
+        # `inverse[k]` is where row `k` of the (file-grouped, sorted) gather
+        # belongs in the batch's final row order -- applying it undoes both
+        # the grouping by file and the sort-for-sequential-read within each
+        # file in a single fancy-index pass.
+        inverse = np.empty(len(local_order), dtype=np.int64)
+        inverse[np.concatenate(output_positions)] = np.arange(len(local_order))
 
-    train_data = TkspData(ruleset_tag=ruleset_tag, has_game_id=has_game_id, **train_arrays)
-    val_data = TkspData(ruleset_tag=ruleset_tag, has_game_id=has_game_id, **val_arrays)
-    return Split(train=TkspDataset(train_data), val=TkspDataset(val_data))
+        return (
+            torch.from_numpy(np.concatenate(input_chunks)[inverse]),
+            torch.from_numpy(np.concatenate(policy_chunks)[inverse]),
+            torch.from_numpy(np.concatenate(result_chunks)[inverse]),
+            torch.from_numpy(np.concatenate(margin_chunks)[inverse]),
+            torch.from_numpy(np.concatenate(ply_chunks)[inverse]),
+            torch.from_numpy(np.concatenate(root_value_chunks)[inverse]),
+        )
+
+    def iter_batches(
+        self,
+        batch_size: int,
+        *,
+        shuffle: bool,
+        seed: int | None = None,
+        chunk_size: int = _CHUNK_SIZE,
+        buffer_chunks: int = _BUFFER_CHUNKS,
+    ) -> Iterator[tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]]:
+        """Yields `(inputs, policy, result, margin, ply, root_value)`
+        batches, decoding from the underlying memmaps only the rows each
+        batch needs.
+
+        `shuffle=False`: dataset-local indices `0..len(self)` in order,
+        batched contiguously -- already sequential per file, nothing to
+        buffer.
+
+        `shuffle=True`: the chunk-and-buffer shuffle this module uses
+        instead of a single `rng.permutation(len(self))` (see the module
+        constants `_CHUNK_SIZE`/`_BUFFER_CHUNKS` for why). Every record is
+        yielded exactly once per call, in some order determined by `seed`
+        (same `seed` -> same order; a different `seed` -> a different one).
+        """
+        n = len(self)
+        if not shuffle:
+            order = np.arange(n)
+            for start in range(0, n, batch_size):
+                yield self._gather_batch(order[start : start + batch_size])
+            return
+
+        rng = np.random.default_rng(seed)
+        chunk_starts = np.arange(0, n, chunk_size)
+        chunk_order = rng.permutation(len(chunk_starts))
+
+        leftover = np.empty(0, dtype=np.int64)
+        for buf_start in range(0, len(chunk_order), buffer_chunks):
+            buf_chunk_ids = chunk_order[buf_start : buf_start + buffer_chunks]
+            buf_parts = [leftover] + [
+                np.arange(chunk_starts[c], min(chunk_starts[c] + chunk_size, n))
+                for c in buf_chunk_ids
+            ]
+            buf_indices = rng.permutation(np.concatenate(buf_parts))
+
+            n_full_batches = len(buf_indices) // batch_size
+            n_full = n_full_batches * batch_size
+            for start in range(0, n_full, batch_size):
+                yield self._gather_batch(buf_indices[start : start + batch_size])
+            leftover = buf_indices[n_full:]
+
+        if len(leftover) > 0:
+            yield self._gather_batch(leftover)
+
+
+class TkspWindow:
+    """A replay window of one or several `.tksp` files, opened with
+    `numpy.memmap` (roadmap 3.4): decides the per-file train/validation
+    split point once, at construction, from a cheap `game_id`-only read
+    (`TkspMemmap.game_ids()`), and hands out `TkspSplit`s that decode actual
+    records lazily, batch by batch.
+
+    Each file's cut follows the same criterion this module used before the
+    rewrite: if the file has real `game_id`s (`TkspMemmap.has_game_id`,
+    format version 2), the cut lands on the game boundary closest to
+    `val_fraction`; otherwise it degrades to the approximate contiguous cut
+    `max(1, round(n * val_fraction))` trailing records. Each file
+    contributes its **own** cut before concatenating (not one cut on the
+    concatenation of all files) -- with several generations in the window,
+    a single cut off the end of the concatenation would put validation
+    entirely inside the most recent (and usually smallest) file and stop
+    measuring what the rest of the window is training on.
+    """
+
+    def __init__(
+        self,
+        paths: Sequence[str | Path],
+        *,
+        val_fraction: float = 0.1,
+        verify_checksum: bool = False,
+    ) -> None:
+        if not 0.0 < val_fraction < 1.0:
+            raise ValueError(f"val_fraction must be in (0, 1), got {val_fraction}")
+        path_list = [Path(p) for p in paths]
+        if not path_list:
+            raise ValueError("TkspWindow requires at least one path")
+
+        self.paths = path_list
+        self.memmaps = [open_tksp_memmap(p, verify_checksum=verify_checksum) for p in path_list]
+        require_matching_ruleset_tag(path_list, self.memmaps)
+        self.ruleset_tag = self.memmaps[0].ruleset_tag
+        self.total_stones = self.memmaps[0].total_stones
+        self.record_count = sum(mm.record_count for mm in self.memmaps)
+
+        self._train_ranges: list[tuple[int, int]] = []
+        self._val_ranges: list[tuple[int, int]] = []
+        for index, (path, mm) in enumerate(zip(path_list, self.memmaps)):
+            n = mm.record_count
+            n_train = _file_split_point(
+                mm.game_ids(), mm.has_game_id, val_fraction,
+                context=f"the file at index {index} of the window ({path})",
+            )
+            self._train_ranges.append((0, n_train))
+            self._val_ranges.append((n_train, n))
+
+    def n_train(self) -> int:
+        """Total training records across the whole window (sum over files)."""
+        return sum(end - start for start, end in self._train_ranges)
+
+    def n_val(self) -> int:
+        """Total validation records across the whole window (sum over files)."""
+        return sum(end - start for start, end in self._val_ranges)
+
+    def train_split(self, *, max_records: int | None = None, seed: int = 0) -> TkspSplit:
+        """Training side of the window. `max_records`, if given and smaller
+        than `n_train()`, subsamples uniformly at random (`seed`, so the
+        sample is deterministic and reproducible) instead of using every
+        training record -- for a window large enough that a full epoch over
+        it is not affordable (`--window-max-records`, roadmap 3.4).
+        Validation is not subsampled by this parameter: `val_split` reports
+        the loss over the split it was given, and shrinking it would make
+        that measurement noisier for no benefit (validation is already the
+        smaller, cheaper side).
+        """
+        return TkspSplit(self.memmaps, self._train_ranges, max_records=max_records, seed=seed)
+
+    def val_split(self) -> TkspSplit:
+        """Validation side of the window. Never subsampled -- see
+        `train_split`'s docstring."""
+        return TkspSplit(self.memmaps, self._val_ranges)
