@@ -77,10 +77,11 @@ jobs:
       - name: cargo build (tk-tools, para el fixture de dataset de tk-nnue-train)
         run: cargo build --locked -p tk-tools
 
-      # Brief §8 requires pytest in CI. Six Python projects have tests
+      # Brief §8 requires pytest in CI. Seven Python projects have tests
       # (python/tkformats, python/az, python/nnue, python/tuning,
-      # python/alphazero-bridge, python/playstrategy-bot); all six run here,
-      # CPU-only, no GPU and no repo-external heavy artifacts:
+      # python/alphazero-bridge, python/plots, python/playstrategy-bot); all
+      # seven run here, CPU-only, no GPU and no repo-external heavy
+      # artifacts:
       #   - tkformats (python/tkformats) is pure numpy, no torch, no
       #     binaries: the shared `.tkds` format readers `tk-az-train` and
       #     `tk-nnue-train` both depend on (editable path dependency, see
@@ -146,6 +147,17 @@ jobs:
       - name: pytest tk-alphazero-bridge
         working-directory: python/alphazero-bridge
         run: uv run --locked pytest -q -m "not local_tkn"
+
+      #   - tk-plots (python/plots) is pure numpy (roadmap 1.11's
+      #     joint_rating.py), no torch, no binaries: its tests fit synthetic
+      #     Bradley-Terry data, nothing that reads repo-external state.
+      - name: uv sync tk-plots
+        working-directory: python/plots
+        run: uv sync --locked
+
+      - name: pytest tk-plots
+        working-directory: python/plots
+        run: uv run --locked pytest -q
 
       #   - tk-playstrategy-bot (python/playstrategy-bot) is pure `requests`
       #     and imports the bridge's `kazakh_rules.py` by path. `-m "not
