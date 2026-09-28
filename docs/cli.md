@@ -308,9 +308,14 @@ book is played directly, with or without `NetFile` active. All three are
 empty by default, with no effect on behavior predating their existence:
 
 ```sh
-printf 'tkp\nnewgame\nposition startpos\nsetoption name NetFile value data/nets/kazakh/az-gen7.safetensors\nsetoption name BookFile value data/books/kazakh-az-gen7-book-fixed.tkb\ngo movetime 500\nquit\n' \
+(printf 'tkp\nnewgame\nposition startpos\nsetoption name NetFile value data/nets/kazakh/v34-gen60.safetensors\ngo movetime 500\n'; sleep 1; printf 'quit\n') \
   | ./target/release/tk-engine
 ```
+
+`quit` (and end of input) stops a running search at once (ADR 0013), so
+piping `go …` and `quit` in one `printf` cancels the search before its first
+simulation and prints a 0-node move; wait for `bestmove` (here, `sleep`)
+before sending `quit`.
 
 ## `tk-tools solve`
 
