@@ -412,7 +412,18 @@ class TkspWindow:
         """
         return TkspSplit(self.memmaps, self._train_ranges, max_records=max_records, seed=seed)
 
-    def val_split(self) -> TkspSplit:
-        """Validation side of the window. Never subsampled -- see
-        `train_split`'s docstring."""
-        return TkspSplit(self.memmaps, self._val_ranges)
+    def val_split(self, *, max_records: int | None = None, seed: int = 0) -> TkspSplit:
+        """Validation side of the window.
+
+        `train_az.py` never subsamples validation (see `train_split`'s
+        docstring: shrinking it would only make the reported loss noisier
+        for no benefit), so it always calls this with no arguments, which
+        keeps the pre-existing behaviour exactly (`max_records=None`, the
+        whole validation range). `max_records`/`seed` exist for a caller
+        that deliberately wants a fast, deterministic subsample of
+        validation instead -- e.g. `diagnose.py --net`, which can be asked
+        to scan hundreds of thousands of records purely to describe an
+        already-trained network, not to pick a best checkpoint the way
+        `train_az.py`'s early stopping does.
+        """
+        return TkspSplit(self.memmaps, self._val_ranges, max_records=max_records, seed=seed)
