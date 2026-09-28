@@ -151,15 +151,12 @@ playout-cap randomisation (KataGo) follows if 128 wins. No further
 generation of the unchanged recipe is worth running: the next campaign
 waits for a recipe change (3.7, 3.10, 3.11, 3.8, 3.6).
 
-### 3.7 Weight averaging (P0, S)
+### 3.7 Weight averaging — done 2026-09-27
 
-- **What.** An exponential moving average (or SWA over the last epochs)
-  of the weights in `train_az.py`, exported instead of the raw weights
-  when it screens better.
-- **Why.** Generation-to-generation noise is visible (gen 45 above gens
-  50 and 55 at 300 pairs); near-free Elo in Leela Chess Zero and KataGo.
-- **Done when.** EMA vs raw export of the same v35 generation at
-  `nodes=1000`, fixed N; adopted or deleted.
+EMA of the weights (`train_az.py --ema-decay`, default 0.9995), always
+on: the EMA export beat the raw weights of the same run by +14.5
+[+3.6, +25.4] at `nodes=1000` (600 pairs, fixed N). Record:
+`experiments/log/2026-09-27-roadmap-3.7-ema.md`. Decay not swept.
 
 ### 3.8 Move-consequence input features (step 0 passed 2026-09-27; the rest: P1, M)
 

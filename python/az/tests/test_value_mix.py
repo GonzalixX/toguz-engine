@@ -109,6 +109,7 @@ def _base_args(dataset_paths: list[str], out: str, value_mix: float) -> argparse
         device="cpu",
         weight_decay=0.01,
         lr_schedule="constant",
+        ema_decay=0.9995,
     )
 
 
