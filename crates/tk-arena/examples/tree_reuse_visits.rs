@@ -145,7 +145,7 @@ fn play_one(
             &mut black
         };
         let (report, insight) =
-            mover.choose_with_insight(&pos, budget, &AtomicBool::new(false), &mut |_| {});
+            mover.choose_with_insight(&pos, &[], budget, &AtomicBool::new(false), &mut |_| {});
         let insight = insight.expect("a real search always reports an insight here");
         samples.push(MoveSample {
             ply,

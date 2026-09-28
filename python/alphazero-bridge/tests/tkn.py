@@ -13,7 +13,7 @@ import kazakh_rules as kr
 
 HEADER_RE = re.compile(r'^\[(\w+)\s+"(.*)"\]$')
 RESULT_TOKENS = {"1-0", "0-1", "1/2-1/2", "*"}
-ENGINE_TERMINATIONS = {"threshold", "atsyrau", "board-empty", "max-plies"}
+ENGINE_TERMINATIONS = {"threshold", "atsyrau", "board-empty", "max-plies", "repetition"}
 
 
 @dataclass

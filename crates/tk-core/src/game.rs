@@ -25,6 +25,13 @@ impl fmt::Display for IllegalMoveError {
 
 impl std::error::Error for IllegalMoveError {}
 
+/// Sum of both kazans: strictly monotonic across a capture, and unchanged
+/// otherwise, used to bound the window a repetition can occur in (ADR 0023
+/// D4).
+fn kazan_sum(pos: &Position) -> u16 {
+    u16::from(pos.kazan(crate::Color::White)) + u16::from(pos.kazan(crate::Color::Black))
+}
+
 /// How [`Game::to_tkn`] writes kazan annotations.
 ///
 /// `(k)` after a move records the mover's kazan content right after that
@@ -57,6 +64,13 @@ pub struct Game {
     current: Position,
     moves: Vec<Move>,
     keys: Vec<u64>,
+    /// Index into `keys` where the current capture-free stretch starts: the
+    /// earliest key that can still recur, since kazans never decrease and a
+    /// capture makes every earlier position unreachable (ADR 0023 D4).
+    capture_free_start: usize,
+    /// `capture_free_start` before each move, so [`Game::undo`] can restore
+    /// it without rescanning.
+    capture_free_start_stack: Vec<usize>,
     undo_stack: Vec<Undo>,
     comments: Vec<Option<String>>,
     headers: Vec<(String, String)>,
@@ -79,6 +93,8 @@ impl Game {
             current: pos,
             moves: Vec::new(),
             keys: vec![pos.zobrist()],
+            capture_free_start: 0,
+            capture_free_start_stack: Vec::new(),
             undo_stack: Vec::new(),
             comments: Vec::new(),
             headers: Vec::new(),
@@ -96,11 +112,18 @@ impl Game {
         if !self.current.legal_move_list(&self.rs).contains(m) {
             return Err(IllegalMoveError(m));
         }
+        let kazan_sum_before = kazan_sum(&self.current);
         let undo = self.current.make_move(&self.rs, m);
         self.undo_stack.push(undo);
         self.moves.push(m);
         self.comments.push(None);
         self.keys.push(self.current.zobrist());
+        self.capture_free_start_stack.push(self.capture_free_start);
+        if kazan_sum(&self.current) != kazan_sum_before {
+            // A capture just happened: no position before this one can
+            // recur, since kazans never decrease.
+            self.capture_free_start = self.keys.len() - 1;
+        }
         Ok(())
     }
 
@@ -111,24 +134,65 @@ impl Game {
         let m = self.moves.pop()?;
         self.comments.pop();
         self.keys.pop();
+        self.capture_free_start = self.capture_free_start_stack.pop()?;
         self.current.unmake_move(undo);
         Some(m)
     }
 
     /// How many times the current position's Zobrist key already appeared
-    /// earlier in this game's history (ADR 0005: no repetition rule exists
-    /// yet in the core, this is diagnostic only).
+    /// earlier in this game's history, within the window [`Game::history`]
+    /// returns (ADR 0023: the third occurrence, `>= 2` here, is a
+    /// repetition draw when [`Ruleset::repetition_draw`] is set; see
+    /// [`Game::outcome`]).
     #[must_use]
     pub fn repetition_count(&self) -> u32 {
         let current = self.current.zobrist();
-        let last = self.keys.len().saturating_sub(1);
-        self.keys[..last].iter().filter(|&&k| k == current).count() as u32
+        self.history().iter().filter(|&&k| k == current).count() as u32
     }
 
-    /// The outcome, if the current position is terminal.
+    /// The keys of the positions before the current one that can still
+    /// recur, oldest first: those since the last capture, i.e. since the sum
+    /// of both kazans last changed (ADR 0023 D4). Kazans never decrease, so
+    /// earlier positions are unreachable and are not included.
+    ///
+    /// This is exactly the `history` argument [`crate::Agent::choose`]
+    /// expects for the game this position belongs to.
+    #[must_use]
+    pub fn history(&self) -> &[u64] {
+        let last = self.keys.len() - 1;
+        &self.keys[self.capture_free_start..last]
+    }
+
+    /// The outcome, if the game is over.
+    ///
+    /// Checked in the order ADR 0023 D1 fixes: a terminal
+    /// [`Position`] outcome other than
+    /// [`Termination::MaxPlies`] always wins (a move that ends the game on
+    /// the board takes precedence); otherwise, with
+    /// [`Ruleset::repetition_draw`] set, a third occurrence of the current
+    /// key reports [`Termination::Repetition`] with the kazans as they
+    /// stand; otherwise the position's own outcome (a [`Termination::MaxPlies`]
+    /// adjudication, or `None`).
     #[must_use]
     pub fn outcome(&self) -> Option<Outcome> {
-        self.current.is_terminal(&self.rs)
+        let terminal = self.current.is_terminal(&self.rs);
+        if let Some(o) = terminal {
+            if o.termination != Termination::MaxPlies {
+                return Some(o);
+            }
+        }
+        if self.rs.repetition_draw && self.repetition_count() >= 2 {
+            let score = (
+                self.current.kazan(crate::Color::White),
+                self.current.kazan(crate::Color::Black),
+            );
+            return Some(Outcome {
+                winner: Winner::Draw,
+                score,
+                termination: Termination::Repetition,
+            });
+        }
+        terminal
     }
 
     /// Records a result decided outside the rules engine: forfeit,
@@ -304,6 +368,7 @@ fn termination_token(t: Termination) -> &'static str {
         Termination::Atsyrau => "atsyrau",
         Termination::BoardEmpty => "board-empty",
         Termination::MaxPlies => "max-plies",
+        Termination::Repetition => "repetition",
     }
 }
 
@@ -780,7 +845,7 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ruleset::Ruleset;
+    use crate::ruleset::{Ruleset, MAX_PITS_PER_SIDE};
 
     fn sample_game() -> Game {
         let mut game = Game::new(Ruleset::kazakh());
@@ -884,6 +949,270 @@ mod tests {
     fn from_tkn_all_of_empty_text_is_empty() {
         assert_eq!(Game::from_tkn_all("").unwrap(), Vec::new());
         assert_eq!(Game::from_tkn_all("   \n  \n").unwrap(), Vec::new());
+    }
+
+    // --------------------------------------------------------- ADR 0023
+
+    /// Breadth-first search from `start` for the shortest sequence of moves
+    /// that returns to its Zobrist key without ever changing the kazan sum
+    /// (i.e. a capture-free cycle), bounded so the test stays fast.
+    fn find_capture_free_cycle(rs: &Ruleset, start: Position) -> Option<Vec<Move>> {
+        use std::collections::{HashSet, VecDeque};
+
+        let start_key = start.zobrist();
+        let start_sum = kazan_sum(&start);
+
+        let mut queue: VecDeque<(Position, Vec<Move>)> = VecDeque::new();
+        let mut seen: HashSet<u64> = HashSet::new();
+        queue.push_back((start, Vec::new()));
+        seen.insert(start_key);
+
+        const MAX_DEPTH: usize = 40;
+        const MAX_VISITED: usize = 2_000_000;
+        while let Some((pos, path)) = queue.pop_front() {
+            if path.len() >= MAX_DEPTH || seen.len() >= MAX_VISITED {
+                continue;
+            }
+            if pos.is_terminal(rs).is_some() {
+                continue;
+            }
+            for &m in &pos.legal_move_list(rs) {
+                let mut next = pos;
+                next.make_move(rs, m);
+                if kazan_sum(&next) != start_sum {
+                    continue;
+                }
+                let mut next_path = path.clone();
+                next_path.push(m);
+                if next.zobrist() == start_key && !next_path.is_empty() {
+                    return Some(next_path);
+                }
+                if seen.insert(next.zobrist()) {
+                    queue.push_back((next, next_path));
+                }
+            }
+        }
+        None
+    }
+
+    /// A tiny custom rule set (three pits per side, one stone each) whose
+    /// capture-free reachable subgraph from the initial position is small
+    /// enough for [`find_capture_free_cycle`] to explore exhaustively and
+    /// find a return to the start (ADR 0023 test): with a single stone per
+    /// pit almost every sow shifts one stone by one pit, rarely piling two
+    /// stones into a rival pit (the only way to capture).
+    fn tiny_ruleset() -> Ruleset {
+        Ruleset {
+            pits_per_side: 3,
+            initial_stones: 1,
+            tuzdik_enabled: false,
+            tuzdik_mandatory: false,
+            tuzdik_target_count: 3,
+            forbid_last_pit_tuzdik: true,
+            forbid_symmetric_tuzdik: true,
+            tuzdik_captures_on_creation: true,
+            capture_leaves_one: false,
+            max_plies: 500,
+            repetition_draw: true,
+        }
+    }
+
+    #[test]
+    fn threefold_repetition_draws_the_game() {
+        let rs = tiny_ruleset();
+        let start = Position::initial(&rs);
+        let cycle = find_capture_free_cycle(&rs, start).expect("no capture-free cycle found");
+
+        let mut game = Game::new(rs);
+        let start_key = game.position().zobrist();
+
+        // First pass: back to the start position, second occurrence overall.
+        // Not yet a repetition draw (a third occurrence is required).
+        for &m in &cycle {
+            game.play(m).unwrap();
+        }
+        assert_eq!(game.position().zobrist(), start_key);
+        assert_eq!(game.repetition_count(), 1);
+        assert!(
+            game.outcome().is_none(),
+            "a second occurrence alone must not draw the game"
+        );
+
+        // Second pass: third occurrence, the automatic draw.
+        for &m in &cycle {
+            game.play(m).unwrap();
+        }
+        assert_eq!(game.position().zobrist(), start_key);
+        assert_eq!(game.repetition_count(), 2);
+        let outcome = game.outcome().expect("third occurrence must end the game");
+        assert_eq!(outcome.termination, Termination::Repetition);
+        assert_eq!(outcome.winner, Winner::Draw);
+        assert_eq!(
+            outcome.score,
+            (
+                game.position().kazan(crate::Color::White),
+                game.position().kazan(crate::Color::Black)
+            )
+        );
+    }
+
+    #[test]
+    fn repetition_draw_false_keeps_the_pre_adr_0023_behaviour() {
+        let mut rs = tiny_ruleset();
+        rs.repetition_draw = false;
+        let start = Position::initial(&rs);
+        let cycle = find_capture_free_cycle(&rs, start).expect("no capture-free cycle found");
+
+        let mut game = Game::new(rs);
+        for _ in 0..3 {
+            for &m in &cycle {
+                game.play(m).unwrap();
+            }
+        }
+        assert!(
+            game.outcome().is_none(),
+            "with repetition_draw = false, repetition never ends the game"
+        );
+    }
+
+    #[test]
+    fn history_is_the_capture_free_window() {
+        let rs = tiny_ruleset();
+        let start = Position::initial(&rs);
+        let cycle = find_capture_free_cycle(&rs, start).expect("no capture-free cycle found");
+
+        let mut game = Game::new(rs);
+        assert!(game.history().is_empty(), "no history before the start");
+
+        let mut expected_keys = vec![game.position().zobrist()];
+        for &m in &cycle {
+            game.play(m).unwrap();
+            expected_keys.push(game.position().zobrist());
+        }
+        // history() excludes the current key itself.
+        expected_keys.pop();
+        assert_eq!(game.history(), expected_keys.as_slice());
+
+        // undo must restore the capture-free window exactly.
+        game.undo();
+        expected_keys.pop();
+        assert_eq!(game.history(), expected_keys.as_slice());
+    }
+
+    #[test]
+    fn history_resets_on_a_real_capture_and_undo_restores_the_old_window() {
+        let rs = Ruleset::kazakh();
+        let mut game = Game::new(rs);
+
+        // Walk forward from the initial position, always playing the first
+        // legal move, until one is available that actually captures (the
+        // mover's own kazan would increase) -- deterministic given a fixed
+        // ruleset and starting position, so this always finds the exact
+        // same real capture. At least two plies are forced first (playing
+        // `legal[0]` unconditionally) so the window has something in it to
+        // reset, in case a capturing move is already available at the
+        // initial position itself.
+        const FORCED_PLIES_FIRST: u32 = 2;
+        let capture_move = loop {
+            let pos = *game.position();
+            let legal = pos.legal_move_list(&rs);
+            let captured_by = (game.moves().len() as u32 >= FORCED_PLIES_FIRST)
+                .then(|| {
+                    legal.iter().find(|&&m| {
+                        let mut child = pos;
+                        child.make_move(&rs, m);
+                        child.kazan(pos.side()) > pos.kazan(pos.side())
+                    })
+                })
+                .flatten();
+            if let Some(&m) = captured_by {
+                break m;
+            }
+            game.play(legal[0]).unwrap();
+        };
+        let history_before_capture = game.history().to_vec();
+        assert!(
+            !history_before_capture.is_empty(),
+            "some history must have accumulated before the first real capture from the \
+             initial position"
+        );
+
+        game.play(capture_move).unwrap();
+        assert!(
+            game.history().is_empty(),
+            "history must reset to empty right after a real capture"
+        );
+
+        // One more move: history grows from the post-capture position, not
+        // from anything before it.
+        let next = game.position().legal_move_list(&rs)[0];
+        game.play(next).unwrap();
+        assert_eq!(game.history().len(), 1);
+
+        // `undo` restores the exact pre-undo window at every step.
+        game.undo();
+        assert!(game.history().is_empty());
+        game.undo();
+        assert_eq!(game.history(), history_before_capture.as_slice());
+    }
+
+    #[test]
+    fn a_game_ending_by_repetition_round_trips_through_tkn() {
+        // A named rule set is required here (to_tkn writes [Ruleset "..."]),
+        // unlike the other ADR 0023 tests above which only need a cycle to
+        // exist, not a canonical name. `bestemshi`'s own initial position
+        // admits no short capture-free cycle, so this searches a handful of
+        // sparse (near-endgame) starting positions instead: almost every
+        // stone already sits in a kazan, and the couple of stones left on
+        // the board hop around without piling up in a rival pit, the only
+        // way to capture.
+        let rs = Ruleset::bestemshi();
+        let p = rs.pits_per_side as usize;
+        let (start, cycle) = (0..p)
+            .flat_map(|i| (0..p).map(move |j| (i, j)))
+            .find_map(|(i, j)| {
+                let mut white = [0u8; MAX_PITS_PER_SIDE];
+                let mut black = [0u8; MAX_PITS_PER_SIDE];
+                white[i] = 1;
+                black[j] = 1;
+                let mut pits = [0u8; 2 * MAX_PITS_PER_SIDE];
+                pits[..p].copy_from_slice(&white[..p]);
+                pits[p..2 * p].copy_from_slice(&black[..p]);
+                let start = Position::from_parts(
+                    &rs,
+                    &pits[..2 * p],
+                    [24, 24],
+                    [0, 0],
+                    crate::Color::White,
+                    0,
+                );
+                find_capture_free_cycle(&rs, start).map(|cycle| (start, cycle))
+            })
+            .expect("no capture-free cycle found from any single-stone-per-side start");
+
+        let mut game = Game::from_position(rs, start);
+        game.set_header("Event", "Repetition test");
+        game.set_header("White", "Alice");
+        game.set_header("Black", "Bob");
+        for _ in 0..2 {
+            for &m in &cycle {
+                game.play(m).unwrap();
+            }
+        }
+        assert_eq!(game.outcome().unwrap().termination, Termination::Repetition);
+
+        let text = game.to_tkn(&TknWriteOptions::default()).unwrap();
+        assert!(text.contains("[Termination \"repetition\"]"));
+        assert!(text.contains("1/2-1/2"));
+
+        let parsed = Game::from_tkn(&text).unwrap();
+        assert_eq!(parsed.moves(), game.moves());
+        assert_eq!(
+            parsed.outcome().unwrap().termination,
+            Termination::Repetition
+        );
+        let text2 = parsed.to_tkn(&TknWriteOptions::default()).unwrap();
+        assert_eq!(text, text2, "write . read . write must be identical");
     }
 
     #[test]

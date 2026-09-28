@@ -92,7 +92,7 @@ fn timed_search(
 ) -> (Duration, u64) {
     searcher.new_game();
     let start = Instant::now();
-    let report = searcher.search(pos, rs, Budget::depth(depth), &mut |_| {});
+    let report = searcher.search(pos, rs, &[], Budget::depth(depth), &mut |_| {});
     (start.elapsed(), report.nodes)
 }
 

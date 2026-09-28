@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use tk_core::{AgentReport, Budget, Move, MoveList, Position, Ruleset, Score};
 use tk_eval::{evaluate, terminal_score, Weights};
 
+use crate::repetition::{kazan_sum, KeyStack};
 use crate::tt::{Bound, TransTable};
 
 /// Deepest ply the search will ever reach (nominal depth plus extensions).
@@ -147,6 +148,14 @@ pub struct Searcher {
     /// `tk_eval::evaluate` at every leaf; `None` keeps the classical
     /// evaluator (the default, unchanged behaviour).
     nnue: Option<tk_nnue::quant::QuantizedNetwork>,
+    /// Repetition detection for the search path in progress (ADR 0023 D4).
+    /// Rebuilt at the start of every [`Searcher::search`] call from the
+    /// `history` argument; empty (root only) when `repetition_draw` is
+    /// `false`, since nothing ever reads it in that case.
+    keystack: KeyStack,
+    /// `rs.repetition_draw` of the current search (ADR 0023 D4): `false`
+    /// reproduces the pre-ADR-0023 search bit-for-bit, `keystack` unused.
+    repetition_draw: bool,
 }
 
 impl Searcher {
@@ -170,6 +179,8 @@ impl Searcher {
             partial_root_best: None,
             tablebase: None,
             nnue: None,
+            keystack: KeyStack::default(),
+            repetition_draw: false,
         }
     }
 
@@ -247,10 +258,17 @@ impl Searcher {
     /// Searches `pos` (which must be non-terminal with at least one legal
     /// move) within `budget`, calling `on_iteration` after every completed
     /// depth.
+    ///
+    /// `history` is the game's key history (`tk_core::Game::history`): the
+    /// keys of the positions before `pos` that can still recur, oldest
+    /// first. It seeds the repetition detection this search applies at every
+    /// non-root node (ADR 0023 D4); pass an empty slice when unknown or when
+    /// `rs.repetition_draw` is `false` (in which case it is never read).
     pub fn search(
         &mut self,
         pos: &Position,
         rs: &Ruleset,
+        history: &[u64],
         budget: Budget,
         on_iteration: &mut dyn FnMut(&Iteration),
     ) -> AgentReport {
@@ -261,6 +279,17 @@ impl Searcher {
         self.stats = Stats::default();
         self.tt.new_search();
         self.age_history();
+        self.repetition_draw = rs.repetition_draw;
+        // `KeyStack::default()` (empty, never read) when the heuristic is
+        // off: no point seeding and pushing/popping a stack `negamax` never
+        // queries (the `self.repetition_draw` guard at every call site
+        // below already skips reading it either way, but this also skips
+        // the seeding allocation and every push/pop's own bookkeeping).
+        self.keystack = if self.repetition_draw {
+            KeyStack::new(history, pos)
+        } else {
+            KeyStack::default()
+        };
 
         let max_depth = i32::from(budget.depth.unwrap_or(u8::MAX).min((MAX_PLY - 2) as u8));
         let mut root = *pos;
@@ -478,6 +507,27 @@ impl Searcher {
         if let Some(outcome) = pos.is_terminal(rs) {
             return i32::from(terminal_score(&outcome, pos.side()).raw());
         }
+        // ADR 0023 D4: a non-root position whose key already occurred in the
+        // caller's history or earlier on this search path is scored as a
+        // draw -- a heuristic, not the threefold rule itself (that lives in
+        // `tk_core::Game::outcome`, which alone knows the whole game). Never
+        // applied at the root (D4: "the root is never a repetition draw by
+        // itself"), and skipped entirely when `repetition_draw` is `false`
+        // so the search stays bit-identical to before this ADR.
+        if ply > 0
+            && self.repetition_draw
+            && self.keystack.is_repetition(pos.zobrist(), kazan_sum(pos))
+        {
+            // Not a proof (D4: the rule itself lives in `tk_core::Game`,
+            // this is only a heuristic): counted the same way a static
+            // `evaluate` leaf is, so an ancestor whose subtree passes
+            // through this node is never mistakenly marked `proven` in the
+            // transposition table (`self.stats.evals == evals_before`,
+            // below) or reported solved by `tk-tools solve`
+            // (`Iteration::evals == 0`).
+            self.stats.evals += 1;
+            return 0;
+        }
         // Never cut on the tablebase at the root (`ply == 0`): `root_pvs`/
         // `root_mtdf` call `negamax` directly on the root position, and a
         // probe hit here would return an exact value without ever visiting
@@ -538,9 +588,22 @@ impl Searcher {
         let had_tuzdik = pos.tuzdik(me).is_some();
         let ordered = self.order_moves(pos, &moves, tt_move);
 
+        // Pushed once per node, right before generating and recursing into
+        // its children, and popped right after: everything between here and
+        // the matching pop can safely query `self.keystack` (ADR 0023 D4).
+        // Not pushed at the root (`ply == 0`): `KeyStack::new` already seeded
+        // it there, and the root itself is never checked for repetition.
+        // Skipped entirely with `repetition_draw` off: nothing below this
+        // point ever reads `self.keystack` in that case either (guarded the
+        // same way at the check above), so pushing would only cost time.
+        if ply > 0 && self.repetition_draw {
+            self.keystack.push(pos.zobrist(), kazan_sum(pos));
+        }
+
         let evals_before = self.stats.evals;
         let mut best = -INF;
         let mut best_move = Move::NONE;
+        let mut aborted_mid_loop = false;
         for (i, &m) in ordered.iter().enumerate() {
             let undo = pos.make_move(rs, m);
             let ext = self.extension(pos, me, kazan_before, had_tuzdik, ply);
@@ -556,7 +619,8 @@ impl Searcher {
             }
             pos.unmake_move(undo);
             if self.aborted {
-                return 0;
+                aborted_mid_loop = true;
+                break;
             }
             if score > best {
                 best = score;
@@ -577,6 +641,13 @@ impl Searcher {
                     }
                 }
             }
+        }
+
+        if ply > 0 && self.repetition_draw {
+            self.keystack.pop();
+        }
+        if aborted_mid_loop {
+            return 0;
         }
 
         let bound = if best <= alpha_orig {

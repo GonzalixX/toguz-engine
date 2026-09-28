@@ -652,7 +652,12 @@ mod tests {
         fn new_game(&mut self, rs: &Ruleset) {
             self.inner.new_game(rs);
         }
-        fn choose(&mut self, pos: &Position, budget: tk_core::Budget) -> AgentReport {
+        fn choose(
+            &mut self,
+            pos: &Position,
+            history: &[u64],
+            budget: tk_core::Budget,
+        ) -> AgentReport {
             let stones = pos.stones_on_board(&Ruleset::kazakh());
             let time = budget
                 .time
@@ -661,7 +666,7 @@ mod tests {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .push((time, stones));
-            self.inner.choose(pos, budget)
+            self.inner.choose(pos, history, budget)
         }
     }
 
@@ -805,7 +810,12 @@ mod tests {
             "always-illegal"
         }
         fn new_game(&mut self, _rs: &Ruleset) {}
-        fn choose(&mut self, _pos: &Position, _budget: tk_core::Budget) -> AgentReport {
+        fn choose(
+            &mut self,
+            _pos: &Position,
+            _history: &[u64],
+            _budget: tk_core::Budget,
+        ) -> AgentReport {
             AgentReport::trivial(Move::new(15), Score::ZERO)
         }
     }
@@ -1163,7 +1173,12 @@ mod tests {
             "node-cost"
         }
         fn new_game(&mut self, _rs: &Ruleset) {}
-        fn choose(&mut self, pos: &Position, _budget: tk_core::Budget) -> AgentReport {
+        fn choose(
+            &mut self,
+            pos: &Position,
+            _history: &[u64],
+            _budget: tk_core::Budget,
+        ) -> AgentReport {
             let moves = pos.legal_move_list(&Ruleset::kazakh());
             let best_move = moves.as_slice()[0];
             AgentReport {

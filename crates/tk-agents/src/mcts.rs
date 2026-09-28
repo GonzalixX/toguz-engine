@@ -55,11 +55,11 @@ impl Agent for MctsAgent {
         self.searcher = MctsSearcher::new(UniformRollout::new(self.seed), self.opts);
     }
 
-    fn choose(&mut self, pos: &Position, budget: Budget) -> AgentReport {
+    fn choose(&mut self, pos: &Position, history: &[u64], budget: Budget) -> AgentReport {
         if let Err(err) = budget.check(false) {
             panic!("uct: {err}");
         }
-        let report = self.searcher.search(pos, &self.rs, budget);
+        let report = self.searcher.search(pos, &self.rs, history, budget);
         let pv = if report.pv.is_empty() {
             vec![report.best_move]
         } else {
@@ -90,7 +90,7 @@ mod tests {
         let mut agent = MctsAgent::new(DEFAULT_C, 1);
         agent.new_game(&rs);
         let pos = Position::initial(&rs);
-        let report = agent.choose(&pos, Budget::nodes(200));
+        let report = agent.choose(&pos, &[], Budget::nodes(200));
         assert!(pos.legal_move_list(&rs).contains(report.best_move));
     }
 
@@ -100,7 +100,7 @@ mod tests {
         let mut agent = MctsAgent::new(DEFAULT_C, 1);
         agent.new_game(&rs);
         let pos = Position::initial(&rs);
-        let report = agent.choose(&pos, Budget::nodes(50));
+        let report = agent.choose(&pos, &[], Budget::nodes(50));
         assert!(report.nodes <= 50);
     }
 
@@ -111,7 +111,7 @@ mod tests {
         let mut agent = MctsAgent::new(DEFAULT_C, 1);
         agent.new_game(&rs);
         let pos = Position::initial(&rs);
-        let _ = agent.choose(&pos, Budget::depth(4));
+        let _ = agent.choose(&pos, &[], Budget::depth(4));
     }
 
     #[test]
@@ -120,9 +120,9 @@ mod tests {
         let pos = Position::initial(&rs);
         let mut a = MctsAgent::new(DEFAULT_C, 5);
         a.new_game(&rs);
-        let first = a.choose(&pos, Budget::nodes(64));
+        let first = a.choose(&pos, &[], Budget::nodes(64));
         a.new_game(&rs);
-        let second = a.choose(&pos, Budget::nodes(64));
+        let second = a.choose(&pos, &[], Budget::nodes(64));
         assert_eq!(first.best_move, second.best_move);
     }
 }

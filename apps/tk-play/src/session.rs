@@ -485,6 +485,7 @@ fn termination_str(t: tk_core::Termination) -> &'static str {
         tk_core::Termination::BoardEmpty => "board-empty",
         tk_core::Termination::Atsyrau => "atsyrau",
         tk_core::Termination::MaxPlies => "max-plies",
+        tk_core::Termination::Repetition => "repetition",
     }
 }
 
@@ -783,6 +784,7 @@ impl EngineHandle {
 fn spawn_thinking_worker(
     mut engine: ProcessAgent,
     pos: Position,
+    history: Vec<u64>,
     budget: Budget,
     continue_thinking: bool,
     cancel: Arc<AtomicBool>,
@@ -793,6 +795,7 @@ fn spawn_thinking_worker(
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             engine.choose_watched(
                 &pos,
+                &history,
                 budget,
                 continue_thinking,
                 &cancel,
@@ -1234,12 +1237,15 @@ impl Session {
     /// or a search is already running.
     fn start_thinking(&mut self, kind: ThinkingKind) -> Result<(), String> {
         let active = self.active_mut()?;
-        if active.game.position().is_terminal(&active.rs).is_some()
-            || active.game.winner().is_some()
-        {
+        // `Game::winner` already covers `Game::outcome` (a real termination,
+        // including a repetition draw, ADR 0023) and `Game::adjudication`, so
+        // it alone is the right end-of-game check here; `Position::is_terminal`
+        // on its own would miss a repetition (ADR 0003: it knows no history).
+        if active.game.winner().is_some() {
             return Err("la partida ya ha terminado".to_string());
         }
         let pos = *active.game.position();
+        let history = active.game.history().to_vec();
         match kind {
             ThinkingKind::EngineMove if pos.side() == active.human_color => {
                 return Err("no le toca mover al motor todavía".to_string());
@@ -1273,6 +1279,7 @@ impl Session {
         spawn_thinking_worker(
             engine,
             pos,
+            history,
             budget,
             continue_thinking,
             Arc::clone(&cancel),
@@ -1501,9 +1508,9 @@ impl Session {
         let mut human_gains = Vec::new();
         {
             let active = self.active_mut()?;
-            if active.game.position().is_terminal(&active.rs).is_some()
-                || active.game.winner().is_some()
-            {
+            // See `Session::start_thinking`'s own comment: `Game::winner`
+            // alone already covers a repetition draw (ADR 0023).
+            if active.game.winner().is_some() {
                 return Err("la partida ya ha terminado".to_string());
             }
             if active.game.position().side() != active.human_color {
@@ -1572,8 +1579,7 @@ impl Session {
     pub fn play_engine_reply(&mut self) -> Result<StateSnapshot, String> {
         let terminal = {
             let active = self.active()?;
-            active.game.position().is_terminal(&active.rs).is_some()
-                || active.game.winner().is_some()
+            active.game.winner().is_some()
         };
         if !terminal {
             self.start_thinking(ThinkingKind::EngineMove)?;
@@ -1747,7 +1753,7 @@ impl Session {
             .game
             .to_tkn(&tk_core::TknWriteOptions::default())
             .map_err(|e| e.to_string())?;
-        let internal_outcome = pos.is_terminal(&rs).map_or_else(
+        let internal_outcome = active.game.outcome().map_or_else(
             || {
                 active
                     .game
@@ -1852,7 +1858,7 @@ impl Session {
         let pos = *active.game.position();
         let board = board_snapshot(&rs, &pos);
 
-        let outcome = pos.is_terminal(&rs);
+        let outcome = active.game.outcome();
         let legal_moves = if outcome.is_none() && pos.side() == active.human_color {
             let list = pos.legal_move_list(&rs);
             list.iter()

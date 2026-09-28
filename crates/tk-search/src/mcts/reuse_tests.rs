@@ -117,6 +117,7 @@ fn retain_subtree_preserves_the_kept_subtree_exactly() {
     let (_, session) = searcher.search_gumbel_resumable(
         &pos,
         &rs,
+        &[],
         Budget::nodes(2_000),
         &opts,
         1,
@@ -369,6 +370,7 @@ fn reuse_that_finds_nothing_equals_a_fresh_search() {
     let (report_a, session_a) = fresh.search_gumbel_resumable(
         &q,
         &rs,
+        &[],
         Budget::nodes(64),
         &opts,
         5,
@@ -387,6 +389,7 @@ fn reuse_that_finds_nothing_equals_a_fresh_search() {
     let (_, session_c) = c.search_gumbel_resumable(
         &p,
         &rs,
+        &[],
         Budget::nodes(64),
         &opts,
         9,
@@ -400,6 +403,7 @@ fn reuse_that_finds_nothing_equals_a_fresh_search() {
     let (report_b, session_b) = b.search_gumbel_resumable(
         &q,
         &rs,
+        &[],
         Budget::nodes(64),
         &opts,
         5,
@@ -421,6 +425,7 @@ fn reuse_that_finds_nothing_equals_a_fresh_search() {
     let (_, session_d) = d.search_gumbel_resumable(
         &other_pos,
         &other_rs,
+        &[],
         Budget::nodes(64),
         &opts,
         3,
@@ -434,6 +439,7 @@ fn reuse_that_finds_nothing_equals_a_fresh_search() {
     let (report_e, session_e) = e.search_gumbel_resumable(
         &q,
         &rs,
+        &[],
         Budget::nodes(64),
         &opts,
         5,
@@ -459,6 +465,7 @@ fn reused_search_carries_the_old_subtree_visits() {
     let (_, session) = searcher.search_gumbel_resumable(
         &p,
         &rs,
+        &[],
         Budget::nodes(2_000),
         &opts,
         1,
@@ -481,6 +488,7 @@ fn reused_search_carries_the_old_subtree_visits() {
     let (report, _session2) = resumed.search_gumbel_resumable(
         &g_pos,
         &rs,
+        &[],
         Budget::nodes(64),
         &opts,
         2,
@@ -509,6 +517,7 @@ fn reused_search_carries_the_old_subtree_visits() {
     let (fresh_report, _) = fresh.search_gumbel_resumable(
         &g_pos,
         &rs,
+        &[],
         Budget::nodes(1),
         &opts,
         999,
@@ -620,6 +629,7 @@ fn reuse_keeps_proven_wins() {
     let (report, _session) = searcher.search_gumbel_resumable(
         &fw_pos,
         &rs,
+        &[],
         Budget::nodes(1),
         &opts,
         1,
@@ -652,6 +662,7 @@ fn reuse_stays_within_a_tiny_node_cap() {
     let (_, session) = searcher.search_gumbel_resumable(
         &pos,
         &rs,
+        &[],
         Budget::nodes(500),
         &opts,
         1,
@@ -669,6 +680,7 @@ fn reuse_stays_within_a_tiny_node_cap() {
     let (_, session2) = searcher.search_gumbel_resumable(
         &g_pos,
         &rs,
+        &[],
         Budget::nodes(5_000),
         &opts,
         2,
@@ -694,6 +706,7 @@ fn reuse_is_deterministic() {
         let (first, session) = searcher.search_gumbel_resumable(
             &pos,
             &rs,
+            &[],
             Budget::nodes(500),
             &opts,
             1,
@@ -708,6 +721,7 @@ fn reuse_is_deterministic() {
         let (second, _session2) = searcher.search_gumbel_resumable(
             &g_pos,
             &rs,
+            &[],
             Budget::nodes(64),
             &opts,
             2,
@@ -736,6 +750,7 @@ fn continue_after_reuse_keeps_the_invariant() {
     let (_, session) = searcher.search_gumbel_resumable(
         &pos,
         &rs,
+        &[],
         Budget::nodes(500),
         &opts,
         1,
@@ -751,6 +766,7 @@ fn continue_after_reuse_keeps_the_invariant() {
     let (reused_report, reused_session) = searcher.search_gumbel_resumable(
         &g_pos,
         &rs,
+        &[],
         Budget::nodes(64),
         &opts,
         2,
@@ -784,5 +800,69 @@ fn continue_after_reuse_keeps_the_invariant() {
     assert_eq!(
         continued_session.carried_visits,
         reused_report.carried_visits
+    );
+}
+
+// --------------------------------------------------------- ADR 0023
+
+/// A repetition candidate's status must not change across
+/// [`retain_subtree`]: whether the tree is freshly built at root `R` with
+/// history `[h0]`, or re-rooted at `R`'s child `C` (as roadmap 4.1's tree
+/// reuse does between moves) with the correctly extended history `[h0,
+/// R.zobrist()]` (`tk_core::Game::history`'s own contract: the old root's
+/// key is still within the capture-free window once its child becomes the
+/// new root), [`is_repetition`] must agree on the same candidate grandchild
+/// both times.
+#[test]
+fn tree_reuse_keeps_a_repetition_candidates_status_consistent() {
+    let rs = Ruleset::kazakh();
+    // `r_pos`/`c_pos`/`g_pos` are not required to be reachable from one
+    // another by a real move: `is_repetition` only ever compares Zobrist
+    // keys and kazan sums, so three synthetic positions sharing the same
+    // kazan sum (153) are enough to exercise the walk deterministically.
+    let mut r_pits = [0u8; 18];
+    r_pits[8] = 9;
+    let r_pos = Position::from_parts(&rs, &r_pits, [153, 0], [0, 0], Color::White, 0);
+    let mut pits = [0u8; 18];
+    pits[0] = 9;
+    let c_pos = Position::from_parts(&rs, &pits, [153, 0], [0, 0], Color::Black, 1);
+    let mut pits2 = [0u8; 18];
+    pits2[1] = 9;
+    let g_pos = Position::from_parts(&rs, &pits2, [153, 0], [0, 0], Color::White, 2);
+
+    let h0 = g_pos.zobrist();
+    let unrelated_key = 0xDEAD_BEEFu64;
+    let history1 = [h0];
+
+    let mut nodes = vec![Node::new(r_pos, NO_PARENT, Move::NONE, 1.0, &rs)];
+    let c_idx = attach_child(&mut nodes, 0, Node::new(c_pos, 0, Move::new(0), 1.0, &rs));
+    let g_key = g_pos.zobrist();
+    let g_sum = crate::repetition::kazan_sum(&g_pos);
+
+    assert!(
+        is_repetition(&nodes, c_idx, &history1, g_key, g_sum),
+        "before reuse: G's key must be found via C -> R -> history1"
+    );
+    assert!(
+        !is_repetition(&nodes, c_idx, &history1, unrelated_key, g_sum),
+        "an unrelated key must never be a false positive"
+    );
+
+    // Tree reuse re-roots the arena at C, discarding R; `Game::history` for
+    // the next move extends `history1` with R's own key (no capture
+    // happened moving from R to C in this synthetic setup, so it is still
+    // within the capture-free window).
+    retain_subtree(&mut nodes, c_idx);
+    let history2 = [h0, r_pos.zobrist()];
+    let new_root = 0; // C is now the arena's own root.
+
+    assert!(
+        is_repetition(&nodes, new_root, &history2, g_key, g_sum),
+        "after reuse: the same candidate must still be found, now via \
+         C (the new root) -> history2"
+    );
+    assert!(
+        !is_repetition(&nodes, new_root, &history2, unrelated_key, g_sum),
+        "an unrelated key must never be a false positive after reuse either"
     );
 }

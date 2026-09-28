@@ -8,9 +8,11 @@ use tk_core::{Budget, Move, MoveList, Position, Ruleset, MAX_PITS_PER_SIDE};
 use super::evaluator::{LeafEval, LeafEvaluator};
 use super::node::{
     attach_child, combine_children_proof, fastest_proven_win, margin_value, node_children,
-    q_from_parent, time_budget_capacity_hint, Node, CHECK_EVERY, NODE_CAPACITY_CAP, NO_PARENT,
+    q_from_parent, time_budget_capacity_hint, Node, RepetitionAncestors, CHECK_EVERY,
+    NODE_CAPACITY_CAP, NO_PARENT,
 };
 use super::options::{MctsOptions, Selection};
+use crate::repetition::kazan_sum;
 
 /// Picks the child of `parent` that maximises `selection`'s formula. Ties
 /// keep the first child encountered, i.e. the one from the lowest-indexed
@@ -94,6 +96,17 @@ pub struct MctsSearcher<E: LeafEvaluator> {
     /// cap-hit policy without an actual 1 GiB arena. Read by
     /// [`super::gumbel`]'s own arena-sizing code too, not just this file's.
     pub(super) node_cap: usize,
+    /// Game key history (`tk_core::Game::history`) for the search in
+    /// progress (ADR 0023 D4): the keys of the positions before the search
+    /// root that can still recur, oldest first. Set once per top-level call
+    /// ([`MctsSearcher::search`]/[`MctsSearcher::search_gumbel_resumable`])
+    /// and left untouched by [`MctsSearcher::continue_gumbel_session`], which
+    /// resumes the very same root and so the very same history.
+    history: Vec<u64>,
+    /// `rs.repetition_draw` of the search in progress (ADR 0023 D4): `false`
+    /// disables the repetition check entirely, reproducing the pre-ADR-0023
+    /// tree bit-for-bit (`history` then stays unread).
+    repetition_draw: bool,
 }
 
 impl<E: LeafEvaluator> MctsSearcher<E> {
@@ -106,7 +119,21 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             path: Vec::new(),
             descent_path_pool: Vec::new(),
             node_cap: NODE_CAPACITY_CAP,
+            history: Vec::new(),
+            repetition_draw: false,
         }
+    }
+
+    /// Seeds this searcher's repetition detection for a new top-level search
+    /// (ADR 0023 D4): `history` is the game's key history
+    /// (`tk_core::Game::history`), `repetition_draw` is `rs.repetition_draw`.
+    /// Called once by [`MctsSearcher::search`] and
+    /// [`MctsSearcher::search_gumbel_resumable`]; left untouched by
+    /// [`MctsSearcher::continue_gumbel_session`], which resumes the same root.
+    pub(super) fn set_history(&mut self, history: &[u64], repetition_draw: bool) {
+        self.history.clear();
+        self.history.extend_from_slice(history);
+        self.repetition_draw = repetition_draw;
     }
 
     /// Overrides this searcher's node-arena cap, for tests that exercise
@@ -143,6 +170,13 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
 
     /// Runs simulations from `pos` and returns the resulting statistics.
     ///
+    /// `history` is the game's key history (`tk_core::Game::history`): the
+    /// keys of the positions before `pos` that can still recur, oldest
+    /// first. It seeds the repetition detection this search applies while
+    /// building the tree (ADR 0023 D4); pass an empty slice when unknown or
+    /// when `rs.repetition_draw` is `false` (in which case it is never
+    /// read).
+    ///
     /// `budget.depth` is deliberately ignored: MCTS depth is emergent, not a
     /// search parameter.
     ///
@@ -152,7 +186,13 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// (an [`tk_core::Agent`] implementation) guarantees this by contract.
     /// Every build also asserts `budget.check(false)` (roadmap §5): a budget
     /// with neither time nor nodes is an error here, not a silent fallback.
-    pub fn search(&mut self, pos: &Position, rs: &Ruleset, budget: Budget) -> MctsReport {
+    pub fn search(
+        &mut self,
+        pos: &Position,
+        rs: &Ruleset,
+        history: &[u64],
+        budget: Budget,
+    ) -> MctsReport {
         debug_assert!(
             pos.is_terminal(rs).is_none(),
             "MctsSearcher::search called on a terminal position"
@@ -160,6 +200,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         if let Err(err) = budget.check(false) {
             panic!("MctsSearcher::search: {err}");
         }
+        self.set_history(history, rs.repetition_draw);
 
         // `budget.nodes` is a hard cap that stands on its own (saturates
         // only towards `u32::MAX`); a time-only budget has no node cap at
@@ -322,7 +363,15 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             DescentLeaf::Terminal(_) | DescentLeaf::CappedMean(_) => None,
             DescentLeaf::Eval(pos, legal) => Some(self.evaluator.evaluate(rs, pos, legal)),
         };
-        let (depth, path) = finish_simulation(nodes, rs, descent, leaf_eval, self.node_cap);
+        let (depth, path) = finish_simulation(
+            nodes,
+            rs,
+            descent,
+            leaf_eval,
+            self.node_cap,
+            &self.history,
+            self.repetition_draw,
+        );
         // Give the path buffer back so the next single-simulation call (the
         // common case: `MctsSearcher::search`'s whole simulation loop) does
         // not allocate afresh every time -- the same scratch-buffer reuse
@@ -340,7 +389,16 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         let pos = nodes[idx].pos;
         let legal = pos.legal_move_list(rs);
         let leaf = self.evaluator.evaluate(rs, &pos, &legal);
-        finish_expand(nodes, idx, &pos, &legal, leaf, rs)
+        finish_expand(
+            nodes,
+            idx,
+            &pos,
+            &legal,
+            leaf,
+            rs,
+            &self.history,
+            self.repetition_draw,
+        )
     }
 
     /// Re-evaluates the already-expanded root `nodes[0]` (roadmap 4.1: the
@@ -496,7 +554,15 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                     "evaluate_batch must return exactly one LeafEval per input item, in order",
                 )),
             };
-            let (_, path) = finish_simulation(nodes, rs, descent, leaf_eval, self.node_cap);
+            let (_, path) = finish_simulation(
+                nodes,
+                rs,
+                descent,
+                leaf_eval,
+                self.node_cap,
+                &self.history,
+                self.repetition_draw,
+            );
             self.return_path_buf(path);
         }
     }
@@ -643,6 +709,7 @@ fn normalised_priors(legal: &MoveList, leaf: &LeafEval) -> Vec<f32> {
 /// Shared by [`MctsSearcher::expand`] (the single-leaf path `search` and
 /// `search_gumbel`'s own root expansion use) and [`finish_simulation`] (the
 /// batched path) so this logic exists in exactly one place.
+#[allow(clippy::too_many_arguments)]
 fn finish_expand(
     nodes: &mut Vec<Node>,
     idx: usize,
@@ -650,12 +717,39 @@ fn finish_expand(
     legal: &MoveList,
     leaf: LeafEval,
     rs: &Ruleset,
+    history: &[u64],
+    repetition_draw: bool,
 ) -> f32 {
     let priors = normalised_priors(legal, &leaf);
+    // Computed once per expansion, not once per legal move: every child of
+    // `idx` shares the exact same same-side ancestor chain
+    // (`RepetitionAncestors`'s own doc comment), only the child's own key
+    // and kazan sum differ below.
+    let ancestors =
+        (repetition_draw && !legal.is_empty()).then(|| RepetitionAncestors::new(nodes, idx));
     for (i, mv) in legal.iter().enumerate() {
         let mut child_pos = *pos;
         let _ = child_pos.make_move(rs, *mv);
-        let child = Node::new(child_pos, idx as u32, *mv, priors[i], rs);
+        let mut child = Node::new(child_pos, idx as u32, *mv, priors[i], rs);
+        // ADR 0023 D4: a child whose own position is already a genuine
+        // terminal (`child.terminal.is_some()`) keeps that real outcome and
+        // its real proof -- the repetition heuristic never overrides the
+        // rules engine's own answer. Otherwise, a repeated key is treated as
+        // a drawn leaf that is never proven (`proof` stays `None`, already
+        // its value here): the MCTS-Solver only ever proves a node from its
+        // *children*, and this node never gets any (`terminal.is_some()`
+        // stops `descend_with` before expansion is even considered), so a
+        // parent can still prove a win through another child but never a
+        // loss through this one alone.
+        if child.terminal.is_none() {
+            if let Some(ancestors) = &ancestors {
+                let child_key = child_pos.zobrist();
+                let child_sum = kazan_sum(&child_pos);
+                if ancestors.is_repetition(history, child_key, child_sum) {
+                    child.terminal = Some(0);
+                }
+            }
+        }
         attach_child(nodes, idx, child);
     }
     nodes[idx].proof = combine_children_proof(nodes, idx);
@@ -697,6 +791,7 @@ fn finish_expand(
 /// sized reservation the way a fresh [`MctsSearcher::search`] call does) can
 /// reserve close to twice `node_cap` worth of memory for a search meant to
 /// be bounded to exactly that much.
+#[allow(clippy::too_many_arguments)]
 fn expand_within_cap(
     nodes: &mut Vec<Node>,
     idx: usize,
@@ -705,6 +800,8 @@ fn expand_within_cap(
     leaf: LeafEval,
     rs: &Ruleset,
     node_cap: usize,
+    history: &[u64],
+    repetition_draw: bool,
 ) -> f32 {
     if idx != 0 && nodes.len() + legal.len() > node_cap {
         return leaf.value;
@@ -714,7 +811,7 @@ fn expand_within_cap(
         let target = capacity.saturating_mul(2).min(node_cap);
         nodes.reserve_exact(target.saturating_sub(nodes.len()));
     }
-    finish_expand(nodes, idx, pos, legal, leaf, rs)
+    finish_expand(nodes, idx, pos, legal, leaf, rs, history, repetition_draw)
 }
 
 /// Finishes what [`descend_with`] started: expands `descent`'s leaf (if it
@@ -731,12 +828,15 @@ fn expand_within_cap(
 /// Panics if `descent.leaf` is [`DescentLeaf::Eval`] and `leaf_eval` is
 /// `None`: every eval leaf collected by [`MctsSearcher::run_batch`] or
 /// [`MctsSearcher::simulate_with`] must be evaluated before this is called.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn finish_simulation(
     nodes: &mut Vec<Node>,
     rs: &Ruleset,
     descent: Descent,
     leaf_eval: Option<LeafEval>,
     node_cap: usize,
+    history: &[u64],
+    repetition_draw: bool,
 ) -> (u8, Vec<usize>) {
     let Descent {
         path,
@@ -753,7 +853,17 @@ pub(super) fn finish_simulation(
         DescentLeaf::Eval(pos, legal) => {
             let leaf_eval = leaf_eval
                 .expect("finish_simulation: an Eval leaf requires a LeafEval to finish it");
-            let v = expand_within_cap(nodes, leaf_idx, &pos, &legal, leaf_eval, rs, node_cap);
+            let v = expand_within_cap(
+                nodes,
+                leaf_idx,
+                &pos,
+                &legal,
+                leaf_eval,
+                rs,
+                node_cap,
+                history,
+                repetition_draw,
+            );
             (v, nodes[leaf_idx].proof.is_some())
         }
     };

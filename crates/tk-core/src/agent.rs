@@ -257,7 +257,16 @@ pub trait Agent: Send {
     /// Chooses a move in `pos`, which is guaranteed to be non-terminal and to
     /// have at least one legal move under the rule set passed to
     /// [`Agent::new_game`].
-    fn choose(&mut self, pos: &Position, budget: Budget) -> AgentReport;
+    ///
+    /// `history` is [`crate::Game::history`] for the game `pos` belongs to:
+    /// the Zobrist keys of the positions before `pos` that can still recur
+    /// (those since the last capture), oldest first. It is empty when
+    /// unknown; passing more, older keys than strictly necessary is
+    /// harmless, only slower (ADR 0023 D4). Agents that do not search
+    /// (`random`, the greedy family) ignore it; a search agent uses it to
+    /// score a position whose key already occurred as a draw, without
+    /// treating that as a proof (see `tk-search`'s repetition helper).
+    fn choose(&mut self, pos: &Position, history: &[u64], budget: Budget) -> AgentReport;
 }
 
 impl<A: Agent + ?Sized> Agent for Box<A> {
@@ -269,8 +278,8 @@ impl<A: Agent + ?Sized> Agent for Box<A> {
         (**self).new_game(rs);
     }
 
-    fn choose(&mut self, pos: &Position, budget: Budget) -> AgentReport {
-        (**self).choose(pos, budget)
+    fn choose(&mut self, pos: &Position, history: &[u64], budget: Budget) -> AgentReport {
+        (**self).choose(pos, history, budget)
     }
 }
 

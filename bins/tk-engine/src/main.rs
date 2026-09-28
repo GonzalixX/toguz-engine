@@ -117,6 +117,12 @@ struct TkEngine {
     /// arrives mid-session does not reset it to `Ruleset::kazakh` regardless
     /// of what game is actually in progress.
     rs: Ruleset,
+    /// `RepetitionDraw` (ADR 0023, default `true`): applied to `self.rs`
+    /// both here and every time `new_game`/a `Ruleset` `setoption` rebuilds
+    /// it from a fresh [`Ruleset::by_name`] (whose own default is always
+    /// `true`), so this option survives a rule-set switch mid-session the
+    /// same way `Seed`/`BookTemperature` already do.
+    repetition_draw: bool,
 }
 
 /// Builds the `az` agent behind `NetFile`, combining `tb_path`/`book_path`
@@ -183,6 +189,7 @@ impl TkEngine {
             book_rng: tk_agents::Rng::new(BOOK_SEED),
             net_seed: 0,
             rs: Ruleset::kazakh(),
+            repetition_draw: true,
         }
     }
 }
@@ -268,6 +275,10 @@ impl Engine for TkEngine {
                     min: 0,
                     max: i64::MAX,
                 },
+            },
+            OptionDesc {
+                name: "RepetitionDraw".to_string(),
+                kind: OptionKind::Check { default: true },
             },
         ]
     }
@@ -409,15 +420,36 @@ impl Engine for TkEngine {
                 }
                 Ok(())
             }
+            "RepetitionDraw" => {
+                self.repetition_draw = match value {
+                    "true" => true,
+                    "false" => false,
+                    other => return Err(format!("bad RepetitionDraw value {other:?}")),
+                };
+                self.rs.repetition_draw = self.repetition_draw;
+                // Reaches `net_agent` immediately, the same way `Seed`
+                // reaches a rebuilt one: `AzAgent::new_game` copies `self.rs`
+                // (here, the just-updated one) into its own field, which is
+                // what `AzAgent::choose_with_insight` actually searches with.
+                if let Some(agent) = &mut self.net_agent {
+                    agent.new_game(&self.rs);
+                }
+                Ok(())
+            }
             other => Err(format!("unknown option {other:?}")),
         }
     }
 
     fn new_game(&mut self, rs: &Ruleset) {
         self.rs = *rs;
+        self.rs.repetition_draw = self.repetition_draw;
         self.searcher.new_game();
         if let Some(agent) = &mut self.net_agent {
-            agent.new_game(rs);
+            // `&self.rs`, not `rs`: the server's own copy always defaults
+            // `repetition_draw` to `true` (`Ruleset::by_name`'s own
+            // default); `self.rs` is the one `RepetitionDraw` actually
+            // overrides, just applied two lines above.
+            agent.new_game(&self.rs);
         }
         self.book_rng = tk_agents::Rng::new(self.book_seed);
     }
@@ -426,6 +458,7 @@ impl Engine for TkEngine {
         &mut self,
         pos: &Position,
         rs: &Ruleset,
+        history: &[u64],
         budget: Budget,
         continue_thinking: bool,
         stop: Arc<AtomicBool>,
@@ -503,7 +536,7 @@ impl Engine for TkEngine {
                     .expect("checked by `resumed` above");
                 (report, Some(insight))
             } else {
-                agent.choose_with_insight(pos, budget, stop.as_ref(), &mut |progress| {
+                agent.choose_with_insight(pos, history, budget, stop.as_ref(), &mut |progress| {
                     info(gumbel_progress_to_info(pos, rs, progress, false));
                 })
             };
@@ -533,11 +566,15 @@ impl Engine for TkEngine {
             })
         };
 
-        let report = self
-            .searcher
-            .search(pos, rs, budget, &mut |it: &Iteration| {
-                info(iteration_to_info(pos, rs, it));
-            });
+        // `&self.rs`, not `rs`: the server's own copy always defaults
+        // `repetition_draw` to `true` (`Ruleset::by_name`'s own default);
+        // `self.rs` is the one `RepetitionDraw` actually overrides.
+        let search_rs = self.rs;
+        let report =
+            self.searcher
+                .search(pos, &search_rs, history, budget, &mut |it: &Iteration| {
+                    info(iteration_to_info(pos, rs, it));
+                });
 
         done.store(true, Ordering::Relaxed);
         let _ = watcher.join();

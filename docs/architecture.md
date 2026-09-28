@@ -44,14 +44,14 @@ anywhere.
 One module per file in `crates/tk-core/src/`, with no dependencies between
 them beyond what's necessary (ADR 0002-0008):
 
-- `ruleset`: `Ruleset` (fields + `kazakh/kyrgyz/kozdatu/bestemshi/by_name` constructors), `total_stones`, `win_threshold`.
-- `position`: `Position` (33 bytes, ADR 0003), `Color`, `Outcome`, `Termination`, `Undo`, accessors and `Display`.
+- `ruleset`: `Ruleset` (fields + `kazakh/kyrgyz/kozdatu/bestemshi/by_name` constructors), `total_stones`, `win_threshold`, `repetition_draw` (ADR 0023 D3, `true` for every built-in constructor).
+- `position`: `Position` (33 bytes, ADR 0003), `Color`, `Outcome`, `Termination` (including `Repetition`, only ever produced by `Game::outcome`, never by `Position::is_terminal`), `Undo`, accessors and `Display`.
 - `moves`: 1-byte `Move` with `DECLINE_TUZDIK` bit (ADR 0006), heapless `MoveList`.
 - `zobrist`: `const` tables generated at compile time (ADR 0004), `compute_key`, `board_key`.
 - `rules`: `legal_moves`, `make_move`/`unmake_move`, `is_terminal` — the hot path, zero allocation.
 - `perft`: single-threaded `perft`/`perft_stats` with histograms (ADR 0007); `rayon`-based parallelism lives in `tk-tools`.
 - `notation`: move notation, TK-FEN (`to_tkfen`/`from_tkfen`), `NotationError` (ADR 0008, `docs/notation.md`).
-- `game`: `Game` (position + history + keys), TKN (`to_tkn`/`from_tkn`), headers.
+- `game`: `Game` (position + history + keys), TKN (`to_tkn`/`from_tkn`), headers. `Game::outcome` (ADR 0023 D1): a terminal `Position` outcome other than `MaxPlies` wins outright; otherwise, with `rs.repetition_draw`, a third occurrence of the current key reports `Termination::Repetition` (kazans as they stand, winner `Draw`); otherwise the position's own outcome. `Game::history()` returns the keys of the positions before the current one that can still recur: those since the last capture (kazans never decrease, so anything earlier is unreachable), oldest first, tracked via a `capture_free_start` index into `keys` kept alongside the undo stack (a slice, not a rescan). This is exactly the `history` argument `Agent::choose` expects.
 - `checksum`: reflected CRC-32, shared with the rest of the workspace —
   single-shot `crc32` and incremental `Crc32`. Used by `tk-book`, `tk-nnue`
   and `tk-tablebase` in their file formats, and by `tk-selfplay` in its
@@ -75,8 +75,13 @@ saturating arithmetic), `Budget` (`time`/`nodes`/`depth`, no `Default`: a
 `Budget` that sets none of the three is an error, not "unlimited",
 `Budget::check(honours_depth) -> Result<(), BudgetError>`, roadmap §5),
 `AgentReport` (`best_move, score, pv, nodes, depth`), trait
-`Agent: Send { name, new_game(&Ruleset), choose(&Position, Budget) ->
-AgentReport }`. Types and the trait only; `tk-core` still has no AI logic.
+`Agent: Send { name, new_game(&Ruleset), choose(&Position, history: &[u64], Budget) ->
+AgentReport }`. `history` (ADR 0023 D4) is the calling game's
+`Game::history()`: the keys of the positions before `pos` that can still
+recur, oldest first, empty when unknown (a search-quality heuristic, not a
+correctness requirement — passing more, older keys than strictly necessary
+is harmless, only slower). Agents that do not search ignore it. Types and
+the trait only; `tk-core` still has no AI logic.
 
 ## `tk-eval` (ADR 0012)
 
@@ -133,6 +138,26 @@ are no "quiet" moves to skip).
   first query); `negamax` queries it at every node with `ply > 0` (never
   at the root, so `best_move` is never left without a real move) and cuts
   off with the exact value if the position is covered.
+- `repetition` (ADR 0023 D4): `KeyStack`, shared by alpha-beta and MCTS —
+  seeded from the caller's `history: &[u64]` plus the root
+  (`KeyStack::new`), pushed/popped alongside the kazan sum of every position
+  actually descended into. `is_repetition(key, kazan_sum)` scans backwards
+  and stops at the first entry whose kazan sum differs (a capture makes
+  everything earlier unreachable). `Searcher::search`/`MctsSearcher::search`/
+  `search_gumbel*` all take `history` and skip this entirely when
+  `rs.repetition_draw` is `false` (bit-identical to before the ADR). In
+  alpha-beta, `negamax` returns a draw (`0`) at any `ply > 0` node whose key
+  is a repetition, before the TT probe, and stores nothing for that node. In
+  MCTS (`mcts::node::is_repetition`), the check runs once, at child-node
+  creation (`finish_expand`), by walking the tree's own parent chain up to
+  its root and then into `history`: a repetition child becomes a terminal
+  leaf with value `0` (`Node::terminal = Some(0)`) that is **never proven**
+  (`Node::proof` stays `None` forever, since it is never expanded), which
+  keeps the MCTS-Solver from resolving a parent to a proven loss through it
+  alone — a proven win via another child still applies. Tree reuse (roadmap
+  4.1) stays consistent because a node's ancestor chain up to the (possibly
+  re-rooted) arena root is always one real sequence of positions, and the
+  caller extends `history` by exactly what fell off the front of the tree.
 
 ## `tk-agents`
 
@@ -280,11 +305,26 @@ clock-budget formulas it re-exports, `tk-clock`. Three parts:
   that generic bound — `bins/tk-engine` overrides it to reject a depth-only
   `go` while `NetFile` is set (Gumbel MCTS ignores depth) — reported the
   same way, `info string error: <text>` then `bestmove none`, before
-  `Engine::search` is ever called.
+  `Engine::search` is ever called. `Engine::search` takes `history: &[u64]`
+  (ADR 0023 D4): `serve` rebuilds it as a `tk_core::Game` every
+  `position ... moves ...`/`newgame`/`Ruleset` `setoption` and passes
+  `Game::history()` through, so the engine's own repetition heuristic sees
+  the real game history, not just the current position. `bins/tk-engine`
+  exposes `RepetitionDraw` (`OptionKind::Check`, default `true`), applied to
+  its own `Ruleset::repetition_draw` and reapplied on every `new_game` (a
+  fresh `Ruleset::by_name` would otherwise reset it, the same pattern
+  `Seed`/`BookTemperature` already follow).
 - `client`: `ProcessAgent`, a `tk_core::Agent` that launches an external
   process and speaks TKP to it — this is how the arena plays against
   external engines (`tkp:cmd=...,args=...,timeout=...,Key=Value` in
-  `AgentSpec`). `go_wait` computes the wait as
+  `AgentSpec`). `ProcessAgent::choose`/`choose_watched` accept ADR 0023
+  D4's `history: &[u64]` for parity with the trait but do not send it: they
+  always issue `position tkfen <fen>` with no `moves`, and TKP has no
+  message for an opaque Zobrist key, so a remote search reached only
+  through `ProcessAgent` never gets the repetition *heuristic*'s history
+  (the rule itself is unaffected: a server driven with real `position …
+  moves …`, e.g. `tk-engine` itself, still detects it independently —
+  ADR 0023 addendum 2026-09-28). `go_wait` computes the wait as
   `max(movetime + TIME_BUDGET_GRACE, timeout)`: the spec's explicit
   `timeout` is a **floor**, never a replacement for the budget-based margin
   (ADR 0013). `ProcessAgent::choose_watched`: like `choose`, but with a
@@ -851,7 +891,7 @@ whenever `go continue` does not itself apply; `go continue`'s own semantics
   would misrepresent the report.
 - Not the default agent for any binary (same criterion as
   `ab-nnue`, the tablebase probe and `uct`).
-- `AzAgent::choose_with_insight(&Position, Budget, &AtomicBool, &mut dyn FnMut(&GumbelProgress)) -> (AgentReport, Option<GumbelInsight>)`:
+- `AzAgent::choose_with_insight(&Position, history: &[u64], Budget, &AtomicBool, &mut dyn FnMut(&GumbelProgress)) -> (AgentReport, Option<GumbelInsight>)`:
   the only function where `AzAgent` actually searches — `choose` (the
   `tk_core::Agent` trait method) delegates to it with a flag that's never
   set and an empty callback, so the two paths can't diverge.

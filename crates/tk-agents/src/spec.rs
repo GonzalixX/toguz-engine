@@ -974,7 +974,7 @@ mod tests {
         let mut agent = build(&spec, 0).unwrap();
         agent.new_game(&rs);
         let pos = Position::initial(&rs);
-        let report = agent.choose(&pos, Budget::depth(5));
+        let report = agent.choose(&pos, &[], Budget::depth(5));
         assert_eq!(report.depth, 2);
     }
 
@@ -1066,8 +1066,8 @@ mod tests {
         agent_a.new_game(&rs);
         agent_b.new_game(&rs);
         let pos = Position::initial(&rs);
-        let report_a = agent_a.choose(&pos, Budget::depth(4));
-        let report_b = agent_b.choose(&pos, Budget::depth(4));
+        let report_a = agent_a.choose(&pos, &[], Budget::depth(4));
+        let report_b = agent_b.choose(&pos, &[], Budget::depth(4));
         assert_eq!(report_a, report_b);
     }
 
@@ -1397,7 +1397,7 @@ mod tests {
         let rs = Ruleset::kazakh();
         agent.new_game(&rs);
         let pos = Position::initial(&rs);
-        let report = agent.choose(&pos, Budget::nodes(32));
+        let report = agent.choose(&pos, &[], Budget::nodes(32));
         assert!(pos.legal_move_list(&rs).contains(report.best_move));
     }
 
@@ -1490,8 +1490,8 @@ mod tests {
             if pos.is_terminal(&rs).is_some() {
                 break;
             }
-            let report_boxed = boxed.choose(&pos, Budget::nodes(32));
-            let report_concrete = concrete.choose(&pos, Budget::nodes(32));
+            let report_boxed = boxed.choose(&pos, &[], Budget::nodes(32));
+            let report_concrete = concrete.choose(&pos, &[], Budget::nodes(32));
             assert_eq!(report_boxed, report_concrete);
             let _ = pos.make_move(&rs, report_boxed.best_move);
         }

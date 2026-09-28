@@ -44,6 +44,7 @@ Cheap screening with SPRT at `--tc nodes=…`, decision at fixed N without `--sp
 
 # Gotchas not obvious from the code
 
+- `Agent::choose` takes the calling game's key history (`history: &[u64]`, `Game::history()`) as its second argument since ADR 0023: a threefold repetition of the same Zobrist key is an automatic draw (`Termination::Repetition`), checked by `Game::outcome`, not by `Position::is_terminal` (which knows no history, ADR 0003). `Ruleset::repetition_draw` (`true` by default) gates both the rule and the search-side heuristic; `tk-engine`'s TKP option `RepetitionDraw` exposes it, and `python/playstrategy-bot` sets it to `false` (PlayStrategy does not apply the rule, ADR 0020).
 - `az`, `ab-nnue`, `uct` and the tablebase probe are **not the default agent** of any binary: always explicit opt-in via `net=`/`nnue=`/`tb=`.
 - `AzAgent::score` reflects the game **result**, not the stone margin: it is not centipawns.
 - The MCTS tree **proves** wins (MCTS-Solver, ADR 0016 addendum 2026-09-24): when a root move is a proven win, `best_move` is the fastest one whatever visits or Gumbel halving say, and `best_value` is 1.0. The stone margin never ranks wins.

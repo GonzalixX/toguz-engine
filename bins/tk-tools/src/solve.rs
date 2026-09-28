@@ -63,7 +63,9 @@ pub(crate) fn run(
         nodes: None,
     };
 
-    let report = searcher.search(&root, rs, budget, &mut |it: &Iteration| {
+    // No game history: `solve` analyses one standalone position, not a move
+    // in an ongoing game (ADR 0023 D4's repetition heuristic needs none).
+    let report = searcher.search(&root, rs, &[], budget, &mut |it: &Iteration| {
         print_solve_iteration(rs, &root, it);
         last_iter = Some(it.clone());
         if solved_iter.is_none() && it.depth >= 1 && it.evals == 0 {
