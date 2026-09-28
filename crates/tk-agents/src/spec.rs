@@ -16,8 +16,8 @@ use tk_search::{Algo, Options};
 
 use crate::ab::AbAgent;
 use crate::az::{
-    AzAgent, DEFAULT_C_PUCT, DEFAULT_C_SCALE, DEFAULT_C_VISIT, DEFAULT_EARLY_STOP_SATURATION,
-    DEFAULT_M, DEFAULT_NORMALISE_Q, DEFAULT_ROOT_SIMULATIONS,
+    AzAgent, DEFAULT_C_BASE, DEFAULT_C_PUCT, DEFAULT_C_SCALE, DEFAULT_C_VISIT,
+    DEFAULT_EARLY_STOP_SATURATION, DEFAULT_M, DEFAULT_NORMALISE_Q, DEFAULT_ROOT_SIMULATIONS,
 };
 use crate::greedy::{GreedyCapture, GreedyEval};
 use crate::mcts::{MctsAgent, DEFAULT_C};
@@ -193,6 +193,7 @@ struct ParsedSpec {
     az_c_visit: f32,
     az_c_scale: f32,
     az_c_puct: f32,
+    az_c_base: Option<f32>,
     az_normalise_q: bool,
     /// `Some(n)` when `early_stop_rounds=n` was given (`n > 0`); `None`
     /// (the default, matching [`tk_search::mcts::GumbelOptions::early_stop`])
@@ -265,6 +266,7 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
     let mut az_c_visit = DEFAULT_C_VISIT;
     let mut az_c_scale = DEFAULT_C_SCALE;
     let mut az_c_puct = DEFAULT_C_PUCT;
+    let mut az_c_base = DEFAULT_C_BASE;
     let mut az_normalise_q = DEFAULT_NORMALISE_Q;
     let mut az_early_stop_rounds: Option<u32> = None;
     let mut az_early_stop_saturation = DEFAULT_EARLY_STOP_SATURATION;
@@ -317,6 +319,24 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
                     param: key.clone(),
                     value: value.clone(),
                 })?;
+            }
+            "c_base" if is_az => {
+                let base = value.parse::<f32>().map_err(|_| BuildError::BadValue {
+                    param: key.clone(),
+                    value: value.clone(),
+                })?;
+                if base.is_nan() || base <= 0.0 {
+                    // `c_base <= 0.0` (including NaN) makes AlphaZero's
+                    // growing-exploration schedule (`Selection::Puct`'s own
+                    // doc comment) divide by a non-positive number inside
+                    // the logarithm: out of specification, rejected instead
+                    // of silently producing NaN/negative coefficients.
+                    return Err(BuildError::BadValue {
+                        param: key.clone(),
+                        value: value.clone(),
+                    });
+                }
+                az_c_base = Some(base);
             }
             "normalise_q" if is_az => {
                 az_normalise_q = value.parse::<bool>().map_err(|_| BuildError::BadValue {
@@ -464,6 +484,7 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
         az_c_visit,
         az_c_scale,
         az_c_puct,
+        az_c_base,
         az_normalise_q,
         az_early_stop_rounds,
         az_early_stop_saturation,
@@ -544,8 +565,12 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
 /// 4" fixes `m = min(16, legal_moves)`, and `m < 2` builds an agent that
 /// searches nothing), `c_visit` (default [`crate::az::DEFAULT_C_VISIT`]),
 /// `c_scale` (default [`crate::az::DEFAULT_C_SCALE`]), `c_puct` (PUCT
-/// constant at non-root nodes, default [`crate::az::DEFAULT_C_PUCT`]) and
-/// `normalise_q` (`true`/`false`, default
+/// constant at non-root nodes, default [`crate::az::DEFAULT_C_PUCT`]),
+/// `c_base` (roadmap 4.7: AlphaZero's growing-exploration `c_base`, must
+/// parse as a strictly positive `f32`; default
+/// [`crate::az::DEFAULT_C_BASE`], `None` — the coefficient stays constant at
+/// `c_puct`, see [`tk_search::mcts::Selection::Puct`]'s own doc comment for
+/// the formula once given) and `normalise_q` (`true`/`false`, default
 /// [`crate::az::DEFAULT_NORMALISE_Q`]; see
 /// [`tk_search::mcts::GumbelOptions::normalise_q`]). They also accept
 /// `book=<path>` (see above), loaded via [`crate::az::AzAgent::with_book`].
@@ -691,6 +716,7 @@ fn construct_az(spec: &AgentSpec, p: ParsedSpec) -> Result<AzAgent, BuildError> 
         c_visit: p.az_c_visit,
         c_scale: p.az_c_scale,
         c_puct: p.az_c_puct,
+        c_base: p.az_c_base,
         normalise_q: p.az_normalise_q,
         early_stop: p
             .az_early_stop_rounds
@@ -1096,11 +1122,51 @@ mod tests {
     fn az_accepts_the_gumbel_params() {
         let net = dummy_net_path();
         let spec = AgentSpec::parse(&format!(
-            "az:net={net},simulations=16,m=4,c_visit=10.0,c_scale=0.5,c_puct=2.0,normalise_q=true"
+            "az:net={net},simulations=16,m=4,c_visit=10.0,c_scale=0.5,c_puct=2.0,c_base=19652.0,\
+             normalise_q=true"
         ))
         .unwrap();
         let agent = build(&spec, 0).unwrap();
         assert_eq!(agent.name(), "az");
+    }
+
+    #[test]
+    fn az_rejects_a_zero_c_base() {
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},c_base=0.0")).unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::BadValue {
+                param: "c_base".to_string(),
+                value: "0.0".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn az_rejects_a_negative_c_base() {
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},c_base=-1.0")).unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::BadValue {
+                param: "c_base".to_string(),
+                value: "-1.0".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn az_rejects_a_non_numeric_c_base() {
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},c_base=abc")).unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::BadValue {
+                param: "c_base".to_string(),
+                value: "abc".to_string(),
+            }
+        );
     }
 
     #[test]
