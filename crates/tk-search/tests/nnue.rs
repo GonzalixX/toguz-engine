@@ -46,7 +46,7 @@ fn search_with_nnue_loaded_returns_a_legal_move() {
         .load_nnue(reference_nnue_path())
         .expect("reference fixture must load");
 
-    let report = searcher.search(&pos, &rs, Budget::depth(3), &mut |_| {});
+    let report = searcher.search(&pos, &rs, &[], Budget::depth(3), &mut |_| {});
 
     assert_ne!(report.best_move, tk_core::Move::NONE);
     let legal = pos.legal_move_list(&rs);
@@ -72,7 +72,7 @@ fn without_nnue_the_classic_evaluator_is_unchanged() {
     let mut searcher = Searcher::new(weights, Options::default());
     assert!(!searcher.nnue_loaded());
 
-    let report = searcher.search(&pos, &rs, Budget::depth(1), &mut |_| {});
+    let report = searcher.search(&pos, &rs, &[], Budget::depth(1), &mut |_| {});
 
     let mut after = pos;
     after.make_move(&rs, report.best_move);

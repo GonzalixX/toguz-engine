@@ -61,6 +61,7 @@ impl Engine for FirstMoveEngine {
         &mut self,
         pos: &Position,
         rs: &Ruleset,
+        _history: &[u64],
         _budget: Budget,
         _continue_thinking: bool,
         _stop: Arc<AtomicBool>,

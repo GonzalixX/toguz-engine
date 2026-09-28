@@ -91,3 +91,15 @@ Two consequences, both already implemented and tested:
 
 1. **Virtual atsyrau adjudication outside `make_move`.** `is_terminal(&self, rs) -> Option<Outcome>` also detects, without mutating, the case where a position built from outside (for example a future `from_tkfen`, or any test position) has the player to move with no legal move while stones remain on the board. In that case it is adjudicated with a new `Termination::Atsyrau` variant: all stones on the board go to the stuck player's opponent, except those inside a tuzdik, which go to its owner (see point 2). This is only distinguishable from `BoardEmpty` when the board is **not** empty; if `make_move`'s sweep already emptied the board, `is_terminal` reports `BoardEmpty` as before, because `Position` keeps no memory of *why* it is empty (ADR 0003: no state flags) and the two situations are indistinguishable once the sweep has happened.
 2. **Stones trapped in a tuzdik during a sweep.** Both the atsyrau sweep inside `make_move` and the two virtual adjudications of `is_terminal` (`Termination::Atsyrau` and `Termination::MaxPlies`) distribute the board pit by pit: if a pit is inside a tuzdik, its stones go to **its owner**, never to whoever is sweeping nor to the owner of the row where it physically sits. See also the Q2 entry in `docs/rules-open-questions.md`, which documents this convention with its test case.
+
+## Addendum (2026-09-28) — a fifth termination, decided by ADR 0023
+
+This ADR's end-of-game order (threshold, atsyrau, empty board, `max_plies`) is
+`Position::is_terminal`'s own order and stays exactly as written: `Position`
+still knows no history (ADR 0003), so it still cannot detect a repetition.
+ADR 0023 adds a rule *above* this one, at the `Game` level: `Game::outcome`
+checks `Position::is_terminal` first (any outcome here other than
+`MaxPlies` wins outright) and only then, with `Ruleset::repetition_draw` set,
+a third occurrence of the current Zobrist key (`Termination::Repetition`).
+The "no repetition rule in the played game" premise this ADR (and Q5) were
+written under no longer holds; see ADR 0023 for the closed decision.

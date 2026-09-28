@@ -98,7 +98,7 @@ the default for any consumer.
 | Response | Syntax |
 | --------- | -------- |
 | Identification | `id name <text>` / `id author <text>` |
-| Option | `option name <N> type combo default <D> var <v1> var <v2> ...` / `option name <N> type spin default <D> min <MIN> max <MAX>` / `option name <N> type string default <D>` (the literal `<empty>` when the default is the empty string) |
+| Option | `option name <N> type combo default <D> var <v1> var <v2> ...` / `option name <N> type spin default <D> min <MIN> max <MAX>` / `option name <N> type string default <D>` (the literal `<empty>` when the default is the empty string) / `option name <N> type check default <true\|false>` (ADR 0023: a boolean, set with `value true`/`value false`) |
 | End of identification | `tkpok` |
 | Ready | `readyok` |
 | Search progress | `info depth <d> nodes <n> time <ms> nps <nps> score <hundredths> hashfull <‰> pv <m1> <m2> ...` |

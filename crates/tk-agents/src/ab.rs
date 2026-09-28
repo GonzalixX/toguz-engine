@@ -117,7 +117,7 @@ impl Agent for AbAgent {
         self.book_rng = Rng::new(self.book_seed);
     }
 
-    fn choose(&mut self, pos: &Position, budget: Budget) -> AgentReport {
+    fn choose(&mut self, pos: &Position, history: &[u64], budget: Budget) -> AgentReport {
         if let Err(err) = budget.check(true) {
             panic!("ab: {err}");
         }
@@ -137,7 +137,8 @@ impl Agent for AbAgent {
             }
         }
         let effective = self.effective_budget(budget);
-        self.searcher.search(pos, &self.rs, effective, &mut |_| {})
+        self.searcher
+            .search(pos, &self.rs, history, effective, &mut |_| {})
     }
 }
 
@@ -152,7 +153,7 @@ mod tests {
         let mut agent = AbAgent::new(Weights::default(), Options::default(), None);
         agent.new_game(&rs);
         let pos = Position::initial(&rs);
-        let report = agent.choose(&pos, Budget::depth(3));
+        let report = agent.choose(&pos, &[], Budget::depth(3));
         assert_eq!(report.depth, 3);
         assert!(pos.legal_move_list(&rs).contains(report.best_move));
     }
@@ -169,7 +170,7 @@ mod tests {
             nodes: None,
             depth: None,
         };
-        let _ = agent.choose(&pos, unbounded);
+        let _ = agent.choose(&pos, &[], unbounded);
     }
 
     #[test]
@@ -178,7 +179,7 @@ mod tests {
         let mut agent = AbAgent::new(Weights::default(), Options::default(), Some(2));
         agent.new_game(&rs);
         let pos = Position::initial(&rs);
-        let report = agent.choose(&pos, Budget::depth(5));
+        let report = agent.choose(&pos, &[], Budget::depth(5));
         assert_eq!(report.depth, 2);
     }
 
@@ -209,7 +210,7 @@ mod tests {
             .with_book(&path, 1)
             .expect("book should load");
         agent.new_game(&rs);
-        let report = agent.choose(&pos, Budget::depth(3));
+        let report = agent.choose(&pos, &[], Budget::depth(3));
 
         assert_eq!(report.best_move, book_move);
         assert_eq!(report.score, Score(77));
@@ -246,7 +247,7 @@ mod tests {
             .with_book(&path, 1)
             .expect("book should load");
         agent.new_game(&rs);
-        let report = agent.choose(&pos, Budget::depth(3));
+        let report = agent.choose(&pos, &[], Budget::depth(3));
 
         assert_eq!(report.depth, 3);
         assert!(pos.legal_move_list(&rs).contains(report.best_move));

@@ -145,6 +145,12 @@ fn analyse_one_game(
         return Err(format!("--from {from} es mayor que --to {to}"));
     }
 
+    // A bare `Position`, not a `Game`: `ProcessAgent::choose` drops its own
+    // `history` argument on the floor and always sends a bare TK-FEN with no
+    // `moves` (ADR 0023 addendum "`ProcessAgent` cannot forward history"),
+    // so a `Game` replay here would only ever compute a history nothing
+    // downstream reads. `choose` below is always given `&[]`, honestly
+    // rather than pretending otherwise.
     let mut pos = *game.start();
     for &m in &moves[..from - 1] {
         pos.make_move(&rs, m);
@@ -157,7 +163,7 @@ fn analyse_one_game(
         let mover = pos.side();
         let played_notation = pos.move_to_notation(&rs, played);
 
-        let report_here = choose(engine, &pos, budget)?;
+        let report_here = choose(engine, &pos, &[], budget)?;
         let preferred_notation = pos.move_to_notation(&rs, report_here.best_move);
 
         infos.push(PlyInfo {
@@ -183,7 +189,7 @@ fn analyse_one_game(
                 -margin
             }
         }
-        None => choose(engine, &pos, budget)?.score.stones(),
+        None => choose(engine, &pos, &[], budget)?.score.stones(),
     };
 
     let mut flagged = 0usize;
@@ -229,18 +235,20 @@ fn analyse_one_game(
 fn choose(
     engine: &mut ProcessAgent,
     pos: &Position,
+    history: &[u64],
     budget: Budget,
 ) -> Result<AgentReport, String> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine.choose(pos, budget))).map_err(
-        |payload| {
-            let text = payload
-                .downcast_ref::<String>()
-                .cloned()
-                .or_else(|| payload.downcast_ref::<&str>().map(|s| (*s).to_string()));
-            match text {
-                Some(text) => format!("el motor ha fallado durante el análisis: {text}"),
-                None => "el motor ha fallado o no responde durante el análisis".to_string(),
-            }
-        },
-    )
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        engine.choose(pos, history, budget)
+    }))
+    .map_err(|payload| {
+        let text = payload
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| payload.downcast_ref::<&str>().map(|s| (*s).to_string()));
+        match text {
+            Some(text) => format!("el motor ha fallado durante el análisis: {text}"),
+            None => "el motor ha fallado o no responde durante el análisis".to_string(),
+        }
+    })
 }

@@ -111,7 +111,7 @@ pub fn run(cfg: PlayConfig, engine: &mut ProcessAgent) -> Result<(), String> {
         let rs = *game.ruleset();
         writeln!(output, "{}", render(&pos, &rs, cfg.human_color)).map_err(io_err)?;
 
-        if pos.is_terminal(&rs).is_some() {
+        if game.outcome().is_some() {
             return finish(&game, &cfg, &mut output);
         }
 
@@ -172,6 +172,7 @@ fn engine_turn(
     output: &mut impl Write,
 ) -> Result<bool, String> {
     let pos = *game.position();
+    let history = game.history().to_vec();
     let rs = *game.ruleset();
     let mover = pos.side();
 
@@ -187,8 +188,9 @@ fn engine_turn(
     };
 
     let start = Instant::now();
-    let outcome =
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine.choose(&pos, budget)));
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        engine.choose(&pos, &history, budget)
+    }));
     let elapsed = start.elapsed();
     let report = outcome
         .map_err(|_| "el motor ha fallado o no responde; abortando la partida".to_string())?;

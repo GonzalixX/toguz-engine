@@ -340,6 +340,7 @@ mod tests {
             tuzdik_captures_on_creation: true,
             capture_leaves_one: false,
             max_plies: 500,
+            repetition_draw: true,
         }
     }
 
@@ -361,6 +362,7 @@ mod tests {
             tuzdik_captures_on_creation: true,
             capture_leaves_one: false,
             max_plies: 500,
+            repetition_draw: true,
         }
     }
 

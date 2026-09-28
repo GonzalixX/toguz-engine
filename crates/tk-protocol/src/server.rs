@@ -6,7 +6,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tk_core::{AgentReport, Budget, Color, Position, Ruleset, RULESET_NAMES};
+use tk_core::{AgentReport, Budget, Color, Game, Position, Ruleset, RULESET_NAMES};
 
 use crate::message::{
     clock_budget_trivial, Command, GoParams, Info, OptionDesc, OptionKind, Response, Start,
@@ -48,6 +48,11 @@ pub trait Engine: Send {
     /// Searches `pos` under `budget`, honouring `stop`, and reports every
     /// completed iteration through `info`.
     ///
+    /// `history` is `pos`'s key history (`tk_core::Game::history`), rebuilt
+    /// by [`serve`] from the last `position` command's own `moves` (ADR 0023
+    /// D4): the keys of the positions before `pos` that can still recur,
+    /// oldest first, empty at `newgame` or a bare `position` with no moves.
+    ///
     /// `continue_thinking` is `go`'s own `continue` flag
     /// ([`GoParams::continue_thinking`], Fase 7 Bloque 3): a request, not a
     /// guarantee, to resume whatever search this engine ran last instead of
@@ -57,10 +62,12 @@ pub trait Engine: Send {
     /// searches fresh, same as if this were `false` — the engine itself, not
     /// this trait, decides whether resuming is even possible and reports
     /// which one happened via [`Info::resumed`] on the lines it emits.
+    #[allow(clippy::too_many_arguments)]
     fn search(
         &mut self,
         pos: &Position,
         rs: &Ruleset,
+        history: &[u64],
         budget: Budget,
         continue_thinking: bool,
         stop: Arc<AtomicBool>,
@@ -162,6 +169,13 @@ pub fn serve<R: BufRead, W: Write + Send + 'static>(
     let writer = SharedWriter(Arc::new(Mutex::new(writer)));
     let mut rs = Ruleset::kazakh();
     let mut pos = Position::initial(&rs);
+    // The key history (ADR 0023 D4) of `pos` within the game the last
+    // `position` command described: the keys since the last capture, oldest
+    // first, exactly `tk_core::Game::history`'s own contract. Rebuilt whole
+    // every `Command::Position` (via a throwaway `Game`, `history_for`
+    // below) rather than tracked incrementally, since a `position` command
+    // always restates the game from its start, not just its latest move.
+    let mut history: Vec<u64> = Vec::new();
     let mut engine: Option<Box<dyn Engine>> = Some(engine);
     let mut pending: Option<Receiver<Box<dyn Engine>>> = None;
     let mut stop: Option<Arc<AtomicBool>> = None;
@@ -251,6 +265,7 @@ pub fn serve<R: BufRead, W: Write + Send + 'static>(
                 let eng = engine.as_mut().expect("engine present when not busy");
                 eng.new_game(&rs);
                 pos = Position::initial(&rs);
+                history.clear();
             }
             Command::SetOption { name, value } => {
                 if name.eq_ignore_ascii_case("ruleset") {
@@ -258,6 +273,7 @@ pub fn serve<R: BufRead, W: Write + Send + 'static>(
                         Some(new_rs) => {
                             rs = new_rs;
                             pos = Position::initial(&rs);
+                            history.clear();
                             // The engine's transposition table and any other
                             // per-game state were built under the previous
                             // rule set: `new_game` clears them so a search
@@ -283,15 +299,21 @@ pub fn serve<R: BufRead, W: Write + Send + 'static>(
                     Start::StartPos => Some(Position::initial(&rs)),
                     Start::Tkfen(text) => Position::from_tkfen(&rs, text).ok(),
                 };
-                let Some(mut candidate) = base else {
+                let Some(base) = base else {
                     writer.line("info string error: invalid position")?;
                     continue;
                 };
+                // Replayed through a throwaway `Game` (rather than a bare
+                // `Position`) so its key history (ADR 0023 D4) comes for
+                // free from `Game::history`, in exactly the window
+                // `tk_core::Ruleset::repetition_draw` and every search
+                // repetition heuristic expect.
+                let mut candidate = Game::from_position(rs, base);
                 let mut ok = true;
                 for text in &moves {
-                    match candidate.parse_move(&rs, text) {
+                    match candidate.position().parse_move(&rs, text) {
                         Ok(m) => {
-                            candidate.make_move(&rs, m);
+                            let _ = candidate.play(m);
                         }
                         Err(e) => {
                             writer
@@ -302,7 +324,8 @@ pub fn serve<R: BufRead, W: Write + Send + 'static>(
                     }
                 }
                 if ok {
-                    pos = candidate;
+                    pos = *candidate.position();
+                    history = candidate.history().to_vec();
                 }
             }
             Command::Go(params) => {
@@ -332,6 +355,7 @@ pub fn serve<R: BufRead, W: Write + Send + 'static>(
                 pending = Some(rx);
                 let search_pos = pos;
                 let search_rs = rs;
+                let search_history = history.clone();
                 let search_writer = writer.clone();
                 // The previous search, if any, already handed its engine
                 // back, but may still be writing its `bestmove`. Let it
@@ -342,6 +366,7 @@ pub fn serve<R: BufRead, W: Write + Send + 'static>(
                     let report: AgentReport = eng.search(
                         &search_pos,
                         &search_rs,
+                        &search_history,
                         budget,
                         continue_thinking,
                         Arc::clone(&flag),
@@ -428,6 +453,7 @@ mod tests {
             &mut self,
             pos: &Position,
             rs: &Ruleset,
+            _history: &[u64],
             _budget: Budget,
             _continue_thinking: bool,
             _stop: Arc<AtomicBool>,
@@ -602,6 +628,7 @@ mod tests {
             &mut self,
             _pos: &Position,
             _rs: &Ruleset,
+            _history: &[u64],
             _budget: Budget,
             _continue_thinking: bool,
             _stop: Arc<AtomicBool>,

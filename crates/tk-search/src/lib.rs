@@ -10,6 +10,7 @@
 #![warn(missing_docs)]
 
 pub mod mcts;
+pub mod repetition;
 mod search;
 mod tt;
 

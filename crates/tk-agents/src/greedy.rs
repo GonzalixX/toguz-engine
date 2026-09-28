@@ -69,7 +69,7 @@ impl Agent for GreedyCapture {
         self.rs = *rs;
     }
 
-    fn choose(&mut self, pos: &Position, _budget: Budget) -> AgentReport {
+    fn choose(&mut self, pos: &Position, _history: &[u64], _budget: Budget) -> AgentReport {
         let moves = pos.legal_move_list(&self.rs);
         debug_assert!(
             !moves.is_empty(),
@@ -130,7 +130,7 @@ impl Agent for GreedyEval {
         self.rs = *rs;
     }
 
-    fn choose(&mut self, pos: &Position, _budget: Budget) -> AgentReport {
+    fn choose(&mut self, pos: &Position, _history: &[u64], _budget: Budget) -> AgentReport {
         let moves = pos.legal_move_list(&self.rs);
         debug_assert!(
             !moves.is_empty(),
@@ -168,7 +168,7 @@ mod tests {
         let mut agent = GreedyCapture::new(0);
         agent.new_game(&rs);
         let pos = Position::initial(&rs);
-        let report = agent.choose(&pos, Budget::depth(1));
+        let report = agent.choose(&pos, &[], Budget::depth(1));
         assert_ne!(pos.move_to_notation(&rs, report.best_move), "19");
         assert_eq!(report.score, Score::from_stones(10));
     }
@@ -189,8 +189,8 @@ mod tests {
                 break;
             }
             let report = match pos.side() {
-                Color::White => white.choose(&pos, Budget::depth(1)),
-                Color::Black => black.choose(&pos, Budget::depth(1)),
+                Color::White => white.choose(&pos, &[], Budget::depth(1)),
+                Color::Black => black.choose(&pos, &[], Budget::depth(1)),
             };
             assert!(pos.legal_move_list(&rs).contains(report.best_move));
             pos.make_move(&rs, report.best_move);
@@ -214,7 +214,7 @@ mod tests {
 
         let mut agent = GreedyEval::new(0, Weights::default());
         agent.new_game(&rs);
-        let report = agent.choose(&pos, Budget::depth(1));
+        let report = agent.choose(&pos, &[], Budget::depth(1));
 
         assert_eq!(pos.move_to_notation(&rs, report.best_move), "91");
         assert!(report.score > Score::ZERO);
@@ -235,8 +235,8 @@ mod tests {
             if pos_a.is_terminal(&rs).is_some() {
                 break;
             }
-            let ra = agent_a.choose(&pos_a, Budget::depth(1));
-            let rb = agent_b.choose(&pos_b, Budget::depth(1));
+            let ra = agent_a.choose(&pos_a, &[], Budget::depth(1));
+            let rb = agent_b.choose(&pos_b, &[], Budget::depth(1));
             assert_eq!(ra.best_move, rb.best_move);
             pos_a.make_move(&rs, ra.best_move);
             pos_b.make_move(&rs, rb.best_move);

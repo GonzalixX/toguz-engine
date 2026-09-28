@@ -97,3 +97,18 @@ weakest mode the engine has.
   `.tksp` comparison: rollout, rollout `--threads 4`, dummy network).
 - `tk-play analyse` keeps `movetime=500` as a named default
   (`DEFAULT_TC`).
+
+## Addendum (2026-09-28) — `choose` gains `history` (ADR 0023)
+
+The roadmap §5 addendum above says "the `Agent` trait is unchanged"; ADR
+0023 changes it once more, the first change to `Agent::choose`'s own
+signature since this ADR: `choose(&mut self, pos: &Position, history:
+&[u64], budget: Budget) -> AgentReport`. `history` is
+`tk_core::Game::history()` for the game `pos` belongs to -- the keys of
+the positions before `pos` that can still recur, oldest first, empty
+when unknown. Every implementor and call site across the workspace was
+updated in the same change (`AzAgent::choose_with_insight`, the trait's
+other additive entry point, took the same argument). Agents that do not
+search (`random`, the greedy family) ignore it. See ADR 0023 for the
+full decision and its own addendum on `ProcessAgent`, which accepts this
+argument but cannot forward it over TKP.

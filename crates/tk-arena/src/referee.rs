@@ -179,6 +179,7 @@ pub fn play_game(
             break outcome.winner;
         }
         let pos = *game.position();
+        let history = game.history();
         let mover = pos.side();
         let mover_idx = match mover {
             Color::White => 0,
@@ -213,7 +214,7 @@ pub fn play_game(
         };
 
         let start = Instant::now();
-        let outcome = panic::catch_unwind(AssertUnwindSafe(|| agent.choose(&pos, budget)));
+        let outcome = panic::catch_unwind(AssertUnwindSafe(|| agent.choose(&pos, history, budget)));
         let move_elapsed = start.elapsed();
         elapsed += move_elapsed;
         elapsed_by[mover_idx] += move_elapsed;
@@ -288,7 +289,7 @@ mod tests {
             "illegal"
         }
         fn new_game(&mut self, _rs: &Ruleset) {}
-        fn choose(&mut self, _pos: &Position, _budget: Budget) -> AgentReport {
+        fn choose(&mut self, _pos: &Position, _history: &[u64], _budget: Budget) -> AgentReport {
             AgentReport::trivial(Move::new(15), Score::ZERO)
         }
     }
@@ -299,7 +300,7 @@ mod tests {
             "panic"
         }
         fn new_game(&mut self, _rs: &Ruleset) {}
-        fn choose(&mut self, _pos: &Position, _budget: Budget) -> AgentReport {
+        fn choose(&mut self, _pos: &Position, _history: &[u64], _budget: Budget) -> AgentReport {
             panic!("boom");
         }
     }
@@ -310,7 +311,7 @@ mod tests {
             "sleepy"
         }
         fn new_game(&mut self, _rs: &Ruleset) {}
-        fn choose(&mut self, pos: &Position, _budget: Budget) -> AgentReport {
+        fn choose(&mut self, pos: &Position, _history: &[u64], _budget: Budget) -> AgentReport {
             std::thread::sleep(Duration::from_millis(80));
             let moves = pos.legal_move_list(&Ruleset::kazakh());
             AgentReport::trivial(moves.as_slice()[0], Score::ZERO)
@@ -323,7 +324,7 @@ mod tests {
             "sleepy-panic"
         }
         fn new_game(&mut self, _rs: &Ruleset) {}
-        fn choose(&mut self, _pos: &Position, _budget: Budget) -> AgentReport {
+        fn choose(&mut self, _pos: &Position, _history: &[u64], _budget: Budget) -> AgentReport {
             std::thread::sleep(Duration::from_millis(80));
             panic!("boom after sleeping");
         }
@@ -335,7 +336,7 @@ mod tests {
             "sleepy-100"
         }
         fn new_game(&mut self, _rs: &Ruleset) {}
-        fn choose(&mut self, pos: &Position, _budget: Budget) -> AgentReport {
+        fn choose(&mut self, pos: &Position, _history: &[u64], _budget: Budget) -> AgentReport {
             std::thread::sleep(Duration::from_millis(100));
             let moves = pos.legal_move_list(&Ruleset::kazakh());
             AgentReport::trivial(moves.as_slice()[0], Score::ZERO)
@@ -354,7 +355,7 @@ mod tests {
             "node-cost"
         }
         fn new_game(&mut self, _rs: &Ruleset) {}
-        fn choose(&mut self, pos: &Position, _budget: Budget) -> AgentReport {
+        fn choose(&mut self, pos: &Position, _history: &[u64], _budget: Budget) -> AgentReport {
             let moves = pos.legal_move_list(&Ruleset::kazakh());
             let best_move = moves.as_slice()[0];
             AgentReport {
