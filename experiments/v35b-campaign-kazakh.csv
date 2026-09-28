@@ -1,0 +1,16 @@
+gen,dataset,red,posiciones_gen,posiciones_ventana,val_loss,best_epoch,pares,veredicto,llr,elo,elo_lo,elo_hi,pentanomial,puerta,campeona,segundos
+61,selfplay-v35b-gen61.tksp,v35b-gen61,1913638,7512367,2.813536,6,100,H1,3.0669,20.87,-6.93,48.95,"5 2 80 2 11",aceptada,v35b-gen61.safetensors,828
+62,selfplay-v35b-gen62.tksp,v35b-gen62,1889688,7532872,2.761311,6,108,H1,3.149,17.71,-8.28,43.9,"6 1 87 4 10",aceptada,v35b-gen62.safetensors,854
+63,selfplay-v35b-gen63.tksp,v35b-gen63,1911592,7591402,2.782566,6,100,H1,3.6724,15.65,-7.51,38.94,"3 2 86 1 8",aceptada,v35b-gen63.safetensors,881
+64,selfplay-v35b-gen64.tksp,v35b-gen64,1895783,7610701,2.772196,6,149,H1,3.2031,11.66,-11.12,34.55,"9 5 115 7 13",aceptada,v35b-gen64.safetensors,886
+65,selfplay-v35b-gen65.tksp,v35b-gen65,1907400,7604463,2.789109,6,122,H1,2.9522,9.97,-12.82,32.84,"7 0 103 3 9",aceptada,v35b-gen65.safetensors,820
+66,selfplay-v35b-gen66.tksp,v35b-gen66,1894668,7609443,2.798003,6,554,H1,3.0115,-4.7,-16.32,6.9,"45 14 443 15 37",aceptada,v35b-gen66.safetensors,1712
+67,selfplay-v35b-gen67.tksp,v35b-gen67,1908437,7606288,2.788663,6,600,continue,-0.6516,-11.3,-23.72,1.1,"66 14 460 13 47",aceptada,v35b-gen67.safetensors,1258
+68,selfplay-v35b-gen68.tksp,v35b-gen68,1891233,7601738,2.814165,6,130,H1,3.0653,13.37,-10.82,37.69,"8 1 107 1 13",aceptada,v35b-gen68.safetensors,1298
+69,selfplay-v35b-gen69.tksp,v35b-gen69,1900056,7594394,2.792527,6,168,H1,3.0941,9.31,-12.58,31.27,"11 4 135 1 17",aceptada,v35b-gen69.safetensors,1494
+70,selfplay-v35b-gen70.tksp,v35b-gen70,1906749,7606475,2.798304,6,188,H1,3.1366,7.39,-13.24,28.08,"14 2 151 4 17",aceptada,v35b-gen70.safetensors,1463
+71,selfplay-v35b-gen71.tksp,v35b-gen71,1908731,7606769,2.788533,6,275,H1,3.0384,0.63,-15.76,17.02,"19 8 223 3 22",aceptada,v35b-gen71.safetensors,776
+72,selfplay-v35b-gen72.tksp,v35b-gen72,1893058,7608594,2.75307,6,439,H1,3.0367,-2.37,-16.26,11.5,"37 13 347 3 39",aceptada,v35b-gen72.safetensors,863
+73,selfplay-v35b-gen73.tksp,v35b-gen73,1910410,7618948,2.767507,6,463,H1,2.9723,-3.75,-16.45,8.94,"37 12 369 14 31",aceptada,v35b-gen73.safetensors,856
+74,selfplay-v35b-gen74.tksp,v35b-gen74,1906239,7618438,2.763859,6,600,continue,0.7752,-8.4,-20.98,4.16,"65 15 454 16 50",aceptada,v35b-gen74.safetensors,754
+75,selfplay-v35b-gen75.tksp,v35b-gen75,1906885,7616592,2.747696,6,146,H1,3.1594,10.71,-11.72,33.23,"9 3 116 6 12",aceptada,v35b-gen75.safetensors,958
