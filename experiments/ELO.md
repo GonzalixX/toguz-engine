@@ -17,6 +17,7 @@ in each row with the command in the corresponding section, now filed under
 
 Portrait of `az:net=az-p7-gen6.onnx` (+ tablebases + book), champion
 until 2026-09-26, against each rival. The current champion is
+`v35b-gen75` (2026-09-28, +104.4 over `v34-gen60` on the balanced suite at `movetime=100`); before it
 `v34-gen60` (+99.0 [+73.7, +125.4] over `az-p7-gen6` in a round robin
 at `movetime=100`, 200 pairs; +76.5 [+63.4, +89.8] over `v33-gen30`,
 600 pairs, fixed N, decision; see the index); its own portrait against
@@ -126,6 +127,7 @@ text discards it). If a section carries no other mark, it is `[current]`.
 - [Roadmap 3.3, the v33 campaign and its stage 2 decision at `movetime=100`, 2026-09-27](log/2026-09-27-roadmap-3.3-v33-campaign.md#stage-2-decision---tc-movetime100-fixed-n-no---sprt) `[current]` — `v33-gen30` crowned: +24.4 [+11.5, +37.3] over `v31-mix075` and +54.9 [+41.4, +68.6] over `az-p7-gen6` (600 pairs each); `gen20` +30.8 and `gen10` +25.5 over `v31-mix075` (300 pairs): no measurable gain after generation 10; `v33-gen30` was crowned 2026-09-27, then superseded the same day by `v34-gen60`
 - [Roadmap 3.4, campaign v34 (warm start, window 4) and its stage-2 decision at `movetime=100`, 2026-09-27](log/2026-09-27-roadmap-3.4-v34-warm-start-campaign.md#stage-2-decision---tc-movetime100-fixed-n-no---sprt) `[current]` — `v34-gen60` crowned: +76.5 [+63.4, +89.8] over `v33-gen30` (600 pairs, fixed N, decision); round robin at `movetime=100` (200 pairs) gives +99.0 [+73.7, +125.4] over `az-p7-gen6`, +97.1 [+71.4, +124.0] over `v31-mix075`, +67.7 [+45.4, +90.6] over `v33-gen30`; warm start with a four-generation window broke v33's plateau (v33 gained nothing measurable in its last 20 generations, v34 gained ≈+77 in 30)
 - [Roadmap 4.1, tree reuse between moves, 2026-09-27](log/2026-09-27-roadmap-4.1-tree-reuse.md) `[current]` — reuse vs fresh search, champion both sides: +15.9 [+6.1, +25.8] at `nodes=8600` (600 pairs, fixed N); +8.3 at `movetime=100` (400 pairs) and +5.2 at `movetime=1600` (100 pairs); adopted, always on
+- [Roadmap 3.5, campaign v35 (128 simulations) and the 3.6 size screen, 2026-09-28](log/2026-09-28-roadmap-3.5-v35-and-size-screen.md) `[current]` — **`v35b-gen75` crowned: +104.4 [+85.4, +124.0] over `v34-gen60` at `movetime=100`, balanced suite** (600 pairs, fixed N, decision; suite scale, not chained with random-opening figures); residual and 512×512 nets +43.7/+37.8 at `nodes=1000` but −10.4/−26.7 at `movetime=100`
 - [2026-09-27 model review — quoted evidence from untracked v35/v36 logs](log/2026-09-27-model-review-evidence.md#2026-09-27--evidence-quoted-by-the-model-review-from-untracked-sources) `[current]` — not an ADR 0019 measurement, a citation record: pins the self-play inference/search split (52 %/48 %), the v36 per-phase validation loss and policy top-1, and the v35 campaign parameters that `docs/reviews/2026-09-27-model-review.md` and `docs/roadmap.md` cite from files that are not tracked
 
 ## Reference machine

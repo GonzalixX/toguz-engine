@@ -134,16 +134,17 @@ Plan and sub-item detail for 3.1-3.6: `docs/plans/training-campaign.md`.
   2026-09-27; `v34-gen60` +76.5 [+63.4, +89.8] over `v33-gen30`, new
   champion (`experiments/log/2026-09-27-roadmap-3.4-v34-warm-start-campaign.md`).
 
-### 3.5 Self-play simulations and campaign v35 (P0, running)
+### 3.5 Self-play simulations and campaign v35 — done 2026-09-28
 
-64 vs 128 simulations as two five-generation branches from `v34-gen60`
-(`experiments/v35-sims.sh`, launched 2026-09-27). Branch v35a (64
-simulations, v34's recipe) screened at +2.0 [−10.1, +14.2] over
-`v34-gen60` at `nodes=1000` (600 pairs): the recipe has converged.
-Branch v35b (128 simulations) is running and is the answer to this item;
-playout-cap randomisation (KataGo) follows if 128 wins. No further
-generation of the unchanged recipe is worth running: the next campaign
-waits for a recipe change (3.7, 3.10, 3.11, 3.8, 3.6).
+128 self-play simulations beat 64: from `v34-gen60`, five generations at
+64 gained nothing (+2.0) while five at 128 gained +14.8, and ten more at
+128 reached `v35b-gen75`, **new champion: +104.4 [+85.4, +124.0] over
+`v34-gen60` at `movetime=100`** on the balanced suite (600 pairs, fixed
+N, both with tablebases). Record:
+`experiments/log/2026-09-28-roadmap-3.5-v35-and-size-screen.md`.
+Campaign v35b continues at 128 simulations with EMA and the suite gate
+(generations 76-95). Playout-cap randomisation: not pursued (cut
+2026-09-28, see §9).
 
 ### 3.7 Weight averaging — done 2026-09-27
 
@@ -280,6 +281,12 @@ on: the EMA export beat the raw weights of the same run by +14.5
   re-checked once on 3.8's data before the real, full sweep (every
   size, both sides of the training/test-time compute trade-off) is
   taken as final.
+- **Screen, 2026-09-28.** From scratch on the same data: residual (256 +
+  3 blocks) +43.7 and 512×512 +37.8 over 256×256 at `nodes=1000`; at
+  `movetime=100` −10.4 and −26.7 (both ≈ 2.4× slower per node). The
+  residual net is the long-control candidate; its `movetime=1600` cell
+  runs in the final batch. Record:
+  `experiments/log/2026-09-28-roadmap-3.5-v35-and-size-screen.md`.
 - **Done when.** Every size rated on the 1.11 panel and at equal time at
   two controls; the crossover budgets recorded; `tk-engine` picks by
   budget.
@@ -424,6 +431,23 @@ translation in one commit; never two language copies.
 ## 9. Parked or out of scope
 
 Kept so nothing is silently forgotten; none of it is scheduled:
+
+**Cut on 2026-09-28 to close the project sooner** (Gonza asked to
+finish faster; the coordinator chose by Elo per effort). Parked with
+their reasons, not deleted from memory:
+
+- **3.9 lockstep GPU self-play** (M-L): larger networks lose at
+  `movetime=100` (3.6 screen); self-play throughput is not the bottleneck
+  at the current size.
+- **3.12 reanalyse, 3.13 auxiliary heads** (P2): no measured motive yet.
+- **4.4 pondering** (P3): only pays against a human or a clocked
+  opponent over TKP; no such opponent is scheduled.
+- **Distance in the tablebases** (§5, L, `.tbz` break authorised):
+  proofs at tablebase leaves buy conversion speed, not results; the
+  repetition rule (ADR 0023) already stops cycling in won positions.
+- **Playout-cap randomisation** (3.5 follow-up), **§6** (YAML
+  reproducibility, tablebase hit-rate) and **8.1** (English migration of
+  the per-measurement logs).
 
 - **Vectorised NNUE and `ab-nnue` vs `az` at equal time** (former 2.2
   and 2.3, parked 2026-09-27; trigger in §2).
