@@ -97,6 +97,7 @@ def _base_args(dataset_paths: list[str], out: str, value_mix: float) -> argparse
         lr=1e-2,
         patience=5,
         hidden=[4],
+        res_blocks=None,
         w_policy=1.0,
         w_value=1.0,
         w_margin=0.1,
@@ -108,6 +109,7 @@ def _base_args(dataset_paths: list[str], out: str, value_mix: float) -> argparse
         device="cpu",
         weight_decay=0.01,
         lr_schedule="constant",
+        ema_decay=0.9995,
     )
 
 

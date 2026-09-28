@@ -1154,3 +1154,39 @@ separate change.
 Evidence: `experiments/results/2026-09-27-reuse-vs-fresh-n8600.json`,
 `experiments/results/2026-09-27-reuse-vs-fresh-mt100.json`,
 `experiments/results/2026-09-27-reuse-vs-fresh-mt1600.json`.
+
+## Addendum 2026-09-27 — D3: optional residual blocks after the trunk
+
+Roadmap 3.6. The `.safetensors` state dict of D3's 2026-09-26 addendum may
+additionally carry `res.{i}.fc1.{weight,bias}` and `res.{i}.fc2.{weight,bias}`
+for `i = 0..N-1`, contiguous from `0` (`python/az/model.py`'s
+`ResidualBlock`, `N = res_blocks`). Each block computes
+`h ← relu(h + fc2(relu(fc1(h))))`, inserted after the trunk's last `ReLU`
+and before the three heads; both `fc1` and `fc2` operate on the width of the
+last trunk layer (no width change). `fc2`'s weight and bias are
+zero-initialised in training, so a freshly appended block starts as the
+identity map (`relu(h + 0) == h` for `h ≥ 0`, guaranteed by the trunk's own
+final `ReLU`) — this is what lets `train_az.py --init <checkpoint>
+--res-blocks N` grow `N` fresh blocks onto a warm-started net (`N` greater
+than the checkpoint's own block count) and start training from a net that
+computes exactly the checkpoint's own outputs at step 0, loaded with
+`load_state_dict(strict=False)` after asserting the only missing keys are
+the new blocks' four tensors each. `res_blocks = 0` (the default, every
+network trained before this addendum) registers no `res.*` tensor and is
+byte-for-byte what D3 already specified.
+
+The Rust forward pass (`crates/tk-net/src/mlp.rs`, `ResBlock::forward`)
+evaluates `fc1` through the same sparse `TrunkLayer` path as any other
+trunk layer, `fc2` through a dense variant (`accumulate_dense`) since its
+output feeds a residual sum rather than the next layer's sparse active
+list, then applies the residual add and `ReLU` in place before gathering
+the block's own active entries for whatever comes next (the next block, or
+a head). `evaluate_batch` stays bit-identical to `evaluate` with residual
+blocks present, proven by the same numerical-equivalence fixture approach
+as the trunk-only case: `equiv_res_net.safetensors`/
+`equiv_res_cases.safetensors` (`crates/tk-net/tests/fixtures/`), a
+`PolicyValueMarginNet(hidden=(256, 256), res_blocks=2)` — the champion's own
+trunk width — with non-zero `fc2` weights (so the fixture exercises the
+residual sum, not the identity map a fresh block starts as), checked
+against the Rust forward pass within the same tolerance as the trunk-only
+fixture.

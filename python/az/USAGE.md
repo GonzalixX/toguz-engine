@@ -83,6 +83,23 @@ the three heads:
 Weights of the three losses via CLI: `--w-policy` (1.0), `--w-value` (1.0),
 `--w-margin` (0.01), and `--w-result` (1.0, see below).
 
+**`--res-blocks N` (default `None`, roadmap 3.6)** appends `N` residual
+blocks (`model.ResidualBlock`) after the MLP trunk, operating on the width
+of its last hidden layer: `forward(h) = relu(h + fc2(relu(fc1(h))))`, `fc1`
+with PyTorch's default initialisation and `fc2`'s weight/bias
+zero-initialised, so a fresh block starts as the identity map. `--res-blocks`
+follows the same convention as `--hidden`: without `--init`, `None` resolves
+to `0` (no `res.*` tensors at all, bit-identical to a checkpoint trained
+before this flag existed); with `--init`, `None` uses the checkpoint's own
+number of blocks (`model.infer_architecture_from_state_dict`, reading the
+contiguous `res.{i}.fc1.weight` tensors present) instead of forcing it to be
+repeated by hand. Passing `--res-blocks` explicitly together with `--init`
+at a value below the checkpoint's own count fails loud and clear, the same
+as a `--hidden` mismatch; a value above it grows fresh blocks onto the
+checkpoint instead (see "Growing residual blocks onto a warm-started net"
+below). The first candidate architecture measured by this item is
+`--hidden 256 --res-blocks 3` (≈ 0.46 M parameters).
+
 **`--w-result` matters a lot, and it has already been measured.** Phase 4 learned the hard
 way (ADR 0015 addendum "Paso 7") that weighting the game's raw
 result the same as the main signal can make the network play worse in real games even though the
@@ -136,6 +153,61 @@ leakage between positions from the same game. Fixed seed (`--seed`), early
 stopping by `val_loss` (`--patience`), the best checkpoint is saved, not
 the last one.
 
+## Exponential moving average of the weights (`--ema-decay`, roadmap 3.7)
+
+Every round keeps a second copy of the model's weights and buffers, an
+exponential moving average (EMA) updated after every optimizer step via
+`torch.optim.swa_utils.AveragedModel` with `get_ema_multi_avg_fn(d)` — no new
+dependency, this is part of PyTorch already. **EMA is always on**:
+`--ema-decay d` (a float in `(0, 1)`, default `0.9995`) is a hyperparameter,
+not a switch — there is no "raw only" mode to opt back into (ADR 0021 D7).
+
+**Measured, adopted (2026-09-27):** the EMA export beats the raw weights of
+the same run by **+14.5 [+3.6, +25.4] Elo** at `nodes=1000`, 600 pairs
+(`experiments/results/2026-09-27-ema-vs-raw-n1000.json`; one generation warm
+started from `v35a-gen65` over its 4-generation window, 6 epochs, decay
+`0.9995` — the value adopted as this flag's default). This confirms the
+Leela Chess Zero/KataGo experience that generation-to-generation noise in
+self-play training is visible even between adjacent rounds, and EMA is
+close to free Elo against it.
+
+```
+uv run python train_az.py \
+    --dataset ../../data/datasets/kazakh/selfplay-az-gen8.tksp \
+    --out ../../data/nets/kazakh/az-gen9 \
+    --ema-decay 0.9995
+```
+
+- Each epoch's validation runs **twice**: once with the raw (just-trained)
+  weights, once with the current EMA weights. Both are printed to the
+  console (the EMA block is clearly labelled `(ema)`/`(ema, decay=...)`) and
+  both are recorded in `<out>.train.json`'s per-epoch series, under `val`
+  (raw) and `val_ema` (EMA, same shape: `total`/`bins`, loss per head, and
+  the three interpretable metrics).
+- **Best-epoch selection and early stopping (`--patience`) use the EMA's own
+  validation loss**, not the raw one — the whole point of averaging is that
+  the EMA is expected to generalise at least as well as the noisiest raw
+  checkpoint, so the epoch to keep is chosen by the metric that is actually
+  exported. `<out>.train.json`'s `best_epoch` carries both `val_loss` (raw,
+  for reference) and `ema_val_loss` (the one that decided the selection);
+  `config` inside `<out>.pt` carries both `best_val_loss` and
+  `best_ema_val_loss` too.
+- **`<out>.safetensors` always carries the EMA weights**, not the raw ones —
+  every downstream consumer (`experiments/az-campaign.sh`, the arena,
+  `--init`) picks up the EMA network with no change on its side. The raw
+  weights at the selected epoch stay only inside `<out>.pt`'s `state_dict`
+  (enough for diagnostics) — there is no separate `<out>.raw.safetensors`.
+- **`--init` warm start initialises both copies from the same checkpoint**:
+  `AveragedModel` deepcopies the just-loaded (possibly warm-started, possibly
+  grown, roadmap 3.6) model at construction time, before any training step,
+  so both the raw and the EMA copy start identical to the checkpoint.
+- Works the same with `--res-blocks` and with growing blocks onto a warm
+  start: the EMA wraps whatever architecture `model` ends up with, nothing
+  EMA-specific depends on the trunk/residual-block shape.
+
+`metadata.args.ema_decay` in `<out>.train.json` records the decay used, same
+as every other CLI flag.
+
 ## Warm start: continuing training from an existing network (`--init`)
 
 ```
@@ -150,12 +222,35 @@ uv run python train_az.py \
 `PolicyValueMarginNet` and continues training from them, instead of the
 usual random initialisation (roadmap 3.4, for a continuous generational
 campaign that no longer trains each generation from scratch). The hidden
-widths are **inferred from the checkpoint's own tensor shapes**
-(`model.infer_hidden_from_state_dict`, reading `trunk.{2*i}.weight.shape[0]`
-for each hidden layer): `--hidden` is not required when using `--init`, but
-if it is also passed and does not match what the checkpoint declares,
-`train()` fails loud and clear instead of trying to load incompatible
-weights.
+widths and the number of residual blocks are **inferred from the
+checkpoint's own tensor shapes**
+(`model.infer_architecture_from_state_dict`, reading
+`trunk.{2*i}.weight.shape[0]` for each hidden layer and the contiguous
+`res.{i}.fc1.weight` tensors present): neither `--hidden` nor
+`--res-blocks` is required when using `--init`. `--hidden` must match the
+checkpoint's own widths exactly if passed; it fails loud and clear
+otherwise.
+
+**Growing residual blocks onto a warm-started net (roadmap 3.6).**
+`--res-blocks N` with `N` *greater* than the checkpoint's own block count
+is not a mismatch: it builds `PolicyValueMarginNet(hidden, res_blocks=N)`
+and loads the checkpoint's weights into it, leaving the `N` new blocks at
+their fresh zero-initialised `fc2` (see `model.ResidualBlock`'s docstring),
+so the grown net's outputs at step 0 are bit-identical to the checkpoint's
+own — training then proceeds from a strictly larger network without
+throwing away anything already learned. A log line reports how many
+blocks were grown. `--res-blocks N` with `N` *less than* the checkpoint's
+own block count still fails loud and clear (there is nothing to grow, it
+would have to drop blocks); `N` equal to the checkpoint's own count is a
+plain warm start, unchanged.
+
+```
+uv run python train_az.py \
+    --dataset ../../data/datasets/kazakh/selfplay-az-gen20.tksp \
+    --out ../../data/nets/kazakh/az-gen21-2res \
+    --init ../../data/nets/kazakh/az-gen20.safetensors \
+    --res-blocks 2 --epochs 6 --lr 3e-4 --lr-schedule cosine
+```
 
 **The optimizer is never warm-started.** AdamW's per-parameter momentum
 and variance estimates from whatever round trained `--init`'s checkpoint
@@ -322,15 +417,30 @@ files written by hand, checking that the per-file, game-boundary-aware
 split point matches the pre-rewrite behaviour, that batches read back via
 `iter_batches` cover every record exactly once (with and without shuffle),
 and that `--window-max-records` subsampling is deterministic given a seed.
-`test_model.py` checks the shapes of the three outputs and
-`infer_hidden_from_state_dict`. `test_export.py` exports a tiny checkpoint
-to `.safetensors` and checks that the resulting file has the required
-tensor names, shapes and dtype. `test_train_stats.py` trains a few epochs
-on CPU on a tiny synthetic dataset and checks that `<out>.train.json` is
-written with one entry per epoch run, all three blocks complete, that
-`best_epoch` matches the epoch with the lowest `val_loss`, and that
-`--window-max-records` caps only the training split's recorded size.
-`test_warm_start.py` checks `--init`'s round trip (a no-op optimizer step
-makes the first epoch's validation loss match the loaded checkpoint's own
-loss bit for bit), hidden-width inference from the checkpoint, and the
-error on a hidden-width mismatch.
+`test_model.py` checks the shapes of the three outputs,
+`infer_architecture_from_state_dict` (both `hidden` and `res_blocks`, for
+`res_blocks = 0` and `> 0`, and its error on a gap in the `res.*` indices),
+that `res_blocks = 0` produces exactly the same `state_dict` keys as
+before roadmap 3.6, and that a fresh `ResidualBlock` is the identity map
+on non-negative input. `test_export.py` exports a tiny checkpoint to
+`.safetensors` and checks that the resulting file has the required tensor
+names, shapes and dtype, with and without residual blocks. `test_train_stats.py`
+trains a few epochs on CPU on a tiny synthetic dataset and checks that
+`<out>.train.json` is written with one entry per epoch run, all three
+blocks complete, that `best_epoch` matches the epoch with the lowest
+`val_loss`, and that `--window-max-records` caps only the training split's
+recorded size. `test_warm_start.py` checks `--init`'s round trip (a no-op
+optimizer step makes the first epoch's validation loss match the loaded
+checkpoint's own loss bit for bit), architecture inference (`hidden` and
+`res_blocks`) from the checkpoint, the errors on a `hidden` mismatch or a
+`--res-blocks` below the checkpoint's own count, and growing residual
+blocks onto a warm-started net (`--res-blocks` above the checkpoint's own
+count): outputs identical to the seed on a random batch right after
+loading, and rejection of a checkpoint whose actual `res.*` tensors do not
+match the claimed count. `test_ema.py` checks the closed-form EMA
+recurrence on a toy model, that `<out>.safetensors` carries the EMA weights
+(distinct from the raw ones kept inside `<out>.pt`, with no separate
+`<out>.raw.safetensors`) with both metric series present in
+`<out>.train.json`, that best-epoch selection follows the EMA's own
+validation loss, and that `--init` together with `--ema-decay` warm-starts
+both copies from the same checkpoint.

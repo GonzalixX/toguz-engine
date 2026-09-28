@@ -2,9 +2,9 @@ Keep this file and the repository docs current as the project moves. This file i
 
 # What this is
 
-AI engine for Toguz Korgool / Togyzkumalak (mancala, 2x9 pits + 2 kazans, 162 stones). Vision and status: `README.md`; founding brief (historical, superseded piece by piece): `docs/history/project-brief.md`. Design decisions: `docs/adr/` (start at `docs/adr/index.md`). Per-crate architecture, kept current: `docs/architecture.md`. Rules doubts: `docs/rules-open-questions.md`. Closed phases: `docs/history/fase-N.md`. Live plans (what remains after closing a phase): `docs/plans/`. External state of the art: `docs/external-contenders.md`. Engine and direction status reviews: `docs/reviews/` (the 2026-09-20 one produced the current roadmap and ADR 0022).
+AI engine for Toguz Korgool / Togyzkumalak (mancala, 2x9 pits + 2 kazans, 162 stones). Vision and status: `README.md`; founding brief (historical, superseded piece by piece): `docs/history/project-brief.md`. Design decisions: `docs/adr/` (start at `docs/adr/index.md`). Per-crate architecture, kept current: `docs/architecture.md`. Rules doubts: `docs/rules-open-questions.md`. Closed phases: `docs/history/fase-N.md`. Live plans (what remains after closing a phase): `docs/plans/`. External state of the art: `docs/external-contenders.md`. Engine and direction status reviews: `docs/reviews/` (2026-09-20: engine speed and training signal, ADR 0022; 2026-09-27: model and data loop, the current order of the roadmap).
 
-**Live work is `docs/roadmap.md`**: pending items only, in the order of its §10. Each concrete measurement lives dated in `experiments/log/YYYY-MM-DD-*.md`; `experiments/ELO.md` is only the one-screen ladder and the index to those files. Champion agent: `az` with `data/nets/kazakh/v34-gen60.safetensors` and real-game tablebases (`kazakh`, `s = 0..7`); its figures live in `experiments/ELO.md` and the logs it indexes, not here. The opening book (`data/books/kazakh-az-gen7-book-fixed.tkb`) is unmeasured for this champion.
+**Live work is `docs/roadmap.md`**: pending items only, in the order of its §10, each item tagged P0-P3. Each concrete measurement lives dated in `experiments/log/YYYY-MM-DD-*.md`; `experiments/ELO.md` is only the one-screen ladder and the index to those files. Champion agent: `az` with `data/nets/kazakh/v35b-gen75.safetensors` and real-game tablebases (`kazakh`, `s = 0..7`); its figures live in `experiments/ELO.md` and the logs it indexes, not here. The opening book (`data/books/kazakh-az-gen7-book-fixed.tkb`) is unmeasured for this champion.
 
 **Goal (Gonza, 2026-09-20): the strongest engine for this game at *every* time control** — short, medium, long and unlimited, not only at `movetime=100`, where almost all of the ladder was measured. The engine and the clock manager are separate things; the engine must be measurable without time management being part of the answer.
 
@@ -73,7 +73,7 @@ Full detail: `docs/architecture.md`. Usage of every binary: `docs/cli.md`.
 - `bins/`: `tk-tools`, `tk-arena-cli`, `tk-engine`, `tk-tbgen`, `tk-selfplay`.
 - `apps/tk-play`: not a thin binary, an application (play, analysis, board served in the browser).
 - `python/`: `alphazero-bridge`, `nnue`, `az`, `tkformats`, `tuning`, `plots`, `playstrategy-bot` (ADR 0020; BOT account `Priapo`, plays `tk-engine` over TKP). All with `uv`; each has its own `USAGE.md`.
-- Trained models are versioned in `data/nets/kazakh/`; the champion is `v34-gen60.safetensors`. Datasets and tablebases stay out of git.
+- Trained models are versioned in `data/nets/kazakh/`; the champion is `v35b-gen75.safetensors`. Datasets and tablebases stay out of git.
 
 # Commands
 
@@ -86,7 +86,7 @@ cargo test -p tk-core test_name                            # one unit test
 cargo build --release -p tk-tools -p tk-arena-cli -p tk-engine -p tk-tbgen -p tk-selfplay -p tk-play
 ./target/release/tk-tools perft --depth 11 --stats --ruleset kazakh
 ./target/release/tk-arena-cli match --agent A --agent B --pairs 2000 --seed 1 --out name [--sprt] [--tc movetime=…|nodes=…|depth=…] [--threads N]
-printf 'tkp\nnewgame\nposition startpos\ngo depth 6\nquit\n' | ./target/release/tk-engine
+(printf 'tkp\nnewgame\nposition startpos\ngo depth 6\n'; sleep 1; printf 'quit\n') | ./target/release/tk-engine   # quit stops a running search: wait for bestmove
 ./target/release/tk-play serve --engine ./target/release/tk-engine   # playable board in the browser, 127.0.0.1 only
 (cd python/<proj> && uv run pytest -q)                     # one Python project, from inside it; CI runs all of them
 ```
