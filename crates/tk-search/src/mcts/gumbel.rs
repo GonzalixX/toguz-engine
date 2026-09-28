@@ -1200,7 +1200,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                 };
                 let batch_len = batch.len() as u32;
 
-                self.run_batch(nodes, rs, root_children, batch, opts.c_puct);
+                self.run_batch(nodes, rs, root_children, batch, opts.c_puct, opts.c_base);
                 round_simulated += batch_len;
                 *total_simulated += u64::from(batch_len);
 

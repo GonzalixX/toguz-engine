@@ -10,13 +10,24 @@ pub enum Selection {
         /// Exploration constant.
         c: f32,
     },
-    /// AlphaZero's PUCT: `Q + c_puct * P(s, a) * sqrt(N_parent) / (1 +
-    /// n_child)`. Not wired to any real caller yet (that is a later phase
-    /// step); the formula itself is implemented so the engine already
-    /// supports both variants.
+    /// AlphaZero's PUCT: `Q + c(N_parent) * P(s, a) * sqrt(N_parent) / (1 +
+    /// n_child)`. With `c_base = None`, `c(N_parent) = c_puct` (constant,
+    /// the original, bit-identical behaviour). With `c_base = Some(base)`,
+    /// `c(N_parent) = c_puct + ln((1 + N_parent + base) / base)`
+    /// (AlphaZero's own growing-exploration schedule, roadmap 4.7): the
+    /// coefficient grows (very slowly, logarithmically) with the parent's
+    /// visit count instead of staying fixed for the whole search.
     Puct {
-        /// Exploration constant.
+        /// `c_init`: the exploration constant at `N_parent = 0`, and the
+        /// constant coefficient for every `N_parent` when `c_base` is
+        /// `None`.
         c_puct: f32,
+        /// `c_base` of AlphaZero's growing-exploration schedule. `None`
+        /// keeps the coefficient constant at `c_puct` (today's behaviour,
+        /// bit-identical); this is a measured-experiment switch (roadmap
+        /// 4.7) and stays `None` by default everywhere in this codebase
+        /// until an SPRT picks a winner.
+        c_base: Option<f32>,
     },
 }
 
@@ -46,9 +57,15 @@ pub struct GumbelOptions {
     pub c_visit: f32,
     /// `c_scale` term of Gumbel's monotonic transform `sigma`.
     pub c_scale: f32,
-    /// PUCT exploration constant used at every non-root node (plain
-    /// [`Selection::Puct`], no Gumbel noise there).
+    /// PUCT exploration constant (`c_init`) used at every non-root node
+    /// (plain [`Selection::Puct`], no Gumbel noise there).
     pub c_puct: f32,
+    /// `c_base` of AlphaZero's growing-exploration schedule, forwarded to
+    /// [`Selection::Puct::c_base`] at every non-root node. `None` (the
+    /// default everywhere in this codebase) keeps the coefficient constant
+    /// at `c_puct`, bit-identical to the behaviour before this field
+    /// existed; see [`Selection::Puct`]'s own doc comment for the formula.
+    pub c_base: Option<f32>,
     /// Whether to rescale `completedQ` into (approximately) `[0, 1]`
     /// (`QScale`) before `sigma`, matching the Gumbel MuZero paper
     /// (Danihelka et al., ICLR 2022) and DeepMind's reference implementation

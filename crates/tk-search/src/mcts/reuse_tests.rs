@@ -542,7 +542,10 @@ fn reuse_keeps_proven_wins() {
     let mut prover = MctsSearcher::new(
         FixedVerdict { white_value: -0.99 },
         MctsOptions {
-            selection: Selection::Puct { c_puct: 1.5 },
+            selection: Selection::Puct {
+                c_puct: 1.5,
+                c_base: None,
+            },
         },
     );
     for _ in 0..5_000 {
