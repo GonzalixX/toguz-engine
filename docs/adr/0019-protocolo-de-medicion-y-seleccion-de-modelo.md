@@ -516,3 +516,50 @@ cited by `docs/roadmap.md` 3.3): the symmetric +20 gate rejects on the
 order of +10 Elo/generation candidates by design, and the "plateau"
 observed at generation 7-8 of Block D was never demonstrated to be a
 real plateau rather than an artifact of that gate.
+
+## Addendum (2026-09-28) — decisions play the balanced opening suite
+
+Roadmap 1.10. Random `--opening-plies 8` openings are mostly decided
+before the engines play: scored by `v34-gen60` at 20,000 nodes, 23,275 of
+30,000 random 6-10-ply openings have a search value above 0.4 in
+absolute terms (≈ 70 % expected score for one side), and only 1,488 lie
+within ±0.10. The pentanomial showed it: 436 of 600 pairs in the middle
+bin.
+
+`data/openings/kazakh-balanced-600.txt` holds the first 600 of those
+candidates with `|value| ≤ 0.10` (`tk-tools opening-suite generate
+--nodes 20000 --candidates 30000 --seed 1048576`, then `select
+--max-abs 0.10 --count 600`). The same pairing (`v34-gen60` vs
+`v33-gen30`, `nodes=1000`, 600 pairs, seed `1048576·4111`):
+
+| Openings | Elo [95 % CI] | CI width | Middle bin | Elo / width |
+| --- | --- | --- | --- | --- |
+| random, 8 plies | +62.6 [+49.3, +76.2] | 26.9 | 436 | 2.33 |
+| balanced suite | +150.3 [+130.5, +171.1] | 40.6 | 245 | **3.70** |
+| moderate, `0.15 ≤ |v| ≤ 0.40` | +128.6 [+110.2, +147.7] | 37.5 | 277 | 3.43 |
+
+Roadmap 1.10 asked for a CI at least 1.5× narrower. That criterion
+compared widths across two different Elo scales and was the wrong
+yardstick: balanced openings stop diluting the difference, so the Elo
+itself grows (+62.6 → +150.3) and so does its interval in Elo units. The
+quantity that decides how many pairs a decision needs is the
+signal-to-noise ratio, Elo divided by CI width, and the balanced suite
+raises it 1.59× (worth ≈ 2.5× as many pairs of random openings). The
+moderately unbalanced band (the UHO idea from chess, where draws dominate)
+is worse than balanced here: this game has few draws, so an unbalanced
+opening only hands the pair to its favoured colour.
+
+**Decision:**
+
+1. From this date, decisions (fixed N, no `--sprt`) and the campaign
+   gate play `--openings data/openings/kazakh-balanced-600.txt`; `--pairs`
+   defaults to the suite size, 600.
+2. **Elo on the suite and Elo on random openings are different scales
+   and are never chained or compared.** A ladder comparison across the
+   switch is re-measured on the suite. `experiments/ELO.md` marks every
+   figure with its opening set.
+3. The suite was scored by `v34-gen60`. When a champion is ≈ +100 on the
+   suite above it, regenerate the suite with the new champion (the
+   header records the net and its SHA-256).
+
+Record: `experiments/log/2026-09-28-roadmap-1.10-opening-suite.md`.

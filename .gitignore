@@ -38,6 +38,7 @@ data/**
 # propias suites (generadas y seleccionadas) no se versionan, solo su
 # documentacion.
 !data/openings/README.md
+!data/openings/kazakh-balanced-600.txt
 *.log
 .DS_Store
 experiments/results/*.tkn

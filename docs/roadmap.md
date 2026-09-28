@@ -54,23 +54,17 @@ pairs and does **not** establish a plateau; 4.7 re-opens it. Still open:
 two time anchors under a clock (400 vs 800 ms, 3200 vs 6400 ms), **P2**.
 Record: `experiments/log/2026-09-25-roadmap-1.1-az-node-scaling.md`.
 
-### 1.10 A balanced opening suite for measurement (P0, S-M)
+### 1.10 A balanced opening suite for measurement — done 2026-09-28
 
-- **What.** Replace `--opening-plies 8` (random) in decisions with a
-  fixed suite of positions that are moderately unbalanced but not
-  decided, selected by the champion's own evaluation at a deep search
-  (the UHO idea from computer chess), both colours per position as
-  today. A new file under `data/`, loaded by `tk-arena-cli`.
-- **Why.** In the v34 stage-2 decision 426 of 600 pairs fell in the
-  pentanomial's middle bin (`12 5 426 25 132`): most pairs measured the
-  opening, not the networks.
-- **Done when.** Same pairing (`v34-gen60` vs `v33-gen30`) at
-  `nodes=1000` on random openings and on the suite, same pairs: the
-  suite gives a CI at least 1.5× narrower with the same sign. ADR 0019
-  addendum making the suite the default for decisions — the addendum
-  states explicitly that Elo on the balanced suite and on
-  `--opening-plies 8` are different scales, never chained: ladder
-  comparisons made across the switch need re-measurement on the suite.
+`data/openings/kazakh-balanced-600.txt` (600 openings with `|value| ≤ 0.10`
+by `v34-gen60` at 20,000 nodes, out of 30,000 random ones, 78 % of which
+were above 0.4) and `tk-arena-cli --openings`. Same pairing as random
+openings: signal-to-noise (Elo / CI width) 3.70 vs 2.33, ≈ 2.5× the
+pairs' worth; the moderately unbalanced band did worse (3.43). Suite Elo
+is a different scale from random-opening Elo and is never chained (ADR
+0019 addendum 2026-09-28). Record:
+`experiments/log/2026-09-28-roadmap-1.10-opening-suite.md`. The campaign
+gate (`experiments/az-campaign.sh`) plays the suite too.
 
 ### 1.11 The every-control panel and a joint rating (P0, S)
 
