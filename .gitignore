@@ -85,3 +85,6 @@ python/playstrategy-bot/state.json
 
 # Stray datasets written to the repo root by a mangled path
 /*.tkds
+# Champion v35b-gen75 (roadmap 3.5, 2026-09-28).
+!data/nets/kazakh/v35b-gen75.safetensors
+!data/nets/kazakh/v35b-gen75.train.json
