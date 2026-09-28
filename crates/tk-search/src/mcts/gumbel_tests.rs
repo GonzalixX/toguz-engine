@@ -1429,7 +1429,7 @@ fn search_gumbel_c_base_none_reproduces_the_constant_coefficient() {
     let pos = Position::initial(&rs);
     let legal = pos.legal_move_list(&rs);
     let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(3));
-    let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(64), &gumbel_opts(64, 4), 5);
+    let report = searcher.search_gumbel(&pos, &rs, &[], Budget::nodes(64), &gumbel_opts(64, 4), 5);
 
     assert_eq!(report.best_move, legal.as_slice()[8]);
     assert_eq!(report.best_value.to_bits(), 1_030_763_152u32);
@@ -1450,14 +1450,14 @@ fn search_gumbel_huge_c_base_matches_none() {
 
     let opts_none = gumbel_opts(64, 4);
     let mut searcher_none = MctsSearcher::for_gumbel(UniformRollout::new(3));
-    let report_none = searcher_none.search_gumbel(&pos, &rs, budget, &opts_none, 5);
+    let report_none = searcher_none.search_gumbel(&pos, &rs, &[], budget, &opts_none, 5);
 
     let opts_huge = GumbelOptions {
         c_base: Some(1e12),
         ..gumbel_opts(64, 4)
     };
     let mut searcher_huge = MctsSearcher::for_gumbel(UniformRollout::new(3));
-    let report_huge = searcher_huge.search_gumbel(&pos, &rs, budget, &opts_huge, 5);
+    let report_huge = searcher_huge.search_gumbel(&pos, &rs, &[], budget, &opts_huge, 5);
 
     assert_eq!(report_none, report_huge);
 }
@@ -1475,14 +1475,14 @@ fn search_gumbel_small_c_base_can_change_the_report() {
 
     let opts_none = gumbel_opts(64, 4);
     let mut searcher_none = MctsSearcher::for_gumbel(UniformRollout::new(3));
-    let report_none = searcher_none.search_gumbel(&pos, &rs, budget, &opts_none, 5);
+    let report_none = searcher_none.search_gumbel(&pos, &rs, &[], budget, &opts_none, 5);
 
     let opts_small = GumbelOptions {
         c_base: Some(0.01),
         ..gumbel_opts(64, 4)
     };
     let mut searcher_small = MctsSearcher::for_gumbel(UniformRollout::new(3));
-    let report_small = searcher_small.search_gumbel(&pos, &rs, budget, &opts_small, 5);
+    let report_small = searcher_small.search_gumbel(&pos, &rs, &[], budget, &opts_small, 5);
 
     assert_ne!(
         report_none, report_small,
