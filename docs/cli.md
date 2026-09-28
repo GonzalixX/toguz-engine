@@ -432,6 +432,42 @@ close to equal, `--min-abs 0 --max-abs 0.10`) and a **moderately
 unbalanced** one (`--min-abs 0.15 --max-abs 0.40`) are both produced this
 way from the same generated file.
 
+## `experiments/panel.sh` and `python/plots/joint_rating.py`: the every-control panel
+
+Roadmap 1.11. `experiments/panel.sh` runs a round robin among N nets at a
+fixed list of node budgets on a fixed opening suite, fixed pairs, no
+`--sprt` (load-immune per ADR 0019's fixed-node rule), then fits a joint Elo
+rating over the whole panel. Run from the repository root:
+
+```sh
+$ experiments/panel.sh data/nets/kazakh/v34-gen60.safetensors \
+    data/nets/kazakh/v33-gen30.safetensors data/nets/kazakh/v31-mix075.safetensors
+```
+
+Env vars: `BUDGETS` (node budgets, default `"1000 8000 64000 512000"`), `PAIRS`
+(pairs per budget, a parallel list to `BUDGETS`, default `"600 300 150 50"`),
+`TB` (tablebases directory, optional), `THREADS` (default `16`),
+`SEED_BASE` (seed offset, default `5000`; each match gets a distinct seed
+`1048576*(SEED_BASE + k)`), `OPENINGS` (default
+`data/openings/kazakh-balanced-600.txt`). Writes
+`experiments/results/<date>-panel-<budget>-<a>-vs-<b>.json` per match,
+skipping a match whose JSON already exists (resumable), then
+`experiments/log/<date>-panel.md` with the joint rating table. Prints a
+cost estimate (`games * plies ~ 110 * nodes * ~10us / threads`) before
+starting; pilot it first per the standing 10-minute-pilot mandate.
+
+`python/plots/joint_rating.py` is the panel's rating fit, usable on its own
+over any set of `tk-arena-cli` result files, not only a panel's:
+
+```sh
+$ cd python/plots && uv run python joint_rating.py \
+    ../../experiments/results/2026-09-28-panel-*.json --anchor v34-gen60 --json out.json
+```
+
+Groups matches by (opening set, time control) — never mixed — and fits one
+Bradley-Terry/logistic Elo rating per group with a fixed anchor at 0. See
+`python/plots/USAGE.md` for the model and `--anchor`/`--json` details.
+
 ## `tk-play`: playing and analysing your own games
 
 `apps/tk-play` (Phase 6 Step 6) speaks TKP with an external engine
