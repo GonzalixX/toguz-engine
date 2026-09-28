@@ -85,7 +85,7 @@ cargo test -p tk-core test_name                            # one unit test
 cargo build --release -p tk-tools -p tk-arena-cli -p tk-engine -p tk-tbgen -p tk-selfplay -p tk-play
 ./target/release/tk-tools perft --depth 11 --stats --ruleset kazakh
 ./target/release/tk-arena-cli match --agent A --agent B --pairs 2000 --seed 1 --out name [--sprt] [--tc movetime=…|nodes=…|depth=…] [--threads N]
-printf 'tkp\nnewgame\nposition startpos\ngo depth 6\nquit\n' | ./target/release/tk-engine
+(printf 'tkp\nnewgame\nposition startpos\ngo depth 6\n'; sleep 1; printf 'quit\n') | ./target/release/tk-engine   # quit stops a running search: wait for bestmove
 ./target/release/tk-play serve --engine ./target/release/tk-engine   # playable board in the browser, 127.0.0.1 only
 (cd python/<proj> && uv run pytest -q)                     # one Python project, from inside it; CI runs all of them
 ```

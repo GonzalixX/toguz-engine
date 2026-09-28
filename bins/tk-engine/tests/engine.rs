@@ -315,6 +315,40 @@ fn netfile_agent_streams_progress_and_policy_over_tkp() {
     );
 }
 
+/// The `NetFile` path really spends its budget over TKP when nothing
+/// interrupts it: `go nodes N` reports close to `N` simulations (the Gumbel
+/// round sizing may stop a few short of `N`, never above it) and `go
+/// movetime` reports a non-zero count. A shell pipe such as `printf
+/// '...go nodes 20000\nquit\n' | tk-engine` shows `nodes 0` instead because
+/// `quit` raises `stop` (ADR 0013) before the first simulation. That is
+/// protocol behaviour, not a missing search.
+#[test]
+fn netfile_agent_spends_its_node_and_time_budget_over_tkp() {
+    let mut agent = ProcessAgent::spawn(
+        &engine_cmd(),
+        &[],
+        &[("NetFile".to_string(), dummy_net_path())],
+        Some(Duration::from_secs(30)),
+    )
+    .expect("spawn tk-engine");
+    let rs = Ruleset::kazakh();
+    agent.new_game(&rs);
+    let pos = Position::initial(&rs);
+
+    let n = 2000;
+    let report = agent.choose(&pos, Budget::nodes(n));
+    assert!(pos.legal_move_list(&rs).contains(report.best_move));
+    assert!(
+        report.nodes > n / 2 && report.nodes <= n,
+        "`go nodes {n}` searched {} nodes",
+        report.nodes
+    );
+
+    let report = agent.choose(&pos, Budget::time(Duration::from_millis(200)));
+    assert!(pos.legal_move_list(&rs).contains(report.best_move));
+    assert!(report.nodes > 0, "`go movetime 200` searched 0 nodes");
+}
+
 /// `go ... continue` (Fase 7 Bloque 3) actually resumes the previous
 /// search's tree on the real `tk-engine` process: the second call's own
 /// `Info::resumed` must be `true`, and its reported node count must include
