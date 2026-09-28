@@ -38,10 +38,17 @@ from pathlib import Path
 
 import torch
 from torch import nn
+from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
 
 from dataset import TkspWindow
 from export import export_state_dict
-from model import HIDDEN, INPUT_LEN, POLICY_LEN, PolicyValueMarginNet, infer_hidden_from_state_dict
+from model import (
+    HIDDEN,
+    INPUT_LEN,
+    POLICY_LEN,
+    PolicyValueMarginNet,
+    infer_architecture_from_state_dict,
+)
 from safetensors.torch import load_file
 from tkformats.selfplay_dataset import TkspError, read_tksp_header
 
@@ -316,6 +323,61 @@ class LossAccumulator:
         return out
 
 
+def load_state_dict_with_growth(
+    model: nn.Module,
+    state_dict: dict[str, torch.Tensor],
+    inferred_res_blocks: int,
+    res_blocks: int,
+    source_name: str,
+) -> int:
+    """Loads `state_dict` (from `source_name`, a checkpoint path, used only
+    for the error message) into `model`, a `PolicyValueMarginNet` already
+    built with `res_blocks` residual blocks.
+
+    If `res_blocks == inferred_res_blocks` this is a plain `load_state_dict`
+    (every tensor in `state_dict` has a matching slot in `model`). If
+    `res_blocks > inferred_res_blocks`, this grows fresh residual blocks
+    onto a warm-started net (roadmap 3.6): the checkpoint (which only has
+    `inferred_res_blocks` of them) is loaded with `strict=False`, and the
+    missing keys are required to be exactly the new blocks' `fc1`/`fc2`
+    weights and biases -- any other missing key, or any unexpected key,
+    means the checkpoint does not actually match this architecture and the
+    load is rejected with a `ValueError` naming the mismatch.
+    `ResidualBlock.fc2` is zero-initialised (see its docstring in
+    `model.py`), so the grown net computes exactly the same outputs as the
+    seed checkpoint at step 0.
+
+    Returns the number of blocks grown (`0` when `res_blocks ==
+    inferred_res_blocks`). Callers passing `res_blocks < inferred_res_blocks`
+    is a caller bug -- `train_az.py`'s CLI handling rejects that case before
+    calling this function, with a message about `--res-blocks`.
+    """
+    if res_blocks == inferred_res_blocks:
+        model.load_state_dict(state_dict)
+        return 0
+    load_result = model.load_state_dict(state_dict, strict=False)
+    expected_missing = {
+        f"res.{i}.{layer}.{param}"
+        for i in range(inferred_res_blocks, res_blocks)
+        for layer in ("fc1", "fc2")
+        for param in ("weight", "bias")
+    }
+    if set(load_result.missing_keys) != expected_missing or load_result.unexpected_keys:
+        raise ValueError(
+            f"--init {source_name}: growing res_blocks from {inferred_res_blocks} to "
+            f"{res_blocks} left unexpected keys mismatched -- missing="
+            f"{sorted(load_result.missing_keys)}, unexpected="
+            f"{sorted(load_result.unexpected_keys)}, expected missing="
+            f"{sorted(expected_missing)}"
+        )
+    grown = res_blocks - inferred_res_blocks
+    print(
+        f"grown {grown} new residual block(s) onto the warm start "
+        f"({inferred_res_blocks} -> {res_blocks}, zero-initialised, identical outputs at step 0)"
+    )
+    return grown
+
+
 @torch.no_grad()
 def evaluate(
     model: nn.Module,
@@ -430,6 +492,14 @@ def train(args: argparse.Namespace) -> None:
         raise ValueError(f"value_mix must be in [0, 1], got {args.value_mix}")
     if args.window_max_records is not None and args.window_max_records <= 0:
         raise ValueError(f"--window-max-records must be > 0, got {args.window_max_records}")
+    # EMA is always on (roadmap 3.7, measured +14.5 [+3.6, +25.4] Elo over the
+    # raw weights at nodes=1000, 600 pairs,
+    # experiments/results/2026-09-27-ema-vs-raw-n1000.json): `--ema-decay` is
+    # a hyperparameter, not an on/off switch, so there is no "EMA off" path
+    # left to fall back to (ADR 0021 D7).
+    ema_decay = args.ema_decay
+    if not 0.0 < ema_decay < 1.0:
+        raise ValueError(f"--ema-decay must be in (0, 1), got {ema_decay}")
 
     torch.manual_seed(args.seed)
 
@@ -539,7 +609,7 @@ def train(args: argparse.Namespace) -> None:
     if args.init is not None:
         state_dict = load_file(args.init)
         try:
-            inferred_hidden = infer_hidden_from_state_dict(state_dict)
+            inferred_hidden, inferred_res_blocks = infer_architecture_from_state_dict(state_dict)
         except KeyError as exc:
             raise TkspError(f"--init {args.init}: {exc}") from exc
         # `--hidden` defaults to `None` (not `HIDDEN`) precisely so this
@@ -550,7 +620,8 @@ def train(args: argparse.Namespace) -> None:
         # would be no way to tell those two cases apart, and the common case
         # (warm start, no --hidden given) would demand redundantly typing
         # out the checkpoint's own architecture just to avoid a spurious
-        # mismatch error.
+        # mismatch error. `--res-blocks` mirrors the same convention (roadmap
+        # 3.6).
         if args.hidden is not None and tuple(args.hidden) != inferred_hidden:
             raise ValueError(
                 f"--init {args.init} carries a network with hidden={list(inferred_hidden)}, "
@@ -559,18 +630,40 @@ def train(args: argparse.Namespace) -> None:
                 "entirely to use the checkpoint's own widths)"
             )
         hidden = inferred_hidden
-        model = PolicyValueMarginNet(hidden=hidden).to(device)
-        model.load_state_dict(state_dict)
+        if args.res_blocks is not None and args.res_blocks < inferred_res_blocks:
+            raise ValueError(
+                f"--init {args.init} carries a network with res_blocks={inferred_res_blocks}, "
+                f"but --res-blocks={args.res_blocks} was requested -- growing blocks needs "
+                f"--res-blocks >= {inferred_res_blocks} (pass --res-blocks matching the file, "
+                "omit --res-blocks entirely to use the checkpoint's own value, or a larger "
+                "value to grow new blocks onto it)"
+            )
+        res_blocks = args.res_blocks if args.res_blocks is not None else inferred_res_blocks
+        model = PolicyValueMarginNet(hidden=hidden, res_blocks=res_blocks).to(device)
+        load_state_dict_with_growth(model, state_dict, inferred_res_blocks, res_blocks, args.init)
         init_sha256 = _sha256_file(args.init)
         print(
             f"pesos iniciales cargados de {args.init} (warm start, hidden={list(hidden)}, "
-            f"sha256={init_sha256})"
+            f"res_blocks={res_blocks}, sha256={init_sha256})"
         )
     else:
         init_sha256 = None
         hidden = tuple(args.hidden) if args.hidden is not None else HIDDEN
-        model = PolicyValueMarginNet(hidden=hidden).to(device)
+        res_blocks = args.res_blocks if args.res_blocks is not None else 0
+        model = PolicyValueMarginNet(hidden=hidden, res_blocks=res_blocks).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
+
+    # EMA of the weights and buffers, always on (roadmap 3.7, +14.5 Elo over
+    # the raw weights at nodes=1000, see `--ema-decay`'s help text), updated
+    # after every optimizer step below. `AveragedModel` deepcopies `model`
+    # right here, so with `--init` this starts as the same warm-started
+    # weights `model` just loaded -- both copies are initialised from the
+    # checkpoint. `use_buffers=True` averages buffers too, not just
+    # parameters (this net has none today, but the flag is correct either
+    # way). `get_ema_multi_avg_fn`'s first update (`n_averaged == 0`) copies
+    # `model`'s parameters exactly rather than blending them, so the EMA's
+    # value at step 0 is `model`'s own value at step 0.
+    ema_model = AveragedModel(model, multi_avg_fn=get_ema_multi_avg_fn(ema_decay), use_buffers=True)
 
     # 'constant' (the default) keeps every epoch at --lr, unchanged from
     # before this flag existed. 'cosine' anneals it to ~0 over --epochs
@@ -581,8 +674,17 @@ def train(args: argparse.Namespace) -> None:
     if args.lr_schedule == "cosine":
         scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epochs)
 
+    # `best_selection_loss` is whichever metric decides "improvement": the
+    # EMA's own val_loss (roadmap 3.7): best-epoch selection and early
+    # stopping are decided on the EMA, not on the raw weights. `best_val_loss`
+    # and `best_ema_val_loss` are always the raw/EMA figures actually
+    # observed at that selected epoch, kept separate so `best_epoch` in the
+    # JSON never conflates the two.
+    best_selection_loss = float("inf")
     best_val_loss = float("inf")
+    best_ema_val_loss = float("inf")
     best_state_dict = None
+    best_ema_state_dict = None
     best_epoch_number: int | None = None
     epochs_without_improvement = 0
     epoch_records: list[dict] = []
@@ -613,6 +715,7 @@ def train(args: argparse.Namespace) -> None:
             loss = stats["row_loss"].mean()
             loss.backward()
             optimizer.step()
+            ema_model.update_parameters(model)
 
             train_acc.add(stats)
 
@@ -623,6 +726,13 @@ def train(args: argparse.Namespace) -> None:
             args.w_policy, args.w_value, args.w_margin, args.w_result, args.value_mix,
         )
         val_loss = val_stats["total"]["loss"]
+
+        val_ema_stats = evaluate(
+            ema_model, val_loader(), device, total_stones,
+            args.w_policy, args.w_value, args.w_margin, args.w_result, args.value_mix,
+        )
+        val_ema_loss = val_ema_stats["total"]["loss"]
+
         dt = time.time() - t0
 
         print(
@@ -644,6 +754,18 @@ def train(args: argparse.Namespace) -> None:
             bin_str = f"{bin_summary['loss']:.4f}" if n > 0 else "sin datos"
             print(f"    {label}: n={n}  val_loss={bin_str}")
 
+        val_ema_total = val_ema_stats["total"]
+        print(f"    val_loss (ema, decay={ema_decay})={val_ema_loss:.4f}")
+        print(
+            f"    cabezas (val ema): policy={val_ema_total['policy_loss']:.4f}  "
+            f"value={val_ema_total['value_loss']:.4f}  margin={val_ema_total['margin_loss']:.4f}"
+        )
+        print(
+            f"    métricas (val ema): policy_top1={val_ema_total['policy_top1_acc']:.3f}  "
+            f"value_mae={val_ema_total['value_mae_stones']:.2f} piedras  "
+            f"margin_mae={val_ema_total['margin_mae_stones']:.2f} piedras"
+        )
+
         epoch_records.append(
             {
                 "epoch": epoch,
@@ -656,12 +778,19 @@ def train(args: argparse.Namespace) -> None:
                     "margin_loss": train_summary["margin_loss"],
                 },
                 "val": val_stats,
+                "val_ema": val_ema_stats,
             }
         )
 
-        if val_loss < best_val_loss:
+        # Best-epoch selection and early stopping are decided on the EMA's
+        # validation loss (roadmap 3.7), not the raw one.
+        selection_loss = val_ema_loss
+        if selection_loss < best_selection_loss:
+            best_selection_loss = selection_loss
             best_val_loss = val_loss
+            best_ema_val_loss = val_ema_loss
             best_state_dict = copy.deepcopy(model.state_dict())
+            best_ema_state_dict = copy.deepcopy(ema_model.module.state_dict())
             best_epoch_number = epoch
             epochs_without_improvement = 0
         else:
@@ -669,7 +798,7 @@ def train(args: argparse.Namespace) -> None:
             if epochs_without_improvement >= args.patience:
                 print(
                     f"parada anticipada: sin mejora en {args.patience} épocas "
-                    f"(mejor val_loss={best_val_loss:.4f})"
+                    f"(mejor val_loss (ema)={best_selection_loss:.4f})"
                 )
                 break
 
@@ -682,19 +811,28 @@ def train(args: argparse.Namespace) -> None:
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
+    assert best_ema_state_dict is not None, "al menos una época debe haberse completado"
+
     config = {
         "ruleset_tag": int(ruleset_tag),
         "input_len": INPUT_LEN,
         "hidden": list(hidden),
+        "res_blocks": res_blocks,
         "best_val_loss": best_val_loss,
+        "best_ema_val_loss": best_ema_val_loss,
     }
     checkpoint_path = out_path.with_suffix(".pt")
     torch.save({"state_dict": best_state_dict, "config": config}, checkpoint_path)
-    print(f"escrito {checkpoint_path} (mejor val_loss={best_val_loss:.4f})")
+    print(f"escrito {checkpoint_path} (mejor val_loss={best_val_loss:.4f}, raw)")
 
+    # <out>.safetensors always carries the EMA weights (roadmap 3.7), so every
+    # downstream consumer (campaign script, arena, --init) picks up the EMA
+    # net with no change on its side. The raw weights stay only in
+    # <out>.pt -- enough for diagnostics, so there is no separate
+    # <out>.raw.safetensors export.
     safetensors_path = out_path.with_suffix(".safetensors")
-    export_state_dict(best_state_dict, hidden, safetensors_path)
-    print(f"escrito {safetensors_path}")
+    export_state_dict(best_ema_state_dict, hidden, safetensors_path, res_blocks=res_blocks)
+    print(f"escrito {safetensors_path} (media móvil exponencial, decay={ema_decay})")
 
     stats_path = Path(args.stats) if args.stats else out_path.with_suffix(".train.json")
     stats_path.parent.mkdir(parents=True, exist_ok=True)
@@ -732,6 +870,7 @@ def train(args: argparse.Namespace) -> None:
         },
         "model": {
             "hidden": list(hidden),
+            "res_blocks": res_blocks,
             "input_len": INPUT_LEN,
             "policy_len": POLICY_LEN,
             "num_parameters": sum(p.numel() for p in model.parameters()),
@@ -743,15 +882,23 @@ def train(args: argparse.Namespace) -> None:
     if git_commit is not None:
         metadata["git_commit"] = git_commit
 
+    best_epoch = {
+        "epoch": best_epoch_number,
+        "val_loss": best_val_loss,
+        "ema_val_loss": best_ema_val_loss,
+    }
+
+    outputs = {
+        "checkpoint": str(checkpoint_path),
+        "safetensors": str(safetensors_path),
+        "stats": str(stats_path),
+    }
+
     stats = {
         "metadata": metadata,
         "epochs": epoch_records,
-        "best_epoch": {"epoch": best_epoch_number, "val_loss": best_val_loss},
-        "outputs": {
-            "checkpoint": str(checkpoint_path),
-            "safetensors": str(safetensors_path),
-            "stats": str(stats_path),
-        },
+        "best_epoch": best_epoch,
+        "outputs": outputs,
     }
     stats_path.write_text(json.dumps(stats, indent=2), encoding="utf-8")
     print(f"escrito {stats_path}")
@@ -798,9 +945,26 @@ def parse_args() -> argparse.Namespace:
             "ver model.py sobre por qué el valor por defecto es pequeño -- el "
             "criterio de aceptación de esta fase se mide a igualdad de tiempo real, "
             "con el coste de inferencia incluido); con --init, `None` usa los anchos "
-            "que el propio fichero declara (infer_hidden_from_state_dict) en vez de "
+            "que el propio fichero declara (infer_architecture_from_state_dict) en vez de "
             "obligar a repetirlos a mano. Si se pasa explícitamente junto con --init "
             "y no coincide con lo que el fichero declara, train() falla alto y claro."
+        ),
+    )
+    parser.add_argument(
+        "--res-blocks",
+        type=int,
+        default=None,
+        help=(
+            "Número de bloques residuales (roadmap 3.6, model.ResidualBlock) tras el "
+            "tronco MLP, operando sobre el ancho de su última capa oculta. Por defecto "
+            "`None`, no una cifra fija: sin --init, `None` se resuelve a 0 (comportamiento "
+            "idéntico al de antes de que esta característica existiera: ningún tensor "
+            "'res.*' en el checkpoint); con --init, `None` usa el número de bloques que el "
+            "propio fichero declara (infer_architecture_from_state_dict) en vez de obligar "
+            "a repetirlo a mano. Con --init, un valor mayor que el del checkpoint hace crecer "
+            "bloques nuevos sobre la red ya entrenada (fc2 se inicializa a cero, misma salida "
+            "en el primer paso); un valor menor que el del checkpoint, o distinto de --hidden, "
+            "falla alto y claro."
         ),
     )
     parser.add_argument("--w-policy", type=float, default=1.0, help="Peso de la pérdida de política")
@@ -874,6 +1038,31 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--ema-decay",
+        type=float,
+        default=0.9995,
+        help=(
+            "Decay (0, 1) exclusivo de la media móvil exponencial (EMA) de los "
+            "pesos y buffers del modelo, actualizada tras cada paso del optimizador "
+            "(roadmap 3.7 -- torch.optim.swa_utils.AveragedModel con "
+            "get_ema_multi_avg_fn). Siempre activa (no es un interruptor, es un "
+            "hiperparámetro): +14.5 [+3.6, +25.4] Elo de la EMA sobre los pesos "
+            "crudos de la misma ronda, medido a nodes=1000 con 600 pares "
+            "(`experiments/results/2026-09-27-ema-vs-raw-n1000.json`, arranque en "
+            "caliente de una generación desde v35a-gen65 sobre su ventana de 4 "
+            "generaciones, 6 épocas, decay 0.9995 -- el valor por defecto de esta "
+            "bandera). La validación de cada época se calcula tanto con los pesos "
+            "crudos como con la EMA (ambas se registran en <out>.train.json y en "
+            "la consola), la selección de mejor época y la parada anticipada usan "
+            "el val_loss de la EMA, y <out>.safetensors lleva los pesos EMA (lo "
+            "que consume cualquier az:net=<out>.safetensors sin cambios); los "
+            "pesos crudos siguen siendo los que lleva <out>.pt, como siempre "
+            "-- suficiente para diagnóstico, así que no hay un "
+            "<out>.raw.safetensors aparte. --init arranca ambas copias (cruda y "
+            "EMA) desde el mismo checkpoint."
+        ),
+    )
+    parser.add_argument(
         "--init",
         default=None,
         help=(
@@ -883,7 +1072,7 @@ def parse_args() -> argparse.Namespace:
             "desde ahí. El estado del optimizador (momentos de AdamW) nunca se "
             "conserva entre rondas: cada ronda crea un optimizador nuevo, "
             "arranque en caliente o no. Los anchos ocultos se infieren de las "
-            "formas de los tensores del fichero (infer_hidden_from_state_dict); si "
+            "formas de los tensores del fichero (infer_architecture_from_state_dict); si "
             "--hidden también se pasa explícitamente y no coincide con lo inferido, "
             "train() falla alto y claro en vez de intentar encajar pesos "
             "incompatibles. Ver python/az/USAGE.md para valores recomendados de "
@@ -924,6 +1113,8 @@ def parse_args() -> argparse.Namespace:
         parser.error(f"--value-mix must be in [0, 1], got {args.value_mix}")
     if args.window_max_records is not None and args.window_max_records <= 0:
         parser.error(f"--window-max-records must be > 0, got {args.window_max_records}")
+    if not 0.0 < args.ema_decay < 1.0:
+        parser.error(f"--ema-decay must be in (0, 1), got {args.ema_decay}")
     return args
 
 

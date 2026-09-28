@@ -12,9 +12,12 @@ pub mod stats;
 pub mod tournament;
 
 pub use agents::build_agent;
-pub use openings::{opening_notation, random_openings};
+pub use openings::{
+    opening_notation, parse_opening_suite, random_openings, random_unique_candidates,
+    CandidateGenerationError, OpeningSuiteError,
+};
 pub use referee::{play_game, Forfeit, GameRecord, GameSetup, TimeControl};
-pub use report::{summary_table, to_json, to_tkn, ReportConfig};
+pub use report::{summary_table, to_json, to_tkn, OpeningsFileInfo, ReportConfig};
 pub use tournament::{
     run, run_match, AgentTotals, ArenaError, MatchConfig, MatchResult, PairResult, Progress,
     ProgressFn, Tournament, TournamentResult,

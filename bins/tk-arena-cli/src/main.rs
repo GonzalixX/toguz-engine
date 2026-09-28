@@ -10,9 +10,10 @@ use clap::{Args, Parser, Subcommand};
 use tk_agents::AgentSpec;
 use tk_arena::stats::Sprt;
 use tk_arena::{
-    random_openings, run as run_tournament, summary_table, to_json, to_tkn, MatchConfig, Progress,
-    ProgressFn, ReportConfig, TimeControl, Tournament,
+    parse_opening_suite, random_openings, run as run_tournament, summary_table, to_json, to_tkn,
+    MatchConfig, OpeningsFileInfo, Progress, ProgressFn, ReportConfig, TimeControl, Tournament,
 };
+use tk_core::checksum::{sha256, to_hex};
 use tk_core::{Ruleset, RULESET_NAMES};
 
 #[derive(Parser)]
@@ -47,12 +48,27 @@ struct CommonArgs {
     #[arg(long, default_value = "kazakh")]
     ruleset: String,
     /// Number of opening pairs per pairing (each opening is played twice,
-    /// with swapped colours).
-    #[arg(long, default_value_t = 100)]
-    pairs: usize,
-    /// Number of half-moves in each random opening.
-    #[arg(long = "opening-plies", default_value_t = 4)]
+    /// with swapped colours). Defaults to 100 for random openings
+    /// (`--opening-plies`), or to the number of openings in the file when
+    /// `--openings` is given instead. With `--openings`, asking for more
+    /// pairs than the file has openings is an error.
+    #[arg(long)]
+    pairs: Option<usize>,
+    /// Number of half-moves in each random opening. Mutually exclusive with
+    /// `--openings`.
+    #[arg(
+        long = "opening-plies",
+        default_value_t = 4,
+        conflicts_with = "openings"
+    )]
     opening_plies: usize,
+    /// A fixed opening-suite file (`tk-tools opening-suite`, roadmap 1.10)
+    /// instead of `--opening-plies`'s random draws: opening `i` (1-based
+    /// line among the file's non-comment, non-blank lines) is used for pair
+    /// `i`, both colours, as usual. Mutually exclusive with
+    /// `--opening-plies`.
+    #[arg(long)]
+    openings: Option<PathBuf>,
     /// Base seed pairs derive their own seeds from.
     #[arg(long, default_value_t = 1)]
     seed: u64,
@@ -238,7 +254,38 @@ fn run() -> Result<(), String> {
         .unwrap_or(1);
     let threads = effective_threads(common.threads, available);
 
-    let openings = random_openings(&rs, common.opening_plies, common.pairs, common.seed);
+    let openings_hash: Option<String>;
+    let mut openings = match &common.openings {
+        Some(path) => {
+            let bytes =
+                std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+            openings_hash = Some(to_hex(&sha256(&bytes)));
+            let text = String::from_utf8(bytes)
+                .map_err(|e| format!("{} is not valid UTF-8: {e}", path.display()))?;
+            parse_opening_suite(&rs, &text).map_err(|e| e.to_string())?
+        }
+        None => {
+            openings_hash = None;
+            random_openings(
+                &rs,
+                common.opening_plies,
+                common.pairs.unwrap_or(100),
+                common.seed,
+            )
+        }
+    };
+
+    if let Some(path) = &common.openings {
+        let pairs = common.pairs.unwrap_or(openings.len());
+        if pairs > openings.len() {
+            return Err(format!(
+                "--pairs {pairs} exceeds the {} opening(s) in {}",
+                openings.len(),
+                path.display()
+            ));
+        }
+        openings.truncate(pairs);
+    }
 
     let sprt = common.sprt.then_some(Sprt {
         elo0: common.elo0,
@@ -273,11 +320,19 @@ fn run() -> Result<(), String> {
         let tkn_path = dir.join(format!("{name}.tkn"));
         let tkn_file_name = format!("{name}.tkn");
 
+        let openings_path = common.openings.as_ref().map(|p| p.display().to_string());
         let rc = ReportConfig {
             cfg: &cfg,
             tournament: &tournament,
             ruleset_name: &common.ruleset,
-            opening_plies: common.opening_plies,
+            opening_plies: openings_hash.is_none().then_some(common.opening_plies),
+            openings_file: match (&openings_path, &openings_hash) {
+                (Some(path), Some(hash)) => Some(OpeningsFileInfo {
+                    path: path.as_str(),
+                    sha256: hash.as_str(),
+                }),
+                _ => None,
+            },
             games_file: Some(tkn_file_name.as_str()),
         };
         let json = to_json(&result, &rc);
@@ -333,7 +388,7 @@ mod tests {
             panic!("expected Command::Match");
         };
         assert_eq!(common.agent, vec!["random", "greedy-capture"]);
-        assert_eq!(common.pairs, 50);
+        assert_eq!(common.pairs, Some(50));
         assert_eq!(common.seed, 7);
         assert_eq!(common.out.as_deref(), Some("my-run"));
         assert_eq!(common.tc, "movetime=100");
@@ -419,6 +474,49 @@ mod tests {
         }
     }
 
+    /// `--openings` and `--opening-plies` are mutually exclusive (roadmap
+    /// 1.10): `clap` rejects the combination before `run()` ever sees it.
+    #[test]
+    fn openings_and_opening_plies_conflict() {
+        match Cli::try_parse_from([
+            "tk-arena-cli",
+            "match",
+            "--agent",
+            "random",
+            "--agent",
+            "greedy-capture",
+            "--openings",
+            "some-suite.txt",
+            "--opening-plies",
+            "6",
+        ]) {
+            Err(err) => assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict),
+            Ok(_) => panic!("--openings and --opening-plies should conflict"),
+        }
+    }
+
+    /// `--openings` alone parses fine, leaving `--opening-plies` at its own
+    /// default (unused once `--openings` is given, `run()`'s own concern,
+    /// not `clap`'s).
+    #[test]
+    fn openings_alone_parses() {
+        let cli = Cli::try_parse_from([
+            "tk-arena-cli",
+            "match",
+            "--agent",
+            "random",
+            "--agent",
+            "greedy-capture",
+            "--openings",
+            "some-suite.txt",
+        ])
+        .expect("--openings alone should parse");
+        let Command::Match(common) = cli.command else {
+            panic!("expected Command::Match");
+        };
+        assert_eq!(common.openings, Some(PathBuf::from("some-suite.txt")));
+    }
+
     /// An unknown subcommand is rejected by `clap`.
     #[test]
     fn unknown_subcommand_is_a_clap_error() {
@@ -448,7 +546,7 @@ mod tests {
         let Command::Match(common) = cli.command else {
             panic!("expected Command::Match");
         };
-        assert_eq!(common.pairs, 0);
+        assert_eq!(common.pairs, Some(0));
     }
 
     /// `--tc` is a plain string at the `clap` level: validation happens
@@ -495,8 +593,13 @@ mod tests {
             panic!("expected Command::Match");
         };
         assert_eq!(common.ruleset, "kazakh");
-        assert_eq!(common.pairs, 100);
+        // No `default_value_t` any more: `None` means "not given", resolved
+        // to 100 at runtime in `run()` only when `--openings` was not given
+        // either (`--openings`' own default is the number of openings in
+        // the file).
+        assert_eq!(common.pairs, None);
         assert_eq!(common.opening_plies, 4);
+        assert_eq!(common.openings, None);
         assert_eq!(common.seed, 1);
         assert_eq!(common.threads, None);
         assert_eq!(common.tc, "depth=1");

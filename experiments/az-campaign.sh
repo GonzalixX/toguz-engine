@@ -73,20 +73,16 @@ WINDOW=${WINDOW:-2}
 # fase encontro que las 18.000 partidas de una corrida empezaban todas en la
 # misma posicion y se jugaban siempre con argmax.
 #
-# El 4 de aqui abajo no contradice el GATE_PLIES=8 de mas abajo: son dos
-# mandos distintos sobre dos procesos distintos. El Bloque A midio
-# `--opening-plies` de la ARENA (GATE_PLIES) y encontro que 4 era la peor de
-# tres candidatas, fijando 8 como politica de la fase para ese mando
-# concreto. OPENING_PLIES de aqui es la apertura aleatoria del AUTOJUEGO, un
-# mando distinto que el Bloque A nunca midio; su valor por defecto no sale de
-# esa medicion y no deberia leerse como si la contradijera.
+# OPENING_PLIES es la apertura aleatoria del AUTOJUEGO (diversidad de los
+# datos). La puerta ya no usa aperturas aleatorias: juega la suite
+# equilibrada GATE_OPENINGS (roadmap 1.10, ADR 0019 addendum 2026-09-28).
 OPENING_PLIES=${OPENING_PLIES:-4}
 TEMPERATURE=${TEMPERATURE:-1.0}
 TEMPERATURE_PLIES=${TEMPERATURE_PLIES:-12}
 # Puerta: etapa 1 del protocolo P7-SPRT (`docs/history/fase-7.md`).
 GATE_PAIRS=${GATE_PAIRS:-600}
 GATE_TC=${GATE_TC:-nodes=1000}
-GATE_PLIES=${GATE_PLIES:-8}
+GATE_OPENINGS=${GATE_OPENINGS:-data/openings/kazakh-balanced-600.txt}
 GATE_MIN_PAIRS=${GATE_MIN_PAIRS:-100}
 GATE_THREADS=${GATE_THREADS:-12}
 # Umbral SPRT de la puerta (`--elo0`/`--elo1`/`--alpha`/`--beta` de
@@ -127,7 +123,7 @@ fi
 # CSV indistinguible la una de la otra.
 python - "$CONFIG" "$FIRST_GEN" "$LAST_GEN" "$SEED_NET" "$RULESET" \
     "$GAMES" "$SIMS" "$THREADS" "$WINDOW" "$OPENING_PLIES" "$TEMPERATURE" "$TEMPERATURE_PLIES" \
-    "$GATE_PAIRS" "$GATE_TC" "$GATE_PLIES" "$GATE_MIN_PAIRS" "$GATE_THREADS" \
+    "$GATE_PAIRS" "$GATE_TC" "$GATE_OPENINGS" "$GATE_MIN_PAIRS" "$GATE_THREADS" \
     "$GATE_ELO0" "$GATE_ELO1" "$GATE_ALPHA" "$GATE_BETA" "$GATE_ACCEPT" "$WARM_START" \
     "${TRAIN_ARGS[@]}" <<'PY'
 import json, sys
@@ -136,7 +132,7 @@ from datetime import datetime, timezone
 (
     path, first_gen, last_gen, seed_net, ruleset,
     games, sims, threads, window, opening_plies, temperature, temperature_plies,
-    gate_pairs, gate_tc, gate_plies, gate_min_pairs, gate_threads,
+    gate_pairs, gate_tc, gate_openings, gate_min_pairs, gate_threads,
     gate_elo0, gate_elo1, gate_alpha, gate_beta, gate_accept, warm_start,
     *train_args
 ) = sys.argv[1:]
@@ -159,7 +155,7 @@ config = {
     "gate": {
         "pairs": int(gate_pairs),
         "tc": gate_tc,
-        "opening_plies": int(gate_plies),
+        "openings": gate_openings,
         "min_pairs": int(gate_min_pairs),
         "threads": int(gate_threads),
         "elo0": float(gate_elo0),
@@ -218,7 +214,7 @@ for gen in $(seq "$FIRST_GEN" "$LAST_GEN"); do
     ./target/release/tk-arena-cli match \
         --agent "az:net=$net.safetensors" --agent "az:net=$champion" \
         --ruleset "$RULESET" --pairs "$GATE_PAIRS" \
-        --seed $((1048576 * (100 + gen))) --opening-plies "$GATE_PLIES" \
+        --seed $((1048576 * (100 + gen))) --openings "$GATE_OPENINGS" \
         --tc "$GATE_TC" --threads "$GATE_THREADS" \
         --sprt --elo0="$GATE_ELO0" --elo1="$GATE_ELO1" --alpha="$GATE_ALPHA" --beta="$GATE_BETA" \
         --sprt-min-pairs "$GATE_MIN_PAIRS" \

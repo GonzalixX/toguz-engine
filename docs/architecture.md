@@ -55,7 +55,9 @@ them beyond what's necessary (ADR 0002-0008):
 - `checksum`: reflected CRC-32, shared with the rest of the workspace —
   single-shot `crc32` and incremental `Crc32`. Used by `tk-book`, `tk-nnue`
   and `tk-tablebase` in their file formats, and by `tk-selfplay` in its
-  own.
+  own. Also SHA-256 (`sha256`, `to_hex`, roadmap 1.10): file provenance
+  (a network, an opening-suite file) recorded in a report or a header
+  comment, not on-disk format integrity, which stays CRC-32.
 - `rng`: `splitmix64`, `const fn`. Used for Zobrist (`tk-core`), and outside
   the crate by `tk-agents`, `tk-eval` and tests.
 
@@ -195,7 +197,19 @@ any key of `tk_eval::Weights` directly (e.g. `ab:kazan=120`).
   each a `[_; 2]` indexed by the colour that actually spent it (not the
   agent — colours swap sides across the two games of a pair).
 - `openings`: `random_openings(&Ruleset, plies, count, seed)`,
-  `opening_notation`.
+  `opening_notation`. Roadmap 1.10 adds the fixed opening suite:
+  `random_unique_candidates(&Ruleset, min_plies, max_plies, count, seed) ->
+  Result<Vec<Vec<Move>>, CandidateGenerationError>` (each candidate's own
+  length drawn uniformly in `min_plies..=max_plies`, distinct by Zobrist
+  key, never terminal; errors rather than looping forever once a shared
+  redraw budget across the whole batch runs out — e.g. `min_plies ==
+  max_plies == 0` with `count >= 2`, where only the initial position is
+  reachable at all) and `parse_opening_suite(&Ruleset, text) ->
+  Result<Vec<Vec<Move>>, OpeningSuiteError>` (reads the text format
+  `tk-tools opening-suite generate`/`select` write, `data/openings/README.md`:
+  `#`/blank lines skipped, moves before the first `;` validated legal and
+  non-terminal from the initial position, `OpeningSuiteError::{BadMove,
+  IllegalMove, Terminal, Empty}` naming the offending 1-based line).
 - `tournament`: `Tournament::{Match, RoundRobin, Gauntlet}`,
   `run(&MatchConfig, &Tournament, Option<ProgressFn>) ->
   Result<TournamentResult, ArenaError>`, `run_match` for a single
@@ -214,7 +228,14 @@ any key of `tk_eval::Weights` directly (e.g. `ab:kazan=120`).
 - `tk-arena-cli`: subcommands `match`, `round-robin`, `gauntlet` (same
   options, `CommonArgs`); `--sprt` is a flag, not a separate subcommand
   (`docs/history/fase-1.md` §Deviations). `--tc movetime=…|nodes=…|depth=…|clock=…`
-  (`unlimited` rejected, roadmap §5), `--threads N`.
+  (`unlimited` rejected, roadmap §5), `--threads N`. `--openings <file>`
+  (roadmap 1.10, mutually exclusive with `--opening-plies`) reads a fixed
+  suite via `parse_opening_suite` instead of drawing random openings;
+  `--pairs` then defaults to the suite's own opening count instead of 100,
+  and asking for more pairs than it has is an error. The report's
+  `config.openings_file` records the suite's path and SHA-256
+  (`tk_core::checksum::sha256`); `config.opening_plies` is `null` when a
+  suite was used instead of a random draw.
 
 Key contracts: the **pair** (same opening, colors swapped) is the
 statistical and reproducibility unit, not the individual game; the seed
@@ -735,11 +756,15 @@ control in the same run.
   `PolicyValueMarginNet` state-dict contract: a trunk of `Linear + ReLU`
   layers named `trunk.{2k}.{weight,bias}` for a contiguous `k = 0..K`, each
   layer's input width chaining from the previous layer's output (the first
-  from `INPUT_LEN`), and `{policy,value,margin}_head.{weight,bias}` with the
-  fixed output widths (`MAX_PITS_PER_SIDE`, `1`, `1`) — every tensor `F32`
-  and no tensor outside that fixed name set (ADR 0021 D7: no silently
-  ignored extra tensor). See `mlp::NativeNetError` for the exact failure
-  variants.
+  from `INPUT_LEN`), optionally followed by `N` residual blocks
+  (`res.{i}.fc1.{weight,bias}`/`res.{i}.fc2.{weight,bias}` for a contiguous
+  `i = 0..N-1`, ADR 0016 D3 addendum 2026-09-27, roadmap 3.6) each operating
+  on the last trunk layer's width, and `{policy,value,margin}_head.{weight,bias}`
+  with the fixed output widths (`MAX_PITS_PER_SIDE`, `1`, `1`) — every tensor
+  `F32` and no tensor outside that fixed name set (ADR 0021 D7: no silently
+  ignored extra tensor). `N = 0` (no `res.*` tensor at all) is the default,
+  byte-for-byte what every network trained before residual blocks existed
+  already was. See `mlp::NativeNetError` for the exact failure variants.
 - `PolicyValueNet::{evaluate, evaluate_batch}` do not return `Result`: the
   native forward pass has no failure mode past `load` (no I/O, no runtime
   shape mismatch to hit), so there is nothing left for them to report.
@@ -779,7 +804,10 @@ control in the same run.
   measure against a real network, not this crate. `tests/native_backend.rs`
   additionally checks numerical agreement against the PyTorch reference
   implementation on the real architecture (`equiv_net.safetensors`/
-  `equiv_cases.safetensors`).
+  `equiv_cases.safetensors`) and, separately, on the champion's trunk with
+  two residual blocks appended (`equiv_res_net.safetensors`/
+  `equiv_res_cases.safetensors`, ADR 0016 D3 addendum 2026-09-27), including
+  `evaluate_batch`'s bit-identity to `evaluate` across both architectures.
 
 ### `crates/tk-agents::net_eval` — `NetworkEvaluator` (ADR 0016 D3)
 

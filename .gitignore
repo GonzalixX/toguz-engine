@@ -34,6 +34,11 @@ data/**
 # Configuraciones de evaluacion (entrada de tk-eval): curadas a mano, no
 # regenerables, y antes vivian sin excepcion en experiments/configs/.
 !data/eval/**
+# Roadmap 1.10: el README del formato de las suites de apertura fijas; las
+# propias suites (generadas y seleccionadas) no se versionan, solo su
+# documentacion.
+!data/openings/README.md
+!data/openings/kazakh-balanced-600.txt
 *.log
 .DS_Store
 experiments/results/*.tkn
@@ -80,3 +85,6 @@ python/playstrategy-bot/state.json
 
 # Stray datasets written to the repo root by a mangled path
 /*.tkds
+# Champion v35b-gen75 (roadmap 3.5, 2026-09-28).
+!data/nets/kazakh/v35b-gen75.safetensors
+!data/nets/kazakh/v35b-gen75.train.json
