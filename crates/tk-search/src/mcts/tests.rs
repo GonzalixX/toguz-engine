@@ -123,7 +123,14 @@ fn puct_selects_the_child_with_higher_formula_value() {
     let mut nodes = root_with_two_children([(0, 0.0), (0, 0.0)], 4);
     nodes[1].prior = 0.2;
     nodes[2].prior = 0.8;
-    let chosen = best_child(&nodes, 0, &Selection::Puct { c_puct: 1.0 });
+    let chosen = best_child(
+        &nodes,
+        0,
+        &Selection::Puct {
+            c_puct: 1.0,
+            c_base: None,
+        },
+    );
     assert_eq!(chosen, 2);
 }
 
@@ -154,9 +161,76 @@ fn puct_needs_the_q_term_to_predict_the_winner_when_visited() {
     assert!(explore2 > explore1);
     let expected = if q1 + explore1 >= q2 + explore2 { 1 } else { 2 };
 
-    let chosen = best_child(&nodes, 0, &Selection::Puct { c_puct });
+    let chosen = best_child(
+        &nodes,
+        0,
+        &Selection::Puct {
+            c_puct,
+            c_base: None,
+        },
+    );
     assert_eq!(chosen, expected);
     assert_eq!(chosen, 1);
+}
+
+#[test]
+fn puct_c_base_grows_the_coefficient_with_parent_visits() {
+    // Roadmap 4.7: `c(N) = c_puct + ln((1 + N + c_base) / c_base)`. Same
+    // shape as `puct_selects_the_child_with_higher_formula_value` (both
+    // children unvisited, so `best_child`'s score reduces to the
+    // exploration term alone), just with `c_base` set so the coefficient
+    // is no longer the constant `c_puct`.
+    let mut nodes = root_with_two_children([(0, 0.0), (0, 0.0)], 4);
+    nodes[1].prior = 0.2;
+    nodes[2].prior = 0.8;
+    let c_puct = 1.0f32;
+    let c_base = 2.0f32;
+    let coefficient = c_puct + ((1.0 + 4.0 + c_base) / c_base).ln();
+    let explore1 = coefficient * 0.2 * 4.0f32.sqrt();
+    let explore2 = coefficient * 0.8 * 4.0f32.sqrt();
+    assert!(explore2 > explore1, "the higher-prior child must still win");
+    let chosen = best_child(
+        &nodes,
+        0,
+        &Selection::Puct {
+            c_puct,
+            c_base: Some(c_base),
+        },
+    );
+    assert_eq!(chosen, 2);
+}
+
+#[test]
+fn puct_huge_c_base_matches_the_constant_coefficient() {
+    // `c_base = 1e12` makes `ln((1 + N + c_base) / c_base)` vanish to
+    // float precision for any `N` this test reaches, so the coefficient
+    // equals `c_puct` and `best_child` must pick the exact same child as
+    // `c_base = None` -- the scenario from
+    // `puct_needs_the_q_term_to_predict_the_winner_when_visited`, which
+    // needs the `Q` term (not just the exploration term) to decide.
+    let mut nodes = root_with_two_children([(3, -3.0), (3, 0.6)], 16);
+    nodes[1].prior = 0.2;
+    nodes[2].prior = 0.6;
+    let c_puct = 1.0f32;
+
+    let constant = best_child(
+        &nodes,
+        0,
+        &Selection::Puct {
+            c_puct,
+            c_base: None,
+        },
+    );
+    let huge_base = best_child(
+        &nodes,
+        0,
+        &Selection::Puct {
+            c_puct,
+            c_base: Some(1e12),
+        },
+    );
+    assert_eq!(constant, huge_base);
+    assert_eq!(constant, 1);
 }
 
 #[test]
@@ -1336,7 +1410,10 @@ fn puct_searcher(white_value: f32) -> MctsSearcher<VerdictEval> {
     MctsSearcher::new(
         VerdictEval { white_value },
         MctsOptions {
-            selection: Selection::Puct { c_puct: 1.5 },
+            selection: Selection::Puct {
+                c_puct: 1.5,
+                c_base: None,
+            },
         },
     )
 }

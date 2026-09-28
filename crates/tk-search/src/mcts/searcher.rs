@@ -35,8 +35,12 @@ pub(super) fn best_child(nodes: &[Node], parent: usize, selection: &Selection) -
         let child_visits = nodes[child].visits as f32;
         let explore = match *selection {
             Selection::Uct { c } => c * ((parent_visits + 1.0).ln() / (child_visits + 1.0)).sqrt(),
-            Selection::Puct { c_puct } => {
-                c_puct * nodes[child].prior * parent_visits.sqrt() / (1.0 + child_visits)
+            Selection::Puct { c_puct, c_base } => {
+                let c = match c_base {
+                    Some(c_base) => c_puct + ((1.0 + parent_visits + c_base) / c_base).ln(),
+                    None => c_puct,
+                };
+                c * nodes[child].prior * parent_visits.sqrt() / (1.0 + child_visits)
             }
         };
         let score = q + explore;
@@ -129,7 +133,10 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         MctsSearcher::new(
             evaluator,
             MctsOptions {
-                selection: Selection::Puct { c_puct: 1.0 },
+                selection: Selection::Puct {
+                    c_puct: 1.0,
+                    c_base: None,
+                },
             },
         )
     }
@@ -443,6 +450,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         root_children: &[(Move, usize)],
         candidates: &[usize],
         c_puct: f32,
+        c_base: Option<f32>,
     ) {
         debug_assert!(
             {
@@ -457,7 +465,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
              candidate appearing at most once per batch"
         );
 
-        let selection = Selection::Puct { c_puct };
+        let selection = Selection::Puct { c_puct, c_base };
         let mut descents: Vec<Descent> = Vec::with_capacity(candidates.len());
         for &cand in candidates {
             let path = self.take_path_buf();

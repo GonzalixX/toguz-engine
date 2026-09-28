@@ -63,8 +63,14 @@ pub const DEFAULT_C_VISIT: f32 = 50.0;
 /// Default `c_scale` term of Gumbel's monotonic transform.
 pub const DEFAULT_C_SCALE: f32 = 1.0;
 
-/// Default PUCT exploration constant used at non-root nodes.
+/// Default PUCT exploration constant (`c_init`) used at non-root nodes.
 pub const DEFAULT_C_PUCT: f32 = 1.5;
+
+/// Default `c_base` of AlphaZero's growing-exploration schedule
+/// (`tk_search::mcts::GumbelOptions::c_base`, roadmap 4.7): `None` keeps the
+/// PUCT coefficient constant at `c_puct` everywhere in this codebase, the
+/// behaviour before this schedule existed, until an SPRT picks a winner.
+pub const DEFAULT_C_BASE: Option<f32> = None;
 
 /// Default for [`tk_search::mcts::GumbelOptions::normalise_q`]: `false`
 /// everywhere in this codebase (see that field's own doc comment for why —
@@ -545,6 +551,7 @@ mod tests {
             c_visit: DEFAULT_C_VISIT,
             c_scale: DEFAULT_C_SCALE,
             c_puct: DEFAULT_C_PUCT,
+            c_base: DEFAULT_C_BASE,
             normalise_q: DEFAULT_NORMALISE_Q,
             early_stop: None,
         }
