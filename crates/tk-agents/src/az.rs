@@ -28,8 +28,21 @@ pub struct GumbelInsight {
     pub policy_target: Vec<(Move, f32)>,
     /// [`tk_search::mcts::GumbelReport::policy_logits`], unchanged.
     pub policy_logits: Vec<(Move, f32)>,
-    /// [`tk_search::mcts::GumbelReport::root_value`], unchanged.
+    /// [`tk_search::mcts::GumbelReport::root_value`], unchanged: the
+    /// network's own raw value at the root, copied once before the first
+    /// simulation and never updated by the search itself -- it does not
+    /// depend on the search budget at all. A caller that wants the search's
+    /// own opinion of the position (the one that actually reflects
+    /// `--nodes`/`--movetime`) wants [`GumbelInsight::best_value`] instead.
     pub root_value: f32,
+    /// [`tk_search::mcts::GumbelReport::best_value`], unchanged:
+    /// `completedQ(best_move)`, from `pos.side()`'s point of view, `1.0` for
+    /// a proven win (MCTS-Solver). Unlike [`GumbelInsight::root_value`],
+    /// this changes as the search budget grows, since it reflects the
+    /// search's own refinement of the root's evaluation -- the same value
+    /// [`AzAgent`]'s own [`AgentReport::score`] is derived from
+    /// (`report_and_insight`'s own doc comment).
+    pub best_value: f32,
     /// [`tk_search::mcts::GumbelReport::carried_visits`], unchanged
     /// (roadmap 4.1): `0` unless the search actually reused a subtree of the
     /// previous move's own tree (see [`AzAgent`]'s own doc comment: this is
@@ -254,6 +267,7 @@ fn report_and_insight(rs: &Ruleset, report: GumbelReportOwned) -> (AgentReport, 
         policy_target: report.policy_target,
         policy_logits: report.policy_logits,
         root_value: report.root_value,
+        best_value: report.best_value,
         carried_visits: report.carried_visits,
     };
     (agent_report, insight)

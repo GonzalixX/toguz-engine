@@ -12,6 +12,7 @@ For what each binary is and which phase it came out of, see
 - [`tk-engine` and the TKP protocol](#tk-engine-and-the-tkp-protocol)
 - [`tk-tools solve`](#tk-tools-solve)
 - [`tk-tools book`: opening book](#tk-tools-book-opening-book)
+- [`tk-tools opening-suite`: fixed opening suite](#tk-tools-opening-suite-fixed-opening-suite)
 - [`tk-play`: playing and analysing your own games](#tk-play-playing-and-analysing-your-own-games)
   - [`tk-play serve`: browser board](#tk-play-serve-browser-board)
 - [External anchor: AlphaZero bridge (`python/alphazero-bridge/`)](#external-anchor-alphazero-bridge-pythonalphazero-bridge)
@@ -20,7 +21,8 @@ For what each binary is and which phase it came out of, see
 ## `tk-tools`
 
 Subcommands: `perft`, `tkfen`, `tkn check`, `solve`, `dataset`,
-`tablebase-stats`, `nnue-dataset`, `book build`/`book stat`, `version`
+`tablebase-stats`, `nnue-dataset`, `book build`/`book stat`,
+`opening-suite generate`/`opening-suite select`, `version`
 (`bins/tk-tools/src/main.rs`).
 
 Real examples, run against this repository:
@@ -112,8 +114,9 @@ Main options:
 | --- | --- | --- |
 | `--agent NAME[:k=v,...]` (repeatable) | Agent spec: `random`, `greedy-capture`, `greedy-eval`, `ab` (alias `ab-classic`; `ab-nnue` is the same agent with `nnue=<path>`), `uct` (alias `mcts`, MCTS/UCT baseline with no network, Phase 5, accepts `c=` only — no `simulations=`: MCTS ignores depth, and the caller's `--tc` budget alone decides the search size now, roadmap §5), `az` (alias `gumbel-az`, Gumbel AlphaZero agent, requires `net=<path.safetensors>`, Phase 5) — real list in `AGENT_NAMES`, `crates/tk-agents/src/spec.rs`. Accepts `seed=`, and `greedy-eval`/`ab` also accept the evaluation weights (`greedy-eval` does **not** accept `tb=`/`nnue=`, only `ab` does). `tb=<path>` (endgame tablebase, ADR 0014) and `book=<path>` (opening book, ADR 0018) are accepted by `ab` **and** `az`; `nnue=<path>` (NNUE network, ADR 0015) only by `ab`. `az`/`gumbel-az` also accepts `simulations=` (sizes only the first round under a time-only `--tc`; a `nodes=` `--tc` overrides it outright), `m=`, `c_visit=`, `c_scale=`, `c_puct=` (Gumbel top-*k* + *sequential halving* hyperparameters, ADR 0016 D7) and `normalise_q=true\|false` (default `false`, Phase 7, ADR 0016 2026-09-18 addendum — rescales `completedQ` to `[0,1]` before `sigma`, mathematically equivalent to an adaptive `c_scale`, **no effect by default** until it passes its own SPRT). `movetime=<ms>` (roadmap 1.1) caps the wall-clock time `az`/`gumbel-az` spends per move below the `--tc` value shared with the opposing agent — e.g. `--tc movetime=2T` with one side given `az:...,movetime=T` plays `az` at budget `2T` against `az` at budget `T` without either side losing on time against the referee's own grace, which is measured on the common `2T`. Meant for `--tc movetime=`/`clock=` runs only: combined with `--tc nodes=` it still cuts the search short by wall-clock on top of the node limit, so the number of completed simulations becomes machine-dependent and `--threads T` stops reproducing `--threads 1` byte-for-byte for that agent. `nodes=<n>` (roadmap 1.1) is the same idea for `--tc nodes=` scaling curves measured at fixed nodes: it caps the number of nodes `az`/`gumbel-az` spends per move below the `--tc nodes=` value shared with the opposing agent — e.g. `--tc nodes=2N` with one side given `az:...,nodes=N`. Combined with a clock it is a node cap under time, same as any other node budget. `az`/`gumbel-az` always keeps its tree between moves and resumes onto a subtree of it whenever the position handed to it is exactly one that subtree already covers, at depth 1 or 2 below its own root (roadmap 4.1, measured +15.9 Elo at fixed nodes over always starting fresh); there is no parameter to turn this off — self-play (`bins/tk-selfplay`) is the one caller that never builds `AzAgent` and so is unaffected. Also `tkp:cmd=<path>[,...]`: an external engine that speaks TKP (`crates/tk-protocol`, ADR 0013) over its standard input/output. For `tkp`, `cmd` is mandatory; `args=a;b` passes arguments to the binary (separated by `;`); `timeout=<ms>` caps how long each response can take; any other key (`Hash=16`, `EvalFile=...`) is sent to the engine as `setoption name <key> value <value>` | — |
 | `--ruleset` | `kazakh`, `kyrgyz`, `kozdatu`, `bestemshi` | `kazakh` |
-| `--pairs` | Number of pairs per pairing (each opening is played twice, colors swapped) | 100 |
-| `--opening-plies` | Half-moves of the random opening | 4 |
+| `--pairs` | Number of pairs per pairing (each opening is played twice, colors swapped). Defaults to 100 for random openings, or to the number of openings in the file with `--openings` (asking for more than the file has is an error) | 100 / opening count |
+| `--opening-plies` | Half-moves of the random opening. Mutually exclusive with `--openings` | 4 |
+| `--openings FILE` | A fixed opening suite (`tk-tools opening-suite`, roadmap 1.10) instead of `--opening-plies`'s random draws: opening `i` (1-based, in file order) is used for pair `i`, both colours, as usual. Mutually exclusive with `--opening-plies`. The report's `config.openings_file` records the path and its SHA-256; `config.opening_plies` is `null` when this is used instead | random openings |
 | `--seed` | Base seed; each pair's seed is deterministically derived from `(seed, index)` | 1 |
 | `--threads` | Worker threads; the result is identical for any number | available cores |
 | `--tc` | `movetime=<ms>[+<grace_ms>]`, `nodes=<n>`, `depth=<d>` or `clock=<base_ms>[+<inc_ms>][,manager=<m>\|<white>:<black>]` (Fischer clock: each player starts the game with `base_ms` and gains `inc_ms` after each of their own moves; `manager=` picks the per-move budget manager, `trivial` by default or `adaptive`, ADR 0017 D5 — one value per color, or a single one for both). `unlimited` is rejected (roadmap §5): a time control that sets no limit at all is an error, not a fallback to a fixed simulation count. The default `depth=1` is itself rejected for `uct`/`mcts` and `az`/`gumbel-az` (they ignore depth): pick one of them and pass an explicit `--tc nodes=…`/`movetime=…`/`clock=…` | `depth=1` |
@@ -305,9 +308,14 @@ book is played directly, with or without `NetFile` active. All three are
 empty by default, with no effect on behavior predating their existence:
 
 ```sh
-printf 'tkp\nnewgame\nposition startpos\nsetoption name NetFile value data/nets/kazakh/az-gen7.safetensors\nsetoption name BookFile value data/books/kazakh-az-gen7-book-fixed.tkb\ngo movetime 500\nquit\n' \
+(printf 'tkp\nnewgame\nposition startpos\nsetoption name NetFile value data/nets/kazakh/v34-gen60.safetensors\ngo movetime 500\n'; sleep 1; printf 'quit\n') \
   | ./target/release/tk-engine
 ```
+
+`quit` (and end of input) stops a running search at once (ADR 0013), so
+piping `go …` and `quit` in one `printf` cancels the search before its first
+simulation and prints a 0-node move; wait for `bestmove` (here, `sleep`)
+before sending `quit`.
 
 ## `tk-tools solve`
 
@@ -371,6 +379,58 @@ only takes the file path.
 The built book is queried from `bins/tk-engine` (`BookFile`, above) or
 from the `ab`/`az` agents (`book=<path>`, see
 [The search engine](#the-search-engine-ab-phase-2)).
+
+## `tk-tools opening-suite`: fixed opening suite
+
+Subcommands `opening-suite generate` (draws candidate openings and scores
+each one with the champion's own deep search, the UHO idea from computer
+chess) and `opening-suite select` (keeps a band of a generated file by how
+unbalanced that score judges each candidate). Built for roadmap 1.10:
+replacing `tk-arena-cli`'s random `--opening-plies` openings with a fixed,
+reproducible suite in measurement decisions. File format:
+`data/openings/README.md`.
+
+```sh
+$ ./target/release/tk-tools opening-suite generate \
+  --net data/nets/kazakh/v34-gen60.safetensors \
+  --nodes 20000 --candidates 2000 --min-plies 6 --max-plies 10 \
+  --seed 1 --out data/openings/kazakh-az-v34-gen60-generated.txt
+
+$ ./target/release/tk-tools opening-suite select \
+  --in data/openings/kazakh-az-v34-gen60-generated.txt \
+  --out data/openings/kazakh-balanced.txt \
+  --min-abs 0.00 --max-abs 0.10 --count 600
+```
+
+`generate` options: `--ruleset` (`kazakh` by default), `--net` (mandatory,
+the `az` network, same convention as `net=` in an agent spec), `--tb`
+(optional tablebase root, same convention as `tb=`), `--nodes` (search
+budget per candidate, `20000` by default), `--candidates` (mandatory,
+how many to draw and score), `--min-plies`/`--max-plies` (each
+candidate's own length is drawn uniformly in that range, independently
+per candidate; `6`/`10` by default), `--seed` (candidate generation;
+`1` by default), `--threads` (candidates are scored in parallel; the
+output is byte-identical for any thread count given the same seed —
+available cores by default), `--out` (mandatory).
+
+Each candidate is a random legal opening (distinct by Zobrist key from
+every other candidate in the same run, never terminal) searched from a
+fresh game (no tree carried between candidates) at
+`Budget::nodes(--nodes)` with the exact `az` agent `--net`/`--tb`
+describe. The written value is the search's own `best_value`
+(`GumbelInsight::best_value`, `completedQ` — the value that actually
+reflects `--nodes`, `1.0` for a proven win; **not** the network's raw
+`root_value`, which is frozen before the first simulation and so ignores
+`--nodes` entirely), converted to White's perspective, to 4 decimals.
+
+`select` options: `--in` (mandatory, a file `generate` — or a previous
+`select` — wrote), `--out` (mandatory), `--min-abs`/`--max-abs`
+(mandatory upper bound, `--min-abs` defaults to `0.0`: keep the lines
+whose `|value|` falls in `[min-abs, max-abs]`), `--count` (keep at most
+this many matching lines, in file order). A **balanced** suite (openings
+close to equal, `--min-abs 0 --max-abs 0.10`) and a **moderately
+unbalanced** one (`--min-abs 0.15 --max-abs 0.40`) are both produced this
+way from the same generated file.
 
 ## `tk-play`: playing and analysing your own games
 

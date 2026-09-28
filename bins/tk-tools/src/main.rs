@@ -9,6 +9,7 @@ use tk_core::{Ruleset, RULESET_NAMES};
 mod book;
 mod dataset;
 mod nnue_dataset;
+mod opening_suite;
 mod perft;
 mod solve;
 mod tablebase_stats;
@@ -197,6 +198,74 @@ enum Command {
     Book {
         #[command(subcommand)]
         action: BookCommand,
+    },
+    /// Fixed opening suite for measurement (roadmap 1.10): generates
+    /// candidates scored by the champion's own deep search, and selects a
+    /// band of them by how unbalanced that score judges each one.
+    OpeningSuite {
+        #[command(subcommand)]
+        action: OpeningSuiteCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum OpeningSuiteCommand {
+    /// Draws random legal opening candidates and scores each one with the
+    /// `az` agent's own search from White's perspective.
+    Generate {
+        /// Rule set to draw and search candidates under.
+        #[arg(long, default_value = "kazakh")]
+        ruleset: String,
+        /// The `az` network (`tk_agents` `net=` convention).
+        #[arg(long)]
+        net: PathBuf,
+        /// Optional tablebase root directory (`tk_agents` `tb=` convention).
+        #[arg(long)]
+        tb: Option<PathBuf>,
+        /// Search budget spent on every candidate, in nodes.
+        #[arg(long, default_value_t = 20_000)]
+        nodes: u64,
+        /// Number of candidates to draw and score.
+        #[arg(long)]
+        candidates: usize,
+        /// Minimum half-moves in a candidate's own opening (its length is
+        /// drawn uniformly from `min-plies..=max-plies`, independently per
+        /// candidate).
+        #[arg(long = "min-plies", default_value_t = 6)]
+        min_plies: usize,
+        /// Maximum half-moves in a candidate's own opening.
+        #[arg(long = "max-plies", default_value_t = 10)]
+        max_plies: usize,
+        /// Seed for candidate generation.
+        #[arg(long, default_value_t = 1)]
+        seed: u64,
+        /// Worker threads scoring candidates. Defaults to the number of
+        /// available cores. The output is identical for any thread count
+        /// given the same seed.
+        #[arg(long)]
+        threads: Option<usize>,
+        /// Where to write the generated file.
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Reads a generated (or already-selected) file and keeps only the
+    /// openings whose recorded White value falls in an absolute-value band.
+    Select {
+        /// Path to a file `generate` (or a previous `select`) wrote.
+        #[arg(long = "in")]
+        input: PathBuf,
+        /// Where to write the selected suite.
+        #[arg(long)]
+        out: PathBuf,
+        /// Lower bound (inclusive) of `|value|`.
+        #[arg(long, default_value_t = 0.0)]
+        min_abs: f64,
+        /// Upper bound (inclusive) of `|value|`.
+        #[arg(long)]
+        max_abs: f64,
+        /// Keep at most this many matching openings, in file order.
+        #[arg(long)]
+        count: Option<usize>,
     },
 }
 
@@ -439,6 +508,48 @@ fn main() {
                 );
             }
             BookCommand::Stat { path } => book::run_stat(&path),
+        },
+        Command::OpeningSuite { action } => match action {
+            OpeningSuiteCommand::Generate {
+                ruleset,
+                net,
+                tb,
+                nodes,
+                candidates,
+                min_plies,
+                max_plies,
+                seed,
+                threads,
+                out,
+            } => {
+                let rs = ruleset_or_exit(&ruleset);
+                let command_line = std::env::args().collect::<Vec<_>>().join(" ");
+                let net_str = net.to_string_lossy().into_owned();
+                let tb_str = tb.map(|p| p.to_string_lossy().into_owned());
+                opening_suite::run_generate(
+                    &rs,
+                    &ruleset,
+                    &net_str,
+                    tb_str.as_deref(),
+                    nodes,
+                    candidates,
+                    min_plies,
+                    max_plies,
+                    seed,
+                    threads,
+                    &out,
+                    &command_line,
+                );
+            }
+            OpeningSuiteCommand::Select {
+                input,
+                out,
+                min_abs,
+                max_abs,
+                count,
+            } => {
+                opening_suite::run_select(&input, &out, min_abs, max_abs, count);
+            }
         },
     }
 }

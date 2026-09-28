@@ -144,10 +144,29 @@ pub struct ReportConfig<'a> {
     pub tournament: &'a Tournament,
     /// The rule set's canonical name, as given on the command line.
     pub ruleset_name: &'a str,
-    /// Number of half-moves in each opening.
-    pub opening_plies: usize,
+    /// Number of half-moves in each random opening (`--opening-plies`),
+    /// `None` when the openings instead came from a fixed suite file
+    /// (`--openings`, roadmap 1.10, see [`ReportConfig::openings_file`]).
+    pub opening_plies: Option<usize>,
+    /// The fixed opening-suite file the openings were read from
+    /// (`--openings`), and its SHA-256, if that is how they were chosen
+    /// instead of [`ReportConfig::opening_plies`]'s random draw.
+    pub openings_file: Option<OpeningsFileInfo<'a>>,
     /// The `.tkn` file this report's games were written to, if any.
     pub games_file: Option<&'a str>,
+}
+
+/// A fixed opening-suite file's own provenance, recorded in the report so a
+/// decision measured on it can be told apart from one measured on a
+/// different suite, or on random openings (roadmap 1.10).
+#[derive(Debug, Clone, Copy)]
+pub struct OpeningsFileInfo<'a> {
+    /// The path given to `--openings`, exactly as written on the command
+    /// line.
+    pub path: &'a str,
+    /// Lowercase hex SHA-256 of the file's own bytes
+    /// (`tk_core::checksum::sha256`).
+    pub sha256: &'a str,
 }
 
 fn sprt_config_json(sprt: &Sprt) -> Json {
@@ -211,7 +230,20 @@ fn config_json(rc: &ReportConfig<'_>) -> Json {
         ("ruleset", Json::str(rc.ruleset_name.to_string())),
         ("time_control", Json::str(rc.cfg.tc.label())),
         ("pairs", Json::uint(rc.cfg.openings.len() as u64)),
-        ("opening_plies", Json::uint(rc.opening_plies as u64)),
+        (
+            "opening_plies",
+            rc.opening_plies
+                .map_or(Json::Null, |p| Json::uint(p as u64)),
+        ),
+        (
+            "openings_file",
+            rc.openings_file.map_or(Json::Null, |info| {
+                Json::Object(vec![
+                    ("path", Json::str(info.path.to_string())),
+                    ("sha256", Json::str(info.sha256.to_string())),
+                ])
+            }),
+        ),
         ("seed", Json::uint(rc.cfg.seed)),
         ("threads", Json::uint(rc.cfg.threads as u64)),
         (
@@ -619,7 +651,8 @@ mod tests {
             cfg: &cfg,
             tournament: &t,
             ruleset_name: "kazakh",
-            opening_plies: 4,
+            opening_plies: Some(4),
+            openings_file: None,
             games_file: Some("smoke-test.tkn"),
         };
         let text = to_json(&result, &rc);
@@ -705,7 +738,8 @@ mod tests {
             cfg: &cfg,
             tournament: &t,
             ruleset_name: "kazakh",
-            opening_plies: 0,
+            opening_plies: Some(0),
+            openings_file: None,
             games_file: None,
         };
         let text = to_json(&result, &rc);
