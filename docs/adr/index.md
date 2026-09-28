@@ -26,3 +26,4 @@ One decision per file, numbered `NNNN-titulo.md`. Format: context, options, deci
 | [0020](0020-bot-de-playstrategy.md) | PlayStrategy bot: dedicated TKP bridge, challenge management, and game saving | Accepted | post-7 / exploitation |
 | [0021](0021-convenciones-de-documentacion-y-repositorio.md) | Documentation and repository conventions | Accepted | post-7 / repository health |
 | [0022](0022-repository-layout.md) | Repository layout: `crates`/`bins`/`apps`, `data` vs `experiments`, `tk-clock`, `tk-formats` | Accepted | post-7 / repository health |
+| [0023](0023-repetition-draw.md) | Draw by threefold repetition: the rule, `Ruleset::repetition_draw`, the agent contract's `history`, and the search-side heuristic | Accepted | post-7 |

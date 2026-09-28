@@ -132,6 +132,7 @@ fn measure(
     let report = searcher.search_gumbel_watched(
         pos,
         rs,
+        &[],
         Budget::time(limit),
         opts,
         seed,

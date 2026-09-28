@@ -345,6 +345,12 @@ pub enum OptionKind {
         /// Default value (empty string allowed).
         default: String,
     },
+    /// A boolean, `value true` or `value false` (ADR 0023: `RepetitionDraw`
+    /// is the first option to need one).
+    Check {
+        /// Default value.
+        default: bool,
+    },
 }
 
 impl fmt::Display for OptionKind {
@@ -367,6 +373,9 @@ impl fmt::Display for OptionKind {
                     default
                 };
                 write!(f, "type string default {shown}")
+            }
+            OptionKind::Check { default } => {
+                write!(f, "type check default {default}")
             }
         }
     }
@@ -617,6 +626,21 @@ impl FromStr for Response {
                         let raw = tokens[6..].join(" ");
                         let default = if raw == "<empty>" { String::new() } else { raw };
                         OptionKind::Str { default }
+                    }
+                    Some(&"check") => {
+                        if tokens.get(5) != Some(&"default") {
+                            return Err(ProtocolError::Syntax("check needs a default".to_string()));
+                        }
+                        let default = match tokens.get(6) {
+                            Some(&"true") => true,
+                            Some(&"false") => false,
+                            _ => {
+                                return Err(ProtocolError::Syntax(
+                                    "check default must be 'true' or 'false'".to_string(),
+                                ))
+                            }
+                        };
+                        OptionKind::Check { default }
                     }
                     _ => return Err(ProtocolError::Syntax("unknown option type".to_string())),
                 };

@@ -15,7 +15,7 @@ use std::path::Path;
 
 use rayon::prelude::*;
 
-use tk_core::{Budget, Color, Move, Position, Ruleset};
+use tk_core::{Budget, Color, Game, Move, Position, Ruleset};
 use tk_eval::Weights;
 use tk_search::{Options as SearchOptions, Searcher};
 
@@ -152,14 +152,20 @@ fn records_for_opening(
     let mut probe = tablebase.map(tk_tablebase::Probe::new);
 
     let moves = record.game.moves();
-    let mut pos = Position::initial(rs);
+    // Replayed as a `Game`, not a bare `Position`, so a position the real
+    // game ended on by threefold repetition (ADR 0023) is correctly skipped
+    // below and `label_position`'s search sees the same key history the
+    // position actually had.
+    let mut replay = Game::from_position(*rs, Position::initial(rs));
     let mut rows = Vec::new();
     let mut sample_index: u32 = 0;
     for step in 0..=moves.len() {
-        if u32::from(pos.ply()) >= skip_plies && pos.is_terminal(rs).is_none() {
+        let pos = *replay.position();
+        if u32::from(pos.ply()) >= skip_plies && replay.outcome().is_none() {
             if sample_index.is_multiple_of(every) {
                 if let Some(rec) = label_position(
                     &pos,
+                    replay.history(),
                     rs,
                     &mut label_searcher,
                     label_depth,
@@ -172,7 +178,7 @@ fn records_for_opening(
             sample_index += 1;
         }
         if step < moves.len() {
-            pos.make_move(rs, moves[step]);
+            let _ = replay.play(moves[step]);
         }
     }
     rows
@@ -185,8 +191,10 @@ fn records_for_opening(
 /// [`records_for_opening`] only samples positions that are not terminal, so
 /// this should not happen -- same defensive check as `main.rs`'s
 /// `sample_position`).
+#[allow(clippy::too_many_arguments)]
 fn label_position(
     pos: &Position,
+    history: &[u64],
     rs: &Ruleset,
     searcher: &mut Searcher,
     depth: u8,
@@ -196,7 +204,7 @@ fn label_position(
     if pos.legal_move_list(rs).is_empty() {
         return None;
     }
-    let report = searcher.search(pos, rs, Budget::depth(depth), &mut |_| {});
+    let report = searcher.search(pos, rs, history, Budget::depth(depth), &mut |_| {});
     let eval_score = report.score.stones().round() as i16;
 
     let game_result = if pos.side() == Color::White {

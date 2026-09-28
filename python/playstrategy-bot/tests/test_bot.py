@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
 
@@ -533,3 +534,40 @@ def test_an_event_resets_the_reconnection_backoff(tmp_path):
 
     # 1, 2 while idle; the third stream carries an event and resets it to 1.
     assert stop.waits == [1, 2, 1, 2, 4]
+
+
+def _play_args(**overrides):
+    """A `Namespace` matching the `play` subcommand's own argparse defaults
+    (`bot.main`), for `build_config` tests that never invoke the CLI parser
+    itself."""
+    defaults = dict(
+        engine=str(b.DEFAULT_ENGINE),
+        net=str(b.DEFAULT_NET),
+        book=str(b.DEFAULT_BOOK),
+        hash=0,
+        opt=None,
+        min_initial=180,
+        min_increment=0,
+        max_games=1,
+        no_bots=False,
+        casual_only=False,
+        rated_only=False,
+        latency_ms=500,
+        games_dir=str(b.DEFAULT_GAMES_DIR),
+        no_greeting=False,
+    )
+    defaults.update(overrides)
+    return argparse.Namespace(**defaults)
+
+
+def test_build_config_defaults_repetition_draw_to_false():
+    # PlayStrategy does not apply the threefold-repetition rule (ADR 0020,
+    # ADR 0023): the engine must be told so, by default, without the operator
+    # having to remember `--opt RepetitionDraw=false` every time.
+    cfg = b.build_config(_play_args())
+    assert cfg.options["RepetitionDraw"] == "false"
+
+
+def test_build_config_lets_opt_override_repetition_draw():
+    cfg = b.build_config(_play_args(opt=["RepetitionDraw=true"]))
+    assert cfg.options["RepetitionDraw"] == "true"

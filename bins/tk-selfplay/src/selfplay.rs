@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 
-use tk_core::{Budget, Color, Move, MoveList, Outcome, Position, Ruleset};
+use tk_core::{Budget, Color, Game, Move, MoveList, Outcome, Position, Ruleset, Termination};
 use tk_net::PolicyValueNet;
 use tk_search::mcts::{
     GumbelOptions, LeafEval, LeafEvaluator, MctsOptions, MctsSearcher, Selection, UniformRollout,
@@ -517,7 +517,12 @@ fn play_game<E: LeafEvaluator>(
     };
     let mut searcher = MctsSearcher::new(timed, mcts_opts);
 
-    let mut pos = Position::initial(rs);
+    // A `Game`, not a bare `Position`, so this game ends on a threefold
+    // repetition too (ADR 0023): `Position::is_terminal` alone knows no
+    // history (ADR 0003), only `Game::outcome` can report
+    // `Termination::Repetition`. This also gives every move's search its key
+    // history (`Game::history`) for free.
+    let mut game = Game::from_position(*rs, Position::initial(rs));
 
     // Opening: `opts.opening_plies` uniformly random half-moves, no search,
     // nothing recorded. If the game ends inside the opening itself (a real
@@ -526,15 +531,15 @@ fn play_game<E: LeafEvaluator>(
     // played game in `SelfplayStats::games` (set once in `run`, from
     // `cfg.games`, independent of how many records any single game
     // produces).
-    while pos.ply() < opts.opening_plies && pos.is_terminal(rs).is_none() {
-        let legal = pos.legal_move_list(rs);
+    while game.position().ply() < opts.opening_plies && game.outcome().is_none() {
+        let legal = game.position().legal_move_list(rs);
         debug_assert!(
             !legal.is_empty(),
             "a non-terminal position has a legal move"
         );
         let idx = opening_rng.below(legal.len() as u32) as usize;
         let mv = legal.as_slice()[idx];
-        pos.make_move(rs, mv);
+        let _ = game.play(mv);
     }
 
     let mut pending: Vec<PendingRecord> = Vec::new();
@@ -547,13 +552,14 @@ fn play_game<E: LeafEvaluator>(
     // this change was made.
     let budget = Budget::nodes(u64::from(gumbel.root_simulations));
 
-    while pos.is_terminal(rs).is_none() {
+    while game.outcome().is_none() {
+        let pos = *game.position();
         if let Some(positions) = positions.as_deref_mut() {
             positions.push(pos);
         }
 
         let move_seed = rng.next_u64();
-        let report = searcher.search_gumbel(&pos, rs, budget, gumbel, move_seed);
+        let report = searcher.search_gumbel(&pos, rs, game.history(), budget, gumbel, move_seed);
 
         let input = tk_nnue::encoding::encode(rs, &pos);
         let policy = policy_from_target(&report.policy_target);
@@ -578,13 +584,22 @@ fn play_game<E: LeafEvaluator>(
             report.best_move
         };
 
-        pos.make_move(rs, mv);
+        let _ = game.play(mv);
     }
 
-    let outcome = pos
-        .is_terminal(rs)
-        .expect("the loop above only exits once pos.is_terminal(rs) is Some");
-    let margin_from_white = outcome.margin();
+    let outcome = game
+        .outcome()
+        .expect("the loop above only exits once game.outcome() is Some");
+    // ADR 0023 consequences: a game ended by threefold repetition carries
+    // `z = 0` regardless of the raw kazan difference at that point -- it is
+    // an officially drawn game, not a stone-margin win, so both `result` and
+    // `margin` are forced to zero here (keeping the `result ==
+    // margin.signum()` invariant every other termination already satisfies).
+    let margin_from_white = if outcome.termination == Termination::Repetition {
+        0
+    } else {
+        outcome.margin()
+    };
 
     let records: Vec<Record> = pending
         .into_iter()

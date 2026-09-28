@@ -79,6 +79,12 @@ pub enum Termination {
     /// [`Ruleset::max_plies`] was reached; each pit was adjudicated to its
     /// row's owner, or to its tuzdik's owner when it sits inside one.
     MaxPlies,
+    /// The current position's Zobrist key occurred for the third time in the
+    /// game (ADR 0023, [`Ruleset::repetition_draw`]). Never produced by
+    /// [`Position::is_terminal`], which knows no history (ADR 0003); only
+    /// [`crate::Game::outcome`] can report it. The score is the kazans as
+    /// they stand and the winner is always [`Winner::Draw`].
+    Repetition,
 }
 
 /// The result of a finished game: winner and final score.

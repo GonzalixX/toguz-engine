@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use tk_core::{Color, Move, Outcome, Position, Ruleset, Winner, MAX_PITS_PER_SIDE};
 
+use crate::repetition::kazan_sum;
+
 /// Converts a terminal [`Outcome`] reached at `pos` into a value in
 /// `[-1, 1]` from the point of view of `pos.side()`.
 pub(super) fn outcome_value(rs: &Ruleset, pos: &Position, outcome: &Outcome) -> f32 {
@@ -301,6 +303,107 @@ impl Node {
     pub(super) fn is_expanded(&self) -> bool {
         self.num_children > 0
     }
+}
+
+/// The same-side (ADR 0023 D4: even ply-distance, since every real move
+/// flips side to move and `Position::zobrist` hashes it in, ADR 0004)
+/// ancestor chain from some node up to the tree root, precomputed once so
+/// [`finish_expand`](super::searcher) can check every one of that node's
+/// about-to-be-created children against it without re-walking the tree
+/// once per legal move.
+pub(super) struct RepetitionAncestors {
+    /// Same-side ancestors, nearest (two plies back) first.
+    chain: Vec<(u64, u16)>,
+    /// The tree root's own kazan sum, needed to validate the hand-off into
+    /// `history` even when the root itself sits at odd ply-distance from a
+    /// query (and so never enters `chain`).
+    root_sum: u16,
+}
+
+impl RepetitionAncestors {
+    /// Walks from `idx` (a node about to be expanded) up to the tree root
+    /// (arena index `0`), once, following two [`Node::parent`] links per
+    /// step instead of one -- the tree equivalent of
+    /// `tk_search::repetition::KeyStack`'s call-stack walk for alpha-beta,
+    /// since an MCTS node's chain up to the root is exactly one
+    /// well-defined sequence of positions, tree-reuse-compacted or not (a
+    /// re-rooted arena's index `0` is still a real position from the
+    /// ongoing game, [`super::reuse::retain_subtree`]'s own doc comment).
+    pub(super) fn new(nodes: &[Node], idx: usize) -> Self {
+        let mut chain = Vec::new();
+        let mut cur = idx;
+        let root_sum = loop {
+            let Some(one_back) = single_step_back(nodes, cur) else {
+                break kazan_sum(&nodes[cur].pos);
+            };
+            match single_step_back(nodes, one_back) {
+                Some(same_side) => {
+                    let node = &nodes[same_side];
+                    chain.push((node.pos.zobrist(), kazan_sum(&node.pos)));
+                    cur = same_side;
+                }
+                None => {
+                    let node = &nodes[one_back];
+                    let sum = kazan_sum(&node.pos);
+                    chain.push((node.pos.zobrist(), sum));
+                    break sum;
+                }
+            }
+        };
+        RepetitionAncestors { chain, root_sum }
+    }
+
+    /// Whether `(child_key, child_kazan_sum)` -- a prospective child of the
+    /// node [`RepetitionAncestors::new`] was built from -- already occurred
+    /// on the path it precomputed, or in `history` beyond it (ADR 0023 D4).
+    ///
+    /// Stops (returns `false`) at the first ancestor whose kazan sum
+    /// differs from `child_kazan_sum`: a capture happened between that
+    /// ancestor and the candidate child, so nothing further back can still
+    /// recur. Once the chain is exhausted without a match or a differing
+    /// sum, checks `root_sum` (the same rule, for the tree root, which may
+    /// not be in `chain` if it sits at odd ply-distance) before trusting
+    /// `history` (oldest first, so scanned newest-first): every entry there
+    /// shares the tree root's own kazan sum by construction of
+    /// [`tk_core::Game::history`].
+    pub(super) fn is_repetition(
+        &self,
+        history: &[u64],
+        child_key: u64,
+        child_kazan_sum: u16,
+    ) -> bool {
+        for &(k, s) in &self.chain {
+            if s != child_kazan_sum {
+                return false;
+            }
+            if k == child_key {
+                return true;
+            }
+        }
+        if self.root_sum != child_kazan_sum {
+            return false;
+        }
+        history.iter().rev().any(|&k| k == child_key)
+    }
+}
+
+/// `nodes[idx]`'s own parent, or `None` at the tree root.
+fn single_step_back(nodes: &[Node], idx: usize) -> Option<usize> {
+    match nodes[idx].parent {
+        NO_PARENT => None,
+        p => Some(p as usize),
+    }
+}
+
+#[cfg(test)]
+pub(super) fn is_repetition(
+    nodes: &[Node],
+    parent: usize,
+    history: &[u64],
+    child_key: u64,
+    child_kazan_sum: u16,
+) -> bool {
+    RepetitionAncestors::new(nodes, parent).is_repetition(history, child_key, child_kazan_sum)
 }
 
 /// `(start, end)` absolute arena indices of `nodes[idx]`'s children: an empty

@@ -11,7 +11,7 @@ needed to close it. When it is closed, the entry is left with status
 | Q2 | Open, empirically supported by perft 1–11 and by external evidence (2026-09-19) | Do the 3 stones that trigger the tuzdik pass to the kazan at that moment? | `Ruleset::tuzdik_captures_on_creation` | `true` |
 | Q3 | Closed for Phase 2 (ADR 0012) | Score when the threshold is reached: are the stones on the board distributed? | (none in the core; it affects evaluation) | kazans as they stand |
 | Q4 | Open, weak structural evidence in favor of the current order (2026-09-19) | Order between the win threshold and atsyrau in the same move | (none) | threshold first |
-| Q5 | Open; possible threefold-repetition draw rule not implemented, undecided (2026-09-19) | Repetitions and cycles: is there a draw rule? Is there a ply limit? | `Ruleset::max_plies` | `500`, no repetition rule |
+| Q5 | Closed for the repetition half by ADR 0023 (2026-09-27); the ply-limit backstop stays open | Repetitions and cycles: is there a draw rule? Is there a ply limit? | `Ruleset::max_plies`, `Ruleset::repetition_draw` | `500`, `true` |
 | Q6 | Open, counter-evidence to Wikipedia's premise reinforces the default value (2026-09-19); of minor interest, the project trains only on `kazakh` | Kyrgyz difference "when capturing, one stone remains" | `Ruleset::capture_leaves_one` | `false` |
 | Q7 | Open | Can a tuzdik be created if the pit had 2 and the last stone leaves it at 3 after a full lap (≥ 18 stones)? | (none; treated the same) | yes, the final state counts |
 | Q8 | Open | Restriction "ninth pit" in reduced variants: is it the "last pit" (7 in kozdatu)? | `Ruleset::forbid_last_pit_tuzdik` | `true`, applied to the last pit of the row |
@@ -155,6 +155,18 @@ needed to close it. When it is closed, the entry is left with status
   would affect the search, the arena, and potentially the endgame
   tablebases) or whether to wait for a primary source before touching
   code.
+- **Addendum (2026-09-27, closed by ADR 0023):** Gonza decided the
+  repetition half of this question ("use the rules of the game; if they
+  are not clear, the most universal or widespread form, or one that
+  allows playing both ways without harming training or the final
+  model"). A game is now drawn automatically on the third occurrence of
+  the same Zobrist key (`Ruleset::repetition_draw`, `true` by default;
+  `false` reproduces the pre-ADR-0023 behaviour exactly, for opponents
+  or servers that do not apply the rule, e.g. PlayStrategy). See ADR
+  0023 for the full decision, including the search-side heuristic
+  (`tk_search::repetition::KeyStack`) and the MCTS-Solver interaction.
+  The ply-limit backstop (`max_plies = 500`) stays as-is and this
+  question stays open for it.
 
 ## Q6 — Kyrgyz rule "one stone remains"
 

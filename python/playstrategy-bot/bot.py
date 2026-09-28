@@ -506,7 +506,13 @@ def parse_clock(text: str) -> tuple[int, int]:
 
 
 def build_config(args: argparse.Namespace) -> Config:
-    options: dict[str, str] = {}
+    options: dict[str, str] = {
+        # PlayStrategy does not apply the threefold-repetition rule (ADR
+        # 0020, ADR 0023): the engine's own search would otherwise treat a
+        # repeated position as a draw the platform itself never calls one.
+        # `--opt RepetitionDraw=true` still overrides this, applied below.
+        "RepetitionDraw": "false",
+    }
     if args.net:
         options["NetFile"] = str(Path(args.net).resolve())
     if args.book:

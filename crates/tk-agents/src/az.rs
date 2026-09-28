@@ -375,9 +375,14 @@ impl AzAgent {
     /// `self.tree` and returns without searching at all -- nothing to resume
     /// onto, and a stale tree for the position that was just decided from
     /// the book would only cost memory.
+    ///
+    /// `history` is the game's key history (`tk_core::Game::history`), the
+    /// same argument [`Agent::choose`] takes: the keys of the positions
+    /// before `pos` that can still recur, oldest first (ADR 0023 D4).
     pub fn choose_with_insight(
         &mut self,
         pos: &Position,
+        history: &[u64],
         budget: Budget,
         cancel: &AtomicBool,
         on_progress: &mut dyn FnMut(&GumbelProgress),
@@ -401,6 +406,7 @@ impl AzAgent {
         let (report, session) = searcher.search_gumbel_resumable(
             pos,
             &self.rs,
+            history,
             budget,
             &self.opts,
             move_seed,
@@ -502,9 +508,9 @@ impl Agent for AzAgent {
         self.tree = None;
     }
 
-    fn choose(&mut self, pos: &Position, budget: Budget) -> AgentReport {
+    fn choose(&mut self, pos: &Position, history: &[u64], budget: Budget) -> AgentReport {
         let (report, _insight) =
-            self.choose_with_insight(pos, budget, &AtomicBool::new(false), &mut |_| {});
+            self.choose_with_insight(pos, history, budget, &AtomicBool::new(false), &mut |_| {});
         // `choose_with_insight` always stores the tree it just built, so a
         // plain `Agent::choose` caller (an arena game, `bins/tk-selfplay`
         // excepted -- it never builds `AzAgent`) keeps benefiting from tree
@@ -543,7 +549,7 @@ mod tests {
             let mut agent = AzAgent::new(net, default_opts(), 1);
             agent.new_game(&rs);
             let pos = Position::initial(&rs);
-            let report = agent.choose(&pos, Budget::nodes(32));
+            let report = agent.choose(&pos, &[], Budget::nodes(32));
             assert!(pos.legal_move_list(&rs).contains(report.best_move));
         }
     }
@@ -563,8 +569,8 @@ mod tests {
             if pos.is_terminal(&rs).is_some() {
                 break;
             }
-            let report_a = a.choose(&pos, Budget::nodes(32));
-            let report_b = b.choose(&pos, Budget::nodes(32));
+            let report_a = a.choose(&pos, &[], Budget::nodes(32));
+            let report_b = b.choose(&pos, &[], Budget::nodes(32));
             assert_eq!(report_a.best_move, report_b.best_move);
             let _ = pos.make_move(&rs, report_a.best_move);
         }
@@ -577,9 +583,9 @@ mod tests {
         let mut agent = AzAgent::new(net, default_opts(), 5);
         agent.new_game(&rs);
         let pos = Position::initial(&rs);
-        let first = agent.choose(&pos, Budget::nodes(32));
+        let first = agent.choose(&pos, &[], Budget::nodes(32));
         agent.new_game(&rs);
-        let second = agent.choose(&pos, Budget::nodes(32));
+        let second = agent.choose(&pos, &[], Budget::nodes(32));
         assert_eq!(first.best_move, second.best_move);
     }
 
@@ -617,7 +623,7 @@ mod tests {
             .with_book(&path)
             .expect("book should load");
         agent.new_game(&rs);
-        let report = agent.choose(&pos, Budget::nodes(32));
+        let report = agent.choose(&pos, &[], Budget::nodes(32));
 
         assert_eq!(report.best_move, book_move);
         assert_eq!(report.score, Score(55));
@@ -656,7 +662,7 @@ mod tests {
             .with_book(&path)
             .expect("book should load");
         agent.new_game(&rs);
-        let report = agent.choose(&pos, Budget::nodes(32));
+        let report = agent.choose(&pos, &[], Budget::nodes(32));
 
         assert_ne!(
             report.best_move, bogus_move,
@@ -688,8 +694,8 @@ mod tests {
         large.new_game(&rs);
         let pos = Position::initial(&rs);
 
-        let report_small = small.choose(&pos, Budget::nodes(8));
-        let report_large = large.choose(&pos, Budget::nodes(4096));
+        let report_small = small.choose(&pos, &[], Budget::nodes(8));
+        let report_large = large.choose(&pos, &[], Budget::nodes(4096));
 
         assert_ne!(
             report_small.score, report_large.score,
@@ -750,7 +756,7 @@ mod tests {
             AzAgent::new(net, default_opts(), 1).with_movetime_cap(Duration::from_secs(10));
         agent.new_game(&rs);
         let pos = Position::initial(&rs);
-        let report = agent.choose(&pos, Budget::nodes(32));
+        let report = agent.choose(&pos, &[], Budget::nodes(32));
         assert!(pos.legal_move_list(&rs).contains(report.best_move));
         assert!(report.nodes <= 32);
     }
@@ -777,7 +783,7 @@ mod tests {
         let pos = Position::initial(&rs);
 
         let start = Instant::now();
-        let report = agent.choose(&pos, Budget::time(Duration::from_secs(30)));
+        let report = agent.choose(&pos, &[], Budget::time(Duration::from_secs(30)));
         let elapsed = start.elapsed();
 
         assert!(pos.legal_move_list(&rs).contains(report.best_move));
@@ -803,8 +809,13 @@ mod tests {
         agent.new_game(&rs);
         let pos = Position::initial(&rs);
 
-        let _ =
-            agent.choose_with_insight(&pos, Budget::nodes(8), &AtomicBool::new(false), &mut |_| {});
+        let _ = agent.choose_with_insight(
+            &pos,
+            &[],
+            Budget::nodes(8),
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
 
         let start = Instant::now();
         let (report, _insight) = agent
@@ -884,7 +895,7 @@ mod tests {
         agent.new_game(&rs);
         let pos = Position::initial(&rs);
 
-        let report = agent.choose(&pos, Budget::nodes(4096));
+        let report = agent.choose(&pos, &[], Budget::nodes(4096));
 
         assert!(pos.legal_move_list(&rs).contains(report.best_move));
         assert!(
@@ -908,8 +919,13 @@ mod tests {
         agent.new_game(&rs);
         let pos = Position::initial(&rs);
 
-        let _ =
-            agent.choose_with_insight(&pos, Budget::nodes(8), &AtomicBool::new(false), &mut |_| {});
+        let _ = agent.choose_with_insight(
+            &pos,
+            &[],
+            Budget::nodes(8),
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
 
         let (report, _insight) = agent
             .continue_thinking(
@@ -941,6 +957,7 @@ mod tests {
 
         let (report, insight) = agent.choose_with_insight(
             &pos,
+            &[],
             Budget::nodes(32),
             &AtomicBool::new(false),
             &mut |_| {},
@@ -971,6 +988,7 @@ mod tests {
 
         let (report, insight) = agent.choose_with_insight(
             &pos,
+            &[],
             Budget::nodes(32),
             &AtomicBool::new(false),
             &mut |_| {},
@@ -992,6 +1010,7 @@ mod tests {
         let mut calls = 0u32;
         let (_, insight) = agent.choose_with_insight(
             &pos,
+            &[],
             Budget::nodes(32),
             &AtomicBool::new(false),
             &mut |_progress| calls += 1,
@@ -1016,6 +1035,7 @@ mod tests {
 
         let (first_report, _insight) = agent.choose_with_insight(
             &pos,
+            &[],
             Budget::nodes(32),
             &AtomicBool::new(false),
             &mut |_| {},
@@ -1045,6 +1065,7 @@ mod tests {
         let pos = Position::initial(&rs);
         agent.choose_with_insight(
             &pos,
+            &[],
             Budget::nodes(32),
             &AtomicBool::new(false),
             &mut |_| {},
@@ -1086,6 +1107,7 @@ mod tests {
             let mover = if ply % 2 == 0 { &mut white } else { &mut black };
             let (report, insight) = mover.choose_with_insight(
                 &pos,
+                &[],
                 Budget::nodes(512),
                 &AtomicBool::new(false),
                 &mut |_| {},
@@ -1110,6 +1132,7 @@ mod tests {
         let pos = Position::initial(&rs);
         agent.choose_with_insight(
             &pos,
+            &[],
             Budget::nodes(32),
             &AtomicBool::new(false),
             &mut |_| {},
@@ -1132,7 +1155,7 @@ mod tests {
         agent.new_game(&rs);
         let pos = Position::initial(&rs);
 
-        agent.choose(&pos, Budget::nodes(32));
+        agent.choose(&pos, &[], Budget::nodes(32));
         assert!(agent.tree.is_some());
     }
 
@@ -1156,6 +1179,7 @@ mod tests {
                 let mover = if ply % 2 == 0 { &mut white } else { &mut black };
                 let (report, insight) = mover.choose_with_insight(
                     &pos,
+                    &[],
                     Budget::nodes(64),
                     &AtomicBool::new(false),
                     &mut |_| {},
@@ -1192,6 +1216,7 @@ mod tests {
         let _ = other.make_move(&rs, book_move);
         agent.choose_with_insight(
             &other,
+            &[],
             Budget::nodes(32),
             &AtomicBool::new(false),
             &mut |_| {},
@@ -1202,6 +1227,7 @@ mod tests {
         // held.
         let (report, insight) = agent.choose_with_insight(
             &pos,
+            &[],
             Budget::nodes(32),
             &AtomicBool::new(false),
             &mut |_| {},

@@ -229,3 +229,13 @@ engines, third-party engines); any other rejection fails the game, as any
 explicit option does. Seats are still built per game from seeds that
 depend only on the pair index, so `--threads T` keeps reproducing
 `--threads 1` byte for byte.
+
+## Addendum (2026-09-27) — a fifth `Termination` token: `repetition`
+
+ADR 0023 adds `Termination::Repetition` (a threefold repetition of the
+same Zobrist key, checked by `Game::outcome`): the referee's own
+`Game::outcome`-based end-of-game check (already in place, this ADR's
+own `play_game`) picks it up with no referee change needed, so an arena
+game can now also end with `Termination` written as `repetition` in the
+TKN header this ADR's "results format" section documents. `Result`
+becomes `1/2-1/2` for it, same as any other draw.

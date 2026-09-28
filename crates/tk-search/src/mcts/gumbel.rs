@@ -455,6 +455,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         &mut self,
         pos: &Position,
         rs: &Ruleset,
+        history: &[u64],
         budget: Budget,
         opts: &GumbelOptions,
         seed: u64,
@@ -462,6 +463,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         self.search_gumbel_resumable(
             pos,
             rs,
+            history,
             budget,
             opts,
             seed,
@@ -517,14 +519,25 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         &mut self,
         pos: &Position,
         rs: &Ruleset,
+        history: &[u64],
         budget: Budget,
         opts: &GumbelOptions,
         seed: u64,
         cancel: &AtomicBool,
         on_progress: &mut dyn FnMut(&GumbelProgress),
     ) -> GumbelReport {
-        self.search_gumbel_resumable(pos, rs, budget, opts, seed, None, cancel, on_progress)
-            .0
+        self.search_gumbel_resumable(
+            pos,
+            rs,
+            history,
+            budget,
+            opts,
+            seed,
+            None,
+            cancel,
+            on_progress,
+        )
+        .0
     }
 
     /// Same as [`MctsSearcher::search_gumbel_watched`], plus the resumable
@@ -567,6 +580,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         &mut self,
         pos: &Position,
         rs: &Ruleset,
+        history: &[u64],
         mut budget: Budget,
         opts: &GumbelOptions,
         seed: u64,
@@ -582,6 +596,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         if let Err(err) = budget.check(false) {
             panic!("MctsSearcher::search_gumbel: {err}");
         }
+        self.set_history(history, rs.repetition_draw);
         // Release-mode degradation for a terminal root (a contract
         // violation the debug_assert above already flags): unlike `search`,
         // this function unconditionally expands the root to build its

@@ -347,13 +347,20 @@ impl Agent for ProcessAgent {
         self.rs = Some(*rs);
     }
 
-    fn choose(&mut self, pos: &Position, budget: Budget) -> AgentReport {
+    fn choose(&mut self, pos: &Position, history: &[u64], budget: Budget) -> AgentReport {
         // The trait's own synchronous contract, unwatched and uncancellable:
         // a fresh flag that is never set reproduces exactly the previous
         // behaviour (wait out the full `go_wait`, report nothing along the
         // way) -- see [`ProcessAgent::choose_watched`]'s own doc comment for
         // what this delegates to and why it is safe to.
-        self.choose_watched(pos, budget, false, &AtomicBool::new(false), &mut |_| {})
+        self.choose_watched(
+            pos,
+            history,
+            budget,
+            false,
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
     }
 }
 
@@ -404,9 +411,20 @@ impl ProcessAgent {
     /// asserts `budget.check(true)` up front (roadmap §5): a `Budget` that
     /// sets none of time/nodes/depth is a caller bug, not something worth
     /// sending over the wire only to have the server reject it.
+    ///
+    /// `history` (ADR 0023 D4) is accepted for parity with [`Agent::choose`]
+    /// but not sent over the wire: TKP's `position` command carries a TK-FEN
+    /// snapshot plus real moves, not opaque Zobrist keys, and this always
+    /// sends a bare TK-FEN (no `moves`) for `pos` itself, so there is no
+    /// TKP message this could ride on without extending the protocol (a
+    /// wire-format change consulted, not made here). A remote engine driven
+    /// through `tk_protocol::server::serve` with its own real
+    /// `position ... moves ...` still gets a correct history from that path,
+    /// independent of this client.
     pub fn choose_watched(
         &mut self,
         pos: &Position,
+        _history: &[u64],
         budget: Budget,
         continue_thinking: bool,
         cancel: &AtomicBool,

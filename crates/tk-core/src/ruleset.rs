@@ -57,8 +57,16 @@ pub struct Ruleset {
     /// Open question Q6 (the suspected Kyrgyz difference). Default `false`.
     pub capture_leaves_one: bool,
     /// Ply limit after which the game is adjudicated by giving each row to its
-    /// owner (open question Q5).
+    /// owner (open question Q5, backstop half of it).
     pub max_plies: u16,
+    /// Whether a threefold repetition of the same Zobrist key draws the game
+    /// automatically (ADR 0023, closing the other half of Q5).
+    ///
+    /// `true` for every built-in rule set. `false` reproduces the pre-ADR
+    /// 0023 behaviour exactly (cycles run to [`Ruleset::max_plies`]), for
+    /// opponents or servers that do not apply the rule (PlayStrategy, ADR
+    /// 0020).
+    pub repetition_draw: bool,
 }
 
 impl Ruleset {
@@ -76,6 +84,7 @@ impl Ruleset {
             tuzdik_captures_on_creation: true,
             capture_leaves_one: false,
             max_plies: 500,
+            repetition_draw: true,
         }
     }
 

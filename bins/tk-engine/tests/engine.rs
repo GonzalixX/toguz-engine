@@ -6,8 +6,8 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use tk_agents::{build_az, AgentSpec};
-use tk_core::{Agent, Budget, Position, Ruleset};
-use tk_protocol::ProcessAgent;
+use tk_core::{Agent, Budget, Color, Position, Ruleset};
+use tk_protocol::{ProcessAgent, Response};
 
 fn engine_cmd() -> String {
     env!("CARGO_BIN_EXE_tk-engine").to_string()
@@ -52,7 +52,7 @@ fn process_agent_plays_a_legal_move_at_fixed_depth() {
     let rs = Ruleset::kazakh();
     agent.new_game(&rs);
     let pos = Position::initial(&rs);
-    let report = agent.choose(&pos, Budget::depth(4));
+    let report = agent.choose(&pos, &[], Budget::depth(4));
 
     assert!(pos.legal_move_list(&rs).contains(report.best_move));
     assert_eq!(report.depth, 4);
@@ -74,7 +74,7 @@ fn process_agent_respects_a_time_budget() {
     let pos = Position::initial(&rs);
 
     let start = Instant::now();
-    let report = agent.choose(&pos, Budget::time(Duration::from_millis(200)));
+    let report = agent.choose(&pos, &[], Budget::time(Duration::from_millis(200)));
     assert!(start.elapsed() < Duration::from_secs(1));
     assert!(pos.legal_move_list(&rs).contains(report.best_move));
 }
@@ -140,7 +140,7 @@ fn three_hundred_consecutive_choices_never_panic() {
             pos = Position::initial(&rs);
             continue;
         }
-        let report = agent.choose(&pos, Budget::depth(1));
+        let report = agent.choose(&pos, &[], Budget::depth(1));
         assert!(pos.legal_move_list(&rs).contains(report.best_move));
         pos.make_move(&rs, report.best_move);
     }
@@ -202,11 +202,11 @@ fn netfile_agent_plays_a_legal_move() {
     agent.new_game(&rs);
     let pos = Position::initial(&rs);
 
-    let report = agent.choose(&pos, Budget::nodes(32));
+    let report = agent.choose(&pos, &[], Budget::nodes(32));
     assert!(pos.legal_move_list(&rs).contains(report.best_move));
 
     let start = Instant::now();
-    let report = agent.choose(&pos, Budget::time(Duration::from_millis(200)));
+    let report = agent.choose(&pos, &[], Budget::time(Duration::from_millis(200)));
     assert!(start.elapsed() < Duration::from_secs(2));
     assert!(pos.legal_move_list(&rs).contains(report.best_move));
 }
@@ -297,12 +297,19 @@ fn netfile_agent_streams_progress_and_policy_over_tkp() {
     let mut progress_calls = 0u32;
     let mut saw_policy = false;
     let never_cancel = std::sync::atomic::AtomicBool::new(false);
-    let report = agent.choose_watched(&pos, Budget::nodes(64), false, &never_cancel, &mut |info| {
-        progress_calls += 1;
-        if !info.policy.is_empty() {
-            saw_policy = true;
-        }
-    });
+    let report = agent.choose_watched(
+        &pos,
+        &[],
+        Budget::nodes(64),
+        false,
+        &never_cancel,
+        &mut |info| {
+            progress_calls += 1;
+            if !info.policy.is_empty() {
+                saw_policy = true;
+            }
+        },
+    );
 
     assert!(pos.legal_move_list(&rs).contains(report.best_move));
     assert!(
@@ -334,7 +341,14 @@ fn netfile_agent_resumes_a_previous_search_when_asked_to_continue() {
     let pos = Position::initial(&rs);
     let never_cancel = std::sync::atomic::AtomicBool::new(false);
 
-    let first = agent.choose_watched(&pos, Budget::nodes(64), false, &never_cancel, &mut |_| {});
+    let first = agent.choose_watched(
+        &pos,
+        &[],
+        Budget::nodes(64),
+        false,
+        &never_cancel,
+        &mut |_| {},
+    );
     // `Budget::nodes` is a cap, not an exact target: the *sequential
     // halving* schedule's own flooring can converge to a single surviving
     // candidate (and stop) before spending every simulation it was
@@ -343,11 +357,18 @@ fn netfile_agent_resumes_a_previous_search_when_asked_to_continue() {
     assert!(first.nodes > 0 && first.nodes <= 64, "got {}", first.nodes);
 
     let mut saw_resumed = false;
-    let second = agent.choose_watched(&pos, Budget::nodes(256), true, &never_cancel, &mut |info| {
-        if info.resumed {
-            saw_resumed = true;
-        }
-    });
+    let second = agent.choose_watched(
+        &pos,
+        &[],
+        Budget::nodes(256),
+        true,
+        &never_cancel,
+        &mut |info| {
+            if info.resumed {
+                saw_resumed = true;
+            }
+        },
+    );
     assert!(
         saw_resumed,
         "the engine must report Info::resumed when it actually resumed"
@@ -382,11 +403,18 @@ fn netfile_agent_continue_with_nothing_cached_falls_back_to_a_fresh_search() {
     let never_cancel = std::sync::atomic::AtomicBool::new(false);
 
     let mut saw_resumed = false;
-    let report = agent.choose_watched(&pos, Budget::nodes(64), true, &never_cancel, &mut |info| {
-        if info.resumed {
-            saw_resumed = true;
-        }
-    });
+    let report = agent.choose_watched(
+        &pos,
+        &[],
+        Budget::nodes(64),
+        true,
+        &never_cancel,
+        &mut |info| {
+            if info.resumed {
+                saw_resumed = true;
+            }
+        },
+    );
     assert!(
         !saw_resumed,
         "nothing was cached yet, so this must be reported as a fresh search"
@@ -490,7 +518,7 @@ fn netfile_and_tbpath_together_play_a_legal_move() {
     let rs = Ruleset::kazakh();
     agent.new_game(&rs);
     let pos = Position::initial(&rs);
-    let report = agent.choose(&pos, Budget::nodes(32));
+    let report = agent.choose(&pos, &[], Budget::nodes(32));
     assert!(pos.legal_move_list(&rs).contains(report.best_move));
 
     std::fs::remove_dir_all(&dir).ok();
@@ -532,8 +560,8 @@ fn netfile_and_tbpath_setoption_order_does_not_change_the_move() {
     tb_then_net.new_game(&rs);
     let pos = Position::initial(&rs);
 
-    let report_a = net_then_tb.choose(&pos, Budget::nodes(32));
-    let report_b = tb_then_net.choose(&pos, Budget::nodes(32));
+    let report_a = net_then_tb.choose(&pos, &[], Budget::nodes(32));
+    let report_b = tb_then_net.choose(&pos, &[], Budget::nodes(32));
     assert_eq!(report_a.best_move, report_b.best_move);
     assert_eq!(report_a.score, report_b.score);
 
@@ -645,7 +673,7 @@ fn netfile_with_the_real_bestemshi_tablebase_plays_a_legal_move() {
     let rs = Ruleset::bestemshi();
     agent.new_game(&rs);
     let pos = Position::initial(&rs);
-    let report = agent.choose(&pos, Budget::nodes(32));
+    let report = agent.choose(&pos, &[], Budget::nodes(32));
     assert!(pos.legal_move_list(&rs).contains(report.best_move));
 }
 
@@ -757,8 +785,8 @@ fn seed_reaches_azs_search_in_either_setoption_order() {
                 if pos.is_terminal(&rs).is_some() {
                     break;
                 }
-                let report_tkp = tkp.choose(&pos, Budget::nodes(32));
-                let report_in_process = in_process.choose(&pos, Budget::nodes(32));
+                let report_tkp = tkp.choose(&pos, &[], Budget::nodes(32));
+                let report_in_process = in_process.choose(&pos, &[], Budget::nodes(32));
                 assert_eq!(
                     report_tkp.best_move, report_in_process.best_move,
                     "seed_first={seed_first}, game={game}"
@@ -794,7 +822,7 @@ fn try_set_option_tolerates_an_unknown_option_and_the_engine_keeps_working() {
     let rs = Ruleset::kazakh();
     agent.new_game(&rs);
     let pos = Position::initial(&rs);
-    let report = agent.choose(&pos, Budget::depth(1));
+    let report = agent.choose(&pos, &[], Budget::depth(1));
     assert!(pos.legal_move_list(&rs).contains(report.best_move));
 }
 
@@ -822,19 +850,19 @@ fn netfile_agent_resumes_between_ordinary_moves_and_newgame_resets_it() {
     agent.new_game(&rs);
     let mut pos = Position::initial(&rs);
 
-    let report_a = agent.choose(&pos, Budget::nodes(32));
+    let report_a = agent.choose(&pos, &[], Budget::nodes(32));
     assert!(pos.legal_move_list(&rs).contains(report_a.best_move));
     pos.make_move(&rs, report_a.best_move);
 
-    let report_b = agent.choose(&pos, Budget::nodes(32));
+    let report_b = agent.choose(&pos, &[], Budget::nodes(32));
     assert!(pos.legal_move_list(&rs).contains(report_b.best_move));
     pos.make_move(&rs, report_b.best_move);
 
-    let report_c = agent.choose(&pos, Budget::nodes(32));
+    let report_c = agent.choose(&pos, &[], Budget::nodes(32));
     assert!(pos.legal_move_list(&rs).contains(report_c.best_move));
     pos.make_move(&rs, report_c.best_move);
 
-    let report_d = agent.choose(&pos, Budget::nodes(32));
+    let report_d = agent.choose(&pos, &[], Budget::nodes(32));
     assert!(pos.legal_move_list(&rs).contains(report_d.best_move));
 
     // `newgame` clears `net_agent`'s held tree: a fresh session over the
@@ -842,8 +870,201 @@ fn netfile_agent_resumes_between_ordinary_moves_and_newgame_resets_it() {
     // whatever tree the game above left behind.
     agent.new_game(&rs);
     let fresh_pos = Position::initial(&rs);
-    let fresh_report = agent.choose(&fresh_pos, Budget::nodes(32));
+    let fresh_report = agent.choose(&fresh_pos, &[], Budget::nodes(32));
     assert!(fresh_pos
         .legal_move_list(&rs)
         .contains(fresh_report.best_move));
+}
+
+// --------------------------------------------------------- ADR 0023
+
+/// Breadth-first search from `start` for the shortest sequence of moves that
+/// returns to its own Zobrist key without ever changing the kazan sum (a
+/// capture-free cycle) -- the same technique
+/// `tk_core::game::tests::find_capture_free_cycle` uses, reimplemented here
+/// since this is a separate crate's integration test.
+fn find_capture_free_cycle(rs: &Ruleset, start: Position) -> Option<Vec<tk_core::Move>> {
+    use std::collections::{HashSet, VecDeque};
+
+    let start_key = start.zobrist();
+    let start_sum = u16::from(start.kazan(Color::White)) + u16::from(start.kazan(Color::Black));
+
+    let mut queue: VecDeque<(Position, Vec<tk_core::Move>)> = VecDeque::new();
+    let mut seen: HashSet<u64> = HashSet::new();
+    queue.push_back((start, Vec::new()));
+    seen.insert(start_key);
+
+    const MAX_DEPTH: usize = 20;
+    const MAX_VISITED: usize = 200_000;
+    while let Some((pos, path)) = queue.pop_front() {
+        if path.len() >= MAX_DEPTH || seen.len() >= MAX_VISITED {
+            continue;
+        }
+        if pos.is_terminal(rs).is_some() {
+            continue;
+        }
+        for &m in &pos.legal_move_list(rs) {
+            let mut next = pos;
+            next.make_move(rs, m);
+            let sum = u16::from(next.kazan(Color::White)) + u16::from(next.kazan(Color::Black));
+            if sum != start_sum {
+                continue;
+            }
+            let mut next_path = path.clone();
+            next_path.push(m);
+            if next.zobrist() == start_key && !next_path.is_empty() {
+                return Some(next_path);
+            }
+            if seen.insert(next.zobrist()) {
+                queue.push_back((next, next_path));
+            }
+        }
+    }
+    None
+}
+
+/// Finds a `bestemshi` start position with exactly one stone per side (so it
+/// has exactly one legal move -- no tuzdik exists to complicate that count)
+/// that admits a real, capture-free walk back to its own Zobrist key: the
+/// moves of that walk, in wire notation.
+///
+/// Tried over every `(i, j)` pair of pit indices (`i`: White's stone, `j`:
+/// Black's), first hit wins; `bestemshi` is small enough that this always
+/// finds one well within the search bounds.
+fn bestemshi_forced_cycle() -> (Ruleset, Position, Vec<String>) {
+    let rs = Ruleset::bestemshi();
+
+    for i in 0..rs.pits_per_side as usize {
+        for j in 0..rs.pits_per_side as usize {
+            let mut pits = [0u8; 10];
+            pits[i] = 1;
+            pits[rs.pits_per_side as usize + j] = 1;
+            // Asymmetric kazans (23 vs 25, still summing to the 48 stones
+            // conservation requires alongside the two board stones, and
+            // both safely under bestemshi's win threshold of 26 -- 28 vs 20
+            // was tried first and made the start position itself terminal
+            // by `Termination::Threshold`, which `find_capture_free_cycle`
+            // then always rejected outright): a symmetric 24/24 split let
+            // the classical evaluator's real score at some candidate
+            // positions land on exactly `0` too, indistinguishable from the
+            // repetition draw score this test needs to tell apart from a
+            // real evaluation.
+            let start = Position::from_parts(&rs, &pits, [23, 25], [0, 0], Color::White, 0);
+            debug_assert_eq!(
+                start.legal_move_list(&rs).len(),
+                1,
+                "a single stone per side has exactly one legal move"
+            );
+            if let Some(cycle) = find_capture_free_cycle(&rs, start) {
+                let mut pos = start;
+                let notations = cycle
+                    .iter()
+                    .map(|&mv| {
+                        let text = pos.move_to_notation(&rs, mv);
+                        pos.make_move(&rs, mv);
+                        text
+                    })
+                    .collect();
+                return (rs, start, notations);
+            }
+        }
+    }
+    panic!("no capture-free cycle found for bestemshi from any single-stone-per-side start");
+}
+
+/// Reads lines from `lines` until one parses as an `info` line reporting a
+/// `score`, returning it. Panics if `bestmove` (or EOF) arrives first.
+fn read_score(lines: &mut impl Iterator<Item = std::io::Result<String>>) -> i16 {
+    for line in lines {
+        let line = line.unwrap();
+        if let Ok(Response::Info(info)) = line.parse::<Response>() {
+            if let Some(score) = info.score {
+                return score;
+            }
+        }
+        assert!(
+            !line.starts_with("bestmove"),
+            "bestmove arrived before any info line reported a score: {line:?}"
+        );
+    }
+    panic!("engine closed its output before reporting a score");
+}
+
+/// Runs one `tkp` session: `setoption`s (plus `Ruleset`), `newgame`,
+/// `position tkfen <fen> moves <moves...>`, `go depth 1`, and returns the
+/// reported score.
+fn score_after(rs_name: &str, fen: &str, moves: &[String], options: &[(&str, &str)]) -> i16 {
+    let mut child = Command::new(engine_cmd())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .expect("spawn tk-engine");
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+
+    writeln!(stdin, "tkp").unwrap();
+    for line in &mut lines {
+        if line.unwrap() == "tkpok" {
+            break;
+        }
+    }
+    writeln!(stdin, "setoption name Ruleset value {rs_name}").unwrap();
+    for (name, value) in options {
+        writeln!(stdin, "setoption name {name} value {value}").unwrap();
+    }
+    writeln!(stdin, "newgame").unwrap();
+    let move_list = moves.join(" ");
+    if move_list.is_empty() {
+        writeln!(stdin, "position tkfen {fen}").unwrap();
+    } else {
+        writeln!(stdin, "position tkfen {fen} moves {move_list}").unwrap();
+    }
+    writeln!(stdin, "go depth 1").unwrap();
+    let score = read_score(&mut lines);
+
+    writeln!(stdin, "quit").unwrap();
+    let _ = child.wait();
+    score
+}
+
+/// `RepetitionDraw` (ADR 0023) must actually reach the classical search's
+/// repetition heuristic through `position ... moves ...`'s real key history,
+/// not merely be accepted: a position reached by walking a real,
+/// capture-free cycle once (so its own key already occurs earlier in the
+/// session's history) must score `+0.00` at `RepetitionDraw=true` and a real,
+/// non-zero evaluation at `RepetitionDraw=false` -- and that `false` score
+/// must be byte-identical to the same position's score when it carries no
+/// history at all (a bare `position tkfen <fen>`, no `moves`), since
+/// `RepetitionDraw=false` makes the search ignore history entirely (ADR 0023
+/// D4: bit-identical to before the ADR).
+#[test]
+fn repetition_draw_option_reaches_the_classical_searchs_history() {
+    let (rs, start, notations) = bestemshi_forced_cycle();
+    let fen = start.to_tkfen(&rs);
+
+    let score_empty_true = score_after("bestemshi", &fen, &[], &[("RepetitionDraw", "true")]);
+    let score_history_false = score_after(
+        "bestemshi",
+        &fen,
+        &notations,
+        &[("RepetitionDraw", "false")],
+    );
+    let score_history_true =
+        score_after("bestemshi", &fen, &notations, &[("RepetitionDraw", "true")]);
+
+    assert_eq!(
+        score_history_false, score_empty_true,
+        "RepetitionDraw=false must ignore history entirely: same score as no history at all"
+    );
+    assert_eq!(
+        score_history_true, 0,
+        "a forced move back into the session's own history must score a draw \
+         under RepetitionDraw=true"
+    );
+    assert_ne!(
+        score_history_true, score_history_false,
+        "RepetitionDraw must actually change the reported score for the same \
+         position and the same real history"
+    );
 }
