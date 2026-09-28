@@ -223,7 +223,10 @@ mod tests {
         let mut searcher = MctsSearcher::new(
             NetworkEvaluator::new(&net),
             MctsOptions {
-                selection: Selection::Puct { c_puct: 1.5 },
+                selection: Selection::Puct {
+                    c_puct: 1.5,
+                    c_base: None,
+                },
             },
         );
         let report = searcher.search(pos, rs, tk_core::Budget::nodes(50));
@@ -350,6 +353,7 @@ mod tests {
             c_visit: 50.0,
             c_scale: 1.0,
             c_puct: 1.5,
+            c_base: None,
             normalise_q: false,
             early_stop: None,
         };

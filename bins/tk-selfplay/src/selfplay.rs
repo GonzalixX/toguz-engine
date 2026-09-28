@@ -513,6 +513,7 @@ fn play_game<E: LeafEvaluator>(
     let mcts_opts = MctsOptions {
         selection: Selection::Puct {
             c_puct: gumbel.c_puct,
+            c_base: gumbel.c_base,
         },
     };
     let mut searcher = MctsSearcher::new(timed, mcts_opts);
@@ -640,6 +641,7 @@ mod tests {
             c_visit: 50.0,
             c_scale: 1.0,
             c_puct: 1.5,
+            c_base: None,
             normalise_q: false,
             early_stop: None,
         }

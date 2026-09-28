@@ -567,14 +567,18 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
   and `tk-search` already depends on `tk-core` in any case, so the
   duplication isn't due to a dependency restriction between crates
   (ADR 0016 D2).
-- `enum Selection { Uct { c }, Puct { c_puct } }`. `Uct` is the classic
+- `enum Selection { Uct { c }, Puct { c_puct, c_base } }`. `Uct` is the classic
   formula (`Q + c·√(ln(N_parent+1)/(n_child+1))`) and it's used by the `uct` agent
-  (below). `Puct` (`Q + c_puct·P(s,a)·√(N_parent)/(1+n_child)`) is used by
+  (below). `Puct` (`Q + c(N_parent)·P(s,a)·√(N_parent)/(1+n_child)`) is used by
   `search_gumbel` at every non-root node (no Gumbel noise there, that's
-  a root-only thing).
+  a root-only thing); `c(N_parent)` is the constant `c_puct` when `c_base =
+  None` (bit-identical to before this field existed) or AlphaZero's own
+  growing-exploration schedule `c_puct + ln((1 + N_parent + c_base) /
+  c_base)` when `c_base = Some(_)` (roadmap 4.7, a measured-experiment
+  switch: `None` stays the default until an SPRT picks a winner).
 - `MctsSearcher::search_gumbel(&Position, &Ruleset, Budget, &GumbelOptions, seed) -> GumbelReport`
   (ADR 0016 D7): Gumbel top-*k* + *sequential halving* at the root.
-  `GumbelOptions { root_simulations, m, c_visit, c_scale, c_puct }`
+  `GumbelOptions { root_simulations, m, c_visit, c_scale, c_puct, c_base }`
   (`root_simulations` only sizes the *first* round under a time-only
   `Budget`, roadmap §5; a `Budget::nodes` overrides it outright, and
   `Budget`s that set neither are rejected before ever reaching this
@@ -826,7 +830,9 @@ whenever `go continue` does not itself apply; `go continue`'s own semantics
 - Optional parameters `simulations` (→ `GumbelOptions::root_simulations`,
   default `DEFAULT_ROOT_SIMULATIONS = 32`), `m` (default
   `DEFAULT_M = 16`), `c_visit` (`50.0`), `c_scale` (`1.0`), `c_puct` (`1.5`)
-  — the same D7 starting values not yet swept via SPRT.
+  — the same D7 starting values not yet swept via SPRT — and `c_base`
+  (default `DEFAULT_C_BASE = None`, roadmap 4.7: AlphaZero's growing-exploration
+  schedule, off by default until an SPRT picks a winner).
   **Rejects `m < 2` and `simulations = 0`** at build time
   (`BuildError::BadValue`): outside D7's specification and they would silently
   produce an agent that searches nothing (`m_initial = 1` runs no

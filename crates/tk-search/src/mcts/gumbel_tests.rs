@@ -982,7 +982,10 @@ fn run_batch_matches_evaluating_one_descent_at_a_time() {
             let descent = descend_with(
                 nodes,
                 &rs,
-                Selection::Puct { c_puct },
+                Selection::Puct {
+                    c_puct,
+                    c_base: None,
+                },
                 Some(root_child),
                 path,
                 NODE_CAPACITY_CAP,
@@ -997,7 +1000,14 @@ fn run_batch_matches_evaluating_one_descent_at_a_time() {
     };
 
     for round in 0..4 {
-        searcher_batched.run_batch(&mut nodes_batched, &rs, &root_children, &candidates, c_puct);
+        searcher_batched.run_batch(
+            &mut nodes_batched,
+            &rs,
+            &root_children,
+            &candidates,
+            c_puct,
+            None,
+        );
         sequential_round(&mut searcher_sequential, &mut nodes_sequential);
         assert_node_arenas_match_exactly(&nodes_batched, &nodes_sequential);
         // Sanity check on the warm-up itself: by the last round, at
@@ -1067,6 +1077,7 @@ fn run_gumbel_round_candidate_major<E: LeafEvaluator>(
                     rs,
                     Selection::Puct {
                         c_puct: opts.c_puct,
+                        c_base: opts.c_base,
                     },
                     Some(root_child),
                     path,
@@ -1372,5 +1383,80 @@ fn search_gumbel_respects_a_small_nodes_budget_even_mid_batch() {
     assert!(
         pos.legal_move_list(&rs).contains(report.best_move),
         "must still return a legal move"
+    );
+}
+
+// ---- `GumbelOptions::c_base` (roadmap 4.7) ------
+
+#[test]
+fn search_gumbel_c_base_none_reproduces_the_constant_coefficient() {
+    // `c_base = None` must stay bit-identical to the behaviour before
+    // this field existed: `gumbel_opts` already defaults to `None`, so
+    // this is the same scenario `normalise_q_false_reproduces_the_pre_fase_7_target`
+    // (`tests.rs`) pins, run again here as a direct regression check on
+    // the field `search_gumbel` actually reads (`GumbelOptions::c_base`),
+    // not just on `best_child`'s formula in isolation.
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    let legal = pos.legal_move_list(&rs);
+    let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(3));
+    let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(64), &gumbel_opts(64, 4), 5);
+
+    assert_eq!(report.best_move, legal.as_slice()[8]);
+    assert_eq!(report.best_value.to_bits(), 1_030_763_152u32);
+    assert_eq!(report.root_value.to_bits(), 1_050_129_446u32);
+    assert_eq!(report.nodes, 64);
+}
+
+#[test]
+fn search_gumbel_huge_c_base_matches_none() {
+    // `c_base = Some(1e12)` makes the growing-exploration term vanish to
+    // float precision for the small visit counts a `Budget::nodes(64)`
+    // search reaches, so the whole report must match `c_base = None`
+    // byte for byte, not just the coefficient in isolation
+    // (`puct_huge_c_base_matches_the_constant_coefficient`, `tests.rs`).
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    let budget = Budget::nodes(64);
+
+    let opts_none = gumbel_opts(64, 4);
+    let mut searcher_none = MctsSearcher::for_gumbel(UniformRollout::new(3));
+    let report_none = searcher_none.search_gumbel(&pos, &rs, budget, &opts_none, 5);
+
+    let opts_huge = GumbelOptions {
+        c_base: Some(1e12),
+        ..gumbel_opts(64, 4)
+    };
+    let mut searcher_huge = MctsSearcher::for_gumbel(UniformRollout::new(3));
+    let report_huge = searcher_huge.search_gumbel(&pos, &rs, budget, &opts_huge, 5);
+
+    assert_eq!(report_none, report_huge);
+}
+
+#[test]
+fn search_gumbel_small_c_base_can_change_the_report() {
+    // Sanity check that `c_base` is actually wired through the search
+    // loop (`run_batch`/`best_child`), not just accepted and ignored: a
+    // small `c_base` grows the exploration coefficient enough, at this
+    // scenario's visit counts, to move at least one field of the report
+    // away from the `c_base = None` baseline.
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    let budget = Budget::nodes(64);
+
+    let opts_none = gumbel_opts(64, 4);
+    let mut searcher_none = MctsSearcher::for_gumbel(UniformRollout::new(3));
+    let report_none = searcher_none.search_gumbel(&pos, &rs, budget, &opts_none, 5);
+
+    let opts_small = GumbelOptions {
+        c_base: Some(0.01),
+        ..gumbel_opts(64, 4)
+    };
+    let mut searcher_small = MctsSearcher::for_gumbel(UniformRollout::new(3));
+    let report_small = searcher_small.search_gumbel(&pos, &rs, budget, &opts_small, 5);
+
+    assert_ne!(
+        report_none, report_small,
+        "a small c_base must perturb the search relative to the constant-coefficient baseline"
     );
 }

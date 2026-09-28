@@ -81,6 +81,7 @@ fn gumbel_opts(root_simulations: u32, m: usize) -> GumbelOptions {
         c_visit: 50.0,
         c_scale: 1.0,
         c_puct: 1.5,
+        c_base: None,
         normalise_q: false,
         early_stop: None,
     }
