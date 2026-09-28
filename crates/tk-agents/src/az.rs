@@ -67,10 +67,11 @@ pub const DEFAULT_C_SCALE: f32 = 1.0;
 pub const DEFAULT_C_PUCT: f32 = 1.5;
 
 /// Default `c_base` of AlphaZero's growing-exploration schedule
-/// (`tk_search::mcts::GumbelOptions::c_base`, roadmap 4.7): `None` keeps the
-/// PUCT coefficient constant at `c_puct` everywhere in this codebase, the
-/// behaviour before this schedule existed, until an SPRT picks a winner.
-pub const DEFAULT_C_BASE: Option<f32> = None;
+/// (`tk_search::mcts::GumbelOptions::c_base`, roadmap 4.7) for the `az`
+/// agent: 2000 won +41.9 [+7.0, +77.6] at `nodes=64000` and was neutral at
+/// 1000 and 8000 (balanced suite, 2026-09-28). Self-play keeps the constant
+/// coefficient: at 128 simulations the schedule adds at most ~0.06 to it.
+pub const DEFAULT_C_BASE: Option<f32> = Some(2000.0);
 
 /// Default for [`tk_search::mcts::GumbelOptions::normalise_q`]: `false`
 /// everywhere in this codebase (see that field's own doc comment for why —

@@ -316,6 +316,13 @@ inference cost. Done when each screens at fixed N; losers deleted.
 
 ### 4.7 PUCT exploration that grows with visits (P0, S, fixed nodes)
 
+- **Adopted 2026-09-28 (`c_base = 2000` default for `az`).** Champion
+  vs itself, balanced suite, fixed N: `c_base` 500 / 2000 / 19652 at
+  `nodes=64000` (150 pairs) +24.4 / **+41.9 [+7.0, +77.6]** / +12.7;
+  2000 at `nodes=1000` (600 pairs) −2.6 [−18.2, +13.0] and `nodes=8000`
+  (300) −9.8 [−33.5, +13.7]. The 180k/750k confirmation and the 1.1
+  750k cell are in the final batch. Record:
+  `experiments/log/2026-09-28-roadmap-4.7-puct-growth.md`.
 - **What.** `c(N) = c_init + log((1 + N + c_base) / c_base)` (AlphaZero)
   instead of the constant `c_puct = 1.5` (`DEFAULT_C_PUCT`,
   `crates/tk-agents/src/az.rs`; the PUCT formula it feeds is in

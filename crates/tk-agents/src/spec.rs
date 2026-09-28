@@ -568,8 +568,7 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
 /// constant at non-root nodes, default [`crate::az::DEFAULT_C_PUCT`]),
 /// `c_base` (roadmap 4.7: AlphaZero's growing-exploration `c_base`, must
 /// parse as a strictly positive `f32`; default
-/// [`crate::az::DEFAULT_C_BASE`], `None` — the coefficient stays constant at
-/// `c_puct`, see [`tk_search::mcts::Selection::Puct`]'s own doc comment for
+/// [`crate::az::DEFAULT_C_BASE`], 2000 — see [`tk_search::mcts::Selection::Puct`]'s own doc comment for
 /// the formula once given) and `normalise_q` (`true`/`false`, default
 /// [`crate::az::DEFAULT_NORMALISE_Q`]; see
 /// [`tk_search::mcts::GumbelOptions::normalise_q`]). They also accept
