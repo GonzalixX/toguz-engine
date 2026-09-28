@@ -255,6 +255,7 @@ option name BookFile type string default <empty>
 option name BookSeed type spin default 0 min 0 max 9223372036854775807
 option name BookTemperature type spin default 25 min 1 max 10000
 option name Seed type spin default 0 min 0 max 9223372036854775807
+option name RepetitionDraw type check default true
 tkpok
 info depth 1 nodes ... time ... nps ... score ... pv 76
 ...
@@ -289,9 +290,28 @@ know `Seed` (built before it existed) is not broken by this: the arena
 tolerates that one option being rejected as unknown, unlike every other
 `tkp:` option.
 
+`RepetitionDraw` (ADR 0023, `type check`, the first boolean option this
+protocol needed — `value true`/`value false`) sets the engine's own
+`Ruleset::repetition_draw`: `true` (the default) draws a game on the third
+occurrence of the same Zobrist key and applies the search-side repetition
+heuristic (`tk_search::repetition`); `false` reproduces the pre-ADR-0023
+behaviour exactly, for a server or opponent that does not apply the rule
+(PlayStrategy, ADR 0020, sets this to `false`). Applied to `self.rs`
+immediately, and reapplied on every `new_game`/`Ruleset` `setoption` (a
+fresh `Ruleset::by_name` would otherwise silently reset it to `true`, the
+same pattern `Seed`/`BookTemperature` already follow). `position ...
+moves ...` also feeds the engine's own repetition detection: `serve`
+rebuilds the key history from the position command via a `tk_core::Game`
+and passes `Game::history()` to `Engine::search`.
+
 An integration test checks that `tk-engine` at a fixed depth produces
 exactly the same moves as the in-process `ab` agent: the protocol
-doesn't change anything about the search.
+doesn't change anything about the search. That comparison is per
+position, not per game: it goes through `ProcessAgent`, which (ADR 0023
+addendum 2026-09-28) never sends `history` over the wire, so it does not
+exercise `position … moves …`'s own repetition-history reconstruction
+(covered separately by `bins/tk-engine/tests/engine.rs`'s own
+`RepetitionDraw` test, which speaks raw TKP by hand instead).
 
 `NetFile` (Phase 6 Step 1, ADR 0017) makes the engine play with the
 Gumbel AlphaZero agent (`az:net=<path>`) instead of the alpha-beta

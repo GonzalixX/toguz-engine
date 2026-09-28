@@ -136,7 +136,12 @@ pub fn run_build(
             child.make_move(rs, mv);
             let child_score = match child.is_terminal(rs) {
                 Some(outcome) => tk_eval::terminal_score(&outcome, child.side()),
-                None => agent.choose(&child, budget).score,
+                // Empty history: this explores the opening tree breadth-first
+                // from the initial position, not a single played game, so
+                // there is no real move-by-move history to give the agent
+                // for a candidate reached this way (ADR 0023 D4's repetition
+                // heuristic simply does not apply here).
+                None => agent.choose(&child, &[], budget).score,
             };
             let weight_for_parent =
                 (-i32::from(child_score.0)).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;

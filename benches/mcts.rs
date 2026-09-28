@@ -156,7 +156,7 @@ fn timed_overshoot<E: LeafEvaluator>(
     rs: &Ruleset,
 ) -> (Duration, u64) {
     let start = Instant::now();
-    let report = searcher.search(pos, rs, Budget::time(MOVETIME));
+    let report = searcher.search(pos, rs, &[], Budget::time(MOVETIME));
     let elapsed = start.elapsed();
     (elapsed.saturating_sub(MOVETIME), report.nodes)
 }
@@ -389,7 +389,7 @@ fn timed_gumbel(
 ) -> (Duration, u64) {
     let mut searcher = MctsSearcher::for_gumbel(NetworkEvaluator::new(net));
     let start = Instant::now();
-    let report = searcher.search_gumbel(pos, rs, Budget::time(limit), opts, GUMBEL_SEED);
+    let report = searcher.search_gumbel(pos, rs, &[], Budget::time(limit), opts, GUMBEL_SEED);
     (start.elapsed(), report.nodes)
 }
 
@@ -731,8 +731,14 @@ fn gumbel_nodes<E: LeafEvaluator>(
 ) -> (Duration, GumbelReport) {
     let mut searcher = MctsSearcher::for_gumbel(eval);
     let start = Instant::now();
-    let report =
-        searcher.search_gumbel(pos, rs, Budget::nodes(breakdown_nodes()), opts, GUMBEL_SEED);
+    let report = searcher.search_gumbel(
+        pos,
+        rs,
+        &[],
+        Budget::nodes(breakdown_nodes()),
+        opts,
+        GUMBEL_SEED,
+    );
     (start.elapsed(), report)
 }
 

@@ -212,7 +212,7 @@ fn evaluate_candidate(rs: &Ruleset, agent: &mut AzAgent, moves: &[Move], budget:
         pos.make_move(rs, m);
     }
     let (_, insight) =
-        agent.choose_with_insight(&pos, budget, &AtomicBool::new(false), &mut |_| {});
+        agent.choose_with_insight(&pos, &[], budget, &AtomicBool::new(false), &mut |_| {});
     let insight =
         insight.expect("no book is configured for this agent, so every candidate is a real search");
     let value = f64::from(insight.best_value);
@@ -356,7 +356,7 @@ mod tests {
 
         agent.new_game(&rs);
         let (_, insight) =
-            agent.choose_with_insight(&pos, budget, &AtomicBool::new(false), &mut |_| {});
+            agent.choose_with_insight(&pos, &[], budget, &AtomicBool::new(false), &mut |_| {});
         let own_perspective = f64::from(insight.expect("real search").best_value);
 
         let stored = evaluate_candidate(&rs, &mut agent, moves, budget);

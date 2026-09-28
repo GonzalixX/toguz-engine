@@ -317,3 +317,24 @@ before searching, so `tk-engine` with `NetFile` rejects a depth-only
 `go` the same way. The client never sends `go infinite` for a limitless
 budget any more; it asserts the budget instead. `python/alphazero-bridge`
 is a third-party engine and keeps its own behaviour.
+
+## Addendum (2026-09-28) — `RepetitionDraw` and a new option type, `check`
+
+ADR 0023 adds `tk-engine`'s `RepetitionDraw` option (`type check default
+true`, applied to the engine's own `Ruleset::repetition_draw` and
+reapplied on every `new_game`/`Ruleset` `setoption`, the same pattern
+`Seed`/`BookTemperature` already follow). This is the first boolean
+option this protocol needed, so `OptionKind` gains a fourth variant,
+`Check { default: bool }`, alongside `Combo`/`Spin`/`Str`: `option name
+<N> type check default <true|false>`, set with `setoption name <N> value
+true|false`. `Engine::search` also gains `history: &[u64]`
+(`tk_core::Game::history`): `serve` rebuilds it from `position …
+moves …` via a `tk_core::Game` and passes it through, so the engine's own
+repetition heuristic sees the real game history, not just the current
+position. Both are additive: no existing `Command`/`Response`/`OptionKind`
+variant changes shape, and an engine or arbiter that does not know
+`RepetitionDraw`/`type check` is unaffected (the arena already tolerates
+an unknown option being rejected, ADR 0010's addendum on `Seed`).
+`tk_protocol::client::ProcessAgent` accepts `history` for parity with the
+`Agent` trait but does not send it -- see ADR 0023's own addendum on that
+limitation.

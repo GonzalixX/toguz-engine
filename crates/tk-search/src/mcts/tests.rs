@@ -303,7 +303,7 @@ fn searcher_always_plays_a_legal_move() {
                 },
             },
         );
-        let report = searcher.search(&pos, &rs, Budget::nodes(64));
+        let report = searcher.search(&pos, &rs, &[], Budget::nodes(64));
         assert!(pos.legal_move_list(&rs).contains(report.best_move));
         for &mv in &report.pv {
             assert!(!mv.is_none());
@@ -322,8 +322,8 @@ fn same_seed_same_position_is_deterministic() {
     };
     let mut a = MctsSearcher::new(UniformRollout::new(123), opts);
     let mut b = MctsSearcher::new(UniformRollout::new(123), opts);
-    let report_a = a.search(&pos, &rs, Budget::nodes(200));
-    let report_b = b.search(&pos, &rs, Budget::nodes(200));
+    let report_a = a.search(&pos, &rs, &[], Budget::nodes(200));
+    let report_b = b.search(&pos, &rs, &[], Budget::nodes(200));
     assert_eq!(report_a.best_move, report_b.best_move);
     assert_eq!(report_a.visits, report_b.visits);
 }
@@ -357,7 +357,7 @@ fn search_time_budget_does_not_overrun_the_grace_margin_with_a_large_tree() {
         },
     );
     let start = Instant::now();
-    let report = searcher.search(&pos, &rs, Budget::time(MOVETIME));
+    let report = searcher.search(&pos, &rs, &[], Budget::time(MOVETIME));
     let elapsed = start.elapsed();
     assert!(pos.legal_move_list(&rs).contains(report.best_move));
     assert!(
@@ -432,7 +432,7 @@ fn matches_exhaustive_search_on_a_near_terminal_bestemshi_position() {
             },
         },
     );
-    let report = searcher.search(&pos, &rs, Budget::nodes(3000));
+    let report = searcher.search(&pos, &rs, &[], Budget::nodes(3000));
 
     if report.best_move != exp_mv {
         let mut child = pos;
@@ -471,7 +471,7 @@ fn matches_exhaustive_search_on_a_near_terminal_bestemshi_position_black_to_move
             },
         },
     );
-    let report = searcher.search(&pos, &rs, Budget::nodes(3000));
+    let report = searcher.search(&pos, &rs, &[], Budget::nodes(3000));
 
     if report.best_move != exp_mv {
         let mut child = pos;
@@ -813,7 +813,7 @@ fn normalise_q_false_reproduces_the_pre_fase_7_target() {
     let pos = Position::initial(&rs);
     let legal = pos.legal_move_list(&rs);
     let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(3));
-    let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(64), &gumbel_opts(64, 4), 5);
+    let report = searcher.search_gumbel(&pos, &rs, &[], Budget::nodes(64), &gumbel_opts(64, 4), 5);
 
     assert_eq!(report.best_move, legal.as_slice()[8]);
     assert_eq!(report.best_value.to_bits(), 1_030_763_152u32);
@@ -876,7 +876,8 @@ fn search_gumbel_always_plays_a_legal_move() {
     ];
     for (rs, pos) in positions {
         let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(7));
-        let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(64), &gumbel_opts(64, 16), 42);
+        let report =
+            searcher.search_gumbel(&pos, &rs, &[], Budget::nodes(64), &gumbel_opts(64, 16), 42);
         assert!(pos.legal_move_list(&rs).contains(report.best_move));
     }
 }
@@ -888,8 +889,8 @@ fn search_gumbel_is_deterministic_given_the_same_seed() {
     let opts = gumbel_opts(64, 9);
     let mut a = MctsSearcher::for_gumbel(UniformRollout::new(1));
     let mut b = MctsSearcher::for_gumbel(UniformRollout::new(1));
-    let report_a = a.search_gumbel(&pos, &rs, Budget::nodes(64), &opts, 999);
-    let report_b = b.search_gumbel(&pos, &rs, Budget::nodes(64), &opts, 999);
+    let report_a = a.search_gumbel(&pos, &rs, &[], Budget::nodes(64), &opts, 999);
+    let report_b = b.search_gumbel(&pos, &rs, &[], Budget::nodes(64), &opts, 999);
     assert_eq!(report_a.best_move, report_b.best_move);
     assert_eq!(report_a.policy_target, report_b.policy_target);
 }
@@ -900,7 +901,8 @@ fn search_gumbel_policy_target_is_a_distribution_over_every_legal_move() {
         let pos = Position::initial(&rs);
         let legal = pos.legal_move_list(&rs);
         let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(3));
-        let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(64), &gumbel_opts(64, 4), 5);
+        let report =
+            searcher.search_gumbel(&pos, &rs, &[], Budget::nodes(64), &gumbel_opts(64, 4), 5);
         assert_eq!(report.policy_target.len(), legal.len());
         for &(mv, _) in &report.policy_target {
             assert!(legal.contains(mv));
@@ -928,7 +930,14 @@ fn search_gumbel_matches_exhaustive_optimum_on_a_near_terminal_bestemshi_positio
     let (exp_mv, exp_val) = exhaustive_best(&rs, &pos);
 
     let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(1));
-    let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(3000), &gumbel_opts(3000, 16), 1);
+    let report = searcher.search_gumbel(
+        &pos,
+        &rs,
+        &[],
+        Budget::nodes(3000),
+        &gumbel_opts(3000, 16),
+        1,
+    );
 
     if report.best_move != exp_mv {
         let mut child = pos;
@@ -955,7 +964,14 @@ fn search_gumbel_matches_exhaustive_optimum_on_a_near_terminal_bestemshi_positio
     let (exp_mv, exp_val) = exhaustive_best(&rs, &pos);
 
     let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(1));
-    let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(3000), &gumbel_opts(3000, 16), 1);
+    let report = searcher.search_gumbel(
+        &pos,
+        &rs,
+        &[],
+        Budget::nodes(3000),
+        &gumbel_opts(3000, 16),
+        1,
+    );
 
     if report.best_move != exp_mv {
         let mut child = pos;
@@ -974,7 +990,7 @@ fn search_gumbel_nodes_budget_caps_reported_nodes() {
     let rs = Ruleset::kazakh();
     let pos = Position::initial(&rs);
     let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(1));
-    let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(50), &gumbel_opts(200, 9), 1);
+    let report = searcher.search_gumbel(&pos, &rs, &[], Budget::nodes(50), &gumbel_opts(200, 9), 1);
     assert!(report.nodes <= 50);
 }
 
@@ -989,7 +1005,7 @@ fn search_gumbel_rejects_an_unbounded_budget() {
         nodes: None,
         depth: None,
     };
-    let _ = searcher.search_gumbel(&pos, &rs, unbounded, &gumbel_opts(64, 9), 1);
+    let _ = searcher.search_gumbel(&pos, &rs, &[], unbounded, &gumbel_opts(64, 9), 1);
 }
 
 #[test]
@@ -1007,7 +1023,7 @@ fn search_gumbel_with_a_single_legal_move_does_not_panic() {
     assert_eq!(legal.len(), 1);
 
     let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(1));
-    let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(64), &gumbel_opts(64, 16), 1);
+    let report = searcher.search_gumbel(&pos, &rs, &[], Budget::nodes(64), &gumbel_opts(64, 16), 1);
     assert_eq!(report.best_move, legal.as_slice()[0]);
     assert_eq!(report.policy_target.len(), 1);
     assert!((report.policy_target[0].1 - 1.0).abs() < 1e-4);
@@ -1034,7 +1050,14 @@ fn search_gumbel_with_a_single_legal_move_and_time_budget_returns_promptly() {
     const MOVETIME: Duration = Duration::from_secs(2);
     let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(1));
     let start = Instant::now();
-    let report = searcher.search_gumbel(&pos, &rs, Budget::time(MOVETIME), &gumbel_opts(64, 16), 1);
+    let report = searcher.search_gumbel(
+        &pos,
+        &rs,
+        &[],
+        Budget::time(MOVETIME),
+        &gumbel_opts(64, 16),
+        1,
+    );
     let elapsed = start.elapsed();
     assert_eq!(report.best_move, legal.as_slice()[0]);
     assert_eq!(report.nodes, 0, "a single candidate needs no simulation");
@@ -1111,6 +1134,7 @@ fn search_gumbel_policy_target_argmax_matches_exhaustive_optimum_with_four_root_
     let report = searcher.search_gumbel(
         &pos,
         &rs,
+        &[],
         Budget::nodes(20_000),
         &gumbel_opts(20_000, legal.len()),
         7,
@@ -1151,7 +1175,8 @@ fn search_gumbel_with_m_below_the_legal_move_count_only_visits_the_sampled_candi
     assert_eq!(legal.len(), 9);
 
     let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(4));
-    let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(200), &gumbel_opts(200, 2), 3);
+    let report =
+        searcher.search_gumbel(&pos, &rs, &[], Budget::nodes(200), &gumbel_opts(200, 2), 3);
     assert_eq!(report.visits.len(), 9);
 
     let visited_count = report.visits.iter().filter(|&&(_, v)| v > 0).count();
@@ -1194,7 +1219,7 @@ fn search_gumbel_nodes_budget_matches_the_exact_schedule_for_a_known_n_m_pair() 
     let rs = Ruleset::kazakh();
     let pos = Position::initial(&rs);
     let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(2));
-    let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(64), &gumbel_opts(64, 4), 9);
+    let report = searcher.search_gumbel(&pos, &rs, &[], Budget::nodes(64), &gumbel_opts(64, 4), 9);
     assert_eq!(report.nodes, 64);
 }
 
@@ -1206,7 +1231,8 @@ fn search_gumbel_root_value_is_the_evaluators_own_value_not_a_visit_average() {
     let expected = UniformRollout::new(6).evaluate(&rs, &pos, &legal).value;
 
     let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(6));
-    let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(200), &gumbel_opts(200, 9), 1);
+    let report =
+        searcher.search_gumbel(&pos, &rs, &[], Budget::nodes(200), &gumbel_opts(200, 9), 1);
     assert!(
         (report.root_value - expected).abs() < 1e-6,
         "root_value {} should equal the root's own evaluated value {expected}, not a \
@@ -1229,10 +1255,10 @@ fn search_gumbel_best_value_moves_with_the_search_budget_unlike_root_value() {
     let opts = gumbel_opts(4096, 9);
 
     let mut small = MctsSearcher::for_gumbel(UniformRollout::new(1));
-    let small_report = small.search_gumbel(&pos, &rs, Budget::nodes(8), &opts, 1);
+    let small_report = small.search_gumbel(&pos, &rs, &[], Budget::nodes(8), &opts, 1);
 
     let mut large = MctsSearcher::for_gumbel(UniformRollout::new(1));
-    let large_report = large.search_gumbel(&pos, &rs, Budget::nodes(4096), &opts, 1);
+    let large_report = large.search_gumbel(&pos, &rs, &[], Budget::nodes(4096), &opts, 1);
 
     assert!(
         (small_report.root_value - large_report.root_value).abs() < 1e-6,
@@ -1437,7 +1463,7 @@ fn a_proven_win_beats_any_estimate_in_both_searches() {
         Some(tk_core::Winner::White)
     );
 
-    let report = puct_searcher(0.99).search(&pos, &rs, Budget::nodes(2_000));
+    let report = puct_searcher(0.99).search(&pos, &rs, &[], Budget::nodes(2_000));
     let most_visited = report
         .visits
         .iter()
@@ -1458,6 +1484,7 @@ fn a_proven_win_beats_any_estimate_in_both_searches() {
         let report = MctsSearcher::for_gumbel(VerdictEval { white_value: 0.99 }).search_gumbel(
             &pos,
             &rs,
+            &[],
             Budget::nodes(2_000),
             &gumbel_opts(2_000, m),
             1,
@@ -1654,6 +1681,7 @@ fn gumbel_session_stays_within_a_tiny_node_cap_across_a_continuation() {
     let (report, session) = searcher.search_gumbel_resumable(
         &pos,
         &rs,
+        &[],
         Budget::nodes(500),
         &opts,
         1,
@@ -1827,4 +1855,139 @@ fn search_never_grows_the_arena_past_its_node_cap() {
         .max_by_key(|&&(_, child)| nodes[child].visits)
         .expect("root must have at least one child");
     assert!(pos.legal_move_list(&rs).contains(best.0));
+}
+
+// --------------------------------------------------------- ADR 0023
+
+/// A root with exactly two legal moves: pit 0 (6 stones) and pit 2 (1
+/// stone), both of which sow entirely within White's own row (no capture on
+/// either). Black owns a tuzdik at pit 6 (1-based, absolute index 5) of
+/// White's row, and starts one stone short of the win threshold (81 of 82):
+/// pit 0's sow passes through that tuzdik pit on its way, so playing it
+/// hands Black the one stone it needs and ends the game there and then
+/// (`Termination::Threshold`) -- a real, rules-engine proof that the
+/// resulting position is `Proof::Win` for Black, independent of any
+/// repetition heuristic. Playing pit 2 instead reaches an ordinary,
+/// non-terminal position.
+fn repetition_solver_fixture(rs: &Ruleset) -> Position {
+    let mut pits = [0u8; 18];
+    pits[0] = 6;
+    pits[2] = 1;
+    for p in &mut pits[9..18] {
+        *p = 8;
+    }
+    pits[9] = 10; // 8 * 8 + 10 = 74, conserving the total with the kazans below.
+                  // `tuzdik = [0, 6]`: White has none, Black's sits at pit 6 (1-based) of
+                  // White's row -- absolute index 5, which pit 0's sow passes through.
+    let pos = Position::from_parts(rs, &pits, [0, 81], [0, 6], Color::White, 0);
+    debug_assert_eq!(
+        pos.legal_move_list(rs).len(),
+        2,
+        "the fixture must have exactly two legal moves"
+    );
+    pos
+}
+
+/// The key of the position reached by playing pit 2 from
+/// [`repetition_solver_fixture`]: an ordinary, non-terminal position that
+/// this test's `history` claims already occurred.
+fn repetition_solver_child_key(rs: &Ruleset, root: &Position) -> u64 {
+    let mut child = *root;
+    child.make_move(rs, Move::new(2));
+    child.zobrist()
+}
+
+#[test]
+fn a_repetition_child_is_never_proven_and_blocks_a_proven_loss_of_its_parent() {
+    let rs = Ruleset::kazakh();
+    let root_pos = repetition_solver_fixture(&rs);
+    let repeated_key = repetition_solver_child_key(&rs, &root_pos);
+
+    let mut searcher = MctsSearcher::new(
+        UniformRollout::new(1),
+        MctsOptions {
+            selection: Selection::Uct {
+                c: std::f32::consts::SQRT_2,
+            },
+        },
+    );
+    searcher.set_history(&[repeated_key], true);
+
+    let mut nodes = vec![Node::new(root_pos, NO_PARENT, Move::NONE, 1.0, &rs)];
+    searcher.expand(&mut nodes, 0, &rs);
+    assert_eq!(nodes.len(), 3, "the root has exactly two legal moves");
+
+    let (win_child, rep_child) = if nodes[1].pos.zobrist() == repeated_key {
+        (2, 1)
+    } else {
+        (1, 2)
+    };
+    assert_eq!(
+        nodes[win_child].proof,
+        Some(Proof::Win { distance: 0 }),
+        "pit 0 hands Black the win outright: a real, rules-engine proof"
+    );
+    assert_eq!(
+        nodes[rep_child].terminal,
+        Some(0),
+        "the repeated key must be treated as a draw leaf"
+    );
+    assert_eq!(
+        nodes[rep_child].proof, None,
+        "a repetition leaf must never be proven"
+    );
+    assert_eq!(
+        nodes[0].proof, None,
+        "one real proven win for the opponent must not alone prove the root \
+         lost while its other child (the repetition leaf) stays open"
+    );
+
+    // Many more simulations must never expand the repetition leaf (it stays
+    // a leaf forever, `Node`'s own doc comment on `terminal`/`is_expanded`)
+    // and must never let the root resolve to a false proven loss through it.
+    for _ in 0..500 {
+        searcher.simulate(&mut nodes, &rs);
+    }
+    assert!(
+        !nodes[rep_child].is_expanded(),
+        "a repetition leaf must never expand, however many times it is visited"
+    );
+    assert_eq!(nodes[rep_child].proof, None);
+    assert_ne!(
+        nodes[0].proof,
+        Some(Proof::Loss { distance: 1 }),
+        "the root must never be proven lost through an unproven repetition child"
+    );
+}
+
+#[test]
+fn repetition_draw_false_leaves_the_child_an_ordinary_unproven_leaf() {
+    let mut rs = Ruleset::kazakh();
+    rs.repetition_draw = false;
+    let root_pos = repetition_solver_fixture(&rs);
+    let repeated_key = repetition_solver_child_key(&rs, &root_pos);
+
+    let mut searcher = MctsSearcher::new(
+        UniformRollout::new(1),
+        MctsOptions {
+            selection: Selection::Uct {
+                c: std::f32::consts::SQRT_2,
+            },
+        },
+    );
+    searcher.set_history(&[repeated_key], false);
+
+    let mut nodes = vec![Node::new(root_pos, NO_PARENT, Move::NONE, 1.0, &rs)];
+    searcher.expand(&mut nodes, 0, &rs);
+
+    let (_, rep_child) = if nodes[1].pos.zobrist() == repeated_key {
+        (2, 1)
+    } else {
+        (1, 2)
+    };
+    assert_eq!(
+        nodes[rep_child].terminal, None,
+        "with repetition_draw = false the same position is an ordinary, \
+         non-terminal leaf, exactly as before ADR 0023"
+    );
 }

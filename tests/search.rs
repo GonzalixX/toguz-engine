@@ -99,7 +99,7 @@ fn depth_one_picks_the_biggest_immediate_capture() {
             .map(|&m| kazan_gain(&pos, &rs, m))
             .max()
             .expect("non-terminal position has at least one legal move");
-        let report = searcher.search(&pos, &rs, Budget::depth(1), &mut |_| {});
+        let report = searcher.search(&pos, &rs, &[], Budget::depth(1), &mut |_| {});
         assert!(
             moves.contains(report.best_move),
             "best move {:?} is not legal in {}",
@@ -157,7 +157,7 @@ fn finds_a_forced_win_in_three_plies() {
     // The searcher must find the same move and report the correct margin.
     let weights = Weights::default();
     let mut searcher = Searcher::new(weights, Options::default());
-    let report = searcher.search(&pos, &rs, Budget::depth(3), &mut |_| {});
+    let report = searcher.search(&pos, &rs, &[], Budget::depth(3), &mut |_| {});
     assert_eq!(report.best_move, winning_move);
     assert!(
         report.score >= Score::from_stones(2),
@@ -182,9 +182,9 @@ fn search_is_deterministic() {
     let opts = Options::default();
 
     let mut s1 = Searcher::new(weights, opts);
-    let r1 = s1.search(&pos, &rs, Budget::depth(6), &mut |_| {});
+    let r1 = s1.search(&pos, &rs, &[], Budget::depth(6), &mut |_| {});
     let mut s2 = Searcher::new(weights, opts);
-    let r2 = s2.search(&pos, &rs, Budget::depth(6), &mut |_| {});
+    let r2 = s2.search(&pos, &rs, &[], Budget::depth(6), &mut |_| {});
 
     assert_eq!(r1, r2);
 }
@@ -200,7 +200,7 @@ fn node_budget_is_never_exceeded() {
     let weights = Weights::default();
     for &n in &[500u64, 5_000, 50_000] {
         let mut searcher = Searcher::new(weights, Options::default());
-        let report = searcher.search(&pos, &rs, Budget::nodes(n), &mut |_| {});
+        let report = searcher.search(&pos, &rs, &[], Budget::nodes(n), &mut |_| {});
         assert!(
             report.nodes <= n,
             "nodes budget {n} exceeded: reported {}",
@@ -222,7 +222,7 @@ fn depth_budget_is_honoured() {
     let weights = Weights::default();
     for d in 1..=5u8 {
         let mut searcher = Searcher::new(weights, Options::default());
-        let report = searcher.search(&pos, &rs, Budget::depth(d), &mut |_| {});
+        let report = searcher.search(&pos, &rs, &[], Budget::depth(d), &mut |_| {});
         assert_eq!(report.depth, d);
     }
 }
@@ -246,7 +246,7 @@ fn pv_is_legal_and_ends_where_the_score_says() {
     for pos in random_positions(0x5EED_0006, 20, &rs, 2, 16) {
         let mut searcher = Searcher::new(weights, opts);
         let depth = 5u8;
-        let report = searcher.search(&pos, &rs, Budget::depth(depth), &mut |_| {});
+        let report = searcher.search(&pos, &rs, &[], Budget::depth(depth), &mut |_| {});
 
         let mut cur = pos;
         let mut applied = 0usize;
@@ -314,9 +314,9 @@ fn tt_does_not_change_the_root_value_at_low_depth() {
     let mut mismatches = Vec::new();
     for pos in random_positions(0x5EED_0007, 50, &rs, 2, 16) {
         let mut s_small = Searcher::new(weights, small);
-        let r_small = s_small.search(&pos, &rs, Budget::depth(4), &mut |_| {});
+        let r_small = s_small.search(&pos, &rs, &[], Budget::depth(4), &mut |_| {});
         let mut s_big = Searcher::new(weights, big);
-        let r_big = s_big.search(&pos, &rs, Budget::depth(4), &mut |_| {});
+        let r_big = s_big.search(&pos, &rs, &[], Budget::depth(4), &mut |_| {});
         if r_small.score != r_big.score {
             mismatches.push((pos.to_tkfen(&rs), r_small.score, r_big.score));
         }
@@ -340,7 +340,7 @@ fn tiny_hash_still_works() {
         ..Options::default()
     };
     let mut searcher = Searcher::new(Weights::default(), opts);
-    let report = searcher.search(&pos, &rs, Budget::depth(6), &mut |_| {});
+    let report = searcher.search(&pos, &rs, &[], Budget::depth(6), &mut |_| {});
     assert_eq!(report.depth, 6);
     let moves = pos.legal_move_list(&rs);
     assert!(moves.contains(report.best_move));
@@ -359,7 +359,8 @@ fn stop_flag_aborts_the_search() {
     let stop = searcher.stop_flag();
 
     let start = Instant::now();
-    let handle = thread::spawn(move || searcher.search(&pos, &rs, Budget::depth(40), &mut |_| {}));
+    let handle =
+        thread::spawn(move || searcher.search(&pos, &rs, &[], Budget::depth(40), &mut |_| {}));
     thread::sleep(Duration::from_millis(100));
     stop.store(true, Ordering::Relaxed);
     let report = handle.join().expect("search thread must not panic");
@@ -397,9 +398,9 @@ fn mtdf_agrees_with_pvs_on_the_root_score() {
     let mut mismatches = Vec::new();
     for pos in random_positions(0x5EED_000A, 20, &rs, 2, 16) {
         let mut s_pvs = Searcher::new(weights, pvs_opts);
-        let r_pvs = s_pvs.search(&pos, &rs, Budget::depth(4), &mut |_| {});
+        let r_pvs = s_pvs.search(&pos, &rs, &[], Budget::depth(4), &mut |_| {});
         let mut s_mtdf = Searcher::new(weights, mtdf_opts);
-        let r_mtdf = s_mtdf.search(&pos, &rs, Budget::depth(4), &mut |_| {});
+        let r_mtdf = s_mtdf.search(&pos, &rs, &[], Budget::depth(4), &mut |_| {});
         if r_pvs.score != r_mtdf.score {
             mismatches.push((pos.to_tkfen(&rs), r_pvs.score, r_mtdf.score));
         }
@@ -433,6 +434,7 @@ fn tablebase_toy_ruleset() -> Ruleset {
         tuzdik_captures_on_creation: true,
         capture_leaves_one: false,
         max_plies: 500,
+        repetition_draw: true,
     }
 }
 
@@ -511,7 +513,7 @@ fn search_uses_a_loaded_tablebase_instead_of_evaluating() {
 
     let mut searcher = Searcher::new(Weights::default(), Options::default());
     searcher.load_tablebase(&root);
-    let report = searcher.search(&pos, &rs, Budget::depth(1), &mut |_| {});
+    let report = searcher.search(&pos, &rs, &[], Budget::depth(1), &mut |_| {});
     assert_eq!(
         report.score, expected,
         "search did not return the tablebase's exact value"
@@ -544,9 +546,9 @@ fn new_game_clears_learnt_state() {
     let weights = Weights::default();
     let mut searcher = Searcher::new(weights, Options::default());
 
-    let first = searcher.search(&pos, &rs, Budget::depth(6), &mut |_| {});
+    let first = searcher.search(&pos, &rs, &[], Budget::depth(6), &mut |_| {});
     searcher.new_game();
-    let second = searcher.search(&pos, &rs, Budget::depth(6), &mut |_| {});
+    let second = searcher.search(&pos, &rs, &[], Budget::depth(6), &mut |_| {});
 
     assert_eq!(first.nodes, second.nodes);
 }

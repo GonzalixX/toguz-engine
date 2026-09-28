@@ -41,7 +41,7 @@ impl Agent for RandomAgent {
         self.rs = *rs;
     }
 
-    fn choose(&mut self, pos: &Position, _budget: Budget) -> AgentReport {
+    fn choose(&mut self, pos: &Position, _history: &[u64], _budget: Budget) -> AgentReport {
         let moves = pos.legal_move_list(&self.rs);
         debug_assert!(
             !moves.is_empty(),
@@ -67,7 +67,7 @@ mod tests {
             if pos.is_terminal(&rs).is_some() {
                 break;
             }
-            let report = agent.choose(&pos, Budget::depth(1));
+            let report = agent.choose(&pos, &[], Budget::depth(1));
             assert!(pos.legal_move_list(&rs).contains(report.best_move));
             pos.make_move(&rs, report.best_move);
             chosen.push(report.best_move);

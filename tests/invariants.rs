@@ -109,6 +109,12 @@ fn assert_outcome_is_consistent(pos: &Position, rs: &Ruleset, outcome: &Outcome)
                 "score does not match the atsyrau virtual adjudication: {pos:?}"
             );
         }
+        Termination::Repetition => {
+            unreachable!(
+                "Position::is_terminal never reports Repetition (ADR 0023): only \
+                 Game::outcome, which knows the key history, can"
+            );
+        }
     }
     let (white, black) = outcome.score;
     let expected_winner = match white.cmp(&black) {

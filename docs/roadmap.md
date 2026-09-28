@@ -383,11 +383,14 @@ measured — roadmap 4.6" cells). Former item 2.2.
 
 ## 5. Decided, pending implementation
 
-- **Q5, repetition/draw rule (P2, S-M, in progress).** Gonza decided
-  2026-09-27: threefold repetition is an automatic draw, with a
-  `Ruleset` switch for PlayStrategy's rules; ADR 0023, being implemented
-  in parallel.
-- **Distance in the tablebases (P3, M).** Breaking `.tbz` authorised by
+- **Q5, repetition/draw rule — done 2026-09-28.** Threefold repetition
+  is an automatic draw (`Termination::Repetition`); `Ruleset::repetition_draw`
+  and the TKP option `RepetitionDraw` (the PlayStrategy bot sets it
+  false); agents receive the capture-free key history and the searches
+  score an in-search repetition as an unproven draw. Perft unchanged.
+  ADR 0023 (and addenda to 0005, 0009, 0013). Not measured for Elo: 7 of
+  ≈164,000 recorded games ended in a cycle.
+- **Distance in the tablebases (P3, M) — cut 2026-09-28, see §9.** Breaking `.tbz` authorised by
   Gonza 2026-09-27. Storing distance-to-terminal makes every covered
   position a proof for the MCTS-Solver. Worth more after 3.10 puts the
   tablebases inside self-play.

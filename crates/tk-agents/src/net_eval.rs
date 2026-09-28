@@ -229,7 +229,7 @@ mod tests {
                 },
             },
         );
-        let report = searcher.search(pos, rs, tk_core::Budget::nodes(50));
+        let report = searcher.search(pos, rs, &[], tk_core::Budget::nodes(50));
         assert!(
             pos.legal_move_list(rs).contains(report.best_move),
             "NetworkEvaluator-backed search must return a legal move"
@@ -357,7 +357,7 @@ mod tests {
             normalise_q: false,
             early_stop: None,
         };
-        let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(64), &opts, 1);
+        let report = searcher.search_gumbel(&pos, &rs, &[], Budget::nodes(64), &opts, 1);
 
         assert_eq!(
             report.root_value, expected,

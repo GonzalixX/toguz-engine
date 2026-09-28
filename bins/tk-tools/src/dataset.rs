@@ -96,9 +96,11 @@ fn load_dataset_games(rs: &Ruleset, ruleset_name: &str, paths: &[PathBuf]) -> Ve
 /// there instead, `crates/tk-search/src/search.rs`), so `static_eval` would
 /// silently stop matching `margin` for exactly the highest-margin, most
 /// decisive rows -- the ones Texel tuning weighs the most.
+#[allow(clippy::too_many_arguments)]
 fn sample_position(
     id: &str,
     pos: &Position,
+    history: &[u64],
     rs: &Ruleset,
     weights: &Weights,
     searcher: &mut Searcher,
@@ -108,7 +110,7 @@ fn sample_position(
     if pos.legal_move_list(rs).is_empty() {
         return None;
     }
-    let report = searcher.search(pos, rs, Budget::depth(depth), &mut |_| {});
+    let report = searcher.search(pos, rs, history, Budget::depth(depth), &mut |_| {});
     let search_score = i32::from(report.score.0);
 
     let mut leaf = *pos;
@@ -216,21 +218,34 @@ fn dataset_rows_for_game(
     let mut searcher = Searcher::new(*weights, opts);
 
     let mut rows = Vec::new();
-    let mut pos = *game.start();
+    // Replayed as a `Game`, not a bare `Position`, so a position the real
+    // game ended on by threefold repetition (ADR 0023) is correctly skipped
+    // below (`Position::is_terminal` alone would miss it, ADR 0003), and so
+    // `sample_position`'s search sees the same key history the position
+    // actually had.
+    let mut replay = Game::from_position(*rs, *game.start());
     let mut sample_index: u32 = 0;
     for step in 0..=moves.len() {
-        if u32::from(pos.ply()) >= skip_plies && pos.is_terminal(rs).is_none() {
+        let pos = *replay.position();
+        if u32::from(pos.ply()) >= skip_plies && replay.outcome().is_none() {
             if sample_index.is_multiple_of(every) {
-                if let Some(row) =
-                    sample_position(id, &pos, rs, weights, &mut searcher, depth, winner)
-                {
+                if let Some(row) = sample_position(
+                    id,
+                    &pos,
+                    replay.history(),
+                    rs,
+                    weights,
+                    &mut searcher,
+                    depth,
+                    winner,
+                ) {
                     rows.push(row);
                 }
             }
             sample_index += 1;
         }
         if step < moves.len() {
-            pos.make_move(rs, moves[step]);
+            let _ = replay.play(moves[step]);
         }
     }
     rows
@@ -499,8 +514,17 @@ mod tests {
         let mut searcher = Searcher::new(weights, SearchOptions::default());
         let pos = Position::initial(&rs);
 
-        let row = sample_position("t#0", &pos, &rs, &weights, &mut searcher, 1, Winner::Draw)
-            .expect("the initial position has legal moves and is not terminal after one ply");
+        let row = sample_position(
+            "t#0",
+            &pos,
+            &[],
+            &rs,
+            &weights,
+            &mut searcher,
+            1,
+            Winner::Draw,
+        )
+        .expect("the initial position has legal moves and is not terminal after one ply");
 
         assert_eq!(
             row.margin, -row.search_score,

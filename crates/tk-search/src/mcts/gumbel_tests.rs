@@ -15,13 +15,14 @@ fn search_gumbel_watched_with_a_flag_never_set_matches_search_gumbel() {
     let opts = gumbel_opts(64, 4);
 
     let mut plain = MctsSearcher::for_gumbel(UniformRollout::new(3));
-    let report_plain = plain.search_gumbel(&pos, &rs, Budget::nodes(64), &opts, 5);
+    let report_plain = plain.search_gumbel(&pos, &rs, &[], Budget::nodes(64), &opts, 5);
 
     let mut watched = MctsSearcher::for_gumbel(UniformRollout::new(3));
     let never_cancel = AtomicBool::new(false);
     let report_watched = watched.search_gumbel_watched(
         &pos,
         &rs,
+        &[],
         Budget::nodes(64),
         &opts,
         5,
@@ -50,6 +51,7 @@ fn search_gumbel_watched_cancelled_before_it_starts_still_returns_a_legal_move()
     let report = searcher.search_gumbel_watched(
         &pos,
         &rs,
+        &[],
         Budget::nodes(64),
         &opts,
         5,
@@ -76,6 +78,7 @@ fn search_gumbel_resumable_matches_search_gumbel_watched_when_the_session_is_dis
     let report_watched = watched.search_gumbel_watched(
         &pos,
         &rs,
+        &[],
         Budget::nodes(64),
         &opts,
         5,
@@ -87,6 +90,7 @@ fn search_gumbel_resumable_matches_search_gumbel_watched_when_the_session_is_dis
     let (report_resumable, session) = resumable.search_gumbel_resumable(
         &pos,
         &rs,
+        &[],
         Budget::nodes(64),
         &opts,
         5,
@@ -124,6 +128,7 @@ fn continue_gumbel_session_spends_real_additional_work_on_the_same_tree() {
     let (first_report, session) = searcher.search_gumbel_resumable(
         &pos,
         &rs,
+        &[],
         Budget::nodes(64),
         &opts,
         5,
@@ -182,6 +187,7 @@ fn continue_gumbel_session_on_a_forced_move_is_a_cheap_no_op() {
     let (first_report, session) = searcher.search_gumbel_resumable(
         &pos,
         &rs,
+        &[],
         Budget::nodes(64),
         &opts,
         1,
@@ -239,6 +245,7 @@ fn continue_gumbel_session_first_round_uses_the_carried_rate_instead_of_wasting_
         let (report, session) = searcher.search_gumbel_resumable(
             &pos,
             &rs,
+            &[],
             Budget::nodes(5_000),
             &opts,
             1,
@@ -347,6 +354,7 @@ fn search_gumbel_time_budget_spends_across_multiple_root_candidates_via_anytime_
     let report = searcher.search_gumbel(
         &pos,
         &rs,
+        &[],
         Budget::time(std::time::Duration::from_millis(40)),
         &opts,
         1,
@@ -420,6 +428,7 @@ fn continue_gumbel_session_discards_a_clock_cut_first_round_from_policy_target_a
     let (first_report, session) = searcher.search_gumbel_resumable(
         &pos,
         &rs,
+        &[],
         Budget::nodes(2_000),
         &opts,
         1,
@@ -511,6 +520,7 @@ fn search_gumbel_node_budget_schedule_is_untouched_by_round_sizing() {
         let report = searcher.search_gumbel_watched(
             &pos,
             &rs,
+            &[],
             Budget::nodes(node_budget),
             &opts,
             7,
@@ -547,7 +557,7 @@ fn search_gumbel_time_budget_does_not_overrun_the_grace_margin() {
     for seed in 0..5u64 {
         let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(seed + 1));
         let start = Instant::now();
-        let report = searcher.search_gumbel(&pos, &rs, Budget::time(MOVETIME), &opts, seed);
+        let report = searcher.search_gumbel(&pos, &rs, &[], Budget::time(MOVETIME), &opts, seed);
         let elapsed = start.elapsed();
         assert!(pos.legal_move_list(&rs).contains(report.best_move));
         assert!(
@@ -585,7 +595,7 @@ fn search_gumbel_time_budget_uses_most_of_the_clock() {
     for seed in 0..5u64 {
         let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(seed + 1));
         let start = Instant::now();
-        let report = searcher.search_gumbel(&pos, &rs, Budget::time(MOVETIME), &opts, seed);
+        let report = searcher.search_gumbel(&pos, &rs, &[], Budget::time(MOVETIME), &opts, seed);
         let elapsed = start.elapsed();
         assert!(pos.legal_move_list(&rs).contains(report.best_move));
         assert!(
@@ -637,6 +647,7 @@ fn search_gumbel_wastes_much_less_at_a_budget_that_used_to_land_mid_round() {
     let _ = calibrator.search_gumbel_watched(
         &pos,
         &rs,
+        &[],
         Budget::time(CALIBRATION_BUDGET),
         &opts,
         seed,
@@ -688,6 +699,7 @@ fn search_gumbel_wastes_much_less_at_a_budget_that_used_to_land_mid_round() {
             let report = searcher.search_gumbel_watched(
                 &pos,
                 &rs,
+                &[],
                 Budget::time(target),
                 &opts,
                 seed,
@@ -756,6 +768,7 @@ fn early_stop_is_off_by_default_and_none_matches_the_pre_bloque_4_behaviour() {
     let report = searcher.search_gumbel(
         &pos,
         &rs,
+        &[],
         Budget::time(std::time::Duration::from_millis(40)),
         &opts,
         1,
@@ -782,7 +795,7 @@ fn early_stop_spends_far_fewer_nodes_than_an_equivalent_search_without_it() {
 
     let mut without_stop = MctsSearcher::for_gumbel(ConstEval { value: 1.0 });
     let opts_without = gumbel_opts(4, 8);
-    let report_without = without_stop.search_gumbel(&pos, &rs, budget, &opts_without, 1);
+    let report_without = without_stop.search_gumbel(&pos, &rs, &[], budget, &opts_without, 1);
 
     let mut with_stop = MctsSearcher::for_gumbel(ConstEval { value: 1.0 });
     let opts_with = GumbelOptions {
@@ -792,7 +805,7 @@ fn early_stop_spends_far_fewer_nodes_than_an_equivalent_search_without_it() {
         }),
         ..gumbel_opts(4, 8)
     };
-    let report_with = with_stop.search_gumbel(&pos, &rs, budget, &opts_with, 1);
+    let report_with = with_stop.search_gumbel(&pos, &rs, &[], budget, &opts_with, 1);
 
     assert!(
         report_with.nodes < report_without.nodes,
@@ -836,6 +849,7 @@ fn early_stop_with_an_unreachable_target_never_fires() {
     let report = searcher.search_gumbel(
         &pos,
         &rs,
+        &[],
         Budget::time(std::time::Duration::from_millis(60)),
         &opts,
         1,
@@ -994,7 +1008,15 @@ fn run_batch_matches_evaluating_one_descent_at_a_time() {
                 DescentLeaf::Terminal(_) | DescentLeaf::CappedMean(_) => None,
                 DescentLeaf::Eval(p, l) => Some(searcher.evaluator.evaluate(&rs, p, l)),
             };
-            let (_, path) = finish_simulation(nodes, &rs, descent, leaf_eval, NODE_CAPACITY_CAP);
+            let (_, path) = finish_simulation(
+                nodes,
+                &rs,
+                descent,
+                leaf_eval,
+                NODE_CAPACITY_CAP,
+                &[],
+                false,
+            );
             searcher.return_path_buf(path);
         }
     };
@@ -1087,7 +1109,8 @@ fn run_gumbel_round_candidate_major<E: LeafEvaluator>(
                     DescentLeaf::Terminal(_) | DescentLeaf::CappedMean(_) => None,
                     DescentLeaf::Eval(p, l) => Some(searcher.evaluator.evaluate(rs, p, l)),
                 };
-                let (_, path) = finish_simulation(nodes, rs, descent, leaf_eval, NODE_CAPACITY_CAP);
+                let (_, path) =
+                    finish_simulation(nodes, rs, descent, leaf_eval, NODE_CAPACITY_CAP, &[], false);
                 searcher.return_path_buf(path);
                 round_simulated += 1;
             }
@@ -1204,8 +1227,14 @@ fn search_gumbel_reordering_does_not_change_a_deterministic_evaluators_output() 
     );
 
     let mut searcher_real = MctsSearcher::for_gumbel(ConstEval { value: 0.3 });
-    let report =
-        searcher_real.search_gumbel(&pos, &rs, Budget::nodes(u64::from(round_n)), &opts, seed);
+    let report = searcher_real.search_gumbel(
+        &pos,
+        &rs,
+        &[],
+        Budget::nodes(u64::from(round_n)),
+        &opts,
+        seed,
+    );
 
     assert_eq!(
         report.best_move, root_children_ref[best_idx_ref].0,
@@ -1311,7 +1340,7 @@ fn search_gumbel_batches_root_candidates_and_reproduces_deterministically() {
             batch_sizes: Vec::new(),
         };
         let mut searcher = MctsSearcher::for_gumbel(spy);
-        let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(32), &opts, seed);
+        let report = searcher.search_gumbel(&pos, &rs, &[], Budget::nodes(32), &opts, seed);
         (report, searcher.evaluator.batch_sizes)
     };
 
@@ -1367,7 +1396,7 @@ fn search_gumbel_respects_a_small_nodes_budget_even_mid_batch() {
         batch_sizes: Vec::new(),
     };
     let mut searcher = MctsSearcher::for_gumbel(spy);
-    let report = searcher.search_gumbel(&pos, &rs, Budget::nodes(10), &opts, seed);
+    let report = searcher.search_gumbel(&pos, &rs, &[], Budget::nodes(10), &opts, seed);
 
     assert_eq!(
         report.nodes, 10,

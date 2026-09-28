@@ -110,7 +110,7 @@ fn options() -> Options {
 fn timed_search(searcher: &mut Searcher, pos: &Position, rs: &Ruleset) -> (Duration, u64) {
     searcher.new_game();
     let start = Instant::now();
-    let report = searcher.search(pos, rs, Budget::depth(DEPTH), &mut |_| {});
+    let report = searcher.search(pos, rs, &[], Budget::depth(DEPTH), &mut |_| {});
     (start.elapsed(), report.nodes)
 }
 

@@ -129,7 +129,9 @@ identical:
   from the `Outcome`; only written if the game has ended for the
   engine (an adjudication has no score to write).
 - `Termination` — one of `threshold`, `atsyrau`, `board-empty`,
-  `max-plies`, derived from `Outcome::termination` if the game has
+  `max-plies`, `repetition` (ADR 0023: a threefold repetition of the
+  same Zobrist key, checked before `max-plies`), derived from
+  `Outcome::termination` if the game has
   ended for the engine; if not, but there is an adjudication, the
   termination token given to `Game::set_adjudication` (free text,
   lowercase kebab-case by convention: `illegal-move`, `timeout`,
