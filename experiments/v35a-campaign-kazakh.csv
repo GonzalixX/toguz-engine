@@ -1,0 +1,6 @@
+gen,dataset,red,posiciones_gen,posiciones_ventana,val_loss,best_epoch,pares,veredicto,llr,elo,elo_lo,elo_hi,pentanomial,puerta,campeona,segundos
+61,selfplay-v35a-gen61.tksp,v35a-gen61,1858091,7456820,2.826573,6,204,H1,3.1218,5.96,-13.85,25.81,"16 1 165 4 18",aceptada,v35a-gen61.safetensors,955
+62,selfplay-v35a-gen62.tksp,v35a-gen62,1844205,7431842,2.812205,6,106,H1,2.9552,19.69,-8.09,47.72,"6 2 84 2 12",aceptada,v35a-gen62.safetensors,1054
+63,selfplay-v35a-gen63.tksp,v35a-gen63,1854427,7433207,2.810229,6,322,H1,3.0752,0.54,-15.68,16.76,"29 4 252 11 26",aceptada,v35a-gen63.safetensors,833
+64,selfplay-v35a-gen64.tksp,v35a-gen64,1869027,7425750,2.8326,6,100,H1,4.472,13.9,-6.35,34.25,"2 2 88 2 6",aceptada,v35a-gen64.safetensors,926
+65,selfplay-v35a-gen65.tksp,v35a-gen65,1862405,7430064,2.826651,6,218,H1,2.9648,0,-16.09,16.09,"12 5 184 5 12",aceptada,v35a-gen65.safetensors,946

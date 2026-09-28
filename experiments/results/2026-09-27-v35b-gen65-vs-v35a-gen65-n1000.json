@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=data/nets/kazakh/v35b-gen65.safetensors",
+      "az:net=data/nets/kazakh/v35a-gen65.safetensors"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=1000",
+    "pairs": 600,
+    "opening_plies": 8,
+    "seed": 4303355904,
+    "threads": 10,
+    "sprt": null,
+    "event": "v35b-vs-a"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/v35b-gen65.safetensors",
+      "b": "az:net=data/nets/kazakh/v35a-gen65.safetensors",
+      "pairs": 600,
+      "games": 1200,
+      "pentanomial": [
+        40,
+        14,
+        466,
+        15,
+        65
+      ],
+      "wins": 610,
+      "draws": 31,
+      "losses": 559,
+      "score": 0.52125,
+      "elo": 14.7749124020539,
+      "elo_ci95": [
+        2.799615630207898,
+        26.78541093808191
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 124588605,
+      "totals": {
+        "a": {
+          "time_s": 382.0687424,
+          "nodes": 62329955,
+          "plies": 63626
+        },
+        "b": {
+          "time_s": 381.8082738,
+          "nodes": 62258650,
+          "plies": 63613
+        }
+      },
+      "elapsed_s": 77.2475181,
+      "games_per_s": 15.53447967670045
+    }
+  ],
+  "games_file": "2026-09-27-v35b-gen65-vs-v35a-gen65-n1000.tkn",
+  "elapsed_s": 77.2501882,
+  "games_per_s": 15.533942738019116
+}

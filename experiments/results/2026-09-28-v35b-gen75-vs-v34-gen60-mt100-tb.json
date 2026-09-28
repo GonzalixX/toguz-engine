@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v35b-gen75.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v34-gen60.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=100",
+    "pairs": 600,
+    "opening_plies": null,
+    "openings_file": {
+      "path": "C:/Users/gonza/Documents/Proyectos/toguz/data/openings/kazakh-balanced-600.txt",
+      "sha256": "b23a2dd8a0881b1c4200ec7ed8c0192416c6dbb391ba403142256de00269706b"
+    },
+    "seed": 4405067776,
+    "threads": 8,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v35b-gen75.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v34-gen60.safetensors,tb=C:/Users/gonza/Documents/Proyectos/toguz/data/tablebases/kazakh",
+      "pairs": 600,
+      "games": 1200,
+      "pentanomial": [
+        54,
+        27,
+        254,
+        45,
+        220
+      ],
+      "wins": 737,
+      "draws": 76,
+      "losses": 387,
+      "score": 0.6458333333333334,
+      "elo": 104.36510898239952,
+      "elo_ci95": [
+        85.3967857355125,
+        123.95805354681409
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 3378887482,
+      "totals": {
+        "a": {
+          "time_s": 8398.4515156,
+          "nodes": 1756684281,
+          "plies": 84830
+        },
+        "b": {
+          "time_s": 8271.0336495,
+          "nodes": 1622203201,
+          "plies": 84641
+        }
+      },
+      "elapsed_s": 2103.4747141,
+      "games_per_s": 0.5704846328582734
+    }
+  ],
+  "games_file": "2026-09-28-v35b-gen75-vs-v34-gen60-mt100-tb.tkn",
+  "elapsed_s": 2103.4777583,
+  "games_per_s": 0.570483807240169
+}
