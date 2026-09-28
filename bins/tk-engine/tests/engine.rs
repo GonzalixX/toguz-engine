@@ -343,7 +343,7 @@ fn netfile_agent_spends_its_node_and_time_budget_over_tkp() {
     let pos = Position::initial(&rs);
 
     let n = 2000;
-    let report = agent.choose(&pos, Budget::nodes(n));
+    let report = agent.choose(&pos, &[], Budget::nodes(n));
     assert!(pos.legal_move_list(&rs).contains(report.best_move));
     assert!(
         report.nodes > n / 2 && report.nodes <= n,
@@ -351,7 +351,7 @@ fn netfile_agent_spends_its_node_and_time_budget_over_tkp() {
         report.nodes
     );
 
-    let report = agent.choose(&pos, Budget::time(Duration::from_millis(200)));
+    let report = agent.choose(&pos, &[], Budget::time(Duration::from_millis(200)));
     assert!(pos.legal_move_list(&rs).contains(report.best_move));
     assert!(report.nodes > 0, "`go movetime 200` searched 0 nodes");
 }
