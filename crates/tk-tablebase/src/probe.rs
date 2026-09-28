@@ -84,6 +84,14 @@ pub struct Probe {
     /// needs it to decide whether the sub-graph stores both turns directly or
     /// only the white-to-move half.
     tuzdik_cache: TuzdikCache,
+    /// Largest `s` (stones on board) with a layer directory under `root`,
+    /// read once on the first probe. Positions above it are answered
+    /// `None` without touching the caches or the file system: without this
+    /// cutoff every distinct `(s, kazan_blanco, TuzdikKey)` of a midgame
+    /// position cost a failed file open before its `None` was cached, which
+    /// made a probing search ~5× slower per leaf (roadmap 3.10 pilot,
+    /// 2026-09-28). `Some(None)` means no layer directory exists at all.
+    max_s: Option<Option<u32>>,
 }
 
 impl Probe {
@@ -95,7 +103,24 @@ impl Probe {
             root: root.into(),
             cache: HashMap::new(),
             tuzdik_cache: HashMap::new(),
+            max_s: None,
         }
+    }
+
+    /// Largest generated `s` under `root` (see [`Probe`]'s `max_s` field),
+    /// scanned from the numeric sub-directory names on first use.
+    fn max_generated_s(&mut self) -> Option<u32> {
+        if self.max_s.is_none() {
+            let found = std::fs::read_dir(&self.root).ok().and_then(|entries| {
+                entries
+                    .filter_map(|e| e.ok())
+                    .filter(|e| e.path().is_dir())
+                    .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
+                    .max()
+            });
+            self.max_s = Some(found);
+        }
+        self.max_s.flatten()
     }
 
     /// Exact score for `pos` from the side-to-move's perspective (ADR 0014
@@ -108,6 +133,9 @@ impl Probe {
     /// three-level layout instead (`Probe::margin_with_tuzdik`).
     pub fn probe(&mut self, rs: &Ruleset, pos: &Position) -> Option<Score> {
         let s = u32::from(pos.stones_on_board(rs));
+        if s > self.max_generated_s()? {
+            return None;
+        }
         let kazan_blanco = u16::from(pos.kazan(Color::White));
 
         let margin = if rs.tuzdik_enabled {
