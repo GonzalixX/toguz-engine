@@ -68,6 +68,11 @@ gate (`experiments/az-campaign.sh`) plays the suite too.
 
 ### 1.11 The every-control panel and a joint rating (P0, S)
 
+- **Tooling done 2026-09-28.** `experiments/panel.sh` (round robin on
+  the suite at `nodes=1000/8000/64000/512000`, resumable) and
+  `python/plots/joint_rating.py` (joint maximum-likelihood rating per
+  opening set × control, per connected component, never chained across
+  them). The panel run itself is in the final measurement batch.
 - **What.** (a) A fixed panel of budgets, `nodes=1000/8000/64000/512000`,
   as the cheap, load-immune proxy for "every control"; every new
   champion is rated at all four, the clock only confirms. (b) A joint
