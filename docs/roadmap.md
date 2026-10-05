@@ -382,10 +382,19 @@ a campaign variant).
 
 ### 4.3 Threads for a single game (P2, M-L)
 
-Root-parallel over the sequential-halving candidates first
-(deterministic by construction), 1/2/4/8 threads; leaf-parallel with
-virtual loss only if root-parallel flattens. `Threads=N` through TKP.
-Full argument: 2026-09-20 review §3.
+- **Plan: `docs/plans/single-game-threads.md` (2026-10-05).**
+  Root-parallel over the sequential-halving candidates, on a forest of
+  per-root-child sub-arenas moved into worker threads (no `unsafe`, no
+  new dependency). `Threads=N` reproduces `Threads=1` bit for bit at fixed
+  nodes. `Threads=N` goes through TKP and `az:…,threads=N`.
+- **Expected payoff, revised.** The 2026-09-20 review's "three doublings,
+  +150 Elo" assumed linear scaling. Sequential halving caps root-parallel
+  speedup at ≈ 1.7× / 2.55× / 3.2× at 2 / 4 / 8 threads with 9 legal
+  moves (plan §2.5), so expect ≈ 1.5 doublings. Leaf-parallel with
+  virtual loss, or cross-round pipelining, only if 4 → 8 threads is flat.
+- **Order.** Three implementer tasks: the forest with no threads (with a
+  golden test that freezes today's reports), then threads, then wiring.
+  The bench and Elo go to the training machine.
 
 ### 4.4 Pondering (P3, S-M)
 
