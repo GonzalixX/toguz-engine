@@ -381,6 +381,67 @@ one) and `record_count` with the aggregate total, plus `ruleset_tag`/
 `ruleset_name`/`input_len`/`policy_len` (common to all, already validated
 to match; `input_len` is also the model's width).
 
+### Window that grows with the data (`window.py`, roadmap 3.11)
+
+`window.py` picks the replay window for `experiments/az-campaign.sh` when it
+runs with `WINDOW=auto` (a numeric `WINDOW` keeps the fixed last-N-files
+window). The target size in rows is KataGo's schedule:
+
+```
+rows(N) = N                                              for N <= c
+rows(N) = c * (1 + beta * ((N / c) ** alpha - 1) / alpha)   for N > c
+```
+
+with `N` the total self-play rows generated in the lineage (defaults
+`c = 8000000`, about the 7.5M rows of the fixed 4-file window it replaces,
+`alpha = 0.75`, `beta = 0.4`): the window is the whole history up to `c` rows
+and keeps growing afterwards, but more slowly than the data. `alpha` must be
+in (0, 1] and `beta` in [0, 1] (both validated), so the target never grows
+faster than the data and deleting the older files is safe.
+The selection walks the candidate datasets newest to oldest and stops as soon
+as their cumulative record count (read from each `.tksp` header, via
+`tkformats.selfplay_dataset.read_tksp_header`) reaches `rows(N)`; it always
+includes at least the newest file.
+
+```
+uv run python window.py --prior-rows 0 --c 8000000 --alpha 0.75 --beta 0.4 \
+    --csv ../../experiments/az-p7-campaign-kazakh.csv --current-gen 3 \
+    gen1.tksp gen2.tksp gen3.tksp      # oldest to newest; the last is the one just generated
+```
+
+It prints the selected paths one per line, oldest first (a one-line summary
+goes to stderr). `N = --prior-rows + the sum of the CSV column posiciones_gen
+over the generations below --current-gen (last row per generation, so re-runs
+and pilots do not inflate it; --csv needs --current-gen) + the record count of
+the last path`. The campaign script deletes only the datasets older than the
+oldest selected one (and nothing at all if that file is not among the
+candidates).
+
+`WINDOW_PRIOR_ROWS` (passed as `--prior-rows`) only raises the target: it does
+not bring datasets back, because the candidates are just the
+`selfplay-$PREFIX-gen*.tksp` files on disk. It must count only rows that are
+**not** already in this `PREFIX`'s CSV (otherwise they count twice). To
+continue a lineage together with its data, copy or rename the previous
+campaign's last datasets to this campaign's naming
+(`selfplay-$PREFIX-gen<k>.tksp`, with `k` below `FIRST_GEN`) and set
+`WINDOW_PRIOR_ROWS` to the previous lineage's row total.
+
+**Campaign preset of roadmap 3.11** (continuous training, gate as a
+catastrophe check): the window grows, every generation warm-starts from the
+most recently trained network whether or not the gate accepted it
+(`TRAIN_FROM=latest`, requires `WARM_START=1`; self-play still uses the
+accepted champion; to resume, pass the current champion as `SEED_NET` as always, and with `TRAIN_FROM=latest` the last trained net, `$PREFIX-gen<FIRST_GEN-1>.safetensors` in `data/nets/<ruleset>/`, is picked up automatically, falling back to `SEED_NET` if it does not exist), and the gate only rejects a clearly worse candidate:
+
+```
+WINDOW=auto WARM_START=1 TRAIN_FROM=latest \
+GATE_ELO0=-50 GATE_ELO1=0 GATE_ACCEPT=not-h0 GATE_PAIRS=200 GATE_MIN_PAIRS=50 \
+    experiments/az-campaign.sh <first_gen> <last_gen> <champion.safetensors> [train_az.py args...]
+```
+
+The campaign config JSON records `selfplay.window` (`"auto"` or the integer),
+`window_params` (`c`, `alpha`, `beta`, `prior_rows`, only with `auto`) and
+`train_from`.
+
 ### Structured log (`<out>.train.json`)
 
 In addition to what is printed to the console, every round writes a JSON meant
@@ -462,6 +523,7 @@ and that `--window-max-records` subsampling is deterministic given a seed.
 `input_len`, windows of one width training a model of that width, rejection of
 mixed-width windows and of an `--init` checkpoint of another width, and
 `diagnose.py`.
+`test_window.py` checks `window.py`'s growth formula (identity up to `c`, known values, monotone), the newest-to-oldest selection (never empty, stops at the target, oldest-first output), the campaign-CSV sum (earlier generations only, last row per generation, missing-column error), its CLI on header-only and real `.tksp` fixtures, and a property test that simulates a whole campaign and checks that deleting the files older than the oldest selected one never removes a file a later generation would have wanted.
 `test_model.py` checks the shapes of the three outputs,
 `infer_architecture_from_state_dict` (both `hidden` and `res_blocks`, for
 `res_blocks = 0` and `> 0`, and its error on a gap in the `res.*` indices),
