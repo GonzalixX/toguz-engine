@@ -997,7 +997,10 @@ the three heads, structured logging in `<out>.train.json` with loss
 broken down by head and by `ply` bucket), `export.py` (to `.safetensors`,
 roadmap item 2.1: the raw `PolicyValueMarginNet` state dict, `trunk.{2k}.
 {weight,bias}` plus the three heads, `f32` and contiguous, the exact
-contract `tk_net::PolicyValueNet::load`'s native backend validates).
+contract `tk_net::PolicyValueNet::load`'s native backend validates), and `window.py` (roadmap 3.11: the KataGo-style replay window
+that grows with the data, `rows(N)` and the newest-to-oldest file selection,
+used by `experiments/az-campaign.sh` with `WINDOW=auto`; pure functions plus a
+small CLI, header-only reads through `tkformats`, no torch).
 
 - **GPU nuance different from `python/nnue`** (ADR 0016): `--device auto`
   without CUDA available warns visibly and **stays on CPU**, doesn't stop
