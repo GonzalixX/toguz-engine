@@ -10,11 +10,9 @@
 //! is what makes `--threads 1` and `--threads N` produce byte-identical
 //! datasets (same invariant `CLAUDE.md` §Invariantes requires of the arena).
 
-use std::cell::Cell;
 use std::path::PathBuf;
-use std::rc::Rc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use tk_core::{Budget, Color, Game, Move, MoveList, Outcome, Position, Ruleset, Termination};
@@ -134,26 +132,29 @@ pub struct SelfplayStats {
 /// [`tk_agents::NetworkEvaluator`], or [`UniformRollout`] for
 /// [`EvalSource::Rollout`] cold starts) to measure how much of the search's
 /// wall-clock time is spent inside leaf evaluation versus tree bookkeeping.
-/// `calls`/`nanos` are shared via `Rc<Cell<_>>` (not `Arc`/atomics) rather
-/// than returned directly: [`MctsSearcher`] takes ownership of its
-/// [`LeafEvaluator`] and exposes no way to hand it back, so this keeps a
-/// second, cheap handle to the same counters alive in the calling scope.
-/// Each game (and its `TimedEvaluator`) lives entirely on one thread (see
-/// [`run`]'s threading model above), so the non-atomic, non-`Send`
-/// `Rc<Cell<_>>` never crosses a thread boundary.
+/// `calls`/`nanos` are shared via `Arc<AtomicU64>` rather than returned
+/// directly: [`MctsSearcher`] takes ownership of its [`LeafEvaluator`] and
+/// exposes no way to hand it back, so this keeps a second, cheap handle to
+/// the same counters alive in the calling scope. They are atomics (with
+/// relaxed ordering: they are plain sums, read only after the game ends)
+/// because [`MctsSearcher`]'s Gumbel search requires its evaluator to be
+/// `Send` (helper evaluators run on worker threads, roadmap 4.3), which an
+/// `Rc<Cell<_>>` is not, even though self-play itself never gives a game more
+/// than one thread. `nanos` holds nanoseconds as a `u64`, which overflows
+/// only after about 584 years of evaluator time.
 struct TimedEvaluator<E: LeafEvaluator> {
     inner: E,
-    calls: Rc<Cell<u64>>,
-    nanos: Rc<Cell<u128>>,
+    calls: Arc<AtomicU64>,
+    nanos: Arc<AtomicU64>,
 }
 
 impl<E: LeafEvaluator> LeafEvaluator for TimedEvaluator<E> {
     fn evaluate(&mut self, rs: &Ruleset, pos: &Position, legal: &MoveList) -> LeafEval {
         let start = Instant::now();
         let result = self.inner.evaluate(rs, pos, legal);
-        let elapsed = start.elapsed().as_nanos();
-        self.calls.set(self.calls.get() + 1);
-        self.nanos.set(self.nanos.get() + elapsed);
+        let elapsed = u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        self.calls.fetch_add(1, Ordering::Relaxed);
+        self.nanos.fetch_add(elapsed, Ordering::Relaxed);
         result
     }
 
@@ -177,9 +178,9 @@ impl<E: LeafEvaluator> LeafEvaluator for TimedEvaluator<E> {
     fn evaluate_batch(&mut self, rs: &Ruleset, items: &[(Position, MoveList)]) -> Vec<LeafEval> {
         let start = Instant::now();
         let result = self.inner.evaluate_batch(rs, items);
-        let elapsed = start.elapsed().as_nanos();
-        self.calls.set(self.calls.get() + items.len() as u64);
-        self.nanos.set(self.nanos.get() + elapsed);
+        let elapsed = u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        self.calls.fetch_add(items.len() as u64, Ordering::Relaxed);
+        self.nanos.fetch_add(elapsed, Ordering::Relaxed);
         result
     }
 }
@@ -470,12 +471,12 @@ fn play_game_dispatch(
 /// played or whose turn it was, only the resulting training targets, ADR
 /// 0016 D5); production callers ([`run`]) pass `None`.
 ///
-/// Generic over `E: LeafEvaluator` rather than tied to
-/// [`tk_agents::NetworkEvaluator`]: [`EvalSource::Rollout`] needs the same
-/// game loop with [`UniformRollout`] instead, and the two evaluators cannot
-/// share a concrete type. See [`play_game_dispatch`] for the callers that
+/// Generic over `E: LeafEvaluator + Send` (what the Gumbel search asks of an
+/// evaluator) rather than tied to [`tk_agents::NetworkEvaluator`]:
+/// [`EvalSource::Rollout`] needs the same game loop with [`UniformRollout`]
+/// instead, and the two evaluators cannot share a concrete type. See [`play_game_dispatch`] for the callers that
 /// pick between them.
-fn play_game<E: LeafEvaluator>(
+fn play_game<E: LeafEvaluator + Send>(
     rs: &Ruleset,
     evaluator: E,
     gumbel: &GumbelOptions,
@@ -502,12 +503,12 @@ fn play_game<E: LeafEvaluator>(
     let mut opening_rng = tk_agents::Rng::new(tk_agents::mix(seed));
     let mut temperature_rng = tk_agents::Rng::new(tk_agents::mix(tk_agents::mix(seed)));
 
-    let calls = Rc::new(Cell::new(0u64));
-    let nanos = Rc::new(Cell::new(0u128));
+    let calls = Arc::new(AtomicU64::new(0));
+    let nanos = Arc::new(AtomicU64::new(0));
     let timed = TimedEvaluator {
         inner: evaluator,
-        calls: Rc::clone(&calls),
-        nanos: Rc::clone(&nanos),
+        calls: Arc::clone(&calls),
+        nanos: Arc::clone(&nanos),
     };
     // `search_gumbel` takes its own `Selection::Puct { c_puct }` and its own
     // simulation budget from `GumbelOptions` explicitly; `mcts_opts` only
@@ -626,9 +627,9 @@ fn play_game<E: LeafEvaluator>(
         .collect();
 
     let stats = GameStats {
-        evaluations: calls.get(),
+        evaluations: calls.load(Ordering::Relaxed),
         total_nanos: start.elapsed().as_nanos(),
-        inference_nanos: nanos.get(),
+        inference_nanos: u128::from(nanos.load(Ordering::Relaxed)),
     };
     (records, stats, outcome)
 }

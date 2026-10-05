@@ -141,7 +141,7 @@ impl GumbelSession {
     }
 }
 
-impl<E: LeafEvaluator> MctsSearcher<E> {
+impl<E: LeafEvaluator + Send> MctsSearcher<E> {
     /// Spends `budget` more searching [`GumbelSession`], continuing the same
     /// *anytime-round* doubling schedule instead of restarting it (Fase 7
     /// Bloque 3, ADR 0016 addendum "Bloque 3" — see that addendum for the

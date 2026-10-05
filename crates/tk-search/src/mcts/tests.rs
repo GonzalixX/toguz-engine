@@ -1336,6 +1336,7 @@ fn search_gumbel_best_value_freezes_at_the_last_completed_round_not_a_later_one(
         &AtomicBool::new(false),
         start,
         &mut total_simulated,
+        None,
     );
     assert!(
         !outcome1.time_cut,
@@ -1363,6 +1364,7 @@ fn search_gumbel_best_value_freezes_at_the_last_completed_round_not_a_later_one(
         &AtomicBool::new(false),
         backdated,
         &mut total_simulated,
+        None,
     );
     assert!(
         outcome2.time_cut,
@@ -1476,7 +1478,7 @@ fn a_proven_win_beats_any_estimate_in_both_searches() {
 /// Depth-limited negamax straight over the rules and `Outcome::winner`,
 /// with the distance conventions of [`Proof`]; `None` when a line it needs
 /// runs past `depth`. When it answers, the answer is exact.
-fn reference_proof(rs: &Ruleset, pos: &Position, depth: u32) -> Option<Proof> {
+pub(super) fn reference_proof(rs: &Ruleset, pos: &Position, depth: u32) -> Option<Proof> {
     if let Some(outcome) = pos.is_terminal(rs) {
         let mover_is_white = pos.side() == Color::White;
         return Some(match outcome.winner {
@@ -1510,17 +1512,14 @@ fn reference_proof(rs: &Ruleset, pos: &Position, depth: u32) -> Option<Proof> {
         .or(loss.map(|d| Proof::Loss { distance: d + 1 }))
 }
 
-#[test]
-fn tree_proofs_match_a_reference_solver_on_small_endgames() {
-    // Random `kazakh` endgames with a few stones left and both kazans near
-    // the 81-81 draw, so that wins, losses and draws all turn up. Every
-    // position the reference solves must come out of the tree identical,
-    // outcome and distance, once the tree has seen all of it.
-    let rs = Ruleset::kazakh();
+/// Random `kazakh` endgames with a few stones left and both kazans near the
+/// 81-81 draw, so that wins, losses and draws all turn up, each with the
+/// exact proof [`reference_proof`] finds for it (positions it cannot solve
+/// within depth 8 are skipped): the first `count` of one fixed sequence.
+pub(super) fn small_endgames(rs: &Ruleset, count: usize) -> Vec<(Position, Proof)> {
     let mut rng = Xorshift64::new(0x5eed);
-    let (mut wins, mut draws, mut losses) = (0, 0, 0);
-    let mut checked = 0;
-    while checked < 24 {
+    let mut out = Vec::new();
+    while out.len() < count {
         let rest = 1 + (rng.next_u64() % 6) as u8;
         let white = 81 - (rng.next_u64() % 5) as u8;
         let Some(black) = (162 - u16::from(white) - u16::from(rest))
@@ -1539,13 +1538,25 @@ fn tree_proofs_match_a_reference_solver_on_small_endgames() {
         } else {
             Color::Black
         };
-        let pos = Position::from_parts(&rs, &pits, [white, black], [0, 0], side, 0);
-        if pos.is_terminal(&rs).is_some() {
+        let pos = Position::from_parts(rs, &pits, [white, black], [0, 0], side, 0);
+        if pos.is_terminal(rs).is_some() {
             continue;
         }
-        let Some(expected) = reference_proof(&rs, &pos, 8) else {
+        let Some(expected) = reference_proof(rs, &pos, 8) else {
             continue;
         };
+        out.push((pos, expected));
+    }
+    out
+}
+
+#[test]
+fn tree_proofs_match_a_reference_solver_on_small_endgames() {
+    // Every position the reference solves must come out of the tree
+    // identical, outcome and distance, once the tree has seen all of it.
+    let rs = Ruleset::kazakh();
+    let (mut wins, mut draws, mut losses) = (0, 0, 0);
+    for (pos, expected) in small_endgames(&rs, 24) {
         let mut searcher = MctsSearcher::new(
             UniformRollout::new(1),
             MctsOptions {
@@ -1562,7 +1573,6 @@ fn tree_proofs_match_a_reference_solver_on_small_endgames() {
             Proof::Draw { .. } => draws += 1,
             Proof::Loss { .. } => losses += 1,
         }
-        checked += 1;
     }
     assert!(
         wins > 0 && draws > 0 && losses > 0,
@@ -1570,7 +1580,7 @@ fn tree_proofs_match_a_reference_solver_on_small_endgames() {
     );
 }
 
-/// Same endgame generator as
+/// Same endgames as
 /// `tree_proofs_match_a_reference_solver_on_small_endgames`, but with a node
 /// cap tight enough to bind well before 20,000 simulations would otherwise
 /// build a full tree (roadmap 4.2, reviewer follow-up): a search that hits
@@ -1582,35 +1592,8 @@ fn tree_proofs_match_a_reference_solver_on_small_endgames() {
 #[test]
 fn tree_proofs_stay_correct_with_a_tiny_node_cap() {
     let rs = Ruleset::kazakh();
-    let mut rng = Xorshift64::new(0x5eed);
-    let mut checked = 0;
     const TINY_CAP: usize = 300;
-    while checked < 24 {
-        let rest = 1 + (rng.next_u64() % 6) as u8;
-        let white = 81 - (rng.next_u64() % 5) as u8;
-        let Some(black) = (162 - u16::from(white) - u16::from(rest))
-            .try_into()
-            .ok()
-            .filter(|&b: &u8| b < 82)
-        else {
-            continue;
-        };
-        let mut pits = [0u8; 18];
-        for _ in 0..rest {
-            pits[(rng.next_u64() % 18) as usize] += 1;
-        }
-        let side = if rng.next_u64().is_multiple_of(2) {
-            Color::White
-        } else {
-            Color::Black
-        };
-        let pos = Position::from_parts(&rs, &pits, [white, black], [0, 0], side, 0);
-        if pos.is_terminal(&rs).is_some() {
-            continue;
-        }
-        let Some(expected) = reference_proof(&rs, &pos, 8) else {
-            continue;
-        };
+    for (pos, expected) in small_endgames(&rs, 24) {
         let mut searcher = MctsSearcher::new(
             UniformRollout::new(1),
             MctsOptions {
@@ -1638,7 +1621,6 @@ fn tree_proofs_stay_correct_with_a_tiny_node_cap() {
                 );
             }
         }
-        checked += 1;
     }
 }
 

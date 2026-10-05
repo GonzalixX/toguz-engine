@@ -921,7 +921,7 @@ fn assert_node_arenas_match_exactly(a: &[Node], b: &[Node]) {
 
 /// **The equivalence test roadmap 1.2 asks for** (`docs/plans/search-speed.md`
 /// §4.4), at the exact granularity where it is actually provable and not
-/// just empirically true: [`MctsSearcher::run_batch`] collects one
+/// just empirically true: [`run_batch`] collects one
 /// descent per live candidate, evaluates all of them in a single
 /// [`LeafEvaluator::evaluate_batch`] call, and only *then* backpropagates
 /// every one of them, in candidate order. This is exact, not
@@ -954,7 +954,7 @@ fn assert_node_arenas_match_exactly(a: &[Node], b: &[Node]) {
 /// repetition-major instead (one descent per live candidate, repeated
 /// `sims_per_candidate` times), because batching *within* one
 /// candidate's own repeats would need virtual loss
-/// (`MctsSearcher::run_batch`'s own doc comment) -- so candidate A's
+/// (`run_batch`'s own doc comment) -- so candidate A's
 /// second repetition now runs after every *other* candidate's first,
 /// consuming a different slice of the same shared stream and so
 /// returning different rollout values, even though A's own subtree
@@ -1012,7 +1012,7 @@ fn run_batch_matches_evaluating_one_descent_at_a_time() {
             root_is_tree_root: false,
         };
         for lane in &mut lanes {
-            let sub = &mut forest.subs[lane.cand];
+            let sub = &mut lane.sub;
             let descent = descend_with(
                 &sub.nodes,
                 &rs,
@@ -1039,20 +1039,27 @@ fn run_batch_matches_evaluating_one_descent_at_a_time() {
             lane.root_visits += 1;
             lane.root_value += finished.root_value;
         }
-        forest.fold_phase(&lanes);
+        forest.fold_phase(lanes);
     };
 
     for round in 0..4 {
         let mut lanes = forest_batched.lanes(&candidates, NODE_CAPACITY_CAP);
-        searcher_batched.run_batch(
+        let ctx = TreeContext {
+            history: &[],
+            repetition_draw: false,
+            outer: Some(outer),
+            root_is_tree_root: false,
+        };
+        run_batch(
+            &mut searcher_batched.evaluator,
+            &mut Vec::new(),
             &rs,
-            &mut forest_batched.subs,
-            outer,
+            &ctx,
             &mut lanes,
             c_puct,
             None,
         );
-        forest_batched.fold_phase(&lanes);
+        forest_batched.fold_phase(lanes);
         sequential_round(&mut searcher_sequential, &mut forest_sequential);
         assert_forests_match_exactly(&forest_batched, &forest_sequential);
         // Sanity check on the warm-up itself: by the last round, at
@@ -1090,7 +1097,7 @@ fn run_batch_matches_evaluating_one_descent_at_a_time() {
 /// handling: this is only ever driven by a single, uncut round in
 /// these tests.
 #[allow(clippy::too_many_arguments)]
-fn run_gumbel_round_candidate_major<E: LeafEvaluator>(
+fn run_gumbel_round_candidate_major<E: LeafEvaluator + Send>(
     searcher: &mut MctsSearcher<E>,
     forest: &mut Forest,
     rs: &Ruleset,
@@ -1117,16 +1124,16 @@ fn run_gumbel_round_candidate_major<E: LeafEvaluator>(
                     break 'candidate_loop;
                 }
                 let mut lanes = forest.lanes(&[cand], NODE_CAPACITY_CAP);
-                let sub = &mut forest.subs[cand];
+                let lane = &mut lanes[0];
                 let descent = descend_with(
-                    &sub.nodes,
+                    &lane.sub.nodes,
                     rs,
                     Selection::Puct {
                         c_puct: opts.c_puct,
                         c_base: opts.c_base,
                     },
                     Vec::new(),
-                    lanes[0].room.limit(),
+                    lane.room.limit(),
                     false,
                 );
                 let leaf_eval = match &descent.leaf {
@@ -1140,14 +1147,14 @@ fn run_gumbel_round_candidate_major<E: LeafEvaluator>(
                     root_is_tree_root: false,
                 };
                 finish_simulation(
-                    &mut sub.nodes,
+                    &mut lane.sub.nodes,
                     rs,
                     descent,
                     leaf_eval,
-                    &mut lanes[0].room,
+                    &mut lane.room,
                     &ctx,
                 );
-                forest.fold_phase(&lanes);
+                forest.fold_phase(lanes);
                 round_simulated += 1;
             }
         }

@@ -72,14 +72,22 @@ impl Room {
     }
 }
 
-/// One live candidate's share of a phase's work: which sub-arena it runs in,
-/// how far that sub-arena may grow during the phase, and what its simulations
-/// add to the forest root, to be folded in once the phase is over.
+/// One live candidate's share of a phase's work: the sub-arena it runs in
+/// (owned for the phase, taken out of the forest, so a lane can move to
+/// another thread by value), how far that sub-arena may grow during the phase,
+/// and what its simulations add to the forest root, to be folded in once the
+/// phase is over.
 pub(super) struct Lane {
     /// Index of the candidate (root child) in the forest.
     pub(super) cand: usize,
+    /// The candidate's sub-arena, on loan from the forest until
+    /// [`Forest::fold_phase`] puts it back.
+    pub(super) sub: SubArena,
     /// The sub-arena's room for this phase.
     pub(super) room: Room,
+    /// Simulations planned for this lane this phase (the phase plan of
+    /// `run_gumbel_round`); the lane's batches stop once it has run that many.
+    pub(super) sims: u32,
     /// Simulations run in this lane so far this phase.
     pub(super) root_visits: u32,
     /// Sum of what those simulations back up to the forest root.
@@ -107,6 +115,7 @@ pub(super) fn halving_weights(m_initial: usize) -> Vec<f64> {
 }
 
 /// One root child's own tree.
+#[derive(Default)]
 pub(super) struct SubArena {
     /// The nodes: local index `0` is the root child itself (its `parent` is
     /// [`NO_PARENT`]), and every other node descends from it.
@@ -208,28 +217,48 @@ impl Forest {
     }
 
     /// One [`Lane`] per entry of `candidates`, in that order, for a phase in
-    /// which each may claim up to `allowance` more nodes of budget.
-    pub(super) fn lanes(&self, candidates: &[usize], allowance: usize) -> Vec<Lane> {
+    /// which each may claim up to `allowance` more nodes of budget. Each lane
+    /// takes its candidate's sub-arena out of the forest (leaving an empty
+    /// placeholder, [`SubArena::default`]) until [`Forest::fold_phase`]; the
+    /// forest must not be read through those candidates in between. `sims`
+    /// starts at zero, for the caller's phase plan to fill in.
+    ///
+    /// `candidates` must not repeat an index: a sub-arena can be lent once.
+    pub(super) fn lanes(&mut self, candidates: &[usize], allowance: usize) -> Vec<Lane> {
         candidates
             .iter()
-            .map(|&cand| Lane {
-                cand,
-                room: Room {
-                    budget: self.subs[cand].budget,
-                    growth_left: allowance,
-                },
-                root_visits: 0,
-                root_value: 0.0,
+            .map(|&cand| {
+                let sub = std::mem::take(&mut self.subs[cand]);
+                debug_assert!(
+                    sub.budget > 0,
+                    "candidate {cand} is already on loan to another lane"
+                );
+                Lane {
+                    cand,
+                    room: Room {
+                        budget: sub.budget,
+                        growth_left: allowance,
+                    },
+                    sub,
+                    sims: 0,
+                    root_visits: 0,
+                    root_value: 0.0,
+                }
             })
             .collect()
     }
 
     /// Folds a finished phase back into the forest, in candidate order: each
-    /// sub-arena keeps the budget its lane claimed, the root takes in what the
-    /// lane's simulations backed up to it, and the root's proof is refreshed.
-    pub(super) fn fold_phase(&mut self, lanes: &[Lane]) {
+    /// lane returns its sub-arena with the budget the lane claimed, the root
+    /// takes in what the lane's simulations backed up to it, and the root's
+    /// proof is refreshed. `lanes` are in the order [`Forest::lanes`] made
+    /// them, whichever thread each ran on, so the root's float sums do not
+    /// depend on the number of threads.
+    pub(super) fn fold_phase(&mut self, lanes: Vec<Lane>) {
         for lane in lanes {
-            self.subs[lane.cand].budget = lane.room.budget;
+            let mut sub = lane.sub;
+            sub.budget = lane.room.budget;
+            self.subs[lane.cand] = sub;
             self.root.visits += lane.root_visits;
             self.root.value_sum += lane.root_value;
         }
