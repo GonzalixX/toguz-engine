@@ -64,8 +64,8 @@ def export_state_dict(
     `res_blocks` defaults to `0` (no residual blocks, roadmap 3.6), matching
     every checkpoint written before that feature existed.
 
-    `margin_scale` (roadmap 3.14): a net trained with `--margin-scale S` has a
-    margin head that speaks in units of `S` stones. The file always carries
+    `margin_scale` (roadmap 3.14): a net trained by `train_az.py` has a
+    margin head that speaks in units of `S` stones (`MARGIN_SCALE`). The file always carries
     stones (the consumer's contract), so the head's weight and bias are
     multiplied by `S` here. `1.0` (the default) leaves them untouched.
     """
