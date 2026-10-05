@@ -7,9 +7,12 @@
 # it; it can also be run by hand from anywhere inside a checkout.
 #
 # Usage:
-#   ./ci-local.sh            # rust + python
+#   ./ci-local.sh            # rust + python (what the pre-merge hook runs)
 #   ./ci-local.sh rust       # only the rust steps
 #   ./ci-local.sh python     # only the python steps
+#   ./ci-local.sh bench      # cargo bench --no-run (release + LTO build, ~4 min
+#                            # after main moves; left out of the hook, run it
+#                            # when a change touches benches/ or the CI on GitHub)
 #   ./ci-local.sh slow       # the slow tests (perft 9-11, full fuzzing)
 set -u
 
@@ -44,7 +47,6 @@ rust_job() {
     step "cargo fmt" . cargo fmt --all -- --check
     step "cargo clippy" . cargo clippy --workspace --all-targets --locked --message-format=short -- -D warnings
     step "cargo test" . cargo test --workspace --locked --quiet
-    step "cargo bench --no-run" . cargo bench --workspace --locked --no-run --quiet
     step "cargo doc" . env RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --quiet
 }
 
@@ -63,6 +65,10 @@ python_job() {
     done
 }
 
+bench_job() {
+    step "cargo bench --no-run" . cargo bench --workspace --locked --no-run --quiet
+}
+
 slow_job() {
     step "perft (ignored)" . cargo test -p tk-tests --release --locked --test perft -- --ignored
     step "invariants (ignored)" . cargo test -p tk-tests --release --locked --test invariants -- --ignored
@@ -72,8 +78,9 @@ for job in "${JOBS[@]}"; do
     case "$job" in
         rust) rust_job ;;
         python) python_job ;;
+        bench) bench_job ;;
         slow) slow_job ;;
-        *) echo "unknown job '$job' (expected rust, python or slow)" >&2; exit 2 ;;
+        *) echo "unknown job '$job' (expected rust, python, bench or slow)" >&2; exit 2 ;;
     esac
 done
 
