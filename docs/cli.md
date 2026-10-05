@@ -561,8 +561,16 @@ to offer in the interface scans `data/nets/<ruleset>/`,
 current working directory (`std::env::current_dir()`); there is no
 option to point it at a different root.
 
-The page offers: a playable board, an evaluation bar, move history, a
-hint (asks the engine for its preferred move without playing it),
+The setup form opens on the strongest rival available (the champion
+network, plus tablebases when present); the rule-set menu says which rule
+sets have a trained network and which only the classic search.
+
+The page offers: a playable board (each kazan fills towards the stones
+that win the game), an evaluation bar, move history (click a move, or use
+the arrow keys, to look at the board after it), a hint (asks the engine
+for its preferred move without playing it, and outlines its pit; the
+search detail lists visits and value per move), undoing your last move
+and the engine's reply (not with a clock or in an external session),
 resigning, downloading the in-progress game as `.tkn`, a browser for the
 loaded opening book (which moves it records and with what weight at each
 position in the line) and an external-session mode to manually log a

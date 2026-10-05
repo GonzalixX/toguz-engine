@@ -32,7 +32,7 @@ function thinkingProgressDetail(progress) {
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
-function analysisRow(label, value, detail, policy, extra) {
+function analysisRow(label, value, detail, policy, extra, who) {
   const row = el('div', 'an-row');
   row.appendChild(el('div', 'an-label', label));
   const v = el('div', 'an-value');
@@ -40,42 +40,52 @@ function analysisRow(label, value, detail, policy, extra) {
   if (value.rest) v.appendChild(document.createTextNode(` ${value.rest}`));
   row.appendChild(v);
   if (detail) row.appendChild(el('div', 'an-detail', detail));
-  if (policy && policy.length > 0) row.appendChild(policyTable(policy));
+  if (policy && policy.length > 0) row.appendChild(policyTable(policy, who));
   if (extra) for (const node of extra) row.appendChild(node);
   return row;
 }
 
-/// The root's own policy distribution against the network's prior, hoyo por
-/// hoyo (Fase 7 Bloque 2) -- the diagnostic this whole task was written to
-/// surface: what the network proposed (`logit`, read as a relative
-/// preference among the moves shown here, not a probability on its own)
-/// against what the search ended up preferring after simulating (`target`,
-/// a real probability -- the rows already sum to 1). Sorted by `target`
-/// descending, so the move the search actually picked always reads first.
 // Whether the human player opened the search detail: the column is rebuilt
-// on every repaint (four times a second under a clock), so the fold has to
-// be remembered here or it would snap shut under the reader.
+// on every repaint, so the fold has to be remembered here or it would snap
+// shut under the reader.
 let policyOpen = false;
 
-function policyTable(policy) {
-  const sorted = [...policy].sort((a, b) => b.target - a.target);
-  // A diagnostic, not something to read during a game: folded by default,
-  // and with its columns named, since three bare columns of figures said
-  // nothing to anyone who had not read this comment.
+/// What the search did with every legal move at the root (Fase 7 Bloque 2,
+/// widened 2026-10-05, ADR 0013 addendum): how many simulations it spent
+/// on it (`visits`, drawn as a bar against the most visited move) and what
+/// it ended up thinking the move is worth (`q`, the expected result in
+/// [-1, 1] for the side that moves, shown x100 with its sign). Under
+/// Gumbel the policy `target` is close to one-hot and said little on its
+/// own; it and the network's prior `logit` stay in each row's tooltip.
+/// Sorted by visits, so the move the search trusted most reads first.
+///
+/// `who` names the side the value is for: the engine for its own move, the
+/// human player for a hint.
+function policyTable(policy, who) {
+  const sorted = [...policy].sort((a, b) => b.visits - a.visits || b.q - a.q);
+  const maxVisits = Math.max(1, ...sorted.map((e) => e.visits));
   const table = el('details', 'an-policy');
   table.appendChild(el('summary', '', 'Detalle de la búsqueda'));
   table.open = policyOpen;
   table.addEventListener('toggle', () => { policyOpen = table.open; });
   const head = el('div', 'an-policy-row an-policy-head');
   head.appendChild(el('span', 'an-policy-mv', 'jug.'));
-  head.appendChild(el('span', 'an-policy-target', 'objetivo'));
-  head.appendChild(el('span', 'an-policy-logit', 'logit mejorado'));
+  head.appendChild(el('span', 'an-policy-visits', 'visitas'));
+  head.appendChild(el('span', 'an-policy-q', `valor ${who}`));
   table.appendChild(head);
   for (const entry of sorted) {
     const row = el('div', 'an-policy-row');
+    row.title = `objetivo ${entry.target.toFixed(3)} · logit mejorado ${entry.logit.toFixed(2)}`;
     row.appendChild(el('span', 'an-policy-mv', entry.mv));
-    row.appendChild(el('span', 'an-policy-target', entry.target.toFixed(3)));
-    row.appendChild(el('span', 'an-policy-logit', entry.logit.toFixed(2)));
+    const visits = el('span', 'an-policy-visits');
+    const bar = el('span', 'an-policy-bar');
+    bar.style.width = `${Math.round((entry.visits / maxVisits) * 100)}%`;
+    visits.appendChild(bar);
+    visits.appendChild(el('span', 'an-policy-n', String(entry.visits)));
+    row.appendChild(visits);
+    const v = Math.round(entry.q * 100);
+    const q = el('span', `an-policy-q ${v > 0 ? 'pos' : v < 0 ? 'neg' : ''}`, `${v > 0 ? '+' : ''}${v}`);
+    row.appendChild(q);
     table.appendChild(row);
   }
   return table;
@@ -111,7 +121,9 @@ export function renderAnalysis() {
       'Última del motor',
       { strong: s.lastEngineMove.notation },
       engineMoveDetail(s.lastEngineMove),
-      s.lastEngineMove.policy));
+      s.lastEngineMove.policy,
+      null,
+      'motor'));
   }
 
   // A hint belongs to the position it was computed for, so it is dropped as
@@ -141,7 +153,8 @@ export function renderAnalysis() {
       { strong: hint.notation, rest: `· ${model.hintValueText(hint)}` },
       engineMoveDetail(hint),
       hint.policy,
-      extra));
+      extra,
+      'tuyo'));
   }
 
   replaceChildren(body, rows);

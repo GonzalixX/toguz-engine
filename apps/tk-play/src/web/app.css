@@ -307,7 +307,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   right: 0;
   bottom: 0;
   background: linear-gradient(to top, rgba(107, 227, 154, .30), rgba(107, 227, 154, .12));
-  border-top: 2px solid rgba(107, 227, 154, .7);
+  border-top: 1px solid rgba(107, 227, 154, .45);
   transition: height .35s ease;
 }
 .kazan.won .kazan-fill { background: rgba(107, 227, 154, .38); }
@@ -481,8 +481,13 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .an-policy summary { cursor: pointer; color: var(--muted); font-size: .7rem; }
 .an-policy-head span { color: var(--muted); font-weight: 400; }
 .an-policy-mv { flex: 0 0 1.6rem; color: var(--text); font-weight: 600; }
-.an-policy-target { flex: 0 0 3.6rem; color: var(--text); }
-.an-policy-logit { color: var(--muted); }
+.an-policy-visits { flex: 1; position: relative; display: flex; align-items: center; min-width: 0; }
+.an-policy-bar { position: absolute; left: 0; top: 15%; bottom: 15%; background: rgba(77, 163, 255, .28); border-radius: 2px; }
+.an-policy-head .an-policy-visits, .an-policy-head .an-policy-q { color: var(--muted); }
+.an-policy-n { position: relative; padding-left: .25rem; color: var(--text); }
+.an-policy-q { flex: 0 0 4.2rem; text-align: right; color: var(--muted); }
+.an-policy-q.pos { color: var(--accent-2); }
+.an-policy-q.neg { color: var(--danger); }
 #analysis-body .thinking { color: var(--accent); font-size: .82rem; }
 /* Live progress and the "cancelar" affordance while a search is in flight
    (Fase 7 Bloque 1): both sit right under the "pensando" line, not beside
