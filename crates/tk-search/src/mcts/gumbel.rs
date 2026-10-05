@@ -10,7 +10,8 @@ use super::evaluator::{LeafEvaluator, Xorshift64};
 use super::forest::Forest;
 use super::node::{outcome_value, time_budget_capacity_hint, Node, Proof, NO_PARENT};
 use super::options::{GumbelOptions, QScale};
-use super::searcher::MctsSearcher;
+use super::parallel::{run_phase, Clock, Env, Pool, Shared};
+use super::searcher::{MctsSearcher, TreeContext};
 use super::session::GumbelSession;
 
 /// `completedQ(a)` for a root child, in [`MctsSearcher::search_gumbel`]'s
@@ -381,7 +382,7 @@ pub(super) struct RoundOutcome {
     pub(super) time_cut: bool,
 }
 
-impl<E: LeafEvaluator> MctsSearcher<E> {
+impl<E: LeafEvaluator + Send> MctsSearcher<E> {
     /// Gumbel top-*k* + *sequential halving* at the root, plain
     /// [`crate::mcts::Selection::Puct`] everywhere else (ADR 0016 D7, addendum "Paso 4").
     ///
@@ -472,9 +473,9 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// `CHECK_EVERY` (1) simulations for [`MctsSearcher::search`]'s plain
     /// UCT/PUCT loop; once per *batch* of up to `current_m` simulations for
     /// this Gumbel path, since roadmap 1.2 collects a whole batch's worth of
-    /// descents before any of them resolves -- see the check's own site in
-    /// `MctsSearcher::run_gumbel_round` for the worst-case overshoot this
-    /// implies -- plus once between rounds): once observed set, the round
+    /// descents before any of them resolves, by each thread before each batch
+    /// of its own group -- see `run_group`'s doc comment for the worst-case
+    /// overshoot this implies -- plus once between rounds): once observed set, the round
     /// in progress is cut short exactly the way a
     /// `Budget::time` deadline already cuts one short (best-effort
     /// candidate at that point, previous *completed* round kept instead if
@@ -849,6 +850,10 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// measure a rate from and would run unsized, at whatever `schedule_n`
     /// had grown to, risking the clock cutting it and discarding the
     /// *entire* new budget for nothing.
+    ///
+    /// With helper evaluators ([`MctsSearcher::with_helpers`]) every round of
+    /// the call shares one set of worker threads, spawned here and joined
+    /// before returning ([`super::parallel`]).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn run_anytime_rounds(
         &mut self,
@@ -868,6 +873,77 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         total_simulated: &mut u64,
         result: &mut Option<(usize, GumbelSnapshot)>,
         last_rate: &mut Option<f64>,
+    ) {
+        // What a worker needs besides its evaluator is constant for the
+        // call: the ruleset, the cancel flag, the forest root's key (the
+        // root never changes during a call) and the PUCT constants.
+        let shared = Shared {
+            rs,
+            cancel,
+            outer: forest.outer(),
+            c_puct: opts.c_puct,
+            c_base: opts.c_base,
+            repetition_draw: self.repetition_draw,
+        };
+        let mut rounds = |this: &mut Self, pool: Option<&Pool>| {
+            this.run_rounds(
+                forest,
+                rs,
+                gumbel_noise,
+                logits,
+                order,
+                m_initial,
+                num_fases,
+                opts,
+                v_root,
+                budget,
+                cancel,
+                on_progress,
+                schedule_n,
+                total_simulated,
+                result,
+                last_rate,
+                pool,
+            );
+        };
+        if self.helpers.is_empty() {
+            return rounds(self, None);
+        }
+        // One scope, one set of workers, for every round of this call: the
+        // helpers move out of `self` into the workers (each owns `&mut` its
+        // evaluator) and come back once the scope has joined them.
+        let mut helpers = std::mem::take(&mut self.helpers);
+        std::thread::scope(|scope| {
+            let pool = Pool::spawn(scope, &mut helpers, &self.history, shared);
+            rounds(self, Some(&pool));
+            // `pool` drops here, closing the job channels: the workers end
+            // and the scope joins them.
+        });
+        self.helpers = helpers;
+    }
+
+    /// The round loop of [`MctsSearcher::run_anytime_rounds`], on whatever
+    /// `pool` it has (`None`: the calling thread alone).
+    #[allow(clippy::too_many_arguments)]
+    fn run_rounds(
+        &mut self,
+        forest: &mut Forest,
+        rs: &Ruleset,
+        gumbel_noise: &[f32],
+        logits: &[f32],
+        order: &[usize],
+        m_initial: usize,
+        num_fases: u32,
+        opts: &GumbelOptions,
+        v_root: f32,
+        budget: Budget,
+        cancel: &AtomicBool,
+        on_progress: &mut dyn FnMut(&GumbelProgress),
+        schedule_n: &mut u32,
+        total_simulated: &mut u64,
+        result: &mut Option<(usize, GumbelSnapshot)>,
+        last_rate: &mut Option<f64>,
+        pool: Option<&Pool>,
     ) {
         let single_round = budget.nodes.is_some();
         let start = Instant::now();
@@ -1012,6 +1088,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                 cancel,
                 start,
                 total_simulated,
+                pool,
             );
 
             if outcome.time_cut && result.is_some() {
@@ -1095,15 +1172,19 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// (ADR 0016 addendum "Paso 1 para Gumbel"): candidates are reset to the
     /// initial top-`m_initial` (by `gumbel_noise + logits`, i.e. `order`'s
     /// first `m_initial` entries) and narrowed down to one by repeated
-    /// halving, spending up to `round_n` new simulations in total (plus up
-    /// to `current_m - 1` extra ones from `max(1, ...)` flooring at very
-    /// small `round_n`).
+    /// halving, spending at most `round_n` new simulations in total (each
+    /// phase's plan is trimmed to what is left of `round_n`, so a round
+    /// that cannot give every live candidate its share ends there, as cut
+    /// short).
     ///
     /// `total_simulated` is a running counter shared across every round of
     /// the same [`MctsSearcher::search_gumbel`] call: this function adds to
-    /// it and also uses it (not a per-round-local counter) to keep
-    /// [`CHECK_EVERY`]'s wall-clock check cadence unchanged by the
-    /// introduction of rounds.
+    /// it.
+    ///
+    /// With a `pool`, the candidates of a phase big enough to repay it are
+    /// spread over its threads ([`run_phase`]); what each candidate
+    /// simulates is planned before any thread starts, so the result does not
+    /// depend on how many there are.
     ///
     /// Returns the surviving candidate (a root child index) and
     /// whether the round was cut short by `time_limit` or `cancel` (Fase 7
@@ -1128,17 +1209,33 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         cancel: &AtomicBool,
         start: Instant,
         total_simulated: &mut u64,
+        pool: Option<&Pool>,
     ) -> RoundOutcome {
         let mut candidates: Vec<usize> = order[..m_initial].to_vec();
         let mut round_simulated: u32 = 0;
         let mut time_cut = false;
-        let outer = forest.outer();
+        let clock = Clock {
+            limit: time_limit,
+            start,
+        };
+        let ctx = TreeContext {
+            history: &self.history,
+            repetition_draw: self.repetition_draw,
+            outer: Some(forest.outer()),
+            root_is_tree_root: false,
+        };
+        let env = Env {
+            rs,
+            ctx: &ctx,
+            c_puct: opts.c_puct,
+            c_base: opts.c_base,
+            cancel,
+        };
 
         while candidates.len() > 1 {
             let current_m = candidates.len();
             let sims_per_candidate =
                 (u64::from(round_n) / (u64::from(num_fases) * current_m as u64)).max(1) as u32;
-            let mut round_budget_hit = false;
 
             // What the cap still leaves free at the start of the phase,
             // split evenly over the live candidates: fixed here, from the
@@ -1150,73 +1247,60 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             let allowance = spare / current_m;
             let mut lanes = forest.lanes(&candidates, allowance);
 
+            // The phase plan, fixed before anything runs. The candidate at
+            // position `k` gets a simulation in repetition `i` iff
+            // `round_simulated + i * m + k < round_n`: `round_n` need not be
+            // a multiple of `m`, and a batch is atomic, so once fewer than
+            // `m` simulations remain only the first `remaining` candidates
+            // get one (`report.nodes` never exceeds `round_n` by more than
+            // the wall-clock/`cancel` check already allows). That makes
+            // candidate `k`'s share `min(s, ceil((round_n - r0 - k) / m))`,
+            // non-increasing in `k`.
+            let done = u64::from(round_simulated);
+            let sims = u64::from(sims_per_candidate);
+            let m = current_m as u64;
+            let round_budget_hit = done + sims * m > u64::from(round_n);
+            let mut planned = 0u64;
+            for (k, lane) in lanes.iter_mut().enumerate() {
+                let remaining = u64::from(round_n).saturating_sub(done + k as u64);
+                lane.sims = sims.min(remaining.div_ceil(m)) as u32;
+                planned += u64::from(lane.sims);
+            }
+
             // One batch per repetition, one descent per live candidate
             // (roadmap 1.2, `docs/plans/search-speed.md` §4.3): this is the
             // candidate axis §2 of that plan identifies as the batch axis,
             // repeated `sims_per_candidate` times. Grouping *within* one
             // candidate's own repeats instead would need virtual loss
-            // (`MctsSearcher::run_batch`'s own doc comment); grouping across
-            // live candidates does not, because each owns its own sub-arena.
-            'rep_loop: for _ in 0..sims_per_candidate {
-                if round_simulated >= round_n {
-                    round_budget_hit = true;
-                    break 'rep_loop;
+            // (`run_batch`'s own doc comment); grouping across live
+            // candidates does not, because each owns its own sub-arena.
+            //
+            // The candidates are dealt round-robin into one group per thread
+            // (position `k` to group `k % threads`), and each group runs its
+            // own repetition-major batches ([`run_group`]). A phase too small
+            // to repay the hand-off, or a searcher without helpers, is a
+            // single group on this thread: exactly the batches of a
+            // one-thread search.
+            let threads = match pool {
+                Some(pool) if planned >= self.min_parallel_phase_sims => {
+                    pool.threads().min(current_m)
                 }
-                // Wall-clock/`cancel` check, now at batch granularity
-                // instead of every `CHECK_EVERY` (1) simulation: before this
-                // change, a check preceded *every* simulation, so a deadline
-                // could only be missed by the last simulation's own latency.
-                // A batch now resolves `candidates.len()` simulations (up to
-                // `current_m`) before the next point this can be observed,
-                // so the worst-case overshoot past `time_limit`/`cancel`
-                // grows by at most `current_m - 1` simulations' worth of
-                // work versus before -- in `kazakh`, `current_m <= 9`.
-                let timed_out = time_limit.is_some_and(|limit| start.elapsed() > limit);
-                // Fase 7 Bloque 1+2: `cancel` is checked at exactly the same
-                // cadence as the wall clock and treated identically
-                // (`time_cut` covers both from here on) -- see
-                // `run_gumbel_round`'s own doc comment for why folding the
-                // two together is deliberate, not a naming shortcut.
-                if timed_out || cancel.load(Ordering::Relaxed) {
-                    time_cut = true;
-                    break 'rep_loop;
-                }
+                _ => 1,
+            };
+            let outcome = run_phase(
+                pool,
+                threads,
+                &mut self.evaluator,
+                &mut self.descent_path_pool,
+                &env,
+                clock,
+                &mut lanes,
+            );
+            round_simulated += outcome.simulated as u32;
+            *total_simulated += outcome.simulated;
+            time_cut |= outcome.cut;
 
-                // Trim this batch to `round_n`'s remaining budget (review
-                // fix, 2026-09-20): `round_n` need not be a multiple of
-                // `current_m`, and a batch is atomic (it always resolves in
-                // full once started, `run_batch`'s own doc comment), so
-                // whenever fewer than `current_m` simulations remain, only
-                // the first `remaining` live candidates get one this
-                // repetition -- `report.nodes` must never exceed `round_n`
-                // by more than this loop's own wall-clock/`cancel` check
-                // already allows, the same guarantee the pre-batching,
-                // one-simulation-at-a-time loop gave.
-                let remaining = (round_n - round_simulated) as usize;
-                let batch_len = if remaining < current_m {
-                    round_budget_hit = true;
-                    remaining
-                } else {
-                    current_m
-                };
-
-                self.run_batch(
-                    rs,
-                    &mut forest.subs,
-                    outer,
-                    &mut lanes[..batch_len],
-                    opts.c_puct,
-                    opts.c_base,
-                );
-                round_simulated += batch_len as u32;
-                *total_simulated += batch_len as u64;
-
-                if round_budget_hit {
-                    break 'rep_loop;
-                }
-            }
-
-            forest.fold_phase(&lanes);
+            forest.fold_phase(lanes);
             forest.debug_assert_within_cap(self.node_cap);
 
             // Best-effort cutoff (ADR 0016 addendum "Paso 4"): once this
