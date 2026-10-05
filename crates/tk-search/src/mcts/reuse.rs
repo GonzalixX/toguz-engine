@@ -90,7 +90,8 @@ fn consider(
 /// 3. Compacts the largest group in place, swapping each kept node into its
 ///    final slot in ascending source order (every swap moves a node to an
 ///    index no larger than the one it sits at, so a destination is never a
-///    node still to be read), and shrinks it to fit.
+///    node still to be read). It keeps the old, larger capacity;
+///    [`Forest::reserve_for_call`] sets it to the new budget.
 ///
 /// Every sub-arena's `budget` becomes its length, so the forest's logical size
 /// is exactly what it holds. Peak memory is the old sub-arena plus the groups
@@ -181,7 +182,6 @@ pub(super) fn retain_forest(old: Forest, sub: usize, local: usize) -> Forest {
         nodes[ni] = node;
     }
     nodes.truncate(counts[largest] as usize);
-    nodes.shrink_to_fit();
     copies[largest] = nodes;
 
     root.parent = NO_PARENT;

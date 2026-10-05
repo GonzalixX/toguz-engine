@@ -86,6 +86,26 @@ pub(super) struct Lane {
     pub(super) root_value: f32,
 }
 
+/// Relative share of a call's simulations each of the `m_initial`
+/// candidates (by position in `order`) receives under sequential halving: the
+/// candidate at position `k` is live in every phase `j` with `k < m_j`
+/// (`m_0 = m_initial`, `m_{j+1} = ceil(m_j / 2)`, until one is left) and each
+/// phase spends the same on its `m_j` candidates, so its weight is
+/// `Σ 1/m_j` over those phases (the common `1 / num_fases` factor omitted).
+/// Which candidates actually survive is not known in advance; position in
+/// `order` (the Gumbel + prior ranking) is the best guess.
+pub(super) fn halving_weights(m_initial: usize) -> Vec<f64> {
+    let mut weights = vec![0.0; if m_initial >= 2 { m_initial } else { 0 }];
+    let mut m = m_initial;
+    while m > 1 {
+        for w in &mut weights[..m] {
+            *w += 1.0 / m as f64;
+        }
+        m = m.div_ceil(2);
+    }
+    weights
+}
+
 /// One root child's own tree.
 pub(super) struct SubArena {
     /// The nodes: local index `0` is the root child itself (its `parent` is
@@ -101,8 +121,10 @@ pub(super) struct SubArena {
 ///
 /// The root's own `first_child` is meaningless (its children live in
 /// `subs`); its `num_children` is the number of legal moves, so it still
-/// reads as expanded. Its `visits` and `value_sum` count the simulations that
-/// went through it and are updated once per phase, in candidate order.
+/// reads as expanded. Its `visits`, `value_sum` and `proof` are a faithful
+/// summary of the simulations that went through it, updated once per phase in
+/// candidate order ([`Forest::fold_phase`]); nothing in the search reads them
+/// (only the tests do, and reuse carries them to the new root).
 pub(super) struct Forest {
     /// The root.
     pub(super) root: Node,
@@ -223,15 +245,40 @@ impl Forest {
     /// Reserves memory up front for a call about to spend `hint` nodes
     /// (`time_budget_capacity_hint`, `CHECK_EVERY`'s doc comment: a
     /// reallocation mid-search is a latency spike): at most half of what the
-    /// cap still leaves free, split evenly over the sub-arenas, so the other
-    /// half stays available to be claimed where the search actually grows.
-    pub(super) fn reserve_for_call(&mut self, hint: usize, node_cap: usize) {
+    /// cap still leaves free, so the other half stays available to be
+    /// claimed where the search actually grows. It is split in proportion to
+    /// each candidate's share of the simulations under the halving schedule
+    /// ([`halving_weights`]): the finalists, which grow the most, get the
+    /// most; a root child outside the `m_initial` candidates gets none.
+    ///
+    /// Each sub-arena's physical capacity is set once to its new budget
+    /// (shrunk if reuse left it larger, reserved if smaller), so memory
+    /// never exceeds what the cap accounts for.
+    pub(super) fn reserve_for_call(
+        &mut self,
+        hint: usize,
+        node_cap: usize,
+        order: &[usize],
+        m_initial: usize,
+    ) {
         let spare = node_cap.saturating_sub(self.total_budget());
-        let per_sub = hint.min(spare / 2) / self.subs.len().max(1);
-        for sub in &mut self.subs {
-            sub.budget += per_sub;
-            let additional = sub.budget - sub.nodes.len();
-            sub.nodes.reserve_exact(additional);
+        let total = hint.min(spare / 2);
+        let weights = halving_weights(m_initial);
+        let weight_sum: f64 = weights.iter().sum();
+        let mut share = vec![0usize; self.subs.len()];
+        if weight_sum > 0.0 {
+            for (&cand, &w) in order.iter().zip(&weights) {
+                share[cand] = (total as f64 * (w / weight_sum)) as usize;
+            }
+        }
+        for (sub, share) in self.subs.iter_mut().zip(share) {
+            sub.budget += share;
+            let capacity = sub.nodes.capacity();
+            if capacity > sub.budget {
+                sub.nodes.shrink_to(sub.budget);
+            } else if capacity < sub.budget {
+                sub.nodes.reserve_exact(sub.budget - sub.nodes.len());
+            }
         }
     }
 

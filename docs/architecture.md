@@ -569,8 +569,7 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
   `Proof::terminal`). `node_children` rebuilds a detached, `Copy` `(move,
   child index)` list on demand for the few callers that still want one
   (`fastest_proven_win`'s two in-tree callers in `MctsSearcher::search`).
-  Every hot,
-  per-simulation reader (`best_child`, `combine_children_proof`,
+  Every hot, per-simulation reader (`best_child`, `combine_children_proof`,
   `descend_with`, `finish_expand`) walks the compact `first_child ..
   first_child + num_children` range directly. A node counts as "expanded"
   exactly when `num_children > 0` (a real terminal node never gets children,
@@ -617,9 +616,17 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
   to `min(max(2·budget, need), limit)`. This depends only on the phase-start
   state, so it is the same for any number of threads. Near the cap a candidate
   is limited to its share instead of the shared remainder (the only behaviour
-  change against the single arena; below roughly 90 % of the cap it cannot
-  bind). `Forest::reserve_for_call` reserves up to half of what the cap leaves
-  free, split over the sub-arenas, for the time-budget capacity hint.
+  change against the single arena; measured at a 20 000-node cap, a search
+  several times larger fills ≥ 99 % of it fresh and ≈ 93 % after a depth-1
+  reuse, with the best move's sub-arena above its schedule share).
+  `Forest::reserve_for_call` reserves up to half of what the cap leaves free
+  for the time-budget capacity hint, split in proportion to each candidate's
+  share of the simulations under the halving schedule (`halving_weights`:
+  the candidate at position `k` of `order` weighs `Σ 1/m_j` over the phases
+  with `k < m_j`; root children beyond `m_initial` get nothing), so the
+  finalists are not reallocated mid-search. Each sub-arena's physical capacity
+  is set once to its new budget (shrunk after reuse, reserved otherwise), and
+  that cost is charged to the call's clock.
 - `trait LeafEvaluator { fn evaluate(&mut self, rs: &Ruleset, pos: &Position, legal: &MoveList) -> LeafEval }`,
   with `LeafEval { priors: Vec<(Move, f32)>, value: f32 }` (value in
   `[-1, 1]`, from the mover's point of view). The tree normalizes the
