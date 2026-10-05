@@ -30,6 +30,9 @@ mod gumbel;
 mod gumbel_tests;
 mod node;
 mod options;
+mod parallel;
+#[cfg(test)]
+mod parallel_tests;
 mod reuse;
 #[cfg(test)]
 mod reuse_tests;
@@ -68,7 +71,7 @@ use options::{QScale, Q_RANGE_EPSILON};
 #[cfg(test)]
 use reuse::{find_reuse_root, forest_is_consistent, retain_forest};
 #[cfg(test)]
-use searcher::{best_child, descend_with, finish_simulation, DescentLeaf, TreeContext};
+use searcher::{best_child, descend_with, finish_simulation, run_batch, DescentLeaf, TreeContext};
 #[cfg(test)]
 use std::sync::atomic::AtomicBool;
 #[cfg(test)]
