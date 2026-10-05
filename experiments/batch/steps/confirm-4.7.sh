@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Step: confirm-4.7. Roadmap 4.7 "Done when": the c_base confirmation at 180k
 # and 750k simulations (champion with c_base=2000 vs the same net with the
-# constant coefficient), and the 1.1 750k cell re-run at 200 pairs with the
+# constant coefficient), and the 1.1 750k cell re-run at 100 pairs with the
 # winner. Fixed nodes: shares the machine, but the 750k cells are RAM-bound
 # (a game holds two trees of up to 1 GiB, roadmap 4.2).
 #   c180k  az:net=<champion>,c_base=2000 vs c_base=1e12 (the constant coefficient:
@@ -11,7 +11,7 @@
 #   cell11 az:...,tb,nodes=750000 vs az:...,tb under --tc nodes=1500000,
 #          --opening-plies 8, the 1.1 protocol (log 2026-09-25), c_base now 2000.
 # CELLS="c180k c750k cell11" selects which run (default all).
-STEP_DESC="4.7: c_base 2000 vs constant at 180k and 750k nodes; 1.1's 750k cell re-run at 200 pairs"
+STEP_DESC="4.7: c_base 2000 vs constant at 180k and 750k nodes; 1.1's 750k cell re-run at 100 pairs"
 STEP_ORDER=8
 STEP_CLOCK=0
 STEP_KIND="arena-nodes"

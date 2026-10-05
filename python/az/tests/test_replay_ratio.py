@@ -45,7 +45,7 @@ def test_train_spends_exactly_the_budget_and_cosine_spans_the_epochs_run(tmp_pat
     out = tmp_path / "net"
     # 40 rows x 1.6 = 64 samples; epochs of ~30 -> 3 epochs, the last truncated.
     train(_args(
-        data, out, margin_scale=1.0, margin_huber=False, select_on="total",
+        data, out,
         epochs=None, samples_per_new_row=1.6, lr_schedule="cosine", patience=50, lr=1e-2,
         batch_size=7,
     ))
@@ -76,7 +76,7 @@ def test_newest_dataset_is_the_last_path(tmp_path: Path) -> None:
     _write_dataset(new, n=40)
     out = tmp_path / "net"
     args = _args(
-        new, out, margin_scale=1.0, margin_huber=False, select_on="total",
+        new, out,
         epochs=None, samples_per_new_row=2.0, patience=50, batch_size=64,
     )
     args.dataset = [str(old), str(new)]
@@ -93,7 +93,7 @@ def test_default_is_unchanged_and_epochs_conflicts_with_the_budget(tmp_path: Pat
     data = tmp_path / "toy.tksp"
     _write_dataset(data, n=40)
     out = tmp_path / "net"
-    train(_args(data, out, margin_scale=1.0, margin_huber=False, select_on="total", epochs=2))
+    train(_args(data, out, epochs=2))
     stats = _stats(out)
     assert stats["metadata"]["replay"] is None
     assert len(stats["epochs"]) == 2

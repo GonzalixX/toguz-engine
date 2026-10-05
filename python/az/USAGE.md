@@ -80,47 +80,33 @@ the three heads:
   `total_stones` comes from the table derived from `Ruleset::total_stones()`
   (kazakh/kyrgyz 162, kozdatu 98, bestemshi 50), not a constant
   hardcoded to the default ruleset.
-- **margin**: MSE against `margin` in stones, unnormalized (auxiliary
-  signal, D6 — the search tree does not consume it).
+- **margin**: Huber loss against `margin / 12` (auxiliary signal, D6 — the
+  search tree does not consume it; see "Margin loss" below).
 
 Weights of the three losses via CLI: `--w-policy` (1.0), `--w-value` (1.0),
-`--w-margin` (0.01), and `--w-result` (1.0, see below).
+`--w-margin` (0.2, see below), and `--w-result` (1.0, see below).
 
-### Margin-loss switches (roadmap 3.14, measurement only)
+### Margin loss (roadmap 3.14, decided 2026-10-06)
 
-On the champion's own validation record the unnormalised margin term is
-~55 % of the total loss (policy CE 1.195 x 1, value MSE 0.041 x 1, margin MSE
-151.1 stones^2 x 0.01 = 1.51) and the value only ~1.5 %, and the same total
-picks the best epoch. The margin head is auxiliary (the search never reads
-it). Three switches, whose defaults reproduce the previous behaviour bit for
-bit:
+The margin head is auxiliary (the search never reads it). The only behaviour
+of `train_az.py`, with no switches (record
+`experiments/log/2026-10-06-roadmap-3.14-margin-loss.md`, +18.3 Elo
+[+5.7, +30.9] over the previous loss at 1200 pairs, `nodes=1000`):
 
-- **`--margin-scale S`** (float > 0, default `1.0`): the margin head is
-  trained on `target_margin / S`, i.e. it predicts margin in units of `S`
-  stones. The reported `margin_loss` is in those scaled units;
-  `margin_mae_stones` stays in stones. **The exported `.safetensors` always
-  speaks stones**: `export.py` (and `train_az.py`) multiply the margin head's
-  weight and bias by `S`, and `--init` divides them by `S` on load. The `.pt`
-  checkpoint keeps the in-training weights and records `margin_scale` in its
-  `config`, so `export.py` rescales it too.
-- **`--margin-huber`** (flag, default off): `torch.nn.functional.huber_loss`
-  (delta 1.0, in the scaled units) instead of MSE for the margin term.
-- **`--select-on {total,policy-value}`** (default `total`): which EMA
-  validation quantity picks the best epoch and drives `--patience`.
-  `policy-value` is `w_policy * policy + w_value * value`, without margin.
-
-The 3.14 candidate preset is
-`--margin-scale 12 --margin-huber --w-margin 0.2 --select-on policy-value`.
-S = 12 is about the champion's margin RMSE in stones (sqrt(151)), not 81 (the
-winning threshold): at S = 81 a delta = 1 Huber never leaves its quadratic
-zone (errors above 81 stones do not happen) and would just be MSE/2. With
-S = 12 the estimated margin share is about 6 % (mean Huber about 0.4 in those
-units x 0.2, against policy + value about 1.24); the logged `margin_share`
-confirms or corrects that estimate. Under AdamW a head whose weights are 1/S
-smaller takes same-size absolute steps, so its effective learning rate is
-about S times larger: that is part of what the switch measures, not a bug.
-The losing variant (preset or default) is deleted after the measurement
-(roadmap 3.14).
+- The head is trained on `target_margin / MARGIN_SCALE` (`MARGIN_SCALE = 12.0`
+  in `train_az.py`), i.e. it predicts margin in units of 12 stones, with
+  `torch.nn.functional.huber_loss` (delta 1.0 in those units). The reported
+  `margin_loss` is in those units; `margin_mae_stones` stays in stones.
+- `--w-margin` defaults to `0.2`.
+- The best epoch and `--patience` follow the EMA validation quantity
+  `w_policy * policy + w_value * value` (no margin term); it is logged as
+  `selección (policy-value, ema)` and recorded as `selection_loss`.
+- **The exported `.safetensors` always speaks stones**: `export.py` (and
+  `train_az.py`) multiply the margin head's weight and bias by 12, and
+  `--init` divides them by 12 on load. The `.pt` checkpoint keeps the
+  in-training weights and records `margin_scale` in its `config`, so
+  `export.py` rescales it too (a `.pt` without the key, trained before 3.14,
+  is read as stones, scale 1.0).
 
 ### Phase balance (`--late-ply`, `--late-keep`; roadmap 3.15, measurement only)
 
@@ -277,7 +263,7 @@ control with two identical networks: +29.0 Elo [-60.6, +122.8]); this
 cell's combined interval excludes that floor comfortably, and the two levers
 are almost additive on their own (`--w-result 1.0` alone: +120.4 Elo
 [+24.6, +238.6]; `--w-margin 0.01` alone: +81.0 Elo [+4.6, +166.3]). These are the
-adopted default values, and the ones that trained the champion network `az-gen7`.
+adopted default values until roadmap 3.14 (2026-10-06), and the ones that trained the champion network `az-gen7`; `--w-margin` is 0.2 since then (see "Margin loss").
 Before deviating from them, remeasure with a few
 hundred pairs of `tk-arena-cli match` before investing in a full
 SPRT, same criterion as `python/nnue`.
@@ -613,9 +599,8 @@ reread the console log. Three blocks:
   the policy targets, in nats; 0 for one-hot, `ln 9` for uniform over nine
   moves).
 
-`best_epoch` marks the epoch with the lowest `--select-on` quantity (by
-default the EMA `val_loss`; `select_on` and `selection_loss` are recorded
-there), the one saved as a *checkpoint*, and `outputs` the three output paths (`checkpoint`,
+`best_epoch` marks the epoch with the lowest EMA policy+value loss
+(`selection_loss` is recorded there), the one saved as a *checkpoint*, and `outputs` the three output paths (`checkpoint`,
 `safetensors`, `stats`). A `ply` segment with no rows in the validation split has
 `"n": 0` and the rest of the fields set to `null` (not `NaN`: the JSON
 written is standard JSON, without the non-standard extension Python's `json`

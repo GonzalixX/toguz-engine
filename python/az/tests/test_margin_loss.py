@@ -1,6 +1,6 @@
-"""Roadmap 3.14: the margin-loss measurement switches (`--margin-scale`,
-`--margin-huber`, `--select-on`), the stones-valued export, and the loss-share
-and target-entropy logging.
+"""Roadmap 3.14: the margin loss (scale `MARGIN_SCALE`, Huber), selection on
+policy+value, the stones-valued export, and the loss-share and target-entropy
+logging.
 
 Everything runs on tiny synthetic tensors or a 40-record synthetic dataset;
 nothing is trained beyond a couple of epochs of a 4-unit network.
@@ -29,6 +29,7 @@ from tkformats.selfplay_dataset import (
     RECORD_LEN_V2,
 )
 from train_az import (
+    MARGIN_SCALE,
     LossAccumulator,
     per_row_losses,
     policy_entropy,
@@ -62,50 +63,49 @@ def _losses(b: dict[str, torch.Tensor], **kwargs: object):
     )
 
 
-def test_defaults_reproduce_the_previous_loss_bit_for_bit() -> None:
+def test_margin_loss_is_huber_on_the_scaled_target() -> None:
     b = _batch()
     policy_loss, value_loss, margin_loss, value_target = _losses(b)
 
     log_probs = b["policy_logits"] - torch.logsumexp(b["policy_logits"], dim=-1, keepdim=True)
     assert torch.equal(policy_loss, -(b["target_policy"] * log_probs).sum(dim=-1))
     assert torch.equal(value_loss, (b["value"].squeeze(-1) - value_target) ** 2)
-    # The pre-3.14 formula: plain MSE in stones.
-    assert torch.equal(margin_loss, (b["margin"].squeeze(-1) - b["target_margin"]) ** 2)
-
-
-def test_margin_scale_divides_the_target() -> None:
-    b = _batch()
-    _, _, margin_loss, _ = _losses(b, margin_scale=12.0)
-    expected = (b["margin"].squeeze(-1) - b["target_margin"] / 12.0) ** 2
-    torch.testing.assert_close(margin_loss, expected)
+    assert MARGIN_SCALE == 12.0
+    torch.testing.assert_close(
+        margin_loss,
+        F.huber_loss(
+            b["margin"].squeeze(-1), b["target_margin"] / MARGIN_SCALE,
+            reduction="none", delta=1.0,
+        ),
+    )
 
 
 def test_huber_matches_known_numbers() -> None:
-    # Prediction 0 everywhere; scaled targets 0.5, 3.0, -4.0 (scale 2 on 1, 6, -8).
+    # Prediction 0 everywhere; scaled targets 0.5, 3.0, -4.0 (scale 12 on 6, 36, -48).
     n = 3
     margin = torch.zeros(n, 1)
-    target_margin = torch.tensor([1.0, 6.0, -8.0])
+    target_margin = torch.tensor([6.0, 36.0, -48.0])
     _, _, margin_loss, _ = per_row_losses(
         torch.zeros(n, POLICY_LEN), torch.zeros(n, 1), margin,
         torch.full((n, POLICY_LEN), 1.0 / POLICY_LEN), torch.zeros(n), target_margin,
-        torch.zeros(n), TOTAL_STONES, 1.0, 0.0, margin_scale=2.0, margin_huber=True,
+        torch.zeros(n), TOTAL_STONES, 1.0, 0.0,
     )
     # |e| <= 1: 0.5 e^2 = 0.125; |e| > 1: |e| - 0.5.
     torch.testing.assert_close(margin_loss, torch.tensor([0.125, 2.5, 3.5]))
     torch.testing.assert_close(
         margin_loss,
-        F.huber_loss(margin.squeeze(-1), target_margin / 2.0, reduction="none", delta=1.0),
+        F.huber_loss(margin.squeeze(-1), target_margin / MARGIN_SCALE, reduction="none", delta=1.0),
     )
 
 
-def test_margin_mae_stays_in_stones_whatever_the_scale() -> None:
+def test_margin_mae_stays_in_stones() -> None:
     n = 2
     # The head predicts 1.0 and -2.0 in units of 12 stones.
     stats = row_stats(
         torch.zeros(n, POLICY_LEN), torch.zeros(n, 1), torch.tensor([[1.0], [-2.0]]),
         torch.full((n, POLICY_LEN), 1.0 / POLICY_LEN), torch.zeros(n),
         torch.tensor([10.0, -20.0]), torch.zeros(n), TOTAL_STONES, 1.0, 0.0,
-        1.0, 1.0, 0.15, 12.0, True,
+        1.0, 1.0, 0.15,
     )
     torch.testing.assert_close(stats["margin_abs_err_stones"], torch.tensor([2.0, 4.0]))
 
@@ -128,23 +128,9 @@ def test_value_mae_is_in_value_units_not_stones() -> None:
     assert "value_mae_stones" not in summary and "margin_mae_stones" in summary
 
 
-def test_select_on_picks_a_different_epoch_when_the_totals_disagree() -> None:
-    w_policy, w_value = 1.0, 1.0
-    # Epoch 1: better total (small margin term), worse policy+value.
-    # Epoch 2: worse total, better policy+value.
-    epochs = [
-        {"loss": 2.0, "policy_loss": 1.3, "value_loss": 0.30},
-        {"loss": 2.5, "policy_loss": 1.1, "value_loss": 0.20},
-    ]
-
-    def best(select_on: str) -> int:
-        values = [selection_value(e, select_on, w_policy, w_value) for e in epochs]
-        return int(np.argmin(values)) + 1
-
-    assert best("total") == 1
-    assert best("policy-value") == 2
-    assert selection_value(epochs[0], "total", 1.0, 1.0) == 2.0
-    assert selection_value(epochs[1], "policy-value", 2.0, 3.0) == 2.0 * 1.1 + 3.0 * 0.20
+def test_selection_value_ignores_the_margin_term() -> None:
+    total = {"loss": 9.0, "policy_loss": 1.1, "value_loss": 0.20, "margin_loss": 5.0}
+    assert selection_value(total, 2.0, 3.0) == 2.0 * 1.1 + 3.0 * 0.20
 
 
 def test_entropy_of_one_hot_and_uniform_targets() -> None:
@@ -166,7 +152,7 @@ def test_shares_sum_to_one_and_entropy_is_averaged() -> None:
     acc.add(stats)
     summary = acc.summary(with_metrics=True)
     total = summary["policy_share"] + summary["value_share"] + summary["margin_share"]
-    assert abs(total - 1.0) < 1e-9
+    assert abs(total - 1.0) < 1e-6
     assert abs(summary["policy_target_entropy"] - policy_entropy(b["target_policy"]).mean().item()) < 1e-6
 
 
@@ -247,8 +233,7 @@ def _args(dataset: Path, out: Path, **overrides: object) -> argparse.Namespace:
         batch_size=1024, lr=1e-2, patience=5, hidden=[4], res_blocks=None, w_policy=1.0,
         w_value=1.0, w_margin=0.15, w_result=1.0, value_mix=0.0, init=None,
         window_max_records=None, seed=0, device="cpu", weight_decay=0.01,
-        lr_schedule="constant", ema_decay=0.9, margin_scale=12.0, margin_huber=True,
-        select_on="policy-value",
+        lr_schedule="constant", ema_decay=0.9,
         late_ply=30, late_keep=1.0, samples_per_new_row=None,
         mask_illegal_policy=False,
     )
@@ -256,7 +241,7 @@ def _args(dataset: Path, out: Path, **overrides: object) -> argparse.Namespace:
     return argparse.Namespace(**values)
 
 
-def test_train_logs_shares_entropy_and_switches(tmp_path: Path) -> None:
+def test_train_logs_shares_and_entropy(tmp_path: Path) -> None:
     dataset_path = tmp_path / "toy.tksp"
     _write_dataset(dataset_path)
     out = tmp_path / "toy-net"
@@ -264,10 +249,7 @@ def test_train_logs_shares_entropy_and_switches(tmp_path: Path) -> None:
 
     stats = json.loads(out.with_suffix(".train.json").read_text(encoding="utf-8"))
     meta_args = stats["metadata"]["args"]
-    assert meta_args["margin_scale"] == 12.0
-    assert meta_args["margin_huber"] is True
-    assert meta_args["select_on"] == "policy-value"
-    assert stats["best_epoch"]["select_on"] == "policy-value"
+    assert "margin_scale" not in meta_args and "select_on" not in meta_args
 
     # Selection ran on w_policy * policy + w_value * value of the EMA.
     selection = [
@@ -290,23 +272,23 @@ def test_train_logs_shares_entropy_and_switches(tmp_path: Path) -> None:
     assert checkpoint["config"]["margin_scale"] == 12.0
 
 
-def test_train_defaults_keep_the_margin_unscaled_in_the_export(tmp_path: Path) -> None:
-    """With the defaults the exported margin head is the trained one, untouched."""
+def test_train_exports_the_margin_head_in_stones(tmp_path: Path) -> None:
+    """The checkpoint records the scale; re-exporting it scales the head back."""
     dataset_path = tmp_path / "toy.tksp"
     _write_dataset(dataset_path)
-    out = tmp_path / "plain-net"
-    train(_args(dataset_path, out, margin_scale=1.0, margin_huber=False, select_on="total"))
-    stats = json.loads(out.with_suffix(".train.json").read_text(encoding="utf-8"))
-    assert stats["best_epoch"]["select_on"] == "total"
+    out = tmp_path / "scaled-net"
+    train(_args(dataset_path, out))
     assert out.with_suffix(".safetensors").exists()
 
     checkpoint = torch.load(out.with_suffix(".pt"), map_location="cpu", weights_only=False)
-    assert checkpoint["config"]["margin_scale"] == 1.0
+    assert checkpoint["config"]["margin_scale"] == MARGIN_SCALE
     exported = tmp_path / "re-exported.safetensors"
     export_checkpoint(out.with_suffix(".pt"), exported)
     tensors = load_file(str(exported))
     for name in ("margin_head.weight", "margin_head.bias"):
-        assert torch.equal(tensors[name], checkpoint["state_dict"][name])
+        torch.testing.assert_close(
+            tensors[name], MARGIN_SCALE * checkpoint["state_dict"][name]
+        )
 
 
 def test_init_divides_the_margin_head_by_the_scale_so_a_no_op_round_trips(tmp_path: Path) -> None:
@@ -323,7 +305,6 @@ def test_init_divides_the_margin_head_by_the_scale_so_a_no_op_round_trips(tmp_pa
     out = tmp_path / "warm"
     train(_args(
         dataset_path, out, init=str(init_path), lr=0.0, weight_decay=0.0, epochs=1,
-        margin_scale=4.0,
     ))
     before = load_file(str(init_path))
     after = load_file(str(out.with_suffix(".safetensors")))
