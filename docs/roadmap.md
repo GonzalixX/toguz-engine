@@ -143,6 +143,11 @@ Plan and sub-item detail for 3.1-3.6: `docs/plans/training-campaign.md`.
   games at 128 nodes) are non-terminal with `s ≤ 7`; ply ≥ 30 is not
   tablebase coverage
   (`experiments/log/2026-10-05-roadmap-3.10-tablebase-reach.md`).
+- **3.14 Margin loss that does not drown the value** — done 2026-10-06:
+  margin scale 12, Huber, `w_margin` 0.2, selection on policy + value beat
+  the v35b loss by +18.3 [+5.7, +30.9] (1,200 pairs, `nodes=1000`,
+  screening scale, balanced suite); now the only loss of `train_az.py`
+  (`experiments/log/2026-10-06-roadmap-3.14-margin-loss.md`).
 
 ### 3.5 Self-play simulations and campaign v35 — done 2026-09-28
 
@@ -348,7 +353,7 @@ inference cost. Done when each screens at fixed N; losers deleted.
 findings on `v35b-gen75`, its input and its training recipe, numbered 1-10
 below. They land here as follows:
 
-- **3.14:** finding 1.
+- **3.14:** finding 1 (closed 2026-10-06, see §3 Closed).
 - **3.8:** findings 2-4 (dead inputs, count representation, scaling).
   3.8's 407-wide input carries them, so they cost no second format break.
 - **3.15 and 3.16:** findings 5 and 6, both measured in 3.11's campaign.
@@ -357,31 +362,6 @@ below. They land here as follows:
 - **§6:** finding 10.
 - **No action:** finding 9 (residual collinearity, harmless under weight
   decay once 2-4 are fixed).
-
-### 3.14 Margin loss that does not drown the value (P0, S, training only)
-
-- **Code landed 2026-10-05 (switches `--margin-scale`, `--margin-huber`,
-  `--select-on` of `train_az.py`, defaults = the old loss); measured in the
-  final batch (`batch.sh screen-3.14`).** The candidate preset is in
-  `python/az/USAGE.md` and `experiments/batch/config.sh`; the loser is
-  deleted after the decision.
-- **What.** Normalise the margin target (÷ 12 stones, ≈ the champion's
-  margin RMSE; at ÷ 81, the winning threshold, a δ = 1 Huber would never
-  leave its quadratic zone), regress it with a Huber loss, and set
-  `w_margin` so the term is ≈ 5-10 % of the total (candidate: 0.2, ≈ 6 %
-  by estimate; the logged `margin_share` confirms it). Select the best epoch on policy + value only. Behind a
-  `train_az.py` switch until measured; the loser is then deleted.
-- **Why.** In the champion's own record the unnormalised margin MSE (in
-  stones², weight 0.01) is **55 %** of the validation loss and the value
-  term **1.5 %**. A head the search never reads drives most of the
-  trunk's gradient and picks the best epoch. `w_margin = 0.01` comes from
-  a 24-pair Phase 5 factorial on another network. Review finding 1.
-- **Order.** First of the training items. It changes how every later
-  network is trained, so 3.8's and 3.11's comparisons should run on the
-  corrected loss.
-- **Done when.** One warm-started generation from `v35b-gen75` with and
-  without the switch, same data, fixed-N decision at `nodes=1000` on the
-  1.10 suite.
 
 ### 3.15 Phase balance of the training positions (P1, S)
 
@@ -470,7 +450,7 @@ below. They land here as follows:
   instead of the short control the earlier sweep used, so it is not a
   repeat of that closed sweep.
 - **Done when.** Fixed-N screen at both budgets, then the 1.1 cell at
-  750k re-run at 200 pairs with the winner.
+  750k re-run at 100 pairs with the winner.
 
 ### 4.1 Reuse the tree between moves — done 2026-09-27
 
@@ -645,7 +625,8 @@ their reasons, not deleted from memory:
 
 ## 10. Order
 
-Status 2026-10-05: closed since the 2026-09-27 order was written: 1.10
+Status 2026-10-06 (3.14 closed today: the margin-loss preset is the default
+loss, +18.3 at `nodes=1000`, see §3 Closed). Status 2026-10-05: closed since the 2026-09-27 order was written: 1.10
 (balanced suite), 3.5 (`v35b-gen75` champion), 3.7 (EMA), 4.7 (`c_base =
 2000` adopted), Q5 (ADR 0023), 1.11's tooling and 3.6's size screen;
 3.9, 3.12, 3.13 and 4.4 were cut on 2026-09-28 (§9).
@@ -658,10 +639,8 @@ in full:
 - **1.11** the panel run (`experiments/panel.sh`) with the joint rating;
   `v35b-gen75` joins the networks its "Done when" lists.
 - **4.7** the `c_base` confirmation at 180k and 750k simulations, and
-  the 1.1 750k cell re-run at 200 pairs with `c_base = 2000`.
+  the 1.1 750k cell re-run at 100 pairs with `c_base = 2000`.
 - **3.6** the residual network's `movetime=1600` cell.
-- **3.14** one generation with and without the margin-loss switch
-  (fixed N, `nodes=1000`), before any other training comparison.
 - **3.15 and 3.18** one-generation screens of `--late-keep` (at equal
   samples) and `--mask-illegal-policy` against the base recipe
   (`screen-3.15-3.18`; 3.15 is also screened inside 3.11's campaign).
@@ -690,11 +669,12 @@ experiments/batch/batch.sh status             # every step (or: <step> status)
 
 Order from here:
 
-1. **Code for 3.11, 3.8 and 3.14.** No machine time; their
-   measurements join the batch. (3.10 closed 2026-10-05, see §3.)
+1. **Code for 3.11 and 3.8.** No machine time; their measurements join
+   the batch. (3.10 closed 2026-10-05, 3.14 closed 2026-10-06, see §3.)
 2. **The final measurement batch** above, training items in this order:
-   3.14 first (it changes how every later network is trained), then 3.8
-   (it changes the data every later item trains on), then the 3.11
+   3.14 is done (2026-10-06, +18.3, the preset is the default loss for
+   everything below; `experiments/log/2026-10-06-roadmap-3.14-margin-loss.md`),
+   then 3.8 (it changes the data every later item trains on), then the 3.11
    campaign with 3.15 and 3.16 inside it.
 3. **3.6's full sweep** (on 3.8's input if it landed, re-checking the
    screen's winner on it) and `tk-engine` choosing the network by budget.

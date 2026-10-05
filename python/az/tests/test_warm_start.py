@@ -31,7 +31,8 @@ from tkformats.selfplay_dataset import (
     POLICY_LEN,
     RECORD_LEN_V1,
 )
-from train_az import evaluate, load_state_dict_with_growth, train
+from export import scale_margin_head
+from train_az import MARGIN_SCALE, evaluate, load_state_dict_with_growth, train
 
 _HEADER_STRUCT = struct.Struct("<4sIBIIQI")
 _RULESET_TAG = 3  # bestemshi -> total_stones = 50
@@ -84,9 +85,6 @@ def _base_args(dataset_path: Path, out: Path, **overrides) -> argparse.Namespace
         weight_decay=0.01,
         lr_schedule="constant",
         ema_decay=0.9995,
-        margin_scale=1.0,
-        margin_huber=False,
-        select_on="total",
         late_ply=30,
         late_keep=1.0,
         samples_per_new_row=None,
@@ -117,6 +115,8 @@ def test_init_loads_the_exact_weights_before_any_training_step(tmp_path: Path) -
 
     window = TkspWindow([str(dataset_path)], val_fraction=0.25)
     val_split = window.val_split()
+    # `--init` carries stones; training runs in units of MARGIN_SCALE stones.
+    scale_margin_head(seed_net, 1.0 / MARGIN_SCALE)
     seed_net.eval()
     expected = evaluate(
         seed_net, val_split.iter_batches(1024, shuffle=False), torch.device("cpu"),

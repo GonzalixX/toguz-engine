@@ -141,8 +141,8 @@ Read it with these caveats in mind (all in the stated direction):
 
 ## 3. The order, and what each step costs
 
-Order of roadmap §10: training items 3.14 first (it changes how every later
-network is trained), then 3.8 (it changes the data every later item trains on),
+Order of roadmap §10: 3.14 is done (2026-10-06, step 1 below), then 3.8
+(it changes the data every later item trains on),
 then the 3.11 campaign with 3.15 and 3.16 inside it. The estimates below are
 arithmetic from the earlier logs (per-game cost x pairs / threads), **not**
 measurements; the pilot replaces them.
@@ -150,7 +150,6 @@ measurements; the pilot replaces them.
 | # | Step | Roadmap | Kind | Rough full cost |
 | --- | --- | --- | --- | --- |
 | 0 | `build` | all | build | minutes |
-| 1 | `screen-3.14` | 3.14 | 2 trainings + nodes=1000 match | ~30 min |
 | 2 | `screen-3.15-3.18` | 3.15, 3.18 | 3 trainings + 2 matches | ~45 min |
 | 3 | `3.8-data` | 3.8 | 4 self-play generations | ~1-1.5 h |
 | 4 | `3.8-train` | 3.8 | 2 cold trainings (24 epochs) | ~2-3 h |
@@ -190,39 +189,22 @@ batch; `panel.sh` uses 6100+).
 status. Pilot = full. Read the last lines: `cuda available: True` and the GPU
 name. Binaries are found under `${CARGO_TARGET_DIR:-./target}/release`.
 
-### 1. `screen-3.14` (roadmap 3.14)
+### 1. Roadmap 3.14 (done)
 
-- **Measures.** Two one-generation trainings warm-started from
-  `v35b-gen75` (`INIT_NET`) on the same window (default: the last four
-  `selfplay-v35b-gen*.tksp`; override `DATASETS="a.tksp b.tksp ..."`), both with
-  the v35b recipe `RECIPE_V35B_ARGS` (`--value-mix 0.75 --epochs 6 --lr 3e-4
-  --lr-schedule cosine`, read from `v35b-gen75.train.json`); the second adds the
-  3.14 preset (`--margin-scale 12 --margin-huber --w-margin 0.2 --select-on
-  policy-value`). Then `preset` vs `legacy`: `--tc nodes=1000`, 600 pairs, the
-  balanced suite, no `--sprt`, seed `1048576*6001`, tablebases iff `TB` is set.
-- **Pilot.** The same two trainings with `--epochs 1 --window-max-records
-  1000000 --val-fraction 0.02` (`PILOT_TRAIN_ROWS`, `PILOT_VAL_FRACTION`;
-  `--epochs` and `--samples-per-new-row` are mutually exclusive, so a base recipe
-  with the latter is rewritten) and 20 pairs.
-- **Outputs.** `fb314-legacy`, `fb314-preset` (`.safetensors`, `.train.json`),
-  `experiments/results/<date>-fb-3.14-preset-vs-legacy-n1000.json`.
-- **Read the pilot.** Training GPU util and projected hours; the `.train.json`
-  of both arms in `data/pilot/screen-3.14/`: `margin_share` should be ~6 % in
-  the preset (the roadmap's estimate) against ~55 % in the legacy.
-- **Result feeds.** Roadmap 3.14. Adopt the preset iff it is positive with the
-  interval clear of a loss. **If adopted:** append the preset to
-  `TRAIN_BASE_ARGS` in `config.sh`; **delete the loser** (ADR 0021 D7): the
-  legacy loss path, or, if the preset lost, the three switches
-  (`--margin-scale`, `--margin-huber`, `--select-on`) from `train_az.py`, with
-  their tests and `python/az/USAGE.md` section. Record in
-  `experiments/log/<date>-roadmap-3.14-margin-loss.md`, `experiments/ELO.md`
-  index, roadmap 3.14 (remove or update the entry), ADR 0016 addendum.
+Ran on 2026-10-06 as `screen-3.14`: one generation warm-started from
+`v35b-gen75` with the margin-loss preset beat the same generation with the v35b
+loss by +18.3 [+5.7, +30.9] (1,200 pairs, `nodes=1000`, screening scale,
+balanced suite; `experiments/log/2026-10-06-roadmap-3.14-margin-loss.md`). The
+step and its switches (`--margin-scale`, `--margin-huber`, `--select-on`) were
+deleted (ADR 0021 D7); the preset (margin scale 12, Huber, `w_margin` 0.2,
+selection on policy + value) is now `train_az.py`'s only behaviour. Step
+numbers below are kept so that citations hold.
 
 ### 2. `screen-3.15-3.18` (roadmap 3.15 and 3.18)
 
 - **Measures.** Three one-generation warm starts on the same window and
-  `TRAIN_BASE_ARGS` (so run it **after** deciding 3.14 and editing
-  `TRAIN_BASE_ARGS`): `base`, `base --late-keep 0.5` (3.15), `base
+  `TRAIN_BASE_ARGS` (the 3.14 preset is
+  `train_az.py`'s default now, so `TRAIN_BASE_ARGS` needs no preset flags): `base`, `base --late-keep 0.5` (3.15), `base
   --mask-illegal-policy` (3.18). Two matches vs `base`, `nodes=1000`, 600 pairs,
   suite, no `--sprt`, seeds `6002` and `6003`. The preflight refuses a
   `TRAIN_BASE_ARGS` that already holds either switch. **Equal samples, not equal
@@ -231,7 +213,8 @@ name. Binaries are found under `${CARGO_TARGET_DIR:-./target}/release`.
   samples of the base, whereas the roadmap's criterion is equal machine time. The
   step scales the 3.15 arm's `--epochs` by `LATEKEEP_EPOCH_SCALE` (1.6: 6 -> 10;
   `1` gives equal epochs); say which in the record.
-- **Pilot.** As in `screen-3.14`.
+- **Pilot.** The same trainings with `--epochs 1 --window-max-records 1000000
+  --val-fraction 0.02` (`PILOT_TRAIN_ROWS`, `PILOT_VAL_FRACTION`) and 20 pairs.
 - **Outputs.** `fb315-base`, `fb315-latekeep`, `fb318-mask`; two result JSONs.
   In `fb318-mask.train.json` check `policy_target_mass_on_illegal == 0`.
 - **Result feeds.** 3.15 (also screened inside 3.11's campaign, so a tie here
@@ -360,7 +343,7 @@ name. Binaries are found under `${CARGO_TARGET_DIR:-./target}/release`.
   constant coefficient: huge `c_base` makes the schedule vanish, the test
   `puct_huge_c_base_matches_the_constant_coefficient`) at `nodes=180000` and
   `nodes=750000`, balanced suite, 150 and 100 pairs (assumed, see §8);
-  `cell11`: the 1.1 750k cell re-run at 200 pairs with the default `c_base =
+  `cell11`: the 1.1 750k cell re-run at 100 pairs (200 until 2026-10-06; cut for time) with the default `c_base =
   2000`: `az:net=az-p7-gen6,tb,nodes=750000` vs the same uncapped under `--tc
   nodes=1500000`, `--opening-plies 8` (the 2026-09-25 protocol). Threads:
   `THREADS_ARENA` for 180k, `THREADS_ARENA_LONG` (6) for the long cells (a game
@@ -411,7 +394,6 @@ name. Binaries are found under `${CARGO_TARGET_DIR:-./target}/release`.
 
 | After | Edit in `experiments/batch/config.sh` (commit with the record) |
 | --- | --- |
-| `screen-3.14` | append the preset to `TRAIN_BASE_ARGS` if it won |
 | `screen-3.15-3.18` | append `--late-keep 0.5` / `--mask-illegal-policy` if adopted |
 | `3.8-match` | `SEED_NET_311` (the winning 407-wide net; the campaign refuses 237); add the winner to `PANEL_EXTRA_NETS` |
 | `3.11-campaigns` | add the end champion to `PANEL_EXTRA_NETS` if it is a candidate |
@@ -437,7 +419,7 @@ the machine alone.
 | Step | Under a clock? | May run beside |
 | --- | --- | --- |
 | `build` | no | anything (but not during a clock step) |
-| `screen-3.14`, `screen-3.15-3.18` | no (nodes) | each other's arena leg; a fixed-node arena step |
+| `screen-3.15-3.18` | no (nodes) | a fixed-node arena step |
 | `3.8-data`, `3.11-campaigns` | no (fixed simulations/nodes) | training, a fixed-node arena step with few threads |
 | `3.8-train` | no | self-play, a fixed-node arena step |
 | `panel-1.11`, `confirm-4.7` | no (nodes) | training; **not** both memory-heavy cells together: `c750k`/`cell11` hold up to ~12 GB at 6 threads and the panel's 512k budget ~8 GB |

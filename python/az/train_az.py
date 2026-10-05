@@ -54,6 +54,11 @@ from model import (
 from safetensors.torch import load_file
 from tkformats.selfplay_dataset import TkspError, read_tksp_header
 
+# Roadmap 3.14: the margin head predicts the margin in units of 12 stones
+# (target = margin / MARGIN_SCALE, Huber loss); the export multiplies it back,
+# so the .safetensors still speaks stones.
+MARGIN_SCALE = 12.0
+
 # Tramos de `ply` para la vigilancia de la pérdida por fase de partida
 # (`docs/history/fase-5.md` §Risks, pendiente que la Fase 4 aplazó y esta
 # fase se comprometió a no repetir). Elegidos como una partición gruesa
@@ -140,8 +145,6 @@ def per_row_losses(
     total_stones: float,
     w_result: float,
     value_mix: float,
-    margin_scale: float = 1.0,
-    margin_huber: bool = False,
     legal: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Pérdida sin reducir (una por fila del lote) de las tres cabezas.
@@ -183,20 +186,17 @@ def per_row_losses(
     tres celdas, 24 pares a `movetime=100` contra la red de control (ronda 3
     de la campaña de autojuego, `experiments/az-training.md`, no un SPRT), y
     adoptó `w_result = 1.0` (valor puramente derivado del resultado de la
-    partida, no del margen) junto con `w_margin = 0.01`, con +221,1 Elo
+    partida, no del margen) junto con un `w_margin` pequeño (entonces 0.01; hoy 0.2, roadmap 3.14), con +221,1 Elo
     [+124,6, +364,1] frente al reparto anterior -- son los valores por
-    defecto de esta función y del parser, y los que entrenó la red campeona
-    `az-gen7`.
+    defecto de esta función y del parser (salvo `w_margin`), y los que
+    entrenó la red campeona `az-gen7`.
 
-    Margen: MSE contra `margin` en piedras sin normalizar (señal auxiliar
-    que densifica el gradiente, D6; el árbol de búsqueda no la consume).
-    Roadmap 3.14 (interruptores de medición, valores por defecto = lo de
-    siempre, bit a bit): con `margin_scale = S` la cabeza predice el margen
-    en unidades de `S` piedras, es decir se entrena contra `target_margin /
-    S` (con `S = 1.0` la división es exacta y nada cambia); con
-    `margin_huber` el término es `huber_loss` (delta 1.0, en esas unidades
-    escaladas) en vez de MSE. La pérdida de margen devuelta está, pues, en
-    unidades escaladas; `export_state_dict` deshace la escala al exportar.
+    Margen: señal auxiliar que densifica el gradiente (D6; el árbol de
+    búsqueda no la consume). Roadmap 3.14: la cabeza predice el margen en
+    unidades de `MARGIN_SCALE` piedras, es decir se entrena contra
+    `target_margin / MARGIN_SCALE`, con `huber_loss` (delta 1.0, en esas
+    unidades). La pérdida de margen devuelta está, pues, en unidades
+    escaladas; `export_state_dict` deshace la escala al exportar.
 
     Roadmap 3.18 (`--mask-illegal-policy`): con `legal` `(B, 9)` bool (de
     `model.legal_pit_mask`) la entropía cruzada se calcula solo sobre los
@@ -223,13 +223,9 @@ def per_row_losses(
     value_target = (1.0 - value_mix) * z + value_mix * target_root_value
     value_loss = (value.squeeze(-1) - value_target) ** 2
 
-    scaled_margin = target_margin / margin_scale
-    if margin_huber:
-        margin_loss = F.huber_loss(
-            margin.squeeze(-1), scaled_margin, reduction="none", delta=1.0
-        )
-    else:
-        margin_loss = (margin.squeeze(-1) - scaled_margin) ** 2
+    margin_loss = F.huber_loss(
+        margin.squeeze(-1), target_margin / MARGIN_SCALE, reduction="none", delta=1.0
+    )
 
     return policy_loss, value_loss, margin_loss, value_target
 
@@ -244,28 +240,19 @@ def policy_entropy(target_policy: torch.Tensor) -> torch.Tensor:
     return -torch.xlogy(target_policy, target_policy).sum(dim=-1)
 
 
-SELECT_ON_CHOICES = ("total", "policy-value")
-
-
 def selection_value(
     total: dict[str, float | int | None],
-    select_on: str,
     w_policy: float,
     w_value: float,
 ) -> float:
     """Cantidad de validación que elige la mejor época y gobierna la parada
     anticipada (roadmap 3.14). `total` es el resumen `"total"` de `evaluate`.
 
-    `"total"` (por defecto, lo de siempre): la pérdida ponderada completa.
-    `"policy-value"`: `w_policy * policy + w_value * value`, sin el término de
-    margen -- el auxiliar que la búsqueda no lee y que, sin normalizar,
-    llegó a ser el 55 % de la suma.
+    Es `w_policy * policy + w_value * value`, sin el término de margen -- el
+    auxiliar que la búsqueda no lee y que, sin normalizar, llegó a ser el
+    55 % de la suma.
     """
-    if select_on == "total":
-        return float(total["loss"])
-    if select_on == "policy-value":
-        return float(w_policy * total["policy_loss"] + w_value * total["value_loss"])
-    raise ValueError(f"--select-on must be one of {SELECT_ON_CHOICES}, got {select_on!r}")
+    return float(w_policy * total["policy_loss"] + w_value * total["value_loss"])
 
 
 def weighted_total(
@@ -294,8 +281,6 @@ def row_stats(
     w_policy: float,
     w_value: float,
     w_margin: float,
-    margin_scale: float = 1.0,
-    margin_huber: bool = False,
     legal: torch.Tensor | None = None,
 ) -> dict[str, torch.Tensor]:
     """Estadísticas sin reducir `(B,)` de un lote, listas para acumular.
@@ -316,7 +301,7 @@ def row_stats(
     """
     policy_loss, value_loss, margin_loss, value_target = per_row_losses(
         policy_logits, value, margin, target_policy, target_result, target_margin,
-        target_root_value, total_stones, w_result, value_mix, margin_scale, margin_huber, legal,
+        target_root_value, total_stones, w_result, value_mix, legal,
     )
     row_loss = weighted_total(policy_loss, value_loss, margin_loss, w_policy, w_value, w_margin)
 
@@ -334,8 +319,8 @@ def row_stats(
         ).float()
     policy_correct = (scored_logits.argmax(dim=-1) == target_policy.argmax(dim=-1)).float()
     value_abs_err = (value.squeeze(-1) - value_target).abs()
-    # Back to stones whatever `margin_scale` is (`* 1.0` is exact).
-    margin_abs_err_stones = (margin.squeeze(-1) * margin_scale - target_margin).abs()
+    # Back to stones.
+    margin_abs_err_stones = (margin.squeeze(-1) * MARGIN_SCALE - target_margin).abs()
     policy_target_entropy = policy_entropy(target_policy)
 
     return {
@@ -518,8 +503,6 @@ def evaluate(
     w_margin: float,
     w_result: float,
     value_mix: float,
-    margin_scale: float = 1.0,
-    margin_huber: bool = False,
     mask_illegal_policy: bool = False,
 ) -> dict[str, dict]:
     """Devuelve `{"total": resumen, "bins": {etiqueta: resumen}}`.
@@ -551,7 +534,7 @@ def evaluate(
         stats = row_stats(
             policy_logits, value, margin, target_policy, target_result, target_margin,
             target_root_value, total_stones, w_result, value_mix, w_policy, w_value, w_margin,
-            margin_scale, margin_huber, legal_pit_mask(inputs) if mask_illegal_policy else None,
+            legal_pit_mask(inputs) if mask_illegal_policy else None,
         )
         total_acc.add(stats)
         for label, low, high in PLY_BINS:
@@ -651,10 +634,6 @@ def train(args: argparse.Namespace) -> None:
     ema_decay = args.ema_decay
     if not 0.0 < ema_decay < 1.0:
         raise ValueError(f"--ema-decay must be in (0, 1), got {ema_decay}")
-
-    margin_scale = float(args.margin_scale)
-    if not (math.isfinite(margin_scale) and margin_scale > 0.0):
-        raise ValueError(f"--margin-scale must be finite and > 0, got {args.margin_scale}")
 
     if args.late_ply < 0:
         raise ValueError(f"--late-ply must be >= 0, got {args.late_ply}")
@@ -874,8 +853,8 @@ def train(args: argparse.Namespace) -> None:
         ).to(device)
         load_state_dict_with_growth(model, state_dict, inferred_res_blocks, res_blocks, args.init)
         # The file carries the margin head in stones; training runs in units
-        # of `margin_scale` stones (roadmap 3.14), the inverse of the export.
-        scale_margin_head(model, 1.0 / margin_scale)
+        # of `MARGIN_SCALE` stones (roadmap 3.14), the inverse of the export.
+        scale_margin_head(model, 1.0 / MARGIN_SCALE)
         init_sha256 = _sha256_file(args.init)
         print(
             f"pesos iniciales cargados de {args.init} (warm start, hidden={list(hidden)}, "
@@ -917,7 +896,7 @@ def train(args: argparse.Namespace) -> None:
     # and `best_ema_val_loss` are always the raw/EMA figures actually
     # observed at that selected epoch, kept separate so `best_epoch` in the
     # JSON never conflates the two.
-    # (Roadmap 3.14: which quantity "selection loss" is, is `--select-on`.)
+    # (Roadmap 3.14: "selection loss" is `w_policy*policy + w_value*value`.)
     best_selection_loss = float("inf")
     best_val_loss = float("inf")
     best_ema_val_loss = float("inf")
@@ -965,7 +944,6 @@ def train(args: argparse.Namespace) -> None:
                 policy_logits, value, margin, target_policy, target_result, target_margin,
                 target_root_value, total_stones, args.w_result, args.value_mix,
                 args.w_policy, args.w_value, args.w_margin,
-                margin_scale, args.margin_huber,
                 legal_pit_mask(inputs) if args.mask_illegal_policy else None,
             )
             loss = stats["row_loss"].mean()
@@ -982,14 +960,14 @@ def train(args: argparse.Namespace) -> None:
         val_stats = evaluate(
             model, val_loader(), device, total_stones,
             args.w_policy, args.w_value, args.w_margin, args.w_result, args.value_mix,
-            margin_scale, args.margin_huber, args.mask_illegal_policy,
+            args.mask_illegal_policy,
         )
         val_loss = val_stats["total"]["loss"]
 
         val_ema_stats = evaluate(
             ema_model, val_loader(), device, total_stones,
             args.w_policy, args.w_value, args.w_margin, args.w_result, args.value_mix,
-            margin_scale, args.margin_huber, args.mask_illegal_policy,
+            args.mask_illegal_policy,
         )
         val_ema_loss = val_ema_stats["total"]["loss"]
 
@@ -1024,8 +1002,8 @@ def train(args: argparse.Namespace) -> None:
                 f"entropía objetivo política={share_total['policy_target_entropy']:.3f} nats"
             )
         print(
-            f"    selección ({args.select_on}, ema)="
-            f"{selection_value(val_ema_stats['total'], args.select_on, args.w_policy, args.w_value):.4f}"
+            f"    selección (policy-value, ema)="
+            f"{selection_value(val_ema_stats['total'], args.w_policy, args.w_value):.4f}"
         )
         print(
             f"    cabezas (val ema): policy={val_ema_total['policy_loss']:.4f}  "
@@ -1072,7 +1050,7 @@ def train(args: argparse.Namespace) -> None:
         # Best-epoch selection and early stopping are decided on the EMA's
         # validation loss (roadmap 3.7), not the raw one.
         selection_loss = selection_value(
-            val_ema_stats["total"], args.select_on, args.w_policy, args.w_value
+            val_ema_stats["total"], args.w_policy, args.w_value
         )
         if selection_loss < best_selection_loss:
             best_selection_loss = selection_loss
@@ -1087,7 +1065,7 @@ def train(args: argparse.Namespace) -> None:
             if epochs_without_improvement >= args.patience:
                 print(
                     f"parada anticipada: sin mejora en {args.patience} épocas "
-                    f"(mejor {args.select_on} (ema)={best_selection_loss:.4f})"
+                    f"(mejor policy-value (ema)={best_selection_loss:.4f})"
                 )
                 break
 
@@ -1107,7 +1085,7 @@ def train(args: argparse.Namespace) -> None:
         "input_len": input_len,
         "hidden": list(hidden),
         "res_blocks": res_blocks,
-        "margin_scale": margin_scale,
+        "margin_scale": MARGIN_SCALE,
         "best_val_loss": best_val_loss,
         "best_ema_val_loss": best_ema_val_loss,
     }
@@ -1123,7 +1101,7 @@ def train(args: argparse.Namespace) -> None:
     safetensors_path = out_path.with_suffix(".safetensors")
     export_state_dict(
         best_ema_state_dict, hidden, safetensors_path, res_blocks=res_blocks,
-        margin_scale=margin_scale,
+        margin_scale=MARGIN_SCALE,
     )
     print(f"escrito {safetensors_path} (media móvil exponencial, decay={ema_decay})")
 
@@ -1187,7 +1165,6 @@ def train(args: argparse.Namespace) -> None:
         "epoch": best_epoch_number,
         "val_loss": best_val_loss,
         "ema_val_loss": best_ema_val_loss,
-        "select_on": args.select_on,
         "selection_loss": best_selection_loss,
     }
 
@@ -1283,45 +1260,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--w-margin",
         type=float,
-        default=0.01,
+        default=0.2,
         help=(
             "Peso de la pérdida de margen (señal auxiliar, D6: densifica el gradiente, "
-            "no la consume el árbol). Menor que política/valor por defecto para que no "
-            "domine el entrenamiento de las dos cabezas que sí usa la búsqueda -- valor "
-            "adoptado tras medirlo con un experimento factorial de tres celdas, 24 pares "
-            "a movetime=100 contra la red de control (+221,1 Elo [+124,6, +364,1] frente "
-            "al reparto de partida, `experiments/az-training.md` ronda 3; no un SPRT)."
-        ),
-    )
-    parser.add_argument(
-        "--margin-scale",
-        type=float,
-        default=1.0,
-        help=(
-            "Roadmap 3.14 (interruptor de medición): la cabeza de margen se entrena "
-            "contra margen / S, es decir predice en unidades de S piedras. Por defecto "
-            "1.0 (piedras, como siempre). La exportación multiplica de vuelta el peso "
-            "y el sesgo de la cabeza por S: el .safetensors sigue hablando en piedras. "
-            "Con --init, la cabeza se divide por S al cargar."
-        ),
-    )
-    parser.add_argument(
-        "--margin-huber",
-        action="store_true",
-        help=(
-            "Roadmap 3.14 (interruptor de medición): pérdida de Huber (delta 1.0, en "
-            "las unidades escaladas por --margin-scale) en vez de MSE para el margen."
-        ),
-    )
-    parser.add_argument(
-        "--select-on",
-        choices=SELECT_ON_CHOICES,
-        default="total",
-        help=(
-            "Roadmap 3.14 (interruptor de medición): qué cantidad de validación (EMA) "
-            "elige la mejor época y gobierna la parada anticipada. 'total' (por defecto): "
-            "la pérdida ponderada completa; 'policy-value': w_policy*policy + "
-            "w_value*value, sin el margen."
+            "no la consume el árbol), con el margen en unidades de MARGIN_SCALE piedras y "
+            "pérdida de Huber. 0.2 por roadmap 3.14 (2026-10-06); el 0.01 anterior era "
+            "para el margen en piedras con MSE."
         ),
     )
     parser.add_argument(
@@ -1350,7 +1294,7 @@ def parse_args() -> argparse.Namespace:
             "(ADR 0015 addendum 'Paso 7': dos redes de NNUE perdieron contra ab-classic "
             "por tenerlo mal); esta fase lo midió con un experimento factorial de tres "
             "celdas, 24 pares a movetime=100 contra la red de control (no un SPRT), y "
-            "adoptó este valor junto con `--w-margin 0.01` "
+            "adoptó este valor junto con `--w-margin 0.01` (`--w-margin` es 0.2 desde roadmap 3.14) "
             "(+221,1 Elo [+124,6, +364,1] frente al reparto anterior, "
             "`experiments/az-training.md` ronda 3): la red campeona `az-gen7` se "
             "entrenó con estos valores."

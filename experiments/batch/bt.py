@@ -543,19 +543,19 @@ def cmd_summarize(args: argparse.Namespace) -> int:
 
 # train_az.py defaults of the flags a batch step may set (python/az/train_az.py).
 TRAIN_DEFAULTS = {
-    "lr": 1e-3, "value_mix": 0.0, "lr_schedule": "constant", "w_margin": 0.01,
-    "w_policy": 1.0, "w_value": 1.0, "w_result": 1.0, "margin_scale": 1.0,
-    "margin_huber": False, "select_on": "total", "late_keep": 1.0, "late_ply": 30,
+    "lr": 1e-3, "value_mix": 0.0, "lr_schedule": "constant", "w_margin": 0.2,
+    "w_policy": 1.0, "w_value": 1.0, "w_result": 1.0,
+    "late_keep": 1.0, "late_ply": 30,
     "mask_illegal_policy": False, "samples_per_new_row": None,
     "window_max_records": None, "val_fraction": 0.1, "weight_decay": 0.01,
     "seed": 0, "batch_size": 1024, "ema_decay": 0.9995, "patience": 5,
 }
-TRAIN_BOOL_FLAGS = {"margin_huber", "mask_illegal_policy"}
-TRAIN_STR_FLAGS = {"lr_schedule", "select_on"}
+TRAIN_BOOL_FLAGS = {"mask_illegal_policy"}
+TRAIN_STR_FLAGS = {"lr_schedule"}
 
 
 def parse_train_args(text: str) -> dict:
-    """`--value-mix 0.75 --margin-huber ...` as {key: value} with train_az's key names."""
+    """`--value-mix 0.75 --mask-illegal-policy ...` as {key: value} with train_az's key names."""
     out: dict = {}
     toks = text.split()
     i = 0
