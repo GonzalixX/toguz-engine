@@ -1246,3 +1246,32 @@ fixture.
   across every ruleset and rule variant. A reviewer's separate oracle
   agreed on about 10M moves of the earlier prefix version.
 
+
+## Addendum 2026-10-06 — roadmap 3.14: the margin loss that does not drown the value
+
+**Decision.** The margin head is trained on `margin / 12` (12 stones is about
+the champion's margin RMSE) with a Huber loss (delta 1.0 in those units),
+`w_margin` is 0.2, and the best epoch is selected on policy + value only
+(`w_policy * policy + w_value * value`, EMA validation). This is the only
+behaviour of `python/az/train_az.py` since 2026-10-06. It replaces D6's
+training side as implemented: margin MSE in stones with weight 0.01, which
+spent 55-57 % of the validation loss on a head the search never reads
+(`margin_share` 0.57 legacy against 0.06 with the preset).
+
+**Evidence.** One generation warm-started from `v35b-gen75`, same window and
+recipe, with and without the preset: **+18.3 [+5.7, +30.9]** at `nodes=1000`
+(1,200 pairs: 600 planned, +17.7 [-0.2, +35.6], plus a 600-pair extension
+decided after seeing the planned leg, +18.8 [+1.1, +36.6]). Fixed N, no
+`--sprt`, balanced suite; a screening-scale figure, not chained with clock
+figures. Record: `experiments/log/2026-10-06-roadmap-3.14-margin-loss.md`.
+
+**Deleted (ADR 0021 D7).** The switches `--margin-scale`, `--margin-huber` and
+`--select-on`, the legacy loss path with its tests, and the batch step
+`screen-3.14`.
+
+**Compatibility.** The exported `.safetensors` still speaks stones: the margin
+head's weight and bias are multiplied by 12 on export. The `.pt` checkpoints
+record `margin_scale` in their `config`; `python/az/export.py` reads it and
+defaults to 1.0 for checkpoints written before this change. A network trained
+before 2026-10-06 used the old loss, so comparisons against it mix two
+recipes.

@@ -27,8 +27,10 @@ THREADS_ARENA_LONG=${THREADS_ARENA_LONG:-6}
 THREADS_CLOCK=${THREADS_CLOCK:-8}
 # tk-selfplay worker threads (v34/v35 campaigns used 12).
 THREADS_SELFPLAY=${THREADS_SELFPLAY:-12}
-# The 1.11 panel (fixed nodes; panel.sh default was 16).
-THREADS_PANEL=${THREADS_PANEL:-12}
+# The 1.11 panel (fixed nodes; panel.sh default was 16). 8, not 12: it runs beside
+# GPU training (~5.4 GB) and the 512k budget holds ~0.7 GB per game (2026-10-06 pilot
+# peaked RAM at 15.0 of 15.3 GB beside a training).
+THREADS_PANEL=${THREADS_PANEL:-8}
 
 # --- Inputs -----------------------------------------------------------------
 NET_CHAMPION=${NET_CHAMPION:-data/nets/kazakh/v35b-gen75.safetensors}
@@ -36,29 +38,27 @@ SUITE=${SUITE:-data/openings/kazakh-balanced-600.txt}
 TB_DIR=${TB_DIR:-data/tablebases/kazakh}
 BOOK=${BOOK:-data/books/kazakh-az-gen7-book-fixed.tkb}
 NNUE_NET=${NNUE_NET:-data/nets/kazakh/nnue-v3.safetensors}
-# Tablebases for the fixed-node SCREENS (3.14, 3.15, 3.18, 3.8, 3.11, 4.7).
+# Tablebases for the fixed-node SCREENS (3.15, 3.18, 3.8, 3.11, 4.7).
 # Empty = none, like every 2026-09 screen. Set TB=data/tablebases/kazakh to
 # play them with the probe. The clock/portrait steps (1.12) always use TB_DIR.
 TB=${TB:-}
 
 # --- Training recipe --------------------------------------------------------
-# The v35b recipe, read from data/nets/kazakh/v35b-gen75.train.json
-# (metadata.args): value mix 0.75, 6 epochs, lr 3e-4 cosine; everything else is
-# a train_az.py default (batch 1024, weight decay 0.01, w_margin 0.01,
-# w_result 1.0, EMA 0.9995, patience 5, val fraction 0.1, seed 0).
-# Never edit this one: screen-3.14 compares against it.
+# The v35b recipe's non-loss arguments, read from
+# data/nets/kazakh/v35b-gen75.train.json (metadata.args): value mix 0.75,
+# 6 epochs, lr 3e-4 cosine. The loss (margin scale 12, Huber, w_margin 0.2,
+# selection on policy+value) is the only behaviour of train_az.py since
+# roadmap 3.14 (2026-10-06); everything else is a train_az.py default (batch
+# 1024, weight decay 0.01, w_result 1.0, EMA 0.9995, patience 5, val fraction
+# 0.1, seed 0).
 RECIPE_V35B_ARGS="--value-mix 0.75 --epochs 6 --lr 3e-4 --lr-schedule cosine"
 # The recipe every later training step builds on. THE AI EDITS THIS after each
-# decision: after screen-3.14 append the 3.14 preset if it won
-# (`--margin-scale 12 --margin-huber --w-margin 0.2 --select-on policy-value`),
-# after screen-3.15-3.18 append the winners (`--late-keep 0.5`,
+# decision: after screen-3.15-3.18 append the winners (`--late-keep 0.5`,
 # `--mask-illegal-policy`). Record the decision in the same commit.
 # --epochs and --samples-per-new-row are mutually exclusive in train_az.py.
 TRAIN_BASE_ARGS=${TRAIN_BASE_ARGS:-$RECIPE_V35B_ARGS}
-# The 3.14 candidate (python/az/USAGE.md "Margin-loss switches").
-PRESET_314_ARGS="--margin-scale 12 --margin-huber --w-margin 0.2 --select-on policy-value"
 
-# Window of the one-generation warm-started screens (3.14, 3.15, 3.18): the
+# Window of the one-generation warm-started screens (3.15, 3.18): the
 # four 237-wide v35b files the champion itself trained on. Empty = the last
 # four data/datasets/kazakh/selfplay-v35b-gen*.tksp by generation number.
 DATASETS=${DATASETS:-}
@@ -119,7 +119,7 @@ PANEL_PAIRS=${PANEL_PAIRS:-"600 300 150 50"}
 # Nets of the panel (roadmap 1.11) plus the champion; the AI appends the
 # batch's winners (e.g. data/nets/kazakh/fb38-new407.safetensors).
 PANEL_NETS=${PANEL_NETS:-"data/nets/kazakh/v34-gen60.safetensors data/nets/kazakh/v33-gen30.safetensors data/nets/kazakh/v31-mix075.safetensors data/nets/kazakh/az-p7-gen6.safetensors data/nets/kazakh/v35b-gen75.safetensors"}
-PANEL_EXTRA_NETS=${PANEL_EXTRA_NETS:-}
+PANEL_EXTRA_NETS=${PANEL_EXTRA_NETS:-"data/nets/kazakh/v35c-gen115.safetensors"}
 # 4.7 (roadmap 4.7 and its 2026-09-28 log: balanced suite, fixed N, no --sprt).
 # ASSUMPTION: 150 pairs at 180k (the 64k sweep cell's size), 100 at 750k.
 PAIRS_47_180K=${PAIRS_47_180K:-150}
@@ -127,10 +127,11 @@ PAIRS_47_750K=${PAIRS_47_750K:-100}
 # Node budgets of the 4.7 cells (180k / 750k simulations; the 1.1 cell plays N vs 2N).
 NODES_47_MID=${NODES_47_MID:-180000}
 NODES_47_LONG=${NODES_47_LONG:-750000}
-# 1.1's 750k cell, re-run at 200 pairs with the net of the other 1.1 cells.
+# 1.1's 750k cell, re-run at 100 pairs (Gonza, 2026-10-06: 200 projected ~25 h; 100 halves it,
+# twice the original 50-pair cell) with the net of the other 1.1 cells.
 # ASSUMPTION: az-p7-gen6 (the net of every 1.1 cell), as the original cell.
 NET_1_1=${NET_1_1:-data/nets/kazakh/az-p7-gen6.safetensors}
-PAIRS_1_1_750K=${PAIRS_1_1_750K:-200}
+PAIRS_1_1_750K=${PAIRS_1_1_750K:-100}
 # c_base of both sides of the 1.1 cell. Empty = the az default (2000). If c750k shows
 # c_base=2000 LOSING to the constant coefficient, re-run cell11 with CELL11_C_BASE=1e12
 # (the cell then measures the node-doubling curve under the winning schedule).
@@ -155,7 +156,6 @@ PAIRS_ABNNUE=${PAIRS_ABNNUE:-300}
 
 # --- Seeds (ADR 0019: 1048576 * K, K never used before for a pairing) ----------
 # K = 6000+ is reserved for this batch (panel.sh uses SEED_BASE 5000+).
-SEEDK_314=${SEEDK_314:-6001}
 SEEDK_315=${SEEDK_315:-6002}
 SEEDK_318=${SEEDK_318:-6003}
 SEEDK_38_NODES=${SEEDK_38_NODES:-6010}

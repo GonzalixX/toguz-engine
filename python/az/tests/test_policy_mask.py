@@ -213,7 +213,7 @@ def test_train_with_the_mask_logs_zero_illegal_target_rows(tmp_path: Path) -> No
     _write_az_dataset(data)
     out = tmp_path / "net"
     train(_args(
-        data, out, margin_scale=1.0, margin_huber=False, select_on="total",
+        data, out,
         mask_illegal_policy=True, epochs=2,
     ))
     stats = json.loads(out.with_suffix(".train.json").read_text(encoding="utf-8"))
@@ -225,7 +225,7 @@ def test_train_with_the_mask_logs_zero_illegal_target_rows(tmp_path: Path) -> No
 
     # Default off: the key is absent and nothing else changes shape.
     out2 = tmp_path / "net2"
-    train(_args(data, out2, margin_scale=1.0, margin_huber=False, select_on="total", epochs=1))
+    train(_args(data, out2, epochs=1))
     stats2 = json.loads(out2.with_suffix(".train.json").read_text(encoding="utf-8"))
     assert "policy_target_mass_on_illegal" not in stats2["epochs"][0]["train"]
 

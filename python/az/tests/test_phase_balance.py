@@ -137,7 +137,7 @@ def test_train_records_the_kept_counts_per_epoch(tmp_path: Path) -> None:
     _write_games(path)
     out = tmp_path / "net"
     train(_args(
-        path, out, margin_scale=1.0, margin_huber=False, select_on="total",
+        path, out,
         late_ply=LATE_PLY, late_keep=0.5, epochs=2,
     ))
     stats = json.loads(out.with_suffix(".train.json").read_text(encoding="utf-8"))
@@ -149,7 +149,7 @@ def test_train_records_the_kept_counts_per_epoch(tmp_path: Path) -> None:
         assert epoch["train"]["loss"] is not None
 
     out2 = tmp_path / "net2"
-    train(_args(path, out2, margin_scale=1.0, margin_huber=False, select_on="total", epochs=1))
+    train(_args(path, out2, epochs=1))
     stats2 = json.loads(out2.with_suffix(".train.json").read_text(encoding="utf-8"))
     rec2 = stats2["epochs"][0]["train_records"]
     assert rec2["early"] is None and rec2["late"] is None
