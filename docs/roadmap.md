@@ -312,6 +312,28 @@ inference cost. Done when each screens at fixed N; losers deleted.
 
 ---
 
+### 3.14 Loss balance and input hygiene (P1, S-M)
+
+From the 2026-10-05 review of the network and its training
+(`docs/reviews/2026-10-05-network-and-training-review.md`, findings
+ranked there):
+
+- **Margin loss (S, training only).** The unnormalised margin MSE is 55 %
+  of the champion's validation loss and the value term 1.5 %. Normalise
+  and Huber the margin target, cap its share near 5-10 %, and select the
+  best epoch on policy + value. One generation, fixed-N screen. Goes
+  first: every later comparison should run on the corrected loss.
+- **Input hygiene (with 3.8's encoding).** Drop `in_row` (constant in
+  kazakh, ≈ 25 % of the first layer's active inputs at every leaf), the
+  20 impossible tuzdik slots, the colour input, and 3.8's redundant
+  `legal`; rescale counts to O(1) and encode kazans as distance to 82.
+  Ride on 3.8's format break, not a second one.
+- **Phase balance and replay ratio (with 3.11's campaign).** 75 % of the
+  positions are at ply ≥ 30; each position is trained ≈ 24 times.
+  Subsample late plies and budget training in samples per new row.
+- **Later:** a win/draw/loss value head, and masking illegal pits in the
+  policy loss.
+
 ## 4. Long time controls
 
 ### 4.7 PUCT exploration that grows with visits (P0, S, fixed nodes)
