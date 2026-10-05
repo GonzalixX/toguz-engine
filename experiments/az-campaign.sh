@@ -50,6 +50,55 @@
 # WINDOW ya no esta limitado a 2 por RAM (python/az/dataset.py entrena sobre
 # la ventana respaldada en disco vía numpy.memmap); por defecto (WARM_START=0)
 # el comportamiento es identico al de antes de que esta variable existiera.
+#
+# Roadmap 3.11, entrenamiento continuo sin puerta que filtre. Tres opciones,
+# todas apagadas por defecto (sin ellas la corrida es la de siempre):
+#
+#   WINDOW=auto        la ventana de repeticion crece con los datos (estilo
+#                      KataGo, python/az/window.py): objetivo de filas
+#                      c * (1 + beta * ((N / c) ** alpha - 1) / alpha) para
+#                      N > c, y N si N <= c, con N = filas de autojuego
+#                      generadas en el linaje (WINDOW_PRIOR_ROWS + la columna
+#                      posiciones_gen del CSV, solo generaciones anteriores a
+#                      la actual y una fila por generacion + el dataset
+#                      recien generado).
+#                      Se eligen los ficheros mas nuevos hasta alcanzar el
+#                      objetivo (siempre al menos el ultimo) y solo se borran
+#                      los mas antiguos que el mas antiguo elegido. Parametros:
+#                      WINDOW_C (8000000, ~ la ventana fija de 4 ficheros de
+#                      la v34: hasta ahi se usa todo), WINDOW_ALPHA (0.75, en
+#                      (0, 1]), WINDOW_BETA (0.4, en [0, 1]); alpha <= 1 y
+#                      beta <= 1 garantizan que el objetivo no crece mas
+#                      deprisa que los datos, y con eso que borrar lo mas
+#                      antiguo que la ventana nunca quita un fichero que una
+#                      vuelta posterior querria. Un WINDOW numerico es la
+#                      ventana fija de siempre.
+#                      WINDOW_PRIOR_ROWS (0) solo SUBE el objetivo: no
+#                      devuelve datasets; los candidatos son unicamente los
+#                      selfplay-$PREFIX-gen*.tksp que hay en disco. Debe
+#                      contar solo filas que NO esten ya en el CSV de este
+#                      PREFIX (si no, se cuentan dos veces). Para continuar
+#                      un linaje CON sus datos: copiar/renombrar los ultimos
+#                      datasets de la campana anterior a
+#                      selfplay-$PREFIX-gen<k>.tksp con k menor que
+#                      FIRST_GEN, y poner WINDOW_PRIOR_ROWS al total de filas
+#                      del linaje anterior.
+#   TRAIN_FROM=latest  cada generacion arranca (--init) de la ultima red
+#                      ENTRENADA, aceptada o no, y no de la campeona: el
+#                      entrenamiento continua pase lo que pase en la puerta.
+#                      El autojuego sigue usando la campeona. Exige
+#                      WARM_START=1. Por defecto `champion` (como siempre).
+#                      Al reanudar una campana se pasa como SEED_NET la
+#                      campeona vigente, como siempre; con `latest`, la ultima
+#                      red entrenada (la de la generacion FIRST_GEN-1 de este
+#                      PREFIX) se recoge sola si existe en $NETS.
+#   Puerta de catastrofe: sin mecanismo nuevo; las variables GATE_* ya lo
+#                      expresan.
+#
+# Preset del roadmap 3.11:
+#   WINDOW=auto WARM_START=1 TRAIN_FROM=latest \
+#   GATE_ELO0=-50 GATE_ELO1=0 GATE_ACCEPT=not-h0 GATE_PAIRS=200 GATE_MIN_PAIRS=50 \
+#       experiments/az-campaign.sh <primera> <ultima> <campeona.safetensors> ...
 set -u
 
 FIRST_GEN="$1"; LAST_GEN="$2"; SEED_NET="$3"; shift 3
@@ -69,6 +118,23 @@ GAMES=${GAMES:-18000}
 SIMS=${SIMS:-64}
 THREADS=${THREADS:-12}
 WINDOW=${WINDOW:-2}
+# Roadmap 3.11: con WINDOW=auto la ventana crece con los datos (python/az/window.py).
+case "$WINDOW" in
+    auto) ;;
+    [1-9]*) case "$WINDOW" in *[!0-9]*) echo "WINDOW debe ser un entero positivo o auto" >&2; exit 2;; esac ;;
+    *) echo "WINDOW debe ser un entero positivo o auto" >&2; exit 2;;
+esac
+WINDOW_C=${WINDOW_C:-8000000}
+WINDOW_ALPHA=${WINDOW_ALPHA:-0.75}
+WINDOW_BETA=${WINDOW_BETA:-0.4}
+WINDOW_PRIOR_ROWS=${WINDOW_PRIOR_ROWS:-0}
+case "$WINDOW_C" in ''|*[!0-9]*|0) echo "WINDOW_C debe ser un entero positivo" >&2; exit 2;; esac
+case "$WINDOW_PRIOR_ROWS" in ''|*[!0-9]*) echo "WINDOW_PRIOR_ROWS debe ser un entero no negativo" >&2; exit 2;; esac
+_decimal='^[0-9]+([.][0-9]+)?$'
+[[ "$WINDOW_ALPHA" =~ $_decimal ]] && awk -v x="$WINDOW_ALPHA" 'BEGIN { exit !(x > 0 && x <= 1) }' \
+    || { echo "WINDOW_ALPHA debe estar en (0, 1]" >&2; exit 2; }
+[[ "$WINDOW_BETA" =~ $_decimal ]] && awk -v x="$WINDOW_BETA" 'BEGIN { exit !(x >= 0 && x <= 1) }' \
+    || { echo "WINDOW_BETA debe estar en [0, 1]" >&2; exit 2; }
 # Diversidad del autojuego (Fase 7, Bloque C2). El diagnostico que abre la
 # fase encontro que las 18.000 partidas de una corrida empezaban todas en la
 # misma posicion y se jugaban siempre con argmax.
@@ -107,6 +173,13 @@ PREFIX=${PREFIX:-az-p7}
 # python/az/dataset.py).
 WARM_START=${WARM_START:-0}
 case "$WARM_START" in 0|1) ;; *) echo "WARM_START debe ser 0 o 1" >&2; exit 2;; esac
+# Roadmap 3.11: `champion` (por defecto) arranca cada generacion de la campeona
+# vigente; `latest`, de la ultima red entrenada (aceptada o no).
+TRAIN_FROM=${TRAIN_FROM:-champion}
+case "$TRAIN_FROM" in champion|latest) ;; *) echo "TRAIN_FROM debe ser champion o latest" >&2; exit 2;; esac
+if [ "$TRAIN_FROM" = "latest" ] && [ "$WARM_START" != "1" ]; then
+    echo "TRAIN_FROM=latest exige WARM_START=1" >&2; exit 2
+fi
 
 NETS="data/nets/$RULESET"
 DATA="data/datasets/$RULESET"
@@ -125,6 +198,7 @@ python - "$CONFIG" "$FIRST_GEN" "$LAST_GEN" "$SEED_NET" "$RULESET" \
     "$GAMES" "$SIMS" "$THREADS" "$WINDOW" "$OPENING_PLIES" "$TEMPERATURE" "$TEMPERATURE_PLIES" \
     "$GATE_PAIRS" "$GATE_TC" "$GATE_OPENINGS" "$GATE_MIN_PAIRS" "$GATE_THREADS" \
     "$GATE_ELO0" "$GATE_ELO1" "$GATE_ALPHA" "$GATE_BETA" "$GATE_ACCEPT" "$WARM_START" \
+    "$WINDOW_C" "$WINDOW_ALPHA" "$WINDOW_BETA" "$WINDOW_PRIOR_ROWS" "$TRAIN_FROM" \
     "${TRAIN_ARGS[@]}" <<'PY'
 import json, sys
 from datetime import datetime, timezone
@@ -134,6 +208,7 @@ from datetime import datetime, timezone
     games, sims, threads, window, opening_plies, temperature, temperature_plies,
     gate_pairs, gate_tc, gate_openings, gate_min_pairs, gate_threads,
     gate_elo0, gate_elo1, gate_alpha, gate_beta, gate_accept, warm_start,
+    window_c, window_alpha, window_beta, window_prior_rows, train_from,
     *train_args
 ) = sys.argv[1:]
 
@@ -146,7 +221,7 @@ config = {
         "games": int(games),
         "simulations": int(sims),
         "threads": int(threads),
-        "window": int(window),
+        "window": window if window == "auto" else int(window),
         "opening_plies": int(opening_plies),
         "temperature": float(temperature),
         "temperature_plies": int(temperature_plies),
@@ -166,8 +241,16 @@ config = {
         "seed_formula": "1048576 * (100 + gen)",
     },
     "warm_start": bool(int(warm_start)),
+    "train_from": train_from,
     "train_args": train_args,
 }
+if window == "auto":
+    config["window_params"] = {
+        "c": int(window_c),
+        "alpha": float(window_alpha),
+        "beta": float(window_beta),
+        "prior_rows": int(window_prior_rows),
+    }
 
 with open(path, "w", encoding="utf-8") as fh:
     json.dump(config, fh, indent=2, ensure_ascii=False)
@@ -176,6 +259,16 @@ PY
 echo "parametros de la campana en $CONFIG"
 
 champion="$SEED_NET"
+# Ultima red entrenada (aceptada o no); solo la usa TRAIN_FROM=latest.
+latest_net="$SEED_NET"
+if [ "$TRAIN_FROM" = "latest" ]; then
+    if _prev_net="$(realpath -e "$NETS/$PREFIX-gen$((FIRST_GEN - 1)).safetensors" 2>/dev/null)"; then
+        latest_net="$_prev_net"
+        echo "TRAIN_FROM=latest: la primera generacion arranca de la ultima red entrenada $(basename "$latest_net")"
+    else
+        echo "TRAIN_FROM=latest: no hay red de la generacion $((FIRST_GEN - 1)); la primera generacion arranca de SEED_NET $(basename "$SEED_NET")"
+    fi
+fi
 
 for gen in $(seq "$FIRST_GEN" "$LAST_GEN"); do
     started=$(date +%s)
@@ -192,23 +285,54 @@ for gen in $(seq "$FIRST_GEN" "$LAST_GEN"); do
 
     echo "=== generacion $gen: entrenamiento ==="
     window_args=()
-    for w in $(seq $((gen - WINDOW + 1)) "$gen"); do
-        [ -f "$DATA/selfplay-$PREFIX-gen$w.tksp" ] && window_args+=("../../$DATA/selfplay-$PREFIX-gen$w.tksp")
-    done
+    if [ "$WINDOW" = "auto" ]; then
+        # Candidatos: los datasets del linaje hasta esta generacion, por
+        # numero de generacion (no por orden alfabetico), del mas antiguo al
+        # mas nuevo. Rutas con el prefijo "../../" del `cd python/az` de abajo.
+        avail=()
+        while IFS= read -r f; do avail+=("$f"); done < <(
+            for f in "$DATA/selfplay-$PREFIX-gen"*.tksp; do
+                [ -f "$f" ] || continue
+                n="${f##*-gen}"; n="${n%.tksp}"
+                case "$n" in ''|*[!0-9]*) continue;; esac
+                [ "$n" -le "$gen" ] && echo "$n $f"
+            done | sort -n | cut -d' ' -f2-)
+        window_csv=()
+        [ -f "$LOG" ] && window_csv=(--csv "../../$LOG" --current-gen "$gen")
+        window_out=$( cd python/az && uv run python window.py \
+            --prior-rows "$WINDOW_PRIOR_ROWS" --c "$WINDOW_C" \
+            --alpha "$WINDOW_ALPHA" --beta "$WINDOW_BETA" \
+            "${window_csv[@]}" "${avail[@]/#/../../}" ) || exit 1
+        while IFS= read -r f; do
+            [ -n "$f" ] && window_args+=("$f")
+        done < <(printf '%s\n' "$window_out" | tr -d '\r')
+        # Primer fichero elegido, sin el prefijo "../../": el borrado de abajo
+        # solo toca los mas antiguos que este.
+        window_oldest="${window_args[0]#../../}"
+    else
+        for w in $(seq $((gen - WINDOW + 1)) "$gen"); do
+            [ -f "$DATA/selfplay-$PREFIX-gen$w.tksp" ] && window_args+=("../../$DATA/selfplay-$PREFIX-gen$w.tksp")
+        done
+    fi
     echo "    ventana de repeticion: ${#window_args[@]} dataset(s)"
     init_args=()
+    # TRAIN_FROM=latest: arranca de la ultima red entrenada; `champion`: de la vigente.
+    init_net="$champion"
+    [ "$TRAIN_FROM" = "latest" ] && init_net="$latest_net"
     if [ "$WARM_START" = "1" ]; then
-        # $champion es siempre una ruta absoluta (ver su resolucion con
-        # realpath, tanto la inicial como la de cada generacion aceptada
-        # mas abajo), asi que no necesita ningun prefijo relativo para
-        # funcionar dentro del `cd python/az` de abajo.
-        init_args=(--init "$champion")
-        echo "    arranque en caliente: --init $champion"
+        # $init_net ($champion o $latest_net) es siempre una ruta absoluta
+        # (ver su resolucion con realpath, tanto la inicial como la de cada
+        # generacion aceptada o entrenada mas abajo), asi que no necesita
+        # ningun prefijo relativo para funcionar dentro del `cd python/az`
+        # de abajo.
+        init_args=(--init "$init_net")
+        echo "    arranque en caliente: --init $init_net"
     fi
     ( cd python/az && uv run python train_az.py \
         --dataset "${window_args[@]}" --out "../../$net" \
         "${init_args[@]}" \
         "${TRAIN_ARGS[@]}" ) || exit 1
+    [ "$TRAIN_FROM" = "latest" ] && latest_net="$(realpath -e "$net.safetensors")"
 
     echo "=== generacion $gen: puerta contra la campeona vigente ==="
     ./target/release/tk-arena-cli match \
@@ -288,8 +412,26 @@ PY
     echo "$gen,$(basename "$dataset"),$(basename "$net"),$row,$gate,$(basename "$champion"),$(( $(date +%s) - started ))" >> "$LOG"
     echo "=== generacion $gen: puerta $gate; campeona = $(basename "$champion") ==="
 
-    old=$((gen - WINDOW))
-    [ -f "$DATA/selfplay-$PREFIX-gen$old.tksp" ] && rm -f "$DATA/selfplay-$PREFIX-gen$old.tksp"
+    if [ "$WINDOW" = "auto" ]; then
+        # Solo los mas antiguos que el mas antiguo de la ventana de esta vuelta.
+        # Solo si el mas antiguo elegido esta de verdad en la lista: si no,
+        # no se borra nada (un desajuste de rutas borraria todo el linaje).
+        oldest_found=0
+        for f in "${avail[@]}"; do
+            [ "$f" = "$window_oldest" ] && oldest_found=1
+        done
+        if [ "$oldest_found" = "1" ]; then
+            for f in "${avail[@]}"; do
+                [ "$f" = "$window_oldest" ] && break
+                rm -f "$f"
+            done
+        else
+            echo "aviso: $window_oldest no esta entre los candidatos; no se borra ningun dataset" >&2
+        fi
+    else
+        old=$((gen - WINDOW))
+        [ -f "$DATA/selfplay-$PREFIX-gen$old.tksp" ] && rm -f "$DATA/selfplay-$PREFIX-gen$old.tksp"
+    fi
 done
 
 echo "campana terminada; campeona final $(basename "$champion"); registro en $LOG"
