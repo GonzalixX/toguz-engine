@@ -6,10 +6,10 @@ use std::sync::atomic::AtomicBool;
 use tk_core::{Budget, Position, Ruleset};
 
 use super::evaluator::LeafEvaluator;
+use super::forest::Forest;
 use super::gumbel::{finish_gumbel_report, GumbelProgress, GumbelReport, GumbelSnapshot};
-use super::node::{Children, Node};
 use super::options::GumbelOptions;
-use super::reuse::{find_reuse_root, retain_subtree};
+use super::reuse::{find_reuse_root, retain_forest};
 use super::searcher::MctsSearcher;
 
 /// A Gumbel AlphaZero search's own tree and per-round bookkeeping, kept
@@ -43,8 +43,8 @@ pub struct GumbelSession {
     /// `opts` -- never carried over from the session the subtree came from,
     /// which may even have used different Gumbel/PUCT parameters.
     pub(super) opts: GumbelOptions,
-    pub(super) nodes: Vec<Node>,
-    pub(super) root_children: Children,
+    /// The tree: the root and one sub-arena per root move.
+    pub(super) forest: Forest,
     /// Sum of the root's own children's visits at the moment this session
     /// was created (roadmap 4.1): `0` for a fresh search, or the visits
     /// inherited from the subtree a `search_gumbel_resumable` call reused
@@ -120,26 +120,24 @@ impl GumbelSession {
     /// compares to check the tree's shape, not just the reports it produced.
     #[cfg(test)]
     pub(super) fn node_count(&self) -> usize {
-        self.nodes.len()
+        self.forest.total_nodes()
     }
 
-    /// Turns this session's own arena into the starting point of a *new*
+    /// Turns this session's own forest into the starting point of a *new*
     /// search at `pos` under `rs` (roadmap 4.1), reusing whatever subtree of
     /// it already covers `pos` instead of throwing the whole tree away --
     /// `None` when `rs` does not match this session's own ruleset, or when
     /// no depth-1/depth-2 descendant of the old root matches `pos`
     /// ([`find_reuse_root`]'s own doc comment covers exactly which
     /// candidates qualify). Consumes `self`: an unmatched tree is freed here,
-    /// before the caller goes on to allocate a fresh arena, rather than kept
+    /// before the caller goes on to allocate fresh memory, rather than kept
     /// alive for nothing.
-    pub(super) fn into_reuse_arena(self, pos: &Position, rs: &Ruleset) -> Option<Vec<Node>> {
+    pub(super) fn into_reuse_forest(self, pos: &Position, rs: &Ruleset) -> Option<Forest> {
         if self.rs != *rs {
             return None;
         }
-        let r = find_reuse_root(&self.nodes, pos)?;
-        let mut nodes = self.nodes;
-        retain_subtree(&mut nodes, r);
-        Some(nodes)
+        let (sub, local) = find_reuse_root(&self.forest, pos)?;
+        Some(retain_forest(self.forest, sub, local))
     }
 }
 
@@ -149,7 +147,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// Bloque 3, ADR 0016 addendum "Bloque 3" — see that addendum for the
     /// full design discussion this doc comment summarises).
     ///
-    /// **What this preserves:** the tree (`GumbelSession`'s own `nodes`,
+    /// **What this preserves:** the tree (`GumbelSession`'s own `forest`,
     /// so a round's simulations start from everything already learned, not
     /// from scratch), the Gumbel noise and root candidate order (drawn once
     /// when the session was created, in
@@ -241,9 +239,8 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                     .max(1),
             };
             self.run_anytime_rounds(
-                &mut session.nodes,
+                &mut session.forest,
                 &session.rs,
-                &session.root_children,
                 &session.gumbel_noise,
                 &session.logits,
                 &session.order,
@@ -267,7 +264,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         let report = finish_gumbel_report(
             &session.pos,
             &session.rs,
-            &session.root_children,
+            &session.forest,
             session.v_root,
             session.total_simulated,
             session.carried_visits,

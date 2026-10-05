@@ -7,10 +7,8 @@ use std::time::{Duration, Instant};
 use tk_core::{Budget, Move, Position, Ruleset};
 
 use super::evaluator::{LeafEvaluator, Xorshift64};
-use super::node::{
-    fastest_proven_win, node_children, outcome_value, time_budget_capacity_hint, Children, Node,
-    Proof, NO_PARENT,
-};
+use super::forest::Forest;
+use super::node::{outcome_value, time_budget_capacity_hint, Node, Proof, NO_PARENT};
 use super::options::{GumbelOptions, QScale};
 use super::searcher::MctsSearcher;
 use super::session::GumbelSession;
@@ -21,8 +19,7 @@ use super::session::GumbelSession;
 /// the root's own evaluated value `v_root` if it has never been visited.
 /// Deliberately simpler than the Gumbel MuZero paper's `v_mix` (see the ADR
 /// addendum for why).
-fn completed_q(nodes: &[Node], child: usize, v_root: f32) -> f32 {
-    let node = &nodes[child];
+fn completed_q(node: &Node, v_root: f32) -> f32 {
     if node.visits > 0 {
         -(node.value_sum / node.visits as f32)
     } else {
@@ -33,8 +30,8 @@ fn completed_q(nodes: &[Node], child: usize, v_root: f32) -> f32 {
 /// `Some(1.0)`, the value of a won game, when `child` is proven lost for its
 /// own mover; its visit average would understate an exact result, or not
 /// exist at all for a child never visited.
-fn proven_win_value(nodes: &[Node], child: usize) -> Option<f32> {
-    matches!(nodes[child].proof, Some(Proof::Loss { .. })).then_some(1.0)
+fn proven_win_value(child: &Node) -> Option<f32> {
+    matches!(child.proof, Some(Proof::Loss { .. })).then_some(1.0)
 }
 
 /// Points `result` at the root's fastest proven win when the tree holds one
@@ -42,14 +39,8 @@ fn proven_win_value(nodes: &[Node], child: usize) -> Option<f32> {
 /// `policy_target`, `policy_logits` and `visits` stay those of the last
 /// completed round, so a round the clock cut short still skews none of them
 /// (ADR 0016 addendum "Paso 4 (corrección)"), while its exact proof is kept.
-fn adopt_proven_win(
-    nodes: &[Node],
-    root_children: &[(Move, usize)],
-    result: &mut Option<(usize, GumbelSnapshot)>,
-) {
-    if let (Some((idx, snapshot)), Some(win)) =
-        (result.as_mut(), fastest_proven_win(nodes, root_children))
-    {
+fn adopt_proven_win(forest: &Forest, result: &mut Option<(usize, GumbelSnapshot)>) {
+    if let (Some((idx, snapshot)), Some(win)) = (result.as_mut(), forest.fastest_proven_win()) {
         if *idx != win {
             *idx = win;
             snapshot.best_value = 1.0;
@@ -70,17 +61,15 @@ fn sigma(q: f32, max_n: u32, c_visit: f32, c_scale: f32) -> f32 {
 /// every batch of new simulations.
 ///
 /// A free function, not a method, because it touches no evaluator state,
-/// only `nodes`' already-updated statistics -- which is also why it is
+/// only `forest`'s already-updated statistics -- which is also why it is
 /// factored out at all (review fix, 2026-09-20): a test-only candidate-major
 /// reference implementation of one halving round (kept solely to check that
 /// roadmap 1.2's repetition-major batching does not change a *deterministic*
 /// evaluator's output, `search_gumbel` test module) needs the exact same
 /// scoring/halving arithmetic `run_gumbel_round` uses, so both call this
 /// instead of each keeping their own copy that could silently drift apart.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn halve_candidates(
-    nodes: &[Node],
-    root_children: &[(Move, usize)],
+    forest: &Forest,
     candidates: &[usize],
     gumbel_noise: &[f32],
     logits: &[f32],
@@ -90,7 +79,7 @@ pub(super) fn halve_candidates(
 ) -> Vec<usize> {
     let max_n = candidates
         .iter()
-        .map(|&idx| nodes[root_children[idx].1].visits)
+        .map(|&idx| forest.child(idx).visits)
         .max()
         .unwrap_or(0);
     // Scale over the *live* candidate set of this halving step, not every
@@ -100,7 +89,7 @@ pub(super) fn halve_candidates(
         QScale::from_values(
             candidates
                 .iter()
-                .map(|&idx| completed_q(nodes, root_children[idx].1, v_root)),
+                .map(|&idx| completed_q(forest.child(idx), v_root)),
             v_root,
         )
     } else {
@@ -109,8 +98,7 @@ pub(super) fn halve_candidates(
     let mut scored: Vec<(usize, f32)> = candidates
         .iter()
         .map(|&idx| {
-            let child = root_children[idx].1;
-            let q = completed_q(nodes, child, v_root);
+            let q = completed_q(forest.child(idx), v_root);
             let s = gumbel_noise[idx]
                 + logits[idx]
                 + sigma(scale.apply(q), max_n, opts.c_visit, opts.c_scale);
@@ -143,9 +131,9 @@ pub(super) struct GumbelSnapshot {
 
 /// Builds [`MctsSearcher::search_gumbel`]'s `policy_target`, `policy_logits`,
 /// `visits` and `best_value` outputs (the first three over *every* root
-/// child, ADR 0016 addendum "Paso 4"; `best_value` for
-/// `root_children[best_idx]` only) from the current state of `nodes`, for
-/// the round that survived down to `best_idx`.
+/// child, ADR 0016 addendum "Paso 4"; `best_value` for root child `best_idx`
+/// only) from the current state of `forest`, for the round that survived down
+/// to `best_idx`.
 ///
 /// Called once per completed round rather than once at the very end of the
 /// call (ADR 0016 addendum "Paso 4 (corrección)"): the tree keeps growing
@@ -153,11 +141,10 @@ pub(super) struct GumbelSnapshot {
 /// would fold in a round the clock cut short and its asymmetric spread of
 /// simulations, which the addendum says must not happen — the caller
 /// freezes this function's output every time a round completes and simply
-/// discards it if the *next* round is the one the clock aborts. `nodes` and
-/// `root_children` are already sized to the root's legal move count (at
-/// most a few dozen even for the largest ruleset), so this is a handful of
-/// allocations per round, not per simulation: cheap next to the simulations
-/// themselves.
+/// discards it if the *next* round is the one the clock aborts. `forest` has
+/// one sub-arena per legal move (at most a few dozen even for the largest
+/// ruleset), so this is a handful of allocations per round, not per
+/// simulation: cheap next to the simulations themselves.
 ///
 /// When `opts.normalise_q` is set, the [`QScale`] applied here is built over
 /// *every* root child — unlike [`MctsSearcher::run_gumbel_round`]'s own
@@ -168,59 +155,46 @@ pub(super) struct GumbelSnapshot {
 /// `run_gumbel_round`'s ranking reflects only the candidates it is actually
 /// choosing among.
 pub(super) fn gumbel_policy_snapshot(
-    nodes: &[Node],
-    root_children: &[(Move, usize)],
+    forest: &Forest,
     logits: &[f32],
     v_root: f32,
     opts: &GumbelOptions,
     best_idx: usize,
 ) -> GumbelSnapshot {
-    let max_n = root_children
-        .iter()
-        .map(|&(_, child)| nodes[child].visits)
-        .max()
-        .unwrap_or(0);
+    let children = || forest.subs.iter().map(|sub| &sub.nodes[0]);
+    let max_n = children().map(|child| child.visits).max().unwrap_or(0);
     // Scale over every root child; see this function's doc comment for why
     // that differs from `run_gumbel_round`'s own scale.
     let scale = if opts.normalise_q {
-        QScale::from_values(
-            root_children
-                .iter()
-                .map(|&(_, child)| completed_q(nodes, child, v_root)),
-            v_root,
-        )
+        QScale::from_values(children().map(|child| completed_q(child, v_root)), v_root)
     } else {
         QScale::IDENTITY
     };
-    let target_logits: Vec<f32> = root_children
-        .iter()
+    let target_logits: Vec<f32> = children()
         .zip(logits.iter())
-        .map(|(&(_, child), &logit)| {
-            let q = completed_q(nodes, child, v_root);
+        .map(|(child, &logit)| {
+            let q = completed_q(child, v_root);
             logit + sigma(scale.apply(q), max_n, opts.c_visit, opts.c_scale)
         })
         .collect();
-    let policy_logits: Vec<(Move, f32)> = root_children
-        .iter()
+    let policy_logits: Vec<(Move, f32)> = children()
         .zip(target_logits.iter())
-        .map(|(&(mv, _), &l)| (mv, l))
+        .map(|(child, &l)| (child.mv_from_parent, l))
         .collect();
     let max_logit = target_logits
         .iter()
         .copied()
         .fold(f32::NEG_INFINITY, f32::max);
     let exp_sum: f32 = target_logits.iter().map(|&l| (l - max_logit).exp()).sum();
-    let policy_target: Vec<(Move, f32)> = root_children
-        .iter()
+    let policy_target: Vec<(Move, f32)> = children()
         .zip(target_logits.iter())
-        .map(|(&(mv, _), &l)| (mv, (l - max_logit).exp() / exp_sum))
+        .map(|(child, &l)| (child.mv_from_parent, (l - max_logit).exp() / exp_sum))
         .collect();
-    let visits: Vec<(Move, u32)> = root_children
-        .iter()
-        .map(|&(mv, child)| (mv, nodes[child].visits))
+    let visits: Vec<(Move, u32)> = children()
+        .map(|child| (child.mv_from_parent, child.visits))
         .collect();
-    let best_value = proven_win_value(nodes, root_children[best_idx].1)
-        .unwrap_or_else(|| completed_q(nodes, root_children[best_idx].1, v_root));
+    let best = forest.child(best_idx);
+    let best_value = proven_win_value(best).unwrap_or_else(|| completed_q(best, v_root));
     GumbelSnapshot {
         policy_target,
         policy_logits,
@@ -243,7 +217,7 @@ pub(super) fn gumbel_policy_snapshot(
 pub(super) fn finish_gumbel_report(
     pos: &Position,
     rs: &Ruleset,
-    root_children: &Children,
+    forest: &Forest,
     v_root: f32,
     total_simulated: u64,
     carried_visits: u64,
@@ -258,7 +232,7 @@ pub(super) fn finish_gumbel_report(
             best_value,
         },
     ) = result.expect("either branch of search_gumbel_resumable always produces a result");
-    let best_move = root_children[best_idx].0;
+    let best_move = forest.child_move(best_idx);
 
     debug_assert!(
         pos.legal_move_list(rs).contains(best_move),
@@ -383,7 +357,7 @@ pub struct GumbelProgress {
 /// candidate and whether the wall clock (as opposed to the round's own
 /// simulation budget) is what cut the round short.
 pub(super) struct RoundOutcome {
-    /// Index into `root_children` of the candidate that survived this
+    /// Index of the root child (candidate) that survived this
     /// round's *sequential halving*.
     pub(super) best_idx: usize,
     /// `true` if [`tk_core::Budget::time`] cut this round short before it
@@ -559,11 +533,11 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// (`reuse::find_reuse_root`), the evaluator is not, so a `previous` from
     /// a different network would carry over visit statistics gathered under
     /// a different policy/value function without any error. When given,
-    /// `previous` is consumed either way: `GumbelSession::into_reuse_arena`
+    /// `previous` is consumed either way: `GumbelSession::into_reuse_forest`
     /// frees an unmatched tree immediately rather than leaving it to sit
     /// unused for the rest of this call. A depth-1/depth-2 descendant of
     /// `previous`'s own root matching `pos` exactly
-    /// (`GumbelSession::into_reuse_arena`/`reuse::find_reuse_root`'s own doc
+    /// (`GumbelSession::into_reuse_forest`/`reuse::find_reuse_root`'s own doc
     /// comments) becomes this call's new root instead of a freshly expanded
     /// one, keeping every carried descendant's `visits`/`value_sum`/`prior`/
     /// `proof`/`terminal`. That reused root was itself expanded from its own
@@ -624,10 +598,11 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         }
 
         // Same arena-sizing rationale as `search` (`CHECK_EVERY`'s doc
-        // comment): without it this arena started from `Vec::new()`, i.e.
-        // capacity zero, and grew by `Vec`'s own amortised doubling for
-        // every single call regardless of budget, which is worse than
-        // `search`'s pre-Fase-6 behaviour, not just as good.
+        // comment): without it the arenas started from capacity zero and grew
+        // by `Vec`'s own amortised doubling for every single call regardless
+        // of budget, which is worse than `search`'s pre-Fase-6 behaviour, not
+        // just as good. `Forest::reserve_for_call` spreads it over the
+        // sub-arenas.
         let capacity_hint = match (budget.nodes, budget.time) {
             (Some(n), _) => (n.min(u64::from(u32::MAX)) as usize)
                 .saturating_mul(rs.pits_per_side as usize)
@@ -642,43 +617,35 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             (None, None) => unreachable!("budget.check(false) above rejects this case"),
         };
 
-        let reused = previous.and_then(|s| s.into_reuse_arena(pos, rs));
-        let (mut nodes, v_root, carried_visits) = match reused {
+        let reused = previous.and_then(|s| s.into_reuse_forest(pos, rs));
+        let (mut forest, v_root, carried_visits) = match reused {
             None => {
-                let mut nodes = Vec::with_capacity(capacity_hint);
-                nodes.push(Node::new(*pos, NO_PARENT, Move::NONE, 1.0, rs));
                 // Root expansion: same `expand` path `search` uses when it
                 // first reaches an unexpanded node, reused rather than
-                // duplicated.
+                // duplicated, in a temporary one-node arena; the forest is
+                // then split off it.
+                let mut nodes = vec![Node::new(*pos, NO_PARENT, Move::NONE, 1.0, rs)];
                 let v_root = self.expand(&mut nodes, 0, rs);
-                (nodes, v_root, 0u64)
+                (Forest::from_expanded_root(&nodes), v_root, 0u64)
             }
-            Some(mut nodes) => {
-                // Grow the reused arena's own reservation for this call's
-                // budget on top of what it already holds, the same
-                // `reserve_exact`-and-clamp discipline `expand_within_cap`
-                // already applies mid-search (never past `self.node_cap`).
-                let target = (nodes.len() + capacity_hint).min(self.node_cap);
-                if nodes.capacity() < target {
-                    nodes.reserve_exact(target - nodes.len());
-                }
-                let v_root = self.reevaluate_root(&mut nodes, rs);
-                let carried_visits = node_children(&nodes, 0)
-                    .iter()
-                    .map(|&(_, child)| u64::from(nodes[child].visits))
-                    .sum();
-                // The compaction (`retain_subtree`) and this re-evaluation
+            Some(mut forest) => {
+                let v_root = self.reevaluate_root(&mut forest, rs);
+                let carried_visits = forest.children_visits();
+                // The compaction (`retain_forest`) and this re-evaluation
                 // both took real wall-clock time before a single new
                 // simulation could run; a time budget must not silently
                 // give this call more clock than it was asked for.
                 if let Some(t) = budget.time {
                     budget.time = Some(t.saturating_sub(call_start.elapsed()));
                 }
-                (nodes, v_root, carried_visits)
+                (forest, v_root, carried_visits)
             }
         };
-        let root_children = node_children(&nodes, 0);
-        let num_legal = root_children.len();
+        // Reserve this call's expected growth up front, fresh or reused
+        // alike (`Forest::reserve_for_call`).
+        forest.reserve_for_call(capacity_hint, self.node_cap);
+        forest.debug_assert_within_cap(self.node_cap);
+        let num_legal = forest.num_children();
         debug_assert!(
             num_legal > 0,
             "search_gumbel requires at least one legal move"
@@ -686,9 +653,10 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
 
         let mut grng = Xorshift64::new(seed);
         let gumbel_noise: Vec<f32> = (0..num_legal).map(|_| grng.gumbel()).collect();
-        let logits: Vec<f32> = root_children
+        let logits: Vec<f32> = forest
+            .subs
             .iter()
-            .map(|&(_, child)| nodes[child].prior.max(1e-9).ln())
+            .map(|sub| sub.nodes[0].prior.max(1e-9).ln())
             .collect();
 
         let m_initial = opts.m.min(num_legal).max(1);
@@ -760,15 +728,13 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             // every `continue_gumbel_session` call on this same session
             // (`GumbelSession::no_halving`): a forced move stays forced no
             // matter how much longer anyone thinks about it.
-            let idx = fastest_proven_win(&nodes, &root_children).unwrap_or(order[0]);
-            let snapshot =
-                gumbel_policy_snapshot(&nodes, &root_children, &logits, v_root, opts, idx);
+            let idx = forest.fastest_proven_win().unwrap_or(order[0]);
+            let snapshot = gumbel_policy_snapshot(&forest, &logits, v_root, opts, idx);
             result = Some((idx, snapshot));
         } else {
             self.run_anytime_rounds(
-                &mut nodes,
+                &mut forest,
                 rs,
-                &root_children,
                 &gumbel_noise,
                 &logits,
                 &order,
@@ -789,7 +755,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         let report = finish_gumbel_report(
             pos,
             rs,
-            &root_children,
+            &forest,
             v_root,
             total_simulated,
             carried_visits,
@@ -799,8 +765,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             pos: *pos,
             rs: *rs,
             opts: *opts,
-            nodes,
-            root_children,
+            forest,
             gumbel_noise,
             logits,
             order,
@@ -865,9 +830,8 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn run_anytime_rounds(
         &mut self,
-        nodes: &mut Vec<Node>,
+        forest: &mut Forest,
         rs: &Ruleset,
-        root_children: &[(Move, usize)],
         gumbel_noise: &[f32],
         logits: &[f32],
         order: &[usize],
@@ -1012,9 +976,8 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             };
 
             let outcome = self.run_gumbel_round(
-                nodes,
+                forest,
                 rs,
-                root_children,
                 gumbel_noise,
                 logits,
                 order,
@@ -1037,20 +1000,13 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                 break;
             }
 
-            let snapshot = gumbel_policy_snapshot(
-                nodes,
-                root_children,
-                logits,
-                v_root,
-                opts,
-                outcome.best_idx,
-            );
+            let snapshot = gumbel_policy_snapshot(forest, logits, v_root, opts, outcome.best_idx);
             let best_value = snapshot.best_value;
             *result = Some((outcome.best_idx, snapshot));
             on_progress(&GumbelProgress {
                 nodes: *total_simulated,
                 root_value: v_root,
-                best_move: root_children[outcome.best_idx].0,
+                best_move: forest.child_move(outcome.best_idx),
             });
 
             if single_round || outcome.time_cut {
@@ -1098,7 +1054,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             }
             *schedule_n = schedule_n.saturating_mul(2);
         }
-        adopt_proven_win(nodes, root_children, result);
+        adopt_proven_win(forest, result);
 
         // Hand this call's own aggregate rate to whatever
         // `continue_gumbel_session` call comes next on this session
@@ -1127,7 +1083,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// [`CHECK_EVERY`]'s wall-clock check cadence unchanged by the
     /// introduction of rounds.
     ///
-    /// Returns the surviving candidate (an index into `root_children`) and
+    /// Returns the surviving candidate (a root child index) and
     /// whether the round was cut short by `time_limit` or `cancel` (Fase 7
     /// Bloque 1+2: the two are checked together, at the same cadence, and
     /// reported the same way) as opposed to simply running out of its own
@@ -1136,9 +1092,8 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn run_gumbel_round(
         &mut self,
-        nodes: &mut Vec<Node>,
+        forest: &mut Forest,
         rs: &Ruleset,
-        root_children: &[(Move, usize)],
         gumbel_noise: &[f32],
         logits: &[f32],
         order: &[usize],
@@ -1155,6 +1110,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         let mut candidates: Vec<usize> = order[..m_initial].to_vec();
         let mut round_simulated: u32 = 0;
         let mut time_cut = false;
+        let outer = forest.outer();
 
         while candidates.len() > 1 {
             let current_m = candidates.len();
@@ -1162,13 +1118,23 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                 (u64::from(round_n) / (u64::from(num_fases) * current_m as u64)).max(1) as u32;
             let mut round_budget_hit = false;
 
+            // What the cap still leaves free at the start of the phase,
+            // split evenly over the live candidates: fixed here, from the
+            // phase-start state alone, so that how far a candidate may grow
+            // never depends on what the others do meanwhile (the node cap
+            // stays deterministic whatever the number of threads,
+            // `docs/plans/single-game-threads.md` §2.2).
+            let spare = self.node_cap.saturating_sub(forest.total_budget());
+            let allowance = spare / current_m;
+            let mut lanes = forest.lanes(&candidates, allowance);
+
             // One batch per repetition, one descent per live candidate
             // (roadmap 1.2, `docs/plans/search-speed.md` §4.3): this is the
             // candidate axis §2 of that plan identifies as the batch axis,
             // repeated `sims_per_candidate` times. Grouping *within* one
             // candidate's own repeats instead would need virtual loss
             // (`MctsSearcher::run_batch`'s own doc comment); grouping across
-            // live candidates does not, because they share only the root.
+            // live candidates does not, because each owns its own sub-arena.
             'rep_loop: for _ in 0..sims_per_candidate {
                 if round_simulated >= round_n {
                     round_budget_hit = true;
@@ -1203,26 +1169,33 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                 // repetition -- `report.nodes` must never exceed `round_n`
                 // by more than this loop's own wall-clock/`cancel` check
                 // already allows, the same guarantee the pre-batching,
-                // one-simulation-at-a-time loop gave. A prefix of
-                // `candidates` still holds no duplicate, so `run_batch`'s
-                // own invariant is unaffected.
+                // one-simulation-at-a-time loop gave.
                 let remaining = (round_n - round_simulated) as usize;
-                let batch: &[usize] = if remaining < candidates.len() {
+                let batch_len = if remaining < current_m {
                     round_budget_hit = true;
-                    &candidates[..remaining]
+                    remaining
                 } else {
-                    &candidates
+                    current_m
                 };
-                let batch_len = batch.len() as u32;
 
-                self.run_batch(nodes, rs, root_children, batch, opts.c_puct, opts.c_base);
-                round_simulated += batch_len;
-                *total_simulated += u64::from(batch_len);
+                self.run_batch(
+                    rs,
+                    &mut forest.subs,
+                    outer,
+                    &mut lanes[..batch_len],
+                    opts.c_puct,
+                    opts.c_base,
+                );
+                round_simulated += batch_len as u32;
+                *total_simulated += batch_len as u64;
 
                 if round_budget_hit {
                     break 'rep_loop;
                 }
             }
+
+            forest.fold_phase(&lanes);
+            forest.debug_assert_within_cap(self.node_cap);
 
             // Best-effort cutoff (ADR 0016 addendum "Paso 4"): once this
             // round's budget or the wall clock cuts it short, the surviving
@@ -1231,8 +1204,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             let cut_short = time_cut || round_budget_hit;
             let keep = if cut_short { 1 } else { current_m.div_ceil(2) };
             candidates = halve_candidates(
-                nodes,
-                root_children,
+                forest,
                 &candidates,
                 gumbel_noise,
                 logits,
@@ -1250,7 +1222,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         // halving never sampled: one that ends the game at once is proven by
         // the root's own expansion, without a single simulation.
         RoundOutcome {
-            best_idx: fastest_proven_win(nodes, root_children).unwrap_or(candidates[0]),
+            best_idx: forest.fastest_proven_win().unwrap_or(candidates[0]),
             time_cut,
         }
     }
