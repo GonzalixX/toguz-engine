@@ -116,6 +116,13 @@ impl GumbelSession {
         self.total_simulated
     }
 
+    /// Number of nodes the tree holds, root included: what the golden test
+    /// compares to check the tree's shape, not just the reports it produced.
+    #[cfg(test)]
+    pub(super) fn node_count(&self) -> usize {
+        self.nodes.len()
+    }
+
     /// Turns this session's own arena into the starting point of a *new*
     /// search at `pos` under `rs` (roadmap 4.1), reusing whatever subtree of
     /// it already covers `pos` instead of throwing the whole tree away --
