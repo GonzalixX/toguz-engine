@@ -563,6 +563,26 @@ def _sha256_file(path: str | Path) -> str:
     return digest.hexdigest()
 
 
+def plan_replay_budget(
+    samples_per_new_row: float, newest_rows: int, epoch_size: int
+) -> tuple[int, int]:
+    """Training budget of `--samples-per-new-row K` (roadmap 3.16): returns
+    `(budget, n_epochs)` where `budget = max(1, round(K * newest_rows))`
+    samples and `n_epochs = ceil(budget / epoch_size)` epochs of
+    `epoch_size` samples each, the last one truncated to what is left of the
+    budget (a fractional epoch). `n_epochs` is what the cosine schedule must
+    span, the truncated epoch included.
+    """
+    if not (math.isfinite(samples_per_new_row) and samples_per_new_row > 0.0):
+        raise ValueError(
+            f"--samples-per-new-row must be finite and > 0, got {samples_per_new_row}"
+        )
+    if epoch_size <= 0:
+        raise ValueError("--samples-per-new-row needs a training split with at least one row")
+    budget = max(1, int(round(samples_per_new_row * newest_rows)))
+    return budget, -(-budget // epoch_size)
+
+
 def train(args: argparse.Namespace) -> None:
     run_start = time.time()
     start_time_iso = datetime.now().astimezone().isoformat()
@@ -661,6 +681,44 @@ def train(args: argparse.Namespace) -> None:
         late_ply=args.late_ply, late_keep=args.late_keep,
     )
     val_split = window.val_split()
+
+    # Replay ratio (roadmap 3.16): `--samples-per-new-row K` replaces
+    # `--epochs`. The budget is K samples per record of the newest dataset (the
+    # last `--dataset` path); epochs run until it is spent, the last one cut
+    # short, and the cosine schedule below spans that epoch count. An epoch's
+    # size is what `train_split` yields after 3.15's subsampling; that size is
+    # the same every epoch (the draws keep exact counts), so the representative
+    # split above gives it.
+    replay: dict | None = None
+    if args.samples_per_new_row is not None:
+        if args.epochs is not None:
+            raise ValueError(
+                "--epochs and --samples-per-new-row are mutually exclusive: the replay "
+                "ratio sets the number of epochs itself"
+            )
+        newest_rows = window.memmaps[-1].record_count
+        sample_budget, n_epochs = plan_replay_budget(
+            float(args.samples_per_new_row), newest_rows, len(train_split)
+        )
+        replay = {
+            "samples_per_new_row": float(args.samples_per_new_row),
+            "newest_dataset": str(args.dataset[-1]),
+            "newest_rows": newest_rows,
+            "epoch_size": len(train_split),
+            "budget": sample_budget,
+            "epochs_planned": n_epochs,
+        }
+        print(
+            f"presupuesto de repetición: {args.samples_per_new_row} muestras por registro "
+            f"nuevo x {newest_rows} = {sample_budget} muestras = {n_epochs} épocas de "
+            f"{len(train_split)} (la última truncada a "
+            f"{sample_budget - (n_epochs - 1) * len(train_split)})"
+        )
+    else:
+        if args.epochs is None or args.epochs < 1:
+            raise ValueError(f"--epochs must be >= 1, got {args.epochs}")
+        sample_budget, n_epochs = None, args.epochs
+
     print(
         f"split: {len(train_split)} entrenamiento, {len(val_split)} validación "
         "(corte contiguo por fichero, ventana en disco vía numpy.memmap)"
@@ -787,13 +845,13 @@ def train(args: argparse.Namespace) -> None:
     ema_model = AveragedModel(model, multi_avg_fn=get_ema_multi_avg_fn(ema_decay), use_buffers=True)
 
     # 'constant' (the default) keeps every epoch at --lr, unchanged from
-    # before this flag existed. 'cosine' anneals it to ~0 over --epochs
-    # epochs; scheduler.step() runs once per epoch, after that epoch's
+    # before this flag existed. 'cosine' anneals it to ~0 over the epochs
+    # that will run (--epochs, or the replay budget's epoch count); scheduler.step() runs once per epoch, after that epoch's
     # validation (see the call site below), so the "lr" recorded for an
     # epoch is always the rate that epoch actually trained with.
     scheduler = None
     if args.lr_schedule == "cosine":
-        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epochs)
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=n_epochs)
 
     # `best_selection_loss` is whichever metric decides "improvement": the
     # EMA's own val_loss (roadmap 3.7): best-epoch selection and early
@@ -811,10 +869,12 @@ def train(args: argparse.Namespace) -> None:
     epochs_without_improvement = 0
     epoch_records: list[dict] = []
 
-    for epoch in range(1, args.epochs + 1):
+    samples_seen = 0
+    for epoch in range(1, n_epochs + 1):
         model.train()
         t0 = time.time()
         train_acc = LossAccumulator()
+        epoch_samples = 0
         # Captured before this epoch's optimizer.step() calls and before any
         # scheduler.step(), so this is the rate actually used to train this
         # epoch, not the one that will apply to the next one.
@@ -825,6 +885,18 @@ def train(args: argparse.Namespace) -> None:
         for (
             inputs, target_policy, target_result, target_margin, _ply, target_root_value
         ) in epoch_split.iter_batches(args.batch_size, shuffle=True, seed=epoch_seed):
+            if sample_budget is not None:
+                # Last epoch of a replay budget: cut the batch that crosses it.
+                left = sample_budget - samples_seen
+                if left <= 0:
+                    break
+                if inputs.shape[0] > left:
+                    inputs, target_policy, target_result, target_margin = (
+                        t[:left] for t in (inputs, target_policy, target_result, target_margin)
+                    )
+                    target_root_value = target_root_value[:left]
+            epoch_samples += int(inputs.shape[0])
+            samples_seen += int(inputs.shape[0])
             inputs = inputs.to(device)
             target_policy = target_policy.to(device)
             target_result = target_result.to(device)
@@ -865,7 +937,7 @@ def train(args: argparse.Namespace) -> None:
         dt = time.time() - t0
 
         print(
-            f"época {epoch:3d}/{args.epochs}  train_loss={train_loss:.4f}  "
+            f"época {epoch:3d}/{n_epochs}  train_loss={train_loss:.4f}  "
             f"val_loss={val_loss:.4f}  ({dt:.1f}s)"
         )
         val_total = val_stats["total"]
@@ -916,6 +988,7 @@ def train(args: argparse.Namespace) -> None:
                 # (roadmap 3.15), `None` otherwise.
                 "train_records": {
                     "total": len(epoch_split),
+                    "samples_trained": epoch_samples,
                     "early": epoch_split.n_early,
                     "late": epoch_split.n_late,
                 },
@@ -1031,6 +1104,12 @@ def train(args: argparse.Namespace) -> None:
             "policy_len": POLICY_LEN,
             "num_parameters": sum(p.numel() for p in model.parameters()),
         },
+        # `--samples-per-new-row` (roadmap 3.16): `null` without it.
+        "replay": (
+            {**replay, "samples_seen": samples_seen, "epochs_run": len(epoch_records)}
+            if replay is not None
+            else None
+        ),
         "init": (
             {"path": str(args.init), "sha256": init_sha256} if args.init is not None else None
         ),
@@ -1088,7 +1167,15 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument("--val-fraction", type=float, default=0.1)
-    parser.add_argument("--epochs", type=int, default=16)
+    parser.add_argument(
+        "--epochs",
+        type=int,
+        default=None,
+        help=(
+            "Número de épocas (por defecto 16). Excluyente con --samples-per-new-row, "
+            "que fija las épocas a partir de su presupuesto de muestras."
+        ),
+    )
     parser.add_argument("--batch-size", type=int, default=1024)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--patience", type=int, default=5)
@@ -1287,6 +1374,23 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--samples-per-new-row",
+        type=float,
+        default=None,
+        help=(
+            "Roadmap 3.16 (interruptor de medición, razón de repetición): float > 0. "
+            "Por defecto sin fijar: --epochs épocas completas, como siempre. Si se da, "
+            "el presupuesto de la generación es K x registros del dataset más reciente "
+            "(la última ruta de --dataset) muestras de entrenamiento, ya con el "
+            "submuestreo de --late-keep/--window-max-records aplicado a lo que rinde "
+            "una época; se entrena por épocas hasta gastarlo, la última truncada, y el "
+            "calendario 'cosine' abarca ese número de épocas (la truncada incluida). "
+            "Excluyente con --epochs (error si se dan ambas). El presupuesto, las "
+            "muestras vistas y las épocas ejecutadas van a <out>.train.json "
+            "(metadata.replay)."
+        ),
+    )
+    parser.add_argument(
         "--late-ply",
         type=int,
         default=30,
@@ -1328,6 +1432,13 @@ def parse_args() -> argparse.Namespace:
         parser.error(f"--value-mix must be in [0, 1], got {args.value_mix}")
     if args.window_max_records is not None and args.window_max_records <= 0:
         parser.error(f"--window-max-records must be > 0, got {args.window_max_records}")
+    if args.samples_per_new_row is not None:
+        if args.epochs is not None:
+            parser.error("--epochs and --samples-per-new-row are mutually exclusive")
+        if not (math.isfinite(args.samples_per_new_row) and args.samples_per_new_row > 0.0):
+            parser.error(f"--samples-per-new-row must be > 0, got {args.samples_per_new_row}")
+    elif args.epochs is None:
+        args.epochs = 16
     if args.late_ply < 0:
         parser.error(f"--late-ply must be >= 0, got {args.late_ply}")
     if not 0.0 < args.late_keep <= 1.0:

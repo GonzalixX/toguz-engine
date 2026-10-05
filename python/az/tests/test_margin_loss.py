@@ -231,7 +231,7 @@ def _args(dataset: Path, out: Path, **overrides: object) -> argparse.Namespace:
         window_max_records=None, seed=0, device="cpu", weight_decay=0.01,
         lr_schedule="constant", ema_decay=0.9, margin_scale=12.0, margin_huber=True,
         select_on="policy-value",
-        late_ply=30, late_keep=1.0,
+        late_ply=30, late_keep=1.0, samples_per_new_row=None,
     )
     values.update(overrides)
     return argparse.Namespace(**values)
