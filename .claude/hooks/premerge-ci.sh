@@ -18,6 +18,16 @@ deny() {
     exit 0
 }
 
+# Claude Code's `if` filter does not narrow compound Bash commands reliably,
+# so a Bash call reaches this hook even when it is not a merge: let it pass.
+is_merge=$(printf '%s' "$input" | "$PY" -c '
+import json, re, sys
+d = json.load(sys.stdin)
+ti = d.get("tool_input", {})
+cmd = ti.get("command")
+print("no" if cmd is not None and not re.search(r"\bgh\s+pr\s+merge\b", cmd) else "yes")')
+[ "$is_merge" = "yes" ] || exit 0
+
 pr=$(printf '%s' "$input" | "$PY" -c '
 import json, re, sys
 ti = json.load(sys.stdin).get("tool_input", {})
