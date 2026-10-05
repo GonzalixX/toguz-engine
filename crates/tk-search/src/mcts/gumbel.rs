@@ -618,6 +618,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         };
 
         let reused = previous.and_then(|s| s.into_reuse_forest(pos, rs));
+        let was_reused = reused.is_some();
         let (mut forest, v_root, carried_visits) = match reused {
             None => {
                 // Root expansion: same `expand` path `search` uses when it
@@ -631,20 +632,9 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             Some(mut forest) => {
                 let v_root = self.reevaluate_root(&mut forest, rs);
                 let carried_visits = forest.children_visits();
-                // The compaction (`retain_forest`) and this re-evaluation
-                // both took real wall-clock time before a single new
-                // simulation could run; a time budget must not silently
-                // give this call more clock than it was asked for.
-                if let Some(t) = budget.time {
-                    budget.time = Some(t.saturating_sub(call_start.elapsed()));
-                }
                 (forest, v_root, carried_visits)
             }
         };
-        // Reserve this call's expected growth up front, fresh or reused
-        // alike (`Forest::reserve_for_call`).
-        forest.reserve_for_call(capacity_hint, self.node_cap);
-        forest.debug_assert_within_cap(self.node_cap);
         let num_legal = forest.num_children();
         debug_assert!(
             num_legal > 0,
@@ -666,6 +656,21 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                 .partial_cmp(&(gumbel_noise[a] + logits[a]))
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
+
+        // Reserve this call's expected growth up front, fresh or reused
+        // alike, weighted by each candidate's share of the halving schedule
+        // (`Forest::reserve_for_call`).
+        forest.reserve_for_call(capacity_hint, self.node_cap, &order, m_initial);
+        forest.debug_assert_within_cap(self.node_cap);
+        // The compaction (`retain_forest`), the re-evaluation and the
+        // reservation all took real wall-clock time before a single new
+        // simulation could run; a time budget must not silently give this
+        // call more clock than it was asked for.
+        if was_reused {
+            if let Some(t) = budget.time {
+                budget.time = Some(t.saturating_sub(call_start.elapsed()));
+            }
+        }
 
         // num_fases = max(1, ceil(log2(m_initial))), fixed for the whole
         // session (this call, and every `continue_gumbel_session` call after

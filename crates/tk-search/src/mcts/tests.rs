@@ -1,3 +1,4 @@
+use super::reuse_tests::HashEval;
 use super::*;
 use tk_core::{Budget, Color, Move, MoveList, Outcome, Position, Ruleset, Termination};
 
@@ -1691,7 +1692,7 @@ fn gumbel_session_stays_within_a_tiny_node_cap_across_a_continuation() {
     assert!(session2.node_count() <= session2.forest.total_budget());
 }
 
-/// The forest's cap accounting (`docs/plans/single-game-threads.md` §2.2): a
+/// The forest's cap invariant (`docs/plans/single-game-threads.md` §2.2): a
 /// tiny cap, well below what the search would otherwise grow to, never lets
 /// `1 + Σ budget` (let alone the node count) pass it, in any phase of any
 /// round, while simulations past the cap keep running and backing up to the
@@ -1722,13 +1723,6 @@ fn gumbel_forest_never_grows_past_its_node_cap_and_keeps_simulating() {
         forest.total_budget()
     );
     assert!(forest.total_nodes() <= forest.total_budget());
-    assert!(
-        2 * forest.total_nodes() >= TINY_CAP,
-        "the forest should fill a good part of its cap of {TINY_CAP} (each candidate is \
-         limited to its share of what is left): holds {} nodes, budget {}",
-        forest.total_nodes(),
-        forest.total_budget()
-    );
     assert!(forest_is_consistent(forest));
     assert_eq!(
         u64::from(forest.root.visits),
@@ -1736,6 +1730,150 @@ fn gumbel_forest_never_grows_past_its_node_cap_and_keeps_simulating() {
         "every simulation, capped or not, backs up to the root"
     );
     assert_eq!(forest.children_visits(), report.nodes);
+}
+
+/// How much of the cap the forest uses once the cap binds, and whether the
+/// candidate that wins gets its share of it: below roughly 90 % of the cap
+/// the per-phase allowance must not bind, so a search several times larger
+/// than the cap should end close to it, with the best move's sub-arena
+/// holding about what its place in the halving schedule entitles it to.
+fn assert_cap_is_well_used(
+    forest: &Forest,
+    best_move: Move,
+    cap: usize,
+    order_share: impl Fn(usize) -> f64,
+) {
+    assert!(
+        forest.total_budget() <= cap,
+        "budget {} past the cap {cap}",
+        forest.total_budget()
+    );
+    assert!(
+        forest.total_nodes() as f64 >= 0.85 * cap as f64,
+        "the cap {cap} should be at least 85 % used: {} nodes",
+        forest.total_nodes()
+    );
+    let best = (0..forest.num_children())
+        .find(|&i| forest.child_move(i) == best_move)
+        .expect("best_move is a root move");
+    let share = order_share(best) * cap as f64;
+    assert!(
+        forest.subs[best].nodes.len() as f64 >= 0.75 * share,
+        "best move's sub-arena holds {} nodes, its schedule share is {share:.0}",
+        forest.subs[best].nodes.len()
+    );
+}
+
+#[test]
+fn gumbel_forest_uses_most_of_a_moderate_cap_and_after_reuse_too() {
+    let rs = Ruleset::kazakh();
+    let pos = Position::initial(&rs);
+    const CAP: usize = 20_000;
+    let opts = gumbel_opts(64, 8);
+    let mut searcher = MctsSearcher::for_gumbel(HashEval).with_node_cap_for_test(CAP);
+
+    // Each candidate's share of the cap by its place in the halving schedule;
+    // looked up by root child, so the test recomputes the order the search used.
+    let share_of = |forest: &Forest, seed: u64| {
+        let n = forest.num_children();
+        let mut grng = Xorshift64::new(seed);
+        let noise: Vec<f32> = (0..n).map(|_| grng.gumbel()).collect();
+        let logit = |i: usize| forest.child(i).prior.max(1e-9).ln();
+        let mut order: Vec<usize> = (0..n).collect();
+        order.sort_by(|&a, &b| {
+            (noise[b] + logit(b))
+                .partial_cmp(&(noise[a] + logit(a)))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let weights = halving_weights(opts.m.min(n));
+        let sum: f64 = weights.iter().sum();
+        let mut share = vec![0.0; n];
+        for (&cand, &w) in order.iter().zip(&weights) {
+            share[cand] = w / sum;
+        }
+        move |i: usize| share[i]
+    };
+
+    let (report, session) = searcher.search_gumbel_resumable(
+        &pos,
+        &rs,
+        &[],
+        Budget::nodes(8_000),
+        &opts,
+        1,
+        None,
+        &AtomicBool::new(false),
+        &mut |_| {},
+    );
+    let session = session.expect("session");
+    assert_cap_is_well_used(
+        &session.forest,
+        report.best_move,
+        CAP,
+        share_of(&session.forest, 1),
+    );
+
+    // Depth-1 reuse: play the best move, search the position it reaches with
+    // the old session as `previous`.
+    let mut next = pos;
+    let _ = next.make_move(&rs, report.best_move);
+    let (report2, session2) = searcher.search_gumbel_resumable(
+        &next,
+        &rs,
+        &[],
+        Budget::nodes(8_000),
+        &opts,
+        2,
+        Some(session),
+        &AtomicBool::new(false),
+        &mut |_| {},
+    );
+    let session2 = session2.expect("session");
+    assert!(report2.carried_visits > 0, "the tree must have been reused");
+    assert_cap_is_well_used(
+        &session2.forest,
+        report2.best_move,
+        CAP,
+        share_of(&session2.forest, 2),
+    );
+}
+
+/// ADR 0023 D4 across the forest: a node at depth 1 of a sub-arena (two plies
+/// below the forest root) sees the forest root as its same-side ancestor, but
+/// only through `outer`; without it the same repeated key goes unnoticed.
+#[test]
+fn a_sub_arena_node_repeats_the_forest_roots_position_only_through_outer() {
+    let rs = Ruleset::kazakh();
+    // Three synthetic positions sharing one kazan sum (`is_repetition` only
+    // compares keys and kazan sums): R the forest root (White to move), C its
+    // child (Black), G a grandchild (White again, a different board).
+    let mut r_pits = [0u8; 18];
+    r_pits[8] = 9;
+    let r_pos = Position::from_parts(&rs, &r_pits, [153, 0], [0, 0], Color::White, 0);
+    let mut c_pits = [0u8; 18];
+    c_pits[0] = 9;
+    let c_pos = Position::from_parts(&rs, &c_pits, [153, 0], [0, 0], Color::Black, 1);
+    let mut g_pits = [0u8; 18];
+    g_pits[1] = 9;
+    let g_pos = Position::from_parts(&rs, &g_pits, [153, 0], [0, 0], Color::White, 2);
+
+    let mut nodes = vec![Node::new(r_pos, NO_PARENT, Move::NONE, 1.0, &rs)];
+    attach_child(&mut nodes, 0, Node::new(c_pos, 0, Move::new(0), 1.0, &rs));
+    let mut forest = Forest::from_expanded_root(&nodes);
+    let g = attach_child(
+        &mut forest.subs[0].nodes,
+        0,
+        Node::new(g_pos, 0, Move::new(1), 1.0, &rs),
+    );
+    let r_key = r_pos.zobrist();
+    let r_sum = crate::repetition::kazan_sum(&r_pos);
+
+    // A child of G that came back to R's position: found through `outer`.
+    let with_outer = RepetitionAncestors::new(&forest.subs[0].nodes, g, Some(forest.outer()));
+    assert!(with_outer.is_repetition(&[], r_key, r_sum));
+    // Without `outer` the chain ends at the sub-arena's root (C, odd distance).
+    let without = RepetitionAncestors::new(&forest.subs[0].nodes, g, None);
+    assert!(!without.is_repetition(&[], r_key, r_sum));
 }
 
 /// What the simulations back up to the forest root agrees with what the root

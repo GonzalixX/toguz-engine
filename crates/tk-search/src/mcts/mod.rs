@@ -55,7 +55,7 @@ pub use session::GumbelSession;
 #[cfg(test)]
 use evaluator::Xorshift64;
 #[cfg(test)]
-use forest::Forest;
+use forest::{halving_weights, Forest};
 #[cfg(test)]
 use gumbel::{gumbel_policy_snapshot, halve_candidates};
 #[cfg(test)]
