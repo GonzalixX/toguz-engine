@@ -49,6 +49,26 @@
             "if": "Bash(git commit*)",
             "command": "input=$(cat); if printf '%s' \"$input\" | grep -qi \"co-authored-by\" && printf '%s' \"$input\" | grep -qi \"claude\"; then printf '%s' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"The commit attributes Claude, which CLAUDE.md forbids. Rewrite the commit message without that line.\"}}'; fi",
             "statusMessage": "Checking the commit does not attribute Claude..."
+          },
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/premerge-ci.sh\"",
+            "timeout": 3600,
+            "statusMessage": "Pre-merge: running the local CI on the PR head with main merged in...",
+            "if": "Bash(gh pr merge*)"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__[Gg]ithub__(merge_pull_request|enable_pr_auto_merge)",
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/premerge-ci.sh\"",
+            "timeout": 3600,
+            "statusMessage": "Pre-merge: running the local CI on the PR head with main merged in..."
           }
         ]
       }
