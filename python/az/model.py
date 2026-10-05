@@ -40,6 +40,22 @@ from tkformats.selfplay_dataset import AZ_INPUT_LEN, INPUT_LEN, SUPPORTED_INPUT_
 POLICY_LEN = 9
 HIDDEN = (256, 256)
 
+# Layout facts `legal_pit_mask` reads (`docs/az-encoding.md`,
+# `docs/nnue-encoding.md`): the 407-wide `az` input ends with nine 23-value
+# move blocks starting at offset 200, the first 18 values of a block being the
+# landing-pit one-hot (zero block = no legal move from that pit); the 237-wide
+# NNUE input starts with 18 pit groups of 11 values `[count/162, 8 one-hot
+# count buckets, parity, in_row]`, then the 18-value `us_tuzdik_mask` and the
+# 18-value `rival_tuzdik_mask` (offset 198 + 18 = 216, `TUZDIK_RIVAL_START` in
+# `crates/tk-nnue/src/encoding.rs`).
+_AZ_MOVE_BLOCK_OFFSET = 200
+_AZ_MOVE_BLOCK_LEN = 23
+_AZ_LANDING_LEN = 18
+_NNUE_PIT_STRIDE = 11
+_NNUE_EMPTY_BUCKET = 1
+_NNUE_IN_ROW = 10
+_NNUE_RIVAL_TUZDIK_START = 18 * _NNUE_PIT_STRIDE + 18
+
 # Matches a residual block's `fc1.weight` tensor name (`res.{i}.fc1.weight`),
 # capturing `i` -- used by `infer_architecture_from_state_dict` to find every
 # block index present without also matching `fc2.weight`/`.bias` tensors.
@@ -210,3 +226,39 @@ def infer_architecture_from_state_dict(
 
     return tuple(hidden), res_blocks, input_len
 
+
+def legal_pit_mask(inputs: torch.Tensor) -> torch.Tensor:
+    """Which of our nine source pits have a legal move, from the network input
+    alone (roadmap 3.18, `--mask-illegal-policy`): `(B, input_len)` float rows
+    -> `(B, POLICY_LEN)` bool, entry `i` is "pit `i` of the side to move can
+    be played" (the policy head's logit `i`).
+
+    407-wide (`az`) rows: the move block of pit `i` (offset `200 + 23 * i`) has
+    its landing one-hot (first 18 values) summing to 1 exactly when the move is
+    legal, 0 for the whole block otherwise. 237-wide (NNUE) rows: pit `c`
+    (offset `11 * c`) is legal when its "0 stones" one-hot bucket (offset 1) is
+    not set, its `in_row` flag (offset 10) is set, and the rival's tuzdik mask
+    (offset `216 + c`) does not mark it: the rival's tuzdik sits in *our* row
+    and is not playable. It reads as 0 stones only because kazakh captures the
+    pit's stones on creation (`tuzdik_captures_on_creation`, rules question Q2
+    still open); under `false` the pit would keep its stones, so the mask is
+    checked explicitly (cf. `has_legal_move` in `tk-core`). Any other width
+    raises `ValueError`.
+    """
+    width = int(inputs.shape[-1])
+    if width == AZ_INPUT_LEN:
+        blocks = inputs[:, _AZ_MOVE_BLOCK_OFFSET:].reshape(
+            inputs.shape[0], POLICY_LEN, _AZ_MOVE_BLOCK_LEN
+        )
+        return blocks[:, :, :_AZ_LANDING_LEN].sum(dim=-1) > 0.5
+    if width == INPUT_LEN:
+        pits = inputs[:, : POLICY_LEN * _NNUE_PIT_STRIDE].reshape(
+            inputs.shape[0], POLICY_LEN, _NNUE_PIT_STRIDE
+        )
+        rival_tuzdik = inputs[:, _NNUE_RIVAL_TUZDIK_START : _NNUE_RIVAL_TUZDIK_START + POLICY_LEN]
+        return (
+            (pits[:, :, _NNUE_EMPTY_BUCKET] < 0.5)
+            & (pits[:, :, _NNUE_IN_ROW] > 0.5)
+            & (rival_tuzdik < 0.5)
+        )
+    raise ValueError(f"legal_pit_mask: input width must be one of {SUPPORTED_INPUT_LENS}, got {width}")

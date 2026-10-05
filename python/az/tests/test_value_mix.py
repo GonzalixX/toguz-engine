@@ -113,6 +113,10 @@ def _base_args(dataset_paths: list[str], out: str, value_mix: float) -> argparse
         margin_scale=1.0,
         margin_huber=False,
         select_on="total",
+        late_ply=30,
+        late_keep=1.0,
+        samples_per_new_row=None,
+        mask_illegal_policy=False,
     )
 
 
