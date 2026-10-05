@@ -12,7 +12,7 @@ import { $, el, setDisplay, setClass } from '../dom.js';
 import { emit } from '../bus.js';
 import * as model from '../model.js';
 import { state } from '../model.js';
-import { colorAndPit1FromAbs } from '../board.js';
+import { colorAndPit1FromAbs, parseSourcePit } from '../board.js';
 
 function makePitCell(row, pit1, count, clickableMoves) {
   const cell = el('div', 'pit');
@@ -63,6 +63,11 @@ export function renderBoard() {
   const movable = !s.terminal && s.side === s.humanColor;
   const movesFor = (row, pit1) =>
     (movable && row === s.humanColor ? model.legalMovesFor(pit1) : []);
+  // The pit a hint for this very position would sow from, outlined on the
+  // board itself: reading "54" in the side column and then counting pits
+  // was the slow way to use a hint.
+  const hint = state.hint && state.hint.ply === s.ply && movable ? state.hint : null;
+  const hintedPit = hint ? parseSourcePit(hint.notation) : 0;
 
   for (const i of topOrder) grid.appendChild(el('div', 'pit-label', String(i)));
   grid.appendChild(el('div', 'pit-label', ''));
@@ -71,7 +76,12 @@ export function renderBoard() {
   }
   grid.appendChild(makeKazanCell(top));
   for (const i of bottomOrder) {
-    grid.appendChild(makePitCell(bottom, i, model.pitsOf(bottom)[i - 1], movesFor(bottom, i)));
+    const cell = makePitCell(bottom, i, model.pitsOf(bottom)[i - 1], movesFor(bottom, i));
+    if (bottom === s.humanColor && i === hintedPit) {
+      cell.classList.add('hinted');
+      cell.title = `Pista: el motor jugaría ${hint.notation}`;
+    }
+    grid.appendChild(cell);
   }
   grid.appendChild(makeKazanCell(bottom));
   for (const i of bottomOrder) grid.appendChild(el('div', 'pit-label', String(i)));

@@ -20,7 +20,7 @@ import { boardFromState } from './board.js';
 // REDES POR DEFECTO DEL PROYECTO -- cambia SOLO estas dos líneas cuando
 // haya una campeona nueva. Es lo único que decide qué fichero aparece
 // preseleccionado en el formulario de nueva partida.
-const DEFAULT_NET = 'az-gen7';   // campeona de la Fase 5 (SPRT, +97,1 Elo sobre ab-nnue)
+const DEFAULT_NET = 'v35b-gen75'; // campeona actual (experiments/ELO.md)
 const DEFAULT_NNUE = 'nnue-v3';  // campeona de la Fase 4 (SPRT, +194,3 Elo sobre ab-classic)
 // =====================================================================
 
@@ -124,7 +124,7 @@ export const state = {
       resumeHintRecorded: false,
       ruleset: '',
       color: 'white',
-      level: 'classic',
+      level: 'net',
       file: '',
       bookEnabled: false,
       book: '',
@@ -323,6 +323,24 @@ export function evalPresentation() {
   };
 }
 
+/// A hint's own score in words, on the very scale the bar uses
+/// (`normalizedAdvantageForWhite`), from the point of view of the player who
+/// asked for it -- the raw `scoreStones` of a neural rival is an outcome
+/// estimate times the stones in play, and printing it as "valor -101.46"
+/// read as a stone count that does not exist.
+export function hintValueText(hint) {
+  const s = state.server;
+  const totalStones = s && s.totalStones ? s.totalStones : 162;
+  const level = s ? s.rivalLevel : 'classic';
+  const adv = normalizedAdvantageForWhite(hint.scoreStones, 'white', level, totalStones);
+  const pct = Math.round(Math.abs(adv) * 100);
+  if (pct === 0) return 'posición igualada';
+  const who = adv > 0 ? 'para ti' : 'para el rival';
+  const byNet = level === 'net' || level === 'net_tb';
+  const stones = byNet ? '' : ` (${adv > 0 ? '+' : '−'}${Math.abs(hint.scoreStones).toFixed(1)} piedras)`;
+  return `${pct} % ${who}${stones}`;
+}
+
 // ---- Derived values for the setup form -------------------------------
 
 export function rulesetInfo(name) {
@@ -403,9 +421,8 @@ function defaultFileFor(rulesetName, level) {
 }
 
 // The strongest rival buildable for a rule set, in the same order the level
-// menu itself offers them (weakest to strongest): the default the moment
-// the human player switches to an external anchor session (an ordinary game still
-// defaults to 'classic', unchanged).
+// menu itself offers them (weakest to strongest): the default of every
+// fresh form, ordinary game or external session alike.
 function strongestLevel(rulesetName) {
   const rs = rulesetInfo(rulesetName);
   if (!rs) return 'classic';
@@ -512,8 +529,7 @@ export function setDiscovery(discovery) {
   state.discovery = discovery;
   const f = state.ui.setup;
   f.ruleset = discovery.rulesets.length > 0 ? discovery.rulesets[0].name : '';
-  const levels = levelOptions(f.ruleset);
-  f.level = levels.length > 0 ? levels[0].value : 'classic';
+  f.level = strongestLevel(f.ruleset);
   f.file = defaultFileFor(f.ruleset, f.level);
   f.book = discovery.books.length > 0 ? discovery.books[0] : '';
   notify();
@@ -631,19 +647,11 @@ export function liveClockMs() {
 /// and the human player is warned once (`checkLowTime`).
 export const LOW_TIME_MS = 30_000;
 
-/// Forces a repaint with no state of its own changing -- what the clock
-/// ticker (`main.js`) needs every tick so the figures `liveClockMs` computes
-/// actually reach the screen between server answers, since nothing else
-/// would otherwise tell the view to look again.
-export function pingClock() {
-  notify();
-}
-
 /// Warns the human player, once per dip, when his own clock (`server.humanColor`'s --
 /// the side `/api/move` charges, see `ExternalMeta`'s own doc comment for
 /// why that is not always the side shown at the bottom of the board) drops
 /// under `LOW_TIME_MS`. Meant to be called on every tick alongside
-/// `pingClock`; does nothing without a running clock.
+/// the view's own clock repaint (`main.js`); does nothing without a running clock.
 export function checkLowTime() {
   const s = state.server;
   if (!s || !s.hasGame || s.terminal) return;
@@ -843,10 +851,9 @@ export function setSetupField(key, value) {
 export function setSetupRuleset(name) {
   const f = state.ui.setup;
   f.ruleset = name;
-  // The level menu is rebuilt for the new rule set and, as before, starts
-  // again from its first (weakest) entry.
-  const levels = levelOptions(name);
-  f.level = levels.length > 0 ? levels[0].value : 'classic';
+  // The level menu is rebuilt for the new rule set and starts again from
+  // its strongest entry: the engine at full strength is what the page is for.
+  f.level = strongestLevel(name);
   f.file = defaultFileFor(name, f.level);
   notify();
 }
@@ -883,8 +890,7 @@ function syncToResumedGame(f, stem) {
   const g = resumableGame(stem);
   if (!g) return;
   f.ruleset = g.ruleset;
-  const levels = levelOptions(f.ruleset);
-  f.level = levels.length > 0 ? levels[0].value : 'classic';
+  f.level = strongestLevel(f.ruleset);
   f.file = defaultFileFor(f.ruleset, f.level);
 
   const hint = g.externalHint;

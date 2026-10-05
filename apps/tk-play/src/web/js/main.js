@@ -8,7 +8,7 @@
 import * as model from './model.js';
 import { state } from './model.js';
 import { api } from './api.js';
-import { render } from './view.js';
+import { render, renderClockTick } from './view.js';
 import * as controller from './controller.js';
 
 model.subscribe(render);
@@ -30,7 +30,7 @@ const CLOCK_TICK_MS = 250;
 window.setInterval(() => {
   if (!model.hasGame() || state.server.terminal || !model.liveClockMs()) return;
   model.checkLowTime();
-  model.pingClock();
+  renderClockTick();
 }, CLOCK_TICK_MS);
 
 (async function boot() {

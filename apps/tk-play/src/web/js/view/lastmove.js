@@ -41,6 +41,7 @@
 //!   page does not implement.
 
 import { $ } from '../dom.js';
+import * as model from '../model.js';
 import { state } from '../model.js';
 import { colorAndPit1FromAbs } from '../board.js';
 
@@ -170,7 +171,9 @@ export function renderLastMove() {
       y: r.top - gridRect.top + r.height * 0.3,
       'font-size': Math.max(9, pit * 0.17),
       'font-weight': 700,
-      fill: 'var(--accent-2)',
+      // Green when the stones went to the player at the board, red when they
+      // went to the rival: a "−16" in green on one's own pit read as good news.
+      fill: gain.into === model.orientation().bottom ? 'var(--accent-2)' : 'var(--danger)',
       'fill-opacity': GAIN_INK,
     });
     label.textContent = `−${gain.stones}`;

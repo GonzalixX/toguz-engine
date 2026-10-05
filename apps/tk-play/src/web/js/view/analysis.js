@@ -52,9 +52,25 @@ function analysisRow(label, value, detail, policy, extra) {
 /// against what the search ended up preferring after simulating (`target`,
 /// a real probability -- the rows already sum to 1). Sorted by `target`
 /// descending, so the move the search actually picked always reads first.
+// Whether the human player opened the search detail: the column is rebuilt
+// on every repaint (four times a second under a clock), so the fold has to
+// be remembered here or it would snap shut under the reader.
+let policyOpen = false;
+
 function policyTable(policy) {
   const sorted = [...policy].sort((a, b) => b.target - a.target);
-  const table = el('div', 'an-policy');
+  // A diagnostic, not something to read during a game: folded by default,
+  // and with its columns named, since three bare columns of figures said
+  // nothing to anyone who had not read this comment.
+  const table = el('details', 'an-policy');
+  table.appendChild(el('summary', '', 'Detalle de la búsqueda'));
+  table.open = policyOpen;
+  table.addEventListener('toggle', () => { policyOpen = table.open; });
+  const head = el('div', 'an-policy-row an-policy-head');
+  head.appendChild(el('span', 'an-policy-mv', 'jug.'));
+  head.appendChild(el('span', 'an-policy-target', 'objetivo'));
+  head.appendChild(el('span', 'an-policy-logit', 'logit mejorado'));
+  table.appendChild(head);
   for (const entry of sorted) {
     const row = el('div', 'an-policy-row');
     row.appendChild(el('span', 'an-policy-mv', entry.mv));
@@ -122,7 +138,7 @@ export function renderAnalysis() {
     }
     rows.push(analysisRow(
       'El motor jugaría',
-      { strong: hint.notation, rest: `· valor ${hint.scoreStones.toFixed(2)}` },
+      { strong: hint.notation, rest: `· ${model.hintValueText(hint)}` },
       engineMoveDetail(hint),
       hint.policy,
       extra));
