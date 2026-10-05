@@ -24,5 +24,7 @@ export function renderEvalBar() {
   setClass(col, 'eval-stale', p.stale);
   setText($('eval-head'), p.head);
   setText($('eval-num'), p.num);
+  // The same figure, for the phone layout where it cannot sit beside the bar.
+  setText($('eval-mobile'), p.has ? `${p.head} ${p.num}` : '');
   col.title = p.title;
 }

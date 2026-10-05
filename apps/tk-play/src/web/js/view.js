@@ -56,3 +56,11 @@ export function render() {
   renderAnalysis();
   renderControls();
 }
+
+/// What the clock ticker (`main.js`) repaints between server answers: the
+/// two player cards, where the clocks are, and nothing else. A full
+/// `render` four times a second rebuilt the whole board under the pointer,
+/// so a click whose press and release straddled a tick was lost.
+export function renderClockTick() {
+  renderPlayerCards();
+}
