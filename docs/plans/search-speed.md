@@ -8,10 +8,9 @@ merged. Record: ADR 0016 addendum 2026-09-20 ("batched inference in
 criteria, unchanged since code across `tk-search`, `tk-agents` and
 `bins/tk-selfplay` cites them by section number.
 
-Step 2, threads (roadmap 1.1), is demoted then re-costed as **roadmap
-4.3**, after in-process inference (2.1) removes the shared
-`Mutex<Session>`. §5 below is that item's design and is the only
-still-live part of this plan.
+Step 2, threads (roadmap 1.1), was demoted and re-costed as **roadmap
+4.3**; its design now lives in `docs/plans/single-game-threads.md`
+(2026-10-05).
 
 ---
 
@@ -127,25 +126,10 @@ which in `kazakh` is at most 9. Document it at the check site.
   strength check on the speedup, not on a search change.
 - `tk-selfplay --stats` reports the simulation/inference time split.
 
-## 5. Step 2 — threads (roadmap 1.1), re-costed after step 1
+## 5. Step 2 — threads (roadmap 1.1, now 4.3)
 
-Not specified in detail here on purpose: what is left to gain is exactly
-what step 1's benchmark will show. Two things are already known and should
-go into that decision rather than be rediscovered:
-
-- Per-thread `Session` instances are a precondition, not an optional
-  refinement. One `Mutex<Session>` caps every design that shares it.
-- The candidate axis of §2 is the parallel axis as well, and after step 1
-  the descents are already collected as a batch before any of them is
-  resolved. What threading adds on top is parallel *descent* and parallel
-  *expansion*, which is the 2-6 % of the time that is not inside the
-  network — unless per-thread sessions also let several batches run at
-  once.
-
-If step 1's measurement leaves the network below ~50 % of search time, 1.1
-is worth its L cost. If the network still dominates, the next lever is a
-bigger batch (roadmap 1.3's `m` and `simulations` sweep changes the batch
-size directly) or a faster network, not more threads.
+Superseded on 2026-10-05 by `docs/plans/single-game-threads.md`
+(root-parallel on a persistent forest of sub-arenas).
 
 ## 6. What this plan does not touch
 
