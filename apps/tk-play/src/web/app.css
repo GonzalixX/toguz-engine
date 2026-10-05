@@ -108,6 +108,10 @@ button {
 }
 button.secondary { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
 button.danger { background: var(--danger); color: #250909; }
+/* An action that ends the game, but not the one the page wants pressed:
+   only its confirmation dialog is loud. */
+button.quiet-danger { background: transparent; color: var(--danger); border: 1px solid #6b3434; }
+button.quiet-danger:hover:not(:disabled) { background: #3a1818; }
 button:disabled { opacity: .45; cursor: not-allowed; }
 #error-banner {
   display: none;
@@ -238,10 +242,25 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 }
 .pit .tuzdik-mark {
   position: absolute;
-  top: 1px;
-  right: 3px;
-  font-size: .6rem;
-  color: var(--accent-2);
+  top: 3px;
+  right: 4px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: .58rem;
+  font-weight: 600;
+  color: #e7c26a;
+  text-transform: uppercase;
+  letter-spacing: .03em;
+}
+.tuzdik-disc { width: 8px; height: 8px; border-radius: 50%; border: 1px solid #8792a6; }
+.tuzdik-disc.white { background: var(--white-side); }
+.tuzdik-disc.black { background: var(--black-side); }
+/* A tuzdik is a pit that no longer plays for its row: it says so with its
+   own background, not just a corner label. */
+.pit.has-tuzdik {
+  background: repeating-linear-gradient(135deg, #2c2a24 0 6px, #34312a 6px 12px);
+  border-color: #7a6a3e;
 }
 .pit.clickable { background: var(--pit-hover); cursor: pointer; border-color: var(--accent); }
 .pit.clickable:hover { outline: 2px solid var(--accent); }
@@ -279,6 +298,40 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   font-weight: 700;
 }
 .kazan .label { font-size: .58rem; color: var(--muted); font-weight: 400; }
+/* The kazan fills towards the stones that win the game. */
+.kazan { position: relative; overflow: hidden; }
+.kazan > span { position: relative; z-index: 1; }
+.kazan-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: linear-gradient(to top, rgba(107, 227, 154, .30), rgba(107, 227, 154, .12));
+  border-top: 2px solid rgba(107, 227, 154, .7);
+  transition: height .35s ease;
+}
+.kazan.won .kazan-fill { background: rgba(107, 227, 154, .38); }
+.kazan .kazan-goal { font-size: .56rem; }
+
+/* Looking back at a past position: the bar over the board says so, the
+   board loses its colour a little, and the move is marked in the list. */
+#review-bar {
+  align-items: center;
+  gap: .5rem;
+  padding: .3rem .6rem;
+  margin: 0 0 .3rem;
+  background: #2a2618;
+  border: 1px solid #6e5f2f;
+  border-radius: 8px;
+  font-size: .82rem;
+  color: #f1dc9d;
+}
+#review-bar .spacer { flex: 1; }
+#review-bar button { padding: .25rem .6rem; font-size: .8rem; }
+.board-wrap.reviewing .pit, .board-wrap.reviewing .kazan { filter: saturate(.6) sepia(.25); }
+#history-list .hply { cursor: pointer; border-radius: 4px; padding: 0 .15rem; }
+#history-list .hply:hover { background: var(--panel-2); }
+#history-list .hply.current { background: #6e5f2f; color: #fff; }
 
 /* The mark over the board saying what just happened: the path the stones
    took, a ring on the pit they left and a solid dot where the last one
@@ -604,7 +657,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   .pit { border-radius: 7px; font-size: calc(var(--pit-size) * .42); }
   .kazan { border-radius: 7px; font-size: calc(var(--pit-size) * .4); }
   .kazan .label { font-size: .5rem; }
-  .pit .tuzdik-mark { font-size: .5rem; right: 1px; }
+  .pit .tuzdik-mark { font-size: 0; right: 2px; }
   /* The move list goes under the buttons, full width, instead of being
      squeezed beside them (where every black move was clipped away). */
   .post-board { flex-direction: column-reverse; gap: .5rem; }

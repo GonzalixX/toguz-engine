@@ -208,6 +208,8 @@ fn handle_connection(session: &mut Session, stream: &TcpStream) {
                 .cancel_thinking()
                 .map(|()| api::state_json(&session.snapshot())),
         ),
+        ("POST", "/api/undo") => dispatch(stream, session.undo().map(|s| api::state_json(&s))),
+        ("POST", "/api/board") => dispatch(stream, request_board(session, &request)),
         ("POST", "/api/resign") => dispatch(stream, session.resign().map(|s| api::state_json(&s))),
         ("POST", "/api/save") => dispatch(stream, request_save_game(session, &request)),
         ("POST", "/api/external/save") => {
@@ -371,6 +373,14 @@ fn request_book(session: &Session, request: &Request) -> Result<String, String> 
     let path = session.book_path(&stem)?;
     let view = crate::book_view::view(&stem, &path, &line)?;
     Ok(api::book_view_json(&view))
+}
+
+fn request_board(session: &Session, request: &Request) -> Result<String, String> {
+    let ply = api::parse_ply(&request.form())?;
+    Ok(format!(
+        "{{\"ok\":true,\"board\":{}}}",
+        api::board_snapshot_json(&session.board_at(ply)?)
+    ))
 }
 
 fn request_save_game(session: &mut Session, request: &Request) -> Result<String, String> {

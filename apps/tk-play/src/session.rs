@@ -1619,6 +1619,84 @@ impl Session {
         self.start_thinking(ThinkingKind::ThinkMore)
     }
 
+    /// Takes back the human player's last move and every engine reply played
+    /// after it, so it is the human player's turn again in the position
+    /// they last moved from. Undoing a finished game is allowed when it
+    /// ended on the board (a capture majority, a repetition, the ply cap);
+    /// a resignation or a flag fall is a decision, not a position, and stays.
+    ///
+    /// Not offered under a real clock (the time already charged cannot be
+    /// given back honestly) nor in an external session (it logs a game
+    /// played elsewhere, where the move did happen). A hint still running is
+    /// abandoned; the engine's own reply still running is not, the caller
+    /// waits for it like for any other move.
+    ///
+    /// # Errors
+    ///
+    /// A string error if there is no game, the engine is choosing its own
+    /// move, the game has a clock or is external, it was adjudicated, or the
+    /// human player has not moved yet.
+    pub fn undo(&mut self) -> Result<StateSnapshot, String> {
+        let active = self.active_mut()?;
+        if active.external.is_some() {
+            return Err("una sesión externa no deshace jugadas: se jugaron de verdad".to_string());
+        }
+        if active.clock.is_some() {
+            return Err("con reloj no se pueden deshacer jugadas".to_string());
+        }
+        if active.game.adjudication().is_some() {
+            return Err(
+                "la partida terminó por rendición o tiempo: no se puede deshacer".to_string(),
+            );
+        }
+        if let EngineHandle::Busy(job) = &mut active.engine {
+            if matches!(job.kind, ThinkingKind::EngineMove) {
+                return Err("espera a que el motor juegue".to_string());
+            }
+            job.abandoned = true;
+            job.cancel.store(true, Ordering::Relaxed);
+        }
+        // How many plies back the human player's own last move is: the
+        // first one, counting from the end, played from a position where it
+        // was their turn.
+        let mut probe = active.game.clone();
+        let mut plies = 0;
+        loop {
+            if probe.undo().is_none() {
+                return Err("todavía no has movido".to_string());
+            }
+            plies += 1;
+            if probe.position().side() == active.human_color {
+                break;
+            }
+        }
+        for _ in 0..plies {
+            active.game.undo();
+        }
+        active.last_engine_move = None;
+        active.human_turn_started = Instant::now();
+        Ok(self.snapshot())
+    }
+
+    /// The board after the first `ply` moves of the game in progress, for
+    /// looking back through the move list without touching the game.
+    ///
+    /// # Errors
+    ///
+    /// A string error if there is no game or `ply` is past its last move.
+    pub fn board_at(&self, ply: usize) -> Result<BoardSnapshot, String> {
+        let active = self.active()?;
+        let played = active.game.moves().len();
+        if ply > played {
+            return Err(format!("la partida solo tiene {played} jugadas"));
+        }
+        let mut g = active.game.clone();
+        for _ in ply..played {
+            g.undo();
+        }
+        Ok(board_snapshot(&active.rs, g.position()))
+    }
+
     /// The human player resigns; the engine (or, in a two-human sense, the opponent)
     /// wins.
     ///

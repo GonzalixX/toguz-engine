@@ -43,6 +43,11 @@ export const state = {
   evaluation: null,
   /// The last hint, with the ply it belongs to, or `null`.
   hint: null,
+  /// A past position being looked at from the move list: `{ ply, board }`,
+  /// `board` shaped like the server's own (`whitePits`, `blackPits`,
+  /// `whiteKazan`, `blackKazan`, `tuzdiks`), or `null` while showing the
+  /// game as it stands. Only ever on screen, never played from.
+  review: null,
   /// What the last move drawn on the board was, for the marker over it:
   /// `{ mover, source, points, dest, laps, notation, gains }`, or
   /// `null` when nothing is known (a game in progress found on page load has
@@ -184,14 +189,36 @@ export function screen() {
   return hasGame() ? 'game' : 'setup';
 }
 
+/// The board the grid draws: the reviewed past position, if there is one,
+/// otherwise the game as the server last confirmed it.
+export function shownBoard() {
+  return state.review ? state.review.board : state.server;
+}
+
+export function reviewing() {
+  return state.review !== null;
+}
+
 export function pitsOf(color) {
-  return color === 'white' ? state.server.whitePits : state.server.blackPits;
+  const b = shownBoard();
+  return color === 'white' ? b.whitePits : b.blackPits;
+}
+
+export function kazanOf(color) {
+  const b = shownBoard();
+  return color === 'white' ? b.whiteKazan : b.blackKazan;
+}
+
+/// Stones in a kazan that win the game outright: more than half of every
+/// stone in play (`Ruleset::win_threshold`, 82 of 162 in the full game).
+export function winThreshold() {
+  const total = state.server && state.server.totalStones ? state.server.totalStones : 162;
+  return Math.floor(total / 2) + 1;
 }
 
 export function tuzdikAt(row, pit1) {
-  const s = state.server;
-  const idx = row === 'white' ? pit1 - 1 : s.pitsPerSide + pit1 - 1;
-  return s.tuzdiks.find((t) => t.pit === idx);
+  const idx = row === 'white' ? pit1 - 1 : state.server.pitsPerSide + pit1 - 1;
+  return shownBoard().tuzdiks.find((t) => t.pit === idx);
 }
 
 export function legalMovesFor(pit1) {
@@ -203,6 +230,18 @@ export function hintDisabled() {
   if (state.ui.busy) return true;
   if (!s || !s.hasGame) return true;
   return s.terminal || s.side !== s.humanColor;
+}
+
+/// Undo is a practice aid: no clock (time spent cannot be handed back), no
+/// external session (that move happened elsewhere), no resignation or flag
+/// fall to take back, and the human player must have moved at least once.
+export function undoDisabled() {
+  const s = state.server;
+  if (state.ui.busy || state.ui.thinking && !state.ui.hintPending) return true;
+  if (!s || !s.hasGame || s.external || s.clockMs) return true;
+  if (s.terminal && (s.termination === 'resign' || s.termination === 'timeout')) return true;
+  const enginesOpening = s.humanColor === 'black' ? 1 : 0;
+  return s.history.length <= enginesOpening;
 }
 
 export function resignDisabled() {
@@ -357,7 +396,25 @@ function naturalSort(names) {
 
 export function rulesetOptions() {
   if (!state.discovery) return [];
-  return state.discovery.rulesets.map((r) => ({ value: r.name, label: r.name }));
+  return state.discovery.rulesets.map((r) => ({ value: r.name, label: `${r.name} — ${rulesetStrength(r)}` }));
+}
+
+/// What kind of rival a rule set can offer, said in the menu itself: every
+/// rule set has the classic search, but only the ones with a trained network
+/// have the strong engine (ADR 0021 D6: training targets `kazakh` only).
+function rulesetStrength(r) {
+  if (r.nets.length > 0) return r.hasTablebase ? 'IA fuerte (red + tablas de finales)' : 'IA fuerte (red neuronal)';
+  if (r.nnue.length > 0) return 'IA media (NNUE)';
+  return 'solo IA clásica, sin red entrenada';
+}
+
+/// The line under the rule-set menu: a warning only when the chosen rule set
+/// has no trained network, since that is what decides how strong the rival
+/// can be.
+export function rulesetNote(name) {
+  const r = rulesetInfo(name);
+  if (!r || r.nets.length > 0) return '';
+  return 'Este reglamento no tiene red entrenada: jugarás contra el motor clásico (alfa-beta), mucho más flojo. La IA fuerte solo existe para kazakh.';
 }
 
 export function levelOptions(rulesetName) {
@@ -566,6 +623,9 @@ export function applyServerState(s, token) {
   const prev = state.server;
   if (prev && prev.hasGame && s.hasGame && s.ply < prev.ply) return false;
   state.server = s;
+  // Any answer from the server is about the game as it stands now: looking
+  // back at an old position ends with it.
+  state.review = null;
   if (!s.hasGame) {
     state.board = null;
     state.evaluation = null;
@@ -596,6 +656,31 @@ export function applyServerState(s, token) {
   state.ui.busy = false;
   notify();
   return true;
+}
+
+/// The game after an undo: a ply going *back* is exactly what
+/// `applyServerState` rejects as a stale answer, so the previous snapshot is
+/// dropped first, and the evaluation, hint and last-move marker go with it --
+/// they described a position that is no longer on the board.
+export function applyUndone(s, token) {
+  if (token !== undefined && token !== requestSeq) return;
+  state.server = null;
+  state.evaluation = null;
+  state.hint = null;
+  state.lastMove = null;
+  state.ui.saveOffered = false;
+  applyServerState(s);
+}
+
+export function setReview(ply, board) {
+  state.review = { ply, board };
+  notify();
+}
+
+export function clearReview() {
+  if (!state.review) return;
+  state.review = null;
+  notify();
 }
 
 /// A game that has just been started from the setup form: the evaluation,
