@@ -349,6 +349,11 @@ below. They land here as follows:
 
 ### 3.14 Margin loss that does not drown the value (P0, S, training only)
 
+- **Code landed 2026-10-05 (switches `--margin-scale`, `--margin-huber`,
+  `--select-on` of `train_az.py`, defaults = the old loss); measured in the
+  final batch (`batch.sh screen-3.14`).** The candidate preset is in
+  `python/az/USAGE.md` and `experiments/batch/config.sh`; the loser is
+  deleted after the decision.
 - **What.** Normalise the margin target (÷ 12 stones, ≈ the champion's
   margin RMSE; at ÷ 81, the winning threshold, a δ = 1 Huber would never
   leave its quadratic zone), regress it with a Huber loss, and set
@@ -369,6 +374,9 @@ below. They land here as follows:
 
 ### 3.15 Phase balance of the training positions (P1, S)
 
+- **Code landed 2026-10-05 (switch `--late-keep`, `--late-ply`; defaults = no
+  effect); measured in the final batch (`batch.sh screen-3.15-3.18`, and
+  inside 3.11's campaign via `CAMPAIGN_TREATMENT_EXTRA_ARGS`).**
 - **What.** Keep every self-play position up to ply 30 and a fraction
   after it, KataGo-style, or weight the loss by phase. Pick one by a
   screen.
@@ -381,6 +389,9 @@ below. They land here as follows:
 
 ### 3.16 Replay ratio: train in samples per new row (P1, S)
 
+- **Code landed 2026-10-05 (switch `--samples-per-new-row`, exclusive with
+  `--epochs`; default = epochs as before); measured in the final batch
+  (`batch.sh 3.11-campaigns`, the treatment campaign).**
 - **What.** Budget each generation's training as a fixed number of
   samples per newly generated row (for example 4-8), not as epochs over
   the window.
@@ -406,6 +417,9 @@ below. They land here as follows:
 
 ### 3.18 Mask illegal pits in the policy loss (P2, S)
 
+- **Code landed 2026-10-05 (switch `--mask-illegal-policy`; default = the plain
+  9-way cross-entropy); measured in the final batch
+  (`batch.sh screen-3.15-3.18`).**
 - **What.** Apply the softmax of the policy loss over legal pits only, as
   inference already does (`net_eval.rs`). The legal mask is in 3.8's
   input.
@@ -524,6 +538,10 @@ tablebases was cut the same day (§9).
   multiplies the value error by 162 as if the value were a stone margin;
   report value MSE (or WDL accuracy after 3.17) instead, and log the
   entropy of the Gumbel policy targets. Review finding 10.
+  **Done 2026-10-05:** `value_mae` (value units) replaced
+  `value_mae_stones`, and the logs carry `policy_share`/`value_share`/
+  `margin_share` and `policy_target_entropy` (`python/az/USAGE.md`,
+  "Structured log"); WDL accuracy waits for 3.17.
 
 ---
 
@@ -623,6 +641,20 @@ in full:
   inside it.
 - **1.12** the book and clock portrait, with the `ab-nnue` trigger
   (machine idle).
+
+**Runbook for the training machine.** Every item above runs through
+`experiments/batch/batch.sh`, one step at a time, each with a short pilot that
+projects the full duration and shows how the machine is used, then the full run
+as an independent process, and a status view. The runbook (order, exact
+commands, what each step feeds, what to delete after each decision, resuming,
+sharing the machine) is `docs/plans/final-batch.md`.
+
+```
+experiments/batch/batch.sh list               # the steps, in order
+experiments/batch/batch.sh <step> pilot       # ~5-15 min, small scale
+experiments/batch/batch.sh <step> full        # detached; returns at once
+experiments/batch/batch.sh status             # every step (or: <step> status)
+```
 
 Order from here:
 
