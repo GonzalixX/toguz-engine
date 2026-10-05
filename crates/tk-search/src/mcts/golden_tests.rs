@@ -55,6 +55,24 @@ impl Fnv {
     }
 }
 
+/// A Gumbel-only searcher on `threads` threads, every evaluator made by
+/// `make`; with more than one thread, even a tiny phase runs threaded
+/// (`with_min_parallel_phase_sims_for_test(0)`), so the cases below really
+/// exercise the pool.
+pub(super) fn gumbel_searcher<E: LeafEvaluator + Send>(
+    threads: usize,
+    make: impl Fn() -> E,
+) -> MctsSearcher<E> {
+    let searcher = MctsSearcher::for_gumbel(make());
+    if threads > 1 {
+        searcher
+            .with_helpers((1..threads).map(|_| make()).collect())
+            .with_min_parallel_phase_sims_for_test(0)
+    } else {
+        searcher
+    }
+}
+
 /// A position reached by `plies` random legal moves from the initial one
 /// (stopping early at the last non-terminal position of the playout).
 fn playout(rs: &Ruleset, seed: u64, plies: usize) -> Position {
@@ -86,7 +104,7 @@ fn option_sets(root_simulations: u32) -> Vec<GumbelOptions> {
 
 /// Fresh `search_gumbel` calls: several positions, rulesets, node budgets and
 /// option sets.
-fn fresh_searches() -> Vec<(String, u64)> {
+fn fresh_searches(threads: usize) -> Vec<(String, u64)> {
     let mut out = Vec::new();
     for (rs_name, rs) in [
         ("kazakh", Ruleset::kazakh()),
@@ -107,7 +125,7 @@ fn fresh_searches() -> Vec<(String, u64)> {
             };
             for nodes in [64u32, 2000] {
                 for (oi, opts) in option_sets(64).iter().enumerate() {
-                    let mut searcher = MctsSearcher::for_gumbel(HashEval);
+                    let mut searcher = gumbel_searcher(threads, || HashEval);
                     let report = searcher.search_gumbel(
                         &pos,
                         &rs,
@@ -130,9 +148,9 @@ fn fresh_searches() -> Vec<(String, u64)> {
 /// pattern: `search_gumbel_resumable` with the previous session): `reply`
 /// picks the opponent's answer, either the searcher's own choice (depth-1
 /// reuse) or a random legal move (depth-2 reuse).
-fn reuse_game(rs: &Ruleset, random_replies: bool, nodes: u64) -> u64 {
+fn reuse_game(rs: &Ruleset, random_replies: bool, nodes: u64, threads: usize) -> u64 {
     let opts = gumbel_opts(64, 8);
-    let mut searcher = MctsSearcher::for_gumbel(HashEval);
+    let mut searcher = gumbel_searcher(threads, || HashEval);
     let mut rng = Xorshift64::new(77);
     let mut pos = Position::initial(rs);
     let mut session: Option<GumbelSession> = None;
@@ -170,9 +188,9 @@ fn reuse_game(rs: &Ruleset, random_replies: bool, nodes: u64) -> u64 {
 
 /// A session continued three times with node budgets, then once more after a
 /// nodes budget of a different size.
-fn continue_chain(rs: &Ruleset, pos: &Position, m: usize) -> u64 {
+fn continue_chain(rs: &Ruleset, pos: &Position, m: usize, threads: usize) -> u64 {
     let opts = gumbel_opts(64, m);
-    let mut searcher = MctsSearcher::for_gumbel(HashEval);
+    let mut searcher = gumbel_searcher(threads, || HashEval);
     let (report, session) = searcher.search_gumbel_resumable(
         pos,
         rs,
@@ -202,22 +220,38 @@ fn continue_chain(rs: &Ruleset, pos: &Position, m: usize) -> u64 {
     h.0
 }
 
-/// Everything the golden test covers, as `(label, hash)` pairs.
-fn all_cases() -> Vec<(String, u64)> {
-    let mut out = fresh_searches();
+/// Everything the golden test covers, as `(label, hash)` pairs, searched on
+/// `threads` threads.
+pub(super) fn all_cases(threads: usize) -> Vec<(String, u64)> {
+    let mut out = fresh_searches(threads);
 
     let rs = Ruleset::kazakh();
-    out.push(("reuse/depth1/n300".into(), reuse_game(&rs, false, 300)));
-    out.push(("reuse/depth2/n300".into(), reuse_game(&rs, true, 300)));
-    out.push(("reuse/depth2/n40".into(), reuse_game(&rs, true, 40)));
+    out.push((
+        "reuse/depth1/n300".into(),
+        reuse_game(&rs, false, 300, threads),
+    ));
+    out.push((
+        "reuse/depth2/n300".into(),
+        reuse_game(&rs, true, 300, threads),
+    ));
+    out.push((
+        "reuse/depth2/n40".into(),
+        reuse_game(&rs, true, 40, threads),
+    ));
     let bs = Ruleset::bestemshi();
-    out.push(("reuse/bestemshi/depth1".into(), reuse_game(&bs, false, 200)));
+    out.push((
+        "reuse/bestemshi/depth1".into(),
+        reuse_game(&bs, false, 200, threads),
+    ));
 
     let start = Position::initial(&rs);
-    out.push(("continue/start/m8".into(), continue_chain(&rs, &start, 8)));
+    out.push((
+        "continue/start/m8".into(),
+        continue_chain(&rs, &start, 8, threads),
+    ));
     out.push((
         "continue/ply40/m3".into(),
-        continue_chain(&rs, &playout(&rs, 12, 40), 3),
+        continue_chain(&rs, &playout(&rs, 12, 40), 3, threads),
     ));
 
     // The repetition fixture: two legal moves, one of them an already-seen
@@ -226,7 +260,7 @@ fn all_cases() -> Vec<(String, u64)> {
     let repeated = repetition_solver_child_key(&rs, &rep_pos);
     for (label, history) in [("history", vec![repeated]), ("no-history", Vec::new())] {
         for nodes in [64u64, 500] {
-            let mut searcher = MctsSearcher::for_gumbel(HashEval);
+            let mut searcher = gumbel_searcher(threads, || HashEval);
             let report = searcher.search_gumbel(
                 &rep_pos,
                 &rs,
@@ -246,7 +280,7 @@ fn all_cases() -> Vec<(String, u64)> {
     let fw_pits = [1, 0, 0, 1, 1, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1];
     let fw_pos = Position::from_parts(&rs, &fw_pits, [80, 75], [0, 0], Color::White, 2);
     for nodes in [64u64, 500, 3000] {
-        let mut searcher = MctsSearcher::for_gumbel(FixedVerdict { white_value: -0.99 });
+        let mut searcher = gumbel_searcher(threads, || FixedVerdict { white_value: -0.99 });
         let report = searcher.search_gumbel(
             &fw_pos,
             &rs,
@@ -264,7 +298,7 @@ fn all_cases() -> Vec<(String, u64)> {
 
 /// The hashes of [`all_cases`], computed on the single-arena search that
 /// preceded the forest. Never edit these to make a refactor pass.
-const EXPECTED: &[(&str, u64)] = &[
+pub(super) const EXPECTED: &[(&str, u64)] = &[
     ("fresh/kazakh/start/n64/o0", 0x3d3705f2fbc99298),
     ("fresh/kazakh/start/n64/o1", 0x8db2a99d566cbcb8),
     ("fresh/kazakh/start/n64/o2", 0xc8c5bf3d42d38b21),
@@ -354,7 +388,7 @@ const EXPECTED: &[(&str, u64)] = &[
 
 #[test]
 fn gumbel_reports_match_the_golden_hashes() {
-    let actual = all_cases();
+    let actual = all_cases(1);
     assert_eq!(actual.len(), EXPECTED.len(), "the set of cases changed");
     for ((label, hash), &(exp_label, exp_hash)) in actual.iter().zip(EXPECTED) {
         assert_eq!(label, exp_label, "the set of cases changed");

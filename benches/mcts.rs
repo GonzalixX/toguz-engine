@@ -727,7 +727,7 @@ impl LeafEvaluator for ZeroEval {
 }
 
 /// One fixed-node `search_gumbel` from a fresh tree: `(elapsed, report)`.
-fn gumbel_nodes<E: LeafEvaluator>(
+fn gumbel_nodes<E: LeafEvaluator + Send>(
     eval: E,
     pos: &Position,
     rs: &Ruleset,

@@ -6,13 +6,14 @@ use std::time::Instant;
 use tk_core::{Budget, Move, MoveList, Position, Ruleset};
 
 use super::evaluator::{LeafEval, LeafEvaluator};
-use super::forest::{Forest, Lane, Room, SubArena};
+use super::forest::{Forest, Lane, Room};
 use super::node::{
     attach_child, combine_children_proof, fastest_proven_win, margin_value, node_children,
     q_from_parent, time_budget_capacity_hint, Node, RepetitionAncestors, CHECK_EVERY,
     NODE_CAPACITY_CAP, NO_PARENT,
 };
 use super::options::{MctsOptions, Selection};
+use super::parallel::MIN_PARALLEL_PHASE_SIMS;
 use crate::repetition::kazan_sum;
 
 /// Picks the child of `parent` that maximises `selection`'s formula. Ties
@@ -86,14 +87,14 @@ pub struct MctsSearcher<E: LeafEvaluator> {
     /// call to [`MctsSearcher::simulate`].
     path: Vec<usize>,
     /// Pool of reusable, empty root-to-leaf path buffers for
-    /// [`MctsSearcher::run_batch`]'s batched descent collection (roadmap 1.2,
+    /// [`run_batch`]'s batched descent collection (roadmap 1.2,
     /// `docs/plans/search-speed.md` §4.2-4.3): a batch needs up to `m` (at
     /// most [`tk_core::MAX_PITS_PER_SIDE`]) of them outstanding at once, one
     /// per live candidate's in-flight descent, unlike
     /// [`MctsSearcher::simulate`]'s single reused `self.path`. The pool
     /// converges to that small size after the first few batches and is
     /// reused for the rest of the search.
-    descent_path_pool: Vec<Vec<usize>>,
+    pub(super) descent_path_pool: Vec<Vec<usize>>,
     /// Hard ceiling on the node arena's length for this searcher's calls
     /// (roadmap 4.2, [`NODE_CAPACITY_CAP`]'s own doc comment): defaults to
     /// [`NODE_CAPACITY_CAP`], overridable only in tests
@@ -107,11 +108,17 @@ pub struct MctsSearcher<E: LeafEvaluator> {
     /// ([`MctsSearcher::search`]/[`MctsSearcher::search_gumbel_resumable`])
     /// and left untouched by [`MctsSearcher::continue_gumbel_session`], which
     /// resumes the very same root and so the very same history.
-    history: Vec<u64>,
+    pub(super) history: Vec<u64>,
     /// `rs.repetition_draw` of the search in progress (ADR 0023 D4): `false`
     /// disables the repetition check entirely, reproducing the pre-ADR-0023
     /// tree bit-for-bit (`history` then stays unread).
-    repetition_draw: bool,
+    pub(super) repetition_draw: bool,
+    /// Extra evaluators for [`MctsSearcher::search_gumbel`]'s worker threads
+    /// ([`MctsSearcher::with_helpers`]): empty means one thread.
+    pub(super) helpers: Vec<E>,
+    /// Phases of fewer simulations than this run on the calling thread alone
+    /// ([`MIN_PARALLEL_PHASE_SIMS`]'s own doc comment).
+    pub(super) min_parallel_phase_sims: u64,
 }
 
 impl<E: LeafEvaluator> MctsSearcher<E> {
@@ -126,7 +133,46 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             node_cap: NODE_CAPACITY_CAP,
             history: Vec::new(),
             repetition_draw: false,
+            helpers: Vec::new(),
+            min_parallel_phase_sims: MIN_PARALLEL_PHASE_SIMS,
         }
+    }
+
+    /// Gives [`MctsSearcher::search_gumbel`] (and its resumable and
+    /// continuing forms) worker threads: the thread count becomes
+    /// `1 + helpers.len()`, and each helper evaluator runs on its own worker
+    /// thread for the duration of one call, while `self`'s own evaluator
+    /// runs on the calling thread. Plain [`MctsSearcher::search`] (UCT/PUCT)
+    /// ignores them.
+    ///
+    /// N threads reproduce one thread bit for bit at fixed nodes whenever the
+    /// evaluator's output depends only on `(rs, pos, legal)`: a phase's work
+    /// and the node-cap allowance are fixed before any thread starts, each
+    /// worker owns only its own candidates' sub-arenas, and the results are
+    /// folded in candidate order (`docs/plans/single-game-threads.md` §2.4).
+    /// An evaluator with hidden state, such as [`UniformRollout`]'s RNG, does
+    /// not have that property above one thread.
+    ///
+    /// [`UniformRollout`]: super::UniformRollout
+    #[must_use]
+    pub fn with_helpers(mut self, helpers: Vec<E>) -> Self {
+        self.helpers = helpers;
+        self
+    }
+
+    /// Number of threads a Gumbel search runs on: `1 + helpers`
+    /// ([`MctsSearcher::with_helpers`]).
+    #[must_use]
+    pub fn threads(&self) -> usize {
+        1 + self.helpers.len()
+    }
+
+    /// Overrides [`MIN_PARALLEL_PHASE_SIMS`], so a test can make even a tiny
+    /// phase run on every thread.
+    #[cfg(test)]
+    pub(super) fn with_min_parallel_phase_sims_for_test(mut self, n: u64) -> Self {
+        self.min_parallel_phase_sims = n;
+        self
     }
 
     /// Seeds this searcher's repetition detection for a new top-level search
@@ -333,7 +379,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// simulation.
     ///
     /// Exactly [`descend_with`] + [`LeafEvaluator::evaluate`] +
-    /// [`finish_simulation`], the same three steps [`MctsSearcher::run_batch`]
+    /// [`finish_simulation`], the same three steps [`run_batch`]
     /// runs across several simulations at once for
     /// [`MctsSearcher::search_gumbel`], there on a sub-arena instead of the
     /// whole tree.
@@ -419,84 +465,86 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         }
         leaf.value
     }
+}
 
-    /// Runs one *batch* of simulations for [`MctsSearcher::search_gumbel`]:
-    /// one descent per entry of `lanes` -- each into that lane's own
-    /// sub-arena, starting at its local root -- evaluated in a single
-    /// [`LeafEvaluator::evaluate_batch`] call (terminal leaves are filtered
-    /// out first: they need no evaluation), then backpropagated in `lanes`
-    /// order (roadmap 1.2, `docs/plans/search-speed.md` §4.3).
-    ///
-    /// This is exact, not an approximation of the one-leaf-at-a-time loop it
-    /// replaces: every lane works in its own sub-arena, which no other lane
-    /// can read or write, and [`descend_with`] itself performs no
-    /// evaluation, so collecting every descent before resolving any of them
-    /// (instead of resolving each one immediately) cannot change what any
-    /// individual simulation sees or computes -- it only changes how many
-    /// [`LeafEvaluator`] calls this makes.
-    ///
-    /// Each lane's `room` says how far its sub-arena may still grow; its
-    /// `root_visits`/`root_value` accumulate what the simulations it ran
-    /// contribute to the forest root, for the caller to fold in once the
-    /// phase is over. `outer` is the forest root's `(key, kazan sum)`, the
-    /// step beyond a sub-arena's local root that repetition detection needs.
-    pub(super) fn run_batch(
-        &mut self,
-        rs: &Ruleset,
-        subs: &mut [SubArena],
-        outer: (u64, u16),
-        lanes: &mut [Lane],
-        c_puct: f32,
-        c_base: Option<f32>,
-    ) {
-        let selection = Selection::Puct { c_puct, c_base };
-        let mut descents: Vec<Descent> = Vec::with_capacity(lanes.len());
-        for lane in lanes.iter() {
-            let path = self.descent_path_pool.pop().unwrap_or_default();
-            descents.push(descend_with(
-                &subs[lane.cand].nodes,
-                rs,
-                selection,
-                path,
-                lane.room.limit(),
-                false,
-            ));
-        }
+/// Runs one *batch* of simulations for [`MctsSearcher::search_gumbel`]:
+/// one descent per entry of `lanes` -- each into that lane's own
+/// sub-arena, starting at its local root -- evaluated in a single
+/// [`LeafEvaluator::evaluate_batch`] call of `evaluator` (terminal leaves
+/// are filtered out first: they need no evaluation), then backpropagated in
+/// `lanes` order (roadmap 1.2, `docs/plans/search-speed.md` §4.3).
+///
+/// This is exact, not an approximation of the one-leaf-at-a-time loop it
+/// replaces: every lane works in its own sub-arena, which no other lane
+/// can read or write, and [`descend_with`] itself performs no
+/// evaluation, so collecting every descent before resolving any of them
+/// (instead of resolving each one immediately) cannot change what any
+/// individual simulation sees or computes -- it only changes how many
+/// [`LeafEvaluator`] calls this makes.
+///
+/// A free function over just what it touches (not a method) so that each
+/// thread of a parallel phase can run it with its own evaluator and path
+/// pool ([`super::parallel`]). Each lane's `room` says how far its sub-arena
+/// may still grow; its `root_visits`/`root_value` accumulate what the
+/// simulations it ran contribute to the forest root, for the caller to fold
+/// in once the phase is over. `ctx.outer` is the forest root's `(key, kazan
+/// sum)`, the step beyond a sub-arena's local root that repetition detection
+/// needs. `path_pool` supplies and takes back the descents' path buffers
+/// ([`MctsSearcher::descent_path_pool`]'s own doc comment).
+pub(super) fn run_batch<E: LeafEvaluator>(
+    evaluator: &mut E,
+    path_pool: &mut Vec<Vec<usize>>,
+    rs: &Ruleset,
+    ctx: &TreeContext,
+    lanes: &mut [Lane],
+    c_puct: f32,
+    c_base: Option<f32>,
+) {
+    debug_assert!(
+        !ctx.root_is_tree_root,
+        "run_batch descends into sub-arenas, never a whole tree"
+    );
+    let selection = Selection::Puct { c_puct, c_base };
+    let mut descents: Vec<Descent> = Vec::with_capacity(lanes.len());
+    for lane in lanes.iter() {
+        let path = path_pool.pop().unwrap_or_default();
+        descents.push(descend_with(
+            &lane.sub.nodes,
+            rs,
+            selection,
+            path,
+            lane.room.limit(),
+            false,
+        ));
+    }
 
-        let eval_items: Vec<(Position, MoveList)> = descents
-            .iter()
-            .filter_map(|d| match &d.leaf {
-                DescentLeaf::Eval(pos, legal) => Some((*pos, *legal)),
-                DescentLeaf::Terminal(_) | DescentLeaf::CappedMean(_) => None,
-            })
-            .collect();
-        let mut eval_results = self.evaluator.evaluate_batch(rs, &eval_items).into_iter();
+    let eval_items: Vec<(Position, MoveList)> = descents
+        .iter()
+        .filter_map(|d| match &d.leaf {
+            DescentLeaf::Eval(pos, legal) => Some((*pos, *legal)),
+            DescentLeaf::Terminal(_) | DescentLeaf::CappedMean(_) => None,
+        })
+        .collect();
+    let mut eval_results = evaluator.evaluate_batch(rs, &eval_items).into_iter();
 
-        let ctx = TreeContext {
-            history: &self.history,
-            repetition_draw: self.repetition_draw,
-            outer: Some(outer),
-            root_is_tree_root: false,
+    for (descent, lane) in descents.into_iter().zip(lanes.iter_mut()) {
+        let leaf_eval = match &descent.leaf {
+            DescentLeaf::Terminal(_) | DescentLeaf::CappedMean(_) => None,
+            DescentLeaf::Eval(..) => Some(eval_results.next().expect(
+                "evaluate_batch must return exactly one LeafEval per input item, in order",
+            )),
         };
-        for (descent, lane) in descents.into_iter().zip(lanes.iter_mut()) {
-            let leaf_eval = match &descent.leaf {
-                DescentLeaf::Terminal(_) | DescentLeaf::CappedMean(_) => None,
-                DescentLeaf::Eval(..) => Some(eval_results.next().expect(
-                    "evaluate_batch must return exactly one LeafEval per input item, in order",
-                )),
-            };
-            let finished = finish_simulation(
-                &mut subs[lane.cand].nodes,
-                rs,
-                descent,
-                leaf_eval,
-                &mut lane.room,
-                &ctx,
-            );
-            lane.root_visits += 1;
-            lane.root_value += finished.root_value;
-            self.descent_path_pool.push(finished.path);
-        }
+        let finished = finish_simulation(
+            &mut lane.sub.nodes,
+            rs,
+            descent,
+            leaf_eval,
+            &mut lane.room,
+            ctx,
+        );
+        lane.root_visits += 1;
+        lane.root_value += finished.root_value;
+        path_pool.push(finished.path);
     }
 }
 
@@ -569,7 +617,7 @@ pub(super) enum DescentLeaf {
 ///
 /// `path` is caller-supplied (instead of allocated here) so a caller with
 /// several outstanding descents at once (roadmap 1.2's batch collection,
-/// [`MctsSearcher::run_batch`]) can hand each one its own buffer -- typically
+/// [`run_batch`]) can hand each one its own buffer -- typically
 /// pulled from [`MctsSearcher::descent_path_pool`] -- without every descent
 /// allocating afresh. It is cleared here regardless of what it held on
 /// entry.
@@ -779,7 +827,7 @@ pub(super) struct Finished {
 /// # Panics
 ///
 /// Panics if `descent.leaf` is [`DescentLeaf::Eval`] and `leaf_eval` is
-/// `None`: every eval leaf collected by [`MctsSearcher::run_batch`] or
+/// `None`: every eval leaf collected by [`run_batch`] or
 /// [`MctsSearcher::simulate`] must be evaluated before this is called.
 pub(super) fn finish_simulation(
     nodes: &mut Vec<Node>,
