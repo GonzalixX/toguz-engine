@@ -8,7 +8,7 @@ use tk_core::{Budget, Color, Move, MoveList, Position, Ruleset};
 /// [`UniformRollout`], whose own RNG stream makes its return value depend on
 /// call order. What the tests below that compare a reused search's carried
 /// statistics against the position they were built from need.
-struct HashEval;
+pub(super) struct HashEval;
 
 impl LeafEvaluator for HashEval {
     fn evaluate(&mut self, _rs: &Ruleset, pos: &Position, legal: &MoveList) -> LeafEval {
@@ -31,8 +31,8 @@ impl LeafEvaluator for HashEval {
 /// every unproven line looks alike to the search, so only a real
 /// backpropagated proof can pick a move that ends the game over one merely
 /// rated well.
-struct FixedVerdict {
-    white_value: f32,
+pub(super) struct FixedVerdict {
+    pub(super) white_value: f32,
 }
 
 impl LeafEvaluator for FixedVerdict {
@@ -83,22 +83,24 @@ fn with_side_flipped(rs: &Ruleset, pos: &Position) -> Position {
     )
 }
 
-/// Picks a depth-2 descendant of `nodes[0]` that is itself expanded
-/// (`num_children > 0`), preferring the one with the most visits so a test
-/// exercises real, deep tree structure rather than a corner case with
-/// almost no statistics. `None` if the fixture's own budget never reached
-/// depth 2.
-fn pick_expanded_grandchild(nodes: &[Node]) -> Option<usize> {
-    let mut best: Option<usize> = None;
-    for &(_, c1) in &node_children(nodes, 0) {
-        if !nodes[c1].is_expanded() {
+/// Picks a depth-2 descendant of `forest.root` that is itself expanded
+/// (`num_children > 0`), as `(sub, local)`, preferring the one with the most
+/// visits so a test exercises real, deep tree structure rather than a corner
+/// case with almost no statistics. `None` if the fixture's own budget never
+/// reached depth 2.
+fn pick_expanded_grandchild(forest: &Forest) -> Option<(usize, usize)> {
+    let mut best: Option<(usize, usize)> = None;
+    for (s, sub) in forest.subs.iter().enumerate() {
+        if !sub.nodes[0].is_expanded() {
             continue;
         }
-        for &(_, c2) in &node_children(nodes, c1) {
-            if nodes[c2].is_expanded() {
+        for &(_, c2) in &node_children(&sub.nodes, 0) {
+            if sub.nodes[c2].is_expanded() {
                 best = Some(match best {
-                    Some(b) if nodes[b].visits >= nodes[c2].visits => b,
-                    _ => c2,
+                    Some((bs, bl)) if forest.subs[bs].nodes[bl].visits >= sub.nodes[c2].visits => {
+                        (bs, bl)
+                    }
+                    _ => (s, c2),
                 });
             }
         }
@@ -106,10 +108,28 @@ fn pick_expanded_grandchild(nodes: &[Node]) -> Option<usize> {
     best
 }
 
-// ---- 1. `retain_subtree` -------------------------------------------------
+/// Sets every sub-arena's budget to its length, after a test grew them by
+/// hand.
+fn settle_budgets(forest: &mut Forest) {
+    for sub in &mut forest.subs {
+        sub.budget = sub.nodes.len();
+    }
+}
+
+/// A forest holding just a root and the given root children, for tests that
+/// build their trees by hand: `children` are `(position, move, prior)`.
+fn hand_built_forest(rs: &Ruleset, root: Position, children: &[(Position, Move, f32)]) -> Forest {
+    let mut nodes = vec![Node::new(root, NO_PARENT, Move::NONE, 1.0, rs)];
+    for &(pos, mv, prior) in children {
+        attach_child(&mut nodes, 0, Node::new(pos, 0, mv, prior, rs));
+    }
+    Forest::from_expanded_root(&nodes)
+}
+
+// ---- 1. `retain_forest` -------------------------------------------------
 
 #[test]
-fn retain_subtree_preserves_the_kept_subtree_exactly() {
+fn retain_forest_preserves_the_kept_subtree_exactly() {
     let rs = Ruleset::kazakh();
     let pos = Position::initial(&rs);
     let opts = gumbel_opts(64, 8);
@@ -126,7 +146,7 @@ fn retain_subtree_preserves_the_kept_subtree_exactly() {
         &mut |_| {},
     );
     let session = session.expect("a non-terminal root always returns a session");
-    let g = pick_expanded_grandchild(&session.nodes)
+    let (gs, gl) = pick_expanded_grandchild(&session.forest)
         .expect("this budget should reach an expanded grandchild");
 
     #[derive(Clone, PartialEq, Debug)]
@@ -139,8 +159,7 @@ fn retain_subtree_preserves_the_kept_subtree_exactly() {
         num_children: u8,
         mv_from_parent: Move,
     }
-    fn snapshot(nodes: &[Node], idx: usize) -> Snap {
-        let n = &nodes[idx];
+    fn snapshot(n: &Node) -> Snap {
         Snap {
             pos: n.pos,
             visits: n.visits,
@@ -151,25 +170,38 @@ fn retain_subtree_preserves_the_kept_subtree_exactly() {
             mv_from_parent: n.mv_from_parent,
         }
     }
-    fn bfs_snapshot(nodes: &[Node], root: usize) -> Vec<Snap> {
+    /// Breadth-first snapshot of the subtree under `start`, where a
+    /// position is `(sub, local)` and `None` stands for the forest root,
+    /// whose children are the sub-arenas' own roots.
+    fn bfs_snapshot(forest: &Forest, start: Option<(usize, usize)>) -> Vec<Snap> {
         let mut out = Vec::new();
         let mut queue = VecDeque::new();
-        queue.push_back(root);
-        while let Some(idx) = queue.pop_front() {
-            out.push(snapshot(nodes, idx));
-            if nodes[idx].is_expanded() {
-                for &(_, child) in &node_children(nodes, idx) {
-                    queue.push_back(child);
+        queue.push_back(start);
+        while let Some(at) = queue.pop_front() {
+            match at {
+                None => {
+                    out.push(snapshot(&forest.root));
+                    for s in 0..forest.num_children() {
+                        queue.push_back(Some((s, 0)));
+                    }
+                }
+                Some((s, idx)) => {
+                    let nodes = &forest.subs[s].nodes;
+                    out.push(snapshot(&nodes[idx]));
+                    if nodes[idx].is_expanded() {
+                        for &(_, child) in &node_children(nodes, idx) {
+                            queue.push_back(Some((s, child)));
+                        }
+                    }
                 }
             }
         }
         out
     }
 
-    let before = bfs_snapshot(&session.nodes, g);
-    let mut nodes = session.nodes;
-    retain_subtree(&mut nodes, g);
-    let after = bfs_snapshot(&nodes, 0);
+    let before = bfs_snapshot(&session.forest, Some((gs, gl)));
+    let forest = retain_forest(session.forest, gs, gl);
+    let after = bfs_snapshot(&forest, None);
 
     assert_eq!(after.len(), before.len());
     for (i, (b, a)) in before.iter().zip(after.iter()).enumerate() {
@@ -186,11 +218,14 @@ fn retain_subtree_preserves_the_kept_subtree_exactly() {
                 "new root mv_from_parent must be NONE"
             );
         } else {
-            assert_eq!(a, b, "node {i} differs after retain_subtree");
+            assert_eq!(a, b, "node {i} differs after retain_forest");
         }
     }
-    assert_eq!(nodes[0].parent, NO_PARENT);
-    assert!(tree_is_consistent(&nodes));
+    assert_eq!(forest.root.parent, NO_PARENT);
+    assert!(forest_is_consistent(&forest));
+    for sub in &forest.subs {
+        assert_eq!(sub.budget, sub.nodes.len());
+    }
 }
 
 // ---- 2. `find_reuse_root` ------------------------------------------------
@@ -199,23 +234,21 @@ fn retain_subtree_preserves_the_kept_subtree_exactly() {
 fn find_reuse_root_accepts_only_exact_expanded_positions_at_depth_one_or_two() {
     let rs = Ruleset::kazakh();
     let root_pos = Position::initial(&rs);
-    let mut nodes = vec![Node::new(root_pos, NO_PARENT, Move::NONE, 1.0, &rs)];
 
     let legal0 = root_pos.legal_move_list(&rs);
     let mv1 = legal0[0];
     let mut pos1 = root_pos;
     let _ = pos1.make_move(&rs, mv1);
-    let child = attach_child(&mut nodes, 0, Node::new(pos1, 0, mv1, 0.5, &rs));
+    let mut forest = hand_built_forest(&rs, root_pos, &[(pos1, mv1, 0.5)]);
+    let nodes = &mut forest.subs[0].nodes;
+    let child = 0;
 
     let legal1 = pos1.legal_move_list(&rs);
     let mv2a = legal1[0];
     let mut pos2a = pos1;
     let _ = pos2a.make_move(&rs, mv2a);
-    let expanded_grandchild = attach_child(
-        &mut nodes,
-        child,
-        Node::new(pos2a, child as u32, mv2a, 0.5, &rs),
-    );
+    let expanded_grandchild =
+        attach_child(nodes, child, Node::new(pos2a, child as u32, mv2a, 0.5, &rs));
 
     // Both of `child`'s own children must be pushed contiguously, right
     // after one another (`attach_child`'s own contract), before either of
@@ -225,55 +258,56 @@ fn find_reuse_root_accepts_only_exact_expanded_positions_at_depth_one_or_two() {
     let mv2b = legal1[1.min(legal1.len() - 1)];
     let mut pos2b = pos1;
     let _ = pos2b.make_move(&rs, mv2b);
-    let unexpanded_grandchild = attach_child(
-        &mut nodes,
-        child,
-        Node::new(pos2b, child as u32, mv2b, 0.5, &rs),
-    );
+    let unexpanded_grandchild =
+        attach_child(nodes, child, Node::new(pos2b, child as u32, mv2b, 0.5, &rs));
 
     let legal2a = pos2a.legal_move_list(&rs);
     let mv3 = legal2a[0];
     let mut pos3 = pos2a;
     let _ = pos3.make_move(&rs, mv3);
     attach_child(
-        &mut nodes,
+        nodes,
         expanded_grandchild,
         Node::new(pos3, expanded_grandchild as u32, mv3, 1.0, &rs),
     );
+    let unexpanded_pos = nodes[unexpanded_grandchild].pos;
+    settle_budgets(&mut forest);
+    assert!(forest_is_consistent(&forest));
 
     assert_eq!(
-        find_reuse_root(&nodes, &root_pos),
+        find_reuse_root(&forest, &root_pos),
         None,
         "the root's own position is never a candidate (depth 0)"
     );
-    assert_eq!(find_reuse_root(&nodes, &pos1), Some(child));
-    assert_eq!(find_reuse_root(&nodes, &pos2a), Some(expanded_grandchild));
+    assert_eq!(find_reuse_root(&forest, &pos1), Some((0, child)));
     assert_eq!(
-        find_reuse_root(&nodes, &pos2b),
+        find_reuse_root(&forest, &pos2a),
+        Some((0, expanded_grandchild))
+    );
+    assert_eq!(
+        find_reuse_root(&forest, &pos2b),
         None,
         "an unexpanded grandchild is never a candidate"
     );
-    assert_eq!(nodes[unexpanded_grandchild].pos, pos2b);
+    assert_eq!(unexpanded_pos, pos2b);
 
     let different_ply = with_ply(&rs, &pos2a, pos2a.ply().wrapping_add(1));
     assert_ne!(different_ply, pos2a);
-    assert_eq!(find_reuse_root(&nodes, &different_ply), None);
+    assert_eq!(find_reuse_root(&forest, &different_ply), None);
 
     let mirrored = with_side_flipped(&rs, &pos2a);
     assert_ne!(mirrored, pos2a);
-    assert_eq!(find_reuse_root(&nodes, &mirrored), None);
+    assert_eq!(find_reuse_root(&forest, &mirrored), None);
 
     // A different ruleset entirely is rejected one level up, by
-    // `GumbelSession::into_reuse_arena`, before `find_reuse_root` is ever
+    // `GumbelSession::into_reuse_forest`, before `find_reuse_root` is ever
     // consulted.
     let opts = gumbel_opts(4, 2);
-    let root_children = node_children(&nodes, 0);
     let session = GumbelSession {
         pos: root_pos,
         rs,
         opts,
-        nodes,
-        root_children,
+        forest,
         gumbel_noise: vec![0.0],
         logits: vec![0.0],
         order: vec![0],
@@ -287,15 +321,14 @@ fn find_reuse_root_accepts_only_exact_expanded_positions_at_depth_one_or_two() {
         result: None,
     };
     assert!(session
-        .into_reuse_arena(&pos2a, &Ruleset::bestemshi())
+        .into_reuse_forest(&pos2a, &Ruleset::bestemshi())
         .is_none());
 }
 
 #[test]
-fn find_reuse_root_tie_break_prefers_most_visits_then_lowest_index() {
+fn find_reuse_root_tie_break_prefers_most_visits_then_lowest_position() {
     let rs = Ruleset::kazakh();
     let root_pos = Position::initial(&rs);
-    let mut nodes = vec![Node::new(root_pos, NO_PARENT, Move::NONE, 1.0, &rs)];
 
     let legal0 = root_pos.legal_move_list(&rs);
     let mv_a = legal0[0];
@@ -305,10 +338,7 @@ fn find_reuse_root_tie_break_prefers_most_visits_then_lowest_index() {
     let mut pos_b = root_pos;
     let _ = pos_b.make_move(&rs, mv_b);
 
-    // Both of the root's own children are pushed contiguously before either
-    // grows children of its own (`attach_child`'s own contract).
-    let child_a = attach_child(&mut nodes, 0, Node::new(pos_a, 0, mv_a, 0.5, &rs));
-    let child_b = attach_child(&mut nodes, 0, Node::new(pos_b, 0, mv_b, 0.5, &rs));
+    let mut forest = hand_built_forest(&rs, root_pos, &[(pos_a, mv_a, 0.5), (pos_b, mv_b, 0.5)]);
 
     // Two grandchildren, under two different children, that share the exact
     // same position -- a mirrored sequence of moves reaching the same board
@@ -320,16 +350,15 @@ fn find_reuse_root_tie_break_prefers_most_visits_then_lowest_index() {
     let _ = shared_pos.make_move(&rs, mv_shared);
 
     let grandchild_low = attach_child(
-        &mut nodes,
-        child_a,
-        Node::new(shared_pos, child_a as u32, mv_shared, 0.5, &rs),
+        &mut forest.subs[0].nodes,
+        0,
+        Node::new(shared_pos, 0, mv_shared, 0.5, &rs),
     );
     let grandchild_high = attach_child(
-        &mut nodes,
-        child_b,
-        Node::new(shared_pos, child_b as u32, mv_shared, 0.5, &rs),
+        &mut forest.subs[1].nodes,
+        0,
+        Node::new(shared_pos, 0, mv_shared, 0.5, &rs),
     );
-    assert!(grandchild_low < grandchild_high);
 
     // Both must be expanded (`num_children > 0`) to be eligible candidates
     // at all.
@@ -337,25 +366,30 @@ fn find_reuse_root_tie_break_prefers_most_visits_then_lowest_index() {
     let mv_leaf = legal_shared[0];
     let mut leaf_pos = shared_pos;
     let _ = leaf_pos.make_move(&rs, mv_leaf);
-    attach_child(
-        &mut nodes,
-        grandchild_low,
-        Node::new(leaf_pos, grandchild_low as u32, mv_leaf, 1.0, &rs),
-    );
-    attach_child(
-        &mut nodes,
-        grandchild_high,
-        Node::new(leaf_pos, grandchild_high as u32, mv_leaf, 1.0, &rs),
+    for (sub, grandchild) in [(0, grandchild_low), (1, grandchild_high)] {
+        attach_child(
+            &mut forest.subs[sub].nodes,
+            grandchild,
+            Node::new(leaf_pos, grandchild as u32, mv_leaf, 1.0, &rs),
+        );
+    }
+    settle_budgets(&mut forest);
+    assert!(forest_is_consistent(&forest));
+
+    // Most visits wins, regardless of position.
+    forest.subs[0].nodes[grandchild_low].visits = 5;
+    forest.subs[1].nodes[grandchild_high].visits = 9;
+    assert_eq!(
+        find_reuse_root(&forest, &shared_pos),
+        Some((1, grandchild_high))
     );
 
-    // Most visits wins, regardless of index.
-    nodes[grandchild_low].visits = 5;
-    nodes[grandchild_high].visits = 9;
-    assert_eq!(find_reuse_root(&nodes, &shared_pos), Some(grandchild_high));
-
-    // Equal visits: the lower index wins.
-    nodes[grandchild_high].visits = 5;
-    assert_eq!(find_reuse_root(&nodes, &shared_pos), Some(grandchild_low));
+    // Equal visits: the lower `(sub, local)` wins.
+    forest.subs[1].nodes[grandchild_high].visits = 5;
+    assert_eq!(
+        find_reuse_root(&forest, &shared_pos),
+        Some((0, grandchild_low))
+    );
 }
 
 // ---- 3. A search that finds nothing to reuse equals a fresh one ---------
@@ -415,7 +449,7 @@ fn reuse_that_finds_nothing_equals_a_fresh_search() {
 
     assert_eq!(report_a, report_b);
     assert_eq!(report_b.carried_visits, 0);
-    assert_eq!(session_a.nodes.len(), session_b.nodes.len());
+    assert_eq!(session_a.node_count(), session_b.node_count());
 
     // Same story when `previous` was built for an entirely different
     // ruleset.
@@ -451,7 +485,7 @@ fn reuse_that_finds_nothing_equals_a_fresh_search() {
 
     assert_eq!(report_a, report_e);
     assert_eq!(report_e.carried_visits, 0);
-    assert_eq!(session_a.nodes.len(), session_e.nodes.len());
+    assert_eq!(session_a.node_count(), session_e.node_count());
 }
 
 // ---- 4. A reused search carries the old subtree's visits -----------------
@@ -475,12 +509,13 @@ fn reused_search_carries_the_old_subtree_visits() {
     );
     let session = session.expect("a non-terminal root always returns a session");
 
-    let g = pick_expanded_grandchild(&session.nodes)
+    let (gs, gl) = pick_expanded_grandchild(&session.forest)
         .expect("this budget should reach an expanded grandchild");
-    let g_pos = session.nodes[g].pos;
-    let expected: Vec<(Move, u32)> = node_children(&session.nodes, g)
+    let g_nodes = &session.forest.subs[gs].nodes;
+    let g_pos = g_nodes[gl].pos;
+    let expected: Vec<(Move, u32)> = node_children(g_nodes, gl)
         .iter()
-        .map(|&(mv, child)| (mv, session.nodes[child].visits))
+        .map(|&(mv, child)| (mv, g_nodes[child].visits))
         .collect();
     let expected_total: u64 = expected.iter().map(|&(_, v)| u64::from(v)).sum();
 
@@ -564,7 +599,7 @@ fn reuse_keeps_proven_wins() {
 
     // Graft that already-proven subtree two plies below a completely
     // unrelated root, as the single grandchild of its single child:
-    // `find_reuse_root`/`retain_subtree` only care that a depth-2
+    // `find_reuse_root`/`retain_forest` only care that a depth-2
     // descendant's own position matches and that the tree around it is
     // well-formed, not how it got there.
     let gp_pos = Position::initial(&rs);
@@ -573,12 +608,12 @@ fn reuse_keeps_proven_wins() {
     let mut mid_pos = gp_pos;
     let _ = mid_pos.make_move(&rs, mv_to_mid);
 
-    let mut nodes = vec![Node::new(gp_pos, NO_PARENT, Move::NONE, 1.0, &rs)];
-    let mid_idx = attach_child(&mut nodes, 0, Node::new(mid_pos, 0, mv_to_mid, 1.0, &rs));
-    let base = nodes.len();
+    let mut forest = hand_built_forest(&rs, gp_pos, &[(mid_pos, mv_to_mid, 1.0)]);
+    let mid_sub = &mut forest.subs[0];
+    let base = mid_sub.nodes.len();
     for (offset, node) in sub_nodes.iter().enumerate() {
         let parent = if offset == 0 {
-            mid_idx as u32
+            0
         } else {
             node.parent + base as u32
         };
@@ -587,31 +622,23 @@ fn reuse_keeps_proven_wins() {
         } else {
             0
         };
-        nodes.push(Node {
-            pos: node.pos,
+        mid_sub.nodes.push(Node {
             parent,
             first_child,
-            num_children: node.num_children,
-            mv_from_parent: node.mv_from_parent,
-            visits: node.visits,
-            value_sum: node.value_sum,
-            prior: node.prior,
-            terminal: node.terminal,
-            proof: node.proof,
+            ..*node
         });
     }
-    nodes[mid_idx].first_child = base as u32;
-    nodes[mid_idx].num_children = 1;
-    assert!(tree_is_consistent(&nodes));
+    mid_sub.nodes[0].first_child = base as u32;
+    mid_sub.nodes[0].num_children = 1;
+    mid_sub.budget = mid_sub.nodes.len();
+    assert!(forest_is_consistent(&forest));
 
-    let root_children = node_children(&nodes, 0);
     let opts = gumbel_opts(64, 8);
     let session = GumbelSession {
         pos: gp_pos,
         rs,
         opts,
-        nodes,
-        root_children,
+        forest,
         gumbel_noise: vec![0.0],
         logits: vec![0.0],
         order: vec![0],
@@ -671,11 +698,12 @@ fn reuse_stays_within_a_tiny_node_cap() {
         &mut |_| {},
     );
     let session = session.expect("a non-terminal root always returns a session");
-    assert!(session.nodes.len() <= TINY_CAP + tk_core::MAX_PITS_PER_SIDE);
+    assert!(session.forest.total_budget() <= TINY_CAP);
+    assert!(session.node_count() <= TINY_CAP);
 
-    let g = pick_expanded_grandchild(&session.nodes)
+    let (gs, gl) = pick_expanded_grandchild(&session.forest)
         .expect("this budget should reach an expanded grandchild");
-    let g_pos = session.nodes[g].pos;
+    let g_pos = session.forest.subs[gs].nodes[gl].pos;
 
     let (_, session2) = searcher.search_gumbel_resumable(
         &g_pos,
@@ -689,8 +717,18 @@ fn reuse_stays_within_a_tiny_node_cap() {
         &mut |_| {},
     );
     let session2 = session2.expect("a non-terminal root always returns a session");
-    assert!(session2.nodes.len() <= TINY_CAP + tk_core::MAX_PITS_PER_SIDE);
-    assert!(session2.nodes.capacity() <= TINY_CAP + tk_core::MAX_PITS_PER_SIDE);
+    assert!(session2.forest.total_budget() <= TINY_CAP);
+    assert!(session2.node_count() <= TINY_CAP);
+    let reserved: usize = session2
+        .forest
+        .subs
+        .iter()
+        .map(|s| s.nodes.capacity())
+        .sum();
+    assert!(
+        reserved < TINY_CAP,
+        "reserved memory ({reserved} nodes plus the root) must stay within the cap"
+    );
 }
 
 // ---- 7. Reuse is deterministic --------------------------------------------
@@ -715,9 +753,9 @@ fn reuse_is_deterministic() {
             &mut |_| {},
         );
         let session = session.expect("a non-terminal root always returns a session");
-        let g = pick_expanded_grandchild(&session.nodes)
+        let (gs, gl) = pick_expanded_grandchild(&session.forest)
             .expect("this budget should reach an expanded grandchild");
-        let g_pos = session.nodes[g].pos;
+        let g_pos = session.forest.subs[gs].nodes[gl].pos;
         let (second, _session2) = searcher.search_gumbel_resumable(
             &g_pos,
             &rs,
@@ -759,9 +797,9 @@ fn continue_after_reuse_keeps_the_invariant() {
         &mut |_| {},
     );
     let session = session.expect("a non-terminal root always returns a session");
-    let g = pick_expanded_grandchild(&session.nodes)
+    let (gs, gl) = pick_expanded_grandchild(&session.forest)
         .expect("this budget should reach an expanded grandchild");
-    let g_pos = session.nodes[g].pos;
+    let g_pos = session.forest.subs[gs].nodes[gl].pos;
 
     let (reused_report, reused_session) = searcher.search_gumbel_resumable(
         &g_pos,
@@ -806,7 +844,7 @@ fn continue_after_reuse_keeps_the_invariant() {
 // --------------------------------------------------------- ADR 0023
 
 /// A repetition candidate's status must not change across
-/// [`retain_subtree`]: whether the tree is freshly built at root `R` with
+/// [`retain_forest`]: whether the tree is freshly built at root `R` with
 /// history `[h0]`, or re-rooted at `R`'s child `C` (as roadmap 4.1's tree
 /// reuse does between moves) with the correctly extended history `[h0,
 /// R.zobrist()]` (`tk_core::Game::history`'s own contract: the old root's
@@ -834,35 +872,47 @@ fn tree_reuse_keeps_a_repetition_candidates_status_consistent() {
     let unrelated_key = 0xDEAD_BEEFu64;
     let history1 = [h0];
 
-    let mut nodes = vec![Node::new(r_pos, NO_PARENT, Move::NONE, 1.0, &rs)];
-    let c_idx = attach_child(&mut nodes, 0, Node::new(c_pos, 0, Move::new(0), 1.0, &rs));
+    // `C` is the root child, with one child of its own so it is an expanded
+    // node tree reuse can re-root at.
+    let mut forest = hand_built_forest(&rs, r_pos, &[(c_pos, Move::new(0), 1.0)]);
+    attach_child(
+        &mut forest.subs[0].nodes,
+        0,
+        Node::new(g_pos, 0, Move::new(1), 1.0, &rs),
+    );
     let g_key = g_pos.zobrist();
     let g_sum = crate::repetition::kazan_sum(&g_pos);
 
+    let before = |key: u64| {
+        RepetitionAncestors::new(&forest.subs[0].nodes, 0, Some(forest.outer()))
+            .is_repetition(&history1, key, g_sum)
+    };
     assert!(
-        is_repetition(&nodes, c_idx, &history1, g_key, g_sum),
+        before(g_key),
         "before reuse: G's key must be found via C -> R -> history1"
     );
     assert!(
-        !is_repetition(&nodes, c_idx, &history1, unrelated_key, g_sum),
+        !before(unrelated_key),
         "an unrelated key must never be a false positive"
     );
 
-    // Tree reuse re-roots the arena at C, discarding R; `Game::history` for
+    // Tree reuse re-roots the forest at C, discarding R; `Game::history` for
     // the next move extends `history1` with R's own key (no capture
     // happened moving from R to C in this synthetic setup, so it is still
     // within the capture-free window).
-    retain_subtree(&mut nodes, c_idx);
+    let forest = retain_forest(forest, 0, 0);
     let history2 = [h0, r_pos.zobrist()];
-    let new_root = 0; // C is now the arena's own root.
+    // C is now the root, and expanding the root happens in a one-node arena
+    // of its own, exactly as `search_gumbel_resumable` does for a fresh one.
+    let new_root = [forest.root];
 
     assert!(
-        is_repetition(&nodes, new_root, &history2, g_key, g_sum),
+        is_repetition(&new_root, 0, &history2, g_key, g_sum),
         "after reuse: the same candidate must still be found, now via \
          C (the new root) -> history2"
     );
     assert!(
-        !is_repetition(&nodes, new_root, &history2, unrelated_key, g_sum),
+        !is_repetition(&new_root, 0, &history2, unrelated_key, g_sum),
         "an unrelated key must never be a false positive after reuse either"
     );
 }

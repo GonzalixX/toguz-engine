@@ -865,12 +865,30 @@ fn early_stop_with_an_unreachable_target_never_fires() {
 
 // --- Roadmap 1.2 (`docs/plans/search-speed.md` §4): batched inference ---
 
-/// Compares every [`Node`] two mirrored arenas hold, field by field,
+/// Compares every [`Node`] two mirrored forests hold, field by field,
 /// `f32` fields compared by [`f32::to_bits`] so this is a bit-exact
 /// check, not an approximate one: what
 /// `run_batch_matches_evaluating_one_descent_at_a_time` needs to tell
 /// "batched and one-at-a-time produced literally the same tree" from
-/// "close enough".
+/// "close enough". The forest root is compared too: what the simulations
+/// back up to it (`visits`, `value_sum`) is part of what a batch computes.
+fn assert_forests_match_exactly(a: &Forest, b: &Forest) {
+    assert_eq!(a.root.visits, b.root.visits, "root visits differ");
+    assert_eq!(
+        a.root.value_sum.to_bits(),
+        b.root.value_sum.to_bits(),
+        "root value_sum differs"
+    );
+    assert_eq!(a.root.proof, b.root.proof, "root proof differs");
+    assert_eq!(a.subs.len(), b.subs.len());
+    for (sub_a, sub_b) in a.subs.iter().zip(&b.subs) {
+        assert_eq!(sub_a.budget, sub_b.budget, "sub-arena budgets differ");
+        assert_node_arenas_match_exactly(&sub_a.nodes, &sub_b.nodes);
+    }
+}
+
+/// Compares every [`Node`] two mirrored arenas hold (see
+/// [`assert_forests_match_exactly`]).
 fn assert_node_arenas_match_exactly(a: &[Node], b: &[Node]) {
     assert_eq!(a.len(), b.len(), "node arenas have different sizes");
     for (i, (na, nb)) in a.iter().zip(b.iter()).enumerate() {
@@ -961,21 +979,17 @@ fn run_batch_matches_evaluating_one_descent_at_a_time() {
         let mut nodes = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
         let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(seed));
         searcher.expand(&mut nodes, 0, &rs);
-        let root_children: Vec<(Move, usize)> = node_children(&nodes, 0).iter().copied().collect();
-        (nodes, searcher, root_children)
+        (Forest::from_expanded_root(&nodes), searcher)
     };
 
-    let (mut nodes_batched, mut searcher_batched, root_children) = build_root();
-    let (mut nodes_sequential, mut searcher_sequential, root_children_seq) = build_root();
-    assert_eq!(
-        root_children, root_children_seq,
-        "both mirrored root expansions must produce the same tree"
-    );
+    let (mut forest_batched, mut searcher_batched) = build_root();
+    let (mut forest_sequential, mut searcher_sequential) = build_root();
 
     // A handful of live candidates, not every legal move: the same
     // "some but not all root children" shape a real halving step has.
-    let candidates: Vec<usize> = (0..root_children.len().min(4)).collect();
+    let candidates: Vec<usize> = (0..forest_batched.num_children().min(4)).collect();
     let c_puct = 1.5;
+    let outer = forest_batched.outer();
 
     // One `run_batch`/sequential-equivalent round per iteration, run on
     // both mirrored trees identically. Review fix (2026-09-20): a single
@@ -989,59 +1003,70 @@ fn run_batch_matches_evaluating_one_descent_at_a_time() {
     // first ply). Three warm-up rounds first (this loop runs four in
     // total) push every candidate's own subtree to depth >= 2, so the
     // final round's descents actually call `best_child`.
-    let sequential_round = |searcher: &mut MctsSearcher<UniformRollout>, nodes: &mut Vec<Node>| {
-        for &cand in &candidates {
-            let path = searcher.take_path_buf();
-            let root_child = root_children_seq[cand].1;
+    let sequential_round = |searcher: &mut MctsSearcher<UniformRollout>, forest: &mut Forest| {
+        let mut lanes = forest.lanes(&candidates, NODE_CAPACITY_CAP);
+        let ctx = TreeContext {
+            history: &[],
+            repetition_draw: false,
+            outer: Some(outer),
+            root_is_tree_root: false,
+        };
+        for lane in &mut lanes {
+            let sub = &mut forest.subs[lane.cand];
             let descent = descend_with(
-                nodes,
+                &sub.nodes,
                 &rs,
                 Selection::Puct {
                     c_puct,
                     c_base: None,
                 },
-                Some(root_child),
-                path,
-                NODE_CAPACITY_CAP,
+                Vec::new(),
+                lane.room.limit(),
+                false,
             );
             let leaf_eval = match &descent.leaf {
                 DescentLeaf::Terminal(_) | DescentLeaf::CappedMean(_) => None,
                 DescentLeaf::Eval(p, l) => Some(searcher.evaluator.evaluate(&rs, p, l)),
             };
-            let (_, path) = finish_simulation(
-                nodes,
+            let finished = finish_simulation(
+                &mut sub.nodes,
                 &rs,
                 descent,
                 leaf_eval,
-                NODE_CAPACITY_CAP,
-                &[],
-                false,
+                &mut lane.room,
+                &ctx,
             );
-            searcher.return_path_buf(path);
+            lane.root_visits += 1;
+            lane.root_value += finished.root_value;
         }
+        forest.fold_phase(&lanes);
     };
 
     for round in 0..4 {
+        let mut lanes = forest_batched.lanes(&candidates, NODE_CAPACITY_CAP);
         searcher_batched.run_batch(
-            &mut nodes_batched,
             &rs,
-            &root_children,
-            &candidates,
+            &mut forest_batched.subs,
+            outer,
+            &mut lanes,
             c_puct,
             None,
         );
-        sequential_round(&mut searcher_sequential, &mut nodes_sequential);
-        assert_node_arenas_match_exactly(&nodes_batched, &nodes_sequential);
+        forest_batched.fold_phase(&lanes);
+        sequential_round(&mut searcher_sequential, &mut forest_sequential);
+        assert_forests_match_exactly(&forest_batched, &forest_sequential);
         // Sanity check on the warm-up itself: by the last round, at
         // least one candidate's subtree must be deep enough that
-        // `best_child` was actually consulted (parent index != 0),
-        // otherwise this test would still only be exercising depth-1
-        // descents and the fix above would be a no-op.
+        // `best_child` was actually consulted (a sub-arena holding more
+        // than its root child), otherwise this test would still only be
+        // exercising depth-1 descents and the fix above would be a no-op.
         if round == 3 {
             assert!(
-                nodes_batched
+                forest_batched
+                    .subs
                     .iter()
-                    .any(|n| n.parent != NO_PARENT && n.parent != 0),
+                    .flat_map(|sub| &sub.nodes)
+                    .any(|n| n.parent != NO_PARENT),
                 "warm-up did not reach depth >= 2; best_child was never exercised"
             );
         }
@@ -1067,9 +1092,8 @@ fn run_batch_matches_evaluating_one_descent_at_a_time() {
 #[allow(clippy::too_many_arguments)]
 fn run_gumbel_round_candidate_major<E: LeafEvaluator>(
     searcher: &mut MctsSearcher<E>,
-    nodes: &mut Vec<Node>,
+    forest: &mut Forest,
     rs: &Ruleset,
-    root_children: &[(Move, usize)],
     gumbel_noise: &[f32],
     logits: &[f32],
     order: &[usize],
@@ -1092,34 +1116,45 @@ fn run_gumbel_round_candidate_major<E: LeafEvaluator>(
                 if round_simulated >= round_n {
                     break 'candidate_loop;
                 }
-                let path = searcher.take_path_buf();
-                let root_child = root_children[cand].1;
+                let mut lanes = forest.lanes(&[cand], NODE_CAPACITY_CAP);
+                let sub = &mut forest.subs[cand];
                 let descent = descend_with(
-                    nodes,
+                    &sub.nodes,
                     rs,
                     Selection::Puct {
                         c_puct: opts.c_puct,
                         c_base: opts.c_base,
                     },
-                    Some(root_child),
-                    path,
-                    NODE_CAPACITY_CAP,
+                    Vec::new(),
+                    lanes[0].room.limit(),
+                    false,
                 );
                 let leaf_eval = match &descent.leaf {
                     DescentLeaf::Terminal(_) | DescentLeaf::CappedMean(_) => None,
                     DescentLeaf::Eval(p, l) => Some(searcher.evaluator.evaluate(rs, p, l)),
                 };
-                let (_, path) =
-                    finish_simulation(nodes, rs, descent, leaf_eval, NODE_CAPACITY_CAP, &[], false);
-                searcher.return_path_buf(path);
+                let ctx = TreeContext {
+                    history: &[],
+                    repetition_draw: false,
+                    outer: None,
+                    root_is_tree_root: false,
+                };
+                finish_simulation(
+                    &mut sub.nodes,
+                    rs,
+                    descent,
+                    leaf_eval,
+                    &mut lanes[0].room,
+                    &ctx,
+                );
+                forest.fold_phase(&lanes);
                 round_simulated += 1;
             }
         }
 
         let keep = current_m.div_ceil(2);
         candidates = halve_candidates(
-            nodes,
-            root_children,
+            forest,
             &candidates,
             gumbel_noise,
             logits,
@@ -1145,13 +1180,11 @@ fn run_gumbel_round_candidate_major<E: LeafEvaluator>(
 /// the exact same *outputs*: `best_move`, `visits`, `policy_target`,
 /// `best_value`.
 ///
-/// Deliberately compares outputs, not node arenas (unlike
+/// Compares outputs, not the forests themselves (unlike
 /// `run_batch_matches_evaluating_one_descent_at_a_time`): the two loops
 /// visit the same leaves in a different relative order across
-/// candidates, so `expand`'s `nodes.push` calls land at different arena
-/// indices between the two -- the trees are isomorphic, not identical as
-/// arrays. Only the move-keyed outputs are guaranteed to agree, and
-/// those are what a caller of `search_gumbel` actually sees.
+/// candidates, and what a caller of `search_gumbel` actually sees are
+/// the move-keyed outputs.
 ///
 /// `gumbel_opts(64, 4)` on `kazakh`'s initial position gives
 /// `m_initial = 4`, `num_fases = 2`, and `sims_per_candidate = 8` then
@@ -1177,14 +1210,14 @@ fn search_gumbel_reordering_does_not_change_a_deterministic_evaluators_output() 
     let mut nodes_ref = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
     let mut searcher_ref = MctsSearcher::for_gumbel(ConstEval { value: 0.3 });
     let v_root = searcher_ref.expand(&mut nodes_ref, 0, &rs);
-    let root_children_ref: Vec<(Move, usize)> =
-        node_children(&nodes_ref, 0).iter().copied().collect();
-    let num_legal = root_children_ref.len();
+    let mut forest_ref = Forest::from_expanded_root(&nodes_ref);
+    let num_legal = forest_ref.num_children();
     let mut grng = Xorshift64::new(seed);
     let gumbel_noise: Vec<f32> = (0..num_legal).map(|_| grng.gumbel()).collect();
-    let logits: Vec<f32> = root_children_ref
+    let logits: Vec<f32> = forest_ref
+        .subs
         .iter()
-        .map(|&(_, child)| nodes_ref[child].prior.max(1e-9).ln())
+        .map(|sub| sub.nodes[0].prior.max(1e-9).ln())
         .collect();
     let m_initial = opts.m.min(num_legal).max(1);
     assert!(
@@ -1205,9 +1238,8 @@ fn search_gumbel_reordering_does_not_change_a_deterministic_evaluators_output() 
 
     let best_idx_ref = run_gumbel_round_candidate_major(
         &mut searcher_ref,
-        &mut nodes_ref,
+        &mut forest_ref,
         &rs,
-        &root_children_ref,
         &gumbel_noise,
         &logits,
         &order,
@@ -1217,14 +1249,7 @@ fn search_gumbel_reordering_does_not_change_a_deterministic_evaluators_output() 
         &opts,
         v_root,
     );
-    let snapshot_ref = gumbel_policy_snapshot(
-        &nodes_ref,
-        &root_children_ref,
-        &logits,
-        v_root,
-        &opts,
-        best_idx_ref,
-    );
+    let snapshot_ref = gumbel_policy_snapshot(&forest_ref, &logits, v_root, &opts, best_idx_ref);
 
     let mut searcher_real = MctsSearcher::for_gumbel(ConstEval { value: 0.3 });
     let report = searcher_real.search_gumbel(
@@ -1237,7 +1262,8 @@ fn search_gumbel_reordering_does_not_change_a_deterministic_evaluators_output() 
     );
 
     assert_eq!(
-        report.best_move, root_children_ref[best_idx_ref].0,
+        report.best_move,
+        forest_ref.child_move(best_idx_ref),
         "best_move must match the candidate-major reference"
     );
     assert_eq!(
