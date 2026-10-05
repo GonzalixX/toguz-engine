@@ -630,6 +630,18 @@ pub(crate) fn parse_from_ply(form: &HashMap<String, String>) -> Result<Option<u1
     }
 }
 
+/// Parses `/api/board`'s form: the `ply` (number of moves already played)
+/// whose board the page wants to look back at.
+///
+/// # Errors
+///
+/// A string error if `ply` is missing or not a number.
+pub(crate) fn parse_ply(form: &HashMap<String, String>) -> Result<usize, String> {
+    get(form, "ply")?
+        .parse()
+        .map_err(|_| "'ply' debe ser un número de jugadas".to_string())
+}
+
 /// Parses `/api/external/save`'s form: `result`
 /// (`win`/`loss`/`draw`/`unfinished`, see [`ExternalResult::parse`]) and an
 /// optional free-text `name` for the archived files (defaults to `""`: a

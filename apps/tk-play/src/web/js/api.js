@@ -129,6 +129,10 @@ export const api = {
   /// moves are all it takes, so the explorer works with nothing started.
   book: (name, line) => call('POST', '/api/book', { book: name, line: line.join(',') }),
   resign: () => call('POST', '/api/resign'),
+  undo: () => call('POST', '/api/undo'),
+  /// The board after the first `ply` moves, for looking back through the
+  /// move list; read-only.
+  board: async (ply) => (await call('POST', '/api/board', { ply: String(ply) })).board,
   saveGame: (name) => call('POST', '/api/save', { name }),
   saveExternal: (result, name) => call('POST', '/api/external/save', { result, name }),
 };
