@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=data/nets/kazakh/v35b-gen70.safetensors",
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v35b-gen69.safetensors"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=1000",
+    "pairs": 600,
+    "opening_plies": 8,
+    "seed": 178257920,
+    "threads": 12,
+    "sprt": {
+      "elo0": -20,
+      "elo1": 0,
+      "alpha": 0.05,
+      "beta": 0.05,
+      "min_pairs": 100
+    },
+    "event": "fase7-puerta-gen70"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/v35b-gen70.safetensors",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v35b-gen69.safetensors",
+      "pairs": 188,
+      "games": 376,
+      "pentanomial": [
+        14,
+        2,
+        151,
+        4,
+        17
+      ],
+      "wins": 189,
+      "draws": 6,
+      "losses": 181,
+      "score": 0.5106382978723404,
+      "elo": 7.393362277605231,
+      "elo_ci95": [
+        -13.236820822373613,
+        28.075866335427087
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": 3.136557882670937,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H1"
+      },
+      "nodes": 39712144,
+      "totals": {
+        "a": {
+          "time_s": 135.634356,
+          "nodes": 19864003,
+          "plies": 20268
+        },
+        "b": {
+          "time_s": 135.5275037,
+          "nodes": 19848141,
+          "plies": 20267
+        }
+      },
+      "elapsed_s": 24.9941518,
+      "games_per_s": 15.043519100336104
+    }
+  ],
+  "games_file": "2026-09-27_fase7-D-gen70-vs-campeona.tkn",
+  "elapsed_s": 24.9982402,
+  "games_per_s": 15.041058770208952
+}

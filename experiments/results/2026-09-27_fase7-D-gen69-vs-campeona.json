@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=data/nets/kazakh/v35b-gen69.safetensors",
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v35b-gen68.safetensors"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=1000",
+    "pairs": 600,
+    "opening_plies": 8,
+    "seed": 177209344,
+    "threads": 12,
+    "sprt": {
+      "elo0": -20,
+      "elo1": 0,
+      "alpha": 0.05,
+      "beta": 0.05,
+      "min_pairs": 100
+    },
+    "event": "fase7-puerta-gen69"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/v35b-gen69.safetensors",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v35b-gen68.safetensors",
+      "pairs": 168,
+      "games": 336,
+      "pentanomial": [
+        11,
+        4,
+        135,
+        1,
+        17
+      ],
+      "wins": 170,
+      "draws": 5,
+      "losses": 161,
+      "score": 0.5133928571428571,
+      "elo": 9.308536965195206,
+      "elo_ci95": [
+        -12.576157684297012,
+        31.267428569525475
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": 3.094134584762364,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H1"
+      },
+      "nodes": 34116989,
+      "totals": {
+        "a": {
+          "time_s": 130.932627,
+          "nodes": 17026214,
+          "plies": 17436
+        },
+        "b": {
+          "time_s": 131.5780405,
+          "nodes": 17090775,
+          "plies": 17429
+        }
+      },
+      "elapsed_s": 24.485874,
+      "games_per_s": 13.722197541325256
+    }
+  ],
+  "games_file": "2026-09-27_fase7-D-gen69-vs-campeona.tkn",
+  "elapsed_s": 24.4899889,
+  "games_per_s": 13.719891886108613
+}
