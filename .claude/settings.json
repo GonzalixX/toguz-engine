@@ -47,8 +47,8 @@
             "type": "command",
             "shell": "bash",
             "if": "Bash(git commit*)",
-            "command": "input=$(cat); if printf '%s' \"$input\" | grep -qi \"co-authored-by\" && printf '%s' \"$input\" | grep -qi \"claude\"; then printf '%s' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"The commit attributes Claude, which CLAUDE.md forbids. Rewrite the commit message without that line.\"}}'; fi",
-            "statusMessage": "Checking the commit does not attribute Claude..."
+            "command": "input=$(cat); if [ \"$(git config user.email)\" = \"noreply@anthropic.com\" ]; then printf '%s' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"The git identity is the container default (Claude), and CLAUDE.md forbids Claude as author. Set Gonza as author first: git config user.name gonzabobillo && git config user.email gonzabobillo@alu.icai.comillas.edu\"}}'; exit 0; fi; if printf '%s' \"$input\" | grep -qi \"co-authored-by\" && printf '%s' \"$input\" | grep -qi \"claude\"; then printf '%s' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"The commit attributes Claude, which CLAUDE.md forbids. Rewrite the commit message without that line.\"}}'; fi",
+            "statusMessage": "Checking the commit does not attribute Claude (message or git identity)..."
           }
         ]
       }
