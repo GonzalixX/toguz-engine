@@ -1,0 +1,21 @@
+gen,dataset,red,posiciones_gen,posiciones_ventana,val_loss,best_epoch,pares,veredicto,llr,elo,elo_lo,elo_hi,pentanomial,puerta,campeona,segundos
+96,selfplay-v35c-gen96.tksp,v35c-gen96,1906162,9570795,2.850461,6,94,H1,2.9475,12.94,-34.19,60.56,"19 2 48 3 22",aceptada,v35c-gen96.safetensors,930
+97,selfplay-v35c-gen97.tksp,v35c-gen97,1909024,11479819,2.856073,6,50,H1,3.9747,41.89,-10.67,96.46,"4 3 30 3 10",aceptada,v35c-gen97.safetensors,1446
+98,selfplay-v35c-gen98.tksp,v35c-gen98,1920522,13400341,2.845757,6,150,H1,2.9445,-6.95,-41.55,27.52,"28 7 85 3 27",aceptada,v35c-gen98.safetensors,1762
+99,selfplay-v35c-gen99.tksp,v35c-gen99,1917711,15318052,2.854591,6,93,H1,3.0784,14.95,-32.22,62.69,"18 3 47 3 22",aceptada,v35c-gen99.safetensors,2240
+100,selfplay-v35c-gen100.tksp,v35c-gen100,1922191,15322883,2.846449,6,102,H1,2.9495,10.22,-35.39,56.19,"22 1 51 5 23",aceptada,v35c-gen100.safetensors,1903
+101,selfplay-v35c-gen101.tksp,v35c-gen101,1915340,15314617,2.846703,6,183,H1,3.1376,-8.55,-40.88,23.64,"38 8 94 11 32",aceptada,v35c-gen101.safetensors,1883
+102,selfplay-v35c-gen102.tksp,v35c-gen102,1914600,15317414,2.831815,6,192,H1,3.0666,-8.14,-41.16,24.72,"42 12 89 11 38",aceptada,v35c-gen102.safetensors,1708
+103,selfplay-v35c-gen103.tksp,v35c-gen103,1908821,15314371,2.830962,6,109,H1,3.0894,4.78,-36.67,46.37,"21 1 63 2 22",aceptada,v35c-gen103.safetensors,1773
+104,selfplay-v35c-gen104.tksp,v35c-gen104,1918122,15326331,2.829766,6,63,H1,2.9725,8.27,-36.05,52.87,"7 3 41 4 8",aceptada,v35c-gen104.safetensors,1648
+105,selfplay-v35c-gen105.tksp,v35c-gen105,1919008,15336315,2.817888,6,200,continue,2.8315,-13.03,-43.32,17.05,"41 9 106 12 32",aceptada,v35c-gen105.safetensors,1636
+106,selfplay-v35c-gen106.tksp,v35c-gen106,1915110,15330903,2.809033,6,107,H1,3.0193,4.87,-37.11,47.0,"19 7 54 6 21",aceptada,v35c-gen106.safetensors,1670
+107,selfplay-v35c-gen107.tksp,v35c-gen107,1914550,15327742,2.794224,6,200,continue,1.4703,-20.87,-51.73,9.66,"43 12 104 8 33",aceptada,v35c-gen107.safetensors,1609
+108,selfplay-v35c-gen108.tksp,v35c-gen108,1912629,15318180,2.798821,6,84,H1,2.9493,20.71,-30.48,72.81,"17 3 38 5 21",aceptada,v35c-gen108.safetensors,1578
+109,selfplay-v35c-gen109.tksp,v35c-gen109,1908445,15311285,2.788664,6,103,H1,3.0609,5.06,-36.75,47.02,"18 4 58 3 20",aceptada,v35c-gen109.safetensors,1630
+110,selfplay-v35c-gen110.tksp,v35c-gen110,1921492,15318177,2.785442,6,106,H1,3.072,8.2,-35.35,52.0,"21 3 55 4 23",aceptada,v35c-gen110.safetensors,1616
+111,selfplay-v35c-gen111.tksp,v35c-gen111,1915920,15325276,2.788185,6,200,continue,-0.662,-33.98,-65.15,-3.35,"48 11 102 10 29",aceptada,v35c-gen111.safetensors,1635
+112,selfplay-v35c-gen112.tksp,v35c-gen112,1915653,15322807,2.776814,6,200,continue,1.9258,-17.39,-49.09,14.03,"44 13 98 9 36",aceptada,v35c-gen112.safetensors,1540
+113,selfplay-v35c-gen113.tksp,v35c-gen113,1915464,15319263,2.773125,6,91,H1,3.003,11.46,-34.42,57.74,"16 5 46 5 19",aceptada,v35c-gen113.safetensors,1746
+114,selfplay-v35c-gen114.tksp,v35c-gen114,1906020,15310173,2.782352,6,112,H1,2.9561,1.55,-38.82,41.97,"18 12 54 7 21",aceptada,v35c-gen114.safetensors,1589
+115,selfplay-v35c-gen115.tksp,v35c-gen115,1923330,15318953,2.797294,6,124,H1,3.17,4.2,-36.37,44.89,"25 5 63 4 27",aceptada,v35c-gen115.safetensors,1577

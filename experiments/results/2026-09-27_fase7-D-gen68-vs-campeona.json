@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=data/nets/kazakh/v35b-gen68.safetensors",
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v35b-gen67.safetensors"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=1000",
+    "pairs": 600,
+    "opening_plies": 8,
+    "seed": 176160768,
+    "threads": 12,
+    "sprt": {
+      "elo0": -20,
+      "elo1": 0,
+      "alpha": 0.05,
+      "beta": 0.05,
+      "min_pairs": 100
+    },
+    "event": "fase7-puerta-gen68"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/v35b-gen68.safetensors",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v35b-gen67.safetensors",
+      "pairs": 130,
+      "games": 260,
+      "pentanomial": [
+        8,
+        1,
+        107,
+        1,
+        13
+      ],
+      "wins": 134,
+      "draws": 2,
+      "losses": 124,
+      "score": 0.5192307692307693,
+      "elo": 13.3695021947799,
+      "elo_ci95": [
+        -10.820530340133727,
+        37.6900005351266
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": 3.065308084617948,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H1"
+      },
+      "nodes": 26412865,
+      "totals": {
+        "a": {
+          "time_s": 89.4114126,
+          "nodes": 13218511,
+          "plies": 13484
+        },
+        "b": {
+          "time_s": 89.6802692,
+          "nodes": 13194354,
+          "plies": 13480
+        }
+      },
+      "elapsed_s": 18.3306844,
+      "games_per_s": 14.18386757016012
+    }
+  ],
+  "games_file": "2026-09-27_fase7-D-gen68-vs-campeona.tkn",
+  "elapsed_s": 18.3336534,
+  "games_per_s": 14.181570597380226
+}

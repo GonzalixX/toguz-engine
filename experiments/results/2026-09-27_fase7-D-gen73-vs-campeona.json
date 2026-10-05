@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=data/nets/kazakh/v35b-gen73.safetensors",
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v35b-gen72.safetensors"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=1000",
+    "pairs": 600,
+    "opening_plies": 8,
+    "seed": 181403648,
+    "threads": 12,
+    "sprt": {
+      "elo0": -20,
+      "elo1": 0,
+      "alpha": 0.05,
+      "beta": 0.05,
+      "min_pairs": 100
+    },
+    "event": "fase7-puerta-gen73"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/v35b-gen73.safetensors",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v35b-gen72.safetensors",
+      "pairs": 463,
+      "games": 926,
+      "pentanomial": [
+        37,
+        12,
+        369,
+        14,
+        31
+      ],
+      "wins": 444,
+      "draws": 28,
+      "losses": 454,
+      "score": 0.4946004319654428,
+      "elo": -3.7521500281019278,
+      "elo_ci95": [
+        -16.454542472803983,
+        8.940215528932525
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": 2.972322635443367,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H1"
+      },
+      "nodes": 96749634,
+      "totals": {
+        "a": {
+          "time_s": 339.9525639,
+          "nodes": 48355928,
+          "plies": 49397
+        },
+        "b": {
+          "time_s": 340.8485821,
+          "nodes": 48393706,
+          "plies": 49418
+        }
+      },
+      "elapsed_s": 59.247681299999996,
+      "games_per_s": 15.629303623060098
+    }
+  ],
+  "games_file": "2026-09-27_fase7-D-gen73-vs-campeona.tkn",
+  "elapsed_s": 59.2504163,
+  "games_per_s": 15.62858217419816
+}
