@@ -12,6 +12,16 @@ decide it. Gonza waived backward compatibility for this review: a finding
 is ranked by what it costs the network, not by what changing it would
 break.
 
+**Status (2026-10-05, same day).** The findings are in the roadmap:
+
+- finding 1 is item 3.14;
+- findings 2-4 went into 3.8's 407-wide input (ADR 0016 addendum
+  2026-10-05; the "How this interacts with 3.8" order below was adopted);
+- findings 5 and 6 are 3.15 and 3.16;
+- findings 7 and 8 are 3.17 and 3.18;
+- finding 10 is in §6;
+- finding 9 needs no action.
+
 **Verdict.** The pipeline is sound in the places that usually go wrong
 (validation split by game, canonical side-to-move encoding, soft policy
 targets with a stable log-softmax, EMA, warm start with a growing window),
