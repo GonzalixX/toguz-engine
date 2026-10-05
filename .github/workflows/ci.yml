@@ -1,9 +1,11 @@
 name: CI
 
+# Desde 2026-10-05 el CI no corre en cada PR ni en cada push a main (un solo
+# desarrollador; los runners alojados eran el cuello de botella). Antes de
+# fusionar, un hook de Claude Code (.claude/hooks/premerge-ci.sh) pasa
+# ./ci-local.sh en local. Este workflow queda para lanzarlo a mano (Actions
+# -> CI -> Run workflow) en cambios gordos y para la corrida semanal.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
   # Guarda contra el óxido silencioso: dependencias que se rompen sin que
   # nadie haya tocado el repo entre medias.
