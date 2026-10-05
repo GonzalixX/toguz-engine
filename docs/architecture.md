@@ -260,10 +260,9 @@ Depends only on `tk-core` (for `Budget`), same criterion as `tk-tablebase`/
 - Consumers: `tk-arena::referee` re-exports `TimeControl`/`ClockManager`
   under their original names; `tk-protocol` depends on it for the same
   two formulas; `apps/tk-play` depends on it directly for its own
-  clock-budget calculation, though it keeps its own smaller
-  `TimeControl` in `apps/tk-play/src/tc.rs` (fewer variants on purpose,
-  not a duplicate — it never needs `Nodes`/`Depth` for an interactive
-  session).
+  `--tc` parsing and the `TimeControl` type (it rejects a `Clock` whose
+  `ClockManager` is not `Trivial`, the only one it implements) as well as
+  its clock-budget calculation.
 
 ## `tk-protocol`, `bins/tk-engine` (ADR 0013)
 
@@ -1205,7 +1204,7 @@ engine's move always comes from `ProcessAgent`; `tk-book` is so `serve`'s
 book explorer can read and display a `.tkb` without dragging in
 `tk-agents`/`tk-net`; `tk-clock` for the same per-move budget
 formula `tk-arena` and `tk-protocol` use (see `tk-clock` above), behind
-this crate's own smaller `TimeControl` (`tc.rs`).
+`tc.rs`'s `ClockState` (per-side remaining time).
 
 It moved from `bins/tk-play` to `apps/tk-play` on 2026-09-20 (ADR 0022
 D1): 8,700 lines of Rust and 4,100 of frontend make it an application, not
@@ -1261,12 +1260,11 @@ is `pub(crate)`.
   board rendering, starting the engine process (reuses
   `ProcessAgent::from_params` with the same `cmd=`/`args=`/
   `timeout=` parameters plus any `--opt Name=Value` as a `setoption`, same as
-  `tkp:` in `tk-arena-cli`) and parsing `--tc` with the same syntax as
-  `tk-arena-cli` (reimplemented instead of reusing `tk_arena::TimeControl`,
-  so as not to drag `tk-agents`/`tk-net` into this app just to parse
-  a command-line option; `tk_clock::TimeControl`, which would not drag
-  any of that, still has more variants than an interactive session needs
-  — see `tk-clock` above). `api`/`book_view`/`discovery`/
+  `tkp:` in `tk-arena-cli`) and `ClockState`, the per-side remaining time of
+  a running clock game. `--tc` is parsed by `tk_clock::TimeControl` (same
+  syntax as `tk-arena-cli`); `main.rs` rejects a `clock=` with a
+  non-`Trivial` `,manager=`, and `analyse` degrades a clock to a flat
+  `movetime=<base>` per position (`analyse::flat_budget`). `api`/`book_view`/`discovery`/
   `gains`/`http`/`json`/`serve`/`session` and `web/` belong to `serve`, see
   above. The per-move budget under a clock comes from
   `clock_budget_trivial` (ADR 0013), **the same manager used by default by

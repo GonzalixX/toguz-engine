@@ -6,9 +6,9 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
+use tk_clock::{ClockManager, TimeControl};
 use tk_core::{Color, Ruleset, RULESET_NAMES};
 
-use tk_play::tc::TimeControl;
 use tk_play::{analyse, engine, play, serve};
 
 #[derive(Parser)]
@@ -170,9 +170,31 @@ fn resolve_ruleset(name: &str) -> Result<Ruleset, String> {
     })
 }
 
+/// Parses `--tc` with `tk-clock`'s parser and rejects a clock with a
+/// non-default time manager: `tk-play` only implements
+/// [`ClockManager::Trivial`] (`tc::ClockState::budget`).
+fn parse_tc(text: &str) -> Result<TimeControl, String> {
+    let tc: TimeControl = text.parse()?;
+    if let TimeControl::Clock {
+        white_manager,
+        black_manager,
+        ..
+    } = tc
+    {
+        if white_manager != ClockManager::Trivial || black_manager != ClockManager::Trivial {
+            return Err(
+                "tk-play solo implementa el gestor de reloj trivial: quita el sufijo \
+                 ,manager=... de --tc"
+                    .to_string(),
+            );
+        }
+    }
+    Ok(tc)
+}
+
 fn run_play(args: PlayArgs) -> Result<(), String> {
     let rs = resolve_ruleset(&args.ruleset)?;
-    let tc: TimeControl = args.tc.parse()?;
+    let tc = parse_tc(&args.tc)?;
     if matches!(tc, TimeControl::Nodes(_) | TimeControl::Depth(_)) {
         return Err(
             "play solo admite --tc movetime=... o clock=...; usa 'analyse' para nodes=/depth="
@@ -200,7 +222,7 @@ fn run_play(args: PlayArgs) -> Result<(), String> {
 }
 
 fn run_analyse(args: AnalyseArgs) -> Result<(), String> {
-    let tc: TimeControl = args.tc.parse()?;
+    let tc = parse_tc(&args.tc)?;
     let mut agent = engine::spawn(
         &args.engine.engine,
         &args.engine.engine_arg,
@@ -218,4 +240,19 @@ fn run_analyse(args: AnalyseArgs) -> Result<(), String> {
         out: args.out,
     };
     analyse::run(&cfg, &mut agent)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_tc_accepts_the_trivial_clock_and_rejects_other_managers() {
+        assert!(parse_tc("movetime=500").is_ok());
+        assert!(parse_tc("clock=60000+1000").is_ok());
+        assert!(parse_tc("clock=60000+1000,manager=trivial").is_ok());
+        let err = parse_tc("clock=60000,manager=adaptive").unwrap_err();
+        assert!(err.contains("gestor de reloj trivial"), "{err}");
+        assert!(parse_tc("clock=60000,manager=trivial:adaptive").is_err());
+    }
 }
