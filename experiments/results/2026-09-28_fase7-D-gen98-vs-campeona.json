@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=data/nets/kazakh/v35c-gen98.safetensors",
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v35c-gen97.safetensors"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=1000",
+    "pairs": 200,
+    "opening_plies": null,
+    "openings_file": {
+      "path": "data/openings/kazakh-balanced-600.txt",
+      "sha256": "5b3866bee8dd369846b0f204d401fe7de4df8c02793bb6a83d46c4d5fbedb2bc"
+    },
+    "seed": 207618048,
+    "threads": 12,
+    "sprt": {
+      "elo0": -50,
+      "elo1": -10,
+      "alpha": 0.05,
+      "beta": 0.05,
+      "min_pairs": 50
+    },
+    "event": "fase7-puerta-gen98"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/v35c-gen98.safetensors",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v35c-gen97.safetensors",
+      "pairs": 150,
+      "games": 300,
+      "pentanomial": [
+        28,
+        7,
+        85,
+        3,
+        27
+      ],
+      "wins": 141,
+      "draws": 12,
+      "losses": 147,
+      "score": 0.49,
+      "elo": -6.94963842776909,
+      "elo_ci95": [
+        -41.55266588886399,
+        27.51563279831289
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": 2.9444817853282363,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H1"
+      },
+      "nodes": 38258080,
+      "totals": {
+        "a": {
+          "time_s": 178.3858955,
+          "nodes": 19126459,
+          "plies": 19536
+        },
+        "b": {
+          "time_s": 180.6729715,
+          "nodes": 19131621,
+          "plies": 19536
+        }
+      },
+      "elapsed_s": 34.1900198,
+      "games_per_s": 8.774490385056753
+    }
+  ],
+  "games_file": "2026-09-28_fase7-D-gen98-vs-campeona.tkn",
+  "elapsed_s": 34.1931618,
+  "games_per_s": 8.773684099608479
+}

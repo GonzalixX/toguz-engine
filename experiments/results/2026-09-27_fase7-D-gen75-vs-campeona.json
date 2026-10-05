@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=data/nets/kazakh/v35b-gen75.safetensors",
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v35b-gen74.safetensors"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=1000",
+    "pairs": 600,
+    "opening_plies": 8,
+    "seed": 183500800,
+    "threads": 12,
+    "sprt": {
+      "elo0": -20,
+      "elo1": 0,
+      "alpha": 0.05,
+      "beta": 0.05,
+      "min_pairs": 100
+    },
+    "event": "fase7-puerta-gen75"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/v35b-gen75.safetensors",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v35b-gen74.safetensors",
+      "pairs": 146,
+      "games": 292,
+      "pentanomial": [
+        9,
+        3,
+        116,
+        6,
+        12
+      ],
+      "wins": 146,
+      "draws": 9,
+      "losses": 137,
+      "score": 0.5154109589041096,
+      "elo": 10.712024027821238,
+      "elo_ci95": [
+        -11.718604091227405,
+        33.23240292081574
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": 3.159390922697461,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H1"
+      },
+      "nodes": 30442211,
+      "totals": {
+        "a": {
+          "time_s": 102.9592905,
+          "nodes": 15222669,
+          "plies": 15545
+        },
+        "b": {
+          "time_s": 103.1308524,
+          "nodes": 15219542,
+          "plies": 15540
+        }
+      },
+      "elapsed_s": 19.2587084,
+      "games_per_s": 15.161972128930516
+    }
+  ],
+  "games_file": "2026-09-27_fase7-D-gen75-vs-campeona.tkn",
+  "elapsed_s": 19.2612625,
+  "games_per_s": 15.159961606878053
+}
