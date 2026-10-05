@@ -258,6 +258,18 @@ on: the EMA export beat the raw weights of the same run by +14.5
 
 ### 3.11 Continuous training without a filtering gate (P1, S)
 
+- **Code landed 2026-10-05; the campaign is in the final batch.**
+  `experiments/az-campaign.sh` gained, all opt-in: `WINDOW=auto`
+  (KataGo-style window, `python/az/window.py`, `rows(N) = c·(1 + β((N/c)^α
+  − 1)/α)` with `c = 8M`, `α = 0.75`, `β = 0.4`; α and β bounded so a
+  dataset deleted from the window is never wanted again) and
+  `TRAIN_FROM=latest` (each generation warm-starts from the last trained
+  net, accepted or not; self-play stays on the champion). The
+  catastrophe gate is the existing `GATE_*` variables; the preset is in
+  the script header and `python/az/USAGE.md`. With none of them set, the
+  campaign runs exactly as before. Which of `champion`/`latest` and
+  fixed/auto window survives is decided by the measurement, and the loser
+  is deleted then (ADR 0021 D7).
 - **What.** Train continuously on a window that grows with the data
   (KataGo-style), promoting every few steps; the gate becomes a
   catastrophe check (few pairs, e.g. `elo0 = −50`), not a filter.
