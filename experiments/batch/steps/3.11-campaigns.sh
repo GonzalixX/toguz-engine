@@ -82,7 +82,7 @@ _pilot_phases() { # <label> <prefix> <games> <full_gens> <train_args> <window_ro
         "$(($(date -r "$ds_f" +%s) - $(date -r "$gate" +%s) + seg))" "$((CAMPAIGN_GAMES * gens))" "$t0" "$sp_end" >> "$RUN_DIR/phases.tsv"
     # training: rows x epochs from <net>.train.json; full = the steady-state window x generations
     TRAIN_FULL_WINDOW="$wrows" TRAIN_FULL_NEWEST="$CAMPAIGN_ROWS_PER_GEN" TRAIN_FULL_MULT="$gens" \
-        bt train-record "$RUN_DIR" "$label-train" "$net_f.train.json" --full-args "$targs" \
+        bt train-record "$RUN_DIR" "$label-train" "$net_f.train.json" --full-args="$targs" \
         --full-window-rows "$wrows" --full-newest-rows "$CAMPAIGN_ROWS_PER_GEN" --full-multiplier "$gens" \
         --start-utc "$sp_end" --end-utc "$tr_end"
     # gate: pairs and seconds from the gate JSON, projected at the pairs a gate really plays
@@ -98,6 +98,18 @@ _campaign() { # <label> <prefix> <train args> <extra env...>
     local csv="experiments/${p}-campaign-kazakh.csv" first=1 last seed="$SEED_NET_311" info champ gens games
     gens="$(_gens)"
     if [ "$MODE" = full ] && [ -s "$csv" ]; then
+        # Resume only with the recipe the campaign was launched with.
+        local a wnd=2 tfrom=champion chk
+        for a in "$@"; do
+            case "$a" in WINDOW=*) wnd="${a#WINDOW=}" ;; TRAIN_FROM=*) tfrom="${a#TRAIN_FROM=}" ;; esac
+        done
+        chk="$(bt check-campaign "experiments/${p}-campaign-config.json" --games "$CAMPAIGN_GAMES" \
+            --sims "$CAMPAIGN_SIMS" --window "$wnd" --train-from "$tfrom" --train-args="$targs")" || {
+            log "REFUSING to resume $label: the campaign was launched with another recipe:"
+            printf '%s\n' "$chk" | sed 's/^/    /'
+            log "restore the settings, or move $csv and the config aside to start the campaign over"
+            exit 1
+        }
         info="$(bt csv-last "$csv")"
         if [ -n "$info" ]; then
             first=$(($(echo "$info" | cut -d' ' -f1) + 1))
@@ -161,8 +173,14 @@ catastrophe gate rejecting is an alarm), val_loss per generation, and seconds pe
 same-machine-time comparison). Result: experiments/results/$(R 3.11-treatment-vs-control-n1000).json.
 RECORD (the AI, via the experiment-runner agent): experiments/log/<date>-roadmap-3.11-continuous-training.md,
 experiments/ELO.md, roadmap 3.11/3.15/3.16 (close or re-cost), ADR 0019 addendum on the gate if the
-filter is dropped. DELETE THE LOSER (ADR 0021 D7): if the preset wins, the fixed window and
-WARM_START/TRAIN_FROM=champion paths and the default +20 gate go from az-campaign.sh; if it loses,
-window.py, TRAIN_FROM and the samples-per-new-row/late-keep switches go.
+filter is dropped.
+CAVEAT, read before the verdict: the campaigns are compared at EQUAL GENERATIONS, not equal machine time.
+The treatment spends less per generation (200-pair gate against 600, ~6 against ~24 samples per new row). A
+treatment LOSS is therefore inconclusive at equal time (it may win per hour); a win is conservative. The
+record must report the total seconds of both campaigns (the "segundos" column of the two CSVs) next to the Elo.
+DELETE THE LOSER (ADR 0021 D7): if the preset wins, the fixed window and WARM_START/TRAIN_FROM=champion paths and
+the default +20 gate go from az-campaign.sh; if it loses (and the loss is not explained by the compute gap),
+window.py, TRAIN_FROM and --samples-per-new-row go, and --late-keep goes ONLY IF screen-3.15-3.18 did not
+already adopt it (then it stays and the recipe in TRAIN_BASE_ARGS keeps it).
 EOT
 }

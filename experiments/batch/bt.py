@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import os
 import platform
 import struct
@@ -419,7 +420,11 @@ def under_use_flags(phases: list[dict], res: dict, machine: dict | None) -> list
         if ph.get("samples", 0) < 2:
             continue
         kind, name = ph.get("kind"), ph["name"]
-        if kind == "arena-nodes" and cpu is not None and cpu < 60:
+        if kind == "arena-nodes" and cpu is not None and cpu < 60 and name in ("c750k", "cell11"):
+            flags.append(f"{name}: long-tree arena at mean CPU {cpu:.0f} % (< 60 %): these cells are RAM-bound "
+                         "(two trees of up to 1 GiB per game); raise THREADS_ARENA_LONG only if peak RAM "
+                         "stays below ~12 GB, otherwise leave it")
+        elif kind == "arena-nodes" and cpu is not None and cpu < 60:
             flags.append(f"{name}: fixed-node arena at mean CPU {cpu:.0f} % (< 60 %): "
                          "raise THREADS_ARENA (or THREADS_PANEL) in config.sh")
         if kind == "selfplay" and cpu is not None and cpu < 60:
@@ -530,6 +535,147 @@ def cmd_summarize(args: argparse.Namespace) -> int:
     return 0
 
 
+
+# --------------------------------------------------------------------------
+# Resume checks: an existing output is only skipped if it was made by the
+# recipe that is being asked for now.
+# --------------------------------------------------------------------------
+
+# train_az.py defaults of the flags a batch step may set (python/az/train_az.py).
+TRAIN_DEFAULTS = {
+    "lr": 1e-3, "value_mix": 0.0, "lr_schedule": "constant", "w_margin": 0.01,
+    "w_policy": 1.0, "w_value": 1.0, "w_result": 1.0, "margin_scale": 1.0,
+    "margin_huber": False, "select_on": "total", "late_keep": 1.0, "late_ply": 30,
+    "mask_illegal_policy": False, "samples_per_new_row": None,
+    "window_max_records": None, "val_fraction": 0.1, "weight_decay": 0.01,
+    "seed": 0, "batch_size": 1024, "ema_decay": 0.9995, "patience": 5,
+}
+TRAIN_BOOL_FLAGS = {"margin_huber", "mask_illegal_policy"}
+TRAIN_STR_FLAGS = {"lr_schedule", "select_on"}
+
+
+def parse_train_args(text: str) -> dict:
+    """`--value-mix 0.75 --margin-huber ...` as {key: value} with train_az's key names."""
+    out: dict = {}
+    toks = text.split()
+    i = 0
+    while i < len(toks):
+        tok = toks[i]
+        if not tok.startswith("--"):
+            i += 1
+            continue
+        name, eq, val = tok[2:].partition("=")
+        key = name.replace("-", "_")
+        if key in TRAIN_BOOL_FLAGS:
+            out[key] = True
+        else:
+            if not eq:
+                i += 1
+                val = toks[i] if i < len(toks) else ""
+            out[key] = val if key in TRAIN_STR_FLAGS else _cast_num(val)
+        i += 1
+    return out
+
+
+def _cast_num(text: str):
+    try:
+        return int(text)
+    except ValueError:
+        try:
+            return float(text)
+        except ValueError:
+            return text
+
+
+def _same(a, b) -> bool:
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool):
+        return math.isclose(float(a), float(b), rel_tol=1e-9, abs_tol=1e-12)
+    return a == b
+
+
+def _norm_path(p: str) -> str:
+    return os.path.basename(p.replace("\\", "/"))
+
+
+def cmd_check_train(args: argparse.Namespace) -> int:
+    """Exit 1 (with the differences) if `<out>.train.json` was not made by this recipe."""
+    data = load_json(Path(args.train_json))
+    if data is None:
+        print(f"cannot read {args.train_json}")
+        return 1
+    meta = data["metadata"]
+    old = meta["args"]
+    want = parse_train_args(args.args)
+    problems = []
+    for key in sorted(set(want) | set(TRAIN_DEFAULTS)):
+        w = want.get(key, TRAIN_DEFAULTS.get(key))
+        o = old.get(key, TRAIN_DEFAULTS.get(key))
+        if key in want or key in old:
+            if not _same(w, o):
+                problems.append(f"--{key.replace('_', '-')}: existing run used {o!r}, requested {w!r}")
+        elif not _same(w, o):
+            problems.append(f"--{key.replace('_', '-')}: existing run used {o!r}, default is {w!r}")
+    if "epochs" in want and not _same(want["epochs"], old.get("epochs")):
+        problems.append(f"--epochs: existing run used {old.get('epochs')!r}, requested {want['epochs']!r}")
+    if "epochs" not in want and "samples_per_new_row" not in want and old.get("epochs") not in (None, 16):
+        problems.append(f"--epochs: existing run used {old.get('epochs')!r}, requested the default")
+    old_ds = [_norm_path(p) for p in old.get("dataset", [])]
+    want_ds = [_norm_path(p) for p in args.datasets]
+    if old_ds != want_ds:
+        problems.append(f"datasets: existing run used {old_ds}, requested {want_ds}")
+    old_init = (meta.get("init") or {}).get("path")
+    want_init = args.init
+    if (old_init is None) != (want_init is None) or (
+        old_init is not None and _norm_path(old_init) != _norm_path(want_init)
+    ):
+        problems.append(f"--init: existing run used {old_init!r}, requested {want_init!r}")
+    for p in problems:
+        print(p)
+    return 1 if problems else 0
+
+
+def cmd_check_arena(args: argparse.Namespace) -> int:
+    """Exit 1 (with the differences) if a result JSON is not the match being asked for."""
+    data = load_json(Path(args.json))
+    if data is None:
+        print(f"cannot read {args.json}")
+        return 1
+    cfg = data["config"]
+    problems = []
+    if args.agents and cfg.get("agents") != args.agents:
+        problems.append(f"agents: existing {cfg.get('agents')}, requested {args.agents}")
+    if args.tc and cfg.get("time_control") != args.tc:
+        problems.append(f"time control: existing {cfg.get('time_control')}, requested {args.tc}")
+    if args.pairs is not None and cfg.get("pairs") != args.pairs:
+        problems.append(f"pairs: existing {cfg.get('pairs')}, requested {args.pairs}")
+    if args.seed is not None and cfg.get("seed") != args.seed:
+        problems.append(f"seed: existing {cfg.get('seed')}, requested {args.seed}")
+    for p in problems:
+        print(p)
+    return 1 if problems else 0
+
+
+def cmd_check_campaign(args: argparse.Namespace) -> int:
+    """Exit 1 if a campaign's config JSON (written at its last launch) differs from the request."""
+    data = load_json(Path(args.config))
+    if data is None:
+        return 0  # nothing launched yet
+    problems = []
+    sp = data.get("selfplay", {})
+    checks = [
+        ("games", sp.get("games"), args.games), ("simulations", sp.get("simulations"), args.sims),
+        ("window", str(sp.get("window")), args.window), ("train_from", data.get("train_from", "champion"), args.train_from),
+        ("train args", data.get("train_args"), args.train_args.split()),
+    ]
+    for name, old, want in checks:
+        if isinstance(want, str) and name != "window" and name != "train_from":
+            continue
+        if old != want and not (isinstance(old, (int, float)) and _same(old, want)):
+            problems.append(f"{name}: existing campaign used {old!r}, requested {want!r}")
+    for p in problems:
+        print(p)
+    return 1 if problems else 0
+
 # --------------------------------------------------------------------------
 # misc
 # --------------------------------------------------------------------------
@@ -605,6 +751,27 @@ def main() -> int:
     p.add_argument("--start-utc", default=None)
     p.add_argument("--end-utc", default=None)
     p.set_defaults(fn=cmd_train_record)
+    p = sub.add_parser("check-train")
+    p.add_argument("train_json")
+    p.add_argument("--datasets", nargs="+", required=True)
+    p.add_argument("--init", default=None)
+    p.add_argument("--args", default="")
+    p.set_defaults(fn=cmd_check_train)
+    p = sub.add_parser("check-arena")
+    p.add_argument("json")
+    p.add_argument("--agents", nargs="*", default=None)
+    p.add_argument("--tc", default=None)
+    p.add_argument("--pairs", type=int, default=None)
+    p.add_argument("--seed", type=int, default=None)
+    p.set_defaults(fn=cmd_check_arena)
+    p = sub.add_parser("check-campaign")
+    p.add_argument("config")
+    p.add_argument("--games", type=int, required=True)
+    p.add_argument("--sims", type=int, required=True)
+    p.add_argument("--window", required=True)
+    p.add_argument("--train-from", required=True)
+    p.add_argument("--train-args", default="")
+    p.set_defaults(fn=cmd_check_campaign)
     p = sub.add_parser("summarize")
     p.add_argument("run_dir")
     p.set_defaults(fn=cmd_summarize)

@@ -183,13 +183,26 @@ descendants() { # <pid>: prints the pid and all its descendants (Linux/MSYS ps)
 }
 
 cmd_stop() { # <step>
-    local d pid winpid n=0
-    for d in $(step_runs "$1"); do
+    local d pid rec cur n=0
+    while IFS= read -r d; do
+        [ -n "$d" ] || continue
         run_alive "$d" || continue
         pid="$(cat "$d/pid")"
-        winpid="$($PY -c "import json,sys; print(json.load(open('$d/meta.json')).get('winpid',0))" 2> /dev/null || echo 0)"
-        if [ "$IS_WIN" = 1 ] && [ "${winpid:-0}" != 0 ]; then
-            taskkill //F //T //PID "$winpid" > /dev/null 2>&1
+        # Recorded Windows pid, read with sed (an MSYS path inside `python -c` is not converted).
+        rec="$(sed -n 's/.*"winpid": *\([0-9][0-9]*\).*/\1/p' "$d/meta.json" 2> /dev/null | head -n 1)"
+        if [ "$IS_WIN" = 1 ]; then
+            cur="$(cat "/proc/$pid/winpid" 2> /dev/null)"
+            [ -n "$rec" ] && [ "$rec" != 0 ] || rec="$cur"
+            if [ -n "$cur" ] && [ -n "$rec" ] && [ "$cur" != "$rec" ]; then
+                echo "REFUSED $d: pid $pid is now Windows process $cur, the run recorded $rec (pid reused after a reboot?). Not killing; delete the run's pid file if it is stale." >&2
+                continue
+            fi
+            if [ -n "$rec" ] && [ "$rec" != 0 ]; then
+                taskkill //F //T //PID "$rec" > /dev/null 2>&1
+            else
+                echo "WARNING: no Windows pid known for $d; killing the MSYS pid only (a native child may survive: check tasklist)" >&2
+                kill -TERM "$pid" > /dev/null 2>&1
+            fi
         else
             # Children first: bash defers its TERM trap while a child runs.
             kill -TERM $(descendants "$pid" | tac) > /dev/null 2>&1
@@ -202,7 +215,7 @@ cmd_stop() { # <step>
         fi
         echo "stopped $d"
         n=$((n + 1))
-    done
+    done < <(step_runs "$1")
     [ "$n" = 0 ] && echo "no running run of $1"
     return 0
 }

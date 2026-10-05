@@ -46,7 +46,16 @@ step_run() {
     late="$(net_out fb315-latekeep)"
     mask="$(net_out fb318-mask)"
     train_run train-base "$base" "$ds" "$TRAIN_BASE_ARGS" "$INIT_NET"
-    train_run train-latekeep "$late" "$ds" "$TRAIN_BASE_ARGS --late-keep 0.5" "$INIT_NET"
+    # --late-keep 0.5 keeps ~62.5 % of an epoch's rows: scale the epochs (LATEKEEP_EPOCH_SCALE) so the
+    # arms see about the same number of samples (equal machine time, roadmap 3.15). A base recipe in
+    # --samples-per-new-row already fixes the samples, so it is left alone.
+    local late_args="$TRAIN_BASE_ARGS --late-keep 0.5" ep
+    ep="$(echo "$TRAIN_BASE_ARGS" | tr ' ' '\n' | awk 'p {print; exit} $0 == "--epochs" {p=1}')"
+    if [ -n "$ep" ]; then
+        late_args="$(args_with_epochs "$TRAIN_BASE_ARGS" "$(awk -v e="$ep" -v s="$LATEKEEP_EPOCH_SCALE" 'BEGIN { printf "%d", e * s + 0.5 }')") --late-keep 0.5"
+    fi
+    log "late-keep recipe: $late_args"
+    train_run train-latekeep "$late" "$ds" "$late_args" "$INIT_NET"
     train_run train-mask "$mask" "$ds" "$TRAIN_BASE_ARGS --mask-illegal-policy" "$INIT_NET"
     arena_match match-latekeep arena-nodes "$(R 3.15-latekeep-vs-base-n1000)" "$PAIRS_SCREEN" "$PILOT_PAIRS" \
         "$SEEDK_315" "nodes=$NODES_SCREEN" "$THREADS_ARENA" \
@@ -61,6 +70,9 @@ step_advice() {
 DECISIONS this feeds: roadmap 3.15 (--late-keep 0.5 vs base; it is also screened inside
 3.11's campaign, so a tie here still goes there) and 3.18 (adopt if NOT WORSE than base:
 it is the consistent choice, roadmap 3.18). 600 pairs resolve about +-12 Elo.
+The 3.15 arm trains with its epochs scaled by LATEKEEP_EPOCH_SCALE (1.6: 6 -> 10) so that it sees about
+the same number of samples as the base (--late-keep 0.5 keeps ~62.5 % of the rows of an epoch); state
+that in the record. The roadmap's "equal machine time" is equal samples here, not equal epochs.
 Results: experiments/results/$(R 3.15-latekeep-vs-base-n1000).json and
 experiments/results/$(R 3.18-mask-vs-base-n1000).json. Check in fb318-mask.train.json
 that policy_target_mass_on_illegal reads 0.

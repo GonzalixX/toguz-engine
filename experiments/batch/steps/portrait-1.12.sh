@@ -54,11 +54,14 @@ step_outputs() {
 
 # gauntlet_phase <ms> <full pairs> <pilot pairs> <seed k>
 _gauntlet() {
-    local ms="$1" full="$2" pilot="$3" seedk="$4" out json pairs bin rivals=() r nfull npilot pa
+    local ms="$1" full="$2" pilot="$3" seedk="$4" out json pairs bin rivals=() rivals_chk=() r nfull npilot pa
     out="$(R 1.12-portrait-movetime$ms)"
     json="$RUN_RESULTS_DIR/$out.json"
     if [ "$MODE" = full ] && [ -f "$json" ]; then
-        log "skip portrait-$ms: $json exists (resume)"
+        rivals_chk=("$(_full_champ)")
+        while IFS= read -r r; do rivals_chk+=("$r"); done < <(_rivals "$ms")
+        check_resume_arena "$json" "$full" "$((1048576 * seedk))" "movetime=$ms" "${rivals_chk[@]}"
+        log "skip portrait-$ms: $json exists and matches (resume)"
         bt arena-record "$RUN_DIR" "portrait-$ms" --skipped "$json" > /dev/null
         return 0
     fi
