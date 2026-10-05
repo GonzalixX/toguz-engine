@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tk_core::{Agent, AgentReport, Budget, Color, Game, Move, Position, Ruleset, Score};
-use tk_protocol::{Info, ProcessAgent};
+use tk_protocol::{Info, PolicyEntry, ProcessAgent};
 
 use crate::discovery::{self, Discovery};
 use crate::engine;
@@ -308,13 +308,13 @@ pub(crate) struct EngineMoveInfo {
     /// Wall-clock time actually spent.
     pub time_ms: u64,
     /// The root's own policy distribution against the network's prior, one
-    /// entry per legal move (`(move notation, policy target, prior logit)`,
+    /// entry per legal move ([`PolicyEntry`]: move notation, target, logit, visits, Q;
     /// Fase 7 Bloque 2): only `az` ever sets this (`ThinkingProgress::policy`'s
     /// own doc comment), carried over from the last progress line
     /// [`Session::poll_thinking`] saw before the search finished -- the
     /// engine's *final* info line is itself one more progress report, the
     /// one with the complete policy, not a separate message.
-    pub policy: Vec<(String, f32, f32)>,
+    pub policy: Vec<PolicyEntry>,
     /// Whether this actually resumed a previous search's tree instead of
     /// starting a fresh one (Fase 7 Bloque 3, [`ThinkingKind::ThinkMore`]'s
     /// own doc comment): `false` for an ordinary [`ThinkingKind::Hint`]/
@@ -669,11 +669,11 @@ pub(crate) struct ThinkingProgress {
     pub pv: Vec<String>,
     /// The root's own policy distribution against the network's prior, one
     /// entry per legal move (Fase 7 Bloque 2): `(move notation, policy
-    /// target, prior logit)`. Only ever set on `az`'s own *final* info line
+    /// target, prior logit, visits, Q)`. Only ever set on `az`'s own *final* info line
     /// (`tk_agents::az::AzAgent::choose_with_insight`'s own `GumbelInsight`
     /// is only available once the search is done); empty on every progress
     /// line before that and on the classical search path entirely.
-    pub policy: Vec<(String, f32, f32)>,
+    pub policy: Vec<PolicyEntry>,
     /// [`Info::resumed`], unchanged (Fase 7 Bloque 3): whether this line's
     /// own round is genuinely a continuation of a previous search.
     pub resumed: bool,
@@ -686,11 +686,7 @@ impl ThinkingProgress {
             nodes: info.nodes,
             score_stones: info.score.map(|raw| Score(raw).stones()),
             pv: info.pv.clone(),
-            policy: info
-                .policy
-                .iter()
-                .map(|e| (e.mv.clone(), e.target, e.logit))
-                .collect(),
+            policy: info.policy.clone(),
             resumed: info.resumed,
         }
     }

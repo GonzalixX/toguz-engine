@@ -396,14 +396,15 @@ impl fmt::Display for OptionDesc {
     }
 }
 
-/// One legal move's own policy target against its prior logit at the root
-/// (Fase 7 Bloque 2, ADR 0013 addendum "Bloque 2"): what a search that
+/// One legal move's own policy target against its prior logit at the root,
+/// plus its visit count and search value (Fase 7 Bloque 2, ADR 0013 addendum
+/// "Bloque 2"; `visits`/`q` added by its 2026-10-05 addendum): what a search that
 /// samples from a network's own priors (`az`) ended up preferring after
 /// simulating (`target`) against what the network proposed before it
 /// started (`logit`), matching
-/// `tk_search::mcts::GumbelReport::policy_target`/`policy_logits` one for
-/// one. `tk-protocol` does not depend on `tk_search`/`tk_net` and never
-/// will (ADR 0016 D3); this struct only carries the two numbers across the
+/// `tk_search::mcts::GumbelReport::policy_target`/`policy_logits`/`visits`/
+/// `policy_q` one for one. `tk-protocol` does not depend on `tk_search`/
+/// `tk_net` and never will (ADR 0016 D3); this struct only carries the numbers across the
 /// wire, the same way `Info::pv`'s own entries carry moves as plain
 /// notation text rather than `tk_core::Move`.
 #[derive(Debug, Clone, PartialEq)]
@@ -417,6 +418,11 @@ pub struct PolicyEntry {
     /// `tk_search::mcts::GumbelReport::policy_logits`'s own value for
     /// this move.
     pub logit: f32,
+    /// `tk_search::mcts::GumbelReport::visits`'s own value for this move.
+    pub visits: u32,
+    /// `tk_search::mcts::GumbelReport::policy_q`'s own value for this move:
+    /// expected result from the side to move's point of view, in `[-1, 1]`.
+    pub q: f32,
 }
 
 /// One `info` line reporting search progress.
@@ -492,7 +498,7 @@ impl fmt::Display for Info {
             // line -- both are properties of the same completed round).
             write!(f, " policy {}", self.policy.len())?;
             for e in &self.policy {
-                write!(f, " {} {} {}", e.mv, e.target, e.logit)?;
+                write!(f, " {} {} {} {} {}", e.mv, e.target, e.logit, e.visits, e.q)?;
             }
         }
         if !self.pv.is_empty() {
@@ -709,12 +715,36 @@ impl FromStr for Response {
                                     .map_err(|_| {
                                         ProtocolError::Syntax("bad policy logit value".to_string())
                                     })?;
+                                let visits: u32 = tokens
+                                    .get(j + 3)
+                                    .ok_or_else(|| {
+                                        ProtocolError::Syntax(
+                                            "policy entry missing a visit count".to_string(),
+                                        )
+                                    })?
+                                    .parse()
+                                    .map_err(|_| {
+                                        ProtocolError::Syntax("bad policy visits value".to_string())
+                                    })?;
+                                let q: f32 = tokens
+                                    .get(j + 4)
+                                    .ok_or_else(|| {
+                                        ProtocolError::Syntax(
+                                            "policy entry missing a q value".to_string(),
+                                        )
+                                    })?
+                                    .parse()
+                                    .map_err(|_| {
+                                        ProtocolError::Syntax("bad policy q value".to_string())
+                                    })?;
                                 entries.push(PolicyEntry {
                                     mv: mv.to_string(),
                                     target,
                                     logit,
+                                    visits,
+                                    q,
                                 });
-                                j += 3;
+                                j += 5;
                             }
                             info.policy = entries;
                             i = j;
@@ -857,7 +887,7 @@ mod tests {
     }
 
     /// `Info::policy` (Fase 7 Bloque 2): the wire format's own leading count
-    /// plus `<mv> <target> <logit>` triples, positioned before `pv` so it
+    /// plus `<mv> <target> <logit> <visits> <q>` groups, positioned before `pv` so it
     /// never gets swallowed by `pv`'s own "consume to the end of the line"
     /// parsing. Values are chosen to round-trip exactly through `f32`'s own
     /// `Display` (`0.5`/`-1.5`/... have exact binary representations, so
@@ -865,13 +895,13 @@ mod tests {
     /// literal string comparison `round_trip_response` does).
     #[test]
     fn info_policy_round_trips() {
-        round_trip_response("info nodes 128 policy 2 19 0.5 -1.5 28 0.25 -0.75 pv 19");
-        round_trip_response("info policy 1 55 1 0");
+        round_trip_response("info nodes 128 policy 2 19 0.5 -1.5 12 0.25 28 0.25 -0.75 0 -1 pv 19");
+        round_trip_response("info policy 1 55 1 0 7 1");
     }
 
     #[test]
     fn info_policy_parses_into_structured_entries() {
-        let resp: Response = "info policy 2 19 0.5 -1.5 28 0.25 -0.75"
+        let resp: Response = "info policy 2 19 0.5 -1.5 12 0.25 28 0.25 -0.75 0 -1"
             .parse()
             .expect("parses");
         let Response::Info(info) = resp else {
@@ -884,11 +914,15 @@ mod tests {
                     mv: "19".to_string(),
                     target: 0.5,
                     logit: -1.5,
+                    visits: 12,
+                    q: 0.25,
                 },
                 PolicyEntry {
                     mv: "28".to_string(),
                     target: 0.25,
                     logit: -0.75,
+                    visits: 0,
+                    q: -1.0,
                 },
             ]
         );
@@ -897,7 +931,11 @@ mod tests {
     #[test]
     fn info_policy_rejects_a_truncated_entry() {
         assert!(matches!(
-            "info policy 1 19 0.5".parse::<Response>(),
+            "info policy 1 19 0.5 -1 4".parse::<Response>(),
+            Err(ProtocolError::Syntax(_))
+        ));
+        assert!(matches!(
+            "info policy 1 19 0.5 -1 x 0.5".parse::<Response>(),
             Err(ProtocolError::Syntax(_))
         ));
     }

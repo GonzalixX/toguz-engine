@@ -650,7 +650,14 @@ fn report_to_info(
     let time_ms = elapsed.as_millis() as u64;
     let nps = report.nodes.saturating_mul(1000).checked_div(time_ms);
     let policy = insight.map_or_else(Vec::new, |insight| {
-        policy_entries(pos, rs, &insight.policy_target, &insight.policy_logits)
+        policy_entries(
+            pos,
+            rs,
+            &insight.policy_target,
+            &insight.policy_logits,
+            &insight.visits,
+            &insight.policy_q,
+        )
     });
     Info {
         depth: Some(report.depth),
@@ -695,14 +702,14 @@ fn gumbel_progress_to_info(
     }
 }
 
-/// Builds [`PolicyEntry`] pairs from `target`/`logits` (same order, both
-/// `tk_search::mcts::GumbelReport::policy_target`/`policy_logits`, one entry
-/// per legal move): the wire format's own `mv`/`target`/`logit` shape, with
-/// moves converted to notation the same way `pv` already is.
+/// Builds [`PolicyEntry`]s from `target`/`logits`/`visits`/`q` (same order,
+/// all four from `tk_search::mcts::GumbelReport`, one entry per legal move):
+/// the wire format's own `mv`/`target`/`logit`/`visits`/`q` shape, with moves
+/// converted to notation the same way `pv` already is.
 ///
 /// # Panics
-/// Debug builds assert `target`/`logits` name the exact same moves in the
-/// same order -- true by construction (both come from the same
+/// Debug builds assert the four slices name the exact same moves in the
+/// same order -- true by construction (all come from the same
 /// `GumbelReport`, built over the same root-children order), never
 /// something a caller chooses independently.
 fn policy_entries(
@@ -710,19 +717,31 @@ fn policy_entries(
     rs: &Ruleset,
     target: &[(tk_core::Move, f32)],
     logits: &[(tk_core::Move, f32)],
+    visits: &[(tk_core::Move, u32)],
+    q: &[(tk_core::Move, f32)],
 ) -> Vec<PolicyEntry> {
     debug_assert_eq!(target.len(), logits.len());
+    debug_assert_eq!(target.len(), visits.len());
+    debug_assert_eq!(target.len(), q.len());
     target
         .iter()
         .zip(logits)
-        .map(|(&(mv, t), &(logit_mv, logit))| {
-            debug_assert_eq!(mv, logit_mv, "policy_target/policy_logits order must match");
-            PolicyEntry {
-                mv: pos.move_to_notation(rs, mv),
-                target: t,
-                logit,
-            }
-        })
+        .zip(visits)
+        .zip(q)
+        .map(
+            |(((&(mv, t), &(logit_mv, logit)), &(visits_mv, n)), &(q_mv, q))| {
+                debug_assert_eq!(mv, logit_mv, "policy_target/policy_logits order must match");
+                debug_assert_eq!(mv, visits_mv, "policy_target/visits order must match");
+                debug_assert_eq!(mv, q_mv, "policy_target/policy_q order must match");
+                PolicyEntry {
+                    mv: pos.move_to_notation(rs, mv),
+                    target: t,
+                    logit,
+                    visits: n,
+                    q,
+                }
+            },
+        )
         .collect()
 }
 
