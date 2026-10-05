@@ -28,6 +28,10 @@ pub struct GumbelInsight {
     pub policy_target: Vec<(Move, f32)>,
     /// [`tk_search::mcts::GumbelReport::policy_logits`], unchanged.
     pub policy_logits: Vec<(Move, f32)>,
+    /// [`tk_search::mcts::GumbelReport::visits`], unchanged.
+    pub visits: Vec<(Move, u32)>,
+    /// [`tk_search::mcts::GumbelReport::policy_q`], unchanged.
+    pub policy_q: Vec<(Move, f32)>,
     /// [`tk_search::mcts::GumbelReport::root_value`], unchanged: the
     /// network's own raw value at the root, copied once before the first
     /// simulation and never updated by the search itself -- it does not
@@ -273,6 +277,8 @@ fn report_and_insight(rs: &Ruleset, report: GumbelReportOwned) -> (AgentReport, 
     let insight = GumbelInsight {
         policy_target: report.policy_target,
         policy_logits: report.policy_logits,
+        visits: report.visits,
+        policy_q: report.policy_q,
         root_value: report.root_value,
         best_value: report.best_value,
         carried_visits: report.carried_visits,
@@ -291,6 +297,8 @@ struct GumbelReportOwned {
     nodes: u64,
     policy_target: Vec<(Move, f32)>,
     policy_logits: Vec<(Move, f32)>,
+    visits: Vec<(Move, u32)>,
+    policy_q: Vec<(Move, f32)>,
     root_value: f32,
     carried_visits: u64,
 }
@@ -303,6 +311,8 @@ impl From<tk_search::mcts::GumbelReport> for GumbelReportOwned {
             nodes: r.nodes,
             policy_target: r.policy_target,
             policy_logits: r.policy_logits,
+            visits: r.visits,
+            policy_q: r.policy_q,
             root_value: r.root_value,
             carried_visits: r.carried_visits,
         }
@@ -988,6 +998,12 @@ mod tests {
         let legal = pos.legal_move_list(&rs);
         assert_eq!(insight.policy_target.len(), legal.len());
         assert_eq!(insight.policy_logits.len(), legal.len());
+        assert_eq!(insight.visits.len(), legal.len());
+        assert_eq!(insight.policy_q.len(), legal.len());
+        assert!(insight
+            .policy_q
+            .iter()
+            .all(|&(_, q)| (-1.0..=1.0).contains(&q)));
         assert!(legal.contains(report.best_move));
     }
 

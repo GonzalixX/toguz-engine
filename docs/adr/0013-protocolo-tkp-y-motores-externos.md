@@ -338,3 +338,24 @@ an unknown option being rejected, ADR 0010's addendum on `Seed`).
 `tk_protocol::client::ProcessAgent` accepts `history` for parity with the
 `Agent` trait but does not send it -- see ADR 0023's own addendum on that
 limitation.
+
+## Addendum 2026-10-05: `info policy` carries visits and Q per move
+
+Approved by Gonza on 2026-10-05, changing the wire format of the "Bloque 2"
+`policy` field above (TKP is one of the two compatibility exceptions of ADR
+0021 D7, hence the explicit approval).
+
+- **`PolicyEntry` grows two fields**: `visits: u32` (`GumbelReport::visits`,
+  the root visit count of that move) and `q: f32` (`GumbelReport::policy_q`:
+  expected result from the side to move's point of view, in `[-1, 1]`; `1.0`
+  for a proven win, otherwise the move's `completedQ`, the same value
+  `best_value` takes for the chosen move).
+- **Wire format**: `info ... policy <N> <mv> <target> <logit> <visits> <q> ...`,
+  five tokens per entry, the leading count `N` unchanged. Example:
+  `info nodes 128 policy 2 19 0.5 -1.5 12 0.25 28 0.25 -0.75 0 -1 pv 19`.
+  A line in the old three-token format is a syntax error (no compatibility
+  shim).
+- **Why**: the web analysis panel shows visits and Q per move. Under Gumbel
+  `target` is nearly one-hot (the sigma transform dwarfs the prior), so on its
+  own it says little about how the search ranked the alternatives; visits and
+  Q do.
