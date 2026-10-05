@@ -19,6 +19,9 @@ step_outputs() {
 
 # Pilot = full: the build is the whole step.
 step_run() {
+    if [ -n "${RUSTFLAGS:-}" ]; then
+        warn "RUSTFLAGS is set ($RUSTFLAGS): it REPLACES .cargo/config.toml's rustflags and silently drops -C target-cpu=x86-64-v3 (AVX2, NNUE 1.55x). Unset it and rebuild unless that is what you want."
+    fi
     phase_begin build build step 1
     run_cmd cargo build --release -p tk-arena-cli -p tk-selfplay --message-format=short
     run_cmd uv sync --project python/az

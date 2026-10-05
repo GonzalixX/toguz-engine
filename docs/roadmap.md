@@ -342,7 +342,8 @@ below. They land here as follows:
 - **3.8:** findings 2-4 (dead inputs, count representation, scaling).
   3.8's 407-wide input carries them, so they cost no second format break.
 - **3.15 and 3.16:** findings 5 and 6, both measured in 3.11's campaign.
-- **3.17 and 3.18:** findings 7 and 8.
+- **3.17 and 3.18:** findings 7 and 8 (3.18's code has landed; its screen is
+  in the final batch).
 - **§6:** finding 10.
 - **No action:** finding 9 (residual collinearity, harmless under weight
   decay once 2-4 are fixed).
@@ -413,7 +414,9 @@ below. They land here as follows:
   Review finding 7.
 - **Cost.** It changes `tk-net`'s output contract (ADR 0016 D3 addendum).
   After 3.14-3.16.
-- **Done when.** Fixed-N screen, same data and architecture.
+- **Done when.** Fixed-N screen, same data and architecture; the training
+  log reports WDL accuracy as the value metric (review finding 10; the
+  `value_mae`, loss-share and target-entropy logging landed 2026-10-05).
 
 ### 3.18 Mask illegal pits in the policy loss (P2, S)
 
@@ -534,14 +537,7 @@ tablebases was cut the same day (§9).
 - **Tablebase probe hit-rate (S).** Counters in `AgentReport`. The
   2026-10-05 reach count (3.10's closing) already bounds it: 0.14 % of
   self-play positions.
-- **Training metrics that mean something (S).** `value_mae_stones`
-  multiplies the value error by 162 as if the value were a stone margin;
-  report value MSE (or WDL accuracy after 3.17) instead, and log the
-  entropy of the Gumbel policy targets. Review finding 10.
-  **Done 2026-10-05:** `value_mae` (value units) replaced
-  `value_mae_stones`, and the logs carry `policy_share`/`value_share`/
-  `margin_share` and `policy_target_entropy` (`python/az/USAGE.md`,
-  "Structured log"); WDL accuracy waits for 3.17.
+
 
 ---
 
@@ -636,6 +632,9 @@ in full:
 - **3.6** the residual network's `movetime=1600` cell.
 - **3.14** one generation with and without the margin-loss switch
   (fixed N, `nodes=1000`), before any other training comparison.
+- **3.15 and 3.18** one-generation screens of `--late-keep` (at equal
+  samples) and `--mask-illegal-policy` against the base recipe
+  (`screen-3.15-3.18`; 3.15 is also screened inside 3.11's campaign).
 - **3.8** old vs new input (its "Done when").
 - **3.11** a campaign run with its preset, with 3.15 and 3.16 screened
   inside it.
@@ -666,7 +665,7 @@ Order from here:
    campaign with 3.15 and 3.16 inside it.
 3. **3.6's full sweep** (on 3.8's input if it landed, re-checking the
    screen's winner on it) and `tk-engine` choosing the network by budget.
-4. **3.17 and 3.18**, then the long controls: 4.3, 1.1's time anchors,
+4. **3.17**, then the long controls: 4.3, 1.1's time anchors,
    4.6, then 4.5.
 5. §5's round-sizing, §6 and §8 opportunistically.
 

@@ -55,9 +55,9 @@ step_run() {
     local g first
     if [ "$MODE" = pilot ]; then
         first="${V38_GENS%% *}"
-        _selfplay_gen "$first" "$PILOT_GAMES"
+        _selfplay_gen "$first" "$PILOT_GAMES" || return 1
     else
-        for g in $V38_GENS; do _selfplay_gen "$g" "$V38_GAMES"; done
+        for g in $V38_GENS; do _selfplay_gen "$g" "$V38_GAMES" || return 1; done
     fi
 }
 

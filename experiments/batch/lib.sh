@@ -117,6 +117,9 @@ monitor_loop() {
     trap 'exit 0' TERM INT
     [ -s "$csv" ] || echo "utc,cpu_pct,ram_used_gb,ram_total_gb,gpu_util_pct,gpu_mem_mb,gpu_power_w" > "$csv"
     while :; do
+        # Exit when the executor (this subshell's parent, $$) is gone: a killed
+        # run must not leave a sampler appending to monitor.csv for ever.
+        kill -0 "$$" > /dev/null 2>&1 || exit 0
         monitor_row >> "$csv"
         echo >> "$csv"
         sleep "$interval"
@@ -258,20 +261,23 @@ cpu_reading() {
     else
         r="$(cpu_pct_linux 1)"
     fi
-    echo "${r:-100}"
+    # Anything but a plain integer (an empty or localised answer) counts as busy.
+    case "$r" in '' | *[!0-9]*) r=100 ;; esac
+    echo "$r"
 }
 
 # Three CPU readings, all below IDLE_LOAD_MAX, or refuse (ADR 0019 addendum).
 idle_check() {
     local i r readings=()
     if [ "${SKIP_IDLE_CHECK:-0}" = 1 ]; then warn "SKIP_IDLE_CHECK=1: not checking that the machine is idle"; return 0; fi
+    sleep 2   # let the load of our own startup (powershell, uv, cargo) settle
     for i in 1 2 3; do
         r="$(cpu_reading)"
         readings+=("$r")
         sleep 3
     done
     for r in "${readings[@]}"; do
-        if [ "${r%.*}" -ge "$IDLE_LOAD_MAX" ]; then
+        if [ "$r" -ge "$IDLE_LOAD_MAX" ]; then
             pf_error "machine not idle: CPU load readings ${readings[*]} % (need all < ${IDLE_LOAD_MAX} %). Close whatever is running (browsers, other agents, an orphaned process) and retry; this step runs under a clock"
             return 1
         fi
@@ -347,6 +353,18 @@ agent_az() { # <net> [extra k=v,...]
     printf '%s' "$spec"
 }
 
+# Refuse to skip an existing result that is not the match being asked for.
+check_resume_arena() { # <json> <pairs> <seed> <tc> [agents...]
+    local json="$1" pairs="$2" seed="$3" tc="$4" chk
+    shift 4
+    chk="$(bt check-arena "$json" --pairs "$pairs" --seed "$seed" --tc "$tc" --agents "$@")" || {
+        log "REFUSING to resume: $json is not the requested match:"
+        printf '%s\n' "$chk" | sed 's/^/    /'
+        log "move or delete $json (or restore the settings) and relaunch"
+        exit 1
+    }
+}
+
 # arena_match <phase> <kind> <out> <full_pairs> <pilot_pairs> <seed_k> <tc> <threads> <agentA> <agentB> [extra match args]
 #   Fixed-N decision: no --sprt. Opening args default to the balanced suite;
 #   override per call with `ARENA_OPEN_ARGS="--opening-plies 0" arena_match ...`.
@@ -359,7 +377,8 @@ arena_match() {
     if [ "$MODE" = pilot ]; then pairs="$pilot"; else pairs="$full"; fi
     json="$RUN_RESULTS_DIR/$out.json"
     if [ "$MODE" = full ] && [ -f "$json" ]; then
-        log "skip $phase: $json already exists (resume)"
+        check_resume_arena "$json" "$full" "$((1048576 * seedk))" "$tc" "$a" "$b"
+        log "skip $phase: $json already exists and matches (resume; an arena cell restarts from pair 0, its JSON is written at the end)"
         bt arena-record "$RUN_DIR" "$phase" --skipped "$json" > /dev/null
         return 0
     fi
@@ -388,10 +407,24 @@ _strip_epoch_flags() {
         if [ "$skip" = 1 ]; then skip=0; continue; fi
         case "$t" in
             --epochs | --samples-per-new-row) skip=1 ;;
+            --epochs=* | --samples-per-new-row=*) ;;
             *) out="$out $t" ;;
         esac
     done
     echo "${out# }"
+}
+# Argument string with `--lr X` (or `--lr=X`) replaced by `--lr <value>`.
+args_with_lr() { # <args> <lr>
+    local out="" skip=0 t
+    for t in $1; do
+        if [ "$skip" = 1 ]; then skip=0; continue; fi
+        case "$t" in
+            --lr) skip=1 ;;
+            --lr=*) ;;
+            *) out="$out $t" ;;
+        esac
+    done
+    echo "${out# } --lr $2"
 }
 args_with_epochs() { echo "$(_strip_epoch_flags "$1") --epochs $2"; }
 args_with_spnr() { echo "$(_strip_epoch_flags "$1") --samples-per-new-row $2"; }
@@ -424,7 +457,15 @@ train_run() {
     if [ "$MODE" = pilot ]; then
         run_args="$(args_with_epochs "$fargs" 1) --window-max-records $PILOT_TRAIN_ROWS --val-fraction $PILOT_VAL_FRACTION"
     elif [ -f "$out.safetensors" ] && [ -f "$out.train.json" ]; then
-        log "skip $phase: $out.safetensors already trained (resume)"
+        local chk chk_init=()
+        [ -n "$init" ] && chk_init=(--init "$init")
+        chk="$(bt check-train "$out.train.json" --datasets "${ds[@]}" "${chk_init[@]}" --args="$fargs")" || {
+            log "REFUSING to resume: $out.* was not trained by the requested recipe:"
+            printf '%s\n' "$chk" | sed 's/^/    /'
+            log "move or delete $out.* (or restore the recipe) and relaunch"
+            exit 1
+        }
+        log "skip $phase: $out.safetensors already trained with this recipe (resume)"
         return 0
     fi
     local init_args=()
@@ -438,11 +479,11 @@ train_run() {
         # The full run's files do not exist yet (campaigns, pilot fallback):
         # TRAIN_FULL_WINDOW rows in the window, TRAIN_FULL_NEWEST in the newest
         # file, TRAIN_FULL_MULT trainings.
-        bt train-record "$RUN_DIR" "$phase" "$out.train.json" --full-args "$fargs" \
+        bt train-record "$RUN_DIR" "$phase" "$out.train.json" --full-args="$fargs" \
             --full-window-rows "$TRAIN_FULL_WINDOW" --full-newest-rows "${TRAIN_FULL_NEWEST:-$TRAIN_FULL_WINDOW}" \
             --full-multiplier "${TRAIN_FULL_MULT:-1}" || { log "train-record failed for $phase"; exit 1; }
     else
-        bt train-record "$RUN_DIR" "$phase" "$out.train.json" --full-args "$fargs" --full-datasets "${ds[@]}" \
+        bt train-record "$RUN_DIR" "$phase" "$out.train.json" --full-args="$fargs" --full-datasets "${ds[@]}" \
             || { log "train-record failed for $phase"; exit 1; }
     fi
     # train-record wrote the phases.tsv row itself; drop the phase state.

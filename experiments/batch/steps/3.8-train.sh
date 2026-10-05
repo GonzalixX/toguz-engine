@@ -2,8 +2,8 @@
 # Step: 3.8-train. Roadmap 3.8 "Done when": same data budget, same
 # architecture, old vs new input. The new (407-wide) net trains COLD on the
 # four selfplay-v38 files; the control (237-wide) trains COLD on the four v35b
-# files the champion trained on. Same TRAIN_BASE_ARGS, same epochs
-# (COLD_EPOCHS), same architecture (256x256 MLP), seed 0, no --init.
+# files the champion trained on. Same TRAIN_BASE_ARGS with the cold lr (COLD_LR)
+# and epochs (COLD_EPOCHS), same architecture (256x256 MLP), seed 0, no --init.
 STEP_DESC="3.8: cold-train the 407-wide net (v38 data) and the 237-wide control (v35b data), same recipe"
 STEP_ORDER=4
 STEP_CLOCK=0
@@ -60,7 +60,7 @@ step_outputs() {
 step_run() {
     local args
     _resolve
-    args="$(args_with_epochs "$TRAIN_BASE_ARGS" "$COLD_EPOCHS")"
+    args="$(args_with_epochs "$(args_with_lr "$TRAIN_BASE_ARGS" "$COLD_LR")" "$COLD_EPOCHS")"
     log "cold recipe (both arms): $args"
     if [ -n "$NEW_DS" ]; then
         # In a pilot that fell back to the 3.8-data pilot file, project the
@@ -84,6 +84,9 @@ step_run() {
 step_advice() {
     cat << EOT
 This step decides nothing by itself: its two nets are the arms of 3.8-match.
+Caveat for the record: the control arm's data (v35b gens 72-75) were self-played by the gen 71-74
+champions, the new arm's by v35b-gen75 itself: that favours the new arm slightly. Both arms train from
+scratch at COLD_LR for COLD_EPOCHS.
 Compare the validation numbers for the record (not a decision): policy_top1_acc and the
 opening/middlegame bins in fb38-new407.train.json vs fb38-control237.train.json
 (roadmap 3.8's symptom: opening/middlegame loss 2.3-2.6x the endgame's).

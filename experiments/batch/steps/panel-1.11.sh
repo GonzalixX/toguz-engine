@@ -25,7 +25,7 @@ step_preflight() {
 }
 
 step_outputs() {
-    local nets=($(_nets)) i j b
+    local chk nets=($(_nets)) i j b
     echo "experiments/log/${BATCH_DATE}-panel.md"
     for b in $PANEL_BUDGETS; do
         for ((i = 0; i < ${#nets[@]}; i++)); do
@@ -55,6 +55,16 @@ step_run() {
         b="${budgets[$bi]}"; p="${pairs[$bi]}"
         phase="panel-nodes$b"
         # Pilot unit = pair x knode, so a pilot at 1k/8k projects 64k/512k at equal cost per node.
+        # Refuse to resume onto matches played at another size.
+        local ej
+        for ej in "$RUN_RESULTS_DIR"/${BATCH_DATE}-panel-"$b"-*.json; do
+            [ -f "$ej" ] || continue
+            chk="$(bt check-arena "$ej" --pairs "$p" --tc "nodes=$b")" || {
+                log "REFUSING to resume: $ej is not a panel match at nodes=$b with $p pairs:"
+                printf '%s\n' "$chk" | sed 's/^/    /'
+                exit 1
+            }
+        done
         phase_begin "$phase" arena-nodes pair-knode ""
         run_cmd env BUDGETS="$b" PAIRS="$p" TB="$TB" THREADS="$THREADS_PANEL" \
             SEED_BASE=$((PANEL_SEED_BASE + bi * 100)) OPENINGS="$SUITE" DATE="$BATCH_DATE" \

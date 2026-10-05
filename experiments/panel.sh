@@ -9,7 +9,8 @@
 # Usage:
 #   experiments/panel.sh <net1.safetensors> <net2.safetensors> [more nets...]
 #
-# Run from the repository root; it uses ./target/release/tk-arena-cli.
+# Run from the repository root; it uses ./target/release/tk-arena-cli unless BIN
+# says otherwise (see the env vars below; RESULTS_DIR and LOG_DIR redirect its output).
 #
 # Env vars:
 #   BUDGETS    node budgets, space-separated (default: "1000 8000 64000 512000")

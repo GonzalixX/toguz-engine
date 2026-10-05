@@ -59,10 +59,12 @@ Every step has the same shape, and the same three views.
    small scale. It checks that everything works (binaries, files, GPU, caps) and
    measures the cost per unit and the resource use, so that you can *project* the
    full duration and see whether the machine is used well. Pilots write nothing
-   into `data/nets`, `data/datasets`, `experiments/results` or `experiments/`
-   (their files go to `data/pilot/` and to the run directory), except the failed
-   campaign case, which cleans up after itself. A pilot that takes longer than a
-   tool timeout can be detached: `batch.sh <step> pilot --bg`.
+   into `data/nets`, `data/datasets`, `experiments/results` or `experiments/`:
+   their files go to `data/pilot/` and to the run directory. The one exception is
+   the `3.11-campaigns` pilot, which the campaign script makes write there, so
+   the step moves or deletes those files when it ends, also when it fails. A
+   pilot that takes longer than a tool timeout can be detached:
+   `batch.sh <step> pilot --bg`.
 2. **Full** (`batch.sh <step> full`). The same commands at full scale, launched
    as an independent process (`nohup`, own session) that survives the AI session,
    returning at once with the run directory and the `tail -f` command. It resumes
@@ -167,6 +169,10 @@ training (§6).
 
 ## 4. The steps
 
+**Use `--bg` for any pilot you expect to take longer than ~8 minutes** (the tool
+timeout is 10): `confirm-4.7` (~45 min), `portrait-1.12` (~15 min), the 3.8 and
+3.11 pilots at real scale, `3.8-match` and `cell-3.6`. Then poll `status`.
+
 For every step: `pilot`, `full`, then `status`. All commands are
 `experiments/batch/batch.sh <step> <mode>`; defaults and every knob are in
 `experiments/batch/config.sh`. Result names are
@@ -219,7 +225,12 @@ name. Binaries are found under `${CARGO_TARGET_DIR:-./target}/release`.
   `TRAIN_BASE_ARGS`): `base`, `base --late-keep 0.5` (3.15), `base
   --mask-illegal-policy` (3.18). Two matches vs `base`, `nodes=1000`, 600 pairs,
   suite, no `--sprt`, seeds `6002` and `6003`. The preflight refuses a
-  `TRAIN_BASE_ARGS` that already holds either switch.
+  `TRAIN_BASE_ARGS` that already holds either switch. **Equal samples, not equal
+  epochs:** `--late-keep 0.5` keeps ~62.5 % of the rows of an epoch (25 % early
+  + 75 % x 0.5 late), so at equal epochs that arm would train on ~62 % of the
+  samples of the base, whereas the roadmap's criterion is equal machine time. The
+  step scales the 3.15 arm's `--epochs` by `LATEKEEP_EPOCH_SCALE` (1.6: 6 -> 10;
+  `1` gives equal epochs); say which in the record.
 - **Pilot.** As in `screen-3.14`.
 - **Outputs.** `fb315-base`, `fb315-latekeep`, `fb318-mask`; two result JSONs.
   In `fb318-mask.train.json` check `policy_target_mass_on_illegal == 0`.
@@ -274,11 +285,18 @@ name. Binaries are found under `${CARGO_TARGET_DIR:-./target}/release`.
 - **Result feeds.** Roadmap 3.8's "Done when": adopt the 407 input iff it wins at
   `nodes=1000` **and** is not worse at `movetime=100` (the sowing cost is paid
   at the clock). Record in `experiments/log/<date>-roadmap-3.8-move-features.md`,
-  `ELO.md`, roadmap 3.8, ADR 0016 addendum. **Delete the loser** (ADR 0021 D7):
-  if 407 wins, the 237 path (encoding, 237 datasets, 237 branches in
-  `train_az.py` and `az-campaign.sh`); if 237 wins, the 407 encoding and its
-  records. **Set `SEED_NET_311`** (the 3.11 seed; `az-campaign.sh` requires a
-  407-wide net) and add the winner to `PANEL_EXTRA_NETS`.
+  `ELO.md`, roadmap 3.8, ADR 0016 addendum. **Delete the loser** (ADR 0021 D7),
+  carefully: **if 407 wins**, delete only the *training-side* 237 paths (237
+  handling in `train_az.py` and `az-campaign.sh`) and the 237 datasets once nothing
+  reads them; **keep `tk-net`'s 237 inference** while any champion, panel or bot
+  net is 237 (`v35b-gen75`, `PANEL_NETS`, `az-p7-gen6`, `v36-*`, the PlayStrategy
+  bot) and record that as an explicit *deferred deletion* in roadmap 3.8 and the
+  ADR 0016 addendum; `tk-nnue`'s NNUE `encode` (`ab-nnue`) is never deleted.
+  **Set `SEED_NET_311`** to the 407 winner and add it to `PANEL_EXTRA_NETS`.
+  **If 237 wins**, `SEED_NET_311` is `v35b-gen75`, and `az-campaign.sh`'s 407
+  width check, the 407 encoding and records (`tk-selfplay` records only 407 today)
+  and this batch's 407 preflights change in the *same commit* that deletes the 407
+  path, or 3.11 cannot run.
 
 ### 6. `3.11-campaigns` (roadmap 3.11, with 3.15 and 3.16)
 
@@ -307,11 +325,16 @@ name. Binaries are found under `${CARGO_TARGET_DIR:-./target}/release`.
   from the next generation with the champion on record.
 - **Result feeds.** 3.11 (the preset is adopted whole: window, `latest` and the
   replay ratio are confounded by design; ablate in a second round if the result
-  is surprising), 3.15 and 3.16. Compare seconds per generation in the CSVs (the
-  same-machine-time criterion). **Delete the loser** (ADR 0021 D7): if the preset
-  wins, the fixed window, `TRAIN_FROM=champion` and the default +20 gate go from
-  `az-campaign.sh`; if it loses, `window.py`, `TRAIN_FROM` and the 3.15/3.16
-  switches go.
+  is surprising), 3.15 and 3.16. **The comparison is at equal generations, not
+  equal machine time:** the treatment spends less per generation (a 200-pair gate
+  against 600, ~6 against ~24 samples per new row), so a treatment *loss* is
+  inconclusive at equal time (it may still win per hour) and a win is
+  conservative; the record must report the total seconds of both campaigns (the
+  `segundos` column of the two CSVs) next to the Elo. **Delete the loser** (ADR
+  0021 D7): if the preset wins, the fixed window, `TRAIN_FROM=champion` and the
+  default +20 gate go from `az-campaign.sh`; if it loses (and the compute gap does
+  not explain it), `window.py`, `TRAIN_FROM` and `--samples-per-new-row` go, and
+  `--late-keep` goes only if `screen-3.15-3.18` did not already adopt it.
 
 ### 7. `panel-1.11` (roadmap 1.11)
 
@@ -342,9 +365,14 @@ name. Binaries are found under `${CARGO_TARGET_DIR:-./target}/release`.
   nodes=1500000`, `--opening-plies 8` (the 2026-09-25 protocol). Threads:
   `THREADS_ARENA` for 180k, `THREADS_ARENA_LONG` (6) for the long cells (a game
   holds two trees of up to 1 GiB).
-- **Pilot.** 4 pairs at 180k, 1 pair at 750k and at the 1.1 cell. A 750k pair
-  takes ~15 min and the 1.1 cell ~25 min: the pilot of this step is ~45 min; use
-  `CELLS="c180k"` for a quick one.
+- **Pilot.** As many pairs as threads (`PILOT_PAIRS_MID` = `THREADS_ARENA`,
+  `PILOT_PAIRS_LONG` = `THREADS_ARENA_LONG`), so the pilot measures the full
+  concurrency's RAM and CPU; a pair takes ~15 min at 750k and ~25 min in the 1.1
+  cell, so the pilot is ~45 min wall (use `--bg`, or `CELLS="c180k"` for a quick
+  one). **Order matters:** `cell11` plays `c_base = 2000` on both sides; if `c750k`
+  shows 2000 *losing*, re-run `cell11` with `CELL11_C_BASE=1e12` (`FORCE=1
+  CELLS=cell11`; the result name carries the `c_base`) so the curve is measured
+  under the schedule that stays.
 - **Read the pilot.** Peak RAM against 16 GB: 6 games x ~1.5-2 GB is the limit
   for `THREADS_ARENA_LONG`.
 - **Result feeds.** 4.7 (`c_base = 2000` stays iff it still wins or ties at the
@@ -357,7 +385,7 @@ name. Binaries are found under `${CARGO_TARGET_DIR:-./target}/release`.
 - **Measures.** The residual net's `movetime=1600` cell: `v36-res3-w10` vs
   `v36-mlp256x2-w10`, suite, 300 pairs (the clock rows of the size screen), seed
   `6040`, `THREADS_CLOCK`.
-- **Pilot.** 4 pairs at the real budget.
+- **Pilot.** `THREADS_CLOCK` pairs (8) at the real budget, one pair per thread.
 - **Result feeds.** Roadmap 3.6's crossover table (at fixed nodes the residual net
   was +43.7, at `movetime=100` -10.4 [-35.3, +14.4]). Nothing is deleted by this
   cell.
@@ -372,7 +400,7 @@ name. Binaries are found under `${CARGO_TARGET_DIR:-./target}/release`.
   `ab-classic` (and `uct`, `greedy-eval`, `greedy-capture`, `random` at 100 ms);
   (c) the `ab-nnue` trigger: `az:net` vs `ab-nnue:nnue=nnue-v3` at `movetime=100`
   and `movetime=20` on the suite (300 pairs each).
-- **Pilot.** 4 pairs per phase (2 at 5000 ms) at the real budgets, the first rival
+- **Pilot.** `THREADS_CLOCK` pairs per phase (8) at the real budgets, the first rival
   only: ~15 min.
 - **Result feeds.** 1.12 (does the PlayStrategy default net/book move?), the
   champion-ladder rows of `ELO.md` (the 1 s and 5 s columns the ladder lists as
@@ -420,7 +448,9 @@ the batch or any `tk-arena-cli`/`tk-selfplay`/`train_az` runs, and any step whil
 a clock step is going). It only *warns* when a fixed-node step starts beside
 other batch tools: the CPU is shared, so lower `THREADS_*` when you stack them
 (the sum of the threads should stay near 16; self-play 12 + an arena of 12
-oversubscribes). Check "idle" by load, never by a list of process names
+oversubscribes). On Windows the monitor itself runs two short PowerShell/`nvidia-smi` calls per
+sample (every 30 s), a small periodic load during clock steps; say so in the
+record of a clock measurement. Check "idle" by load, never by a list of process names
 (CLAUDE.md): `status` and the pilot's `monitor.csv` give the load of the run; the
 check itself reads `LoadPercentage` three times.
 
@@ -433,10 +463,10 @@ is skipped:
 
 | Step | What is skipped |
 | --- | --- |
-| arena matches (all) | a result JSON already in `experiments/results/` |
-| training | `<out>.safetensors` and `<out>.train.json` both present (a training killed mid-way restarts from its start) |
+| arena matches (all) | a result JSON already in `experiments/results/` **whose agents, time control, pairs and seed are the requested ones** (else the launch refuses, naming the difference). An arena cell resumes from pair 0: its JSON is written at the end, so a killed `cell11` (one ~23 h match) loses everything |
+| training | `<out>.safetensors` and `<out>.train.json` both present **and made by the requested recipe** (datasets, `--init`, flags checked against the `.train.json`; else the launch refuses). A training killed mid-way restarts from its start |
 | `3.8-data` | a generation whose `.tksp` is complete and 407 wide (a killed one wrote only a `.part`) |
-| `3.11-campaigns` | whole generations: the CSV's last row gives the next generation and the champion; a generation killed mid-way restarts from its self-play |
+| `3.11-campaigns` | whole generations: the CSV's last row gives the next generation and the champion (refused if the campaign's config JSON shows another games/simulations/window/`TRAIN_FROM`/train arguments); a generation killed mid-way restarts from its self-play |
 | `panel-1.11` | finished matches (`panel.sh`); the joint rating is refit at the end |
 
 `batch.sh <step> full` refuses when the last full run of that step finished OK
@@ -460,17 +490,25 @@ These are choices made when the tooling was written; each is a line in
    book; the portrait uses `--opening-plies 0` (so the book is exercised), as
    the 2026-09-18 closing did; the book is tested at 100 and 1000 ms; `ab-nnue`
    trigger on the balanced suite with bare agents, 300 pairs.
-5. **3.8-train:** `COLD_EPOCHS = 24` for both arms (the 3.6 screen's cold epochs;
-   the roadmap says only "same epochs"; 6 warm epochs would under-train a cold
-   net).
+5. **3.8-train:** `COLD_EPOCHS = 24` and `COLD_LR = 1e-3` (`train_az.py`'s own
+   default) for both arms: the recipe's 3e-4 and 6 epochs are warm-start values
+   that would under-train a net from random weights; the 3.6 screen used 24 epochs.
+   The roadmap says only "same epochs". The control arm's window (v35b gens
+   72-75) was self-played by the gen 71-74 champions, not by `v35b-gen75` like
+   the new arm's data, which favours the new arm slightly: say so in the record.
 6. **3.11:** the control uses the v34/v35b asymmetric gate, not
    `az-campaign.sh`'s literal default (a +20 H1 gate would reject nearly every
    generation); both campaigns start at generation 1 with no prior window;
    `SAMPLES_PER_NEW_ROW = 6`; the final comparison is between the two final
-   *champions*; 10 generations each.
+   *champions*; 10 generations each. The comparison is at equal generations, not
+   equal machine time (§4, step 6): the record reports both CSVs' total seconds.
 7. **Pilot scale:** `PILOT_TRAIN_ROWS = 1,000,000` (the spec's 200,000 would be
    dominated by GPU start-up), validation 2 %.
 8. **Panel threads:** 12 (`panel.sh` default 16), for RAM headroom at 512k.
+9. **3.15 screen:** equal samples, not equal epochs (`LATEKEEP_EPOCH_SCALE`, §4
+   step 2).
+10. **Pilot pairs** equal the threads of the phase (`PILOT_PAIRS_*` in
+    `config.sh`), except the `nodes=1000` screens (20) and the panel (10/5).
 
 ## 9. When something goes wrong
 

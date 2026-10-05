@@ -68,6 +68,14 @@ INIT_NET=${INIT_NET:-$NET_CHAMPION}
 # warm-started generation's 6; the 3.6 size screen used 24.
 # ASSUMPTION: 24 (roadmap 3.8 says only "same epochs"). Same for both arms.
 COLD_EPOCHS=${COLD_EPOCHS:-24}
+# Learning rate of the COLD trainings. The recipe's 3e-4 is a warm-start rate;
+# a net from random weights wants train_az.py's own default. ASSUMPTION: 1e-3.
+COLD_LR=${COLD_LR:-1e-3}
+# 3.15: --late-keep 0.5 keeps 25 % + 75 % x 0.5 = 62.5 % of the rows of an epoch, so at equal
+# epochs it trains on ~62 % of the samples of the base. The screen scales the late-keep arm's
+# epochs by 1/0.625 = 1.6 (6 -> 10) to equalise samples (= machine time), the roadmap's criterion.
+# Set 1 for equal epochs instead. Only applies to a base recipe given in --epochs.
+LATEKEEP_EPOCH_SCALE=${LATEKEEP_EPOCH_SCALE:-1.6}
 # Rows a PILOT training trains on per epoch (--window-max-records) and its
 # validation fraction. Big enough that GPU start-up does not dominate the
 # measured seconds per row, small enough to take minutes.
@@ -123,6 +131,10 @@ NODES_47_LONG=${NODES_47_LONG:-750000}
 # ASSUMPTION: az-p7-gen6 (the net of every 1.1 cell), as the original cell.
 NET_1_1=${NET_1_1:-data/nets/kazakh/az-p7-gen6.safetensors}
 PAIRS_1_1_750K=${PAIRS_1_1_750K:-200}
+# c_base of both sides of the 1.1 cell. Empty = the az default (2000). If c750k shows
+# c_base=2000 LOSING to the constant coefficient, re-run cell11 with CELL11_C_BASE=1e12
+# (the cell then measures the node-doubling curve under the winning schedule).
+CELL11_C_BASE=${CELL11_C_BASE:-}
 # 3.6 residual net's movetime=1600 cell (3.5 log: v36-res3-w10 vs the
 # 256x256 control, suite, 300 pairs, machine alone).
 NET_36_RES=${NET_36_RES:-data/nets/kazakh/v36-res3-w10.safetensors}
@@ -164,10 +176,13 @@ PILOT_GAMES=${PILOT_GAMES:-200}          # 3.8-data self-play
 PILOT_CAMPAIGN_GAMES=${PILOT_CAMPAIGN_GAMES:-300}  # 3.11 pilot: games per campaign generation
 PILOT_PANEL_BUDGETS=${PILOT_PANEL_BUDGETS:-"1000 8000"}
 PILOT_PANEL_PAIRS=${PILOT_PANEL_PAIRS:-"10 5"}
-PILOT_PAIRS_MID=${PILOT_PAIRS_MID:-4}        # 180k cells
-PILOT_PAIRS_LONG=${PILOT_PAIRS_LONG:-1}  # 750k cells: ~15-25 minutes a pair
-PILOT_PAIRS_CLOCK=${PILOT_PAIRS_CLOCK:-4}
-PILOT_PAIRS_5000=${PILOT_PAIRS_5000:-2}
+# One pair per worker thread: a pilot with as many pairs as threads measures the
+# full-concurrency CPU and RAM (the long cells' RAM is the point). Wall time
+# equals one pair's.
+PILOT_PAIRS_MID=${PILOT_PAIRS_MID:-$THREADS_ARENA}              # 180k cells
+PILOT_PAIRS_LONG=${PILOT_PAIRS_LONG:-$THREADS_ARENA_LONG}       # 750k cells: ~15-25 minutes
+PILOT_PAIRS_CLOCK=${PILOT_PAIRS_CLOCK:-$THREADS_CLOCK}
+PILOT_PAIRS_5000=${PILOT_PAIRS_5000:-$THREADS_CLOCK}
 
 # Pairs a campaign gate really plays before its SPRT stops it (the v35b CSV:
 # 100-108), for the projection of 3.11's full run.

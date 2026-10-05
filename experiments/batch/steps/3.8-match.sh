@@ -53,8 +53,17 @@ at movetime=100: $(R 3.8-new407-vs-control237-movetime100).json. Adopt the new i
 nodes=1000 AND is not worse at movetime=100 (the sowing cost is paid there, roadmap 3.8).
 RECORD (the AI, via the experiment-runner agent): experiments/log/<date>-roadmap-3.8-move-features.md,
 experiments/ELO.md index, roadmap 3.8 (close or re-cost), ADR 0016 addendum 2026-10-05 follow-up.
-DELETE THE LOSER (ADR 0021 D7): if 407 wins, the 237 path (encoding in tk-nnue/tk-net, the 237
-datasets, the 237 branches in train_az.py/az-campaign.sh) goes; if 237 wins, the 407 encoding and
-its records go. Either way 3.11-campaigns' seed net must be 407-wide (az-campaign.sh requires it).
+DELETE THE LOSER (ADR 0021 D7), carefully:
+ - IF 407 WINS: delete only the TRAINING-side 237 paths (237 handling in train_az.py, az-campaign.sh) and the
+   237 datasets once nothing reads them. KEEP tk-net's 237 inference while any champion/panel/bot net is 237
+   (v35b-gen75, PANEL_NETS, az-p7-gen6, v36-*, the PlayStrategy bot): record that as an explicit DEFERRED
+   deletion in roadmap 3.8 and the ADR 0016 addendum, to be done when the last 237 net is retired.
+   tk-nnue's NNUE encode (ab-nnue) is never deleted. Set SEED_NET_311 to the 407 winner.
+ - IF 237 WINS: 3.11 runs from SEED_NET_311=data/nets/kazakh/v35b-gen75.safetensors, and az-campaign.sh's
+   407 width check, the 407 encoding (encode_az), the 407 records and this batch's 407 preflights change in the
+   SAME commit that deletes the 407 path (tk-selfplay records only 407 today: it must record 237 again or the
+   campaign cannot run).
+Caveat for the record: the control window (v35b gens 72-75) was self-played by the champions of gens 71-74, not
+by v35b-gen75 like the new arm's data; that favours the new arm slightly.
 EOT
 }
