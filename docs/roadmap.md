@@ -138,6 +138,11 @@ Plan and sub-item detail for 3.1-3.6: `docs/plans/training-campaign.md`.
 - **3.4 Warm start and a four-generation window (v34)** — done
   2026-09-27; `v34-gen60` +76.5 [+63.4, +89.8] over `v33-gen30`, new
   champion (`experiments/log/2026-09-27-roadmap-3.4-v34-warm-start-campaign.md`).
+- **3.10 Tablebases in self-play** — closed 2026-10-05 without being
+  built: only 0.14 % of champion self-play positions (45 of 32,349, 300
+  games at 128 nodes) are non-terminal with `s ≤ 7`; ply ≥ 30 is not
+  tablebase coverage
+  (`experiments/log/2026-10-05-roadmap-3.10-tablebase-reach.md`).
 
 ### 3.5 Self-play simulations and campaign v35 — done 2026-09-28
 
@@ -245,16 +250,6 @@ on: the EMA export beat the raw weights of the same run by +14.5
 - **Done when.** Positions/hour before and after at 64 simulations;
   datasets at fixed seeds reproducible run to run; one v-campaign
   generation produced by it.
-
-### 3.10 Tablebases in self-play (P1, S-M)
-
-- **What.** `tk-selfplay` probes the `kazakh` tablebases: a game ends at
-  tablebase entry with the exact result, and positions inside the
-  tablebase are labelled with it.
-- **Why.** 75 % of validation positions are at ply ≥ 30; compute and
-  label noise are spent on solved endgames. Model review §4.
-- **Done when.** Positions/hour and a fixed-N screen of one generation
-  with and without.
 
 ### 3.11 Continuous training without a filtering gate (P1, S)
 
@@ -404,8 +399,9 @@ tablebases was cut the same day (§9).
 
 - **YAML reproducibility (M).** New subcommand and dependency, ask
   first. Every experiment is already a literal command line; demoted.
-- **Tablebase probe hit-rate (S).** Counters in `AgentReport`; falls out
-  of 3.10 naturally.
+- **Tablebase probe hit-rate (S).** Counters in `AgentReport`. The
+  2026-10-05 reach count (3.10's closing) already bounds it: 0.14 % of
+  self-play positions.
 
 ---
 
@@ -496,16 +492,15 @@ in full:
 - **4.7** the `c_base` confirmation at 180k and 750k simulations, and
   the 1.1 750k cell re-run at 200 pairs with `c_base = 2000`.
 - **3.6** the residual network's `movetime=1600` cell.
-- **3.10** positions/hour and the one-generation screen with and
-  without tablebases, once its code lands.
+- **3.11** a campaign run with its preset, once its code lands.
 - **1.12** the book and clock portrait, with the `ab-nnue` trigger
   (machine idle).
 
 Order from here:
 
-1. **3.10 tablebases in self-play** and **3.11 continuous training
-   without a filtering gate**: S each, no format change, pay back on
-   every later campaign. Code first; their measurements join the batch.
+1. **3.11 continuous training without a filtering gate**: S, no format
+   change, pays back on every later campaign. Code first; its campaign
+   joins the batch. (3.10 closed 2026-10-05, see §3.)
 2. **The final measurement batch** above.
 3. **3.8 input features, step 0 passed 2026-09-27** — before any larger
    campaign, because it changes the data every later item trains on.
