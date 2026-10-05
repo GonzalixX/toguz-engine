@@ -47,7 +47,7 @@
             "type": "command",
             "shell": "bash",
             "if": "Bash(git commit*)",
-            "command": "input=$(cat); if grep -qi \"co-authored-by\" <<< \"$input\" && grep -qi \"claude\" <<< \"$input\"; then printf '%s' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"The commit attributes Claude, which CLAUDE.md forbids. Rewrite the commit message without that line.\"}}'; fi",
+            "command": "input=$(cat); if printf '%s' \"$input\" | grep -qi \"co-authored-by\" && printf '%s' \"$input\" | grep -qi \"claude\"; then printf '%s' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"The commit attributes Claude, which CLAUDE.md forbids. Rewrite the commit message without that line.\"}}'; fi",
             "statusMessage": "Checking the commit does not attribute Claude..."
           }
         ]

@@ -138,6 +138,11 @@ Plan and sub-item detail for 3.1-3.6: `docs/plans/training-campaign.md`.
 - **3.4 Warm start and a four-generation window (v34)** — done
   2026-09-27; `v34-gen60` +76.5 [+63.4, +89.8] over `v33-gen30`, new
   champion (`experiments/log/2026-09-27-roadmap-3.4-v34-warm-start-campaign.md`).
+- **3.10 Tablebases in self-play** — closed 2026-10-05 without being
+  built: only 0.14 % of champion self-play positions (45 of 32,349, 300
+  games at 128 nodes) are non-terminal with `s ≤ 7`; ply ≥ 30 is not
+  tablebase coverage
+  (`experiments/log/2026-10-05-roadmap-3.10-tablebase-reach.md`).
 
 ### 3.5 Self-play simulations and campaign v35 — done 2026-09-28
 
@@ -245,16 +250,6 @@ on: the EMA export beat the raw weights of the same run by +14.5
 - **Done when.** Positions/hour before and after at 64 simulations;
   datasets at fixed seeds reproducible run to run; one v-campaign
   generation produced by it.
-
-### 3.10 Tablebases in self-play (P1, S-M)
-
-- **What.** `tk-selfplay` probes the `kazakh` tablebases: a game ends at
-  tablebase entry with the exact result, and positions inside the
-  tablebase are labelled with it.
-- **Why.** 75 % of validation positions are at ply ≥ 30; compute and
-  label noise are spent on solved endgames. Model review §4.
-- **Done when.** Positions/hour and a fixed-N screen of one generation
-  with and without.
 
 ### 3.11 Continuous training without a filtering gate (P1, S)
 
@@ -412,17 +407,9 @@ measured — roadmap 4.6" cells). Former item 2.2.
 
 ## 5. Decided, pending implementation
 
-- **Q5, repetition/draw rule — done 2026-09-28.** Threefold repetition
-  is an automatic draw (`Termination::Repetition`); `Ruleset::repetition_draw`
-  and the TKP option `RepetitionDraw` (the PlayStrategy bot sets it
-  false); agents receive the capture-free key history and the searches
-  score an in-search repetition as an unproven draw. Perft unchanged.
-  ADR 0023 (and addenda to 0005, 0009, 0013). Not measured for Elo: 7 of
-  ≈164,000 recorded games ended in a cycle.
-- **Distance in the tablebases (P3, M) — cut 2026-09-28, see §9.** Breaking `.tbz` authorised by
-  Gonza 2026-09-27. Storing distance-to-terminal makes every covered
-  position a proof for the MCTS-Solver. Worth more after 3.10 puts the
-  tablebases inside self-play.
+Q5 (repetition draw) closed 2026-09-28 in ADR 0023; distance in the
+tablebases was cut the same day (§9).
+
 - **Round-sizing mechanism, optional (P3, S).** Count completed halving
   rounds before and after `d6d24cf` at 100 and 1600 ms with
   `gumbel_round_waste.rs`; if the tail adds about the same number of
@@ -434,8 +421,9 @@ measured — roadmap 4.6" cells). Former item 2.2.
 
 - **YAML reproducibility (M).** New subcommand and dependency, ask
   first. Every experiment is already a literal command line; demoted.
-- **Tablebase probe hit-rate (S).** Counters in `AgentReport`; falls out
-  of 3.10 naturally.
+- **Tablebase probe hit-rate (S).** Counters in `AgentReport`. The
+  2026-10-05 reach count (3.10's closing) already bounds it: 0.14 % of
+  self-play positions.
 
 ---
 
@@ -511,34 +499,37 @@ their reasons, not deleted from memory:
 
 ## 10. Order
 
-Status 2026-09-27: 1.1 (nodes), 1.2, 2.1, 3.1-3.4, 4.1, 4.2 closed; v35a
-converged (+2.0 over `v34-gen60`), v35b (128 simulations) running for
-3.5; a from-scratch 3.6 architecture sweep (`mlp256x2`/`res3`/`mlp512x2`
-on v34 generations 51-60) training on the GPU; Q5 being implemented
-(ADR 0023).
+Status 2026-10-05: closed since the 2026-09-27 order was written: 1.10
+(balanced suite), 3.5 (`v35b-gen75` champion), 3.7 (EMA), 4.7 (`c_base =
+2000` adopted), Q5 (ADR 0023), 1.11's tooling and 3.6's size screen;
+3.9, 3.12, 3.13 and 4.4 were cut on 2026-09-28 (§9).
 
-1. **P0, alongside v35** (all fixed-node, share the machine freely):
-   3.7 weight averaging, 4.7 PUCT growth, **3.8 step 0** (done, passed; one Python
-   diagnostic that decides whether 3.8 is worth its M), 1.10 opening
-   suite, then 1.11 panel and joint rating. These change how every later
-   result is trained or measured.
-2. **3.10 tablebases in self-play** and **3.11 continuous training
-   without a filtering gate**: S each, no format change, pay back on
-   every later campaign.
-3. **3.6 screening at fixed nodes on the current encoding**, using the
-   v34/v35 datasets already on disk: decides whether a larger network
-   wins.
-4. **3.8 input features, step 0 passed 2026-09-27** — before any larger
+**The final measurement batch.** Several closings above left their
+confirming runs for one batch on the training machine (the only one with
+the GPU, the tablebases and a machine idle enough for clocks). It is,
+in full:
+
+- **1.11** the panel run (`experiments/panel.sh`) with the joint rating;
+  `v35b-gen75` joins the networks its "Done when" lists.
+- **4.7** the `c_base` confirmation at 180k and 750k simulations, and
+  the 1.1 750k cell re-run at 200 pairs with `c_base = 2000`.
+- **3.6** the residual network's `movetime=1600` cell.
+- **3.11** a campaign run with its preset, once its code lands.
+- **1.12** the book and clock portrait, with the `ab-nnue` trigger
+  (machine idle).
+
+Order from here:
+
+1. **3.11 continuous training without a filtering gate**: S, no format
+   change, pays back on every later campaign. Code first; its campaign
+   joins the batch. (3.10 closed 2026-10-05, see §3.)
+2. **The final measurement batch** above.
+3. **3.8 input features, step 0 passed 2026-09-27** — before any larger
    campaign, because it changes the data every later item trains on.
-   If step 0 fails, 3.8 is closed and this step is skipped.
-5. **3.9 lockstep GPU self-play** (plan first) — only if step 3 showed a
-   larger size winning; otherwise this item stays parked.
-6. **3.6's full sweep** (on 3.8's input if it landed, re-checking step
-   3's winner on it), then 3.12 and 3.13.
-7. **Long controls:** 4.1's open follow-ups, 4.3, 1.1's time anchors, 4.6,
-   Q5 (§5), then 4.4 and 4.5. 1.12 whenever the machine is idle.
-8. §5's remaining items (distance in the tablebases, round-sizing), §6
-   and §8 opportunistically.
+4. **3.6's full sweep** (on 3.8's input if it landed, re-checking the
+   screen's winner on it) and `tk-engine` choosing the network by budget.
+5. **Long controls:** 4.3, 1.1's time anchors, 4.6, then 4.5.
+6. §5's round-sizing and §8 opportunistically.
 
 Former 2.2/2.3 (Vectorised NNUE, `ab-nnue` vs `az`) parked 2026-09-27 are
 in §9; trigger in §2/1.12. Other 2026-09-27 moves, and where they went:
