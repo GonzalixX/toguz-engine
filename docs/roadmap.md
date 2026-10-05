@@ -332,6 +332,107 @@ inference cost. Done when each screens at fixed N; losers deleted.
 
 ---
 
+### From the 2026-10-05 network review (3.14-3.18)
+
+`docs/reviews/2026-10-05-network-and-training-review.md` ranks ten
+findings on `v35b-gen75`, its input and its training recipe, numbered 1-10
+below. They land here as follows:
+
+- **3.14:** finding 1.
+- **3.8:** findings 2-4 (dead inputs, count representation, scaling).
+  3.8's 407-wide input carries them, so they cost no second format break.
+- **3.15 and 3.16:** findings 5 and 6, both measured in 3.11's campaign.
+- **3.17 and 3.18:** findings 7 and 8 (3.18's code has landed; its screen is
+  in the final batch).
+- **§6:** finding 10.
+- **No action:** finding 9 (residual collinearity, harmless under weight
+  decay once 2-4 are fixed).
+
+### 3.14 Margin loss that does not drown the value (P0, S, training only)
+
+- **Code landed 2026-10-05 (switches `--margin-scale`, `--margin-huber`,
+  `--select-on` of `train_az.py`, defaults = the old loss); measured in the
+  final batch (`batch.sh screen-3.14`).** The candidate preset is in
+  `python/az/USAGE.md` and `experiments/batch/config.sh`; the loser is
+  deleted after the decision.
+- **What.** Normalise the margin target (÷ 12 stones, ≈ the champion's
+  margin RMSE; at ÷ 81, the winning threshold, a δ = 1 Huber would never
+  leave its quadratic zone), regress it with a Huber loss, and set
+  `w_margin` so the term is ≈ 5-10 % of the total (candidate: 0.2, ≈ 6 %
+  by estimate; the logged `margin_share` confirms it). Select the best epoch on policy + value only. Behind a
+  `train_az.py` switch until measured; the loser is then deleted.
+- **Why.** In the champion's own record the unnormalised margin MSE (in
+  stones², weight 0.01) is **55 %** of the validation loss and the value
+  term **1.5 %**. A head the search never reads drives most of the
+  trunk's gradient and picks the best epoch. `w_margin = 0.01` comes from
+  a 24-pair Phase 5 factorial on another network. Review finding 1.
+- **Order.** First of the training items. It changes how every later
+  network is trained, so 3.8's and 3.11's comparisons should run on the
+  corrected loss.
+- **Done when.** One warm-started generation from `v35b-gen75` with and
+  without the switch, same data, fixed-N decision at `nodes=1000` on the
+  1.10 suite.
+
+### 3.15 Phase balance of the training positions (P1, S)
+
+- **Code landed 2026-10-05 (switch `--late-keep`, `--late-ply`; defaults = no
+  effect); measured in the final batch (`batch.sh screen-3.15-3.18`, and
+  inside 3.11's campaign via `CAMPAIGN_TREATMENT_EXTRA_ARGS`).**
+- **What.** Keep every self-play position up to ply 30 and a fraction
+  after it, KataGo-style, or weight the loss by phase. Pick one by a
+  screen.
+- **Why.** 75 % of the positions are at ply ≥ 30, where the policy is
+  easy (top-1 0.73); the opening and middlegame (top-1 ≈ 0.46, ≈ 1.5
+  nats) get a quarter of the gradient. These late positions are not
+  solved endgames (0.14 % reach the tablebases, 3.10). Review finding 5.
+- **Done when.** A fixed-N screen at equal machine time, inside 3.11's
+  campaign comparison.
+
+### 3.16 Replay ratio: train in samples per new row (P1, S)
+
+- **Code landed 2026-10-05 (switch `--samples-per-new-row`, exclusive with
+  `--epochs`; default = epochs as before); measured in the final batch
+  (`batch.sh 3.11-campaigns`, the treatment campaign).**
+- **What.** Budget each generation's training as a fixed number of
+  samples per newly generated row (for example 4-8), not as epochs over
+  the window.
+- **Why.** Six epochs over a four-generation window train each position
+  ≈ 24 times over its life. That is several times AlphaZero's and
+  KataGo's reuse, and it is on stale, self-correlated data (≈ 105
+  positions per game, one result label). The small train/val gap cannot
+  show it, because validation comes from the same window. Review
+  finding 6.
+- **Done when.** Measured in the same campaign comparison as 3.11, whose
+  growing window it complements.
+
+### 3.17 Win/draw/loss value head (P2, M)
+
+- **What.** Replace the `tanh` + MSE value with three logits trained by
+  cross-entropy. The search keeps reading `P(win) − P(loss)`.
+- **Why.** Calibrated probabilities, no gradient saturation near ±1, and
+  an explicit draw class (81-81, and repetition draws under ADR 0023).
+  Review finding 7.
+- **Cost.** It changes `tk-net`'s output contract (ADR 0016 D3 addendum).
+  After 3.14-3.16.
+- **Done when.** Fixed-N screen, same data and architecture; the training
+  log reports WDL accuracy as the value metric (review finding 10; the
+  `value_mae`, loss-share and target-entropy logging landed 2026-10-05).
+
+### 3.18 Mask illegal pits in the policy loss (P2, S)
+
+- **Code landed 2026-10-05 (switch `--mask-illegal-policy`; default = the plain
+  9-way cross-entropy); measured in the final batch
+  (`batch.sh screen-3.15-3.18`).**
+- **What.** Apply the softmax of the policy loss over legal pits only, as
+  inference already does (`net_eval.rs`). The legal mask is in 3.8's
+  input.
+- **Why.** Today capacity goes into pushing illegal logits down, which
+  play never uses. Review finding 8.
+- **Done when.** Fixed-N screen; adopt if not worse, since it is the
+  consistent choice.
+
+---
+
 ## 4. Long time controls
 
 ### 4.7 PUCT exploration that grows with visits (P0, S, fixed nodes)
@@ -437,6 +538,7 @@ tablebases was cut the same day (§9).
   2026-10-05 reach count (3.10's closing) already bounds it: 0.14 % of
   self-play positions.
 
+
 ---
 
 ## 7. Waiting on Gonza
@@ -528,22 +630,44 @@ in full:
 - **4.7** the `c_base` confirmation at 180k and 750k simulations, and
   the 1.1 750k cell re-run at 200 pairs with `c_base = 2000`.
 - **3.6** the residual network's `movetime=1600` cell.
-- **3.11** a campaign run with its preset, once its code lands.
+- **3.14** one generation with and without the margin-loss switch
+  (fixed N, `nodes=1000`), before any other training comparison.
+- **3.15 and 3.18** one-generation screens of `--late-keep` (at equal
+  samples) and `--mask-illegal-policy` against the base recipe
+  (`screen-3.15-3.18`; 3.15 is also screened inside 3.11's campaign).
+- **3.8** old vs new input (its "Done when").
+- **3.11** a campaign run with its preset, with 3.15 and 3.16 screened
+  inside it.
 - **1.12** the book and clock portrait, with the `ab-nnue` trigger
   (machine idle).
 
+**Runbook for the training machine.** Every item above runs through
+`experiments/batch/batch.sh`, one step at a time, each with a short pilot that
+projects the full duration and shows how the machine is used, then the full run
+as an independent process, and a status view. The runbook (order, exact
+commands, what each step feeds, what to delete after each decision, resuming,
+sharing the machine) is `docs/plans/final-batch.md`.
+
+```
+experiments/batch/batch.sh list               # the steps, in order
+experiments/batch/batch.sh <step> pilot       # ~5-15 min, small scale
+experiments/batch/batch.sh <step> full        # detached; returns at once
+experiments/batch/batch.sh status             # every step (or: <step> status)
+```
+
 Order from here:
 
-1. **3.11 continuous training without a filtering gate**: S, no format
-   change, pays back on every later campaign. Code first; its campaign
-   joins the batch. (3.10 closed 2026-10-05, see §3.)
-2. **The final measurement batch** above.
-3. **3.8 input features, step 0 passed 2026-09-27** — before any larger
-   campaign, because it changes the data every later item trains on.
-4. **3.6's full sweep** (on 3.8's input if it landed, re-checking the
+1. **Code for 3.11, 3.8 and 3.14.** No machine time; their
+   measurements join the batch. (3.10 closed 2026-10-05, see §3.)
+2. **The final measurement batch** above, training items in this order:
+   3.14 first (it changes how every later network is trained), then 3.8
+   (it changes the data every later item trains on), then the 3.11
+   campaign with 3.15 and 3.16 inside it.
+3. **3.6's full sweep** (on 3.8's input if it landed, re-checking the
    screen's winner on it) and `tk-engine` choosing the network by budget.
-5. **Long controls:** 4.3, 1.1's time anchors, 4.6, then 4.5.
-6. §5's round-sizing and §8 opportunistically.
+4. **3.17**, then the long controls: 4.3, 1.1's time anchors,
+   4.6, then 4.5.
+5. §5's round-sizing, §6 and §8 opportunistically.
 
 Former 2.2/2.3 (Vectorised NNUE, `ab-nnue` vs `az`) parked 2026-09-27 are
 in §9; trigger in §2/1.12. Other 2026-09-27 moves, and where they went:
