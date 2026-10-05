@@ -519,7 +519,8 @@ beyond each move's budget, and for the initial handshake).
 `play`-specific options: `--ruleset` (`kazakh` by default), `--tc`
 (`movetime=<ms>[+<grace_ms>]` or `clock=<base_ms>[+<inc_ms>]` —
 `nodes=`/`depth=` are rejected, a real-game clock doesn't make sense with
-them), `--color` (`white`/`black`, which side Gonza plays; `white` by
+them; a `,manager=` naming any manager other than `trivial`, on either side, is
+rejected too, `tk-play` only implements the trivial manager), `--color` (`white`/`black`, which side Gonza plays; `white` by
 default), `--name` (Gonza's name in the `.tkn` headers; `Gonza` by
 default), `--out` (mandatory, where the finished game is saved, in TKN).
 During the game, type `resign` or `quit` to resign.
@@ -527,7 +528,8 @@ During the game, type `resign` or `quit` to resign.
 `analyse`-specific options: `--tkn` (mandatory, file to analyse), `--tc`
 (`movetime=<ms>`, `nodes=<n>` or `depth=<d>`; `movetime=500` by default —
 a `clock=<base>` is also accepted but treated as a plain
-`movetime=<base>` per position, with no increment), `--game` (which game
+`movetime=<base>` per position, with no increment; a `,manager=` naming any
+manager other than `trivial`, on either side, is rejected as in `play`), `--game` (which game
 to analyse if the file has several, 1-based), `--all-games` (analyse
 every game in the file instead of just one), `--from`/`--to` (half-move
 range to analyse, 1-based, both inclusive), `--threshold` (value swing
