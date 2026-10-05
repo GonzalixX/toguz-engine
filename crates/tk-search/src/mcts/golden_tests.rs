@@ -1,0 +1,363 @@
+//! Golden test of the Gumbel search (roadmap 4.3, `docs/plans/single-game-threads.md`
+//! §5 test 1): every [`GumbelReport`] field, hashed bit for bit, for a fixed
+//! set of searches. The expected hashes were computed on the code *before*
+//! the persistent-forest refactor and must stay exactly as they are through
+//! it: with one thread, below the node cap, the forest reproduces the old
+//! single-arena search byte for byte.
+//!
+//! Everything here is deterministic (fixed nodes, fixed seeds, stateless
+//! [`HashEval`] / [`FixedVerdict`] evaluators, no clock), so any difference is
+//! a change of behaviour, never noise.
+
+use super::reuse_tests::{FixedVerdict, HashEval};
+use super::tests::{repetition_solver_child_key, repetition_solver_fixture};
+use super::*;
+use tk_core::{Budget, Color, Position, Ruleset};
+
+/// FNV-1a over `u64` words: a stable hash (unlike `DefaultHasher`, whose
+/// algorithm the standard library does not promise) so the constants below
+/// stay valid across toolchains.
+struct Fnv(u64);
+
+impl Fnv {
+    fn new() -> Self {
+        Fnv(0xcbf2_9ce4_8422_2325)
+    }
+
+    fn word(&mut self, w: u64) {
+        for byte in w.to_le_bytes() {
+            self.0 ^= u64::from(byte);
+            self.0 = self.0.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+
+    fn report(&mut self, r: &GumbelReport) {
+        self.word(u64::from(r.best_move.raw()));
+        self.word(r.policy_target.len() as u64);
+        for &(mv, p) in &r.policy_target {
+            self.word(u64::from(mv.raw()));
+            self.word(u64::from(p.to_bits()));
+        }
+        self.word(r.policy_logits.len() as u64);
+        for &(mv, l) in &r.policy_logits {
+            self.word(u64::from(mv.raw()));
+            self.word(u64::from(l.to_bits()));
+        }
+        self.word(u64::from(r.root_value.to_bits()));
+        self.word(u64::from(r.best_value.to_bits()));
+        self.word(r.visits.len() as u64);
+        for &(mv, v) in &r.visits {
+            self.word(u64::from(mv.raw()));
+            self.word(u64::from(v));
+        }
+        self.word(r.nodes);
+        self.word(r.carried_visits);
+    }
+}
+
+/// A position reached by `plies` random legal moves from the initial one
+/// (stopping early at the last non-terminal position of the playout).
+fn playout(rs: &Ruleset, seed: u64, plies: usize) -> Position {
+    let mut rng = Xorshift64::new(seed);
+    let mut pos = Position::initial(rs);
+    for _ in 0..plies {
+        let legal = pos.legal_move_list(rs);
+        let mut next = pos;
+        let _ = next.make_move(rs, legal[rng.below(legal.len() as u32) as usize]);
+        if next.is_terminal(rs).is_some() {
+            break;
+        }
+        pos = next;
+    }
+    pos
+}
+
+/// Option sets exercised: plain, with `normalise_q` and a `c_base`.
+fn option_sets(root_simulations: u32) -> Vec<GumbelOptions> {
+    let mut with_norm = gumbel_opts(root_simulations, 16);
+    with_norm.normalise_q = true;
+    with_norm.c_base = Some(19652.0);
+    vec![
+        gumbel_opts(root_simulations, 8),
+        gumbel_opts(root_simulations, 3),
+        with_norm,
+    ]
+}
+
+/// Fresh `search_gumbel` calls: several positions, rulesets, node budgets and
+/// option sets.
+fn fresh_searches() -> Vec<(String, u64)> {
+    let mut out = Vec::new();
+    for (rs_name, rs) in [
+        ("kazakh", Ruleset::kazakh()),
+        ("bestemshi", Ruleset::bestemshi()),
+    ] {
+        for (label, seed, plies) in [
+            ("start", 0u64, 0usize),
+            ("ply12", 11, 12),
+            ("ply40", 12, 40),
+            ("ply90", 13, 90),
+            ("ply140", 14, 140),
+            ("ply400", 15, 400),
+        ] {
+            let pos = if plies == 0 {
+                Position::initial(&rs)
+            } else {
+                playout(&rs, seed, plies)
+            };
+            for nodes in [64u32, 2000] {
+                for (oi, opts) in option_sets(64).iter().enumerate() {
+                    let mut searcher = MctsSearcher::for_gumbel(HashEval);
+                    let report = searcher.search_gumbel(
+                        &pos,
+                        &rs,
+                        &[],
+                        Budget::nodes(u64::from(nodes)),
+                        opts,
+                        u64::from(nodes) + oi as u64,
+                    );
+                    let mut h = Fnv::new();
+                    h.report(&report);
+                    out.push((format!("fresh/{rs_name}/{label}/n{nodes}/o{oi}"), h.0));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A game of 20 searched moves with tree reuse (`AzAgent`'s own call
+/// pattern: `search_gumbel_resumable` with the previous session): `reply`
+/// picks the opponent's answer, either the searcher's own choice (depth-1
+/// reuse) or a random legal move (depth-2 reuse).
+fn reuse_game(rs: &Ruleset, random_replies: bool, nodes: u64) -> u64 {
+    let opts = gumbel_opts(64, 8);
+    let mut searcher = MctsSearcher::for_gumbel(HashEval);
+    let mut rng = Xorshift64::new(77);
+    let mut pos = Position::initial(rs);
+    let mut session: Option<GumbelSession> = None;
+    let mut h = Fnv::new();
+    for step in 0..20u64 {
+        let (report, new_session) = searcher.search_gumbel_resumable(
+            &pos,
+            rs,
+            &[],
+            Budget::nodes(nodes),
+            &opts,
+            100 + step,
+            session.take(),
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
+        h.report(&report);
+        let new_session = new_session.expect("a non-terminal root returns a session");
+        h.word(new_session.node_count() as u64);
+        session = Some(new_session);
+        let _ = pos.make_move(rs, report.best_move);
+        if pos.is_terminal(rs).is_some() {
+            break;
+        }
+        if random_replies {
+            let legal = pos.legal_move_list(rs);
+            let _ = pos.make_move(rs, legal[rng.below(legal.len() as u32) as usize]);
+            if pos.is_terminal(rs).is_some() {
+                break;
+            }
+        }
+    }
+    h.0
+}
+
+/// A session continued three times with node budgets, then once more after a
+/// nodes budget of a different size.
+fn continue_chain(rs: &Ruleset, pos: &Position, m: usize) -> u64 {
+    let opts = gumbel_opts(64, m);
+    let mut searcher = MctsSearcher::for_gumbel(HashEval);
+    let (report, session) = searcher.search_gumbel_resumable(
+        pos,
+        rs,
+        &[],
+        Budget::nodes(200),
+        &opts,
+        9,
+        None,
+        &AtomicBool::new(false),
+        &mut |_| {},
+    );
+    let mut session = session.expect("session");
+    let mut h = Fnv::new();
+    h.report(&report);
+    h.word(session.node_count() as u64);
+    for n in [200u64, 500, 90, 1500] {
+        let (report, next) = searcher.continue_gumbel_session(
+            session,
+            Budget::nodes(n),
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
+        h.report(&report);
+        h.word(next.node_count() as u64);
+        session = next;
+    }
+    h.0
+}
+
+/// Everything the golden test covers, as `(label, hash)` pairs.
+fn all_cases() -> Vec<(String, u64)> {
+    let mut out = fresh_searches();
+
+    let rs = Ruleset::kazakh();
+    out.push(("reuse/depth1/n300".into(), reuse_game(&rs, false, 300)));
+    out.push(("reuse/depth2/n300".into(), reuse_game(&rs, true, 300)));
+    out.push(("reuse/depth2/n40".into(), reuse_game(&rs, true, 40)));
+    let bs = Ruleset::bestemshi();
+    out.push(("reuse/bestemshi/depth1".into(), reuse_game(&bs, false, 200)));
+
+    let start = Position::initial(&rs);
+    out.push(("continue/start/m8".into(), continue_chain(&rs, &start, 8)));
+    out.push((
+        "continue/ply40/m3".into(),
+        continue_chain(&rs, &playout(&rs, 12, 40), 3),
+    ));
+
+    // The repetition fixture: two legal moves, one of them an already-seen
+    // position (history), the other a proven win for the opponent.
+    let rep_pos = repetition_solver_fixture(&rs);
+    let repeated = repetition_solver_child_key(&rs, &rep_pos);
+    for (label, history) in [("history", vec![repeated]), ("no-history", Vec::new())] {
+        for nodes in [64u64, 500] {
+            let mut searcher = MctsSearcher::for_gumbel(HashEval);
+            let report = searcher.search_gumbel(
+                &rep_pos,
+                &rs,
+                &history,
+                Budget::nodes(nodes),
+                &gumbel_opts(64, 2),
+                3,
+            );
+            let mut h = Fnv::new();
+            h.report(&report);
+            out.push((format!("repetition/{label}/n{nodes}"), h.0));
+        }
+    }
+
+    // A proof found by backpropagation, three plies down: only the exact
+    // result can pick a winning move over the evaluator's pessimism.
+    let fw_pits = [1, 0, 0, 1, 1, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+    let fw_pos = Position::from_parts(&rs, &fw_pits, [80, 75], [0, 0], Color::White, 2);
+    for nodes in [64u64, 500, 3000] {
+        let mut searcher = MctsSearcher::for_gumbel(FixedVerdict { white_value: -0.99 });
+        let report = searcher.search_gumbel(
+            &fw_pos,
+            &rs,
+            &[],
+            Budget::nodes(nodes),
+            &gumbel_opts(64, 8),
+            1,
+        );
+        let mut h = Fnv::new();
+        h.report(&report);
+        out.push((format!("proof/fixed-verdict/n{nodes}"), h.0));
+    }
+    out
+}
+
+/// The hashes of [`all_cases`], computed on the single-arena search that
+/// preceded the forest. Never edit these to make a refactor pass.
+const EXPECTED: &[(&str, u64)] = &[
+    ("fresh/kazakh/start/n64/o0", 0x3d3705f2fbc99298),
+    ("fresh/kazakh/start/n64/o1", 0x8db2a99d566cbcb8),
+    ("fresh/kazakh/start/n64/o2", 0xc8c5bf3d42d38b21),
+    ("fresh/kazakh/start/n2000/o0", 0x8dadb1dd326ba8e7),
+    ("fresh/kazakh/start/n2000/o1", 0xe48346f6a18a1994),
+    ("fresh/kazakh/start/n2000/o2", 0xd183f758dcdf9a8f),
+    ("fresh/kazakh/ply12/n64/o0", 0x0649debfd260082b),
+    ("fresh/kazakh/ply12/n64/o1", 0xb4a09f002cee80ed),
+    ("fresh/kazakh/ply12/n64/o2", 0x47fbf4d190df7e28),
+    ("fresh/kazakh/ply12/n2000/o0", 0x6d06a69cb42c98fa),
+    ("fresh/kazakh/ply12/n2000/o1", 0x2fdd0a2ce8a71f26),
+    ("fresh/kazakh/ply12/n2000/o2", 0xf36509ee32e40e96),
+    ("fresh/kazakh/ply40/n64/o0", 0xbf462082e5f584a3),
+    ("fresh/kazakh/ply40/n64/o1", 0x79a2cb991b0f3fb4),
+    ("fresh/kazakh/ply40/n64/o2", 0xd0328de2eda4b336),
+    ("fresh/kazakh/ply40/n2000/o0", 0xc4df08f8990a2269),
+    ("fresh/kazakh/ply40/n2000/o1", 0x0868c1feb6eb33cc),
+    ("fresh/kazakh/ply40/n2000/o2", 0x8f3a620404ae8ef6),
+    ("fresh/kazakh/ply90/n64/o0", 0xef842b1719b95311),
+    ("fresh/kazakh/ply90/n64/o1", 0xef842b1719b95311),
+    ("fresh/kazakh/ply90/n64/o2", 0x7455cb6f4f19306b),
+    ("fresh/kazakh/ply90/n2000/o0", 0x33f1648d19629a8b),
+    ("fresh/kazakh/ply90/n2000/o1", 0x33f1648d19629a8b),
+    ("fresh/kazakh/ply90/n2000/o2", 0x6ba67596898fdc3a),
+    ("fresh/kazakh/ply140/n64/o0", 0x7926da137776385b),
+    ("fresh/kazakh/ply140/n64/o1", 0x7e8fada9b4c98e89),
+    ("fresh/kazakh/ply140/n64/o2", 0x3702d164a9816460),
+    ("fresh/kazakh/ply140/n2000/o0", 0xec36211544d88ca1),
+    ("fresh/kazakh/ply140/n2000/o1", 0x9ca3560ae126cff5),
+    ("fresh/kazakh/ply140/n2000/o2", 0xf557e2ce3071cabc),
+    ("fresh/kazakh/ply400/n64/o0", 0x68a0c3fa3f345646),
+    ("fresh/kazakh/ply400/n64/o1", 0x68a0c3fa3f345646),
+    ("fresh/kazakh/ply400/n64/o2", 0xbba145bd542dd1a5),
+    ("fresh/kazakh/ply400/n2000/o0", 0x3a09267eafb74b76),
+    ("fresh/kazakh/ply400/n2000/o1", 0x3a09267eafb74b76),
+    ("fresh/kazakh/ply400/n2000/o2", 0x4570abc865ab80ae),
+    ("fresh/bestemshi/start/n64/o0", 0x2caa34792edde762),
+    ("fresh/bestemshi/start/n64/o1", 0x0cde25b6f03150f5),
+    ("fresh/bestemshi/start/n64/o2", 0xafe9f925a4a59e36),
+    ("fresh/bestemshi/start/n2000/o0", 0xb7aa590f38eced87),
+    ("fresh/bestemshi/start/n2000/o1", 0x8ec30accc233fc9b),
+    ("fresh/bestemshi/start/n2000/o2", 0x1e940690bc30d99f),
+    ("fresh/bestemshi/ply12/n64/o0", 0x6e3348bbe4c4421d),
+    ("fresh/bestemshi/ply12/n64/o1", 0xb3efaba3efb4284b),
+    ("fresh/bestemshi/ply12/n64/o2", 0x64a12212cf5ac466),
+    ("fresh/bestemshi/ply12/n2000/o0", 0xd584216e93dc6e77),
+    ("fresh/bestemshi/ply12/n2000/o1", 0x440164e90bb9ab53),
+    ("fresh/bestemshi/ply12/n2000/o2", 0x9187053be4f472aa),
+    ("fresh/bestemshi/ply40/n64/o0", 0xd740951e9d453efc),
+    ("fresh/bestemshi/ply40/n64/o1", 0xe81d2a038301edfa),
+    ("fresh/bestemshi/ply40/n64/o2", 0x086b95f047933614),
+    ("fresh/bestemshi/ply40/n2000/o0", 0x3976924d621bb646),
+    ("fresh/bestemshi/ply40/n2000/o1", 0x71f99fcfd8725206),
+    ("fresh/bestemshi/ply40/n2000/o2", 0xd7fdd8c85b73d935),
+    ("fresh/bestemshi/ply90/n64/o0", 0x26d54eea508b8835),
+    ("fresh/bestemshi/ply90/n64/o1", 0x5618f2e212f182db),
+    ("fresh/bestemshi/ply90/n64/o2", 0x352aca87bb663b1b),
+    ("fresh/bestemshi/ply90/n2000/o0", 0x50b52c3ad3787473),
+    ("fresh/bestemshi/ply90/n2000/o1", 0x81399d587c2eb90d),
+    ("fresh/bestemshi/ply90/n2000/o2", 0xfb23cf0079b2a03a),
+    ("fresh/bestemshi/ply140/n64/o0", 0x998c3cbb994dd7d1),
+    ("fresh/bestemshi/ply140/n64/o1", 0x998c3cbb994dd7d1),
+    ("fresh/bestemshi/ply140/n64/o2", 0x109d60941d50b784),
+    ("fresh/bestemshi/ply140/n2000/o0", 0xe6af170cc70ed8a6),
+    ("fresh/bestemshi/ply140/n2000/o1", 0xe6af170cc70ed8a6),
+    ("fresh/bestemshi/ply140/n2000/o2", 0x03edcf58ff248562),
+    ("fresh/bestemshi/ply400/n64/o0", 0x4c930961aa9ec948),
+    ("fresh/bestemshi/ply400/n64/o1", 0x0c4e425e2144e2cd),
+    ("fresh/bestemshi/ply400/n64/o2", 0xad4aff75394db4fc),
+    ("fresh/bestemshi/ply400/n2000/o0", 0xb388e74931e8c7ec),
+    ("fresh/bestemshi/ply400/n2000/o1", 0xdbe48aff88b34972),
+    ("fresh/bestemshi/ply400/n2000/o2", 0x9d48f98e337bca55),
+    ("reuse/depth1/n300", 0x6a92b845f8052171),
+    ("reuse/depth2/n300", 0x576d9ef51e6d959c),
+    ("reuse/depth2/n40", 0xa989730d29adcdc3),
+    ("reuse/bestemshi/depth1", 0x8cca487add7d2806),
+    ("continue/start/m8", 0x54a0170d8d1a1265),
+    ("continue/ply40/m3", 0x4e3515bfcc685818),
+    ("repetition/history/n64", 0x2b96b346d8f348f2),
+    ("repetition/history/n500", 0x013b012a0c19e437),
+    ("repetition/no-history/n64", 0x9e60a2d604343617),
+    ("repetition/no-history/n500", 0x37660b5ef444cf67),
+    ("proof/fixed-verdict/n64", 0xea753595babd40f9),
+    ("proof/fixed-verdict/n500", 0xf8fef399d3f42d7c),
+    ("proof/fixed-verdict/n3000", 0x0da75cf7665883da),
+];
+
+#[test]
+fn gumbel_reports_match_the_golden_hashes() {
+    let actual = all_cases();
+    assert_eq!(actual.len(), EXPECTED.len(), "the set of cases changed");
+    for ((label, hash), &(exp_label, exp_hash)) in actual.iter().zip(EXPECTED) {
+        assert_eq!(label, exp_label, "the set of cases changed");
+        assert_eq!(*hash, exp_hash, "golden hash differs for {label}");
+    }
+}
