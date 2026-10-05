@@ -266,6 +266,16 @@ on: the EMA export beat the raw weights of the same run by +14.5
 
 ### 3.11 Continuous training without a filtering gate (P1, S)
 
+- **Early evidence, 2026-09-28 (recorded 2026-10-06).** Campaign v35c
+  (generations 96-115 from `v35b-gen95`, catastrophe-only gate, fixed
+  window of 8) screened +35.2 [+16.9, +53.6] over `v35b-gen95` and +59.3
+  [+40.6, +78.4] over the champion `v35b-gen75` at `nodes=1000` on the
+  suite, where v35b's own preceding 20 generations had bought +18.3.
+  Window and gate changed together. Record:
+  `experiments/log/2026-10-06-v35b-v35c-campaign-segments.md`. The 3.11
+  campaign should start from `v35c-gen115` (or the champion, if the
+  decision below crowns it).
+
 - **Code landed 2026-10-05; the campaign is in the final batch.**
   `experiments/az-campaign.sh` gained, all opt-in: `WINDOW=auto`
   (KataGo-style window, `python/az/window.py`, `rows(N) = c·(1 + β((N/c)^α
@@ -527,6 +537,19 @@ measured — roadmap 4.6" cells). Former item 2.2.
 
 ## 5. Decided, pending implementation
 
+- **Bug: in-tree repetitions are missed (found 2026-09-28 by review,
+  still present 2026-10-06; P1, S).** `RepetitionAncestors::new`
+  (`crates/tk-search/src/mcts/node.rs`) pushes the ancestors at even
+  distance from `idx`, the node being expanded, i.e. the ones with
+  `idx`'s side to move. The keys it is queried with are `idx`'s
+  prospective children, which have the other side to move, and
+  `Position::zobrist` hashes the side, so those entries never match: a
+  repetition is caught only against `history` (and the root when it sits
+  at odd distance). Fix: push the ancestors at odd distance from `idx`
+  (same parity as the child), keep the kazan-sum stop, and add a test
+  with a repetition at depth ≥ 3 inside the tree (today only depth 1 is
+  tested, in `reuse_tests.rs`). ADR 0023 D4.
+
 Q5 (repetition draw) closed 2026-09-28 in ADR 0023; distance in the
 tablebases was cut the same day (§9).
 
@@ -645,6 +668,9 @@ in full:
 - **3.8** old vs new input (its "Done when").
 - **3.11** a campaign run with its preset, with 3.15 and 3.16 screened
   inside it.
+- **Champion decision:** `v35c-gen115` vs `v35b-gen75`, `movetime=100`,
+  balanced suite, both with tablebases, 600 pairs, fixed N (screened
+  +59.3 at `nodes=1000`, 2026-10-06).
 - **1.12** the book and clock portrait, with the `ab-nnue` trigger
   (machine idle).
 

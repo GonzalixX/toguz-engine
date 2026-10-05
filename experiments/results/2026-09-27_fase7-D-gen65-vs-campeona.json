@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=data/nets/kazakh/v35b-gen65.safetensors",
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v35b-gen64.safetensors"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=1000",
+    "pairs": 600,
+    "opening_plies": 8,
+    "seed": 173015040,
+    "threads": 12,
+    "sprt": {
+      "elo0": -20,
+      "elo1": 0,
+      "alpha": 0.05,
+      "beta": 0.05,
+      "min_pairs": 100
+    },
+    "event": "fase7-puerta-gen65"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/v35b-gen65.safetensors",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v35b-gen64.safetensors",
+      "pairs": 122,
+      "games": 244,
+      "pentanomial": [
+        7,
+        0,
+        103,
+        3,
+        9
+      ],
+      "wins": 124,
+      "draws": 3,
+      "losses": 117,
+      "score": 0.5143436744395722,
+      "elo": 9.96974136806903,
+      "elo_ci95": [
+        -12.815779830216156,
+        32.84144694002125
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": 2.9521852859873716,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H1"
+      },
+      "nodes": 24150522,
+      "totals": {
+        "a": {
+          "time_s": 80.3423614,
+          "nodes": 12084299,
+          "plies": 12335
+        },
+        "b": {
+          "time_s": 80.4450788,
+          "nodes": 12066223,
+          "plies": 12332
+        }
+      },
+      "elapsed_s": 15.5738258,
+      "games_per_s": 15.66731278065278
+    }
+  ],
+  "games_file": "2026-09-27_fase7-D-gen65-vs-campeona.tkn",
+  "elapsed_s": 15.5774584,
+  "games_per_s": 15.663659226976334
+}
