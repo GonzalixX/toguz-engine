@@ -487,9 +487,17 @@ a campaign variant).
   tree is now a forest of per-root-child sub-arenas, with logical cap
   budgets and a reservation weighted by the halving schedule. A golden test
   records 85 hashes of `main`'s `GumbelReport`s before the refactor, and
-  they are byte-identical after it. Next are task 2 (threads) and task 3
-  (wiring and the `Threads` TKP option). The 1-thread bench (±2 % of the
+  they are byte-identical after it. The 1-thread bench (±2 % of the
   pre-forest code) goes to the training machine.
+- **Task 2 of 3 landed 2026-10-05: threads inside `tk-search`.**
+  `MctsSearcher::with_helpers(Vec<E>)` runs each sequential-halving
+  phase's candidates on `1 + helpers` threads (`mcts/parallel.rs`: a phase
+  plan fixed up front, round-robin groups, one scoped pool per call with
+  per-worker channels). The golden hashes come out identical at 2, 3, 4,
+  8, 9 and 16 threads, and so do binding-cap, endgame-proof and
+  repetition-history cases. Nothing calls it yet: task 3 adds
+  `az:…,threads=N`, the TKP `Threads` option, the arena oversubscription
+  warning and the `PolicyValueNet: Sync` assertion.
 - **Plan: `docs/plans/single-game-threads.md` (2026-10-05).**
   Root-parallel over the sequential-halving candidates, on a forest of
   per-root-child sub-arenas moved into worker threads (no `unsafe`, no
