@@ -47,7 +47,7 @@ pub const INPUT_LEN: usize = CANONICAL_PITS * FEATURES_PER_PIT + 2 * CANONICAL_P
 /// [`canonical_index_of_absolute`]; both share the same
 /// `Position::row_base` arithmetic so the canonical/absolute mapping is not
 /// duplicated.
-fn absolute_of_canonical(rs: &Ruleset, us: Color, canonical: usize) -> Option<usize> {
+pub(crate) fn absolute_of_canonical(rs: &Ruleset, us: Color, canonical: usize) -> Option<usize> {
     let (color, local) = if canonical < PITS_PER_ROW {
         (us, canonical)
     } else {
@@ -65,8 +65,9 @@ fn absolute_of_canonical(rs: &Ruleset, us: Color, canonical: usize) -> Option<us
 /// a pit in the rival's row maps to `PITS_PER_ROW..CANONICAL_PITS`.
 ///
 /// `abs` must be a real pit of one of the two rows (always true for a
-/// tuzdik index returned by [`Position::tuzdik_index`], the only caller).
-fn canonical_index_of_absolute(rs: &Ruleset, us: Color, abs: usize) -> usize {
+/// tuzdik index returned by [`Position::tuzdik_index`] or for the landing
+/// pit of a sowing, the two callers).
+pub(crate) fn canonical_index_of_absolute(rs: &Ruleset, us: Color, abs: usize) -> usize {
     let us_base = Position::row_base(rs, us);
     if abs >= us_base && abs < us_base + rs.pits_per_side as usize {
         abs - us_base

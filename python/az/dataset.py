@@ -50,6 +50,7 @@ from tkformats.selfplay_dataset import (
 __all__ = [
     "TkspSplit",
     "TkspWindow",
+    "require_matching_input_len",
     "require_matching_ruleset_tag",
 ]
 
@@ -80,6 +81,36 @@ def require_matching_ruleset_tag(
                 f"({RULESET_NAMES[first_mm.ruleset_tag]}), {path} declares "
                 f"{mm.ruleset_tag} ({RULESET_NAMES[mm.ruleset_tag]}) -- mixing "
                 "different rulesets in a single training run makes no sense"
+            )
+
+
+def require_matching_input_len(
+    paths: Sequence[str | Path], memmaps: Sequence[TkspMemmap]
+) -> None:
+    """Raises `TkspError` if two of `memmaps` (already opened from the
+    corresponding `paths`, same order, same length) declare a different
+    `input_len` -- names the first two files that disagree. The 237-wide NNUE
+    encoding and the 407-wide `az` encoding are unrelated column-wise, so a
+    window (and the network trained on it) has exactly one width, the one its
+    files share (roadmap 3.8).
+    """
+    path_list = list(paths)
+    memmap_list = list(memmaps)
+    if len(path_list) != len(memmap_list):
+        raise ValueError(
+            f"paths and memmaps must have the same length ({len(path_list)} vs "
+            f"{len(memmap_list)})"
+        )
+    if not memmap_list:
+        return
+
+    first_path, first_mm = path_list[0], memmap_list[0]
+    for path, mm in zip(path_list[1:], memmap_list[1:]):
+        if mm.input_len != first_mm.input_len:
+            raise TkspError(
+                "input_len mismatch between the .tksp files of the training "
+                f"window: {first_path} declares {first_mm.input_len}, {path} "
+                f"declares {mm.input_len} -- a window has a single input width"
             )
 
 
@@ -358,6 +389,10 @@ class TkspWindow:
     a single cut off the end of the concatenation would put validation
     entirely inside the most recent (and usually smallest) file and stop
     measuring what the rest of the window is training on.
+
+    All files of a window must share one `input_len` (237 or 407, roadmap
+    3.8; `require_matching_input_len`); it is exposed as `input_len` and is the
+    width of every batch's `inputs`.
     """
 
     def __init__(
@@ -376,6 +411,8 @@ class TkspWindow:
         self.paths = path_list
         self.memmaps = [open_tksp_memmap(p, verify_checksum=verify_checksum) for p in path_list]
         require_matching_ruleset_tag(path_list, self.memmaps)
+        require_matching_input_len(path_list, self.memmaps)
+        self.input_len = self.memmaps[0].input_len
         self.ruleset_tag = self.memmaps[0].ruleset_tag
         self.total_stones = self.memmaps[0].total_stones
         self.record_count = sum(mm.record_count for mm in self.memmaps)

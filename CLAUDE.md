@@ -46,6 +46,7 @@ Cheap screening with SPRT at `--tc nodes=…`, decision at fixed N without `--sp
 
 - `Agent::choose` takes the calling game's key history (`history: &[u64]`, `Game::history()`) as its second argument since ADR 0023: a threefold repetition of the same Zobrist key is an automatic draw (`Termination::Repetition`), checked by `Game::outcome`, not by `Position::is_terminal` (which knows no history, ADR 0003). `Ruleset::repetition_draw` (`true` by default) gates both the rule and the search-side heuristic; `tk-engine`'s TKP option `RepetitionDraw` exposes it, and `python/playstrategy-bot` sets it to `false` (PlayStrategy does not apply the rule, ADR 0020).
 - `az`, `ab-nnue`, `uct` and the tablebase probe are **not the default agent** of any binary: always explicit opt-in via `net=`/`nnue=`/`tb=`.
+- An `az` network is 237 wide (the NNUE `encode`, every net up to `v35b-gen75`) or 407 wide (`encode_az`, roadmap 3.8); `tk-net` picks the encoder by the first layer's width. `tk-selfplay` always records 407, so a 237 net can self-play the data but cannot train on it: the first 407 net starts cold (`python/az/USAGE.md`).
 - `AzAgent::score` reflects the game **result**, not the stone margin: it is not centipawns.
 - The MCTS tree **proves** wins (MCTS-Solver, ADR 0016 addendum 2026-09-24): when a root move is a proven win, `best_move` is the fastest one whatever visits or Gumbel halving say, and `best_value` is 1.0. The stone margin never ranks wins.
 - Kozdatu and kyrgyz have no generated tablebases. Training and measurement target `kazakh` only (ADR 0021 D6).
@@ -67,7 +68,7 @@ Full detail: `docs/architecture.md`. Usage of every binary: `docs/cli.md`.
 - `tk-search`: alpha-beta (PVS/MTD(f)) and MCTS/PUCT/Gumbel (`mcts`), optional tablebase probe.
 - `tk-agents`: agent factory by name (`random`, `greedy-*`, `ab`/`ab-classic`/`ab-nnue`, `uct`, `az`).
 - `tk-arena`: referee, tournaments, statistics. `tk-protocol`: TKP protocol.
-- `tk-tablebase`: retrograde tablebases, with tuzdik. `tk-nnue`: NNUE input encoding and quantisation. `tk-net`: in-process Rust inference for the AlphaZero network. `tk-book`: opening book, binary format indexed by Zobrist.
+- `tk-tablebase`: retrograde tablebases, with tuzdik. `tk-nnue`: NNUE input encoding and quantisation, and the `az` network's own input (`az_encoding`, 407 wide). `tk-net`: in-process Rust inference for the AlphaZero network. `tk-book`: opening book, binary format indexed by Zobrist.
 - `tk-clock`: time control (`TimeControl`, `ClockManager`, `clock_budget*`), depends only on `tk-core`; used by `tk-arena`/`tk-protocol`/`tk-play`.
 - `tk-formats`: on-disk dataset formats Rust writes (NNUE and self-play), read from Python via `python/tkformats`.
 - `bins/`: `tk-tools`, `tk-arena-cli`, `tk-engine`, `tk-tbgen`, `tk-selfplay`.
