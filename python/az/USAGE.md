@@ -86,6 +86,42 @@ the three heads:
 Weights of the three losses via CLI: `--w-policy` (1.0), `--w-value` (1.0),
 `--w-margin` (0.01), and `--w-result` (1.0, see below).
 
+### Margin-loss switches (roadmap 3.14, measurement only)
+
+On the champion's own validation record the unnormalised margin term is
+~55 % of the total loss (policy CE 1.195 x 1, value MSE 0.041 x 1, margin MSE
+151.1 stones^2 x 0.01 = 1.51) and the value only ~1.5 %, and the same total
+picks the best epoch. The margin head is auxiliary (the search never reads
+it). Three switches, whose defaults reproduce the previous behaviour bit for
+bit:
+
+- **`--margin-scale S`** (float > 0, default `1.0`): the margin head is
+  trained on `target_margin / S`, i.e. it predicts margin in units of `S`
+  stones. The reported `margin_loss` is in those scaled units;
+  `margin_mae_stones` stays in stones. **The exported `.safetensors` always
+  speaks stones**: `export.py` (and `train_az.py`) multiply the margin head's
+  weight and bias by `S`, and `--init` divides them by `S` on load. The `.pt`
+  checkpoint keeps the in-training weights and records `margin_scale` in its
+  `config`, so `export.py` rescales it too.
+- **`--margin-huber`** (flag, default off): `torch.nn.functional.huber_loss`
+  (delta 1.0, in the scaled units) instead of MSE for the margin term.
+- **`--select-on {total,policy-value}`** (default `total`): which EMA
+  validation quantity picks the best epoch and drives `--patience`.
+  `policy-value` is `w_policy * policy + w_value * value`, without margin.
+
+The 3.14 candidate preset is
+`--margin-scale 12 --margin-huber --w-margin 0.2 --select-on policy-value`.
+S = 12 is about the champion's margin RMSE in stones (sqrt(151)), not 81 (the
+winning threshold): at S = 81 a delta = 1 Huber never leaves its quadratic
+zone (errors above 81 stones do not happen) and would just be MSE/2. With
+S = 12 the estimated margin share is about 6 % (mean Huber about 0.4 in those
+units x 0.2, against policy + value about 1.24); the logged `margin_share`
+confirms or corrects that estimate. Under AdamW a head whose weights are 1/S
+smaller takes same-size absolute steps, so its effective learning rate is
+about S times larger: that is part of what the switch measures, not a bug.
+The losing variant (preset or default) is deleted after the measurement
+(roadmap 3.14).
+
 **`--res-blocks N` (default `None`, roadmap 3.6)** appends `N` residual
 blocks (`model.ResidualBlock`) after the MLP trunk, operating on the width
 of its last hidden layer: `forward(h) = relu(h + fc2(relu(fc1(h))))`, `fc1`
@@ -418,8 +454,16 @@ reread the console log. Three blocks:
   absolute error, already undoing the `total_stones` normalization —
   stones, not `[-1, 1]`).
 
-`best_epoch` marks which epoch had the lowest `val_loss` (the one saved
-as a *checkpoint*), and `outputs` the three output paths (`checkpoint`,
+- **Loss shares and target entropy** (roadmap 3.14; additive keys next to the
+  metrics above, in `val`/`val_ema` `total` and `bins`): `policy_share`,
+  `value_share`, `margin_share` (each weighted term over the total weighted
+  validation loss; they sum to 1) and `policy_target_entropy` (mean entropy of
+  the policy targets, in nats; 0 for one-hot, `ln 9` for uniform over nine
+  moves).
+
+`best_epoch` marks the epoch with the lowest `--select-on` quantity (by
+default the EMA `val_loss`; `select_on` and `selection_loss` are recorded
+there), the one saved as a *checkpoint*, and `outputs` the three output paths (`checkpoint`,
 `safetensors`, `stats`). A `ply` segment with no rows in the validation split has
 `"n": 0` and the rest of the fields set to `null` (not `NaN`: the JSON
 written is standard JSON, without the non-standard extension Python's `json`
