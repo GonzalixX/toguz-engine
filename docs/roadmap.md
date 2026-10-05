@@ -483,6 +483,13 @@ a campaign variant).
 
 ### 4.3 Threads for a single game (P2, M-L)
 
+- **Task 1 of 3 landed 2026-10-05: the forest, no threads yet.** The Gumbel
+  tree is now a forest of per-root-child sub-arenas, with logical cap
+  budgets and a reservation weighted by the halving schedule. A golden test
+  records 85 hashes of `main`'s `GumbelReport`s before the refactor, and
+  they are byte-identical after it. Next are task 2 (threads) and task 3
+  (wiring and the `Threads` TKP option). The 1-thread bench (±2 % of the
+  pre-forest code) goes to the training machine.
 - **Plan: `docs/plans/single-game-threads.md` (2026-10-05).**
   Root-parallel over the sequential-halving candidates, on a forest of
   per-root-child sub-arenas moved into worker threads (no `unsafe`, no

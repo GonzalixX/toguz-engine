@@ -69,24 +69,24 @@ impl Proof {
     }
 }
 
-/// `idx`'s [`Proof`] as implied by its children's, or `None` while that is
-/// still undecided: one child the opponent loses in makes `idx` a win (the
-/// fastest such child sets the distance); otherwise `idx` stays open until
-/// every child is proven, and then it is a draw if any child draws, else a
-/// loss at its longest defence.
-// `child` is meaningful data here (an arena index looked up in `nodes`, not
-// merely used to visit its own elements in order): the range is a subset of
-// `nodes`, not the whole thing, so clippy's usual "iterate the collection
-// instead" rewrite does not apply.
-#[allow(clippy::needless_range_loop)]
-pub(super) fn combine_children_proof(nodes: &[Node], idx: usize) -> Option<Proof> {
-    let (start, end) = children_range(nodes, idx);
+/// The [`Proof`] implied by the proofs of a node's children, or `None` while
+/// that is still undecided: one child the opponent loses in makes the node a
+/// win (the fastest such child sets the distance); otherwise it stays open
+/// until every child is proven, and then it is a draw if any child draws,
+/// else a loss at its longest defence. A node with no children at all is
+/// undecided.
+///
+/// Shared by [`combine_children_proof`] (children inside one arena) and the
+/// forest, whose root combines the proofs of its sub-arenas' roots.
+pub(super) fn combine_proofs(children: impl Iterator<Item = Option<Proof>>) -> Option<Proof> {
     let mut fastest_win: Option<u16> = None;
     let mut fastest_draw: Option<u16> = None;
     let mut longest_loss: Option<u16> = None;
     let mut any_open = false;
-    for child in start..end {
-        match nodes[child].proof {
+    let mut any_child = false;
+    for proof in children {
+        any_child = true;
+        match proof {
             Some(Proof::Loss { distance }) => {
                 fastest_win = Some(fastest_win.map_or(distance, |d| d.min(distance)));
             }
@@ -104,7 +104,7 @@ pub(super) fn combine_children_proof(nodes: &[Node], idx: usize) -> Option<Proof
             distance: d.saturating_add(1),
         });
     }
-    if any_open || start == end {
+    if any_open || !any_child {
         return None;
     }
     if let Some(d) = fastest_draw {
@@ -117,19 +117,33 @@ pub(super) fn combine_children_proof(nodes: &[Node], idx: usize) -> Option<Proof
     })
 }
 
-/// Position in `children` of the child that gives the side to move its
-/// fastest proven win (a child proven lost for *its* mover), ties going to
-/// the earliest entry; `None` if no child is a proven win.
-pub(super) fn fastest_proven_win(nodes: &[Node], children: &[(Move, usize)]) -> Option<usize> {
+/// `idx`'s [`Proof`] as implied by its children's ([`combine_proofs`]).
+pub(super) fn combine_children_proof(nodes: &[Node], idx: usize) -> Option<Proof> {
+    let (start, end) = children_range(nodes, idx);
+    combine_proofs(nodes[start..end].iter().map(|child| child.proof))
+}
+
+/// Position, in `children`'s order, of the child that gives the side to move
+/// its fastest proven win (a child proven lost for *its* mover), ties going to
+/// the earliest entry; `None` if no child is a proven win. Shared by
+/// [`fastest_proven_win`] (children inside one arena) and the forest, whose
+/// root children are the roots of its sub-arenas.
+pub(super) fn fastest_win_index(children: impl Iterator<Item = Option<Proof>>) -> Option<usize> {
     let mut best: Option<(usize, u16)> = None;
-    for (i, &(_, child)) in children.iter().enumerate() {
-        if let Some(Proof::Loss { distance }) = nodes[child].proof {
+    for (i, proof) in children.enumerate() {
+        if let Some(Proof::Loss { distance }) = proof {
             if best.is_none_or(|(_, d)| distance < d) {
                 best = Some((i, distance));
             }
         }
     }
     best.map(|(i, _)| i)
+}
+
+/// [`fastest_win_index`] over `children`, `(move, node index)` pairs of
+/// `nodes`.
+pub(super) fn fastest_proven_win(nodes: &[Node], children: &[(Move, usize)]) -> Option<usize> {
+    fastest_win_index(children.iter().map(|&(_, child)| nodes[child].proof))
 }
 
 /// Fixed-capacity list of `(move, child node index)` pairs, capacity
@@ -139,12 +153,10 @@ pub(super) fn fastest_proven_win(nodes: &[Node], children: &[(Move, usize)]) -> 
 ///
 /// This is **not** how [`Node`] itself stores its children any more (see
 /// [`Node`]'s own doc comment for why): it is a detached, `Copy` snapshot,
-/// used only for the handful of root-candidate lists a Gumbel search carries
-/// around across a whole call (`root_children`/[`super::GumbelSession`]'s own
-/// field of the same name) -- one instance per search, not one per node, so
-/// its 152-byte size here does not repeat the mistake [`Node`]'s doc comment
-/// describes. [`node_children`] builds one of these from a live node's
-/// compact storage on demand.
+/// built on demand by [`node_children`] from a live node's compact storage,
+/// for the few callers (the plain search's report, tests) that want a list --
+/// one instance per call, not one per node, so its 152-byte size here does
+/// not repeat the mistake [`Node`]'s doc comment describes.
 #[derive(Clone, Copy)]
 pub(super) struct Children {
     entries: [(Move, usize); MAX_PITS_PER_SIDE],
@@ -233,6 +245,7 @@ pub(super) const NO_PARENT: u32 = u32::MAX;
 /// instead of growing the arena further (that doc comment covers the
 /// policy). This removed the separate `expanded: bool` field this struct
 /// used to carry.
+#[derive(Clone, Copy)]
 pub(super) struct Node {
     /// Position this node stands for.
     pub(super) pos: Position,
@@ -321,36 +334,62 @@ pub(super) struct RepetitionAncestors {
 }
 
 impl RepetitionAncestors {
-    /// Walks from `idx` (a node about to be expanded) up to the tree root
-    /// (arena index `0`), once, following two [`Node::parent`] links per
-    /// step instead of one -- the tree equivalent of
-    /// `tk_search::repetition::KeyStack`'s call-stack walk for alpha-beta,
-    /// since an MCTS node's chain up to the root is exactly one
-    /// well-defined sequence of positions, tree-reuse-compacted or not (a
-    /// re-rooted arena's index `0` is still a real position from the
-    /// ongoing game, [`super::reuse::retain_subtree`]'s own doc comment).
-    pub(super) fn new(nodes: &[Node], idx: usize) -> Self {
-        let mut chain = Vec::new();
-        let mut cur = idx;
-        let root_sum = loop {
-            let Some(one_back) = single_step_back(nodes, cur) else {
-                break kazan_sum(&nodes[cur].pos);
-            };
-            match single_step_back(nodes, one_back) {
-                Some(same_side) => {
-                    let node = &nodes[same_side];
-                    chain.push((node.pos.zobrist(), kazan_sum(&node.pos)));
-                    cur = same_side;
-                }
-                None => {
-                    let node = &nodes[one_back];
-                    let sum = kazan_sum(&node.pos);
-                    chain.push((node.pos.zobrist(), sum));
-                    break sum;
-                }
-            }
+    /// Walks from `idx` (a node about to be expanded) up to the tree root,
+    /// once -- the tree equivalent of `tk_search::repetition::KeyStack`'s
+    /// call-stack walk for alpha-beta, since an MCTS node's chain up to the
+    /// root is exactly one well-defined sequence of positions, tree-reuse-
+    /// compacted or not (a re-rooted arena's index `0` is still a real
+    /// position from the ongoing game, [`super::reuse`]'s own doc comment).
+    ///
+    /// `nodes` is an arena whose index `0` is its own local root. When that
+    /// local root is the whole tree's root (`outer == None`: the plain UCT
+    /// search's arena), the walk ends there. When it is a sub-arena of a
+    /// [`super::forest::Forest`] (the root child of a Gumbel search), `outer`
+    /// is the forest root's `(zobrist key, kazan sum)`: the walk takes one
+    /// more step back to it, so the chain is exactly the one the same node
+    /// would have had in a single arena holding the forest root too.
+    pub(super) fn new(nodes: &[Node], idx: usize, outer: Option<(u64, u16)>) -> Self {
+        /// One step of the walk: a node of `nodes`, or the forest root.
+        #[derive(Clone, Copy)]
+        enum At {
+            Local(usize),
+            Outer,
+        }
+        let entry = |at: At| match at {
+            At::Local(i) => (nodes[i].pos.zobrist(), kazan_sum(&nodes[i].pos)),
+            At::Outer => outer.expect("an Outer step only follows `outer.is_some()`"),
         };
-        RepetitionAncestors { chain, root_sum }
+        let mut chain = Vec::new();
+        let mut at = At::Local(idx);
+        let mut distance = 0usize;
+        loop {
+            let next = match at {
+                At::Local(i) => match nodes[i].parent {
+                    NO_PARENT => outer.map(|_| At::Outer),
+                    p => Some(At::Local(p as usize)),
+                },
+                At::Outer => None,
+            };
+            let Some(next) = next else { break };
+            distance += 1;
+            // Same-side ancestors: two plies back, four, ...
+            if distance.is_multiple_of(2) {
+                chain.push(entry(next));
+            }
+            at = next;
+        }
+        // `at` is the tree root. At odd ply-distance it never entered the
+        // chain above, but it is kept (it cannot match any child key,
+        // `Position::zobrist` hashes the side to move in, yet its kazan sum
+        // still bounds the walk).
+        let root = entry(at);
+        if distance % 2 == 1 {
+            chain.push(root);
+        }
+        RepetitionAncestors {
+            chain,
+            root_sum: root.1,
+        }
     }
 
     /// Whether `(child_key, child_kazan_sum)` -- a prospective child of the
@@ -387,14 +426,6 @@ impl RepetitionAncestors {
     }
 }
 
-/// `nodes[idx]`'s own parent, or `None` at the tree root.
-fn single_step_back(nodes: &[Node], idx: usize) -> Option<usize> {
-    match nodes[idx].parent {
-        NO_PARENT => None,
-        p => Some(p as usize),
-    }
-}
-
 #[cfg(test)]
 pub(super) fn is_repetition(
     nodes: &[Node],
@@ -403,7 +434,7 @@ pub(super) fn is_repetition(
     child_key: u64,
     child_kazan_sum: u16,
 ) -> bool {
-    RepetitionAncestors::new(nodes, parent).is_repetition(history, child_key, child_kazan_sum)
+    RepetitionAncestors::new(nodes, parent, None).is_repetition(history, child_key, child_kazan_sum)
 }
 
 /// `(start, end)` absolute arena indices of `nodes[idx]`'s children: an empty

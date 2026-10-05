@@ -3,9 +3,10 @@
 
 use std::time::Instant;
 
-use tk_core::{Budget, Move, MoveList, Position, Ruleset, MAX_PITS_PER_SIDE};
+use tk_core::{Budget, Move, MoveList, Position, Ruleset};
 
 use super::evaluator::{LeafEval, LeafEvaluator};
+use super::forest::{Forest, Lane, Room, SubArena};
 use super::node::{
     attach_child, combine_children_proof, fastest_proven_win, margin_value, node_children,
     q_from_parent, time_budget_capacity_hint, Node, RepetitionAncestors, CHECK_EVERY,
@@ -86,8 +87,12 @@ pub struct MctsSearcher<E: LeafEvaluator> {
     path: Vec<usize>,
     /// Pool of reusable, empty root-to-leaf path buffers for
     /// [`MctsSearcher::run_batch`]'s batched descent collection (roadmap 1.2,
-    /// `docs/plans/search-speed.md` §4.2-4.3): see
-    /// [`MctsSearcher::take_path_buf`]/[`MctsSearcher::return_path_buf`].
+    /// `docs/plans/search-speed.md` §4.2-4.3): a batch needs up to `m` (at
+    /// most [`tk_core::MAX_PITS_PER_SIDE`]) of them outstanding at once, one
+    /// per live candidate's in-flight descent, unlike
+    /// [`MctsSearcher::simulate`]'s single reused `self.path`. The pool
+    /// converges to that small size after the first few batches and is
+    /// reused for the rest of the search.
     descent_path_pool: Vec<Vec<usize>>,
     /// Hard ceiling on the node arena's length for this searcher's calls
     /// (roadmap 4.2, [`NODE_CAPACITY_CAP`]'s own doc comment): defaults to
@@ -321,87 +326,58 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         }
     }
 
-    /// Runs one simulation: descends from the root to a terminal or
-    /// unexpanded node, evaluates it, and backpropagates. Returns the depth
-    /// (in plies from the root) reached by this simulation.
+    /// Runs one simulation of the plain search: descends from the root
+    /// (`nodes[0]`, the whole tree's root) to a terminal or unexpanded node
+    /// using `self.opts.selection`, evaluates it, and backpropagates.
+    /// Returns the depth (in plies from the root) reached by this
+    /// simulation.
+    ///
+    /// Exactly [`descend_with`] + [`LeafEvaluator::evaluate`] +
+    /// [`finish_simulation`], the same three steps [`MctsSearcher::run_batch`]
+    /// runs across several simulations at once for
+    /// [`MctsSearcher::search_gumbel`], there on a sub-arena instead of the
+    /// whole tree.
     pub(super) fn simulate(&mut self, nodes: &mut Vec<Node>, rs: &Ruleset) -> u8 {
         let selection = self.opts.selection;
-        self.simulate_with(nodes, rs, selection, None)
-    }
-
-    /// The engine behind [`MctsSearcher::simulate`] and
-    /// [`MctsSearcher::search_gumbel`]: descends from the root to a terminal
-    /// or unexpanded node using `selection`'s formula, evaluates it, and
-    /// backpropagates. Returns the depth (in plies from the root) reached by
-    /// this simulation.
-    ///
-    /// `forced_root_child`, when set, overrides the very first step (the
-    /// root's own choice of child) with that node index instead of applying
-    /// `selection` there; every step after that (including deeper root
-    /// visits within the same simulation, which cannot happen since the root
-    /// is only visited once per simulation) still uses `selection` normally.
-    /// This is how [`MctsSearcher::search_gumbel`] pins one simulation to a
-    /// specific root candidate (ADR 0016 addendum "Paso 4") while reusing
-    /// this exact same descent/expand/backprop machinery.
-    ///
-    /// Kept as a single call (roadmap 1.2, `docs/plans/search-speed.md` §4.2)
-    /// so [`MctsSearcher::search`] (plain UCT/PUCT, not Gumbel) does not
-    /// change behaviour at all: it is now exactly [`descend_with`] +
-    /// [`LeafEvaluator::evaluate`] + [`finish_simulation`], the same three
-    /// steps [`MctsSearcher::run_batch`] runs across several simulations at
-    /// once for [`MctsSearcher::search_gumbel`].
-    pub(super) fn simulate_with(
-        &mut self,
-        nodes: &mut Vec<Node>,
-        rs: &Ruleset,
-        selection: Selection,
-        forced_root_child: Option<usize>,
-    ) -> u8 {
+        let mut room = Room::plain(nodes.capacity(), self.node_cap);
         let path = std::mem::take(&mut self.path);
-        let descent = descend_with(nodes, rs, selection, forced_root_child, path, self.node_cap);
+        let descent = descend_with(nodes, rs, selection, path, room.limit(), true);
         let leaf_eval = match &descent.leaf {
             DescentLeaf::Terminal(_) | DescentLeaf::CappedMean(_) => None,
             DescentLeaf::Eval(pos, legal) => Some(self.evaluator.evaluate(rs, pos, legal)),
         };
-        let (depth, path) = finish_simulation(
-            nodes,
-            rs,
-            descent,
-            leaf_eval,
-            self.node_cap,
-            &self.history,
-            self.repetition_draw,
-        );
-        // Give the path buffer back so the next single-simulation call (the
-        // common case: `MctsSearcher::search`'s whole simulation loop) does
-        // not allocate afresh every time -- the same scratch-buffer reuse
-        // this field always provided, just relayed through `Descent` now
-        // that batched callers (`run_batch`) need their own buffers too
-        // (`take_path_buf`/`return_path_buf`'s own doc comments).
-        self.path = path;
-        depth
+        let ctx = TreeContext {
+            history: &self.history,
+            repetition_draw: self.repetition_draw,
+            outer: None,
+            root_is_tree_root: true,
+        };
+        let finished = finish_simulation(nodes, rs, descent, leaf_eval, &mut room, &ctx);
+        // Give the path buffer back so the next call (the common case:
+        // `MctsSearcher::search`'s whole simulation loop) does not allocate
+        // afresh every time.
+        self.path = finished.path;
+        finished.depth
     }
 
-    /// Expands the unexpanded, non-terminal node `idx`: evaluates it with
-    /// [`LeafEvaluator::evaluate`], normalises the priors, and creates one
-    /// child per legal move. Returns the node's own value.
+    /// Expands the unexpanded, non-terminal node `idx` of the tree-root
+    /// arena `nodes`: evaluates it with [`LeafEvaluator::evaluate`],
+    /// normalises the priors, and creates one child per legal move. Returns
+    /// the node's own value.
     pub(super) fn expand(&mut self, nodes: &mut Vec<Node>, idx: usize, rs: &Ruleset) -> f32 {
         let pos = nodes[idx].pos;
         let legal = pos.legal_move_list(rs);
         let leaf = self.evaluator.evaluate(rs, &pos, &legal);
-        finish_expand(
-            nodes,
-            idx,
-            &pos,
-            &legal,
-            leaf,
-            rs,
-            &self.history,
-            self.repetition_draw,
-        )
+        let ctx = TreeContext {
+            history: &self.history,
+            repetition_draw: self.repetition_draw,
+            outer: None,
+            root_is_tree_root: true,
+        };
+        finish_expand(nodes, idx, &pos, &legal, leaf, rs, &ctx)
     }
 
-    /// Re-evaluates the already-expanded root `nodes[0]` (roadmap 4.1: the
+    /// Re-evaluates the already-expanded root of `forest` (roadmap 4.1: the
     /// root of a search that reused a subtree of an earlier tree). This root
     /// was expanded from its own position by that earlier search, so its
     /// existing children's priors are already correct for the same
@@ -410,131 +386,80 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// children's `prior` with the freshly normalised values regardless --
     /// the exact normalisation [`finish_expand`] itself applies, via
     /// [`normalised_priors`], so the result is bit-for-bit what a fresh
-    /// expansion would have produced. Does not touch `num_children`,
-    /// `first_child` or any child's own subtree: the children already exist
-    /// (this is only ever called on an expanded root) and keep every
-    /// statistic they carried over. Returns the root's own freshly evaluated
-    /// value (`v_root`).
+    /// expansion would have produced. Does not touch any child's own subtree:
+    /// the children already exist and keep every statistic they carried
+    /// over. Returns the root's own freshly evaluated value (`v_root`).
     ///
     /// # Panics
     ///
-    /// Debug builds assert that the root's existing children, in arena
-    /// order, are exactly `pos.legal_move_list(rs)`, in that same order --
-    /// true by construction for any subtree [`super::reuse::retain_subtree`]
-    /// produced (it discards nothing about a kept node's own children), so a
-    /// failure here means the caller handed this a root that was not really
+    /// Debug builds assert that the root's existing children, in order, are
+    /// exactly `pos.legal_move_list(rs)`, in that same order -- true by
+    /// construction for any forest [`super::reuse::retain_forest`] produced
+    /// (it discards nothing about a kept node's own children), so a failure
+    /// here means the caller handed this a root that was not really
     /// re-rooted onto `pos` by that path.
-    pub(super) fn reevaluate_root(&mut self, nodes: &mut [Node], rs: &Ruleset) -> f32 {
-        let pos = nodes[0].pos;
+    pub(super) fn reevaluate_root(&mut self, forest: &mut Forest, rs: &Ruleset) -> f32 {
+        let pos = forest.root.pos;
         let legal = pos.legal_move_list(rs);
         let leaf = self.evaluator.evaluate(rs, &pos, &legal);
         let priors = normalised_priors(&legal, &leaf);
 
-        let start = nodes[0].first_child as usize;
-        let end = start + nodes[0].num_children as usize;
         debug_assert_eq!(
-            end - start,
+            forest.num_children(),
             legal.len(),
             "reevaluate_root: the reused root's own children count must match its legal moves"
         );
         for (i, mv) in legal.iter().enumerate() {
             debug_assert_eq!(
-                nodes[start + i].mv_from_parent,
+                forest.child_move(i),
                 *mv,
                 "reevaluate_root: the reused root's children must already be in legal_move_list order"
             );
-            nodes[start + i].prior = priors[i];
+            forest.subs[i].nodes[0].prior = priors[i];
         }
         leaf.value
     }
 
-    /// A pooled, empty path buffer for [`descend_with`] to fill (roadmap 1.2,
-    /// `docs/plans/search-speed.md` §4.2-4.3): pops one from
-    /// [`MctsSearcher::descent_path_pool`] if the pool has one spare (left
-    /// there by an earlier [`MctsSearcher::return_path_buf`] call), or
-    /// allocates a fresh, empty [`Vec`] otherwise. [`MctsSearcher::run_batch`]
-    /// needs up to `m` (at most [`tk_core::MAX_PITS_PER_SIDE`]) of these
-    /// outstanding at once -- one per live candidate's in-flight descent --
-    /// unlike [`MctsSearcher::simulate_with`]'s single reused `self.path`,
-    /// which only ever has one descent in flight. The pool converges to that
-    /// same small size after its first round and is reused for the rest of
-    /// the search, so this only allocates during the first few batches.
-    pub(super) fn take_path_buf(&mut self) -> Vec<usize> {
-        self.descent_path_pool.pop().unwrap_or_default()
-    }
-
-    /// Returns a path buffer emptied by [`finish_simulation`] to the pool for
-    /// [`MctsSearcher::take_path_buf`] to hand out again, keeping its
-    /// already-grown capacity instead of dropping it.
-    pub(super) fn return_path_buf(&mut self, buf: Vec<usize>) {
-        self.descent_path_pool.push(buf);
-    }
-
     /// Runs one *batch* of simulations for [`MctsSearcher::search_gumbel`]:
-    /// one forced-root-child descent per entry of `candidates`, evaluated in
-    /// a single [`LeafEvaluator::evaluate_batch`] call (terminal leaves are
-    /// filtered out first: they need no evaluation), then backpropagated in
-    /// `candidates` order (roadmap 1.2, `docs/plans/search-speed.md` §4.3).
+    /// one descent per entry of `lanes` -- each into that lane's own
+    /// sub-arena, starting at its local root -- evaluated in a single
+    /// [`LeafEvaluator::evaluate_batch`] call (terminal leaves are filtered
+    /// out first: they need no evaluation), then backpropagated in `lanes`
+    /// order (roadmap 1.2, `docs/plans/search-speed.md` §4.3).
     ///
     /// This is exact, not an approximation of the one-leaf-at-a-time loop it
-    /// replaces: sequential halving forces each of these simulations down a
-    /// *different* root child, and nothing below the root reads another
-    /// candidate's statistics (`best_child` is only ever consulted past the
-    /// forced first step), so every candidate's subtree here is disjoint from
-    /// every other's. Backpropagation touches only the path from a leaf up to
-    /// the root and never reads *from* another candidate's subtree, and
-    /// [`descend_with`] itself performs no evaluation, so collecting every
-    /// descent before resolving any of them (instead of resolving each one
-    /// immediately, the way [`MctsSearcher::simulate_with`] does) cannot
-    /// change what any individual simulation sees or computes -- it only
-    /// changes how many [`LeafEvaluator`] calls this makes.
+    /// replaces: every lane works in its own sub-arena, which no other lane
+    /// can read or write, and [`descend_with`] itself performs no
+    /// evaluation, so collecting every descent before resolving any of them
+    /// (instead of resolving each one immediately) cannot change what any
+    /// individual simulation sees or computes -- it only changes how many
+    /// [`LeafEvaluator`] calls this makes.
     ///
-    /// # Panics
-    ///
-    /// Debug builds assert `candidates` holds no repeated index: two
-    /// simulations forced to the *same* root child would no longer have
-    /// disjoint subtrees (the second would read statistics the first just
-    /// wrote), which is exactly the sharing this batch's lack of virtual loss
-    /// depends on not happening. `run_gumbel_round`'s own candidate sets are
-    /// always built without duplicates, so this should never fire; if a
-    /// future change ever batches *across* `sims_per_candidate` repeats of
-    /// the *same* candidate instead of just across live candidates, virtual
-    /// loss becomes necessary and this invariant stops holding by
-    /// construction.
+    /// Each lane's `room` says how far its sub-arena may still grow; its
+    /// `root_visits`/`root_value` accumulate what the simulations it ran
+    /// contribute to the forest root, for the caller to fold in once the
+    /// phase is over. `outer` is the forest root's `(key, kazan sum)`, the
+    /// step beyond a sub-arena's local root that repetition detection needs.
     pub(super) fn run_batch(
         &mut self,
-        nodes: &mut Vec<Node>,
         rs: &Ruleset,
-        root_children: &[(Move, usize)],
-        candidates: &[usize],
+        subs: &mut [SubArena],
+        outer: (u64, u16),
+        lanes: &mut [Lane],
         c_puct: f32,
         c_base: Option<f32>,
     ) {
-        debug_assert!(
-            {
-                let mut seen = [false; MAX_PITS_PER_SIDE];
-                candidates
-                    .iter()
-                    .all(|&c| !std::mem::replace(&mut seen[c], true))
-            },
-            "run_batch's candidates must not repeat: a batch shares only the \
-             root, and every simulation in it skips best_child there, so \
-             disjoint subtrees (and no virtual loss) depend on each live \
-             candidate appearing at most once per batch"
-        );
-
         let selection = Selection::Puct { c_puct, c_base };
-        let mut descents: Vec<Descent> = Vec::with_capacity(candidates.len());
-        for &cand in candidates {
-            let path = self.take_path_buf();
-            let root_child = root_children[cand].1;
+        let mut descents: Vec<Descent> = Vec::with_capacity(lanes.len());
+        for lane in lanes.iter() {
+            let path = self.descent_path_pool.pop().unwrap_or_default();
             descents.push(descend_with(
-                nodes,
+                &subs[lane.cand].nodes,
                 rs,
                 selection,
-                Some(root_child),
                 path,
-                self.node_cap,
+                lane.room.limit(),
+                false,
             ));
         }
 
@@ -547,25 +472,51 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             .collect();
         let mut eval_results = self.evaluator.evaluate_batch(rs, &eval_items).into_iter();
 
-        for descent in descents {
+        let ctx = TreeContext {
+            history: &self.history,
+            repetition_draw: self.repetition_draw,
+            outer: Some(outer),
+            root_is_tree_root: false,
+        };
+        for (descent, lane) in descents.into_iter().zip(lanes.iter_mut()) {
             let leaf_eval = match &descent.leaf {
                 DescentLeaf::Terminal(_) | DescentLeaf::CappedMean(_) => None,
                 DescentLeaf::Eval(..) => Some(eval_results.next().expect(
                     "evaluate_batch must return exactly one LeafEval per input item, in order",
                 )),
             };
-            let (_, path) = finish_simulation(
-                nodes,
+            let finished = finish_simulation(
+                &mut subs[lane.cand].nodes,
                 rs,
                 descent,
                 leaf_eval,
-                self.node_cap,
-                &self.history,
-                self.repetition_draw,
+                &mut lane.room,
+                &ctx,
             );
-            self.return_path_buf(path);
+            lane.root_visits += 1;
+            lane.root_value += finished.root_value;
+            self.descent_path_pool.push(finished.path);
         }
     }
+}
+
+/// What every expansion and backpropagation needs to know about where in a
+/// tree its arena sits.
+pub(super) struct TreeContext<'a> {
+    /// Game key history (`tk_core::Game::history`), oldest first (ADR 0023
+    /// D4).
+    pub(super) history: &'a [u64],
+    /// `rs.repetition_draw`: `false` disables the repetition check.
+    pub(super) repetition_draw: bool,
+    /// For a sub-arena, the forest root's `(zobrist key, kazan sum)`: the
+    /// step beyond the arena's local root ([`RepetitionAncestors::new`]).
+    /// `None` for an arena whose index `0` is the whole tree's root.
+    pub(super) outer: Option<(u64, u16)>,
+    /// Whether the arena's index `0` is the whole tree's root (a plain
+    /// search) rather than a sub-arena's root child: the tree root is exempt
+    /// from the node cap (a search needs its children to report any move at
+    /// all), a root child is not.
+    pub(super) root_is_tree_root: bool,
 }
 
 /// One simulation's root-to-leaf descent, collected without evaluating or
@@ -597,7 +548,7 @@ pub(super) enum DescentLeaf {
     /// value (`value_sum / visits`, the same convention as `Terminal`'s
     /// value and every other backpropagated value in this engine), backed
     /// up without calling [`LeafEvaluator::evaluate`] again. Once a leaf is
-    /// past the cap it never expands (the arena only grows, so "past the
+    /// past the cap it never expands (an arena only grows, so "past the
     /// cap" never reverts to "within it" for the same node), so every
     /// revisit past the first would otherwise re-run a full evaluator call
     /// (a network, for any evaluator that is not free like
@@ -610,33 +561,34 @@ pub(super) enum DescentLeaf {
     Eval(Position, MoveList),
 }
 
-/// Descends from the root to a terminal or unexpanded node using
-/// `selection`'s formula (`forced_root_child`, when set, overrides only the
-/// very first step, same convention [`MctsSearcher::simulate_with`] already
-/// documents), filling and returning `path` as the visited node indices.
-/// Performs no evaluation and no backpropagation: see [`finish_simulation`]
-/// for the rest of what a full simulation does.
+/// Descends from the arena's local root (`nodes[0]`) to a terminal or
+/// unexpanded node using `selection`'s formula, filling and returning `path`
+/// as the visited node indices. Performs no evaluation and no
+/// backpropagation: see [`finish_simulation`] for the rest of what a full
+/// simulation does.
 ///
 /// `path` is caller-supplied (instead of allocated here) so a caller with
 /// several outstanding descents at once (roadmap 1.2's batch collection,
 /// [`MctsSearcher::run_batch`]) can hand each one its own buffer -- typically
-/// pulled from [`MctsSearcher::descent_path_pool`] via
-/// [`MctsSearcher::take_path_buf`] -- without every descent allocating
-/// afresh. It is cleared here regardless of what it held on entry.
+/// pulled from [`MctsSearcher::descent_path_pool`] -- without every descent
+/// allocating afresh. It is cleared here regardless of what it held on
+/// entry.
 ///
-/// `node_cap` (the same cap [`expand_within_cap`] enforces) lets this avoid
-/// a wasted [`LeafEvaluator::evaluate`] call on a leaf it already knows
-/// [`expand_within_cap`] will refuse to expand: an unexpanded, non-root leaf
-/// with at least one visit already, reached again once the arena is past
-/// `node_cap`, backs up its own stored mean instead
-/// ([`DescentLeaf::CappedMean`]'s own doc comment).
+/// `limit` (the largest length the arena may reach, [`Room::limit`]) lets
+/// this avoid a wasted [`LeafEvaluator::evaluate`] call on a leaf it already
+/// knows [`expand_within_cap`] will refuse to expand: an unexpanded leaf
+/// with at least one visit already, reached again once expanding it would
+/// pass `limit`, backs up its own stored mean instead
+/// ([`DescentLeaf::CappedMean`]'s own doc comment). The arena's local root is
+/// exempt from this only when it is the whole tree's root
+/// (`root_is_tree_root`).
 pub(super) fn descend_with(
     nodes: &[Node],
     rs: &Ruleset,
     selection: Selection,
-    forced_root_child: Option<usize>,
     mut path: Vec<usize>,
-    node_cap: usize,
+    limit: usize,
+    root_is_tree_root: bool,
 ) -> Descent {
     path.clear();
     path.push(0usize);
@@ -650,16 +602,13 @@ pub(super) fn descend_with(
             let node = &nodes[current];
             let pos = node.pos;
             let legal = pos.legal_move_list(rs);
-            if current != 0 && node.visits > 0 && nodes.len() + legal.len() > node_cap {
+            let exempt = root_is_tree_root && current == 0;
+            if !exempt && node.visits > 0 && nodes.len() + legal.len() > limit {
                 break DescentLeaf::CappedMean(node.value_sum / node.visits as f32);
             }
             break DescentLeaf::Eval(pos, legal);
         }
-        let child = if current == 0 {
-            forced_root_child.unwrap_or_else(|| best_child(nodes, current, &selection))
-        } else {
-            best_child(nodes, current, &selection)
-        };
+        let child = best_child(nodes, current, &selection);
         debug_assert_eq!(
             nodes[child].parent, current as u32,
             "child's parent pointer must match the tree structure"
@@ -709,7 +658,6 @@ fn normalised_priors(legal: &MoveList, leaf: &LeafEval) -> Vec<f32> {
 /// Shared by [`MctsSearcher::expand`] (the single-leaf path `search` and
 /// `search_gumbel`'s own root expansion use) and [`finish_simulation`] (the
 /// batched path) so this logic exists in exactly one place.
-#[allow(clippy::too_many_arguments)]
 fn finish_expand(
     nodes: &mut Vec<Node>,
     idx: usize,
@@ -717,16 +665,15 @@ fn finish_expand(
     legal: &MoveList,
     leaf: LeafEval,
     rs: &Ruleset,
-    history: &[u64],
-    repetition_draw: bool,
+    ctx: &TreeContext,
 ) -> f32 {
     let priors = normalised_priors(legal, &leaf);
     // Computed once per expansion, not once per legal move: every child of
     // `idx` shares the exact same same-side ancestor chain
     // (`RepetitionAncestors`'s own doc comment), only the child's own key
     // and kazan sum differ below.
-    let ancestors =
-        (repetition_draw && !legal.is_empty()).then(|| RepetitionAncestors::new(nodes, idx));
+    let ancestors = (ctx.repetition_draw && !legal.is_empty())
+        .then(|| RepetitionAncestors::new(nodes, idx, ctx.outer));
     for (i, mv) in legal.iter().enumerate() {
         let mut child_pos = *pos;
         let _ = child_pos.make_move(rs, *mv);
@@ -745,7 +692,7 @@ fn finish_expand(
             if let Some(ancestors) = &ancestors {
                 let child_key = child_pos.zobrist();
                 let child_sum = kazan_sum(&child_pos);
-                if ancestors.is_repetition(history, child_key, child_sum) {
+                if ancestors.is_repetition(ctx.history, child_key, child_sum) {
                     child.terminal = Some(0);
                 }
             }
@@ -759,19 +706,21 @@ fn finish_expand(
 /// Cap-aware wrapper around [`finish_expand`] for a leaf reached mid-search
 /// (as opposed to [`MctsSearcher::expand`]'s unconditional root expansion,
 /// which must always succeed so the search has at least one candidate move):
-/// once the arena has reached `node_cap` [`Node`]s ([`NODE_CAPACITY_CAP`]'s
-/// own doc comment covers the policy this implements), a newly reached,
-/// non-terminal leaf is left unexpanded and its evaluator value is returned
-/// as-is, exactly as if its evaluation result belonged to a leaf that simply
-/// never gets to grow a subtree -- later simulations that redescend into it
-/// still update its own `visits`/`value_sum` (backpropagation does not
-/// distinguish an expanded node from one this stopped short of expanding),
-/// so the search keeps refining the root's statistics, it just never grows
-/// the tree past this point again. The length check happens before any
-/// child is pushed, so the arena's length never exceeds `node_cap` even by
-/// the handful of children one expansion would otherwise add.
+/// once the arena has reached the largest length `room` allows
+/// ([`NODE_CAPACITY_CAP`]'s own doc comment covers the policy this
+/// implements), a newly reached, non-terminal leaf is left unexpanded and its
+/// evaluator value is returned as-is, exactly as if its evaluation result
+/// belonged to a leaf that simply never gets to grow a subtree -- later
+/// simulations that redescend into it still update its own
+/// `visits`/`value_sum` (backpropagation does not distinguish an expanded
+/// node from one this stopped short of expanding), so the search keeps
+/// refining the root's statistics, it just never grows the tree past this
+/// point again. The length check happens before any child is pushed, so the
+/// arena's length never exceeds the limit even by the handful of children one
+/// expansion would otherwise add.
 ///
-/// `idx == 0` (the root) is exempt from the cap check: reached only through
+/// The arena's local root is exempt from the cap check when it is the whole
+/// tree's root (`ctx.root_is_tree_root`): reached only through
 /// [`MctsSearcher::search`]'s own simulation loop, which -- unlike
 /// `search_gumbel`'s explicit, always-unconditional root
 /// [`MctsSearcher::expand`] call before any simulation runs -- expands the
@@ -782,15 +731,11 @@ fn finish_expand(
 /// [`tk_core::MAX_PITS_PER_SIDE`] nodes once, so this cannot itself blow the
 /// cap by more than that fixed, bounded amount.
 ///
-/// Reserves capacity explicitly (`reserve_exact`, doubling but clamped to
-/// `node_cap`) whenever the new children would not fit in what is already
-/// reserved, instead of leaving it to [`Vec::push`]'s own default growth:
-/// unchecked, that growth doubles the arena's *entire current capacity*
-/// regardless of `node_cap`, which for a resumed [`super::GumbelSession`]
-/// (whose arena keeps growing call after call, never restarting from a
-/// sized reservation the way a fresh [`MctsSearcher::search`] call does) can
-/// reserve close to twice `node_cap` worth of memory for a search meant to
-/// be bounded to exactly that much.
+/// Reserves capacity explicitly ([`Room::reserve`]: doubling, clamped to what
+/// the arena may still claim) whenever the new children would not fit in what
+/// is already reserved, instead of leaving it to [`Vec::push`]'s own default
+/// growth: unchecked, that growth doubles the arena's *entire current
+/// capacity* regardless of the cap.
 #[allow(clippy::too_many_arguments)]
 fn expand_within_cap(
     nodes: &mut Vec<Node>,
@@ -799,45 +744,51 @@ fn expand_within_cap(
     legal: &MoveList,
     leaf: LeafEval,
     rs: &Ruleset,
-    node_cap: usize,
-    history: &[u64],
-    repetition_draw: bool,
+    room: &mut Room,
+    ctx: &TreeContext,
 ) -> f32 {
-    if idx != 0 && nodes.len() + legal.len() > node_cap {
+    let need = nodes.len() + legal.len();
+    let exempt = ctx.root_is_tree_root && idx == 0;
+    if !exempt && need > room.limit() {
         return leaf.value;
     }
-    if nodes.len() + legal.len() > nodes.capacity() {
-        let capacity = nodes.capacity();
-        let target = capacity.saturating_mul(2).min(node_cap);
-        nodes.reserve_exact(target.saturating_sub(nodes.len()));
-    }
-    finish_expand(nodes, idx, pos, legal, leaf, rs, history, repetition_draw)
+    room.reserve(nodes, need, exempt);
+    finish_expand(nodes, idx, pos, legal, leaf, rs, ctx)
+}
+
+/// What [`finish_simulation`] hands back.
+pub(super) struct Finished {
+    /// Depth (in plies from the arena's local root, saturated to `u8::MAX`)
+    /// this simulation reached.
+    pub(super) depth: u8,
+    /// The descent's path buffer, for the caller to pool instead of drop
+    /// (roadmap 1.2, `docs/plans/search-speed.md` §4.2).
+    pub(super) path: Vec<usize>,
+    /// The value the simulation backs up to the *parent* of the arena's
+    /// local root, from that parent's point of view: for a sub-arena, what
+    /// this simulation adds to the forest root's `value_sum`.
+    pub(super) root_value: f32,
 }
 
 /// Finishes what [`descend_with`] started: expands `descent`'s leaf (if it
 /// needed evaluating -- `leaf_eval` must be `Some` in that case, built by the
 /// caller from [`LeafEvaluator::evaluate`] or `evaluate_batch`) via
-/// [`finish_expand`], then backpropagates the resulting value up
-/// `descent.path`. Returns the depth (in plies from the root, saturated to
-/// `u8::MAX`) this simulation reached, together with `descent.path` handed
-/// back so the caller can return it to a buffer pool instead of dropping it
-/// (roadmap 1.2, `docs/plans/search-speed.md` §4.2).
+/// [`expand_within_cap`], then backpropagates the resulting value up
+/// `descent.path`.
 ///
 /// # Panics
 ///
 /// Panics if `descent.leaf` is [`DescentLeaf::Eval`] and `leaf_eval` is
 /// `None`: every eval leaf collected by [`MctsSearcher::run_batch`] or
-/// [`MctsSearcher::simulate_with`] must be evaluated before this is called.
-#[allow(clippy::too_many_arguments)]
+/// [`MctsSearcher::simulate`] must be evaluated before this is called.
 pub(super) fn finish_simulation(
     nodes: &mut Vec<Node>,
     rs: &Ruleset,
     descent: Descent,
     leaf_eval: Option<LeafEval>,
-    node_cap: usize,
-    history: &[u64],
-    repetition_draw: bool,
-) -> (u8, Vec<usize>) {
+    room: &mut Room,
+    ctx: &TreeContext,
+) -> Finished {
     let Descent {
         path,
         leaf_idx,
@@ -853,17 +804,7 @@ pub(super) fn finish_simulation(
         DescentLeaf::Eval(pos, legal) => {
             let leaf_eval = leaf_eval
                 .expect("finish_simulation: an Eval leaf requires a LeafEval to finish it");
-            let v = expand_within_cap(
-                nodes,
-                leaf_idx,
-                &pos,
-                &legal,
-                leaf_eval,
-                rs,
-                node_cap,
-                history,
-                repetition_draw,
-            );
+            let v = expand_within_cap(nodes, leaf_idx, &pos, &legal, leaf_eval, rs, room, ctx);
             (v, nodes[leaf_idx].proof.is_some())
         }
     };
@@ -880,5 +821,9 @@ pub(super) fn finish_simulation(
         }
     }
     let depth = u8::try_from(path.len() - 1).unwrap_or(u8::MAX);
-    (depth, path)
+    Finished {
+        depth,
+        path,
+        root_value: value,
+    }
 }
