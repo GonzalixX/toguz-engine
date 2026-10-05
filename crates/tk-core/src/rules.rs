@@ -160,10 +160,23 @@ impl Position {
     /// Where the last stone of the sowing from `src_abs` lands, and how many
     /// stones that pit would then hold.
     ///
-    /// Pure arithmetic, no mutation. The stone count is only meaningful when
-    /// the landing pit is not a tuzdik (a stone falling into a tuzdik goes
-    /// straight to its owner's kazan and never increases the pit).
-    pub(crate) fn sow_preview(&self, rs: &Ruleset, src_abs: usize) -> (usize, u8) {
+    /// Pure arithmetic, no mutation, nothing is allocated. `src_abs` is an
+    /// absolute pit index (see [`Position::row_base`]) of a pit that holds at
+    /// least one stone (checked with a `debug_assert!`); it is not checked
+    /// against the rival's tuzdik, so a caller that wants only legal moves
+    /// must filter first. Returns `(landing_abs, count)`: the absolute index
+    /// of the pit the last stone reaches, and the number of stones it would
+    /// then hold, counting every stone the sowing itself drops there (a
+    /// sowing that goes round the whole ring passes the same pit more than
+    /// once).
+    ///
+    /// The count is only meaningful when the landing pit is not a tuzdik: a
+    /// stone falling into a tuzdik goes straight to its owner's kazan and
+    /// never increases the pit. Whether the landing pit is a tuzdik is
+    /// answered by [`Position::tuzdik_owner_at`]. The count is the one the
+    /// capture and tuzdik-creation rules look at, before either is applied.
+    #[must_use]
+    pub fn sow_preview(&self, rs: &Ruleset, src_abs: usize) -> (usize, u8) {
         let ring = rs.total_pits();
         let n = self.pits[src_abs] as usize;
         debug_assert!(n > 0, "sowing from an empty pit");

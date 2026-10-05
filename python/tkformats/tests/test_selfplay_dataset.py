@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 
 from tkformats.selfplay_dataset import (
+    AZ_INPUT_LEN,
     FORMAT_VERSION_V1,
     FORMAT_VERSION_V2,
     HEADER_LEN,
@@ -28,6 +29,7 @@ from tkformats.selfplay_dataset import (
     ROOT_VALUE_SCALE,
     TkspError,
     open_tksp_memmap,
+    record_len,
     read_tksp,
     read_tksp_header,
 )
@@ -272,3 +274,73 @@ def test_open_tksp_memmap_checksum_is_skipped_by_default(tmp_path: Path) -> None
     # verify_checksum=True catches the same corruption `read_tksp` does.
     with pytest.raises(TkspError, match="checksum"):
         open_tksp_memmap(path, verify_checksum=True)
+
+
+def _pack_record_v2_wide(input_len: int, seed: float, ply: int, game_id: int) -> bytes:
+    input_values = np.array([seed + i * 0.25 for i in range(input_len)], dtype="<f4")
+    policy_values = np.array([i / POLICY_LEN for i in range(POLICY_LEN)], dtype="<f4")
+    body = input_values.tobytes() + policy_values.tobytes()
+    body += struct.pack("<hhH", 1, 12, ply)
+    body += struct.pack("<IhB", game_id, 2500, 0)
+    assert len(body) == input_len * 4 + POLICY_LEN * 4 + 13
+    return body
+
+
+def _write_tksp_v2_wide(path: Path, input_len: int, records: list[bytes], version: int = 2) -> None:
+    body = b"".join(records)
+    checksum = zlib.crc32(body) & 0xFFFFFFFF
+    header = _HEADER_STRUCT.pack(
+        MAGIC, version, 0, input_len, POLICY_LEN, len(records), checksum
+    )
+    path.write_bytes(header + body)
+
+
+def test_v2_407_wide_round_trip(tmp_path: Path) -> None:
+    path = tmp_path / "wide.tksp"
+    records = [_pack_record_v2_wide(AZ_INPUT_LEN, 1.0 + k, ply=k, game_id=k // 2) for k in range(5)]
+    _write_tksp_v2_wide(path, AZ_INPUT_LEN, records)
+
+    assert record_len(FORMAT_VERSION_V2, INPUT_LEN) == 997
+    assert record_len(FORMAT_VERSION_V2, AZ_INPUT_LEN) == 1677
+    assert read_tksp_header(path).input_len == AZ_INPUT_LEN
+
+    data = read_tksp(path)
+    assert data.inputs.shape == (5, AZ_INPUT_LEN)
+    assert data.has_game_id
+    np.testing.assert_array_equal(data.ply, np.arange(5))
+    np.testing.assert_array_equal(data.game_id, np.array([0, 0, 1, 1, 2]))
+    np.testing.assert_allclose(data.root_value, 0.25)
+    np.testing.assert_allclose(
+        data.inputs[3], 4.0 + np.arange(AZ_INPUT_LEN, dtype=np.float32) * 0.25
+    )
+
+    mm = open_tksp_memmap(path, verify_checksum=True)
+    assert mm.input_len == AZ_INPUT_LEN
+    gathered = mm.gather(np.array([4, 1]))
+    np.testing.assert_array_equal(gathered.inputs, data.inputs[[4, 1]])
+    np.testing.assert_array_equal(gathered.ply, [4, 1])
+
+
+def test_v2_237_wide_still_reads_next_to_407(tmp_path: Path) -> None:
+    path = tmp_path / "base.tksp"
+    _write_tksp_v2_wide(path, INPUT_LEN, [_pack_record_v2_wide(INPUT_LEN, 1.0, 0, 0)])
+    assert read_tksp(path).inputs.shape == (1, INPUT_LEN)
+    assert open_tksp_memmap(path).input_len == INPUT_LEN
+
+
+@pytest.mark.parametrize("input_len", [300, 0, 453])
+def test_unsupported_input_len_is_rejected(tmp_path: Path, input_len: int) -> None:
+    path = tmp_path / "bad.tksp"
+    # Body contents are irrelevant: the header check fires first.
+    _write_tksp_v2_wide(path, input_len, [])
+    with pytest.raises(TkspError, match="input_len"):
+        read_tksp(path)
+    with pytest.raises(TkspError, match="input_len"):
+        open_tksp_memmap(path)
+
+
+def test_v1_file_declaring_407_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "v1wide.tksp"
+    _write_tksp_v2_wide(path, AZ_INPUT_LEN, [], version=FORMAT_VERSION_V1)
+    with pytest.raises(TkspError, match="input_len"):
+        read_tksp(path)

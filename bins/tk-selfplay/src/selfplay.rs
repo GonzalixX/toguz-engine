@@ -188,7 +188,9 @@ impl<E: LeafEvaluator> LeafEvaluator for TimedEvaluator<E> {
 /// except `result`/`margin`, which depend on how the game that hasn't
 /// finished yet actually ends.
 struct PendingRecord {
-    input: [f32; tk_nnue::encoding::INPUT_LEN],
+    /// The 407-value `az` encoding ([`tk_nnue::az_encoding::encode_az`]),
+    /// whichever network plays: a model trained on these files is 407 wide.
+    input: Vec<f32>,
     policy: [f32; tk_core::MAX_PITS_PER_SIDE],
     ply: u16,
     side: Color,
@@ -562,7 +564,7 @@ fn play_game<E: LeafEvaluator>(
         let move_seed = rng.next_u64();
         let report = searcher.search_gumbel(&pos, rs, game.history(), budget, gumbel, move_seed);
 
-        let input = tk_nnue::encoding::encode(rs, &pos);
+        let input = tk_nnue::az_encoding::encode_az(rs, &pos).to_vec();
         let policy = policy_from_target(&report.policy_target);
         pending.push(PendingRecord {
             input,
@@ -992,7 +994,7 @@ mod tests {
         let first_inputs: Vec<_> = records
             .iter()
             .filter(|rec| rec.ply == opening_plies)
-            .map(|rec| rec.input)
+            .map(|rec| rec.input.clone())
             .collect();
         assert!(
             first_inputs.len() >= 2,
@@ -1079,7 +1081,13 @@ mod tests {
         ));
         let tag = crate::selfplay_dataset::RulesetTag::of(&Ruleset::bestemshi())
             .expect("bestemshi has a tag");
-        crate::selfplay_dataset::write_dataset(&path, tag, &records).expect("write");
+        crate::selfplay_dataset::write_dataset(
+            &path,
+            tag,
+            tk_nnue::az_encoding::AZ_INPUT_LEN,
+            &records,
+        )
+        .expect("write");
         let (_header, read_back) = crate::selfplay_dataset::read_dataset(&path).expect("read");
 
         for (orig, back) in records.iter().zip(read_back.iter()) {

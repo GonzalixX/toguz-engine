@@ -50,6 +50,29 @@
 # WINDOW ya no esta limitado a 2 por RAM (python/az/dataset.py entrena sobre
 # la ventana respaldada en disco vía numpy.memmap); por defecto (WARM_START=0)
 # el comportamiento es identico al de antes de que esta variable existiera.
+#
+# Ancho de entrada (roadmap 3.8). `tk-selfplay` graba SIEMPRE registros de 407
+# valores (`tk_nnue::az_encoding::encode_az`, docs/az-encoding.md), juegue la
+# red que juegue, y `train_az.py` entrena un modelo del ancho de sus datos sin
+# recortar ni rellenar entre codificaciones: lo que sale de esta campana es
+# una red de 407. Por eso, antes del bucle, el script comprueba (y sale con
+# codigo 2 si no se cumple):
+#   - con WARM_START=1, que SEED_NET tenga 407 entradas en su primera capa
+#     (`trunk.0.weight`, leido de la cabecera del safetensors); un --init de
+#     237 contra datos de 407 fallaria dentro de train_az.py, a mitad de
+#     generacion, despues de gastar horas de autojuego;
+#   - que ningun dataset previo de la ventana de la primera generacion (gens
+#     FIRST_GEN-WINDOW+1 .. FIRST_GEN-1 de este PREFIX) sea de 237 valores:
+#     una ventana con anchos mezclados es un error en train_az.py.
+#
+# Como arrancar la primera red de 407 (una vez, a mano): con la campeona de
+# 237 actual, genera con `tk-selfplay --net <campeona-237>` los datasets de las
+# generaciones de la ventana (el autojuego graba 407 aunque juegue una red de
+# 237); entrena la primera red de 407 EN FRIO (sin --init) con
+# `python/az/train_az.py --dataset <esos ficheros> --out <red-407>`; y lanza
+# esta campana con SEED_NET=<red-407>.safetensors (con WARM_START=1 si toca):
+# a partir de ahi todo sigue como siempre. Ver python/az/USAGE.md, "Input
+# width".
 set -u
 
 FIRST_GEN="$1"; LAST_GEN="$2"; SEED_NET="$3"; shift 3
@@ -113,6 +136,49 @@ DATA="data/datasets/$RULESET"
 RESULTS=experiments/results
 LOG="experiments/${PREFIX}-campaign-$RULESET.csv"
 CONFIG="experiments/${PREFIX}-campaign-config.json"
+
+# --- Comprobacion del ancho de entrada (roadmap 3.8), antes de tocar nada ---
+AZ_INPUT_LEN=407
+case "$WINDOW" in ''|*[!0-9]*) echo "WINDOW debe ser un entero (ventana de generaciones): $WINDOW" >&2; exit 2;; esac
+
+if [ "$WARM_START" = "1" ]; then
+    seed_width=$(python - "$SEED_NET" <<'PY'
+import json, struct, sys
+
+# Cabecera de safetensors: u64 little-endian con la longitud del JSON y luego
+# el JSON con forma y dtype de cada tensor (no hace falta torch).
+with open(sys.argv[1], "rb") as fh:
+    (n,) = struct.unpack("<Q", fh.read(8))
+    header = json.loads(fh.read(n))
+print(header["trunk.0.weight"]["shape"][1])
+PY
+    ) || { echo "No se pudo leer trunk.0.weight de la cabecera de $SEED_NET" >&2; exit 2; }
+    if [ "$seed_width" != "$AZ_INPUT_LEN" ]; then
+        echo "WARM_START=1 exige una SEED_NET de $AZ_INPUT_LEN entradas (la primera capa de $SEED_NET tiene $seed_width)." >&2
+        echo "El autojuego graba registros de $AZ_INPUT_LEN valores y train_az.py no mezcla anchos; arranca antes la primera red de $AZ_INPUT_LEN (ver la cabecera de este script)." >&2
+        exit 2
+    fi
+fi
+
+for w in $(seq $((FIRST_GEN - WINDOW + 1)) $((FIRST_GEN - 1))); do
+    old_dataset="$DATA/selfplay-$PREFIX-gen$w.tksp"
+    [ -f "$old_dataset" ] || continue
+    old_width=$(python - "$old_dataset" <<'PY'
+import struct, sys
+
+# Cabecera .tksp: magic (4) + version (4) + etiqueta de reglas (1) y luego
+# input_len como u32 little-endian en los bytes 9..13.
+with open(sys.argv[1], "rb") as fh:
+    head = fh.read(13)
+print(struct.unpack("<I", head[9:13])[0])
+PY
+    ) || { echo "No se pudo leer la cabecera de $old_dataset" >&2; exit 2; }
+    if [ "$old_width" != "$AZ_INPUT_LEN" ]; then
+        echo "$old_dataset tiene registros de $old_width valores y la ventana de la generacion $FIRST_GEN lo incluiria: train_az.py no mezcla anchos (se esperan $AZ_INPUT_LEN)." >&2
+        echo "Borra o aparta ese dataset, o sube FIRST_GEN / baja WINDOW; ver la cabecera de este script para arrancar la primera red de $AZ_INPUT_LEN." >&2
+        exit 2
+    fi
+done
 
 if [ ! -f "$LOG" ]; then
     echo "gen,dataset,red,posiciones_gen,posiciones_ventana,val_loss,best_epoch,pares,veredicto,llr,elo,elo_lo,elo_hi,pentanomial,puerta,campeona,segundos" > "$LOG"

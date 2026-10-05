@@ -61,7 +61,7 @@ def test_infer_architecture_from_state_dict_matches_what_it_was_built_with() -> 
         for res_blocks in [0, 3]:
             model = PolicyValueMarginNet(hidden=hidden, res_blocks=res_blocks)
 
-            assert infer_architecture_from_state_dict(model.state_dict()) == (hidden, res_blocks)
+            assert infer_architecture_from_state_dict(model.state_dict()) == (hidden, res_blocks, INPUT_LEN)
 
 
 def test_infer_architecture_from_state_dict_rejects_a_state_dict_with_no_trunk() -> None:

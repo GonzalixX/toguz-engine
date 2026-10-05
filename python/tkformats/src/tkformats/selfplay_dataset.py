@@ -13,7 +13,8 @@ Header (29 bytes, little-endian, unchanged between version 1 and 2):
     magic: b"TKSP" (4)        -- distinguishes this format from nnue_dataset's
     version: u32 (4)          -- 1 or 2 (`SUPPORTED_VERSIONS`)
     ruleset_tag: u8 (1)       -- 0=kazakh, 1=kyrgyz, 2=kozdatu, 3=bestemshi
-    input_len: u32 (4)        -- must be INPUT_LEN (237)
+    input_len: u32 (4)        -- version 1: must be INPUT_LEN (237); version 2:
+                                  INPUT_LEN (237) or AZ_INPUT_LEN (407)
     policy_len: u32 (4)       -- must be POLICY_LEN (9)
     record_count: u64 (8)
     checksum: u32 (4)         -- CRC-32 IEEE 802.3 of the body
@@ -27,7 +28,8 @@ Body, file format version 1: `record_count` records of 990 bytes:
     ply: u16 little-endian             -- 0 = the game's initial position
 
 Body, file format version 2: the same five fields as above followed by
-three more, 997 bytes per record in total:
+three more, `input_len * 4 + 9 * 4 + 13` bytes per record (997 at
+`input_len` 237, 1677 at 407):
     game_id: u32 little-endian     -- index of the game within the run
                                        that wrote the file
     root_value: i16 little-endian  -- quantized root value; the real value
@@ -36,6 +38,12 @@ three more, 997 bytes per record in total:
                                        for playout cap randomization (out
                                        of scope for this phase, always 0
                                        for now)
+
+The input vector is `input_len` wide, as the header says: 237 is the NNUE
+encoding (`INPUT_LEN`), 407 (`AZ_INPUT_LEN`) is the self-contained `az`
+encoding (`docs/az-encoding.md`, roadmap 3.8; not an extension of the 237
+one). `tk-selfplay` writes 407-wide files; older 237-wide ones keep loading.
+Version 1 files are always 237 wide.
 
 `result` and `margin` are from the perspective of whoever moves in that
 position, not from white's (same criterion as `tkformats.nnue_dataset`).
@@ -61,6 +69,7 @@ for, on demand.
 
 from __future__ import annotations
 
+import functools
 import struct
 import zlib
 from dataclasses import dataclass
@@ -69,6 +78,11 @@ from pathlib import Path
 import numpy as np
 
 INPUT_LEN = 237
+# Width of the self-contained `az` input encoding (`docs/az-encoding.md`;
+# roadmap 3.8). Unrelated column-wise to the `INPUT_LEN` NNUE encoding.
+AZ_INPUT_LEN = 407
+# Input widths a version 2 file may declare.
+SUPPORTED_INPUT_LENS = (INPUT_LEN, AZ_INPUT_LEN)
 POLICY_LEN = 9
 FORMAT_VERSION_V1 = 1
 FORMAT_VERSION_V2 = 2
@@ -97,9 +111,9 @@ _HEADER_STRUCT = struct.Struct("<4sIBIIQI")
 
 # Fields common to both versions of the format, in the order they appear in
 # the file. `None` as "shape" marks a scalar field (no extra dimension);
-# `(N,)` marks a vector of N elements per record.
+# `(N,)` marks a vector of N elements per record. The input vector's width
+# comes from the header, so it is filled in by `_fields`.
 _COMMON_FIELDS: list[tuple[str, str, tuple[int, ...] | None]] = [
-    ("input", "<f4", (INPUT_LEN,)),
     ("policy", "<f4", (POLICY_LEN,)),
     ("result", "<i2", None),
     ("margin", "<i2", None),
@@ -114,24 +128,42 @@ _V2_EXTRA_FIELDS: list[tuple[str, str, tuple[int, ...] | None]] = [
 ]
 
 
-def _record_dtype(fields: list[tuple[str, str, tuple[int, ...] | None]]) -> np.dtype:
-    """Builds the `np.dtype` of a fixed-size record from a field list."""
+@functools.lru_cache(maxsize=None)
+def record_dtype(version: int, input_len: int) -> np.dtype:
+    """The `np.dtype` of one record of a `version` file whose input vector is
+    `input_len` wide. `input_len` must be a width the version accepts
+    (`allowed_input_lens`); anything else raises `ValueError`.
+    """
+    if input_len not in allowed_input_lens(version):
+        raise ValueError(
+            f"input_len {input_len} is not valid for format version {version} "
+            f"(allowed: {allowed_input_lens(version)})"
+        )
+    fields = [("input", "<f4", (input_len,)), *_COMMON_FIELDS]
+    if version == FORMAT_VERSION_V2:
+        fields += _V2_EXTRA_FIELDS
     return np.dtype(
         [(name, kind, shape) if shape is not None else (name, kind) for name, kind, shape in fields]
     )
 
 
-_RECORD_DTYPE_V1 = _record_dtype(_COMMON_FIELDS)
-_RECORD_DTYPE_V2 = _record_dtype(_COMMON_FIELDS + _V2_EXTRA_FIELDS)
+def allowed_input_lens(version: int) -> tuple[int, ...]:
+    """Input widths a file of `version` may declare: only `INPUT_LEN` for
+    version 1 (frozen), `SUPPORTED_INPUT_LENS` for version 2."""
+    return SUPPORTED_INPUT_LENS if version == FORMAT_VERSION_V2 else (INPUT_LEN,)
 
-# Size in bytes of a format version 1 record (990). `SUPPORTED_VERSIONS` is
-# the only source of which versions the reader accepts; these two constants
-# only describe each one's layout.
-RECORD_LEN_V1 = _RECORD_DTYPE_V1.itemsize
-RECORD_LEN_V2 = _RECORD_DTYPE_V2.itemsize
 
-_RECORD_DTYPE_BY_VERSION = {FORMAT_VERSION_V1: _RECORD_DTYPE_V1, FORMAT_VERSION_V2: _RECORD_DTYPE_V2}
-_RECORD_LEN_BY_VERSION = {FORMAT_VERSION_V1: RECORD_LEN_V1, FORMAT_VERSION_V2: RECORD_LEN_V2}
+def record_len(version: int, input_len: int) -> int:
+    """Size in bytes of one record of a `version` file with `input_len`-wide
+    inputs (`input_len * 4 + 9 * 4 + 13` for version 2)."""
+    return record_dtype(version, input_len).itemsize
+
+
+# Size in bytes of a record at the base width `INPUT_LEN`: 990 (version 1) and
+# 997 (version 2). `SUPPORTED_VERSIONS` is the only source of which versions
+# the reader accepts; these two constants only describe each one's layout.
+RECORD_LEN_V1 = record_len(FORMAT_VERSION_V1, INPUT_LEN)
+RECORD_LEN_V2 = record_len(FORMAT_VERSION_V2, INPUT_LEN)
 
 
 class TkspError(ValueError):
@@ -177,13 +209,15 @@ def _parse_header(raw: bytes, path: Path) -> tuple[int, int, int, int, int, int]
     )
 
 
-def _check_lengths(input_len: int, policy_len: int, path: Path) -> None:
-    """Validates `input_len`/`policy_len` against this encoding's constants.
-    Shared by `read_tksp` and `open_tksp_memmap`."""
-    if input_len != INPUT_LEN:
+def _check_lengths(version: int, input_len: int, policy_len: int, path: Path) -> None:
+    """Validates `input_len`/`policy_len` against this encoding's constants:
+    `input_len` must be one of `allowed_input_lens(version)`. Shared by
+    `read_tksp` and `open_tksp_memmap`."""
+    allowed = allowed_input_lens(version)
+    if input_len not in allowed:
         raise TkspError(
-            f".tksp input_len does not match this encoding: file declares "
-            f"{input_len}, expected {INPUT_LEN} in {path}"
+            f".tksp input_len does not match any supported encoding: file "
+            f"declares {input_len}, version {version} files allow {allowed} in {path}"
         )
     if policy_len != POLICY_LEN:
         raise TkspError(
@@ -254,7 +288,7 @@ class TkspData:
     """
 
     ruleset_tag: int
-    inputs: np.ndarray  # (N, 237) float32
+    inputs: np.ndarray  # (N, input_len) float32, input_len = INPUT_LEN or AZ_INPUT_LEN
     policy: np.ndarray  # (N, 9) float32
     result: np.ndarray  # (N,) float32, in {-1, 0, 1}
     margin: np.ndarray  # (N,) float32, stones
@@ -281,8 +315,8 @@ def read_tksp(path: str | Path) -> TkspData:
 
     Raises `TkspError` on any header mismatch (magic, version, `input_len`,
     `policy_len`, checksum) or truncated body -- never fails silently nor
-    tries to "guess" a different format. The expected record size (990 or
-    997 bytes) is chosen based on the header's `version` field.
+    tries to "guess" a different format. The expected record size is chosen
+    from the header's `version` and `input_len` fields (`record_len`).
     """
     path = Path(path)
     raw = path.read_bytes()
@@ -290,12 +324,12 @@ def read_tksp(path: str | Path) -> TkspData:
     version, ruleset_tag, input_len, policy_len, record_count, checksum = _parse_header(
         raw[:HEADER_LEN], path
     )
-    _check_lengths(input_len, policy_len, path)
+    _check_lengths(version, input_len, policy_len, path)
 
-    record_dtype = _RECORD_DTYPE_BY_VERSION[version]
-    record_len = _RECORD_LEN_BY_VERSION[version]
+    dtype = record_dtype(version, input_len)
+    rec_len = dtype.itemsize
 
-    expected_body_len = record_count * record_len
+    expected_body_len = record_count * rec_len
     # memoryview instead of bytes slicing: a `bytes` slice copies the whole
     # body, keeping `raw` and `body` alive at once (the whole file
     # duplicated in memory while decoding). A view does not copy;
@@ -305,7 +339,7 @@ def read_tksp(path: str | Path) -> TkspData:
     if len(body) != expected_body_len:
         raise TkspError(
             f"truncated .tksp file: expected a {expected_body_len}-byte body "
-            f"({record_count} records of {record_len} bytes), found {len(body)} "
+            f"({record_count} records of {rec_len} bytes), found {len(body)} "
             f"in {path}"
         )
 
@@ -316,7 +350,7 @@ def read_tksp(path: str | Path) -> TkspData:
             f"{checksum:#010x}, body computes {computed:#010x} in {path}"
         )
 
-    records = np.frombuffer(body, dtype=record_dtype, count=record_count)
+    records = np.frombuffer(body, dtype=dtype, count=record_count)
     return _decode_records(records, ruleset_tag, version)
 
 
@@ -390,8 +424,8 @@ def _stream_crc32(path: Path, offset: int, length: int) -> int:
 class TkspMemmap:
     """A `.tksp` self-play file mapped with `numpy.memmap` instead of decoded
     into RAM (roadmap 3.4): `records` is a structured-dtype view directly
-    over the file's body on disk (`_RECORD_DTYPE_V1`/`_RECORD_DTYPE_V2`
-    depending on `version`) -- the OS pages bytes in on demand as `records`
+    over the file's body on disk (`record_dtype(version, input_len)`) -- the
+    OS pages bytes in on demand as `records`
     is indexed, instead of this call reading the whole body up front the way
     `read_tksp` does.
 
@@ -403,6 +437,7 @@ class TkspMemmap:
     path: Path
     ruleset_tag: int
     version: int
+    input_len: int  # width of the `input` field (INPUT_LEN or AZ_INPUT_LEN)
     record_count: int
     checksum: int
     records: np.ndarray  # numpy.memmap, structured dtype, read-only
@@ -471,11 +506,11 @@ def open_tksp_memmap(path: str | Path, *, verify_checksum: bool = False) -> Tksp
         raw = f.read(HEADER_LEN)
 
     version, ruleset_tag, input_len, policy_len, record_count, checksum = _parse_header(raw, path)
-    _check_lengths(input_len, policy_len, path)
+    _check_lengths(version, input_len, policy_len, path)
 
-    record_dtype = _RECORD_DTYPE_BY_VERSION[version]
-    record_len = _RECORD_LEN_BY_VERSION[version]
-    expected_body_len = record_count * record_len
+    dtype = record_dtype(version, input_len)
+    rec_len = dtype.itemsize
+    expected_body_len = record_count * rec_len
     expected_total = HEADER_LEN + expected_body_len
 
     actual_total = path.stat().st_size
@@ -483,7 +518,7 @@ def open_tksp_memmap(path: str | Path, *, verify_checksum: bool = False) -> Tksp
         raise TkspError(
             f"truncated .tksp file: expected {expected_total} bytes total "
             f"(a {HEADER_LEN}-byte header plus {record_count} records of "
-            f"{record_len} bytes), found {actual_total} in {path}"
+            f"{rec_len} bytes), found {actual_total} in {path}"
         )
 
     if verify_checksum:
@@ -495,14 +530,15 @@ def open_tksp_memmap(path: str | Path, *, verify_checksum: bool = False) -> Tksp
             )
 
     if record_count > 0:
-        records = np.memmap(path, dtype=record_dtype, mode="r", offset=HEADER_LEN, shape=(record_count,))
+        records = np.memmap(path, dtype=dtype, mode="r", offset=HEADER_LEN, shape=(record_count,))
     else:
-        records = np.empty(0, dtype=record_dtype)
+        records = np.empty(0, dtype=dtype)
 
     return TkspMemmap(
         path=path,
         ruleset_tag=ruleset_tag,
         version=version,
+        input_len=input_len,
         record_count=record_count,
         checksum=checksum,
         records=records,

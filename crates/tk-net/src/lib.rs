@@ -7,8 +7,12 @@
 //! `tk-search` defines the generic MCTS tree and its `LeafEvaluator` trait
 //! without knowing this crate exists, and `tk-agents` is the one that wires
 //! a [`PolicyValueNet`] into that trait (ADR 0016 D3). The input vector is
-//! not re-specified here: it is exactly [`tk_nnue::encoding::encode`] (ADR
-//! 0016 D4), reused rather than duplicated.
+//! not re-specified here: it is [`tk_nnue::encoding::encode`] (ADR 0016 D4) for
+//! a network whose first layer is [`tk_nnue::encoding::INPUT_LEN`] wide, or
+//! [`tk_nnue::az_encoding::encode_az`] (a self-contained encoding with
+//! per-move features, roadmap 3.8) for one
+//! [`tk_nnue::az_encoding::AZ_INPUT_LEN`] wide; the loaded file's own width
+//! decides, reused rather than duplicated.
 //!
 //! No trained network shipped with this crate at Fase 5, Paso 2: the tests
 //! there exercised loading, shape validation and batched inference against
@@ -31,7 +35,8 @@ use std::fmt;
 use std::path::Path;
 
 use tk_core::{Position, Ruleset, MAX_PITS_PER_SIDE};
-use tk_nnue::encoding::{encode, INPUT_LEN};
+use tk_nnue::az_encoding::{encode_az, AZ_INPUT_LEN};
+use tk_nnue::encoding::encode;
 
 use mlp::MlpWeights;
 
@@ -121,14 +126,22 @@ impl PolicyValueNet {
         }
     }
 
-    /// Evaluates a single position. Implemented as a one-row
-    /// [`PolicyValueNet::evaluate_batch`] rather than duplicating the
-    /// inference call.
+    /// Width of the input vector this network reads:
+    /// [`tk_nnue::encoding::INPUT_LEN`] (`encode`) or
+    /// [`tk_nnue::az_encoding::AZ_INPUT_LEN`] (`encode_az`), decided by the
+    /// loaded file's first layer.
+    #[must_use]
+    pub fn input_len(&self) -> usize {
+        self.weights.input_len()
+    }
+
+    /// Evaluates a single position, encoded with the encoding matching this
+    /// network's input width.
     #[must_use]
     pub fn evaluate(&self, rs: &Ruleset, pos: &Position) -> NetEval {
         // Encodes into a fixed-size stack array and forwards straight to
         // `evaluate_input`, rather than routing through `evaluate_batch`'s
-        // one-element `Vec<Position>`/`Vec<NetEval>` -- this drops two of
+        // heap-allocated input buffer and result `Vec` -- this drops two of
         // the three heap allocations a batch of one would otherwise cost
         // (the third, the forward pass's `2 * max_width` active-entry
         // scratch buffer, stays: the network's width is a run-time property
@@ -136,8 +149,11 @@ impl PolicyValueNet {
         // would need either an upper-bound stack array sized for the
         // largest network this build will ever load, or thread-local
         // scratch -- neither of which is worth the complexity here).
-        let input = encode(rs, pos);
-        self.evaluate_input(&input)
+        if self.input_len() == AZ_INPUT_LEN {
+            self.evaluate_input(&encode_az(rs, pos))
+        } else {
+            self.evaluate_input(&encode(rs, pos))
+        }
     }
 
     /// Evaluates every position in `positions` through the native forward
@@ -153,16 +169,31 @@ impl PolicyValueNet {
         if positions.is_empty() {
             return Vec::new();
         }
-        let inputs: Vec<[f32; INPUT_LEN]> = positions.iter().map(|pos| encode(rs, pos)).collect();
+        let width = self.input_len();
+        let mut inputs = vec![0f32; positions.len() * width];
+        let rows = positions.iter().zip(inputs.chunks_exact_mut(width));
+        if width == AZ_INPUT_LEN {
+            for (pos, out) in rows {
+                out.copy_from_slice(&encode_az(rs, pos));
+            }
+        } else {
+            for (pos, out) in rows {
+                out.copy_from_slice(&encode(rs, pos));
+            }
+        }
         self.weights.evaluate_batch_inputs(&inputs)
     }
 
-    /// Evaluates one already-encoded input vector directly, bypassing
-    /// [`tk_nnue::encoding::encode`] -- needed by callers (and this crate's
-    /// own equivalence tests) that already hold the encoded features rather
-    /// than a [`Position`].
+    /// Evaluates one already-encoded input vector directly, bypassing the
+    /// encoders -- needed by callers (and this crate's own equivalence
+    /// tests) that already hold the encoded features rather than a
+    /// [`Position`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if `input.len()` is not [`PolicyValueNet::input_len`].
     #[must_use]
-    pub fn evaluate_input(&self, input: &[f32; INPUT_LEN]) -> NetEval {
+    pub fn evaluate_input(&self, input: &[f32]) -> NetEval {
         self.weights.evaluate_input(input)
     }
 }

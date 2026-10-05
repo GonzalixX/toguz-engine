@@ -49,9 +49,12 @@ tk-selfplay --ruleset bestemshi --net crates/tk-net/tests/fixtures/dummy.safeten
 ```
 
 Exact format of the resulting file: `tkformats.selfplay_dataset` (29-byte
-header with magic `TKSP`, 990-byte records with encoded input + Gumbel
-target policy + result + margin + ply) — the source of truth is
-`crates/tk-formats/src/selfplay_dataset.rs`.
+header with magic `TKSP`; format version 2 records of 997 bytes with the
+237-wide input or 1677 bytes with the 407-wide one, each with encoded input +
+Gumbel target policy + result + margin + ply + game id + root value + flags;
+version 1 files, 990-byte records, are still read) — the source of truth is
+`crates/tk-formats/src/selfplay_dataset.rs`. See "Input width" below for the
+two input widths.
 
 ## 2. Train
 
@@ -99,6 +102,44 @@ as a `--hidden` mismatch; a value above it grows fresh blocks onto the
 checkpoint instead (see "Growing residual blocks onto a warm-started net"
 below). The first candidate architecture measured by this item is
 `--hidden 256 --res-blocks 3` (≈ 0.46 M parameters).
+
+**Input width: 237 or 407, taken from the data (roadmap 3.8).** There are two
+`az` input encodings and no flag chooses between them: 237 (`INPUT_LEN`, the
+NNUE encoding) and 407 (`AZ_INPUT_LEN`, the self-contained `az` encoding,
+layout in `docs/az-encoding.md`; it is not an extension of the 237 one).
+`tk-selfplay` writes 407-wide `.tksp` files; older 237-wide ones keep loading
+and training until the new input wins its measurement. The model's width is
+the width of the dataset window:
+
+- every dataset in `--dataset` must declare the same `input_len`; a window
+  mixing 237- and 407-wide files is a `TkspError` naming the two files (there
+  is no slicing or padding between the encodings);
+- `--init` needs a checkpoint of the window's width (its first layer's
+  `in_features`); a different width is an error with a clear message;
+- `export.py` writes whatever width the model has (`tk-net` picks the encoder
+  by it), and `diagnose.py --net` follows it: the network and the data must
+  share a width, and its pit-count bins recover the exact counts from either
+  layout (`recover_pit_counts` dispatches on the width; for 407 it reads
+  `count / initial_stones` of each pit group, with `initial_stones` taken
+  from the dataset's ruleset tag);
+- the width is recorded in `<out>.train.json` (`metadata.model.input_len`,
+  `metadata.dataset.input_len`) and in the `.pt` config.
+
+**Bootstrapping the first 407-wide network (roadmap 3.8).** A campaign
+(`experiments/az-campaign.sh`) produces 407-wide networks, so it refuses to
+start (exit code 2, before any self-play) when `WARM_START=1` and `SEED_NET`
+is not 407 wide, or when a dataset of the first generation's replay window
+(`selfplay-$PREFIX-gen$w.tksp`, `w = FIRST_GEN-WINDOW+1 .. FIRST_GEN-1`)
+declares another `input_len`. To get the first 407 network, once, by hand:
+
+1. Run `tk-selfplay` with the current 237-wide champion (`--net <champion>`)
+   for the generations the window needs: the records are 407 wide whichever
+   network plays.
+2. Train the first 407 network cold (no `--init`) on those files:
+   `uv run python train_az.py --dataset <those .tksp files> --out <net-407>`.
+3. Start the campaign from it: `experiments/az-campaign.sh <first> <last>
+   <net-407>.safetensors ...` (with `WARM_START=1` if wanted); from there
+   everything works as before.
 
 **`--w-result` matters a lot, and it has already been measured.** Phase 4 learned the hard
 way (ADR 0015 addendum "Paso 7") that weighting the game's raw
@@ -338,7 +379,7 @@ flag existed.
 `files` (a list with `path`, `record_count`, and `checksum` for each
 one) and `record_count` with the aggregate total, plus `ruleset_tag`/
 `ruleset_name`/`input_len`/`policy_len` (common to all, already validated
-to match).
+to match; `input_len` is also the model's width).
 
 ### Structured log (`<out>.train.json`)
 
@@ -417,6 +458,10 @@ files written by hand, checking that the per-file, game-boundary-aware
 split point matches the pre-rewrite behaviour, that batches read back via
 `iter_batches` cover every record exactly once (with and without shuffle),
 and that `--window-max-records` subsampling is deterministic given a seed.
+`test_input_width.py` covers the two input widths (roadmap 3.8): the model's
+`input_len`, windows of one width training a model of that width, rejection of
+mixed-width windows and of an `--init` checkpoint of another width, and
+`diagnose.py`.
 `test_model.py` checks the shapes of the three outputs,
 `infer_architecture_from_state_dict` (both `hidden` and `res_blocks`, for
 `res_blocks = 0` and `> 0`, and its error on a gap in the `res.*` indices),

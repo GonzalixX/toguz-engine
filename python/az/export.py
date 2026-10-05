@@ -43,13 +43,16 @@ def export_state_dict(
     out_path: str | Path,
     res_blocks: int = 0,
 ) -> None:
-    """Rebuilds `PolicyValueMarginNet(hidden, res_blocks)`, loads
+    """Rebuilds `PolicyValueMarginNet(hidden, res_blocks, input_len)` (the
+    input width, 237 or 407, is read off `state_dict`'s first layer: the file
+    carries whatever width the model has and Rust infers it), loads
     `state_dict`, and writes `out_path` (`.safetensors`, the raw
     `state_dict`, f32 and contiguous) for the in-process Rust forward pass.
     `res_blocks` defaults to `0` (no residual blocks, roadmap 3.6), matching
     every checkpoint written before that feature existed.
     """
-    model = PolicyValueMarginNet(hidden=hidden, res_blocks=res_blocks)
+    input_len = int(state_dict["trunk.0.weight"].shape[1])
+    model = PolicyValueMarginNet(hidden=hidden, res_blocks=res_blocks, input_len=input_len)
     model.load_state_dict(state_dict)
     model.eval()
 
@@ -62,7 +65,7 @@ def export_state_dict(
 def export_checkpoint(checkpoint_path: str | Path, out_path: str | Path) -> None:
     """Carga `checkpoint_path` (`.pt`) y escribe `out_path` (`.safetensors`).
 
-    La arquitectura (`hidden`, `res_blocks`) se infiere directamente de las
+    La arquitectura (`hidden`, `res_blocks`, `input_len`) se infiere directamente de las
     formas de los tensores del propio `state_dict`
     (`infer_architecture_from_state_dict`), no de `config` -- la misma
     fuente de verdad que `--init` usa en `train_az.py`, así que un
@@ -70,7 +73,7 @@ def export_checkpoint(checkpoint_path: str | Path, out_path: str | Path) -> None
     desacoplarse de los pesos reales que se exportan.
     """
     state_dict, _config = load_checkpoint(checkpoint_path)
-    hidden, res_blocks = infer_architecture_from_state_dict(state_dict)
+    hidden, res_blocks, _input_len = infer_architecture_from_state_dict(state_dict)
     export_state_dict(state_dict, hidden, out_path, res_blocks=res_blocks)
 
 
