@@ -342,13 +342,19 @@ below. They land here as follows:
 - **3.8:** findings 2-4 (dead inputs, count representation, scaling).
   3.8's 407-wide input carries them, so they cost no second format break.
 - **3.15 and 3.16:** findings 5 and 6, both measured in 3.11's campaign.
-- **3.17 and 3.18:** findings 7 and 8.
+- **3.17 and 3.18:** findings 7 and 8 (3.18's code has landed; its screen is
+  in the final batch).
 - **§6:** finding 10.
 - **No action:** finding 9 (residual collinearity, harmless under weight
   decay once 2-4 are fixed).
 
 ### 3.14 Margin loss that does not drown the value (P0, S, training only)
 
+- **Code landed 2026-10-05 (switches `--margin-scale`, `--margin-huber`,
+  `--select-on` of `train_az.py`, defaults = the old loss); measured in the
+  final batch (`batch.sh screen-3.14`).** The candidate preset is in
+  `python/az/USAGE.md` and `experiments/batch/config.sh`; the loser is
+  deleted after the decision.
 - **What.** Normalise the margin target (÷ 12 stones, ≈ the champion's
   margin RMSE; at ÷ 81, the winning threshold, a δ = 1 Huber would never
   leave its quadratic zone), regress it with a Huber loss, and set
@@ -369,6 +375,9 @@ below. They land here as follows:
 
 ### 3.15 Phase balance of the training positions (P1, S)
 
+- **Code landed 2026-10-05 (switch `--late-keep`, `--late-ply`; defaults = no
+  effect); measured in the final batch (`batch.sh screen-3.15-3.18`, and
+  inside 3.11's campaign via `CAMPAIGN_TREATMENT_EXTRA_ARGS`).**
 - **What.** Keep every self-play position up to ply 30 and a fraction
   after it, KataGo-style, or weight the loss by phase. Pick one by a
   screen.
@@ -381,6 +390,9 @@ below. They land here as follows:
 
 ### 3.16 Replay ratio: train in samples per new row (P1, S)
 
+- **Code landed 2026-10-05 (switch `--samples-per-new-row`, exclusive with
+  `--epochs`; default = epochs as before); measured in the final batch
+  (`batch.sh 3.11-campaigns`, the treatment campaign).**
 - **What.** Budget each generation's training as a fixed number of
   samples per newly generated row (for example 4-8), not as epochs over
   the window.
@@ -402,10 +414,15 @@ below. They land here as follows:
   Review finding 7.
 - **Cost.** It changes `tk-net`'s output contract (ADR 0016 D3 addendum).
   After 3.14-3.16.
-- **Done when.** Fixed-N screen, same data and architecture.
+- **Done when.** Fixed-N screen, same data and architecture; the training
+  log reports WDL accuracy as the value metric (review finding 10; the
+  `value_mae`, loss-share and target-entropy logging landed 2026-10-05).
 
 ### 3.18 Mask illegal pits in the policy loss (P2, S)
 
+- **Code landed 2026-10-05 (switch `--mask-illegal-policy`; default = the plain
+  9-way cross-entropy); measured in the final batch
+  (`batch.sh screen-3.15-3.18`).**
 - **What.** Apply the softmax of the policy loss over legal pits only, as
   inference already does (`net_eval.rs`). The legal mask is in 3.8's
   input.
@@ -520,10 +537,7 @@ tablebases was cut the same day (§9).
 - **Tablebase probe hit-rate (S).** Counters in `AgentReport`. The
   2026-10-05 reach count (3.10's closing) already bounds it: 0.14 % of
   self-play positions.
-- **Training metrics that mean something (S).** `value_mae_stones`
-  multiplies the value error by 162 as if the value were a stone margin;
-  report value MSE (or WDL accuracy after 3.17) instead, and log the
-  entropy of the Gumbel policy targets. Review finding 10.
+
 
 ---
 
@@ -618,11 +632,28 @@ in full:
 - **3.6** the residual network's `movetime=1600` cell.
 - **3.14** one generation with and without the margin-loss switch
   (fixed N, `nodes=1000`), before any other training comparison.
+- **3.15 and 3.18** one-generation screens of `--late-keep` (at equal
+  samples) and `--mask-illegal-policy` against the base recipe
+  (`screen-3.15-3.18`; 3.15 is also screened inside 3.11's campaign).
 - **3.8** old vs new input (its "Done when").
 - **3.11** a campaign run with its preset, with 3.15 and 3.16 screened
   inside it.
 - **1.12** the book and clock portrait, with the `ab-nnue` trigger
   (machine idle).
+
+**Runbook for the training machine.** Every item above runs through
+`experiments/batch/batch.sh`, one step at a time, each with a short pilot that
+projects the full duration and shows how the machine is used, then the full run
+as an independent process, and a status view. The runbook (order, exact
+commands, what each step feeds, what to delete after each decision, resuming,
+sharing the machine) is `docs/plans/final-batch.md`.
+
+```
+experiments/batch/batch.sh list               # the steps, in order
+experiments/batch/batch.sh <step> pilot       # ~5-15 min, small scale
+experiments/batch/batch.sh <step> full        # detached; returns at once
+experiments/batch/batch.sh status             # every step (or: <step> status)
+```
 
 Order from here:
 
@@ -634,7 +665,7 @@ Order from here:
    campaign with 3.15 and 3.16 inside it.
 3. **3.6's full sweep** (on 3.8's input if it landed, re-checking the
    screen's winner on it) and `tk-engine` choosing the network by budget.
-4. **3.17 and 3.18**, then the long controls: 4.3, 1.1's time anchors,
+4. **3.17**, then the long controls: 4.3, 1.1's time anchors,
    4.6, then 4.5.
 5. §5's round-sizing, §6 and §8 opportunistically.
 
