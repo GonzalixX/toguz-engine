@@ -118,8 +118,17 @@ of each round does not parallelise beyond 2 threads.
   exactly as today. This depends only on the phase-start state, so it is
   the same for any number of threads.
 - **One behaviour change at 1 thread:** near the cap, a candidate is
-  limited to its share instead of the shared remainder. Below roughly 90 %
-  of the cap the allowance cannot bind. Record this in the ADR addendum.
+  limited to its share instead of the shared remainder. Record this in the
+  ADR addendum.
+- **The up-front reservation is weighted by the halving schedule**
+  (amended 2026-10-05 after review). This plan first claimed that below
+  ≈ 90 % of the cap the allowance cannot bind. That only held with a
+  reservation weighted by each candidate's simulation share. An even split
+  over the sub-arenas left the finalists with ≈ 83 % of today's nodes near
+  the cap. After reuse it bound at ≈ 78 % fill, and finalists reallocated
+  mid-search. Task 1 implements the weighted reservation (`halving_weights`
+  in `forest.rs`). A test at a 20,000-node cap fills ≥ 85 % fresh and after
+  reuse; it measured 19,978 and 18,527 nodes.
 
 ### 2.3 Tree reuse on the forest (`reuse.rs` rewritten)
 

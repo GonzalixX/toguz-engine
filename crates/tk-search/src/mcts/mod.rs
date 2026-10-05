@@ -1,11 +1,13 @@
 //! Generic Monte-Carlo tree search engine (`docs/history/project-brief.md` §5 Fase 5,
 //! ADR 0016 D1-D2).
 //!
-//! The tree is a plain [`Vec`] arena of nodes addressed by index: no
-//! `Rc`/`RefCell`, no `unsafe`. Each node owns a full [`tk_core::Position`] (33 bytes,
-//! `Copy`, ADR 0003) instead of sharing one mutated in place with
-//! `make_move`/`unmake_move`, because MCTS explores a tree, not a single
-//! line.
+//! The tree is a [`Vec`] arena of nodes addressed by index: no
+//! `Rc`/`RefCell`, no `unsafe`. A plain UCT search keeps its whole tree in
+//! one arena; a Gumbel search keeps one arena per root child (`forest`), so
+//! the root children's subtrees are disjoint by construction. Each node owns
+//! a full [`tk_core::Position`] (33 bytes, `Copy`, ADR 0003) instead of
+//! sharing one mutated in place with `make_move`/`unmake_move`, because MCTS
+//! explores a tree, not a single line.
 //!
 //! What a leaf evaluates to (policy priors and a value) is abstracted behind
 //! [`LeafEvaluator`], so the same engine drives both the network-free
@@ -20,6 +22,9 @@
 //! documented here as `MctsSearcher::foo` are not defined in this file.
 
 mod evaluator;
+mod forest;
+#[cfg(test)]
+mod golden_tests;
 mod gumbel;
 #[cfg(test)]
 mod gumbel_tests;
@@ -50,20 +55,20 @@ pub use session::GumbelSession;
 #[cfg(test)]
 use evaluator::Xorshift64;
 #[cfg(test)]
+use forest::{halving_weights, Forest};
+#[cfg(test)]
 use gumbel::{gumbel_policy_snapshot, halve_candidates};
 #[cfg(test)]
 use node::{
     attach_child, combine_children_proof, fastest_proven_win, is_repetition, node_children,
-    outcome_value, Node, Proof, NODE_CAPACITY_CAP, NO_PARENT,
+    outcome_value, Node, Proof, RepetitionAncestors, NODE_CAPACITY_CAP, NO_PARENT,
 };
 #[cfg(test)]
 use options::{QScale, Q_RANGE_EPSILON};
 #[cfg(test)]
-use reuse::tree_is_consistent;
+use reuse::{find_reuse_root, forest_is_consistent, retain_forest};
 #[cfg(test)]
-use reuse::{find_reuse_root, retain_subtree};
-#[cfg(test)]
-use searcher::{best_child, descend_with, finish_simulation, DescentLeaf};
+use searcher::{best_child, descend_with, finish_simulation, DescentLeaf, TreeContext};
 #[cfg(test)]
 use std::sync::atomic::AtomicBool;
 #[cfg(test)]
