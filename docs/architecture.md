@@ -1305,7 +1305,11 @@ is `pub(crate)`.
   talks to the process through a hand-written JSON API (`api.rs`/`json.rs`)
   over `session::Session` (one game at a time, no concurrency). The
   page offers a playable board, an evaluation bar, move history, a
-  hint (`/api/hint`), resign (`/api/resign`), download of the game as
+  hint (`/api/hint`), resign (`/api/resign`), undo of the human player's
+  last move plus the engine's reply (`/api/undo`, `Session::undo`: not under
+  a real clock, not in an external session, not after a resignation or a
+  flag fall), a read-only look back at any earlier position from the move
+  list (`/api/board`, `Session::board_at`), download of the game as
   `.tkn` (`/api/tkn`), an explorer for the loaded opening book
   (`book_view.rs`, `/api/book`) and an "external session" mode to record by
   hand a game played outside the engine (`session.rs`). **The search doesn't

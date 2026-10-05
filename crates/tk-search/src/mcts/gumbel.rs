@@ -126,6 +126,7 @@ pub(super) struct GumbelSnapshot {
     pub(super) policy_target: Vec<(Move, f32)>,
     pub(super) policy_logits: Vec<(Move, f32)>,
     pub(super) visits: Vec<(Move, u32)>,
+    pub(super) policy_q: Vec<(Move, f32)>,
     pub(super) best_value: f32,
 }
 
@@ -193,12 +194,19 @@ pub(super) fn gumbel_policy_snapshot(
     let visits: Vec<(Move, u32)> = children()
         .map(|child| (child.mv_from_parent, child.visits))
         .collect();
+    let policy_q: Vec<(Move, f32)> = children()
+        .map(|child| {
+            let q = proven_win_value(child).unwrap_or_else(|| completed_q(child, v_root));
+            (child.mv_from_parent, q)
+        })
+        .collect();
     let best = forest.child(best_idx);
     let best_value = proven_win_value(best).unwrap_or_else(|| completed_q(best, v_root));
     GumbelSnapshot {
         policy_target,
         policy_logits,
         visits,
+        policy_q,
         best_value,
     }
 }
@@ -229,6 +237,7 @@ pub(super) fn finish_gumbel_report(
             policy_target,
             policy_logits,
             visits,
+            policy_q,
             best_value,
         },
     ) = result.expect("either branch of search_gumbel_resumable always produces a result");
@@ -257,6 +266,7 @@ pub(super) fn finish_gumbel_report(
         root_value: v_root,
         best_value,
         visits,
+        policy_q,
         nodes: total_simulated,
         carried_visits,
     }
@@ -310,6 +320,12 @@ pub struct GumbelReport {
     /// order (`0` for a move never sampled by Gumbel top-*k* or dropped by
     /// an earlier halving phase), same convention as [`crate::mcts::MctsReport::visits`].
     pub visits: Vec<(Move, u32)>,
+    /// Search value of every root move, in the same order as `visits`, from
+    /// `pos.side()`'s point of view in `[-1, 1]`: `1.0` for a proven win,
+    /// otherwise `completedQ` (the move's visit-averaged value, or
+    /// `root_value` when never visited). The same value
+    /// [`GumbelReport::best_value`] takes for `best_move`.
+    pub policy_q: Vec<(Move, f32)>,
     /// Root-forced simulations actually run, summed over every anytime
     /// round (ADR 0016 addendum "Paso 1 para Gumbel"): the real amount of
     /// work done, including a round that was ultimately discarded because
@@ -590,6 +606,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                     root_value: value,
                     best_value: value,
                     visits: Vec::new(),
+                    policy_q: Vec::new(),
                     nodes: 0,
                     carried_visits: 0,
                 },

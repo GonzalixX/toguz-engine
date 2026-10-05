@@ -37,7 +37,13 @@
   :root { --pit-size: clamp(26px, calc((100vw - 205px) / 10.2), 82px); }
 }
 @media (max-width: 620px) {
-  :root { --pit-size: clamp(20px, calc((100vw - 175px) / 10.2), 70px); }
+  /* On a phone every pixel of width goes to the pits: the evaluation
+     figure moves under the bar's own column (see the 620px block at the
+     end) and only the thin bar stays beside the board. */
+  :root {
+    --pit-size: clamp(22px, calc((100vw - 64px) / 10.2), 70px);
+    --pit-gap: .18rem;
+  }
 }
 * { box-sizing: border-box; }
 html, body { max-width: 100%; overflow-x: hidden; }
@@ -62,13 +68,10 @@ main {
   padding: .7rem 1rem 1.2rem;
   display: grid;
   gap: .6rem;
-  /* Whatever height is still left over after the board has taken its
-     share is split above and below instead of piling up at the bottom,
-     so the page never looks like it stopped half way down. `safe` keeps
-     the top from being clipped when the content is taller than the
-     window (narrow layouts, where the sidebar stacks underneath). */
-  min-height: calc(100vh - 2.6rem);
-  align-content: safe center;
+  /* Content starts at the top: centring it vertically left a band of
+     empty screen above the form and the board that only looked like a
+     missing element. */
+  align-content: start;
 }
 /* The setup form is the only thing on screen when it is on screen, so it
    needs no frame to tell it apart from anything: a readable column width
@@ -85,7 +88,7 @@ select, input[type=number], input[type=text] {
   width: 100%;
 }
 .row { display: flex; gap: 1rem; flex-wrap: wrap; margin-bottom: .75rem; }
-.field { flex: 1; min-width: 160px; }
+.field { flex: 1; min-width: 220px; }
 .inline { display: flex; align-items: center; gap: .4rem; }
 /* What a `fieldset` used to draw a box around: a couple of choices that
    belong together, now held together by the space around them instead. */
@@ -105,6 +108,10 @@ button {
 }
 button.secondary { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
 button.danger { background: var(--danger); color: #250909; }
+/* An action that ends the game, but not the one the page wants pressed:
+   only its confirmation dialog is loud. */
+button.quiet-danger { background: transparent; color: var(--danger); border: 1px solid #6b3434; }
+button.quiet-danger:hover:not(:disabled) { background: #3a1818; }
 button:disabled { opacity: .45; cursor: not-allowed; }
 #error-banner {
   display: none;
@@ -235,13 +242,40 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 }
 .pit .tuzdik-mark {
   position: absolute;
-  top: 1px;
-  right: 3px;
-  font-size: .6rem;
-  color: var(--accent-2);
+  top: 3px;
+  right: 4px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: .58rem;
+  font-weight: 600;
+  color: #e7c26a;
+  text-transform: uppercase;
+  letter-spacing: .03em;
+}
+.tuzdik-disc { width: 8px; height: 8px; border-radius: 50%; border: 1px solid #8792a6; }
+.tuzdik-disc.white { background: var(--white-side); }
+.tuzdik-disc.black { background: var(--black-side); }
+/* A tuzdik is a pit that no longer plays for its row: it says so with its
+   own background, not just a corner label. */
+.pit.has-tuzdik {
+  background: repeating-linear-gradient(135deg, #2c2a24 0 6px, #34312a 6px 12px);
+  border-color: #7a6a3e;
 }
 .pit.clickable { background: var(--pit-hover); cursor: pointer; border-color: var(--accent); }
 .pit.clickable:hover { outline: 2px solid var(--accent); }
+/* The pit the last hint would play from, for the position on screen. */
+.pit.hinted { outline: 3px solid var(--accent-2); outline-offset: 1px; }
+.pit.hinted::after {
+  content: "pista";
+  position: absolute;
+  bottom: 2px;
+  font-size: .55rem;
+  font-weight: 700;
+  color: var(--accent-2);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
 /* The pit that has just received a stone during the sowing animation:
    a short flash so the stone-by-stone hand-out is actually visible. */
 .pit.sowing { background: #4a5878; transform: scale(1.06); }
@@ -264,6 +298,40 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   font-weight: 700;
 }
 .kazan .label { font-size: .58rem; color: var(--muted); font-weight: 400; }
+/* The kazan fills towards the stones that win the game. */
+.kazan { position: relative; overflow: hidden; }
+.kazan > span { position: relative; z-index: 1; }
+.kazan-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: linear-gradient(to top, rgba(107, 227, 154, .30), rgba(107, 227, 154, .12));
+  border-top: 1px solid rgba(107, 227, 154, .45);
+  transition: height .35s ease;
+}
+.kazan.won .kazan-fill { background: rgba(107, 227, 154, .38); }
+.kazan .kazan-goal { font-size: .56rem; }
+
+/* Looking back at a past position: the bar over the board says so, the
+   board loses its colour a little, and the move is marked in the list. */
+#review-bar {
+  align-items: center;
+  gap: .5rem;
+  padding: .3rem .6rem;
+  margin: 0 0 .3rem;
+  background: #2a2618;
+  border: 1px solid #6e5f2f;
+  border-radius: 8px;
+  font-size: .82rem;
+  color: #f1dc9d;
+}
+#review-bar .spacer { flex: 1; }
+#review-bar button { padding: .25rem .6rem; font-size: .8rem; }
+.board-wrap.reviewing .pit, .board-wrap.reviewing .kazan { filter: saturate(.6) sepia(.25); }
+#history-list .hply { cursor: pointer; border-radius: 4px; padding: 0 .15rem; }
+#history-list .hply:hover { background: var(--panel-2); }
+#history-list .hply.current { background: #6e5f2f; color: #fff; }
 
 /* The mark over the board saying what just happened: the path the stones
    took, a ring on the pit they left and a solid dot where the last one
@@ -325,6 +393,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   color: var(--muted);
 }
 .eval-num { font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.eval-mobile { display: none; font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .eval-track-col { display: flex; flex-direction: column; align-items: center; gap: .15rem; width: 26px; }
 .eval-bar {
   flex: 1;
@@ -409,9 +478,16 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   font-variant-numeric: tabular-nums;
 }
 .an-policy-row { display: flex; gap: .5rem; padding: .05rem 0; }
+.an-policy summary { cursor: pointer; color: var(--muted); font-size: .7rem; }
+.an-policy-head span { color: var(--muted); font-weight: 400; }
 .an-policy-mv { flex: 0 0 1.6rem; color: var(--text); font-weight: 600; }
-.an-policy-target { flex: 0 0 3rem; color: var(--text); }
-.an-policy-logit { color: var(--muted); }
+.an-policy-visits { flex: 1; position: relative; display: flex; align-items: center; min-width: 0; }
+.an-policy-bar { position: absolute; left: 0; top: 15%; bottom: 15%; background: rgba(77, 163, 255, .28); border-radius: 2px; }
+.an-policy-head .an-policy-visits, .an-policy-head .an-policy-q { color: var(--muted); }
+.an-policy-n { position: relative; padding-left: .25rem; color: var(--text); }
+.an-policy-q { flex: 0 0 4.2rem; text-align: right; color: var(--muted); }
+.an-policy-q.pos { color: var(--accent-2); }
+.an-policy-q.neg { color: var(--danger); }
 #analysis-body .thinking { color: var(--accent); font-size: .82rem; }
 /* Live progress and the "cancelar" affordance while a search is in flight
    (Fase 7 Bloque 1): both sit right under the "pensando" line, not beside
@@ -473,7 +549,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
    A reference screen, not a game screen: no board to click, no engine
    anywhere. Laid out as a table because that is what it is -- one row per
    legal move, and the eye goes down the probability column. ---- */
-.under-field { display: flex; align-items: center; gap: .9rem; flex-wrap: wrap; margin-top: .45rem; }
+.under-field { display: flex; align-items: center; gap: .9rem; flex-wrap: wrap; margin-top: .45rem; font-size: .78rem; color: var(--muted); }
 .under-field label { margin: 0; }
 #setup .spacer, .book-head .spacer { flex: 1; }
 #book { max-width: 900px; width: 100%; }
@@ -575,11 +651,20 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   .pc-right { max-width: 50%; }
 }
 @media (max-width: 620px) {
-  .board-and-eval { gap: .3rem; }
-  /* Narrower, but still there: with the caption gone the figure is two
-     short lines, and it is now the only place the evaluation is written
-     down. */
-  .eval-text { width: 52px; }
-  .eval-head { font-size: .56rem; }
-  .eval-num { font-size: .9rem; }
+  main { padding-left: .5rem; padding-right: .5rem; }
+  .board-and-eval { gap: .25rem; }
+  /* The figure leaves the side of the board (it cost a fifth of the width
+     the pits need) and is written on the opponent's card line instead;
+     the bar itself stays, thin. */
+  .eval-text { display: none; }
+  .eval-mobile { display: block; }
+  .eval-track-col { width: 12px; }
+  .pit { border-radius: 7px; font-size: calc(var(--pit-size) * .42); }
+  .kazan { border-radius: 7px; font-size: calc(var(--pit-size) * .4); }
+  .kazan .label { font-size: .5rem; }
+  .pit .tuzdik-mark { font-size: 0; right: 2px; }
+  /* The move list goes under the buttons, full width, instead of being
+     squeezed beside them (where every black move was clipped away). */
+  .post-board { flex-direction: column-reverse; gap: .5rem; }
+  .controls-row { width: 100%; }
 }

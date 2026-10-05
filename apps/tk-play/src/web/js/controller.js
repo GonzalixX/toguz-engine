@@ -500,6 +500,55 @@ function wireGameControls() {
     }
   });
 
+  $('btn-undo').addEventListener('click', async () => {
+    if (model.undoDisabled()) return;
+    const token = model.nextRequest();
+    model.setBusy(true);
+    try {
+      // A hint still being thought about belongs to the position being
+      // undone; the server abandons it, and so does the page.
+      model.setHintPending(false);
+      model.setThinking(false);
+      model.applyUndone(await api.undo(), token);
+    } catch (e) {
+      model.setBusy(false);
+      await handleApiError(e);
+    }
+  });
+
+  // Looking back through the game: a click on a move of the list, the
+  // arrows of the review bar, or the keyboard's own arrows. Reaching the
+  // last move again is the same as leaving: that board is the live one.
+  async function review(ply) {
+    const s = state.server;
+    if (!s || !s.hasGame || state.ui.animating) return;
+    if (ply < 0 || ply >= s.history.length) {
+      model.clearReview();
+      return;
+    }
+    try {
+      const board = await api.board(ply);
+      // The game may have moved on while the board was on its way.
+      if (state.server && state.server.ply === s.ply) model.setReview(ply, board);
+    } catch (e) {
+      await handleApiError(e);
+    }
+  }
+  on('reviewPly', review);
+  $('btn-review-prev').addEventListener('click', () => state.review && review(state.review.ply - 1));
+  $('btn-review-next').addEventListener('click', () => state.review && review(state.review.ply + 1));
+  $('btn-review-exit').addEventListener('click', () => model.clearReview());
+  document.addEventListener('keydown', (ev) => {
+    if (dialogIsOpen() || model.screen() !== 'game') return;
+    const tag = (ev.target && ev.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    const len = state.server.history.length;
+    const at = state.review ? state.review.ply : len;
+    if (ev.key === 'ArrowLeft' && at > 0) review(at - 1);
+    else if (ev.key === 'ArrowRight' && state.review) review(at + 1);
+    else if (ev.key === 'Escape') model.clearReview();
+  });
+
   $('btn-resign').addEventListener('click', async () => {
     if (state.ui.busy) return;
     const yes = await openDialog({

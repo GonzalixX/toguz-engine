@@ -16,7 +16,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tk_clock::TimeControl;
 use tk_core::{Agent, AgentReport, Budget, Color, Game, Move, Position, Ruleset, Score};
-use tk_protocol::{Info, ProcessAgent};
+use tk_protocol::{Info, PolicyEntry, ProcessAgent};
 
 use crate::discovery::{self, Discovery};
 use crate::engine;
@@ -309,13 +309,13 @@ pub(crate) struct EngineMoveInfo {
     /// Wall-clock time actually spent.
     pub time_ms: u64,
     /// The root's own policy distribution against the network's prior, one
-    /// entry per legal move (`(move notation, policy target, prior logit)`,
+    /// entry per legal move ([`PolicyEntry`]: move notation, target, logit, visits, Q;
     /// Fase 7 Bloque 2): only `az` ever sets this (`ThinkingProgress::policy`'s
     /// own doc comment), carried over from the last progress line
     /// [`Session::poll_thinking`] saw before the search finished -- the
     /// engine's *final* info line is itself one more progress report, the
     /// one with the complete policy, not a separate message.
-    pub policy: Vec<(String, f32, f32)>,
+    pub policy: Vec<PolicyEntry>,
     /// Whether this actually resumed a previous search's tree instead of
     /// starting a fresh one (Fase 7 Bloque 3, [`ThinkingKind::ThinkMore`]'s
     /// own doc comment): `false` for an ordinary [`ThinkingKind::Hint`]/
@@ -670,11 +670,11 @@ pub(crate) struct ThinkingProgress {
     pub pv: Vec<String>,
     /// The root's own policy distribution against the network's prior, one
     /// entry per legal move (Fase 7 Bloque 2): `(move notation, policy
-    /// target, prior logit)`. Only ever set on `az`'s own *final* info line
+    /// target, prior logit, visits, Q)`. Only ever set on `az`'s own *final* info line
     /// (`tk_agents::az::AzAgent::choose_with_insight`'s own `GumbelInsight`
     /// is only available once the search is done); empty on every progress
     /// line before that and on the classical search path entirely.
-    pub policy: Vec<(String, f32, f32)>,
+    pub policy: Vec<PolicyEntry>,
     /// [`Info::resumed`], unchanged (Fase 7 Bloque 3): whether this line's
     /// own round is genuinely a continuation of a previous search.
     pub resumed: bool,
@@ -687,11 +687,7 @@ impl ThinkingProgress {
             nodes: info.nodes,
             score_stones: info.score.map(|raw| Score(raw).stones()),
             pv: info.pv.clone(),
-            policy: info
-                .policy
-                .iter()
-                .map(|e| (e.mv.clone(), e.target, e.logit))
-                .collect(),
+            policy: info.policy.clone(),
             resumed: info.resumed,
         }
     }
@@ -1617,6 +1613,84 @@ impl Session {
     /// Same as [`Session::hint`].
     pub fn think_more(&mut self) -> Result<(), String> {
         self.start_thinking(ThinkingKind::ThinkMore)
+    }
+
+    /// Takes back the human player's last move and every engine reply played
+    /// after it, so it is the human player's turn again in the position
+    /// they last moved from. Undoing a finished game is allowed when it
+    /// ended on the board (a capture majority, a repetition, the ply cap);
+    /// a resignation or a flag fall is a decision, not a position, and stays.
+    ///
+    /// Not offered under a real clock (the time already charged cannot be
+    /// given back honestly) nor in an external session (it logs a game
+    /// played elsewhere, where the move did happen). A hint still running is
+    /// abandoned; the engine's own reply still running is not, the caller
+    /// waits for it like for any other move.
+    ///
+    /// # Errors
+    ///
+    /// A string error if there is no game, the engine is choosing its own
+    /// move, the game has a clock or is external, it was adjudicated, or the
+    /// human player has not moved yet.
+    pub fn undo(&mut self) -> Result<StateSnapshot, String> {
+        let active = self.active_mut()?;
+        if active.external.is_some() {
+            return Err("una sesión externa no deshace jugadas: se jugaron de verdad".to_string());
+        }
+        if active.clock.is_some() {
+            return Err("con reloj no se pueden deshacer jugadas".to_string());
+        }
+        if active.game.adjudication().is_some() {
+            return Err(
+                "la partida terminó por rendición o tiempo: no se puede deshacer".to_string(),
+            );
+        }
+        if let EngineHandle::Busy(job) = &mut active.engine {
+            if matches!(job.kind, ThinkingKind::EngineMove) {
+                return Err("espera a que el motor juegue".to_string());
+            }
+            job.abandoned = true;
+            job.cancel.store(true, Ordering::Relaxed);
+        }
+        // How many plies back the human player's own last move is: the
+        // first one, counting from the end, played from a position where it
+        // was their turn.
+        let mut probe = active.game.clone();
+        let mut plies = 0;
+        loop {
+            if probe.undo().is_none() {
+                return Err("todavía no has movido".to_string());
+            }
+            plies += 1;
+            if probe.position().side() == active.human_color {
+                break;
+            }
+        }
+        for _ in 0..plies {
+            active.game.undo();
+        }
+        active.last_engine_move = None;
+        active.human_turn_started = Instant::now();
+        Ok(self.snapshot())
+    }
+
+    /// The board after the first `ply` moves of the game in progress, for
+    /// looking back through the move list without touching the game.
+    ///
+    /// # Errors
+    ///
+    /// A string error if there is no game or `ply` is past its last move.
+    pub fn board_at(&self, ply: usize) -> Result<BoardSnapshot, String> {
+        let active = self.active()?;
+        let played = active.game.moves().len();
+        if ply > played {
+            return Err(format!("la partida solo tiene {played} jugadas"));
+        }
+        let mut g = active.game.clone();
+        for _ in ply..played {
+            g.undo();
+        }
+        Ok(board_snapshot(&active.rs, g.position()))
     }
 
     /// The human player resigns; the engine (or, in a two-human sense, the opponent)
