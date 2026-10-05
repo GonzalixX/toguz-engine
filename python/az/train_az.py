@@ -49,6 +49,7 @@ from model import (
     POLICY_LEN,
     PolicyValueMarginNet,
     infer_architecture_from_state_dict,
+    legal_pit_mask,
 )
 from safetensors.torch import load_file
 from tkformats.selfplay_dataset import TkspError, read_tksp_header
@@ -119,6 +120,15 @@ def resolve_device(requested: str) -> tuple[torch.device, bool]:
     return torch.device("cpu"), True
 
 
+def effective_legal(legal: torch.Tensor) -> torch.Tensor:
+    """`legal` `(B, 9)` bool with every all-illegal row turned into all-legal:
+    a row with no playable pit cannot be normalised over legal moves, and such
+    a row is not in a real dataset (a position with no move is terminal and
+    never gets a record).
+    """
+    return legal | ~legal.any(dim=-1, keepdim=True)
+
+
 def per_row_losses(
     policy_logits: torch.Tensor,
     value: torch.Tensor,
@@ -132,6 +142,7 @@ def per_row_losses(
     value_mix: float,
     margin_scale: float = 1.0,
     margin_huber: bool = False,
+    legal: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Pérdida sin reducir (una por fila del lote) de las tres cabezas.
 
@@ -186,9 +197,26 @@ def per_row_losses(
     `margin_huber` el término es `huber_loss` (delta 1.0, en esas unidades
     escaladas) en vez de MSE. La pérdida de margen devuelta está, pues, en
     unidades escaladas; `export_state_dict` deshace la escala al exportar.
+
+    Roadmap 3.18 (`--mask-illegal-policy`): con `legal` `(B, 9)` bool (de
+    `model.legal_pit_mask`) la entropía cruzada se calcula solo sobre los
+    hoyos legales -- los logits ilegales pasan a `-inf` antes del
+    log-softmax y el término `target * log_prob` de un hoyo ilegal se
+    sustituye por 0 *antes* de multiplicar (así un objetivo con masa en un
+    hoyo ilegal, o un `0 * -inf`, no produce NaN ni en la pérdida ni en el
+    gradiente). Una fila sin ningún hoyo legal (no debería existir en un
+    dataset real) se trata como toda legal en vez de dar `-inf - -inf`.
+    Sin `legal` (por defecto) es exactamente la fórmula de siempre.
     """
-    log_probs = policy_logits - torch.logsumexp(policy_logits, dim=-1, keepdim=True)
-    policy_loss = -(target_policy * log_probs).sum(dim=-1)
+    if legal is None:
+        log_probs = policy_logits - torch.logsumexp(policy_logits, dim=-1, keepdim=True)
+        policy_loss = -(target_policy * log_probs).sum(dim=-1)
+    else:
+        legal = effective_legal(legal)
+        masked = policy_logits.masked_fill(~legal, float("-inf"))
+        log_probs = masked - torch.logsumexp(masked, dim=-1, keepdim=True)
+        log_probs = torch.where(legal, log_probs, torch.zeros_like(log_probs))
+        policy_loss = -(target_policy * log_probs).sum(dim=-1)
 
     margin_normalized = (target_margin / total_stones).clamp(-1.0, 1.0)
     z = (1.0 - w_result) * margin_normalized + w_result * target_result
@@ -268,6 +296,7 @@ def row_stats(
     w_margin: float,
     margin_scale: float = 1.0,
     margin_huber: bool = False,
+    legal: torch.Tensor | None = None,
 ) -> dict[str, torch.Tensor]:
     """Estadísticas sin reducir `(B,)` de un lote, listas para acumular.
 
@@ -288,11 +317,23 @@ def row_stats(
     """
     policy_loss, value_loss, margin_loss, value_target = per_row_losses(
         policy_logits, value, margin, target_policy, target_result, target_margin,
-        target_root_value, total_stones, w_result, value_mix, margin_scale, margin_huber,
+        target_root_value, total_stones, w_result, value_mix, margin_scale, margin_huber, legal,
     )
     row_loss = weighted_total(policy_loss, value_loss, margin_loss, w_policy, w_value, w_margin)
 
-    policy_correct = (policy_logits.argmax(dim=-1) == target_policy.argmax(dim=-1)).float()
+    # With the legal-pit mask (roadmap 3.18) the top-1 prediction is also the
+    # best *legal* pit, and rows whose target puts mass on an illegal pit are
+    # counted (`policy_target_mass_on_illegal`; it should stay 0).
+    extra: dict[str, torch.Tensor] = {}
+    if legal is None:
+        scored_logits = policy_logits
+    else:
+        legal = effective_legal(legal)
+        scored_logits = policy_logits.masked_fill(~legal, float("-inf"))
+        extra["policy_target_on_illegal"] = (
+            (target_policy * (~legal).to(target_policy.dtype)).sum(dim=-1) > 1e-6
+        ).float()
+    policy_correct = (scored_logits.argmax(dim=-1) == target_policy.argmax(dim=-1)).float()
     value_abs_err_stones = (value.squeeze(-1) - value_target).abs() * total_stones
     # Back to stones whatever `margin_scale` is (`* 1.0` is exact).
     margin_abs_err_stones = (margin.squeeze(-1) * margin_scale - target_margin).abs()
@@ -310,6 +351,7 @@ def row_stats(
         "policy_correct": policy_correct,
         "value_abs_err_stones": value_abs_err_stones,
         "margin_abs_err_stones": margin_abs_err_stones,
+        **extra,
     }
 
 
@@ -335,6 +377,10 @@ class LossAccumulator:
     value_term_sum: float = 0.0
     margin_term_sum: float = 0.0
     policy_target_entropy_sum: float = 0.0
+    # Rows whose policy target has mass on a pit the legal-pit mask rules out
+    # (roadmap 3.18); `None` until a batch brought the statistic, i.e. unless
+    # `--mask-illegal-policy` is on.
+    policy_target_on_illegal_rows: int | None = None
 
     def add(self, stats: dict[str, torch.Tensor], mask: torch.Tensor | None = None) -> None:
         """Añade un lote (o la parte de él que cumple `mask`) al acumulado.
@@ -367,6 +413,10 @@ class LossAccumulator:
         self.value_term_sum += float(stats["value_term"].sum())
         self.margin_term_sum += float(stats["margin_term"].sum())
         self.policy_target_entropy_sum += float(stats["policy_target_entropy"].sum())
+        if "policy_target_on_illegal" in stats:
+            self.policy_target_on_illegal_rows = (self.policy_target_on_illegal_rows or 0) + int(
+                stats["policy_target_on_illegal"].sum()
+            )
 
     def summary(self, with_metrics: bool) -> dict[str, float | int | None]:
         """Promedios listos para serializar. `None` (no `NaN`) si `n == 0`,
@@ -382,6 +432,8 @@ class LossAccumulator:
             "value_loss": (self.value_loss_sum / n) if n > 0 else None,
             "margin_loss": (self.margin_loss_sum / n) if n > 0 else None,
         }
+        if self.policy_target_on_illegal_rows is not None:
+            out["policy_target_mass_on_illegal"] = self.policy_target_on_illegal_rows
         if with_metrics:
             out["policy_top1_acc"] = (self.policy_correct_sum / n) if n > 0 else None
             out["value_mae_stones"] = (self.value_abs_err_sum / n) if n > 0 else None
@@ -469,6 +521,7 @@ def evaluate(
     value_mix: float,
     margin_scale: float = 1.0,
     margin_huber: bool = False,
+    mask_illegal_policy: bool = False,
 ) -> dict[str, dict]:
     """Devuelve `{"total": resumen, "bins": {etiqueta: resumen}}`.
 
@@ -499,7 +552,7 @@ def evaluate(
         stats = row_stats(
             policy_logits, value, margin, target_policy, target_result, target_margin,
             target_root_value, total_stones, w_result, value_mix, w_policy, w_value, w_margin,
-            margin_scale, margin_huber,
+            margin_scale, margin_huber, legal_pit_mask(inputs) if mask_illegal_policy else None,
         )
         total_acc.add(stats)
         for label, low, high in PLY_BINS:
@@ -910,6 +963,7 @@ def train(args: argparse.Namespace) -> None:
                 target_root_value, total_stones, args.w_result, args.value_mix,
                 args.w_policy, args.w_value, args.w_margin,
                 margin_scale, args.margin_huber,
+                legal_pit_mask(inputs) if args.mask_illegal_policy else None,
             )
             loss = stats["row_loss"].mean()
             loss.backward()
@@ -923,14 +977,14 @@ def train(args: argparse.Namespace) -> None:
         val_stats = evaluate(
             model, val_loader(), device, total_stones,
             args.w_policy, args.w_value, args.w_margin, args.w_result, args.value_mix,
-            margin_scale, args.margin_huber,
+            margin_scale, args.margin_huber, args.mask_illegal_policy,
         )
         val_loss = val_stats["total"]["loss"]
 
         val_ema_stats = evaluate(
             ema_model, val_loader(), device, total_stones,
             args.w_policy, args.w_value, args.w_margin, args.w_result, args.value_mix,
-            margin_scale, args.margin_huber,
+            margin_scale, args.margin_huber, args.mask_illegal_policy,
         )
         val_ema_loss = val_ema_stats["total"]["loss"]
 
@@ -997,6 +1051,13 @@ def train(args: argparse.Namespace) -> None:
                     "policy_loss": train_summary["policy_loss"],
                     "value_loss": train_summary["value_loss"],
                     "margin_loss": train_summary["margin_loss"],
+                    # Only with --mask-illegal-policy (roadmap 3.18); should be 0.
+                    **(
+                        {"policy_target_mass_on_illegal":
+                            train_summary["policy_target_mass_on_illegal"]}
+                        if args.mask_illegal_policy
+                        else {}
+                    ),
                 },
                 "val": val_stats,
                 "val_ema": val_ema_stats,
@@ -1256,6 +1317,20 @@ def parse_args() -> argparse.Namespace:
             "elige la mejor época y gobierna la parada anticipada. 'total' (por defecto): "
             "la pérdida ponderada completa; 'policy-value': w_policy*policy + "
             "w_value*value, sin el margen."
+        ),
+    )
+    parser.add_argument(
+        "--mask-illegal-policy",
+        action="store_true",
+        help=(
+            "Roadmap 3.18 (interruptor de medición): la entropía cruzada de la política "
+            "se calcula solo sobre los hoyos legales (los logits ilegales pasan a -inf "
+            "antes del log-softmax; la máscara sale de la propia entrada, "
+            "model.legal_pit_mask, para anchos 237 y 407); el top-1 de validación "
+            "también se puntúa solo entre legales. Por defecto desactivado: la fórmula "
+            "de siempre. Las filas cuyo objetivo tenga masa en un hoyo ilegal (no "
+            "debería haber ninguna) se cuentan en policy_target_mass_on_illegal del "
+            "<out>.train.json, no abortan."
         ),
     )
     parser.add_argument(

@@ -95,6 +95,7 @@ def test_train_writes_structured_stats_json(tmp_path: Path) -> None:
         late_ply=30,
         late_keep=1.0,
         samples_per_new_row=None,
+        mask_illegal_policy=False,
     )
 
     train(args)
@@ -246,6 +247,7 @@ def test_train_respects_custom_stats_path(tmp_path: Path) -> None:
         late_ply=30,
         late_keep=1.0,
         samples_per_new_row=None,
+        mask_illegal_policy=False,
     )
 
     train(args)
@@ -297,6 +299,7 @@ def test_train_accepts_a_replay_window_of_several_datasets(tmp_path: Path) -> No
         late_ply=30,
         late_keep=1.0,
         samples_per_new_row=None,
+        mask_illegal_policy=False,
     )
 
     train(args)
@@ -378,6 +381,7 @@ def test_train_opens_each_dataset_file_exactly_once(
         late_ply=30,
         late_keep=1.0,
         samples_per_new_row=None,
+        mask_illegal_policy=False,
     )
 
     train(args)
@@ -426,6 +430,7 @@ def test_train_lr_schedule_constant_keeps_lr_fixed(tmp_path: Path) -> None:
         late_ply=30,
         late_keep=1.0,
         samples_per_new_row=None,
+        mask_illegal_policy=False,
     )
 
     train(args)
@@ -472,6 +477,7 @@ def test_train_lr_schedule_cosine_decreases_lr_and_records_it(tmp_path: Path) ->
         late_ply=30,
         late_keep=1.0,
         samples_per_new_row=None,
+        mask_illegal_policy=False,
     )
 
     train(args)
@@ -548,6 +554,7 @@ def test_train_window_max_records_redraws_the_subset_every_epoch(tmp_path: Path)
         late_ply=30,
         late_keep=1.0,
         samples_per_new_row=None,
+        mask_illegal_policy=False,
     )
 
     original = dataset_module.TkspWindow.train_split
@@ -598,6 +605,7 @@ def test_train_window_max_records_rejects_non_positive_values(tmp_path: Path) ->
         late_ply=30,
         late_keep=1.0,
         samples_per_new_row=None,
+        mask_illegal_policy=False,
     )
 
     with pytest.raises(ValueError, match="window-max-records"):
@@ -644,6 +652,7 @@ def test_train_window_max_records_subsamples_the_training_split(tmp_path: Path) 
         late_ply=30,
         late_keep=1.0,
         samples_per_new_row=None,
+        mask_illegal_policy=False,
     )
 
     train(args)
@@ -696,6 +705,7 @@ def test_train_hidden_none_without_init_uses_the_module_default(tmp_path: Path) 
         late_ply=30,
         late_keep=1.0,
         samples_per_new_row=None,
+        mask_illegal_policy=False,
     )
 
     train(args)

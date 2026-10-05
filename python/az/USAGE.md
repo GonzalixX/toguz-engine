@@ -178,6 +178,29 @@ data it brought, not be a fixed number of epochs over a growing window.
 `--late-keep 0.5 --samples-per-new-row 4`). The losing variant is deleted after
 measuring.
 
+### Mask illegal pits in the policy loss (`--mask-illegal-policy`; roadmap 3.18, measurement only)
+
+- **`--mask-illegal-policy`** (flag, default off = the plain 9-way
+  cross-entropy, bit for bit): the policy loss is the cross-entropy over the
+  *legal* pits only. Logits of illegal pits are set to `-inf` before the
+  log-softmax and their `target * log_prob` term is replaced by 0 (no NaN even
+  when a target has mass there, no gradient reaches an illegal logit). A row with
+  no legal pit at all (never in a real dataset) is treated as all-legal.
+- The mask comes from the input row itself, in one function,
+  `model.legal_pit_mask(inputs)`: for 407-wide rows the landing one-hot of pit
+  `i`'s move block (offset `200 + 23 * i`, first 18 values) sums to 1 iff the
+  move is legal; for 237-wide rows pit `c` is legal iff its "0 stones" bucket
+  (offset `11 * c + 1`) is not set and its `in_row` flag (offset `11 * c + 10`) is.
+- Validation top-1 (`policy_top1_acc`) is scored among legal pits too when the
+  switch is on. A target with mass on an illegal pit should never happen; it
+  does not abort: such rows are counted in `policy_target_mass_on_illegal`
+  (in `epochs[i].train`, and in every `val`/`val_ema` `total` and `bins`
+  summary), which must read 0. The key is absent when the switch is off.
+- `diagnose.py` does **not** apply the mask (out of scope: it does not know how
+  its network was trained, and its `--net` policy metrics stay the plain
+  ones).
+- The losing variant is deleted after measuring (roadmap 3.18).
+
 **`--res-blocks N` (default `None`, roadmap 3.6)** appends `N` residual
 blocks (`model.ResidualBlock`) after the MLP trunk, operating on the width
 of its last hidden layer: `forward(h) = relu(h + fc2(relu(fc1(h))))`, `fc1`
