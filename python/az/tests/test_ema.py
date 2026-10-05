@@ -89,6 +89,13 @@ def _base_args(dataset_path: Path, out: Path, **overrides) -> argparse.Namespace
         weight_decay=0.01,
         lr_schedule="constant",
         ema_decay=0.9995,
+        margin_scale=1.0,
+        margin_huber=False,
+        select_on="total",
+        late_ply=30,
+        late_keep=1.0,
+        samples_per_new_row=None,
+        mask_illegal_policy=False,
     )
     for key, value in overrides.items():
         setattr(args, key, value)
@@ -188,7 +195,7 @@ def test_ema_writes_the_averaged_weights_and_both_metric_series(tmp_path: Path) 
             "value_loss",
             "margin_loss",
             "policy_top1_acc",
-            "value_mae_stones",
+            "value_mae",
             "margin_mae_stones",
         ):
             assert isinstance(val_ema_total[key], float)

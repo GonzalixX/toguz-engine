@@ -1,7 +1,7 @@
 """Arquitectura de la red de politica/valor/margen del agente Gumbel
 AlphaZero (Fase 5, Paso 6, ADR 0016 D3/D6).
 
-`INPUT_LEN` (237) -> tronco MLP compartido -> tres cabezas:
+`input_len` (237 o 407) -> tronco MLP compartido -> tres cabezas:
     - `policy`: 9 logits, uno por hoyo de origen posible (misma convencion
       de indice que `tk_core::Move::source()` / `tk_agents::NetworkEvaluator`).
     - `value`: 1 valor con `tanh`, en `[-1, 1]` (margen normalizado desde el
@@ -30,9 +30,31 @@ import re
 import torch
 from torch import nn
 
-INPUT_LEN = 237
+# The two input widths of the `az` network (roadmap 3.8): `INPUT_LEN` is the
+# NNUE encoding, `AZ_INPUT_LEN` the self-contained `az` encoding
+# (`docs/az-encoding.md`). Same constants the `.tksp` header carries; the two
+# are unrelated column-wise, so a network of one width cannot read the other's
+# data.
+from tkformats.selfplay_dataset import AZ_INPUT_LEN, INPUT_LEN, SUPPORTED_INPUT_LENS
+
 POLICY_LEN = 9
 HIDDEN = (256, 256)
+
+# Layout facts `legal_pit_mask` reads (`docs/az-encoding.md`,
+# `docs/nnue-encoding.md`): the 407-wide `az` input ends with nine 23-value
+# move blocks starting at offset 200, the first 18 values of a block being the
+# landing-pit one-hot (zero block = no legal move from that pit); the 237-wide
+# NNUE input starts with 18 pit groups of 11 values `[count/162, 8 one-hot
+# count buckets, parity, in_row]`, then the 18-value `us_tuzdik_mask` and the
+# 18-value `rival_tuzdik_mask` (offset 198 + 18 = 216, `TUZDIK_RIVAL_START` in
+# `crates/tk-nnue/src/encoding.rs`).
+_AZ_MOVE_BLOCK_OFFSET = 200
+_AZ_MOVE_BLOCK_LEN = 23
+_AZ_LANDING_LEN = 18
+_NNUE_PIT_STRIDE = 11
+_NNUE_EMPTY_BUCKET = 1
+_NNUE_IN_ROW = 10
+_NNUE_RIVAL_TUZDIK_START = 18 * _NNUE_PIT_STRIDE + 18
 
 # Matches a residual block's `fc1.weight` tensor name (`res.{i}.fc1.weight`),
 # capturing `i` -- used by `infer_architecture_from_state_dict` to find every
@@ -72,7 +94,7 @@ class ResidualBlock(nn.Module):
 
 
 class PolicyValueMarginNet(nn.Module):
-    """`INPUT_LEN -> tronco MLP (ReLU) -> [bloques residuales] ->
+    """`input_len -> tronco MLP (ReLU) -> [bloques residuales] ->
     {policy: 9, value: 1 (tanh), margin: 1}`.
 
     El tronco es una pila de capas lineales + ReLU de ancho `hidden` (por
@@ -86,10 +108,26 @@ class PolicyValueMarginNet(nn.Module):
     lineales independientes sobre la salida final (tronco o, si hay,
     ultimo bloque residual), sin compartir ningun parametro entre si mas
     alla de ella.
+
+    `input_len` es el ancho de la entrada: `INPUT_LEN` (237, codificación
+    NNUE, el valor por defecto) o `AZ_INPUT_LEN` (407, la codificación propia
+    de `az`, independiente de la de 237; roadmap 3.8). Rust (`tk-net`) elige
+    el codificador por el `in_features` de la primera capa, así que el ancho
+    viaja en el propio `.safetensors`.
     """
 
-    def __init__(self, hidden: tuple[int, ...] = HIDDEN, res_blocks: int = 0) -> None:
+    def __init__(
+        self,
+        hidden: tuple[int, ...] = HIDDEN,
+        res_blocks: int = 0,
+        input_len: int = INPUT_LEN,
+    ) -> None:
         super().__init__()
+        if input_len not in SUPPORTED_INPUT_LENS:
+            raise ValueError(
+                f"input_len debe ser uno de {SUPPORTED_INPUT_LENS}, se recibió {input_len}"
+            )
+        self.input_len = input_len
         if not hidden:
             raise ValueError("hidden no puede estar vacío: hace falta al menos una capa oculta")
         if res_blocks < 0:
@@ -98,7 +136,7 @@ class PolicyValueMarginNet(nn.Module):
         self.res_blocks = res_blocks
 
         layers: list[nn.Module] = []
-        in_features = INPUT_LEN
+        in_features = input_len
         for width in hidden:
             layers.append(nn.Linear(in_features, width))
             layers.append(nn.ReLU())
@@ -112,7 +150,7 @@ class PolicyValueMarginNet(nn.Module):
         self.margin_head = nn.Linear(in_features, 1)
 
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """`x`: `(B, INPUT_LEN)`. Devuelve `(policy_logits, value, margin)`:
+        """`x`: `(B, input_len)`. Devuelve `(policy_logits, value, margin)`:
         `(B, 9)`, `(B, 1)` en `[-1, 1]`, `(B, 1)` sin acotar (piedras).
         """
         h = self.trunk(x)
@@ -126,9 +164,9 @@ class PolicyValueMarginNet(nn.Module):
 
 def infer_architecture_from_state_dict(
     state_dict: dict[str, torch.Tensor],
-) -> tuple[tuple[int, ...], int]:
-    """Infers the `(hidden, res_blocks)` a `state_dict` was trained with,
-    from the shapes of its `trunk.{2*i}.weight` and `res.{i}.fc1.weight`
+) -> tuple[tuple[int, ...], int, int]:
+    """Infers the `(hidden, res_blocks, input_len)` a `state_dict` was trained
+    with, from the shapes of its `trunk.{2*i}.weight` and `res.{i}.fc1.weight`
     tensors (roadmap 3.4, `--init` warm start, extended by roadmap 3.6 to
     also cover the residual blocks: a `.safetensors` file carries no
     explicit architecture metadata, only the raw tensors -- see
@@ -142,7 +180,9 @@ def infer_architecture_from_state_dict(
     `trunk.4`, ...); each one's `weight` has shape `(width, in_features)`,
     so `width` is `weight.shape[0]`. `self.res` is an `nn.ModuleList`, so
     its `i`-th block's tensors are named `res.{i}.fc1.weight` etc. directly
-    (no `ReLU` interleaved, unlike the trunk's `nn.Sequential`).
+    (no `ReLU` interleaved, unlike the trunk's `nn.Sequential`). The input
+    width is the second dimension of `trunk.0.weight` (roadmap 3.8); a width
+    that is not in `SUPPORTED_INPUT_LENS` raises `ValueError`.
 
     Raises `KeyError` if `trunk.0.weight` is missing (not a
     `PolicyValueMarginNet` state dict at all), or if the `res.*` indices
@@ -177,4 +217,48 @@ def infer_architecture_from_state_dict(
             "residual block indices"
         )
 
-    return tuple(hidden), res_blocks
+    input_len = int(state_dict["trunk.0.weight"].shape[1])
+    if input_len not in SUPPORTED_INPUT_LENS:
+        raise ValueError(
+            f"trunk.0.weight has {input_len} input columns, expected one of "
+            f"{SUPPORTED_INPUT_LENS}"
+        )
+
+    return tuple(hidden), res_blocks, input_len
+
+
+def legal_pit_mask(inputs: torch.Tensor) -> torch.Tensor:
+    """Which of our nine source pits have a legal move, from the network input
+    alone (roadmap 3.18, `--mask-illegal-policy`): `(B, input_len)` float rows
+    -> `(B, POLICY_LEN)` bool, entry `i` is "pit `i` of the side to move can
+    be played" (the policy head's logit `i`).
+
+    407-wide (`az`) rows: the move block of pit `i` (offset `200 + 23 * i`) has
+    its landing one-hot (first 18 values) summing to 1 exactly when the move is
+    legal, 0 for the whole block otherwise. 237-wide (NNUE) rows: pit `c`
+    (offset `11 * c`) is legal when its "0 stones" one-hot bucket (offset 1) is
+    not set, its `in_row` flag (offset 10) is set, and the rival's tuzdik mask
+    (offset `216 + c`) does not mark it: the rival's tuzdik sits in *our* row
+    and is not playable. It reads as 0 stones only because kazakh captures the
+    pit's stones on creation (`tuzdik_captures_on_creation`, rules question Q2
+    still open); under `false` the pit would keep its stones, so the mask is
+    checked explicitly (cf. `has_legal_move` in `tk-core`). Any other width
+    raises `ValueError`.
+    """
+    width = int(inputs.shape[-1])
+    if width == AZ_INPUT_LEN:
+        blocks = inputs[:, _AZ_MOVE_BLOCK_OFFSET:].reshape(
+            inputs.shape[0], POLICY_LEN, _AZ_MOVE_BLOCK_LEN
+        )
+        return blocks[:, :, :_AZ_LANDING_LEN].sum(dim=-1) > 0.5
+    if width == INPUT_LEN:
+        pits = inputs[:, : POLICY_LEN * _NNUE_PIT_STRIDE].reshape(
+            inputs.shape[0], POLICY_LEN, _NNUE_PIT_STRIDE
+        )
+        rival_tuzdik = inputs[:, _NNUE_RIVAL_TUZDIK_START : _NNUE_RIVAL_TUZDIK_START + POLICY_LEN]
+        return (
+            (pits[:, :, _NNUE_EMPTY_BUCKET] < 0.5)
+            & (pits[:, :, _NNUE_IN_ROW] > 0.5)
+            & (rival_tuzdik < 0.5)
+        )
+    raise ValueError(f"legal_pit_mask: input width must be one of {SUPPORTED_INPUT_LENS}, got {width}")

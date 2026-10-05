@@ -49,9 +49,12 @@ tk-selfplay --ruleset bestemshi --net crates/tk-net/tests/fixtures/dummy.safeten
 ```
 
 Exact format of the resulting file: `tkformats.selfplay_dataset` (29-byte
-header with magic `TKSP`, 990-byte records with encoded input + Gumbel
-target policy + result + margin + ply) — the source of truth is
-`crates/tk-formats/src/selfplay_dataset.rs`.
+header with magic `TKSP`; format version 2 records of 997 bytes with the
+237-wide input or 1677 bytes with the 407-wide one, each with encoded input +
+Gumbel target policy + result + margin + ply + game id + root value + flags;
+version 1 files, 990-byte records, are still read) — the source of truth is
+`crates/tk-formats/src/selfplay_dataset.rs`. See "Input width" below for the
+two input widths.
 
 ## 2. Train
 
@@ -83,6 +86,126 @@ the three heads:
 Weights of the three losses via CLI: `--w-policy` (1.0), `--w-value` (1.0),
 `--w-margin` (0.01), and `--w-result` (1.0, see below).
 
+### Margin-loss switches (roadmap 3.14, measurement only)
+
+On the champion's own validation record the unnormalised margin term is
+~55 % of the total loss (policy CE 1.195 x 1, value MSE 0.041 x 1, margin MSE
+151.1 stones^2 x 0.01 = 1.51) and the value only ~1.5 %, and the same total
+picks the best epoch. The margin head is auxiliary (the search never reads
+it). Three switches, whose defaults reproduce the previous behaviour bit for
+bit:
+
+- **`--margin-scale S`** (float > 0, default `1.0`): the margin head is
+  trained on `target_margin / S`, i.e. it predicts margin in units of `S`
+  stones. The reported `margin_loss` is in those scaled units;
+  `margin_mae_stones` stays in stones. **The exported `.safetensors` always
+  speaks stones**: `export.py` (and `train_az.py`) multiply the margin head's
+  weight and bias by `S`, and `--init` divides them by `S` on load. The `.pt`
+  checkpoint keeps the in-training weights and records `margin_scale` in its
+  `config`, so `export.py` rescales it too.
+- **`--margin-huber`** (flag, default off): `torch.nn.functional.huber_loss`
+  (delta 1.0, in the scaled units) instead of MSE for the margin term.
+- **`--select-on {total,policy-value}`** (default `total`): which EMA
+  validation quantity picks the best epoch and drives `--patience`.
+  `policy-value` is `w_policy * policy + w_value * value`, without margin.
+
+The 3.14 candidate preset is
+`--margin-scale 12 --margin-huber --w-margin 0.2 --select-on policy-value`.
+S = 12 is about the champion's margin RMSE in stones (sqrt(151)), not 81 (the
+winning threshold): at S = 81 a delta = 1 Huber never leaves its quadratic
+zone (errors above 81 stones do not happen) and would just be MSE/2. With
+S = 12 the estimated margin share is about 6 % (mean Huber about 0.4 in those
+units x 0.2, against policy + value about 1.24); the logged `margin_share`
+confirms or corrects that estimate. Under AdamW a head whose weights are 1/S
+smaller takes same-size absolute steps, so its effective learning rate is
+about S times larger: that is part of what the switch measures, not a bug.
+The losing variant (preset or default) is deleted after the measurement
+(roadmap 3.14).
+
+### Phase balance (`--late-ply`, `--late-keep`; roadmap 3.15, measurement only)
+
+Self-play games are long and the late plies dominate the dataset, while the
+opening and middle game are what the search spends its time in. Two switches
+re-weight the phases of the *training* split (default: no effect, batches bit
+for bit what they were):
+
+- **`--late-ply N`** (int >= 0, default `30`, the middle game / endgame cut of
+  `PLY_BINS`): records with `ply < N` are "early", the rest "late".
+- **`--late-keep P`** (float in `(0, 1]`, default `1.0`): every epoch keeps all
+  the early records and exactly `round(P * n_late)` of the late ones, drawn
+  without replacement from that epoch's seed (`_epoch_seed(--seed, epoch)`), so
+  the selection is deterministic for a given `--seed` but redrawn every epoch.
+  `1.0` draws nothing. Validation is never subsampled. It is applied *before*
+  `--window-max-records` (the cap then draws from what is left). The filter
+  runs inside `TkspSplit`'s active-index set, so the chunked-shuffle I/O
+  pattern is unchanged; the `ply` column (2 bytes a record) is read once per
+  window and cached.
+
+The kept counts of every epoch are logged in `<out>.train.json`
+(`epochs[i].train_records`: `total`, and `early`/`late` when `--late-keep < 1`,
+`null` otherwise) and `metadata.split` records `late_ply`/`late_keep`. This is
+a measurement switch: it is screened inside roadmap 3.11's campaign by passing
+it through `az-campaign.sh`'s trailing `train_az` arguments (for example
+`--late-keep 0.5`), and the losing variant is deleted after the measurement.
+
+### Replay ratio (`--samples-per-new-row`; roadmap 3.16, measurement only)
+
+How many gradient samples a generation gets should scale with how much new
+data it brought, not be a fixed number of epochs over a growing window.
+
+- **`--samples-per-new-row K`** (float > 0, default unset = `--epochs` full
+  epochs, as always): the generation's budget is
+  `max(1, round(K * record_count))` samples, where `record_count` is the
+  record count of the newest dataset, i.e. the **last** path of `--dataset`
+  (all of its records, validation part included). Training runs whole epochs
+  until the budget is spent and cuts the last one short, mid-batch (a
+  fractional epoch). An epoch's size is what the training split yields after
+  `--late-keep` / `--window-max-records` have been applied.
+- **`--epochs` and `--samples-per-new-row` are mutually exclusive** (decision:
+  an error in both `parse_args` and `train`, not a silently ignored flag). Without
+  either, `--epochs` is 16 as before.
+- `--lr-schedule cosine` spans the number of epochs that will actually run,
+  `ceil(budget / epoch_size)`, the truncated one counted (`T_max` is computed
+  from the budget before training starts). Early stopping can still end the
+  run sooner.
+- Logged in `<out>.train.json` under `metadata.replay` (`null` without the
+  switch): `samples_per_new_row`, `newest_dataset`, `newest_rows`,
+  `epoch_size`, `budget`, `epochs_planned`, `samples_seen`, `epochs_run`;
+  per epoch, `train_records.samples_trained` is what that epoch really used.
+
+3.15 and 3.16 are screened inside roadmap 3.11's campaign: pass them through
+`az-campaign.sh`'s trailing `train_az` arguments (e.g.
+`--late-keep 0.5 --samples-per-new-row 4`). The losing variant is deleted after
+measuring.
+
+### Mask illegal pits in the policy loss (`--mask-illegal-policy`; roadmap 3.18, measurement only)
+
+- **`--mask-illegal-policy`** (flag, default off = the plain 9-way
+  cross-entropy, bit for bit): the policy loss is the cross-entropy over the
+  *legal* pits only. Logits of illegal pits are set to `-inf` before the
+  log-softmax and their `target * log_prob` term is replaced by 0 (no NaN even
+  when a target has mass there, no gradient reaches an illegal logit). A row with
+  no legal pit at all (never in a real dataset) is treated as all-legal.
+- The mask comes from the input row itself, in one function,
+  `model.legal_pit_mask(inputs)`: for 407-wide rows the landing one-hot of pit
+  `i`'s move block (offset `200 + 23 * i`, first 18 values) sums to 1 iff the
+  move is legal; for 237-wide rows pit `c` is legal iff its "0 stones" bucket
+  (offset `11 * c + 1`) is not set, its `in_row` flag (offset `11 * c + 10`) is
+  set, and the rival's tuzdik mask (offset `216 + c`) does not mark it (the
+  rival's tuzdik sits in our row; it reads as empty only because kazakh
+  captures its stones on creation, rules question Q2 still open).
+- Validation top-1 (`policy_top1_acc`) is scored among legal pits too when the
+  switch is on. A target with mass on an illegal pit should never happen; it
+  does not abort: such rows are counted in `policy_target_mass_on_illegal`
+  (in `epochs[i].train`, and in every `val`/`val_ema` `total` and `bins`
+  summary), which must read 0. It is a **row count** (rows with more than 1e-6
+  of target mass on illegal pits), not a mass. The key is absent when the
+  switch is off, and from a `bins` entry that received no rows.
+- `diagnose.py` does **not** apply the mask (out of scope: it does not know how
+  its network was trained, and its `--net` policy metrics stay the plain
+  ones).
+- The losing variant is deleted after measuring (roadmap 3.18).
+
 **`--res-blocks N` (default `None`, roadmap 3.6)** appends `N` residual
 blocks (`model.ResidualBlock`) after the MLP trunk, operating on the width
 of its last hidden layer: `forward(h) = relu(h + fc2(relu(fc1(h))))`, `fc1`
@@ -99,6 +222,44 @@ as a `--hidden` mismatch; a value above it grows fresh blocks onto the
 checkpoint instead (see "Growing residual blocks onto a warm-started net"
 below). The first candidate architecture measured by this item is
 `--hidden 256 --res-blocks 3` (≈ 0.46 M parameters).
+
+**Input width: 237 or 407, taken from the data (roadmap 3.8).** There are two
+`az` input encodings and no flag chooses between them: 237 (`INPUT_LEN`, the
+NNUE encoding) and 407 (`AZ_INPUT_LEN`, the self-contained `az` encoding,
+layout in `docs/az-encoding.md`; it is not an extension of the 237 one).
+`tk-selfplay` writes 407-wide `.tksp` files; older 237-wide ones keep loading
+and training until the new input wins its measurement. The model's width is
+the width of the dataset window:
+
+- every dataset in `--dataset` must declare the same `input_len`; a window
+  mixing 237- and 407-wide files is a `TkspError` naming the two files (there
+  is no slicing or padding between the encodings);
+- `--init` needs a checkpoint of the window's width (its first layer's
+  `in_features`); a different width is an error with a clear message;
+- `export.py` writes whatever width the model has (`tk-net` picks the encoder
+  by it), and `diagnose.py --net` follows it: the network and the data must
+  share a width, and its pit-count bins recover the exact counts from either
+  layout (`recover_pit_counts` dispatches on the width; for 407 it reads
+  `count / initial_stones` of each pit group, with `initial_stones` taken
+  from the dataset's ruleset tag);
+- the width is recorded in `<out>.train.json` (`metadata.model.input_len`,
+  `metadata.dataset.input_len`) and in the `.pt` config.
+
+**Bootstrapping the first 407-wide network (roadmap 3.8).** A campaign
+(`experiments/az-campaign.sh`) produces 407-wide networks, so it refuses to
+start (exit code 2, before any self-play) when `WARM_START=1` and `SEED_NET`
+is not 407 wide, or when a dataset of the first generation's replay window
+(`selfplay-$PREFIX-gen$w.tksp`, `w = FIRST_GEN-WINDOW+1 .. FIRST_GEN-1`)
+declares another `input_len`. To get the first 407 network, once, by hand:
+
+1. Run `tk-selfplay` with the current 237-wide champion (`--net <champion>`)
+   for the generations the window needs: the records are 407 wide whichever
+   network plays.
+2. Train the first 407 network cold (no `--init`) on those files:
+   `uv run python train_az.py --dataset <those .tksp files> --out <net-407>`.
+3. Start the campaign from it: `experiments/az-campaign.sh <first> <last>
+   <net-407>.safetensors ...` (with `WARM_START=1` if wanted); from there
+   everything works as before.
 
 **`--w-result` matters a lot, and it has already been measured.** Phase 4 learned the hard
 way (ADR 0015 addendum "Paso 7") that weighting the game's raw
@@ -338,7 +499,7 @@ flag existed.
 `files` (a list with `path`, `record_count`, and `checksum` for each
 one) and `record_count` with the aggregate total, plus `ruleset_tag`/
 `ruleset_name`/`input_len`/`policy_len` (common to all, already validated
-to match).
+to match; `input_len` is also the model's width).
 
 ### Window that grows with the data (`window.py`, roadmap 3.11)
 
@@ -434,12 +595,27 @@ reread the console log. Three blocks:
   and `epochs[i].val.bins[segment]`, alongside the loss): a raw MSE does not say
   anything at a glance, so each epoch also carries `policy_top1_acc`
   (how often the predicted policy's `argmax` matches the target's
-  `argmax`), `value_mae_stones`, and `margin_mae_stones` (mean
-  absolute error, already undoing the `total_stones` normalization —
-  stones, not `[-1, 1]`).
+  `argmax`), `value_mae` (mean absolute error of the value head
+  in value units, `[-1, 1]`: with `--w-result 1` the target is the result, so
+  stones would mean nothing; it replaced `value_mae_stones`, roadmap §6) and
+  `margin_mae_stones` (mean absolute error of the margin head, really in
+  stones).
 
-`best_epoch` marks which epoch had the lowest `val_loss` (the one saved
-as a *checkpoint*), and `outputs` the three output paths (`checkpoint`,
+- **Rows per epoch** (roadmap 3.15; `epochs[i].train_records`): `total`
+  rows the epoch's split holds, `samples_trained` what it really consumed (less than `total`
+  only for the truncated last epoch of a `--samples-per-new-row` budget), and how many were `early`/`late` (ply below / at
+  or above `--late-ply`) when `--late-keep < 1`.
+
+- **Loss shares and target entropy** (roadmap 3.14; additive keys next to the
+  metrics above, in `val`/`val_ema` `total` and `bins`): `policy_share`,
+  `value_share`, `margin_share` (each weighted term over the total weighted
+  validation loss; they sum to 1) and `policy_target_entropy` (mean entropy of
+  the policy targets, in nats; 0 for one-hot, `ln 9` for uniform over nine
+  moves).
+
+`best_epoch` marks the epoch with the lowest `--select-on` quantity (by
+default the EMA `val_loss`; `select_on` and `selection_loss` are recorded
+there), the one saved as a *checkpoint*, and `outputs` the three output paths (`checkpoint`,
 `safetensors`, `stats`). A `ply` segment with no rows in the validation split has
 `"n": 0` and the rest of the fields set to `null` (not `NaN`: the JSON
 written is standard JSON, without the non-standard extension Python's `json`
@@ -478,6 +654,10 @@ files written by hand, checking that the per-file, game-boundary-aware
 split point matches the pre-rewrite behaviour, that batches read back via
 `iter_batches` cover every record exactly once (with and without shuffle),
 and that `--window-max-records` subsampling is deterministic given a seed.
+`test_input_width.py` covers the two input widths (roadmap 3.8): the model's
+`input_len`, windows of one width training a model of that width, rejection of
+mixed-width windows and of an `--init` checkpoint of another width, and
+`diagnose.py`.
 `test_window.py` checks `window.py`'s growth formula (identity up to `c`, known values, monotone), the newest-to-oldest selection (never empty, stops at the target, oldest-first output), the campaign-CSV sum (earlier generations only, last row per generation, missing-column error), its CLI on header-only and real `.tksp` fixtures, and a property test that simulates a whole campaign and checks that deleting the files older than the oldest selected one never removes a file a later generation would have wanted.
 `test_model.py` checks the shapes of the three outputs,
 `infer_architecture_from_state_dict` (both `hidden` and `res_blocks`, for

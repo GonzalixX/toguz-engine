@@ -89,6 +89,13 @@ def test_train_writes_structured_stats_json(tmp_path: Path) -> None:
         init=None,
         window_max_records=None,
         ema_decay=0.9995,
+        margin_scale=1.0,
+        margin_huber=False,
+        select_on="total",
+        late_ply=30,
+        late_keep=1.0,
+        samples_per_new_row=None,
+        mask_illegal_policy=False,
     )
 
     train(args)
@@ -171,12 +178,12 @@ def test_train_writes_structured_stats_json(tmp_path: Path) -> None:
             "value_loss",
             "margin_loss",
             "policy_top1_acc",
-            "value_mae_stones",
+            "value_mae",
             "margin_mae_stones",
         ):
             assert isinstance(val_total[key], float)
         assert 0.0 <= val_total["policy_top1_acc"] <= 1.0
-        assert val_total["value_mae_stones"] >= 0.0
+        assert val_total["value_mae"] >= 0.0
         assert val_total["margin_mae_stones"] >= 0.0
 
         bins = val_block["bins"]
@@ -187,7 +194,7 @@ def test_train_writes_structured_stats_json(tmp_path: Path) -> None:
             assert bin_summary["n"] > 0
             assert isinstance(bin_summary["loss"], float)
             assert isinstance(bin_summary["policy_top1_acc"], float)
-            assert isinstance(bin_summary["value_mae_stones"], float)
+            assert isinstance(bin_summary["value_mae"], float)
             assert isinstance(bin_summary["margin_mae_stones"], float)
 
     # -- best_epoch -----------------------------------------------------
@@ -234,6 +241,13 @@ def test_train_respects_custom_stats_path(tmp_path: Path) -> None:
         init=None,
         window_max_records=None,
         ema_decay=0.9995,
+        margin_scale=1.0,
+        margin_huber=False,
+        select_on="total",
+        late_ply=30,
+        late_keep=1.0,
+        samples_per_new_row=None,
+        mask_illegal_policy=False,
     )
 
     train(args)
@@ -279,6 +293,13 @@ def test_train_accepts_a_replay_window_of_several_datasets(tmp_path: Path) -> No
         init=None,
         window_max_records=None,
         ema_decay=0.9995,
+        margin_scale=1.0,
+        margin_huber=False,
+        select_on="total",
+        late_ply=30,
+        late_keep=1.0,
+        samples_per_new_row=None,
+        mask_illegal_policy=False,
     )
 
     train(args)
@@ -354,6 +375,13 @@ def test_train_opens_each_dataset_file_exactly_once(
         init=None,
         window_max_records=None,
         ema_decay=0.9995,
+        margin_scale=1.0,
+        margin_huber=False,
+        select_on="total",
+        late_ply=30,
+        late_keep=1.0,
+        samples_per_new_row=None,
+        mask_illegal_policy=False,
     )
 
     train(args)
@@ -396,6 +424,13 @@ def test_train_lr_schedule_constant_keeps_lr_fixed(tmp_path: Path) -> None:
         init=None,
         window_max_records=None,
         ema_decay=0.9995,
+        margin_scale=1.0,
+        margin_huber=False,
+        select_on="total",
+        late_ply=30,
+        late_keep=1.0,
+        samples_per_new_row=None,
+        mask_illegal_policy=False,
     )
 
     train(args)
@@ -436,6 +471,13 @@ def test_train_lr_schedule_cosine_decreases_lr_and_records_it(tmp_path: Path) ->
         init=None,
         window_max_records=None,
         ema_decay=0.9995,
+        margin_scale=1.0,
+        margin_huber=False,
+        select_on="total",
+        late_ply=30,
+        late_keep=1.0,
+        samples_per_new_row=None,
+        mask_illegal_policy=False,
     )
 
     train(args)
@@ -478,9 +520,9 @@ def test_train_window_max_records_redraws_the_subset_every_epoch(tmp_path: Path)
     seen_seeds: list[int] = []
     real_train_split = dataset_module.TkspWindow.train_split
 
-    def recording_train_split(self, *, max_records=None, seed=0):
+    def recording_train_split(self, *, max_records=None, seed=0, **phase):
         seen_seeds.append(seed)
-        return real_train_split(self, max_records=max_records, seed=seed)
+        return real_train_split(self, max_records=max_records, seed=seed, **phase)
 
     out_prefix = tmp_path / "toy-net"
     args = argparse.Namespace(
@@ -506,6 +548,13 @@ def test_train_window_max_records_redraws_the_subset_every_epoch(tmp_path: Path)
         init=None,
         window_max_records=20,
         ema_decay=0.9995,
+        margin_scale=1.0,
+        margin_huber=False,
+        select_on="total",
+        late_ply=30,
+        late_keep=1.0,
+        samples_per_new_row=None,
+        mask_illegal_policy=False,
     )
 
     original = dataset_module.TkspWindow.train_split
@@ -550,6 +599,13 @@ def test_train_window_max_records_rejects_non_positive_values(tmp_path: Path) ->
         init=None,
         window_max_records=0,
         ema_decay=0.9995,
+        margin_scale=1.0,
+        margin_huber=False,
+        select_on="total",
+        late_ply=30,
+        late_keep=1.0,
+        samples_per_new_row=None,
+        mask_illegal_policy=False,
     )
 
     with pytest.raises(ValueError, match="window-max-records"):
@@ -590,6 +646,13 @@ def test_train_window_max_records_subsamples_the_training_split(tmp_path: Path) 
         init=None,
         window_max_records=20,
         ema_decay=0.9995,
+        margin_scale=1.0,
+        margin_huber=False,
+        select_on="total",
+        late_ply=30,
+        late_keep=1.0,
+        samples_per_new_row=None,
+        mask_illegal_policy=False,
     )
 
     train(args)
@@ -636,6 +699,13 @@ def test_train_hidden_none_without_init_uses_the_module_default(tmp_path: Path) 
         init=None,
         window_max_records=None,
         ema_decay=0.9995,
+        margin_scale=1.0,
+        margin_huber=False,
+        select_on="total",
+        late_ply=30,
+        late_keep=1.0,
+        samples_per_new_row=None,
+        mask_illegal_policy=False,
     )
 
     train(args)

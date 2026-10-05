@@ -67,7 +67,7 @@ from pathlib import Path
 
 import numpy as np
 
-from tkformats.selfplay_dataset import read_tksp, read_tksp_header
+from tkformats.selfplay_dataset import AZ_INPUT_LEN, INPUT_LEN, read_tksp, read_tksp_header
 
 # Same bins `train_az.py` reports its validation metrics in, so a loss that
 # looks odd in one place can be traced to a target that looks odd here.
@@ -97,38 +97,74 @@ OWN_OVERFLOW_BINS: tuple[tuple[str, int, int], ...] = (
 )
 
 
-def recover_pit_counts(inputs: np.ndarray, total_stones: float) -> np.ndarray:
+# Layout of the 407-wide `az` encoding (`docs/az-encoding.md`), the part this
+# module reads: canonical pit `c` (0..9 = the side to move's row, 9..18 = the
+# rival's) owns columns `c * AZ_PIT_FEATURES ..`, as `[count / initial_stones,
+# one-hot bucket (COUNT_BINS columns: 0..=6 exact, 7 = "7 or more"), parity]`.
+AZ_PIT_FEATURES = 1 + COUNT_BINS + 1
+
+# `Ruleset::initial_stones` per `ruleset_tag` (`crates/tk-core/src/ruleset.rs`):
+# the divisor of the 407-wide encoding's per-pit count. Mirrored here for the
+# same reason `tkformats.selfplay_dataset.TOTAL_STONES` is: the `.tksp` file
+# does not store it.
+INITIAL_STONES = {0: 9, 1: 9, 2: 7, 3: 5}
+
+
+def recover_pit_counts(
+    inputs: np.ndarray, total_stones: float, *, initial_stones: float | None = None
+) -> np.ndarray:
     """Recovers the exact stone count of every canonical pit from a batch of
-    encoded NNUE inputs (`inputs`: `(N, INPUT_LEN)`, `tk_nnue::encoding::encode`).
+    encoded inputs (`inputs`: `(N, INPUT_LEN)` from `tk_nnue::encoding::encode`
+    or `(N, AZ_INPUT_LEN)` from the `az` encoding), dispatching on the width.
     Returns `(N, CANONICAL_PITS)` int64.
 
-    The first `CANONICAL_PITS * FEATURES_PER_PIT` columns are
+    **237 wide.** The first `CANONICAL_PITS * FEATURES_PER_PIT` columns are
     `CANONICAL_PITS` consecutive groups of `FEATURES_PER_PIT` features per
     canonical pit, in encoding order `[normalised_count, one_hot(COUNT_BINS),
     parity, in_row]`. `normalised_count` is `n / total_stones` written as an
     exact `f32`, so `round(normalised_count * total_stones)` recovers `n`
     exactly for *every* count -- including the "7 or more" overflow bucket
     (`bin == COUNT_BINS - 1`), which the one-hot alone cannot narrow down
-    further than "`n >= 7`". For `n <= 6` (`bin < COUNT_BINS - 1`) the
-    one-hot's argmax already names `n` exactly on its own; this function
-    asserts the two agree there on every call, as a standing check that this
-    recovery has not drifted from the encoding it mirrors.
+    further than "`n >= 7`".
+
+    **407 wide.** The groups are `AZ_PIT_FEATURES` wide (`[count /
+    initial_stones, one_hot(COUNT_BINS), parity]`), so the count is
+    `round(row[c * AZ_PIT_FEATURES] * initial_stones)`; `initial_stones` is
+    required (`INITIAL_STONES[ruleset_tag]`) and `total_stones` is unused.
+
+    In both layouts, for `n <= 6` (`bin < COUNT_BINS - 1`) the one-hot's argmax
+    already names `n` exactly on its own; this function asserts the two agree
+    there on every call, as a standing check that this recovery has not
+    drifted from the encoding it mirrors.
     """
     n_records = inputs.shape[0]
-    pit_features = inputs[:, : CANONICAL_PITS * FEATURES_PER_PIT].reshape(
-        n_records, CANONICAL_PITS, FEATURES_PER_PIT
+    width = inputs.shape[1]
+    if width == INPUT_LEN:
+        features, scale = FEATURES_PER_PIT, float(total_stones)
+    elif width == AZ_INPUT_LEN:
+        if initial_stones is None:
+            raise ValueError("initial_stones is required to recover pit counts from a 407-wide input")
+        features, scale = AZ_PIT_FEATURES, float(initial_stones)
+    else:
+        raise ValueError(
+            f"cannot recover pit counts from {width}-wide inputs "
+            f"(expected {INPUT_LEN} or {AZ_INPUT_LEN})"
+        )
+    pit_features = inputs[:, : CANONICAL_PITS * features].reshape(
+        n_records, CANONICAL_PITS, features
     )
     normalized = pit_features[:, :, 0].astype(np.float64)
     one_hot = pit_features[:, :, 1 : 1 + COUNT_BINS]
     bins = one_hot.argmax(axis=-1)
-    counts = np.round(normalized * float(total_stones)).astype(np.int64)
+    counts = np.round(normalized * scale).astype(np.int64)
 
     exact_mask = bins < COUNT_BINS - 1
     if not np.array_equal(counts[exact_mask], bins[exact_mask]):
         raise AssertionError(
             "pit-count recovery disagrees with the one-hot bucket on a record where "
             "the exact count should already be recoverable from the one-hot alone -- "
-            "recover_pit_counts no longer matches crates/tk-nnue/src/encoding.rs"
+            "recover_pit_counts no longer matches the encoding it mirrors "
+            "(crates/tk-nnue/src/encoding.rs, docs/az-encoding.md)"
         )
     return counts
 
@@ -210,20 +246,29 @@ def evaluate_net(
 
     from dataset import TkspWindow
     from model import PolicyValueMarginNet, infer_architecture_from_state_dict
+    from tkformats.selfplay_dataset import TkspError
     from train_az import PLY_BINS as TRAIN_PLY_BINS
     from train_az import per_row_losses
 
     dev = torch.device(device)
     state_dict = load_file(str(net_path))
-    hidden, res_blocks = infer_architecture_from_state_dict(state_dict)
-    model = PolicyValueMarginNet(hidden=hidden, res_blocks=res_blocks).to(dev)
+    hidden, res_blocks, input_len = infer_architecture_from_state_dict(state_dict)
+    model = PolicyValueMarginNet(hidden=hidden, res_blocks=res_blocks, input_len=input_len).to(dev)
     model.load_state_dict(state_dict)
     model.eval()
 
     window = TkspWindow(list(dataset_paths), val_fraction=val_fraction, verify_checksum=False)
+    # The network and the data must share one input width (237 NNUE or 407
+    # `az`): the two encodings are unrelated column-wise.
+    if window.input_len != input_len:
+        raise TkspError(
+            f"{net_path} is a {input_len}-wide network but the dataset(s) are "
+            f"{window.input_len}-wide"
+        )
     val_available = window.n_val()
     val_split = window.val_split(max_records=max_records, seed=seed)
     total_stones = float(window.total_stones)
+    initial_stones = float(INITIAL_STONES[window.ruleset_tag])
 
     phase_labels = [label for label, _, _ in TRAIN_PLY_BINS]
     source_labels = ("<=6", ">6")
@@ -255,7 +300,9 @@ def evaluate_net(
 
             inputs_np = inputs.numpy()
             policy_np = policy.numpy()
-            pit_counts = recover_pit_counts(inputs_np, total_stones)
+            pit_counts = recover_pit_counts(
+                inputs_np, total_stones, initial_stones=initial_stones
+            )
             own_counts = pit_counts[:, :PITS_PER_ROW]
 
             source_idx = policy_np.argmax(axis=1)
