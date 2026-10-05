@@ -568,10 +568,8 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
   `termination` are only ever needed once, at `Node::new`, to compute
   `Proof::terminal`). `node_children` rebuilds a detached, `Copy` `(move,
   child index)` list on demand for the few callers that still want one
-  (`fastest_proven_win`'s two in-tree callers in `MctsSearcher::search`); the
-  Gumbel path's own `root_children` (`GumbelSession`'s field of the same
-  name) is one such list, built once per search and unaffected by any of
-  this — it was never the per-node cost `Children` used to be. Every hot,
+  (`fastest_proven_win`'s two in-tree callers in `MctsSearcher::search`).
+  Every hot,
   per-simulation reader (`best_child`, `combine_children_proof`,
   `descend_with`, `finish_expand`) walks the compact `first_child ..
   first_child + num_children` range directly. A node counts as "expanded"
@@ -593,6 +591,35 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
   it either. `MctsSearcher::with_node_cap_for_test` overrides this per
   searcher, test-only, so the policy is exercised without an actual 1 GiB
   arena.
+- **Forest (roadmap 4.3, `docs/plans/single-game-threads.md` §2.2).** A
+  Gumbel search does not grow one arena: `forest::Forest { root: Node, subs:
+  Vec<SubArena> }` holds the root and one `SubArena { nodes: Vec<Node>,
+  budget }` per legal move, local index 0 being the root child (its `parent`
+  `NO_PARENT`). Sequential halving forces every simulation of a phase down one
+  root child and nothing reads another root child's statistics, so the
+  subtrees are disjoint by construction; the forest makes that structural.
+  `descend_with`/`finish_simulation`/`finish_expand`/`expand_within_cap`/
+  `RepetitionAncestors` stay single and work on "an arena whose index 0 is its
+  local root" (plain UCT `search` uses them on its one arena, with
+  `TreeContext::root_is_tree_root`; a sub-arena passes `outer`, the forest
+  root's key and kazan sum, as the step beyond its local root for repetition).
+  The root is expanded in a temporary one-node arena by the same
+  `finish_expand`, then split. The root's `visits`/`value_sum`/`proof` are
+  folded in once per phase, in candidate order (`Forest::fold_phase`).
+  `GumbelSession` holds the forest; `reuse::find_reuse_root` returns
+  `(sub, local)` and `retain_forest` rebuilds the forest around that subtree
+  (the root's children become the new sub-arenas).
+- **Cap accounting on the forest.** The invariant is `1 + Σ budget <=
+  node_cap`, where `budget` is each sub-arena's *logical* reservation (never
+  `Vec::capacity()`). At each halving phase start every live candidate gets
+  `allowance = (node_cap - 1 - Σ budget) / live candidates`; a leaf is expanded
+  iff `len + children <= budget + allowance_left` (`Room`), and the budget grows
+  to `min(max(2·budget, need), limit)`. This depends only on the phase-start
+  state, so it is the same for any number of threads. Near the cap a candidate
+  is limited to its share instead of the shared remainder (the only behaviour
+  change against the single arena; below roughly 90 % of the cap it cannot
+  bind). `Forest::reserve_for_call` reserves up to half of what the cap leaves
+  free, split over the sub-arenas, for the time-budget capacity hint.
 - `trait LeafEvaluator { fn evaluate(&mut self, rs: &Ruleset, pos: &Position, legal: &MoveList) -> LeafEval }`,
   with `LeafEval { priors: Vec<(Move, f32)>, value: f32 }` (value in
   `[-1, 1]`, from the mover's point of view). The tree normalizes the
