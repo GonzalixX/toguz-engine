@@ -10,11 +10,12 @@ use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 use std::time::Instant;
 
+use tk_clock::TimeControl;
 use tk_core::{Agent, Budget, Color, Game, Move, Position, Ruleset, TknWriteOptions, Winner};
 use tk_protocol::ProcessAgent;
 
 use crate::board::render;
-use crate::tc::{ClockState, TimeControl, DEFAULT_GRACE};
+use crate::tc::ClockState;
 
 /// Everything `run` needs to drive one game.
 pub struct PlayConfig {
@@ -98,7 +99,7 @@ pub fn run(cfg: PlayConfig, engine: &mut ProcessAgent) -> Result<(), String> {
     game.set_header("Black", black_name);
 
     let mut clock = match cfg.tc {
-        TimeControl::Clock { base, inc } => Some(ClockState::new(base, inc)),
+        TimeControl::Clock { base, inc, .. } => Some(ClockState::new(base, inc)),
         _ => None,
     };
 
@@ -197,7 +198,7 @@ fn engine_turn(
 
     let timed_out = match (tc, clock.as_mut()) {
         (TimeControl::MoveTime { per_move, grace }, _) => elapsed > per_move + grace,
-        (TimeControl::Clock { .. }, Some(c)) => !c.apply(mover, elapsed, DEFAULT_GRACE),
+        (TimeControl::Clock { grace, .. }, Some(c)) => !c.apply(mover, elapsed, grace),
         _ => false,
     };
     if timed_out {

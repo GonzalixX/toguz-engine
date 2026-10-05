@@ -14,13 +14,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use tk_clock::TimeControl;
 use tk_core::{Agent, AgentReport, Budget, Color, Game, Move, Position, Ruleset, Score};
 use tk_protocol::{Info, ProcessAgent};
 
 use crate::discovery::{self, Discovery};
 use crate::engine;
 use crate::session_meta;
-use crate::tc::{ClockState, TimeControl, DEFAULT_GRACE};
+use crate::tc::ClockState;
 
 /// The strength level a rival is chosen from, from weakest to strongest
 /// (the web UI's own menu order).
@@ -988,7 +989,7 @@ impl Session {
         game.set_header("Black", black_name);
 
         let clock = match req.tc {
-            TimeControl::Clock { base, inc } => Some(ClockState::new(base, inc)),
+            TimeControl::Clock { base, inc, .. } => Some(ClockState::new(base, inc)),
             _ => None,
         };
         debug_assert!(
@@ -1125,7 +1126,7 @@ impl Session {
         let engine_name = agent.name().to_string();
 
         let clock = match req.tc {
-            TimeControl::Clock { base, inc } => Some(ClockState::new(base, inc)),
+            TimeControl::Clock { base, inc, .. } => Some(ClockState::new(base, inc)),
             _ => None,
         };
         debug_assert!(
@@ -1398,7 +1399,7 @@ impl Session {
                 // is the result, not an accident of machine load.
                 let timed_out = match (active.tc, active.clock.as_mut()) {
                     (TimeControl::MoveTime { .. }, _) => false,
-                    (TimeControl::Clock { .. }, Some(c)) => !c.apply(mover, elapsed, DEFAULT_GRACE),
+                    (TimeControl::Clock { grace, .. }, Some(c)) => !c.apply(mover, elapsed, grace),
                     _ => false,
                 };
                 if timed_out {
@@ -1517,8 +1518,10 @@ impl Session {
                 return Err("no es tu turno".to_string());
             }
             let elapsed = active.human_turn_started.elapsed();
-            if let (TimeControl::Clock { .. }, Some(clock)) = (active.tc, active.clock.as_mut()) {
-                if !clock.apply(active.human_color, elapsed, DEFAULT_GRACE) {
+            if let (TimeControl::Clock { grace, .. }, Some(clock)) =
+                (active.tc, active.clock.as_mut())
+            {
+                if !clock.apply(active.human_color, elapsed, grace) {
                     active.game.set_adjudication(
                         match active.human_color {
                             Color::White => tk_core::Winner::Black,
@@ -1947,15 +1950,15 @@ fn ruleset_name(rs: &Ruleset) -> String {
 }
 
 /// A short Spanish description of `tc`, for both the state snapshot's own
-/// `tcLabel` and the archived report (not a machine format: `tc.rs`'s own
-/// `FromStr`/`Debug` already cover that). When `no_human_clock` is set (the
+/// `tcLabel` and the archived report (not a machine format: `tk_clock::TimeControl`'s
+/// `FromStr`/`Display` already cover that). When `no_human_clock` is set (the
 /// web form's "sin límite" choice, [`NewGameRequest::no_human_clock`]), the
 /// label says so explicitly instead of reading like a real per-move deadline
 /// for the human player too -- the confusion the whole feature exists to remove.
 fn tc_label(tc: TimeControl, no_human_clock: bool) -> String {
     let base = match tc {
         TimeControl::MoveTime { per_move, .. } => format!("{} ms por jugada", per_move.as_millis()),
-        TimeControl::Clock { base, inc } => format!(
+        TimeControl::Clock { base, inc, .. } => format!(
             "reloj de {} s + {} s de incremento",
             base.as_secs(),
             inc.as_secs()
