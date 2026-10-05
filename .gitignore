@@ -43,6 +43,12 @@ data/**
 .DS_Store
 experiments/results/*.tkn
 
+# Final measurement batch (docs/plans/final-batch.md): a run directory under
+# experiments/batch/runs/ is tracked (command.txt, monitor.csv, summary.json,
+# phases/results TSVs); only run.log (covered by *.log above) and the games
+# of the arena runs inside it are not.
+experiments/batch/runs/**/*.tkn
+
 # Código de terceros clonado a mano (rivales externos), no versionado.
 # Excepcion: MANIFEST.md, que deja constancia del commit y checkpoint usados
 # (ADR 0013) aunque el clon en si no se versione.
