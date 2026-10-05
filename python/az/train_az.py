@@ -733,6 +733,12 @@ def train(args: argparse.Namespace) -> None:
         late_ply=args.late_ply, late_keep=args.late_keep,
     )
     val_split = window.val_split()
+    if len(train_split) == 0:
+        raise ValueError(
+            "the training split is empty after --late-ply "
+            f"{args.late_ply} / --late-keep {args.late_keep} / --window-max-records "
+            f"{args.window_max_records} (window has {window.n_train()} training records)"
+        )
 
     # Replay ratio (roadmap 3.16): `--samples-per-new-row K` replaces
     # `--epochs`. The budget is K samples per record of the newest dataset (the
@@ -940,8 +946,6 @@ def train(args: argparse.Namespace) -> None:
             if sample_budget is not None:
                 # Last epoch of a replay budget: cut the batch that crosses it.
                 left = sample_budget - samples_seen
-                if left <= 0:
-                    break
                 if inputs.shape[0] > left:
                     inputs, target_policy, target_result, target_margin = (
                         t[:left] for t in (inputs, target_policy, target_result, target_margin)
@@ -970,6 +974,8 @@ def train(args: argparse.Namespace) -> None:
             ema_model.update_parameters(model)
 
             train_acc.add(stats)
+            if sample_budget is not None and samples_seen >= sample_budget:
+                break
 
         train_summary = train_acc.summary(with_metrics=False)
         train_loss = train_summary["loss"]

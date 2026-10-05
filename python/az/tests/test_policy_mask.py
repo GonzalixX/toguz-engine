@@ -21,6 +21,7 @@ from tkformats.selfplay_dataset import (
     FORMAT_VERSION_V2,
     HEADER_LEN,
     MAGIC,
+    read_tksp,
     record_len,
 )
 from train_az import LossAccumulator, per_row_losses, row_stats, train
@@ -75,6 +76,17 @@ def test_mask_from_a_237_wide_row() -> None:
     # The rival's row never leaks into the mask.
     only_rival = legal_pit_mask(_nnue_row([0] * 9 + [9] * 9)[None])
     assert only_rival[0].tolist() == [False] * 9
+
+
+def test_rival_tuzdik_pit_is_illegal_even_if_it_holds_stones() -> None:
+    """Under `tuzdik_captures_on_creation = false` the rival's tuzdik (in our
+    row) keeps its stones: only the rival tuzdik mask tells it is not playable.
+    """
+    counts = [4, 3, 5, 0, 2, 6, 1, 8, 9] + [4] * 9
+    row = _nnue_row(counts)
+    row[216 + 1] = 1.0  # rival tuzdik on our pit 1, which holds 3 stones
+    mask = legal_pit_mask(row[None])[0].tolist()
+    assert mask == [True, False, True, False, True, True, True, True, True]
 
 
 def test_mask_rejects_other_widths() -> None:
@@ -216,3 +228,23 @@ def test_train_with_the_mask_logs_zero_illegal_target_rows(tmp_path: Path) -> No
     train(_args(data, out2, margin_scale=1.0, margin_huber=False, select_on="total", epochs=1))
     stats2 = json.loads(out2.with_suffix(".train.json").read_text(encoding="utf-8"))
     assert "policy_target_mass_on_illegal" not in stats2["epochs"][0]["train"]
+
+
+# -- the real checked-in fixtures --------------------------------------------
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+@pytest.mark.parametrize(
+    "name, width",
+    [("selfplay-fixture-az.tksp", AZ_INPUT_LEN), ("selfplay-fixture-v2.tksp", INPUT_LEN)],
+)
+def test_real_fixture_rows_have_a_legal_pit_and_no_target_mass_on_illegal_ones(
+    name: str, width: int
+) -> None:
+    data = read_tksp(FIXTURES / name)
+    assert data.inputs.shape[1] == width
+    inputs = torch.from_numpy(data.inputs)
+    legal = legal_pit_mask(inputs).numpy()
+    assert legal.any(axis=1).all()
+    assert (data.policy[~legal] == 0.0).all()

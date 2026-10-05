@@ -190,12 +190,17 @@ measuring.
   `model.legal_pit_mask(inputs)`: for 407-wide rows the landing one-hot of pit
   `i`'s move block (offset `200 + 23 * i`, first 18 values) sums to 1 iff the
   move is legal; for 237-wide rows pit `c` is legal iff its "0 stones" bucket
-  (offset `11 * c + 1`) is not set and its `in_row` flag (offset `11 * c + 10`) is.
+  (offset `11 * c + 1`) is not set, its `in_row` flag (offset `11 * c + 10`) is
+  set, and the rival's tuzdik mask (offset `216 + c`) does not mark it (the
+  rival's tuzdik sits in our row; it reads as empty only because kazakh
+  captures its stones on creation, rules question Q2 still open).
 - Validation top-1 (`policy_top1_acc`) is scored among legal pits too when the
   switch is on. A target with mass on an illegal pit should never happen; it
   does not abort: such rows are counted in `policy_target_mass_on_illegal`
   (in `epochs[i].train`, and in every `val`/`val_ema` `total` and `bins`
-  summary), which must read 0. The key is absent when the switch is off.
+  summary), which must read 0. It is a **row count** (rows with more than 1e-6
+  of target mass on illegal pits), not a mass. The key is absent when the
+  switch is off, and from a `bins` entry that received no rows.
 - `diagnose.py` does **not** apply the mask (out of scope: it does not know how
   its network was trained, and its `--net` policy metrics stay the plain
   ones).
