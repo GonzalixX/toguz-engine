@@ -21,6 +21,12 @@
 #   SEED_BASE  seed offset; each match gets a distinct seed
 #              1048576*(SEED_BASE + k) (default: 5000)
 #   OPENINGS   opening suite file (default: data/openings/kazakh-balanced-600.txt)
+#   DATE       date stamp of the result files (default: today); pin it to
+#              resume a panel across midnight
+#   RESULTS_DIR, LOG_DIR   where the match JSONs and the rating table go
+#              (defaults experiments/results, experiments/log)
+#   BIN        tk-arena-cli binary (default ./target/release/tk-arena-cli)
+#   SKIP_RATING=1   run the matches only, no joint rating at the end
 #
 # Resumable: a match whose result JSON already exists under
 # experiments/results/ is skipped, so a killed or interrupted run can be
@@ -47,15 +53,16 @@ if [ "${#BUDGET_ARR[@]}" -ne "${#PAIRS_ARR[@]}" ]; then
     exit 2
 fi
 
-BIN=./target/release/tk-arena-cli
+BIN=${BIN:-./target/release/tk-arena-cli}
 if [ ! -x "$BIN" ] && [ ! -f "${BIN}.exe" ]; then
     echo "missing $BIN: cargo build --release -p tk-arena-cli" >&2
     exit 2
 fi
 
-DATE=$(date +%Y-%m-%d)
-RESULTS_DIR=experiments/results
-LOG_DIR=experiments/log
+DATE=${DATE:-$(date +%Y-%m-%d)}
+RESULTS_DIR=${RESULTS_DIR:-experiments/results}
+LOG_DIR=${LOG_DIR:-experiments/log}
+SKIP_RATING=${SKIP_RATING:-0}
 mkdir -p "$RESULTS_DIR" "$LOG_DIR"
 
 agent_spec() {
@@ -116,12 +123,16 @@ for bi in "${!BUDGET_ARR[@]}"; do
                 --agent "$(agent_spec "$a")" --agent "$(agent_spec "$b")" \
                 --ruleset kazakh --pairs "$pairs" --seed "$seed" \
                 --openings "$OPENINGS" --tc "nodes=$budget" --threads "$THREADS" \
-                --event "panel-$budget" --out "$out" || exit 1
+                --event "panel-$budget" --results-dir "$RESULTS_DIR" --out "$out" || exit 1
         done
     done
 done
 
 # --- joint rating over the whole panel -----------------------------------
+if [ "$SKIP_RATING" = 1 ]; then
+    echo "SKIP_RATING=1: no joint rating"
+    exit 0
+fi
 LOG_FILE="$LOG_DIR/$DATE-panel.md"
 uv run --project python/plots python python/plots/joint_rating.py \
     "${PANEL_JSONS[@]}" > "$LOG_FILE" || exit 1

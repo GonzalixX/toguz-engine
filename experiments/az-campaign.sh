@@ -140,6 +140,10 @@ _seed_net_input="$SEED_NET"
 SEED_NET="$(realpath -e "$SEED_NET")" || { echo "SEED_NET no existe: $_seed_net_input" >&2; exit 2; }
 
 RULESET=kazakh
+# Binaries (relative to the repository root); a build elsewhere (CARGO_TARGET_DIR)
+# is pointed at with these.
+SELFPLAY_BIN=${SELFPLAY_BIN:-./target/release/tk-selfplay}
+ARENA_BIN=${ARENA_BIN:-./target/release/tk-arena-cli}
 GAMES=${GAMES:-18000}
 SIMS=${SIMS:-64}
 THREADS=${THREADS:-12}
@@ -364,10 +368,12 @@ for gen in $(seq "$FIRST_GEN" "$LAST_GEN"); do
     started=$(date +%s)
     dataset="$DATA/selfplay-$PREFIX-gen$gen.tksp"
     net="$NETS/$PREFIX-gen$gen"
-    run="$(date +%Y-%m-%d)_fase7-D-gen$gen-vs-campeona"
+    # PREFIX in the name: two campaigns the same day (3.11's control and
+    # treatment) must not overwrite each other's gate records.
+    run="$(date +%Y-%m-%d)_${PREFIX}-gen$gen-vs-campeona"
 
     echo "=== generacion $gen: autojuego con la campeona $(basename "$champion") ==="
-    ./target/release/tk-selfplay --net "$champion" --ruleset "$RULESET" \
+    "$SELFPLAY_BIN" --net "$champion" --ruleset "$RULESET" \
         --games "$GAMES" --threads "$THREADS" --seed $((20260918 + gen * 7919)) \
         --simulations "$SIMS" --opening-plies "$OPENING_PLIES" \
         --temperature "$TEMPERATURE" --temperature-plies "$TEMPERATURE_PLIES" \
@@ -425,7 +431,7 @@ for gen in $(seq "$FIRST_GEN" "$LAST_GEN"); do
     [ "$TRAIN_FROM" = "latest" ] && latest_net="$(realpath -e "$net.safetensors")"
 
     echo "=== generacion $gen: puerta contra la campeona vigente ==="
-    ./target/release/tk-arena-cli match \
+    "$ARENA_BIN" match \
         --agent "az:net=$net.safetensors" --agent "az:net=$champion" \
         --ruleset "$RULESET" --pairs "$GATE_PAIRS" \
         --seed $((1048576 * (100 + gen))) --openings "$GATE_OPENINGS" \
