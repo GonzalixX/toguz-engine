@@ -1869,7 +1869,7 @@ fn search_never_grows_the_arena_past_its_node_cap() {
 /// resulting position is `Proof::Win` for Black, independent of any
 /// repetition heuristic. Playing pit 2 instead reaches an ordinary,
 /// non-terminal position.
-fn repetition_solver_fixture(rs: &Ruleset) -> Position {
+pub(super) fn repetition_solver_fixture(rs: &Ruleset) -> Position {
     let mut pits = [0u8; 18];
     pits[0] = 6;
     pits[2] = 1;
@@ -1891,7 +1891,7 @@ fn repetition_solver_fixture(rs: &Ruleset) -> Position {
 /// The key of the position reached by playing pit 2 from
 /// [`repetition_solver_fixture`]: an ordinary, non-terminal position that
 /// this test's `history` claims already occurred.
-fn repetition_solver_child_key(rs: &Ruleset, root: &Position) -> u64 {
+pub(super) fn repetition_solver_child_key(rs: &Ruleset, root: &Position) -> u64 {
     let mut child = *root;
     child.make_move(rs, Move::new(2));
     child.zobrist()

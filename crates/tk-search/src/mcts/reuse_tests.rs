@@ -8,7 +8,7 @@ use tk_core::{Budget, Color, Move, MoveList, Position, Ruleset};
 /// [`UniformRollout`], whose own RNG stream makes its return value depend on
 /// call order. What the tests below that compare a reused search's carried
 /// statistics against the position they were built from need.
-struct HashEval;
+pub(super) struct HashEval;
 
 impl LeafEvaluator for HashEval {
     fn evaluate(&mut self, _rs: &Ruleset, pos: &Position, legal: &MoveList) -> LeafEval {
@@ -31,8 +31,8 @@ impl LeafEvaluator for HashEval {
 /// every unproven line looks alike to the search, so only a real
 /// backpropagated proof can pick a move that ends the game over one merely
 /// rated well.
-struct FixedVerdict {
-    white_value: f32,
+pub(super) struct FixedVerdict {
+    pub(super) white_value: f32,
 }
 
 impl LeafEvaluator for FixedVerdict {

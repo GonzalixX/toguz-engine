@@ -20,6 +20,8 @@
 //! documented here as `MctsSearcher::foo` are not defined in this file.
 
 mod evaluator;
+#[cfg(test)]
+mod golden_tests;
 mod gumbel;
 #[cfg(test)]
 mod gumbel_tests;
