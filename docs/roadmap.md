@@ -324,9 +324,11 @@ below. They land here as follows:
 
 ### 3.14 Margin loss that does not drown the value (P0, S, training only)
 
-- **What.** Normalise the margin target (÷ 81, the winning threshold),
-  regress it with a Huber loss, and set `w_margin` so the term is ≈ 5-10 %
-  of the total. Select the best epoch on policy + value only. Behind a
+- **What.** Normalise the margin target (÷ 12 stones, ≈ the champion's
+  margin RMSE; at ÷ 81, the winning threshold, a δ = 1 Huber would never
+  leave its quadratic zone), regress it with a Huber loss, and set
+  `w_margin` so the term is ≈ 5-10 % of the total (candidate: 0.2, ≈ 6 %
+  by estimate; the logged `margin_share` confirms it). Select the best epoch on policy + value only. Behind a
   `train_az.py` switch until measured; the loser is then deleted.
 - **Why.** In the champion's own record the unnormalised margin MSE (in
   stones², weight 0.01) is **55 %** of the validation loss and the value
