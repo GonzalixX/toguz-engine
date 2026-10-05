@@ -307,27 +307,87 @@ inference cost. Done when each screens at fixed N; losers deleted.
 
 ---
 
-### 3.14 Loss balance and input hygiene (P1, S-M)
+### From the 2026-10-05 network review (3.14-3.18)
 
-From the 2026-10-05 review of the network and its training
-(`docs/reviews/2026-10-05-network-and-training-review.md`, findings
-ranked there):
+`docs/reviews/2026-10-05-network-and-training-review.md` ranks ten
+findings on `v35b-gen75`, its input and its training recipe, numbered 1-10
+below. They land here as follows:
 
-- **Margin loss (S, training only).** The unnormalised margin MSE is 55 %
-  of the champion's validation loss and the value term 1.5 %. Normalise
-  and Huber the margin target, cap its share near 5-10 %, and select the
-  best epoch on policy + value. One generation, fixed-N screen. Goes
-  first: every later comparison should run on the corrected loss.
-- **Input hygiene (with 3.8's encoding).** Drop `in_row` (constant in
-  kazakh, ≈ 25 % of the first layer's active inputs at every leaf), the
-  20 impossible tuzdik slots, the colour input, and 3.8's redundant
-  `legal`; rescale counts to O(1) and encode kazans as distance to 82.
-  Ride on 3.8's format break, not a second one.
-- **Phase balance and replay ratio (with 3.11's campaign).** 75 % of the
-  positions are at ply ≥ 30; each position is trained ≈ 24 times.
-  Subsample late plies and budget training in samples per new row.
-- **Later:** a win/draw/loss value head, and masking illegal pits in the
-  policy loss.
+- **3.14:** finding 1.
+- **3.8:** findings 2-4 (dead inputs, count representation, scaling).
+  3.8's 407-wide input carries them, so they cost no second format break.
+- **3.15 and 3.16:** findings 5 and 6, both measured in 3.11's campaign.
+- **3.17 and 3.18:** findings 7 and 8.
+- **§6:** finding 10.
+- **No action:** finding 9 (residual collinearity, harmless under weight
+  decay once 2-4 are fixed).
+
+### 3.14 Margin loss that does not drown the value (P0, S, training only)
+
+- **What.** Normalise the margin target (÷ 81, the winning threshold),
+  regress it with a Huber loss, and set `w_margin` so the term is ≈ 5-10 %
+  of the total. Select the best epoch on policy + value only. Behind a
+  `train_az.py` switch until measured; the loser is then deleted.
+- **Why.** In the champion's own record the unnormalised margin MSE (in
+  stones², weight 0.01) is **55 %** of the validation loss and the value
+  term **1.5 %**. A head the search never reads drives most of the
+  trunk's gradient and picks the best epoch. `w_margin = 0.01` comes from
+  a 24-pair Phase 5 factorial on another network. Review finding 1.
+- **Order.** First of the training items. It changes how every later
+  network is trained, so 3.8's and 3.11's comparisons should run on the
+  corrected loss.
+- **Done when.** One warm-started generation from `v35b-gen75` with and
+  without the switch, same data, fixed-N decision at `nodes=1000` on the
+  1.10 suite.
+
+### 3.15 Phase balance of the training positions (P1, S)
+
+- **What.** Keep every self-play position up to ply 30 and a fraction
+  after it, KataGo-style, or weight the loss by phase. Pick one by a
+  screen.
+- **Why.** 75 % of the positions are at ply ≥ 30, where the policy is
+  easy (top-1 0.73); the opening and middlegame (top-1 ≈ 0.46, ≈ 1.5
+  nats) get a quarter of the gradient. These late positions are not
+  solved endgames (0.14 % reach the tablebases, 3.10). Review finding 5.
+- **Done when.** A fixed-N screen at equal machine time, inside 3.11's
+  campaign comparison.
+
+### 3.16 Replay ratio: train in samples per new row (P1, S)
+
+- **What.** Budget each generation's training as a fixed number of
+  samples per newly generated row (for example 4-8), not as epochs over
+  the window.
+- **Why.** Six epochs over a four-generation window train each position
+  ≈ 24 times over its life. That is several times AlphaZero's and
+  KataGo's reuse, and it is on stale, self-correlated data (≈ 105
+  positions per game, one result label). The small train/val gap cannot
+  show it, because validation comes from the same window. Review
+  finding 6.
+- **Done when.** Measured in the same campaign comparison as 3.11, whose
+  growing window it complements.
+
+### 3.17 Win/draw/loss value head (P2, M)
+
+- **What.** Replace the `tanh` + MSE value with three logits trained by
+  cross-entropy. The search keeps reading `P(win) − P(loss)`.
+- **Why.** Calibrated probabilities, no gradient saturation near ±1, and
+  an explicit draw class (81-81, and repetition draws under ADR 0023).
+  Review finding 7.
+- **Cost.** It changes `tk-net`'s output contract (ADR 0016 D3 addendum).
+  After 3.14-3.16.
+- **Done when.** Fixed-N screen, same data and architecture.
+
+### 3.18 Mask illegal pits in the policy loss (P2, S)
+
+- **What.** Apply the softmax of the policy loss over legal pits only, as
+  inference already does (`net_eval.rs`). The legal mask is in 3.8's
+  input.
+- **Why.** Today capacity goes into pushing illegal logits down, which
+  play never uses. Review finding 8.
+- **Done when.** Fixed-N screen; adopt if not worse, since it is the
+  consistent choice.
+
+---
 
 ## 4. Long time controls
 
@@ -424,6 +484,10 @@ tablebases was cut the same day (§9).
 - **Tablebase probe hit-rate (S).** Counters in `AgentReport`. The
   2026-10-05 reach count (3.10's closing) already bounds it: 0.14 % of
   self-play positions.
+- **Training metrics that mean something (S).** `value_mae_stones`
+  multiplies the value error by 162 as if the value were a stone margin;
+  report value MSE (or WDL accuracy after 3.17) instead, and log the
+  entropy of the Gumbel policy targets. Review finding 10.
 
 ---
 
@@ -514,22 +578,27 @@ in full:
 - **4.7** the `c_base` confirmation at 180k and 750k simulations, and
   the 1.1 750k cell re-run at 200 pairs with `c_base = 2000`.
 - **3.6** the residual network's `movetime=1600` cell.
-- **3.11** a campaign run with its preset, once its code lands.
+- **3.14** one generation with and without the margin-loss switch
+  (fixed N, `nodes=1000`), before any other training comparison.
+- **3.8** old vs new input (its "Done when").
+- **3.11** a campaign run with its preset, with 3.15 and 3.16 screened
+  inside it.
 - **1.12** the book and clock portrait, with the `ab-nnue` trigger
   (machine idle).
 
 Order from here:
 
-1. **3.11 continuous training without a filtering gate**: S, no format
-   change, pays back on every later campaign. Code first; its campaign
-   joins the batch. (3.10 closed 2026-10-05, see §3.)
-2. **The final measurement batch** above.
-3. **3.8 input features, step 0 passed 2026-09-27** — before any larger
-   campaign, because it changes the data every later item trains on.
-4. **3.6's full sweep** (on 3.8's input if it landed, re-checking the
+1. **Code for 3.11, 3.8 and 3.14.** No machine time; their
+   measurements join the batch. (3.10 closed 2026-10-05, see §3.)
+2. **The final measurement batch** above, training items in this order:
+   3.14 first (it changes how every later network is trained), then 3.8
+   (it changes the data every later item trains on), then the 3.11
+   campaign with 3.15 and 3.16 inside it.
+3. **3.6's full sweep** (on 3.8's input if it landed, re-checking the
    screen's winner on it) and `tk-engine` choosing the network by budget.
-5. **Long controls:** 4.3, 1.1's time anchors, 4.6, then 4.5.
-6. §5's round-sizing and §8 opportunistically.
+4. **3.17 and 3.18**, then the long controls: 4.3, 1.1's time anchors,
+   4.6, then 4.5.
+5. §5's round-sizing, §6 and §8 opportunistically.
 
 Former 2.2/2.3 (Vectorised NNUE, `ab-nnue` vs `az`) parked 2026-09-27 are
 in §9; trigger in §2/1.12. Other 2026-09-27 moves, and where they went:
