@@ -152,7 +152,7 @@ def per_row_losses(
     la vigilancia de pérdida por fase de partida) -- y `value_target` `(B,)`,
     el objetivo final de la cabeza de valor (ya mezclado por `w_result` y por
     `value_mix`), para que el llamador pueda derivar de él el error absoluto
-    medio en piedras sin recalcular la mezcla por su cuenta.
+    medio de valor sin recalcular la mezcla por su cuenta.
 
     Política: entropía cruzada estable contra el objetivo blando `policy`
     del registro, vía log-softmax + suma de `target * log_prob` en vez de
@@ -303,17 +303,16 @@ def row_stats(
     Junta en un solo diccionario la pérdida ponderada total, las tres
     pérdidas por cabeza sin ponderar (`per_row_losses`) y las tres métricas
     interpretables de validación (acierto *top-1* de política, error
-    absoluto de valor y de margen ya deshecha la normalización a piedras) --
+    absoluto de valor en unidades de valor y de margen en piedras) --
     para que `evaluate` y el bucle de entrenamiento acumulen exactamente lo
     mismo sin duplicar la aritmética de la mezcla de `value_target`.
 
-    El error absoluto de valor se expresa en piedras multiplicando por
-    `total_stones` la diferencia en la escala `[-1, 1]` de la cabeza de
-    valor -- lo mismo que dice el brief de esta tarea, "deshaciendo la
-    normalización", independientemente de si `value_target` es el margen
-    normalizado puro, el resultado puro (`w_result=1.0`, el valor por
-    defecto adoptado tras el experimento factorial de la ronda 3, no un
-    SPRT) o una mezcla de ambos.
+    El error absoluto de valor (`value_abs_err`, que `summary` publica como
+    `value_mae`) se expresa en unidades de valor, la escala `[-1, 1]` de la
+    cabeza: con el objetivo por defecto `w_result = 1.0` (el resultado puro)
+    multiplicarlo por `total_stones` para llamarlo "piedras" no significaría
+    nada, así que no se hace (roadmap §6). El margen sí está en piedras
+    (`margin_abs_err_stones`).
     """
     policy_loss, value_loss, margin_loss, value_target = per_row_losses(
         policy_logits, value, margin, target_policy, target_result, target_margin,
@@ -334,7 +333,7 @@ def row_stats(
             (target_policy * (~legal).to(target_policy.dtype)).sum(dim=-1) > 1e-6
         ).float()
     policy_correct = (scored_logits.argmax(dim=-1) == target_policy.argmax(dim=-1)).float()
-    value_abs_err_stones = (value.squeeze(-1) - value_target).abs() * total_stones
+    value_abs_err = (value.squeeze(-1) - value_target).abs()
     # Back to stones whatever `margin_scale` is (`* 1.0` is exact).
     margin_abs_err_stones = (margin.squeeze(-1) * margin_scale - target_margin).abs()
     policy_target_entropy = policy_entropy(target_policy)
@@ -349,7 +348,7 @@ def row_stats(
         "value_loss": value_loss,
         "margin_loss": margin_loss,
         "policy_correct": policy_correct,
-        "value_abs_err_stones": value_abs_err_stones,
+        "value_abs_err": value_abs_err,
         "margin_abs_err_stones": margin_abs_err_stones,
         **extra,
     }
@@ -407,7 +406,7 @@ class LossAccumulator:
         self.value_loss_sum += float(stats["value_loss"].sum())
         self.margin_loss_sum += float(stats["margin_loss"].sum())
         self.policy_correct_sum += float(stats["policy_correct"].sum())
-        self.value_abs_err_sum += float(stats["value_abs_err_stones"].sum())
+        self.value_abs_err_sum += float(stats["value_abs_err"].sum())
         self.margin_abs_err_sum += float(stats["margin_abs_err_stones"].sum())
         self.policy_term_sum += float(stats["policy_term"].sum())
         self.value_term_sum += float(stats["value_term"].sum())
@@ -436,7 +435,7 @@ class LossAccumulator:
             out["policy_target_mass_on_illegal"] = self.policy_target_on_illegal_rows
         if with_metrics:
             out["policy_top1_acc"] = (self.policy_correct_sum / n) if n > 0 else None
-            out["value_mae_stones"] = (self.value_abs_err_sum / n) if n > 0 else None
+            out["value_mae"] = (self.value_abs_err_sum / n) if n > 0 else None
             out["margin_mae_stones"] = (self.margin_abs_err_sum / n) if n > 0 else None
             # Each weighted term's share of the total loss (roadmap 3.14), and
             # the mean entropy of the policy targets in nats.
@@ -527,8 +526,8 @@ def evaluate(
 
     Cada `resumen` (`LossAccumulator.summary(with_metrics=True)`) trae la
     pérdida ponderada, las tres pérdidas por cabeza sin ponderar y las tres
-    métricas interpretables (acierto *top-1* de política, MAE de valor y de
-    margen en piedras). `"bins"` desglosa lo mismo por tramo de `PLY_BINS` --
+    métricas interpretables (acierto *top-1* de política, MAE de valor en
+    unidades de valor y de margen en piedras). `"bins"` desglosa lo mismo por tramo de `PLY_BINS` --
     la vigilancia explícita que `docs/history/fase-5.md` §Risks exige desde
     la primera ronda: una red que aprende bien en el medio juego pero mal en
     el final (o al revés) se ve aquí, no solo en el agregado. Un tramo sin
@@ -1001,7 +1000,7 @@ def train(args: argparse.Namespace) -> None:
         )
         print(
             f"    métricas (val): policy_top1={val_total['policy_top1_acc']:.3f}  "
-            f"value_mae={val_total['value_mae_stones']:.2f} piedras  "
+            f"value_mae={val_total['value_mae']:.4f}  "
             f"margin_mae={val_total['margin_mae_stones']:.2f} piedras"
         )
         for label, bin_summary in val_stats["bins"].items():
@@ -1028,7 +1027,7 @@ def train(args: argparse.Namespace) -> None:
         )
         print(
             f"    métricas (val ema): policy_top1={val_ema_total['policy_top1_acc']:.3f}  "
-            f"value_mae={val_ema_total['value_mae_stones']:.2f} piedras  "
+            f"value_mae={val_ema_total['value_mae']:.4f}  "
             f"margin_mae={val_ema_total['margin_mae_stones']:.2f} piedras"
         )
 

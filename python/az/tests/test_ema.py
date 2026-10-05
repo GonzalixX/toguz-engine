@@ -195,7 +195,7 @@ def test_ema_writes_the_averaged_weights_and_both_metric_series(tmp_path: Path) 
             "value_loss",
             "margin_loss",
             "policy_top1_acc",
-            "value_mae_stones",
+            "value_mae",
             "margin_mae_stones",
         ):
             assert isinstance(val_ema_total[key], float)
