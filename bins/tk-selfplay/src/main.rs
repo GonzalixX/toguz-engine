@@ -21,6 +21,7 @@ use tk_net::PolicyValueNet;
 use tk_search::mcts::GumbelOptions;
 
 use tk_formats::selfplay_dataset;
+use tk_nnue::az_encoding::AZ_INPUT_LEN;
 
 mod selfplay;
 
@@ -318,7 +319,7 @@ fn main() {
     let (records, stats) = selfplay::run(&cfg);
     let wall_nanos = wall_start.elapsed().as_nanos().max(1);
 
-    if let Err(err) = selfplay_dataset::write_dataset(&cli.out, tag, &records) {
+    if let Err(err) = selfplay_dataset::write_dataset(&cli.out, tag, AZ_INPUT_LEN, &records) {
         eprintln!("no se puede escribir {}: {err}", cli.out.display());
         std::process::exit(1);
     }
@@ -442,11 +443,20 @@ mod tests {
             std::process::id(),
             line!()
         ));
-        selfplay_dataset::write_dataset(&out, tag, &records).expect("write");
+        selfplay_dataset::write_dataset(&out, tag, AZ_INPUT_LEN, &records).expect("write");
         let (header, read_records) = selfplay_dataset::read_dataset(&out).expect("read");
 
         assert_eq!(header.record_count as usize, records.len());
+        assert_eq!(header.input_len, AZ_INPUT_LEN as u32);
         assert_round_trip_matches(&records, &read_records);
+        // The first record is the initial position, encoded with `encode_az`
+        // whichever network plays.
+        let first = &read_records[0];
+        assert_eq!(first.ply, 0);
+        assert_eq!(
+            first.input,
+            tk_nnue::az_encoding::encode_az(&rs, &tk_core::Position::initial(&rs)).to_vec()
+        );
 
         std::fs::remove_file(&out).ok();
     }
@@ -488,7 +498,7 @@ mod tests {
             std::process::id(),
             line!()
         ));
-        selfplay_dataset::write_dataset(&out, tag, &records).expect("write");
+        selfplay_dataset::write_dataset(&out, tag, AZ_INPUT_LEN, &records).expect("write");
         let (header, read_records) = selfplay_dataset::read_dataset(&out).expect("read");
 
         assert_eq!(header.record_count as usize, records.len());

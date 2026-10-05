@@ -44,7 +44,6 @@ from dataset import TkspWindow
 from export import export_state_dict
 from model import (
     HIDDEN,
-    INPUT_LEN,
     POLICY_LEN,
     PolicyValueMarginNet,
     infer_architecture_from_state_dict,
@@ -524,7 +523,13 @@ def train(args: argparse.Namespace) -> None:
     # once per file per round (`_stream_crc32`, chunked, never the whole body
     # in memory at once) is cheap next to the training that follows it, and
     # catches a corrupt or truncated window file before any epoch runs on it.
+    #
+    # The network's input width is the window's (roadmap 3.8): 237 (NNUE
+    # encoding) or 407 (`az` encoding), whatever the files share. A window
+    # mixing widths is a `TkspError` -- the two encodings are unrelated
+    # column-wise, so there is nothing to slice or pad.
     window = TkspWindow(args.dataset, val_fraction=args.val_fraction, verify_checksum=True)
+    input_len = window.input_len
 
     # `--value-mix > 0` mixes `root_value` into the value target
     # (`per_row_losses`), and `root_value` only exists for real in a format
@@ -609,9 +614,21 @@ def train(args: argparse.Namespace) -> None:
     if args.init is not None:
         state_dict = load_file(args.init)
         try:
-            inferred_hidden, inferred_res_blocks = infer_architecture_from_state_dict(state_dict)
-        except KeyError as exc:
+            inferred_hidden, inferred_res_blocks, inferred_input_len = (
+                infer_architecture_from_state_dict(state_dict)
+            )
+        except (KeyError, ValueError) as exc:
             raise TkspError(f"--init {args.init}: {exc}") from exc
+        # A checkpoint only warm-starts a window of its own input width: the
+        # 237 and 407 encodings are unrelated column-wise, so there is no
+        # sound way to carry the first layer over.
+        if inferred_input_len != input_len:
+            raise ValueError(
+                f"--init {args.init} carries a {inferred_input_len}-wide network, but the "
+                f"dataset window is {input_len}-wide -- warm start needs the same input "
+                "width (train from scratch on this window, or pass a checkpoint of "
+                f"width {input_len})"
+            )
         # `--hidden` defaults to `None` (not `HIDDEN`) precisely so this
         # check can tell "the user did not pass --hidden at all" (use the
         # checkpoint's own widths, no complaint) apart from "the user passed
@@ -639,7 +656,9 @@ def train(args: argparse.Namespace) -> None:
                 "value to grow new blocks onto it)"
             )
         res_blocks = args.res_blocks if args.res_blocks is not None else inferred_res_blocks
-        model = PolicyValueMarginNet(hidden=hidden, res_blocks=res_blocks).to(device)
+        model = PolicyValueMarginNet(
+            hidden=hidden, res_blocks=res_blocks, input_len=input_len
+        ).to(device)
         load_state_dict_with_growth(model, state_dict, inferred_res_blocks, res_blocks, args.init)
         init_sha256 = _sha256_file(args.init)
         print(
@@ -650,7 +669,9 @@ def train(args: argparse.Namespace) -> None:
         init_sha256 = None
         hidden = tuple(args.hidden) if args.hidden is not None else HIDDEN
         res_blocks = args.res_blocks if args.res_blocks is not None else 0
-        model = PolicyValueMarginNet(hidden=hidden, res_blocks=res_blocks).to(device)
+        model = PolicyValueMarginNet(
+            hidden=hidden, res_blocks=res_blocks, input_len=input_len
+        ).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
 
     # EMA of the weights and buffers, always on (roadmap 3.7, +14.5 Elo over
@@ -815,7 +836,7 @@ def train(args: argparse.Namespace) -> None:
 
     config = {
         "ruleset_tag": int(ruleset_tag),
-        "input_len": INPUT_LEN,
+        "input_len": input_len,
         "hidden": list(hidden),
         "res_blocks": res_blocks,
         "best_val_loss": best_val_loss,
@@ -871,7 +892,7 @@ def train(args: argparse.Namespace) -> None:
         "model": {
             "hidden": list(hidden),
             "res_blocks": res_blocks,
-            "input_len": INPUT_LEN,
+            "input_len": input_len,
             "policy_len": POLICY_LEN,
             "num_parameters": sum(p.numel() for p in model.parameters()),
         },

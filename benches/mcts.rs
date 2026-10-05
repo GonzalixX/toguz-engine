@@ -625,7 +625,11 @@ impl LeafEvaluator for ProfiledNet<'_> {
         let t0 = Instant::now();
         let positions: Vec<Position> = items.iter().map(|&(pos, _)| pos).collect();
         for pos in &positions {
-            std::hint::black_box(tk_nnue::encoding::encode(rs, pos));
+            if self.net.input_len() == tk_nnue::az_encoding::AZ_INPUT_LEN {
+                std::hint::black_box(tk_nnue::az_encoding::encode_az(rs, pos));
+            } else {
+                std::hint::black_box(tk_nnue::encoding::encode(rs, pos));
+            }
         }
         let t1 = Instant::now();
         let evals = self.net.evaluate_batch(rs, &positions);

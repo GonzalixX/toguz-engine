@@ -49,6 +49,7 @@ them beyond what's necessary (ADR 0002-0008):
 - `moves`: 1-byte `Move` with `DECLINE_TUZDIK` bit (ADR 0006), heapless `MoveList`.
 - `zobrist`: `const` tables generated at compile time (ADR 0004), `compute_key`, `board_key`.
 - `rules`: `legal_moves`, `make_move`/`unmake_move`, `is_terminal` — the hot path, zero allocation.
+  `Position::sow_preview(&Ruleset, src_abs) -> (landing_abs, count)` is public since roadmap 3.8: pure arithmetic giving where a sowing's last stone lands and how many stones that pit would hold (meaningful only when the landing pit is not a tuzdik); `tk-nnue::az_encoding` reads it.
 - `perft`: single-threaded `perft`/`perft_stats` with histograms (ADR 0007); `rayon`-based parallelism lives in `tk-tools`.
 - `notation`: move notation, TK-FEN (`to_tkfen`/`from_tkfen`), `NotationError` (ADR 0008, `docs/notation.md`).
 - `game`: `Game` (position + history + keys), TKN (`to_tkn`/`from_tkn`), headers. `Game::outcome` (ADR 0023 D1): a terminal `Position` outcome other than `MaxPlies` wins outright; otherwise, with `rs.repetition_draw`, a third occurrence of the current key reports `Termination::Repetition` (kazans as they stand, winner `Draw`); otherwise the position's own outcome. `Game::history()` returns the keys of the positions before the current one that can still recur: those since the last capture (kazans never decrease, so anything earlier is unreachable), oldest first, tracked via a `capture_free_start` index into `keys` kept alongside the undo stack (a slice, not a rescan). This is exactly the `history` argument `Agent::choose` expects.
@@ -488,7 +489,24 @@ Depends only on `tk-core`, no cycles (same criterion as ADR 0014 D1 with
   used to live here as `dataset`; it moved verbatim to
   `tk_formats::nnue_dataset` (2026-09-20, see `tk-formats` below) so the
   format doesn't have to live inside whichever crate first needed it.
-  `tk-nnue` now has only `encoding` and `quant`.
+  `tk-nnue` now has `encoding`, `az_encoding` and `quant`.
+- `az_encoding` (roadmap 3.8, layout in `docs/az-encoding.md`):
+  `encode_az(&Ruleset, &Position) -> [f32; AZ_INPUT_LEN]` (`AZ_INPUT_LEN =
+  407`), the `az` network's own, self-contained input (not an extension of
+  `encode`). A 200-value base block (`BASE_LEN`): per canonical pit the count
+  over `initial_stones`, a bucket one-hot and parity (absent pits all zero,
+  no `in_row`); one-hots of the two tuzdiks' local index; each side's
+  distance to the winning kazan; no turn plane. Then a 207-value move block
+  (`MOVE_BLOCK_LEN`, `MOVE_FEATURES = 23` per own canonical pit): landing pit
+  one-hot over the 18 canonical pits (all zero for an illegal pit), captures,
+  own and rival kazan delta over `initial_stones`, creates a tuzdik, ends
+  the game. The landing pit comes from the public
+  `tk_core::Position::sow_preview`; the deltas, tuzdik creation and game end
+  from `make_move` on a local copy; the capture flag restates the even-count
+  rule (with `capture_leaves_one` it is still set, the delta is count-1).
+  Tests compare every block with a stone-by-stone oracle written in the test
+  module. `encode`/`INPUT_LEN` (237) is untouched: it is the NNUE's input
+  (`ab-nnue`, `quant`) and what 237-wide `az` networks read.
 - `bins/tk-tools nnue-dataset`: generates the dataset via self-play. Plays
   games with `ab-classic` (`tk_agents`/`tk_arena::referee::play_game`,
   random openings from `tk_arena::openings`), samples intermediate
@@ -738,9 +756,11 @@ had requested.
 
 ### `crates/tk-net` (ADR 0016 D3-D4, native backend adopted by roadmap item 2.1)
 
-Depends only on `tk-core`, `tk-nnue` (only for `encoding::encode`, ADR 0016
-D4 — the network's input is exactly the already-verified 237-value encoding,
-without duplicating it) and `safetensors`; it doesn't depend on `tk-search`
+Depends only on `tk-core`, `tk-nnue` (only for `encoding::encode` and
+`az_encoding::encode_az`, ADR 0016 D4 — the network's input is the
+already-verified 237-value encoding, or the 407-value `encode_az` with the
+per-move features, roadmap 3.8, without duplicating either) and
+`safetensors`; it doesn't depend on `tk-search`
 or `tk-agents` (ADR 0016 D3). Runs inference in-process (`mlp.rs`, plain
 `f32` arithmetic over `Vec<f32>`), no external runtime, no GPU: ONNX Runtime
 (`ort`) was the original backend and was removed once benchmarks showed the
@@ -759,7 +779,9 @@ control in the same run.
   `PolicyValueMarginNet` state-dict contract: a trunk of `Linear + ReLU`
   layers named `trunk.{2k}.{weight,bias}` for a contiguous `k = 0..K`, each
   layer's input width chaining from the previous layer's output (the first
-  from `INPUT_LEN`), optionally followed by `N` residual blocks
+  from the file's own `trunk.0.weight` width, which must be exactly
+  `INPUT_LEN` = 237 or `AZ_INPUT_LEN` = 407, else
+  `NativeNetError::UnsupportedInputWidth` naming both), optionally followed by `N` residual blocks
   (`res.{i}.fc1.{weight,bias}`/`res.{i}.fc2.{weight,bias}` for a contiguous
   `i = 0..N-1`, ADR 0016 D3 addendum 2026-09-27, roadmap 3.6) each operating
   on the last trunk layer's width, and `{policy,value,margin}_head.{weight,bias}`
@@ -940,6 +962,10 @@ game, and writing its own training dataset.
   seeds generate independent sets of games, not just a
   reshuffling of the same games. `tk-arena::openings` uses a
   different scheme (`mix(seed)` over a single stream, `openings.rs:14`).
+- Every record's `input` is `tk_nnue::az_encoding::encode_az` (407 values)
+  whichever network plays (roadmap 3.8): a model trained on these files is
+  407 wide (237-wide training only uses the pre-3.8 files already on disk),
+  and leaf evaluation uses the net's own width through `tk-net`.
 - Dataset (`crates/tk-formats/src/selfplay_dataset.rs`, `.tksp` format
   (its own extension since 2026-09-20, same bytes as before), same
   directory `data/datasets/<ruleset>/` as `tk_formats::nnue_dataset`
@@ -948,9 +974,15 @@ game, and writing its own training dataset.
   4-byte `TKSP` magic at the start (which `tk_formats::nnue_dataset`
   doesn't carry, so as not to confuse the two readers),
   29-byte header (magic + version + `ruleset` + input/policy
-  lengths + record count + CRC-32). **997-byte** records
-  (version 2, ADR 0016): `input: [f32; 237]` from
-  `tk_nnue::encoding::encode` + `policy: [f32; 9]` indexed by
+  lengths + record count + CRC-32). **997-byte** records at the base width,
+  **1677-byte** at the 407-wide one (version 2, ADR 0016; the header's
+  `input_len` is `INPUT_LEN` = 237 or `AZ_INPUT_LEN` = 407 and sizes the
+  record, the layout and version are unchanged by roadmap 3.8, so the
+  237-wide files already on disk stay readable; `write_dataset` takes the
+  width as a parameter and rejects an unsupported one or a record that
+  disagrees with it):
+  `input: Vec<f32>` from `tk_nnue::az_encoding::encode_az` (or
+  `tk_nnue::encoding::encode`) + `policy: [f32; 9]` indexed by
   `Move::source()` (with the two moves from the same source pit summed into
   the same slot in the `declining` case) + `result: i16` + `margin: i16`
   + `ply: u16` (to track loss by game phase without replaying
@@ -1031,8 +1063,8 @@ package that unifies what `python/az` and `python/nnue` were each
 duplicating.
 
 - `crates/tk-formats`: depends only on `tk-core` (checksum,
-  `MAX_PITS_PER_SIDE`) and `tk-nnue` (for `encoding::INPUT_LEN`, the width
-  both record layouts embed) — never `tk-search`/`tk-eval`/`tk-agents`.
+  `MAX_PITS_PER_SIDE`) and `tk-nnue` (for `encoding::INPUT_LEN` and
+  `az_encoding::AZ_INPUT_LEN`, the widths the record layouts embed) — never `tk-search`/`tk-eval`/`tk-agents`.
   Two public modules, `nnue_dataset` (from `tk-nnue`) and
   `selfplay_dataset` (from `bins/tk-selfplay`); see the `tk-nnue` and
   `bins/tk-selfplay` sections above for what each format holds. Consumers:

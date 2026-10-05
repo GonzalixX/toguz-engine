@@ -40,3 +40,22 @@ cargo build --release -p tk-selfplay
 (156 registros, ~152 KiB). Si se regenera, hay que actualizar a mano los
 valores concretos que ambos tests afirman (número de registros y los campos
 de un par de registros conocidos).
+
+## `selfplay-fixture-az.tksp` (roadmap 3.8, 2026-10-05)
+
+Same command and seed as above, written by the `tk-selfplay` that records
+the `az` input (`input_len` 407 in the header, 1677 bytes per record;
+layout in `docs/az-encoding.md`):
+
+```
+cargo build --release -p tk-selfplay
+./target/release/tk-selfplay --rollout --ruleset bestemshi --games 3 --threads 1 --seed 1 --simulations 8 --m 4 --stats --out python/az/tests/fixtures/selfplay-fixture-az.tksp
+```
+
+It has 121 records, not 156: today's `main` produces 121 with the very same
+command (checked 2026-10-05 against a build of `main` before 3.8), so the
+difference comes from earlier behaviour changes (for example ADR 0023's
+repetition draw), not from 3.8. That same check confirmed that 3.8 changes
+nothing but the input: every other field of all 121 records is
+bit-identical to `main`'s output. The v2 fixture
+above stays frozen as a format anchor; it is not regenerated.

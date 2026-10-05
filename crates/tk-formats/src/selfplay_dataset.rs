@@ -2,7 +2,8 @@
 //!
 //! Same spirit and layout as [`crate::nnue_dataset`] (ADR 0015 D1): a small
 //! header followed by a flat sequence of fixed-size records, each holding an
-//! already-encoded input vector ([`tk_nnue::encoding::encode`]) plus its
+//! already-encoded input vector ([`tk_nnue::az_encoding::encode_az`], or
+//! [`tk_nnue::encoding::encode`] in older files) plus its
 //! training labels, closed with a CRC-32 checksum of the body. Deliberately
 //! *not* the same format: ADR 0016 D5 fixes this dataset's shape as "policy
 //! target + result + margin", not NNUE's "eval score + game result +
@@ -25,6 +26,17 @@
 //! implementation, fed incrementally through `tk_core::checksum::Crc32` so
 //! [`write_dataset`]/[`read_header`] never need the whole body in memory at
 //! once.
+//!
+//! # Input width
+//!
+//! The header's `input_len` field declares the width of every record's
+//! input vector, which is either [`INPUT_LEN`] (the base 237-value encoding)
+//! or [`AZ_INPUT_LEN`] (the self-contained `az` encoding with per-move
+//! features, roadmap 3.8): the record size is computed from it, and
+//! [`write_dataset`] takes it explicitly. The layout did not change (the
+//! field has always been in the header), so [`FORMAT_VERSION`] stays `2` and
+//! the 237-wide files already on disk stay readable. `tk-selfplay` now
+//! writes [`AZ_INPUT_LEN`]-wide records.
 
 use std::fmt;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
@@ -32,6 +44,7 @@ use std::path::Path;
 
 use tk_core::checksum::Crc32;
 use tk_core::MAX_PITS_PER_SIDE;
+use tk_nnue::az_encoding::AZ_INPUT_LEN;
 use tk_nnue::encoding::INPUT_LEN;
 
 /// Magic bytes at the very start of every file this module writes.
@@ -39,13 +52,17 @@ const MAGIC: [u8; 4] = *b"TKSP";
 
 /// Format version written by [`write_dataset`]. Bump on any incompatible
 /// change to the header or record layout (including a change to
-/// [`INPUT_LEN`] or [`MAX_PITS_PER_SIDE`] themselves, guarded by
-/// [`DatasetError::InputLenMismatch`] / [`DatasetError::PolicyLenMismatch`]).
+/// [`MAX_PITS_PER_SIDE`] itself, guarded by
+/// [`DatasetError::PolicyLenMismatch`]; the input width is declared per file,
+/// see the module documentation).
 ///
 /// `2` (Fase 7, Bloque C, sub-paso C3, `docs/history/fase-7.md`): the record
 /// grew three fields (`game_id`, `root_value`, `flags`, see [`Record`]'s doc
 /// comments) on top of version 1's `input`/`policy`/`result`/`margin`/`ply`.
 /// The header itself did not change shape, only this number.
+///
+/// Roadmap 3.8 widened the allowed `input_len` (see the module
+/// documentation) without touching the layout, so the number stays.
 pub const FORMAT_VERSION: u32 = 2;
 
 /// Byte offset of the checksum field within the header: magic (4) + version
@@ -58,12 +75,21 @@ const CHECKSUM_OFFSET: usize = 4 + 4 + 1 + 4 + 4 + 8;
 /// (4) + record count (8) + checksum (4).
 pub const HEADER_LEN: usize = CHECKSUM_OFFSET + 4;
 
-/// Size in bytes of one on-disk record (format version 2): `INPUT_LEN`
-/// little-endian `f32` input values, `MAX_PITS_PER_SIDE` little-endian `f32`
-/// policy values, then `result`, `margin`, `ply`, `game_id`, `root_value`
-/// (quantized, see [`Record::root_value`]) and `flags`, each little-endian
-/// (`i16`, `i16`, `u16`, `u32`, `i16`, `u8`), in that exact order.
-const RECORD_LEN: usize = INPUT_LEN * 4 + MAX_PITS_PER_SIDE * 4 + 2 + 2 + 2 + 4 + 2 + 1;
+/// Size in bytes of one on-disk record (format version 2) whose input holds
+/// `input_len` values: `input_len` little-endian `f32` input values,
+/// `MAX_PITS_PER_SIDE` little-endian `f32` policy values, then `result`,
+/// `margin`, `ply`, `game_id`, `root_value` (quantized, see
+/// [`Record::root_value`]) and `flags`, each little-endian (`i16`, `i16`,
+/// `u16`, `u32`, `i16`, `u8`), in that exact order.
+const fn record_len(input_len: usize) -> usize {
+    input_len * 4 + MAX_PITS_PER_SIDE * 4 + 2 + 2 + 2 + 4 + 2 + 1
+}
+
+/// Whether `input_len` is a width this format accepts: [`INPUT_LEN`] or
+/// [`AZ_INPUT_LEN`].
+const fn is_supported_input_len(input_len: usize) -> bool {
+    input_len == INPUT_LEN || input_len == AZ_INPUT_LEN
+}
 
 /// Fixed-point scale [`Record::root_value`] is quantized at when written to
 /// disk as an `i16`: `(v.clamp(-1.0, 1.0) * ROOT_VALUE_SCALE).round() as i16`
@@ -154,8 +180,9 @@ pub struct Header {
     pub version: u32,
     /// Rule set every self-play game was played under.
     pub ruleset: RulesetTag,
-    /// Length of the encoded input vector in every record
-    /// (`tk_nnue::encoding::INPUT_LEN` at write time).
+    /// Length of the encoded input vector in every record:
+    /// `tk_nnue::encoding::INPUT_LEN` (the NNUE encoding, older files) or
+    /// `tk_nnue::az_encoding::AZ_INPUT_LEN` (`encode_az`).
     pub input_len: u32,
     /// Length of the policy vector in every record
     /// (`tk_core::MAX_PITS_PER_SIDE` at write time).
@@ -170,10 +197,13 @@ pub struct Header {
 /// Gumbel-improved policy target over its root moves, and the real game
 /// outcome from the point of view of whoever was to move in that position
 /// (ADR 0016 D5, addendum "Paso 4").
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Record {
-    /// The encoded input vector (`tk_nnue::encoding::encode`).
-    pub input: [f32; INPUT_LEN],
+    /// The encoded input vector: `tk_nnue::az_encoding::encode_az`
+    /// ([`AZ_INPUT_LEN`] values) or `tk_nnue::encoding::encode`
+    /// ([`INPUT_LEN`] values). Every record of one file has the length the
+    /// header declares.
+    pub input: Vec<f32>,
     /// Gumbel-improved policy target, indexed by `tk_core::Move::source()`
     /// (same indexing convention as `tk_agents::NetworkEvaluator`'s
     /// `policy_logits`). Pits with no legal move are `0.0`. When two legal
@@ -247,12 +277,19 @@ pub enum DatasetError {
     UnsupportedVersion(u32),
     /// The header's rule-set byte is not a known [`RulesetTag`].
     UnknownRuleset(u8),
-    /// The header's `input_len` does not match [`INPUT_LEN`]: this file was
-    /// written by a different version of the input encoding.
-    InputLenMismatch {
-        /// Length `tk_nnue::encoding` produces today.
+    /// The header's `input_len` (or, when writing, a record's input length)
+    /// is neither [`INPUT_LEN`] nor [`AZ_INPUT_LEN`]: no encoding of this
+    /// build produces it.
+    UnsupportedInputLen {
+        /// The unsupported length.
+        found: u32,
+    },
+    /// While writing, a record's input length differs from the width the
+    /// caller declared: one file holds one input width.
+    RecordInputLenMismatch {
+        /// The declared width.
         expected: u32,
-        /// Length declared by the file.
+        /// Length of the offending record's input.
         found: u32,
     },
     /// The header's `policy_len` does not match [`MAX_PITS_PER_SIDE`]: this
@@ -264,7 +301,7 @@ pub enum DatasetError {
         found: u32,
     },
     /// `header.record_count` cannot possibly describe a real body: either
-    /// `record_count * RECORD_LEN` overflows `u64`, or the resulting byte
+    /// `record_count * record_len(input_len)` overflows `u64`, or the resulting byte
     /// count does not fit in a `usize` on this platform (same rationale as
     /// `crate::nnue_dataset::DatasetError::HeaderOutOfRange`).
     HeaderOutOfRange {
@@ -297,9 +334,13 @@ impl fmt::Display for DatasetError {
             DatasetError::UnknownRuleset(b) => {
                 write!(f, "unknown ruleset tag {b} in dataset header")
             }
-            DatasetError::InputLenMismatch { expected, found } => write!(
+            DatasetError::UnsupportedInputLen { found } => write!(
                 f,
-                "dataset input length mismatch: this build encodes {expected}-value inputs, file declares {found}"
+                "unsupported dataset input length {found}: this build encodes {INPUT_LEN}-value (`encode`) or {AZ_INPUT_LEN}-value (`encode_az`) inputs"
+            ),
+            DatasetError::RecordInputLenMismatch { expected, found } => write!(
+                f,
+                "a record has {found} input values but the dataset declares {expected}"
             ),
             DatasetError::PolicyLenMismatch { expected, found } => write!(
                 f,
@@ -325,7 +366,8 @@ fn quantize_root_value(v: f32) -> i16 {
     (v.clamp(-1.0, 1.0) * ROOT_VALUE_SCALE).round() as i16
 }
 
-/// Serialises one record into `out` (little-endian, [`RECORD_LEN`] bytes).
+/// Serialises one record into `out` (little-endian,
+/// `record_len(record.input.len())` bytes).
 fn write_record(out: &mut Vec<u8>, record: &Record) {
     for &x in &record.input {
         out.extend_from_slice(&x.to_le_bytes());
@@ -341,22 +383,25 @@ fn write_record(out: &mut Vec<u8>, record: &Record) {
     out.push(record.flags);
 }
 
-/// Deserialises one record from a [`RECORD_LEN`]-byte slice. Used only by
+/// Deserialises one record whose input holds `input_len` values from a
+/// `record_len(input_len)`-byte slice. Used only by
 /// [`read_dataset`] (its only caller): `tk-selfplay`'s own production reads
 /// only ever go through [`read_header`], which never parses individual
 /// records.
-fn read_record(bytes: &[u8]) -> Record {
-    debug_assert_eq!(bytes.len(), RECORD_LEN);
-    let mut input = [0f32; INPUT_LEN];
-    for (i, chunk) in bytes[..INPUT_LEN * 4].as_chunks::<4>().0.iter().enumerate() {
-        input[i] = f32::from_le_bytes(*chunk);
-    }
-    let policy_bytes = &bytes[INPUT_LEN * 4..INPUT_LEN * 4 + MAX_PITS_PER_SIDE * 4];
+fn read_record(bytes: &[u8], input_len: usize) -> Record {
+    debug_assert_eq!(bytes.len(), record_len(input_len));
+    let input: Vec<f32> = bytes[..input_len * 4]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|chunk| f32::from_le_bytes(*chunk))
+        .collect();
+    let policy_bytes = &bytes[input_len * 4..input_len * 4 + MAX_PITS_PER_SIDE * 4];
     let mut policy = [0f32; MAX_PITS_PER_SIDE];
     for (i, chunk) in policy_bytes.as_chunks::<4>().0.iter().enumerate() {
         policy[i] = f32::from_le_bytes(*chunk);
     }
-    let tail = &bytes[INPUT_LEN * 4 + MAX_PITS_PER_SIDE * 4..];
+    let tail = &bytes[input_len * 4 + MAX_PITS_PER_SIDE * 4..];
     let result = i16::from_le_bytes(tail[0..2].try_into().expect("2 bytes"));
     let margin = i16::from_le_bytes(tail[2..4].try_into().expect("2 bytes"));
     let ply = u16::from_le_bytes(tail[4..6].try_into().expect("2 bytes"));
@@ -395,11 +440,8 @@ fn parse_header(bytes: &[u8; HEADER_LEN]) -> Result<Header, DatasetError> {
     }
     let ruleset = RulesetTag::from_byte(bytes[8]).ok_or(DatasetError::UnknownRuleset(bytes[8]))?;
     let input_len = u32::from_le_bytes(bytes[9..13].try_into().expect("4 bytes"));
-    if input_len as usize != INPUT_LEN {
-        return Err(DatasetError::InputLenMismatch {
-            expected: INPUT_LEN as u32,
-            found: input_len,
-        });
+    if !is_supported_input_len(input_len as usize) {
+        return Err(DatasetError::UnsupportedInputLen { found: input_len });
     }
     let policy_len = u32::from_le_bytes(bytes[13..17].try_into().expect("4 bytes"));
     if policy_len as usize != MAX_PITS_PER_SIDE {
@@ -421,20 +463,21 @@ fn parse_header(bytes: &[u8; HEADER_LEN]) -> Result<Header, DatasetError> {
 }
 
 /// The body length in bytes `header.record_count` declares, or
-/// [`DatasetError::HeaderOutOfRange`] if `record_count * RECORD_LEN`
+/// [`DatasetError::HeaderOutOfRange`] if `record_count * record_len(..)`
 /// overflows `u64` or does not fit in a `usize` on this platform (a corrupt
 /// or adversarial header).
 fn expected_body_len(header: &Header) -> Result<usize, DatasetError> {
     header
         .record_count
-        .checked_mul(RECORD_LEN as u64)
+        .checked_mul(record_len(header.input_len as usize) as u64)
         .and_then(|n| usize::try_from(n).ok())
         .ok_or(DatasetError::HeaderOutOfRange {
             record_count: header.record_count,
         })
 }
 
-/// Writes `records` to `path` as a dataset file with a fresh header, in a
+/// Writes `records` to `path` as a dataset file with a fresh header
+/// declaring `input_len` ([`INPUT_LEN`] or [`AZ_INPUT_LEN`]), in a
 /// single streaming pass: the header is written first with a zeroed
 /// checksum placeholder, then every record is serialised straight to the
 /// (buffered) file one at a time while its CRC-32 accumulates, and finally
@@ -447,14 +490,29 @@ fn expected_body_len(header: &Header) -> Result<usize, DatasetError> {
 ///
 /// # Errors
 ///
-/// [`DatasetError::Io`] if the parent directories or the file cannot be
-/// created/written/seeked.
+/// [`DatasetError::UnsupportedInputLen`] if `input_len` is neither
+/// [`INPUT_LEN`] nor [`AZ_INPUT_LEN`],
+/// [`DatasetError::RecordInputLenMismatch`] if a record's input is not
+/// `input_len` values long (both checked before the file is created), [`DatasetError::Io`] if the parent directories or the file
+/// cannot be created/written/seeked.
 pub fn write_dataset(
     path: impl AsRef<Path>,
     ruleset: RulesetTag,
+    input_len: usize,
     records: &[Record],
 ) -> Result<(), DatasetError> {
     let path = path.as_ref();
+    if !is_supported_input_len(input_len) {
+        return Err(DatasetError::UnsupportedInputLen {
+            found: input_len as u32,
+        });
+    }
+    if let Some(odd) = records.iter().find(|r| r.input.len() != input_len) {
+        return Err(DatasetError::RecordInputLenMismatch {
+            expected: input_len as u32,
+            found: odd.input.len() as u32,
+        });
+    }
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent).map_err(io_err)?;
@@ -469,7 +527,7 @@ pub fn write_dataset(
         .map_err(io_err)?;
     writer.write_all(&[ruleset.to_byte()]).map_err(io_err)?;
     writer
-        .write_all(&(INPUT_LEN as u32).to_le_bytes())
+        .write_all(&(input_len as u32).to_le_bytes())
         .map_err(io_err)?;
     writer
         .write_all(&(MAX_PITS_PER_SIDE as u32).to_le_bytes())
@@ -482,7 +540,7 @@ pub fn write_dataset(
     writer.write_all(&0u32.to_le_bytes()).map_err(io_err)?;
 
     let mut crc = Crc32::new();
-    let mut record_buf = Vec::with_capacity(RECORD_LEN);
+    let mut record_buf = Vec::with_capacity(record_len(input_len));
     for record in records {
         record_buf.clear();
         write_record(&mut record_buf, record);
@@ -515,10 +573,10 @@ pub fn write_dataset(
 /// it is shorter or longer than its declared header and body,
 /// [`DatasetError::UnsupportedVersion`] / [`DatasetError::UnknownRuleset`] if
 /// the header is not one this binary recognises,
-/// [`DatasetError::InputLenMismatch`] / [`DatasetError::PolicyLenMismatch`]
-/// if the file was encoded with different input/policy lengths than this
-/// build's, [`DatasetError::HeaderOutOfRange`] if `header.record_count` is so
-/// large that `record_count * RECORD_LEN` cannot be a real byte length (a
+/// [`DatasetError::UnsupportedInputLen`] / [`DatasetError::PolicyLenMismatch`]
+/// if the file was encoded with input/policy lengths this build does not
+/// know, [`DatasetError::HeaderOutOfRange`] if `header.record_count` is so
+/// large that `record_count * record_len(..)` cannot be a real byte length (a
 /// corrupt or adversarial header), and [`DatasetError::ChecksumMismatch`] if
 /// the body does not match the stored CRC-32 (corruption).
 pub fn read_header(path: impl AsRef<Path>) -> Result<Header, DatasetError> {
@@ -609,11 +667,10 @@ pub fn read_dataset(path: impl AsRef<Path>) -> Result<(Header, Vec<Record>), Dat
         });
     }
 
+    let input_len = header.input_len as usize;
     let records = body
-        .as_chunks::<RECORD_LEN>()
-        .0
-        .iter()
-        .map(|chunk| read_record(chunk))
+        .chunks_exact(record_len(input_len))
+        .map(|chunk| read_record(chunk, input_len))
         .collect();
 
     Ok((header, records))
@@ -632,10 +689,11 @@ mod tests {
     }
 
     fn sample_record(seed: f32, ply: u16) -> Record {
-        let mut input = [0f32; INPUT_LEN];
-        for (i, x) in input.iter_mut().enumerate() {
-            *x = seed + i as f32 * 0.5;
-        }
+        sample_record_with_width(seed, ply, INPUT_LEN)
+    }
+
+    fn sample_record_with_width(seed: f32, ply: u16, width: usize) -> Record {
+        let input: Vec<f32> = (0..width).map(|i| seed + i as f32 * 0.5).collect();
         let mut policy = [0f32; MAX_PITS_PER_SIDE];
         for (i, p) in policy.iter_mut().enumerate() {
             *p = (i as f32) / (MAX_PITS_PER_SIDE as f32);
@@ -657,7 +715,7 @@ mod tests {
         let path = temp_path("roundtrip");
         let records = vec![sample_record(1.0, 0), sample_record(-3.5, 1)];
 
-        write_dataset(&path, RulesetTag::Bestemshi, &records).expect("write");
+        write_dataset(&path, RulesetTag::Bestemshi, INPUT_LEN, &records).expect("write");
         let (header, read_records) = read_dataset(&path).expect("read");
 
         assert_eq!(header.version, FORMAT_VERSION);
@@ -668,6 +726,62 @@ mod tests {
         assert_eq!(read_records, records);
 
         std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn round_trip_at_both_input_widths() {
+        for width in [INPUT_LEN, AZ_INPUT_LEN] {
+            let path = temp_path("widths");
+            let records = vec![
+                sample_record_with_width(1.0, 0, width),
+                sample_record_with_width(-3.5, 1, width),
+            ];
+
+            write_dataset(&path, RulesetTag::Kazakh, width, &records).expect("write");
+            let expected_len = HEADER_LEN + records.len() * record_len(width);
+            assert_eq!(
+                std::fs::metadata(&path).expect("stat").len(),
+                expected_len as u64
+            );
+            let (header, read_records) = read_dataset(&path).expect("read");
+            let header_only = read_header(&path).expect("read_header");
+
+            assert_eq!(header.input_len, width as u32);
+            assert_eq!(header_only, header);
+            assert_eq!(header.version, FORMAT_VERSION);
+            assert_eq!(read_records, records);
+
+            std::fs::remove_file(&path).ok();
+        }
+    }
+
+    #[test]
+    fn a_record_of_the_wrong_width_is_rejected_on_write() {
+        let path = temp_path("wrong-width");
+        let records = vec![
+            sample_record_with_width(1.0, 0, AZ_INPUT_LEN),
+            sample_record_with_width(2.0, 1, INPUT_LEN),
+        ];
+        let err = write_dataset(&path, RulesetTag::Kazakh, AZ_INPUT_LEN, &records).unwrap_err();
+        assert!(matches!(
+            err,
+            DatasetError::RecordInputLenMismatch { expected, found }
+                if expected == AZ_INPUT_LEN as u32 && found == INPUT_LEN as u32
+        ));
+        assert!(!path.exists(), "nothing is written for a rejected dataset");
+    }
+
+    #[test]
+    fn an_unsupported_input_width_is_rejected_on_write() {
+        let path = temp_path("odd-width");
+        let width = INPUT_LEN + 1;
+        let records = vec![sample_record_with_width(1.0, 0, width)];
+        let err = write_dataset(&path, RulesetTag::Kazakh, width, &records).unwrap_err();
+        assert!(matches!(
+            err,
+            DatasetError::UnsupportedInputLen { found } if found == width as u32
+        ));
+        assert!(!path.exists());
     }
 
     /// Fase 7, Bloque C, sub-paso C3: the three fields added in format
@@ -684,7 +798,7 @@ mod tests {
         records[1].root_value = -1.0;
         records[1].flags = 0;
 
-        write_dataset(&path, RulesetTag::Kazakh, &records).expect("write");
+        write_dataset(&path, RulesetTag::Kazakh, INPUT_LEN, &records).expect("write");
         let (header, read_records) = read_dataset(&path).expect("read");
         let header_only = read_header(&path).expect("read_header");
 
@@ -704,7 +818,7 @@ mod tests {
     fn a_flipped_byte_in_the_body_is_detected() {
         let path = temp_path("corrupt");
         let records = vec![sample_record(2.0, 0)];
-        write_dataset(&path, RulesetTag::Kazakh, &records).expect("write");
+        write_dataset(&path, RulesetTag::Kazakh, INPUT_LEN, &records).expect("write");
 
         let mut raw = std::fs::read(&path).expect("read back");
         let last = raw.len() - 1;
@@ -721,7 +835,7 @@ mod tests {
     fn a_bad_magic_is_rejected() {
         let path = temp_path("bad-magic");
         let records = vec![sample_record(0.0, 0)];
-        write_dataset(&path, RulesetTag::Kyrgyz, &records).expect("write");
+        write_dataset(&path, RulesetTag::Kyrgyz, INPUT_LEN, &records).expect("write");
 
         let mut raw = std::fs::read(&path).expect("read back");
         raw[0..4].copy_from_slice(b"NOPE");
@@ -737,7 +851,7 @@ mod tests {
     fn an_unsupported_version_is_rejected() {
         let path = temp_path("bad-version");
         let records = vec![sample_record(0.0, 0)];
-        write_dataset(&path, RulesetTag::Kozdatu, &records).expect("write");
+        write_dataset(&path, RulesetTag::Kozdatu, INPUT_LEN, &records).expect("write");
 
         let mut raw = std::fs::read(&path).expect("read back");
         raw[4..8].copy_from_slice(&99u32.to_le_bytes());
@@ -753,7 +867,7 @@ mod tests {
     fn an_unknown_ruleset_byte_is_rejected() {
         let path = temp_path("bad-ruleset");
         let records = vec![sample_record(0.0, 0)];
-        write_dataset(&path, RulesetTag::Bestemshi, &records).expect("write");
+        write_dataset(&path, RulesetTag::Bestemshi, INPUT_LEN, &records).expect("write");
 
         let mut raw = std::fs::read(&path).expect("read back");
         raw[8] = 200;
@@ -771,7 +885,7 @@ mod tests {
     fn a_truncated_body_is_rejected() {
         let path = temp_path("truncated");
         let records = vec![sample_record(1.0, 0), sample_record(2.0, 1)];
-        write_dataset(&path, RulesetTag::Kazakh, &records).expect("write");
+        write_dataset(&path, RulesetTag::Kazakh, INPUT_LEN, &records).expect("write");
 
         let mut raw = std::fs::read(&path).expect("read back");
         raw.truncate(raw.len() - 3);
@@ -789,7 +903,7 @@ mod tests {
     fn a_record_count_out_of_range_is_rejected() {
         let path = temp_path("out-of-range");
         let records = vec![sample_record(0.0, 0)];
-        write_dataset(&path, RulesetTag::Kazakh, &records).expect("write");
+        write_dataset(&path, RulesetTag::Kazakh, INPUT_LEN, &records).expect("write");
 
         let mut raw = std::fs::read(&path).expect("read back");
         raw[17..25].copy_from_slice(&u64::MAX.to_le_bytes());
@@ -804,10 +918,10 @@ mod tests {
     }
 
     #[test]
-    fn an_input_len_mismatch_is_rejected() {
+    fn an_unsupported_input_len_in_the_header_is_rejected() {
         let path = temp_path("bad-input-len");
         let records = vec![sample_record(0.0, 0)];
-        write_dataset(&path, RulesetTag::Kazakh, &records).expect("write");
+        write_dataset(&path, RulesetTag::Kazakh, INPUT_LEN, &records).expect("write");
 
         let mut raw = std::fs::read(&path).expect("read back");
         raw[9..13].copy_from_slice(&(INPUT_LEN as u32 + 1).to_le_bytes());
@@ -816,10 +930,10 @@ mod tests {
         let err = read_dataset(&path).unwrap_err();
         assert!(matches!(
             err,
-            DatasetError::InputLenMismatch { found, .. } if found == INPUT_LEN as u32 + 1
+            DatasetError::UnsupportedInputLen { found } if found == INPUT_LEN as u32 + 1
         ));
         let err = read_header(&path).unwrap_err();
-        assert!(matches!(err, DatasetError::InputLenMismatch { .. }));
+        assert!(matches!(err, DatasetError::UnsupportedInputLen { .. }));
 
         std::fs::remove_file(&path).ok();
     }
@@ -828,7 +942,7 @@ mod tests {
     fn a_policy_len_mismatch_is_rejected() {
         let path = temp_path("bad-policy-len");
         let records = vec![sample_record(0.0, 0)];
-        write_dataset(&path, RulesetTag::Kazakh, &records).expect("write");
+        write_dataset(&path, RulesetTag::Kazakh, INPUT_LEN, &records).expect("write");
 
         let mut raw = std::fs::read(&path).expect("read back");
         raw[13..17].copy_from_slice(&(MAX_PITS_PER_SIDE as u32 + 1).to_le_bytes());
@@ -864,6 +978,32 @@ mod tests {
     fn shared_fixture_path() -> std::path::PathBuf {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../python/az/tests/fixtures/selfplay-fixture-v2.tksp")
+    }
+
+    fn shared_az_fixture_path() -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../python/az/tests/fixtures/selfplay-fixture-az.tksp")
+    }
+
+    /// Roadmap 3.8's contract anchor: a real 407-wide file written by
+    /// `tk-selfplay` (command in `python/az/tests/fixtures/NOTES.md`), read
+    /// here and by `python/az/tests/test_selfplay_fixture.py`. Record 0 is
+    /// the initial position (no random opening), so its input must be
+    /// exactly `encode_az` of it.
+    #[test]
+    fn the_shared_az_fixture_has_the_extended_input_of_its_first_position() {
+        let (header, records) = read_dataset(shared_az_fixture_path()).expect("read az fixture");
+
+        assert_eq!(header.version, FORMAT_VERSION);
+        assert_eq!(header.ruleset, RulesetTag::Bestemshi);
+        assert_eq!(header.input_len, AZ_INPUT_LEN as u32);
+        assert_eq!(header.record_count, 121);
+        assert_eq!(records.len(), 121);
+
+        let rs = tk_core::Ruleset::bestemshi();
+        let expected = tk_nnue::az_encoding::encode_az(&rs, &tk_core::Position::initial(&rs));
+        assert_eq!(records[0].ply, 0);
+        assert_eq!(records[0].input, expected.to_vec());
     }
 
     #[test]
@@ -982,7 +1122,7 @@ mod tests {
     fn read_header_matches_read_datasets_header_on_a_healthy_file() {
         let path = temp_path("header-only");
         let records = vec![sample_record(1.0, 0), sample_record(-2.0, 1)];
-        write_dataset(&path, RulesetTag::Bestemshi, &records).expect("write");
+        write_dataset(&path, RulesetTag::Bestemshi, INPUT_LEN, &records).expect("write");
 
         let header_only = read_header(&path).expect("read_header");
         let (header_full, _) = read_dataset(&path).expect("read_dataset");
