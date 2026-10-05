@@ -93,6 +93,7 @@ def _args(dataset: list[Path], out: Path, **overrides) -> argparse.Namespace:
         late_ply=30,
         late_keep=1.0,
         samples_per_new_row=None,
+        mask_illegal_policy=False,
     )
     for key, value in overrides.items():
         setattr(args, key, value)

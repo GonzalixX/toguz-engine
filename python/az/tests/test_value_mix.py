@@ -116,6 +116,7 @@ def _base_args(dataset_paths: list[str], out: str, value_mix: float) -> argparse
         late_ply=30,
         late_keep=1.0,
         samples_per_new_row=None,
+        mask_illegal_policy=False,
     )
 
 
