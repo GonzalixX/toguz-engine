@@ -122,6 +122,32 @@ about S times larger: that is part of what the switch measures, not a bug.
 The losing variant (preset or default) is deleted after the measurement
 (roadmap 3.14).
 
+### Phase balance (`--late-ply`, `--late-keep`; roadmap 3.15, measurement only)
+
+Self-play games are long and the late plies dominate the dataset, while the
+opening and middle game are what the search spends its time in. Two switches
+re-weight the phases of the *training* split (default: no effect, batches bit
+for bit what they were):
+
+- **`--late-ply N`** (int >= 0, default `30`, the middle game / endgame cut of
+  `PLY_BINS`): records with `ply < N` are "early", the rest "late".
+- **`--late-keep P`** (float in `(0, 1]`, default `1.0`): every epoch keeps all
+  the early records and exactly `round(P * n_late)` of the late ones, drawn
+  without replacement from that epoch's seed (`_epoch_seed(--seed, epoch)`), so
+  the selection is deterministic for a given `--seed` but redrawn every epoch.
+  `1.0` draws nothing. Validation is never subsampled. It is applied *before*
+  `--window-max-records` (the cap then draws from what is left). The filter
+  runs inside `TkspSplit`'s active-index set, so the chunked-shuffle I/O
+  pattern is unchanged; the `ply` column (2 bytes a record) is read once per
+  window and cached.
+
+The kept counts of every epoch are logged in `<out>.train.json`
+(`epochs[i].train_records`: `total`, and `early`/`late` when `--late-keep < 1`,
+`null` otherwise) and `metadata.split` records `late_ply`/`late_keep`. This is
+a measurement switch: it is screened inside roadmap 3.11's campaign by passing
+it through `az-campaign.sh`'s trailing `train_az` arguments (for example
+`--late-keep 0.5`), and the losing variant is deleted after the measurement.
+
 **`--res-blocks N` (default `None`, roadmap 3.6)** appends `N` residual
 blocks (`model.ResidualBlock`) after the MLP trunk, operating on the width
 of its last hidden layer: `forward(h) = relu(h + fc2(relu(fc1(h))))`, `fc1`
@@ -453,6 +479,10 @@ reread the console log. Three blocks:
   `argmax`), `value_mae_stones`, and `margin_mae_stones` (mean
   absolute error, already undoing the `total_stones` normalization —
   stones, not `[-1, 1]`).
+
+- **Rows per epoch** (roadmap 3.15; `epochs[i].train_records`): `total`
+  rows trained on that epoch, and how many were `early`/`late` (ply below / at
+  or above `--late-ply`) when `--late-keep < 1`.
 
 - **Loss shares and target entropy** (roadmap 3.14; additive keys next to the
   metrics above, in `val`/`val_ema` `total` and `bins`): `policy_share`,

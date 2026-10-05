@@ -92,6 +92,8 @@ def test_train_writes_structured_stats_json(tmp_path: Path) -> None:
         margin_scale=1.0,
         margin_huber=False,
         select_on="total",
+        late_ply=30,
+        late_keep=1.0,
     )
 
     train(args)
@@ -240,6 +242,8 @@ def test_train_respects_custom_stats_path(tmp_path: Path) -> None:
         margin_scale=1.0,
         margin_huber=False,
         select_on="total",
+        late_ply=30,
+        late_keep=1.0,
     )
 
     train(args)
@@ -288,6 +292,8 @@ def test_train_accepts_a_replay_window_of_several_datasets(tmp_path: Path) -> No
         margin_scale=1.0,
         margin_huber=False,
         select_on="total",
+        late_ply=30,
+        late_keep=1.0,
     )
 
     train(args)
@@ -366,6 +372,8 @@ def test_train_opens_each_dataset_file_exactly_once(
         margin_scale=1.0,
         margin_huber=False,
         select_on="total",
+        late_ply=30,
+        late_keep=1.0,
     )
 
     train(args)
@@ -411,6 +419,8 @@ def test_train_lr_schedule_constant_keeps_lr_fixed(tmp_path: Path) -> None:
         margin_scale=1.0,
         margin_huber=False,
         select_on="total",
+        late_ply=30,
+        late_keep=1.0,
     )
 
     train(args)
@@ -454,6 +464,8 @@ def test_train_lr_schedule_cosine_decreases_lr_and_records_it(tmp_path: Path) ->
         margin_scale=1.0,
         margin_huber=False,
         select_on="total",
+        late_ply=30,
+        late_keep=1.0,
     )
 
     train(args)
@@ -496,9 +508,9 @@ def test_train_window_max_records_redraws_the_subset_every_epoch(tmp_path: Path)
     seen_seeds: list[int] = []
     real_train_split = dataset_module.TkspWindow.train_split
 
-    def recording_train_split(self, *, max_records=None, seed=0):
+    def recording_train_split(self, *, max_records=None, seed=0, **phase):
         seen_seeds.append(seed)
-        return real_train_split(self, max_records=max_records, seed=seed)
+        return real_train_split(self, max_records=max_records, seed=seed, **phase)
 
     out_prefix = tmp_path / "toy-net"
     args = argparse.Namespace(
@@ -527,6 +539,8 @@ def test_train_window_max_records_redraws_the_subset_every_epoch(tmp_path: Path)
         margin_scale=1.0,
         margin_huber=False,
         select_on="total",
+        late_ply=30,
+        late_keep=1.0,
     )
 
     original = dataset_module.TkspWindow.train_split
@@ -574,6 +588,8 @@ def test_train_window_max_records_rejects_non_positive_values(tmp_path: Path) ->
         margin_scale=1.0,
         margin_huber=False,
         select_on="total",
+        late_ply=30,
+        late_keep=1.0,
     )
 
     with pytest.raises(ValueError, match="window-max-records"):
@@ -617,6 +633,8 @@ def test_train_window_max_records_subsamples_the_training_split(tmp_path: Path) 
         margin_scale=1.0,
         margin_huber=False,
         select_on="total",
+        late_ply=30,
+        late_keep=1.0,
     )
 
     train(args)
@@ -666,6 +684,8 @@ def test_train_hidden_none_without_init_uses_the_module_default(tmp_path: Path) 
         margin_scale=1.0,
         margin_huber=False,
         select_on="total",
+        late_ply=30,
+        late_keep=1.0,
     )
 
     train(args)

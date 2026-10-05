@@ -92,6 +92,8 @@ def _base_args(dataset_path: Path, out: Path, **overrides) -> argparse.Namespace
         margin_scale=1.0,
         margin_huber=False,
         select_on="total",
+        late_ply=30,
+        late_keep=1.0,
     )
     for key, value in overrides.items():
         setattr(args, key, value)

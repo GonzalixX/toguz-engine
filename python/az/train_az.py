@@ -42,7 +42,7 @@ import torch.nn.functional as F
 from torch import nn
 from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
 
-from dataset import TkspWindow
+from dataset import TkspSplit, TkspWindow
 from export import export_state_dict, scale_margin_head
 from model import (
     HIDDEN,
@@ -584,6 +584,11 @@ def train(args: argparse.Namespace) -> None:
     if not (math.isfinite(margin_scale) and margin_scale > 0.0):
         raise ValueError(f"--margin-scale must be finite and > 0, got {args.margin_scale}")
 
+    if args.late_ply < 0:
+        raise ValueError(f"--late-ply must be >= 0, got {args.late_ply}")
+    if not 0.0 < args.late_keep <= 1.0:
+        raise ValueError(f"--late-keep must be in (0, 1], got {args.late_keep}")
+
     torch.manual_seed(args.seed)
 
     device, cpu_fallback = resolve_device(args.device)
@@ -651,7 +656,10 @@ def train(args: argparse.Namespace) -> None:
     # drew the subsample, only on `window_max_records` vs. what is
     # available, so this one does not need to be the same object each
     # epoch actually trains on.
-    train_split = window.train_split(max_records=args.window_max_records, seed=args.seed)
+    train_split = window.train_split(
+        max_records=args.window_max_records, seed=args.seed,
+        late_ply=args.late_ply, late_keep=args.late_keep,
+    )
     val_split = window.val_split()
     print(
         f"split: {len(train_split)} entrenamiento, {len(val_split)} validación "
@@ -662,11 +670,15 @@ def train(args: argparse.Namespace) -> None:
             if args.window_max_records is not None and args.window_max_records < window.n_train()
             else ""
         )
+        + (
+            f" -- fases: se conservan todos los registros con ply < {args.late_ply} y una "
+            f"fracción {args.late_keep} de los demás, redibujada cada época (roadmap 3.15)"
+            if args.late_keep < 1.0
+            else ""
+        )
     )
 
-    def train_loader(epoch: int) -> Iterator[
-        tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]
-    ]:
+    def epoch_train_split(epoch: int) -> TkspSplit:
         # A fresh `TkspSplit` every epoch, not the `train_split` above
         # reused: with `--window-max-records`, `window.train_split(...)`
         # is what redraws the subsampled subset (`TkspSplit.__init__`'s
@@ -677,9 +689,10 @@ def train(args: argparse.Namespace) -> None:
         # stateless across calls, unlike the old `torch.randperm`-based
         # loop, which advanced PyTorch's global RNG from one epoch to the
         # next.
-        epoch_seed = _epoch_seed(args.seed, epoch)
-        epoch_split = window.train_split(max_records=args.window_max_records, seed=epoch_seed)
-        return epoch_split.iter_batches(args.batch_size, shuffle=True, seed=epoch_seed)
+        return window.train_split(
+            max_records=args.window_max_records, seed=_epoch_seed(args.seed, epoch),
+            late_ply=args.late_ply, late_keep=args.late_keep,
+        )
 
     def val_loader() -> Iterator[
         tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]
@@ -807,7 +820,11 @@ def train(args: argparse.Namespace) -> None:
         # epoch, not the one that will apply to the next one.
         epoch_lr = optimizer.param_groups[0]["lr"]
 
-        for inputs, target_policy, target_result, target_margin, _ply, target_root_value in train_loader(epoch):
+        epoch_split = epoch_train_split(epoch)
+        epoch_seed = _epoch_seed(args.seed, epoch)
+        for (
+            inputs, target_policy, target_result, target_margin, _ply, target_root_value
+        ) in epoch_split.iter_batches(args.batch_size, shuffle=True, seed=epoch_seed):
             inputs = inputs.to(device)
             target_policy = target_policy.to(device)
             target_result = target_result.to(device)
@@ -894,6 +911,14 @@ def train(args: argparse.Namespace) -> None:
                 "epoch": epoch,
                 "duration_seconds": dt,
                 "lr": epoch_lr,
+                # Rows this epoch trained on; `early`/`late` (ply below / at
+                # or above --late-ply) are only counted with --late-keep < 1
+                # (roadmap 3.15), `None` otherwise.
+                "train_records": {
+                    "total": len(epoch_split),
+                    "early": epoch_split.n_early,
+                    "late": epoch_split.n_late,
+                },
                 "train": {
                     "loss": train_summary["loss"],
                     "policy_loss": train_summary["policy_loss"],
@@ -994,6 +1019,8 @@ def train(args: argparse.Namespace) -> None:
             "n_val": len(val_split),
             "n_train_available": window.n_train(),
             "window_max_records": args.window_max_records,
+            "late_ply": args.late_ply,
+            "late_keep": args.late_keep,
             "val_fraction": args.val_fraction,
             "seed": args.seed,
         },
@@ -1259,6 +1286,32 @@ def parse_args() -> argparse.Namespace:
             "dataset.TkspWindow.train_split)."
         ),
     )
+    parser.add_argument(
+        "--late-ply",
+        type=int,
+        default=30,
+        help=(
+            "Roadmap 3.15 (interruptor de medición, equilibrio de fases): los registros "
+            "con ply < N son la parte 'temprana' del entrenamiento y se conservan "
+            "siempre; los de ply >= N son la 'tardía' y --late-keep decide cuántos. "
+            "Por defecto 30 (el corte medio juego/final de PLY_BINS), sin efecto con "
+            "--late-keep 1.0."
+        ),
+    )
+    parser.add_argument(
+        "--late-keep",
+        type=float,
+        default=1.0,
+        help=(
+            "Roadmap 3.15 (interruptor de medición): fracción P en (0, 1] de los "
+            "registros de entrenamiento con ply >= --late-ply que se conserva en cada "
+            "época (todos los de ply menor se conservan), redibujada por época desde la "
+            "semilla de la época (determinista para un --seed dado). Por defecto 1.0: "
+            "sin submuestreo, bit a bit lo de siempre. La validación nunca se "
+            "submuestrea. Se aplica antes de --window-max-records. Los recuentos "
+            "conservados por época van a <out>.train.json (train_records)."
+        ),
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
         "--device",
@@ -1275,6 +1328,10 @@ def parse_args() -> argparse.Namespace:
         parser.error(f"--value-mix must be in [0, 1], got {args.value_mix}")
     if args.window_max_records is not None and args.window_max_records <= 0:
         parser.error(f"--window-max-records must be > 0, got {args.window_max_records}")
+    if args.late_ply < 0:
+        parser.error(f"--late-ply must be >= 0, got {args.late_ply}")
+    if not 0.0 < args.late_keep <= 1.0:
+        parser.error(f"--late-keep must be in (0, 1], got {args.late_keep}")
     if not 0.0 < args.ema_decay < 1.0:
         parser.error(f"--ema-decay must be in (0, 1), got {args.ema_decay}")
     return args
