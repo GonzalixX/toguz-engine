@@ -153,6 +153,11 @@ not to produce the final number.
 
 ## `tk-selfplay`
 
+Every record of the `.tksp` output carries the 407-value `az` input
+(`tk_nnue::az_encoding::encode_az`, `docs/az-encoding.md`) whichever network
+plays: a model trained on these files is 407 wide (237-wide training only
+uses the pre-3.8 files already on disk).
+
 Parallel self-play with Gumbel top-*k* + *sequential halving* that
 generates `az`'s training dataset (ADR 0016 D5, `docs/history/fase-5.md`
 Step 5; full commands in `CLAUDE.md` §Comandos and

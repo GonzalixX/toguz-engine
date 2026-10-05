@@ -37,20 +37,42 @@ def load_checkpoint(path: str | Path) -> tuple[dict[str, torch.Tensor], dict]:
     return checkpoint["state_dict"], checkpoint["config"]
 
 
+def scale_margin_head(model: PolicyValueMarginNet, factor: float) -> None:
+    """Multiplies the margin head's weight and bias by `factor` in place
+    (no-op for `1.0`). Used by the export (`factor = S`) and by `--init`
+    (`factor = 1 / S`).
+    """
+    if factor == 1.0:
+        return
+    with torch.no_grad():
+        model.margin_head.weight.mul_(factor)
+        model.margin_head.bias.mul_(factor)
+
+
 def export_state_dict(
     state_dict: dict[str, torch.Tensor],
     hidden: tuple[int, ...],
     out_path: str | Path,
     res_blocks: int = 0,
+    margin_scale: float = 1.0,
 ) -> None:
-    """Rebuilds `PolicyValueMarginNet(hidden, res_blocks)`, loads
+    """Rebuilds `PolicyValueMarginNet(hidden, res_blocks, input_len)` (the
+    input width, 237 or 407, is read off `state_dict`'s first layer: the file
+    carries whatever width the model has and Rust infers it), loads
     `state_dict`, and writes `out_path` (`.safetensors`, the raw
     `state_dict`, f32 and contiguous) for the in-process Rust forward pass.
     `res_blocks` defaults to `0` (no residual blocks, roadmap 3.6), matching
     every checkpoint written before that feature existed.
+
+    `margin_scale` (roadmap 3.14): a net trained with `--margin-scale S` has a
+    margin head that speaks in units of `S` stones. The file always carries
+    stones (the consumer's contract), so the head's weight and bias are
+    multiplied by `S` here. `1.0` (the default) leaves them untouched.
     """
-    model = PolicyValueMarginNet(hidden=hidden, res_blocks=res_blocks)
+    input_len = int(state_dict["trunk.0.weight"].shape[1])
+    model = PolicyValueMarginNet(hidden=hidden, res_blocks=res_blocks, input_len=input_len)
     model.load_state_dict(state_dict)
+    scale_margin_head(model, margin_scale)
     model.eval()
 
     contiguous_state_dict = {
@@ -62,16 +84,19 @@ def export_state_dict(
 def export_checkpoint(checkpoint_path: str | Path, out_path: str | Path) -> None:
     """Carga `checkpoint_path` (`.pt`) y escribe `out_path` (`.safetensors`).
 
-    La arquitectura (`hidden`, `res_blocks`) se infiere directamente de las
+    La arquitectura (`hidden`, `res_blocks`, `input_len`) se infiere directamente de las
     formas de los tensores del propio `state_dict`
     (`infer_architecture_from_state_dict`), no de `config` -- la misma
     fuente de verdad que `--init` usa en `train_az.py`, así que un
     `config["hidden"]` desactualizado o sin `res_blocks` nunca puede
     desacoplarse de los pesos reales que se exportan.
     """
-    state_dict, _config = load_checkpoint(checkpoint_path)
-    hidden, res_blocks = infer_architecture_from_state_dict(state_dict)
-    export_state_dict(state_dict, hidden, out_path, res_blocks=res_blocks)
+    state_dict, config = load_checkpoint(checkpoint_path)
+    hidden, res_blocks, _input_len = infer_architecture_from_state_dict(state_dict)
+    export_state_dict(
+        state_dict, hidden, out_path, res_blocks=res_blocks,
+        margin_scale=float(config.get("margin_scale", 1.0)),
+    )
 
 
 def main() -> None:

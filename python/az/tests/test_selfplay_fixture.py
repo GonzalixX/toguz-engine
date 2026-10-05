@@ -21,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
-from tkformats.selfplay_dataset import INPUT_LEN, POLICY_LEN, read_tksp
+from tkformats.selfplay_dataset import AZ_INPUT_LEN, INPUT_LEN, POLICY_LEN, read_tksp
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "selfplay-fixture.tksp"
 
@@ -168,3 +168,37 @@ def test_v2_conserva_bit_a_bit_los_campos_que_ya_existian_en_v1():
             "valores por defecto de `tk-selfplay` deberian dejar la partida "
             "exactamente igual que antes"
         )
+
+
+# Roadmap 3.8: `selfplay-fixture-az.tksp` es el mismo comando sobre el
+# `tk-selfplay` que escribe la entrada propia de `az` (407 columnas: 200 de
+# base y 9 bloques de 23 rasgos por jugada, `docs/az-encoding.md`). El lado
+# Rust comprueba que el registro 0 es exactamente `encode_az` de la posicion
+# inicial; aqui se comprueba la forma y relaciones que no dependen de como
+# Rust calcula los rasgos: cada bloque de jugada tiene a lo sumo un hoyo de
+# aterrizaje (el one-hot de 18 suma 1 si la jugada es legal y 0 si no), la
+# politica objetivo solo pone masa en jugadas legales, y los hoyos y bloques
+# que bestemshi no tiene (5..8 de cada fila) son todo ceros.
+FIXTURE_AZ_PATH = Path(__file__).parent / "fixtures" / "selfplay-fixture-az.tksp"
+BASE_LEN = 200
+PIT_FEATURES = 10
+MOVE_FEATURES = 23
+
+
+def test_el_fixture_az_tiene_la_entrada_propia_y_coherente_con_la_politica():
+    data = read_tksp(FIXTURE_AZ_PATH)
+
+    assert len(data) == 121
+    assert data.inputs.shape == (121, AZ_INPUT_LEN)
+    bloques = data.inputs[:, BASE_LEN:].reshape(len(data), POLICY_LEN, MOVE_FEATURES)
+    aterrizaje = bloques[:, :, 0:18].sum(axis=2)
+    assert set(np.unique(aterrizaje).tolist()) <= {0.0, 1.0}
+    assert np.all(data.policy[aterrizaje == 0.0] == 0.0)
+    assert np.all(bloques[:, 5:, :] == 0.0)
+
+    hoyos = data.inputs[:, : 18 * PIT_FEATURES].reshape(len(data), 18, PIT_FEATURES)
+    for fila in (range(5, 9), range(14, 18)):
+        assert np.all(hoyos[:, list(fila), :] == 0.0)
+    # Cada hoyo real tiene exactamente un cubo del one-hot de conteo activo.
+    reales = list(range(0, 5)) + list(range(9, 14))
+    assert np.all(hoyos[:, reales, 1:9].sum(axis=2) == 1.0)
