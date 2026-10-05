@@ -144,3 +144,17 @@ same session. Renaming the
 already-generated `.tkds` self-play files on disk to `.tksp`, if any
 exist worth keeping, is separate implementation work, not part of this
 decision.
+
+## Addendum (2026-10-05) — the `TimeControl` question is closed: one implementation
+
+`apps/tk-play` now uses `tk_clock::TimeControl` and its parser; its own
+enum and `--tc` parser in `apps/tk-play/src/tc.rs` are deleted (roadmap
+§9 code-quality backlog). The reason they were kept apart no longer
+holds: `tk-clock` depends only on `tk-core`, so reusing it pulls nothing
+heavy into `tk-play`. What stays in `tk-play` is what only an interactive
+session needs: `ClockState` (per-side remaining time) and the private
+`analyse::flat_budget` (a `clock=` degrades to a flat per-position
+budget of `base`). `tk-play` implements only the trivial clock manager,
+so a `,manager=` naming anything other than `trivial` is rejected at
+argument parsing in both `play` and `analyse`. Every `--tc` string the
+old parser accepted parses to the same value.

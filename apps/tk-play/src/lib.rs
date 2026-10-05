@@ -32,4 +32,4 @@ pub mod play;
 pub mod serve;
 mod session;
 mod session_meta;
-pub mod tc;
+mod tc;

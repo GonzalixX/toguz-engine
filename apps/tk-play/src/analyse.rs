@@ -15,16 +15,33 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
+use tk_clock::TimeControl;
 use tk_core::{Agent, AgentReport, Budget, Color, Game, Position};
 use tk_protocol::ProcessAgent;
-
-use crate::tc::TimeControl;
 
 /// Default `--tc` for `analyse` (roadmap §5 keeps this at 500 ms: `analyse`
 /// runs one independent search per position, not a running game, so there is
 /// no clock to size it from; `movetime=500` was already the default before
 /// an unbounded budget became an error, and stays the default now).
 pub const DEFAULT_TC: &str = "movetime=500";
+
+/// A one-shot [`Budget`] for `tc`, ignoring any clock bookkeeping.
+///
+/// Every position `analyse` looks at is an independent analysis, not a
+/// running game, so a [`TimeControl::Clock`] degrades to a flat per-position
+/// budget of `base` (the increment has nothing to apply to). `play` and
+/// `serve` use [`crate::tc::ClockState`] instead, to track a running clock.
+/// This is not [`TimeControl::budget`], which divides `base` for a reference
+/// per-move share.
+#[must_use]
+fn flat_budget(tc: TimeControl) -> Budget {
+    match tc {
+        TimeControl::MoveTime { per_move, .. } => Budget::time(per_move),
+        TimeControl::Clock { base, .. } => Budget::time(base),
+        TimeControl::Nodes(n) => Budget::nodes(n),
+        TimeControl::Depth(d) => Budget::depth(d),
+    }
+}
 
 /// Everything `run` needs to analyse one or more games out of a `.tkn` file.
 pub struct AnalyseConfig {
@@ -156,7 +173,7 @@ fn analyse_one_game(
         pos.make_move(&rs, m);
     }
 
-    let budget = cfg.tc.flat_budget();
+    let budget = flat_budget(cfg.tc);
     let mut infos: Vec<PlyInfo> = Vec::with_capacity(to - from + 1);
     for ply in from..=to {
         let played = moves[ply - 1];

@@ -479,11 +479,13 @@ their reasons, not deleted from memory:
   (`experiments/ELO.md`'s champion ladder), a 1 s or 5 s cell for these
   rows carries no information the shorter control doesn't already give.
 - **Any `kyrgyz` or other secondary-ruleset self-play campaign.**
-- **Code-quality backlog:** merging the two `TimeControl`
-  implementations, magic numbers in `.tkb`/`.tkds`/`.tksp`/`.tbz`,
-  `missing_docs` lint, `python/plots` tests, CPU-only Torch in CI,
-  `tablebase-stats` RAM model, missing MCTS/Gumbel benchmarks, renaming
-  `.tksp` files on disk (decided in the ADR 0016 addendum of 2026-09-20).
+- **Code-quality backlog:** magic numbers in `.tkb`/`.tkds`/`.tbz`
+  (breaks those formats: ask first), `missing_docs` in `bins/`, CPU-only
+  Torch in CI, `tablebase-stats` RAM model, renaming `.tksp` files on
+  disk (decided in the ADR 0016 addendum of 2026-09-20). Done since the
+  list was written: one `TimeControl` (2026-10-05, `tk-play` uses
+  `tk-clock`'s), `python/plots` tests, the MCTS/Gumbel benchmarks
+  (`benches/mcts.rs`).
 
 ---
 

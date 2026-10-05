@@ -374,3 +374,11 @@ dependency for `clock_budget_trivial`, but keeps its own smaller
 `TimeControl` in `apps/tk-play/src/tc.rs`: fewer variants than
 `tk_clock::TimeControl` on purpose (an interactive session never needs
 `Nodes`/`Depth`), not a duplicate of it.
+
+## Addendum (2026-10-05) — `tk-play` uses `tk_clock::TimeControl`
+
+The smaller `TimeControl` that `apps/tk-play/src/tc.rs` kept (addendum
+above) is deleted; `tk-play` parses `--tc` with `tk_clock::TimeControl`
+and rejects any manager other than `trivial`. Detail and reasoning: ADR
+0022, addendum 2026-10-05. (The text above was also inexact: the old
+type did have `Nodes`/`Depth`, for `analyse`.)

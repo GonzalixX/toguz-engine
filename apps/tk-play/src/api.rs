@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use tk_clock::{ClockManager, TimeControl};
 use tk_core::Color;
 
 use crate::book_view::BookViewSnapshot;
@@ -14,7 +15,6 @@ use crate::session::{
     NewGameRequest, ResumeGameRequest, RivalLevel, SavedExternalSession, StateSnapshot,
     ThinkingDone, ThinkingProgress, ThinkingStatus,
 };
-use crate::tc::TimeControl;
 
 /// `{"ok":false,"error":"..."}`.
 #[must_use]
@@ -383,7 +383,7 @@ fn parse_tc(form: &HashMap<String, String>) -> Result<(TimeControl, bool), Strin
     let tc = match tc_mode {
         "movetime" | "none" => TimeControl::MoveTime {
             per_move: Duration::from_millis(parse_ms(get(form, "movetime_ms")?, "movetime_ms")?),
-            grace: crate::tc::DEFAULT_GRACE,
+            grace: TimeControl::DEFAULT_GRACE,
         },
         "clock" => TimeControl::Clock {
             base: Duration::from_millis(parse_ms(get(form, "base_ms")?, "base_ms")?),
@@ -391,6 +391,9 @@ fn parse_tc(form: &HashMap<String, String>) -> Result<(TimeControl, bool), Strin
                 form.get("inc_ms").map_or("0", String::as_str),
                 "inc_ms",
             )?),
+            grace: TimeControl::DEFAULT_GRACE,
+            white_manager: ClockManager::Trivial,
+            black_manager: ClockManager::Trivial,
         },
         other => return Err(format!("control de tiempo desconocido {other:?}")),
     };
@@ -690,7 +693,7 @@ mod tests {
             req.tc,
             TimeControl::MoveTime {
                 per_move: Duration::from_millis(500),
-                grace: crate::tc::DEFAULT_GRACE,
+                grace: TimeControl::DEFAULT_GRACE,
             }
         );
         assert!(!req.no_human_clock);
@@ -714,7 +717,7 @@ mod tests {
             req.tc,
             TimeControl::MoveTime {
                 per_move: Duration::from_millis(1000),
-                grace: crate::tc::DEFAULT_GRACE,
+                grace: TimeControl::DEFAULT_GRACE,
             }
         );
         assert!(req.no_human_clock);
@@ -738,6 +741,9 @@ mod tests {
             TimeControl::Clock {
                 base: Duration::from_millis(60_000),
                 inc: Duration::from_millis(1_000),
+                grace: TimeControl::DEFAULT_GRACE,
+                white_manager: ClockManager::Trivial,
+                black_manager: ClockManager::Trivial,
             }
         );
     }
