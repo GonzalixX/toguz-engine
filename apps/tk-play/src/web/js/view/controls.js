@@ -8,5 +8,6 @@ import * as model from '../model.js';
 export function renderControls() {
   setDisabled($('btn-hint'), model.hintDisabled());
   setDisabled($('btn-resign'), model.resignDisabled());
+  setDisabled($('btn-undo'), model.undoDisabled());
   setDisabled($('btn-save-external'), model.externalSaveDisabled());
 }

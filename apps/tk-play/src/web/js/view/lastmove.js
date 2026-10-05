@@ -41,6 +41,7 @@
 //!   page does not implement.
 
 import { $ } from '../dom.js';
+import * as model from '../model.js';
 import { state } from '../model.js';
 import { colorAndPit1FromAbs } from '../board.js';
 
@@ -89,13 +90,32 @@ function centreOf(node, origin) {
   return [r.left - origin.left + r.width / 2, r.top - origin.top + r.height / 2];
 }
 
+/// Where the path line crosses a pit: just clear of the count written in
+/// it, on the side facing the other row -- above the number in the bottom
+/// row, below it in the top one -- so it runs close along the numbers
+/// without ever crossing one. Measured off the number's own glyphs (a
+/// digit's ink is about 0.72em tall, centred on the span), not off the pit,
+/// so it follows the font size on every screen width.
+function laneOf(node, origin, gridRect) {
+  const r = node.getBoundingClientRect();
+  const x = r.left - origin.left + r.width / 2;
+  const count = node.querySelector('.count');
+  const c = (count || node).getBoundingClientRect();
+  const fs = count ? parseFloat(getComputedStyle(count).fontSize) : r.height * 0.3;
+  const cy = c.top - origin.top + c.height / 2;
+  const clearance = fs * 0.36 + Math.max(3, fs * 0.16);
+  const upperRow = r.top + r.height / 2 < gridRect.top + gridRect.height / 2;
+  return [x, upperRow ? cy + clearance : cy - clearance];
+}
+
 /// Rebuilds the layer when, and only when, there is something different to
 /// draw: a different move, or the same move on a board that has changed
 /// size.
 export function renderLastMove() {
   const wrap = $('board-wrap');
   const grid = $('board-grid');
-  const trace = state.lastMove;
+  // A past position has no "last move" of the live game to mark.
+  const trace = model.reviewing() ? null : state.lastMove;
   const gridRect = grid.getBoundingClientRect();
   const key = trace ? `${Math.round(gridRect.width)}x${Math.round(gridRect.height)}` : '';
   if (trace === drawn && key === drawnKey) return;
@@ -127,7 +147,7 @@ export function renderLastMove() {
 
   // Only the last lap, so the line never crosses itself.
   const first = Math.max(0, trace.points.length - 1 - ring);
-  const xy = trace.points.slice(first).map(centre);
+  const xy = trace.points.slice(first).map((idx) => laneOf(pitCell(idx, p), gridRect, gridRect));
 
   const line = colourOf(trace.mover);
   const width = Math.max(1.4, pit * 0.035);
@@ -170,7 +190,9 @@ export function renderLastMove() {
       y: r.top - gridRect.top + r.height * 0.3,
       'font-size': Math.max(9, pit * 0.17),
       'font-weight': 700,
-      fill: 'var(--accent-2)',
+      // Green when the stones went to the player at the board, red when they
+      // went to the rival: a "−16" in green on one's own pit read as good news.
+      fill: gain.into === model.orientation().bottom ? 'var(--accent-2)' : 'var(--danger)',
       'fill-opacity': GAIN_INK,
     });
     label.textContent = `−${gain.stones}`;

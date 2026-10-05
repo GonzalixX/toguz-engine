@@ -1521,3 +1521,100 @@ fn a_post_from_the_servers_own_origin_is_accepted() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn undo_takes_back_the_human_move_and_the_engine_reply() {
+    let dir = std::env::temp_dir().join("tk-play-serve-undo");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+    new_classic_game(&server, "white");
+
+    let (status, body) = server.post("/api/undo", "");
+    assert_eq!(status, 400, "nothing to undo yet: {body}");
+
+    let (status, body) = play_move_and_engine_reply(&server, "source=3");
+    assert_eq!(status, 200, "body: {body}");
+    assert_eq!(field(&body, "ply"), "2", "body: {body}");
+
+    let (status, body) = server.post("/api/undo", "");
+    assert_eq!(status, 200, "body: {body}");
+    assert_eq!(field(&body, "ply"), "0", "body: {body}");
+    assert_eq!(field(&body, "side"), "white", "body: {body}");
+    assert_eq!(field(&body, "history"), "[]", "body: {body}");
+    assert_eq!(
+        field(&body, "whitePits"),
+        "[9,9,9,9,9,9,9,9,9]",
+        "body: {body}"
+    );
+    // The game goes on from there as if the move had never been played.
+    let (status, body) = play_move_and_engine_reply(&server, "source=5");
+    assert_eq!(status, 200, "body: {body}");
+    assert_eq!(field(&body, "ply"), "2", "body: {body}");
+}
+
+#[test]
+fn undo_as_black_keeps_the_engines_opening_move() {
+    let dir = std::env::temp_dir().join("tk-play-serve-undo-black");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+    // The engine opens on its own inside `new_game`.
+    new_classic_game(&server, "black");
+    let (_, body) = poll_thinking_until_done(&server);
+    assert_eq!(field(&body, "ply"), "1", "body: {body}");
+
+    let (status, body) = server.post("/api/undo", "");
+    assert_eq!(status, 400, "only the engine has moved: {body}");
+
+    let (status, body) = play_move_and_engine_reply(&server, "source=4");
+    assert_eq!(status, 200, "body: {body}");
+    assert_eq!(field(&body, "ply"), "3", "body: {body}");
+    let (status, body) = server.post("/api/undo", "");
+    assert_eq!(status, 200, "body: {body}");
+    assert_eq!(field(&body, "ply"), "1", "body: {body}");
+    assert_eq!(field(&body, "side"), "black", "body: {body}");
+}
+
+#[test]
+fn undo_is_refused_in_an_external_session_and_after_resigning() {
+    let dir = std::env::temp_dir().join("tk-play-serve-undo-refused");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+
+    new_classic_game(&server, "white");
+    let (status, _) = play_move_and_engine_reply(&server, "source=3");
+    assert_eq!(status, 200);
+    let (status, _) = server.post("/api/resign", "");
+    assert_eq!(status, 200);
+    let (status, body) = server.post("/api/undo", "");
+    assert_eq!(status, 400, "a resignation stays: {body}");
+
+    new_external_game(&server, "black", "Rival", "Plataforma");
+    let (status, body) = server.post("/api/undo", "");
+    assert_eq!(status, 400, "an external session never undoes: {body}");
+}
+
+#[test]
+fn board_at_a_past_ply_replays_the_game_without_touching_it() {
+    let dir = std::env::temp_dir().join("tk-play-serve-board-at");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+    new_classic_game(&server, "white");
+    let (status, now) = play_move_and_engine_reply(&server, "source=3");
+    assert_eq!(status, 200, "body: {now}");
+
+    let (status, body) = server.post("/api/board", "ply=0");
+    assert_eq!(status, 200, "body: {body}");
+    assert_eq!(
+        field(&body, "whitePits"),
+        "[9,9,9,9,9,9,9,9,9]",
+        "body: {body}"
+    );
+    let (status, body) = server.post("/api/board", "ply=2");
+    assert_eq!(status, 200, "body: {body}");
+    assert_eq!(field(&body, "whitePits"), field(&now, "whitePits"));
+    let (status, body) = server.post("/api/board", "ply=3");
+    assert_eq!(status, 400, "past the last move: {body}");
+
+    let (_, state) = server.get("/api/state");
+    assert_eq!(field(&state, "ply"), "2", "state untouched: {state}");
+}

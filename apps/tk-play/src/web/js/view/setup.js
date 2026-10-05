@@ -70,6 +70,7 @@ export function renderSetup() {
   // The saved game's own header decides the ruleset while resuming; the menu
   // still shows it (so the human player can see which one it is), just not as a choice.
   setDisabled($('f-ruleset'), resuming);
+  setText($('f-ruleset-note'), model.rulesetNote(f.ruleset));
   setValue($('f-color'), f.color);
   setOptions($('f-level'), model.levelOptions(f.ruleset), f.level);
 

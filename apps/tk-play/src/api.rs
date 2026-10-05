@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use tk_clock::{ClockManager, TimeControl};
 use tk_core::Color;
+use tk_protocol::PolicyEntry;
 
 use crate::book_view::BookViewSnapshot;
 use crate::discovery::{Discovery, ExternalHint};
@@ -134,17 +135,22 @@ pub(crate) fn engine_move_json(m: &EngineMoveInfo) -> String {
     )
 }
 
-/// `(move notation, policy target, prior logit)` triples (Fase 7 Bloque 2,
-/// shared by [`engine_move_json`] and [`thinking_progress_json`] so the two
-/// read the same field names) as a JSON array of
-/// `{"mv":...,"target":...,"logit":...}` objects.
-fn policy_json(policy: &[(String, f32, f32)]) -> String {
+/// [`PolicyEntry`]s (move, policy target, prior logit, visits, Q; Fase 7
+/// Bloque 2 and its 2026-10-05 addendum), shared by [`engine_move_json`] and
+/// [`thinking_progress_json`] so the two read the same field names, as a JSON
+/// array of `{"mv":...,"target":...,"logit":...,"visits":...,"q":...}`
+/// objects.
+fn policy_json(policy: &[PolicyEntry]) -> String {
     let entries: Vec<String> = policy
         .iter()
-        .map(|(mv, target, logit)| {
+        .map(|e| {
             format!(
-                "{{\"mv\":{},\"target\":{target:.6},\"logit\":{logit:.6}}}",
-                json::string(mv),
+                "{{\"mv\":{},\"target\":{:.6},\"logit\":{:.6},\"visits\":{},\"q\":{:.6}}}",
+                json::string(&e.mv),
+                e.target,
+                e.logit,
+                e.visits,
+                e.q,
             )
         })
         .collect();
@@ -631,6 +637,18 @@ pub(crate) fn parse_from_ply(form: &HashMap<String, String>) -> Result<Option<u1
             .map(Some)
             .map_err(|_| "'from_ply' debe ser un número de jugadas".to_string()),
     }
+}
+
+/// Parses `/api/board`'s form: the `ply` (number of moves already played)
+/// whose board the page wants to look back at.
+///
+/// # Errors
+///
+/// A string error if `ply` is missing or not a number.
+pub(crate) fn parse_ply(form: &HashMap<String, String>) -> Result<usize, String> {
+    get(form, "ply")?
+        .parse()
+        .map_err(|_| "'ply' debe ser un número de jugadas".to_string())
 }
 
 /// Parses `/api/external/save`'s form: `result`
