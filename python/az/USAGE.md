@@ -148,6 +148,36 @@ a measurement switch: it is screened inside roadmap 3.11's campaign by passing
 it through `az-campaign.sh`'s trailing `train_az` arguments (for example
 `--late-keep 0.5`), and the losing variant is deleted after the measurement.
 
+### Replay ratio (`--samples-per-new-row`; roadmap 3.16, measurement only)
+
+How many gradient samples a generation gets should scale with how much new
+data it brought, not be a fixed number of epochs over a growing window.
+
+- **`--samples-per-new-row K`** (float > 0, default unset = `--epochs` full
+  epochs, as always): the generation's budget is
+  `max(1, round(K * record_count))` samples, where `record_count` is the
+  record count of the newest dataset, i.e. the **last** path of `--dataset`
+  (all of its records, validation part included). Training runs whole epochs
+  until the budget is spent and cuts the last one short, mid-batch (a
+  fractional epoch). An epoch's size is what the training split yields after
+  `--late-keep` / `--window-max-records` have been applied.
+- **`--epochs` and `--samples-per-new-row` are mutually exclusive** (decision:
+  an error in both `parse_args` and `train`, not a silently ignored flag). Without
+  either, `--epochs` is 16 as before.
+- `--lr-schedule cosine` spans the number of epochs that will actually run,
+  `ceil(budget / epoch_size)`, the truncated one counted (`T_max` is computed
+  from the budget before training starts). Early stopping can still end the
+  run sooner.
+- Logged in `<out>.train.json` under `metadata.replay` (`null` without the
+  switch): `samples_per_new_row`, `newest_dataset`, `newest_rows`,
+  `epoch_size`, `budget`, `epochs_planned`, `samples_seen`, `epochs_run`;
+  per epoch, `train_records.samples_trained` is what that epoch really used.
+
+3.15 and 3.16 are screened inside roadmap 3.11's campaign: pass them through
+`az-campaign.sh`'s trailing `train_az` arguments (e.g.
+`--late-keep 0.5 --samples-per-new-row 4`). The losing variant is deleted after
+measuring.
+
 **`--res-blocks N` (default `None`, roadmap 3.6)** appends `N` residual
 blocks (`model.ResidualBlock`) after the MLP trunk, operating on the width
 of its last hidden layer: `forward(h) = relu(h + fc2(relu(fc1(h))))`, `fc1`
@@ -481,7 +511,8 @@ reread the console log. Three blocks:
   stones, not `[-1, 1]`).
 
 - **Rows per epoch** (roadmap 3.15; `epochs[i].train_records`): `total`
-  rows trained on that epoch, and how many were `early`/`late` (ply below / at
+  rows the epoch's split holds, `samples_trained` what it really consumed (less than `total`
+  only for the truncated last epoch of a `--samples-per-new-row` budget), and how many were `early`/`late` (ply below / at
   or above `--late-ply`) when `--late-keep < 1`.
 
 - **Loss shares and target entropy** (roadmap 3.14; additive keys next to the

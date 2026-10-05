@@ -115,6 +115,7 @@ def _base_args(dataset_paths: list[str], out: str, value_mix: float) -> argparse
         select_on="total",
         late_ply=30,
         late_keep=1.0,
+        samples_per_new_row=None,
     )
 
 
