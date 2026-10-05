@@ -20,9 +20,15 @@ function makePitCell(row, pit1, count, clickableMoves) {
 
   const tuz = model.tuzdikAt(row, pit1);
   if (tuz) {
-    const mark = el('span', 'tuzdik-mark', tuz.owner === 'white' ? 'T·b' : 'T·n');
-    mark.title = `tuzdik de las ${tuz.owner === 'white' ? 'blancas' : 'negras'}`;
+    // Spelled out, with the owner's colour as a disc: "T·n" had to be
+    // decoded before it said anything.
+    const mark = el('span', 'tuzdik-mark');
+    mark.appendChild(el('span', `tuzdik-disc ${tuz.owner}`));
+    mark.appendChild(document.createTextNode('tuzdik'));
+    mark.title = `tuzdik de las ${tuz.owner === 'white' ? 'blancas' : 'negras'}:`
+      + ' cada piedra que caiga aquí va a su kazán';
     cell.appendChild(mark);
+    cell.classList.add('has-tuzdik');
   }
 
   if (clickableMoves.length > 0) {
@@ -38,7 +44,17 @@ function makeKazanCell(color) {
   const cell = el('div', 'kazan');
   cell.dataset.side = color;
   cell.appendChild(el('span', 'label', 'kazán'));
-  cell.appendChild(el('span', 'count', color === 'white' ? state.server.whiteKazan : state.server.blackKazan));
+  const stones = model.kazanOf(color);
+  // The kazan fills from the bottom towards the stones that win the game,
+  // so how far each side still has to go is read at a glance.
+  const fill = el('div', 'kazan-fill');
+  fill.style.height = `${Math.min(100, (stones / model.winThreshold()) * 100)}%`;
+  cell.appendChild(fill);
+  cell.appendChild(el('span', 'count', stones));
+  const left = model.winThreshold() - stones;
+  cell.appendChild(el('span', 'label kazan-goal', left > 0 ? `faltan ${left}` : 'ganada'));
+  cell.title = `${stones} de las ${model.winThreshold()} piedras que ganan la partida`;
+  if (left <= 0) cell.classList.add('won');
   return cell;
 }
 
@@ -60,7 +76,7 @@ export function renderBoard() {
   for (let i = p; i >= 1; i -= 1) topOrder.push(i);
   for (let i = 1; i <= p; i += 1) bottomOrder.push(i);
 
-  const movable = !s.terminal && s.side === s.humanColor;
+  const movable = !s.terminal && s.side === s.humanColor && !model.reviewing();
   const movesFor = (row, pit1) =>
     (movable && row === s.humanColor ? model.legalMovesFor(pit1) : []);
   // The pit a hint for this very position would sow from, outlined on the
@@ -112,6 +128,11 @@ export function paintCounts(board) {
   document.querySelectorAll('#board-grid .kazan').forEach((cell) => {
     const value = cell.dataset.side === 'white' ? board.whiteKazan : board.blackKazan;
     cell.querySelector('.count').textContent = String(value);
+    const fill = cell.querySelector('.kazan-fill');
+    if (fill) fill.style.height = `${Math.min(100, (value / model.winThreshold()) * 100)}%`;
+    const goal = cell.querySelector('.kazan-goal');
+    const left = model.winThreshold() - value;
+    if (goal) goal.textContent = left > 0 ? `faltan ${left}` : 'ganada';
   });
 }
 

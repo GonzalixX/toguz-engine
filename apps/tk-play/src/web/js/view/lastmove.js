@@ -90,13 +90,28 @@ function centreOf(node, origin) {
   return [r.left - origin.left + r.width / 2, r.top - origin.top + r.height / 2];
 }
 
+/// Where the path line crosses a pit: not its centre, where the count is
+/// written (a line through every number made the board hard to read), but a
+/// lane near the edge the two rows share, so the path still reads as the
+/// stones going round the board.
+function laneOf(node, origin, gridRect) {
+  const r = node.getBoundingClientRect();
+  const x = r.left - origin.left + r.width / 2;
+  const upperRow = r.top + r.height / 2 < gridRect.top + gridRect.height / 2;
+  const y = upperRow
+    ? r.bottom - origin.top - r.height * 0.1
+    : r.top - origin.top + r.height * 0.1;
+  return [x, y];
+}
+
 /// Rebuilds the layer when, and only when, there is something different to
 /// draw: a different move, or the same move on a board that has changed
 /// size.
 export function renderLastMove() {
   const wrap = $('board-wrap');
   const grid = $('board-grid');
-  const trace = state.lastMove;
+  // A past position has no "last move" of the live game to mark.
+  const trace = model.reviewing() ? null : state.lastMove;
   const gridRect = grid.getBoundingClientRect();
   const key = trace ? `${Math.round(gridRect.width)}x${Math.round(gridRect.height)}` : '';
   if (trace === drawn && key === drawnKey) return;
@@ -128,7 +143,7 @@ export function renderLastMove() {
 
   // Only the last lap, so the line never crosses itself.
   const first = Math.max(0, trace.points.length - 1 - ring);
-  const xy = trace.points.slice(first).map(centre);
+  const xy = trace.points.slice(first).map((idx) => laneOf(pitCell(idx, p), gridRect, gridRect));
 
   const line = colourOf(trace.mover);
   const width = Math.max(1.4, pit * 0.035);
