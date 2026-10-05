@@ -178,12 +178,12 @@ def test_train_writes_structured_stats_json(tmp_path: Path) -> None:
             "value_loss",
             "margin_loss",
             "policy_top1_acc",
-            "value_mae_stones",
+            "value_mae",
             "margin_mae_stones",
         ):
             assert isinstance(val_total[key], float)
         assert 0.0 <= val_total["policy_top1_acc"] <= 1.0
-        assert val_total["value_mae_stones"] >= 0.0
+        assert val_total["value_mae"] >= 0.0
         assert val_total["margin_mae_stones"] >= 0.0
 
         bins = val_block["bins"]
@@ -194,7 +194,7 @@ def test_train_writes_structured_stats_json(tmp_path: Path) -> None:
             assert bin_summary["n"] > 0
             assert isinstance(bin_summary["loss"], float)
             assert isinstance(bin_summary["policy_top1_acc"], float)
-            assert isinstance(bin_summary["value_mae_stones"], float)
+            assert isinstance(bin_summary["value_mae"], float)
             assert isinstance(bin_summary["margin_mae_stones"], float)
 
     # -- best_epoch -----------------------------------------------------

@@ -110,6 +110,24 @@ def test_margin_mae_stays_in_stones_whatever_the_scale() -> None:
     torch.testing.assert_close(stats["margin_abs_err_stones"], torch.tensor([2.0, 4.0]))
 
 
+def test_value_mae_is_in_value_units_not_stones() -> None:
+    """Roadmap §6: with `w_result = 1` the value target is the result in
+    [-1, 1]; its MAE must not be multiplied by total_stones.
+    """
+    n = 2
+    stats = row_stats(
+        torch.zeros(n, POLICY_LEN), torch.tensor([[0.5], [-0.25]]), torch.zeros(n, 1),
+        torch.full((n, POLICY_LEN), 1.0 / POLICY_LEN), torch.tensor([1.0, -1.0]),
+        torch.zeros(n), torch.zeros(n), 162.0, 1.0, 0.0, 1.0, 1.0, 0.01,
+    )
+    torch.testing.assert_close(stats["value_abs_err"], torch.tensor([0.5, 0.75]))
+    acc = LossAccumulator()
+    acc.add(stats)
+    summary = acc.summary(with_metrics=True)
+    assert summary["value_mae"] == 0.625
+    assert "value_mae_stones" not in summary and "margin_mae_stones" in summary
+
+
 def test_select_on_picks_a_different_epoch_when_the_totals_disagree() -> None:
     w_policy, w_value = 1.0, 1.0
     # Epoch 1: better total (small margin term), worse policy+value.

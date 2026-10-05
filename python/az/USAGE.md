@@ -529,9 +529,11 @@ reread the console log. Three blocks:
   and `epochs[i].val.bins[segment]`, alongside the loss): a raw MSE does not say
   anything at a glance, so each epoch also carries `policy_top1_acc`
   (how often the predicted policy's `argmax` matches the target's
-  `argmax`), `value_mae_stones`, and `margin_mae_stones` (mean
-  absolute error, already undoing the `total_stones` normalization —
-  stones, not `[-1, 1]`).
+  `argmax`), `value_mae` (mean absolute error of the value head
+  in value units, `[-1, 1]`: with `--w-result 1` the target is the result, so
+  stones would mean nothing; it replaced `value_mae_stones`, roadmap §6) and
+  `margin_mae_stones` (mean absolute error of the margin head, really in
+  stones).
 
 - **Rows per epoch** (roadmap 3.15; `epochs[i].train_records`): `total`
   rows the epoch's split holds, `samples_trained` what it really consumed (less than `total`
