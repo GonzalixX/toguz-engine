@@ -11,7 +11,8 @@ use safetensors::tensor::{Dtype, SafeTensors, TensorView};
 use tk_core::rng::splitmix64;
 use tk_core::{MoveList, Position, Ruleset};
 use tk_net::{NativeNetError, NetError, PolicyValueNet};
-use tk_nnue::encoding::INPUT_LEN;
+use tk_nnue::az_encoding::{encode_az, AZ_INPUT_LEN};
+use tk_nnue::encoding::{encode, INPUT_LEN};
 
 fn fixtures_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
@@ -625,4 +626,113 @@ fn load_rejects_an_unknown_extension() {
         matches!(err, Some(NetError::UnknownExtension(_))),
         "{err:?}"
     );
+}
+
+/// A non-trivial `PolicyValueMarginNet(hidden=(H,))` state dict (every
+/// tensor deterministic, non-zero) whose first layer is `width` inputs wide.
+fn wide_state_dict(hidden: usize, width: usize) -> HashMap<String, RawTensor> {
+    let mut dict = minimal_state_dict(hidden);
+    dict.insert(
+        "trunk.0.weight".to_string(),
+        (
+            Dtype::F32,
+            vec![hidden, width],
+            deterministic_f32_bytes(7, hidden * width),
+        ),
+    );
+    dict.insert(
+        "trunk.0.bias".to_string(),
+        (Dtype::F32, vec![hidden], deterministic_f32_bytes(8, hidden)),
+    );
+    for (i, head) in [
+        "policy_head.weight",
+        "value_head.weight",
+        "margin_head.weight",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (dtype, shape, bytes) = dict[head].clone();
+        let n = bytes.len() / 4;
+        dict.insert(
+            head.to_string(),
+            (dtype, shape, deterministic_f32_bytes(20 + i as u64, n)),
+        );
+    }
+    dict
+}
+
+fn load_dict(dict: &HashMap<String, RawTensor>, tag: &str) -> PolicyValueNet {
+    let path = write_safetensors(dict, tag);
+    let net = PolicyValueNet::load(&path);
+    let _ = std::fs::remove_file(&path);
+    net.expect("well-formed net should load")
+}
+
+#[test]
+fn a_237_wide_net_evaluates_on_the_base_encoding() {
+    let net = PolicyValueNet::load(fixtures_dir().join("dummy.safetensors"))
+        .expect("dummy.safetensors should load");
+    assert_eq!(net.input_len(), INPUT_LEN);
+    for rs in [Ruleset::kazakh(), Ruleset::bestemshi()] {
+        for pos in random_legal_positions(&rs, 1048576, 40) {
+            assert_eq!(
+                net.evaluate(&rs, &pos),
+                net.evaluate_input(&encode(&rs, &pos)),
+                "a 237-wide net reads `encode`"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_407_wide_net_loads_and_evaluates_on_encode_az() {
+    let net = load_dict(&wide_state_dict(70, AZ_INPUT_LEN), "wide-407");
+    assert_eq!(net.input_len(), AZ_INPUT_LEN);
+
+    for rs in [Ruleset::kazakh(), Ruleset::kozdatu(), Ruleset::bestemshi()] {
+        let positions = random_legal_positions(&rs, 1048576, 40);
+        let batch = net.evaluate_batch(&rs, &positions);
+        assert_eq!(batch.len(), positions.len());
+        for (pos, batch_eval) in positions.iter().zip(&batch) {
+            let single = net.evaluate(&rs, pos);
+            assert_eq!(single, *batch_eval, "evaluate and evaluate_batch agree");
+            assert_eq!(
+                single,
+                net.evaluate_input(&encode_az(&rs, pos)),
+                "a 407-wide net reads `encode_az`"
+            );
+            assert!(single.value.is_finite() && single.margin.is_finite());
+        }
+    }
+}
+
+#[test]
+fn load_rejects_an_input_width_that_is_neither_encoding() {
+    let hidden = 4;
+    let mut dict = minimal_state_dict(hidden);
+    dict.insert(
+        "trunk.0.weight".to_string(),
+        (Dtype::F32, vec![hidden, 300], vec![0u8; hidden * 300 * 4]),
+    );
+    let err = load_err(&dict, "bad-width");
+    assert!(
+        matches!(
+            err,
+            NetError::Native(NativeNetError::UnsupportedInputWidth { found: 300 })
+        ),
+        "{err:?}"
+    );
+    let message = err.to_string();
+    assert!(
+        message.contains("237") && message.contains("407") && message.contains("300"),
+        "{message}"
+    );
+}
+
+#[test]
+#[should_panic(expected = "input width does not match")]
+fn evaluate_input_rejects_a_vector_of_the_wrong_width() {
+    let net = load_dict(&wide_state_dict(4, AZ_INPUT_LEN), "wrong-input");
+    let _ = net.evaluate_input(&[0.0; INPUT_LEN]);
 }

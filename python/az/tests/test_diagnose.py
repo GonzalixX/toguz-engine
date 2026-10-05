@@ -18,6 +18,7 @@ import pytest
 import torch
 
 from diagnose import (
+    AZ_PIT_FEATURES,
     CANONICAL_PITS,
     COUNT_BINS,
     FEATURES_PER_PIT,
@@ -32,6 +33,7 @@ from diagnose import (
     value_stats,
 )
 from tkformats.selfplay_dataset import (
+    AZ_INPUT_LEN,
     FORMAT_VERSION_V1,
     FORMAT_VERSION_V2,
     HEADER_LEN,
@@ -293,6 +295,47 @@ def test_recover_pit_counts_exact_bins_round_trip_through_one_hot() -> None:
     recovered = recover_pit_counts(inputs, total_stones=162.0)
 
     assert recovered[0].tolist() == counts
+
+
+def _encode_pits_az(counts: list[int], initial_stones: float = 9.0) -> np.ndarray:
+    """Builds a 407-wide row the way the `az` encoding lays out its pit groups
+    (`docs/az-encoding.md`): canonical pit `c` owns columns `c*10 .. c*10+10`
+    = `[count / initial_stones, one-hot bucket (8 columns, 7 = "7 or more"),
+    parity]`. Tuzdik, distance and move-block columns are left at zero."""
+    assert len(counts) == CANONICAL_PITS
+    out = np.zeros(AZ_INPUT_LEN, dtype=np.float32)
+    for c, n in enumerate(counts):
+        base = c * AZ_PIT_FEATURES
+        out[base] = n / initial_stones
+        out[base + 1 + min(n, COUNT_BINS - 1)] = 1.0
+        out[base + 1 + COUNT_BINS] = float(n % 2)
+    return out
+
+
+def test_recover_pit_counts_reads_a_407_wide_row() -> None:
+    # An empty pit, exact buckets, the 7-or-more bucket boundary and pits
+    # well above 7 (up to the stones a kazakh pit can hold).
+    counts = [0, 1, 6, 7, 8, 9, 14, 40, 0] + [3, 0, 12, 7, 2, 0, 25, 1, 5]
+    inputs = np.stack([_encode_pits_az(counts), _encode_pits_az(list(reversed(counts)))])
+    # total_stones is the 237 divisor and must play no part for 407 rows.
+    recovered = recover_pit_counts(inputs, total_stones=162.0, initial_stones=9.0)
+    assert recovered.tolist()[0] == counts
+    assert recovered.tolist()[1] == list(reversed(counts))
+
+
+def test_recover_pit_counts_407_needs_initial_stones_and_checks_the_one_hot() -> None:
+    row = _encode_pits_az([3] + [0] * (CANONICAL_PITS - 1))[np.newaxis, :]
+    with pytest.raises(ValueError, match="initial_stones"):
+        recover_pit_counts(row, total_stones=162.0)
+    row[0, 1 + 3] = 0.0  # one-hot now says bucket 0 while the count says 3
+    row[0, 1 + 0] = 1.0
+    with pytest.raises(AssertionError):
+        recover_pit_counts(row, total_stones=162.0, initial_stones=9.0)
+
+
+def test_recover_pit_counts_rejects_an_unknown_width() -> None:
+    with pytest.raises(ValueError, match="300"):
+        recover_pit_counts(np.zeros((1, 300), dtype=np.float32), total_stones=162.0)
 
 
 def test_recover_pit_counts_rejects_a_one_hot_that_disagrees_with_the_normalized_count() -> None:

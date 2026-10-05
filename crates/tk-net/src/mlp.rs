@@ -31,6 +31,7 @@ use std::path::Path;
 
 use safetensors::tensor::{Dtype, SafeTensors, TensorView};
 
+use tk_nnue::az_encoding::AZ_INPUT_LEN;
 use tk_nnue::encoding::INPUT_LEN;
 
 use crate::NetEval;
@@ -73,6 +74,14 @@ pub enum NativeNetError {
     /// layer indices are not the contiguous even sequence `0, 2, 4, ...`
     /// this architecture requires.
     MalformedTrunk(String),
+    /// The first trunk layer's input width is neither
+    /// [`tk_nnue::encoding::INPUT_LEN`] (`encode`) nor
+    /// [`tk_nnue::az_encoding::AZ_INPUT_LEN`] (`encode_az`), so no encoding
+    /// of this build matches it.
+    UnsupportedInputWidth {
+        /// The first layer's `in_features` found in the file.
+        found: usize,
+    },
     /// The `res.*` residual block tensors present (roadmap 3.6) are not the
     /// contiguous run `res.0.*, res.1.*, ..` starting from `0` this
     /// architecture requires (a gap in the block indices). A missing
@@ -113,6 +122,11 @@ impl fmt::Display for NativeNetError {
             NativeNetError::MalformedTrunk(msg) => {
                 write!(f, "native weights file has a malformed trunk: {msg}")
             }
+            NativeNetError::UnsupportedInputWidth { found } => write!(
+                f,
+                "native weights file has a first layer {found} inputs wide, expected {INPUT_LEN} \
+                 (`encode`) or {AZ_INPUT_LEN} (`encode_az`)"
+            ),
             NativeNetError::MalformedResBlocks(msg) => {
                 write!(f, "native weights file has malformed residual blocks: {msg}")
             }
@@ -372,12 +386,15 @@ struct ForwardScratch {
 /// evaluated by a plain-`f32` forward pass on the calling thread -- no
 /// external inference runtime.
 pub(crate) struct MlpWeights {
+    /// Width of the input vector the first trunk layer reads:
+    /// [`INPUT_LEN`] or [`AZ_INPUT_LEN`].
+    input_len: usize,
     trunk: Vec<TrunkLayer>,
     /// Residual blocks after the trunk (roadmap 3.6), empty for every
     /// network trained before this feature existed (`res_blocks = 0`).
     res: Vec<ResBlock>,
     head: HeadLayer,
-    /// Most active entries any layer input can have: `max(INPUT_LEN, every
+    /// Most active entries any layer input can have: `max(input_len, every
     /// trunk layer's out_features)` -- a residual block's width is always
     /// the last trunk layer's `out_features`, already covered by this same
     /// maximum, so it does not need its own accounting.
@@ -492,8 +509,10 @@ fn res_block_count(names: &[&str]) -> Result<usize, NativeNetError> {
 impl MlpWeights {
     /// Loads and validates `path` as a `.safetensors` `PolicyValueMarginNet`
     /// state dict: every trunk layer's input width chains from the
-    /// previous layer's output width (the first from
-    /// [`tk_nnue::encoding::INPUT_LEN`]), every tensor is `F32`, and no
+    /// previous layer's output width (the first from the input width, which
+    /// must be [`tk_nnue::encoding::INPUT_LEN`] or
+    /// [`tk_nnue::az_encoding::AZ_INPUT_LEN`] and decides which encoding
+    /// the network is evaluated on), every tensor is `F32`, and no
     /// tensor outside the fixed name set (`trunk.{2k}.{weight,bias}` for
     /// `k = 0..K`, `{policy,value,margin}_head.{weight,bias}`) is present.
     ///
@@ -509,8 +528,21 @@ impl MlpWeights {
         let depth = trunk_depth(&names)?;
 
         let mut trunk = Vec::with_capacity(depth);
-        let mut in_features = INPUT_LEN;
-        let mut max_width = INPUT_LEN;
+        let first_name = "trunk.0.weight";
+        let first_view = tensor(&tensors, first_name)?;
+        let input_len = match *first_view.shape() {
+            [_, found] if found == INPUT_LEN || found == AZ_INPUT_LEN => found,
+            [_, found] => return Err(NativeNetError::UnsupportedInputWidth { found }),
+            ref shape => {
+                return Err(NativeNetError::ShapeMismatch {
+                    tensor: first_name.to_string(),
+                    expected: vec![0, INPUT_LEN],
+                    found: shape.to_vec(),
+                })
+            }
+        };
+        let mut in_features = input_len;
+        let mut max_width = input_len;
         for k in 0..depth {
             let weight_name = format!("trunk.{}.weight", 2 * k);
             let bias_name = format!("trunk.{}.bias", 2 * k);
@@ -641,6 +673,7 @@ impl MlpWeights {
         bias[MARGIN_COLUMN] = margin_b[0];
 
         Ok(MlpWeights {
+            input_len,
             trunk,
             res,
             head: HeadLayer {
@@ -654,7 +687,8 @@ impl MlpWeights {
     /// Runs the forward pass on one already-encoded input. See
     /// [`ForwardScratch`] for what `scratch` must hold on entry (its
     /// contents are otherwise irrelevant, no state leaks between calls).
-    fn forward(&self, input: &[f32; INPUT_LEN], scratch: &mut ForwardScratch) -> NetEval {
+    fn forward(&self, input: &[f32], scratch: &mut ForwardScratch) -> NetEval {
+        debug_assert_eq!(input.len(), self.input_len);
         let (part0, rest) = scratch.active.split_at_mut(self.max_width);
         let (part1, part2) = rest.split_at_mut(self.max_width);
         let mut cur = part0;
@@ -710,19 +744,36 @@ impl MlpWeights {
         }
     }
 
-    /// Evaluates one already-encoded input.
-    pub(crate) fn evaluate_input(&self, input: &[f32; INPUT_LEN]) -> NetEval {
+    /// Width of the input vector this network reads.
+    pub(crate) fn input_len(&self) -> usize {
+        self.input_len
+    }
+
+    /// Evaluates one already-encoded input of exactly
+    /// [`MlpWeights::input_len`] values.
+    pub(crate) fn evaluate_input(&self, input: &[f32]) -> NetEval {
+        assert_eq!(
+            input.len(),
+            self.input_len,
+            "input width does not match the network's first layer"
+        );
         self.forward(input, &mut self.scratch())
     }
 
-    /// Evaluates every input in `inputs`, one after another through the
+    /// Evaluates every input in `inputs` (consecutive vectors of
+    /// [`MlpWeights::input_len`] values each), one after another through the
     /// same kernel as [`MlpWeights::evaluate_input`] (so each result is
     /// bit-identical to evaluating that input alone), with one scratch
     /// buffer shared by the whole batch.
-    pub(crate) fn evaluate_batch_inputs(&self, inputs: &[[f32; INPUT_LEN]]) -> Vec<NetEval> {
+    pub(crate) fn evaluate_batch_inputs(&self, inputs: &[f32]) -> Vec<NetEval> {
+        assert_eq!(
+            inputs.len() % self.input_len,
+            0,
+            "batch length is not a multiple of the network's input width"
+        );
         let mut scratch = self.scratch();
         inputs
-            .iter()
+            .chunks_exact(self.input_len)
             .map(|input| self.forward(input, &mut scratch))
             .collect()
     }

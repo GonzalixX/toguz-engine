@@ -49,10 +49,20 @@ criterion as in Rust, never in silence.
   fixed-size chunks, `_stream_crc32`, never the whole body in memory at
   once).
 - `TkspData`, `TkspHeader`, `TkspMemmap`, `TkspError`.
-- Layout constants: `INPUT_LEN` (237), `POLICY_LEN` (9), `MAGIC` (`b"TKSP"`),
+- Layout constants: `INPUT_LEN` (237), `AZ_INPUT_LEN` (407),
+  `SUPPORTED_INPUT_LENS`, `POLICY_LEN` (9), `MAGIC` (`b"TKSP"`),
   `FORMAT_VERSION_V1`/`FORMAT_VERSION_V2`, `SUPPORTED_VERSIONS`,
-  `HEADER_LEN` (29), `RECORD_LEN_V1`/`RECORD_LEN_V2`, `ROOT_VALUE_SCALE`,
-  `RULESET_NAMES`.
+  `HEADER_LEN` (29), `ROOT_VALUE_SCALE`, `RULESET_NAMES`;
+  `record_dtype(version, input_len)` / `record_len(version, input_len)` give
+  the record layout for a given width, and `RECORD_LEN_V1`/`RECORD_LEN_V2`
+  are those sizes at the base width 237 (990 and 997 bytes).
+- **Input width (roadmap 3.8).** A version 2 file's header `input_len` is
+  either 237 (the NNUE encoding) or 407 (`AZ_INPUT_LEN`: the self-contained
+  `az` encoding, see `docs/az-encoding.md`; not an extension of the 237 one);
+  the record size is `input_len * 4 + 9 * 4 + 13` bytes (997 and 1677).
+  `tk-selfplay` writes 407-wide files; older 237-wide ones keep loading
+  unchanged. Version 1 files are always 237 wide. Any other width is a
+  `TkspError`. `TkspData.inputs` and `TkspMemmap.input_len` follow the header.
 
 Neither module offers any dataset windowing or train/validation split:
 that lives in `python/nnue/dataset.py` and `python/az/dataset.py`
