@@ -225,6 +225,12 @@ any key of `tk_eval::Weights` directly (e.g. `ab:kazan=120`).
   (public type `AgentTotals`: `elapsed`, `nodes`, `plies`), the per-colour
   `GameRecord` counters re-summed *by agent* across every pair, so they
   survive the colour swap between a pair's two games.
+  `--threads` counts concurrent *pairs*, not search threads inside a game
+  (those are the agent's `az:...,threads=N`, roadmap 4.3). `tk-arena-cli`'s
+  `oversubscription_warning` prints a warning on stderr (never refuses) before
+  a `movetime=`/`clock=` match when `--threads` x the largest
+  `tk_agents::search_threads` of its agents exceeds the available threads;
+  at `nodes=`/`depth=` it stays silent, since load cannot change a result.
 - `stats`: pentanomial per pair, `elo()` with 95% CI, `Sprt {elo0, elo1,
   alpha, beta}` (Fishtest-style LLR, empty-bucket regularization,
   `--sprt-min-pairs` as a floor of pairs before letting SPRT decide,
@@ -651,6 +657,27 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
   finalists are not reallocated mid-search. Each sub-arena's physical capacity
   is set once to its new budget (shrunk after reuse, reserved otherwise), and
   that cost is charged to the call's clock.
+- **Root-parallel threads (roadmap 4.3, `mcts/parallel.rs`,
+  `docs/plans/single-game-threads.md` §2.4).** `MctsSearcher::with_helpers(Vec<E>)`
+  gives a Gumbel search `1 + helpers` threads (`threads()`); plain `search`
+  ignores the helpers, and the Gumbel `impl` needs `E: Send`
+  (`bins/tk-selfplay`'s `TimedEvaluator` counts on `Arc<AtomicU64>` for it). The
+  candidates of a halving phase are dealt round-robin into `min(T, m)` groups;
+  what each simulates and its cap allowance are fixed at phase start. A group's
+  sub-arenas (inside their `Lane`s) travel by value to a worker and back over
+  `mpsc`; there is one `std::thread::scope` pool per search call, no `unsafe`,
+  no new dependency. The reduction (`Forest::fold_phase`) runs in candidate
+  order. A phase with fewer than `MIN_PARALLEL_PHASE_SIMS = 64` simulations runs
+  inline on the calling thread (correctness does not depend on the value).
+  Workers check the deadline and `cancel` once per batch, as the single thread
+  does. **Determinism contract:** `T` threads give exactly 1 thread's reports at
+  fixed nodes whenever the evaluator's output depends only on `(rs, pos,
+  legal)` (`NetworkEvaluator`, with or without tablebases). `UniformRollout`
+  (stateful RNG) does not meet it above 1 thread; it lives only in tests and
+  in self-play's rollout cold start, which stays at 1 thread. The ceiling is
+  sequential halving's load balance, about 1.72x / 2.55x / 3.19x at 2 / 4 / 8
+  threads with 9 legal moves (plan §2.5). Not yet measured: bench and Elo, in
+  batch step `threads-4.3`.
 - `trait LeafEvaluator { fn evaluate(&mut self, rs: &Ruleset, pos: &Position, legal: &MoveList) -> LeafEval }`,
   with `LeafEval { priors: Vec<(Move, f32)>, value: f32 }` (value in
   `[-1, 1]`, from the mover's point of view). The tree normalizes the
@@ -924,6 +951,24 @@ whenever `go continue` does not itself apply; `go continue`'s own semantics
 (an *intra*-move continuation of the exact same position via
 `AzAgent::continue_thinking`) are unchanged.
 
+- **Threads (roadmap 4.3).** `AzAgent::with_threads(n)` and the spec parameter
+  `threads=<n>` (`1..=MAX_THREADS = 64`, default 1; `with_threads` panics
+  outside it, the spec reports `BadValue`) set the search threads of one move.
+  `choose_with_insight` and `continue_thinking` build `n - 1` extra
+  `NetworkEvaluator`s over the one shared `&PolicyValueNet` (`tk-net` asserts
+  `Send + Sync` in a test) and hand them to `MctsSearcher::with_helpers`. With a
+  tablebase, a `tk_tablebase::Probe` caches layers and needs `&mut`, so each
+  helper owns its own (`helper_tablebases`, rebuilt from `tablebase_root` in
+  whichever order `with_tablebase` and `with_threads` run, kept across moves and
+  `new_game`): the loaded-layer memory is multiplied by `n`. That was chosen
+  over making `Probe` `&self + Sync`; probed values are identical either way.
+  `tk_agents::search_threads(&AgentSpec) -> usize` reports what a spec asks for
+  (`threads=` for `az`/`gumbel-az`, `Threads` for `tkp:`, 1 otherwise; a missing
+  or malformed value counts as 1) so a caller can budget cores: `tk-arena-cli`
+  uses it for its oversubscription warning (below). `AzAgent` at `threads=4`
+  plays exactly what `threads=1` plays at fixed nodes, with tree reuse (test
+  `four_threads_play_exactly_what_one_thread_plays_with_tree_reuse`, and
+  `tk-arena`'s `search_threads_do_not_change_a_fixed_node_match`).
 - `net=<path.safetensors>` is **required** (not optional like `tb=`/`nnue=` in
   `ab`): without priors from a network there's nothing to sample with Gumbel.
   Fails fast at build time (`BuildError::BadValue`/`BuildError::Syntax`) if
@@ -1260,6 +1305,13 @@ book are currently loaded every time `NetFile`, `TbPath` or
 arrive in (TKP guarantees none of them). If the network fails to load, the engine fails with the
 real error (`NetError`/`BuildError`) instead of silently degrading to alpha-beta —
 same criterion as `net=` in the `az` agent and as `tb=`/`nnue=`.
+
+`bins/tk-engine` also has the option `Threads` (spin, default 1, 1..64,
+roadmap 4.3): `build_net_agent` passes it to the `az` agent as `threads=`, and
+it is stored and applied like `Seed` (rebuilds `net_agent` in place when one
+exists, ignored on the alpha-beta path). Fixed-node results do not depend on
+it; the engine test `bins/tk-engine/tests/engine.rs` compares `Threads 4` with
+`Threads 1`.
 
 Accepted consequence of this option (ADR 0017 D3): `bins/tk-engine` becomes
 dependent on `tk-agents` as a regular dependency, not just a dev one, and

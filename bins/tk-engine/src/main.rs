@@ -111,6 +111,12 @@ struct TkEngine {
     /// [`build_net_agent`]'s previous hardcoded seed, so a session that never
     /// sends `Seed` behaves exactly as before this option existed.
     net_seed: u64,
+    /// `Threads` (roadmap 4.3, default 1): total search threads `az` uses for
+    /// one move, passed to [`build_net_agent`] as `threads=`. Handled like
+    /// `net_seed`: stored whenever set, and `net_agent` is rebuilt in place
+    /// when one exists. Ignored by the alpha-beta path. At fixed nodes it
+    /// changes nothing about the result; under a clock it buys more search.
+    net_threads: usize,
     /// The rule set of the last `new_game` (defaults to the server's own
     /// default, [`Ruleset::kazakh`]), replayed into a freshly rebuilt
     /// `net_agent` ([`build_net_agent`]) so a `TbPath`/`BookFile` that
@@ -134,14 +140,16 @@ struct TkEngine {
 ///
 /// `seed` is `TkEngine::net_seed` (`Seed`, roadmap §5), threaded through
 /// every call site so a rebuild triggered by `TbPath`/`BookFile`/`NetFile`
-/// itself never silently resets it back to `0`.
+/// itself never silently resets it back to `0`. `threads` is
+/// `TkEngine::net_threads` (`Threads`), threaded through the same way.
 fn build_net_agent(
     net_path: &str,
     tb_path: &str,
     book_path: &str,
     seed: u64,
+    threads: usize,
 ) -> Result<AzAgent, String> {
-    let mut text = format!("az:net={net_path}");
+    let mut text = format!("az:net={net_path},threads={threads}");
     if !tb_path.is_empty() {
         text.push_str(&format!(",tb={tb_path}"));
     }
@@ -188,6 +196,7 @@ impl TkEngine {
             book_temperature: tk_book::DEFAULT_TEMPERATURE_STONES,
             book_rng: tk_agents::Rng::new(BOOK_SEED),
             net_seed: 0,
+            net_threads: 1,
             rs: Ruleset::kazakh(),
             repetition_draw: true,
         }
@@ -277,6 +286,14 @@ impl Engine for TkEngine {
                 },
             },
             OptionDesc {
+                name: "Threads".to_string(),
+                kind: OptionKind::Spin {
+                    default: 1,
+                    min: 1,
+                    max: tk_agents::az::MAX_THREADS as i64,
+                },
+            },
+            OptionDesc {
                 name: "RepetitionDraw".to_string(),
                 kind: OptionKind::Check { default: true },
             },
@@ -323,8 +340,13 @@ impl Engine for TkEngine {
                     // `net_agent` already exists: rebuild it so the new
                     // tablebase reaches it too, whether `NetFile` or
                     // `TbPath` was set first (struct doc comment above).
-                    let mut agent =
-                        build_net_agent(&self.net_path, value, &self.book_path, self.net_seed)?;
+                    let mut agent = build_net_agent(
+                        &self.net_path,
+                        value,
+                        &self.book_path,
+                        self.net_seed,
+                        self.net_threads,
+                    )?;
                     agent.new_game(&self.rs);
                     self.net_agent = Some(agent);
                 }
@@ -350,8 +372,13 @@ impl Engine for TkEngine {
                 // engine silently playing alpha-beta. Combines whichever of
                 // `TbPath`/`BookFile` were already set (struct doc comment
                 // above), since `NetFile` may arrive after either of them.
-                let mut agent =
-                    build_net_agent(value, &self.tb_path, &self.book_path, self.net_seed)?;
+                let mut agent = build_net_agent(
+                    value,
+                    &self.tb_path,
+                    &self.book_path,
+                    self.net_seed,
+                    self.net_threads,
+                )?;
                 agent.new_game(&self.rs);
                 self.net_agent = Some(agent);
                 self.net_path = value.to_string();
@@ -362,8 +389,13 @@ impl Engine for TkEngine {
                     self.book_path.clear();
                     self.book = None;
                     if !self.net_path.is_empty() {
-                        let mut agent =
-                            build_net_agent(&self.net_path, &self.tb_path, "", self.net_seed)?;
+                        let mut agent = build_net_agent(
+                            &self.net_path,
+                            &self.tb_path,
+                            "",
+                            self.net_seed,
+                            self.net_threads,
+                        )?;
                         agent.new_game(&self.rs);
                         self.net_agent = Some(agent);
                     }
@@ -372,8 +404,13 @@ impl Engine for TkEngine {
                 let book = tk_book::Book::load(value).map_err(|e| e.to_string())?;
                 self.book = Some(book);
                 if !self.net_path.is_empty() {
-                    let mut agent =
-                        build_net_agent(&self.net_path, &self.tb_path, value, self.net_seed)?;
+                    let mut agent = build_net_agent(
+                        &self.net_path,
+                        &self.tb_path,
+                        value,
+                        self.net_seed,
+                        self.net_threads,
+                    )?;
                     agent.new_game(&self.rs);
                     self.net_agent = Some(agent);
                 }
@@ -414,6 +451,31 @@ impl Engine for TkEngine {
                         &self.tb_path,
                         &self.book_path,
                         self.net_seed,
+                        self.net_threads,
+                    )?;
+                    agent.new_game(&self.rs);
+                    self.net_agent = Some(agent);
+                }
+                Ok(())
+            }
+            "Threads" => {
+                let threads: usize = value
+                    .parse()
+                    .map_err(|_| format!("bad Threads value {value:?}"))?;
+                if !(1..=tk_agents::az::MAX_THREADS).contains(&threads) {
+                    return Err(format!("Threads out of range: {threads}"));
+                }
+                self.net_threads = threads;
+                // Same pattern as `Seed`: rebuild `net_agent` in place when
+                // one exists; with none (or on the alpha-beta path) the
+                // value is stored and otherwise ignored.
+                if !self.net_path.is_empty() {
+                    let mut agent = build_net_agent(
+                        &self.net_path,
+                        &self.tb_path,
+                        &self.book_path,
+                        self.net_seed,
+                        self.net_threads,
                     )?;
                     agent.new_game(&self.rs);
                     self.net_agent = Some(agent);
