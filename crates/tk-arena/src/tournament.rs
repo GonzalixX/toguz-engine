@@ -475,6 +475,12 @@ pub fn run_match(
         stop_index: None,
     });
     let error: Mutex<Option<ArenaError>> = Mutex::new(None);
+    // Hands `progress` deliveries over in accounting order: taken while
+    // `shared` is still held and kept while the callback runs, so a thread
+    // that accounted later cannot overtake one that accounted earlier. The
+    // lock order is always `shared` then this one, and user code never runs
+    // with `shared` taken.
+    let progress_order: Mutex<()> = Mutex::new(());
 
     std::thread::scope(|scope| {
         for _ in 0..threads {
@@ -495,7 +501,7 @@ pub fn run_match(
                         // user code with `Shared`'s mutex taken).
                         let mut snapshots: Vec<(usize, usize, Pentanomial, Option<SprtStatus>)> =
                             Vec::new();
-                        {
+                        let _in_order = {
                             let mut sh = shared.lock().unwrap_or_else(|e| e.into_inner());
                             sh.slots[i] = Some(pair);
                             while sh.stop_index.is_none() && sh.accounted < n {
@@ -532,7 +538,9 @@ pub fn run_match(
                                     snapshots.push((sh.accounted, n, sh.pentanomial, sprt_status));
                                 }
                             }
-                        }
+                            (!snapshots.is_empty())
+                                .then(|| progress_order.lock().unwrap_or_else(|e| e.into_inner()))
+                        };
                         if let Some(cb) = progress {
                             for (pairs_done, pairs_total, pentanomial, sprt) in snapshots {
                                 let progress_snapshot = Progress {
@@ -961,6 +969,49 @@ mod tests {
         assert_eq!(m1.totals_a.nodes, m2.totals_a.nodes);
         assert_eq!(m1.totals_b.nodes, m2.totals_b.nodes);
         assert_eq!(m1.nodes, m2.nodes);
+    }
+
+    /// Search threads inside one game (roadmap 4.3, `az:...,threads=T`) must
+    /// not change a fixed-node match either: `threads=4` against `threads=1`
+    /// plays the same games and spends the same nodes as `threads=1` on both
+    /// sides, because the result at fixed nodes is independent of the number
+    /// of search threads.
+    #[test]
+    fn search_threads_do_not_change_a_fixed_node_match() {
+        let rs = Ruleset::kazakh();
+        let openings = random_openings(&rs, 2, 2, 99);
+        let net = dummy_net_path();
+        let spec_with = |threads: usize| {
+            AgentSpec::parse(&format!("az:net={net},seed=3,threads={threads}")).unwrap()
+        };
+        let cfg = MatchConfig {
+            tc: TimeControl::Nodes(1000),
+            ..base_config(openings, 1, None)
+        };
+
+        let single = run_match(&cfg, &spec_with(1), &spec_with(1), None).unwrap();
+        let mixed = run_match(&cfg, &spec_with(4), &spec_with(1), None).unwrap();
+
+        assert_eq!(single.pairs.len(), mixed.pairs.len());
+        for (p1, p2) in single.pairs.iter().zip(mixed.pairs.iter()) {
+            assert_eq!(p1.games.len(), p2.games.len());
+            for (g1, g2) in p1.games.iter().zip(p2.games.iter()) {
+                // The `White`/`Black` tags carry the spec text, which
+                // differs by design (`threads=4` vs `threads=1`).
+                let strip = |tkn: String| {
+                    tkn.lines()
+                        .filter(|l| !l.starts_with("[White") && !l.starts_with("[Black"))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                };
+                let tkn1 = strip(g1.game.to_tkn(&Default::default()).unwrap());
+                let tkn2 = strip(g2.game.to_tkn(&Default::default()).unwrap());
+                assert_eq!(tkn1, tkn2);
+            }
+        }
+        assert_eq!(single.totals_a.nodes, mixed.totals_a.nodes);
+        assert_eq!(single.totals_b.nodes, mixed.totals_b.nodes);
+        assert_eq!(single.nodes, mixed.nodes);
     }
 
     #[test]

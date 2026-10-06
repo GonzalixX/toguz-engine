@@ -18,6 +18,7 @@ use crate::ab::AbAgent;
 use crate::az::{
     AzAgent, DEFAULT_C_BASE, DEFAULT_C_PUCT, DEFAULT_C_SCALE, DEFAULT_C_VISIT,
     DEFAULT_EARLY_STOP_SATURATION, DEFAULT_M, DEFAULT_NORMALISE_Q, DEFAULT_ROOT_SIMULATIONS,
+    MAX_THREADS,
 };
 use crate::greedy::{GreedyCapture, GreedyEval};
 use crate::mcts::{MctsAgent, DEFAULT_C};
@@ -217,6 +218,10 @@ struct ParsedSpec {
     /// nodes=` for both sides while one of them is given a smaller effective
     /// budget (`az` at `2N` against `az` at `N`, both under `--tc nodes=2N`).
     az_nodes: Option<u64>,
+    /// `threads=<n>` (`1..=MAX_THREADS`, default 1): total search threads
+    /// [`crate::az::AzAgent`] uses for one move
+    /// ([`crate::az::AzAgent::with_threads`]).
+    az_threads: usize,
     /// `mix(spec_seed ^ seed)`: `spec_seed` is the spec's own `seed=`
     /// parameter (default `0`), `seed` is the caller-supplied one — the
     /// same combination every agent kind uses, computed exactly once here.
@@ -272,6 +277,7 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
     let mut az_early_stop_saturation = DEFAULT_EARLY_STOP_SATURATION;
     let mut az_movetime: Option<Duration> = None;
     let mut az_nodes: Option<u64> = None;
+    let mut az_threads: usize = 1;
 
     for (key, value) in &spec.params {
         match key.as_str() {
@@ -395,6 +401,19 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
                 }
                 az_nodes = Some(n);
             }
+            "threads" if is_az => {
+                let n = value.parse::<usize>().map_err(|_| BuildError::BadValue {
+                    param: key.clone(),
+                    value: value.clone(),
+                })?;
+                if !(1..=MAX_THREADS).contains(&n) {
+                    return Err(BuildError::BadValue {
+                        param: key.clone(),
+                        value: value.clone(),
+                    });
+                }
+                az_threads = n;
+            }
             "eval" if is_ab => {
                 // Already handled above.
             }
@@ -490,6 +509,7 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
         az_early_stop_saturation,
         az_movetime,
         az_nodes,
+        az_threads,
         effective_seed: mix(spec_seed ^ seed),
     })
 }
@@ -619,6 +639,15 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
 /// (`movetime=`/`--tc movetime=`) it acts as a node cap under time, same as
 /// any other [`tk_core::Budget::nodes`] value would.
 ///
+/// `threads=<n>` (roadmap 4.3, `1..=64`, default 1) is the total number of
+/// search threads `az`/`gumbel-az` uses for one move
+/// ([`crate::az::AzAgent::with_threads`]). At fixed nodes the result is
+/// identical to `threads=1`; under a clock, more threads buy more search, so
+/// a clocked match must not oversubscribe the machine ([`search_threads`]
+/// tells a caller how many threads a spec asks for). It is rejected for every
+/// other agent kind; `tkp:` external engines take the TKP option `Threads`
+/// instead.
+///
 /// `az`/`gumbel-az` always keeps its tree between moves and resumes onto a
 /// subtree of it whenever the position it is asked to search from is exactly
 /// one covered by that subtree (roadmap 4.1, measured +15.9 Elo at fixed
@@ -731,6 +760,7 @@ fn construct_az(spec: &AgentSpec, p: ParsedSpec) -> Result<AzAgent, BuildError> 
     if let Some(cap) = p.az_nodes {
         agent = agent.with_nodes_cap(cap);
     }
+    agent = agent.with_threads(p.az_threads);
     if let Some(path) = p.tb_path {
         agent = agent.with_tablebase(path);
     }
@@ -767,6 +797,26 @@ pub fn build_az(spec: &AgentSpec, seed: u64) -> Result<AzAgent, BuildError> {
     }
     let p = parse_params(spec, seed)?;
     construct_az(spec, p)
+}
+
+/// The number of search threads one game of the agent `spec` would use, for
+/// a caller that has to budget the machine's cores (roadmap 4.3): `threads=`
+/// for `az`/`gumbel-az` (default 1), the `Threads` parameter (the TKP
+/// option, case as `tk_protocol` sends it) for a `tkp:` external engine,
+/// and 1 for every other agent. A missing or malformed value counts as 1:
+/// building the agent is what reports it.
+#[must_use]
+pub fn search_threads(spec: &AgentSpec) -> usize {
+    let key = match spec.name.as_str() {
+        "az" | "gumbel-az" => "threads",
+        "tkp" => "Threads",
+        _ => return 1,
+    };
+    spec.params
+        .iter()
+        .find(|(k, _)| k == key)
+        .and_then(|(_, v)| v.parse::<usize>().ok())
+        .map_or(1, |n| n.max(1))
 }
 
 /// Checks whether `budget` is usable by the agent `spec` would build
@@ -1494,5 +1544,58 @@ mod tests {
             assert_eq!(report_boxed, report_concrete);
             let _ = pos.make_move(&rs, report_boxed.best_move);
         }
+    }
+
+    #[test]
+    fn az_accepts_threads() {
+        let net = dummy_net_path();
+        for t in ["1", "4", "64"] {
+            let spec = AgentSpec::parse(&format!("az:net={net},threads={t}")).unwrap();
+            assert_eq!(build(&spec, 0).unwrap().name(), "az");
+            assert_eq!(search_threads(&spec), t.parse::<usize>().unwrap());
+        }
+    }
+
+    #[test]
+    fn az_rejects_threads_outside_one_to_sixty_four_or_non_numeric() {
+        let net = dummy_net_path();
+        for bad in ["0", "65", "x", "-1"] {
+            let spec = AgentSpec::parse(&format!("az:net={net},threads={bad}")).unwrap();
+            assert_eq!(
+                expect_build_err(&spec),
+                BuildError::BadValue {
+                    param: "threads".to_string(),
+                    value: bad.to_string(),
+                },
+                "threads={bad:?} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn threads_is_rejected_for_other_agent_kinds() {
+        for name in ["random", "greedy-capture", "ab", "uct"] {
+            let spec = AgentSpec::parse(&format!("{name}:threads=4")).unwrap();
+            assert_eq!(
+                expect_build_err(&spec),
+                BuildError::UnknownParam {
+                    agent: name.to_string(),
+                    param: "threads".to_string(),
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn search_threads_reads_az_threads_and_tkp_threads_and_defaults_to_one() {
+        let threads = |text: &str| search_threads(&AgentSpec::parse(text).unwrap());
+        assert_eq!(threads("az:net=x.safetensors,threads=6"), 6);
+        assert_eq!(threads("gumbel-az:net=x.safetensors,threads=3"), 3);
+        assert_eq!(threads("az:net=x.safetensors"), 1);
+        assert_eq!(threads("tkp:cmd=tk-engine,Threads=8"), 8);
+        assert_eq!(threads("tkp:cmd=tk-engine,threads=8"), 1);
+        assert_eq!(threads("tkp:cmd=tk-engine"), 1);
+        assert_eq!(threads("random"), 1);
+        assert_eq!(threads("ab:depth=4"), 1);
     }
 }
