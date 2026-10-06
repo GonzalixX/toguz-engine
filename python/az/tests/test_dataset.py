@@ -27,14 +27,12 @@ import torch
 
 from dataset import TkspSplit, TkspWindow, require_matching_ruleset_tag
 from tkformats.selfplay_dataset import (
-    FORMAT_VERSION_V1,
     FORMAT_VERSION_V2,
     HEADER_LEN,
-    INPUT_LEN,
+    AZ_INPUT_LEN,
     MAGIC,
     POLICY_LEN,
-    RECORD_LEN_V1,
-    RECORD_LEN_V2,
+    record_len,
     ROOT_VALUE_SCALE,
     TkspError,
     open_tksp_memmap,
@@ -45,11 +43,12 @@ _HEADER_STRUCT = struct.Struct("<4sIBIIQI")
 
 
 def _pack_record(seed: float, ply: int) -> bytes:
-    input_values = np.array([seed + i * 0.5 for i in range(INPUT_LEN)], dtype="<f4")
+    input_values = np.array([seed + i * 0.5 for i in range(AZ_INPUT_LEN)], dtype="<f4")
     policy_values = np.array([i / POLICY_LEN for i in range(POLICY_LEN)], dtype="<f4")
     body = input_values.tobytes() + policy_values.tobytes()
     body += struct.pack("<hhH", 1, 12, ply)
-    assert len(body) == RECORD_LEN_V1
+    body += struct.pack("<IhB", 0, 0, 0)  # a single game, root_value 0
+    assert len(body) == record_len(FORMAT_VERSION_V2, AZ_INPUT_LEN)
     return body
 
 
@@ -57,7 +56,7 @@ def _write_tksp(path: Path, ruleset_tag: int, records: list[bytes]) -> None:
     body = b"".join(records)
     checksum = zlib.crc32(body) & 0xFFFFFFFF
     header = _HEADER_STRUCT.pack(
-        MAGIC, FORMAT_VERSION_V1, ruleset_tag, INPUT_LEN, POLICY_LEN, len(records), checksum
+        MAGIC, FORMAT_VERSION_V2, ruleset_tag, AZ_INPUT_LEN, POLICY_LEN, len(records), checksum
     )
     assert len(header) == HEADER_LEN
     path.write_bytes(header + body)
@@ -66,12 +65,12 @@ def _write_tksp(path: Path, ruleset_tag: int, records: list[bytes]) -> None:
 def _pack_record_v2(
     seed: float, ply: int, game_id: int, root_value_quantized: int, flags: int = 0
 ) -> bytes:
-    input_values = np.array([seed + i * 0.5 for i in range(INPUT_LEN)], dtype="<f4")
+    input_values = np.array([seed + i * 0.5 for i in range(AZ_INPUT_LEN)], dtype="<f4")
     policy_values = np.array([i / POLICY_LEN for i in range(POLICY_LEN)], dtype="<f4")
     body = input_values.tobytes() + policy_values.tobytes()
     body += struct.pack("<hhH", 1, 12, ply)
     body += struct.pack("<IhB", game_id, root_value_quantized, flags)
-    assert len(body) == RECORD_LEN_V2
+    assert len(body) == record_len(FORMAT_VERSION_V2, AZ_INPUT_LEN)
     return body
 
 
@@ -79,7 +78,7 @@ def _write_tksp_v2(path: Path, ruleset_tag: int, records: list[bytes]) -> None:
     body = b"".join(records)
     checksum = zlib.crc32(body) & 0xFFFFFFFF
     header = _HEADER_STRUCT.pack(
-        MAGIC, FORMAT_VERSION_V2, ruleset_tag, INPUT_LEN, POLICY_LEN, len(records), checksum
+        MAGIC, FORMAT_VERSION_V2, ruleset_tag, AZ_INPUT_LEN, POLICY_LEN, len(records), checksum
     )
     assert len(header) == HEADER_LEN
     path.write_bytes(header + body)
@@ -121,7 +120,7 @@ def _pack_record_v2_from_seed(seed: int) -> bytes:
     without needing a separate lookup table.
     """
     input_values = np.array(
-        [float(seed)] + [seed * 0.001 + i * 0.001 for i in range(1, INPUT_LEN)], dtype="<f4"
+        [float(seed)] + [seed * 0.001 + i * 0.001 for i in range(1, AZ_INPUT_LEN)], dtype="<f4"
     )
     policy_values = np.array([i / POLICY_LEN for i in range(POLICY_LEN)], dtype="<f4")
     ply = seed % 100
@@ -132,7 +131,7 @@ def _pack_record_v2_from_seed(seed: int) -> bytes:
     body = input_values.tobytes() + policy_values.tobytes()
     body += struct.pack("<hhH", result, margin, ply)
     body += struct.pack("<IhB", game_id, root_value_quantized, 0)
-    assert len(body) == RECORD_LEN_V2
+    assert len(body) == record_len(FORMAT_VERSION_V2, AZ_INPUT_LEN)
     return body
 
 
@@ -185,7 +184,7 @@ def test_require_matching_ruleset_tag_rejects_mismatch(tmp_path: Path) -> None:
 # -- TkspWindow / TkspSplit: content matches read_tksp -----------------------
 
 
-def test_single_file_v1_split_matches_read_tksp_contiguous_cut(tmp_path: Path) -> None:
+def test_single_game_split_matches_read_tksp_contiguous_cut(tmp_path: Path) -> None:
     path = tmp_path / "sample.tksp"
     records = [_pack_record(float(i), i) for i in range(20)]
     _write_tksp(path, ruleset_tag=0, records=records)
@@ -303,17 +302,6 @@ def test_by_game_split_does_not_warn_when_close_enough(tmp_path: Path) -> None:
     assert window.n_val() == 10
 
 
-def test_v1_file_split_matches_pre_existing_contiguous_cut(tmp_path: Path) -> None:
-    path = tmp_path / "v1.tksp"
-    records = [_pack_record(float(i), i) for i in range(20)]
-    _write_tksp(path, ruleset_tag=0, records=records)
-
-    window = TkspWindow([path], val_fraction=0.25)
-
-    assert window.n_train() == 15
-    assert window.n_val() == 5
-
-
 def test_rounding_to_zero_floors_to_one_val_record(tmp_path: Path) -> None:
     """`round(n * val_fraction)` giving 0 still leaves at least one
     validation record via `max(1, ...)`, without raising."""
@@ -335,7 +323,7 @@ def test_rejects_a_single_record_file(tmp_path: Path) -> None:
     path = tmp_path / "one.tksp"
     _write_tksp(path, ruleset_tag=0, records=[_pack_record(0.0, 0)])
 
-    with pytest.raises(ValueError, match=r"index 0.*n=1"):
+    with pytest.raises(ValueError, match=r"1 total.*index 0"):
         TkspWindow([path], val_fraction=0.1)
 
 

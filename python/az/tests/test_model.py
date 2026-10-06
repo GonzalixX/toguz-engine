@@ -4,7 +4,7 @@ import pytest
 import torch
 
 from model import (
-    INPUT_LEN,
+    AZ_INPUT_LEN,
     POLICY_LEN,
     PolicyValueMarginNet,
     infer_architecture_from_state_dict,
@@ -14,7 +14,7 @@ from model import (
 def test_forward_shapes_are_batch_by_head_width() -> None:
     torch.manual_seed(0)
     model = PolicyValueMarginNet()
-    x = torch.rand(8, INPUT_LEN)
+    x = torch.rand(8, AZ_INPUT_LEN)
 
     policy, value, margin = model(x)
 
@@ -25,7 +25,7 @@ def test_forward_shapes_are_batch_by_head_width() -> None:
 
 def test_forward_runs_with_random_weights_no_exceptions() -> None:
     model = PolicyValueMarginNet()
-    x = torch.rand(3, INPUT_LEN)
+    x = torch.rand(3, AZ_INPUT_LEN)
 
     policy, value, margin = model(x)
 
@@ -36,7 +36,7 @@ def test_forward_runs_with_random_weights_no_exceptions() -> None:
 
 def test_value_head_is_bounded_by_tanh() -> None:
     model = PolicyValueMarginNet()
-    x = torch.rand(4, INPUT_LEN) * 1000.0 - 500.0  # push well outside typical range
+    x = torch.rand(4, AZ_INPUT_LEN) * 1000.0 - 500.0  # push well outside typical range
 
     _, value, _ = model(x)
 
@@ -46,7 +46,7 @@ def test_value_head_is_bounded_by_tanh() -> None:
 
 def test_custom_hidden_widths_are_respected() -> None:
     model = PolicyValueMarginNet(hidden=(16, 8, 8))
-    x = torch.rand(2, INPUT_LEN)
+    x = torch.rand(2, AZ_INPUT_LEN)
 
     policy, value, margin = model(x)
 
@@ -61,7 +61,7 @@ def test_infer_architecture_from_state_dict_matches_what_it_was_built_with() -> 
         for res_blocks in [0, 3]:
             model = PolicyValueMarginNet(hidden=hidden, res_blocks=res_blocks)
 
-            assert infer_architecture_from_state_dict(model.state_dict()) == (hidden, res_blocks, INPUT_LEN)
+            assert infer_architecture_from_state_dict(model.state_dict()) == (hidden, res_blocks, AZ_INPUT_LEN)
 
 
 def test_infer_architecture_from_state_dict_rejects_a_state_dict_with_no_trunk() -> None:

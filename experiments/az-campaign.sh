@@ -51,31 +51,17 @@
 # la ventana respaldada en disco vía numpy.memmap); por defecto (WARM_START=0)
 # el comportamiento es identico al de antes de que esta variable existiera.
 #
-# Ancho de entrada (roadmap 3.8). `tk-selfplay` graba SIEMPRE registros de 407
-# valores (`tk_nnue::az_encoding::encode_az`, docs/az-encoding.md), juegue la
-# red que juegue, y `train_az.py` entrena un modelo del ancho de sus datos sin
-# recortar ni rellenar entre codificaciones: lo que sale de esta campana es
-# una red de 407. Por eso, antes del bucle, el script comprueba (y sale con
-# codigo 2 si no se cumple):
+# Ancho de entrada (roadmap 3.8). El entrenamiento es solo de 407 valores
+# (`tk_nnue::az_encoding::encode_az`, docs/az-encoding.md; `tk-selfplay` graba
+# siempre 407). La red semilla y los datasets deben ser de 407; antes del bucle
+# el script lo comprueba y sale con codigo 2 si no se cumple:
 #   - con WARM_START=1, que la red del primer --init (SEED_NET, o con
-#     TRAIN_FROM=latest la red de la generacion FIRST_GEN-1 si existe) tenga
-#     407 entradas en su primera capa
-#     (`trunk.0.weight`, leido de la cabecera del safetensors); un --init de
-#     237 contra datos de 407 fallaria dentro de train_az.py, a mitad de
-#     generacion, despues de gastar horas de autojuego;
+#     TRAIN_FROM=latest la de la generacion FIRST_GEN-1 si existe) tenga 407
+#     entradas en su primera capa (`trunk.0.weight`, cabecera del safetensors);
 #   - que ningun dataset previo de la ventana de la primera generacion (gens
 #     FIRST_GEN-WINDOW+1 .. FIRST_GEN-1 de este PREFIX; con WINDOW=auto,
-#     cualquier dataset anterior del PREFIX en disco) sea de 237 valores:
-#     una ventana con anchos mezclados es un error en train_az.py.
-#
-# Como arrancar la primera red de 407 (una vez, a mano): con la campeona de
-# 237 actual, genera con `tk-selfplay --net <campeona-237>` los datasets de las
-# generaciones de la ventana (el autojuego graba 407 aunque juegue una red de
-# 237); entrena la primera red de 407 EN FRIO (sin --init) con
-# `python/az/train_az.py --dataset <esos ficheros> --out <red-407>`; y lanza
-# esta campana con SEED_NET=<red-407>.safetensors (con WARM_START=1 si toca):
-# a partir de ahi todo sigue como siempre. Ver python/az/USAGE.md, "Input
-# width".
+#     cualquier dataset anterior del PREFIX en disco) sea de 237 valores.
+# Semilla por defecto del 3.11: data/nets/kazakh/fb38-new407.safetensors.
 #
 # Roadmap 3.11, entrenamiento continuo sin puerta que filtre. Tres opciones,
 # todas apagadas por defecto (sin ellas la corrida es la de siempre):

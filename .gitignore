@@ -94,3 +94,8 @@ python/playstrategy-bot/state.json
 # Champion v35b-gen75 (roadmap 3.5, 2026-09-28).
 !data/nets/kazakh/v35b-gen75.safetensors
 !data/nets/kazakh/v35b-gen75.train.json
+# Champion v35c-gen115 (decided 2026-10-06) and the 407-wide seed fb38-new407 (roadmap 3.8).
+!data/nets/kazakh/v35c-gen115.safetensors
+!data/nets/kazakh/v35c-gen115.train.json
+!data/nets/kazakh/fb38-new407.safetensors
+!data/nets/kazakh/fb38-new407.train.json

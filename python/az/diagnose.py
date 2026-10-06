@@ -29,8 +29,7 @@ Usage:
         --dataset ../../data/datasets/kazakh/selfplay-p7b.tksp
 
 `--net <file.safetensors>` (roadmap 3.8, step 0) adds a second, independent
-diagnosis: whether the NNUE input encoding (`crates/tk-nnue/src/encoding.rs`,
-`docs/nnue-encoding.md`) degrades on pits holding more than 6 stones -- the
+diagnosis: whether the 407-wide `az` input encoding (`docs/az-encoding.md`) degrades on pits holding more than 6 stones -- the
 "7 or more" overflow bucket of the per-pit one-hot -- separately from the
 game-phase confound (an overflowing pit is more common late in a game, so a
 plain per-ply loss curve cannot tell the two apart). It loads the network,
@@ -52,8 +51,8 @@ agrees with the one-hot wherever the one-hot alone already names the exact
 count (`n <= 6`).
 
     cd python/az && uv run python diagnose.py \
-        --dataset ../../data/datasets/kazakh/selfplay-v34-gen60.tksp \
-        --net ../../data/nets/kazakh/v34-gen60.safetensors \
+        --dataset ../../data/datasets/kazakh/selfplay-v38-gen4.tksp \
+        --net ../../data/nets/kazakh/fb38-new407.safetensors \
         --max-records 400000 --json out.json
 """
 
@@ -67,7 +66,7 @@ from pathlib import Path
 
 import numpy as np
 
-from tkformats.selfplay_dataset import AZ_INPUT_LEN, INPUT_LEN, read_tksp, read_tksp_header
+from tkformats.selfplay_dataset import AZ_INPUT_LEN, TkspError, read_tksp, read_tksp_header
 
 # Same bins `train_az.py` reports its validation metrics in, so a loss that
 # looks odd in one place can be traced to a target that looks odd here.
@@ -77,15 +76,13 @@ PLY_BINS: tuple[tuple[str, int, int], ...] = (
     ("final (ply >= 30)", 30, 1 << 30),
 )
 
-# Layout constants mirroring `crates/tk-nnue/src/encoding.rs` (source of
-# truth: `docs/nnue-encoding.md`). Not importable from Rust, so mirrored
-# here the same way `python/az/model.py`'s `INPUT_LEN` already is -- every
+# Layout constants mirroring the `az` encoding (source of truth:
+# `docs/az-encoding.md`). Not importable from Rust, so mirrored here -- every
 # ruleset this project trains on (`ADR 0021 D6`: kazakh only) has
 # `pits_per_side == PITS_PER_ROW == 9`.
 PITS_PER_ROW = 9
 CANONICAL_PITS = 2 * PITS_PER_ROW
 COUNT_BINS = 8
-FEATURES_PER_PIT = 1 + COUNT_BINS + 1 + 1  # normalised count, one-hot, parity, in_row
 
 # Bins for split (b): how many of the side to move's own `PITS_PER_ROW`
 # pits hold more than 6 stones. `(label, lo, hi)`, half-open `[lo, hi)`.
@@ -110,46 +107,30 @@ AZ_PIT_FEATURES = 1 + COUNT_BINS + 1
 INITIAL_STONES = {0: 9, 1: 9, 2: 7, 3: 5}
 
 
-def recover_pit_counts(
-    inputs: np.ndarray, total_stones: float, *, initial_stones: float | None = None
-) -> np.ndarray:
+def recover_pit_counts(inputs: np.ndarray, *, initial_stones: float) -> np.ndarray:
     """Recovers the exact stone count of every canonical pit from a batch of
-    encoded inputs (`inputs`: `(N, INPUT_LEN)` from `tk_nnue::encoding::encode`
-    or `(N, AZ_INPUT_LEN)` from the `az` encoding), dispatching on the width.
-    Returns `(N, CANONICAL_PITS)` int64.
+    407-wide `az` encoded inputs (`inputs`: `(N, AZ_INPUT_LEN)`). Returns
+    `(N, CANONICAL_PITS)` int64.
 
-    **237 wide.** The first `CANONICAL_PITS * FEATURES_PER_PIT` columns are
-    `CANONICAL_PITS` consecutive groups of `FEATURES_PER_PIT` features per
-    canonical pit, in encoding order `[normalised_count, one_hot(COUNT_BINS),
-    parity, in_row]`. `normalised_count` is `n / total_stones` written as an
-    exact `f32`, so `round(normalised_count * total_stones)` recovers `n`
-    exactly for *every* count -- including the "7 or more" overflow bucket
-    (`bin == COUNT_BINS - 1`), which the one-hot alone cannot narrow down
-    further than "`n >= 7`".
+    The pit groups are `AZ_PIT_FEATURES` wide (`[count / initial_stones,
+    one_hot(COUNT_BINS), parity]`), so the count is
+    `round(row[c * AZ_PIT_FEATURES] * initial_stones)`
+    (`initial_stones = INITIAL_STONES[ruleset_tag]`). This includes the "7 or
+    more" overflow bucket (`bin == COUNT_BINS - 1`), which the one-hot alone
+    cannot narrow down further than "`n >= 7`".
 
-    **407 wide.** The groups are `AZ_PIT_FEATURES` wide (`[count /
-    initial_stones, one_hot(COUNT_BINS), parity]`), so the count is
-    `round(row[c * AZ_PIT_FEATURES] * initial_stones)`; `initial_stones` is
-    required (`INITIAL_STONES[ruleset_tag]`) and `total_stones` is unused.
-
-    In both layouts, for `n <= 6` (`bin < COUNT_BINS - 1`) the one-hot's argmax
-    already names `n` exactly on its own; this function asserts the two agree
-    there on every call, as a standing check that this recovery has not
-    drifted from the encoding it mirrors.
+    For `n <= 6` (`bin < COUNT_BINS - 1`) the one-hot's argmax already names `n`
+    exactly on its own; this function asserts the two agree there on every
+    call, as a standing check that this recovery has not drifted from the
+    encoding it mirrors.
     """
     n_records = inputs.shape[0]
     width = inputs.shape[1]
-    if width == INPUT_LEN:
-        features, scale = FEATURES_PER_PIT, float(total_stones)
-    elif width == AZ_INPUT_LEN:
-        if initial_stones is None:
-            raise ValueError("initial_stones is required to recover pit counts from a 407-wide input")
-        features, scale = AZ_PIT_FEATURES, float(initial_stones)
-    else:
+    if width != AZ_INPUT_LEN:
         raise ValueError(
-            f"cannot recover pit counts from {width}-wide inputs "
-            f"(expected {INPUT_LEN} or {AZ_INPUT_LEN})"
+            f"cannot recover pit counts from {width}-wide inputs (expected {AZ_INPUT_LEN})"
         )
+    features, scale = AZ_PIT_FEATURES, float(initial_stones)
     pit_features = inputs[:, : CANONICAL_PITS * features].reshape(
         n_records, CANONICAL_PITS, features
     )
@@ -232,7 +213,7 @@ def evaluate_net(
     `dataset.TkspWindow.val_split`'s own `max_records`/`seed` parameters --
     for speed on a validation split too large to scan whole in a
     diagnostic run. `value_mix`/`w_result` default to `0.75`/`1.0`, the
-    settings that actually trained the current champion (`v34-gen60`,
+    settings of the recipe that trained `v34-gen60` and its successors (`v34-gen60`,
     `experiments/log/2026-09-27-roadmap-3.4-v34-warm-start-campaign.md`),
     so the value loss reported here matches what that network was trained
     against unless overridden.
@@ -258,8 +239,7 @@ def evaluate_net(
     model.eval()
 
     window = TkspWindow(list(dataset_paths), val_fraction=val_fraction, verify_checksum=False)
-    # The network and the data must share one input width (237 NNUE or 407
-    # `az`): the two encodings are unrelated column-wise.
+    # The network and the data must share one input width (407 `az`).
     if window.input_len != input_len:
         raise TkspError(
             f"{net_path} is a {input_len}-wide network but the dataset(s) are "
@@ -304,7 +284,7 @@ def evaluate_net(
             inputs_np = inputs.numpy()
             policy_np = policy.numpy()
             pit_counts = recover_pit_counts(
-                inputs_np, total_stones, initial_stones=initial_stones
+                inputs_np, initial_stones=initial_stones
             )
             own_counts = pit_counts[:, :PITS_PER_ROW]
 
@@ -401,30 +381,25 @@ def search_value_stats(root_value: np.ndarray, result: np.ndarray) -> dict[str, 
 def build_report(path: Path) -> dict[str, object]:
     """Read the dataset and compute every statistic this tool reports."""
     header = read_tksp_header(path)
+    if header.input_len != AZ_INPUT_LEN:
+        raise TkspError(
+            f"{path} is {header.input_len}-wide; training and diagnosis need "
+            f"{AZ_INPUT_LEN}-wide `az` rows (the 237-wide NNUE input is no longer "
+            "supported here; regenerate the data with tk-selfplay)"
+        )
     data = read_tksp(path)
 
-    # `.tksp` v1 files carry none of the v2 per-record fields, and the reader
-    # fills them in with placeholders; `has_game_id` is what says whether the
-    # game-level statistics below mean anything at all.
-    has_game_id = bool(getattr(data, "has_game_id", False))
-    game_id = getattr(data, "game_id", None)
-    root_value = getattr(data, "root_value", None)
-
-    games = None
-    if has_game_id and game_id is not None:
-        games = int(np.unique(game_id).size)
+    games = int(np.unique(data.game_id).size)
 
     report: dict[str, object] = {
         "dataset": str(path),
         "ruleset": header.ruleset_name,
         "records": len(data),
         "games": games,
-        "has_game_id": has_game_id,
         "policy": {"total": policy_stats(data.policy), "bins": {}},
         "value": {"total": value_stats(data.result, data.margin), "bins": {}},
     }
-    if has_game_id and root_value is not None:
-        report["search_value"] = {"total": search_value_stats(root_value, data.result)}
+    report["search_value"] = {"total": search_value_stats(data.root_value, data.result)}
 
     for label, lo, hi in PLY_BINS:
         mask = (data.ply >= lo) & (data.ply < hi)
@@ -445,10 +420,7 @@ def print_report(report: dict[str, object]) -> None:
     print(f"reglamento   : {report['ruleset']}")
     print(f"posiciones   : {report['records']:,}")
     games = report["games"]
-    if games:
-        print(f"partidas     : {games:,}  ({report['records'] / games:.1f} posiciones por partida)")
-    else:
-        print("partidas     : n/d (fichero .tksp v1, sin game_id)")
+    print(f"partidas     : {games:,}  ({report['records'] / games:.1f} posiciones por partida)")
 
     print()
     print("objetivo de politica")
@@ -563,7 +535,7 @@ def main() -> None:
         default=0.75,
         help=(
             "Mezcla de root_value en el objetivo de valor para --net, igual que "
-            "train_az.py --value-mix (0.75 es lo que entreno a la campeona v34-gen60)"
+            "train_az.py --value-mix (0.75 es la receta que entreno a v34-gen60 y sus sucesoras)"
         ),
     )
     parser.add_argument(

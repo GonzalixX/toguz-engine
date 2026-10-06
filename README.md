@@ -76,16 +76,18 @@ Eight phases (0–7) are closed; none is currently open. Per-phase criteria,
 figures, and reproduction commands: [`docs/history/`](docs/history) and
 [`experiments/ELO.md`](experiments/ELO.md).
 
-The current champion network is `data/nets/kazakh/v34-gen60.safetensors`,
-run by the `az` agent. It beats the previous champion (`v33-gen30`) by
-**+76.5 Elo** [+63.4, +89.8] at 600 pairs, `movetime=100`, fixed pair
-count, no `--sprt` — the measurement protocol used for every headline
+The current champion network is `data/nets/kazakh/v35c-gen115.safetensors`,
+run by the `az` agent. It beats the previous champion (`v35b-gen75`) by
+**+62.3 Elo** [+44.0, +81.0] at 600 pairs, `movetime=100`, fixed pair
+count, no `--sprt`, both with tablebases, on the balanced opening suite (suite
+scale, not chained with the figures below). `v34-gen60` had beaten `v33-gen30`
+by +76.5 [+63.4, +89.8] under the same protocol — the measurement protocol used for every headline
 figure from this point on (ADR 0019: a cheap SPRT screening stage, then a
-fixed-N decision stage; only the second is published). Against the former
-champion `az-p7-gen6` it measures **+99.0 Elo** [+73.7, +125.4] directly
+fixed-N decision stage; only the second is published). `v34-gen60` measured
+**+99.0 Elo** [+73.7, +125.4] against the former champion `az-p7-gen6`, directly
 in a 200-pair round robin (≈+131 chained through the intermediate
 crownings). The opening book and endgame tables currently ship for
-`az-gen7`, not yet rebuilt against `v34-gen60`. Full architecture,
+`az-gen7`, not yet rebuilt against the current champion. Full architecture,
 per-crate contracts, and current invariants:
 [`docs/architecture.md`](docs/architecture.md).
 
@@ -202,7 +204,9 @@ can already pick "Neural network (Gumbel AlphaZero)" or "NNUE" in
 
 | File | What it is |
 | --- | --- |
-| `data/nets/kazakh/v34-gen60.safetensors` | **Current champion network** |
+| `data/nets/kazakh/v35c-gen115.safetensors` | **Current champion network** (2026-10-06); +62.3 Elo [+44.0, +81.0] over `v35b-gen75` |
+| `data/nets/kazakh/v35b-gen75.safetensors` | Champion 2026-09-28; +104.4 Elo over `v34-gen60` (balanced suite) |
+| `data/nets/kazakh/v34-gen60.safetensors` | Champion 2026-09-27; beat `v33-gen30` by +76.5 Elo [+63.4, +89.8] |
 | `data/nets/kazakh/v33-gen30.safetensors` | Champion 2026-09-27; +24.4 Elo [+11.5, +37.3] over `v31-mix075`; beaten by `v34-gen60` +76.5 Elo [+63.4, +89.8] |
 | `data/nets/kazakh/v31-mix075.safetensors` | Champion 2026-09-26; +26.1 Elo [+12.1, +40.2] over `az-p7-gen6` |
 | `data/nets/kazakh/az-p7-gen6.safetensors` | Former champion |
