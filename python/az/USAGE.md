@@ -114,35 +114,6 @@ of `train_az.py`, with no switches (record
 `--late-keep` (phase balance) was screened and removed (roadmap 3.15,
 2026-10-06, record `experiments/log/2026-10-06-roadmap-3.15-3.18-screens.md`).
 
-### Replay ratio (`--samples-per-new-row`; roadmap 3.16, measurement only)
-
-How many gradient samples a generation gets should scale with how much new
-data it brought, not be a fixed number of epochs over a growing window.
-
-- **`--samples-per-new-row K`** (float > 0, default unset = `--epochs` full
-  epochs, as always): the generation's budget is
-  `max(1, round(K * record_count))` samples, where `record_count` is the
-  record count of the newest dataset, i.e. the **last** path of `--dataset`
-  (all of its records, validation part included). Training runs whole epochs
-  until the budget is spent and cuts the last one short, mid-batch (a
-  fractional epoch). An epoch's size is what the training split yields after
-  `--window-max-records` has been applied.
-- **`--epochs` and `--samples-per-new-row` are mutually exclusive** (decision:
-  an error in both `parse_args` and `train`, not a silently ignored flag). Without
-  either, `--epochs` is 16 as before.
-- `--lr-schedule cosine` spans the number of epochs that will actually run,
-  `ceil(budget / epoch_size)`, the truncated one counted (`T_max` is computed
-  from the budget before training starts). Early stopping can still end the
-  run sooner.
-- Logged in `<out>.train.json` under `metadata.replay` (`null` without the
-  switch): `samples_per_new_row`, `newest_dataset`, `newest_rows`,
-  `epoch_size`, `budget`, `epochs_planned`, `samples_seen`, `epochs_run`;
-  per epoch, `train_records.samples_trained` is what that epoch really used.
-
-3.16 is screened inside roadmap 3.11's campaign: pass it through
-`az-campaign.sh`'s trailing `train_az` arguments (e.g.
-`--samples-per-new-row 4`). The losing variant is deleted after measuring.
-
 **`--res-blocks N` (default `None`, roadmap 3.6)** appends `N` residual
 blocks (`model.ResidualBlock`) after the MLP trunk, operating on the width
 of its last hidden layer: `forward(h) = relu(h + fc2(relu(fc1(h))))`, `fc1`
@@ -168,9 +139,9 @@ comparison and its training paths are gone. `tk-selfplay` writes 407-wide
 
 - every dataset in `--dataset` must be 407 wide; a 237-wide file is a
   `TkspError`, and so is a window mixing widths (no slicing or padding);
-- `--init` needs a 407-wide checkpoint; a 237-wide one (the champion and the
-  panel nets are still 237) is an error: the first layer cannot be carried
-  over. `experiments/batch/config.sh`'s `SEED_NET_311` is the 407 seed;
+- `--init` needs a 407-wide checkpoint; a 237-wide one (the panel nets before
+  `fb38-new407` are 237) is an error: the first layer cannot be carried
+  over. Warm starts come from the 407 champion `fb311c-gen10`;
 - `export.py` still exports whatever width a checkpoint has (`tk-net` keeps
   237 inference for existing networks, picking the encoder by the first
   layer's width); `diagnose.py --net` needs a 407 net and 407 data, and its
@@ -416,67 +387,6 @@ one) and `record_count` with the aggregate total, plus `ruleset_tag`/
 `ruleset_name`/`input_len`/`policy_len` (common to all, already validated
 to match; `input_len` is also the model's width).
 
-### Window that grows with the data (`window.py`, roadmap 3.11)
-
-`window.py` picks the replay window for `experiments/az-campaign.sh` when it
-runs with `WINDOW=auto` (a numeric `WINDOW` keeps the fixed last-N-files
-window). The target size in rows is KataGo's schedule:
-
-```
-rows(N) = N                                              for N <= c
-rows(N) = c * (1 + beta * ((N / c) ** alpha - 1) / alpha)   for N > c
-```
-
-with `N` the total self-play rows generated in the lineage (defaults
-`c = 8000000`, about the 7.5M rows of the fixed 4-file window it replaces,
-`alpha = 0.75`, `beta = 0.4`): the window is the whole history up to `c` rows
-and keeps growing afterwards, but more slowly than the data. `alpha` must be
-in (0, 1] and `beta` in [0, 1] (both validated), so the target never grows
-faster than the data and deleting the older files is safe.
-The selection walks the candidate datasets newest to oldest and stops as soon
-as their cumulative record count (read from each `.tksp` header, via
-`tkformats.selfplay_dataset.read_tksp_header`) reaches `rows(N)`; it always
-includes at least the newest file.
-
-```
-uv run python window.py --prior-rows 0 --c 8000000 --alpha 0.75 --beta 0.4 \
-    --csv ../../experiments/az-p7-campaign-kazakh.csv --current-gen 3 \
-    gen1.tksp gen2.tksp gen3.tksp      # oldest to newest; the last is the one just generated
-```
-
-It prints the selected paths one per line, oldest first (a one-line summary
-goes to stderr). `N = --prior-rows + the sum of the CSV column posiciones_gen
-over the generations below --current-gen (last row per generation, so re-runs
-and pilots do not inflate it; --csv needs --current-gen) + the record count of
-the last path`. The campaign script deletes only the datasets older than the
-oldest selected one (and nothing at all if that file is not among the
-candidates).
-
-`WINDOW_PRIOR_ROWS` (passed as `--prior-rows`) only raises the target: it does
-not bring datasets back, because the candidates are just the
-`selfplay-$PREFIX-gen*.tksp` files on disk. It must count only rows that are
-**not** already in this `PREFIX`'s CSV (otherwise they count twice). To
-continue a lineage together with its data, copy or rename the previous
-campaign's last datasets to this campaign's naming
-(`selfplay-$PREFIX-gen<k>.tksp`, with `k` below `FIRST_GEN`) and set
-`WINDOW_PRIOR_ROWS` to the previous lineage's row total.
-
-**Campaign preset of roadmap 3.11** (continuous training, gate as a
-catastrophe check): the window grows, every generation warm-starts from the
-most recently trained network whether or not the gate accepted it
-(`TRAIN_FROM=latest`, requires `WARM_START=1`; self-play still uses the
-accepted champion; to resume, pass the current champion as `SEED_NET` as always, and with `TRAIN_FROM=latest` the last trained net, `$PREFIX-gen<FIRST_GEN-1>.safetensors` in `data/nets/<ruleset>/`, is picked up automatically, falling back to `SEED_NET` if it does not exist), and the gate only rejects a clearly worse candidate:
-
-```
-WINDOW=auto WARM_START=1 TRAIN_FROM=latest \
-GATE_ELO0=-50 GATE_ELO1=0 GATE_ACCEPT=not-h0 GATE_PAIRS=200 GATE_MIN_PAIRS=50 \
-    experiments/az-campaign.sh <first_gen> <last_gen> <champion.safetensors> [train_az.py args...]
-```
-
-The campaign config JSON records `selfplay.window` (`"auto"` or the integer),
-`window_params` (`c`, `alpha`, `beta`, `prior_rows`, only with `auto`) and
-`train_from`.
-
 ### Structured log (`<out>.train.json`)
 
 In addition to what is printed to the console, every round writes a JSON meant
@@ -517,8 +427,7 @@ reread the console log. Three blocks:
   stones).
 
 - **Rows per epoch** (`epochs[i].train_records`): `total` rows the epoch's
-  split holds and `samples_trained` what it really consumed (less than `total`
-  only for the truncated last epoch of a `--samples-per-new-row` budget).
+  split holds and `samples_trained` what it really consumed.
 
 - **Loss shares and target entropy** (roadmap 3.14; additive keys next to the
   metrics above, in `val`/`val_ema` `total` and `bins`): `policy_share`,
@@ -571,7 +480,6 @@ and that `--window-max-records` subsampling is deterministic given a seed.
 `input_len`, windows of one width training a model of that width, rejection of
 mixed-width windows and of an `--init` checkpoint of another width, and
 `diagnose.py`.
-`test_window.py` checks `window.py`'s growth formula (identity up to `c`, known values, monotone), the newest-to-oldest selection (never empty, stops at the target, oldest-first output), the campaign-CSV sum (earlier generations only, last row per generation, missing-column error), its CLI on header-only and real `.tksp` fixtures, and a property test that simulates a whole campaign and checks that deleting the files older than the oldest selected one never removes a file a later generation would have wanted.
 `test_model.py` checks the shapes of the three outputs,
 `infer_architecture_from_state_dict` (both `hidden` and `res_blocks`, for
 `res_blocks = 0` and `> 0`, and its error on a gap in the `res.*` indices),

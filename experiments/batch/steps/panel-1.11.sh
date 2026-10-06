@@ -118,7 +118,7 @@ dir). Ratings are per opening set x control and never chained with other suites 
 2026-09-28).
 RECORD (the AI, via the experiment-runner agent): experiments/log/<date>-roadmap-1.11-panel.md (the
 table, per-budget match JSONs by name), experiments/ELO.md "every-control panel" table and index row,
-roadmap 1.11 (close it). v35b-gen75 is a panel member and v35c-gen115 + fb38-new407 are in PANEL_EXTRA_NETS; add later winners there and
+roadmap 1.11 (close it). v35b-gen75 is a panel member and v35c-gen115, fb38-new407 and fb311c-gen10 are in PANEL_EXTRA_NETS; add later winners there and
 re-run (finished matches are skipped, only the new pairings play) once they have decided.
 EOT
 }

@@ -158,30 +158,9 @@ need_file() { # <what> <path>
 need_dir() {
     [ -d "$2" ] || pf_error "missing $1 directory: $2"
 }
-need_net_width() { # <path> <width>
-    local w
-    [ -f "$1" ] || return 0
-    w="$(bt net-width "$1" 2>&1)" || { pf_error "cannot read the net $1 ($w)"; return; }
-    [ "$w" = "$2" ] || pf_error "net $1 has $w inputs, expected $2"
-}
 need_cmd() { # <command> <why>
     command -v "$1" > /dev/null 2>&1 || pf_error "missing command '$1' ($2)"
 }
-need_disk_gb() { # <gb>
-    local avail_kb
-    avail_kb="$(df -Pk . 2> /dev/null | awk 'NR==2 {print $4}')"
-    if [ -n "$avail_kb" ] && [ "$avail_kb" -lt $(($1 * 1048576)) ]; then
-        pf_error "only $((avail_kb / 1048576)) GB free on this disk, this step wants $1 GB (edit DISK_GB_* in config.sh to override)"
-    fi
-}
-# GPU for training: refuse a CPU run unless ALLOW_CPU=1 (days instead of minutes).
-need_gpu() {
-    local ok
-    if [ "${ALLOW_CPU:-0}" = 1 ]; then warn "ALLOW_CPU=1: training may run on the CPU"; return; fi
-    ok="$(cd python/az && uv run python -c 'import torch; print(torch.cuda.is_available())' 2> /dev/null | tail -n 1 | tr -d '\r')"
-    [ "$ok" = "True" ] || pf_error "torch.cuda.is_available() is '$ok': run \`experiments/batch/batch.sh build full\` (uv sync) and check nvidia-smi; ALLOW_CPU=1 forces a CPU run"
-}
-
 preflight_finish() {
     local e
     if [ "${#PREFLIGHT_ERRORS[@]}" -eq 0 ]; then return 0; fi
@@ -385,25 +364,6 @@ arena_match() {
     pa="$(bt arena-record "$RUN_DIR" "$phase" "$json")" || { log "arena-record failed for $phase ($json missing?)"; exit 1; }
     phase_end "${pa% *}" "${pa#* }"
 }
-
-# --- training ---------------------------------------------------------------------
-
-# Argument string without its epoch budget (--epochs N and
-# --samples-per-new-row K are mutually exclusive in train_az.py), with the
-# given budget appended: `args_with_spnr "<args>" 6`.
-_strip_epoch_flags() {
-    local out="" skip=0 t
-    for t in $1; do
-        if [ "$skip" = 1 ]; then skip=0; continue; fi
-        case "$t" in
-            --epochs | --samples-per-new-row) skip=1 ;;
-            --epochs=* | --samples-per-new-row=*) ;;
-            *) out="$out $t" ;;
-        esac
-    done
-    echo "${out# }"
-}
-args_with_spnr() { echo "$(_strip_epoch_flags "$1") --samples-per-new-row $2"; }
 
 # Name of a result JSON of the batch: <batch date>-fb-<what> ("fb" = final batch).
 R() { echo "${BATCH_DATE}-fb-$1"; }

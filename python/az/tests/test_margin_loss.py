@@ -16,6 +16,7 @@ import zlib
 from pathlib import Path
 
 import numpy as np
+import pytest
 import torch
 import torch.nn.functional as F
 from safetensors.torch import load_file
@@ -235,7 +236,6 @@ def _args(dataset: Path, out: Path, **overrides: object) -> argparse.Namespace:
         w_value=1.0, w_margin=0.15, w_result=1.0, value_mix=0.0, init=None,
         window_max_records=None, seed=0, device="cpu", weight_decay=0.01,
         lr_schedule="constant", ema_decay=0.9,
-        samples_per_new_row=None,
     )
     values.update(overrides)
     return argparse.Namespace(**values)
@@ -310,3 +310,10 @@ def test_init_divides_the_margin_head_by_the_scale_so_a_no_op_round_trips(tmp_pa
     after = load_file(str(out.with_suffix(".safetensors")))
     for name in ("margin_head.weight", "margin_head.bias"):
         torch.testing.assert_close(after[name], before[name])
+
+
+def test_train_rejects_zero_epochs(tmp_path: Path) -> None:
+    dataset_path = tmp_path / "toy.tksp"
+    _write_dataset(dataset_path)
+    with pytest.raises(ValueError, match="--epochs"):
+        train(_args(dataset_path, tmp_path / "out", epochs=0))
