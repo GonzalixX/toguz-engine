@@ -192,8 +192,11 @@ fn unsolved_at_a_shallow_depth_reports_every_iteration() {
         "tk-tools solve failed: {stdout}\n{}",
         String::from_utf8_lossy(&output.stderr)
     );
+    // A hang guard, not a speed measurement: ~0.5 s alone, but this is a
+    // debug binary under whatever else the machine runs (8.8 s observed with
+    // three workspaces compiling at once), so only an unbounded search fails.
     assert!(
-        elapsed.as_secs() < 5,
+        elapsed.as_secs() < 120,
         "solving bestemshi to depth 3 took too long: {elapsed:?}"
     );
 
