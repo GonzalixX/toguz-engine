@@ -31,9 +31,6 @@ from pathlib import Path
 # is about a third of forward+backward, so a validation row weighs ~2/3 of a
 # training row. An assumption of the projection, not a measurement.
 VAL_WEIGHT = 2.0 / 3.0
-# Fraction of the training rows at ply >= 30 (review 2026-10-05, finding 5):
-# what `--late-keep` thins.
-LATE_SHARE = 0.75
 
 PHASE_COLS = [
     "name", "kind", "unit", "done_units", "seconds", "full_units", "scale",
@@ -294,8 +291,7 @@ def full_train_units(full_args: str, counts: list[int]) -> tuple[float, float, f
     cap = _flag(tokens, "--window-max-records", int)
     if cap is not None:
         n_train = min(n_train, cap)
-    late_keep = _flag(tokens, "--late-keep") or 1.0
-    epoch_rows = n_train * ((1.0 - LATE_SHARE) + LATE_SHARE * late_keep)
+    epoch_rows = n_train
     spnr = _flag(tokens, "--samples-per-new-row")
     if spnr is not None:
         budget = max(1, round(spnr * counts[-1]))
@@ -545,17 +541,15 @@ def cmd_summarize(args: argparse.Namespace) -> int:
 TRAIN_DEFAULTS = {
     "lr": 1e-3, "value_mix": 0.0, "lr_schedule": "constant", "w_margin": 0.2,
     "w_policy": 1.0, "w_value": 1.0, "w_result": 1.0,
-    "late_keep": 1.0, "late_ply": 30,
-    "mask_illegal_policy": False, "samples_per_new_row": None,
+    "samples_per_new_row": None,
     "window_max_records": None, "val_fraction": 0.1, "weight_decay": 0.01,
     "seed": 0, "batch_size": 1024, "ema_decay": 0.9995, "patience": 5,
 }
-TRAIN_BOOL_FLAGS = {"mask_illegal_policy"}
 TRAIN_STR_FLAGS = {"lr_schedule"}
 
 
 def parse_train_args(text: str) -> dict:
-    """`--value-mix 0.75 --mask-illegal-policy ...` as {key: value} with train_az's key names."""
+    """`--value-mix 0.75 --epochs 6 ...` as {key: value} with train_az's key names."""
     out: dict = {}
     toks = text.split()
     i = 0
@@ -566,13 +560,10 @@ def parse_train_args(text: str) -> dict:
             continue
         name, eq, val = tok[2:].partition("=")
         key = name.replace("-", "_")
-        if key in TRAIN_BOOL_FLAGS:
-            out[key] = True
-        else:
-            if not eq:
-                i += 1
-                val = toks[i] if i < len(toks) else ""
-            out[key] = val if key in TRAIN_STR_FLAGS else _cast_num(val)
+        if not eq:
+            i += 1
+            val = toks[i] if i < len(toks) else ""
+        out[key] = val if key in TRAIN_STR_FLAGS else _cast_num(val)
         i += 1
     return out
 
@@ -607,6 +598,15 @@ def cmd_check_train(args: argparse.Namespace) -> int:
     old = meta["args"]
     want = parse_train_args(args.args)
     problems = []
+    # A run made before the policy loss masked illegal pits (roadmap 3.18,
+    # 2026-10-06) did not log `policy_target_mass_on_illegal` in its training
+    # rows: it is a different recipe, as is any run that thinned the late plies
+    # (the removed `--late-keep`).
+    epochs_log = data.get("epochs") or []
+    if not epochs_log or "policy_target_mass_on_illegal" not in epochs_log[0].get("train", {}):
+        problems.append("policy loss: existing run did not mask illegal pits (made before roadmap 3.18)")
+    if not _same(old.get("late_keep", 1.0), 1.0):
+        problems.append(f"--late-keep: existing run used {old.get('late_keep')!r}, the flag no longer exists")
     for key in sorted(set(want) | set(TRAIN_DEFAULTS)):
         w = want.get(key, TRAIN_DEFAULTS.get(key))
         o = old.get(key, TRAIN_DEFAULTS.get(key))
