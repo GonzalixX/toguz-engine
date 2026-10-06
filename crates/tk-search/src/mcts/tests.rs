@@ -1820,24 +1820,27 @@ fn gumbel_forest_uses_most_of_a_moderate_cap_and_after_reuse_too() {
     );
 }
 
-/// ADR 0023 D4 across the forest: a node at depth 1 of a sub-arena (two plies
-/// below the forest root) sees the forest root as its same-side ancestor, but
-/// only through `outer`; without it the same repeated key goes unnoticed.
+/// ADR 0023 D4 across the forest: a node of a sub-arena sees the forest root
+/// as a same-side ancestor of its children only through `outer`; without it
+/// the same repeated key goes unnoticed.
 #[test]
 fn a_sub_arena_node_repeats_the_forest_roots_position_only_through_outer() {
     let rs = Ruleset::kazakh();
-    // Three synthetic positions sharing one kazan sum (`is_repetition` only
+    // Four synthetic positions sharing one kazan sum (`is_repetition` only
     // compares keys and kazan sums): R the forest root (White to move), C its
-    // child (Black), G a grandchild (White again, a different board).
-    let mut r_pits = [0u8; 18];
-    r_pits[8] = 9;
-    let r_pos = Position::from_parts(&rs, &r_pits, [153, 0], [0, 0], Color::White, 0);
-    let mut c_pits = [0u8; 18];
-    c_pits[0] = 9;
-    let c_pos = Position::from_parts(&rs, &c_pits, [153, 0], [0, 0], Color::Black, 1);
-    let mut g_pits = [0u8; 18];
-    g_pits[1] = 9;
-    let g_pos = Position::from_parts(&rs, &g_pits, [153, 0], [0, 0], Color::White, 2);
+    // child (Black), G a grandchild (White), H a great-grandchild (Black).
+    // A child of H (White to move again) is the same side as R, three plies
+    // above H: that is the shortest query R's key can answer from the
+    // sub-arena below C.
+    let pos_with = |pit: usize, side, ply| {
+        let mut pits = [0u8; 18];
+        pits[pit] = 9;
+        Position::from_parts(&rs, &pits, [153, 0], [0, 0], side, ply)
+    };
+    let r_pos = pos_with(8, Color::White, 0);
+    let c_pos = pos_with(0, Color::Black, 1);
+    let g_pos = pos_with(1, Color::White, 2);
+    let h_pos = pos_with(2, Color::Black, 3);
 
     let mut nodes = vec![Node::new(r_pos, NO_PARENT, Move::NONE, 1.0, &rs)];
     attach_child(&mut nodes, 0, Node::new(c_pos, 0, Move::new(0), 1.0, &rs));
@@ -1847,15 +1850,25 @@ fn a_sub_arena_node_repeats_the_forest_roots_position_only_through_outer() {
         0,
         Node::new(g_pos, 0, Move::new(1), 1.0, &rs),
     );
+    let h = attach_child(
+        &mut forest.subs[0].nodes,
+        g,
+        Node::new(h_pos, g as u32, Move::new(2), 1.0, &rs),
+    );
     let r_key = r_pos.zobrist();
     let r_sum = crate::repetition::kazan_sum(&r_pos);
 
-    // A child of G that came back to R's position: found through `outer`.
-    let with_outer = RepetitionAncestors::new(&forest.subs[0].nodes, g, Some(forest.outer()));
+    // A child of H that came back to R's position: found through `outer`.
+    let with_outer = RepetitionAncestors::new(&forest.subs[0].nodes, h, Some(forest.outer()));
     assert!(with_outer.is_repetition(&[], r_key, r_sum));
-    // Without `outer` the chain ends at the sub-arena's root (C, odd distance).
-    let without = RepetitionAncestors::new(&forest.subs[0].nodes, g, None);
+    // Without `outer` the chain ends at the sub-arena's root (C, two plies
+    // above G, never a same-side match for H's children).
+    let without = RepetitionAncestors::new(&forest.subs[0].nodes, h, None);
     assert!(!without.is_repetition(&[], r_key, r_sum));
+    // A child of G is the opposite side to R: R's key can never be its
+    // repetition, `outer` or not.
+    let from_g = RepetitionAncestors::new(&forest.subs[0].nodes, g, Some(forest.outer()));
+    assert!(!from_g.is_repetition(&[], r_key, r_sum));
 }
 
 /// What the simulations back up to the forest root agrees with what the root
@@ -2168,4 +2181,389 @@ fn repetition_draw_false_leaves_the_child_an_ordinary_unproven_leaf() {
         "with repetition_draw = false the same position is an ordinary, \
          non-terminal leaf, exactly as before ADR 0023"
     );
+}
+
+// ------------------------------------------- ADR 0023: in-tree repetitions
+
+/// Length in plies of the shortest real cycle found: no capture-free cycle
+/// of 4 or 6 plies exists with up to nine stones on the board, nor of 8
+/// plies with up to seven ([`no_short_capture_free_cycles_exist_with_few_stones`],
+/// an `#[ignore]`d exhaustive enumeration, 2026-10-06). Two stones, one per
+/// row, walking one pit per ply, come back to the same board with the same
+/// side to move after 9 moves each.
+const FORCED_CYCLE_PLIES: usize = 18;
+
+/// Black to move with a single stone at the 2nd pit of its row and another at
+/// the last one, kazans 81-79 (no capture is ever possible, no kazan ever
+/// changes). Black's two moves are: the 2nd-pit stone one pit forward, which
+/// leaves White without stones and ends the game on the spot (a real
+/// terminal), or the last-pit stone into White's row, which enters a
+/// [`FORCED_CYCLE_PLIES`]-ply forced cycle: from there on every position has
+/// exactly one non-terminal move. The cycle's entry `A` is therefore a
+/// non-root position: `A -> ... -> A` closes after [`FORCED_CYCLE_PLIES`]
+/// plies, `A`'s repetition sits that many plies below it and the root is
+/// never part of it.
+fn forced_cycle_root(rs: &Ruleset) -> Position {
+    let mut pits = [0u8; 18];
+    pits[10] = 1;
+    pits[17] = 1;
+    Position::from_parts(rs, &pits, [81, 79], [0, 0], Color::Black, 0)
+}
+
+/// The only non-terminal reply from a position of the forced cycle (or from
+/// [`forced_cycle_root`]).
+fn forced_cycle_step(rs: &Ruleset, pos: &Position) -> (Move, Position) {
+    let legal = pos.legal_move_list(rs);
+    let mut steps = legal.iter().filter_map(|&mv| {
+        let mut next = *pos;
+        let _ = next.make_move(rs, mv);
+        next.is_terminal(rs).is_none().then_some((mv, next))
+    });
+    let step = steps.next().expect("a non-terminal reply");
+    assert!(steps.next().is_none(), "the cycle's replies are forced");
+    step
+}
+
+/// Hand-built chain `root -> a1 -> ... -> a18` of the forced cycle, one real
+/// move per link, plus the repeated position: the one a child of `a18` would
+/// have, which is `a1` again. Returns `(arena, a1_index, a18_index)`.
+fn forced_cycle_chain(rs: &Ruleset) -> (Vec<Node>, usize, usize) {
+    let mut pos = forced_cycle_root(rs);
+    let mut nodes = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, rs)];
+    for ply in 0..=FORCED_CYCLE_PLIES {
+        let (mv, next) = forced_cycle_step(rs, &pos);
+        if ply < FORCED_CYCLE_PLIES {
+            let parent = nodes.len() - 1;
+            attach_child(
+                &mut nodes,
+                parent,
+                Node::new(next, parent as u32, mv, 1.0, rs),
+            );
+        } else {
+            assert_eq!(
+                next.zobrist(),
+                nodes[1].pos.zobrist(),
+                "the cycle must close on its entry position after {FORCED_CYCLE_PLIES} plies"
+            );
+        }
+        pos = next;
+    }
+    let last = nodes.len() - 1;
+    (nodes, 1, last)
+}
+
+/// ADR 0023 D4 on a hand-built arena of real positions: a child of `a18`
+/// recreating `a1` (17 plies above `a18`, odd distance, the child's own side)
+/// is a repetition; an ancestor of the other side never is; and a capture in
+/// between (a different kazan sum) stops the walk.
+#[test]
+fn a_repetition_deep_in_a_hand_built_chain_is_found_at_odd_distance() {
+    let rs = Ruleset::kazakh();
+    let (nodes, a1, a18) = forced_cycle_chain(&rs);
+    let sum = crate::repetition::kazan_sum(&nodes[0].pos);
+    let key = |i: usize| nodes[i].pos.zobrist();
+
+    let ancestors = RepetitionAncestors::new(&nodes, a18, None);
+    assert!(
+        ancestors.is_repetition(&[], key(a1), sum),
+        "a1's position is 17 plies above a18, so the same side as a18's children"
+    );
+    // The same query one level up (a17's children sit 16 plies below a1: the
+    // other side to move) must not find a1...
+    assert!(!RepetitionAncestors::new(&nodes, a18 - 1, None).is_repetition(&[], key(a1), sum));
+    // ...and a18's even-distance ancestors, the child's opposite side (a18
+    // itself is one ply above the child), never match, while its odd-distance
+    // ones (two, four ... plies above the child) are the same side.
+    for opposite in [a18, a18 - 2, a18 - 4, a1 + 1] {
+        assert!(
+            !ancestors.is_repetition(&[], key(opposite), sum),
+            "node {opposite} is the other side to move than a18's children"
+        );
+    }
+    for same_side in [a18 - 1, a18 - 3, a1 + 2] {
+        assert!(
+            ancestors.is_repetition(&[], key(same_side), sum),
+            "node {same_side} is the same side to move as a18's children"
+        );
+    }
+    // The root is the other side as well (18 plies above a18, an even
+    // distance: its own children are the odd ones).
+    assert!(!ancestors.is_repetition(&[], key(0), sum));
+    // A capture between the repeated position and the child: a different
+    // kazan sum stops the walk before it reaches a1.
+    assert!(!ancestors.is_repetition(&[], key(a1), sum + 2));
+}
+
+/// The kazan-sum stop of [`RepetitionAncestors::is_repetition`]: the nearest
+/// same-side ancestor already sits after a capture, so a farther one with the
+/// queried key is unreachable.
+#[test]
+fn a_capture_between_ancestors_stops_the_repetition_walk() {
+    let rs = Ruleset::kazakh();
+    // Five synthetic positions n0..n4 (`is_repetition` only compares keys
+    // and kazan sums); n0..n2 at kazan sum 153, n3..n4 after a capture at
+    // 155. Expanding n4: its odd-distance ancestors are n3 (sum 155) and n1
+    // (sum 153).
+    let pos_with = |pit: usize, sum: u8, side: Color| {
+        let mut pits = [0u8; 18];
+        pits[pit] = 162 - sum;
+        Position::from_parts(&rs, &pits, [sum, 0], [0, 0], side, 0)
+    };
+    let line = [
+        pos_with(8, 153, Color::White),
+        pos_with(0, 153, Color::Black),
+        pos_with(1, 153, Color::White),
+        pos_with(2, 155, Color::Black),
+        pos_with(3, 155, Color::White),
+    ];
+    let mut nodes = vec![Node::new(line[0], NO_PARENT, Move::NONE, 1.0, &rs)];
+    for (i, p) in line.iter().enumerate().skip(1) {
+        attach_child(
+            &mut nodes,
+            i - 1,
+            Node::new(*p, (i - 1) as u32, Move::new(0), 1.0, &rs),
+        );
+    }
+    let ancestors = RepetitionAncestors::new(&nodes, 4, None);
+    let n1_key = line[1].zobrist();
+    let n3_key = line[3].zobrist();
+    // n3 (distance 1) is the nearest same-side-as-the-child entry, at the
+    // child's own kazan sum: a plain match.
+    assert!(ancestors.is_repetition(&[], n3_key, 155));
+    // n1 holds the queried key but sits behind the capture: stopped.
+    assert!(!ancestors.is_repetition(&[], n1_key, 155));
+    assert!(!ancestors.is_repetition(&[], n1_key, 153));
+}
+
+/// The `root_sum` guard on the hand-off into `history`: every same-side
+/// ancestor of the expanded node shares the child's kazan sum, but the root
+/// itself sits behind a capture (at even distance, so it is not in the chain
+/// and only `root_sum` can tell), so `history` (all at the root's sum) must
+/// not be consulted.
+#[test]
+fn the_roots_kazan_sum_guards_the_hand_off_into_history() {
+    let rs = Ruleset::kazakh();
+    let pos_with = |pit: usize, sum: u8, side: Color| {
+        let mut pits = [0u8; 18];
+        pits[pit] = 162 - sum;
+        Position::from_parts(&rs, &pits, [sum, 0], [0, 0], side, 0)
+    };
+    let arena = |sums: [u8; 5]| {
+        let line: Vec<Position> = sums
+            .iter()
+            .enumerate()
+            .map(|(i, &sum)| {
+                let side = if i % 2 == 0 {
+                    Color::White
+                } else {
+                    Color::Black
+                };
+                pos_with(i, sum, side)
+            })
+            .collect();
+        let mut nodes = vec![Node::new(line[0], NO_PARENT, Move::NONE, 1.0, &rs)];
+        for (i, p) in line.iter().enumerate().skip(1) {
+            attach_child(
+                &mut nodes,
+                i - 1,
+                Node::new(*p, (i - 1) as u32, Move::new(0), 1.0, &rs),
+            );
+        }
+        nodes
+    };
+    // Expanding n4: the chain is [n3, n1], both at 155; only the root n0
+    // (distance 4) is at 153. `history` belongs to the root's sum, so a key
+    // there cannot recur at the child's 155.
+    let behind_a_capture = RepetitionAncestors::new(&arena([153, 155, 155, 155, 155]), 4, None);
+    assert!(!behind_a_capture.is_repetition(&[777], 777, 155));
+    // Control: the same arena at one sum throughout does hand off to `history`.
+    let one_sum = RepetitionAncestors::new(&arena([155; 5]), 4, None);
+    assert!(one_sum.is_repetition(&[777], 777, 155));
+    assert!(!one_sum.is_repetition(&[778], 777, 155));
+}
+
+/// Deepest level (root = 0) of a plain arena.
+fn arena_depth(nodes: &[Node]) -> usize {
+    (0..nodes.len())
+        .map(|mut i| {
+            let mut d = 0;
+            while nodes[i].parent != NO_PARENT {
+                i = nodes[i].parent as usize;
+                d += 1;
+            }
+            d
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// ADR 0023 addendum (2026-10-06), in-tree repetitions: through the plain search, the
+/// repeated position at the end of the forced cycle (a non-root ancestor 17
+/// plies above, so only the odd-distance chain finds it) becomes a draw leaf
+/// that is never expanded, however many simulations are left to spend.
+#[test]
+fn plain_search_stops_the_tree_at_a_repetition_deep_inside_it() {
+    let rs = Ruleset::kazakh();
+    let root = forced_cycle_root(&rs);
+    // Arena level of the repeated child: root 0, a1 = 1, ..., a18 = 18, the
+    // repetition of a1 = 19.
+    let repeated_level = FORCED_CYCLE_PLIES + 1;
+    let a1_key = forced_cycle_step(&rs, &root).1.zobrist();
+    let mut searcher = puct_searcher(0.0);
+    searcher.set_history(&[], true);
+    let mut nodes = vec![Node::new(root, NO_PARENT, Move::NONE, 1.0, &rs)];
+    for _ in 0..400 {
+        searcher.simulate(&mut nodes, &rs);
+    }
+    assert_eq!(
+        arena_depth(&nodes),
+        repeated_level,
+        "the tree must stop at the repetition"
+    );
+    let leaf = nodes
+        .iter()
+        .find(|n| n.pos.zobrist() == a1_key && n.parent != 0)
+        .expect("a1's position must reappear as the repetition leaf");
+    assert_eq!(leaf.terminal, Some(0), "a repetition is a draw leaf");
+    assert_eq!(leaf.proof, None, "a repetition leaf is never proven");
+    assert!(!leaf.is_expanded());
+
+    // The same search through the public entry point agrees on the depth.
+    let mut searcher = puct_searcher(0.0);
+    let report = searcher.search(&root, &rs, &[], Budget::nodes(400));
+    assert_eq!(usize::from(report.depth), repeated_level);
+
+    // Control: with the rule off the cycle is just a long line, the tree
+    // keeps growing past that level.
+    let mut off = rs;
+    off.repetition_draw = false;
+    let mut searcher = puct_searcher(0.0);
+    let report = searcher.search(&root, &off, &[], Budget::nodes(400));
+    assert!(
+        usize::from(report.depth) > repeated_level + 20,
+        "without the rule the line must run on (depth {})",
+        report.depth
+    );
+}
+
+/// The same property through `search_gumbel`: the repeated position is deep
+/// inside the root child's sub-arena, never expanded and never proven.
+#[test]
+fn gumbel_search_stops_the_tree_at_a_repetition_deep_inside_it() {
+    let rs = Ruleset::kazakh();
+    let root = forced_cycle_root(&rs);
+    let run = |rs: &Ruleset| {
+        let mut searcher = MctsSearcher::for_gumbel(VerdictEval { white_value: 0.0 });
+        let (_, session) = searcher.search_gumbel_resumable(
+            &root,
+            rs,
+            &[],
+            Budget::nodes(400),
+            &gumbel_opts(400, 2),
+            7,
+            None,
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
+        session.expect("a session").forest
+    };
+
+    let forest = run(&rs);
+    // The sub-arena of the cycle's entry holds the chain (its local root is
+    // a1, level 0; the repetition of a1 is its level 18).
+    let sub = forest
+        .subs
+        .iter()
+        .map(|s| &s.nodes)
+        .max_by_key(|nodes| nodes.len())
+        .expect("a sub-arena");
+    assert_eq!(arena_depth(sub), FORCED_CYCLE_PLIES);
+    let leaf = sub
+        .iter()
+        .find(|n| n.parent != NO_PARENT && n.pos.zobrist() == sub[0].pos.zobrist())
+        .expect("the cycle entry's position must reappear as the repetition leaf");
+    assert_eq!(leaf.terminal, Some(0), "a repetition is a draw leaf");
+    assert_eq!(leaf.proof, None, "a repetition leaf is never proven");
+    assert!(!leaf.is_expanded());
+
+    let mut off = rs;
+    off.repetition_draw = false;
+    let forest = run(&off);
+    let depth = forest
+        .subs
+        .iter()
+        .map(|s| arena_depth(&s.nodes))
+        .max()
+        .unwrap_or(0);
+    assert!(
+        depth > FORCED_CYCLE_PLIES + 20,
+        "without the rule the line must run on (depth {depth})"
+    );
+}
+
+/// Whether some capture-free cycle of exactly `len` plies passes through
+/// `root`, found by depth-first search over every legal move.
+fn has_capture_free_cycle(rs: &Ruleset, root: &Position, len: u32) -> bool {
+    fn sum(p: &Position) -> u16 {
+        crate::repetition::kazan_sum(p)
+    }
+    fn dfs(rs: &Ruleset, root: &Position, p: &Position, depth: u32, len: u32) -> bool {
+        if depth == len {
+            return p.zobrist() == root.zobrist();
+        }
+        if depth > 0 && p.zobrist() == root.zobrist() {
+            return false;
+        }
+        let legal = p.legal_move_list(rs);
+        legal.iter().any(|&mv| {
+            let mut next = *p;
+            let _ = next.make_move(rs, mv);
+            sum(&next) == sum(root) && dfs(rs, root, &next, depth + 1, len)
+        })
+    }
+    dfs(rs, root, root, 0, len)
+}
+
+/// Every way to put exactly `left` stones on `pits[i..]`.
+fn spread_stones(i: usize, left: u32, pits: &mut [u8; 18], visit: &mut dyn FnMut(&[u8; 18])) {
+    if i == 18 {
+        if left == 0 {
+            visit(pits);
+        }
+        return;
+    }
+    for count in 0..=left {
+        pits[i] = count as u8;
+        spread_stones(i + 1, left - count, pits, visit);
+    }
+    pits[i] = 0;
+}
+
+/// The enumeration behind [`FORCED_CYCLE_PLIES`] (2026-10-06): for every
+/// position of the kazakh rule set with `S` stones on the board (the rest
+/// split evenly between the kazans, no tuzdik) and either side to move, no
+/// capture-free cycle of 4 or 6 plies exists for `S <= 9`, nor of 8 plies for
+/// `S <= 7`. Slow (about 8 minutes in release): run it with
+/// `cargo test --release -p tk-search -- --ignored no_short_capture_free_cycles`.
+#[test]
+#[ignore = "exhaustive enumeration, about 8 minutes in release"]
+fn no_short_capture_free_cycles_exist_with_few_stones() {
+    let rs = Ruleset::kazakh();
+    for (len, max_stones) in [(4u32, 9u32), (6, 9), (8, 7)] {
+        for stones in 2..=max_stones {
+            let rest = 162 - stones;
+            let kazans = [(rest / 2) as u8, (rest - rest / 2) as u8];
+            spread_stones(0, stones, &mut [0u8; 18], &mut |pits| {
+                for side in [Color::White, Color::Black] {
+                    let pos = Position::from_parts(&rs, pits, kazans, [0, 0], side, 0);
+                    if pos.is_terminal(&rs).is_none() {
+                        assert!(
+                            !has_capture_free_cycle(&rs, &pos, len),
+                            "a {len}-ply cycle with {stones} stones: {pits:?} {side:?}"
+                        );
+                    }
+                }
+            });
+        }
+    }
 }

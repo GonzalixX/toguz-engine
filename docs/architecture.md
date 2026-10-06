@@ -139,23 +139,29 @@ are no "quiet" moves to skip).
   first query); `negamax` queries it at every node with `ply > 0` (never
   at the root, so `best_move` is never left without a real move) and cuts
   off with the exact value if the position is covered.
-- `repetition` (ADR 0023 D4): `KeyStack`, shared by alpha-beta and MCTS —
-  seeded from the caller's `history: &[u64]` plus the root
-  (`KeyStack::new`), pushed/popped alongside the kazan sum of every position
-  actually descended into. `is_repetition(key, kazan_sum)` scans backwards
-  and stops at the first entry whose kazan sum differs (a capture makes
-  everything earlier unreachable). `Searcher::search`/`MctsSearcher::search`/
-  `search_gumbel*` all take `history` and skip this entirely when
-  `rs.repetition_draw` is `false` (bit-identical to before the ADR). In
-  alpha-beta, `negamax` returns a draw (`0`) at any `ply > 0` node whose key
-  is a repetition, before the TT probe, and stores nothing for that node. In
-  MCTS (`mcts::node::is_repetition`), the check runs once, at child-node
-  creation (`finish_expand`), by walking the tree's own parent chain up to
-  its root and then into `history`: a repetition child becomes a terminal
-  leaf with value `0` (`Node::terminal = Some(0)`) that is **never proven**
-  (`Node::proof` stays `None` forever, since it is never expanded), which
-  keeps the MCTS-Solver from resolving a parent to a proven loss through it
-  alone — a proven win via another child still applies. Tree reuse (roadmap
+- `repetition` (ADR 0023 D4): `KeyStack` is alpha-beta's — seeded from the
+  caller's `history: &[u64]` plus the root (`KeyStack::new`), pushed/popped
+  alongside the kazan sum of every position actually descended into.
+  `is_repetition(key, kazan_sum)` scans backwards over the same-side
+  (even-distance) entries and stops at the first entry whose kazan sum
+  differs (a capture makes everything earlier unreachable).
+  `Searcher::search`/`MctsSearcher::search`/`search_gumbel*` all take
+  `history` and skip this entirely when `rs.repetition_draw` is `false`
+  (bit-identical to before the ADR). In alpha-beta, `negamax` returns a draw
+  (`0`) at any `ply > 0` node whose key is a repetition, before the TT probe,
+  and stores nothing for that node. MCTS does not use `KeyStack`: it has
+  `mcts::node::RepetitionAncestors`, built once per expansion
+  (`finish_expand`) from the expanded node's parent chain (through a Gumbel
+  sub-arena's `outer` forest root) and holding the ancestors at **odd**
+  distance from that node, the same side to move as its children. Its
+  `is_repetition` walks them nearest first, stops at the first differing
+  kazan sum, checks `root_sum` (the tree root's) and only then scans
+  `history`. A repetition child becomes a terminal leaf with value `0`
+  (`Node::terminal = Some(0)`) that is **never proven** (`Node::proof` stays
+  `None` forever, since it is never expanded), which keeps the MCTS-Solver
+  from resolving a parent to a proven loss through it alone — a proven win
+  via another child still applies. (`node::is_repetition` is a
+  `#[cfg(test)]` helper.) Tree reuse (roadmap
   4.1) stays consistent because a node's ancestor chain up to the (possibly
   re-rooted) arena root is always one real sequence of positions, and the
   caller extends `history` by exactly what fell off the front of the tree.
