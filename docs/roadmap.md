@@ -416,20 +416,8 @@ measured — roadmap 4.6" cells). Former item 2.2.
 
 ## 5. Decided, pending implementation
 
-- **Bug: in-tree repetitions are missed (found 2026-09-28 by review,
-  still present 2026-10-06; P1, S).** `RepetitionAncestors::new`
-  (`crates/tk-search/src/mcts/node.rs`) pushes the ancestors at even
-  distance from `idx`, the node being expanded, i.e. the ones with
-  `idx`'s side to move. The keys it is queried with are `idx`'s
-  prospective children, which have the other side to move, and
-  `Position::zobrist` hashes the side, so those entries never match: a
-  repetition is caught only against `history` (and the root when it sits
-  at odd distance). Fix: push the ancestors at odd distance from `idx`
-  (same parity as the child), keep the kazan-sum stop, and add a test
-  with a repetition at depth ≥ 3 inside the tree (today only depth 1 is
-  tested, in `reuse_tests.rs`). ADR 0023 D4.
-
-Q5 (repetition draw) closed 2026-09-28 in ADR 0023; distance in the
+Q5 (repetition draw) closed 2026-09-28 in ADR 0023 (its in-tree parity bug
+fixed 2026-10-06, ADR 0023 addendum); distance in the
 tablebases was cut the same day (§9).
 
 - **Round-sizing mechanism, optional (P3, S).** Count completed halving
