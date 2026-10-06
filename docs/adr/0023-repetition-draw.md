@@ -98,3 +98,34 @@ awareness, if any, has to come from the rule itself (the position it
 sends already reflects a threefold-repeated key drawing the game before
 any further search would matter) rather than from the heuristic inside
 that remote search.
+
+## Addendum (2026-10-06) — in-tree repetitions: the parity of D4's ancestor walk
+
+The roadmap §5 bug found on 2026-09-28 is fixed. `RepetitionAncestors::new`
+(`crates/tk-search/src/mcts/node.rs`) recorded the ancestors at even distance
+from the node being expanded, but it is queried with that node's prospective
+children, one ply later. `Position::zobrist` hashes the side to move, so none
+of those entries could ever match. D4's heuristic only fired against `history`,
+and against the tree root when the root sat at odd distance. The walk now
+records the odd-distance ancestors, which have the child's side to move,
+including the tree root or a Gumbel sub-arena's forest root. The kazan-sum stop
+and the `root_sum` guard on the hand-off into `history` are unchanged.
+Alpha-beta's `KeyStack` (`crates/tk-search/src/repetition.rs`) had no such
+off-by-one.
+
+**Reach.** A capture-free in-tree repetition is rare in kazakh. Exhaustive
+enumeration found no 4- or 6-ply cycle with up to 9 stones on the board and no
+8-ply cycle with up to 7 (the `#[ignore]`d test
+`no_short_capture_free_cycles_exist_with_few_stones`); the shortest found is 18
+plies with two stones. Only 3 of the 85 golden search
+cases met one (`fresh/bestemshi/ply140/n2000/o0..o2`), and their hashes were
+recomputed on this date. No strength measurement: this is a correctness fix of
+D4's decided behaviour, not a tunable, so there is no switch to A/B
+(ADR 0021 D7).
+
+**Tests.** The new tests in `crates/tk-search/src/mcts/tests.rs` fail on the
+old parity:
+- a hand-built 18-ply cycle checked at odd distance;
+- a capture stopping the walk;
+- a plain search and a Gumbel search whose tree stops at a repetition 18-19
+  plies deep.

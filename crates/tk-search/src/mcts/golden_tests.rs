@@ -298,6 +298,13 @@ pub(super) fn all_cases(threads: usize) -> Vec<(String, u64)> {
 
 /// The hashes of [`all_cases`], computed on the single-arena search that
 /// preceded the forest. Never edit these to make a refactor pass.
+///
+/// Recomputed on 2026-10-06 for the in-tree repetition parity fix
+/// (`RepetitionAncestors` records the odd-distance ancestors, ADR 0023
+/// addendum 2026-10-06):
+/// only the three `fresh/bestemshi/ply140/n2000` cases met an in-tree
+/// repetition (23 matches each, none in any other case) and changed.
+/// Everything else still predates the forest.
 pub(super) const EXPECTED: &[(&str, u64)] = &[
     ("fresh/kazakh/start/n64/o0", 0x3d3705f2fbc99298),
     ("fresh/kazakh/start/n64/o1", 0x8db2a99d566cbcb8),
@@ -362,9 +369,9 @@ pub(super) const EXPECTED: &[(&str, u64)] = &[
     ("fresh/bestemshi/ply140/n64/o0", 0x998c3cbb994dd7d1),
     ("fresh/bestemshi/ply140/n64/o1", 0x998c3cbb994dd7d1),
     ("fresh/bestemshi/ply140/n64/o2", 0x109d60941d50b784),
-    ("fresh/bestemshi/ply140/n2000/o0", 0xe6af170cc70ed8a6),
-    ("fresh/bestemshi/ply140/n2000/o1", 0xe6af170cc70ed8a6),
-    ("fresh/bestemshi/ply140/n2000/o2", 0x03edcf58ff248562),
+    ("fresh/bestemshi/ply140/n2000/o0", 0x455a90f29e8bfa26),
+    ("fresh/bestemshi/ply140/n2000/o1", 0x455a90f29e8bfa26),
+    ("fresh/bestemshi/ply140/n2000/o2", 0xf5ce8701b40b5a7e),
     ("fresh/bestemshi/ply400/n64/o0", 0x4c930961aa9ec948),
     ("fresh/bestemshi/ply400/n64/o1", 0x0c4e425e2144e2cd),
     ("fresh/bestemshi/ply400/n64/o2", 0xad4aff75394db4fc),
