@@ -17,10 +17,10 @@ import pytest
 from tkformats.selfplay_dataset import (
     FORMAT_VERSION_V2,
     HEADER_LEN,
-    INPUT_LEN,
+    AZ_INPUT_LEN,
     MAGIC,
     POLICY_LEN,
-    RECORD_LEN_V2,
+    record_len,
 )
 
 from test_margin_loss import _args, _write_dataset
@@ -30,14 +30,14 @@ _HEADER_STRUCT = struct.Struct("<4sIBIIQI")
 
 
 def _record(row: int, ply: int, game_id: int) -> bytes:
-    inputs = np.zeros(INPUT_LEN, dtype="<f4")
+    inputs = np.zeros(AZ_INPUT_LEN, dtype="<f4")
     inputs[0] = float(row)  # identity of the row
     policy = np.zeros(POLICY_LEN, dtype="<f4")
     policy[row % POLICY_LEN] = 1.0
     body = inputs.tobytes() + policy.tobytes()
     body += struct.pack("<hhH", 1, 3, ply)
     body += struct.pack("<IhB", game_id, 0, 0)
-    assert len(body) == RECORD_LEN_V2
+    assert len(body) == record_len(FORMAT_VERSION_V2, AZ_INPUT_LEN)
     return body
 
 
@@ -48,7 +48,7 @@ def _write_games(path: Path, n_games: int = 20, game_len: int = 50) -> None:
     ]
     body = b"".join(records)
     header = _HEADER_STRUCT.pack(
-        MAGIC, FORMAT_VERSION_V2, 3, INPUT_LEN, POLICY_LEN, len(records),
+        MAGIC, FORMAT_VERSION_V2, 3, AZ_INPUT_LEN, POLICY_LEN, len(records),
         zlib.crc32(body) & 0xFFFFFFFF,
     )
     assert len(header) == HEADER_LEN

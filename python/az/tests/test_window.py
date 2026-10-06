@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from tkformats.selfplay_dataset import FORMAT_VERSION_V2, INPUT_LEN, MAGIC, POLICY_LEN, TkspError
+from tkformats.selfplay_dataset import FORMAT_VERSION_V2, AZ_INPUT_LEN, MAGIC, POLICY_LEN, TkspError
 from window import (
     csv_rows_total,
     main,
@@ -30,7 +30,7 @@ _HEADER_STRUCT = struct.Struct("<4sIBIIQI")
 
 def _header_only(path: Path, records: int) -> Path:
     path.write_bytes(
-        _HEADER_STRUCT.pack(MAGIC, FORMAT_VERSION_V2, 3, INPUT_LEN, POLICY_LEN, records, 0)
+        _HEADER_STRUCT.pack(MAGIC, FORMAT_VERSION_V2, 3, AZ_INPUT_LEN, POLICY_LEN, records, 0)
     )
     return path
 

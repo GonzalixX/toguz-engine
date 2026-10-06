@@ -1305,3 +1305,40 @@ loss path, `--late-keep` and `--late-ply` with their code and tests, the batch
 step `screen-3.15-3.18` with its config (`LATEKEEP_EPOCH_SCALE`, `SEEDK_315/318`,
 `DATASETS`, `INIT_NET`) and `CAMPAIGN_TREATMENT_EXTRA_ARGS`. A network trained
 before 2026-10-06 used the unmasked loss.
+
+## Addendum 2026-10-06 — roadmap 3.8: the 407-wide input adopted for training
+
+**Decision.** The 407-wide `az` input of the 2026-10-05 addendum is adopted.
+`python/az` trains on 407-wide windows only, and the 237-wide NNUE input is no
+longer a training input for `az`. `tk-net`'s inference of 237-wide networks
+stays for now (deferred deletion, below).
+
+**Evidence.** Two networks trained cold with the same recipe, 24 epochs, 256×256
+architecture, seed 0 and the same data budget (four generations of 18,000 games,
+~1.9 M rows each): one on 407-wide rows, one on 237-wide rows. Balanced suite,
+600 pairs each, fixed N, no `--sprt` (decision):
+
+| Control | Elo of the 407 net |
+| --- | ---: |
+| `nodes=1000` (shared machine) | +167.3 [+145.9, +190.0] |
+| `movetime=100` (machine alone) | +182.8 [+162.0, +205.0] |
+
+The gain survives the clock: the cost of building the move features does not
+take it back. The two windows differ in who self-played them (the 407 data by
+`v35b-gen75`, the 237 data by later networks of the v35b campaign); an effect
+this size is not plausibly a data-source artefact, but it is a confound.
+Record: `experiments/log/2026-10-06-roadmap-3.8-move-features.md`.
+
+**Deleted (ADR 0021 D7).** The training-side 237 paths of `python/az` (a 237
+window or a 237 `--init` is now an error), the batch steps `3.8-data`,
+`3.8-train` and `3.8-match` and their config.
+
+**Deferred deletion.** `tk-net`'s 237-wide inference (the `INPUT_LEN` branch of
+`PolicyValueNet::load`) stays while a champion, panel or bot network is 237:
+`v35c-gen115` (the champion), `v35b-gen75`, `az-p7-gen6`, the `v36-*` nets and
+the PlayStrategy bot's net. It goes in the commit that retires the last of
+them. `tk-nnue`'s NNUE `encode` (`ab-nnue`) is never deleted.
+
+**Consequences.** `fb38-new407` seeds roadmap 3.11's campaigns
+(`SEED_NET_311`) and joins the 1.11 panel. A 237 net cannot warm-start a
+campaign. The 237 datasets on disk are read by no training path.

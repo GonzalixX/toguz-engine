@@ -2,7 +2,7 @@
 """Helpers of the final measurement batch (stdlib only).
 
 Used by `batch.sh` and `status.py`; never run by hand except for debugging.
-Subcommands: `header`, `net-width`, `arena-record`, `train-record`,
+Subcommands: `net-width`, `arena-record`, `train-record`,
 `summarize`. Everything a run records lives under its run directory
 (`experiments/batch/runs/<step>/<mode>-<UTC>/`):
 
@@ -41,12 +41,6 @@ MONITOR_COLS = [
     "utc", "cpu_pct", "ram_used_gb", "ram_total_gb", "gpu_util_pct", "gpu_mem_mb", "gpu_power_w",
 ]
 
-# .tksp header: magic(4) version(4) ruleset(1) input_len(4) policy_len(4)
-# record_count(8) checksum(4) = 29 bytes; one record is
-# 4 * (input_len + policy_len) + 13 bytes (crates/tk-formats).
-TKSP_HEADER_LEN = 29
-
-
 def utc_parse(text: str) -> datetime:
     """Parse the `YYYY-mm-ddTHH:MM:SSZ` stamps the shell writes."""
     return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
@@ -60,27 +54,6 @@ def utc_now() -> str:
 # --------------------------------------------------------------------------
 # Small file readers
 # --------------------------------------------------------------------------
-
-
-def tksp_header(path: Path) -> dict:
-    """Read a `.tksp` header and check the file length against it."""
-    size = path.stat().st_size
-    with open(path, "rb") as fh:
-        head = fh.read(TKSP_HEADER_LEN)
-    if len(head) < TKSP_HEADER_LEN or head[:4] != b"TKSP":
-        raise ValueError(f"{path}: not a TKSP file")
-    input_len = struct.unpack("<I", head[9:13])[0]
-    policy_len = struct.unpack("<I", head[13:17])[0]
-    record_count = struct.unpack("<Q", head[17:25])[0]
-    record_len = 4 * (input_len + policy_len) + 13
-    complete = size == TKSP_HEADER_LEN + record_count * record_len
-    return {
-        "record_count": record_count,
-        "input_len": input_len,
-        "policy_len": policy_len,
-        "bytes": size,
-        "complete": complete,
-    }
 
 
 def safetensors_input_width(path: Path) -> int:
@@ -308,7 +281,7 @@ def cmd_train_record(args: argparse.Namespace) -> int:
     Pilot units: rows actually trained plus weighted validation rows, per
     epoch actually run; seconds: the sum of the epoch durations; the rest of
     the run (start-up, window caching, export) goes to `overhead_s`. Full
-    units come from `--full-args` and `--full-datasets`.
+    units come from `--full-args` and the window sizes.
     """
     with open(args.train_json, encoding="utf-8") as fh:
         data = json.load(fh)
@@ -326,9 +299,7 @@ def cmd_train_record(args: argparse.Namespace) -> int:
     overhead = max(0.0, meta["duration_seconds"] - seconds)
     full_units = ""
     counts: list[int] = []
-    if args.full_datasets:
-        counts = [tksp_header(Path(p))["record_count"] for p in args.full_datasets]
-    elif args.full_window_rows and args.full_newest_rows:
+    if args.full_window_rows and args.full_newest_rows:
         counts = [max(0, args.full_window_rows - args.full_newest_rows), args.full_newest_rows]
     if args.full_args is not None and counts:
         full_units = f"{full_train_units(args.full_args, counts)[0] * args.full_multiplier:.0f}"
@@ -537,101 +508,10 @@ def cmd_summarize(args: argparse.Namespace) -> int:
 # recipe that is being asked for now.
 # --------------------------------------------------------------------------
 
-# train_az.py defaults of the flags a batch step may set (python/az/train_az.py).
-TRAIN_DEFAULTS = {
-    "lr": 1e-3, "value_mix": 0.0, "lr_schedule": "constant", "w_margin": 0.2,
-    "w_policy": 1.0, "w_value": 1.0, "w_result": 1.0,
-    "samples_per_new_row": None,
-    "window_max_records": None, "val_fraction": 0.1, "weight_decay": 0.01,
-    "seed": 0, "batch_size": 1024, "ema_decay": 0.9995, "patience": 5,
-}
-TRAIN_STR_FLAGS = {"lr_schedule"}
-
-
-def parse_train_args(text: str) -> dict:
-    """`--value-mix 0.75 --epochs 6 ...` as {key: value} with train_az's key names."""
-    out: dict = {}
-    toks = text.split()
-    i = 0
-    while i < len(toks):
-        tok = toks[i]
-        if not tok.startswith("--"):
-            i += 1
-            continue
-        name, eq, val = tok[2:].partition("=")
-        key = name.replace("-", "_")
-        if not eq:
-            i += 1
-            val = toks[i] if i < len(toks) else ""
-        out[key] = val if key in TRAIN_STR_FLAGS else _cast_num(val)
-        i += 1
-    return out
-
-
-def _cast_num(text: str):
-    try:
-        return int(text)
-    except ValueError:
-        try:
-            return float(text)
-        except ValueError:
-            return text
-
-
 def _same(a, b) -> bool:
     if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool):
         return math.isclose(float(a), float(b), rel_tol=1e-9, abs_tol=1e-12)
     return a == b
-
-
-def _norm_path(p: str) -> str:
-    return os.path.basename(p.replace("\\", "/"))
-
-
-def cmd_check_train(args: argparse.Namespace) -> int:
-    """Exit 1 (with the differences) if `<out>.train.json` was not made by this recipe."""
-    data = load_json(Path(args.train_json))
-    if data is None:
-        print(f"cannot read {args.train_json}")
-        return 1
-    meta = data["metadata"]
-    old = meta["args"]
-    want = parse_train_args(args.args)
-    problems = []
-    # A run made before the policy loss masked illegal pits (roadmap 3.18,
-    # 2026-10-06) did not log `policy_target_mass_on_illegal` in its training
-    # rows: it is a different recipe, as is any run that thinned the late plies
-    # (the removed `--late-keep`).
-    epochs_log = data.get("epochs") or []
-    if not epochs_log or "policy_target_mass_on_illegal" not in epochs_log[0].get("train", {}):
-        problems.append("policy loss: existing run did not mask illegal pits (made before roadmap 3.18)")
-    if not _same(old.get("late_keep", 1.0), 1.0):
-        problems.append(f"--late-keep: existing run used {old.get('late_keep')!r}, the flag no longer exists")
-    for key in sorted(set(want) | set(TRAIN_DEFAULTS)):
-        w = want.get(key, TRAIN_DEFAULTS.get(key))
-        o = old.get(key, TRAIN_DEFAULTS.get(key))
-        if key in want or key in old:
-            if not _same(w, o):
-                problems.append(f"--{key.replace('_', '-')}: existing run used {o!r}, requested {w!r}")
-        elif not _same(w, o):
-            problems.append(f"--{key.replace('_', '-')}: existing run used {o!r}, default is {w!r}")
-    if "epochs" in want and not _same(want["epochs"], old.get("epochs")):
-        problems.append(f"--epochs: existing run used {old.get('epochs')!r}, requested {want['epochs']!r}")
-    if "epochs" not in want and "samples_per_new_row" not in want and old.get("epochs") not in (None, 16):
-        problems.append(f"--epochs: existing run used {old.get('epochs')!r}, requested the default")
-    old_ds = [_norm_path(p) for p in old.get("dataset", [])]
-    want_ds = [_norm_path(p) for p in args.datasets]
-    if old_ds != want_ds:
-        problems.append(f"datasets: existing run used {old_ds}, requested {want_ds}")
-    old_init = (meta.get("init") or {}).get("path")
-    want_init = args.init
-    if (old_init is None) != (want_init is None) or (
-        old_init is not None and _norm_path(old_init) != _norm_path(want_init)
-    ):
-        problems.append(f"--init: existing run used {old_init!r}, requested {want_init!r}")
-    for p in problems:
-        print(p)
-    return 1 if problems else 0
 
 
 def cmd_check_arena(args: argparse.Namespace) -> int:
@@ -681,17 +561,6 @@ def cmd_check_campaign(args: argparse.Namespace) -> int:
 # --------------------------------------------------------------------------
 
 
-def cmd_header(args: argparse.Namespace) -> int:
-    """Print `<records> <input_len> <complete|truncated>` of a `.tksp`."""
-    try:
-        h = tksp_header(Path(args.path))
-    except (OSError, ValueError, struct.error) as err:
-        print(f"unreadable: {err}")
-        return 1
-    print(h["record_count"], h["input_len"], "complete" if h["complete"] else "truncated")
-    return 0 if h["complete"] else 1
-
-
 def cmd_net_width(args: argparse.Namespace) -> int:
     """Print the input width of a `.safetensors` net."""
     try:
@@ -722,9 +591,6 @@ def main() -> int:
     sys.stderr.reconfigure(newline="\n")
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("header")
-    p.add_argument("path")
-    p.set_defaults(fn=cmd_header)
     p = sub.add_parser("net-width")
     p.add_argument("path")
     p.set_defaults(fn=cmd_net_width)
@@ -742,7 +608,6 @@ def main() -> int:
     p.add_argument("phase")
     p.add_argument("train_json")
     p.add_argument("--full-args", default=None)
-    p.add_argument("--full-datasets", nargs="*", default=[])
     p.add_argument("--full-window-rows", type=int, default=0,
                    help="window size when the full run's files do not exist yet")
     p.add_argument("--full-newest-rows", type=int, default=0)
@@ -751,12 +616,6 @@ def main() -> int:
     p.add_argument("--start-utc", default=None)
     p.add_argument("--end-utc", default=None)
     p.set_defaults(fn=cmd_train_record)
-    p = sub.add_parser("check-train")
-    p.add_argument("train_json")
-    p.add_argument("--datasets", nargs="+", required=True)
-    p.add_argument("--init", default=None)
-    p.add_argument("--args", default="")
-    p.set_defaults(fn=cmd_check_train)
     p = sub.add_parser("check-arena")
     p.add_argument("json")
     p.add_argument("--agents", nargs="*", default=None)

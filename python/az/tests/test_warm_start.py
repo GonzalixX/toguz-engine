@@ -24,12 +24,12 @@ from safetensors.torch import load_file, save_file
 
 from model import PolicyValueMarginNet
 from tkformats.selfplay_dataset import (
-    FORMAT_VERSION_V1,
+    FORMAT_VERSION_V2,
     HEADER_LEN,
-    INPUT_LEN,
+    AZ_INPUT_LEN,
     MAGIC,
     POLICY_LEN,
-    RECORD_LEN_V1,
+    record_len,
 )
 from export import scale_margin_head
 from train_az import MARGIN_SCALE, evaluate, load_state_dict_with_growth, train
@@ -39,7 +39,7 @@ _RULESET_TAG = 3  # bestemshi -> total_stones = 50
 
 
 def _pack_record(row: int) -> bytes:
-    input_values = np.array([row * 0.01 + i * 0.001 for i in range(INPUT_LEN)], dtype="<f4")
+    input_values = np.array([row * 0.01 + i * 0.001 for i in range(AZ_INPUT_LEN)], dtype="<f4")
     policy_values = np.zeros(POLICY_LEN, dtype="<f4")
     policy_values[row % POLICY_LEN] = 1.0
     result = 1 if row % 2 == 0 else -1
@@ -47,7 +47,8 @@ def _pack_record(row: int) -> bytes:
     ply = row % 40
     body = input_values.tobytes() + policy_values.tobytes()
     body += struct.pack("<hhH", result, margin, ply)
-    assert len(body) == RECORD_LEN_V1
+    body += struct.pack("<IhB", row, 0, 0)
+    assert len(body) == record_len(FORMAT_VERSION_V2, AZ_INPUT_LEN)
     return body
 
 
@@ -55,7 +56,7 @@ def _write_tksp(path: Path, records: list[bytes]) -> None:
     body = b"".join(records)
     checksum = zlib.crc32(body) & 0xFFFFFFFF
     header = _HEADER_STRUCT.pack(
-        MAGIC, FORMAT_VERSION_V1, _RULESET_TAG, INPUT_LEN, POLICY_LEN, len(records), checksum
+        MAGIC, FORMAT_VERSION_V2, _RULESET_TAG, AZ_INPUT_LEN, POLICY_LEN, len(records), checksum
     )
     assert len(header) == HEADER_LEN
     path.write_bytes(header + body)
@@ -174,7 +175,7 @@ def test_init_infers_hidden_from_the_checkpoint(tmp_path: Path) -> None:
     train(args)
 
     tensors = load_file(str(out_prefix.with_suffix(".safetensors")))
-    assert tensors["trunk.0.weight"].shape == (16, INPUT_LEN)
+    assert tensors["trunk.0.weight"].shape == (16, AZ_INPUT_LEN)
     assert tensors["trunk.4.weight"].shape == (4, 8)
 
 
@@ -214,7 +215,7 @@ def test_init_from_a_residual_checkpoint_rebuilds_the_right_architecture(tmp_pat
     train(args)
 
     tensors = load_file(str(out_prefix.with_suffix(".safetensors")))
-    assert tensors["trunk.0.weight"].shape == (16, INPUT_LEN)
+    assert tensors["trunk.0.weight"].shape == (16, AZ_INPUT_LEN)
     assert tensors["trunk.2.weight"].shape == (8, 16)
     for i in range(3):
         assert tensors[f"res.{i}.fc1.weight"].shape == (8, 8)
@@ -282,7 +283,7 @@ def test_grow_res_blocks_onto_a_zero_block_seed_preserves_outputs(tmp_path: Path
     assert grown == 2
     grown_net.eval()
 
-    x = torch.randn(5, INPUT_LEN)
+    x = torch.randn(5, AZ_INPUT_LEN)
     with torch.no_grad():
         seed_policy, seed_value, seed_margin = seed_net(x)
         grown_policy, grown_value, grown_margin = grown_net(x)
