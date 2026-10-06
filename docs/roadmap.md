@@ -362,7 +362,7 @@ a campaign variant).
 `Node` 232 → 72 bytes, 1 GiB cap per search (ADR 0016 addendum
 2026-09-26).
 
-### 4.3 Threads for a single game (P2, M-L)
+### 4.3 Threads for a single game (P2, M-L): code done, measurement pending
 
 - **Task 1 of 3 landed 2026-10-05: the forest, no threads yet.** The Gumbel
   tree is now a forest of per-root-child sub-arenas, with logical cap
@@ -376,9 +376,36 @@ a campaign variant).
   plan fixed up front, round-robin groups, one scoped pool per call with
   per-worker channels). The golden hashes come out identical at 2, 3, 4,
   8, 9 and 16 threads, and so do binding-cap, endgame-proof and
-  repetition-history cases. Nothing calls it yet: task 3 adds
-  `az:…,threads=N`, the TKP `Threads` option, the arena oversubscription
-  warning and the `PolicyValueNet: Sync` assertion.
+  repetition-history cases. Task 3 wires it in (below).
+- **Task 3 of 3 landed 2026-10-06: the wiring. The code is complete.**
+  `AzAgent::with_threads` and `az:…,threads=N` (1..=64, default 1),
+  `tk_agents::search_threads`, the TKP option `Threads` (az path only,
+  handled like `Seed`), the `tk-arena-cli` warning when `--threads` × per-game
+  threads exceeds the machine under `movetime=`/`clock=` (a warning only;
+  `--threads` still means concurrent pairs), and the
+  `PolicyValueNet: Send + Sync` assertion. Per-thread tablebase probes cost
+  T× the loaded-layer memory (chosen over a `&self + Sync` `Probe`).
+  Fixed-node tests: `threads=4` plays exactly what `threads=1` plays for an
+  agent, an arena match and the engine. Record: ADR 0016 addendum 2026-10-06
+  and `docs/cli.md`.
+- **What remains: the measurement, batch step `threads-4.3`**
+  (`docs/plans/final-batch.md` §4, step 11; part of the §10 final batch).
+  (1) A fixed-node sanity cell (`nodes=8600`, `threads=8` vs `threads=1`,
+  and the reference `threads=1` vs `threads=1` on the same seed; their TKN
+  files must be identical once the agent and event lines are stripped). (2) The bench
+  `mcts_gumbel_threads` (1/2/4/8/16 threads, 20k and 200k simulations, fresh
+  and reused tree) against the plan §2.5 ceiling (≈ 1.72 / 2.55 / 3.19× at
+  2 / 4 / 8 threads) and the 1-thread forest against `main` (±2 %). (3) The
+  Elo of `threads=N` over `threads=1` at `movetime=1000` for N = 2, 4, 8 and
+  at `movetime=100` for N = 8, one game at a time, 100 / 200 pairs, fixed N.
+  (4) `cap-t8`: `tk-engine` at 8 threads, `go movetime 10000`, to record
+  whether and when the 1 GiB tree cap binds (plan §5, option E).
+  Close the item (ADR 0016 addendum, `experiments/ELO.md`,
+  `benches/RESULTS.md`, a CLAUDE.md update of the gotcha) only when measured;
+  open a §4 follow-up (leaf-parallel, or cross-round pipelining) iff the
+  bench's 8-thread speedup is ≤ 1.15× its 4-thread one (flatness is decided by
+  the bench alone: two 100-pair `movetime=1000` cells, ±35 Elo each, cannot
+  separate t4 from t8).
 - **Plan: `docs/plans/single-game-threads.md` (2026-10-05).**
   Root-parallel over the sequential-halving candidates, on a forest of
   per-root-child sub-arenas moved into worker threads (no `unsafe`, no
@@ -388,10 +415,10 @@ a campaign variant).
   +150 Elo" assumed linear scaling. Sequential halving caps root-parallel
   speedup at ≈ 1.7× / 2.55× / 3.2× at 2 / 4 / 8 threads with 9 legal
   moves (plan §2.5), so expect ≈ 1.5 doublings. Leaf-parallel with
-  virtual loss, or cross-round pipelining, only if 4 → 8 threads is flat.
-- **Order.** Three implementer tasks: the forest with no threads (with a
-  golden test that freezes today's reports), then threads, then wiring.
-  The bench and Elo go to the training machine.
+  virtual loss, or cross-round pipelining, only if 4 → 8 threads is flat
+  (the bench's 8-thread speedup ≤ 1.15× the 4-thread one).
+- **Order.** Three implementer tasks (done: the forest with no threads,
+  then threads, then wiring); the bench and Elo go to the training machine.
 
 ### 4.4 Pondering (P3, S-M)
 
@@ -556,6 +583,10 @@ in full:
   (`experiments/log/2026-10-06-champion-fb311c-gen10.md`).
 - **1.12** the book and clock portrait, with the `ab-nnue` trigger
   (machine idle).
+- **4.3** threads for a single game: step `threads-4.3` (the fixed-node
+  TKN-exactness check against a `threads=1` reference, the `mcts_gumbel_threads` bench, and `threads=N` against
+  `threads=1` at `movetime=1000` for N = 2, 4, 8 and at `movetime=100` for
+  N = 8; machine alone, about 21 h).
 
 **Runbook for the training machine.** Every item above runs through
 `experiments/batch/batch.sh`, one step at a time, each with a short pilot that

@@ -140,6 +140,22 @@ pub struct AzAgent {
     /// tablebase was loaded: every leaf then uses the network's own value,
     /// same as before this addendum.
     tablebase: Option<tk_tablebase::Probe>,
+    /// Root directory the tablebase was loaded from, kept so the helper
+    /// probes can be (re)built whichever order [`AzAgent::with_tablebase`]
+    /// and [`AzAgent::with_threads`] run in. `None` when no tablebase was
+    /// loaded.
+    tablebase_root: Option<std::path::PathBuf>,
+    /// One extra [`tk_tablebase::Probe`] per helper search thread
+    /// (`threads - 1` of them when a tablebase is loaded, none otherwise),
+    /// built from `tablebase_root`. A probe caches loaded layers and needs
+    /// `&mut`, so each thread owns one; the values are identical to the main
+    /// probe's, but the loaded-layer memory is multiplied by the thread count
+    /// `T`. Kept across moves and by [`Agent::new_game`], like the main
+    /// probe: it is a cache, not game state.
+    helper_tablebases: Vec<tk_tablebase::Probe>,
+    /// Total search threads for one move, set by [`AzAgent::with_threads`]
+    /// (default 1).
+    threads: usize,
     /// Wall-clock cap set by [`AzAgent::with_movetime_cap`] (roadmap 1.1).
     /// `None` when no cap was set: every search then uses the caller's own
     /// [`Budget::time`] unmodified, same as before this addendum.
@@ -167,6 +183,9 @@ impl AzAgent {
             book: None,
             tree: None,
             tablebase: None,
+            tablebase_root: None,
+            helper_tablebases: Vec::new(),
+            threads: 1,
             movetime_cap: None,
             nodes_cap: None,
         }
@@ -211,8 +230,43 @@ impl AzAgent {
     /// priors always come from the network regardless.
     #[must_use]
     pub fn with_tablebase(mut self, root: impl Into<std::path::PathBuf>) -> Self {
-        self.tablebase = Some(tk_tablebase::Probe::new(root));
+        let root = root.into();
+        self.tablebase = Some(tk_tablebase::Probe::new(&root));
+        self.tablebase_root = Some(root);
+        self.rebuild_helper_probes();
         self
+    }
+
+    /// Sets the total number of search threads one move uses (default 1):
+    /// the calling thread plus `threads - 1` helpers, each with its own
+    /// [`NetworkEvaluator`] over the shared network (and its own tablebase
+    /// probe when [`AzAgent::with_tablebase`] was used, so the tablebase's
+    /// loaded-layer memory is multiplied by `threads`). At fixed nodes the
+    /// result is identical to 1 thread; under a clock, more threads buy more
+    /// search. The result does not depend on the order in which this and
+    /// [`AzAgent::with_tablebase`] are called.
+    ///
+    /// # Panics
+    /// If `threads` is outside `1..=64`.
+    #[must_use]
+    pub fn with_threads(mut self, threads: usize) -> Self {
+        assert!(
+            (1..=MAX_THREADS).contains(&threads),
+            "az: threads must be in 1..={MAX_THREADS}, got {threads}"
+        );
+        self.threads = threads;
+        self.rebuild_helper_probes();
+        self
+    }
+
+    /// Rebuilds `helper_tablebases` from `tablebase_root` and `threads`.
+    fn rebuild_helper_probes(&mut self) {
+        self.helper_tablebases = match &self.tablebase_root {
+            Some(root) => (1..self.threads)
+                .map(|_| tk_tablebase::Probe::new(root))
+                .collect(),
+            None => Vec::new(),
+        };
     }
 
     /// Loads an opening book from `path` (ADR 0018 D3, Fase 6 Paso 4).
@@ -431,7 +485,8 @@ impl AzAgent {
             Some(tb) => NetworkEvaluator::with_tablebase(&self.net, tb),
             None => NetworkEvaluator::new(&self.net),
         };
-        let mut searcher = MctsSearcher::for_gumbel(evaluator);
+        let helpers = helper_evaluators(&self.net, &mut self.helper_tablebases, self.threads);
+        let mut searcher = MctsSearcher::for_gumbel(evaluator).with_helpers(helpers);
         let previous = self.tree.take();
         let move_seed = self.rng.next_u64();
         let (report, session) = searcher.search_gumbel_resumable(
@@ -503,7 +558,8 @@ impl AzAgent {
             Some(tb) => NetworkEvaluator::with_tablebase(&self.net, tb),
             None => NetworkEvaluator::new(&self.net),
         };
-        let mut searcher = MctsSearcher::for_gumbel(evaluator);
+        let helpers = helper_evaluators(&self.net, &mut self.helper_tablebases, self.threads);
+        let mut searcher = MctsSearcher::for_gumbel(evaluator).with_helpers(helpers);
         let (report, session) =
             searcher.continue_gumbel_session(session, extra_budget, cancel, on_progress);
         let (agent_report, insight) = report_and_insight(&self.rs, report.into());
@@ -519,6 +575,27 @@ impl AzAgent {
     /// being reused onto a position it no longer applies to.
     pub fn forget_tree(&mut self) {
         self.tree = None;
+    }
+}
+
+/// Largest thread count [`AzAgent::with_threads`] accepts.
+pub const MAX_THREADS: usize = 64;
+
+/// The `threads - 1` helper evaluators of one search: all over the same
+/// `net`, each with its own probe from `probes` when the agent has a
+/// tablebase (`probes` is empty otherwise).
+fn helper_evaluators<'a>(
+    net: &'a PolicyValueNet,
+    probes: &'a mut [tk_tablebase::Probe],
+    threads: usize,
+) -> Vec<NetworkEvaluator<'a>> {
+    if probes.is_empty() {
+        (1..threads).map(|_| NetworkEvaluator::new(net)).collect()
+    } else {
+        probes
+            .iter_mut()
+            .map(|tb| NetworkEvaluator::with_tablebase(net, tb))
+            .collect()
     }
 }
 
@@ -1274,5 +1351,166 @@ mod tests {
         assert!(insight.is_none());
         assert!(agent.tree.is_none());
         std::fs::remove_file(&path).ok();
+    }
+
+    /// Plays `plies` moves with tree reuse at `Budget::nodes(2000)` and
+    /// returns everything each search reported, as text (the insight has no
+    /// `PartialEq`, and `Debug` prints floats exactly).
+    fn play_with_threads(threads: usize, plies: usize) -> Vec<String> {
+        let rs = Ruleset::kazakh();
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let mut agent = AzAgent::new(net, default_opts(), 5).with_threads(threads);
+        agent.new_game(&rs);
+        let mut pos = Position::initial(&rs);
+        let mut out = Vec::new();
+        for _ in 0..plies {
+            if pos.is_terminal(&rs).is_some() {
+                break;
+            }
+            let (report, insight) = agent.choose_with_insight(
+                &pos,
+                &[],
+                Budget::nodes(2000),
+                &AtomicBool::new(false),
+                &mut |_| {},
+            );
+            out.push(format!("{report:?} {insight:?}"));
+            let _ = pos.make_move(&rs, report.best_move);
+        }
+        out
+    }
+
+    #[test]
+    fn four_threads_play_exactly_what_one_thread_plays_with_tree_reuse() {
+        let one = play_with_threads(1, 10);
+        let four = play_with_threads(4, 10);
+        assert_eq!(one.len(), 10);
+        assert_eq!(one, four);
+    }
+
+    #[test]
+    #[should_panic(expected = "threads must be in 1..=64")]
+    fn with_threads_rejects_zero() {
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let _ = AzAgent::new(net, default_opts(), 1).with_threads(0);
+    }
+
+    #[test]
+    #[should_panic(expected = "threads must be in 1..=64")]
+    fn with_threads_rejects_more_than_the_maximum() {
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let _ = AzAgent::new(net, default_opts(), 1).with_threads(65);
+    }
+
+    /// Helper probes exist exactly when there is both a tablebase and more
+    /// than one thread, whichever order the two builders run in, and
+    /// `new_game` keeps them.
+    #[test]
+    fn helper_probes_do_not_depend_on_the_builder_order() {
+        let root = std::env::temp_dir().join("tk-agents-az-helper-probes-never-read");
+        let make = || PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let tb_then_threads = AzAgent::new(make(), default_opts(), 1)
+            .with_tablebase(&root)
+            .with_threads(4);
+        let threads_then_tb = AzAgent::new(make(), default_opts(), 1)
+            .with_threads(4)
+            .with_tablebase(&root);
+        for agent in [&tb_then_threads, &threads_then_tb] {
+            assert_eq!(agent.helper_tablebases.len(), 3);
+            assert_eq!(agent.tablebase_root.as_deref(), Some(root.as_path()));
+            assert!(agent.tablebase.is_some());
+        }
+        let mut agent = tb_then_threads.with_threads(2);
+        assert_eq!(agent.helper_tablebases.len(), 1);
+        agent.new_game(&Ruleset::kazakh());
+        assert_eq!(agent.helper_tablebases.len(), 1);
+        let no_tb = AzAgent::new(make(), default_opts(), 1).with_threads(4);
+        assert!(no_tb.helper_tablebases.is_empty());
+        let single = AzAgent::new(make(), default_opts(), 1).with_tablebase(&root);
+        assert!(single.helper_tablebases.is_empty());
+    }
+
+    /// Writes a tiny complete bestemshi tablebase (every `(s, kazan_blanco)`
+    /// layer for `s <= max_s`, the same construction as `net_eval`'s own
+    /// tablebase test) under a fresh temp directory and returns its root.
+    fn write_tiny_bestemshi_tablebase(max_s: u32, tag: &str) -> std::path::PathBuf {
+        use tk_tablebase::format::{write_layer, Header, RulesetTag, FORMAT_VERSION};
+        use tk_tablebase::{layer_file_path, solve_layer, TuzdikKey};
+
+        let rs = Ruleset::bestemshi();
+        let no_tuzdik = TuzdikKey(None, None);
+        let root = std::env::temp_dir().join(format!(
+            "tk-agents-az-threaded-tb-{tag}-{}",
+            std::process::id()
+        ));
+        let mut layers: Vec<Vec<Vec<Vec<i16>>>> = Vec::new();
+        for s in 0..=max_s {
+            let mut per_kazan = Vec::new();
+            for kazan_blanco in 0..=(rs.total_stones() - s as u16) {
+                let values = solve_layer(&rs, s, kazan_blanco, no_tuzdik, &layers);
+                let header = Header {
+                    version: FORMAT_VERSION,
+                    ruleset: RulesetTag::Bestemshi,
+                    s,
+                    entries: values.len() as u64,
+                    checksum: 0,
+                };
+                let path = layer_file_path(&root, s, kazan_blanco);
+                std::fs::create_dir_all(path.parent().expect("has a parent")).expect("mkdir");
+                write_layer(&path, &header, &values).expect("write");
+                per_kazan.push(vec![values]);
+            }
+            layers.push(per_kazan);
+        }
+        root
+    }
+
+    /// With a tablebase that fully covers the root's subtree, `threads=3`
+    /// must still equal `threads=1`: every helper's own probe has to return
+    /// the same exact values as the main one. A helper built without its
+    /// probe would evaluate with the bare network and diverge.
+    #[test]
+    fn three_threads_with_a_tablebase_play_exactly_what_one_thread_plays() {
+        use tk_core::Color;
+
+        let rs = Ruleset::bestemshi();
+        let root = write_tiny_bestemshi_tablebase(6, "threads");
+        // Three single stones for each side, so the side to move has three
+        // legal moves and the game goes on for several plies. Every position
+        // below has at most six stones in play, so the tablebase covers the
+        // whole subtree.
+        let kazan_blanco = 22u16;
+        let kazan_negro = rs.total_stones() - 6 - kazan_blanco;
+        let pits = [1u8, 1, 1, 0, 0, 1, 1, 1, 0, 0];
+        let pos = Position::from_parts(
+            &rs,
+            &pits,
+            [kazan_blanco as u8, kazan_negro as u8],
+            [0, 0],
+            Color::White,
+            0,
+        );
+        assert!(pos.is_terminal(&rs).is_none());
+        assert!(pos.legal_move_list(&rs).len() >= 3);
+
+        let run = |threads: usize| {
+            let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+            let mut agent = AzAgent::new(net, default_opts(), 9)
+                .with_tablebase(&root)
+                .with_threads(threads);
+            agent.new_game(&rs);
+            let (report, insight) = agent.choose_with_insight(
+                &pos,
+                &[],
+                Budget::nodes(400),
+                &AtomicBool::new(false),
+                &mut |_| {},
+            );
+            format!("{report:?} {insight:?}")
+        };
+        let one = run(1);
+        let three = run(3);
+        std::fs::remove_dir_all(&root).ok();
+        assert_eq!(one, three);
     }
 }

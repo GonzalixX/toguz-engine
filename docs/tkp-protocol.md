@@ -260,4 +260,16 @@ the match over it, unlike every other `tkp:` option; any other kind of
 rejection (the option is known but the value is bad, say) still fails
 loudly.
 
+`Threads` (`spin default 1 min 1 max 64`, roadmap 4.3) is the number of
+search threads `NetFile`'s `az` agent uses for one move (`az:...,threads=N`).
+It is handled like `Seed`: stored whenever set, and `net_agent` is rebuilt in
+place when one already exists; the alpha-beta path ignores it. A value
+outside 1..64, or one that is not a number, is rejected. At fixed nodes
+(`go nodes N`) the result is exactly `Threads=1`'s, so the option matters
+only under a clock; the engine does not check it against the machine's
+cores. Additive: an arbiter that never sends it gets the old behaviour. The
+arena does not send it by itself (unlike `Seed`): a `tkp:` spec sets it
+(`tkp:cmd=...,Threads=4`), and `tk-arena-cli` counts it when it warns about
+oversubscription.
+
 See also: ADR 0013, `docs/notation.md`.
