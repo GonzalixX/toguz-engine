@@ -136,15 +136,16 @@ measurements; the pilot replaces them.
 | 8 | `confirm-4.7` | 4.7, 1.1 | three fixed-node cells at 180k-1.5M | ~35 h (cell11 alone ~25 h) |
 | 9 | `cell-3.6` | 3.6 | movetime=1600, **machine alone** | ~4 h |
 | 10 | `portrait-1.12` | 1.12 (4.6 cells) | book, portrait, ab-nnue trigger, **machine alone** | ~11 h |
+| 11 | `threads-4.3` | 4.3 | TKN-exactness check, bench, `movetime=1000`/`100` threads cells, cap at 10 s, **machine alone** | ~21 h (three 1000 ms cells ~6.5 h each) |
 
-Steps 7-10 depend on nothing before them except `PANEL_EXTRA_NETS` (the
+Steps 7-11 depend on nothing before them except `PANEL_EXTRA_NETS` (the
 winners join the panel); the fixed-node long cells of 4.7 can run beside
 other fixed-node work (§6).
 
 ## 4. The steps
 
 **Use `--bg` for any pilot you expect to take longer than ~8 minutes** (the tool
-timeout is 10): `confirm-4.7` (~45 min), `portrait-1.12` (~15 min) and
+timeout is 10): `confirm-4.7` (~45 min), `portrait-1.12` (~15 min), `threads-4.3` (~40 min) and
 `cell-3.6`. Then poll `status`.
 
 For every step: `pilot`, `full`, then `status`. All commands are
@@ -294,6 +295,65 @@ Step numbers are kept so that citations hold.
   "not measured - roadmap 4.6"), and the `ab-nnue` trigger: revive that line
   (roadmap §9) iff `ab-nnue` is within ~30 Elo of `az` at `movetime=20`.
 
+### 11. `threads-4.3` (roadmap 4.3, machine alone)
+
+- **Measures.** `az:net=fb311c-gen10,tb=<TB_DIR>,threads=N` (`NET_CHAMPION`, the
+  tablebases as the champion is deployed and as `portrait-1.12` plays, no book)
+  against the same with `threads=1`, balanced suite, fixed pairs, no `--sprt`; A is
+  the threaded side. Each helper thread owns its own tablebase probe, so the
+  sanity cell also covers threaded probe determinism and the pilot shows the real
+  RAM. `CELLS=` picks which run (default all):
+
+  | Cell | What | Pairs | Seed |
+  | --- | --- | ---: | --- |
+  | `sanity` | `threads=8` vs `threads=1` at `nodes=8600`, `--threads 4`, **and** the reference `threads=1` vs `threads=1` with the same seed, pairs and nodes (result `…-sanity-t1-vs-t1-…`). The two TKN files must be **identical** once the `[White `, `[Black ` and `[Event ` lines are stripped (the step fails otherwise). Not an even score: each of the four seats of a pair has its own seed, so pairs are not mirrors; reusing K `6080` for the reference is deliberate | 20 | `6080` |
+  | `bench` | `cargo bench -p tk-benches --bench mcts -- mcts_gumbel_threads` (1/2/4/8/16 threads at 20k simulations, fresh and reused tree; the full run adds the `mcts_gumbel_threads_200k` group, with `TK_BENCH_NET` set to the champion). Output in `<run dir>/bench-mcts_gumbel_threads.txt`; the cell fails if a group printed `SKIPPED` (the net did not load) | - | - |
+  | `m1000-t2`, `m1000-t4`, `m1000-t8` | `threads=N` vs `threads=1` at `movetime=1000`, one game at a time (`THREADS_43_ARENA=1`) | 100 | `6081`, `6082`, `6083` |
+  | `m100-t8` | `threads=8` vs `threads=1` at `movetime=100` (dispatch overhead at a short control) | 200 | `6084` |
+  | `cap-t8` | `tk-engine` over TKP (`NetFile` = champion, `TbPath` = `TB_DIR`, `Threads 8`), `go movetime 10000` on the start position and on 4 evenly spread positions of the balanced suite (the pilot: the start position only, `CAP_43_*` in `config.sh`). Every `info` line and the `bestmove` go to `<run dir>/cap-t8/`, with a `summary.txt` of the last reported nodes and time. The engine reports no tree size, so the size is estimated as nodes × 9 × 72 bytes against the 1 GiB cap (`CLAUDE.md`); the cap binds at about 1.66 M simulations. Feeds plan §5, option E. About one minute per position | - | - |
+
+- **Machine alone for the whole step** (`STEP_CLOCK=1`: the batch library has one
+  clock flag per step, not per cell), though only `bench` and the four clock cells
+  need it; `sanity` is fixed nodes. Do not raise `THREADS_43_ARENA` above 1
+  unless you know why: concurrent games steal the cores being measured, and the
+  `N`-thread side must have `N` cores to itself.
+- **Cost, about 21 h** (arithmetic from earlier logs, not a measurement): a
+  100-pair `movetime=1000` cell is ~200 games of ~2 minutes each at one arena
+  thread, ~6.5 h; three of them are ~19.5 h, plus ~0.7 h for `m100-t8`, the
+  sanity cell, the bench and `cap-t8` (~5 minutes). A killed arena cell
+  restarts from pair 0 (§7).
+- **Pilot** (`--bg`, ~40 min): 2 pairs per clock cell (`PILOT_PAIRS_43`, ~8
+  minutes each), 2 pairs of `sanity` (and of its reference), the bench reduced
+  to the 1 and 4 thread ids at 20k, and `cap-t8` on the start position only.
+  It checks that `sanity` is TKN-identical to the reference, that the clock cells
+  play with no forfeit, and the RAM of a threaded game. Read the projection
+  before launching the full run: with 8 threads on a box with fewer than 8
+  free cores the cell is meaningless, and the CLI says so with its
+  oversubscription warning.
+- **Result feeds.** Roadmap 4.3 (the only item left in it). Two numbers per
+  thread count: the bench's speedup (fresh and reused tree, 20k and 200k)
+  against the plan §2.5 ceiling (≈ 1.72 / 2.55 / 3.19× at 2 / 4 / 8 threads),
+  with the 1-thread forest within ±2 % of `main`; and the Elo of `threads=N`
+  over `threads=1` at equal clock. Whether 4 → 8 threads is flat is decided by
+  the **bench alone**: open a roadmap §4 follow-up (leaf-parallel with virtual
+  loss, or cross-round pipelining; plan §2.5) iff the bench's 8-thread speedup
+  is ≤ 1.15× the 4-thread one. The `movetime=1000` cells play 100 pairs
+  (about ±35 Elo each) and measure each N's gain over 1 thread; two of them
+  cannot separate t4 from t8. `cap-t8` feeds plan §5, option E (whether and when
+  the 1 GiB cap binds at 8 threads).
+- **Record.** `experiments/log/<date>-roadmap-4.3-threads.md` (the
+  experiment-runner; the bench through the perf-optimizer), the `experiments/ELO.md`
+  row, the `mcts_gumbel_threads` table in `benches/RESULTS.md`, an ADR 0016
+  addendum, roadmap 4.3 closed, and CLAUDE.md's `threads=N` gotcha updated.
+  Result files: `experiments/results/<BATCH_DATE>-fb-4.3-*.json`.
+- **If `sanity` is not exact** (its TKN differs from the `t1-vs-t1`
+  reference). The step has already failed, and that is a bug in the threaded
+  search, not noise. Record **no** Elo, not even from clock cells that ran
+  before it in an earlier run. Keep both result JSON/TKN files, find the first
+  differing game in the diff printed in `run.log`, hand it to `bug-hunter`, fix
+  it, and re-run only that cell (`FORCE=1 CELLS=sanity`). The clock cells mean
+  nothing until it is exact.
+
 ## 5. Between steps: the only edits
 
 No edit is pending: the remaining steps need none between them. A new
@@ -322,7 +382,7 @@ the machine alone.
 | --- | --- | --- |
 | `build` | no | anything (but not during a clock step) |
 | `panel-1.11`, `confirm-4.7` | no (nodes) | other fixed-node work; **not** both memory-heavy cells together: `c750k`/`cell11` hold up to ~12 GB at 6 threads and the panel's 512k budget ~8 GB |
-| `cell-3.6`, `portrait-1.12` | **yes** | **nothing**: idle check at start, and while one runs no other batch step starts (and a clock step refuses to start while one runs) |
+| `cell-3.6`, `portrait-1.12`, `threads-4.3` | **yes** | **nothing**: idle check at start, and while one runs no other batch step starts (and a clock step refuses to start while one runs) |
 
 The launcher enforces the clock rules (refuses a clock step if anything else of
 the batch or any `tk-arena-cli` runs, and any step while

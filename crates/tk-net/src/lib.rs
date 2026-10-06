@@ -206,6 +206,14 @@ mod tests {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/dummy.safetensors")
     }
 
+    /// One network is shared by every search thread of a move (roadmap 4.3),
+    /// so it must be `Send + Sync`; this fails to compile otherwise.
+    #[test]
+    fn policy_value_net_is_send_and_sync() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<PolicyValueNet>();
+    }
+
     #[test]
     fn load_rejects_a_missing_file() {
         let err = PolicyValueNet::load("this/path/does/not/exist.safetensors");

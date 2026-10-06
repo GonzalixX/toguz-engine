@@ -235,6 +235,42 @@ fn effective_threads(requested: Option<usize>, available: usize) -> usize {
     requested.unwrap_or(available)
 }
 
+/// The warning printed before a clocked match that asks for more threads than
+/// the machine has, or `None` when there is nothing to warn about (roadmap
+/// 4.3).
+///
+/// The requested load is `arena_threads` concurrent games times
+/// `per_game_threads` search threads each (the largest
+/// [`tk_agents::search_threads`] among the agents). Only wall-clock time
+/// controls (`movetime=`, `clock=`) are affected: at `nodes=`/`depth=` the
+/// result does not depend on how fast each thread runs, so oversubscription
+/// costs nothing but time and no warning is given. The match is never
+/// refused.
+fn oversubscription_warning(
+    tc: &TimeControl,
+    arena_threads: usize,
+    per_game_threads: usize,
+    available: usize,
+) -> Option<String> {
+    if !matches!(tc, TimeControl::MoveTime { .. } | TimeControl::Clock { .. }) {
+        return None;
+    }
+    let per_game = per_game_threads.max(1);
+    let arena = arena_threads.max(1);
+    if arena.saturating_mul(per_game) <= available {
+        return None;
+    }
+    Some(format!(
+        "warning: --threads {arena} x {per_game} search threads per game = {} threads, \
+         but only {available} are available; oversubscribing a clocked match \
+         (movetime=/clock=) corrupts the measurement. \
+         Use --threads <= {} (available threads / search threads per game), \
+         or measure at --tc nodes=.",
+        arena.saturating_mul(per_game),
+        (available / per_game).max(1),
+    ))
+}
+
 fn run() -> Result<(), String> {
     let cli = Cli::parse();
     let (common, tournament) = build_tournament(cli.command)?;
@@ -253,6 +289,15 @@ fn run() -> Result<(), String> {
         .map(std::num::NonZeroUsize::get)
         .unwrap_or(1);
     let threads = effective_threads(common.threads, available);
+
+    let per_game_threads = parse_specs(&common.agent)?
+        .iter()
+        .map(tk_agents::search_threads)
+        .max()
+        .unwrap_or(1);
+    if let Some(warning) = oversubscription_warning(&tc, threads, per_game_threads, available) {
+        eprintln!("{warning}");
+    }
 
     let openings_hash: Option<String>;
     let mut openings = match &common.openings {
@@ -641,5 +686,37 @@ mod tests {
     #[test]
     fn effective_threads_does_not_clamp_to_available() {
         assert_eq!(effective_threads(Some(64), 4), 64);
+    }
+
+    #[test]
+    fn oversubscribing_a_clocked_match_warns_naming_both_numbers() {
+        let tc: TimeControl = "movetime=100".parse().unwrap();
+        let warning = oversubscription_warning(&tc, 4, 4, 8).expect("16 > 8 must warn");
+        assert!(warning.contains("--threads 4 x 4"), "{warning}");
+        assert!(warning.contains("= 16 threads"), "{warning}");
+        assert!(warning.contains("only 8 are available"), "{warning}");
+        assert!(warning.contains("corrupts the measurement"), "{warning}");
+        assert!(warning.contains("--threads <= 2"), "{warning}");
+        let clock: TimeControl = "clock=60000+1000".parse().unwrap();
+        assert!(oversubscription_warning(&clock, 8, 2, 8).is_some());
+    }
+
+    #[test]
+    fn no_warning_when_the_load_fits_or_the_control_is_not_wall_clock() {
+        let movetime: TimeControl = "movetime=100".parse().unwrap();
+        assert_eq!(oversubscription_warning(&movetime, 4, 2, 8), None);
+        assert_eq!(oversubscription_warning(&movetime, 8, 1, 8), None);
+        for tc in ["nodes=2000", "depth=4"] {
+            let tc: TimeControl = tc.parse().unwrap();
+            assert_eq!(oversubscription_warning(&tc, 64, 64, 8), None, "{tc:?}");
+        }
+    }
+
+    #[test]
+    fn the_suggested_arena_threads_never_drops_below_one() {
+        let movetime: TimeControl = "movetime=100".parse().unwrap();
+        let warning = oversubscription_warning(&movetime, 1, 16, 8).unwrap();
+        assert!(warning.contains("--threads <= 1 "), "{warning}");
+        assert_eq!(oversubscription_warning(&movetime, 0, 1, 8), None);
     }
 }
