@@ -3,7 +3,7 @@
 
     python experiments/batch/status.py              table per step
     python experiments/batch/status.py --json       machine-readable
-    python experiments/batch/status.py --step 3.11-campaigns
+    python experiments/batch/status.py --step panel-1.11
 
 For every step it prints the last pilot (duration, seconds per unit, projected
 full duration, mean CPU/GPU, peak RAM/VRAM), the last full run (running / done /
@@ -164,20 +164,6 @@ def outputs_progress(run_dir: Path) -> tuple[int, int] | None:
     return present, len(paths)
 
 
-def campaign_generations(run_dir: Path) -> str | None:
-    """`control 4/10, treatment 0/10`-style progress for campaign runs."""
-    f = run_dir / "outputs.txt"
-    if not f.is_file():
-        return None
-    parts = []
-    for p in f.read_text(encoding="utf-8").splitlines():
-        if p.endswith("-campaign-kazakh.csv"):
-            path = REPO / p
-            n = max(0, len(path.read_text(encoding="utf-8").splitlines()) - 1) if path.is_file() else 0
-            parts.append(f"{Path(p).name.split('-campaign')[0]}: {n} gen(s)")
-    return ", ".join(parts) or None
-
-
 def describe_run(run_dir: Path) -> dict:
     """One run as a dict: summary plus live state, progress and results."""
     meta = bt.load_json(run_dir / "meta.json") or {}
@@ -192,7 +178,6 @@ def describe_run(run_dir: Path) -> dict:
     summary["progress"] = {
         "outputs": outputs_progress(run_dir),
         "arena": tail_progress(run_dir) if state == "running" else None,
-        "campaigns": campaign_generations(run_dir),
     }
     results = command_results(run_dir)
     if not results:
@@ -240,8 +225,6 @@ def print_run(r: dict) -> None:
     if mode == "full":
         if prog["outputs"]:
             head += f"  outputs {prog['outputs'][0]}/{prog['outputs'][1]}"
-        if prog["campaigns"]:
-            head += f"  [{prog['campaigns']}]"
     print(head)
     if prog.get("arena"):
         print(f"        now: {prog['arena']}")

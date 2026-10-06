@@ -97,5 +97,8 @@ python/playstrategy-bot/state.json
 # Champion v35c-gen115 (decided 2026-10-06) and the 407-wide seed fb38-new407 (roadmap 3.8).
 !data/nets/kazakh/v35c-gen115.safetensors
 !data/nets/kazakh/v35c-gen115.train.json
+# Champion fb311c-gen10 (decided 2026-10-06): control campaign of roadmap 3.11, generation 10.
+!data/nets/kazakh/fb311c-gen10.safetensors
+!data/nets/kazakh/fb311c-gen10.train.json
 !data/nets/kazakh/fb38-new407.safetensors
 !data/nets/kazakh/fb38-new407.train.json

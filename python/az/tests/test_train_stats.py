@@ -90,7 +90,6 @@ def test_train_writes_structured_stats_json(tmp_path: Path) -> None:
         init=None,
         window_max_records=None,
         ema_decay=0.9995,
-        samples_per_new_row=None,
     )
 
     train(args)
@@ -240,7 +239,6 @@ def test_train_respects_custom_stats_path(tmp_path: Path) -> None:
         init=None,
         window_max_records=None,
         ema_decay=0.9995,
-        samples_per_new_row=None,
     )
 
     train(args)
@@ -286,7 +284,6 @@ def test_train_accepts_a_replay_window_of_several_datasets(tmp_path: Path) -> No
         init=None,
         window_max_records=None,
         ema_decay=0.9995,
-        samples_per_new_row=None,
     )
 
     train(args)
@@ -362,7 +359,6 @@ def test_train_opens_each_dataset_file_exactly_once(
         init=None,
         window_max_records=None,
         ema_decay=0.9995,
-        samples_per_new_row=None,
     )
 
     train(args)
@@ -405,7 +401,6 @@ def test_train_lr_schedule_constant_keeps_lr_fixed(tmp_path: Path) -> None:
         init=None,
         window_max_records=None,
         ema_decay=0.9995,
-        samples_per_new_row=None,
     )
 
     train(args)
@@ -446,7 +441,6 @@ def test_train_lr_schedule_cosine_decreases_lr_and_records_it(tmp_path: Path) ->
         init=None,
         window_max_records=None,
         ema_decay=0.9995,
-        samples_per_new_row=None,
     )
 
     train(args)
@@ -517,7 +511,6 @@ def test_train_window_max_records_redraws_the_subset_every_epoch(tmp_path: Path)
         init=None,
         window_max_records=20,
         ema_decay=0.9995,
-        samples_per_new_row=None,
     )
 
     original = dataset_module.TkspWindow.train_split
@@ -562,7 +555,6 @@ def test_train_window_max_records_rejects_non_positive_values(tmp_path: Path) ->
         init=None,
         window_max_records=0,
         ema_decay=0.9995,
-        samples_per_new_row=None,
     )
 
     with pytest.raises(ValueError, match="window-max-records"):
@@ -603,7 +595,6 @@ def test_train_window_max_records_subsamples_the_training_split(tmp_path: Path) 
         init=None,
         window_max_records=20,
         ema_decay=0.9995,
-        samples_per_new_row=None,
     )
 
     train(args)
@@ -650,7 +641,6 @@ def test_train_hidden_none_without_init_uses_the_module_default(tmp_path: Path) 
         init=None,
         window_max_records=None,
         ema_decay=0.9995,
-        samples_per_new_row=None,
     )
 
     train(args)

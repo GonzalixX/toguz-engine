@@ -102,7 +102,7 @@ step_run() {
 
 step_advice() {
     cat << EOT
-DECISIONS this feeds: roadmap 1.12 (a) the book's value for the champion (NET_CHAMPION, v35c-gen115) under a clock (book-100 and
+DECISIONS this feeds: roadmap 1.12 (a) the book's value for the champion (NET_CHAMPION, fb311c-gen10) under a clock (book-100 and
 book-1000: A is the book side) -> whether the PlayStrategy bot's default net/book moves
 (docs/cli.md, python/playstrategy-bot/USAGE.md); (b) the portrait rows of the champion ladder
 (experiments/ELO.md "Champion ladder": 1 s and 5 s columns, today "not measured - roadmap 4.6"

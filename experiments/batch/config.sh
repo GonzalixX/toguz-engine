@@ -3,12 +3,11 @@
 #
 # Sourced by batch.sh before every step. Every value is `VAR=${VAR:-default}`:
 # edit it here, or override it for one invocation from the environment
-# (`THREADS_ARENA=8 experiments/batch/batch.sh 3.11-campaigns pilot`).
+# (`THREADS_ARENA=8 experiments/batch/batch.sh panel-1.11 pilot`).
 #
 # This file is the one place the AI on the training machine edits between
-# steps: after each decision it updates TRAIN_BASE_ARGS (and, for 1.11, 
-# PANEL_EXTRA_NETS) with the winning recipe. Commit the edit with the record
-# of the decision.
+# steps: after each decision it updates NET_CHAMPION and PANEL_EXTRA_NETS.
+# Commit the edit with the record of the decision.
 
 # --- Machine ----------------------------------------------------------------
 # Reference machine: Windows 11 laptop, 16 hardware threads, 16 GB RAM,
@@ -25,60 +24,30 @@ THREADS_ARENA_LONG=${THREADS_ARENA_LONG:-6}
 # Matches under a clock (movetime=/clock=). Leave headroom: the engine plus
 # the referee must not fight for cores (8 reproduced the 2026-09 decisions).
 THREADS_CLOCK=${THREADS_CLOCK:-8}
-# tk-selfplay worker threads (v34/v35 campaigns used 12).
-THREADS_SELFPLAY=${THREADS_SELFPLAY:-12}
 # The 1.11 panel (fixed nodes; panel.sh default was 16). 8, not 12: it runs beside
 # GPU training (~5.4 GB) and the 512k budget holds ~0.7 GB per game (2026-10-06 pilot
 # peaked RAM at 15.0 of 15.3 GB beside a training).
 THREADS_PANEL=${THREADS_PANEL:-8}
 
 # --- Inputs -----------------------------------------------------------------
-NET_CHAMPION=${NET_CHAMPION:-data/nets/kazakh/v35c-gen115.safetensors}
+NET_CHAMPION=${NET_CHAMPION:-data/nets/kazakh/fb311c-gen10.safetensors}
 SUITE=${SUITE:-data/openings/kazakh-balanced-600.txt}
 TB_DIR=${TB_DIR:-data/tablebases/kazakh}
 BOOK=${BOOK:-data/books/kazakh-az-gen7-book-fixed.tkb}
 NNUE_NET=${NNUE_NET:-data/nets/kazakh/nnue-v3.safetensors}
-# Tablebases for the fixed-node SCREENS (3.11, 4.7).
+# Tablebases for the fixed-node SCREENS (4.7).
 # Empty = none, like every 2026-09 screen. Set TB=data/tablebases/kazakh to
 # play them with the probe. The clock/portrait steps (1.12) always use TB_DIR.
 TB=${TB:-}
 
-# --- Training recipe --------------------------------------------------------
-# The v35b recipe's non-loss arguments, read from
-# data/nets/kazakh/v35b-gen75.train.json (metadata.args): value mix 0.75,
-# 6 epochs, lr 3e-4 cosine. The loss (margin scale 12, Huber, w_margin 0.2,
-# selection on policy+value) is the only behaviour of train_az.py since
-# roadmap 3.14 (2026-10-06); everything else is a train_az.py default (batch
-# 1024, weight decay 0.01, w_result 1.0, EMA 0.9995, patience 5, val fraction
-# 0.1, seed 0).
-RECIPE_V35B_ARGS="--value-mix 0.75 --epochs 6 --lr 3e-4 --lr-schedule cosine"
-# The recipe every later training step builds on (masking illegal pits in the
-# policy loss is train_az.py's only behaviour since roadmap 3.18, 2026-10-06).
-# --epochs and --samples-per-new-row are mutually exclusive in train_az.py.
-TRAIN_BASE_ARGS=${TRAIN_BASE_ARGS:-$RECIPE_V35B_ARGS}
-
-# --- 3.11 campaigns -----------------------------------------------------------
-# Generations per campaign (v34 ran 30, v35b 15; ten is the screening length).
-CAMPAIGN_GENS=${CAMPAIGN_GENS:-10}
-# Both campaigns start from this 407-wide net (roadmap 3.8's winner, cold-trained;
-# az-campaign.sh refuses a 237 seed).
-SEED_NET_311=${SEED_NET_311:-data/nets/kazakh/fb38-new407.safetensors}
-CAMPAIGN_GAMES=${CAMPAIGN_GAMES:-18000}
-CAMPAIGN_SIMS=${CAMPAIGN_SIMS:-128}
-# 3.16: samples per new row for the treatment (review: 4-8; the control's
-# 6 epochs over a 4-generation window is ~24). ASSUMPTION: 6.
-SAMPLES_PER_NEW_ROW=${SAMPLES_PER_NEW_ROW:-6}
-
 # --- Budgets and pairs of the full runs ---------------------------------------
-PAIRS_SCREEN=${PAIRS_SCREEN:-600}            # nodes=1000 decisions
-NODES_SCREEN=${NODES_SCREEN:-1000}
 # 1.11 panel (panel.sh defaults).
 PANEL_BUDGETS=${PANEL_BUDGETS:-"1000 8000 64000 512000"}
 PANEL_PAIRS=${PANEL_PAIRS:-"600 300 150 50"}
-# Nets of the panel (roadmap 1.11) plus the extra ones (the champion v35c-gen115
-# and the 3.8 winner fb38-new407); the AI appends the batch's later winners.
+# Nets of the panel (roadmap 1.11) plus the extra ones (the previous champion
+# v35c-gen115, the 3.8 winner fb38-new407 and the champion fb311c-gen10); the AI appends the batch's later winners.
 PANEL_NETS=${PANEL_NETS:-"data/nets/kazakh/v34-gen60.safetensors data/nets/kazakh/v33-gen30.safetensors data/nets/kazakh/v31-mix075.safetensors data/nets/kazakh/az-p7-gen6.safetensors data/nets/kazakh/v35b-gen75.safetensors"}
-PANEL_EXTRA_NETS=${PANEL_EXTRA_NETS:-"data/nets/kazakh/v35c-gen115.safetensors data/nets/kazakh/fb38-new407.safetensors"}
+PANEL_EXTRA_NETS=${PANEL_EXTRA_NETS:-"data/nets/kazakh/v35c-gen115.safetensors data/nets/kazakh/fb38-new407.safetensors data/nets/kazakh/fb311c-gen10.safetensors"}
 # 4.7 (roadmap 4.7 and its 2026-09-28 log: balanced suite, fixed N, no --sprt).
 # ASSUMPTION: 150 pairs at 180k (the 64k sweep cell's size), 100 at 750k.
 PAIRS_47_180K=${PAIRS_47_180K:-150}
@@ -115,7 +84,6 @@ PAIRS_ABNNUE=${PAIRS_ABNNUE:-300}
 
 # --- Seeds (ADR 0019: 1048576 * K, K never used before for a pairing) ----------
 # K = 6000+ is reserved for this batch (panel.sh uses SEED_BASE 5000+).
-SEEDK_311=${SEEDK_311:-6020}
 SEEDK_47_180K=${SEEDK_47_180K:-6030}
 SEEDK_47_750K=${SEEDK_47_750K:-6031}
 SEEDK_1_1=${SEEDK_1_1:-6032}
@@ -126,8 +94,6 @@ SEEDK_ABNNUE=${SEEDK_ABNNUE:-6070}       # +0/+1 for 100/20
 PANEL_SEED_BASE=${PANEL_SEED_BASE:-6100}
 
 # --- Pilot scale (override from the environment for smoke tests) --------------
-PILOT_PAIRS=${PILOT_PAIRS:-20}           # nodes=1000 screens
-PILOT_CAMPAIGN_GAMES=${PILOT_CAMPAIGN_GAMES:-300}  # 3.11 pilot: games per campaign generation
 PILOT_PANEL_BUDGETS=${PILOT_PANEL_BUDGETS:-"1000 8000"}
 PILOT_PANEL_PAIRS=${PILOT_PANEL_PAIRS:-"10 5"}
 # One pair per worker thread: a pilot with as many pairs as threads measures the
@@ -138,14 +104,6 @@ PILOT_PAIRS_LONG=${PILOT_PAIRS_LONG:-$THREADS_ARENA_LONG}       # 750k cells: ~1
 PILOT_PAIRS_CLOCK=${PILOT_PAIRS_CLOCK:-$THREADS_CLOCK}
 PILOT_PAIRS_5000=${PILOT_PAIRS_5000:-$THREADS_CLOCK}
 
-# Pairs a campaign gate really plays before its SPRT stops it (the v35b CSV:
-# 100-108), for the projection of 3.11's full run.
-CAMPAIGN_GATE_PAIRS_EXPECTED=${CAMPAIGN_GATE_PAIRS_EXPECTED:-120}
-# Rows one 18,000-game generation yields (v35b CSV: ~1.9 M), for the projection.
-CAMPAIGN_ROWS_PER_GEN=${CAMPAIGN_ROWS_PER_GEN:-1900000}
-
 # --- Safety -------------------------------------------------------------------
 # A clock step refuses to start unless 3 CPU readings are all below this (%).
 IDLE_LOAD_MAX=${IDLE_LOAD_MAX:-15}
-# Free disk (GB) a heavy full run requires at start.
-DISK_GB_311=${DISK_GB_311:-60}

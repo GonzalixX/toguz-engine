@@ -150,8 +150,8 @@ Plan and sub-item detail for 3.1-3.6: `docs/plans/training-campaign.md`.
   600 pairs each, balanced suite, fixed N, decision; same recipe, epochs and
   data budget, trained cold. `python/az` trains 407 only; the 237 training
   paths and the batch's 3.8 steps are deleted. `tk-net`'s 237 inference stays
-  while the champion, the panel nets and the bot net are 237 (deferred
-  deletion). `fb38-new407` seeds 3.11 and joins the panel
+  while the panel nets and the bot net are 237 (deferred deletion).
+  `fb38-new407` seeded 3.11 and joins the panel
   (`experiments/log/2026-10-06-roadmap-3.8-move-features.md`).
 - **3.14 Margin loss that does not drown the value** — done 2026-10-06:
   margin scale 12, Huber, `w_margin` 0.2, selection on policy + value beat
@@ -162,12 +162,27 @@ Plan and sub-item detail for 3.1-3.6: `docs/plans/training-campaign.md`.
   2026-10-06: `--late-keep 0.5` ties the base at equal samples, +0.6
   [−16.3, +17.4] (600 pairs, `nodes=1000`, screening scale, balanced
   suite), with twice the training wall clock; the switch is deleted and
-  does not ride along in 3.11's campaign
+  did not ride along in 3.11's campaign
   (`experiments/log/2026-10-06-roadmap-3.15-3.18-screens.md`).
 - **3.18 Mask illegal pits in the policy loss** — done 2026-10-06:
   masking is not worse, −0.6 [−16.7, +15.5] (600 pairs, `nodes=1000`,
   screening scale), and is the consistent choice; now the only policy
   loss of `train_az.py` (same log).
+- **3.11 Continuous training without a filtering gate** — not adopted
+  2026-10-06: ten generations from `fb38-new407` with the preset (growing
+  window, `TRAIN_FROM=latest`, catastrophe gate) lose to the control (window
+  4, v34/v35b asymmetric gate) by −31.6 [−49.5, −14.0] at equal generations
+  and tie at equal machine time, −4.6 [−21.9, +12.6] (600 pairs each,
+  `nodes=1000`, screening scale, balanced suite). The control's last net,
+  `fb311c-gen10`, became the champion the same day (+197.9 [+177.1, +220.0]
+  over `v35c-gen115` at `movetime=100`). `python/az/window.py`
+  (`WINDOW=auto`) and `TRAIN_FROM` are deleted
+  (`experiments/log/2026-10-06-roadmap-3.11-campaign-preset.md`,
+  `experiments/log/2026-10-06-champion-fb311c-gen10.md`).
+- **3.16 Replay ratio: train in samples per new row** — not adopted
+  2026-10-06, measured inside 3.11's treatment campaign (which lost, same
+  record); `--samples-per-new-row` is deleted (ADR 0016 addendum
+  2026-10-06).
 
 ### 3.5 Self-play simulations and campaign v35 — done 2026-09-28
 
@@ -221,40 +236,6 @@ on: the EMA export beat the raw weights of the same run by +14.5
 - **Done when.** Positions/hour before and after at 64 simulations;
   datasets at fixed seeds reproducible run to run; one v-campaign
   generation produced by it.
-
-### 3.11 Continuous training without a filtering gate (P1, S)
-
-- **Early evidence, 2026-09-28 (recorded 2026-10-06).** Campaign v35c
-  (generations 96-115 from `v35b-gen95`, catastrophe-only gate, fixed
-  window of 8) screened +35.2 [+16.9, +53.6] over `v35b-gen95` and +59.3
-  [+40.6, +78.4] over the then champion `v35b-gen75` at `nodes=1000` on the
-  suite, where v35b's own preceding 20 generations had bought +18.3.
-  Window and gate changed together. Record:
-  `experiments/log/2026-10-06-v35b-v35c-campaign-segments.md`.
-  `v35c-gen115` became the champion on 2026-10-06 (+62.3 [+44.0, +81.0]
-  over `v35b-gen75` at `movetime=100`, see the batch list in §10). It is
-  237 wide, so the 3.11 campaign cannot warm-start from it: it starts from
-  `fb38-new407` (3.8).
-
-- **Code landed 2026-10-05; the campaign is in the final batch.**
-  `experiments/az-campaign.sh` gained, all opt-in: `WINDOW=auto`
-  (KataGo-style window, `python/az/window.py`, `rows(N) = c·(1 + β((N/c)^α
-  − 1)/α)` with `c = 8M`, `α = 0.75`, `β = 0.4`; α and β bounded so a
-  dataset deleted from the window is never wanted again) and
-  `TRAIN_FROM=latest` (each generation warm-starts from the last trained
-  net, accepted or not; self-play stays on the champion). The
-  catastrophe gate is the existing `GATE_*` variables; the preset is in
-  the script header and `python/az/USAGE.md`. With none of them set, the
-  campaign runs exactly as before. Which of `champion`/`latest` and
-  fixed/auto window survives is decided by the measurement, and the loser
-  is deleted then (ADR 0021 D7).
-- **What.** Train continuously on a window that grows with the data
-  (KataGo-style), promoting every few steps; the gate becomes a
-  catastrophe check (few pairs, e.g. `elo0 = −50`), not a filter.
-- **Why.** The gate accepted 29/30 (v33) and 30/30 (v34) and costs a
-  600-pair match per generation.
-- **Done when.** A campaign run this way against the same machine time
-  spent as v34: fixed-N decision of the two end points.
 
 ### 3.6 A network per budget (P1, M-L)
 
@@ -310,30 +291,13 @@ below. They land here as follows:
 - **3.8:** findings 2-4 (dead inputs, count representation, scaling;
   closed 2026-10-06, see §3 Closed). The 407-wide input carries them, so
   they cost no second format break.
-- **3.15 and 3.16:** findings 5 and 6. 3.15 closed 2026-10-06 (see §3
-  Closed); 3.16 is measured in 3.11's campaign.
+- **3.15 and 3.16:** findings 5 and 6 (both closed 2026-10-06, see §3
+  Closed).
 - **3.17 and 3.18:** findings 7 and 8 (3.18 closed 2026-10-06, see §3
   Closed).
 - **§6:** finding 10.
 - **No action:** finding 9 (residual collinearity, harmless under weight
   decay once 2-4 are fixed).
-
-### 3.16 Replay ratio: train in samples per new row (P1, S)
-
-- **Code landed 2026-10-05 (switch `--samples-per-new-row`, exclusive with
-  `--epochs`; default = epochs as before); measured in the final batch
-  (`batch.sh 3.11-campaigns`, the treatment campaign).**
-- **What.** Budget each generation's training as a fixed number of
-  samples per newly generated row (for example 4-8), not as epochs over
-  the window.
-- **Why.** Six epochs over a four-generation window train each position
-  ≈ 24 times over its life. That is several times AlphaZero's and
-  KataGo's reuse, and it is on stale, self-correlated data (≈ 105
-  positions per game, one result label). The small train/val gap cannot
-  show it, because validation comes from the same window. Review
-  finding 6.
-- **Done when.** Measured in the same campaign comparison as 3.11, whose
-  growing window it complements.
 
 ### 3.17 Win/draw/loss value head (P2, M)
 
@@ -560,11 +524,13 @@ their reasons, not deleted from memory:
 
 ## 10. Order
 
-Status 2026-10-06 (3.14, 3.15 and 3.18 closed today: the margin-loss preset is
+Status 2026-10-06 (3.11 and 3.16 closed today: the campaign preset is not
+adopted and the control campaign's `fb311c-gen10` is the champion, +197.9
+[+177.1, +220.0] over `v35c-gen115` at `movetime=100`; 3.14, 3.15 and 3.18 closed today: the margin-loss preset is
 the default loss, +18.3 at `nodes=1000`; the illegal-pit policy mask is always
 on; `--late-keep` not adopted, see §3 Closed; 3.8 closed: the 407-wide input
-is adopted, +167.3 at `nodes=1000`, +182.8 at `movetime=100`; the champion
-decision is done: `v35c-gen115`). Status 2026-10-05: closed since the 2026-09-27 order was written: 1.10
+is adopted, +167.3 at `nodes=1000`, +182.8 at `movetime=100`; `v35c-gen115`
+was champion for part of the day, superseded by `fb311c-gen10`). Status 2026-10-05: closed since the 2026-09-27 order was written: 1.10
 (balanced suite), 3.5 (`v35b-gen75` champion), 3.7 (EMA), 4.7 (`c_base =
 2000` adopted), Q5 (ADR 0023), 1.11's tooling and 3.6's size screen;
 3.9, 3.12, 3.13 and 4.4 were cut on 2026-09-28 (§9).
@@ -575,17 +541,19 @@ the GPU, the tablebases and a machine idle enough for clocks). It is,
 in full:
 
 - **1.11** the panel run (`experiments/panel.sh`) with the joint rating;
-  `v35b-gen75`, `v35c-gen115` and `fb38-new407` join the networks its
-  "Done when" lists.
+  `v35b-gen75`, `v35c-gen115`, `fb38-new407` and `fb311c-gen10` join the
+  networks its "Done when" lists.
 - **4.7** the `c_base` confirmation at 180k and 750k simulations, and
   the 1.1 750k cell re-run at 100 pairs with `c_base = 2000`.
 - **3.6** the residual network's `movetime=1600` cell.
-- **3.11** a campaign run with its preset, with 3.16 screened
-  inside it.
+- **3.11** (with 3.16) — done 2026-10-06, preset not adopted (§3 Closed).
 - **Champion decision — done 2026-10-06:** `v35c-gen115` beat `v35b-gen75`
-  by +62.3 [+44.0, +81.0] at `movetime=100`, balanced suite, both with
-  tablebases, 600 pairs, fixed N (screened +59.3 at `nodes=1000`). New
-  champion (`experiments/log/2026-10-06-champion-v35c-gen115.md`).
+  by +62.3 [+44.0, +81.0] at `movetime=100` (balanced suite, both with
+  tablebases, 600 pairs, fixed N;
+  `experiments/log/2026-10-06-champion-v35c-gen115.md`), and the same day
+  **`fb311c-gen10`** (407 wide, the 3.11 control campaign) beat `v35c-gen115`
+  by +197.9 [+177.1, +220.0] under the same protocol. New champion
+  (`experiments/log/2026-10-06-champion-fb311c-gen10.md`).
 - **1.12** the book and clock portrait, with the `ab-nnue` trigger
   (machine idle).
 
@@ -605,16 +573,16 @@ experiments/batch/batch.sh status             # every step (or: <step> status)
 
 Order from here:
 
-1. **Code for 3.11.** No machine time; its measurement joins
-   the batch. (3.10 closed 2026-10-05, 3.14 closed 2026-10-06, see §3.)
+1. (Code for 3.11 and its campaign: closed 2026-10-06, see §3.)
 2. **The final measurement batch** above, training items in this order:
    3.14, 3.15 and 3.18 are done (2026-10-06; the 3.14 preset is the default
    loss and the policy mask is always on for everything below;
    `experiments/log/2026-10-06-roadmap-3.14-margin-loss.md`,
    `experiments/log/2026-10-06-roadmap-3.15-3.18-screens.md`), 3.8 is
    done too (2026-10-06; the 407-wide input is what everything below trains
-   on; `experiments/log/2026-10-06-roadmap-3.8-move-features.md`), then the
-   3.11 campaign from `fb38-new407` with 3.16 inside it.
+   on; `experiments/log/2026-10-06-roadmap-3.8-move-features.md`), and so are
+   3.11 and 3.16 (2026-10-06; preset not adopted, the control's `fb311c-gen10`
+   is the champion).
 3. **3.6's full sweep** (on 3.8's 407-wide input, re-checking the
    screen's winner on it) and `tk-engine` choosing the network by budget.
 4. **3.17**, then the long controls: 4.3, 1.1's time anchors,
