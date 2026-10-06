@@ -223,9 +223,6 @@ class TkspSplit:
         *,
         max_records: int | None = None,
         seed: int = 0,
-        plies: np.ndarray | None = None,
-        late_ply: int = 30,
-        late_keep: float = 1.0,
     ) -> None:
         self._memmaps = memmaps
         self._ranges = ranges
@@ -248,36 +245,11 @@ class TkspSplit:
         # correctness but avoids needlessly scattering every batch across
         # every file in the window.
         #
-        # Phase balance (roadmap 3.15): with `late_keep < 1.0` the active set
-        # first loses a random `1 - late_keep` of the rows whose `ply` is
-        # `>= late_ply` (every earlier row stays), *then* `max_records` caps
-        # what is left. `plies` is the per-window-offset `ply` column (cached
-        # by `TkspWindow`, 2 bytes a record, so no file page is touched here);
-        # the draw uses its own generator keyed by `seed`, so the same seed
-        # gives the same selection and `late_keep = 1.0` consumes no
-        # randomness at all (the batches are then bit for bit what they were
-        # before this switch existed). The kept count of each phase is exposed
-        # as `n_early`/`n_late` (`None` when no filtering was asked for).
-        self.n_early: int | None = None
-        self.n_late: int | None = None
         active = np.arange(total)
-        if late_keep < 1.0:
-            if plies is None or plies.shape[0] != total:
-                raise ValueError("late_keep < 1.0 needs the ply column of the covered ranges")
-            late_rows = np.nonzero(plies >= late_ply)[0]
-            keep_late = int(round(late_keep * late_rows.shape[0]))
-            phase_rng = np.random.default_rng((seed, 1))
-            kept_late_rows = phase_rng.choice(late_rows, size=keep_late, replace=False)
-            active = np.sort(np.concatenate([np.nonzero(plies < late_ply)[0], kept_late_rows]))
-            self.n_late = keep_late
-            self.n_early = int(active.shape[0]) - keep_late
         if max_records is not None and active.shape[0] > max_records:
             rng = np.random.default_rng(seed)
             picked = np.sort(rng.choice(active.shape[0], size=max_records, replace=False))
             active = active[picked]
-            if plies is not None:
-                self.n_late = int((plies[active] >= late_ply).sum())
-                self.n_early = max_records - self.n_late
         self._active = active
 
     def __len__(self) -> int:
@@ -447,7 +419,6 @@ class TkspWindow:
         self.total_stones = self.memmaps[0].total_stones
         self.record_count = sum(mm.record_count for mm in self.memmaps)
 
-        self._train_ply_cache: np.ndarray | None = None
         self._train_ranges: list[tuple[int, int]] = []
         self._val_ranges: list[tuple[int, int]] = []
         for index, (path, mm) in enumerate(zip(path_list, self.memmaps)):
@@ -472,8 +443,6 @@ class TkspWindow:
         *,
         max_records: int | None = None,
         seed: int = 0,
-        late_ply: int = 30,
-        late_keep: float = 1.0,
     ) -> TkspSplit:
         """Training side of the window. `max_records`, if given and smaller
         than `n_train()`, subsamples uniformly at random (`seed`, so the
@@ -481,37 +450,14 @@ class TkspWindow:
         training record -- for a window large enough that a full epoch over
         it is not affordable (`--window-max-records`, roadmap 3.4).
 
-        `late_keep` in `(0, 1]` (roadmap 3.15, `--late-ply`/`--late-keep`)
-        keeps every training record with `ply < late_ply` and a random
-        `late_keep` fraction (exactly `round(late_keep * n_late)` rows, drawn
-        from `seed`) of those with `ply >= late_ply`, applied before
-        `max_records`. `1.0` (the default) is no filtering at all.
         Validation is not subsampled by this parameter: `val_split` reports
         the loss over the split it was given, and shrinking it would make
         that measurement noisier for no benefit (validation is already the
         smaller, cheaper side).
         """
-        if not 0.0 < late_keep <= 1.0:
-            raise ValueError(f"late_keep must be in (0, 1], got {late_keep}")
-        plies = self._train_plies() if late_keep < 1.0 else None
         return TkspSplit(
             self.memmaps, self._train_ranges, max_records=max_records, seed=seed,
-            plies=plies, late_ply=late_ply, late_keep=late_keep,
         )
-
-    def _train_plies(self) -> np.ndarray:
-        """The `ply` column of the training ranges, concatenated in window
-        order (what `TkspSplit` indexes by window offset). Read once, cached:
-        a single-column pass over each file, like `TkspMemmap.game_ids()`.
-        """
-        if self._train_ply_cache is None:
-            self._train_ply_cache = np.concatenate(
-                [
-                    np.array(mm.records["ply"][start:end])
-                    for mm, (start, end) in zip(self.memmaps, self._train_ranges)
-                ]
-            )
-        return self._train_ply_cache
 
     def val_split(self, *, max_records: int | None = None, seed: int = 0) -> TkspSplit:
         """Validation side of the window.

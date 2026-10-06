@@ -59,7 +59,7 @@ def _losses(b: dict[str, torch.Tensor], **kwargs: object):
     return per_row_losses(
         b["policy_logits"], b["value"], b["margin"], b["target_policy"],
         b["target_result"], b["target_margin"], b["target_root_value"],
-        TOTAL_STONES, 1.0, 0.0, **kwargs,
+        TOTAL_STONES, 1.0, 0.0, torch.ones_like(b["policy_logits"], dtype=torch.bool), **kwargs,
     )
 
 
@@ -88,7 +88,7 @@ def test_huber_matches_known_numbers() -> None:
     _, _, margin_loss, _ = per_row_losses(
         torch.zeros(n, POLICY_LEN), torch.zeros(n, 1), margin,
         torch.full((n, POLICY_LEN), 1.0 / POLICY_LEN), torch.zeros(n), target_margin,
-        torch.zeros(n), TOTAL_STONES, 1.0, 0.0,
+        torch.zeros(n), TOTAL_STONES, 1.0, 0.0, torch.ones(n, POLICY_LEN, dtype=torch.bool),
     )
     # |e| <= 1: 0.5 e^2 = 0.125; |e| > 1: |e| - 0.5.
     torch.testing.assert_close(margin_loss, torch.tensor([0.125, 2.5, 3.5]))
@@ -105,7 +105,7 @@ def test_margin_mae_stays_in_stones() -> None:
         torch.zeros(n, POLICY_LEN), torch.zeros(n, 1), torch.tensor([[1.0], [-2.0]]),
         torch.full((n, POLICY_LEN), 1.0 / POLICY_LEN), torch.zeros(n),
         torch.tensor([10.0, -20.0]), torch.zeros(n), TOTAL_STONES, 1.0, 0.0,
-        1.0, 1.0, 0.15,
+        1.0, 1.0, 0.15, torch.ones(n, POLICY_LEN, dtype=torch.bool),
     )
     torch.testing.assert_close(stats["margin_abs_err_stones"], torch.tensor([2.0, 4.0]))
 
@@ -119,6 +119,7 @@ def test_value_mae_is_in_value_units_not_stones() -> None:
         torch.zeros(n, POLICY_LEN), torch.tensor([[0.5], [-0.25]]), torch.zeros(n, 1),
         torch.full((n, POLICY_LEN), 1.0 / POLICY_LEN), torch.tensor([1.0, -1.0]),
         torch.zeros(n), torch.zeros(n), 162.0, 1.0, 0.0, 1.0, 1.0, 0.01,
+        torch.ones(n, POLICY_LEN, dtype=torch.bool),
     )
     torch.testing.assert_close(stats["value_abs_err"], torch.tensor([0.5, 0.75]))
     acc = LossAccumulator()
@@ -146,7 +147,7 @@ def test_shares_sum_to_one_and_entropy_is_averaged() -> None:
     stats = row_stats(
         b["policy_logits"], b["value"], b["margin"], b["target_policy"], b["target_result"],
         b["target_margin"], b["target_root_value"], TOTAL_STONES, 1.0, 0.0,
-        1.0, 1.0, 0.01,
+        1.0, 1.0, 0.01, torch.ones_like(b["policy_logits"], dtype=torch.bool),
     )
     acc = LossAccumulator()
     acc.add(stats)
@@ -234,8 +235,7 @@ def _args(dataset: Path, out: Path, **overrides: object) -> argparse.Namespace:
         w_value=1.0, w_margin=0.15, w_result=1.0, value_mix=0.0, init=None,
         window_max_records=None, seed=0, device="cpu", weight_decay=0.01,
         lr_schedule="constant", ema_decay=0.9,
-        late_ply=30, late_keep=1.0, samples_per_new_row=None,
-        mask_illegal_policy=False,
+        samples_per_new_row=None,
     )
     values.update(overrides)
     return argparse.Namespace(**values)

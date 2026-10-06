@@ -229,7 +229,7 @@ def infer_architecture_from_state_dict(
 
 def legal_pit_mask(inputs: torch.Tensor) -> torch.Tensor:
     """Which of our nine source pits have a legal move, from the network input
-    alone (roadmap 3.18, `--mask-illegal-policy`): `(B, input_len)` float rows
+    alone (roadmap 3.18): `(B, input_len)` float rows
     -> `(B, POLICY_LEN)` bool, entry `i` is "pit `i` of the side to move can
     be played" (the policy head's logit `i`).
 
