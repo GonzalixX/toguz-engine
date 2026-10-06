@@ -173,10 +173,8 @@ def per_row_losses(
     existiera (`margen_normalizado = clamp(margin / total_stones, -1, 1)` es
     la semántica que ADR 0016 D2 fija para `LeafEval::value`), y
     `root_value` es el valor de raíz de la búsqueda que generó ese registro
-    (`.tksp` v2, ya en `[-1, 1]`, roadmap 3.1; `0.0` de relleno en un
-    fichero v1 -- el llamador (`train`) valida que `value_mix > 0` nunca se
-    combine con un fichero v1, así que ese relleno nunca llega mezclado aquí
-    con un peso no nulo). Con `value_mix = 0.0` (el valor por defecto)
+    (`.tksp` v2, ya en `[-1, 1]`, roadmap 3.1; los ficheros v1 son de 237 columnas y
+    `TkspWindow` los rechaza). Con `value_mix = 0.0` (el valor por defecto)
     `value_target` es exactamente `z`, bit a bit: `0.0 * root_value` es
     `0.0` sea cual sea `root_value` (siempre finito), y sumarlo a `z` no lo
     cambia.
@@ -644,36 +642,10 @@ def train(args: argparse.Namespace) -> None:
     # in memory at once) is cheap next to the training that follows it, and
     # catches a corrupt or truncated window file before any epoch runs on it.
     #
-    # The network's input width is the window's (roadmap 3.8): 237 (NNUE
-    # encoding) or 407 (`az` encoding), whatever the files share. A window
-    # mixing widths is a `TkspError` -- the two encodings are unrelated
-    # column-wise, so there is nothing to slice or pad.
+    # The network's input is the 407-wide `az` encoding (roadmap 3.8); a window
+    # of any other width (or mixing widths) is a `TkspError`.
     window = TkspWindow(args.dataset, val_fraction=args.val_fraction, verify_checksum=True)
     input_len = window.input_len
-
-    # `--value-mix > 0` mixes `root_value` into the value target
-    # (`per_row_losses`), and `root_value` only exists for real in a format
-    # version 2 `.tksp` file -- a version 1 file fills it with the `0.0`
-    # filler (`tkformats.selfplay_dataset.TkspData`'s docstring), which is
-    # not a real search value and must never be silently mixed in with a
-    # non-zero weight. `TkspMemmap.has_game_id` is `False` exactly on a
-    # version 1 file (both `game_id` and `root_value` are format version 2
-    # additions filled the same way), so it doubles as the check here
-    # instead of adding a second, redundant flag.
-    if args.value_mix > 0.0:
-        v1_paths = [
-            str(path)
-            for path, mm in zip(args.dataset, window.memmaps)
-            if not mm.has_game_id
-        ]
-        if v1_paths:
-            raise TkspError(
-                f"--value-mix {args.value_mix} > 0 mixes root_value into the value "
-                "target, but the following .tksp file(s) are format version 1 (no "
-                f"real root_value, only the 0.0 filler): {', '.join(v1_paths)}. "
-                "Regenerate them with a current tk-selfplay (format version 2), or "
-                "train with --value-mix 0.0 (the default)."
-            )
 
     ruleset_tag = window.ruleset_tag
     total_stones = float(window.total_stones)
@@ -781,9 +753,8 @@ def train(args: argparse.Namespace) -> None:
             )
         except (KeyError, ValueError) as exc:
             raise TkspError(f"--init {args.init}: {exc}") from exc
-        # A checkpoint only warm-starts a window of its own input width: the
-        # 237 and 407 encodings are unrelated column-wise, so there is no
-        # sound way to carry the first layer over.
+        # A checkpoint only warm-starts a window of its own input width: a
+        # 237-wide net cannot be carried onto 407-wide rows.
         if inferred_input_len != input_len:
             raise ValueError(
                 f"--init {args.init} carries a {inferred_input_len}-wide network, but the "
@@ -1254,9 +1225,8 @@ def parse_args() -> argparse.Namespace:
             "objetivo de la cabeza de valor: value_target = (1 - value_mix) * z + "
             "value_mix * root_value, donde z es el objetivo de siempre (la mezcla de "
             "--w-result). Por defecto 0.0: comportamiento identico bit a bit al de "
-            "antes de que esta bandera existiera. Un dataset .tksp version 1 (sin "
-            "root_value real, solo el relleno 0.0) con --value-mix > 0 hace que train() "
-            "falle alto y claro en vez de mezclar ese relleno en silencio (roadmap 3.1)."
+            "antes de que esta bandera existiera. Los ficheros .tksp version 1 son de "
+            "237 columnas y TkspWindow los rechaza (roadmap 3.1)."
         ),
     )
     parser.add_argument(

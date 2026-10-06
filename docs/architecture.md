@@ -998,8 +998,9 @@ game, and writing its own training dataset.
   different scheme (`mix(seed)` over a single stream, `openings.rs:14`).
 - Every record's `input` is `tk_nnue::az_encoding::encode_az` (407 values)
   whichever network plays (roadmap 3.8): a model trained on these files is
-  407 wide (237-wide training only uses the pre-3.8 files already on disk),
-  and leaf evaluation uses the net's own width through `tk-net`.
+  407 wide (`python/az` trains 407 only since 2026-10-06, ADR 0016 addendum
+  of that date), and leaf evaluation uses the net's own width through
+  `tk-net`, which still reads 237-wide nets.
 - Dataset (`crates/tk-formats/src/selfplay_dataset.rs`, `.tksp` format
   (its own extension since 2026-09-20, same bytes as before), same
   directory `data/datasets/<ruleset>/` as `tk_formats::nnue_dataset`
@@ -1012,7 +1013,8 @@ game, and writing its own training dataset.
   **1677-byte** at the 407-wide one (version 2, ADR 0016; the header's
   `input_len` is `INPUT_LEN` = 237 or `AZ_INPUT_LEN` = 407 and sizes the
   record, the layout and version are unchanged by roadmap 3.8, so the
-  237-wide files already on disk stay readable; `write_dataset` takes the
+  237-wide files already on disk stay readable by the Rust and `tkformats`
+  readers (no training path reads them); `write_dataset` takes the
   width as a parameter and rejects an unsupported one or a record that
   disagrees with it):
   `input: Vec<f32>` from `tk_nnue::az_encoding::encode_az` (or
@@ -1067,6 +1069,10 @@ that grows with the data, `rows(N)` and the newest-to-oldest file selection,
 used by `experiments/az-campaign.sh` with `WINDOW=auto`; pure functions plus a
 small CLI, header-only reads through `tkformats`, no torch).
 
+- **Input width: 407 only** (roadmap 3.8, ADR 0016 addendum 2026-10-06):
+  `train_az.py` and `diagnose.py` reject a 237-wide window and a 237-wide
+  `--init`. `tk-net` keeps both widths for inference (deferred deletion while
+  the champion `v35c-gen115` and the panel nets are 237).
 - **GPU nuance different from `python/nnue`** (ADR 0016): `--device auto`
   without CUDA available warns visibly and **stays on CPU**, doesn't stop
   with an error like `python/nnue/train_nnue.py`. What neither of the two

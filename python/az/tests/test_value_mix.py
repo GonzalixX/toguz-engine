@@ -19,25 +19,20 @@ Two layers, same split as the rest of this test suite:
 from __future__ import annotations
 
 import argparse
-import re
 import struct
 import zlib
 from pathlib import Path
 
 import numpy as np
-import pytest
 import torch
 
 from tkformats.selfplay_dataset import (
-    FORMAT_VERSION_V1,
     FORMAT_VERSION_V2,
     HEADER_LEN,
-    INPUT_LEN,
+    AZ_INPUT_LEN,
     MAGIC,
     POLICY_LEN,
-    RECORD_LEN_V1,
-    RECORD_LEN_V2,
-    TkspError,
+    record_len,
 )
 from train_az import per_row_losses, train
 
@@ -45,8 +40,8 @@ _HEADER_STRUCT = struct.Struct("<4sIBIIQI")
 _RULESET_TAG = 3  # bestemshi -> total_stones = 50
 
 
-def _pack_record_v1(row: int) -> bytes:
-    input_values = np.array([row * 0.01 + i * 0.001 for i in range(INPUT_LEN)], dtype="<f4")
+def _pack_record_v2(row: int) -> bytes:
+    input_values = np.array([row * 0.01 + i * 0.001 for i in range(AZ_INPUT_LEN)], dtype="<f4")
     policy_values = np.zeros(POLICY_LEN, dtype="<f4")
     policy_values[row % POLICY_LEN] = 1.0
     result = 1 if row % 2 == 0 else -1
@@ -54,25 +49,9 @@ def _pack_record_v1(row: int) -> bytes:
     ply = row % 40
     body = input_values.tobytes() + policy_values.tobytes()
     body += struct.pack("<hhH", result, margin, ply)
-    assert len(body) == RECORD_LEN_V1
-    return body
-
-
-def _write_tksp_v1(path: Path, records: list[bytes]) -> None:
-    body = b"".join(records)
-    checksum = zlib.crc32(body) & 0xFFFFFFFF
-    header = _HEADER_STRUCT.pack(
-        MAGIC, FORMAT_VERSION_V1, _RULESET_TAG, INPUT_LEN, POLICY_LEN, len(records), checksum
-    )
-    assert len(header) == HEADER_LEN
-    path.write_bytes(header + body)
-
-
-def _pack_record_v2(row: int) -> bytes:
-    body = _pack_record_v1(row)
     root_value_quantized = ((row * 37) % 2001) - 1000  # varied, in [-1000, 1000]
     body += struct.pack("<IhB", row, root_value_quantized, 0)
-    assert len(body) == RECORD_LEN_V2
+    assert len(body) == record_len(FORMAT_VERSION_V2, AZ_INPUT_LEN)
     return body
 
 
@@ -80,7 +59,7 @@ def _write_tksp_v2(path: Path, records: list[bytes]) -> None:
     body = b"".join(records)
     checksum = zlib.crc32(body) & 0xFFFFFFFF
     header = _HEADER_STRUCT.pack(
-        MAGIC, FORMAT_VERSION_V2, _RULESET_TAG, INPUT_LEN, POLICY_LEN, len(records), checksum
+        MAGIC, FORMAT_VERSION_V2, _RULESET_TAG, AZ_INPUT_LEN, POLICY_LEN, len(records), checksum
     )
     assert len(header) == HEADER_LEN
     path.write_bytes(header + body)
@@ -193,17 +172,7 @@ def test_value_mix_half_is_the_midpoint() -> None:
     torch.testing.assert_close(value_target, expected)
 
 
-# -- train(): a v1 dataset must reject --value-mix > 0 ----------------------
-
-
-def test_train_rejects_value_mix_above_zero_on_a_v1_dataset(tmp_path: Path) -> None:
-    dataset_path = tmp_path / "v1.tksp"
-    _write_tksp_v1(dataset_path, [_pack_record_v1(row) for row in range(40)])
-
-    args = _base_args([str(dataset_path)], str(tmp_path / "toy-net"), value_mix=0.5)
-
-    with pytest.raises(TkspError, match="format version 1"):
-        train(args)
+# -- train() with --value-mix > 0 -------------------------------------------
 
 
 def test_train_accepts_value_mix_above_zero_on_a_v2_dataset(tmp_path: Path) -> None:
@@ -215,22 +184,3 @@ def test_train_accepts_value_mix_above_zero_on_a_v2_dataset(tmp_path: Path) -> N
     train(args)  # must not raise
 
     assert (tmp_path / "toy-net.train.json").exists()
-
-
-def test_train_rejects_value_mix_above_zero_if_any_file_in_the_window_is_v1(
-    tmp_path: Path,
-) -> None:
-    """A replay window mixing a v2 and a v1 file must still reject
-    `--value-mix > 0`: `root_value` is only real for the v2 file's records.
-    """
-    path_v1 = tmp_path / "gen1.tksp"
-    path_v2 = tmp_path / "gen2.tksp"
-    _write_tksp_v1(path_v1, [_pack_record_v1(row) for row in range(20)])
-    _write_tksp_v2(path_v2, [_pack_record_v2(row) for row in range(20)])
-
-    args = _base_args(
-        [str(path_v1), str(path_v2)], str(tmp_path / "toy-net"), value_mix=0.1
-    )
-
-    with pytest.raises(TkspError, match=re.escape(str(path_v1))):
-        train(args)

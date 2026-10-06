@@ -17,8 +17,10 @@ in each row with the command in the corresponding section, now filed under
 
 Portrait of `az:net=az-p7-gen6.onnx` (+ tablebases + book), champion
 until 2026-09-26, against each rival. The current champion is
-`v35b-gen75` (2026-09-28, +104.4 over `v34-gen60` on the balanced suite at `movetime=100`); before it
-`v34-gen60` (+99.0 [+73.7, +125.4] over `az-p7-gen6` in a round robin
+`v35c-gen115` (2026-10-06, **+62.3 [+44.0, +81.0]** over `v35b-gen75` at `movetime=100`, both with
+tablebases, balanced suite, 600 pairs, fixed N, decision; suite scale, not chained with the
+random-opening figures below); before it `v35b-gen75` (2026-09-28, +104.4 over `v34-gen60` on the
+balanced suite at `movetime=100`); before that `v34-gen60` (+99.0 [+73.7, +125.4] over `az-p7-gen6` in a round robin
 at `movetime=100`, 200 pairs; +76.5 [+63.4, +89.8] over `v33-gen30`,
 600 pairs, fixed N, decision; see the index); its own portrait against
 this panel below is not measured yet. Figures are the strongest existing
@@ -130,6 +132,8 @@ text discards it). If a section carries no other mark, it is `[current]`.
 - [Roadmap 3.5, campaign v35 (128 simulations) and the 3.6 size screen, 2026-09-28](log/2026-09-28-roadmap-3.5-v35-and-size-screen.md) `[current]` — **`v35b-gen75` crowned: +104.4 [+85.4, +124.0] over `v34-gen60` at `movetime=100`, balanced suite** (600 pairs, fixed N, decision; suite scale, not chained with random-opening figures); residual and 512×512 nets +43.7/+37.8 at `nodes=1000` but −10.4/−26.7 at `movetime=100`
 - [Roadmap 3.10, how often self-play reaches the tablebases, 2026-10-05](log/2026-10-05-roadmap-3.10-tablebase-reach.md) `[current]` — not an Elo measurement, a count at fixed nodes: 45 of 32,349 non-terminal positions (0.14 %) of champion self-play have `s ≤ 7` (300 games, `nodes=128`); 3.10 closed without being built
 - [Roadmap 3.14, margin-loss preset vs the v35b loss, 2026-10-06](log/2026-10-06-roadmap-3.14-margin-loss.md) `[current]` — screening at `nodes=1000` on the balanced suite, fixed N, no `--sprt`: one generation warm-started from `v35b-gen75` with margin scale 12, Huber, `w_margin` 0.2 and selection on policy+value beats the v35b loss by +18.3 [+5.7, +30.9] (1,200 pairs, 600 planned + 600 extension); adopted, now the only loss of `train_az.py`
+- [Roadmap 3.8, the 407-wide `az` input vs the 237-wide NNUE input, 2026-10-06](log/2026-10-06-roadmap-3.8-move-features.md) `[current]` — decision, two networks trained cold on equal data budgets, balanced suite, fixed N, no `--sprt`, 600 pairs each: the 407 input wins by +167.3 [+145.9, +190.0] at `nodes=1000` and +182.8 [+162.0, +205.0] at `movetime=100` (machine alone); adopted, `python/az` trains 407 only
+- [Champion decision, `v35c-gen115` vs `v35b-gen75`, 2026-10-06](log/2026-10-06-champion-v35c-gen115.md) `[current]` — **`v35c-gen115` crowned: +62.3 [+44.0, +81.0] at `movetime=100`**, both with tablebases, balanced suite (600 pairs, fixed N, no `--sprt`, machine alone; suite scale, not chained with random-opening figures); screened +59.3 at `nodes=1000`
 - [Roadmap 3.15 and 3.18, late-keep and the illegal-pit policy mask, 2026-10-06](log/2026-10-06-roadmap-3.15-3.18-screens.md) `[current]` — screening at `nodes=1000` on the balanced suite, fixed N, no `--sprt`, 600 pairs each vs the same base generation: 3.18 masking illegal pits out of the policy loss −0.6 [−16.7, +15.5], adopted (not worse, consistent), now the only policy loss of `train_az.py`; 3.15 `--late-keep 0.5` at equal samples +0.6 [−16.3, +17.4] with twice the training time, not adopted and deleted
 - [2026-09-27 model review — quoted evidence from untracked v35/v36 logs](log/2026-09-27-model-review-evidence.md#2026-09-27--evidence-quoted-by-the-model-review-from-untracked-sources) `[current]` — not an ADR 0019 measurement, a citation record: pins the self-play inference/search split (52 %/48 %), the v36 per-phase validation loss and policy top-1, and the v35 campaign parameters that `docs/reviews/2026-09-27-model-review.md` and `docs/roadmap.md` cite from files that are not tracked
 

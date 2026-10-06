@@ -10,7 +10,7 @@ tablebases in self-play, continuous training, reanalyse, auxiliary
 heads), added by the 2026-09-27 model review, live in the roadmap only;
 this plan was not extended to cover them.
 
-The champion `v34-gen60` (same 237→256→256 architecture as `az-p7-gen6`,
+The then champion `v34-gen60` (same 237→256→256 architecture as `az-p7-gen6`,
 129,547 parameters) is a perceptron with three heads.
 
 ---

@@ -16,9 +16,10 @@ import numpy as np
 import pytest
 import torch
 
-from model import AZ_INPUT_LEN, INPUT_LEN, POLICY_LEN, legal_pit_mask
+from model import AZ_INPUT_LEN, POLICY_LEN, legal_pit_mask
 from tkformats.selfplay_dataset import (
     FORMAT_VERSION_V2,
+    INPUT_LEN,
     HEADER_LEN,
     MAGIC,
     read_tksp,
@@ -44,20 +45,6 @@ def _az_row(legal: list[bool]) -> torch.Tensor:
     return row
 
 
-def _nnue_row(counts: list[int], in_row: list[int] | None = None) -> torch.Tensor:
-    row = torch.zeros(INPUT_LEN)
-    for c in range(18):
-        n = counts[c] if c < len(counts) else 0
-        present = 1 if in_row is None or c >= 9 else in_row[c]
-        base = c * 11
-        row[base] = n / 162.0
-        if present:
-            row[base + 1 + min(n, 7)] = 1.0
-            row[base + 9] = float(n % 2)
-            row[base + 10] = 1.0
-    return row
-
-
 def test_mask_from_a_407_wide_row() -> None:
     rows = torch.stack([_az_row(LEGAL_AZ), _az_row([True] * 9), _az_row([False] * 9)])
     mask = legal_pit_mask(rows)
@@ -67,31 +54,11 @@ def test_mask_from_a_407_wide_row() -> None:
     assert mask[2].tolist() == [False] * 9
 
 
-def test_mask_from_a_237_wide_row() -> None:
-    counts = [9, 0, 3, 0, 1, 12, 0, 7, 9] + [4] * 9
-    in_row = [1, 1, 1, 1, 1, 1, 0, 0, 0]  # a 6-pit ruleset: pits 6..8 do not exist
-    mask = legal_pit_mask(torch.stack([_nnue_row(counts, in_row), _nnue_row([5] * 18)]))
-    assert mask[0].tolist() == [True, False, True, False, True, True, False, False, False]
-    assert mask[1].tolist() == [True] * 9
-    # The rival's row never leaks into the mask.
-    only_rival = legal_pit_mask(_nnue_row([0] * 9 + [9] * 9)[None])
-    assert only_rival[0].tolist() == [False] * 9
-
-
-def test_rival_tuzdik_pit_is_illegal_even_if_it_holds_stones() -> None:
-    """Under `tuzdik_captures_on_creation = false` the rival's tuzdik (in our
-    row) keeps its stones: only the rival tuzdik mask tells it is not playable.
-    """
-    counts = [4, 3, 5, 0, 2, 6, 1, 8, 9] + [4] * 9
-    row = _nnue_row(counts)
-    row[216 + 1] = 1.0  # rival tuzdik on our pit 1, which holds 3 stones
-    mask = legal_pit_mask(row[None])[0].tolist()
-    assert mask == [True, False, True, False, True, True, True, True, True]
-
-
 def test_mask_rejects_other_widths() -> None:
     with pytest.raises(ValueError):
         legal_pit_mask(torch.zeros(2, 100))
+    with pytest.raises(ValueError):
+        legal_pit_mask(torch.zeros(2, INPUT_LEN))
 
 
 def _batch(n: int = 4):
@@ -216,15 +183,9 @@ def test_train_logs_zero_illegal_target_rows(tmp_path: Path) -> None:
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-@pytest.mark.parametrize(
-    "name, width",
-    [("selfplay-fixture-az.tksp", AZ_INPUT_LEN), ("selfplay-fixture-v2.tksp", INPUT_LEN)],
-)
-def test_real_fixture_rows_have_a_legal_pit_and_no_target_mass_on_illegal_ones(
-    name: str, width: int
-) -> None:
-    data = read_tksp(FIXTURES / name)
-    assert data.inputs.shape[1] == width
+def test_real_fixture_rows_have_a_legal_pit_and_no_target_mass_on_illegal_ones() -> None:
+    data = read_tksp(FIXTURES / "selfplay-fixture-az.tksp")
+    assert data.inputs.shape[1] == AZ_INPUT_LEN
     inputs = torch.from_numpy(data.inputs)
     legal = legal_pit_mask(inputs).numpy()
     assert legal.any(axis=1).all()

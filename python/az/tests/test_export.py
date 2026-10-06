@@ -6,13 +6,14 @@ import torch
 from safetensors.torch import load_file
 
 from export import export_state_dict
-from model import INPUT_LEN, POLICY_LEN, PolicyValueMarginNet
+from model import POLICY_LEN, PolicyValueMarginNet
+from tkformats.selfplay_dataset import INPUT_LEN
 
 
 def test_export_produces_the_contract_tk_net_expects(tmp_path: Path) -> None:
     torch.manual_seed(0)
     hidden = (16, 8)
-    model = PolicyValueMarginNet(hidden=hidden)
+    model = PolicyValueMarginNet(hidden=hidden, input_len=INPUT_LEN)
     out_path = tmp_path / "tiny.safetensors"
 
     export_state_dict(model.state_dict(), hidden, out_path)
@@ -58,7 +59,7 @@ def test_export_carries_residual_block_tensors(tmp_path: Path) -> None:
     torch.manual_seed(0)
     hidden = (16,)
     res_blocks = 3
-    model = PolicyValueMarginNet(hidden=hidden, res_blocks=res_blocks)
+    model = PolicyValueMarginNet(hidden=hidden, res_blocks=res_blocks, input_len=INPUT_LEN)
     out_path = tmp_path / "residual.safetensors"
 
     export_state_dict(model.state_dict(), hidden, out_path, res_blocks=res_blocks)
@@ -100,7 +101,7 @@ def test_export_checkpoint_round_trips_via_torch_save(tmp_path: Path) -> None:
 
     torch.manual_seed(2)
     hidden = (16, 8)
-    model = PolicyValueMarginNet(hidden=hidden)
+    model = PolicyValueMarginNet(hidden=hidden, input_len=INPUT_LEN)
     checkpoint_path = tmp_path / "checkpoint.pt"
     torch.save(
         {
@@ -132,7 +133,7 @@ def test_export_checkpoint_infers_architecture_from_the_state_dict_not_config(
     torch.manual_seed(4)
     hidden = (16,)
     res_blocks = 2
-    model = PolicyValueMarginNet(hidden=hidden, res_blocks=res_blocks)
+    model = PolicyValueMarginNet(hidden=hidden, res_blocks=res_blocks, input_len=INPUT_LEN)
     checkpoint_path = tmp_path / "checkpoint.pt"
     torch.save(
         {
@@ -163,7 +164,7 @@ def test_export_checkpoint_honours_a_res_blocks_config(tmp_path: Path) -> None:
     torch.manual_seed(3)
     hidden = (16,)
     res_blocks = 2
-    model = PolicyValueMarginNet(hidden=hidden, res_blocks=res_blocks)
+    model = PolicyValueMarginNet(hidden=hidden, res_blocks=res_blocks, input_len=INPUT_LEN)
     checkpoint_path = tmp_path / "checkpoint.pt"
     torch.save(
         {

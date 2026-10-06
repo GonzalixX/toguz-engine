@@ -30,31 +30,22 @@ import re
 import torch
 from torch import nn
 
-# The two input widths of the `az` network (roadmap 3.8): `INPUT_LEN` is the
-# NNUE encoding, `AZ_INPUT_LEN` the self-contained `az` encoding
-# (`docs/az-encoding.md`). Same constants the `.tksp` header carries; the two
-# are unrelated column-wise, so a network of one width cannot read the other's
-# data.
-from tkformats.selfplay_dataset import AZ_INPUT_LEN, INPUT_LEN, SUPPORTED_INPUT_LENS
+# Training uses the self-contained 407-wide `az` encoding, `AZ_INPUT_LEN`
+# (`docs/az-encoding.md`, roadmap 3.8). The constructor still accepts the 237
+# NNUE width (`INPUT_LEN`) only so that existing 237 checkpoints (the champion
+# and panel nets) can be rebuilt and re-exported.
+from tkformats.selfplay_dataset import AZ_INPUT_LEN, SUPPORTED_INPUT_LENS
 
 POLICY_LEN = 9
 HIDDEN = (256, 256)
 
 # Layout facts `legal_pit_mask` reads (`docs/az-encoding.md`,
-# `docs/nnue-encoding.md`): the 407-wide `az` input ends with nine 23-value
+# `docs/az-encoding.md`): the 407-wide `az` input ends with nine 23-value
 # move blocks starting at offset 200, the first 18 values of a block being the
-# landing-pit one-hot (zero block = no legal move from that pit); the 237-wide
-# NNUE input starts with 18 pit groups of 11 values `[count/162, 8 one-hot
-# count buckets, parity, in_row]`, then the 18-value `us_tuzdik_mask` and the
-# 18-value `rival_tuzdik_mask` (offset 198 + 18 = 216, `TUZDIK_RIVAL_START` in
-# `crates/tk-nnue/src/encoding.rs`).
+# landing-pit one-hot (zero block = no legal move from that pit).
 _AZ_MOVE_BLOCK_OFFSET = 200
 _AZ_MOVE_BLOCK_LEN = 23
 _AZ_LANDING_LEN = 18
-_NNUE_PIT_STRIDE = 11
-_NNUE_EMPTY_BUCKET = 1
-_NNUE_IN_ROW = 10
-_NNUE_RIVAL_TUZDIK_START = 18 * _NNUE_PIT_STRIDE + 18
 
 # Matches a residual block's `fc1.weight` tensor name (`res.{i}.fc1.weight`),
 # capturing `i` -- used by `infer_architecture_from_state_dict` to find every
@@ -109,9 +100,9 @@ class PolicyValueMarginNet(nn.Module):
     ultimo bloque residual), sin compartir ningun parametro entre si mas
     alla de ella.
 
-    `input_len` es el ancho de la entrada: `INPUT_LEN` (237, codificación
-    NNUE, el valor por defecto) o `AZ_INPUT_LEN` (407, la codificación propia
-    de `az`, independiente de la de 237; roadmap 3.8). Rust (`tk-net`) elige
+    `input_len` es el ancho de la entrada: `AZ_INPUT_LEN` (407, la codificación
+    propia de `az`, el valor por defecto; roadmap 3.8) o `INPUT_LEN` (237, solo
+    para reconstruir y reexportar checkpoints antiguos). Rust (`tk-net`) elige
     el codificador por el `in_features` de la primera capa, así que el ancho
     viaja en el propio `.safetensors`.
     """
@@ -120,7 +111,7 @@ class PolicyValueMarginNet(nn.Module):
         self,
         hidden: tuple[int, ...] = HIDDEN,
         res_blocks: int = 0,
-        input_len: int = INPUT_LEN,
+        input_len: int = AZ_INPUT_LEN,
     ) -> None:
         super().__init__()
         if input_len not in SUPPORTED_INPUT_LENS:
@@ -233,17 +224,10 @@ def legal_pit_mask(inputs: torch.Tensor) -> torch.Tensor:
     -> `(B, POLICY_LEN)` bool, entry `i` is "pit `i` of the side to move can
     be played" (the policy head's logit `i`).
 
-    407-wide (`az`) rows: the move block of pit `i` (offset `200 + 23 * i`) has
-    its landing one-hot (first 18 values) summing to 1 exactly when the move is
-    legal, 0 for the whole block otherwise. 237-wide (NNUE) rows: pit `c`
-    (offset `11 * c`) is legal when its "0 stones" one-hot bucket (offset 1) is
-    not set, its `in_row` flag (offset 10) is set, and the rival's tuzdik mask
-    (offset `216 + c`) does not mark it: the rival's tuzdik sits in *our* row
-    and is not playable. It reads as 0 stones only because kazakh captures the
-    pit's stones on creation (`tuzdik_captures_on_creation`, rules question Q2
-    still open); under `false` the pit would keep its stones, so the mask is
-    checked explicitly (cf. `has_legal_move` in `tk-core`). Any other width
-    raises `ValueError`.
+    The move block of pit `i` (offset `200 + 23 * i`) has its landing one-hot
+    (first 18 values) summing to 1 exactly when the move is legal, 0 for the
+    whole block otherwise. Any width other than `AZ_INPUT_LEN` raises
+    `ValueError`.
     """
     width = int(inputs.shape[-1])
     if width == AZ_INPUT_LEN:
@@ -251,14 +235,4 @@ def legal_pit_mask(inputs: torch.Tensor) -> torch.Tensor:
             inputs.shape[0], POLICY_LEN, _AZ_MOVE_BLOCK_LEN
         )
         return blocks[:, :, :_AZ_LANDING_LEN].sum(dim=-1) > 0.5
-    if width == INPUT_LEN:
-        pits = inputs[:, : POLICY_LEN * _NNUE_PIT_STRIDE].reshape(
-            inputs.shape[0], POLICY_LEN, _NNUE_PIT_STRIDE
-        )
-        rival_tuzdik = inputs[:, _NNUE_RIVAL_TUZDIK_START : _NNUE_RIVAL_TUZDIK_START + POLICY_LEN]
-        return (
-            (pits[:, :, _NNUE_EMPTY_BUCKET] < 0.5)
-            & (pits[:, :, _NNUE_IN_ROW] > 0.5)
-            & (rival_tuzdik < 0.5)
-        )
-    raise ValueError(f"legal_pit_mask: input width must be one of {SUPPORTED_INPUT_LENS}, got {width}")
+    raise ValueError(f"legal_pit_mask: input width must be {AZ_INPUT_LEN}, got {width}")

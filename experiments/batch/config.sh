@@ -3,7 +3,7 @@
 #
 # Sourced by batch.sh before every step. Every value is `VAR=${VAR:-default}`:
 # edit it here, or override it for one invocation from the environment
-# (`THREADS_ARENA=8 experiments/batch/batch.sh 3.8-match pilot`).
+# (`THREADS_ARENA=8 experiments/batch/batch.sh 3.11-campaigns pilot`).
 #
 # This file is the one place the AI on the training machine edits between
 # steps: after each decision it updates TRAIN_BASE_ARGS (and, for 1.11, 
@@ -33,12 +33,12 @@ THREADS_SELFPLAY=${THREADS_SELFPLAY:-12}
 THREADS_PANEL=${THREADS_PANEL:-8}
 
 # --- Inputs -----------------------------------------------------------------
-NET_CHAMPION=${NET_CHAMPION:-data/nets/kazakh/v35b-gen75.safetensors}
+NET_CHAMPION=${NET_CHAMPION:-data/nets/kazakh/v35c-gen115.safetensors}
 SUITE=${SUITE:-data/openings/kazakh-balanced-600.txt}
 TB_DIR=${TB_DIR:-data/tablebases/kazakh}
 BOOK=${BOOK:-data/books/kazakh-az-gen7-book-fixed.tkb}
 NNUE_NET=${NNUE_NET:-data/nets/kazakh/nnue-v3.safetensors}
-# Tablebases for the fixed-node SCREENS (3.8, 3.11, 4.7).
+# Tablebases for the fixed-node SCREENS (3.11, 4.7).
 # Empty = none, like every 2026-09 screen. Set TB=data/tablebases/kazakh to
 # play them with the probe. The clock/portrait steps (1.12) always use TB_DIR.
 TB=${TB:-}
@@ -57,37 +57,11 @@ RECIPE_V35B_ARGS="--value-mix 0.75 --epochs 6 --lr 3e-4 --lr-schedule cosine"
 # --epochs and --samples-per-new-row are mutually exclusive in train_az.py.
 TRAIN_BASE_ARGS=${TRAIN_BASE_ARGS:-$RECIPE_V35B_ARGS}
 
-# Epochs of the COLD trainings of 3.8 (both arms). A cold net needs more than a
-# warm-started generation's 6; the 3.6 size screen used 24.
-# ASSUMPTION: 24 (roadmap 3.8 says only "same epochs"). Same for both arms.
-COLD_EPOCHS=${COLD_EPOCHS:-24}
-# Learning rate of the COLD trainings. The recipe's 3e-4 is a warm-start rate;
-# a net from random weights wants train_az.py's own default. ASSUMPTION: 1e-3.
-COLD_LR=${COLD_LR:-1e-3}
-# Rows a PILOT training trains on per epoch (--window-max-records) and its
-# validation fraction. Big enough that GPU start-up does not dominate the
-# measured seconds per row, small enough to take minutes.
-PILOT_TRAIN_ROWS=${PILOT_TRAIN_ROWS:-1000000}
-PILOT_VAL_FRACTION=${PILOT_VAL_FRACTION:-0.02}
-
-# --- 3.8 self-play (v35b recipe: experiments/v35-sims.sh, v34 config) ---------
-V38_GENS=${V38_GENS:-"1 2 3 4"}
-V38_GAMES=${V38_GAMES:-18000}
-V38_SIMS=${V38_SIMS:-128}
-V38_OPENING_PLIES=${V38_OPENING_PLIES:-4}
-V38_TEMPERATURE=${V38_TEMPERATURE:-1.0}
-V38_TEMPERATURE_PLIES=${V38_TEMPERATURE_PLIES:-12}
-# Same seed formula as az-campaign.sh: 20260918 + gen * 7919.
-V38_SEED_BASE=${V38_SEED_BASE:-20260918}
-# Control window of 3.8-train: the 237-wide data the champion trained on.
-# Empty = the last four data/datasets/kazakh/selfplay-v35b-gen*.tksp by generation number.
-DATASETS_CONTROL=${DATASETS_CONTROL:-}
-
 # --- 3.11 campaigns -----------------------------------------------------------
 # Generations per campaign (v34 ran 30, v35b 15; ten is the screening length).
 CAMPAIGN_GENS=${CAMPAIGN_GENS:-10}
-# Both campaigns start from this 407-wide net (the 3.8 winner; az-campaign.sh
-# refuses a 237 seed). Default: the net 3.8-train writes.
+# Both campaigns start from this 407-wide net (roadmap 3.8's winner, cold-trained;
+# az-campaign.sh refuses a 237 seed).
 SEED_NET_311=${SEED_NET_311:-data/nets/kazakh/fb38-new407.safetensors}
 CAMPAIGN_GAMES=${CAMPAIGN_GAMES:-18000}
 CAMPAIGN_SIMS=${CAMPAIGN_SIMS:-128}
@@ -98,14 +72,13 @@ SAMPLES_PER_NEW_ROW=${SAMPLES_PER_NEW_ROW:-6}
 # --- Budgets and pairs of the full runs ---------------------------------------
 PAIRS_SCREEN=${PAIRS_SCREEN:-600}            # nodes=1000 decisions
 NODES_SCREEN=${NODES_SCREEN:-1000}
-PAIRS_CLOCK_100=${PAIRS_CLOCK_100:-600}      # 3.8 equal-time leg
 # 1.11 panel (panel.sh defaults).
 PANEL_BUDGETS=${PANEL_BUDGETS:-"1000 8000 64000 512000"}
 PANEL_PAIRS=${PANEL_PAIRS:-"600 300 150 50"}
-# Nets of the panel (roadmap 1.11) plus the champion; the AI appends the
-# batch's winners (e.g. data/nets/kazakh/fb38-new407.safetensors).
+# Nets of the panel (roadmap 1.11) plus the extra ones (the champion v35c-gen115
+# and the 3.8 winner fb38-new407); the AI appends the batch's later winners.
 PANEL_NETS=${PANEL_NETS:-"data/nets/kazakh/v34-gen60.safetensors data/nets/kazakh/v33-gen30.safetensors data/nets/kazakh/v31-mix075.safetensors data/nets/kazakh/az-p7-gen6.safetensors data/nets/kazakh/v35b-gen75.safetensors"}
-PANEL_EXTRA_NETS=${PANEL_EXTRA_NETS:-"data/nets/kazakh/v35c-gen115.safetensors"}
+PANEL_EXTRA_NETS=${PANEL_EXTRA_NETS:-"data/nets/kazakh/v35c-gen115.safetensors data/nets/kazakh/fb38-new407.safetensors"}
 # 4.7 (roadmap 4.7 and its 2026-09-28 log: balanced suite, fixed N, no --sprt).
 # ASSUMPTION: 150 pairs at 180k (the 64k sweep cell's size), 100 at 750k.
 PAIRS_47_180K=${PAIRS_47_180K:-150}
@@ -142,8 +115,6 @@ PAIRS_ABNNUE=${PAIRS_ABNNUE:-300}
 
 # --- Seeds (ADR 0019: 1048576 * K, K never used before for a pairing) ----------
 # K = 6000+ is reserved for this batch (panel.sh uses SEED_BASE 5000+).
-SEEDK_38_NODES=${SEEDK_38_NODES:-6010}
-SEEDK_38_CLOCK=${SEEDK_38_CLOCK:-6011}
 SEEDK_311=${SEEDK_311:-6020}
 SEEDK_47_180K=${SEEDK_47_180K:-6030}
 SEEDK_47_750K=${SEEDK_47_750K:-6031}
@@ -155,8 +126,7 @@ SEEDK_ABNNUE=${SEEDK_ABNNUE:-6070}       # +0/+1 for 100/20
 PANEL_SEED_BASE=${PANEL_SEED_BASE:-6100}
 
 # --- Pilot scale (override from the environment for smoke tests) --------------
-PILOT_PAIRS=${PILOT_PAIRS:-20}           # nodes=1000 screens and 3.8-match
-PILOT_GAMES=${PILOT_GAMES:-200}          # 3.8-data self-play
+PILOT_PAIRS=${PILOT_PAIRS:-20}           # nodes=1000 screens
 PILOT_CAMPAIGN_GAMES=${PILOT_CAMPAIGN_GAMES:-300}  # 3.11 pilot: games per campaign generation
 PILOT_PANEL_BUDGETS=${PILOT_PANEL_BUDGETS:-"1000 8000"}
 PILOT_PANEL_PAIRS=${PILOT_PANEL_PAIRS:-"10 5"}
@@ -178,5 +148,4 @@ CAMPAIGN_ROWS_PER_GEN=${CAMPAIGN_ROWS_PER_GEN:-1900000}
 # A clock step refuses to start unless 3 CPU readings are all below this (%).
 IDLE_LOAD_MAX=${IDLE_LOAD_MAX:-15}
 # Free disk (GB) a heavy full run requires at start.
-DISK_GB_38_DATA=${DISK_GB_38_DATA:-20}
 DISK_GB_311=${DISK_GB_311:-60}

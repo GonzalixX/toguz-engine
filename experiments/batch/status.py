@@ -3,7 +3,7 @@
 
     python experiments/batch/status.py              table per step
     python experiments/batch/status.py --json       machine-readable
-    python experiments/batch/status.py --step 3.8-match
+    python experiments/batch/status.py --step 3.11-campaigns
 
 For every step it prints the last pilot (duration, seconds per unit, projected
 full duration, mean CPU/GPU, peak RAM/VRAM), the last full run (running / done /
