@@ -30,6 +30,9 @@ whole constant sweep closed on 2026-09-20 (roadmap 1.3):
 Since 2026-09-24 the tree proves wins (MCTS-Solver) and a proven win
 decides the move, fastest first, whatever D6's value, the visits or D7's
 halving say (addendum 2026-09-24).
+Since 2026-10-06 the Gumbel tree is a forest of per-root-child sub-arenas and
+one game can run on several threads with exactly 1 thread's result at fixed
+nodes (addendum 2026-10-06, roadmap 4.3; strength not measured yet).
 
 ## Context
 
@@ -1375,3 +1378,87 @@ replay ratio were confounded by design and were not ablated. Record:
 in `experiments/az-campaign.sh`, `--samples-per-new-row` in `train_az.py`, their
 tests, the batch step `3.11-campaigns` and its config (`SEED_NET_311`,
 `CAMPAIGN_*`). `fb38-new407` no longer seeds a campaign; it stays in the panel.
+
+## Addendum 2026-10-06 — roadmap 4.3: the Gumbel tree is a forest, and one game can use several threads
+
+Plan: `docs/plans/single-game-threads.md`. Code on `main` (tasks 1 and 2) and on
+the wiring branch (task 3). D1 stands (the tree lives in `tk-search`); what
+changed is the tree's shape inside a Gumbel search and who may run on it.
+
+**The forest (task 1).** A Gumbel search no longer grows one arena. The root is
+a lone node and each root child owns its own `Vec<Node>` sub-arena
+(`mcts/forest.rs`, local index 0 is the root child). Sequential halving forces
+every simulation of a phase down one root child and nothing reads another's
+statistics, so the subtrees were already disjoint; now the types say so.
+Descent, expansion and backup stay single (plain UCT `search` runs them on its
+one arena). A golden test froze 85 hashes of `main`'s `GumbelReport`s before the
+refactor and they are byte-identical after it, below the cap.
+
+**Cap accounting, and the one behaviour change at 1 thread.** The invariant is
+`1 + Σ budget <= node_cap`, with `budget` a logical count per sub-arena (never
+`Vec::capacity()`). At the start of each phase every live candidate gets an
+allowance of `(cap - 1 - Σ budget) / live candidates`, fixed for the phase, so
+the cap decision does not depend on the number of threads. Near the cap a
+candidate is therefore limited to its share instead of the shared remainder:
+this differs from the single arena only at the cap (ADR 0016's 2026-09-26 cap
+semantics, a leaf past it is evaluated but not expanded, are unchanged). The
+up-front reservation for a time budget is weighted by the halving schedule
+(`halving_weights`, `reserve_for_call`: the candidate at position `k` weighs
+`Σ 1/m_j` over the phases it survives), not split evenly: an even split left the
+finalists with about 83 % of the single arena's nodes near the cap and
+reallocating mid-search. At a 20,000-node cap a search several times larger
+fills 19,978 nodes fresh and 18,527 after a depth-1 reuse (99.9 % / 92.6 %).
+
+**Root-parallel threads (task 2).** `MctsSearcher::with_helpers(Vec<E>)` runs
+each phase's candidates on `1 + helpers` threads (`mcts/parallel.rs`): the phase
+plan is fixed up front, candidates are dealt round-robin into `min(T, m)`
+groups, each group's sub-arenas move by value to a worker over `mpsc` inside one
+`std::thread::scope` per call, and the results are folded back in candidate
+order. Phases under `MIN_PARALLEL_PHASE_SIMS = 64` simulations run inline. No
+`unsafe`, no new dependency; the Gumbel `impl` now requires `E: Send`.
+**Determinism contract:** `N` threads give exactly 1 thread's result at fixed
+nodes whenever the evaluator's output depends only on `(rs, pos, legal)`, which
+covers `NetworkEvaluator` with or without tablebases (the native network is
+per-row bit-identical whatever the batch holds). `UniformRollout`, whose RNG is
+stateful, does not meet it above 1 thread; it exists only in tests and in
+self-play's rollout cold start, which stays at 1 thread. The golden hashes come
+out identical at 2, 3, 4, 8, 9 and 16 threads, including a binding cap,
+endgame proofs and repetition history. The ceiling is sequential halving's load
+balance: about 1.72x / 2.55x / 3.19x at 2 / 4 / 8 threads with 9 legal moves
+(plan §2.5), not linear.
+
+**Tree reuse on the forest: a tie-break change.** `find_reuse_root` returns
+`(sub, local)` and prefers the most visits; a tie goes to the lowest
+`(sub, local)`, where it used to go to the lowest arena index. The two differ
+only when two transposed nodes tie exactly on visits. Nothing else about reuse
+changed (ADR 0016 addendum 2026-09-27).
+
+**Wiring (task 3).** `AzAgent::with_threads(n)` and the spec parameter
+`az:...,threads=N` (1..=64, default 1), the TKP option `Threads` (spin, default
+1, 1..64, `NetFile` path only, handled like `Seed`; additive, not a protocol
+break), `tk_agents::search_threads` and a `tk-arena-cli` warning when a clocked
+match asks for `--threads` x per-game threads above the machine's threads
+(`--threads` keeps its meaning of concurrent pairs, ADR 0010; only a warning, no
+refusal). The plan (§4) asked to compare against physical cores, but
+`available_parallelism` counts logical threads (SMT) and no dependency was added
+to count physical cores, so the warning is looser than the plan wanted. Each helper thread owns a tablebase `Probe` (it caches layers and
+needs `&mut`), so a threaded agent with `tb=` costs `T` times the loaded-layer
+memory. That was chosen over making `Probe` `&self + Sync`; probed values are
+identical either way, and the choice can be reopened if the memory shows up in
+a measurement. `PolicyValueNet: Send + Sync` is asserted in a `tk-net` test.
+Tests: `az:...,threads=4` plays exactly what `threads=1` plays over ten plies
+with tree reuse, `tk-arena` plays a fixed-node match with `threads=4` against
+`threads=1` to identical games, and `tk-engine` returns the same `bestmove` and
+`info` at `Threads 4` and `Threads 1` for `go nodes 2000`.
+
+**Not measured yet.** No speed or strength claim stands on this addendum. Still
+to do, in batch step `threads-4.3` (`docs/plans/final-batch.md` §4, step 11): the
+bench (`mcts_gumbel_threads`, `mcts_gumbel_threads_200k`) against the plan's
+ceiling and against `main` at 1 thread (the forest must stay within ±2 %), a
+fixed-node check at `nodes=8600` that threads=8 plays a TKN identical to a
+`threads=1` vs `threads=1` reference on the same seed, and the Elo of
+`threads=N` over `threads=1` at `movetime=1000` for N = 2, 4, 8 and at
+`movetime=100` for N = 8 (machine alone, one game at a time), plus a
+`movetime=10000` run at 8 threads (`cap-t8`) that records whether the 1 GiB tree
+cap binds. The record goes
+into a further addendum and `experiments/ELO.md`.

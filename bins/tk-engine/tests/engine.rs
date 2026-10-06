@@ -1102,3 +1102,124 @@ fn repetition_draw_option_reaches_the_classical_searchs_history() {
          position and the same real history"
     );
 }
+
+/// Runs one raw TKP session on the dummy net with `Threads` set to
+/// `threads` and returns `Threads`' announced option line, the final `info`
+/// line of `go nodes 2000` with its wall-clock fields (`time`, `nps`)
+/// removed, and the `bestmove` line.
+fn threads_session(threads: usize) -> (String, String, String) {
+    let mut child = Command::new(engine_cmd())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .expect("spawn tk-engine");
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+
+    writeln!(stdin, "tkp").unwrap();
+    let mut option_line = String::new();
+    for line in &mut lines {
+        let line = line.unwrap();
+        if line == "tkpok" {
+            break;
+        }
+        if line.starts_with("option name Threads") {
+            option_line = line;
+        }
+    }
+    writeln!(stdin, "setoption name NetFile value {}", dummy_net_path()).unwrap();
+    writeln!(stdin, "setoption name Threads value {threads}").unwrap();
+    writeln!(stdin, "isready").unwrap();
+    for line in &mut lines {
+        let line = line.unwrap();
+        assert!(
+            !line.starts_with("info string error"),
+            "unexpected error setting options: {line:?}"
+        );
+        if line == "readyok" {
+            break;
+        }
+    }
+    writeln!(stdin, "newgame").unwrap();
+    writeln!(stdin, "position startpos").unwrap();
+    writeln!(stdin, "go nodes 2000").unwrap();
+    let mut last_info = String::new();
+    let mut bestmove = String::new();
+    for line in &mut lines {
+        let line = line.unwrap();
+        if line.starts_with("bestmove") {
+            bestmove = line;
+            break;
+        }
+        if line.starts_with("info ") {
+            last_info = line;
+        }
+    }
+    writeln!(stdin, "quit").unwrap();
+    let _ = child.wait();
+
+    let mut tokens = last_info.split_whitespace().peekable();
+    let mut stripped = Vec::new();
+    while let Some(token) = tokens.next() {
+        if token == "time" || token == "nps" {
+            tokens.next();
+        } else {
+            stripped.push(token);
+        }
+    }
+    (option_line, stripped.join(" "), bestmove)
+}
+
+/// `Threads` (roadmap 4.3) is announced as a spin 1..64 defaulting to 1, and
+/// at fixed nodes `Threads 4` gives the same `bestmove` and the same final
+/// `info` line (apart from its wall-clock fields) as `Threads 1`.
+#[test]
+fn threads_option_is_listed_and_does_not_change_a_fixed_node_search() {
+    let (option_1, info_1, best_1) = threads_session(1);
+    let (_, info_4, best_4) = threads_session(4);
+    assert_eq!(
+        option_1,
+        "option name Threads type spin default 1 min 1 max 64"
+    );
+    assert!(
+        best_1.starts_with("bestmove ") && info_1.contains("nodes"),
+        "{best_1:?} {info_1:?}"
+    );
+    assert_eq!(best_1, best_4);
+    assert_eq!(info_1, info_4);
+}
+
+/// `Threads` outside `1..=64` is rejected like any other bad spin value.
+#[test]
+fn threads_option_rejects_out_of_range_values() {
+    let mut child = Command::new(engine_cmd())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .expect("spawn tk-engine");
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    writeln!(stdin, "tkp").unwrap();
+    for line in &mut lines {
+        if line.unwrap() == "tkpok" {
+            break;
+        }
+    }
+    writeln!(stdin, "setoption name Threads value 65").unwrap();
+    writeln!(stdin, "isready").unwrap();
+    let mut saw_error = false;
+    for line in &mut lines {
+        let line = line.unwrap();
+        if line.starts_with("info string error") {
+            saw_error = true;
+        }
+        if line == "readyok" {
+            break;
+        }
+    }
+    assert!(saw_error, "Threads 65 should be rejected");
+    writeln!(stdin, "quit").unwrap();
+    let _ = child.wait();
+}

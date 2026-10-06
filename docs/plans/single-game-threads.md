@@ -1,5 +1,11 @@
 # Plan: threads for a single game (roadmap 4.3)
 
+**Status 2026-10-06:** tasks 1-3 (§6) have landed, so the code is complete. What is
+pending is the measurement of §5 (bench and Elo), in batch step `threads-4.3`
+(`docs/plans/final-batch.md`), including its `cap-t8` cell: the `movetime=10000`
+run of `tk-engine` at 8 threads that records whether and when the cap is hit
+(§5, option E).
+
 Written 2026-10-05 from a read of the code at `718100d`. File:line
 citations are to that commit. This plan replaces the old
 `docs/plans/search-speed.md` §5. It was written by reading code, not by
@@ -320,7 +326,12 @@ decided by Elo:
   - at `movetime=100` for N = 8, to measure dispatch overhead.
 - Each is an SPRT screen first, then a decision at fixed pairs (200-400).
 - First, a fixed-node sanity check at `nodes=8600`: TKN with threads 8 is
-  identical to threads 1.
+  identical to threads 1, compared against a `threads=1` vs `threads=1`
+  reference with the same seed (the `[White `, `[Black ` and `[Event ` lines
+  stripped; pairs are not mirrors, because each seat has its own seed).
+- Whether 4 → 8 threads is flat (§2.5's follow-ups) is decided by the bench:
+  the 8-thread speedup ≤ 1.15× the 4-thread one. The 100-pair `movetime=1000`
+  cells measure each N's gain over 1 thread and cannot separate t4 from t8.
 
 ## 6. Implementation order
 

@@ -50,10 +50,15 @@
 //!   [`bench_gumbel_time_budget`]) depends on the real per-simulation cost
 //!   of the real network, since that is what fixes how fast the arena
 //!   fills. A calibrated busy loop could not place that threshold.
+//! - `mcts_gumbel_threads` and `mcts_gumbel_threads_200k`: wall clock of one
+//!   fixed-node `search_gumbel` on 1/2/4/8/16 threads
+//!   ([`MctsSearcher::with_helpers`], roadmap 4.3), see
+//!   [`bench_gumbel_threads`].
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, SamplingMode};
@@ -877,12 +882,204 @@ fn bench_gumbel_breakdown(c: &mut Criterion) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// `mcts_gumbel_threads`: one game's search on N threads (roadmap 4.3,
+// `docs/plans/single-game-threads.md` §5).
+// ---------------------------------------------------------------------------
+
+/// Thread counts of `mcts_gumbel_threads`.
+const THREAD_COUNTS: [usize; 5] = [1, 2, 4, 8, 16];
+
+/// Simulations per search of the `mcts_gumbel_threads` group.
+const THREADS_NODES: u64 = 20_000;
+
+/// Simulations per search of the `mcts_gumbel_threads_200k` group, a separate
+/// group so a filter can skip it.
+const THREADS_NODES_LONG: u64 = 200_000;
+
+/// Seed of the second search of a reused-tree sample (the first uses
+/// [`GUMBEL_SEED`]).
+const GUMBEL_SEED_REPLY: u64 = GUMBEL_SEED + 1;
+
+/// One fixed-node `search_gumbel` on `threads` threads, each with its own
+/// [`NetworkEvaluator`] over the shared network, from a fresh tree.
+///
+/// With `reuse` it then plays the best move and the first legal reply (a
+/// fixed, deterministic choice) and searches again with the first search's
+/// session as `previous`, which is what `AzAgent` does between moves
+/// (roadmap 4.1). The reply search is skipped, not failed, if either position
+/// is terminal. Returns the wall clock of everything and the reports in call
+/// order. N threads must give exactly the reports of one thread, so the
+/// caller compares them.
+fn threaded_gumbel(
+    net: &PolicyValueNet,
+    pos: &Position,
+    rs: &Ruleset,
+    opts: &GumbelOptions,
+    threads: usize,
+    nodes: u64,
+    reuse: bool,
+) -> (Duration, Vec<GumbelReport>) {
+    let start = Instant::now();
+    let helpers = (1..threads).map(|_| NetworkEvaluator::new(net)).collect();
+    let mut searcher = MctsSearcher::for_gumbel(NetworkEvaluator::new(net)).with_helpers(helpers);
+    let cancel = AtomicBool::new(false);
+    let mut reports = Vec::new();
+    let (first, session) = searcher.search_gumbel_resumable(
+        pos,
+        rs,
+        &[],
+        Budget::nodes(nodes),
+        opts,
+        GUMBEL_SEED,
+        None,
+        &cancel,
+        &mut |_| {},
+    );
+    if reuse {
+        let mut after = *pos;
+        after.make_move(rs, first.best_move);
+        if after.is_terminal(rs).is_none() {
+            let reply = after.legal_move_list(rs)[0];
+            after.make_move(rs, reply);
+        }
+        if after.is_terminal(rs).is_none() {
+            let (second, _) = searcher.search_gumbel_resumable(
+                &after,
+                rs,
+                &[],
+                Budget::nodes(nodes),
+                opts,
+                GUMBEL_SEED_REPLY,
+                session,
+                &cancel,
+                &mut |_| {},
+            );
+            reports.push(first);
+            reports.push(second);
+            return (start.elapsed(), reports);
+        }
+    }
+    reports.push(first);
+    (start.elapsed(), reports)
+}
+
+/// One of the two `mcts_gumbel_threads` groups: ids
+/// `<group>/<position>/<threads>` (a fresh tree) and
+/// `<group>/<position>_reuse/<threads>` (search, best move, fixed reply,
+/// search again on the session). Prints a table of mean ms per call and the
+/// speedup over the one-thread row afterwards, and asserts that every sample
+/// of a position and variant produced the reports of the first one: N
+/// threads reproduce one thread exactly, so a difference is a bug, not noise.
+fn threads_group(c: &mut Criterion, group_name: &str, nodes: u64) {
+    let Some(net) = load_champion(group_name) else {
+        return;
+    };
+    let net = &net;
+    let rs = Ruleset::kazakh();
+    let opts = az_default_gumbel_options();
+    let positions = bench_positions(&rs);
+
+    let mut group = c.benchmark_group(group_name);
+    // One search per sample, as in `mcts_gumbel_breakdown`: the cost of a
+    // sample is the search itself, so criterion must not repeat it.
+    group.sampling_mode(SamplingMode::Flat);
+    group.sample_size(10);
+    group.warm_up_time(Duration::from_millis(1));
+    group.measurement_time(Duration::from_millis(1));
+
+    let mut summary: Vec<(String, usize, SimTally)> = Vec::new();
+    for (label, pos) in &positions {
+        // The 130-ply position sits in the terminal regime: not a thread
+        // scaling case, and the plan asks for ply 0/40/90.
+        if !matches!(label.as_str(), "startpos" | "ply040" | "ply090") {
+            continue;
+        }
+        for reuse in [false, true] {
+            let name = if reuse {
+                format!("{label}_reuse")
+            } else {
+                label.clone()
+            };
+            let reference: RefCell<Option<Vec<GumbelReport>>> = RefCell::new(None);
+            for threads in THREAD_COUNTS {
+                let tally = Cell::new(SimTally::default());
+                group.bench_function(BenchmarkId::new(&name, threads), |b| {
+                    b.iter_custom(|iters| {
+                        let mut total = Duration::ZERO;
+                        for _ in 0..iters {
+                            let (elapsed, reports) =
+                                threaded_gumbel(net, pos, &rs, &opts, threads, nodes, reuse);
+                            let mut r = reference.borrow_mut();
+                            match r.as_ref() {
+                                None => *r = Some(reports.clone()),
+                                Some(first) => assert_eq!(
+                                    &reports, first,
+                                    "{group_name}/{name}/{threads}: reports differ from the \
+                                     first sample's (threads must not change the result)"
+                                ),
+                            }
+                            let mut t = tally.get();
+                            t.add(reports.iter().map(|rep| rep.nodes).sum(), elapsed);
+                            tally.set(t);
+                            total += elapsed;
+                        }
+                        total
+                    })
+                });
+                // Points a criterion filter skipped never ran.
+                if tally.get().searches > 0 {
+                    summary.push((name.clone(), threads, tally.get()));
+                }
+            }
+        }
+    }
+    group.finish();
+
+    println!("\n{group_name} summary ({nodes} simulations per search, native):");
+    println!("  position          threads   ms/call    speedup    sims/s");
+    for (name, threads, t) in &summary {
+        let base = summary
+            .iter()
+            .find(|(n, th, _)| n == name && *th == 1)
+            .map(|(_, _, b)| b.ms_per_search());
+        let speedup = base.map_or_else(
+            || "-".to_string(),
+            |b| format!("{:.2}x", b / t.ms_per_search()),
+        );
+        println!(
+            "  {name:<17} {threads:>7}   {:>7.1}   {speedup:>8}   {:>7.0}",
+            t.ms_per_search(),
+            t.sims_per_sec(),
+        );
+    }
+}
+
+/// Wall clock of one fixed-node Gumbel search on 1, 2, 4, 8 and 16 threads
+/// (`MctsSearcher::with_helpers`, roadmap 4.3), on the opening and the ply 40
+/// and ply 90 positions of the other network groups, from a fresh tree and
+/// reusing the tree across a played move and reply. 20k simulations here, a
+/// 200k variant in its own group (`mcts_gumbel_threads_200k`) so a filter
+/// (`-- mcts_gumbel_threads/`) can skip it. Compare against the ceiling of
+/// `docs/plans/single-game-threads.md` §2.5. Needs the machine alone, with
+/// as many idle cores as the largest thread count.
+fn bench_gumbel_threads(c: &mut Criterion) {
+    threads_group(c, "mcts_gumbel_threads", THREADS_NODES);
+}
+
+/// The 200k-simulation variant of [`bench_gumbel_threads`].
+fn bench_gumbel_threads_200k(c: &mut Criterion) {
+    threads_group(c, "mcts_gumbel_threads_200k", THREADS_NODES_LONG);
+}
+
 criterion_group!(
     benches,
     bench_instant_now,
     bench_clock_overshoot,
     bench_net_evaluate,
     bench_gumbel_time_budget,
-    bench_gumbel_breakdown
+    bench_gumbel_breakdown,
+    bench_gumbel_threads,
+    bench_gumbel_threads_200k
 );
 criterion_main!(benches);
