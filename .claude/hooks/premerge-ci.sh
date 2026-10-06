@@ -43,8 +43,15 @@ main_root=$(dirname "$common")
 wt="$main_root.premerge"
 ref="refs/premerge/pr-$pr"
 
-git -C "$main_root" fetch -q origin "+pull/$pr/head:$ref" "+main:refs/remotes/origin/main" \
-    || deny "premerge: could not fetch PR #$pr or main from origin."
+git -C "$main_root" fetch -q origin "+main:refs/remotes/origin/main" \
+    || deny "premerge: could not fetch main from origin."
+# GitHub sometimes publishes a new PR's `pull/N/merge` before its `pull/N/head`
+# (seen on #58); the merge ref's second parent is the PR head itself.
+if ! git -C "$main_root" fetch -q origin "+pull/$pr/head:$ref" 2>/dev/null; then
+    git -C "$main_root" fetch -q origin "+pull/$pr/merge:$ref-merge" \
+        && git -C "$main_root" update-ref "$ref" "$ref-merge^2" \
+        || deny "premerge: could not fetch PR #$pr (neither pull/$pr/head nor pull/$pr/merge) from origin."
+fi
 
 if [ ! -d "$wt" ]; then
     git -C "$main_root" worktree add -q --detach "$wt" "$ref" || deny "premerge: could not create $wt."
