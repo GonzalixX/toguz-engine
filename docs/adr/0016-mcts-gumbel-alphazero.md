@@ -1275,3 +1275,33 @@ record `margin_scale` in their `config`; `python/az/export.py` reads it and
 defaults to 1.0 for checkpoints written before this change. A network trained
 before 2026-10-06 used the old loss, so comparisons against it mix two
 recipes.
+
+
+## Addendum 2026-10-06 — roadmap 3.15 and 3.18
+
+**Decision.** 3.18 adopted: the policy loss of `python/az/train_az.py` is the
+softmax cross-entropy over legal pits only (the mask comes from the input row,
+as inference already does), always on. 3.15 not adopted: the phase-balance
+switch `--late-keep` (keep every position up to ply 30 and a fraction after it)
+does not earn a place, and it does not ride along in 3.11's campaign.
+
+**Evidence.** Two one-generation warm starts from `v35b-gen75` against the same
+base generation (same window, 3.14 preset), `nodes=1000`, balanced suite, 600
+pairs each, fixed N, no `--sprt`; screening scale, not chained with clock
+figures:
+
+| Arm vs base | Elo |
+| --- | ---: |
+| 3.18 mask illegal policy | -0.6 [-16.7, +15.5] |
+| 3.15 `--late-keep 0.5`, equal samples (10 epochs against 6) | +0.6 [-16.3, +17.4] |
+
+Masking is not worse and is the consistent choice, so it is adopted. Late-keep
+tied at equal samples and its training took twice the wall clock (1,080 s
+against 533 s, on a shared machine). Record:
+`experiments/log/2026-10-06-roadmap-3.15-3.18-screens.md`.
+
+**Deleted (ADR 0021 D7).** `--mask-illegal-policy` and the unmasked policy
+loss path, `--late-keep` and `--late-ply` with their code and tests, the batch
+step `screen-3.15-3.18` with its config (`LATEKEEP_EPOCH_SCALE`, `SEEDK_315/318`,
+`DATASETS`, `INIT_NET`) and `CAMPAIGN_TREATMENT_EXTRA_ARGS`. A network trained
+before 2026-10-06 used the unmasked loss.

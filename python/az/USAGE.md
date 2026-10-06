@@ -74,6 +74,10 @@ the three heads:
   log_prob`, not a KL) against the dataset's soft Gumbel target —
   necessary because that target saturates to an exact one-hot in `f32` with
   large simulation budgets (ADR 0016 addendum 2026-09-17 "Paso 4").
+  Illegal pits are masked out of the policy loss (roadmap 3.18, 2026-10-06;
+  `model.legal_pit_mask` reads the mask from the input row, and rows whose
+  raw target has mass on an illegal pit are counted in
+  `policy_target_mass_on_illegal`, which must read 0).
 - **value**: MSE against `(1 - w_result) * normalized_margin + w_result *
   result`, where `normalized_margin = margin / total_stones` clamped to
   `[-1, 1]` (the semantics ADR 0016 D2 fixes for `LeafEval::value`).
@@ -108,31 +112,8 @@ of `train_az.py`, with no switches (record
   `export.py` rescales it too (a `.pt` without the key, trained before 3.14,
   is read as stones, scale 1.0).
 
-### Phase balance (`--late-ply`, `--late-keep`; roadmap 3.15, measurement only)
-
-Self-play games are long and the late plies dominate the dataset, while the
-opening and middle game are what the search spends its time in. Two switches
-re-weight the phases of the *training* split (default: no effect, batches bit
-for bit what they were):
-
-- **`--late-ply N`** (int >= 0, default `30`, the middle game / endgame cut of
-  `PLY_BINS`): records with `ply < N` are "early", the rest "late".
-- **`--late-keep P`** (float in `(0, 1]`, default `1.0`): every epoch keeps all
-  the early records and exactly `round(P * n_late)` of the late ones, drawn
-  without replacement from that epoch's seed (`_epoch_seed(--seed, epoch)`), so
-  the selection is deterministic for a given `--seed` but redrawn every epoch.
-  `1.0` draws nothing. Validation is never subsampled. It is applied *before*
-  `--window-max-records` (the cap then draws from what is left). The filter
-  runs inside `TkspSplit`'s active-index set, so the chunked-shuffle I/O
-  pattern is unchanged; the `ply` column (2 bytes a record) is read once per
-  window and cached.
-
-The kept counts of every epoch are logged in `<out>.train.json`
-(`epochs[i].train_records`: `total`, and `early`/`late` when `--late-keep < 1`,
-`null` otherwise) and `metadata.split` records `late_ply`/`late_keep`. This is
-a measurement switch: it is screened inside roadmap 3.11's campaign by passing
-it through `az-campaign.sh`'s trailing `train_az` arguments (for example
-`--late-keep 0.5`), and the losing variant is deleted after the measurement.
+`--late-keep` (phase balance) was screened and removed (roadmap 3.15,
+2026-10-06, record `experiments/log/2026-10-06-roadmap-3.15-3.18-screens.md`).
 
 ### Replay ratio (`--samples-per-new-row`; roadmap 3.16, measurement only)
 
@@ -146,7 +127,7 @@ data it brought, not be a fixed number of epochs over a growing window.
   (all of its records, validation part included). Training runs whole epochs
   until the budget is spent and cuts the last one short, mid-batch (a
   fractional epoch). An epoch's size is what the training split yields after
-  `--late-keep` / `--window-max-records` have been applied.
+  `--window-max-records` has been applied.
 - **`--epochs` and `--samples-per-new-row` are mutually exclusive** (decision:
   an error in both `parse_args` and `train`, not a silently ignored flag). Without
   either, `--epochs` is 16 as before.
@@ -159,38 +140,9 @@ data it brought, not be a fixed number of epochs over a growing window.
   `epoch_size`, `budget`, `epochs_planned`, `samples_seen`, `epochs_run`;
   per epoch, `train_records.samples_trained` is what that epoch really used.
 
-3.15 and 3.16 are screened inside roadmap 3.11's campaign: pass them through
+3.16 is screened inside roadmap 3.11's campaign: pass it through
 `az-campaign.sh`'s trailing `train_az` arguments (e.g.
-`--late-keep 0.5 --samples-per-new-row 4`). The losing variant is deleted after
-measuring.
-
-### Mask illegal pits in the policy loss (`--mask-illegal-policy`; roadmap 3.18, measurement only)
-
-- **`--mask-illegal-policy`** (flag, default off = the plain 9-way
-  cross-entropy, bit for bit): the policy loss is the cross-entropy over the
-  *legal* pits only. Logits of illegal pits are set to `-inf` before the
-  log-softmax and their `target * log_prob` term is replaced by 0 (no NaN even
-  when a target has mass there, no gradient reaches an illegal logit). A row with
-  no legal pit at all (never in a real dataset) is treated as all-legal.
-- The mask comes from the input row itself, in one function,
-  `model.legal_pit_mask(inputs)`: for 407-wide rows the landing one-hot of pit
-  `i`'s move block (offset `200 + 23 * i`, first 18 values) sums to 1 iff the
-  move is legal; for 237-wide rows pit `c` is legal iff its "0 stones" bucket
-  (offset `11 * c + 1`) is not set, its `in_row` flag (offset `11 * c + 10`) is
-  set, and the rival's tuzdik mask (offset `216 + c`) does not mark it (the
-  rival's tuzdik sits in our row; it reads as empty only because kazakh
-  captures its stones on creation, rules question Q2 still open).
-- Validation top-1 (`policy_top1_acc`) is scored among legal pits too when the
-  switch is on. A target with mass on an illegal pit should never happen; it
-  does not abort: such rows are counted in `policy_target_mass_on_illegal`
-  (in `epochs[i].train`, and in every `val`/`val_ema` `total` and `bins`
-  summary), which must read 0. It is a **row count** (rows with more than 1e-6
-  of target mass on illegal pits), not a mass. The key is absent when the
-  switch is off, and from a `bins` entry that received no rows.
-- `diagnose.py` does **not** apply the mask (out of scope: it does not know how
-  its network was trained, and its `--net` policy metrics stay the plain
-  ones).
-- The losing variant is deleted after measuring (roadmap 3.18).
+`--samples-per-new-row 4`). The losing variant is deleted after measuring.
 
 **`--res-blocks N` (default `None`, roadmap 3.6)** appends `N` residual
 blocks (`model.ResidualBlock`) after the MLP trunk, operating on the width
@@ -587,10 +539,9 @@ reread the console log. Three blocks:
   `margin_mae_stones` (mean absolute error of the margin head, really in
   stones).
 
-- **Rows per epoch** (roadmap 3.15; `epochs[i].train_records`): `total`
-  rows the epoch's split holds, `samples_trained` what it really consumed (less than `total`
-  only for the truncated last epoch of a `--samples-per-new-row` budget), and how many were `early`/`late` (ply below / at
-  or above `--late-ply`) when `--late-keep < 1`.
+- **Rows per epoch** (`epochs[i].train_records`): `total` rows the epoch's
+  split holds and `samples_trained` what it really consumed (less than `total`
+  only for the truncated last epoch of a `--samples-per-new-row` budget).
 
 - **Loss shares and target entropy** (roadmap 3.14; additive keys next to the
   metrics above, in `val`/`val_ema` `total` and `bins`): `policy_share`,
