@@ -2,8 +2,7 @@
 """Helpers of the final measurement batch (stdlib only).
 
 Used by `batch.sh` and `status.py`; never run by hand except for debugging.
-Subcommands: `net-width`, `arena-record`, `train-record`,
-`summarize`. Everything a run records lives under its run directory
+Subcommands: `net-width`, `arena-record`, `summarize`. Everything a run records lives under its run directory
 (`experiments/batch/runs/<step>/<mode>-<UTC>/`):
 
 * `phases.tsv`   one row per measured phase (unit, units done, seconds, ...);
@@ -17,7 +16,6 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import math
 import os
 import platform
 import struct
@@ -25,12 +23,6 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-
-# A validation row costs two forward passes (raw weights and EMA) and no
-# backward pass, against one forward+backward for a training row. One forward
-# is about a third of forward+backward, so a validation row weighs ~2/3 of a
-# training row. An assumption of the projection, not a measurement.
-VAL_WEIGHT = 2.0 / 3.0
 
 PHASE_COLS = [
     "name", "kind", "unit", "done_units", "seconds", "full_units", "scale",
@@ -234,94 +226,6 @@ def cmd_arena_record(args: argparse.Namespace) -> int:
 
 
 # --------------------------------------------------------------------------
-# train-record
-# --------------------------------------------------------------------------
-
-
-def _flag(tokens: list[str], name: str, cast=float):
-    """Value of `--name X` in a token list, or None."""
-    for i, tok in enumerate(tokens):
-        if tok == name and i + 1 < len(tokens):
-            return cast(tokens[i + 1])
-        if tok.startswith(name + "="):
-            return cast(tok.split("=", 1)[1])
-    return None
-
-
-def full_train_units(full_args: str, counts: list[int]) -> tuple[float, float, float]:
-    """Units of the FULL training: (units, epoch rows, epochs).
-
-    One unit is a training row seen once, plus `VAL_WEIGHT` per validation row
-    per epoch. Everything comes from the arguments the full run will use and
-    the record counts of its dataset files (`counts`, oldest first; the last
-    one is the newest generation).
-    """
-    tokens = full_args.split()
-    total = sum(counts)
-    val_fraction = _flag(tokens, "--val-fraction") or 0.1
-    n_val = round(total * val_fraction)
-    n_train = total - n_val
-    cap = _flag(tokens, "--window-max-records", int)
-    if cap is not None:
-        n_train = min(n_train, cap)
-    epoch_rows = n_train
-    spnr = _flag(tokens, "--samples-per-new-row")
-    if spnr is not None:
-        budget = max(1, round(spnr * counts[-1]))
-        epochs = budget / epoch_rows
-    else:
-        epochs = _flag(tokens, "--epochs", int) or 16
-    units = (epoch_rows + VAL_WEIGHT * n_val) * epochs
-    return units, epoch_rows, epochs
-
-
-def cmd_train_record(args: argparse.Namespace) -> int:
-    """Append one training phase to `phases.tsv` from `<out>.train.json`.
-
-    Pilot units: rows actually trained plus weighted validation rows, per
-    epoch actually run; seconds: the sum of the epoch durations; the rest of
-    the run (start-up, window caching, export) goes to `overhead_s`. Full
-    units come from `--full-args` and the window sizes.
-    """
-    with open(args.train_json, encoding="utf-8") as fh:
-        data = json.load(fh)
-    meta = data["metadata"]
-    split = meta["split"]
-    epochs = data["epochs"]
-    n_val = split["n_val"]
-    seconds = 0.0
-    units = 0.0
-    for ep in epochs:
-        rec = ep.get("train_records") or {}
-        rows = rec.get("samples_trained") or rec.get("total") or split["n_train"]
-        units += rows + VAL_WEIGHT * n_val
-        seconds += ep["duration_seconds"]
-    overhead = max(0.0, meta["duration_seconds"] - seconds)
-    full_units = ""
-    counts: list[int] = []
-    if args.full_window_rows and args.full_newest_rows:
-        counts = [max(0, args.full_window_rows - args.full_newest_rows), args.full_newest_rows]
-    if args.full_args is not None and counts:
-        full_units = f"{full_train_units(args.full_args, counts)[0] * args.full_multiplier:.0f}"
-    device = meta.get("device")
-    note = f"device={device}; gpu={meta.get('gpu_name')}; rows/epoch={split['n_train']}; " \
-           f"val={n_val}; epochs_run={len(epochs)}"
-    t1 = args.end_utc or utc_now()
-    t0 = args.start_utc or datetime.fromtimestamp(
-        datetime.now(timezone.utc).timestamp() - meta["duration_seconds"], timezone.utc
-    ).strftime("%Y-%m-%dT%H:%M:%SZ")
-    append_tsv(Path(args.run_dir) / "phases.tsv", [
-        args.phase, "train", "row-epoch", f"{units:.0f}", f"{seconds:.3f}", full_units, 1, 1, 1,
-        f"{overhead:.1f}", t0, t1, note,
-    ])
-    print(f"TRAIN {args.phase}: {units:.0f} weighted row-epochs in {seconds:.1f} s "
-          f"(+{overhead:.1f} s start-up/export), device {device}", file=sys.stderr)
-    if device != "cuda":
-        print(f"WARNING: {args.phase} trained on {device}, not on the GPU", file=sys.stderr)
-    return 0
-
-
-# --------------------------------------------------------------------------
 # summarize
 # --------------------------------------------------------------------------
 
@@ -383,7 +287,6 @@ def under_use_flags(phases: list[dict], res: dict, machine: dict | None) -> list
     flags: list[str] = []
     for ph in phases:
         cpu = ph.get("cpu_mean_pct")
-        gpu = ph.get("gpu_util_mean_pct")
         if ph.get("samples", 0) < 2:
             continue
         kind, name = ph.get("kind"), ph["name"]
@@ -394,16 +297,6 @@ def under_use_flags(phases: list[dict], res: dict, machine: dict | None) -> list
         elif kind == "arena-nodes" and cpu is not None and cpu < 60:
             flags.append(f"{name}: fixed-node arena at mean CPU {cpu:.0f} % (< 60 %): "
                          "raise THREADS_ARENA (or THREADS_PANEL) in config.sh")
-        if kind == "selfplay" and cpu is not None and cpu < 60:
-            flags.append(f"{name}: self-play at mean CPU {cpu:.0f} % (< 60 %): "
-                         "raise THREADS_SELFPLAY in config.sh")
-        if kind == "train":
-            if gpu is None:
-                flags.append(f"{name}: no GPU sample (nvidia-smi absent or the net trained on CPU)")
-            elif gpu < 50:
-                flags.append(f"{name}: training at mean GPU util {gpu:.0f} % (< 50 %): "
-                             "data-loading bottleneck (disk or window cache); check run.log "
-                             "for the device and the dataset path, and that nothing else is reading the disk")
         if kind == "arena-clock" and cpu is not None and cpu > 90:
             flags.append(f"{name}: clock match at mean CPU {cpu:.0f} % (> 90 %): oversubscribed, "
                          "lower THREADS_CLOCK; the result is not trustworthy under a clock")
@@ -508,12 +401,6 @@ def cmd_summarize(args: argparse.Namespace) -> int:
 # recipe that is being asked for now.
 # --------------------------------------------------------------------------
 
-def _same(a, b) -> bool:
-    if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool):
-        return math.isclose(float(a), float(b), rel_tol=1e-9, abs_tol=1e-12)
-    return a == b
-
-
 def cmd_check_arena(args: argparse.Namespace) -> int:
     """Exit 1 (with the differences) if a result JSON is not the match being asked for."""
     data = load_json(Path(args.json))
@@ -535,27 +422,6 @@ def cmd_check_arena(args: argparse.Namespace) -> int:
     return 1 if problems else 0
 
 
-def cmd_check_campaign(args: argparse.Namespace) -> int:
-    """Exit 1 if a campaign's config JSON (written at its last launch) differs from the request."""
-    data = load_json(Path(args.config))
-    if data is None:
-        return 0  # nothing launched yet
-    problems = []
-    sp = data.get("selfplay", {})
-    checks = [
-        ("games", sp.get("games"), args.games), ("simulations", sp.get("simulations"), args.sims),
-        ("window", str(sp.get("window")), args.window), ("train_from", data.get("train_from", "champion"), args.train_from),
-        ("train args", data.get("train_args"), args.train_args.split()),
-    ]
-    for name, old, want in checks:
-        if isinstance(want, str) and name != "window" and name != "train_from":
-            continue
-        if old != want and not (isinstance(old, (int, float)) and _same(old, want)):
-            problems.append(f"{name}: existing campaign used {old!r}, requested {want!r}")
-    for p in problems:
-        print(p)
-    return 1 if problems else 0
-
 # --------------------------------------------------------------------------
 # misc
 # --------------------------------------------------------------------------
@@ -571,19 +437,6 @@ def cmd_net_width(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_csv_last(args: argparse.Namespace) -> int:
-    """Print `<last gen> <champion file>` of an az-campaign CSV (empty if no rows)."""
-    path = Path(args.path)
-    if not path.is_file():
-        return 0
-    with open(path, encoding="utf-8", newline="") as fh:
-        rows = list(csv.DictReader(fh))
-    if rows:
-        last = rows[-1]
-        print(last["gen"], last["campeona"], last["red"])
-    return 0
-
-
 def main() -> int:
     """Dispatch the subcommand."""
     # Windows text mode would turn every "\n" into "\r\n" and the shell reads our stdout.
@@ -594,28 +447,12 @@ def main() -> int:
     p = sub.add_parser("net-width")
     p.add_argument("path")
     p.set_defaults(fn=cmd_net_width)
-    p = sub.add_parser("csv-last")
-    p.add_argument("path")
-    p.set_defaults(fn=cmd_csv_last)
     p = sub.add_parser("arena-record")
     p.add_argument("run_dir")
     p.add_argument("phase")
     p.add_argument("json", nargs="+")
     p.add_argument("--skipped", action="store_true")
     p.set_defaults(fn=cmd_arena_record)
-    p = sub.add_parser("train-record")
-    p.add_argument("run_dir")
-    p.add_argument("phase")
-    p.add_argument("train_json")
-    p.add_argument("--full-args", default=None)
-    p.add_argument("--full-window-rows", type=int, default=0,
-                   help="window size when the full run's files do not exist yet")
-    p.add_argument("--full-newest-rows", type=int, default=0)
-    p.add_argument("--full-multiplier", type=float, default=1.0,
-                   help="number of trainings the full run does (generations)")
-    p.add_argument("--start-utc", default=None)
-    p.add_argument("--end-utc", default=None)
-    p.set_defaults(fn=cmd_train_record)
     p = sub.add_parser("check-arena")
     p.add_argument("json")
     p.add_argument("--agents", nargs="*", default=None)
@@ -623,14 +460,6 @@ def main() -> int:
     p.add_argument("--pairs", type=int, default=None)
     p.add_argument("--seed", type=int, default=None)
     p.set_defaults(fn=cmd_check_arena)
-    p = sub.add_parser("check-campaign")
-    p.add_argument("config")
-    p.add_argument("--games", type=int, required=True)
-    p.add_argument("--sims", type=int, required=True)
-    p.add_argument("--window", required=True)
-    p.add_argument("--train-from", required=True)
-    p.add_argument("--train-args", default="")
-    p.set_defaults(fn=cmd_check_campaign)
     p = sub.add_parser("summarize")
     p.add_argument("run_dir")
     p.set_defaults(fn=cmd_summarize)

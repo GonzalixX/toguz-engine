@@ -1342,3 +1342,36 @@ them. `tk-nnue`'s NNUE `encode` (`ab-nnue`) is never deleted.
 **Consequences.** `fb38-new407` seeds roadmap 3.11's campaigns
 (`SEED_NET_311`) and joins the 1.11 panel. A 237 net cannot warm-start a
 campaign. The 237 datasets on disk are read by no training path.
+
+## Addendum 2026-10-06 — roadmap 3.11 and 3.16: campaign preset not adopted
+
+**Decision.** The 3.11 campaign preset (growing replay window, each generation
+warm-started from the last trained net, catastrophe-only gate) with 3.16's
+replay ratio (`--samples-per-new-row`) is not adopted. The current recipe stays:
+fixed window of 4, warm start from the champion, the v34/v35b asymmetric gate,
+`--epochs`.
+
+**Evidence.** Ten generations of each campaign from the same 407-wide seed
+(`fb38-new407`), 18,000 games at 128 simulations per generation. Balanced suite,
+600 pairs, `nodes=1000`, fixed N, no `--sprt` (screening scale):
+
+| Match | Elo of the preset's final net |
+| --- | ---: |
+| vs the control's, equal generations | −31.6 [−49.5, −14.0] |
+| vs the control's generation 6, equal machine time (6,946 s vs 7,008 s) | −4.6 [−21.9, +12.6] |
+
+The preset halves the compute per generation (6,946 s against 13,836 s over ten)
+but does not turn it into strength per hour. The window, `latest` and the
+replay ratio were confounded by design and were not ablated. Record:
+`experiments/log/2026-10-06-roadmap-3.11-campaign-preset.md`.
+
+**Consequence.** The control's last net, `fb311c-gen10`, beat `v35c-gen115` by
++197.9 [+177.1, +220.0] at `movetime=100` and is the champion
+(`experiments/log/2026-10-06-champion-fb311c-gen10.md`). It is the first
+407-wide champion; `tk-net`'s 237 inference deferred deletion (addendum
+2026-10-06 above) now depends only on the panel nets and the bot net.
+
+**Deleted (ADR 0021 D7).** `python/az/window.py` and `WINDOW=auto`, `TRAIN_FROM`
+in `experiments/az-campaign.sh`, `--samples-per-new-row` in `train_az.py`, their
+tests, the batch step `3.11-campaigns` and its config (`SEED_NET_311`,
+`CAMPAIGN_*`). `fb38-new407` no longer seeds a campaign; it stays in the panel.

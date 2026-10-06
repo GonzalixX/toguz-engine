@@ -52,7 +52,7 @@ All examples are run from the repo root.
     `target/release/tk-engine[.exe]`).
   - `--net` / `--book`: the engine's `NetFile`/`BookFile`; by default
     `data/nets/kazakh/az-p7-gen6.safetensors` (bot default, champion until
-    2026-09-26 — the current champion is `v35c-gen115`, but moving the bot's
+    2026-09-26 — the current champion is `fb311c-gen10`, but moving the bot's
     default waits for its book/clock measurement, roadmap 1.12) and the
     book `data/books/kazakh-az-gen7-book-fixed.tkb`. `--net ''` uses the
     classic searcher with no network; `--book ''` plays without a book.

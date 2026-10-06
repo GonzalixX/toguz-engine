@@ -1,0 +1,50 @@
+{
+  "date": "2026-10-06T07:28:12.309772+00:00",
+  "generations": {
+    "first": 1,
+    "last": 10
+  },
+  "seed_net": "C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/fb38-new407.safetensors",
+  "ruleset": "kazakh",
+  "selfplay": {
+    "games": 18000,
+    "simulations": 128,
+    "threads": 12,
+    "window": "auto",
+    "opening_plies": 4,
+    "temperature": 1.0,
+    "temperature_plies": 12,
+    "seed_formula": "20260918 + gen * 7919"
+  },
+  "gate": {
+    "pairs": 200,
+    "tc": "nodes=1000",
+    "openings": "data/openings/kazakh-balanced-600.txt",
+    "min_pairs": 50,
+    "threads": 12,
+    "elo0": -50.0,
+    "elo1": 0.0,
+    "alpha": 0.05,
+    "beta": 0.05,
+    "accept": "not-h0",
+    "seed_formula": "1048576 * (100 + gen)"
+  },
+  "warm_start": true,
+  "train_from": "latest",
+  "train_args": [
+    "--value-mix",
+    "0.75",
+    "--lr",
+    "3e-4",
+    "--lr-schedule",
+    "cosine",
+    "--samples-per-new-row",
+    "6"
+  ],
+  "window_params": {
+    "c": 8000000,
+    "alpha": 0.75,
+    "beta": 0.4,
+    "prior_rows": 0
+  }
+}

@@ -1,0 +1,11 @@
+gen,dataset,red,posiciones_gen,posiciones_ventana,val_loss,best_epoch,pares,veredicto,llr,elo,elo_lo,elo_hi,pentanomial,puerta,campeona,segundos
+1,selfplay-fb311t-gen1.tksp,fb311t-gen1,2042749,2042749,1.307196,7,102,H1,3.1975,10.22,-35.63,56.44,"21 4 49 4 24",aceptada,fb311t-gen1.safetensors,407
+2,selfplay-fb311t-gen2.tksp,fb311t-gen2,2052295,4095044,1.301367,4,50,H1,4.9646,41.89,-8.87,94.51,"4 2 31 4 9",aceptada,fb311t-gen2.safetensors,404
+3,selfplay-fb311t-gen3.tksp,fb311t-gen3,2071781,6166825,1.30201,2,59,H1,3.0387,29.51,-28.99,89.76,"9 5 27 3 15",aceptada,fb311t-gen3.safetensors,468
+4,selfplay-fb311t-gen4.tksp,fb311t-gen4,2064047,8230872,1.295267,2,50,H1,3.7597,31.35,-22.11,86.36,"5 3 29 4 9",aceptada,fb311t-gen4.safetensors,617
+5,selfplay-fb311t-gen5.tksp,fb311t-gen5,2075982,10306854,1.29297,2,68,H1,2.953,15.34,-35.73,67.08,"11 3 36 5 13",aceptada,fb311t-gen5.safetensors,743
+6,selfplay-fb311t-gen6.tksp,fb311t-gen6,2079414,10343519,1.287373,2,87,H1,3.2186,9.99,-35.56,55.88,"15 3 48 4 17",aceptada,fb311t-gen6.safetensors,768
+7,selfplay-fb311t-gen7.tksp,fb311t-gen7,2079077,12422596,1.291645,1,50,H1,4.7512,38.37,-12.1,90.52,"5 0 32 5 8",aceptada,fb311t-gen7.safetensors,861
+8,selfplay-fb311t-gen8.tksp,fb311t-gen8,2070163,12440464,1.287685,1,50,H1,4.4605,66.82,3.68,134.71,"6 2 25 1 16",aceptada,fb311t-gen8.safetensors,868
+9,selfplay-fb311t-gen9.tksp,fb311t-gen9,2074154,12442837,1.285686,1,100,H1,3.1005,1.74,-38.85,42.38,"16 6 55 7 16",aceptada,fb311t-gen9.safetensors,861
+10,selfplay-fb311t-gen10.tksp,fb311t-gen10,2071178,12449968,1.282,1,61,H1,2.9728,19.96,-33.77,74.66,"9 3 34 2 13",aceptada,fb311t-gen10.safetensors,869
