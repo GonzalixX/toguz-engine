@@ -1064,15 +1064,14 @@ the three heads, structured logging in `<out>.train.json` with loss
 broken down by head and by `ply` bucket), `export.py` (to `.safetensors`,
 roadmap item 2.1: the raw `PolicyValueMarginNet` state dict, `trunk.{2k}.
 {weight,bias}` plus the three heads, `f32` and contiguous, the exact
-contract `tk_net::PolicyValueNet::load`'s native backend validates), and `window.py` (roadmap 3.11: the KataGo-style replay window
-that grows with the data, `rows(N)` and the newest-to-oldest file selection,
-used by `experiments/az-campaign.sh` with `WINDOW=auto`; pure functions plus a
-small CLI, header-only reads through `tkformats`, no torch).
+contract `tk_net::PolicyValueNet::load`'s native backend validates). The replay window of `experiments/az-campaign.sh` is a fixed
+number of newest generation files (`WINDOW`); the growing window of roadmap 3.11
+was not adopted and deleted (ADR 0016 addendum 2026-10-06).
 
 - **Input width: 407 only** (roadmap 3.8, ADR 0016 addendum 2026-10-06):
   `train_az.py` and `diagnose.py` reject a 237-wide window and a 237-wide
   `--init`. `tk-net` keeps both widths for inference (deferred deletion while
-  the champion `v35c-gen115` and the panel nets are 237).
+  the panel nets and the bot net are 237; the champion `fb311c-gen10` is 407).
 - **GPU nuance different from `python/nnue`** (ADR 0016): `--device auto`
   without CUDA available warns visibly and **stays on CPU**, doesn't stop
   with an error like `python/nnue/train_nnue.py`. What neither of the two
