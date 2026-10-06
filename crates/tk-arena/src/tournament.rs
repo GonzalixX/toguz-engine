@@ -971,6 +971,49 @@ mod tests {
         assert_eq!(m1.nodes, m2.nodes);
     }
 
+    /// Search threads inside one game (roadmap 4.3, `az:...,threads=T`) must
+    /// not change a fixed-node match either: `threads=4` against `threads=1`
+    /// plays the same games and spends the same nodes as `threads=1` on both
+    /// sides, because the result at fixed nodes is independent of the number
+    /// of search threads.
+    #[test]
+    fn search_threads_do_not_change_a_fixed_node_match() {
+        let rs = Ruleset::kazakh();
+        let openings = random_openings(&rs, 2, 2, 99);
+        let net = dummy_net_path();
+        let spec_with = |threads: usize| {
+            AgentSpec::parse(&format!("az:net={net},seed=3,threads={threads}")).unwrap()
+        };
+        let cfg = MatchConfig {
+            tc: TimeControl::Nodes(1000),
+            ..base_config(openings, 1, None)
+        };
+
+        let single = run_match(&cfg, &spec_with(1), &spec_with(1), None).unwrap();
+        let mixed = run_match(&cfg, &spec_with(4), &spec_with(1), None).unwrap();
+
+        assert_eq!(single.pairs.len(), mixed.pairs.len());
+        for (p1, p2) in single.pairs.iter().zip(mixed.pairs.iter()) {
+            assert_eq!(p1.games.len(), p2.games.len());
+            for (g1, g2) in p1.games.iter().zip(p2.games.iter()) {
+                // The `White`/`Black` tags carry the spec text, which
+                // differs by design (`threads=4` vs `threads=1`).
+                let strip = |tkn: String| {
+                    tkn.lines()
+                        .filter(|l| !l.starts_with("[White") && !l.starts_with("[Black"))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                };
+                let tkn1 = strip(g1.game.to_tkn(&Default::default()).unwrap());
+                let tkn2 = strip(g2.game.to_tkn(&Default::default()).unwrap());
+                assert_eq!(tkn1, tkn2);
+            }
+        }
+        assert_eq!(single.totals_a.nodes, mixed.totals_a.nodes);
+        assert_eq!(single.totals_b.nodes, mixed.totals_b.nodes);
+        assert_eq!(single.nodes, mixed.nodes);
+    }
+
     #[test]
     fn thread_count_does_not_change_the_report_with_a_clock_and_different_managers_per_side() {
         let rs = Ruleset::kazakh();

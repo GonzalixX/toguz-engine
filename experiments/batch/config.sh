@@ -82,6 +82,37 @@ MS_LONG=${MS_LONG:-5000}
 MS_ABNNUE_SHORT=${MS_ABNNUE_SHORT:-20}
 PAIRS_ABNNUE=${PAIRS_ABNNUE:-300}
 
+# 4.3 threads for a single game (docs/plans/single-game-threads.md §5). `az:...,threads=N` vs
+# `az:...,threads=1`, same net, tablebases (TB_DIR) and balanced suite. 100 pairs per 1000 ms cell
+# (≈ 6.5 h each at one arena thread; a thread doubling is expected to be worth far more than the
+# ±35 Elo of 100 pairs, so 200 would only buy precision the decision does not need) and 200 at
+# 100 ms (≈ 0.7 h). Those cells measure each N's gain over 1 thread; two of them cannot separate
+# t4 from t8, so whether 4 -> 8 threads is flat (the roadmap §4 follow-up) is decided by the BENCH:
+# the 8-thread speedup <= 1.15x the 4-thread one.
+# The sanity cell is fixed nodes and plays threads=8 vs threads=1 AND the reference threads=1 vs
+# threads=1, both with SEEDK_43_SANITY: reusing the one seed K for the reference is deliberate (same
+# openings and same seat seeds, so the two TKN files must be identical once the agent and event
+# lines are stripped). A few pairs are enough.
+PAIRS_43_SANITY=${PAIRS_43_SANITY:-20}
+NODES_43_SANITY=${NODES_43_SANITY:-8600}
+# Arena threads of the sanity cell (fixed nodes, immune to load): each game's A side runs 8 threads.
+THREADS_43_SANITY=${THREADS_43_SANITY:-4}
+PAIRS_43_M1000=${PAIRS_43_M1000:-100}
+PAIRS_43_M100=${PAIRS_43_M100:-200}
+# Arena threads of the clock cells. 1: one game at a time, so the N-thread side really has N cores to
+# itself (the plan's protocol). Raise only knowingly: concurrent games steal the cores being measured.
+# One 1000 ms cell of 100 pairs is ~200 games of ~2 minutes each, i.e. ~6.5 h.
+THREADS_43_ARENA=${THREADS_43_ARENA:-1}
+# Pilot pairs of the clock cells: 2 pairs x 2 games x ~2 minutes ~ 8 minutes at one arena thread.
+PILOT_PAIRS_43=${PILOT_PAIRS_43:-2}
+PILOT_PAIRS_43_SANITY=${PILOT_PAIRS_43_SANITY:-2}
+# cap-t8 (plan §5, option E): tk-engine over TKP with this many threads and `go movetime` ms on the
+# start position and on this many positions of the balanced suite (evenly spread); the pilot plays
+# the start position only.
+CAP_43_THREADS=${CAP_43_THREADS:-8}
+CAP_43_MS=${CAP_43_MS:-10000}
+CAP_43_SUITE_POSITIONS=${CAP_43_SUITE_POSITIONS:-4}
+
 # --- Seeds (ADR 0019: 1048576 * K, K never used before for a pairing) ----------
 # K = 6000+ is reserved for this batch (panel.sh uses SEED_BASE 5000+).
 SEEDK_47_180K=${SEEDK_47_180K:-6030}
@@ -91,6 +122,9 @@ SEEDK_36=${SEEDK_36:-6040}
 SEEDK_BOOK=${SEEDK_BOOK:-6050}
 SEEDK_PORTRAIT=${SEEDK_PORTRAIT:-6060}   # +0/+1/+2 for 100/1000/5000
 SEEDK_ABNNUE=${SEEDK_ABNNUE:-6070}       # +0/+1 for 100/20
+SEEDK_43_SANITY=${SEEDK_43_SANITY:-6080}
+SEEDK_43_M1000=${SEEDK_43_M1000:-6081}   # +0/+1/+2 for 2/4/8 threads
+SEEDK_43_M100=${SEEDK_43_M100:-6084}
 PANEL_SEED_BASE=${PANEL_SEED_BASE:-6100}
 
 # --- Pilot scale (override from the environment for smoke tests) --------------
