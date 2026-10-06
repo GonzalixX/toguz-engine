@@ -482,6 +482,34 @@ def test_evaluate_net_bins_records_by_source_pit_count_and_own_overflow(tmp_path
     assert total_overflow_n == 6
 
 
+def test_evaluate_net_top1_is_scored_among_legal_pits(tmp_path: Path) -> None:
+    from model import PolicyValueMarginNet
+    from export import export_state_dict
+
+    path = tmp_path / "legal-top1.tksp"
+    # Only pit 0 holds stones (the rest are illegal) and it is the target.
+    train_records = [
+        _v2_record_with_pits([3] + [0] * 8, source_pit=0, ply=0, game_id=0) for _ in range(2)
+    ]
+    val_records = [
+        _v2_record_with_pits([3] + [0] * 8, source_pit=0, ply=0, game_id=1) for _ in range(2)
+    ]
+    _write_tksp_v2(path, ruleset_tag=0, records=train_records + val_records)
+
+    # Constant logits with the largest one on empty (illegal) pit 1.
+    model = PolicyValueMarginNet(hidden=(4, 4))
+    with torch.no_grad():
+        model.policy_head.weight.zero_()
+        model.policy_head.bias.copy_(torch.tensor([0.0, 10.0] + [0.0] * 7))
+    net_path = tmp_path / "bias-net.safetensors"
+    export_state_dict(model.state_dict(), (4, 4), net_path)
+
+    report = evaluate_net(net_path, [path], val_fraction=0.1, batch_size=4)
+    cell = report["phases"]["apertura (ply < 10)"]["by_source_pit_count"]["<=6"]
+    assert cell["n"] == 2
+    assert cell["policy_top1_acc"] == 1.0
+
+
 def test_evaluate_net_max_records_subsamples_validation_deterministically(tmp_path: Path) -> None:
     from model import PolicyValueMarginNet
     from export import export_state_dict

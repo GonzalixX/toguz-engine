@@ -148,6 +148,16 @@ Plan and sub-item detail for 3.1-3.6: `docs/plans/training-campaign.md`.
   the v35b loss by +18.3 [+5.7, +30.9] (1,200 pairs, `nodes=1000`,
   screening scale, balanced suite); now the only loss of `train_az.py`
   (`experiments/log/2026-10-06-roadmap-3.14-margin-loss.md`).
+- **3.15 Phase balance of the training positions** — not adopted
+  2026-10-06: `--late-keep 0.5` ties the base at equal samples, +0.6
+  [−16.3, +17.4] (600 pairs, `nodes=1000`, screening scale, balanced
+  suite), with twice the training wall clock; the switch is deleted and
+  does not ride along in 3.11's campaign
+  (`experiments/log/2026-10-06-roadmap-3.15-3.18-screens.md`).
+- **3.18 Mask illegal pits in the policy loss** — done 2026-10-06:
+  masking is not worse, −0.6 [−16.7, +15.5] (600 pairs, `nodes=1000`,
+  screening scale), and is the consistent choice; now the only policy
+  loss of `train_az.py` (same log).
 
 ### 3.5 Self-play simulations and campaign v35 — done 2026-09-28
 
@@ -356,27 +366,13 @@ below. They land here as follows:
 - **3.14:** finding 1 (closed 2026-10-06, see §3 Closed).
 - **3.8:** findings 2-4 (dead inputs, count representation, scaling).
   3.8's 407-wide input carries them, so they cost no second format break.
-- **3.15 and 3.16:** findings 5 and 6, both measured in 3.11's campaign.
-- **3.17 and 3.18:** findings 7 and 8 (3.18's code has landed; its screen is
-  in the final batch).
+- **3.15 and 3.16:** findings 5 and 6. 3.15 closed 2026-10-06 (see §3
+  Closed); 3.16 is measured in 3.11's campaign.
+- **3.17 and 3.18:** findings 7 and 8 (3.18 closed 2026-10-06, see §3
+  Closed).
 - **§6:** finding 10.
 - **No action:** finding 9 (residual collinearity, harmless under weight
   decay once 2-4 are fixed).
-
-### 3.15 Phase balance of the training positions (P1, S)
-
-- **Code landed 2026-10-05 (switch `--late-keep`, `--late-ply`; defaults = no
-  effect); measured in the final batch (`batch.sh screen-3.15-3.18`, and
-  inside 3.11's campaign via `CAMPAIGN_TREATMENT_EXTRA_ARGS`).**
-- **What.** Keep every self-play position up to ply 30 and a fraction
-  after it, KataGo-style, or weight the loss by phase. Pick one by a
-  screen.
-- **Why.** 75 % of the positions are at ply ≥ 30, where the policy is
-  easy (top-1 0.73); the opening and middlegame (top-1 ≈ 0.46, ≈ 1.5
-  nats) get a quarter of the gradient. These late positions are not
-  solved endgames (0.14 % reach the tablebases, 3.10). Review finding 5.
-- **Done when.** A fixed-N screen at equal machine time, inside 3.11's
-  campaign comparison.
 
 ### 3.16 Replay ratio: train in samples per new row (P1, S)
 
@@ -407,19 +403,6 @@ below. They land here as follows:
 - **Done when.** Fixed-N screen, same data and architecture; the training
   log reports WDL accuracy as the value metric (review finding 10; the
   `value_mae`, loss-share and target-entropy logging landed 2026-10-05).
-
-### 3.18 Mask illegal pits in the policy loss (P2, S)
-
-- **Code landed 2026-10-05 (switch `--mask-illegal-policy`; default = the plain
-  9-way cross-entropy); measured in the final batch
-  (`batch.sh screen-3.15-3.18`).**
-- **What.** Apply the softmax of the policy loss over legal pits only, as
-  inference already does (`net_eval.rs`). The legal mask is in 3.8's
-  input.
-- **Why.** Today capacity goes into pushing illegal logits down, which
-  play never uses. Review finding 8.
-- **Done when.** Fixed-N screen; adopt if not worse, since it is the
-  consistent choice.
 
 ---
 
@@ -633,8 +616,10 @@ their reasons, not deleted from memory:
 
 ## 10. Order
 
-Status 2026-10-06 (3.14 closed today: the margin-loss preset is the default
-loss, +18.3 at `nodes=1000`, see §3 Closed). Status 2026-10-05: closed since the 2026-09-27 order was written: 1.10
+Status 2026-10-06 (3.14, 3.15 and 3.18 closed today: the margin-loss preset is
+the default loss, +18.3 at `nodes=1000`; the illegal-pit policy mask is always
+on; `--late-keep` not adopted, see §3 Closed; step `3.8-data` ran, four
+generations of 18,000 games). Status 2026-10-05: closed since the 2026-09-27 order was written: 1.10
 (balanced suite), 3.5 (`v35b-gen75` champion), 3.7 (EMA), 4.7 (`c_base =
 2000` adopted), Q5 (ADR 0023), 1.11's tooling and 3.6's size screen;
 3.9, 3.12, 3.13 and 4.4 were cut on 2026-09-28 (§9).
@@ -649,11 +634,8 @@ in full:
 - **4.7** the `c_base` confirmation at 180k and 750k simulations, and
   the 1.1 750k cell re-run at 100 pairs with `c_base = 2000`.
 - **3.6** the residual network's `movetime=1600` cell.
-- **3.15 and 3.18** one-generation screens of `--late-keep` (at equal
-  samples) and `--mask-illegal-policy` against the base recipe
-  (`screen-3.15-3.18`; 3.15 is also screened inside 3.11's campaign).
 - **3.8** old vs new input (its "Done when").
-- **3.11** a campaign run with its preset, with 3.15 and 3.16 screened
+- **3.11** a campaign run with its preset, with 3.16 screened
   inside it.
 - **Champion decision:** `v35c-gen115` vs `v35b-gen75`, `movetime=100`,
   balanced suite, both with tablebases, 600 pairs, fixed N (screened
@@ -680,10 +662,12 @@ Order from here:
 1. **Code for 3.11 and 3.8.** No machine time; their measurements join
    the batch. (3.10 closed 2026-10-05, 3.14 closed 2026-10-06, see §3.)
 2. **The final measurement batch** above, training items in this order:
-   3.14 is done (2026-10-06, +18.3, the preset is the default loss for
-   everything below; `experiments/log/2026-10-06-roadmap-3.14-margin-loss.md`),
-   then 3.8 (it changes the data every later item trains on), then the 3.11
-   campaign with 3.15 and 3.16 inside it.
+   3.14, 3.15 and 3.18 are done (2026-10-06; the 3.14 preset is the default
+   loss and the policy mask is always on for everything below;
+   `experiments/log/2026-10-06-roadmap-3.14-margin-loss.md`,
+   `experiments/log/2026-10-06-roadmap-3.15-3.18-screens.md`), then 3.8
+   (it changes the data every later item trains on; its data step ran
+   2026-10-06), then the 3.11 campaign with 3.16 inside it.
 3. **3.6's full sweep** (on 3.8's input if it landed, re-checking the
    screen's winner on it) and `tk-engine` choosing the network by budget.
 4. **3.17**, then the long controls: 4.3, 1.1's time anchors,

@@ -38,7 +38,7 @@ SUITE=${SUITE:-data/openings/kazakh-balanced-600.txt}
 TB_DIR=${TB_DIR:-data/tablebases/kazakh}
 BOOK=${BOOK:-data/books/kazakh-az-gen7-book-fixed.tkb}
 NNUE_NET=${NNUE_NET:-data/nets/kazakh/nnue-v3.safetensors}
-# Tablebases for the fixed-node SCREENS (3.15, 3.18, 3.8, 3.11, 4.7).
+# Tablebases for the fixed-node SCREENS (3.8, 3.11, 4.7).
 # Empty = none, like every 2026-09 screen. Set TB=data/tablebases/kazakh to
 # play them with the probe. The clock/portrait steps (1.12) always use TB_DIR.
 TB=${TB:-}
@@ -52,18 +52,11 @@ TB=${TB:-}
 # 1024, weight decay 0.01, w_result 1.0, EMA 0.9995, patience 5, val fraction
 # 0.1, seed 0).
 RECIPE_V35B_ARGS="--value-mix 0.75 --epochs 6 --lr 3e-4 --lr-schedule cosine"
-# The recipe every later training step builds on. THE AI EDITS THIS after each
-# decision: after screen-3.15-3.18 append the winners (`--late-keep 0.5`,
-# `--mask-illegal-policy`). Record the decision in the same commit.
+# The recipe every later training step builds on (masking illegal pits in the
+# policy loss is train_az.py's only behaviour since roadmap 3.18, 2026-10-06).
 # --epochs and --samples-per-new-row are mutually exclusive in train_az.py.
 TRAIN_BASE_ARGS=${TRAIN_BASE_ARGS:-$RECIPE_V35B_ARGS}
 
-# Window of the one-generation warm-started screens (3.15, 3.18): the
-# four 237-wide v35b files the champion itself trained on. Empty = the last
-# four data/datasets/kazakh/selfplay-v35b-gen*.tksp by generation number.
-DATASETS=${DATASETS:-}
-# Net the screens warm-start from.
-INIT_NET=${INIT_NET:-$NET_CHAMPION}
 # Epochs of the COLD trainings of 3.8 (both arms). A cold net needs more than a
 # warm-started generation's 6; the 3.6 size screen used 24.
 # ASSUMPTION: 24 (roadmap 3.8 says only "same epochs"). Same for both arms.
@@ -71,11 +64,6 @@ COLD_EPOCHS=${COLD_EPOCHS:-24}
 # Learning rate of the COLD trainings. The recipe's 3e-4 is a warm-start rate;
 # a net from random weights wants train_az.py's own default. ASSUMPTION: 1e-3.
 COLD_LR=${COLD_LR:-1e-3}
-# 3.15: --late-keep 0.5 keeps 25 % + 75 % x 0.5 = 62.5 % of the rows of an epoch, so at equal
-# epochs it trains on ~62 % of the samples of the base. The screen scales the late-keep arm's
-# epochs by 1/0.625 = 1.6 (6 -> 10) to equalise samples (= machine time), the roadmap's criterion.
-# Set 1 for equal epochs instead. Only applies to a base recipe given in --epochs.
-LATEKEEP_EPOCH_SCALE=${LATEKEEP_EPOCH_SCALE:-1.6}
 # Rows a PILOT training trains on per epoch (--window-max-records) and its
 # validation fraction. Big enough that GPU start-up does not dominate the
 # measured seconds per row, small enough to take minutes.
@@ -92,7 +80,7 @@ V38_TEMPERATURE_PLIES=${V38_TEMPERATURE_PLIES:-12}
 # Same seed formula as az-campaign.sh: 20260918 + gen * 7919.
 V38_SEED_BASE=${V38_SEED_BASE:-20260918}
 # Control window of 3.8-train: the 237-wide data the champion trained on.
-# Empty = same default as DATASETS.
+# Empty = the last four data/datasets/kazakh/selfplay-v35b-gen*.tksp by generation number.
 DATASETS_CONTROL=${DATASETS_CONTROL:-}
 
 # --- 3.11 campaigns -----------------------------------------------------------
@@ -106,8 +94,6 @@ CAMPAIGN_SIMS=${CAMPAIGN_SIMS:-128}
 # 3.16: samples per new row for the treatment (review: 4-8; the control's
 # 6 epochs over a 4-generation window is ~24). ASSUMPTION: 6.
 SAMPLES_PER_NEW_ROW=${SAMPLES_PER_NEW_ROW:-6}
-# Extra train_az flags for the treatment only (e.g. `--late-keep 0.5`).
-CAMPAIGN_TREATMENT_EXTRA_ARGS=${CAMPAIGN_TREATMENT_EXTRA_ARGS:-}
 
 # --- Budgets and pairs of the full runs ---------------------------------------
 PAIRS_SCREEN=${PAIRS_SCREEN:-600}            # nodes=1000 decisions
@@ -156,8 +142,6 @@ PAIRS_ABNNUE=${PAIRS_ABNNUE:-300}
 
 # --- Seeds (ADR 0019: 1048576 * K, K never used before for a pairing) ----------
 # K = 6000+ is reserved for this batch (panel.sh uses SEED_BASE 5000+).
-SEEDK_315=${SEEDK_315:-6002}
-SEEDK_318=${SEEDK_318:-6003}
 SEEDK_38_NODES=${SEEDK_38_NODES:-6010}
 SEEDK_38_CLOCK=${SEEDK_38_CLOCK:-6011}
 SEEDK_311=${SEEDK_311:-6020}

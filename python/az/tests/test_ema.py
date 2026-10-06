@@ -89,10 +89,7 @@ def _base_args(dataset_path: Path, out: Path, **overrides) -> argparse.Namespace
         weight_decay=0.01,
         lr_schedule="constant",
         ema_decay=0.9995,
-        late_ply=30,
-        late_keep=1.0,
         samples_per_new_row=None,
-        mask_illegal_policy=False,
     )
     for key, value in overrides.items():
         setattr(args, key, value)

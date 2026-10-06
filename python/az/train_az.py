@@ -145,7 +145,7 @@ def per_row_losses(
     total_stones: float,
     w_result: float,
     value_mix: float,
-    legal: torch.Tensor | None = None,
+    legal: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Pérdida sin reducir (una por fila del lote) de las tres cabezas.
 
@@ -198,7 +198,7 @@ def per_row_losses(
     unidades). La pérdida de margen devuelta está, pues, en unidades
     escaladas; `export_state_dict` deshace la escala al exportar.
 
-    Roadmap 3.18 (`--mask-illegal-policy`): con `legal` `(B, 9)` bool (de
+    Roadmap 3.18 (adoptada 2026-10-06): con `legal` `(B, 9)` bool (de
     `model.legal_pit_mask`) la entropía cruzada se calcula solo sobre los
     hoyos legales -- los logits ilegales pasan a `-inf` antes del
     log-softmax y el término `target * log_prob` de un hoyo ilegal se
@@ -206,17 +206,12 @@ def per_row_losses(
     hoyo ilegal, o un `0 * -inf`, no produce NaN ni en la pérdida ni en el
     gradiente). Una fila sin ningún hoyo legal (no debería existir en un
     dataset real) se trata como toda legal en vez de dar `-inf - -inf`.
-    Sin `legal` (por defecto) es exactamente la fórmula de siempre.
     """
-    if legal is None:
-        log_probs = policy_logits - torch.logsumexp(policy_logits, dim=-1, keepdim=True)
-        policy_loss = -(target_policy * log_probs).sum(dim=-1)
-    else:
-        legal = effective_legal(legal)
-        masked = policy_logits.masked_fill(~legal, float("-inf"))
-        log_probs = masked - torch.logsumexp(masked, dim=-1, keepdim=True)
-        log_probs = torch.where(legal, log_probs, torch.zeros_like(log_probs))
-        policy_loss = -(target_policy * log_probs).sum(dim=-1)
+    legal = effective_legal(legal)
+    masked = policy_logits.masked_fill(~legal, float("-inf"))
+    log_probs = masked - torch.logsumexp(masked, dim=-1, keepdim=True)
+    log_probs = torch.where(legal, log_probs, torch.zeros_like(log_probs))
+    policy_loss = -(target_policy * log_probs).sum(dim=-1)
 
     margin_normalized = (target_margin / total_stones).clamp(-1.0, 1.0)
     z = (1.0 - w_result) * margin_normalized + w_result * target_result
@@ -281,7 +276,7 @@ def row_stats(
     w_policy: float,
     w_value: float,
     w_margin: float,
-    legal: torch.Tensor | None = None,
+    legal: torch.Tensor,
 ) -> dict[str, torch.Tensor]:
     """Estadísticas sin reducir `(B,)` de un lote, listas para acumular.
 
@@ -305,18 +300,14 @@ def row_stats(
     )
     row_loss = weighted_total(policy_loss, value_loss, margin_loss, w_policy, w_value, w_margin)
 
-    # With the legal-pit mask (roadmap 3.18) the top-1 prediction is also the
-    # best *legal* pit, and rows whose target puts mass on an illegal pit are
-    # counted (`policy_target_mass_on_illegal`; it should stay 0).
-    extra: dict[str, torch.Tensor] = {}
-    if legal is None:
-        scored_logits = policy_logits
-    else:
-        legal = effective_legal(legal)
-        scored_logits = policy_logits.masked_fill(~legal, float("-inf"))
-        extra["policy_target_on_illegal"] = (
-            (target_policy * (~legal).to(target_policy.dtype)).sum(dim=-1) > 1e-6
-        ).float()
+    # The top-1 prediction is the best *legal* pit (roadmap 3.18), and rows
+    # whose raw target puts mass on an illegal pit are counted
+    # (`policy_target_mass_on_illegal`; it should stay 0).
+    legal = effective_legal(legal)
+    scored_logits = policy_logits.masked_fill(~legal, float("-inf"))
+    policy_target_on_illegal = (
+        (target_policy * (~legal).to(target_policy.dtype)).sum(dim=-1) > 1e-6
+    ).float()
     policy_correct = (scored_logits.argmax(dim=-1) == target_policy.argmax(dim=-1)).float()
     value_abs_err = (value.squeeze(-1) - value_target).abs()
     # Back to stones.
@@ -335,7 +326,7 @@ def row_stats(
         "policy_correct": policy_correct,
         "value_abs_err": value_abs_err,
         "margin_abs_err_stones": margin_abs_err_stones,
-        **extra,
+        "policy_target_on_illegal": policy_target_on_illegal,
     }
 
 
@@ -361,10 +352,9 @@ class LossAccumulator:
     value_term_sum: float = 0.0
     margin_term_sum: float = 0.0
     policy_target_entropy_sum: float = 0.0
-    # Rows whose policy target has mass on a pit the legal-pit mask rules out
-    # (roadmap 3.18); `None` until a batch brought the statistic, i.e. unless
-    # `--mask-illegal-policy` is on.
-    policy_target_on_illegal_rows: int | None = None
+    # Rows whose raw policy target has mass on a pit the legal-pit mask rules
+    # out (roadmap 3.18).
+    policy_target_on_illegal_rows: int = 0
 
     def add(self, stats: dict[str, torch.Tensor], mask: torch.Tensor | None = None) -> None:
         """Añade un lote (o la parte de él que cumple `mask`) al acumulado.
@@ -397,10 +387,7 @@ class LossAccumulator:
         self.value_term_sum += float(stats["value_term"].sum())
         self.margin_term_sum += float(stats["margin_term"].sum())
         self.policy_target_entropy_sum += float(stats["policy_target_entropy"].sum())
-        if "policy_target_on_illegal" in stats:
-            self.policy_target_on_illegal_rows = (self.policy_target_on_illegal_rows or 0) + int(
-                stats["policy_target_on_illegal"].sum()
-            )
+        self.policy_target_on_illegal_rows += int(stats["policy_target_on_illegal"].sum())
 
     def summary(self, with_metrics: bool) -> dict[str, float | int | None]:
         """Promedios listos para serializar. `None` (no `NaN`) si `n == 0`,
@@ -416,8 +403,7 @@ class LossAccumulator:
             "value_loss": (self.value_loss_sum / n) if n > 0 else None,
             "margin_loss": (self.margin_loss_sum / n) if n > 0 else None,
         }
-        if self.policy_target_on_illegal_rows is not None:
-            out["policy_target_mass_on_illegal"] = self.policy_target_on_illegal_rows
+        out["policy_target_mass_on_illegal"] = self.policy_target_on_illegal_rows
         if with_metrics:
             out["policy_top1_acc"] = (self.policy_correct_sum / n) if n > 0 else None
             out["value_mae"] = (self.value_abs_err_sum / n) if n > 0 else None
@@ -503,7 +489,6 @@ def evaluate(
     w_margin: float,
     w_result: float,
     value_mix: float,
-    mask_illegal_policy: bool = False,
 ) -> dict[str, dict]:
     """Devuelve `{"total": resumen, "bins": {etiqueta: resumen}}`.
 
@@ -534,7 +519,7 @@ def evaluate(
         stats = row_stats(
             policy_logits, value, margin, target_policy, target_result, target_margin,
             target_root_value, total_stones, w_result, value_mix, w_policy, w_value, w_margin,
-            legal_pit_mask(inputs) if mask_illegal_policy else None,
+            legal_pit_mask(inputs),
         )
         total_acc.add(stats)
         for label, low, high in PLY_BINS:
@@ -635,11 +620,6 @@ def train(args: argparse.Namespace) -> None:
     if not 0.0 < ema_decay < 1.0:
         raise ValueError(f"--ema-decay must be in (0, 1), got {ema_decay}")
 
-    if args.late_ply < 0:
-        raise ValueError(f"--late-ply must be >= 0, got {args.late_ply}")
-    if not 0.0 < args.late_keep <= 1.0:
-        raise ValueError(f"--late-keep must be in (0, 1], got {args.late_keep}")
-
     torch.manual_seed(args.seed)
 
     device, cpu_fallback = resolve_device(args.device)
@@ -709,13 +689,11 @@ def train(args: argparse.Namespace) -> None:
     # epoch actually trains on.
     train_split = window.train_split(
         max_records=args.window_max_records, seed=args.seed,
-        late_ply=args.late_ply, late_keep=args.late_keep,
     )
     val_split = window.val_split()
     if len(train_split) == 0:
         raise ValueError(
-            "the training split is empty after --late-ply "
-            f"{args.late_ply} / --late-keep {args.late_keep} / --window-max-records "
+            "the training split is empty after --window-max-records "
             f"{args.window_max_records} (window has {window.n_train()} training records)"
         )
 
@@ -723,9 +701,8 @@ def train(args: argparse.Namespace) -> None:
     # `--epochs`. The budget is K samples per record of the newest dataset (the
     # last `--dataset` path); epochs run until it is spent, the last one cut
     # short, and the cosine schedule below spans that epoch count. An epoch's
-    # size is what `train_split` yields after 3.15's subsampling; that size is
-    # the same every epoch (the draws keep exact counts), so the representative
-    # split above gives it.
+    # size is what `train_split` yields; that size is the same every epoch (the
+    # draws keep exact counts), so the representative split above gives it.
     replay: dict | None = None
     if args.samples_per_new_row is not None:
         if args.epochs is not None:
@@ -765,12 +742,6 @@ def train(args: argparse.Namespace) -> None:
             if args.window_max_records is not None and args.window_max_records < window.n_train()
             else ""
         )
-        + (
-            f" -- fases: se conservan todos los registros con ply < {args.late_ply} y una "
-            f"fracción {args.late_keep} de los demás, redibujada cada época (roadmap 3.15)"
-            if args.late_keep < 1.0
-            else ""
-        )
     )
 
     def epoch_train_split(epoch: int) -> TkspSplit:
@@ -786,7 +757,6 @@ def train(args: argparse.Namespace) -> None:
         # next.
         return window.train_split(
             max_records=args.window_max_records, seed=_epoch_seed(args.seed, epoch),
-            late_ply=args.late_ply, late_keep=args.late_keep,
         )
 
     def val_loader() -> Iterator[
@@ -944,7 +914,7 @@ def train(args: argparse.Namespace) -> None:
                 policy_logits, value, margin, target_policy, target_result, target_margin,
                 target_root_value, total_stones, args.w_result, args.value_mix,
                 args.w_policy, args.w_value, args.w_margin,
-                legal_pit_mask(inputs) if args.mask_illegal_policy else None,
+                legal_pit_mask(inputs),
             )
             loss = stats["row_loss"].mean()
             loss.backward()
@@ -960,14 +930,12 @@ def train(args: argparse.Namespace) -> None:
         val_stats = evaluate(
             model, val_loader(), device, total_stones,
             args.w_policy, args.w_value, args.w_margin, args.w_result, args.value_mix,
-            args.mask_illegal_policy,
         )
         val_loss = val_stats["total"]["loss"]
 
         val_ema_stats = evaluate(
             ema_model, val_loader(), device, total_stones,
             args.w_policy, args.w_value, args.w_margin, args.w_result, args.value_mix,
-            args.mask_illegal_policy,
         )
         val_ema_loss = val_ema_stats["total"]["loss"]
 
@@ -1020,27 +988,20 @@ def train(args: argparse.Namespace) -> None:
                 "epoch": epoch,
                 "duration_seconds": dt,
                 "lr": epoch_lr,
-                # Rows this epoch trained on; `early`/`late` (ply below / at
-                # or above --late-ply) are only counted with --late-keep < 1
-                # (roadmap 3.15), `None` otherwise.
+                # Rows this epoch trained on.
                 "train_records": {
                     "total": len(epoch_split),
                     "samples_trained": epoch_samples,
-                    "early": epoch_split.n_early,
-                    "late": epoch_split.n_late,
                 },
                 "train": {
                     "loss": train_summary["loss"],
                     "policy_loss": train_summary["policy_loss"],
                     "value_loss": train_summary["value_loss"],
                     "margin_loss": train_summary["margin_loss"],
-                    # Only with --mask-illegal-policy (roadmap 3.18); should be 0.
-                    **(
-                        {"policy_target_mass_on_illegal":
-                            train_summary["policy_target_mass_on_illegal"]}
-                        if args.mask_illegal_policy
-                        else {}
-                    ),
+                    # Rows whose raw policy target has mass on an illegal pit
+                    # (roadmap 3.18); should be 0.
+                    "policy_target_mass_on_illegal":
+                        train_summary["policy_target_mass_on_illegal"],
                 },
                 "val": val_stats,
                 "val_ema": val_ema_stats,
@@ -1136,8 +1097,6 @@ def train(args: argparse.Namespace) -> None:
             "n_val": len(val_split),
             "n_train_available": window.n_train(),
             "window_max_records": args.window_max_records,
-            "late_ply": args.late_ply,
-            "late_keep": args.late_keep,
             "val_fraction": args.val_fraction,
             "seed": args.seed,
         },
@@ -1269,20 +1228,6 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
-        "--mask-illegal-policy",
-        action="store_true",
-        help=(
-            "Roadmap 3.18 (interruptor de medición): la entropía cruzada de la política "
-            "se calcula solo sobre los hoyos legales (los logits ilegales pasan a -inf "
-            "antes del log-softmax; la máscara sale de la propia entrada, "
-            "model.legal_pit_mask, para anchos 237 y 407); el top-1 de validación "
-            "también se puntúa solo entre legales. Por defecto desactivado: la fórmula "
-            "de siempre. Las filas cuyo objetivo tenga masa en un hoyo ilegal (no "
-            "debería haber ninguna) se cuentan en policy_target_mass_on_illegal del "
-            "<out>.train.json, no abortan."
-        ),
-    )
-    parser.add_argument(
         "--w-result",
         type=float,
         default=1.0,
@@ -1406,38 +1351,12 @@ def parse_args() -> argparse.Namespace:
             "Por defecto sin fijar: --epochs épocas completas, como siempre. Si se da, "
             "el presupuesto de la generación es K x registros del dataset más reciente "
             "(la última ruta de --dataset) muestras de entrenamiento, ya con el "
-            "submuestreo de --late-keep/--window-max-records aplicado a lo que rinde "
+            "submuestreo de --window-max-records aplicado a lo que rinde "
             "una época; se entrena por épocas hasta gastarlo, la última truncada, y el "
             "calendario 'cosine' abarca ese número de épocas (la truncada incluida). "
             "Excluyente con --epochs (error si se dan ambas). El presupuesto, las "
             "muestras vistas y las épocas ejecutadas van a <out>.train.json "
             "(metadata.replay)."
-        ),
-    )
-    parser.add_argument(
-        "--late-ply",
-        type=int,
-        default=30,
-        help=(
-            "Roadmap 3.15 (interruptor de medición, equilibrio de fases): los registros "
-            "con ply < N son la parte 'temprana' del entrenamiento y se conservan "
-            "siempre; los de ply >= N son la 'tardía' y --late-keep decide cuántos. "
-            "Por defecto 30 (el corte medio juego/final de PLY_BINS), sin efecto con "
-            "--late-keep 1.0."
-        ),
-    )
-    parser.add_argument(
-        "--late-keep",
-        type=float,
-        default=1.0,
-        help=(
-            "Roadmap 3.15 (interruptor de medición): fracción P en (0, 1] de los "
-            "registros de entrenamiento con ply >= --late-ply que se conserva en cada "
-            "época (todos los de ply menor se conservan), redibujada por época desde la "
-            "semilla de la época (determinista para un --seed dado). Por defecto 1.0: "
-            "sin submuestreo, bit a bit lo de siempre. La validación nunca se "
-            "submuestrea. Se aplica antes de --window-max-records. Los recuentos "
-            "conservados por época van a <out>.train.json (train_records)."
         ),
     )
     parser.add_argument("--seed", type=int, default=0)
@@ -1463,10 +1382,6 @@ def parse_args() -> argparse.Namespace:
             parser.error(f"--samples-per-new-row must be > 0, got {args.samples_per_new_row}")
     elif args.epochs is None:
         args.epochs = 16
-    if args.late_ply < 0:
-        parser.error(f"--late-ply must be >= 0, got {args.late_ply}")
-    if not 0.0 < args.late_keep <= 1.0:
-        parser.error(f"--late-keep must be in (0, 1], got {args.late_keep}")
     if not 0.0 < args.ema_decay < 1.0:
         parser.error(f"--ema-decay must be in (0, 1), got {args.ema_decay}")
     return args

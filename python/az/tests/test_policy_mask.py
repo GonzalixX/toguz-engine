@@ -1,4 +1,4 @@
-"""Roadmap 3.18: `--mask-illegal-policy`, the policy cross-entropy over legal
+"""Roadmap 3.18 (adopted 2026-10-06): the policy cross-entropy over legal
 pits only, and `model.legal_pit_mask` that derives the mask from the input row.
 
 Synthetic rows and tensors only.
@@ -108,7 +108,7 @@ def _loss(logits, target, legal):
     n = logits.shape[0]
     return per_row_losses(
         logits, torch.zeros(n, 1), torch.zeros(n, 1), target, torch.zeros(n), torch.zeros(n),
-        torch.zeros(n), 50.0, 1.0, 0.0, legal=legal,
+        torch.zeros(n), 50.0, 1.0, 0.0, legal,
     )[0]
 
 
@@ -123,12 +123,6 @@ def test_masked_loss_is_the_cross_entropy_over_the_legal_pits() -> None:
     shifted = logits.clone()
     shifted[:, ~legal[0]] += 100.0
     torch.testing.assert_close(_loss(shifted, target, legal), loss)
-
-
-def test_no_mask_is_the_old_formula_bit_for_bit() -> None:
-    logits, _legal, target = _batch()
-    log_probs = logits - torch.logsumexp(logits, dim=-1, keepdim=True)
-    assert torch.equal(_loss(logits, target, None), -(target * log_probs).sum(dim=-1))
 
 
 def test_target_mass_on_an_illegal_pit_is_finite_and_counted() -> None:
@@ -146,18 +140,11 @@ def test_target_mass_on_an_illegal_pit_is_finite_and_counted() -> None:
     n = logits.shape[0]
     stats = row_stats(
         logits.detach(), torch.zeros(n, 1), torch.zeros(n, 1), bad, torch.zeros(n),
-        torch.zeros(n), torch.zeros(n), 50.0, 1.0, 0.0, 1.0, 1.0, 0.01, legal=legal,
+        torch.zeros(n), torch.zeros(n), 50.0, 1.0, 0.0, 1.0, 1.0, 0.01, legal,
     )
     acc = LossAccumulator()
     acc.add(stats)
     assert acc.summary(with_metrics=True)["policy_target_mass_on_illegal"] == 1
-    # Without the mask the statistic is not even reported.
-    plain = LossAccumulator()
-    plain.add(row_stats(
-        logits.detach(), torch.zeros(n, 1), torch.zeros(n, 1), bad, torch.zeros(n),
-        torch.zeros(n), torch.zeros(n), 50.0, 1.0, 0.0, 1.0, 1.0, 0.01,
-    ))
-    assert "policy_target_mass_on_illegal" not in plain.summary(with_metrics=True)
 
 
 def test_a_row_without_legal_pits_does_not_produce_nan() -> None:
@@ -180,8 +167,9 @@ def test_top1_is_scored_among_legal_pits() -> None:
         torch.zeros(n, 1), torch.zeros(n, 1), target, torch.zeros(n), torch.zeros(n),
         torch.zeros(n), 50.0, 1.0, 0.0, 1.0, 1.0, 0.01,
     )
-    assert row_stats(logits, *args, legal=legal)["policy_correct"].item() == 1.0
-    assert row_stats(logits, *args)["policy_correct"].item() == 0.0
+    assert row_stats(logits, *args, legal)["policy_correct"].item() == 1.0
+    # With every pit legal the illegal pit's logit wins the argmax.
+    assert row_stats(logits, *args, torch.ones_like(legal))["policy_correct"].item() == 0.0
 
 
 # -- train(): end to end ------------------------------------------------------
@@ -208,26 +196,19 @@ def _write_az_dataset(path: Path, n: int = 40) -> None:
     path.write_bytes(header + body)
 
 
-def test_train_with_the_mask_logs_zero_illegal_target_rows(tmp_path: Path) -> None:
+def test_train_logs_zero_illegal_target_rows(tmp_path: Path) -> None:
     data = tmp_path / "az.tksp"
     _write_az_dataset(data)
     out = tmp_path / "net"
     train(_args(
         data, out,
-        mask_illegal_policy=True, epochs=2,
+        epochs=2,
     ))
     stats = json.loads(out.with_suffix(".train.json").read_text(encoding="utf-8"))
-    assert stats["metadata"]["args"]["mask_illegal_policy"] is True
     for epoch in stats["epochs"]:
         assert epoch["train"]["policy_target_mass_on_illegal"] == 0
         assert epoch["val"]["total"]["policy_target_mass_on_illegal"] == 0
         assert math.isfinite(epoch["train"]["policy_loss"])
-
-    # Default off: the key is absent and nothing else changes shape.
-    out2 = tmp_path / "net2"
-    train(_args(data, out2, epochs=1))
-    stats2 = json.loads(out2.with_suffix(".train.json").read_text(encoding="utf-8"))
-    assert "policy_target_mass_on_illegal" not in stats2["epochs"][0]["train"]
 
 
 # -- the real checked-in fixtures --------------------------------------------

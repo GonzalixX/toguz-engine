@@ -1,13 +1,12 @@
 # shellcheck shell=bash
-# Step: 3.11-campaigns. Roadmap 3.11 (with 3.15 and 3.16 inside it): two
+# Step: 3.11-campaigns. Roadmap 3.11 (with 3.16 inside it): two
 # campaigns from the same 407-wide seed net, G generations each, then a fixed-N
 # match of their end nets.
 #   control    the current recipe: WINDOW=4 WARM_START=1, the v34/v35b asymmetric gate
 #              (GATE_ELO0=-20 GATE_ELO1=0 GATE_ACCEPT=not-h0), TRAIN_BASE_ARGS as is
 #   treatment  the 3.11 preset: WINDOW=auto WARM_START=1 TRAIN_FROM=latest + the
 #              catastrophe gate (elo0=-50, 200 pairs, min 50, not-h0), and 3.16's
-#              --samples-per-new-row (SAMPLES_PER_NEW_ROW) instead of --epochs,
-#              plus CAMPAIGN_TREATMENT_EXTRA_ARGS (e.g. --late-keep 0.5 for 3.15)
+#              --samples-per-new-row (SAMPLES_PER_NEW_ROW) instead of --epochs
 # ASSUMPTION: the control uses the v35b gate, not az-campaign.sh's literal default (+20 H1 gate),
 # because "the current recipe" (v34/v35b) used the asymmetric not-h0 gate and the default would reject
 # nearly every generation. Both campaigns: SIMS=CAMPAIGN_SIMS (128), GAMES=CAMPAIGN_GAMES (18,000).
@@ -15,7 +14,7 @@
 # The campaigns write experiments/<PREFIX>-campaign-kazakh.csv (+ -config.json), the gate JSONs
 # experiments/results/<date>_<PREFIX>-gen<g>-vs-campeona.json, datasets data/datasets/kazakh/selfplay-<PREFIX>-gen*.tksp
 # and nets data/nets/kazakh/<PREFIX>-gen*.safetensors.
-STEP_DESC="3.11 (+3.15/3.16): control vs treatment campaigns (G gens each) from the 407 seed net; end-net match"
+STEP_DESC="3.11 (+3.16): control vs treatment campaigns (G gens each) from the 407 seed net; end-net match"
 STEP_ORDER=6
 STEP_CLOCK=0
 STEP_KIND="campaign,arena-nodes"
@@ -143,7 +142,7 @@ step_run() {
     pc="$(_prefix_c)"; pt="$(_prefix_t)"
     gens="$(_gens)"
     targs_c="$TRAIN_BASE_ARGS"
-    targs_t="$(args_with_spnr "$TRAIN_BASE_ARGS" "$SAMPLES_PER_NEW_ROW") $CAMPAIGN_TREATMENT_EXTRA_ARGS"
+    targs_t="$(args_with_spnr "$TRAIN_BASE_ARGS" "$SAMPLES_PER_NEW_ROW")"
     log "control   args: $targs_c"
     log "treatment args: $targs_t"
     _campaign control "$pc" "$targs_c" WINDOW=4 GATE_ELO0=-20 GATE_ELO1=0 GATE_ACCEPT=not-h0
@@ -164,15 +163,14 @@ step_run() {
 step_advice() {
     cat << EOT
 DECISION this feeds: roadmap 3.11 (does continuous training on a growing window without a
-filtering gate beat the current recipe at equal generations?), 3.15 (if --late-keep was in
-CAMPAIGN_TREATMENT_EXTRA_ARGS) and 3.16 (the replay ratio). A positive end-net match for the treatment
+filtering gate beat the current recipe at equal generations?) and 3.16 (the replay ratio). A positive end-net match for the treatment
 adopts the whole preset; the three pieces (window=auto, TRAIN_FROM=latest, samples-per-new-row) are
 confounded by design: take them or leave them together, or ablate in a second round.
 Read in the CSVs (experiments/fb311c-campaign-kazakh.csv, fb311t-...): the gate verdicts per generation (a
 catastrophe gate rejecting is an alarm), val_loss per generation, and seconds per generation (the
 same-machine-time comparison). Result: experiments/results/$(R 3.11-treatment-vs-control-n1000).json.
 RECORD (the AI, via the experiment-runner agent): experiments/log/<date>-roadmap-3.11-continuous-training.md,
-experiments/ELO.md, roadmap 3.11/3.15/3.16 (close or re-cost), ADR 0019 addendum on the gate if the
+experiments/ELO.md, roadmap 3.11/3.16 (close or re-cost), ADR 0019 addendum on the gate if the
 filter is dropped.
 CAVEAT, read before the verdict: the campaigns are compared at EQUAL GENERATIONS, not equal machine time.
 The treatment spends less per generation (200-pair gate against 600, ~6 against ~24 samples per new row). A
@@ -180,7 +178,6 @@ treatment LOSS is therefore inconclusive at equal time (it may win per hour); a 
 record must report the total seconds of both campaigns (the "segundos" column of the two CSVs) next to the Elo.
 DELETE THE LOSER (ADR 0021 D7): if the preset wins, the fixed window and WARM_START/TRAIN_FROM=champion paths and
 the default +20 gate go from az-campaign.sh; if it loses (and the loss is not explained by the compute gap),
-window.py, TRAIN_FROM and --samples-per-new-row go, and --late-keep goes ONLY IF screen-3.15-3.18 did not
-already adopt it (then it stays and the recipe in TRAIN_BASE_ARGS keeps it).
+window.py, TRAIN_FROM and --samples-per-new-row go.
 EOT
 }

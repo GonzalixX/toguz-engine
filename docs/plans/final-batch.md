@@ -29,10 +29,10 @@ Check once, before the first step:
 
 | Need | Why | Check |
 | --- | --- | --- |
-| Branch with the batch code (`final-batch-runbook`, or `main` once merged) | roadmap 3.8, 3.11, 3.14-3.18 code and this tooling | `git log --oneline -3` |
+| Branch with the batch code (`final-batch-runbook`, or `main` once merged) | roadmap 3.8, 3.11, 3.16 code and this tooling | `git log --oneline -3` |
 | Windows 11, Git Bash, `python` 3 and `uv` on `PATH`, Rust toolchain | the scripts and `train_az.py` | `python --version; uv --version; cargo --version` |
 | NVIDIA GPU with a working CUDA torch | training; the trainings **refuse** a CPU run unless `ALLOW_CPU=1` | `nvidia-smi`; `batch.sh build full` prints `cuda available: True` |
-| 237-wide v35b datasets `data/datasets/kazakh/selfplay-v35b-gen72..75.tksp` (at least) | 3.14, 3.15, 3.18, and the 3.8 control arm | `ls -la data/datasets/kazakh/` |
+| 237-wide v35b datasets `data/datasets/kazakh/selfplay-v35b-gen72..75.tksp` (at least) | the 3.8 control arm (`DATASETS_CONTROL`) | `ls -la data/datasets/kazakh/` |
 | Tablebases `data/tablebases/kazakh` (`s = 0..7`) | 1.12, the 1.1 cell, `TB=` screens | `ls data/tablebases/kazakh` |
 | Nets in `data/nets/kazakh/`: `v35b-gen75`, `v34-gen60`, `v33-gen30`, `v31-mix075`, `az-p7-gen6`, `nnue-v3`; for 3.6 `v36-res3-w10` and `v36-mlp256x2-w10` | panel, 4.7, 1.12, 3.6 | each step's preflight lists what is missing |
 | Opening suite `data/openings/kazakh-balanced-600.txt` and book `data/books/kazakh-az-gen7-book-fixed.tkb` | every arena step, 1.12 | tracked in git |
@@ -141,20 +141,19 @@ Read it with these caveats in mind (all in the stated direction):
 
 ## 3. The order, and what each step costs
 
-Order of roadmap §10: 3.14 is done (2026-10-06, step 1 below), then 3.8
-(it changes the data every later item trains on),
-then the 3.11 campaign with 3.15 and 3.16 inside it. The estimates below are
+Order of roadmap §10: 3.14 (step 1) and 3.15/3.18 (step 2) are done
+(2026-10-06), then 3.8 (it changes the data every later item trains on),
+then the 3.11 campaign with 3.16 inside it. The estimates below are
 arithmetic from the earlier logs (per-game cost x pairs / threads), **not**
 measurements; the pilot replaces them.
 
 | # | Step | Roadmap | Kind | Rough full cost |
 | --- | --- | --- | --- | --- |
 | 0 | `build` | all | build | minutes |
-| 2 | `screen-3.15-3.18` | 3.15, 3.18 | 3 trainings + 2 matches | ~45 min |
-| 3 | `3.8-data` | 3.8 | 4 self-play generations | ~1-1.5 h |
+| 3 | `3.8-data` | 3.8 | 4 self-play generations (done 2026-10-06, ~4 min each) | ~1-1.5 h |
 | 4 | `3.8-train` | 3.8 | 2 cold trainings (24 epochs) | ~2-3 h |
 | 5 | `3.8-match` | 3.8 | nodes=1000 + movetime=100, **machine alone** | ~1 h |
-| 6 | `3.11-campaigns` | 3.11, 3.15, 3.16 | 2 campaigns x G generations + end match | ~5-6 h |
+| 6 | `3.11-campaigns` | 3.11, 3.16 | 2 campaigns x G generations + end match | ~5-6 h |
 | 7 | `panel-1.11` | 1.11 | round robin at four budgets + joint rating | ~15-20 h (the 512k budget is two thirds) |
 | 8 | `confirm-4.7` | 4.7, 1.1 | three fixed-node cells at 180k-1.5M | ~35 h (cell11 alone ~25 h) |
 | 9 | `cell-3.6` | 3.6 | movetime=1600, **machine alone** | ~4 h |
@@ -200,27 +199,16 @@ deleted (ADR 0021 D7); the preset (margin scale 12, Huber, `w_margin` 0.2,
 selection on policy + value) is now `train_az.py`'s only behaviour. Step
 numbers below are kept so that citations hold.
 
-### 2. `screen-3.15-3.18` (roadmap 3.15 and 3.18)
+### 2. Roadmap 3.15 and 3.18 (done)
 
-- **Measures.** Three one-generation warm starts on the same window and
-  `TRAIN_BASE_ARGS` (the 3.14 preset is
-  `train_az.py`'s default now, so `TRAIN_BASE_ARGS` needs no preset flags): `base`, `base --late-keep 0.5` (3.15), `base
-  --mask-illegal-policy` (3.18). Two matches vs `base`, `nodes=1000`, 600 pairs,
-  suite, no `--sprt`, seeds `6002` and `6003`. The preflight refuses a
-  `TRAIN_BASE_ARGS` that already holds either switch. **Equal samples, not equal
-  epochs:** `--late-keep 0.5` keeps ~62.5 % of the rows of an epoch (25 % early
-  + 75 % x 0.5 late), so at equal epochs that arm would train on ~62 % of the
-  samples of the base, whereas the roadmap's criterion is equal machine time. The
-  step scales the 3.15 arm's `--epochs` by `LATEKEEP_EPOCH_SCALE` (1.6: 6 -> 10;
-  `1` gives equal epochs); say which in the record.
-- **Pilot.** The same trainings with `--epochs 1 --window-max-records 1000000
-  --val-fraction 0.02` (`PILOT_TRAIN_ROWS`, `PILOT_VAL_FRACTION`) and 20 pairs.
-- **Outputs.** `fb315-base`, `fb315-latekeep`, `fb318-mask`; two result JSONs.
-  In `fb318-mask.train.json` check `policy_target_mass_on_illegal == 0`.
-- **Result feeds.** 3.15 (also screened inside 3.11's campaign, so a tie here
-  can still go there) and 3.18 (adopt if **not worse**: it is the consistent
-  choice). **If adopted:** append the flag to `TRAIN_BASE_ARGS` before steps 3.8
-  and 3.11; **delete the loser** (a rejected flag's code and tests, ADR 0021 D7).
+Ran on 2026-10-06 as `screen-3.15-3.18`, three one-generation warm starts
+screened at `nodes=1000` (600 pairs each, balanced suite). 3.18 (illegal pits
+masked out of the policy loss) was not worse, -0.6 [-16.7, +15.5], and is now
+`train_az.py`'s only behaviour. 3.15 (`--late-keep 0.5` at equal samples) tied,
++0.6 [-16.3, +17.4], at twice the training time: not adopted, and it does not
+ride along in step 6. The step, `--mask-illegal-policy`, `--late-keep`,
+`--late-ply` and `LATEKEEP_EPOCH_SCALE` were deleted (ADR 0021 D7); record
+`experiments/log/2026-10-06-roadmap-3.15-3.18-screens.md`.
 
 ### 3. `3.8-data` (roadmap 3.8)
 
@@ -236,6 +224,8 @@ numbers below are kept so that citations hold.
   generation should land near 1.9 M rows, like the v35b generations at
   1.89-1.91 M: the roadmap's "same data budget" depends on it; write the real
   counts, printed by `tk-selfplay`, in the 3.8 record).
+- **Ran 2026-10-06.** Four generations of 18,000 games, rows 1,924,626 /
+  1,926,292 / 1,929,426 / 1,921,515 (~4 min per generation on this laptop).
 - **Result feeds.** Nothing by itself; it is the data of the next step.
 
 ### 4. `3.8-train` (roadmap 3.8)
@@ -243,8 +233,8 @@ numbers below are kept so that citations hold.
 - **Measures.** Two **cold** trainings (no `--init`), same
   `TRAIN_BASE_ARGS`, same epochs (`COLD_EPOCHS`, 24), same 256x256 architecture,
   seed 0: `fb38-new407` on the four `selfplay-v38-gen*.tksp` (407-wide) and
-  `fb38-control237` on the four v35b files (`DATASETS_CONTROL`, default the same
-  window as `DATASETS`; 237-wide). Equal data budget by construction (4 x 18,000
+  `fb38-control237` on the four v35b files (`DATASETS_CONTROL`, empty = the last
+  four `selfplay-v35b-gen*.tksp`; 237-wide). Equal data budget by construction (4 x 18,000
   games, ~1.9 M rows each).
 - **Pilot.** `--epochs 1 --window-max-records 1000000`; if the v38 files do not
   exist yet it trains the new arm on the 3.8-data pilot file and projects the
@@ -281,7 +271,7 @@ numbers below are kept so that citations hold.
   and this batch's 407 preflights change in the *same commit* that deletes the 407
   path, or 3.11 cannot run.
 
-### 6. `3.11-campaigns` (roadmap 3.11, with 3.15 and 3.16)
+### 6. `3.11-campaigns` (roadmap 3.11, with 3.16)
 
 - **Measures.** Two campaigns through `experiments/az-campaign.sh` from the same
   407-wide seed net (`SEED_NET_311`), `CAMPAIGN_GENS` generations (10) each,
@@ -292,9 +282,7 @@ numbers below are kept so that citations hold.
   - **treatment** = the 3.11 preset: `WINDOW=auto WARM_START=1
     TRAIN_FROM=latest` and the catastrophe gate (`GATE_ELO0=-50 GATE_ELO1=0
     GATE_ACCEPT=not-h0 GATE_PAIRS=200 GATE_MIN_PAIRS=50`), with 3.16's
-    `--samples-per-new-row` (`SAMPLES_PER_NEW_ROW`, 6) in place of `--epochs`, plus
-    `CAMPAIGN_TREATMENT_EXTRA_ARGS` (e.g. `--late-keep 0.5` if 3.15 should ride
-    along).
+    `--samples-per-new-row` (`SAMPLES_PER_NEW_ROW`, 6) in place of `--epochs`.
   Then a fixed-N match of the two final champions: `nodes=1000`, 600 pairs, suite
   (seed `6020`). They write `experiments/<PREFIX>-campaign-kazakh.csv` (+
   `-config.json`), the gate JSONs `experiments/results/<date>_<PREFIX>-gen<g>-vs-campeona.json`,
@@ -308,7 +296,7 @@ numbers below are kept so that citations hold.
   from the next generation with the champion on record.
 - **Result feeds.** 3.11 (the preset is adopted whole: window, `latest` and the
   replay ratio are confounded by design; ablate in a second round if the result
-  is surprising), 3.15 and 3.16. **The comparison is at equal generations, not
+  is surprising) and 3.16. **The comparison is at equal generations, not
   equal machine time:** the treatment spends less per generation (a 200-pair gate
   against 600, ~6 against ~24 samples per new row), so a treatment *loss* is
   inconclusive at equal time (it may still win per hour) and a win is
@@ -316,8 +304,7 @@ numbers below are kept so that citations hold.
   `segundos` column of the two CSVs) next to the Elo. **Delete the loser** (ADR
   0021 D7): if the preset wins, the fixed window, `TRAIN_FROM=champion` and the
   default +20 gate go from `az-campaign.sh`; if it loses (and the compute gap does
-  not explain it), `window.py`, `TRAIN_FROM` and `--samples-per-new-row` go, and
-  `--late-keep` goes only if `screen-3.15-3.18` did not already adopt it.
+  not explain it), `window.py`, `TRAIN_FROM` and `--samples-per-new-row` go.
 
 ### 7. `panel-1.11` (roadmap 1.11)
 
@@ -394,7 +381,6 @@ numbers below are kept so that citations hold.
 
 | After | Edit in `experiments/batch/config.sh` (commit with the record) |
 | --- | --- |
-| `screen-3.15-3.18` | append `--late-keep 0.5` / `--mask-illegal-policy` if adopted |
 | `3.8-match` | `SEED_NET_311` (the winning 407-wide net; the campaign refuses 237); add the winner to `PANEL_EXTRA_NETS` |
 | `3.11-campaigns` | add the end champion to `PANEL_EXTRA_NETS` if it is a candidate |
 
@@ -419,7 +405,6 @@ the machine alone.
 | Step | Under a clock? | May run beside |
 | --- | --- | --- |
 | `build` | no | anything (but not during a clock step) |
-| `screen-3.15-3.18` | no (nodes) | a fixed-node arena step |
 | `3.8-data`, `3.11-campaigns` | no (fixed simulations/nodes) | training, a fixed-node arena step with few threads |
 | `3.8-train` | no | self-play, a fixed-node arena step |
 | `panel-1.11`, `confirm-4.7` | no (nodes) | training; **not** both memory-heavy cells together: `c750k`/`cell11` hold up to ~12 GB at 6 threads and the panel's 512k budget ~8 GB |
@@ -487,9 +472,7 @@ These are choices made when the tooling was written; each is a line in
 7. **Pilot scale:** `PILOT_TRAIN_ROWS = 1,000,000` (the spec's 200,000 would be
    dominated by GPU start-up), validation 2 %.
 8. **Panel threads:** 12 (`panel.sh` default 16), for RAM headroom at 512k.
-9. **3.15 screen:** equal samples, not equal epochs (`LATEKEEP_EPOCH_SCALE`, §4
-   step 2).
-10. **Pilot pairs** equal the threads of the phase (`PILOT_PAIRS_*` in
+9. **Pilot pairs** equal the threads of the phase (`PILOT_PAIRS_*` in
     `config.sh`), except the `nodes=1000` screens (20) and the panel (10/5).
 
 ## 9. When something goes wrong

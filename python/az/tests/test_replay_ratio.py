@@ -7,13 +7,52 @@ Budget arithmetic, the cosine `T_max` over the epochs that actually run
 from __future__ import annotations
 
 import json
+import struct
+import zlib
 from pathlib import Path
 
+import numpy as np
 import pytest
 
+from tkformats.selfplay_dataset import (
+    FORMAT_VERSION_V2,
+    HEADER_LEN,
+    INPUT_LEN,
+    MAGIC,
+    POLICY_LEN,
+    RECORD_LEN_V2,
+)
+
 from test_margin_loss import _args, _write_dataset
-from test_phase_balance import _write_games
 from train_az import plan_replay_budget, train
+
+_HEADER_STRUCT = struct.Struct("<4sIBIIQI")
+
+
+def _record(row: int, ply: int, game_id: int) -> bytes:
+    inputs = np.zeros(INPUT_LEN, dtype="<f4")
+    inputs[0] = float(row)  # identity of the row
+    policy = np.zeros(POLICY_LEN, dtype="<f4")
+    policy[row % POLICY_LEN] = 1.0
+    body = inputs.tobytes() + policy.tobytes()
+    body += struct.pack("<hhH", 1, 3, ply)
+    body += struct.pack("<IhB", game_id, 0, 0)
+    assert len(body) == RECORD_LEN_V2
+    return body
+
+
+def _write_games(path: Path, n_games: int = 20, game_len: int = 50) -> None:
+    """`n_games` games of `game_len` records, ply 0..game_len-1 in each."""
+    records = [
+        _record(g * game_len + p, p, g) for g in range(n_games) for p in range(game_len)
+    ]
+    body = b"".join(records)
+    header = _HEADER_STRUCT.pack(
+        MAGIC, FORMAT_VERSION_V2, 3, INPUT_LEN, POLICY_LEN, len(records),
+        zlib.crc32(body) & 0xFFFFFFFF,
+    )
+    assert len(header) == HEADER_LEN
+    path.write_bytes(header + body)
 
 
 def test_budget_arithmetic_with_a_fractional_last_epoch() -> None:

@@ -245,10 +245,10 @@ def evaluate_net(
     from safetensors.torch import load_file
 
     from dataset import TkspWindow
-    from model import PolicyValueMarginNet, infer_architecture_from_state_dict
+    from model import PolicyValueMarginNet, infer_architecture_from_state_dict, legal_pit_mask
     from tkformats.selfplay_dataset import TkspError
     from train_az import PLY_BINS as TRAIN_PLY_BINS
-    from train_az import per_row_losses
+    from train_az import effective_legal, per_row_losses
 
     dev = torch.device(device)
     state_dict = load_file(str(net_path))
@@ -286,12 +286,15 @@ def evaluate_net(
             batch_size, shuffle=False
         ):
             policy_logits, value, margin_pred = model(inputs.to(dev))
+            legal = effective_legal(legal_pit_mask(inputs)).to(dev)
             policy_loss, value_loss, _margin_loss, _value_target = per_row_losses(
                 policy_logits, value, margin_pred,
                 policy.to(dev), result.to(dev), margin.to(dev), root_value.to(dev),
-                total_stones, w_result, value_mix,
+                total_stones, w_result, value_mix, legal,
             )
-            top1 = (policy_logits.argmax(dim=-1) == policy.to(dev).argmax(dim=-1)).float()
+            # Top-1 among legal pits, as train_az.row_stats scores it.
+            scored_logits = policy_logits.masked_fill(~legal, float("-inf"))
+            top1 = (scored_logits.argmax(dim=-1) == policy.to(dev).argmax(dim=-1)).float()
 
             policy_loss_np = policy_loss.detach().cpu().numpy()
             value_loss_np = value_loss.detach().cpu().numpy()

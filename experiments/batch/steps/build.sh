@@ -36,7 +36,7 @@ step_run() {
 
 step_advice() {
     cat << 'EOT'
-Next: `batch.sh screen-3.15-3.18 pilot`. If the line above says "cuda available: False",
+Next: `batch.sh 3.8-data pilot`. If the line above says "cuda available: False",
 fix the GPU stack first (python/az/USAGE.md "Installation": the CUDA index in
 pyproject.toml must match what nvidia-smi reports); trainings refuse to run on
 the CPU unless ALLOW_CPU=1.

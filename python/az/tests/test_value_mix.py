@@ -110,14 +110,15 @@ def _base_args(dataset_paths: list[str], out: str, value_mix: float) -> argparse
         weight_decay=0.01,
         lr_schedule="constant",
         ema_decay=0.9995,
-        late_ply=30,
-        late_keep=1.0,
         samples_per_new_row=None,
-        mask_illegal_policy=False,
     )
 
 
 # -- per_row_losses: the mixing arithmetic itself ----------------------------
+
+
+def _ALL_LEGAL(n: int) -> torch.Tensor:
+    return torch.ones(n, POLICY_LEN, dtype=torch.bool)
 
 
 def _dummy_predictions(n: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -143,7 +144,7 @@ def test_value_mix_zero_matches_the_pre_existing_target() -> None:
 
     _, _, _, value_target = per_row_losses(
         policy_logits, value, margin, target_policy, target_result, target_margin,
-        target_root_value, total_stones, w_result, value_mix=0.0,
+        target_root_value, total_stones, w_result, value_mix=0.0, legal=_ALL_LEGAL(n),
     )
 
     margin_normalized = (target_margin / total_stones).clamp(-1.0, 1.0)
@@ -164,7 +165,7 @@ def test_value_mix_one_gives_the_root_value() -> None:
 
     _, _, _, value_target = per_row_losses(
         policy_logits, value, margin, target_policy, target_result, target_margin,
-        target_root_value, total_stones, w_result, value_mix=1.0,
+        target_root_value, total_stones, w_result, value_mix=1.0, legal=_ALL_LEGAL(n),
     )
 
     torch.testing.assert_close(value_target, target_root_value)
@@ -185,7 +186,7 @@ def test_value_mix_half_is_the_midpoint() -> None:
 
     _, _, _, value_target = per_row_losses(
         policy_logits, value, margin, target_policy, target_result, target_margin,
-        target_root_value, total_stones, w_result, value_mix=0.5,
+        target_root_value, total_stones, w_result, value_mix=0.5, legal=_ALL_LEGAL(n),
     )
 
     expected = 0.5 * target_result + 0.5 * target_root_value
