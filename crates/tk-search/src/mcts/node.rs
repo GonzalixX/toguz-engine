@@ -318,18 +318,26 @@ impl Node {
     }
 }
 
-/// The same-side (ADR 0023 D4: even ply-distance, since every real move
-/// flips side to move and `Position::zobrist` hashes it in, ADR 0004)
-/// ancestor chain from some node up to the tree root, precomputed once so
-/// [`finish_expand`](super::searcher) can check every one of that node's
-/// about-to-be-created children against it without re-walking the tree
-/// once per legal move.
+/// The same-side (ADR 0023 D4) ancestor chain of the prospective children of
+/// some node, precomputed once so [`finish_expand`](super::searcher) can check
+/// every one of that node's about-to-be-created children against it without
+/// re-walking the tree once per legal move.
+///
+/// Every real move flips side to move and `Position::zobrist` hashes it in
+/// (ADR 0004), so only a position an *even* number of plies before the
+/// queried child can share its key. The chain is built from the node `idx`
+/// being expanded, and the queried keys belong to `idx`'s children, one ply
+/// after `idx`: an ancestor at distance `d` from `idx` is `d + 1` plies
+/// before the child, which is even exactly when `d` is **odd**. `idx` itself
+/// (distance 0, one ply before the child, the other side) and every
+/// even-distance ancestor can never match and are not recorded.
 pub(super) struct RepetitionAncestors {
-    /// Same-side ancestors, nearest (two plies back) first.
+    /// Ancestors at odd distance from the node the chain was built from (the
+    /// same side to move as its children), nearest (one ply above it) first.
     chain: Vec<(u64, u16)>,
     /// The tree root's own kazan sum, needed to validate the hand-off into
-    /// `history` even when the root itself sits at odd ply-distance from a
-    /// query (and so never enters `chain`).
+    /// `history` even when the chain is empty or the root itself sits at even
+    /// distance from the node (and so never enters `chain`).
     root_sum: u16,
 }
 
@@ -340,6 +348,10 @@ impl RepetitionAncestors {
     /// root is exactly one well-defined sequence of positions, tree-reuse-
     /// compacted or not (a re-rooted arena's index `0` is still a real
     /// position from the ongoing game, [`super::reuse`]'s own doc comment).
+    ///
+    /// Records the ancestors at odd distance from `idx` (the ones with the
+    /// same side to move as `idx`'s children, which are what
+    /// [`RepetitionAncestors::is_repetition`] is queried with).
     ///
     /// `nodes` is an arena whose index `0` is its own local root. When that
     /// local root is the whole tree's root (`outer == None`: the plain UCT
@@ -372,23 +384,16 @@ impl RepetitionAncestors {
             };
             let Some(next) = next else { break };
             distance += 1;
-            // Same-side ancestors: two plies back, four, ...
-            if distance.is_multiple_of(2) {
+            // Same side as `idx`'s children: one ply above `idx`, three, ...
+            if distance % 2 == 1 {
                 chain.push(entry(next));
             }
             at = next;
         }
-        // `at` is the tree root. At odd ply-distance it never entered the
-        // chain above, but it is kept (it cannot match any child key,
-        // `Position::zobrist` hashes the side to move in, yet its kazan sum
-        // still bounds the walk).
-        let root = entry(at);
-        if distance % 2 == 1 {
-            chain.push(root);
-        }
+        // `at` is the tree root.
         RepetitionAncestors {
             chain,
-            root_sum: root.1,
+            root_sum: entry(at).1,
         }
     }
 
@@ -396,15 +401,17 @@ impl RepetitionAncestors {
     /// node [`RepetitionAncestors::new`] was built from -- already occurred
     /// on the path it precomputed, or in `history` beyond it (ADR 0023 D4).
     ///
-    /// Stops (returns `false`) at the first ancestor whose kazan sum
-    /// differs from `child_kazan_sum`: a capture happened between that
-    /// ancestor and the candidate child, so nothing further back can still
-    /// recur. Once the chain is exhausted without a match or a differing
-    /// sum, checks `root_sum` (the same rule, for the tree root, which may
-    /// not be in `chain` if it sits at odd ply-distance) before trusting
+    /// Walks the chain nearest first and stops (returns `false`) at the
+    /// first ancestor whose kazan sum differs from `child_kazan_sum`: a
+    /// capture happened between that ancestor and the candidate child, so
+    /// nothing further back can still recur. Once the chain is exhausted
+    /// without a match or a differing sum, checks `root_sum` (the same rule,
+    /// for the tree root, which may not be in `chain`) before trusting
     /// `history` (oldest first, so scanned newest-first): every entry there
     /// shares the tree root's own kazan sum by construction of
-    /// [`tk_core::Game::history`].
+    /// [`tk_core::Game::history`]. History entries of the opposite side to
+    /// the child cannot match (the side is hashed in), so scanning all of
+    /// them is only redundant work, never a false positive.
     pub(super) fn is_repetition(
         &self,
         history: &[u64],
