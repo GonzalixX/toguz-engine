@@ -475,6 +475,12 @@ pub fn run_match(
         stop_index: None,
     });
     let error: Mutex<Option<ArenaError>> = Mutex::new(None);
+    // Hands `progress` deliveries over in accounting order: taken while
+    // `shared` is still held and kept while the callback runs, so a thread
+    // that accounted later cannot overtake one that accounted earlier. The
+    // lock order is always `shared` then this one, and user code never runs
+    // with `shared` taken.
+    let progress_order: Mutex<()> = Mutex::new(());
 
     std::thread::scope(|scope| {
         for _ in 0..threads {
@@ -495,7 +501,7 @@ pub fn run_match(
                         // user code with `Shared`'s mutex taken).
                         let mut snapshots: Vec<(usize, usize, Pentanomial, Option<SprtStatus>)> =
                             Vec::new();
-                        {
+                        let _in_order = {
                             let mut sh = shared.lock().unwrap_or_else(|e| e.into_inner());
                             sh.slots[i] = Some(pair);
                             while sh.stop_index.is_none() && sh.accounted < n {
@@ -532,7 +538,9 @@ pub fn run_match(
                                     snapshots.push((sh.accounted, n, sh.pentanomial, sprt_status));
                                 }
                             }
-                        }
+                            (!snapshots.is_empty())
+                                .then(|| progress_order.lock().unwrap_or_else(|e| e.into_inner()))
+                        };
                         if let Some(cb) = progress {
                             for (pairs_done, pairs_total, pentanomial, sprt) in snapshots {
                                 let progress_snapshot = Progress {
