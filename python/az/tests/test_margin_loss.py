@@ -21,12 +21,12 @@ import torch.nn.functional as F
 from safetensors.torch import load_file
 
 from export import export_checkpoint, export_state_dict
-from model import INPUT_LEN, POLICY_LEN, PolicyValueMarginNet
+from model import AZ_INPUT_LEN, POLICY_LEN, PolicyValueMarginNet
 from tkformats.selfplay_dataset import (
     FORMAT_VERSION_V2,
     HEADER_LEN,
     MAGIC,
-    RECORD_LEN_V2,
+    record_len,
 )
 from train_az import (
     MARGIN_SCALE,
@@ -163,7 +163,7 @@ def test_export_scales_the_margin_head_back_to_stones(tmp_path: Path) -> None:
     scale = 12.0
     model = PolicyValueMarginNet(hidden=hidden)
     model.eval()
-    x = torch.randn(5, INPUT_LEN)
+    x = torch.randn(5, AZ_INPUT_LEN)
     with torch.no_grad():
         _, value_in_training, margin_in_training = model(x)
 
@@ -209,20 +209,20 @@ _HEADER_STRUCT = struct.Struct("<4sIBIIQI")
 
 
 def _record(row: int) -> bytes:
-    inputs = np.array([row * 0.01 + i * 0.001 for i in range(INPUT_LEN)], dtype="<f4")
+    inputs = np.array([row * 0.01 + i * 0.001 for i in range(AZ_INPUT_LEN)], dtype="<f4")
     policy = np.zeros(POLICY_LEN, dtype="<f4")
     policy[row % POLICY_LEN] = 1.0
     body = inputs.tobytes() + policy.tobytes()
     body += struct.pack("<hhH", 1 if row % 2 == 0 else -1, (row % 21) - 10, row % 40)
     body += struct.pack("<IhB", row, ((row * 37) % 2001) - 1000, 0)
-    assert len(body) == RECORD_LEN_V2
+    assert len(body) == record_len(FORMAT_VERSION_V2, AZ_INPUT_LEN)
     return body
 
 
 def _write_dataset(path: Path, n: int = 40) -> None:
     body = b"".join(_record(r) for r in range(n))
     header = _HEADER_STRUCT.pack(
-        MAGIC, FORMAT_VERSION_V2, 3, INPUT_LEN, POLICY_LEN, n, zlib.crc32(body) & 0xFFFFFFFF
+        MAGIC, FORMAT_VERSION_V2, 3, AZ_INPUT_LEN, POLICY_LEN, n, zlib.crc32(body) & 0xFFFFFFFF
     )
     assert len(header) == HEADER_LEN
     path.write_bytes(header + body)

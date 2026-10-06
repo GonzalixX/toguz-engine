@@ -41,6 +41,7 @@ import numpy as np
 import torch
 
 from tkformats.selfplay_dataset import (
+    AZ_INPUT_LEN,
     RULESET_NAMES,
     TkspError,
     TkspMemmap,
@@ -121,7 +122,7 @@ _VAL_FRACTION_WARN_TOLERANCE = 0.05
 
 
 def _file_split_point(
-    game_id: np.ndarray, has_game_id: bool, val_fraction: float, context: str
+    game_id: np.ndarray, val_fraction: float, context: str
 ) -> int:
     """Returns `n_train` such that local indices `[0, n_train)` are training
     and `[n_train, n)` are validation for one file of the window, cutting at
@@ -131,30 +132,15 @@ def _file_split_point(
     `TkspMemmap.game_ids()` (a single-column read) instead of a fully
     decoded `TkspData`.
 
-    `has_game_id=False` (a format version 1 file, where `game_ids()` returns
-    the `-1` filler for the whole file, not a real per-record id) always
-    takes the approximate contiguous cut `max(1, round(n * val_fraction))`
-    trailing records, silently -- exactly the behaviour this module had
-    before any by-game-boundary split existed, kept unchanged for that case.
-
-    `has_game_id=True` but every `game_id` in the file equal (a single real
-    game spanning the whole file) also degrades to that same contiguous
-    cut, but with a `warnings.warn` explaining why: an unattended training
+    A file whose every `game_id` is equal (a single game spanning the whole
+    file) degrades to the approximate contiguous cut
+    `max(1, round(n * val_fraction))` trailing records, with a
+    `warnings.warn` explaining why: an unattended training
     run should not abort mid-campaign over one window file with a single
     game, but this case is worth flagging since it usually was not
     intended.
     """
     n = len(game_id)
-    if not has_game_id:
-        n_val = max(1, int(round(n * val_fraction)))
-        n_train = n - n_val
-        if n_train <= 0:
-            raise ValueError(
-                f"val_fraction={val_fraction} leaves 0 training records out of "
-                f"{n} total in {context} (n={n})"
-            )
-        return n_train
-
     target = n * (1.0 - val_fraction)
     boundaries = np.nonzero(np.diff(game_id) != 0)[0] + 1
     if boundaries.size == 0:
@@ -381,20 +367,19 @@ class TkspWindow:
     (`TkspMemmap.game_ids()`), and hands out `TkspSplit`s that decode actual
     records lazily, batch by batch.
 
-    Each file's cut follows the same criterion this module used before the
-    rewrite: if the file has real `game_id`s (`TkspMemmap.has_game_id`,
-    format version 2), the cut lands on the game boundary closest to
-    `val_fraction`; otherwise it degrades to the approximate contiguous cut
-    `max(1, round(n * val_fraction))` trailing records. Each file
+    Each file's cut lands on the game boundary closest to `val_fraction`; only
+    a file holding a single game degrades to the approximate contiguous cut
+    `max(1, round(n * val_fraction))` trailing records, with a warning. Each file
     contributes its **own** cut before concatenating (not one cut on the
     concatenation of all files) -- with several generations in the window,
     a single cut off the end of the concatenation would put validation
     entirely inside the most recent (and usually smallest) file and stop
     measuring what the rest of the window is training on.
 
-    All files of a window must share one `input_len` (237 or 407, roadmap
-    3.8; `require_matching_input_len`); it is exposed as `input_len` and is the
-    width of every batch's `inputs`.
+    All files of a window must share one `input_len` and it must be the 407-wide
+    `az` encoding (`AZ_INPUT_LEN`, roadmap 3.8: the 237-wide NNUE input is no
+    longer trained on); it is exposed as `input_len` and is the width of every
+    batch's `inputs`.
     """
 
     def __init__(
@@ -415,6 +400,12 @@ class TkspWindow:
         require_matching_ruleset_tag(path_list, self.memmaps)
         require_matching_input_len(path_list, self.memmaps)
         self.input_len = self.memmaps[0].input_len
+        if self.input_len != AZ_INPUT_LEN:
+            raise TkspError(
+                f"{path_list[0]} is {self.input_len}-wide; training and diagnosis need "
+                f"{AZ_INPUT_LEN}-wide `az` rows (the 237-wide NNUE input is no longer "
+                "supported here; regenerate the data with tk-selfplay)"
+            )
         self.ruleset_tag = self.memmaps[0].ruleset_tag
         self.total_stones = self.memmaps[0].total_stones
         self.record_count = sum(mm.record_count for mm in self.memmaps)
@@ -424,7 +415,7 @@ class TkspWindow:
         for index, (path, mm) in enumerate(zip(path_list, self.memmaps)):
             n = mm.record_count
             n_train = _file_split_point(
-                mm.game_ids(), mm.has_game_id, val_fraction,
+                mm.game_ids(), val_fraction,
                 context=f"the file at index {index} of the window ({path})",
             )
             self._train_ranges.append((0, n_train))

@@ -1,8 +1,8 @@
-"""Tests for the two `az` input widths (roadmap 3.8): 237 (`INPUT_LEN`, the
-NNUE encoding) and 407 (`AZ_INPUT_LEN`, the self-contained `az` encoding).
-The width comes from the data: a window of one width trains a model of that
-width, a window mixing widths is an error, and `--init` needs a checkpoint
-of the window's width. Also covers the model's `input_len` and `diagnose.py`.
+"""Tests for the `az` input width (roadmap 3.8): training and diagnosis use
+the 407-wide self-contained `az` encoding (`AZ_INPUT_LEN`); a 237-wide window
+(the NNUE encoding), a window mixing widths, or a 237-wide `--init`
+checkpoint is an error. The model class still builds both widths so that
+existing 237 checkpoints can be re-exported. Also covers `diagnose.py`.
 
 The `.tksp` files are packed by hand (format version 2, any width) so no
 compiled binary or real dataset is needed.
@@ -24,12 +24,12 @@ from safetensors.torch import load_file, save_file
 from dataset import TkspWindow
 from model import (
     AZ_INPUT_LEN,
-    INPUT_LEN,
     PolicyValueMarginNet,
     infer_architecture_from_state_dict,
 )
 from tkformats.selfplay_dataset import (
     FORMAT_VERSION_V2,
+    INPUT_LEN,
     HEADER_LEN,
     MAGIC,
     POLICY_LEN,
@@ -119,14 +119,19 @@ def test_model_rejects_an_unsupported_input_width() -> None:
 # --- window -----------------------------------------------------------------
 
 
-@pytest.mark.parametrize("input_len", [INPUT_LEN, AZ_INPUT_LEN])
-def test_window_serves_its_files_width(tmp_path: Path, input_len: int) -> None:
-    a = _write_tksp(tmp_path / "a.tksp", input_len)
-    b = _write_tksp(tmp_path / "b.tksp", input_len)
+def test_window_serves_its_files_width(tmp_path: Path) -> None:
+    a = _write_tksp(tmp_path / "a.tksp", AZ_INPUT_LEN)
+    b = _write_tksp(tmp_path / "b.tksp", AZ_INPUT_LEN)
     window = TkspWindow([a, b], val_fraction=0.25)
-    assert window.input_len == input_len
+    assert window.input_len == AZ_INPUT_LEN
     batch = next(window.train_split().iter_batches(1000, shuffle=False))
-    assert batch[0].shape[1] == input_len
+    assert batch[0].shape[1] == AZ_INPUT_LEN
+
+
+def test_window_of_237_wide_rows_is_rejected(tmp_path: Path) -> None:
+    narrow = _write_tksp(tmp_path / "narrow.tksp", INPUT_LEN)
+    with pytest.raises(TkspError, match="237-wide"):
+        TkspWindow([narrow])
 
 
 def test_window_mixing_widths_is_rejected(tmp_path: Path) -> None:
@@ -140,19 +145,24 @@ def test_window_mixing_widths_is_rejected(tmp_path: Path) -> None:
 # --- train_az.py ------------------------------------------------------------
 
 
-@pytest.mark.parametrize("input_len", [INPUT_LEN, AZ_INPUT_LEN])
-def test_train_builds_a_model_of_the_datasets_width(tmp_path: Path, input_len: int) -> None:
-    data = _write_tksp(tmp_path / "data.tksp", input_len)
+def test_train_builds_a_model_of_the_datasets_width(tmp_path: Path) -> None:
+    data = _write_tksp(tmp_path / "data.tksp", AZ_INPUT_LEN)
     out = tmp_path / "net"
     train(_args([data], out))
 
     tensors = load_file(str(out.with_suffix(".safetensors")))
-    assert tensors["trunk.0.weight"].shape == (8, input_len)
+    assert tensors["trunk.0.weight"].shape == (8, AZ_INPUT_LEN)
     stats = json.loads(out.with_suffix(".train.json").read_text(encoding="utf-8"))
-    assert stats["metadata"]["model"]["input_len"] == input_len
-    assert stats["metadata"]["dataset"]["input_len"] == input_len
+    assert stats["metadata"]["model"]["input_len"] == AZ_INPUT_LEN
+    assert stats["metadata"]["dataset"]["input_len"] == AZ_INPUT_LEN
     checkpoint = torch.load(out.with_suffix(".pt"), weights_only=False)
-    assert checkpoint["config"]["input_len"] == input_len
+    assert checkpoint["config"]["input_len"] == AZ_INPUT_LEN
+
+
+def test_train_rejects_a_237_wide_window(tmp_path: Path) -> None:
+    narrow = _write_tksp(tmp_path / "narrow.tksp", INPUT_LEN)
+    with pytest.raises(TkspError, match="237-wide"):
+        train(_args([narrow], tmp_path / "out"))
 
 
 def test_train_rejects_a_mixed_width_window(tmp_path: Path) -> None:
@@ -162,34 +172,28 @@ def test_train_rejects_a_mixed_width_window(tmp_path: Path) -> None:
         train(_args([wide, narrow], tmp_path / "out"))
 
 
-@pytest.mark.parametrize(
-    ("checkpoint_len", "data_len"), [(INPUT_LEN, AZ_INPUT_LEN), (AZ_INPUT_LEN, INPUT_LEN)]
-)
-def test_init_with_a_different_width_is_rejected(
-    tmp_path: Path, checkpoint_len: int, data_len: int
-) -> None:
+def test_init_of_a_237_wide_net_on_407_data_is_rejected(tmp_path: Path) -> None:
     seed_path = tmp_path / "seed.safetensors"
-    save_file(PolicyValueMarginNet(hidden=(8, 8), input_len=checkpoint_len).state_dict(), str(seed_path))
-    data = _write_tksp(tmp_path / "data.tksp", data_len)
-    with pytest.raises(ValueError, match=f"{checkpoint_len}-wide network"):
+    save_file(PolicyValueMarginNet(hidden=(8, 8), input_len=INPUT_LEN).state_dict(), str(seed_path))
+    data = _write_tksp(tmp_path / "data.tksp", AZ_INPUT_LEN)
+    with pytest.raises(ValueError, match="237-wide network"):
         train(_args([data], tmp_path / "out", init=str(seed_path), hidden=None))
 
 
-@pytest.mark.parametrize("input_len", [INPUT_LEN, AZ_INPUT_LEN])
-def test_init_with_the_same_width_warm_starts(tmp_path: Path, input_len: int) -> None:
+def test_init_with_the_same_width_warm_starts(tmp_path: Path) -> None:
     """lr = 0 and no weight decay: AdamW leaves every weight alone, so the
     exported EMA net is the seed, at the data's width."""
     torch.manual_seed(11)
-    seed_net = PolicyValueMarginNet(hidden=(8, 8), input_len=input_len)
+    seed_net = PolicyValueMarginNet(hidden=(8, 8))
     seed_path = tmp_path / "seed.safetensors"
     save_file(seed_net.state_dict(), str(seed_path))
 
-    data = _write_tksp(tmp_path / "data.tksp", input_len)
+    data = _write_tksp(tmp_path / "data.tksp", AZ_INPUT_LEN)
     out = tmp_path / "warm"
     train(_args([data], out, init=str(seed_path), hidden=None, lr=0.0, weight_decay=0.0, epochs=1))
 
     state_dict = load_file(str(out.with_suffix(".safetensors")))
-    assert infer_architecture_from_state_dict(state_dict) == ((8, 8), 0, input_len)
+    assert infer_architecture_from_state_dict(state_dict) == ((8, 8), 0, AZ_INPUT_LEN)
     for name, tensor in seed_net.state_dict().items():
         torch.testing.assert_close(state_dict[name], tensor, rtol=0, atol=1e-6)
 
@@ -197,23 +201,22 @@ def test_init_with_the_same_width_warm_starts(tmp_path: Path, input_len: int) ->
 # --- diagnose.py -------------------------------------------------------------
 
 
-def test_diagnose_follows_the_width_and_requires_net_and_data_to_match(tmp_path: Path) -> None:
+def test_diagnose_requires_net_and_data_to_match_and_data_to_be_407(tmp_path: Path) -> None:
     from diagnose import evaluate_net
     from export import export_state_dict
 
     narrow = _write_tksp(tmp_path / "narrow.tksp", INPUT_LEN)
     wide = _write_tksp(tmp_path / "wide.tksp", AZ_INPUT_LEN)
 
+    net_407 = tmp_path / "net-407.safetensors"
+    export_state_dict(PolicyValueMarginNet(hidden=(4, 4)).state_dict(), (4, 4), net_407)
+    assert evaluate_net(net_407, [wide], batch_size=8)["val_records_used"] > 0
+    with pytest.raises(TkspError, match="237-wide"):
+        evaluate_net(net_407, [narrow], batch_size=8)
+
     net_237 = tmp_path / "net-237.safetensors"
-    export_state_dict(PolicyValueMarginNet(hidden=(4, 4)).state_dict(), (4, 4), net_237)
-    assert evaluate_net(net_237, [narrow], batch_size=8)["val_records_used"] > 0
+    export_state_dict(
+        PolicyValueMarginNet(hidden=(4, 4), input_len=INPUT_LEN).state_dict(), (4, 4), net_237
+    )
     with pytest.raises(TkspError, match="237-wide network"):
         evaluate_net(net_237, [wide], batch_size=8)
-
-    net_407 = tmp_path / "net-407.safetensors"
-    export_state_dict(
-        PolicyValueMarginNet(hidden=(4, 4), input_len=AZ_INPUT_LEN).state_dict(), (4, 4), net_407
-    )
-    assert evaluate_net(net_407, [wide], batch_size=8)["val_records_used"] > 0
-    with pytest.raises(TkspError, match="407-wide network"):
-        evaluate_net(net_407, [narrow], batch_size=8)

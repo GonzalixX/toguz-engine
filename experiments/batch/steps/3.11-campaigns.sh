@@ -28,7 +28,7 @@ step_preflight() {
     need_bin tk-arena-cli tk-arena-cli
     need_cmd uv "train_az.py and window.py run under uv"
     need_gpu
-    need_file "seed net (SEED_NET_311; the 3.8 winner, 407-wide)" "$SEED_NET_311"
+    need_file "seed net (SEED_NET_311; fb38-new407 by default, 407-wide)" "$SEED_NET_311"
     need_net_width "$SEED_NET_311" 407
     need_file "opening suite" "$SUITE"
     [ -n "$TB" ] && need_dir "tablebases (TB)" "$TB"
@@ -80,8 +80,7 @@ _pilot_phases() { # <label> <prefix> <games> <full_gens> <train_args> <window_ro
     printf '%s-selfplay\tselfplay\tgame\t%s\t%s\t%s\t1\t1\t1\t0\t%s\t%s\t\n' "$label" "$games" \
         "$(($(date -r "$ds_f" +%s) - $(date -r "$gate" +%s) + seg))" "$((CAMPAIGN_GAMES * gens))" "$t0" "$sp_end" >> "$RUN_DIR/phases.tsv"
     # training: rows x epochs from <net>.train.json; full = the steady-state window x generations
-    TRAIN_FULL_WINDOW="$wrows" TRAIN_FULL_NEWEST="$CAMPAIGN_ROWS_PER_GEN" TRAIN_FULL_MULT="$gens" \
-        bt train-record "$RUN_DIR" "$label-train" "$net_f.train.json" --full-args="$targs" \
+    bt train-record "$RUN_DIR" "$label-train" "$net_f.train.json" --full-args="$targs" \
         --full-window-rows "$wrows" --full-newest-rows "$CAMPAIGN_ROWS_PER_GEN" --full-multiplier "$gens" \
         --start-utc "$sp_end" --end-utc "$tr_end"
     # gate: pairs and seconds from the gate JSON, projected at the pairs a gate really plays

@@ -13,7 +13,7 @@
 #       monitor.csv  resource samples (30 s, pilot 10 s)
 #       phases.tsv / results.tsv   units and arena results (see bt.py)
 #       meta.json  pid  exit_code  machine.json  outputs.txt  summary.json
-#   * Steps call run_cmd, phase_begin/phase_end, arena_match, train_run; they
+#   * Steps call run_cmd, phase_begin/phase_end, arena_match; they
 #     never write the records of the decision (the AI does, docs/plans/final-batch.md).
 
 case "$(uname -s)" in
@@ -157,15 +157,6 @@ need_file() { # <what> <path>
 }
 need_dir() {
     [ -d "$2" ] || pf_error "missing $1 directory: $2"
-}
-# A file that must exist AND be a complete .tksp of the given input width.
-need_tksp() { # <path> <width|any>
-    local out
-    if [ ! -f "$1" ]; then pf_error "missing dataset: $1"; return; fi
-    out="$(bt header "$1" 2>&1)" || { pf_error "dataset $1 is not a complete .tksp ($out)"; return; }
-    if [ "$2" != any ] && [ "$(echo "$out" | cut -d' ' -f2)" != "$2" ]; then
-        pf_error "dataset $1 is $(echo "$out" | cut -d' ' -f2) wide, expected $2"
-    fi
 }
 need_net_width() { # <path> <width>
     local w
@@ -399,8 +390,7 @@ arena_match() {
 
 # Argument string without its epoch budget (--epochs N and
 # --samples-per-new-row K are mutually exclusive in train_az.py), with the
-# given budget appended: `args_with_epochs "<args>" 6` or
-# `args_with_spnr "<args>" 6`.
+# given budget appended: `args_with_spnr "<args>" 6`.
 _strip_epoch_flags() {
     local out="" skip=0 t
     for t in $1; do
@@ -413,90 +403,10 @@ _strip_epoch_flags() {
     done
     echo "${out# }"
 }
-# Argument string with `--lr X` (or `--lr=X`) replaced by `--lr <value>`.
-args_with_lr() { # <args> <lr>
-    local out="" skip=0 t
-    for t in $1; do
-        if [ "$skip" = 1 ]; then skip=0; continue; fi
-        case "$t" in
-            --lr) skip=1 ;;
-            --lr=*) ;;
-            *) out="$out $t" ;;
-        esac
-    done
-    echo "${out# } --lr $2"
-}
-args_with_epochs() { echo "$(_strip_epoch_flags "$1") --epochs $2"; }
 args_with_spnr() { echo "$(_strip_epoch_flags "$1") --samples-per-new-row $2"; }
-
-# The default 237-wide window: the last four selfplay-v35b-gen*.tksp by number.
-default_window() {
-    local f g
-    for f in data/datasets/kazakh/selfplay-v35b-gen*.tksp; do
-        [ -f "$f" ] || continue
-        g="${f##*-gen}"; g="${g%.tksp}"
-        case "$g" in '' | *[!0-9]*) continue ;; esac
-        echo "$g $f"
-    done | sort -n | tail -n 4 | cut -d' ' -f2
-}
-
-# train_run <phase> <out_prefix> <datasets (space separated)> <args> [--init net]
-#   Trains one net with python/az/train_az.py from the repo root. Pilot: out
-#   under data/pilot/, args shrunk (1 epoch, PILOT_TRAIN_ROWS rows, small
-#   validation) and no resume. Full: skipped when <out>.safetensors and
-#   <out>.train.json both exist.
-#   `args` is the FULL argument string (with its epoch budget); the pilot
-#   rewrites it itself. The projection of the full run's seconds takes its
-#   rows from the dataset headers, or from TRAIN_FULL_WINDOW/_NEWEST/_MULT when
-#   the full files do not exist yet.
-train_run() {
-    local phase="$1" out="$2" datasets="$3" fargs="$4" init="${5:-}"
-    local run_args="$fargs" ds=()
-    # shellcheck disable=SC2206
-    ds=($datasets)
-    if [ "$MODE" = pilot ]; then
-        run_args="$(args_with_epochs "$fargs" 1) --window-max-records $PILOT_TRAIN_ROWS --val-fraction $PILOT_VAL_FRACTION"
-    elif [ -f "$out.safetensors" ] && [ -f "$out.train.json" ]; then
-        local chk chk_init=()
-        [ -n "$init" ] && chk_init=(--init "$init")
-        chk="$(bt check-train "$out.train.json" --datasets "${ds[@]}" "${chk_init[@]}" --args="$fargs")" || {
-            log "REFUSING to resume: $out.* was not trained by the requested recipe:"
-            printf '%s\n' "$chk" | sed 's/^/    /'
-            log "move or delete $out.* (or restore the recipe) and relaunch"
-            exit 1
-        }
-        log "skip $phase: $out.safetensors already trained with this recipe (resume)"
-        return 0
-    fi
-    local init_args=()
-    [ -n "$init" ] && init_args=(--init "$init")
-    phase_begin "$phase" train row-epoch ""
-    mkdir -p "$(dirname "$out")"
-    # shellcheck disable=SC2086
-    run_cmd uv run --project python/az python python/az/train_az.py \
-        --dataset "${ds[@]}" --out "$out" "${init_args[@]}" $run_args
-    if [ -n "${TRAIN_FULL_WINDOW:-}" ]; then
-        # The full run's files do not exist yet (campaigns, pilot fallback):
-        # TRAIN_FULL_WINDOW rows in the window, TRAIN_FULL_NEWEST in the newest
-        # file, TRAIN_FULL_MULT trainings.
-        bt train-record "$RUN_DIR" "$phase" "$out.train.json" --full-args="$fargs" \
-            --full-window-rows "$TRAIN_FULL_WINDOW" --full-newest-rows "${TRAIN_FULL_NEWEST:-$TRAIN_FULL_WINDOW}" \
-            --full-multiplier "${TRAIN_FULL_MULT:-1}" || { log "train-record failed for $phase"; exit 1; }
-    else
-        bt train-record "$RUN_DIR" "$phase" "$out.train.json" --full-args="$fargs" --full-datasets "${ds[@]}" \
-            || { log "train-record failed for $phase"; exit 1; }
-    fi
-    # train-record wrote the phases.tsv row itself; drop the phase state.
-    PH_NAME=""
-}
 
 # Name of a result JSON of the batch: <batch date>-fb-<what> ("fb" = final batch).
 R() { echo "${BATCH_DATE}-fb-$1"; }
-
-# Datasets of the 237-wide screens/control: $1 if non-empty, else the default window.
-window_or_default() { # <override>
-    if [ -n "$1" ]; then echo "$1"; else default_window | tr '\n' ' '; fi
-}
 
 # --- run bookkeeping -----------------------------------------------------------------
 
@@ -519,12 +429,6 @@ EOF
 }
 
 finish_meta() { utc_now > "$RUN_DIR/end_utc"; }
-
-# Output prefix of a net a step trains: data/pilot/<step>/ in a pilot (never
-# mistaken for a finished net on resume), data/nets/kazakh/ in a full run.
-net_out() { # <name>
-    if [ "$MODE" = pilot ]; then echo "data/pilot/$STEP/$1"; else echo "data/nets/kazakh/$1"; fi
-}
 
 # The date the batch's result files carry, pinned on first use so a resume the
 # next day still finds its files.

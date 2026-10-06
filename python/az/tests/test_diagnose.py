@@ -15,18 +15,13 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-import torch
 
 from diagnose import (
     AZ_PIT_FEATURES,
     CANONICAL_PITS,
     COUNT_BINS,
-    FEATURES_PER_PIT,
-    OWN_OVERFLOW_BINS,
-    PITS_PER_ROW,
     PLY_BINS,
     build_report,
-    evaluate_net,
     policy_stats,
     recover_pit_counts,
     search_value_stats,
@@ -34,34 +29,24 @@ from diagnose import (
 )
 from tkformats.selfplay_dataset import (
     AZ_INPUT_LEN,
-    FORMAT_VERSION_V1,
     FORMAT_VERSION_V2,
     HEADER_LEN,
     INPUT_LEN,
     MAGIC,
     POLICY_LEN,
+    TkspError,
 )
 
 _HEADER_STRUCT = struct.Struct("<4sIBIIQI")
 
 
 def _pack_record(seed: float, policy: list[float], result: int, margin: int, ply: int) -> bytes:
-    input_values = np.array([seed + i * 0.01 for i in range(INPUT_LEN)], dtype="<f4")
+    input_values = np.array([seed + i * 0.01 for i in range(AZ_INPUT_LEN)], dtype="<f4")
     policy_values = np.array(policy, dtype="<f4")
     assert policy_values.shape == (POLICY_LEN,)
     body = input_values.tobytes() + policy_values.tobytes()
     body += struct.pack("<hhH", result, margin, ply)
     return body
-
-
-def _write_tksp(path: Path, ruleset_tag: int, records: list[bytes]) -> None:
-    body = b"".join(records)
-    checksum = zlib.crc32(body) & 0xFFFFFFFF
-    header = _HEADER_STRUCT.pack(
-        MAGIC, FORMAT_VERSION_V1, ruleset_tag, INPUT_LEN, POLICY_LEN, len(records), checksum
-    )
-    assert len(header) == HEADER_LEN
-    path.write_bytes(header + body)
 
 
 def _pack_record_v2(
@@ -82,7 +67,7 @@ def _write_tksp_v2(path: Path, ruleset_tag: int, records: list[bytes]) -> None:
     body = b"".join(records)
     checksum = zlib.crc32(body) & 0xFFFFFFFF
     header = _HEADER_STRUCT.pack(
-        MAGIC, FORMAT_VERSION_V2, ruleset_tag, INPUT_LEN, POLICY_LEN, len(records), checksum
+        MAGIC, FORMAT_VERSION_V2, ruleset_tag, AZ_INPUT_LEN, POLICY_LEN, len(records), checksum
     )
     assert len(header) == HEADER_LEN
     path.write_bytes(header + body)
@@ -196,31 +181,20 @@ def test_search_value_stats_empty_input() -> None:
 _ONE_HOT = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
 
-def test_build_report_on_v1_file_has_no_game_metadata_or_search_value(tmp_path: Path) -> None:
-    path = tmp_path / "v1.tksp"
-    # plys: 0, 5 -> apertura (2); 15, 25 -> medio juego (2); 35 -> final (1).
-    plys = [0, 5, 15, 25, 35]
-    records = [
-        _pack_record(float(i), _ONE_HOT, result=1 if i % 2 == 0 else -1, margin=i, ply=ply)
-        for i, ply in enumerate(plys)
-    ]
-    _write_tksp(path, ruleset_tag=0, records=records)
-
-    report = build_report(path)
-
-    assert report["records"] == 5
-    assert report["has_game_id"] is False
-    assert report["games"] is None
-    assert "search_value" not in report
-
-    bins = {label: report["policy"]["bins"][label]["n"] for label, _, _ in PLY_BINS}
-    assert bins == {
-        "apertura (ply < 10)": 2,
-        "medio juego (10 <= ply < 30)": 2,
-        "final (ply >= 30)": 1,
-    }
-    value_bins = {label: report["value"]["bins"][label]["n"] for label, _, _ in PLY_BINS}
-    assert value_bins == bins
+def test_build_report_rejects_a_237_wide_dataset(tmp_path: Path) -> None:
+    path = tmp_path / "narrow.tksp"
+    body = (
+        np.zeros(INPUT_LEN, dtype="<f4").tobytes()
+        + np.zeros(POLICY_LEN, dtype="<f4").tobytes()
+        + struct.pack("<hhH", 1, 0, 0)
+        + struct.pack("<IhB", 0, 0, 0)
+    )
+    header = _HEADER_STRUCT.pack(
+        MAGIC, FORMAT_VERSION_V2, 0, INPUT_LEN, POLICY_LEN, 1, zlib.crc32(body) & 0xFFFFFFFF
+    )
+    path.write_bytes(header + body)
+    with pytest.raises(TkspError, match="237-wide"):
+        build_report(path)
 
 
 def test_build_report_on_v2_file_has_game_metadata_and_search_value(tmp_path: Path) -> None:
@@ -239,7 +213,6 @@ def test_build_report_on_v2_file_has_game_metadata_and_search_value(tmp_path: Pa
     report = build_report(path)
 
     assert report["records"] == 6
-    assert report["has_game_id"] is True
     assert report["games"] == 2
     assert "search_value" in report
     assert report["search_value"]["total"]["n"] == 6
@@ -253,48 +226,6 @@ def test_build_report_on_v2_file_has_game_metadata_and_search_value(tmp_path: Pa
 
 
 # -- recover_pit_counts (roadmap 3.8, step 0) --------------------------------
-
-
-def _encode_pits(counts: list[int], total_stones: float = 162.0) -> np.ndarray:
-    """Builds the pit-feature prefix of an encoded NNUE input
-    (`CANONICAL_PITS * FEATURES_PER_PIT` values) exactly the way
-    `crates/tk-nnue/src/encoding.rs::encode` would for a kazakh position with
-    these `CANONICAL_PITS` stone counts, `in_row=True` throughout (kazakh has
-    `pits_per_side == PITS_PER_ROW`). The rest of `INPUT_LEN` (tuzdik masks,
-    kazans, turn) is left at zero -- irrelevant to pit-count recovery.
-    """
-    assert len(counts) == CANONICAL_PITS
-    out = np.zeros(INPUT_LEN, dtype=np.float32)
-    for i, n in enumerate(counts):
-        base = i * FEATURES_PER_PIT
-        out[base] = n / total_stones
-        bin_idx = min(n, COUNT_BINS - 1)
-        out[base + 1 + bin_idx] = 1.0
-        out[base + 1 + COUNT_BINS] = float(n % 2)
-        out[base + 1 + COUNT_BINS + 1] = 1.0  # in_row
-    return out
-
-
-def test_recover_pit_counts_matches_hand_built_encoding_including_overflow() -> None:
-    counts = [0, 1, 3, 6, 7, 9, 15, 50, 100] + [0] * (CANONICAL_PITS - 9)
-    inputs = np.stack([_encode_pits(counts), _encode_pits(list(reversed(counts)))])
-
-    recovered = recover_pit_counts(inputs, total_stones=162.0)
-
-    assert recovered.tolist()[0] == counts
-    assert recovered.tolist()[1] == list(reversed(counts))
-
-
-def test_recover_pit_counts_exact_bins_round_trip_through_one_hot() -> None:
-    # Every count here is <= 6, so the one-hot argmax alone already names it
-    # exactly -- recover_pit_counts must agree, not just approximate via the
-    # normalised count.
-    counts = [0, 1, 2, 3, 4, 5, 6, 6, 0] + [0] * (CANONICAL_PITS - 9)
-    inputs = _encode_pits(counts)[np.newaxis, :]
-
-    recovered = recover_pit_counts(inputs, total_stones=162.0)
-
-    assert recovered[0].tolist() == counts
 
 
 def _encode_pits_az(counts: list[int], initial_stones: float = 9.0) -> np.ndarray:
@@ -317,224 +248,27 @@ def test_recover_pit_counts_reads_a_407_wide_row() -> None:
     # well above 7 (up to the stones a kazakh pit can hold).
     counts = [0, 1, 6, 7, 8, 9, 14, 40, 0] + [3, 0, 12, 7, 2, 0, 25, 1, 5]
     inputs = np.stack([_encode_pits_az(counts), _encode_pits_az(list(reversed(counts)))])
-    # total_stones is the 237 divisor and must play no part for 407 rows.
-    recovered = recover_pit_counts(inputs, total_stones=162.0, initial_stones=9.0)
+    recovered = recover_pit_counts(inputs, initial_stones=9.0)
     assert recovered.tolist()[0] == counts
     assert recovered.tolist()[1] == list(reversed(counts))
 
 
-def test_recover_pit_counts_407_needs_initial_stones_and_checks_the_one_hot() -> None:
+def test_recover_pit_counts_checks_the_one_hot() -> None:
+    # Corrupt a low-count pit's one-hot bucket without touching its normalised
+    # count: the round-trip assertion must catch this rather than silently
+    # trust either signal over the other.
     row = _encode_pits_az([3] + [0] * (CANONICAL_PITS - 1))[np.newaxis, :]
-    with pytest.raises(ValueError, match="initial_stones"):
-        recover_pit_counts(row, total_stones=162.0)
     row[0, 1 + 3] = 0.0  # one-hot now says bucket 0 while the count says 3
     row[0, 1 + 0] = 1.0
     with pytest.raises(AssertionError):
-        recover_pit_counts(row, total_stones=162.0, initial_stones=9.0)
+        recover_pit_counts(row, initial_stones=9.0)
 
 
 def test_recover_pit_counts_rejects_an_unknown_width() -> None:
     with pytest.raises(ValueError, match="300"):
-        recover_pit_counts(np.zeros((1, 300), dtype=np.float32), total_stones=162.0)
+        recover_pit_counts(np.zeros((1, 300), dtype=np.float32), initial_stones=9.0)
 
 
-def test_recover_pit_counts_rejects_a_one_hot_that_disagrees_with_the_normalized_count() -> None:
-    # Corrupt a low-count pit's one-hot bucket without touching its
-    # normalised count: the round-trip assertion must catch this rather than
-    # silently trust either signal over the other.
-    inputs = _encode_pits([3] + [0] * (CANONICAL_PITS - 1))[np.newaxis, :]
-    inputs[0, 1 + 3] = 0.0  # clear the bin-3 one-hot slot of pit 0
-    inputs[0, 1 + 5] = 1.0  # set bin-5 instead, disagreeing with normalized_count
-
-    with pytest.raises(AssertionError):
-        recover_pit_counts(inputs, total_stones=162.0)
-
-
-# -- evaluate_net (roadmap 3.8, step 0) --------------------------------------
-
-
-def _v2_record_with_pits(
-    own_counts: list[int],
-    source_pit: int,
-    ply: int,
-    game_id: int,
-    result: int = 1,
-    margin: int = 3,
-    root_value_quantized: int = 0,
-) -> bytes:
-    """A format version 2 record whose input carries a realistic pit
-    encoding (own row = `own_counts`, rival row all zero) and whose policy
-    target is an exact one-hot on `source_pit` -- what `evaluate_net` uses
-    to derive the source-pit stone count of the target's argmax move.
-    """
-    assert len(own_counts) == PITS_PER_ROW
-    counts = own_counts + [0] * PITS_PER_ROW
-    input_values = _encode_pits(counts)
-    policy_values = np.zeros(POLICY_LEN, dtype="<f4")
-    policy_values[source_pit] = 1.0
-    body = input_values.tobytes() + policy_values.tobytes()
-    body += struct.pack("<hhH", result, margin, ply)
-    body += struct.pack("<IhB", game_id, root_value_quantized, 0)
-    return body
-
-
-def test_evaluate_net_bins_records_by_source_pit_count_and_own_overflow(tmp_path: Path) -> None:
-    from model import PolicyValueMarginNet
-    from export import export_state_dict
-
-    path = tmp_path / "v2-net.tksp"
-
-    # Game 0 is filler training data (never inspected below); game 1 is the
-    # whole validation set -- with a single boundary between two games, any
-    # val_fraction in (0, 1) selects that same boundary (dataset.TkspWindow's
-    # split-by-game-boundary criterion), so this is deterministic regardless
-    # of --val-fraction.
-    train_records = [
-        _v2_record_with_pits([1] * PITS_PER_ROW, source_pit=0, ply=0, game_id=0)
-        for _ in range(2)
-    ]
-
-    # One record per (ply bin, expectation) cell, hand-picked so both sides
-    # of every split are populated in every phase bin:
-    #   ply=0  (apertura): source count 3 (<=6), own_overflow 0
-    #   ply=5  (apertura): source count 8 (>6),  own_overflow 1 (bin "1-2")
-    #   ply=15 (medio):    source count 9 (>6),  own_overflow 2 (bin "1-2")
-    #   ply=25 (medio):    source count 7 (>6),  own_overflow 3 (bin "3-5")
-    #   ply=35 (final):    source count 5 (<=6), own_overflow 0
-    #   ply=40 (final):    source count 7 (>6),  own_overflow 6 (bin "6-9")
-    val_specs = [
-        ([3, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),
-        ([8, 0, 0, 0, 0, 0, 0, 0, 0], 0, 5),
-        ([8, 9, 0, 0, 0, 0, 0, 0, 0], 1, 15),
-        ([8, 9, 7, 0, 0, 0, 0, 0, 0], 2, 25),
-        ([1, 2, 3, 4, 5, 0, 0, 0, 0], 4, 35),
-        ([7, 7, 7, 7, 7, 7, 0, 0, 0], 0, 40),
-    ]
-    val_records = [
-        _v2_record_with_pits(own_counts, source_pit=source_pit, ply=ply, game_id=1)
-        for own_counts, source_pit, ply in val_specs
-    ]
-    _write_tksp_v2(path, ruleset_tag=0, records=train_records + val_records)
-
-    torch.manual_seed(0)
-    model = PolicyValueMarginNet(hidden=(4, 4))
-    net_path = tmp_path / "toy-net.safetensors"
-    export_state_dict(model.state_dict(), (4, 4), net_path)
-
-    report = evaluate_net(net_path, [path], val_fraction=0.1, batch_size=4)
-
-    assert report["val_records_available"] == 6
-    assert report["val_records_used"] == 6
-
-    phases = report["phases"]
-    assert set(phases.keys()) == {label for label, _, _ in PLY_BINS}
-
-    # Every phase bin has exactly one apertura/medio/final record above and
-    # one below -- so both sides of the source-pit-count split are non-empty
-    # everywhere, and the n's match the hand-picked specs above exactly.
-    expected_source_n = {
-        "apertura (ply < 10)": {"<=6": 1, ">6": 1},
-        "medio juego (10 <= ply < 30)": {"<=6": 0, ">6": 2},
-        "final (ply >= 30)": {"<=6": 1, ">6": 1},
-    }
-    for phase, expected in expected_source_n.items():
-        by_source = phases[phase]["by_source_pit_count"]
-        assert by_source["<=6"]["n"] == expected["<=6"]
-        assert by_source[">6"]["n"] == expected[">6"]
-        # A populated bin must carry finite, in-range metrics; an empty one
-        # must report `None` rather than `NaN` or a bogus zero.
-        for label in ("<=6", ">6"):
-            cell = by_source[label]
-            if cell["n"] == 0:
-                assert cell["policy_loss"] is None
-                assert cell["policy_top1_acc"] is None
-                assert cell["value_loss"] is None
-            else:
-                assert cell["policy_loss"] >= 0.0
-                assert 0.0 <= cell["policy_top1_acc"] <= 1.0
-                assert cell["value_loss"] >= 0.0
-
-    expected_overflow_n = {
-        "apertura (ply < 10)": {"0": 1, "1-2": 1, "3-5": 0, "6-9": 0},
-        "medio juego (10 <= ply < 30)": {"0": 0, "1-2": 1, "3-5": 1, "6-9": 0},
-        "final (ply >= 30)": {"0": 1, "1-2": 0, "3-5": 0, "6-9": 1},
-    }
-    overflow_labels = [label for label, _, _ in OWN_OVERFLOW_BINS]
-    for phase, expected in expected_overflow_n.items():
-        by_overflow = phases[phase]["by_own_overflow_pits"]
-        assert set(by_overflow.keys()) == set(overflow_labels)
-        for label in overflow_labels:
-            assert by_overflow[label]["n"] == expected[label]
-
-    # Every validation record lands in exactly one source-pit-count bin and
-    # exactly one own-overflow bin, in every phase combined.
-    total_source_n = sum(
-        by_source[label]["n"]
-        for by_source in (phases[p]["by_source_pit_count"] for p in phases)
-        for label in ("<=6", ">6")
-    )
-    total_overflow_n = sum(
-        by_overflow[label]["n"]
-        for by_overflow in (phases[p]["by_own_overflow_pits"] for p in phases)
-        for label in overflow_labels
-    )
-    assert total_source_n == 6
-    assert total_overflow_n == 6
-
-
-def test_evaluate_net_top1_is_scored_among_legal_pits(tmp_path: Path) -> None:
-    from model import PolicyValueMarginNet
-    from export import export_state_dict
-
-    path = tmp_path / "legal-top1.tksp"
-    # Only pit 0 holds stones (the rest are illegal) and it is the target.
-    train_records = [
-        _v2_record_with_pits([3] + [0] * 8, source_pit=0, ply=0, game_id=0) for _ in range(2)
-    ]
-    val_records = [
-        _v2_record_with_pits([3] + [0] * 8, source_pit=0, ply=0, game_id=1) for _ in range(2)
-    ]
-    _write_tksp_v2(path, ruleset_tag=0, records=train_records + val_records)
-
-    # Constant logits with the largest one on empty (illegal) pit 1.
-    model = PolicyValueMarginNet(hidden=(4, 4))
-    with torch.no_grad():
-        model.policy_head.weight.zero_()
-        model.policy_head.bias.copy_(torch.tensor([0.0, 10.0] + [0.0] * 7))
-    net_path = tmp_path / "bias-net.safetensors"
-    export_state_dict(model.state_dict(), (4, 4), net_path)
-
-    report = evaluate_net(net_path, [path], val_fraction=0.1, batch_size=4)
-    cell = report["phases"]["apertura (ply < 10)"]["by_source_pit_count"]["<=6"]
-    assert cell["n"] == 2
-    assert cell["policy_top1_acc"] == 1.0
-
-
-def test_evaluate_net_max_records_subsamples_validation_deterministically(tmp_path: Path) -> None:
-    from model import PolicyValueMarginNet
-    from export import export_state_dict
-
-    path = tmp_path / "v2-net-subsample.tksp"
-    train_records = [
-        _v2_record_with_pits([1] * PITS_PER_ROW, source_pit=0, ply=0, game_id=0)
-        for _ in range(2)
-    ]
-    val_records = [
-        _v2_record_with_pits([i % 8] * PITS_PER_ROW, source_pit=i % POLICY_LEN, ply=i, game_id=1)
-        for i in range(20)
-    ]
-    _write_tksp_v2(path, ruleset_tag=0, records=train_records + val_records)
-
-    torch.manual_seed(0)
-    model = PolicyValueMarginNet(hidden=(4, 4))
-    net_path = tmp_path / "toy-net-subsample.safetensors"
-    export_state_dict(model.state_dict(), (4, 4), net_path)
-
-    report = evaluate_net(net_path, [path], val_fraction=0.1, max_records=5, seed=1234, batch_size=4)
-
-    assert report["val_records_available"] == 20
-    assert report["val_records_used"] == 5
-
-    report_again = evaluate_net(net_path, [path], val_fraction=0.1, max_records=5, seed=1234, batch_size=4)
-    assert report_again["val_records_used"] == 5
-    assert report_again["phases"] == report["phases"]
+def test_recover_pit_counts_rejects_the_237_wide_row() -> None:
+    with pytest.raises(ValueError, match="237"):
+        recover_pit_counts(np.zeros((1, 237), dtype=np.float32), initial_stones=9.0)

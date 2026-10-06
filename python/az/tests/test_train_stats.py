@@ -19,12 +19,12 @@ import pytest
 
 import dataset
 from tkformats.selfplay_dataset import (
-    FORMAT_VERSION_V1,
+    FORMAT_VERSION_V2,
     HEADER_LEN,
-    INPUT_LEN,
+    AZ_INPUT_LEN,
     MAGIC,
     POLICY_LEN,
-    RECORD_LEN_V1,
+    record_len,
 )
 from train_az import _epoch_seed, train
 
@@ -38,7 +38,7 @@ _PLY_CYCLE = [5, 15, 35]
 
 
 def _pack_record(row: int) -> bytes:
-    input_values = np.array([row * 0.01 + i * 0.001 for i in range(INPUT_LEN)], dtype="<f4")
+    input_values = np.array([row * 0.01 + i * 0.001 for i in range(AZ_INPUT_LEN)], dtype="<f4")
     policy_values = np.zeros(POLICY_LEN, dtype="<f4")
     policy_values[row % POLICY_LEN] = 1.0
     result = 1 if row % 2 == 0 else -1
@@ -46,7 +46,8 @@ def _pack_record(row: int) -> bytes:
     ply = _PLY_CYCLE[row % len(_PLY_CYCLE)]
     body = input_values.tobytes() + policy_values.tobytes()
     body += struct.pack("<hhH", result, margin, ply)
-    assert len(body) == RECORD_LEN_V1
+    body += struct.pack("<IhB", row, 0, 0)
+    assert len(body) == record_len(FORMAT_VERSION_V2, AZ_INPUT_LEN)
     return body
 
 
@@ -54,7 +55,7 @@ def _write_tksp(path: Path, records: list[bytes]) -> None:
     body = b"".join(records)
     checksum = zlib.crc32(body) & 0xFFFFFFFF
     header = _HEADER_STRUCT.pack(
-        MAGIC, FORMAT_VERSION_V1, _RULESET_TAG, INPUT_LEN, POLICY_LEN, len(records), checksum
+        MAGIC, FORMAT_VERSION_V2, _RULESET_TAG, AZ_INPUT_LEN, POLICY_LEN, len(records), checksum
     )
     assert len(header) == HEADER_LEN
     path.write_bytes(header + body)
@@ -117,7 +118,7 @@ def test_train_writes_structured_stats_json(tmp_path: Path) -> None:
     assert dataset_meta["ruleset_tag"] == _RULESET_TAG
     assert dataset_meta["ruleset_name"] == "bestemshi"
     assert dataset_meta["record_count"] == n
-    assert dataset_meta["input_len"] == INPUT_LEN
+    assert dataset_meta["input_len"] == AZ_INPUT_LEN
     assert dataset_meta["policy_len"] == POLICY_LEN
     assert len(dataset_meta["files"]) == 1
     file_meta = dataset_meta["files"][0]
@@ -132,7 +133,7 @@ def test_train_writes_structured_stats_json(tmp_path: Path) -> None:
 
     model_meta = metadata["model"]
     assert model_meta["hidden"] == [8, 8]
-    assert model_meta["input_len"] == INPUT_LEN
+    assert model_meta["input_len"] == AZ_INPUT_LEN
     assert model_meta["policy_len"] == POLICY_LEN
     assert model_meta["num_parameters"] > 0
 
