@@ -513,6 +513,56 @@ fn outcome_value_flips_sign_for_black_to_move() {
     assert!(value < 0.0);
 }
 
+#[test]
+fn terminal_leaf_value_result_is_the_sign_of_the_margin_for_the_mover() {
+    let rs = Ruleset::bestemshi();
+    let white = Position::from_parts(&rs, &[0u8; 10], [25, 25], [0, 0], Color::White, 0);
+    let black = Position::from_parts(&rs, &[0u8; 10], [25, 25], [0, 0], Color::Black, 0);
+    let total = f32::from(rs.total_stones());
+    // A win by 4 stones for White: the margin value is tiny, the result
+    // value is a full +1 (and -1 for the loser to move).
+    assert_eq!(
+        terminal_leaf_value(&rs, &white, 4, TerminalValue::Result),
+        1.0
+    );
+    assert_eq!(
+        terminal_leaf_value(&rs, &black, 4, TerminalValue::Result),
+        -1.0
+    );
+    assert_eq!(
+        terminal_leaf_value(&rs, &white, -4, TerminalValue::Result),
+        -1.0
+    );
+    assert_eq!(
+        terminal_leaf_value(&rs, &black, -4, TerminalValue::Result),
+        1.0
+    );
+    assert_eq!(
+        terminal_leaf_value(&rs, &white, 0, TerminalValue::Result),
+        0.0
+    );
+    assert_eq!(
+        terminal_leaf_value(&rs, &black, 0, TerminalValue::Result),
+        0.0
+    );
+    // `Margin` keeps the old scaled value.
+    assert!(
+        (terminal_leaf_value(&rs, &white, 4, TerminalValue::Margin) - 4.0 / total).abs() < 1e-6
+    );
+    assert!(
+        (terminal_leaf_value(&rs, &black, 4, TerminalValue::Margin) + 4.0 / total).abs() < 1e-6
+    );
+    assert_eq!(
+        terminal_leaf_value(&rs, &white, 0, TerminalValue::Margin),
+        0.0
+    );
+}
+
+#[test]
+fn terminal_value_default_is_result() {
+    assert_eq!(TerminalValue::default(), TerminalValue::Result);
+}
+
 /// Builds a bare root node plus one child per `entries[i] = (q, visits)`,
 /// for tests that need to feed [`gumbel_policy_snapshot`] specific
 /// `completedQ` values directly instead of growing a real tree. `visits

@@ -58,7 +58,7 @@ use tk_agents::az;
 use tk_agents::net_eval::NetworkEvaluator;
 use tk_core::{Budget, MoveList, Position, Ruleset};
 use tk_net::PolicyValueNet;
-use tk_search::mcts::{GumbelOptions, MctsSearcher};
+use tk_search::mcts::{GumbelOptions, MctsSearcher, TerminalValue};
 
 use rand::{rngs::StdRng, Rng, SeedableRng};
 
@@ -172,6 +172,7 @@ fn az_default_gumbel_options() -> GumbelOptions {
         c_scale: az::DEFAULT_C_SCALE,
         c_puct: az::DEFAULT_C_PUCT,
         c_base: az::DEFAULT_C_BASE,
+        terminal_value: TerminalValue::default(),
         normalise_q: az::DEFAULT_NORMALISE_Q,
         early_stop: None,
     }

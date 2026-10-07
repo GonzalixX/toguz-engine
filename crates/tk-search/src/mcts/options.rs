@@ -31,6 +31,22 @@ pub enum Selection {
     },
 }
 
+/// How a real terminal position is valued inside the MCTS tree (temporary
+/// measurement switch, ADR 0021 D7: a match decides it and the loser is
+/// deleted).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TerminalValue {
+    /// The stone margin over the total stones (`margin_for_mover / total`),
+    /// e.g. a win by 4 stones is `+0.025`. What the plain [`MctsOptions`]
+    /// search and the UCT rollouts always use.
+    Margin,
+    /// The game result from the mover's point of view: `+1` win, `-1` loss,
+    /// `0` draw; the semantics the AlphaZero network's value head is trained
+    /// on.
+    #[default]
+    Result,
+}
+
 /// Options for [`crate::mcts::MctsSearcher`].
 #[derive(Debug, Clone, Copy)]
 pub struct MctsOptions {
@@ -66,6 +82,9 @@ pub struct GumbelOptions {
     /// at `c_puct`, bit-identical to the behaviour before this field
     /// existed; see [`Selection::Puct`]'s own doc comment for the formula.
     pub c_base: Option<f32>,
+    /// How a real terminal position met in the tree (or at the root) is
+    /// valued; see [`TerminalValue`]. The MCTS-Solver proofs are unaffected.
+    pub terminal_value: TerminalValue,
     /// Whether to rescale `completedQ` into (approximately) `[0, 1]`
     /// (`QScale`) before `sigma`, matching the Gumbel MuZero paper
     /// (Danihelka et al., ICLR 2022) and DeepMind's reference implementation

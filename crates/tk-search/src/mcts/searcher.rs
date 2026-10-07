@@ -8,11 +8,11 @@ use tk_core::{Budget, Move, MoveList, Position, Ruleset};
 use super::evaluator::{LeafEval, LeafEvaluator};
 use super::forest::{Forest, Lane, Room};
 use super::node::{
-    attach_child, combine_children_proof, fastest_proven_win, margin_value, node_children,
-    q_from_parent, time_budget_capacity_hint, Node, RepetitionAncestors, CHECK_EVERY,
+    attach_child, combine_children_proof, fastest_proven_win, node_children, q_from_parent,
+    terminal_leaf_value, time_budget_capacity_hint, Node, RepetitionAncestors, CHECK_EVERY,
     NODE_CAPACITY_CAP, NO_PARENT,
 };
-use super::options::{MctsOptions, Selection};
+use super::options::{MctsOptions, Selection, TerminalValue};
 use super::parallel::MIN_PARALLEL_PHASE_SIMS;
 use crate::repetition::kazan_sum;
 
@@ -387,7 +387,15 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         let selection = self.opts.selection;
         let mut room = Room::plain(nodes.capacity(), self.node_cap);
         let path = std::mem::take(&mut self.path);
-        let descent = descend_with(nodes, rs, selection, path, room.limit(), true);
+        let descent = descend_with(
+            nodes,
+            rs,
+            selection,
+            path,
+            room.limit(),
+            true,
+            TerminalValue::Margin,
+        );
         let leaf_eval = match &descent.leaf {
             DescentLeaf::Terminal(_) | DescentLeaf::CappedMean(_) => None,
             DescentLeaf::Eval(pos, legal) => Some(self.evaluator.evaluate(rs, pos, legal)),
@@ -491,6 +499,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
 /// sum)`, the step beyond a sub-arena's local root that repetition detection
 /// needs. `path_pool` supplies and takes back the descents' path buffers
 /// ([`MctsSearcher::descent_path_pool`]'s own doc comment).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn run_batch<E: LeafEvaluator>(
     evaluator: &mut E,
     path_pool: &mut Vec<Vec<usize>>,
@@ -499,6 +508,7 @@ pub(super) fn run_batch<E: LeafEvaluator>(
     lanes: &mut [Lane],
     c_puct: f32,
     c_base: Option<f32>,
+    terminal_value: TerminalValue,
 ) {
     debug_assert!(
         !ctx.root_is_tree_root,
@@ -515,6 +525,7 @@ pub(super) fn run_batch<E: LeafEvaluator>(
             path,
             lane.room.limit(),
             false,
+            terminal_value,
         ));
     }
 
@@ -637,6 +648,7 @@ pub(super) fn descend_with(
     mut path: Vec<usize>,
     limit: usize,
     root_is_tree_root: bool,
+    terminal_value: TerminalValue,
 ) -> Descent {
     path.clear();
     path.push(0usize);
@@ -644,7 +656,12 @@ pub(super) fn descend_with(
 
     let leaf = loop {
         if let Some(margin) = nodes[current].terminal {
-            break DescentLeaf::Terminal(margin_value(rs, &nodes[current].pos, margin));
+            break DescentLeaf::Terminal(terminal_leaf_value(
+                rs,
+                &nodes[current].pos,
+                margin,
+                terminal_value,
+            ));
         }
         if !nodes[current].is_expanded() {
             let node = &nodes[current];

@@ -11,7 +11,7 @@ use std::time::Duration;
 use tk_core::{Agent, Budget, BudgetError};
 use tk_eval::Weights;
 use tk_net::PolicyValueNet;
-use tk_search::mcts::{EarlyStopHeuristic, GumbelOptions};
+use tk_search::mcts::{EarlyStopHeuristic, GumbelOptions, TerminalValue};
 use tk_search::{Algo, Options};
 
 use crate::ab::AbAgent;
@@ -195,6 +195,7 @@ struct ParsedSpec {
     az_c_scale: f32,
     az_c_puct: f32,
     az_c_base: Option<f32>,
+    az_terminal_value: TerminalValue,
     az_normalise_q: bool,
     /// `Some(n)` when `early_stop_rounds=n` was given (`n > 0`); `None`
     /// (the default, matching [`tk_search::mcts::GumbelOptions::early_stop`])
@@ -272,6 +273,7 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
     let mut az_c_scale = DEFAULT_C_SCALE;
     let mut az_c_puct = DEFAULT_C_PUCT;
     let mut az_c_base = DEFAULT_C_BASE;
+    let mut az_terminal_value = TerminalValue::default();
     let mut az_normalise_q = DEFAULT_NORMALISE_Q;
     let mut az_early_stop_rounds: Option<u32> = None;
     let mut az_early_stop_saturation = DEFAULT_EARLY_STOP_SATURATION;
@@ -343,6 +345,18 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
                     });
                 }
                 az_c_base = Some(base);
+            }
+            "terminal" if is_az => {
+                az_terminal_value = match value.as_str() {
+                    "margin" => TerminalValue::Margin,
+                    "result" => TerminalValue::Result,
+                    _ => {
+                        return Err(BuildError::BadValue {
+                            param: key.clone(),
+                            value: value.clone(),
+                        })
+                    }
+                };
             }
             "normalise_q" if is_az => {
                 az_normalise_q = value.parse::<bool>().map_err(|_| BuildError::BadValue {
@@ -504,6 +518,7 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
         az_c_scale,
         az_c_puct,
         az_c_base,
+        az_terminal_value,
         az_normalise_q,
         az_early_stop_rounds,
         az_early_stop_saturation,
@@ -589,7 +604,9 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
 /// `c_base` (roadmap 4.7: AlphaZero's growing-exploration `c_base`, must
 /// parse as a strictly positive `f32`; default
 /// [`crate::az::DEFAULT_C_BASE`], 2000 — see [`tk_search::mcts::Selection::Puct`]'s own doc comment for
-/// the formula once given) and `normalise_q` (`true`/`false`, default
+/// the formula once given), `terminal=margin|result` (temporary measurement
+/// switch, default `result`: how a real terminal position is valued in the
+/// tree, see [`tk_search::mcts::TerminalValue`]) and `normalise_q` (`true`/`false`, default
 /// [`crate::az::DEFAULT_NORMALISE_Q`]; see
 /// [`tk_search::mcts::GumbelOptions::normalise_q`]). They also accept
 /// `book=<path>` (see above), loaded via [`crate::az::AzAgent::with_book`].
@@ -745,6 +762,7 @@ fn construct_az(spec: &AgentSpec, p: ParsedSpec) -> Result<AzAgent, BuildError> 
         c_scale: p.az_c_scale,
         c_puct: p.az_c_puct,
         c_base: p.az_c_base,
+        terminal_value: p.az_terminal_value,
         normalise_q: p.az_normalise_q,
         early_stop: p
             .az_early_stop_rounds
@@ -1177,6 +1195,23 @@ mod tests {
         .unwrap();
         let agent = build(&spec, 0).unwrap();
         assert_eq!(agent.name(), "az");
+    }
+
+    #[test]
+    fn az_parses_the_terminal_option() {
+        let net = dummy_net_path();
+        for value in ["margin", "result"] {
+            let spec = AgentSpec::parse(&format!("az:net={net},terminal={value}")).unwrap();
+            assert_eq!(build(&spec, 0).unwrap().name(), "az");
+        }
+        let spec = AgentSpec::parse(&format!("az:net={net},terminal=abc")).unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::BadValue {
+                param: "terminal".to_string(),
+                value: "abc".to_string(),
+            }
+        );
     }
 
     #[test]
