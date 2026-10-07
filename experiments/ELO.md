@@ -16,7 +16,9 @@ in each row with the command in the corresponding section, now filed under
 ## Champion ladder (one screen)
 
 Portrait of `az:net=az-p7-gen6.onnx` (+ tablebases + book), champion
-until 2026-09-26, against each rival. The current champion is
+until 2026-09-26, against each rival; the 1 s and 5 s columns of the
+`ab-nnue` and `ab-classic` rows are the 2026-10-07 portrait of the current
+champion `fb311c-gen10` (net + tablebases, no book), see below. The current champion is
 `fb311c-gen10` (2026-10-06, 407 wide, **+197.9 [+177.1, +220.0]** over `v35c-gen115` at
 `movetime=100`, both with tablebases, balanced suite, 600 pairs, fixed N, decision; suite scale,
 not chained with the random-opening figures below); before it `v35c-gen115` (the same day,
@@ -35,8 +37,8 @@ flags as optimistic (optional-stopping bias), not final decisions.**
 
 | Rival | `movetime=100` | 1 s | 5 s |
 | --- | --- | --- | --- |
-| `ab-nnue:nnue=nnue-v3.safetensors` | **+131.6** [+112.4, +151.6] (fixed N, decision) | not measured — roadmap 4.6 | not measured — roadmap 4.6 |
-| `ab-classic` | **+80.4** [+47.2, +115.2] (SPRT, screening) | not measured — roadmap 4.6 | not measured — roadmap 4.6 |
+| `ab-nnue:nnue=nnue-v3.safetensors` | **+131.6** [+112.4, +151.6] (fixed N, decision) | **+655.0** [+560.5, +864.3]² (100 pairs, fixed N, decision) | no finite estimate² (99 W, 1 D, 0 L in 50 pairs: no losses) |
+| `ab-classic` | **+80.4** [+47.2, +115.2] (SPRT, screening) | **+636.3** [+540.2, +852.5]² (100 pairs, fixed N, decision) | no finite estimate² (97 W, 1 D, 2 L in 50 pairs; one of the 2 losses is a timeout) |
 | `uct` | **+449.4** [+395.1, +523.9] (SPRT, screening) | not planned (roadmap §9) | not planned (roadmap §9) |
 | `greedy-eval` | **+1159.3** [+970.1, +inf] (SPRT, screening) | not planned (roadmap §9) | not planned (roadmap §9) |
 | `greedy-capture` | **+1961.2**¹ [+1343.8, +inf] (SPRT, screening) | not planned (roadmap §9) | not planned (roadmap §9) |
@@ -45,6 +47,21 @@ flags as optimistic (optional-stopping bias), not final decisions.**
 
 ¹ Perfect sweep (0 losses in the sample): the estimator saturates, same
 caveat as at first appearance in the source section.
+
+² `fb311c-gen10` + tablebases (no book), balanced suite, `--tc movetime=1000`
+(100 pairs) and `movetime=5000` (50 pairs), machine alone, fixed N, no
+`--sprt`. **The 5 s cells are not clean: 7 timeout forfeits, all at 5 s**
+(peak RAM 13.4 of 15.3 GB with eight concurrent clocked pairs is the probable
+cause): 1 by the champion against `ab-classic` (so one of its 2 losses is a
+timeout), none against `ab-nnue`, and 6 in the champion-vs-bare-champion row
+(4 by the tablebase side, 2 by the bare side; its −6.9 includes them).
+None at 100 ms or 1 s. **Suite scale and a different champion from the other cells of the
+table: not chained with them, and not comparable with the 100 ms column's
+random-opening figures** (the same run at `movetime=100`, 200 pairs: `ab-nnue`
++699.6 [+618.6, +851.1], `ab-classic` +627.6 [+550.7, +763.0]). The gap to both
+is ~+600-700 at every control; the wide intervals mean only the order of
+magnitude carries. Intervals are the JSONs' `elo_ci95`. Record:
+`experiments/log/2026-10-07-roadmap-1.12-book-and-portrait.md`.
 
 Numbers copied, never recomputed. Sources:
 `experiments/log/2026-09-18-phase7-blockE-three-publishable-measurements.md`
@@ -138,6 +155,8 @@ text discards it). If a section carries no other mark, it is `[current]`.
 - [Roadmap 3.11 and 3.16, the campaign preset vs the current recipe, 2026-10-06](log/2026-10-06-roadmap-3.11-campaign-preset.md) `[current]` — screening at `nodes=1000` on the balanced suite, fixed N, no `--sprt`, 600 pairs each, ten generations from `fb38-new407`: preset (growing window, `TRAIN_FROM=latest`, catastrophe gate, 3.16 replay ratio) −31.6 [−49.5, −14.0] at equal generations and −4.6 [−21.9, +12.6] at equal machine time vs the control; not adopted, `window.py`/`TRAIN_FROM`/`--samples-per-new-row` deleted; the control's `fb311c-gen10` screens +204.2 over `v35c-gen115`
 - [Champion decision, `fb311c-gen10` vs `v35c-gen115`, 2026-10-06](log/2026-10-06-champion-fb311c-gen10.md) `[current]` — **`fb311c-gen10` crowned: +197.9 [+177.1, +220.0] at `movetime=100`**, both with tablebases, balanced suite (600 pairs, fixed N, no `--sprt`, machine alone; suite scale, not chained with random-opening figures); first 407-wide champion, supersedes `v35c-gen115` crowned the same day
 - [Roadmap 3.15 and 3.18, late-keep and the illegal-pit policy mask, 2026-10-06](log/2026-10-06-roadmap-3.15-3.18-screens.md) `[current]` — screening at `nodes=1000` on the balanced suite, fixed N, no `--sprt`, 600 pairs each vs the same base generation: 3.18 masking illegal pits out of the policy loss −0.6 [−16.7, +15.5], adopted (not worse, consistent), now the only policy loss of `train_az.py`; 3.15 `--late-keep 0.5` at equal samples +0.6 [−16.3, +17.4] with twice the training time, not adopted and deleted
+- [Roadmap 1.12, the opening book and the clock portrait of `fb311c-gen10`, 2026-10-07](log/2026-10-07-roadmap-1.12-book-and-portrait.md) `[current]` (pre-#58 binary) — decision, fixed N, no `--sprt`, machine alone: the `az-gen7` book is harmful for the champion, −292.9 [−339.3, −253.8] at `movetime=100` (200 pairs, `--opening-plies 0`), so the champion plays without it; portrait on the balanced suite (suite scale): `ab-nnue` +699.6 / +655.0 and `ab-classic` +627.6 / +636.3 at 100 ms / 1 s, at 5 s the champion loses no game to `ab-nnue` (99-1-0) and 2 to `ab-classic` (97-1-2, one a timeout), no finite estimate, 7 timeout forfeits in the 5 s run; tablebases +22.6 [−1.3, +46.7] / −1.7 / −6.9; the `ab-nnue` trigger did not fire (+636.4 at 100 ms, +683.5 at 20 ms, 300 pairs each)
+- [Roadmap 3.6, the residual network's `movetime=1600` cell, 2026-10-07](log/2026-10-07-roadmap-3.6-movetime1600.md) `[current]` (pre-#58 binary) — decision, balanced suite, machine alone, 300 pairs, fixed N, no `--sprt`: `v36-res3-w10` over `v36-mlp256x2-w10` **+8.7 [−16.5, +33.9]**, a tie; with the 2026-09-28 screen (−10.4 at `movetime=100`, +43.7 at `nodes=1000`) the gap narrows and turns positive with time; both nets 237 wide, 3.6's full sweep on the 407 input is pending
 - [2026-09-27 model review — quoted evidence from untracked v35/v36 logs](log/2026-09-27-model-review-evidence.md#2026-09-27--evidence-quoted-by-the-model-review-from-untracked-sources) `[current]` — not an ADR 0019 measurement, a citation record: pins the self-play inference/search split (52 %/48 %), the v36 per-phase validation loss and policy top-1, and the v35 campaign parameters that `docs/reviews/2026-09-27-model-review.md` and `docs/roadmap.md` cite from files that are not tracked
 
 ## Reference machine

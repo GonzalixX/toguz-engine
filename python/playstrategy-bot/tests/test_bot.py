@@ -543,7 +543,7 @@ def _play_args(**overrides):
     defaults = dict(
         engine=str(b.DEFAULT_ENGINE),
         net=str(b.DEFAULT_NET),
-        book=str(b.DEFAULT_BOOK),
+        book="",
         hash=0,
         opt=None,
         min_initial=180,

@@ -648,10 +648,9 @@ uv run --project python/playstrategy-bot python python/playstrategy-bot/bot.py p
 uv run --project python/playstrategy-bot python python/playstrategy-bot/bot.py play --matchmaking            # challenges connected humans (casual, 5+2)
 ```
 
-By default it uses `NetFile=az-p7-gen6.safetensors` (its default net, champion
-until 2026-09-26 — the current champion is `fb311c-gen10`, but moving the bot's
-default waits for its book/clock measurement, roadmap 1.12) and the
-versioned book's `BookFile`, accepts only the `togyzkumalak` variant with a
+By default it uses `NetFile=fb311c-gen10.safetensors` (the champion) and no book
+(the `az-gen7` book lost −292.9 [−339.3, −253.8] for the champion at
+`movetime=100`, roadmap 1.12; `--book PATH` still sets one), accepts only the `togyzkumalak` variant with a
 real clock of at least 180 s, one game at a time, and saves each game as
 `.tkn` in `python/playstrategy-bot/games/` (outside git), reviewable with
 `tk-play analyse`.
