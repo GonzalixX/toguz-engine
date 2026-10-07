@@ -426,7 +426,7 @@ below. They land here as follows:
 
 ## 4. Long time controls
 
-### 4.7 PUCT exploration that grows with visits (P0, S, fixed nodes)
+### 4.7 PUCT exploration that grows with visits — done 2026-10-07
 
 - **Adopted 2026-09-28 (`c_base = 2000` default for `az`).** Champion
   vs itself, balanced suite, fixed N: `c_base` 500 / 2000 / 19652 at
@@ -450,19 +450,13 @@ below. They land here as follows:
   visit-growing) and sweeps at long-control node counts (180k, 750k)
   instead of the short control the earlier sweep used, so it is not a
   repeat of that closed sweep.
-- **Confirmation cut 2026-10-07.** `confirm-4.7` runs `c180k` and `c750k`
-  only: `cell11` (the 1.1 750k cell with `az-p7-gen6`, ~20 h at 100 pairs)
-  is dropped, since it measures an obsolete 237 net (see 1.1). A watcher
-  (`experiments/batch/runs/confirm-4.7/stop-after-c750k.sh`) stops the step
-  once `c750k` has a result. Partial, screening scale (the scale is decided
-  in the record): `c180k`, `fb311c-gen10` `c_base=2000` vs `c_base=1e12` at
-  `nodes=180000`, 150 pairs: +68.0 [+32.7, +104.8], pentanomial
-  [16, 7, 73, 11, 43] (binary built at 9072bd0, with #57 threads and #58's
-  in-tree repetition fix). `c750k` is running. **The 4.7 record is pending**
-  until it ends.
-- **Done when.** Fixed-N screen at both budgets (done), then the champion's
-  180k and 750k confirmation (`c180k`, `c750k`; the 1.1 750k re-run with
-  `az-p7-gen6` is dropped).
+- **Confirmed 2026-10-07 (decision, final batch `confirm-4.7`).** With the
+  champion `fb311c-gen10` against itself, `c_base=2000` vs the constant
+  coefficient (`c_base=1e12`), balanced suite, fixed N: **+68.0
+  [+32.7, +104.8]** at `nodes=180000` (150 pairs) and **+59.6 [+18.4,
+  +102.6]** at `nodes=750000` (100 pairs); 2000 stays the default. The 1.1
+  750k cell with `az-p7-gen6` (`cell11`) was dropped and deleted (see 1.1).
+  Record: `experiments/log/2026-10-07-roadmap-4.7-confirmation.md`.
 
 ### 4.1 Reuse the tree between moves — done 2026-09-27
 
@@ -689,8 +683,9 @@ in full:
   the champion lineage (6 pairings per budget instead of 28).
 - **4.7** the `c_base` confirmation at 180k and 750k simulations with the
   champion (cut 2026-10-07: the 1.1 750k cell re-run, `cell11`, is dropped;
-  1.1's curve is to be re-measured with the current champion later). The
-  record is pending: `c180k` is in, `c750k` is running.
+  1.1's curve is to be re-measured with the current champion later). Done
+  2026-10-07: +68.0 at 180k and +59.6 at 750k, `c_base = 2000` stays
+  (`experiments/log/2026-10-07-roadmap-4.7-confirmation.md`).
 - **1.14** (P0) the MCTS terminal-value scale: `terminal=result` vs
   `terminal=margin` at `movetime=100`, in the batch's last clock block
   (screen +13.9 [−0.1, +27.9] at `nodes=1000`).
