@@ -1023,7 +1023,6 @@ fn run_batch_matches_evaluating_one_descent_at_a_time() {
                 Vec::new(),
                 lane.room.limit(),
                 false,
-                TerminalValue::default(),
             );
             let leaf_eval = match &descent.leaf {
                 DescentLeaf::Terminal(_) | DescentLeaf::CappedMean(_) => None,
@@ -1059,7 +1058,6 @@ fn run_batch_matches_evaluating_one_descent_at_a_time() {
             &mut lanes,
             c_puct,
             None,
-            TerminalValue::default(),
         );
         forest_batched.fold_phase(lanes);
         sequential_round(&mut searcher_sequential, &mut forest_sequential);
@@ -1137,7 +1135,6 @@ fn run_gumbel_round_candidate_major<E: LeafEvaluator + Send>(
                     Vec::new(),
                     lane.room.limit(),
                     false,
-                    opts.terminal_value,
                 );
                 let leaf_eval = match &descent.leaf {
                     DescentLeaf::Terminal(_) | DescentLeaf::CappedMean(_) => None,
@@ -1468,8 +1465,8 @@ fn search_gumbel_c_base_none_reproduces_the_constant_coefficient() {
     let report = searcher.search_gumbel(&pos, &rs, &[], Budget::nodes(64), &gumbel_opts(64, 4), 5);
 
     assert_eq!(report.best_move, legal.as_slice()[8]);
-    assert_eq!(report.best_value.to_bits(), 1_030_763_152u32);
-    assert_eq!(report.root_value.to_bits(), 1_050_129_446u32);
+    assert_eq!(report.best_value.to_bits(), 1_042_983_595u32);
+    assert_eq!(report.root_value.to_bits(), 1_065_353_216u32);
     assert_eq!(report.nodes, 64);
 }
 

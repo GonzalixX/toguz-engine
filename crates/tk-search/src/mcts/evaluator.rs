@@ -3,7 +3,7 @@
 
 use tk_core::{Move, MoveList, Position, Ruleset};
 
-use super::node::outcome_value;
+use super::node::terminal_value;
 
 /// What a leaf evaluator returns for one non-terminal, newly expanded node.
 pub struct LeafEval {
@@ -126,7 +126,7 @@ impl LeafEvaluator for UniformRollout {
         // The sign convention uses `pos` (before the rollout), not `sim`
         // (the terminal position reached): the value is reported from the
         // point of view of whoever was to move at the leaf being evaluated.
-        let value = outcome_value(rs, pos, &outcome);
+        let value = terminal_value(pos, outcome.margin());
         LeafEval { priors, value }
     }
 }

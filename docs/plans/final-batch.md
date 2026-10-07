@@ -139,7 +139,7 @@ threads), **not** measurements; the pilot replaces them.
 | 9 | `cell-3.6` | 3.6 | movetime=1600, **machine alone** | done 2026-10-06 (4.5 h) |
 | 10 | `portrait-1.12` | 1.12 (4.6 cells) | book, portrait, ab-nnue trigger, **machine alone** | done 2026-10-07 (10.9 h) |
 | 11 | `threads-4.3` | 4.3 | TKN-exactness check, bench, `m1000-t8` and `m100-t8` cells, cap at 10 s, **machine alone** (`CELLS="sanity bench m1000-t8 m100-t8 cap-t8"`) | ~8 h (was ~21 h with the 2- and 4-thread cells) |
-| 12 | terminal value (no batch step yet) | 1.14 | `terminal=result` vs `terminal=margin` at `movetime=100`, **machine alone**, last clock block | ~1 h (600 pairs of 100 ms games, arithmetic) |
+| 12 | terminal value (run by hand) | 1.14 | result vs margin at `movetime=100`, **machine alone** | done 2026-10-07: +22.0 [+7.8, +36.3], adopted (`experiments/log/2026-10-07-mcts-terminal-value-screen.md`) |
 
 Steps 7-12 depend on nothing before them except `PANEL_EXTRA_NETS` (the
 winners join the panel); the fixed-node long cells of 4.7 can run beside
@@ -384,25 +384,16 @@ Record: `experiments/log/2026-10-07-roadmap-1.12-book-and-portrait.md`.
   it, and re-run only that cell (`FORCE=1 CELLS=sanity`). The clock cells mean
   nothing until it is exact.
 
-### 12. Terminal value (roadmap 1.14; no batch step yet)
+### 12. Terminal value (roadmap 1.14) — done 2026-10-07
 
-- **Measures.** `az:net=fb311c-gen10,terminal=result` vs
-  `az:net=fb311c-gen10,terminal=margin`: does valuing a real terminal as
-  ±1/0 (result scale, like network and tablebase leaves) beat `margin / 162`
-  (`crates/tk-search/src/mcts/node.rs`)? The option is temporary and lives on
-  branch `fix-terminal-value-result` (default `result`).
-- **Screening done 2026-10-07:** `nodes=1000`, 600 pairs, balanced suite, seed
-  `1048576*6500`, `--threads 6`: **+13.9 [−0.1, +27.9]**, pentanomial
-  [56, 32, 400, 32, 80]. Record:
-  `experiments/log/2026-10-07-mcts-terminal-value-screen.md`.
-- **Decision to run:** `--tc movetime=100`, balanced suite, no `--sprt`, **machine
-  alone** (idle check), in the batch's last clock block, built from that
-  branch. No `batch.sh` step exists for it: run it by hand with those
-  arguments, or add a step in the PR that adopts the decision.
-- **Result feeds.** Roadmap 1.14: the loser is deleted (the option, and the
-  margin path if `result` wins), ADR 0016 addendum. If adopted, self-play data
-  from then on carries result-valued terminals (the value target is 75 % root
-  value), so it must land before any new campaign.
+Run by hand (no `batch.sh` step), machine alone, 14:00-14:36 UTC: valuing a
+real MCTS terminal as the game result (+1/-1/0) over `margin / 162`, `fb311c-gen10`
+with tablebases, `--tc movetime=100`, balanced suite, 600 pairs, 8 threads, fixed
+N, no `--sprt`: **+22.0 [+7.8, +36.3]**, pentanomial [53, 31, 392, 35, 89]
+(screening at `nodes=1000`: +13.9 [−0.1, +27.9]). Adopted: the margin path and
+the `terminal=` option are deleted, so nothing is left to run. Self-play data
+from now on carries result-valued terminals. Record:
+`experiments/log/2026-10-07-mcts-terminal-value-screen.md`.
 
 ## 5. Between steps: the only edits
 

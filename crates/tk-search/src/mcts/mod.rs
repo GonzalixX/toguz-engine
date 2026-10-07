@@ -43,7 +43,7 @@ mod tests;
 
 pub use evaluator::{LeafEval, LeafEvaluator, UniformRollout};
 pub use gumbel::{GumbelProgress, GumbelReport};
-pub use options::{EarlyStopHeuristic, GumbelOptions, MctsOptions, Selection, TerminalValue};
+pub use options::{EarlyStopHeuristic, GumbelOptions, MctsOptions, Selection};
 pub use searcher::{MctsReport, MctsSearcher};
 pub use session::GumbelSession;
 
@@ -64,8 +64,7 @@ use gumbel::{gumbel_policy_snapshot, halve_candidates};
 #[cfg(test)]
 use node::{
     attach_child, combine_children_proof, fastest_proven_win, is_repetition, node_children,
-    outcome_value, terminal_leaf_value, Node, Proof, RepetitionAncestors, NODE_CAPACITY_CAP,
-    NO_PARENT,
+    terminal_value, Node, Proof, RepetitionAncestors, NODE_CAPACITY_CAP, NO_PARENT,
 };
 #[cfg(test)]
 use options::{QScale, Q_RANGE_EPSILON};
@@ -91,9 +90,6 @@ fn gumbel_opts(root_simulations: u32, m: usize) -> GumbelOptions {
         c_scale: 1.0,
         c_puct: 1.5,
         c_base: None,
-        // The pre-switch semantics the reference/golden tests were written
-        // against; `TerminalValue::Result` is covered by its own tests.
-        terminal_value: TerminalValue::Margin,
         normalise_q: false,
         early_stop: None,
     }

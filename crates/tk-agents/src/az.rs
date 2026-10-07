@@ -646,7 +646,6 @@ mod tests {
             c_scale: DEFAULT_C_SCALE,
             c_puct: DEFAULT_C_PUCT,
             c_base: DEFAULT_C_BASE,
-            terminal_value: tk_search::mcts::TerminalValue::default(),
             normalise_q: DEFAULT_NORMALISE_Q,
             early_stop: None,
         }

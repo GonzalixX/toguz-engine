@@ -1,8 +1,11 @@
-# 2026-10-07 — MCTS terminal value scale: screening at `nodes=1000`
+# 2026-10-07 — MCTS terminal value scale: screening at `nodes=1000` and decision at `movetime=100`
 
-Raised by Gonza on 2026-10-07. Roadmap 1.14. This is a **screening**, not a
-decision: the decision is the `movetime=100` run in the batch's last clock
-block (below).
+Raised by Gonza on 2026-10-07. Roadmap 1.14.
+
+**Verdict (decision, 2026-10-07): `result` wins. `az:...,terminal=result` over
+`terminal=margin` is +22.0 [+7.8, +36.3] at `movetime=100`. Adopted; the margin
+path and the `terminal=` option are deleted.** The `nodes=1000` screening
+(+13.9 [−0.1, +27.9]) and the decision are below.
 
 ## The finding
 
@@ -27,10 +30,12 @@ It also leaks into training. The value target is 75 % root value
 
 ## The fix under measurement
 
-Branch `fix-terminal-value-result`: a temporary `az` option
+Branch `fix-terminal-value-result` had a temporary `az` option
 `terminal=margin|result`, default `result` (terminals valued ±1/0 like the
-other leaves). Plain `uct` and its rollouts are untouched. The option exists
-only for the measurement: the loser is deleted afterwards (ADR 0021 D7).
+other leaves). It switched **only the Gumbel tree and the Gumbel terminal root**
+(commit bf1117f hard-coded the margin in plain `search`, and `UniformRollout`
+was untouched). The option existed only for the measurement; the loser was
+deleted afterwards (ADR 0021 D7).
 
 ## Screening
 
@@ -40,6 +45,8 @@ no tablebases, balanced suite (`data/openings/kazakh-balanced-600.txt`),
 `--threads 6`, no `--sprt`. Binary `target/tv`, built from
 `fix-terminal-value-result`. Fixed nodes, so immune to load: the machine was
 shared with the fixed-node `confirm-4.7` run. No forfeits. Wall-clock 178 s.
+Command:
+`./target/tv/release/tk-arena-cli match --agent az:net=data/nets/kazakh/fb311c-gen10.safetensors,terminal=result --agent az:net=data/nets/kazakh/fb311c-gen10.safetensors,terminal=margin --ruleset kazakh --pairs 600 --seed 6815744000 --openings data/openings/kazakh-balanced-600.txt --tc nodes=1000 --threads 6 --event terminal-value-screen --out 2026-10-07-terminal-result-vs-margin-n1000`
 Raw result: `experiments/results/2026-10-07-terminal-result-vs-margin-n1000.json`.
 
 | Score | Elo [95 % CI] | Pentanomial | W / D / L (games) |
@@ -51,11 +58,49 @@ screening-scale figure and does not enter the `experiments/ELO.md` ladder.
 At 1000 nodes few searches reach a terminal, so a small effect is expected
 here; a longer search reaches more terminals.
 
-## Decision still pending
+## Decision at `movetime=100`
 
-`movetime=100` (a clock, so machine alone), in the last clock block of the
-final batch (`docs/plans/final-batch.md`). If `result` wins or ties, the
-margin path and the option are deleted, and self-play data from then on
-carries result-valued terminals. If it loses, the option is deleted the
-other way and this record stays as the explanation. Both outcomes close
-roadmap 1.14.
+`az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh,terminal=result`
+vs the same with `terminal=margin`, `--tc movetime=100`, balanced suite
+(`data/openings/kazakh-balanced-600.txt`), 600 pairs, fixed N, no `--sprt`,
+seed `1048576*6501` (6815744000 was the screening's `1048576*6500`),
+`--threads 8`. Binary `target/tv`, built from `fix-terminal-value-result`
+before the switch was deleted. **Machine alone**: idle readings 7 / 2 / 6 %
+(`LoadPercentage`). 14:00-14:36 UTC. No forfeits.
+Command:
+`./target/tv/release/tk-arena-cli match --agent az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh,terminal=result --agent az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh,terminal=margin --ruleset kazakh --pairs 600 --seed 6816792576 --openings data/openings/kazakh-balanced-600.txt --tc movetime=100 --threads 8 --event terminal-value-decision --out 2026-10-07-terminal-result-vs-margin-movetime100`
+Raw result: `experiments/results/2026-10-07-terminal-result-vs-margin-movetime100.json`.
+
+| Score | Elo [95 % CI] | Pentanomial | W / D / L (games) |
+| --- | --- | --- | --- |
+| decision | **+22.0 [+7.8, +36.3]** | [53, 31, 392, 35, 89] | 595 / 86 / 519 |
+
+Reading: the interval excludes zero. Under a clock the search reaches more
+terminals than at 1000 nodes, and the effect is larger than the screening's
+(+13.9, a lower bound touching zero). This is a decision figure, but it is a
+within-version A/B on the balanced suite's scale: not chained, not a ladder
+row.
+
+## Outcome
+
+- **Measured vs adopted.** The measurement changed only the Gumbel tree and
+  the Gumbel terminal root. The adoption also changes plain MCTS/UCT terminals
+  and `UniformRollout` (one function for the whole module), for consistency
+  and **not measured**: the strength of the `uct`/`mcts` agents changed
+  unmeasured, and earlier `uct` rows in the ladder are on the margin scale.
+- One function, `terminal_value` in `crates/tk-search/src/mcts/node.rs`:
+  game result for the mover, +1 / −1 / 0. Used by Gumbel, plain MCTS/UCT and
+  the uniform-rollout evaluator.
+- Deleted (ADR 0021 D7): the margin path (`margin_value`) and the `az` option
+  `terminal=`. This record and ADR 0016's addendum of 2026-10-07 keep the
+  explanation.
+- Max-plies adjudication is by score, so its result is the sign of the margin:
+  consistent with the new scale.
+- Golden hashes of `crates/tk-search/src/mcts/golden_tests.rs` regenerated: 51 of
+  85 changed, expected because search behaviour changed (dated note in the
+  file).
+- **Training data.** Self-play from now on records root values on the result
+  scale at terminals. Networks trained before 2026-10-07 learned root values
+  pulled towards `margin / 162` near the end of the game (the value target is
+  75 % root value); the next campaign trains on result-scale targets. Datasets
+  recorded before this date are not comparable with the new ones.
