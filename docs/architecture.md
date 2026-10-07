@@ -794,7 +794,9 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
   from the last completed round). A proven win reports `best_value =
   1.0`. Proofs never touch `best_child`, PUCT/UCT selection or the
   Gumbel ranking: when nothing is proven, the search is bit-for-bit what
-  it was. The stone margin never ranks wins. Tablebase leaves are not
+  it was. The stone margin never ranks wins. Real terminals in the tree are
+  valued by the result for the mover (`terminal_value`: +1 win, -1 loss, 0
+  draw), the scale of network and tablebase leaves (roadmap 1.14). Tablebase leaves are not
   proofs (the tablebase stores no distance; `net_eval` passes only their
   sign as a value).
 - Tests: stone conservation and rollout termination across all four

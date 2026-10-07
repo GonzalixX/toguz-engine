@@ -20,7 +20,6 @@ use tk_core::Ruleset;
 
 use super::evaluator::LeafEvaluator;
 use super::forest::Lane;
-use super::options::TerminalValue;
 use super::searcher::{run_batch, TreeContext};
 
 /// Below this many simulations in a phase, the phase runs on the calling
@@ -53,8 +52,6 @@ pub(super) struct Env<'a> {
     pub(super) c_puct: f32,
     /// PUCT's optional `c_base`.
     pub(super) c_base: Option<f32>,
-    /// How a real terminal position is valued.
-    pub(super) terminal_value: TerminalValue,
     /// Cooperative cancellation, checked as often as the clock.
     pub(super) cancel: &'a AtomicBool,
 }
@@ -111,7 +108,6 @@ pub(super) fn run_group<E: LeafEvaluator>(
             &mut lanes[..batch_len],
             env.c_puct,
             env.c_base,
-            env.terminal_value,
         );
         outcome.simulated += batch_len as u64;
     }
@@ -207,8 +203,6 @@ pub(super) struct Shared<'a> {
     pub(super) c_puct: f32,
     /// PUCT's optional `c_base`.
     pub(super) c_base: Option<f32>,
-    /// How a real terminal position is valued.
-    pub(super) terminal_value: TerminalValue,
     /// `rs.repetition_draw`.
     pub(super) repetition_draw: bool,
 }
@@ -241,7 +235,6 @@ impl Pool {
                     outer,
                     c_puct,
                     c_base,
-                    terminal_value,
                     repetition_draw,
                 } = shared;
                 scope.spawn(move || {
@@ -256,7 +249,6 @@ impl Pool {
                         ctx: &ctx,
                         c_puct,
                         c_base,
-                        terminal_value,
                         cancel,
                     };
                     let mut path_pool = Vec::new();

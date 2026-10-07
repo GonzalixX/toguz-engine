@@ -18,7 +18,7 @@ use clap::Parser;
 
 use tk_core::{Ruleset, RULESET_NAMES};
 use tk_net::PolicyValueNet;
-use tk_search::mcts::{GumbelOptions, TerminalValue};
+use tk_search::mcts::GumbelOptions;
 
 use tk_formats::selfplay_dataset;
 use tk_nnue::az_encoding::AZ_INPUT_LEN;
@@ -307,7 +307,6 @@ fn main() {
             c_scale: cli.c_scale,
             c_puct: cli.c_puct,
             c_base: None,
-            terminal_value: TerminalValue::default(),
             normalise_q: cli.normalise_q,
             early_stop: None,
         },
@@ -427,7 +426,6 @@ mod tests {
                 c_scale: 1.0,
                 c_puct: 1.5,
                 c_base: None,
-                terminal_value: TerminalValue::default(),
                 normalise_q: false,
                 early_stop: None,
             },
@@ -483,7 +481,6 @@ mod tests {
                 c_scale: 1.0,
                 c_puct: 1.5,
                 c_base: None,
-                terminal_value: TerminalValue::default(),
                 normalise_q: false,
                 early_stop: None,
             },

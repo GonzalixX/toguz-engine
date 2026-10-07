@@ -354,7 +354,6 @@ mod tests {
             c_scale: 1.0,
             c_puct: 1.5,
             c_base: None,
-            terminal_value: tk_search::mcts::TerminalValue::default(),
             normalise_q: false,
             early_stop: None,
         };
