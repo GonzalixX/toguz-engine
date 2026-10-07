@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=data/nets/kazakh/az-gen7.safetensors,book=data/books/kazakh-az-gen7-book-fixed.tkb",
+      "az:net=data/nets/kazakh/az-gen7.safetensors"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=1000",
+    "pairs": 100,
+    "opening_plies": 0,
+    "openings_file": null,
+    "seed": 6345981952,
+    "threads": 4,
+    "sprt": null,
+    "event": "book-probe-check"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/az-gen7.safetensors,book=data/books/kazakh-az-gen7-book-fixed.tkb",
+      "b": "az:net=data/nets/kazakh/az-gen7.safetensors",
+      "pairs": 100,
+      "games": 200,
+      "pentanomial": [
+        5,
+        0,
+        46,
+        3,
+        46
+      ],
+      "wins": 141,
+      "draws": 3,
+      "losses": 56,
+      "score": 0.7124893755312235,
+      "elo": 157.64979787789258,
+      "elo_ci95": [
+        111.83632935697905,
+        209.2887013832304
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 23355059,
+      "totals": {
+        "a": {
+          "time_s": 77.1766497,
+          "nodes": 11726623,
+          "plies": 12023
+        },
+        "b": {
+          "time_s": 76.4006549,
+          "nodes": 11628436,
+          "plies": 12000
+        }
+      },
+      "elapsed_s": 38.9540455,
+      "games_per_s": 5.134254926102605
+    }
+  ],
+  "games_file": "2026-10-07-book-check-az-gen7-n1000.tkn",
+  "elapsed_s": 38.9568946,
+  "games_per_s": 5.13387943401423
+}

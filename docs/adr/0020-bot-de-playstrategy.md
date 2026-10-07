@@ -191,3 +191,11 @@ That game also produced the material for
 `docs/plans/time-management.md`: the evaluation stayed pinned from
 half-move 25 onward while the engine kept spending 6 to 10 s per move
 in an already-decided position.
+
+## Addendum (2026-10-07) — default net and book
+
+The bot's default is now `NetFile=fb311c-gen10.safetensors` (the champion) and
+**no `BookFile`**, replacing the `az-p7-gen6` + book default stated above. The
+`az-gen7` book costs the current champion −292.9 [−339.3, −253.8] at
+`movetime=100` (ADR 0018 addendum 2026-10-07, roadmap 1.12). `--book PATH` still
+sets one. Record: `experiments/log/2026-10-07-roadmap-1.12-book-and-portrait.md`.

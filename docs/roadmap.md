@@ -87,15 +87,69 @@ gate (`experiments/az-campaign.sh`) plays the suite too.
   1.10 suite vs `--opening-plies 8`): the two are different scales and
   are never chained into one figure.
 
-### 1.12 Book and clock portrait of the champion (P2, S, machine idle)
+### 1.12 Book and clock portrait of the champion — done 2026-10-07
 
-The opening book's value for `v34-gen60` under a clock, and its portrait
-against the panel at `movetime=100/1000/5000`. Moving the PlayStrategy
-bot's default net waits for this (`docs/cli.md`,
-`python/playstrategy-bot/USAGE.md`). Also runs the §2 `ab-nnue` revival
-trigger here: `az` vs `ab-nnue` at `movetime=100` and a very short
-control (e.g. `movetime=20`), fixed N. Revive the `ab-nnue` line (§9) if
-`ab-nnue` is within ~30 Elo of `az` at the shorter control.
+Measured 2026-10-06/07 for `fb311c-gen10` (machine alone, balanced suite,
+fixed N, no `--sprt`; `tk-arena-cli` built at 952a23f, pre-#58 search).
+Record: `experiments/log/2026-10-07-roadmap-1.12-book-and-portrait.md`.
+
+- **The `az-gen7` book is harmful: −292.9 [−339.3, −253.8] at
+  `movetime=100`** (200 pairs, `--opening-plies 0`; its 1000 ms pilot lost
+  all 8 pairs, so that leg was dropped). The champion plays without it; the
+  PlayStrategy bot's default is now `fb311c-gen10` with no book. A new book
+  would have to be built with the current champion and measured (not
+  scheduled). A probe bug is ruled out: a fixed-node check (`nodes=1000`, 100
+  pairs) gives the same book +157.6 [+111.8, +209.3] for `az-gen7` and −407.2
+  [−509.3, −338.9] for `fb311c-gen10`.
+- **Portrait** (`az:net,tb`, rivals without tablebases; Elo of the champion):
+  `ab-nnue` +699.6 / +655.0 at 100 ms / 1 s; `ab-classic` +627.6 / +636.3;
+  at 5 s the champion loses no game to `ab-nnue` (99-1-0) and 2 to
+  `ab-classic` (97-1-2, one a timeout), no finite estimate; `uct`, `greedy-*` and `random` sweep it at 100 ms. Tablebases
+  are worth nothing measurable (+22.6 [−1.3, +46.7] at 100 ms, −1.7 at 1 s,
+  −6.9 at 5 s).
+- **Forfeits: 7 timeouts, all in the 5 s run** (none at 100 ms or 1 s; probable
+  cause peak RAM 13.4 of 15.3 GB with eight concurrent clocked pairs). The
+  5 s tablebase row (−6.9) includes 6 of them, and 1 of the 2 losses to
+  `ab-classic` at 5 s is a timeout: the 5 s rows are not clean.
+- **`ab-nnue` trigger: not fired.** `az` bare vs `ab-nnue` is +636.4
+  [+575.1, +729.3] at 100 ms and +683.5 [+616.1, +792.4] at 20 ms; the line
+  stays parked (§9).
+
+### 1.13 Re-balance the suite for today's champion (P2, S; after the final batch)
+
+Found 2026-10-06 in the 1.12 portrait at `movetime=100` (200 pairs per
+rival): the champion `fb311c-gen10` lost 7 of 400 games to `ab-classic`
+and 2 to `ab-nnue`, every one in a pair it split 1-1 (pentanomial
+[0, 0, 7, 7, 186] and [0, 0, 2, 10, 188]: no pair lost). In each, the side
+that held the good half of the opening won, sometimes by a lot (102:60,
+44:118): the opening, not the rival, decided the game. Suite pairs vs
+`ab-classic` 10, 14, 151, 157, 168, 175, 191 and vs `ab-nnue` 36, 38
+(`[Pair]` indices of that run). The games file
+(`experiments/results/2026-10-05-fb-1.12-portrait-movetime100.tkn`) lives on
+the training machine and is not versioned (git ignores `.tkn`), so the
+openings, as in each game's `[Opening]` tag, are listed here:
+
+| Rival | Pair | Opening |
+| --- | --- | --- |
+| `ab-classic` | 10 | 87 11 21 45 45 45 45 89 |
+| `ab-classic` | 14 | 76 87 88 23 12 57 36 |
+| `ab-classic` | 151 | 65 76 44 12 91 92 91 36x 81 58 |
+| `ab-classic` | 157 | 19 76 12 88 35 11x 58x 35 34 |
+| `ab-classic` | 168 | 19 19 66 67 91 13 45 37 24 |
+| `ab-classic` | 175 | 43 87 22 54 23 77 |
+| `ab-classic` | 191 | 43 98 56 87 69 56 47 81 73 |
+| `ab-nnue` | 36 | 76 33 65 12 91 56 54 |
+| `ab-nnue` | 38 | 19 87 56 99 69 45x 36x 13 |
+
+The
+suite was balanced by `v34-gen60`'s value at 20,000 nodes; for a net
+~500 Elo stronger some ~3-4 % of those openings are already decided.
+Pairing cancels it, so no figure is wrong, but such an opening only adds
+a 1-1 pair and dilutes the signal. **Done when:** the suite's openings
+are re-scored with the current champion (deep search, both sides), the
+decided ones replaced, and the old and new suites compared like 1.10
+did (signal-to-noise). A new suite is a new Elo scale: never chained with
+the old one (ADR 0019 addendum 2026-09-28).
 
 ---
 
@@ -115,10 +169,10 @@ Moved to §9. `az` was +131.6 over `ab-nnue` with a network three
 champions ago, and the gap grows with time per move (screening on 12-24
 pairs with wide intervals: +81 → +150 → +232,
 `experiments/log/2026-09-17-champion-network-duel-whole-panel.md`).
-Revival trigger is now a concrete clock measurement, in 1.12: `az` vs
-`ab-nnue` at `movetime=100` and a very short control (e.g.
-`movetime=20`), fixed N; revive if `ab-nnue` is within ~30 Elo of `az`
-at the shorter control. The design (unsafe `Layer::dot`, stable
+Revival trigger was a concrete clock measurement, run in 1.12 (2026-10-07):
+`az` vs `ab-nnue` at `movetime=100` and `movetime=20`, fixed N; revive if
+`ab-nnue` was within ~30 Elo of `az` at the shorter control. **It did not
+fire:** +636.4 and +683.5 for `az`. The design (unsafe `Layer::dot`, stable
 intrinsics, ADR 0015 addendum 2026-09-20) stays decided on record.
 
 ---
@@ -258,9 +312,13 @@ on: the EMA export beat the raw weights of the same run by +14.5
 - **Screen, 2026-09-28.** From scratch on the same data: residual (256 +
   3 blocks) +43.7 and 512×512 +37.8 over 256×256 at `nodes=1000`; at
   `movetime=100` −10.4 and −26.7 (both ≈ 2.4× slower per node). The
-  residual net is the long-control candidate; its `movetime=1600` cell
-  runs in the final batch. Record:
+  residual net is the long-control candidate. Record:
   `experiments/log/2026-09-28-roadmap-3.5-v35-and-size-screen.md`.
+- **`movetime=1600` cell, 2026-10-06 (237-wide nets, 300 pairs, suite,
+  machine alone):** residual over 256×256 **+8.7 [−16.5, +33.9]**. The gap
+  goes −10.4 (100 ms) → +8.7 (1600 ms) → +43.7 (fixed nodes): it narrows
+  and turns positive with time, but is a tie at 1600 ms. Nothing deleted.
+  Record: `experiments/log/2026-10-07-roadmap-3.6-movetime1600.md`.
 - **Done when.** Every size rated on the 1.11 panel and at equal time at
   two controls; the crossover budgets recorded; `tk-engine` picks by
   budget.
@@ -432,12 +490,12 @@ default. Steps 1-3 of `docs/plans/time-management.md` stay parked.
 
 ### 4.6 Long-control measurement of the full pipeline (P2, M, machine)
 
-After 4.3 and 4.7 (4.1 is done): the champion (network + book + tablebases) at
-`movetime=1000`, `movetime=5000` and `clock=420000+0`, then a small
+After 4.3 and 4.7 (4.1 is done): the champion (network + tablebases; the
+book lost −292.9 in 1.12 and is out) at `clock=420000+0`, then a small
 series at `clock=3600000` for forfeits and memory, against `ab-nnue` and
-`ab-classic` (`movetime=1000` and `movetime=5000` fill the 1 s and 5 s
-columns of those two rows, restoring `experiments/ELO.md`'s "not
-measured — roadmap 4.6" cells). Former item 2.2.
+`ab-classic`. The `movetime=1000` and `movetime=5000` cells against those
+two were filled by 1.12's portrait (2026-10-07, `experiments/ELO.md`).
+Former item 2.2.
 
 ---
 
@@ -513,7 +571,8 @@ their reasons, not deleted from memory:
   the per-measurement logs).
 
 - **Vectorised NNUE and `ab-nnue` vs `az` at equal time** (former 2.2
-  and 2.3, parked 2026-09-27; trigger in §2).
+  and 2.3, parked 2026-09-27; trigger in §2, not fired by 1.12 on 2026-10-07: `az` +636.4 at
+  100 ms, +683.5 at 20 ms).
 - **Cross-game evaluation queue at play time** (former 1.8,
   `docs/plans/evaluation-queue.md`). Distinct from 3.9, which batches
   across self-play games in lockstep and keeps determinism.
@@ -539,7 +598,10 @@ their reasons, not deleted from memory:
 
 ## 10. Order
 
-Status 2026-10-06 (3.11 and 3.16 closed today: the campaign preset is not
+Status 2026-10-07 (1.12 and 3.6's `movetime=1600` cell closed: the book is
+out, `ab-nnue` stays parked, the residual net ties at 1600 ms; the batch's
+remaining steps are `panel-1.11`, `confirm-4.7` and `threads-4.3`). Status
+2026-10-06 (3.11 and 3.16 closed today: the campaign preset is not
 adopted and the control campaign's `fb311c-gen10` is the champion, +197.9
 [+177.1, +220.0] over `v35c-gen115` at `movetime=100`; 3.14, 3.15 and 3.18 closed today: the margin-loss preset is
 the default loss, +18.3 at `nodes=1000`; the illegal-pit policy mask is always
@@ -560,7 +622,6 @@ in full:
   networks its "Done when" lists.
 - **4.7** the `c_base` confirmation at 180k and 750k simulations, and
   the 1.1 750k cell re-run at 100 pairs with `c_base = 2000`.
-- **3.6** the residual network's `movetime=1600` cell.
 - **3.11** (with 3.16) — done 2026-10-06, preset not adopted (§3 Closed).
 - **Champion decision — done 2026-10-06:** `v35c-gen115` beat `v35b-gen75`
   by +62.3 [+44.0, +81.0] at `movetime=100` (balanced suite, both with
@@ -569,8 +630,13 @@ in full:
   **`fb311c-gen10`** (407 wide, the 3.11 control campaign) beat `v35c-gen115`
   by +197.9 [+177.1, +220.0] under the same protocol. New champion
   (`experiments/log/2026-10-06-champion-fb311c-gen10.md`).
-- **1.12** the book and clock portrait, with the `ab-nnue` trigger
-  (machine idle).
+- **3.6's `movetime=1600` cell** and **1.12's book and clock portrait**
+  (with the `ab-nnue` trigger) — done 2026-10-06/07: residual over MLP
+  +8.7 [−16.5, +33.9] (a tie, §3.6); the book −292.9 [−339.3, −253.8], the
+  champion plays without it, and `ab-nnue` is +636 to +684 Elo behind at
+  100 and 20 ms, trigger not fired (§1.12;
+  `experiments/log/2026-10-07-roadmap-3.6-movetime1600.md`,
+  `experiments/log/2026-10-07-roadmap-1.12-book-and-portrait.md`).
 - **4.3** threads for a single game: step `threads-4.3` (the fixed-node
   TKN-exactness check against a `threads=1` reference, the `mcts_gumbel_threads` bench, and `threads=N` against
   `threads=1` at `movetime=1000` for N = 2, 4, 8 and at `movetime=100` for
@@ -602,11 +668,13 @@ Order from here:
    on; `experiments/log/2026-10-06-roadmap-3.8-move-features.md`), and so are
    3.11 and 3.16 (2026-10-06; preset not adopted, the control's `fb311c-gen10`
    is the champion).
-3. **3.6's full sweep** (on 3.8's 407-wide input, re-checking the
+3. **1.13** (P2, re-balance the suite once the batch is done; a new suite
+   is a new Elo scale, so it goes in before 3.6's full sweep).
+4. **3.6's full sweep** (on 3.8's 407-wide input, re-checking the
    screen's winner on it) and `tk-engine` choosing the network by budget.
-4. **3.17**, then the long controls: 4.3, 1.1's time anchors,
+5. **3.17**, then the long controls: 4.3, 1.1's time anchors,
    4.6, then 4.5.
-5. §5's round-sizing, §6 and §8 opportunistically.
+6. §5's round-sizing, §6 and §8 opportunistically.
 
 Former 2.2/2.3 (Vectorised NNUE, `ab-nnue` vs `az`) parked 2026-09-27 are
 in §9; trigger in §2/1.12. Other 2026-09-27 moves, and where they went:
