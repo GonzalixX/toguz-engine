@@ -3,7 +3,7 @@
 # nodes=1000/8000/64000/512000 on the balanced suite (fixed N, no --sprt) via
 # experiments/panel.sh, then the joint maximum-likelihood rating
 # (python/plots/joint_rating.py). Fixed nodes: shares the machine.
-STEP_DESC="1.11: round-robin panel of the nets at nodes 1k/8k/64k/512k + joint rating"
+STEP_DESC="1.11: round-robin panel of the nets at nodes 1k/8k/64k/512k (long budgets: champion lineage only) + joint rating"
 STEP_ORDER=7
 STEP_CLOCK=0
 STEP_KIND="arena-nodes"
@@ -11,6 +11,10 @@ STEP_KIND="arena-nodes"
 _nets() { echo $PANEL_NETS $PANEL_EXTRA_NETS; }
 _budgets() { if [ "$MODE" = pilot ]; then echo $PILOT_PANEL_BUDGETS; else echo $PANEL_BUDGETS; fi; }
 _pairs() { if [ "$MODE" = pilot ]; then echo $PILOT_PANEL_PAIRS; else echo $PANEL_PAIRS; fi; }
+# Nets that play at one budget: the long subset from PANEL_LONG_FROM on, else all.
+_budget_nets() { # <budget>
+    if [ -n "$PANEL_LONG_FROM" ] && [ "$1" -ge "$PANEL_LONG_FROM" ]; then echo $PANEL_NETS_LONG; else _nets; fi
+}
 
 step_preflight() {
     local n count=0
@@ -20,17 +24,26 @@ step_preflight() {
     need_file "opening suite" "$SUITE"
     [ -n "$TB" ] && need_dir "tablebases (TB)" "$TB"
     for n in $(_nets); do need_file "panel net" "$n"; count=$((count + 1)); done
+    for n in $PANEL_NETS_LONG; do
+        case " $(_nets) " in *" $n "*) ;; *) pf_error "PANEL_NETS_LONG entry $n is not in PANEL_NETS / PANEL_EXTRA_NETS" ;; esac
+    done
+    [ "$(echo $PANEL_NETS_LONG | wc -w)" -ge 2 ] || pf_error "PANEL_NETS_LONG needs at least 2 nets"
     [ "$count" -ge 2 ] || pf_error "the panel needs at least 2 nets (PANEL_NETS / PANEL_EXTRA_NETS)"
     [ "$(echo $(_budgets) | wc -w)" = "$(echo $(_pairs) | wc -w)" ] || pf_error "budgets and pairs lists differ in length"
 }
 
 step_outputs() {
-    local chk nets=($(_nets)) i j b
+    local i j b a c
+    local all=($(_nets)) sub
     echo "experiments/log/${BATCH_DATE}-panel.md"
     for b in $PANEL_BUDGETS; do
-        for ((i = 0; i < ${#nets[@]}; i++)); do
-            for ((j = i + 1; j < ${#nets[@]}; j++)); do
-                echo "experiments/results/${BATCH_DATE}-panel-$b-$(basename "${nets[$i]%.safetensors}")-vs-$(basename "${nets[$j]%.safetensors}").json"
+        sub=" $(_budget_nets "$b") "
+        for ((i = 0; i < ${#all[@]}; i++)); do
+            case "$sub" in *" ${all[$i]} "*) ;; *) continue ;; esac
+            for ((j = i + 1; j < ${#all[@]}; j++)); do
+                case "$sub" in *" ${all[$j]} "*) ;; *) continue ;; esac
+                a=$(basename "${all[$i]%.safetensors}"); c=$(basename "${all[$j]%.safetensors}")
+                echo "experiments/results/${BATCH_DATE}-panel-$b-$a-vs-$c.json"
             done
         done
     done
@@ -45,15 +58,16 @@ _budget_totals() { # <budget>
 
 step_run() {
     local nets=($(_nets)) budgets=($(_budgets)) pairs=($(_pairs)) bi b p np nets_n bin phase tot units pool_units=0 pool_secs=0 pool_conc=1 secs
-    local full_b=($PANEL_BUDGETS) full_p=($PANEL_PAIRS)
+    local full_b=($PANEL_BUDGETS) full_p=($PANEL_PAIRS) bn
     nets_n=${#nets[@]}
     np=$((nets_n * (nets_n - 1) / 2))
     bin="$(bin_path tk-arena-cli)" || die "tk-arena-cli vanished"
     mkdir -p "$RUN_RESULTS_DIR"
-    log "panel: $nets_n nets, $np pairings per budget; budgets ${budgets[*]} pairs ${pairs[*]} (full run: ${full_b[*]} / ${full_p[*]})"
+    log "panel: $nets_n nets, $np pairings per budget below ${PANEL_LONG_FROM:-never} (long budgets: $(echo $PANEL_NETS_LONG | wc -w) nets); budgets ${budgets[*]} pairs ${pairs[*]} (full run: ${full_b[*]} / ${full_p[*]})"
     for bi in "${!budgets[@]}"; do
         b="${budgets[$bi]}"; p="${pairs[$bi]}"
         phase="panel-nodes$b"
+        bn=($(_budget_nets "$b")); np=$(( ${#bn[@]} * (${#bn[@]} - 1) / 2 ))
         # Pilot unit = pair x knode, so a pilot at 1k/8k projects 64k/512k at equal cost per node.
         # Refuse to resume onto matches played at another size.
         local ej
@@ -67,6 +81,7 @@ step_run() {
         done
         phase_begin "$phase" arena-nodes pair-knode ""
         run_cmd env BUDGETS="$b" PAIRS="$p" TB="$TB" THREADS="$THREADS_PANEL" \
+            LONG_FROM="$PANEL_LONG_FROM" NETS_LONG="$PANEL_NETS_LONG" \
             SEED_BASE=$((PANEL_SEED_BASE + bi * 100)) OPENINGS="$SUITE" DATE="$BATCH_DATE" \
             RESULTS_DIR="$RUN_RESULTS_DIR" LOG_DIR="$RUN_DIR" BIN="$bin" SKIP_RATING=1 \
             bash experiments/panel.sh "${nets[@]}"
@@ -90,6 +105,7 @@ step_run() {
         for k in "${!full_b[@]}"; do
             fb="${full_b[$k]}"; fpp="${full_p[$k]}"
             case " ${budgets[*]} " in *" $fb "*) continue ;; esac
+            bn=($(_budget_nets "$fb")); np=$(( ${#bn[@]} * (${#bn[@]} - 1) / 2 ))
             printf 'panel-nodes%s\tarena-nodes\tpair-knode\t%s\t%s\t%s\t1\t%s\t%s\t0\t%s\t%s\textrapolated from the pilot budgets at equal cost per knode (RAM at this budget NOT exercised: ~2 trees x nodes x 9 x 72 B per game)\n' \
                 "$fb" "$pool_units" "$pool_secs" \
                 "$(awk -v p="$fpp" -v np="$np" -v b="$fb" 'BEGIN{printf "%.0f", p * np * b / 1000}')" \
@@ -100,6 +116,7 @@ step_run() {
     # The joint rating over everything (every match exists now: panel.sh skips them).
     run_cmd env BUDGETS="${budgets[*]}" PAIRS="${pairs[*]}" TB="$TB" THREADS="$THREADS_PANEL" \
         SEED_BASE="$PANEL_SEED_BASE" OPENINGS="$SUITE" DATE="$BATCH_DATE" \
+        LONG_FROM="$PANEL_LONG_FROM" NETS_LONG="$PANEL_NETS_LONG" \
         RESULTS_DIR="$RUN_RESULTS_DIR" LOG_DIR="$RUN_DIR" BIN="$bin" \
         bash experiments/panel.sh "${nets[@]}"
     if [ "$MODE" = full ]; then
@@ -119,6 +136,8 @@ dir). Ratings are per opening set x control and never chained with other suites 
 RECORD (the AI, via the experiment-runner agent): experiments/log/<date>-roadmap-1.11-panel.md (the
 table, per-budget match JSONs by name), experiments/ELO.md "every-control panel" table and index row,
 roadmap 1.11 (close it). v35b-gen75 is a panel member and v35c-gen115, fb38-new407 and fb311c-gen10 are in PANEL_EXTRA_NETS; add later winners there and
-re-run (finished matches are skipped, only the new pairings play) once they have decided.
+re-run (finished matches are skipped, only the new pairings play) once they have decided. Budgets
+>= PANEL_LONG_FROM (64000) play only PANEL_NETS_LONG (v34-gen60, v35b-gen75, v35c-gen115, fb311c-gen10);
+a later winner must be added to PANEL_NETS_LONG as well to be rated at 64k/512k.
 EOT
 }
