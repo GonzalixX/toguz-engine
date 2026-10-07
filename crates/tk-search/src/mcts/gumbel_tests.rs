@@ -1465,8 +1465,8 @@ fn search_gumbel_c_base_none_reproduces_the_constant_coefficient() {
     let report = searcher.search_gumbel(&pos, &rs, &[], Budget::nodes(64), &gumbel_opts(64, 4), 5);
 
     assert_eq!(report.best_move, legal.as_slice()[8]);
-    assert_eq!(report.best_value.to_bits(), 1_030_763_152u32);
-    assert_eq!(report.root_value.to_bits(), 1_050_129_446u32);
+    assert_eq!(report.best_value.to_bits(), 1_042_983_595u32);
+    assert_eq!(report.root_value.to_bits(), 1_065_353_216u32);
     assert_eq!(report.nodes, 64);
 }
 

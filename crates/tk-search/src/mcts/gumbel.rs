@@ -8,7 +8,7 @@ use tk_core::{Budget, Move, Position, Ruleset};
 
 use super::evaluator::{LeafEvaluator, Xorshift64};
 use super::forest::Forest;
-use super::node::{outcome_value, time_budget_capacity_hint, Node, Proof, NO_PARENT};
+use super::node::{terminal_value, time_budget_capacity_hint, Node, Proof, NO_PARENT};
 use super::options::{GumbelOptions, QScale};
 use super::parallel::{run_phase, Clock, Env, Pool, Shared};
 use super::searcher::{MctsSearcher, TreeContext};
@@ -598,7 +598,7 @@ impl<E: LeafEvaluator + Send> MctsSearcher<E> {
         // panicking on an out-of-range slice index. No session either: there
         // is no tree here to resume (`previous`, if any, is simply dropped).
         if let Some(outcome) = pos.is_terminal(rs) {
-            let value = outcome_value(rs, pos, &outcome);
+            let value = terminal_value(pos, outcome.margin());
             return (
                 GumbelReport {
                     best_move: Move::NONE,

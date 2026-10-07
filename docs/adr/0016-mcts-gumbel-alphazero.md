@@ -1462,3 +1462,43 @@ fixed-node check at `nodes=8600` that threads=8 plays a TKN identical to a
 `movetime=10000` run at 8 threads (`cap-t8`) that records whether the 1 GiB tree
 cap binds. The record goes
 into a further addendum and `experiments/ELO.md`.
+
+## Addendum 2026-10-07 — roadmap 1.14: MCTS terminals are valued by the game result
+
+**Finding.** The "Pasos 6 y 7" addendum left `outcome_value`, the value of a
+real terminal position, as `margin_for_mover / 162`: a win by 4 stones was
++0.025. Network leaves are in result scale (about ±1, the value head trains on
+the game result) and tablebase leaves are ±1/0. In the unproven part of the tree,
+finishing a won game looked worse than continuing it; the MCTS-Solver (addendum
+2026-09-24) only fixed it once a win was proven.
+
+**Decision (measured).** `az:net=fb311c-gen10,tb=kazakh,terminal=result` over
+`terminal=margin`, `--tc movetime=100`, balanced suite, 600 pairs, fixed N, no
+`--sprt`, seed `1048576*6501`, 8 threads, machine alone (idle 7 / 2 / 6 %):
+**+22.0 [+7.8, +36.3]**, pentanomial [53, 31, 392, 35, 89], +595 =86 −519, no
+forfeits. Screening at `nodes=1000`: +13.9 [−0.1, +27.9]. Record:
+`experiments/log/2026-10-07-mcts-terminal-value-screen.md`.
+
+**Adopted.** One function, `terminal_value` in `crates/tk-search/src/mcts/node.rs`:
+the result for the mover, +1 / −1 / 0. It serves Gumbel, plain MCTS/UCT and the
+uniform-rollout evaluator. Max-plies adjudication is by score, so its result is
+the sign of the margin (consistent).
+
+**Measured narrower than adopted.** The measurement switched only the Gumbel
+tree and the Gumbel terminal root (plain `search` was hard-coded to the margin,
+`UniformRollout` untouched). Plain MCTS/UCT terminals and `UniformRollout` also
+changed, for consistency and **not measured**: the `uct`/`mcts` agents'
+strength changed unmeasured, and earlier `uct` ladder rows are on the margin
+scale.
+
+**Deleted (ADR 0021 D7).** The margin path and the `az` option `terminal=`
+(it existed only for the measurement). The stone margin remains in
+`Outcome::margin()`, in self-play margin targets and in the stored
+`Node::terminal`. Golden hashes of `mcts/golden_tests.rs` were regenerated (51
+of 85 changed: search behaviour changed, expected).
+
+**Implication for training data.** Self-play from now on records root values on
+the result scale at terminals. Networks trained before 2026-10-07 learned root
+values pulled towards `margin / 162` near the end of the game (value target 75 %
+root value); the next campaign trains on result-scale targets, and datasets
+recorded earlier are not comparable with it.

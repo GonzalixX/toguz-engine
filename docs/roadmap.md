@@ -173,35 +173,32 @@ decided ones replaced, and the old and new suites compared like 1.10
 did (signal-to-noise). A new suite is a new Elo scale: never chained with
 the old one (ADR 0019 addendum 2026-09-28).
 
-### 1.14 MCTS terminal value scale (P0, S; decision in the batch's last clock block)
+### 1.14 MCTS terminal value scale — done 2026-10-07
 
-Raised by Gonza 2026-10-07. In the MCTS tree
-(`crates/tk-search/src/mcts/node.rs`, `outcome_value` / `margin_value`) a
-real terminal position is valued `margin_for_mover / 162` (a win by 4
-stones is +0.025), while network leaves are in result scale (the value head
-trains on the game result, `w_result = 1`, about ±1) and tablebase-probed
-leaves are already ±1/0 (`crates/tk-agents/src/net_eval.rs` converts the
-probe's score to its sign). In the unproven part of the tree, finishing a
-won game looks much worse than continuing it; the MCTS-Solver (ADR 0016
-addendum 2026-09-24) only fixes it once a win is proven.
-
-- **Training implication.** The value target is 75 % root value
-  (`--value-mix 0.75`), so late-game root values are pulled towards
-  `margin / 162`. If the fix is adopted, self-play data from then on carries
-  result-valued terminals; the existing datasets and nets do not.
-- **Under measurement.** Branch `fix-terminal-value-result`: a temporary
-  `az` option `terminal=margin|result` (default `result`; plain `uct` and
-  its rollouts untouched). Screening, `nodes=1000`, 600 pairs, balanced
-  suite: `terminal=result` over `terminal=margin` **+13.9 [−0.1, +27.9]**,
-  pentanomial [56, 32, 400, 32, 80]. At 1000 nodes few terminals are
-  reached. Record:
-  `experiments/log/2026-10-07-mcts-terminal-value-screen.md`.
-- **Done when.** `terminal=result` vs `terminal=margin` decided at
-  `movetime=100` (machine alone, balanced suite, fixed N, no `--sprt`), run
-  in the final batch's last clock block; then the loser is deleted (the
-  option, and the margin path if `result` wins), with an ADR 0016 addendum
-  and this item removed. If adopted, note in the next campaign's record that
-  its data uses result-valued terminals.
+- **Finding (Gonza, 2026-10-07).** A real terminal in the MCTS tree was
+  valued `margin_for_mover / 162` (a 4-stone win +0.025) while network leaves
+  are in result scale (about ±1) and tablebase leaves already ±1/0. In the
+  unproven tree, finishing a won game looked worse than continuing it.
+- **Decision.** `terminal=result` over `terminal=margin`, `fb311c-gen10` with
+  tablebases, `movetime=100`, balanced suite, 600 pairs, fixed N, no `--sprt`,
+  8 threads, machine alone: **+22.0 [+7.8, +36.3]**, pentanomial
+  [53, 31, 392, 35, 89]. Screening at `nodes=1000`: +13.9 [−0.1, +27.9].
+  Record: `experiments/log/2026-10-07-mcts-terminal-value-screen.md`; ADR 0016
+  addendum 2026-10-07.
+- **Adopted and deleted.** One function, `terminal_value`
+  (`crates/tk-search/src/mcts/node.rs`): result for the mover, +1/-1/0, used
+  by Gumbel, plain MCTS/UCT and the uniform-rollout evaluator. The margin path
+  and the `az` option `terminal=` are gone (ADR 0021 D7). Golden hashes
+  regenerated. **Measured narrower than adopted:** the measurement switched
+  only the Gumbel tree and its terminal root; plain MCTS/UCT terminals and
+  `UniformRollout` changed too, for consistency and unmeasured, so the
+  `uct`/`mcts` agents' strength changed unmeasured and earlier `uct` ladder
+  rows are on the margin scale.
+- **Training implication.** Networks trained before 2026-10-07 learned root
+  values pulled towards `margin / 162` near the end of the game (the value
+  target is 75 % root value, `--value-mix 0.75`). Self-play from now on
+  records result-scale root values at terminals, so the next campaign trains on
+  result-scale targets; earlier datasets are not comparable.
 
 ---
 
@@ -686,9 +683,9 @@ in full:
   1.1's curve is to be re-measured with the current champion later). Done
   2026-10-07: +68.0 at 180k and +59.6 at 750k, `c_base = 2000` stays
   (`experiments/log/2026-10-07-roadmap-4.7-confirmation.md`).
-- **1.14** (P0) the MCTS terminal-value scale: `terminal=result` vs
-  `terminal=margin` at `movetime=100`, in the batch's last clock block
-  (screen +13.9 [−0.1, +27.9] at `nodes=1000`).
+- **1.14** the MCTS terminal-value scale — done 2026-10-07: `terminal=result`
+  over `terminal=margin` **+22.0 [+7.8, +36.3]** at `movetime=100`, adopted,
+  option deleted (§1.14).
 - **3.11** (with 3.16) — done 2026-10-06, preset not adopted (§3 Closed).
 - **Champion decision — done 2026-10-06:** `v35c-gen115` beat `v35b-gen75`
   by +62.3 [+44.0, +81.0] at `movetime=100` (balanced suite, both with
@@ -736,9 +733,9 @@ Order from here:
    on; `experiments/log/2026-10-06-roadmap-3.8-move-features.md`), and so are
    3.11 and 3.16 (2026-10-06; preset not adopted, the control's `fb311c-gen10`
    is the champion).
-3. **1.14** (P0, the terminal-value decision at `movetime=100`; it needs the
-   machine alone, so it goes in the batch's last clock block, and it changes
-   what self-play records, so it comes before any new campaign).
+3. **1.14** — done 2026-10-07 (`result` adopted, +22.0 [+7.8, +36.3]); self-play
+   data from now on carries result-valued terminals, so any new campaign
+   starts from it.
 4. **1.13** (P2, re-balance the suite once the batch is done; a new suite
    is a new Elo scale, so it goes in before 3.6's full sweep).
 5. **3.6's full sweep** (on 3.8's 407-wide input, re-checking the
