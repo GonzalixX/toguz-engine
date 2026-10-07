@@ -1,0 +1,176 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "gauntlet",
+    "agents": [
+      "az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh",
+      "az:net=data/nets/kazakh/fb311c-gen10.safetensors",
+      "ab-nnue:nnue=data/nets/kazakh/nnue-v3.safetensors",
+      "ab-classic"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=5000",
+    "pairs": 50,
+    "opening_plies": null,
+    "openings_file": {
+      "path": "data/openings/kazakh-balanced-600.txt",
+      "sha256": "5b3866bee8dd369846b0f204d401fe7de4df8c02793bb6a83d46c4d5fbedb2bc"
+    },
+    "seed": 6356467712,
+    "threads": 8,
+    "sprt": null,
+    "event": "batch-portrait-5000"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh",
+      "b": "az:net=data/nets/kazakh/fb311c-gen10.safetensors",
+      "pairs": 50,
+      "games": 100,
+      "pentanomial": [
+        6,
+        2,
+        35,
+        2,
+        5
+      ],
+      "wins": 46,
+      "draws": 6,
+      "losses": 48,
+      "score": 0.49,
+      "elo": -6.94963842776909,
+      "elo_ci95": [
+        -54.532057113253586,
+        40.371930752246286
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 4,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 2,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 14243240478,
+      "totals": {
+        "a": {
+          "time_s": 33857.8850291,
+          "nodes": 7229864479,
+          "plies": 6859
+        },
+        "b": {
+          "time_s": 33839.4648625,
+          "nodes": 7013375999,
+          "plies": 6861
+        }
+      },
+      "elapsed_s": 9066.424871,
+      "games_per_s": 0.011029705911958912
+    },
+    {
+      "a": "az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh",
+      "b": "ab-nnue:nnue=data/nets/kazakh/nnue-v3.safetensors",
+      "pairs": 50,
+      "games": 100,
+      "pentanomial": [
+        0,
+        0,
+        0,
+        1,
+        49
+      ],
+      "wins": 99,
+      "draws": 1,
+      "losses": 0,
+      "score": 0.9949505049495051,
+      "elo": null,
+      "elo_ci95": null,
+      "elo_infinite": true,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 10847016054,
+      "totals": {
+        "a": {
+          "time_s": 33849.848884,
+          "nodes": 7152512325,
+          "plies": 6774
+        },
+        "b": {
+          "time_s": 25524.2585069,
+          "nodes": 3694503729,
+          "plies": 6729
+        }
+      },
+      "elapsed_s": 8036.9770426,
+      "games_per_s": 0.01244248919338079
+    },
+    {
+      "a": "az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh",
+      "b": "ab-classic",
+      "pairs": 50,
+      "games": 100,
+      "pentanomial": [
+        0,
+        0,
+        2,
+        1,
+        47
+      ],
+      "wins": 97,
+      "draws": 1,
+      "losses": 2,
+      "score": 0.9749525047495251,
+      "elo": null,
+      "elo_ci95": null,
+      "elo_infinite": true,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 1,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 200516938872,
+      "totals": {
+        "a": {
+          "time_s": 33760.0078052,
+          "nodes": 6494945411,
+          "plies": 6756
+        },
+        "b": {
+          "time_s": 26718.802331,
+          "nodes": 194021993461,
+          "plies": 6709
+        }
+      },
+      "elapsed_s": 7984.6492887,
+      "games_per_s": 0.012524031599173873
+    }
+  ],
+  "games_file": "2026-10-05-fb-1.12-portrait-movetime5000.tkn",
+  "elapsed_s": 25088.0780469,
+  "games_per_s": 0.011957870963219099
+}

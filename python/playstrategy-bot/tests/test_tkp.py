@@ -14,6 +14,7 @@ from tkrules import Position
 pytestmark = pytest.mark.engine
 
 ENGINE = b.DEFAULT_ENGINE
+BOOK = b.REPO / "data" / "books" / "kazakh-az-gen7-book-fixed.tkb"
 
 
 @pytest.fixture(scope="module")
@@ -58,8 +59,8 @@ def test_network_and_book_load(engine_factory=None):
     if not ENGINE.exists():
         pytest.skip(f"{ENGINE} not built")
     options = {"NetFile": str(b.DEFAULT_NET)}
-    if b.DEFAULT_BOOK.exists():
-        options["BookFile"] = str(b.DEFAULT_BOOK)
+    if BOOK.exists():
+        options["BookFile"] = str(BOOK)
     with TkpEngine([str(ENGINE)], options) as eng:
         eng.new_game()
         best = eng.bestmove([], wtime_ms=3000, btime_ms=3000, winc_ms=0, binc_ms=0)

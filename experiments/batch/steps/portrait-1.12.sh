@@ -4,22 +4,27 @@
 # movetime=100/1000/5000, and the ab-nnue revival trigger (az vs ab-nnue at
 # movetime=100 and movetime=20, fixed N, no --sprt).
 # Protocols follow the 2026-09 logs (phase6-step4-rerun-opening-book,
-# phase6-closing-final-strength-portrait): --opening-plies 0 so the book is
-# exercised; the "full champion" is net + tablebases + book.
-#   book-100/1000   az:net,tb,book vs az:net,tb            (opening-plies 0)
-#   portrait-N      gauntlet: full champion vs the panel    (opening-plies 0)
+# phase6-closing-final-strength-portrait): the book phase uses --opening-plies 0
+# so the book is exercised.
+#   book-100        az:net,tb,book vs az:net,tb            (opening-plies 0)
+#   portrait-N      gauntlet: az:net,tb vs the panel       (balanced suite)
+# 2026-10-06: the book (built with az-gen7) loses -292.9 [-339.3, -253.8] for the
+# champion fb311c-gen10 at movetime=100 (200 pairs) and lost all 8 pilot pairs at
+# 1000 ms, so the portrait's champion plays without it (net + tablebases), on the
+# balanced suite rather than from the start position, and the 1000 ms book
+# phase was dropped (roadmap 1.12 record).
 #   abnnue-100/20   az:net vs ab-nnue:nnue, balanced suite  (bare agents)
 # ASSUMPTIONS: pairs 200/100/50 at 100/1000/5000 ms (config.sh); at 1000 and 5000 ms the
 # panel is the bare champion, ab-nnue and ab-classic (the weaker rivals' sweeps were saturated
 # at 100 ms and would cost hours); ab-nnue and ab-classic play without tablebases or book,
 # as in the 2026-09-18 gauntlet.
-STEP_DESC="1.12: book on/off, portrait vs panel at 100/1000/5000 ms, ab-nnue trigger at 100/20 ms (clock: alone)"
+STEP_DESC="1.12: book on/off at 100 ms, portrait vs panel at 100/1000/5000 ms, ab-nnue trigger at 100/20 ms (clock: alone)"
 STEP_ORDER=10
 STEP_CLOCK=1
 STEP_KIND="arena-clock"
 
-_full_champ() { printf 'az:net=%s,tb=%s,book=%s' "$NET_CHAMPION" "$TB_DIR" "$BOOK"; }
-_no_book() { printf 'az:net=%s,tb=%s' "$NET_CHAMPION" "$TB_DIR"; }
+_book_champ() { printf 'az:net=%s,tb=%s,book=%s' "$NET_CHAMPION" "$TB_DIR" "$BOOK"; }
+_champ() { printf 'az:net=%s,tb=%s' "$NET_CHAMPION" "$TB_DIR"; }
 _bare() { printf 'az:net=%s' "$NET_CHAMPION"; }
 _nnue() { printf 'ab-nnue:nnue=%s' "$NNUE_NET"; }
 
@@ -44,7 +49,6 @@ step_preflight() {
 
 step_outputs() {
     echo "experiments/results/$(R 1.12-book-vs-nobook-movetime$MS_SHORT).json"
-    echo "experiments/results/$(R 1.12-book-vs-nobook-movetime$MS_MID).json"
     echo "experiments/results/$(R 1.12-portrait-movetime$MS_SHORT).json"
     echo "experiments/results/$(R 1.12-portrait-movetime$MS_MID).json"
     echo "experiments/results/$(R 1.12-portrait-movetime$MS_LONG).json"
@@ -58,7 +62,7 @@ _gauntlet() {
     out="$(R 1.12-portrait-movetime$ms)"
     json="$RUN_RESULTS_DIR/$out.json"
     if [ "$MODE" = full ] && [ -f "$json" ]; then
-        rivals_chk=("$(_full_champ)")
+        rivals_chk=("$(_champ)")
         while IFS= read -r r; do rivals_chk+=("$r"); done < <(_rivals "$ms")
         check_resume_arena "$json" "$full" "$((1048576 * seedk))" "movetime=$ms" "${rivals_chk[@]}"
         log "skip portrait-$ms: $json exists and matches (resume)"
@@ -74,11 +78,11 @@ _gauntlet() {
     phase_begin "portrait-$ms" arena-clock pair $((full * nfull))
     phase_conc "$THREADS_CLOCK" "$pairs" "$full"
     local agents=()
-    agents+=(--agent "$(_full_champ)")
+    agents+=(--agent "$(_champ)")
     for r in "${rivals[@]}"; do agents+=(--agent "$r"); done
     # Fixed N, no --sprt (the 2026-09-18 gauntlet used one; ADR 0019 wants decisions).
     run_cmd "$bin" gauntlet "${agents[@]}" --ruleset kazakh --pairs "$pairs" \
-        --seed $((1048576 * seedk)) --opening-plies 0 --tc "movetime=$ms" --threads "$THREADS_CLOCK" \
+        --seed $((1048576 * seedk)) --openings "$SUITE" --tc "movetime=$ms" --threads "$THREADS_CLOCK" \
         --event "batch-portrait-$ms" --results-dir "$RUN_RESULTS_DIR" --out "$out"
     pa="$(bt arena-record "$RUN_DIR" "portrait-$ms" "$json")"
     phase_end "${pa% *}" "${pa#* }"
@@ -87,10 +91,7 @@ _gauntlet() {
 step_run() {
     ARENA_OPEN_ARGS="--opening-plies 0" arena_match book-100 arena-clock "$(R 1.12-book-vs-nobook-movetime$MS_SHORT)" \
         "$PAIRS_BOOK_100" "$PILOT_PAIRS_CLOCK" "$SEEDK_BOOK" "movetime=$MS_SHORT" "$THREADS_CLOCK" \
-        "$(_full_champ)" "$(_no_book)"
-    ARENA_OPEN_ARGS="--opening-plies 0" arena_match book-1000 arena-clock "$(R 1.12-book-vs-nobook-movetime$MS_MID)" \
-        "$PAIRS_BOOK_1000" "$PILOT_PAIRS_CLOCK" "$((SEEDK_BOOK + 1))" "movetime=$MS_MID" "$THREADS_CLOCK" \
-        "$(_full_champ)" "$(_no_book)"
+        "$(_book_champ)" "$(_champ)"
     _gauntlet "$MS_SHORT" "$PAIRS_PORTRAIT_100" "$PILOT_PAIRS_CLOCK" "$SEEDK_PORTRAIT"
     _gauntlet "$MS_MID" "$PAIRS_PORTRAIT_1000" "$PILOT_PAIRS_CLOCK" "$((SEEDK_PORTRAIT + 1))"
     _gauntlet "$MS_LONG" "$PAIRS_PORTRAIT_5000" "$PILOT_PAIRS_5000" "$((SEEDK_PORTRAIT + 2))"
@@ -102,8 +103,8 @@ step_run() {
 
 step_advice() {
     cat << EOT
-DECISIONS this feeds: roadmap 1.12 (a) the book's value for the champion (NET_CHAMPION, fb311c-gen10) under a clock (book-100 and
-book-1000: A is the book side) -> whether the PlayStrategy bot's default net/book moves
+DECISIONS this feeds: roadmap 1.12 (a) the book's value for the champion (NET_CHAMPION, fb311c-gen10) under a clock (book-100: A is the
+book side; the 1000 ms leg was dropped on 2026-10-06, see the step header) -> whether the PlayStrategy bot's default net/book moves
 (docs/cli.md, python/playstrategy-bot/USAGE.md); (b) the portrait rows of the champion ladder
 (experiments/ELO.md "Champion ladder": 1 s and 5 s columns, today "not measured - roadmap 4.6"
 for ab-nnue and ab-classic; roadmap 4.6 closes those cells); (c) the ab-nnue revival trigger: revive
