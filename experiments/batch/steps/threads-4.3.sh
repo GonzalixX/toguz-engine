@@ -15,7 +15,7 @@
 #   bench      cargo bench -p tk-benches --bench mcts -- mcts_gumbel_threads (the 1/2/4/8/16 curve at 20k
 #              simulations; the full run adds mcts_gumbel_threads_200k). Output saved as
 #              <run dir>/bench-mcts_gumbel_threads.txt. Fails if the net did not load (SKIPPED).
-#   m1000-t2/t4/t8   threads=N vs threads=1 at movetime=1000, one game at a time
+#   m1000-t8   threads=8 vs threads=1 at movetime=1000, one game at a time
 #   m100-t8          threads=8 vs threads=1 at movetime=100 (dispatch overhead at short control)
 #   cap-t8     tk-engine over TKP, Threads 8, `go movetime 10000` on the start position and on
 #              CAP_43_SUITE_POSITIONS positions of the balanced suite: whether, and when, the
@@ -23,13 +23,13 @@
 #              <run dir>/cap-t8/.
 # Like every clock step of the batch, the clock cells are a fixed-pair decision with no --sprt
 # (no step of this batch screens with SPRT); pairs and seeds are in config.sh.
-# CELLS="sanity bench m1000-t2 m1000-t4 m1000-t8 m100-t8 cap-t8" selects which run (default all).
-STEP_DESC="4.3: threads=N vs threads=1 for one game: TKN-exactness check, bench curve, movetime=1000 (2/4/8) and 100 (8), cap at 10 s (clock: alone)"
+# CELLS="sanity bench m1000-t8 m100-t8 cap-t8" selects which run (default all).
+STEP_DESC="4.3: threads=N vs threads=1 for one game: TKN-exactness check, bench curve, movetime=1000 and 100 (8 threads), cap at 10 s (clock: alone)"
 STEP_ORDER=11
 STEP_CLOCK=1
 STEP_KIND="arena-nodes,bench,arena-clock,tkp"
 
-CELLS=${CELLS:-"sanity bench m1000-t2 m1000-t4 m1000-t8 m100-t8 cap-t8"}
+CELLS=${CELLS:-"sanity bench m1000-t8 m100-t8 cap-t8"}
 _has() { case " $CELLS " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
 # Absolute path usable by a native Windows program too (`pwd -W` in Git Bash, `pwd` elsewhere):
@@ -48,10 +48,10 @@ _az_threads() { # <threads>
 
 step_preflight() {
     need_file "champion net" "$NET_CHAMPION"
-    if _has sanity || _has m1000-t2 || _has m1000-t4 || _has m1000-t8 || _has m100-t8 || _has cap-t8; then
+    if _has sanity || _has m1000-t8 || _has m100-t8 || _has cap-t8; then
         need_dir "tablebases (TB_DIR)" "$TB_DIR"
     fi
-    if _has sanity || _has m1000-t2 || _has m1000-t4 || _has m1000-t8 || _has m100-t8; then
+    if _has sanity || _has m1000-t8 || _has m100-t8; then
         need_bin tk-arena-cli tk-arena-cli
         need_file "opening suite" "$SUITE"
     fi
@@ -64,8 +64,6 @@ step_preflight() {
 step_outputs() {
     _has sanity && echo "experiments/results/$(R 4.3-sanity-t8-vs-t1-nodes$NODES_43_SANITY).json"
     _has sanity && echo "experiments/results/$(R 4.3-sanity-t1-vs-t1-nodes$NODES_43_SANITY).json"
-    _has m1000-t2 && echo "experiments/results/$(R 4.3-t2-vs-t1-movetime1000).json"
-    _has m1000-t4 && echo "experiments/results/$(R 4.3-t4-vs-t1-movetime1000).json"
     _has m1000-t8 && echo "experiments/results/$(R 4.3-t8-vs-t1-movetime1000).json"
     _has m100-t8 && echo "experiments/results/$(R 4.3-t8-vs-t1-movetime100).json"
     return 0
@@ -183,12 +181,10 @@ step_run() {
         _check_same_tkn "$json.tkn" "$jsonref.tkn" || { log "SANITY FAILED: threads=8 differs from threads=1 at fixed nodes; this is a bug, see the advice"; exit 1; }
     fi
     if _has bench; then _bench; fi
-    for n in 2 4 8; do
-        if _has "m1000-t$n"; then
-            arena_match "m1000-t$n" arena-clock "$(R 4.3-t$n-vs-t1-movetime1000)" "$PAIRS_43_M1000" "$PILOT_PAIRS_43" \
-                "$((SEEDK_43_M1000 + n / 4))" "movetime=1000" "$THREADS_43_ARENA" "$(_az_threads "$n")" "$(_az_threads 1)"
-        fi
-    done
+    if _has m1000-t8; then
+        arena_match m1000-t8 arena-clock "$(R 4.3-t8-vs-t1-movetime1000)" "$PAIRS_43_M1000" "$PILOT_PAIRS_43" \
+            "$SEEDK_43_M1000" "movetime=1000" "$THREADS_43_ARENA" "$(_az_threads 8)" "$(_az_threads 1)"
+    fi
     if _has m100-t8; then
         arena_match m100-t8 arena-clock "$(R 4.3-t8-vs-t1-movetime100)" "$PAIRS_43_M100" "$PILOT_PAIRS_43" \
             "$SEEDK_43_M100" "movetime=100" "$THREADS_43_ARENA" "$(_az_threads 8)" "$(_az_threads 1)"
@@ -202,13 +198,13 @@ DECISION this feeds: roadmap 4.3 close (threads for a single game). Two numbers 
 the SPEEDUP of the bench (experiments/batch/runs/<step>/<run>/bench-mcts_gumbel_threads.txt: the
 printed "speedup" column and criterion's times, fresh tree and _reuse, 20k and 200k) against the
 ceiling of docs/plans/single-game-threads.md §5/§2.5, about 1.72 / 2.55 / 3.19x at 2 / 4 / 8 threads, and
-the ELO of threads=N over threads=1 at equal clock (m1000-t2/t4/t8 at movetime=1000, m100-t8 at 100):
+the ELO of threads=N over threads=1 at equal clock (m1000-t8 at movetime=1000, m100-t8 at 100):
 A is the threaded side. The 1-thread forest must stay within +-2 % of main (compare the 1-thread rows
 with the bench of main).
 FLATNESS (the roadmap section 4 follow-up: leaf-parallel with virtual loss, or cross-round pipelining) is
 decided by the BENCH ALONE: open it iff the 8-thread speedup is <= 1.15x the 4-thread one. The 1000 ms
-cells play 100 pairs (about +-35 Elo each) and measure each N's gain over 1 thread; two such cells cannot
-separate t4 from t8, so they do not decide flatness.
+cell plays 100 pairs (about +-35 Elo) and measures the 8-thread gain over 1 thread; it cannot
+separate t4 from t8, so it does not decide flatness.
 SANITY: the cell plays threads=8 vs threads=1 and the reference threads=1 vs threads=1, same seed, pairs and
 nodes, and requires the two TKN files to be identical once the [White ]/[Black ]/[Event ] lines are stripped
 (<run dir>/sanity-t8.stripped.tkn and sanity-t1.stripped.tkn). If it printed NOT EXACT the step has already
