@@ -88,7 +88,9 @@ fixed-N decision stage; only the second is published). `v34-gen60` measured
 **+99.0 Elo** [+73.7, +125.4] against the former champion `az-p7-gen6`, directly
 in a 200-pair round robin (≈+131 chained through the intermediate
 crownings). The opening book and endgame tables currently ship for
-`az-gen7`, not yet rebuilt against the current champion. Full architecture,
+`az-gen7`, not yet rebuilt against the current champion. The book costs the
+current champion −292.9 [−339.3, −253.8] at `movetime=100` (roadmap 1.12), so
+neither the champion nor the PlayStrategy bot uses it. Full architecture,
 per-crate contracts, and current invariants:
 [`docs/architecture.md`](docs/architecture.md).
 

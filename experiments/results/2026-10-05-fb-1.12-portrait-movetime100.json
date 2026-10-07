@@ -1,0 +1,378 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "gauntlet",
+    "agents": [
+      "az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh",
+      "az:net=data/nets/kazakh/fb311c-gen10.safetensors",
+      "ab-nnue:nnue=data/nets/kazakh/nnue-v3.safetensors",
+      "ab-classic",
+      "uct",
+      "greedy-eval",
+      "greedy-capture",
+      "random"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=100",
+    "pairs": 200,
+    "opening_plies": null,
+    "openings_file": {
+      "path": "data/openings/kazakh-balanced-600.txt",
+      "sha256": "5b3866bee8dd369846b0f204d401fe7de4df8c02793bb6a83d46c4d5fbedb2bc"
+    },
+    "seed": 6354370560,
+    "threads": 8,
+    "sprt": null,
+    "event": "batch-portrait-100"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh",
+      "b": "az:net=data/nets/kazakh/fb311c-gen10.safetensors",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        16,
+        10,
+        135,
+        10,
+        29
+      ],
+      "wins": 201,
+      "draws": 24,
+      "losses": 175,
+      "score": 0.5325,
+      "elo": 22.6151987608955,
+      "elo_ci95": [
+        -1.2884410111337983,
+        46.7349095464348
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 1245488870,
+      "totals": {
+        "a": {
+          "time_s": 2790.0029271,
+          "nodes": 624176732,
+          "plies": 28290
+        },
+        "b": {
+          "time_s": 2785.6541434,
+          "nodes": 621312138,
+          "plies": 28273
+        }
+      },
+      "elapsed_s": 710.682563,
+      "games_per_s": 0.5628391926649817
+    },
+    {
+      "a": "az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh",
+      "b": "ab-nnue:nnue=data/nets/kazakh/nnue-v3.safetensors",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        0,
+        0,
+        2,
+        10,
+        188
+      ],
+      "wins": 388,
+      "draws": 10,
+      "losses": 2,
+      "score": 0.982487937801555,
+      "elo": 699.5959744374301,
+      "elo_ci95": [
+        618.5933235975729,
+        851.1082475198021
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 868632368,
+      "totals": {
+        "a": {
+          "time_s": 2691.7939073,
+          "nodes": 581611199,
+          "plies": 26989
+        },
+        "b": {
+          "time_s": 2057.7948311,
+          "nodes": 287021169,
+          "plies": 26808
+        }
+      },
+      "elapsed_s": 608.6632711,
+      "games_per_s": 0.657177817345713
+    },
+    {
+      "a": "az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh",
+      "b": "ab-classic",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        0,
+        0,
+        7,
+        7,
+        186
+      ],
+      "wins": 386,
+      "draws": 7,
+      "losses": 7,
+      "score": 0.9737381565460863,
+      "elo": 627.6467921025076,
+      "elo_ci95": [
+        550.740975805581,
+        762.9543827321498
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 14967013055,
+      "totals": {
+        "a": {
+          "time_s": 2736.0010106,
+          "nodes": 606759847,
+          "plies": 27421
+        },
+        "b": {
+          "time_s": 2083.014421,
+          "nodes": 14360253208,
+          "plies": 27239
+        }
+      },
+      "elapsed_s": 614.7804887,
+      "games_per_s": 0.6506387358613647
+    },
+    {
+      "a": "az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh",
+      "b": "uct",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        0,
+        0,
+        0,
+        0,
+        200
+      ],
+      "wins": 400,
+      "draws": 0,
+      "losses": 0,
+      "score": 0.9999875003124922,
+      "elo": null,
+      "elo_ci95": null,
+      "elo_infinite": true,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 1061582171,
+      "totals": {
+        "a": {
+          "time_s": 2019.5106495,
+          "nodes": 395229802,
+          "plies": 20208
+        },
+        "b": {
+          "time_s": 2007.4118413,
+          "nodes": 666352369,
+          "plies": 20011
+        }
+      },
+      "elapsed_s": 511.9753394,
+      "games_per_s": 0.7812876309018567
+    },
+    {
+      "a": "az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh",
+      "b": "greedy-eval",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        0,
+        0,
+        0,
+        1,
+        199
+      ],
+      "wins": 399,
+      "draws": 1,
+      "losses": 0,
+      "score": 0.998737531561711,
+      "elo": null,
+      "elo_ci95": null,
+      "elo_infinite": true,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 304433668,
+      "totals": {
+        "a": {
+          "time_s": 1547.561507,
+          "nodes": 304332416,
+          "plies": 15488
+        },
+        "b": {
+          "time_s": 0.0233593,
+          "nodes": 101252,
+          "plies": 15296
+        }
+      },
+      "elapsed_s": 197.5505783,
+      "games_per_s": 2.0247979198145427
+    },
+    {
+      "a": "az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh",
+      "b": "greedy-capture",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        0,
+        0,
+        0,
+        0,
+        200
+      ],
+      "wins": 400,
+      "draws": 0,
+      "losses": 0,
+      "score": 0.9999875003124922,
+      "elo": null,
+      "elo_ci95": null,
+      "elo_infinite": true,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 262655334,
+      "totals": {
+        "a": {
+          "time_s": 1495.7868358,
+          "nodes": 262574239,
+          "plies": 14969
+        },
+        "b": {
+          "time_s": 0.0106505,
+          "nodes": 81095,
+          "plies": 14770
+        }
+      },
+      "elapsed_s": 191.4263287,
+      "games_per_s": 2.0895767197566277
+    },
+    {
+      "a": "az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh",
+      "b": "random",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        0,
+        0,
+        0,
+        0,
+        200
+      ],
+      "wins": 400,
+      "draws": 0,
+      "losses": 0,
+      "score": 0.9999875003124922,
+      "elo": null,
+      "elo_ci95": null,
+      "elo_infinite": true,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 176919783,
+      "totals": {
+        "a": {
+          "time_s": 941.7425752,
+          "nodes": 176910550,
+          "plies": 9426
+        },
+        "b": {
+          "time_s": 0.0034658,
+          "nodes": 9233,
+          "plies": 9233
+        }
+      },
+      "elapsed_s": 119.4673612,
+      "games_per_s": 3.3481948205950665
+    }
+  ],
+  "games_file": "2026-10-05-fb-1.12-portrait-movetime100.tkn",
+  "elapsed_s": 2954.5724939,
+  "games_per_s": 0.9476836346987153
+}

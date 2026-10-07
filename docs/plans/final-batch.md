@@ -134,8 +134,8 @@ measurements; the pilot replaces them.
 | 0 | `build` | all | build | minutes |
 | 7 | `panel-1.11` | 1.11 | round robin at four budgets + joint rating | ~15-20 h (the 512k budget is two thirds) |
 | 8 | `confirm-4.7` | 4.7, 1.1 | three fixed-node cells at 180k-1.5M | ~35 h (cell11 alone ~25 h) |
-| 9 | `cell-3.6` | 3.6 | movetime=1600, **machine alone** | ~4 h |
-| 10 | `portrait-1.12` | 1.12 (4.6 cells) | book, portrait, ab-nnue trigger, **machine alone** | ~11 h |
+| 9 | `cell-3.6` | 3.6 | movetime=1600, **machine alone** | done 2026-10-06 (4.5 h) |
+| 10 | `portrait-1.12` | 1.12 (4.6 cells) | book, portrait, ab-nnue trigger, **machine alone** | done 2026-10-07 (10.9 h) |
 | 11 | `threads-4.3` | 4.3 | TKN-exactness check, bench, `movetime=1000`/`100` threads cells, cap at 10 s, **machine alone** | ~21 h (three 1000 ms cells ~6.5 h each) |
 
 Steps 7-11 depend on nothing before them except `PANEL_EXTRA_NETS` (the
@@ -268,32 +268,36 @@ Step numbers are kept so that citations hold.
   deleted) and 1.1 (the 750k cell of the curve is the **sign-flipped** printed
   Elo: A is the capped side; the 50-pair cell was -13.9 [-53.8, +25.7]).
 
-### 9. `cell-3.6` (roadmap 3.6, machine alone)
+### 9. `cell-3.6` (roadmap 3.6) — done 2026-10-06
 
-- **Measures.** The residual net's `movetime=1600` cell: `v36-res3-w10` vs
-  `v36-mlp256x2-w10`, suite, 300 pairs (the clock rows of the size screen), seed
-  `6040`, `THREADS_CLOCK`.
-- **Pilot.** `THREADS_CLOCK` pairs (8) at the real budget, one pair per thread.
-- **Result feeds.** Roadmap 3.6's crossover table (at fixed nodes the residual net
-  was +43.7, at `movetime=100` -10.4 [-35.3, +14.4]). Nothing is deleted by this
-  cell.
+Ran 2026-10-06 (4.5 h, machine alone, no forfeits; `tk-arena-cli` at 952a23f, pre-#58): `v36-res3-w10` vs
+`v36-mlp256x2-w10`, suite, `movetime=1600`, 300 pairs, **+8.7 [−16.5, +33.9]**,
+pentanomial [52, 24, 139, 27, 58]. A tie: with the screen's −10.4 at 100 ms and
++43.7 at fixed nodes, the gap narrows and turns positive with time. Nothing
+deleted. Record: `experiments/log/2026-10-07-roadmap-3.6-movetime1600.md`.
 
-### 10. `portrait-1.12` (roadmap 1.12 and the 4.6 cells, machine alone)
+### 10. `portrait-1.12` (roadmap 1.12) — done 2026-10-07
 
-- **Measures.** (a) Book on/off for `fb311c-gen10` (`NET_CHAMPION`) under a clock: `az:net,tb,book`
-  vs `az:net,tb`, `--opening-plies 0`, `movetime=100` (200 pairs) and
-  `movetime=1000` (100); (b) the full champion (net + tablebases + book) in a
-  `gauntlet` against the panel at `movetime=100/1000/5000` (200/100/50 pairs),
-  `--opening-plies 0`, fixed N: rivals the bare champion, `ab-nnue`,
-  `ab-classic` (and `uct`, `greedy-eval`, `greedy-capture`, `random` at 100 ms);
-  (c) the `ab-nnue` trigger: `az:net` vs `ab-nnue:nnue=nnue-v3` at `movetime=100`
-  and `movetime=20` on the suite (300 pairs each).
-- **Pilot.** `THREADS_CLOCK` pairs per phase (8) at the real budgets, the first rival
-  only: ~15 min.
-- **Result feeds.** 1.12 (does the PlayStrategy default net/book move?), the
-  champion-ladder rows of `ELO.md` (the 1 s and 5 s columns the ladder lists as
-  "not measured - roadmap 4.6"), and the `ab-nnue` trigger: revive that line
-  (roadmap §9) iff `ab-nnue` is within ~30 Elo of `az` at `movetime=20`.
+Ran 2026-10-06/07 (10.9 h, machine alone, peak RAM 13.4 of 15.3 GB). **7 timeout
+forfeits, all in the 5 s run** (none at 100 ms or 1 s): 4 by the champion and 2 by
+the bare champion in their row (the −6.9 includes 6 forfeits), 1 by the champion
+against `ab-classic` (one of its 2 losses there). Probable cause: RAM near the
+limit with eight concurrent clocked pairs.
+Record: `experiments/log/2026-10-07-roadmap-1.12-book-and-portrait.md`.
+
+- **Book:** `az:net,tb,book` vs `az:net,tb`, `--opening-plies 0`, `movetime=100`,
+  200 pairs: **−292.9 [−339.3, −253.8]**. The 1000 ms leg was dropped (its pilot
+  lost 8 pairs of 8). The book is harmful; the champion plays without it.
+- **Change of protocol (2026-10-06, after the 100 ms leg):** the portrait's
+  champion is `az:net,tb` (no book) on the balanced suite, not `--opening-plies 0`;
+  `steps/portrait-1.12.sh` and `config.sh` (`PAIRS_BOOK_1000` removed) changed
+  accordingly. The book-100 leg was run by hand with the step's exact arguments.
+- **Portrait** (200/100/50 pairs at 100/1000/5000 ms): `ab-nnue` +699.6 / +655.0
+  and `ab-classic` +627.6 / +636.3 at 100 ms / 1 s; at 5 s no losses to `ab-nnue`
+  (99-1-0) and 2 to `ab-classic` (97-1-2, one a timeout), no finite estimate; the
+  champion's tablebases are worth +22.6 [−1.3, +46.7] / −1.7 / −6.9.
+- **`ab-nnue` trigger: not fired.** +636.4 [+575.1, +729.3] at 100 ms, +683.5
+  [+616.1, +792.4] at 20 ms (300 pairs each); the `ab-nnue` line stays parked.
 
 ### 11. `threads-4.3` (roadmap 4.3, machine alone)
 
@@ -424,9 +428,10 @@ These are choices made when the tooling was written; each is a line in
    screen's clock rows were on the suite without them).
 4. **1.12:** pairs 200/100/50 at 100/1000/5000 ms; the panel at 1000/5000 ms is the
    bare champion, `ab-nnue` and `ab-classic`; rivals play without tablebases or
-   book; the portrait uses `--opening-plies 0` (so the book is exercised), as
-   the 2026-09-18 closing did; the book is tested at 100 and 1000 ms; `ab-nnue`
-   trigger on the balanced suite with bare agents, 300 pairs.
+   book; the book was tested at 100 ms only, with `--opening-plies 0`, and the
+   portrait itself plays the balanced suite with no book (changed 2026-10-06,
+   see step 10); `ab-nnue` trigger on the balanced suite with bare agents,
+   300 pairs.
 5. **Panel threads:** 12 (`panel.sh` default 16), for RAM headroom at 512k.
 6. **Pilot pairs** equal the threads of the phase (`PILOT_PAIRS_*` in
     `config.sh`), except the panel (10/5).
