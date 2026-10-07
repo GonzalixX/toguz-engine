@@ -135,7 +135,7 @@ threads), **not** measurements; the pilot replaces them.
 | --- | --- | --- | --- | --- |
 | 0 | `build` | all | build | minutes |
 | 7 | `panel-1.11` | 1.11 | round robin at four budgets + joint rating; budgets >= 64000 only the champion lineage (6 pairings each) | ~15 h of the remainder (512k: 6 pairings x ~2 h; the ~20 h first projected became ~80 h with all 28 pairings per budget) |
-| 8 | `confirm-4.7` | 4.7 | two fixed-node cells at 180k and 750k (`cell11` dropped 2026-10-07: it was ~20 h) | `c180k` done; `c750k` running |
+| 8 | `confirm-4.7` | 4.7 | two fixed-node cells at 180k and 750k (`cell11` dropped 2026-10-07: it was ~20 h) | done 2026-10-07: +68.0 [+32.7, +104.8] at 180k, +59.6 [+18.4, +102.6] at 750k (`experiments/log/2026-10-07-roadmap-4.7-confirmation.md`) |
 | 9 | `cell-3.6` | 3.6 | movetime=1600, **machine alone** | done 2026-10-06 (4.5 h) |
 | 10 | `portrait-1.12` | 1.12 (4.6 cells) | book, portrait, ab-nnue trigger, **machine alone** | done 2026-10-07 (10.9 h) |
 | 11 | `threads-4.3` | 4.3 | TKN-exactness check, bench, `m1000-t8` and `m100-t8` cells, cap at 10 s, **machine alone** (`CELLS="sanity bench m1000-t8 m100-t8 cap-t8"`) | ~8 h (was ~21 h with the 2- and 4-thread cells) |
@@ -266,11 +266,11 @@ Step numbers are kept so that citations hold.
   the champion's long-budget behaviour comes from `c750k`. A watcher,
   `experiments/batch/runs/confirm-4.7/stop-after-c750k.sh`, stops the step once
   the `c750k` result exists. Roadmap 1.1: re-measure the node-doubling curve
-  with the current champion later (pending). Partial result (screening scale,
-  to be fixed in the record): `c180k` +68.0 [+32.7, +104.8], 150 pairs,
-  pentanomial [16, 7, 73, 11, 43], binary `target/post58` built at 9072bd0
-  (includes #57 threads and #58's in-tree repetition fix). `c750k` is running;
-  the 4.7 record is pending. The cell and its tooling (`NET_1_1`,
+  with the current champion later (pending). **Done 2026-10-07 (decision):**
+  `c180k` +68.0 [+32.7, +104.8] (150 pairs), `c750k` +59.6 [+18.4, +102.6]
+  (100 pairs), binary `target/post58` built at 9072bd0 (includes #57 threads
+  and #58's in-tree repetition fix); `c_base = 2000` stays. Record:
+  `experiments/log/2026-10-07-roadmap-4.7-confirmation.md`. The cell and its tooling (`NET_1_1`,
   `PAIRS_1_1_750K`, `CELL11_C_BASE`, `SEEDK_1_1`) were deleted (ADR 0021 D7).
 - **Measures.** `CELLS="c180k c750k"` (the default):
   `c180k` and `c750k`: `az:net=fb311c-gen10,c_base=2000` vs `c_base=1e12` (the
