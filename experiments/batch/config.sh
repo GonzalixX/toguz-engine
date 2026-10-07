@@ -48,22 +48,18 @@ PANEL_PAIRS=${PANEL_PAIRS:-"600 300 150 50"}
 # v35c-gen115, the 3.8 winner fb38-new407 and the champion fb311c-gen10); the AI appends the batch's later winners.
 PANEL_NETS=${PANEL_NETS:-"data/nets/kazakh/v34-gen60.safetensors data/nets/kazakh/v33-gen30.safetensors data/nets/kazakh/v31-mix075.safetensors data/nets/kazakh/az-p7-gen6.safetensors data/nets/kazakh/v35b-gen75.safetensors"}
 PANEL_EXTRA_NETS=${PANEL_EXTRA_NETS:-"data/nets/kazakh/v35c-gen115.safetensors data/nets/kazakh/fb38-new407.safetensors data/nets/kazakh/fb311c-gen10.safetensors"}
+# Budgets >= PANEL_LONG_FROM play only PANEL_NETS_LONG (the champion lineage; each
+# must be among PANEL_NETS + PANEL_EXTRA_NETS): a 512k pairing costs ~2 h and the full
+# list has 28 per budget. Seeds still index the full list (experiments/panel.sh).
+PANEL_LONG_FROM=${PANEL_LONG_FROM:-64000}
+PANEL_NETS_LONG=${PANEL_NETS_LONG:-"data/nets/kazakh/v34-gen60.safetensors data/nets/kazakh/v35b-gen75.safetensors data/nets/kazakh/v35c-gen115.safetensors data/nets/kazakh/fb311c-gen10.safetensors"}
 # 4.7 (roadmap 4.7 and its 2026-09-28 log: balanced suite, fixed N, no --sprt).
 # ASSUMPTION: 150 pairs at 180k (the 64k sweep cell's size), 100 at 750k.
 PAIRS_47_180K=${PAIRS_47_180K:-150}
 PAIRS_47_750K=${PAIRS_47_750K:-100}
-# Node budgets of the 4.7 cells (180k / 750k simulations; the 1.1 cell plays N vs 2N).
+# Node budgets of the 4.7 cells (180k / 750k simulations).
 NODES_47_MID=${NODES_47_MID:-180000}
 NODES_47_LONG=${NODES_47_LONG:-750000}
-# 1.1's 750k cell, re-run at 100 pairs (Gonza, 2026-10-06: 200 projected ~25 h; 100 halves it,
-# twice the original 50-pair cell) with the net of the other 1.1 cells.
-# ASSUMPTION: az-p7-gen6 (the net of every 1.1 cell), as the original cell.
-NET_1_1=${NET_1_1:-data/nets/kazakh/az-p7-gen6.safetensors}
-PAIRS_1_1_750K=${PAIRS_1_1_750K:-100}
-# c_base of both sides of the 1.1 cell. Empty = the az default (2000). If c750k shows
-# c_base=2000 LOSING to the constant coefficient, re-run cell11 with CELL11_C_BASE=1e12
-# (the cell then measures the node-doubling curve under the winning schedule).
-CELL11_C_BASE=${CELL11_C_BASE:-}
 # 3.6 residual net's movetime=1600 cell (3.5 log: v36-res3-w10 vs the
 # 256x256 control, suite, 300 pairs, machine alone).
 NET_36_RES=${NET_36_RES:-data/nets/kazakh/v36-res3-w10.safetensors}
@@ -116,13 +112,12 @@ CAP_43_SUITE_POSITIONS=${CAP_43_SUITE_POSITIONS:-4}
 # K = 6000+ is reserved for this batch (panel.sh uses SEED_BASE 5000+).
 SEEDK_47_180K=${SEEDK_47_180K:-6030}
 SEEDK_47_750K=${SEEDK_47_750K:-6031}
-SEEDK_1_1=${SEEDK_1_1:-6032}
 SEEDK_36=${SEEDK_36:-6040}
 SEEDK_BOOK=${SEEDK_BOOK:-6050}
 SEEDK_PORTRAIT=${SEEDK_PORTRAIT:-6060}   # +0/+1/+2 for 100/1000/5000
 SEEDK_ABNNUE=${SEEDK_ABNNUE:-6070}       # +0/+1 for 100/20
 SEEDK_43_SANITY=${SEEDK_43_SANITY:-6080}
-SEEDK_43_M1000=${SEEDK_43_M1000:-6081}   # +0/+1/+2 for 2/4/8 threads
+SEEDK_43_M1000=${SEEDK_43_M1000:-6083}   # threads=8 at movetime=1000
 SEEDK_43_M100=${SEEDK_43_M100:-6084}
 PANEL_SEED_BASE=${PANEL_SEED_BASE:-6100}
 
