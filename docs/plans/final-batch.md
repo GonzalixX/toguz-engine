@@ -125,20 +125,23 @@ Read it with these caveats in mind (all in the stated direction):
 ## 3. The order, and what each step costs
 
 Order of roadmap §10: 3.14 (step 1), 3.15/3.18 (step 2), 3.8 (step 3) and 3.11
-(step 6, with 3.16) are done (2026-10-06). The estimates below are
-arithmetic from the earlier logs (per-game cost x pairs / threads), **not**
-measurements; the pilot replaces them.
+(step 6, with 3.16) are done (2026-10-06). **Cut 2026-10-07** (Gonza: shorten
+the remaining ~3 days without losing quality): steps 7, 8 and 11 were reduced,
+and the terminal-value decision (roadmap 1.14, step 12) was added. The
+estimates below are arithmetic from the earlier logs (per-game cost x pairs /
+threads), **not** measurements; the pilot replaces them.
 
 | # | Step | Roadmap | Kind | Rough full cost |
 | --- | --- | --- | --- | --- |
 | 0 | `build` | all | build | minutes |
-| 7 | `panel-1.11` | 1.11 | round robin at four budgets + joint rating | ~15-20 h (the 512k budget is two thirds) |
-| 8 | `confirm-4.7` | 4.7, 1.1 | three fixed-node cells at 180k-1.5M | ~35 h (cell11 alone ~25 h) |
+| 7 | `panel-1.11` | 1.11 | round robin at four budgets + joint rating; budgets >= 64000 only the champion lineage (6 pairings each) | ~15 h of the remainder (512k: 6 pairings x ~2 h; the ~20 h first projected became ~80 h with all 28 pairings per budget) |
+| 8 | `confirm-4.7` | 4.7 | two fixed-node cells at 180k and 750k (`cell11` dropped 2026-10-07: it was ~20 h) | done 2026-10-07: +68.0 [+32.7, +104.8] at 180k, +59.6 [+18.4, +102.6] at 750k (`experiments/log/2026-10-07-roadmap-4.7-confirmation.md`) |
 | 9 | `cell-3.6` | 3.6 | movetime=1600, **machine alone** | done 2026-10-06 (4.5 h) |
 | 10 | `portrait-1.12` | 1.12 (4.6 cells) | book, portrait, ab-nnue trigger, **machine alone** | done 2026-10-07 (10.9 h) |
-| 11 | `threads-4.3` | 4.3 | TKN-exactness check, bench, `movetime=1000`/`100` threads cells, cap at 10 s, **machine alone** | ~21 h (three 1000 ms cells ~6.5 h each) |
+| 11 | `threads-4.3` | 4.3 | TKN-exactness check, bench, `m1000-t8` and `m100-t8` cells, cap at 10 s, **machine alone** (`CELLS="sanity bench m1000-t8 m100-t8 cap-t8"`) | ~8 h (was ~21 h with the 2- and 4-thread cells) |
+| 12 | terminal value (no batch step yet) | 1.14 | `terminal=result` vs `terminal=margin` at `movetime=100`, **machine alone**, last clock block | ~1 h (600 pairs of 100 ms games, arithmetic) |
 
-Steps 7-11 depend on nothing before them except `PANEL_EXTRA_NETS` (the
+Steps 7-12 depend on nothing before them except `PANEL_EXTRA_NETS` (the
 winners join the panel); the fixed-node long cells of 4.7 can run beside
 other fixed-node work (§6).
 
@@ -232,41 +235,59 @@ Step numbers are kept so that citations hold.
   `600/300/150/50` pairs per pairing on the suite, fixed N, no `--sprt`, then the
   joint rating (`python/plots/joint_rating.py`) written to
   `experiments/log/<date>-panel.md`. Fixed nodes: shares the machine.
+- **Cut 2026-10-07.** With 8 nets a budget has 28 pairings and a 512k pairing
+  costs ~2 h, so the remainder was ~80 h, not the ~20 h projected earlier.
+  Budgets >= `PANEL_LONG_FROM` (64000) play only `PANEL_NETS_LONG` (the
+  champion lineage `v34-gen60`, `v35b-gen75`, `v35c-gen115`, `fb311c-gen10`;
+  6 pairings per budget); 1000 and 8000 keep all 8 nets. Resume skips
+  existing result files by name; the new seed formula equals the old one for a
+  fixed net list, but about half of the 1k/8k files carry seeds of the shorter
+  6- and 7-net lists they were played with (and at 1000 two pairings share
+  K=6106); the results stay valid as fixed-N matches (checked for `v34-gen60`
+  vs `v35b-gen75` and vs `v35c-gen115` at 64000). The 64000 results played before the cut outside
+  the lineage (`v34-gen60` vs `az-p7-gen6`, `fb38-new407`, `v31-mix075`,
+  `v33-gen30`) stay on disk but out of the joint rating. Why: 1.11 asks
+  whether the ranking changes with the budget; the older nets are rated at 1k
+  and 8k. A later winner must join `PANEL_NETS_LONG` as well to be rated at
+  64k/512k.
 - **Pilot.** `1000 8000` budgets with `10 5` pairs per pairing; the other two
-  budgets are extrapolated in the projection.
+  budgets are extrapolated in the projection (with the lineage's 6 pairings).
 - **Full run.** Resumable: a finished match is skipped. To add a net to
   `PANEL_EXTRA_NETS`, relaunch: only the new pairings play (`FORCE=1`, since
   the last run finished).
-- **Result feeds.** Roadmap 1.11 (done when the four nets are rated jointly at
-  the four budgets); the table goes into `ELO.md`. Joint ratings are per opening
+- **Result feeds.** Roadmap 1.11 (done when the older nets are rated jointly at
+  1k/8k and the lineage at all four budgets); the table goes into `ELO.md`. Joint ratings are per opening
   set x control and never chained across them (ADR 0019 addendum 2026-09-28).
 
 ### 8. `confirm-4.7` (roadmap 4.7 and 1.1; fixed nodes, RAM-bound)
 
-- **Measures.** `CELLS="c180k c750k cell11"` (default all):
+- **Cut 2026-10-07: `cell11` is dropped.** It was the 1.1 750k cell re-run
+  with `az-p7-gen6` (~20 h at 100 pairs): it measures an obsolete 237 net, and
+  the champion's long-budget behaviour comes from `c750k`. A watcher,
+  `experiments/batch/runs/confirm-4.7/stop-after-c750k.sh`, stops the step once
+  the `c750k` result exists. Roadmap 1.1: re-measure the node-doubling curve
+  with the current champion later (pending). **Done 2026-10-07 (decision):**
+  `c180k` +68.0 [+32.7, +104.8] (150 pairs), `c750k` +59.6 [+18.4, +102.6]
+  (100 pairs), binary `target/post58` built at 9072bd0 (includes #57 threads
+  and #58's in-tree repetition fix); `c_base = 2000` stays. Record:
+  `experiments/log/2026-10-07-roadmap-4.7-confirmation.md`. The cell and its tooling (`NET_1_1`,
+  `PAIRS_1_1_750K`, `CELL11_C_BASE`, `SEEDK_1_1`) were deleted (ADR 0021 D7).
+- **Measures.** `CELLS="c180k c750k"` (the default):
   `c180k` and `c750k`: `az:net=fb311c-gen10,c_base=2000` vs `c_base=1e12` (the
   constant coefficient: huge `c_base` makes the schedule vanish, the test
   `puct_huge_c_base_matches_the_constant_coefficient`) at `nodes=180000` and
   `nodes=750000`, balanced suite, 150 and 100 pairs (assumed, see §8);
-  `cell11`: the 1.1 750k cell re-run at 100 pairs (200 until 2026-10-06; cut for time) with the default `c_base =
-  2000`: `az:net=az-p7-gen6,tb,nodes=750000` vs the same uncapped under `--tc
-  nodes=1500000`, `--opening-plies 8` (the 2026-09-25 protocol). Threads:
-  `THREADS_ARENA` for 180k, `THREADS_ARENA_LONG` (6) for the long cells (a game
+  threads: `THREADS_ARENA` for 180k, `THREADS_ARENA_LONG` (6) for 750k (a game
   holds two trees of up to 1 GiB).
 - **Pilot.** As many pairs as threads (`PILOT_PAIRS_MID` = `THREADS_ARENA`,
   `PILOT_PAIRS_LONG` = `THREADS_ARENA_LONG`), so the pilot measures the full
-  concurrency's RAM and CPU; a pair takes ~15 min at 750k and ~25 min in the 1.1
-  cell, so the pilot is ~45 min wall (use `--bg`, or `CELLS="c180k"` for a quick
-  one). **Order matters:** `cell11` plays `c_base = 2000` on both sides; if `c750k`
-  shows 2000 *losing*, re-run `cell11` with `CELL11_C_BASE=1e12` (`FORCE=1
-  CELLS=cell11`; the result name carries the `c_base`) so the curve is measured
-  under the schedule that stays.
+  concurrency's RAM and CPU; a pair takes ~15 min at 750k, so the pilot is ~25-40 min
+  wall (use `--bg`, or `CELLS="c180k"` for a quick one).
 - **Read the pilot.** Peak RAM against 16 GB: 6 games x ~1.5-2 GB is the limit
   for `THREADS_ARENA_LONG`.
 - **Result feeds.** 4.7 (`c_base = 2000` stays iff it still wins or ties at the
   long budgets; if it loses, the default goes back and the schedule code is
-  deleted) and 1.1 (the 750k cell of the curve is the **sign-flipped** printed
-  Elo: A is the capped side; the 50-pair cell was -13.9 [-53.8, +25.7]).
+  deleted) (roadmap 1.1's 750k cell is dropped, see the cut above).
 
 ### 9. `cell-3.6` (roadmap 3.6) — done 2026-10-06
 
@@ -312,19 +333,24 @@ Record: `experiments/log/2026-10-07-roadmap-1.12-book-and-portrait.md`.
   | --- | --- | ---: | --- |
   | `sanity` | `threads=8` vs `threads=1` at `nodes=8600`, `--threads 4`, **and** the reference `threads=1` vs `threads=1` with the same seed, pairs and nodes (result `…-sanity-t1-vs-t1-…`). The two TKN files must be **identical** once the `[White `, `[Black ` and `[Event ` lines are stripped (the step fails otherwise). Not an even score: each of the four seats of a pair has its own seed, so pairs are not mirrors; reusing K `6080` for the reference is deliberate | 20 | `6080` |
   | `bench` | `cargo bench -p tk-benches --bench mcts -- mcts_gumbel_threads` (1/2/4/8/16 threads at 20k simulations, fresh and reused tree; the full run adds the `mcts_gumbel_threads_200k` group, with `TK_BENCH_NET` set to the champion). Output in `<run dir>/bench-mcts_gumbel_threads.txt`; the cell fails if a group printed `SKIPPED` (the net did not load) | - | - |
-  | `m1000-t2`, `m1000-t4`, `m1000-t8` | `threads=N` vs `threads=1` at `movetime=1000`, one game at a time (`THREADS_43_ARENA=1`) | 100 | `6081`, `6082`, `6083` |
+  | `m1000-t8` | `threads=8` vs `threads=1` at `movetime=1000`, one game at a time (`THREADS_43_ARENA=1`) | 100 | `6083` |
   | `m100-t8` | `threads=8` vs `threads=1` at `movetime=100` (dispatch overhead at a short control) | 200 | `6084` |
   | `cap-t8` | `tk-engine` over TKP (`NetFile` = champion, `TbPath` = `TB_DIR`, `Threads 8`), `go movetime 10000` on the start position and on 4 evenly spread positions of the balanced suite (the pilot: the start position only, `CAP_43_*` in `config.sh`). Every `info` line and the `bestmove` go to `<run dir>/cap-t8/`, with a `summary.txt` of the last reported nodes and time. The engine reports no tree size, so the size is estimated as nodes × 9 × 72 bytes against the 1 GiB cap (`CLAUDE.md`); the cap binds at about 1.66 M simulations. Feeds plan §5, option E. About one minute per position | - | - |
 
+- **Cut 2026-10-07: `CELLS="sanity bench m1000-t8 m100-t8 cap-t8"`.** The
+  `m1000-t2` and `m1000-t4` cells are dropped and deleted from the tooling
+  (ADR 0021 D7): 8 threads is what would be deployed, and the bench gives the
+  scaling curve. ~21 h becomes ~8 h. This is the decided protocol.
 - **Machine alone for the whole step** (`STEP_CLOCK=1`: the batch library has one
   clock flag per step, not per cell), though only `bench` and the four clock cells
   need it; `sanity` is fixed nodes. Do not raise `THREADS_43_ARENA` above 1
   unless you know why: concurrent games steal the cores being measured, and the
   `N`-thread side must have `N` cores to itself.
-- **Cost, about 21 h** (arithmetic from earlier logs, not a measurement): a
-  100-pair `movetime=1000` cell is ~200 games of ~2 minutes each at one arena
-  thread, ~6.5 h; three of them are ~19.5 h, plus ~0.7 h for `m100-t8`, the
-  sanity cell, the bench and `cap-t8` (~5 minutes). A killed arena cell
+- **Cost, about 8 h with the cut cells** (arithmetic from earlier logs, not a
+  measurement; ~21 h with all three `movetime=1000` cells): a 100-pair
+  `movetime=1000` cell is ~200 games of ~2 minutes each at one arena thread,
+  ~6.5 h, plus ~0.7 h for `m100-t8`, the sanity cell, the bench and `cap-t8`
+  (~5 minutes). A killed arena cell
   restarts from pair 0 (§7).
 - **Pilot** (`--bg`, ~40 min): 2 pairs per clock cell (`PILOT_PAIRS_43`, ~8
   minutes each), 2 pairs of `sanity` (and of its reference), the bench reduced
@@ -341,9 +367,9 @@ Record: `experiments/log/2026-10-07-roadmap-1.12-book-and-portrait.md`.
   over `threads=1` at equal clock. Whether 4 → 8 threads is flat is decided by
   the **bench alone**: open a roadmap §4 follow-up (leaf-parallel with virtual
   loss, or cross-round pipelining; plan §2.5) iff the bench's 8-thread speedup
-  is ≤ 1.15× the 4-thread one. The `movetime=1000` cells play 100 pairs
-  (about ±35 Elo each) and measure each N's gain over 1 thread; two of them
-  cannot separate t4 from t8. `cap-t8` feeds plan §5, option E (whether and when
+  is ≤ 1.15× the 4-thread one. The `movetime=1000` cell plays 100 pairs
+  (about ±35 Elo) and measures the 8-thread gain over 1 thread; with only the
+  t8 cell run, there is no t4-vs-t8 Elo comparison. `cap-t8` feeds plan §5, option E (whether and when
   the 1 GiB cap binds at 8 threads).
 - **Record.** `experiments/log/<date>-roadmap-4.3-threads.md` (the
   experiment-runner; the bench through the perf-optimizer), the `experiments/ELO.md`
@@ -357,6 +383,26 @@ Record: `experiments/log/2026-10-07-roadmap-1.12-book-and-portrait.md`.
   differing game in the diff printed in `run.log`, hand it to `bug-hunter`, fix
   it, and re-run only that cell (`FORCE=1 CELLS=sanity`). The clock cells mean
   nothing until it is exact.
+
+### 12. Terminal value (roadmap 1.14; no batch step yet)
+
+- **Measures.** `az:net=fb311c-gen10,terminal=result` vs
+  `az:net=fb311c-gen10,terminal=margin`: does valuing a real terminal as
+  ±1/0 (result scale, like network and tablebase leaves) beat `margin / 162`
+  (`crates/tk-search/src/mcts/node.rs`)? The option is temporary and lives on
+  branch `fix-terminal-value-result` (default `result`).
+- **Screening done 2026-10-07:** `nodes=1000`, 600 pairs, balanced suite, seed
+  `1048576*6500`, `--threads 6`: **+13.9 [−0.1, +27.9]**, pentanomial
+  [56, 32, 400, 32, 80]. Record:
+  `experiments/log/2026-10-07-mcts-terminal-value-screen.md`.
+- **Decision to run:** `--tc movetime=100`, balanced suite, no `--sprt`, **machine
+  alone** (idle check), in the batch's last clock block, built from that
+  branch. No `batch.sh` step exists for it: run it by hand with those
+  arguments, or add a step in the PR that adopts the decision.
+- **Result feeds.** Roadmap 1.14: the loser is deleted (the option, and the
+  margin path if `result` wins), ADR 0016 addendum. If adopted, self-play data
+  from then on carries result-valued terminals (the value target is 75 % root
+  value), so it must land before any new campaign.
 
 ## 5. Between steps: the only edits
 
@@ -385,8 +431,8 @@ the machine alone.
 | Step | Under a clock? | May run beside |
 | --- | --- | --- |
 | `build` | no | anything (but not during a clock step) |
-| `panel-1.11`, `confirm-4.7` | no (nodes) | other fixed-node work; **not** both memory-heavy cells together: `c750k`/`cell11` hold up to ~12 GB at 6 threads and the panel's 512k budget ~8 GB |
-| `cell-3.6`, `portrait-1.12`, `threads-4.3` | **yes** | **nothing**: idle check at start, and while one runs no other batch step starts (and a clock step refuses to start while one runs) |
+| `panel-1.11`, `confirm-4.7` | no (nodes) | other fixed-node work; **not** both memory-heavy cells together: `c750k` holds up to ~12 GB at 6 threads and the panel's 512k budget ~8 GB |
+| `cell-3.6`, `portrait-1.12`, `threads-4.3`, the terminal-value decision (step 12) | **yes** | **nothing**: idle check at start, and while one runs no other batch step starts (and a clock step refuses to start while one runs) |
 
 The launcher enforces the clock rules (refuses a clock step if anything else of
 the batch or any `tk-arena-cli` runs, and any step while
@@ -407,7 +453,7 @@ is skipped:
 
 | Step | What is skipped |
 | --- | --- |
-| arena matches (all) | a result JSON already in `experiments/results/` **whose agents, time control, pairs and seed are the requested ones** (else the launch refuses, naming the difference). An arena cell resumes from pair 0: its JSON is written at the end, so a killed `cell11` (one ~23 h match) loses everything |
+| arena matches (all) | a result JSON already in `experiments/results/` **whose agents, time control, pairs and seed are the requested ones** (else the launch refuses, naming the difference). An arena cell resumes from pair 0: its JSON is written at the end, so a killed long match (`c750k`) loses everything |
 | `panel-1.11` | finished matches (`panel.sh`); the joint rating is refit at the end |
 
 `batch.sh <step> full` refuses when the last full run of that step finished OK
@@ -422,8 +468,9 @@ These are choices made when the tooling was written; each is a line in
 
 1. **4.7 pairs:** 150 pairs at 180k, 100 at 750k (the 2026-09-28 log gives the
    64k cell's 150 only); the "constant coefficient" arm is `c_base=1e12`.
-2. **1.1 cell:** the net is `az-p7-gen6` (the net of every other 1.1 cell), with
-   tablebases, `--opening-plies 8`, as the 2026-09-25 protocol.
+2. **1.1 cell:** dropped 2026-10-07 (it would have been `az-p7-gen6`, with
+   tablebases, `--opening-plies 8`, as the 2026-09-25 protocol); the curve is
+   to be re-measured with the current champion later.
 3. **3.6 cell:** 300 pairs, `THREADS_CLOCK` threads, no tablebases (the size
    screen's clock rows were on the suite without them).
 4. **1.12:** pairs 200/100/50 at 100/1000/5000 ms; the panel at 1000/5000 ms is the
@@ -433,8 +480,11 @@ These are choices made when the tooling was written; each is a line in
    see step 10); `ab-nnue` trigger on the balanced suite with bare agents,
    300 pairs.
 5. **Panel threads:** 12 (`panel.sh` default 16), for RAM headroom at 512k.
+   **Panel nets:** all 8 below 64000 nodes, the 4-net champion lineage from
+   there (2026-10-07); the older nets are rated at 1k/8k only.
 6. **Pilot pairs** equal the threads of the phase (`PILOT_PAIRS_*` in
     `config.sh`), except the panel (10/5).
+7. **Threads 4.3 cells:** `sanity bench m1000-t8 m100-t8 cap-t8` (2026-10-07).
 
 ## 9. When something goes wrong
 

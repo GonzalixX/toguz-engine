@@ -50,8 +50,13 @@ and follow-ups; **P3** = opportunistic. **Effort:** **S** = one session,
 2N vs N: +42.5 [+25.2, +60.0] at 8.6k simulations (≈100 ms), +53.7
 [+36.3, +71.4] at 38k (≈400 ms), +28.7 [+10.8, +46.8] at 180k (≈1.6 s),
 −13.9 [−53.8, +25.7] at 750k (≈6.4 s, 50 pairs). The last cell is 50
-pairs and does **not** establish a plateau; 4.7 re-opens it. Still open:
-two time anchors under a clock (400 vs 800 ms, 3200 vs 6400 ms), **P2**.
+pairs and does **not** establish a plateau; 4.7 re-opens it. Still open
+(**P2**): two time anchors under a clock (400 vs 800 ms, 3200 vs 6400 ms),
+and, **pending**, re-measuring the node-doubling curve with the current
+champion (`fb311c-gen10`, 407 wide): the final batch's 750k re-run of this
+cell with `az-p7-gen6` (`cell11`, ~20 h) was dropped on 2026-10-07 because it
+measures an obsolete 237 net; the champion's long-budget behaviour comes from
+4.7's `c750k` cell.
 Record: `experiments/log/2026-09-25-roadmap-1.1-az-node-scaling.md`.
 
 ### 1.10 A balanced opening suite for measurement — done 2026-09-28
@@ -81,8 +86,25 @@ gate (`experiments/az-campaign.sh`) plays the suite too.
   `ELO.md`'s champion ladder.
 - **Why.** The ladder is measured at `movetime=100` only and chained;
   the goal is every control.
+- **Cut 2026-10-07 (Gonza: shorten the remaining ~3 days of the batch
+  without losing quality).** With 8 nets a budget has 28 pairings, and a
+  512k pairing costs ~2 h, so the remainder was ~80 h, not the ~20 h
+  projected earlier. Budgets >= 64000 now play only the champion lineage
+  `v34-gen60`, `v35b-gen75`, `v35c-gen115`, `fb311c-gen10` (6 pairings per
+  budget); 1000 and 8000 keep all 8 nets. Resume skips
+  existing result files by name; the new seed formula equals the old one for a
+  fixed net list, but about half of the 1k/8k files carry seeds of the shorter
+  6- and 7-net lists they were played with (and at 1000 two pairings share
+  K=6106); the results stay valid as fixed-N matches (checked for `v34-gen60` vs
+  `v35b-gen75` and vs `v35c-gen115` at 64000). The 64000 results already
+  played outside the lineage (`v34-gen60` vs `az-p7-gen6`, `fb38-new407`,
+  `v31-mix075`, `v33-gen30`) stay on disk but out of the joint rating. Why:
+  the question is whether the ranking changes with the budget; the older
+  nets are rated at 1k and 8k. Knobs: `PANEL_LONG_FROM`, `PANEL_NETS_LONG`
+  (`experiments/batch/config.sh`).
 - **Done when.** `v34-gen60`, `v33-gen30`, `v31-mix075`, `az-p7-gen6`
-  rated jointly at the four budgets on the 1.10 suite; `ELO.md` shows
+  rated jointly at 1000 and 8000 nodes, and the champion lineage at all four
+  budgets, on the 1.10 suite; `ELO.md` shows
   that table. The joint rating is fit separately per opening set (the
   1.10 suite vs `--opening-plies 8`): the two are different scales and
   are never chained into one figure.
@@ -150,6 +172,36 @@ are re-scored with the current champion (deep search, both sides), the
 decided ones replaced, and the old and new suites compared like 1.10
 did (signal-to-noise). A new suite is a new Elo scale: never chained with
 the old one (ADR 0019 addendum 2026-09-28).
+
+### 1.14 MCTS terminal value scale (P0, S; decision in the batch's last clock block)
+
+Raised by Gonza 2026-10-07. In the MCTS tree
+(`crates/tk-search/src/mcts/node.rs`, `outcome_value` / `margin_value`) a
+real terminal position is valued `margin_for_mover / 162` (a win by 4
+stones is +0.025), while network leaves are in result scale (the value head
+trains on the game result, `w_result = 1`, about ±1) and tablebase-probed
+leaves are already ±1/0 (`crates/tk-agents/src/net_eval.rs` converts the
+probe's score to its sign). In the unproven part of the tree, finishing a
+won game looks much worse than continuing it; the MCTS-Solver (ADR 0016
+addendum 2026-09-24) only fixes it once a win is proven.
+
+- **Training implication.** The value target is 75 % root value
+  (`--value-mix 0.75`), so late-game root values are pulled towards
+  `margin / 162`. If the fix is adopted, self-play data from then on carries
+  result-valued terminals; the existing datasets and nets do not.
+- **Under measurement.** Branch `fix-terminal-value-result`: a temporary
+  `az` option `terminal=margin|result` (default `result`; plain `uct` and
+  its rollouts untouched). Screening, `nodes=1000`, 600 pairs, balanced
+  suite: `terminal=result` over `terminal=margin` **+13.9 [−0.1, +27.9]**,
+  pentanomial [56, 32, 400, 32, 80]. At 1000 nodes few terminals are
+  reached. Record:
+  `experiments/log/2026-10-07-mcts-terminal-value-screen.md`.
+- **Done when.** `terminal=result` vs `terminal=margin` decided at
+  `movetime=100` (machine alone, balanced suite, fixed N, no `--sprt`), run
+  in the final batch's last clock block; then the loser is deleted (the
+  option, and the margin path if `result` wins), with an ADR 0016 addendum
+  and this item removed. If adopted, note in the next campaign's record that
+  its data uses result-valued terminals.
 
 ---
 
@@ -374,7 +426,7 @@ below. They land here as follows:
 
 ## 4. Long time controls
 
-### 4.7 PUCT exploration that grows with visits (P0, S, fixed nodes)
+### 4.7 PUCT exploration that grows with visits — done 2026-10-07
 
 - **Adopted 2026-09-28 (`c_base = 2000` default for `az`).** Champion
   vs itself, balanced suite, fixed N: `c_base` 500 / 2000 / 19652 at
@@ -398,8 +450,13 @@ below. They land here as follows:
   visit-growing) and sweeps at long-control node counts (180k, 750k)
   instead of the short control the earlier sweep used, so it is not a
   repeat of that closed sweep.
-- **Done when.** Fixed-N screen at both budgets, then the 1.1 cell at
-  750k re-run at 100 pairs with the winner.
+- **Confirmed 2026-10-07 (decision, final batch `confirm-4.7`).** With the
+  champion `fb311c-gen10` against itself, `c_base=2000` vs the constant
+  coefficient (`c_base=1e12`), balanced suite, fixed N: **+68.0
+  [+32.7, +104.8]** at `nodes=180000` (150 pairs) and **+59.6 [+18.4,
+  +102.6]** at `nodes=750000` (100 pairs); 2000 stays the default. The 1.1
+  750k cell with `az-p7-gen6` (`cell11`) was dropped and deleted (see 1.1).
+  Record: `experiments/log/2026-10-07-roadmap-4.7-confirmation.md`.
 
 ### 4.1 Reuse the tree between moves — done 2026-09-27
 
@@ -454,16 +511,19 @@ a campaign variant).
   `mcts_gumbel_threads` (1/2/4/8/16 threads, 20k and 200k simulations, fresh
   and reused tree) against the plan §2.5 ceiling (≈ 1.72 / 2.55 / 3.19× at
   2 / 4 / 8 threads) and the 1-thread forest against `main` (±2 %). (3) The
-  Elo of `threads=N` over `threads=1` at `movetime=1000` for N = 2, 4, 8 and
-  at `movetime=100` for N = 8, one game at a time, 100 / 200 pairs, fixed N.
+  Elo of `threads=8` over `threads=1` at `movetime=1000` (100 pairs) and
+  `movetime=100` (200 pairs), one game at a time, fixed N. **Protocol decided
+  2026-10-07:** `CELLS="sanity bench m1000-t8 m100-t8 cap-t8"`; the 2- and
+  4-thread clock cells are dropped (8 threads is what would be deployed; the
+  bench gives the scaling curve), cutting the step from ~21 h to ~8 h.
   (4) `cap-t8`: `tk-engine` at 8 threads, `go movetime 10000`, to record
   whether and when the 1 GiB tree cap binds (plan §5, option E).
   Close the item (ADR 0016 addendum, `experiments/ELO.md`,
   `benches/RESULTS.md`, a CLAUDE.md update of the gotcha) only when measured;
   open a §4 follow-up (leaf-parallel, or cross-round pipelining) iff the
   bench's 8-thread speedup is ≤ 1.15× its 4-thread one (flatness is decided by
-  the bench alone: two 100-pair `movetime=1000` cells, ±35 Elo each, cannot
-  separate t4 from t8).
+  the bench alone: with only the t8 clock cell left, no Elo comparison of t4
+  and t8 exists, and 100 pairs (±35 Elo) could not separate them anyway).
 - **Plan: `docs/plans/single-game-threads.md` (2026-10-05).**
   Root-parallel over the sequential-halving candidates, on a forest of
   per-root-child sub-arenas moved into worker threads (no `unsafe`, no
@@ -619,9 +679,16 @@ in full:
 
 - **1.11** the panel run (`experiments/panel.sh`) with the joint rating;
   `v35b-gen75`, `v35c-gen115`, `fb38-new407` and `fb311c-gen10` join the
-  networks its "Done when" lists.
-- **4.7** the `c_base` confirmation at 180k and 750k simulations, and
-  the 1.1 750k cell re-run at 100 pairs with `c_base = 2000`.
+  networks its "Done when" lists. Cut 2026-10-07: budgets >= 64000 play only
+  the champion lineage (6 pairings per budget instead of 28).
+- **4.7** the `c_base` confirmation at 180k and 750k simulations with the
+  champion (cut 2026-10-07: the 1.1 750k cell re-run, `cell11`, is dropped;
+  1.1's curve is to be re-measured with the current champion later). Done
+  2026-10-07: +68.0 at 180k and +59.6 at 750k, `c_base = 2000` stays
+  (`experiments/log/2026-10-07-roadmap-4.7-confirmation.md`).
+- **1.14** (P0) the MCTS terminal-value scale: `terminal=result` vs
+  `terminal=margin` at `movetime=100`, in the batch's last clock block
+  (screen +13.9 [−0.1, +27.9] at `nodes=1000`).
 - **3.11** (with 3.16) — done 2026-10-06, preset not adopted (§3 Closed).
 - **Champion decision — done 2026-10-06:** `v35c-gen115` beat `v35b-gen75`
   by +62.3 [+44.0, +81.0] at `movetime=100` (balanced suite, both with
@@ -638,9 +705,10 @@ in full:
   `experiments/log/2026-10-07-roadmap-3.6-movetime1600.md`,
   `experiments/log/2026-10-07-roadmap-1.12-book-and-portrait.md`).
 - **4.3** threads for a single game: step `threads-4.3` (the fixed-node
-  TKN-exactness check against a `threads=1` reference, the `mcts_gumbel_threads` bench, and `threads=N` against
-  `threads=1` at `movetime=1000` for N = 2, 4, 8 and at `movetime=100` for
-  N = 8; machine alone, about 21 h).
+  TKN-exactness check against a `threads=1` reference, the `mcts_gumbel_threads`
+  bench, and `threads=8` against `threads=1` at `movetime=1000` and
+  `movetime=100`; `CELLS="sanity bench m1000-t8 m100-t8 cap-t8"`, cut
+  2026-10-07; machine alone, about 8 h).
 
 **Runbook for the training machine.** Every item above runs through
 `experiments/batch/batch.sh`, one step at a time, each with a short pilot that
@@ -668,13 +736,16 @@ Order from here:
    on; `experiments/log/2026-10-06-roadmap-3.8-move-features.md`), and so are
    3.11 and 3.16 (2026-10-06; preset not adopted, the control's `fb311c-gen10`
    is the champion).
-3. **1.13** (P2, re-balance the suite once the batch is done; a new suite
+3. **1.14** (P0, the terminal-value decision at `movetime=100`; it needs the
+   machine alone, so it goes in the batch's last clock block, and it changes
+   what self-play records, so it comes before any new campaign).
+4. **1.13** (P2, re-balance the suite once the batch is done; a new suite
    is a new Elo scale, so it goes in before 3.6's full sweep).
-4. **3.6's full sweep** (on 3.8's 407-wide input, re-checking the
+5. **3.6's full sweep** (on 3.8's 407-wide input, re-checking the
    screen's winner on it) and `tk-engine` choosing the network by budget.
-5. **3.17**, then the long controls: 4.3, 1.1's time anchors,
+6. **3.17**, then the long controls: 4.3, 1.1's time anchors,
    4.6, then 4.5.
-6. §5's round-sizing, §6 and §8 opportunistically.
+7. §5's round-sizing, §6 and §8 opportunistically.
 
 Former 2.2/2.3 (Vectorised NNUE, `ab-nnue` vs `az`) parked 2026-09-27 are
 in §9; trigger in §2/1.12. Other 2026-09-27 moves, and where they went:
