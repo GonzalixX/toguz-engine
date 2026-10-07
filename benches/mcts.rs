@@ -69,7 +69,7 @@ use tk_core::{Budget, Move, MoveList, Position, Ruleset};
 use tk_net::PolicyValueNet;
 use tk_search::mcts::{
     GumbelOptions, GumbelReport, LeafEval, LeafEvaluator, MctsOptions, MctsSearcher, Selection,
-    UniformRollout,
+    TerminalValue, UniformRollout,
 };
 
 /// The `movetime` this file mimics: the exact control that produced the 19
@@ -310,6 +310,7 @@ fn az_default_gumbel_options() -> GumbelOptions {
         c_scale: az::DEFAULT_C_SCALE,
         c_puct: az::DEFAULT_C_PUCT,
         c_base: az::DEFAULT_C_BASE,
+        terminal_value: TerminalValue::default(),
         normalise_q: az::DEFAULT_NORMALISE_Q,
         early_stop: None,
     }

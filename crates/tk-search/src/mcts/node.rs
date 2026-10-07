@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use tk_core::{Color, Move, Outcome, Position, Ruleset, Winner, MAX_PITS_PER_SIDE};
 
+use super::options::TerminalValue;
 use crate::repetition::kazan_sum;
 
 /// Converts a terminal [`Outcome`] reached at `pos` into a value in
@@ -26,6 +27,29 @@ pub(super) fn margin_value(rs: &Ruleset, pos: &Position, margin: i16) -> f32 {
         -margin
     };
     f32::from(for_mover) / f32::from(rs.total_stones())
+}
+
+/// Values a real terminal `margin` (White minus Black, [`Outcome::margin`]'s
+/// convention) at `pos` for `pos.side()` under `mode`: the scaled margin, or
+/// the bare result (`+1`/`-1`/`0`, the sign of the margin: the winner is
+/// always the larger kazan, a draw exactly a zero margin).
+pub(super) fn terminal_leaf_value(
+    rs: &Ruleset,
+    pos: &Position,
+    margin: i16,
+    mode: TerminalValue,
+) -> f32 {
+    match mode {
+        TerminalValue::Margin => margin_value(rs, pos, margin),
+        TerminalValue::Result => {
+            let for_mover = if pos.side() == Color::White {
+                margin
+            } else {
+                -margin
+            };
+            f32::from(for_mover.signum())
+        }
+    }
 }
 
 /// A node's game-theoretic result, proven by the search itself reaching real

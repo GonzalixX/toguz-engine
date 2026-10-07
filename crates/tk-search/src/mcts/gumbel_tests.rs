@@ -1023,6 +1023,7 @@ fn run_batch_matches_evaluating_one_descent_at_a_time() {
                 Vec::new(),
                 lane.room.limit(),
                 false,
+                TerminalValue::default(),
             );
             let leaf_eval = match &descent.leaf {
                 DescentLeaf::Terminal(_) | DescentLeaf::CappedMean(_) => None,
@@ -1058,6 +1059,7 @@ fn run_batch_matches_evaluating_one_descent_at_a_time() {
             &mut lanes,
             c_puct,
             None,
+            TerminalValue::default(),
         );
         forest_batched.fold_phase(lanes);
         sequential_round(&mut searcher_sequential, &mut forest_sequential);
@@ -1135,6 +1137,7 @@ fn run_gumbel_round_candidate_major<E: LeafEvaluator + Send>(
                     Vec::new(),
                     lane.room.limit(),
                     false,
+                    opts.terminal_value,
                 );
                 let leaf_eval = match &descent.leaf {
                     DescentLeaf::Terminal(_) | DescentLeaf::CappedMean(_) => None,
