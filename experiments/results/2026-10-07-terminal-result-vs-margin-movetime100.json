@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh,terminal=result",
+      "az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh,terminal=margin"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=100",
+    "pairs": 600,
+    "opening_plies": null,
+    "openings_file": {
+      "path": "data/openings/kazakh-balanced-600.txt",
+      "sha256": "5b3866bee8dd369846b0f204d401fe7de4df8c02793bb6a83d46c4d5fbedb2bc"
+    },
+    "seed": 6816792576,
+    "threads": 8,
+    "sprt": null,
+    "event": "terminal-value-decision"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh,terminal=result",
+      "b": "az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh,terminal=margin",
+      "pairs": 600,
+      "games": 1200,
+      "pentanomial": [
+        53,
+        31,
+        392,
+        35,
+        89
+      ],
+      "wins": 595,
+      "draws": 86,
+      "losses": 519,
+      "score": 0.5316666666666666,
+      "elo": 22.033745260840444,
+      "elo_ci95": [
+        7.82573802745707,
+        36.315773407233124
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 3863054601,
+      "totals": {
+        "a": {
+          "time_s": 8546.526006,
+          "nodes": 1995709350,
+          "plies": 86647
+        },
+        "b": {
+          "time_s": 8541.211596,
+          "nodes": 1867345251,
+          "plies": 86610
+        }
+      },
+      "elapsed_s": 2147.8324282,
+      "games_per_s": 0.5587028039266849
+    }
+  ],
+  "games_file": "2026-10-07-terminal-result-vs-margin-movetime100.tkn",
+  "elapsed_s": 2147.8347633,
+  "games_per_s": 0.5587021965117479
+}

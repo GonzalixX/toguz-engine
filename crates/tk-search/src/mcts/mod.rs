@@ -64,7 +64,7 @@ use gumbel::{gumbel_policy_snapshot, halve_candidates};
 #[cfg(test)]
 use node::{
     attach_child, combine_children_proof, fastest_proven_win, is_repetition, node_children,
-    outcome_value, Node, Proof, RepetitionAncestors, NODE_CAPACITY_CAP, NO_PARENT,
+    terminal_value, Node, Proof, RepetitionAncestors, NODE_CAPACITY_CAP, NO_PARENT,
 };
 #[cfg(test)]
 use options::{QScale, Q_RANGE_EPSILON};

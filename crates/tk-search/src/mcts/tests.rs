@@ -1,6 +1,6 @@
 use super::reuse_tests::HashEval;
 use super::*;
-use tk_core::{Budget, Color, Move, MoveList, Outcome, Position, Ruleset, Termination};
+use tk_core::{Budget, Color, Move, MoveList, Position, Ruleset};
 
 /// Diagnostic (Fase 6 Paso 2), not a regression test: runs
 /// [`MctsSearcher::simulate`] directly (bypassing [`MctsSearcher::search`]
@@ -374,7 +374,7 @@ fn search_time_budget_does_not_overrun_the_grace_margin_with_a_large_tree() {
 /// dependency on `tk-tablebase` (ADR 0014 stays untouched by `tk-search`).
 fn exhaustive_value(rs: &Ruleset, pos: &Position) -> f32 {
     if let Some(outcome) = pos.is_terminal(rs) {
-        return outcome_value(rs, pos, &outcome);
+        return terminal_value(pos, outcome.margin());
     }
     let legal = pos.legal_move_list(rs);
     let mut best = f32::NEG_INFINITY;
@@ -412,7 +412,7 @@ fn matches_exhaustive_search_on_a_near_terminal_bestemshi_position() {
     // already banked: a couple of plies from a terminal position, small
     // enough for the exhaustive minimax below to be instant. The two
     // legal moves (White's pits 0 and 1) are *not* interchangeable here
-    // (independently cross-checked: Move(0) = +0.04, Move(1) = -0.06),
+    // (independently cross-checked: Move(0) = +1, Move(1) = -1),
     // unlike an earlier version of this fixture that put the third
     // stone in pit 7: that made both moves worth exactly the same,
     // which made the assertion below pass even with `backprop`'s sign
@@ -452,9 +452,9 @@ fn matches_exhaustive_search_on_a_near_terminal_bestemshi_position_black_to_move
     let rs = Ruleset::bestemshi();
     // Mirror image of the fixture above -- rows and kazans swapped, and
     // Black to move instead of White -- so this exercises the
-    // `pos.side() == Black` branch of `outcome_value` inside a real
-    // search tree (not just the hand-fabricated `Outcome` in
-    // `outcome_value_*` below), and a negamax alternation that starts on
+    // `pos.side() == Black` branch of `terminal_value` inside a real
+    // search tree (not just the hand-built positions in
+    // `terminal_value_is_the_result_for_the_mover_not_the_scaled_margin`), and a negamax alternation that starts on
     // the black side.
     let mut pits = [0u8; 10];
     pits[4] = 1;
@@ -487,30 +487,20 @@ fn matches_exhaustive_search_on_a_near_terminal_bestemshi_position_black_to_move
 }
 
 #[test]
-fn outcome_value_is_positive_for_white_when_white_leads_and_white_is_to_move() {
+fn terminal_value_is_the_result_for_the_mover_not_the_scaled_margin() {
     let rs = Ruleset::bestemshi();
-    let pos = Position::from_parts(&rs, &[0u8; 10], [25, 25], [0, 0], Color::White, 0);
-    // White leads by 10 stones; `outcome.margin()` is always from
-    // White's point of view, and `pos.side() == White` here, so the
-    // value should come out positive (good for the mover) and equal to
-    // the margin normalised by the total stone count.
-    let outcome = Outcome::from_score((30, 20), Termination::Threshold);
-    let value = outcome_value(&rs, &pos, &outcome);
-    assert!((value - 10.0 / f32::from(rs.total_stones())).abs() < 1e-6);
-    assert!(value > 0.0);
-}
-
-#[test]
-fn outcome_value_flips_sign_for_black_to_move() {
-    let rs = Ruleset::bestemshi();
-    let pos = Position::from_parts(&rs, &[0u8; 10], [25, 25], [0, 0], Color::Black, 0);
-    // Same outcome as above (White still leads by 10), but now it is
-    // Black's turn: from the mover's point of view this is bad, so the
-    // sign must flip relative to the White-to-move case.
-    let outcome = Outcome::from_score((30, 20), Termination::Threshold);
-    let value = outcome_value(&rs, &pos, &outcome);
-    assert!((value - (-10.0 / f32::from(rs.total_stones()))).abs() < 1e-6);
-    assert!(value < 0.0);
+    let white = Position::from_parts(&rs, &[0u8; 10], [25, 25], [0, 0], Color::White, 0);
+    let black = Position::from_parts(&rs, &[0u8; 10], [25, 25], [0, 0], Color::Black, 0);
+    // Margins are White's kazan minus Black's; a 4-stone win is a full +1
+    // for the winner and -1 for the loser, whoever is to move.
+    assert_eq!(terminal_value(&white, 4), 1.0);
+    assert_eq!(terminal_value(&black, 4), -1.0);
+    assert_eq!(terminal_value(&white, -4), -1.0);
+    assert_eq!(terminal_value(&black, -4), 1.0);
+    // A big margin is no better than a small one, and a draw is 0.
+    assert_eq!(terminal_value(&white, 60), 1.0);
+    assert_eq!(terminal_value(&white, 0), 0.0);
+    assert_eq!(terminal_value(&black, 0), 0.0);
 }
 
 /// Builds a bare root node plus one child per `entries[i] = (q, visits)`,
@@ -810,20 +800,20 @@ fn normalise_q_false_reproduces_the_pre_fase_7_target() {
     let report = searcher.search_gumbel(&pos, &rs, &[], Budget::nodes(64), &gumbel_opts(64, 4), 5);
 
     assert_eq!(report.best_move, legal.as_slice()[8]);
-    assert_eq!(report.best_value.to_bits(), 1_030_763_152u32);
-    assert_eq!(report.root_value.to_bits(), 1_050_129_446u32);
+    assert_eq!(report.best_value.to_bits(), 1_042_983_595u32);
+    assert_eq!(report.root_value.to_bits(), 1_065_353_216u32);
     assert_eq!(report.nodes, 64);
 
     let expected_policy_bits: [u32; 9] = [
         1_045_220_557,
         1_045_220_557,
-        745_756_554,
+        486_006_365,
         1_045_220_557,
         1_045_220_557,
-        750_089_380,
-        773_334_574,
+        9_600,
+        112_285_147,
         1_045_220_557,
-        832_455_853,
+        298_952_698,
     ];
     let expected_visits: [u32; 9] = [0, 0, 8, 0, 0, 8, 24, 0, 24];
 
@@ -1064,52 +1054,29 @@ fn search_gumbel_with_a_single_legal_move_and_time_budget_returns_promptly() {
 
 #[test]
 fn search_gumbel_policy_target_argmax_matches_exhaustive_optimum_with_four_root_candidates() {
-    // Kazakh fixture with 4 legal root moves that each resolve the game
-    // by themselves, in a single ply (matching
+    // Kazakh endgame with 4 legal root moves, found by a randomised search
+    // over small positions (at most 6 stones left in play, White 76 against
+    // Black 80, White to move) and cross-checked by the exhaustive minimax
+    // below, which terminates because every line ends within 6 plies. Under
+    // result-valued terminals exactly one root move wins for White; the
+    // other three lose, so the optimum is unique (matching
     // `docs/history/fase-5.md:59`'s requirement to check the *policy
-    // target*, not just `best_move`, against the true optimum when
-    // every legal move is a Gumbel candidate, while keeping the toy
-    // exhaustive minimax below tractable: a fixture where some branches
-    // stay non-terminal invites an unbounded, un-memoised search, which
-    // was measured to explode past 10^8 nodes without finishing).
-    //
-    // White has 5 stones in each of pits 5, 6, 7 and 8; Black has 1, 3,
-    // 5 and 7 stones (all odd) in pits 9, 10, 11 and 12 respectively.
-    // Playing White's pit `5 + k` (k = 0..3) sows exactly far enough to
-    // land its last stone on Black's pit `9 + k`, adding exactly one
-    // stone there (independently cross-checked below) and capturing it
-    // (odd + 1 = even). With `kazan_white = 80` and `win_threshold =
-    // 82`, every one of the four captures (2, 4, 6, 8 stones) alone
-    // pushes White over the threshold, so [`tk_core::Position::is_terminal`]
-    // fires on White's own move regardless of anything else on the
-    // board -- no continuation, no atsyrau sweep, no dependency on what
-    // Black would have done. The four resulting margins (White's kazan
-    // rises by a different amount each time, Black's stays fixed at 46)
-    // are therefore strictly ordered, with pit 8's capture (+8) uniquely
-    // best.
+    // target*, not just `best_move`, against the true optimum when every
+    // legal move is a Gumbel candidate).
     let rs = Ruleset::kazakh();
     let mut pits = [0u8; 18];
-    pits[5] = 5;
-    pits[6] = 5;
-    pits[7] = 5;
-    pits[8] = 5;
-    pits[9] = 1;
-    pits[10] = 3;
-    pits[11] = 5;
-    pits[12] = 7;
-    let pos = Position::from_parts(&rs, &pits, [80, 46], [0, 0], Color::White, 0);
+    for (i, n) in [(0, 1), (1, 1), (3, 1), (4, 1), (16, 1), (17, 1)] {
+        pits[i] = n;
+    }
+    let pos = Position::from_parts(&rs, &pits, [76, 80], [0, 0], Color::White, 0);
     let legal = pos.legal_move_list(&rs);
     assert_eq!(legal.len(), 4, "fixture must offer exactly 4 legal moves");
-    for &mv in legal.iter() {
-        let mut child = pos;
-        let _ = child.make_move(&rs, mv);
-        assert!(
-            child.is_terminal(&rs).is_some(),
-            "every branch of this fixture must resolve in a single ply: {mv:?}"
-        );
-    }
 
     let (exp_mv, exp_val) = exhaustive_best(&rs, &pos);
+    assert!(
+        (exp_val - 1.0).abs() < 1e-6,
+        "the optimum must be a win: {exp_val}"
+    );
     for &mv in legal.iter() {
         if mv == exp_mv {
             continue;
@@ -1119,8 +1086,7 @@ fn search_gumbel_policy_target_argmax_matches_exhaustive_optimum_with_four_root_
         let other_val = -exhaustive_value(&rs, &child);
         assert!(
             other_val < exp_val - 1e-4,
-            "fixture must have a strictly unique optimum: {mv:?} ({other_val}) is not \
-                 worse than {exp_mv:?} ({exp_val})"
+            "fixture must have a strictly unique optimum: {mv:?} ({other_val}) is not                  worse than {exp_mv:?} ({exp_val})"
         );
     }
 
@@ -1148,8 +1114,7 @@ fn search_gumbel_policy_target_argmax_matches_exhaustive_optimum_with_four_root_
         .0;
     assert_eq!(
         argmax, exp_mv,
-        "policy_target argmax {argmax:?} should match the exhaustive optimum {exp_mv:?}: \
-             {:?}",
+        "policy_target argmax {argmax:?} should match the exhaustive optimum {exp_mv:?}:              {:?}",
         report.policy_target
     );
 }
@@ -1292,7 +1257,9 @@ fn search_gumbel_best_value_freezes_at_the_last_completed_round_not_a_later_one(
     let pos = Position::initial(&rs);
     let opts = gumbel_opts(8, 4);
 
-    let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(3));
+    // Seed 2, not 3: with result-valued rollouts (+1/-1/0) seed 3 happens to
+    // return the same mean before and after the cut round.
+    let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(2));
     let mut nodes = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
     let v_root = searcher.expand(&mut nodes, 0, &rs);
     let mut forest = Forest::from_expanded_root(&nodes);
@@ -1413,6 +1380,25 @@ impl LeafEvaluator for VerdictEval {
     }
 }
 
+/// [`VerdictEval`] whose prior puts (almost) no mass on `shunned`, so a search
+/// that trusted priors and estimates alone would never go there.
+struct ShunEval {
+    verdict: VerdictEval,
+    shunned: Move,
+}
+
+impl LeafEvaluator for ShunEval {
+    fn evaluate(&mut self, rs: &Ruleset, pos: &Position, legal: &MoveList) -> LeafEval {
+        let mut eval = self.verdict.evaluate(rs, pos, legal);
+        for (mv, prior) in &mut eval.priors {
+            if *mv == self.shunned {
+                *prior = 1e-9;
+            }
+        }
+        eval
+    }
+}
+
 fn puct_searcher(white_value: f32) -> MctsSearcher<VerdictEval> {
     MctsSearcher::new(
         VerdictEval { white_value },
@@ -1429,10 +1415,12 @@ fn puct_searcher(white_value: f32) -> MctsSearcher<VerdictEval> {
 fn a_proven_win_beats_any_estimate_in_both_searches() {
     // The reported bug: a win reached inside the tree was worth only its
     // stone margin, so lines rated higher by value or visits beat a move
-    // that ends the game. `kazakh`, White to move, kazans 81-72: `Move(8)`
-    // sows its one stone onto Black's first pit, makes it two and captures
-    // them, 83 and the game by 11 stones (0.07); every other line is rated
-    // +0.99 for White. Only the proof can pick `Move(8)`.
+    // that ends the game. Terminals are now valued by the result (+1), so to
+    // keep exercising the proof the estimates are +1 for every other line
+    // too and the prior gives the win ~0 mass: visits go elsewhere and only
+    // the proof can pick it. `kazakh`, White to move, kazans 81-72:
+    // `Move(8)` sows its one stone onto Black's first pit, makes it two and
+    // captures them, 83 and the game by 11 stones.
     let rs = Ruleset::kazakh();
     let pits = [1, 0, 0, 0, 1, 1, 2, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 1];
     let pos = Position::from_parts(&rs, &pits, [81, 72], [0, 0], Color::White, 0);
@@ -1444,7 +1432,19 @@ fn a_proven_win_beats_any_estimate_in_both_searches() {
         Some(tk_core::Winner::White)
     );
 
-    let report = puct_searcher(0.99).search(&pos, &rs, &[], Budget::nodes(2_000));
+    let mut plain = MctsSearcher::new(
+        ShunEval {
+            verdict: VerdictEval { white_value: 1.0 },
+            shunned: win,
+        },
+        MctsOptions {
+            selection: Selection::Puct {
+                c_puct: 1.5,
+                c_base: None,
+            },
+        },
+    );
+    let report = plain.search(&pos, &rs, &[], Budget::nodes(2_000));
     let most_visited = report
         .visits
         .iter()
@@ -2434,13 +2434,15 @@ fn plain_search_stops_the_tree_at_a_repetition_deep_inside_it() {
     assert_eq!(usize::from(report.depth), repeated_level);
 
     // Control: with the rule off the cycle is just a long line, the tree
-    // keeps growing past that level.
+    // keeps growing past that level. (Terminals are valued by the result, so
+    // the winning replies off the cycle pull visits away from it and the
+    // line no longer runs 20 levels past the cut; passing it is the point.)
     let mut off = rs;
     off.repetition_draw = false;
     let mut searcher = puct_searcher(0.0);
-    let report = searcher.search(&root, &off, &[], Budget::nodes(400));
+    let report = searcher.search(&root, &off, &[], Budget::nodes(20_000));
     assert!(
-        usize::from(report.depth) > repeated_level + 20,
+        usize::from(report.depth) > repeated_level,
         "without the rule the line must run on (depth {})",
         report.depth
     );
@@ -2496,7 +2498,7 @@ fn gumbel_search_stops_the_tree_at_a_repetition_deep_inside_it() {
         .max()
         .unwrap_or(0);
     assert!(
-        depth > FORCED_CYCLE_PLIES + 20,
+        depth > FORCED_CYCLE_PLIES,
         "without the rule the line must run on (depth {depth})"
     );
 }

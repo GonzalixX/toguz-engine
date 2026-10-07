@@ -8,8 +8,8 @@ use tk_core::{Budget, Move, MoveList, Position, Ruleset};
 use super::evaluator::{LeafEval, LeafEvaluator};
 use super::forest::{Forest, Lane, Room};
 use super::node::{
-    attach_child, combine_children_proof, fastest_proven_win, margin_value, node_children,
-    q_from_parent, time_budget_capacity_hint, Node, RepetitionAncestors, CHECK_EVERY,
+    attach_child, combine_children_proof, fastest_proven_win, node_children, q_from_parent,
+    terminal_value, time_budget_capacity_hint, Node, RepetitionAncestors, CHECK_EVERY,
     NODE_CAPACITY_CAP, NO_PARENT,
 };
 use super::options::{MctsOptions, Selection};
@@ -644,7 +644,7 @@ pub(super) fn descend_with(
 
     let leaf = loop {
         if let Some(margin) = nodes[current].terminal {
-            break DescentLeaf::Terminal(margin_value(rs, &nodes[current].pos, margin));
+            break DescentLeaf::Terminal(terminal_value(&nodes[current].pos, margin));
         }
         if !nodes[current].is_expanded() {
             let node = &nodes[current];
