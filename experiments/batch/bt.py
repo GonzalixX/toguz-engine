@@ -290,7 +290,7 @@ def under_use_flags(phases: list[dict], res: dict, machine: dict | None) -> list
         if ph.get("samples", 0) < 2:
             continue
         kind, name = ph.get("kind"), ph["name"]
-        if kind == "arena-nodes" and cpu is not None and cpu < 60 and name in ("c750k", "cell11"):
+        if kind == "arena-nodes" and cpu is not None and cpu < 60 and name == "c750k":
             flags.append(f"{name}: long-tree arena at mean CPU {cpu:.0f} % (< 60 %): these cells are RAM-bound "
                          "(two trees of up to 1 GiB per game); raise THREADS_ARENA_LONG only if peak RAM "
                          "stays below ~12 GB, otherwise leave it")
