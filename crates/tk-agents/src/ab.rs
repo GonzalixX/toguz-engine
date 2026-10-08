@@ -1,11 +1,9 @@
 //! Alpha-beta search agent (`ab`), wrapping [`tk_search::Searcher`] behind
 //! the [`tk_core::Agent`] contract (ADR 0011).
 
-use tk_core::{Agent, AgentReport, Budget, Position, Ruleset, Score};
+use tk_core::{Agent, AgentReport, Budget, Position, Ruleset};
 use tk_eval::Weights;
 use tk_search::{Options, Searcher};
-
-use crate::rng::Rng;
 
 /// Classical alpha-beta agent: iterative deepening PVS/MTD(f) over
 /// [`tk_eval::evaluate`].
@@ -14,11 +12,6 @@ pub struct AbAgent {
     rs: Ruleset,
     depth_cap: Option<u8>,
     book: Option<tk_book::Book>,
-    /// Seed [`AbAgent::new_game`] rebuilds `book_rng` from (ADR 0018 D3,
-    /// mirrors how [`crate::az::AzAgent::new_game`] rebuilds its own `rng`):
-    /// unused when `book` is `None`.
-    book_seed: u64,
-    book_rng: Rng,
 }
 
 impl AbAgent {
@@ -34,8 +27,6 @@ impl AbAgent {
             rs: Ruleset::kazakh(),
             depth_cap,
             book: None,
-            book_seed: 0,
-            book_rng: Rng::new(0),
         }
     }
 
@@ -67,22 +58,16 @@ impl AbAgent {
     /// fails eagerly at build time if `<path>` does not load as a valid
     /// book, rather than degrading silently to always searching.
     ///
-    /// `seed` drives the weighted random choice among several moves recorded
-    /// for the same position ([`crate::book::pick`]); [`Agent::new_game`]
-    /// rebuilds the generator from it, so the same seed always makes the
-    /// same book choices in a fresh game, same criterion as every other
-    /// seeded agent in this crate.
+    /// Among several moves recorded for the same position the one with the
+    /// highest weight is played ([`crate::book::pick`]), deterministically.
     ///
     /// # Errors
     /// See [`tk_book::BookError`].
     pub fn with_book(
         mut self,
         path: impl AsRef<std::path::Path>,
-        seed: u64,
     ) -> Result<Self, tk_book::BookError> {
         self.book = Some(tk_book::Book::load(path)?);
-        self.book_seed = seed;
-        self.book_rng = Rng::new(seed);
         Ok(self)
     }
 
@@ -114,7 +99,6 @@ impl Agent for AbAgent {
     fn new_game(&mut self, rs: &Ruleset) {
         self.rs = *rs;
         self.searcher.new_game();
-        self.book_rng = Rng::new(self.book_seed);
     }
 
     fn choose(&mut self, pos: &Position, history: &[u64], budget: Budget) -> AgentReport {
@@ -125,11 +109,11 @@ impl Agent for AbAgent {
             let hits = book.moves(pos.zobrist());
             if !hits.is_empty() {
                 let owned: Vec<tk_book::Entry> = hits.to_vec();
-                let mv = crate::book::pick(&owned, &mut self.book_rng);
+                let mv = crate::book::pick(&owned);
                 let weight = owned.iter().find(|e| e.mv == mv).map_or(0, |e| e.weight);
                 return AgentReport {
                     best_move: mv,
-                    score: Score(weight),
+                    score: tk_book::weight_to_score(weight, &self.rs),
                     pv: vec![mv],
                     nodes: 0,
                     depth: 0,
@@ -207,13 +191,13 @@ mod tests {
         let path = write_single_move_book(&rs, book_move, 77);
 
         let mut agent = AbAgent::new(Weights::default(), Options::default(), None)
-            .with_book(&path, 1)
+            .with_book(&path)
             .expect("book should load");
         agent.new_game(&rs);
         let report = agent.choose(&pos, &[], Budget::depth(3));
 
         assert_eq!(report.best_move, book_move);
-        assert_eq!(report.score, Score(77));
+        assert_eq!(report.score, tk_book::weight_to_score(77, &rs));
         assert_eq!(report.nodes, 0);
         std::fs::remove_file(&path).ok();
     }
@@ -244,7 +228,7 @@ mod tests {
         .expect("write book");
 
         let mut agent = AbAgent::new(Weights::default(), Options::default(), None)
-            .with_book(&path, 1)
+            .with_book(&path)
             .expect("book should load");
         agent.new_game(&rs);
         let report = agent.choose(&pos, &[], Budget::depth(3));
@@ -265,6 +249,6 @@ mod tests {
                 .expect("system clock before UNIX_EPOCH")
                 .as_nanos()
         ));
-        assert!(agent.with_book(&missing, 1).is_err());
+        assert!(agent.with_book(&missing).is_err());
     }
 }

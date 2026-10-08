@@ -33,7 +33,7 @@ THREADS_PANEL=${THREADS_PANEL:-8}
 NET_CHAMPION=${NET_CHAMPION:-data/nets/kazakh/fb311c-gen10.safetensors}
 SUITE=${SUITE:-data/openings/kazakh-balanced-600.txt}
 TB_DIR=${TB_DIR:-data/tablebases/kazakh}
-BOOK=${BOOK:-data/books/kazakh-az-gen7-book-fixed.tkb}
+BOOK=${BOOK:-}  # the az-gen7 book was deleted 2026-10-09 (ADR 0018 addendum); step portrait-1.12 is history
 NNUE_NET=${NNUE_NET:-data/nets/kazakh/nnue-v3.safetensors}
 # Tablebases for the fixed-node SCREENS (4.7).
 # Empty = none, like every 2026-09 screen. Set TB=data/tablebases/kazakh to

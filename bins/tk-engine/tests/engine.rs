@@ -713,7 +713,7 @@ fn netfile_with_the_real_bestemshi_tablebase_plays_a_legal_move() {
 
 /// `setoption name Seed value 7` (roadmap §5) must be accepted without an
 /// `info string error` line, and `Seed` must appear in the `tkp` handshake's
-/// own option list, the same way `BookSeed` already does.
+/// own option list.
 #[test]
 fn seed_is_accepted_and_listed_in_the_options() {
     let mut child = Command::new(engine_cmd())
@@ -772,7 +772,7 @@ fn seed_is_accepted_and_listed_in_the_options() {
 /// Checked in both `setoption` arrival orders (`Seed` before `NetFile` and
 /// the reverse -- `setoption` carries no guarantee about order, `TkEngine`'s
 /// own struct doc comment), and across a `new_game` boundary within the same
-/// session: `net_seed`, unlike `book_seed`, is never reset there, so the
+/// session: `net_seed` is never reset there, so the
 /// second game must still agree with a *freshly built* in-process `az` using
 /// the same seed.
 ///
