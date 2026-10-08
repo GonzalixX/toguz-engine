@@ -15,19 +15,15 @@ game at *every* time control — short, medium, long, and unlimited.** Not
 the strongest at `movetime=100`, which is where almost every rung of
 `experiments/ELO.md` happens to have been measured.
 
-**Where the Elo is (2026-09-27).** v34 gained ≈ +77 in 30 generations,
-then v35a (five more generations, same recipe) screened at +2.0
-[−10.1, +14.2] over `v34-gen60` at `nodes=1000` (600 pairs,
-`experiments/results/2026-09-27-v35a-gen65-vs-v34-gen60-n1000.json`): the
-current recipe has converged, on a 130k-parameter MLP fed ~0.58M games in
-`v34-gen60`'s training lineage (v34's 30 generations × 18,000 plus v33's
-gen 29/30 seed window); ~1.08M across v33+v34 at 64 simulations, with
-self-play inference on the CPU. More generations of the same recipe buy
-nothing; the next Elo comes from changing the recipe: (a) a representation that shows
-the network the game's tactics, (b) self-play throughput (≤ ~2× today,
-more as the network grows), (c) capacity sized to each search budget, and
-(d) an instrument that wastes fewer pairs. Search work for long controls
-comes after, except where it is a cheap check.
+**Where things stand (2026-10-08).** The champion is `fb311c-gen10`
+(407-wide input, real-game tablebases): the last net of the 3.11 control
+campaign, +197.9 [+177.1, +220.0] over `v35c-gen115` at `movetime=100`
+(`experiments/log/2026-10-06-champion-fb311c-gen10.md`; the ladder is
+`experiments/ELO.md`). Closed recently: the 407-wide input (3.8), the margin
+loss (3.14), the result-scale MCTS terminal (1.14), the every-control panel
+(1.11), the book and clock portrait (1.12) and the suite re-balance (1.13,
+not adopted). What remains, in order: the batch's `threads-4.3`, 1.15, 3.6's
+full sweep, 3.17, and the long controls (§10).
 
 **Ordering principle.** Elo per unit of *agentic* effort, at every
 control, with machine time treated as cheap and the coordinator's
@@ -62,77 +58,35 @@ Record: `experiments/log/2026-09-25-roadmap-1.1-az-node-scaling.md`.
 ### 1.10 A balanced opening suite for measurement — done 2026-09-28
 
 `data/openings/kazakh-balanced-600.txt` (600 openings with `|value| ≤ 0.10`
-by `v34-gen60` at 20,000 nodes, out of 30,000 random ones, 78 % of which
-were above 0.4) and `tk-arena-cli --openings`. Same pairing as random
-openings: signal-to-noise (Elo / CI width) 3.70 vs 2.33, ≈ 2.5× the
-pairs' worth; the moderately unbalanced band did worse (3.43). Suite Elo
-is a different scale from random-opening Elo and is never chained (ADR
-0019 addendum 2026-09-28). Record:
-`experiments/log/2026-09-28-roadmap-1.10-opening-suite.md`. The campaign
-gate (`experiments/az-campaign.sh`) plays the suite too.
+by `v34-gen60`) and `tk-arena-cli --openings`: signal-to-noise 3.70 vs 2.33
+for random openings. Suite Elo is a different scale and is never chained
+(ADR 0019 addendum 2026-09-28). Record:
+`experiments/log/2026-09-28-roadmap-1.10-opening-suite.md`.
 
 ### 1.11 The every-control panel and a joint rating — done 2026-10-08
 
-Measured 2026-10-05 to 2026-10-08 (`experiments/panel.sh`, fixed N, no
-`--sprt`, balanced suite, no tablebases, `tk-arena-cli` built at 952a23f,
-pre-#58 search and pre-1.14 terminal value). Joint rating by
-`python/plots/joint_rating.py`, per opening set x budget, never chained.
-Record: `experiments/log/2026-10-08-roadmap-1.11-panel.md` (the fit's tables:
-`experiments/log/2026-10-05-panel.md`); the table is in `experiments/ELO.md`.
-
-- **Same ranking at every budget:** `fb311c-gen10` > `fb38-new407` >
-  `v35c-gen115` > `v35b-gen75` > `v34-gen60` > `v33-gen30` > `v31-mix075` >
-  `az-p7-gen6` at `nodes=1000` and `8000` (600/300 pairs per pairing); the
-  four lineage nets keep the order at `64000` and `512000` (150/50 pairs).
-- **The champion's lead over `v35c-gen115` holds:** +187 / +202 / +242 / +238
-  at 1k / 8k / 64k / 512k. The 512k interval is about ±63, so the gaps
-  between budgets are not resolved.
-- **Cut 2026-10-07:** budgets >= 64000 play only the lineage (6 pairings
-  instead of 28). Seed caveat: about half of the 1k/8k files carry seeds of
-  the shorter net lists they were played with, and two 1k pairings share
-  K=6106; valid as fixed-N matches, not independent in openings.
-- **Note:** a later champion must join `PANEL_NETS_LONG` to be rated at
-  64k/512k; the panel was not re-run on the post-#58 / post-1.14 binary.
+`experiments/panel.sh` with `python/plots/joint_rating.py`: the nets rank
+the same at `nodes=1000` to `512000`, and `fb311c-gen10` leads `v35c-gen115`
+by +187 / +202 / +242 / +238 at 1k / 8k / 64k / 512k. Record:
+`experiments/log/2026-10-08-roadmap-1.11-panel.md`; table in
+`experiments/ELO.md`. Follow-up: a later champion must join
+`PANEL_NETS_LONG` to be rated at 64k/512k; the panel was not re-run on the
+post-#58 / post-1.14 binary.
 
 ### 1.12 Book and clock portrait of the champion — done 2026-10-07
 
-Measured 2026-10-06/07 for `fb311c-gen10` (machine alone, balanced suite,
-fixed N, no `--sprt`; `tk-arena-cli` built at 952a23f, pre-#58 search).
-Record: `experiments/log/2026-10-07-roadmap-1.12-book-and-portrait.md`.
-
-- **The `az-gen7` book is harmful: −292.9 [−339.3, −253.8] at
-  `movetime=100`** (200 pairs, `--opening-plies 0`; its 1000 ms pilot lost
-  all 8 pairs, so that leg was dropped). The champion plays without it; the
-  PlayStrategy bot's default is now `fb311c-gen10` with no book. A new book
-  would have to be built with the current champion and measured (not
-  scheduled). A probe bug is ruled out: a fixed-node check (`nodes=1000`, 100
-  pairs) gives the same book +157.6 [+111.8, +209.3] for `az-gen7` and −407.2
-  [−509.3, −338.9] for `fb311c-gen10`.
-- **Portrait** (`az:net,tb`, rivals without tablebases; Elo of the champion):
-  `ab-nnue` +699.6 / +655.0 at 100 ms / 1 s; `ab-classic` +627.6 / +636.3;
-  at 5 s the champion loses no game to `ab-nnue` (99-1-0) and 2 to
-  `ab-classic` (97-1-2, one a timeout), no finite estimate; `uct`, `greedy-*` and `random` sweep it at 100 ms. Tablebases
-  are worth nothing measurable (+22.6 [−1.3, +46.7] at 100 ms, −1.7 at 1 s,
-  −6.9 at 5 s).
-- **Forfeits: 7 timeouts, all in the 5 s run** (none at 100 ms or 1 s; probable
-  cause peak RAM 13.4 of 15.3 GB with eight concurrent clocked pairs). The
-  5 s tablebase row (−6.9) includes 6 of them, and 1 of the 2 losses to
-  `ab-classic` at 5 s is a timeout: the 5 s rows are not clean.
-- **`ab-nnue` trigger: not fired.** `az` bare vs `ab-nnue` is +636.4
-  [+575.1, +729.3] at 100 ms and +683.5 [+616.1, +792.4] at 20 ms; the line
-  stays parked (§9).
+The `az-gen7` book is harmful for `fb311c-gen10`: −292.9 [−339.3, −253.8]
+at `movetime=100`; the champion plays without it (a new book would have to
+be built with it, not scheduled). `ab-nnue` is +636 to +684 Elo behind, so
+the §9 trigger did not fire. The 5 s rows carry 7 timeouts (RAM) and are not
+clean. Record: `experiments/log/2026-10-07-roadmap-1.12-book-and-portrait.md`.
 
 ### 1.13 Re-balance the suite for today's champion — done 2026-10-08, not adopted
 
-The same 30,000 candidates re-scored by `fb311c-gen10` at 50,000 nodes: no
-opening of the balanced suite is decided for the champion (28 of 600 above
-`|v| = 0.40`, none above 0.90), and the nine 1-1 pairs of the 1.12
-portrait sit at `|v|` 0.02-0.39 — a weak rival converting a mildly
-unbalanced opening, not decided ones. A suite re-balanced by the champion
-measured `fb311c-gen10` vs `fb38-new407` at `nodes=1000` with Elo/width
-2.85 against the old suite's 2.73 (600 pairs each): +4.4 %, inside the
-noise, not worth a new Elo scale. The old suite stays; revisit if a future
-champion sees `|v| > 0.9` openings in it. Record:
+Re-scored by `fb311c-gen10` at 50,000 nodes, the suite measured Elo/width
+2.85 against the old one's 2.73 (+4.4 %, noise). The old suite stays;
+revisit (re-run the `generate` of the record and count) if a future
+champion sees decided openings (`|v| > 0.9`) in it. Record:
 `experiments/log/2026-10-08-roadmap-1.13-suite-rebalance.md`.
 
 ### 1.15 A conversion/defence diagnostic set (P3, S)
@@ -150,30 +104,14 @@ panel. Cheap; pick it up with any change to the gate.
 
 ### 1.14 MCTS terminal value scale — done 2026-10-07
 
-- **Finding (Gonza, 2026-10-07).** A real terminal in the MCTS tree was
-  valued `margin_for_mover / 162` (a 4-stone win +0.025) while network leaves
-  are in result scale (about ±1) and tablebase leaves already ±1/0. In the
-  unproven tree, finishing a won game looked worse than continuing it.
-- **Decision.** `terminal=result` over `terminal=margin`, `fb311c-gen10` with
-  tablebases, `movetime=100`, balanced suite, 600 pairs, fixed N, no `--sprt`,
-  8 threads, machine alone: **+22.0 [+7.8, +36.3]**, pentanomial
-  [53, 31, 392, 35, 89]. Screening at `nodes=1000`: +13.9 [−0.1, +27.9].
-  Record: `experiments/log/2026-10-07-mcts-terminal-value-screen.md`; ADR 0016
-  addendum 2026-10-07.
-- **Adopted and deleted.** One function, `terminal_value`
-  (`crates/tk-search/src/mcts/node.rs`): result for the mover, +1/-1/0, used
-  by Gumbel, plain MCTS/UCT and the uniform-rollout evaluator. The margin path
-  and the `az` option `terminal=` are gone (ADR 0021 D7). Golden hashes
-  regenerated. **Measured narrower than adopted:** the measurement switched
-  only the Gumbel tree and its terminal root; plain MCTS/UCT terminals and
-  `UniformRollout` changed too, for consistency and unmeasured, so the
-  `uct`/`mcts` agents' strength changed unmeasured and earlier `uct` ladder
-  rows are on the margin scale.
-- **Training implication.** Networks trained before 2026-10-07 learned root
-  values pulled towards `margin / 162` near the end of the game (the value
-  target is 75 % root value, `--value-mix 0.75`). Self-play from now on
-  records result-scale root values at terminals, so the next campaign trains on
-  result-scale targets; earlier datasets are not comparable.
+A real MCTS terminal was valued `margin / 162` while network and tablebase
+leaves are in result scale. `terminal=result` won **+22.0 [+7.8, +36.3]**
+at `movetime=100` (600 pairs, balanced suite) and is the only path now
+(`terminal_value`, `crates/tk-search/src/mcts/node.rs`); plain MCTS/UCT and
+`UniformRollout` changed too, unmeasured. Datasets and nets from before
+2026-10-07 are on the margin scale and not comparable. Record:
+`experiments/log/2026-10-07-mcts-terminal-value-screen.md`; ADR 0016 addendum
+2026-10-07.
 
 ---
 
@@ -181,23 +119,18 @@ panel. Cheap; pick it up with any change to the gate.
 
 ### 2.1 In-process inference — done 2026-09-26
 
-`tk-net` runs the network in safe Rust from `.safetensors`; +22.0 at
-`movetime=100`, +52.5 at `movetime=1000` over ORT with the same net.
-Records: `experiments/log/2026-09-26-roadmap-2.1-native-vs-ort-equal-time.md`,
-ADR 0016 addendum 2026-09-26 (D3). `i16`/`i8` weights only if 3.6 makes
-the forward pass the bottleneck at play time.
+`tk-net` runs the network in safe Rust from `.safetensors`: +22.0 at
+`movetime=100`, +52.5 at `movetime=1000` over ORT. Records:
+`experiments/log/2026-09-26-roadmap-2.1-native-vs-ort-equal-time.md`, ADR 0016
+addendum 2026-09-26 (D3). `i16`/`i8` weights only if 3.6 makes the forward
+pass the bottleneck at play time.
 
 ### 2.2 Vectorised NNUE and 2.3 `ab-nnue` vs `az` — parked 2026-09-27
 
-Moved to §9. `az` was +131.6 over `ab-nnue` with a network three
-champions ago, and the gap grows with time per move (screening on 12-24
-pairs with wide intervals: +81 → +150 → +232,
-`experiments/log/2026-09-17-champion-network-duel-whole-panel.md`).
-Revival trigger was a concrete clock measurement, run in 1.12 (2026-10-07):
-`az` vs `ab-nnue` at `movetime=100` and `movetime=20`, fixed N; revive if
-`ab-nnue` was within ~30 Elo of `az` at the shorter control. **It did not
-fire:** +636.4 and +683.5 for `az`. The design (unsafe `Layer::dot`, stable
-intrinsics, ADR 0015 addendum 2026-09-20) stays decided on record.
+Moved to §9. Revival trigger: `ab-nnue` within ~30 Elo of `az` at
+`movetime=20`. **Not fired** by 1.12 (2026-10-07): `az` +636.4 at 100 ms,
++683.5 at 20 ms. Design stays decided on record (ADR 0015 addendum
+2026-09-20).
 
 ---
 
@@ -213,73 +146,48 @@ Plan and sub-item detail for 3.1-3.6: `docs/plans/training-campaign.md`.
   (`experiments/log/2026-09-26-roadmap-3.2-record-opening.md`).
 - **3.3 Long campaign (v33)** — done 2026-09-27; plateau after gen 10
   (`experiments/log/2026-09-27-roadmap-3.3-v33-campaign.md`).
-- **3.4 Warm start and a four-generation window (v34)** — done
-  2026-09-27; `v34-gen60` +76.5 [+63.4, +89.8] over `v33-gen30`, new
-  champion (`experiments/log/2026-09-27-roadmap-3.4-v34-warm-start-campaign.md`).
-- **3.10 Tablebases in self-play** — closed 2026-10-05 without being
-  built: only 0.14 % of champion self-play positions (45 of 32,349, 300
-  games at 128 nodes) are non-terminal with `s ≤ 7`; ply ≥ 30 is not
-  tablebase coverage
+- **3.4 Warm start and a four-generation window (v34)** — done 2026-09-27;
+  `v34-gen60` +76.5 [+63.4, +89.8] over `v33-gen30`
+  (`experiments/log/2026-09-27-roadmap-3.4-v34-warm-start-campaign.md`).
+- **3.10 Tablebases in self-play** — closed 2026-10-05 without being built:
+  0.14 % of champion self-play positions are non-terminal with `s ≤ 7`
   (`experiments/log/2026-10-05-roadmap-3.10-tablebase-reach.md`).
 - **3.8 Move-consequence input features** — done 2026-10-06: the 407-wide
-  `az` input (`docs/az-encoding.md`, ADR 0016 addenda 2026-10-05 and
-  2026-10-06) beat the 237-wide NNUE input by +167.3 [+145.9, +190.0] at
-  `nodes=1000` and +182.8 [+162.0, +205.0] at `movetime=100` (machine alone),
-  600 pairs each, balanced suite, fixed N, decision; same recipe, epochs and
-  data budget, trained cold. `python/az` trains 407 only; the 237 training
-  paths and the batch's 3.8 steps are deleted. `tk-net`'s 237 inference stays
-  while the panel nets and the bot net are 237 (deferred deletion).
-  `fb38-new407` seeded 3.11 and joins the panel
+  `az` input (`docs/az-encoding.md`) beat the 237-wide one by +167.3
+  [+145.9, +190.0] at `nodes=1000` (600 pairs). `python/az` trains 407 only;
+  `tk-net`'s 237 inference stays while 237 nets are in use (deferred
+  deletion)
   (`experiments/log/2026-10-06-roadmap-3.8-move-features.md`).
-- **3.14 Margin loss that does not drown the value** — done 2026-10-06:
-  margin scale 12, Huber, `w_margin` 0.2, selection on policy + value beat
-  the v35b loss by +18.3 [+5.7, +30.9] (1,200 pairs, `nodes=1000`,
-  screening scale, balanced suite); now the only loss of `train_az.py`
+- **3.14 Margin loss** — done 2026-10-06: scale 12, Huber, `w_margin` 0.2,
+  +18.3 [+5.7, +30.9] over the v35b loss; now the only loss
   (`experiments/log/2026-10-06-roadmap-3.14-margin-loss.md`).
-- **3.15 Phase balance of the training positions** — not adopted
-  2026-10-06: `--late-keep 0.5` ties the base at equal samples, +0.6
-  [−16.3, +17.4] (600 pairs, `nodes=1000`, screening scale, balanced
-  suite), with twice the training wall clock; the switch is deleted and
-  did not ride along in 3.11's campaign
+- **3.15 Phase balance** — not adopted 2026-10-06: `--late-keep 0.5` ties,
+  +0.6 [−16.3, +17.4]; switch deleted
   (`experiments/log/2026-10-06-roadmap-3.15-3.18-screens.md`).
-- **3.18 Mask illegal pits in the policy loss** — done 2026-10-06:
-  masking is not worse, −0.6 [−16.7, +15.5] (600 pairs, `nodes=1000`,
-  screening scale), and is the consistent choice; now the only policy
-  loss of `train_az.py` (same log).
+- **3.18 Mask illegal pits in the policy loss** — done 2026-10-06, always on
+  (same log).
 - **3.11 Continuous training without a filtering gate** — not adopted
-  2026-10-06: ten generations from `fb38-new407` with the preset (growing
-  window, `TRAIN_FROM=latest`, catastrophe gate) lose to the control (window
-  4, v34/v35b asymmetric gate) by −31.6 [−49.5, −14.0] at equal generations
-  and tie at equal machine time, −4.6 [−21.9, +12.6] (600 pairs each,
-  `nodes=1000`, screening scale, balanced suite). The control's last net,
-  `fb311c-gen10`, became the champion the same day (+197.9 [+177.1, +220.0]
-  over `v35c-gen115` at `movetime=100`). `python/az/window.py`
-  (`WINDOW=auto`) and `TRAIN_FROM` are deleted
+  2026-10-06: −31.6 [−49.5, −14.0] against the control at equal
+  generations, tie at equal machine time. The control's last net,
+  `fb311c-gen10`, became the champion; `WINDOW=auto` and `TRAIN_FROM` deleted
   (`experiments/log/2026-10-06-roadmap-3.11-campaign-preset.md`,
   `experiments/log/2026-10-06-champion-fb311c-gen10.md`).
-- **3.16 Replay ratio: train in samples per new row** — not adopted
-  2026-10-06, measured inside 3.11's treatment campaign (which lost, same
-  record); `--samples-per-new-row` is deleted (ADR 0016 addendum
+- **3.16 Replay ratio** — not adopted 2026-10-06, measured inside 3.11's
+  treatment campaign; `--samples-per-new-row` deleted (ADR 0016 addendum
   2026-10-06).
 
 ### 3.5 Self-play simulations and campaign v35 — done 2026-09-28
 
-128 self-play simulations beat 64: from `v34-gen60`, five generations at
-64 gained nothing (+2.0) while five at 128 gained +14.8, and ten more at
-128 reached `v35b-gen75`, **new champion: +104.4 [+85.4, +124.0] over
-`v34-gen60` at `movetime=100`** on the balanced suite (600 pairs, fixed
-N, both with tablebases). Record:
+128 self-play simulations beat 64; `v35b-gen75` was **+104.4 [+85.4,
++124.0] over `v34-gen60`** at `movetime=100` (600 pairs, balanced suite).
+Playout-cap randomisation: not pursued (cut 2026-09-28, §9). Record:
 `experiments/log/2026-09-28-roadmap-3.5-v35-and-size-screen.md`.
-Campaign v35b continues at 128 simulations with EMA and the suite gate
-(generations 76-95). Playout-cap randomisation: not pursued (cut
-2026-09-28, see §9).
 
 ### 3.7 Weight averaging — done 2026-09-27
 
-EMA of the weights (`train_az.py --ema-decay`, default 0.9995), always
-on: the EMA export beat the raw weights of the same run by +14.5
-[+3.6, +25.4] at `nodes=1000` (600 pairs, fixed N). Record:
-`experiments/log/2026-09-27-roadmap-3.7-ema.md`. Decay not swept.
+EMA of the weights (`--ema-decay`, default 0.9995), always on: +14.5
+[+3.6, +25.4] over the raw weights at `nodes=1000` (600 pairs). Decay not
+swept. Record: `experiments/log/2026-09-27-roadmap-3.7-ema.md`.
 
 ### 3.9 Lockstep self-play on the GPU (P1, M-L, own plan, conditional on 3.6's screening)
 
@@ -308,8 +216,8 @@ on: the EMA export beat the raw weights of the same run by +14.5
   cost twice (once at play time, once generating data). Full argument:
   model review §2 (verdict revised to match this ceiling).
 - **Order.** Not scheduled on its own: it is worth building only if 3.6's
-  fixed-node size screen (237-wide input, v34/v35 data; 3.8 is closed
-  and 407 is now the input, §10 step 3) shows a larger network winning. If
+  fixed-node size screen (237-wide input, v34/v35 data; 3.8 is closed and
+  407 is now the input, §3 Closed) shows a larger network winning. If
   no size wins, this item stays parked.
 - **Done when.** Positions/hour before and after at 64 simulations;
   datasets at fixed seeds reproducible run to run; one v-campaign
@@ -400,49 +308,22 @@ below. They land here as follows:
 
 ### 4.7 PUCT exploration that grows with visits — done 2026-10-07
 
-- **Adopted 2026-09-28 (`c_base = 2000` default for `az`).** Champion
-  vs itself, balanced suite, fixed N: `c_base` 500 / 2000 / 19652 at
-  `nodes=64000` (150 pairs) +24.4 / **+41.9 [+7.0, +77.6]** / +12.7;
-  2000 at `nodes=1000` (600 pairs) −2.6 [−18.2, +13.0] and `nodes=8000`
-  (300) −9.8 [−33.5, +13.7]. The 180k/750k confirmation and the 1.1
-  750k cell are in the final batch. Record:
-  `experiments/log/2026-09-28-roadmap-4.7-puct-growth.md`.
-- **What.** `c(N) = c_init + log((1 + N + c_base) / c_base)` (AlphaZero)
-  instead of the constant `c_puct = 1.5` (`DEFAULT_C_PUCT`,
-  `crates/tk-agents/src/az.rs`; the PUCT formula it feeds is in
-  `crates/tk-search/src/mcts/searcher.rs`); sweep `c_base` at 180k and
-  750k simulations.
-- **Why.** The 1.1 curve's last cell is 50 pairs, and its upper bound
-  (+25.7) overlaps the 180k cell (+28.7): the 2026-09-25 log's reading
-  ("at long controls the ceiling is the network's knowledge, not the
-  search") is withdrawn pending this item. `c_puct` was already swept
-  0.75-4.0 at a short control and kept at 1.5
-  (`experiments/log/2026-09-20-roadmap-1.3-closing-gumbel-sweep.md`);
-  this item differs because it changes the functional form (constant to
-  visit-growing) and sweeps at long-control node counts (180k, 750k)
-  instead of the short control the earlier sweep used, so it is not a
-  repeat of that closed sweep.
-- **Confirmed 2026-10-07 (decision, final batch `confirm-4.7`).** With the
-  champion `fb311c-gen10` against itself, `c_base=2000` vs the constant
-  coefficient (`c_base=1e12`), balanced suite, fixed N: **+68.0
-  [+32.7, +104.8]** at `nodes=180000` (150 pairs) and **+59.6 [+18.4,
-  +102.6]** at `nodes=750000` (100 pairs); 2000 stays the default. The 1.1
-  750k cell with `az-p7-gen6` (`cell11`) was dropped and deleted (see 1.1).
-  Record: `experiments/log/2026-10-07-roadmap-4.7-confirmation.md`.
+`c(N) = c_init + log((1 + N + c_base) / c_base)` with `c_base = 2000` is the
+`az` default (adopted 2026-09-28). Champion vs itself, balanced suite, fixed N:
+**+41.9 [+7.0, +77.6]** at `nodes=64000` (150 pairs); confirmed with
+`fb311c-gen10` against the constant coefficient, +68.0 [+32.7, +104.8] at
+180k and +59.6 [+18.4, +102.6] at 750k. Records:
+`experiments/log/2026-09-28-roadmap-4.7-puct-growth.md`,
+`experiments/log/2026-10-07-roadmap-4.7-confirmation.md`.
 
 ### 4.1 Reuse the tree between moves — done 2026-09-27
 
-Always on for `az` and `tk-engine` (not self-play): the next search
-resumes from the subtree of the position reached, found at depth 1 or 2;
-noise, candidates and schedule are redrawn. +15.9 [+6.1, +25.8] at
-`nodes=8600` (600 pairs, fixed N); under a clock +8.3 at `movetime=100`
-(400 pairs) and +5.2 at `movetime=1600` (100 pairs), neither significant
-alone. ADR 0016 addendum 2026-09-27; record
-`experiments/log/2026-09-27-roadmap-4.1-tree-reuse.md`. Still open
-(P2): the effective visits per move at two controls
-(`tree_reuse_visits` example, clock-bound, machine alone), and whether
-self-play should reuse too (it changes the training targets; measure as
-a campaign variant).
+Always on for `az` and `tk-engine` (not self-play): +15.9 [+6.1, +25.8] at
+`nodes=8600` (600 pairs). ADR 0016 addendum 2026-09-27; record
+`experiments/log/2026-09-27-roadmap-4.1-tree-reuse.md`. Still open (P2): the
+effective visits per move at two controls (`tree_reuse_visits` example,
+clock-bound, machine alone), and whether self-play should reuse too (it
+changes the training targets; measure as a campaign variant).
 
 ### 4.2 Smaller node and memory cap — done 2026-09-27
 
@@ -630,60 +511,37 @@ their reasons, not deleted from memory:
 
 ## 10. Order
 
-Status 2026-10-08 (1.11 closed: the panel ranks the nets identically at
-`nodes=1000` to `512000`, §1.11; the batch's remaining step is `threads-4.3`).
-Status 2026-10-07 (1.12 and 3.6's `movetime=1600` cell closed: the book is
-out, `ab-nnue` stays parked, the residual net ties at 1600 ms; the batch's
-remaining steps are `panel-1.11`, `confirm-4.7` and `threads-4.3`). Status
-2026-10-06 (3.11 and 3.16 closed today: the campaign preset is not
-adopted and the control campaign's `fb311c-gen10` is the champion, +197.9
-[+177.1, +220.0] over `v35c-gen115` at `movetime=100`; 3.14, 3.15 and 3.18 closed today: the margin-loss preset is
-the default loss, +18.3 at `nodes=1000`; the illegal-pit policy mask is always
-on; `--late-keep` not adopted, see §3 Closed; 3.8 closed: the 407-wide input
-is adopted, +167.3 at `nodes=1000`, +182.8 at `movetime=100`; `v35c-gen115`
-was champion for part of the day, superseded by `fb311c-gen10`). Status 2026-10-05: closed since the 2026-09-27 order was written: 1.10
-(balanced suite), 3.5 (`v35b-gen75` champion), 3.7 (EMA), 4.7 (`c_base =
-2000` adopted), Q5 (ADR 0023), 1.11's tooling and 3.6's size screen;
-3.9, 3.12, 3.13 and 4.4 were cut on 2026-09-28 (§9).
+Status 2026-10-08. The champion is `fb311c-gen10` (407 wide, +197.9
+[+177.1, +220.0] over `v35c-gen115` at `movetime=100`, 2026-10-06). Closed
+since the 2026-09-27 order: 1.10, 1.11, 1.12, 1.13 (not adopted), 1.14,
+3.5, 3.7, 3.8, 3.10, 3.14, 3.15 (not adopted), 3.16 (not adopted), 3.18,
+3.11 (not adopted), 4.7, Q5 (ADR 0023) and 3.6's size screen with its
+`movetime=1600` cell. 3.9, 3.12, 3.13 and 4.4 were cut on 2026-09-28 (§9).
+The batch's only step left is `threads-4.3`.
 
-**The final measurement batch.** Several closings above left their
-confirming runs for one batch on the training machine (the only one with
-the GPU, the tablebases and a machine idle enough for clocks). It is,
-in full:
+**The final measurement batch.** Several closings left their confirming runs
+for one batch on the training machine (the only one with the GPU, the
+tablebases and a machine idle enough for clocks). Its steps:
 
-- **1.11** the panel run (`experiments/panel.sh`) with the joint rating —
-  done 2026-10-08: same ranking at every budget, the champion's lead holds
-  (§1.11); `v35b-gen75`, `v35c-gen115`, `fb38-new407` and `fb311c-gen10` join the
-  networks its "Done when" lists. Cut 2026-10-07: budgets >= 64000 play only
-  the champion lineage (6 pairings per budget instead of 28).
-- **4.7** the `c_base` confirmation at 180k and 750k simulations with the
-  champion (cut 2026-10-07: the 1.1 750k cell re-run, `cell11`, is dropped;
-  1.1's curve is to be re-measured with the current champion later). Done
-  2026-10-07: +68.0 at 180k and +59.6 at 750k, `c_base = 2000` stays
+- **1.11** panel and joint rating: done 2026-10-08, same ranking at every
+  budget (`experiments/log/2026-10-08-roadmap-1.11-panel.md`).
+- **4.7** `c_base` confirmation: done 2026-10-07, 2000 stays
   (`experiments/log/2026-10-07-roadmap-4.7-confirmation.md`).
-- **1.14** the MCTS terminal-value scale — done 2026-10-07: `terminal=result`
-  over `terminal=margin` **+22.0 [+7.8, +36.3]** at `movetime=100`, adopted,
-  option deleted (§1.14).
-- **3.11** (with 3.16) — done 2026-10-06, preset not adopted (§3 Closed).
-- **Champion decision — done 2026-10-06:** `v35c-gen115` beat `v35b-gen75`
-  by +62.3 [+44.0, +81.0] at `movetime=100` (balanced suite, both with
-  tablebases, 600 pairs, fixed N;
-  `experiments/log/2026-10-06-champion-v35c-gen115.md`), and the same day
-  **`fb311c-gen10`** (407 wide, the 3.11 control campaign) beat `v35c-gen115`
-  by +197.9 [+177.1, +220.0] under the same protocol. New champion
+- **1.14** terminal-value scale: done 2026-10-07, `result` adopted
+  (`experiments/log/2026-10-07-mcts-terminal-value-screen.md`).
+- **3.11** (with 3.16): done 2026-10-06, not adopted
+  (`experiments/log/2026-10-06-roadmap-3.11-campaign-preset.md`).
+- **Champion decision:** done 2026-10-06, `fb311c-gen10`
   (`experiments/log/2026-10-06-champion-fb311c-gen10.md`).
-- **3.6's `movetime=1600` cell** and **1.12's book and clock portrait**
-  (with the `ab-nnue` trigger) — done 2026-10-06/07: residual over MLP
-  +8.7 [−16.5, +33.9] (a tie, §3.6); the book −292.9 [−339.3, −253.8], the
-  champion plays without it, and `ab-nnue` is +636 to +684 Elo behind at
-  100 and 20 ms, trigger not fired (§1.12;
-  `experiments/log/2026-10-07-roadmap-3.6-movetime1600.md`,
+- **3.6's `movetime=1600` cell** and **1.12's portrait:** done 2026-10-07
+  (`experiments/log/2026-10-07-roadmap-3.6-movetime1600.md`,
   `experiments/log/2026-10-07-roadmap-1.12-book-and-portrait.md`).
-- **4.3** threads for a single game: step `threads-4.3` (the fixed-node
-  TKN-exactness check against a `threads=1` reference, the `mcts_gumbel_threads`
-  bench, and `threads=8` against `threads=1` at `movetime=1000` and
-  `movetime=100`; `CELLS="sanity bench m1000-t8 m100-t8 cap-t8"`, cut
-  2026-10-07; machine alone, about 8 h).
+- **4.3** threads for a single game: **pending**, step `threads-4.3` (the
+  fixed-node TKN-exactness check against a `threads=1` reference, the
+  `mcts_gumbel_threads` bench, and `threads=8` against `threads=1` at
+  `movetime=1000` and `movetime=100`;
+  `CELLS="sanity bench m1000-t8 m100-t8 cap-t8"`, cut 2026-10-07; machine
+  alone, about 8 h).
 
 **Runbook for the training machine.** Every item above runs through
 `experiments/batch/batch.sh`, one step at a time, each with a short pilot that
@@ -701,33 +559,20 @@ experiments/batch/batch.sh status             # every step (or: <step> status)
 
 Order from here:
 
-1. (Code for 3.11 and its campaign: closed 2026-10-06, see §3.)
-2. **The final measurement batch** above, training items in this order:
-   3.14, 3.15 and 3.18 are done (2026-10-06; the 3.14 preset is the default
-   loss and the policy mask is always on for everything below;
-   `experiments/log/2026-10-06-roadmap-3.14-margin-loss.md`,
-   `experiments/log/2026-10-06-roadmap-3.15-3.18-screens.md`), 3.8 is
-   done too (2026-10-06; the 407-wide input is what everything below trains
-   on; `experiments/log/2026-10-06-roadmap-3.8-move-features.md`), and so are
-   3.11 and 3.16 (2026-10-06; preset not adopted, the control's `fb311c-gen10`
-   is the champion).
-3. **1.14** — done 2026-10-07 (`result` adopted, +22.0 [+7.8, +36.3]); self-play
-   data from now on carries result-valued terminals, so any new campaign
-   starts from it.
-4. **1.13** — done 2026-10-08, not adopted (the old suite stays; §1.13).
-   1.15 (P3) whenever the gate is next touched.
-5. **3.6's full sweep** (on 3.8's 407-wide input, re-checking the
+1. **Finish the final measurement batch** above (`threads-4.3`).
+2. **1.15** (P3) whenever the gate is next touched.
+3. **3.6's full sweep** (on 3.8's 407-wide input, re-checking the
    screen's winner on it) and `tk-engine` choosing the network by budget.
-6. **3.17**, then the long controls: 4.3, 1.1's time anchors,
-   4.6, then 4.5.
-7. §5's round-sizing, §6 and §8 opportunistically.
+4. **3.17**, then the long controls: 4.3's close, 1.1's time anchors and its
+   re-measurement with the current champion, 4.6, then 4.5.
+5. §5's round-sizing, §6 and §8 opportunistically.
 
 Former 2.2/2.3 (Vectorised NNUE, `ab-nnue` vs `az`) parked 2026-09-27 are
 in §9; trigger in §2/1.12. Other 2026-09-27 moves, and where they went:
 
 | Old (until 2026-09-27) | Item | Now |
 | --- | --- | --- |
-| §7 | Q5, repetition/draw rule | §5 (Gonza decided; §10 step 7) |
+| §7 | Q5, repetition/draw rule | §5 (Gonza decided; §10 step 5) |
 | §7 | Distance in the tablebases | §5 |
 | §7 | Discounted value target | 3.13 (as an auxiliary target) |
 | §2 (2.2/2.3) | Vectorised NNUE / `ab-nnue` vs `az` | §9 |
