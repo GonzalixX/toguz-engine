@@ -1,0 +1,1 @@
+cap-t8 startpos  nodes=17476252 time_ms=10000 est_tree=10.55 GiB (1055 % of the 1 GiB cap)
