@@ -1,0 +1,3 @@
+train-legacy	train	row-epoch	1102145	75.030	44454872	1	1	1	16.0	2026-10-05T23:13:38Z	2026-10-05T23:15:09Z	device=cuda; gpu=NVIDIA GeForce RTX 4060 Laptop GPU; rows/epoch=1000000; val=153218; epochs_run=1
+train-preset	train	row-epoch	1102145	7.499	44454872	1	1	1	13.0	2026-10-05T23:15:14Z	2026-10-05T23:15:34Z	device=cuda; gpu=NVIDIA GeForce RTX 4060 Laptop GPU; rows/epoch=1000000; val=153218; epochs_run=1
+match-n1000	arena-nodes	pair	20	3.4	600	1	12	12	0	2026-10-05T23:15:35Z	2026-10-05T23:15:38Z	

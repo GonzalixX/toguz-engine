@@ -1,0 +1,11 @@
+{
+  "step": "screen-3.14",
+  "mode": "pilot",
+  "start_utc": "2026-10-05T23:13:33Z",
+  "clock": false,
+  "kind": "train,arena-nodes",
+  "pid": 1087,
+  "winpid": 18528,
+  "git_commit": "952a23f",
+  "host": "GonzaloPC"
+}

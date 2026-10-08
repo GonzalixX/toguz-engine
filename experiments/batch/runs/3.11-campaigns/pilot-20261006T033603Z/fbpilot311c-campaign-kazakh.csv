@@ -1,0 +1,2 @@
+gen,dataset,red,posiciones_gen,posiciones_ventana,val_loss,best_epoch,pares,veredicto,llr,elo,elo_lo,elo_hi,pentanomial,puerta,campeona,segundos
+1,selfplay-fbpilot311c-gen1.tksp,fbpilot311c-gen1,34751,34751,1.412187,6,20,continue,-0.1887,-26.11,-110.48,55.25,"3 2 12 1 2",aceptada,fbpilot311c-gen1.safetensors,14

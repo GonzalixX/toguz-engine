@@ -1,0 +1,2 @@
+data/nets/kazakh/fb38-new407.safetensors
+data/nets/kazakh/fb38-control237.safetensors

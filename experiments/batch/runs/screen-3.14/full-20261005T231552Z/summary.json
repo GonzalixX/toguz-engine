@@ -1,0 +1,144 @@
+{
+  "step": "screen-3.14",
+  "mode": "full",
+  "start_utc": "2026-10-05T23:15:53Z",
+  "end_utc": "2026-10-05T23:33:26Z",
+  "duration_s": 1053,
+  "exit_code": 0,
+  "state": "done",
+  "units": [
+    {
+      "name": "train-legacy",
+      "unit": "row-epoch",
+      "units_done": 44455080.0,
+      "seconds": 382.4,
+      "seconds_per_unit": 0.0
+    },
+    {
+      "name": "train-preset",
+      "unit": "row-epoch",
+      "units_done": 44455080.0,
+      "seconds": 502.4,
+      "seconds_per_unit": 0.0
+    },
+    {
+      "name": "match-n1000",
+      "unit": "pair",
+      "units_done": 600.0,
+      "seconds": 140.0,
+      "seconds_per_unit": 0.2333
+    }
+  ],
+  "phases": [
+    {
+      "name": "train-legacy",
+      "kind": "train",
+      "unit": "row-epoch",
+      "units_done": 44455080.0,
+      "seconds": 382.4,
+      "seconds_per_unit": 0.0,
+      "full_units": 44454872.0,
+      "scale": 1.0,
+      "pilot_concurrency": 1.0,
+      "full_concurrency": 1.0,
+      "overhead_s": 7.1,
+      "projected_full_s": null,
+      "note": "device=cuda; gpu=NVIDIA GeForce RTX 4060 Laptop GPU; rows/epoch=6898274; val=766359; epochs_run=6",
+      "cpu_mean_pct": 72.83,
+      "cpu_max_pct": 99.0,
+      "ram_max_gb": 14.95,
+      "gpu_util_mean_pct": 33.33,
+      "gpu_mem_max_mb": 153.0,
+      "gpu_power_mean_w": 7.92,
+      "samples": 12
+    },
+    {
+      "name": "train-preset",
+      "kind": "train",
+      "unit": "row-epoch",
+      "units_done": 44455080.0,
+      "seconds": 502.4,
+      "seconds_per_unit": 0.0,
+      "full_units": 44454872.0,
+      "scale": 1.0,
+      "pilot_concurrency": 1.0,
+      "full_concurrency": 1.0,
+      "overhead_s": 9.3,
+      "projected_full_s": null,
+      "note": "device=cuda; gpu=NVIDIA GeForce RTX 4060 Laptop GPU; rows/epoch=6898274; val=766359; epochs_run=6",
+      "cpu_mean_pct": 62.12,
+      "cpu_max_pct": 80.0,
+      "ram_max_gb": 14.91,
+      "gpu_util_mean_pct": 33.75,
+      "gpu_mem_max_mb": 153.0,
+      "gpu_power_mean_w": 6.0,
+      "samples": 16
+    },
+    {
+      "name": "match-n1000",
+      "kind": "arena-nodes",
+      "unit": "pair",
+      "units_done": 600.0,
+      "seconds": 140.0,
+      "seconds_per_unit": 0.2333,
+      "full_units": 600.0,
+      "scale": 1.0,
+      "pilot_concurrency": 12.0,
+      "full_concurrency": 12.0,
+      "overhead_s": 0.0,
+      "projected_full_s": null,
+      "note": "",
+      "cpu_mean_pct": 100.0,
+      "cpu_max_pct": 100.0,
+      "ram_max_gb": 6.48,
+      "gpu_util_mean_pct": 0.0,
+      "gpu_mem_max_mb": 0.0,
+      "gpu_power_mean_w": 112.95,
+      "samples": 3
+    }
+  ],
+  "projected_full": null,
+  "results": [
+    {
+      "phase": "match-n1000",
+      "out": "2026-10-05-fb-3.14-preset-vs-legacy-n1000",
+      "a": "az:net=data/nets/kazakh/fb314-preset.safetensors",
+      "b": "az:net=data/nets/kazakh/fb314-legacy.safetensors",
+      "tc": "nodes=1000",
+      "pairs": 600.0,
+      "elo": 17.68,
+      "lo": -0.17,
+      "hi": 35.61,
+      "elapsed_s": 140.0,
+      "skipped": false
+    }
+  ],
+  "resources": {
+    "samples": 32,
+    "cpu_mean_pct": 67.84,
+    "cpu_max_pct": 100.0,
+    "ram_mean_gb": 13.86,
+    "ram_max_gb": 14.95,
+    "ram_total_gb": 15.26,
+    "gpu_util_mean_pct": 29.38,
+    "gpu_util_max_pct": 41.0,
+    "gpu_mem_max_mb": 153.0,
+    "gpu_power_mean_w": 17.01,
+    "gpu_power_max_w": 312.13
+  },
+  "machine": {
+    "os": "Windows-11-10.0.26100-SP0",
+    "logical_cores": 16,
+    "cpu_model": "AMD Ryzen 7 8845HS w/ Radeon 780M Graphics",
+    "ram_gb": 15.3,
+    "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU, 8188",
+    "git_commit": "952a23f"
+  },
+  "flags": [
+    "train-legacy: training at mean GPU util 33 % (< 50 %): data-loading bottleneck (disk or window cache); check run.log for the device and the dataset path, and that nothing else is reading the disk",
+    "train-preset: training at mean GPU util 34 % (< 50 %): data-loading bottleneck (disk or window cache); check run.log for the device and the dataset path, and that nothing else is reading the disk",
+    "RAM peaked at 14.9 of 15.3 GB (> 90 %): lower the threads of the heaviest phase"
+  ],
+  "git_commit": "952a23f",
+  "run_dir": "experiments\\batch\\runs\\screen-3.14\\full-20261005T231552Z"
+}

@@ -1,0 +1,11 @@
+{
+  "step": "portrait-1.12",
+  "mode": "full",
+  "start_utc": "2026-10-06T15:50:16Z",
+  "clock": true,
+  "kind": "arena-clock",
+  "pid": 2103,
+  "winpid": 21712,
+  "git_commit": "7da367c",
+  "host": "GonzaloPC"
+}
