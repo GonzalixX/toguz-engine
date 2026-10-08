@@ -14,7 +14,7 @@ If the evidence is missing, the item does not close: either the gap is written i
 
 With the evidence in hand, delegate the writing to `docs-writer` with a closed spec covering these points (the coordinator writes them itself only when the change is a trivial one-liner):
 
-1. **`docs/roadmap.md`**: the roadmap lists pending work only. Remove the entry, or mark it `— **done** (date)` with two to five lines saying what was decided and where the record lives, as items 1.2 and 1.3 do. Update §10 (order) if the closing changes what comes next, and §7 if something is now waiting on Gonza.
+1. **`docs/roadmap.md`**: the roadmap lists pending work only. Remove the entry, or mark it `— **done** (date)` with two to five lines saying what was decided and where the record lives, as the other done items there do. Update §10 (order) if the closing changes what comes next, and §7 if something is now waiting on Gonza.
 2. **ADR**: if the item taught something that contradicts or qualifies an existing decision, a dated addendum on that ADR, never a rewrite. If the item took a design decision no ADR covers, that is a new ADR plus a line in `docs/adr/index.md`.
 3. **`docs/architecture.md`**: if a crate's responsibility, contract or flags changed.
 4. **`CLAUDE.md`**: only if the next session would get something wrong without a line in "Gotchas"; keep it a map, not a log.
