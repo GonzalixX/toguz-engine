@@ -46,7 +46,12 @@ of this holds, and the roadmap then keeps only parked items:
    for short ones.
 4. **A sensible clock default** (4.5, no sweep), so that a game under a
    real clock spends its time sensibly with no tuning.
-5. **Deployed**: the PlayStrategy bot runs that engine; README, CLAUDE.md,
+5. **An opening book built by the final champion itself** (deep search,
+   minutes per position, first ~6-8 half-moves): it replaces a short search
+   with a much deeper one of the same engine. The old `az-gen7` book lost
+   -292.9 because it imported a far weaker net's choices (1.12). Built last,
+   since a book belongs to the net that made it.
+6. **Deployed**: the PlayStrategy bot runs that engine; README, CLAUDE.md,
    `docs/architecture.md` and `experiments/ELO.md` describe it.
 
 Beyond v1, more strength needs a new recipe, not more of the same: the
@@ -252,6 +257,13 @@ swept. Record: `experiments/log/2026-09-27-roadmap-3.7-ema.md`.
 - **Done when.** The 407-wide residual net is decided at one long control
   and, if it wins, `tk-engine` picks by budget. The full size sweep and the
   panel rating of every size are dropped.
+- **Teacher-student (2026-10-09, research note below).** Distillation is
+  part of this item, not a separate one: the larger net (and/or deeper
+  searches) labels the data and the small, fast net trains on those
+  targets, so short controls inherit part of the large net's strength
+  without its 2.4x per-node cost. The decision is the same pair of matches:
+  large net at a long control, distilled small net at `movetime=100`, each
+  against the champion.
 
 ---
 
@@ -292,6 +304,44 @@ below. They land here as follows:
 - **Done when.** The last accepted net is decided against `fb311c-gen10` at
   `movetime=100` (balanced suite, both with tablebases, 600 pairs, fixed
   N, machine alone), as every champion decision; crowned if it wins.
+
+### 3.20 Randomised search budget in self-play (P2, S-M)
+
+KataGo's playout cap randomization: most self-play moves get a cheap search
+that trains only value and margin; a minority get the full search and also
+train policy. More games per machine hour, and self-play is the loop's
+bottleneck. Can come out worse, so one decision: a campaign with it against
+the control at equal machine time (Elo per self-play hour). Source: Wu 2019,
+arXiv 1902.10565. After 3.19.
+
+### 3.21 Integer inference of the `az` network (P2, S-M)
+
+int8 (or f16) weights and activations for the 407 -> 256 -> 256 MLP on the
+CPU, as the NNUE path already quantises. Faster per node at every control.
+Changes outputs slightly, so it needs a fixed-node check that strength does
+not drop, then it is a speed gain cashed as Elo under a clock. After 3.19.
+
+### 3.22 More training per generation (P3, S)
+
+In all ten `fb311c` generations the best epoch was the last of 6
+(`experiments/fb311c-campaign-kazakh.csv`): training may stop early. Try
+more epochs (or a higher peak lr) on one generation's window, offline on
+the GPU; one fixed-node screen against the same generation trained as
+today.
+
+### Architecture note (2026-10-09): why not a transformer now
+
+No published comparison of MLP, 1-D CNN and transformer exists for any
+mancala game; the only published Togyz AlphaZero is a 41M-parameter
+30-block CNN. The 407-wide input already hands the network the non-local
+sowing structure (landing pit, captures, tuzdik per move) that attention
+would otherwise learn, and at about 12 us per CPU evaluation at batch 1-5
+an attention layer over 20 tokens likely costs more per node. Transformer
+gains in chess (Lc0 BT nets, Chessformer, arXiv 2409.12272) come at 64
+tokens, 10^8 parameters and GPUs. What decides here is strength per
+microsecond of inference, hence 3.6 (with distillation), 3.20 and 3.21
+first. A transformer stays a possible screening candidate, offline, only
+if those stall.
 
 ---
 
@@ -516,9 +566,11 @@ Order from here:
    tests, no measurement.
 3. **3.19** (P0) - the campaign continuation, already running; one decision
    match at the end.
-4. **3.6**, reduced: train the residual/larger net on 407-wide data, one
-   decision at a long control, then `tk-engine` picks the net by budget.
-5. Opportunistic: 4.5 (a sensible default, no sweep), 4.4 (optional, no
+4. **3.6**, reduced, with distillation: the larger net for long controls and a distilled small net for short ones, one
+   decision each, then `tk-engine` picks the net by budget.
+5. **3.20** and **3.21** (one decision each), 3.22 (one screen); then the
+   champion's own book (end state, item 5).
+6. Opportunistic: 4.5 (a sensible default, no sweep), 4.4 (optional, no
    measurement), section 5's round-sizing, sections 6 and 8.
 
 Parked as measurement-only (Gonza, 2026-10-08), in section 9: 1.1's time
