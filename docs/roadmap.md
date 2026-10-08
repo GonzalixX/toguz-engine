@@ -15,17 +15,41 @@ game at *every* time control — short, medium, long, and unlimited.** Not
 the strongest at `movetime=100`, which is where almost every rung of
 `experiments/ELO.md` happens to have been measured.
 
-**Where things stand (2026-10-08).** The champion is `fb311c-gen10`
-(407-wide input, real-game tablebases): the last net of the 3.11 control
-campaign, +197.9 [+177.1, +220.0] over `v35c-gen115` at `movetime=100`
-(`experiments/log/2026-10-06-champion-fb311c-gen10.md`; the ladder is
-`experiments/ELO.md`). Closed recently: the 407-wide input (3.8), the margin
-loss (3.14), the result-scale MCTS terminal (1.14), the every-control panel
-(1.11), the book and clock portrait (1.12), the suite re-balance (1.13,
-not adopted) and threads for one game (4.3); the final measurement batch is
-closed. What remains, in the lean order of §10: 4.8, 3.19 (running), a
-reduced 3.6, then opportunistic items; measurement-only items are parked
-in §9.
+**Where we are (2026-10-09).** Champion `fb311c-gen10` (407-wide input,
+margin loss, policy mask, result-valued terminals, `c_base = 2000`), no
+book, kazakh tablebases; +197.9 over the previous champion and ahead of
+every earlier net at every budget of the 1.11 panel. The final measurement
+batch is closed. Threads inside a game are measured (+120.1 at 100 ms,
++65.0 at 1000 ms with 8 threads, 4.3) and the arena survives power cuts
+(PR #65). In flight: 4.8 (tree memory, adaptive engine) and 3.19 (the
+champion's campaign, gens 11-20).
+
+**Where we are going: the end state.** The project's v1 is done when all
+of this holds, and the roadmap then keeps only parked items:
+
+1. **The engine ships one configuration that adapts to the machine**
+   (Gonza, 2026-10-08): `tk-engine` with no options set uses the cores and
+   RAM it finds (threads and tree memory automatic, 4.8), never overshoots
+   a deadline, and keeps searching usefully at any time per move (no tree
+   cap stalling long controls). A modest machine gets the best play that
+   fits; a big one is used fully. Measurement fixes resources explicitly.
+2. **The strongest network the current recipe produces**: the 3.19
+   campaign runs until its gates stop accepting, and its last net is
+   decided against `fb311c-gen10` (one match). If it wins, it is the
+   champion.
+3. **The right network for the budget** (3.6, reduced): the larger
+   residual net trained on 407-wide data is decided once at a long control;
+   if it wins there, `tk-engine` picks it for long budgets and the small net
+   for short ones.
+4. **A sensible clock default** (4.5, no sweep), so that a game under a
+   real clock spends its time sensibly with no tuning.
+5. **Deployed**: the PlayStrategy bot runs that engine; README, CLAUDE.md,
+   `docs/architecture.md` and `experiments/ELO.md` describe it.
+
+Beyond v1, more strength needs a new recipe, not more of the same: the
+parked items in §9 (3.17 WDL head, 3.12 reanalyse, 3.13 auxiliary heads,
+parallelism inside a candidate for many-core or GPU machines). They resume
+only if Gonza asks or the campaign plateaus well below expectations.
 
 **Ordering principle.** Elo per unit of *agentic* effort, at every
 control, with machine time treated as cheap and the coordinator's
