@@ -548,7 +548,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 /* ---- The opening-book explorer ------------------------------------
    A reference screen, not a game screen: no board to click, no engine
    anywhere. Laid out as a table because that is what it is -- one row per
-   legal move, and the eye goes down the probability column. ---- */
+   legal move, and the eye goes down the value column. ---- */
 .under-field { display: flex; align-items: center; gap: .9rem; flex-wrap: wrap; margin-top: .45rem; font-size: .78rem; color: var(--muted); }
 .under-field label { margin: 0; }
 #setup .spacer, .book-head .spacer { flex: 1; }
@@ -588,7 +588,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   flex: 1;
   min-width: 260px;
   display: grid;
-  grid-template-columns: auto auto 1fr 1fr;
+  grid-template-columns: auto auto 1fr;
   gap: .25rem .9rem;
   align-items: center;
 }
@@ -610,7 +610,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 }
 /* Legal, but the book has no opinion: greyed, never zeroed. */
 .bm-move.absent { color: var(--muted); font-weight: 400; }
-.bm-weight { font-size: .82rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.bm-weight { font-size: .82rem; font-variant-numeric: tabular-nums; }
 .bm-p { display: flex; align-items: center; gap: .5rem; min-width: 0; }
 .bm-num { font-size: .78rem; font-variant-numeric: tabular-nums; width: 5.6em; flex: none; }
 .p-bar { flex: 1; height: 6px; background: var(--panel-2); border-radius: 3px; overflow: hidden; min-width: 0; }

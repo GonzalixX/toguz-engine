@@ -2,21 +2,15 @@
 //!
 //! The engine consults the book to *play*; this consults the same file to
 //! *explain*. It answers one question for one position: which moves does the
-//! book record here, what weight does it give them, and — the part that
-//! actually settles arguments — with what probability would each one be
-//! played.
+//! book record here, and what value (the deep search's completed Q, which
+//! the engine plays the maximum of) does it give each.
 //!
-//! Three things it deliberately does not do:
+//! Two things it deliberately does not do:
 //!
 //! * **It does not invent entries.** A book file records a handful of moves
 //!   per position, not every legal one. The others are listed, because a
 //!   move that is legal and absent is a fact worth seeing, but they are
-//!   listed as absent: no weight, no probability, no guess.
-//! * **It does not recompute the odds.** The probabilities come from
-//!   `tk_book::probabilities`, the very function whose integer shares the
-//!   engine's lottery draws over. An explainer that derived its own numbers
-//!   would eventually disagree with the thing it explains, and then it would
-//!   be worse than nothing.
+//!   listed as absent: no weight, no guess.
 //! * **It does not need a game.** It is a reference tool: it replays a line
 //!   from the initial position of the book's own rule set, with no engine
 //!   process anywhere near it.
@@ -34,14 +28,9 @@ pub(crate) struct BookMoveInfo {
     pub source: u8,
     /// Whether this move declines an optional tuzdik.
     pub declines: bool,
-    /// The recorded weight, in hundredths of a stone, or `None` when the
-    /// book does not record this move for this position.
+    /// The recorded weight (completed Q times `tk_book::WEIGHT_SCALE`), or
+    /// `None` when the book does not record this move for this position.
     pub weight: Option<i16>,
-    /// Chance of being played at the engine's default temperature, or `None`
-    /// when not recorded (which is a certainty of zero, said honestly).
-    pub probability: Option<f64>,
-    /// Chance of being played with "vary openings" turned on.
-    pub varied_probability: Option<f64>,
 }
 
 /// Everything the explorer shows for one position.
@@ -113,43 +102,23 @@ pub(crate) fn view(
 
     let recorded = book.moves(pos.zobrist());
     let owned: Vec<tk_book::Entry> = recorded.to_vec();
-    // The very same numbers the engine's lottery draws over, not a second
-    // derivation of them.
-    let default_p = if owned.is_empty() {
-        Vec::new()
-    } else {
-        tk_book::probabilities(&owned, tk_book::DEFAULT_TEMPERATURE_STONES)
-    };
-    let varied_p = if owned.is_empty() {
-        Vec::new()
-    } else {
-        tk_book::probabilities(&owned, tk_book::VARIED_TEMPERATURE_STONES)
-    };
-
     let legal = pos.legal_move_list(&rs);
-    let info_of = |m: Move, weight: Option<i16>, p: Option<f64>, vp: Option<f64>| BookMoveInfo {
+    let info_of = |m: Move, weight: Option<i16>| BookMoveInfo {
         notation: pos.move_to_notation(&rs, m),
         source: m.source() + 1,
         declines: m.declines_tuzdik(),
         weight,
-        probability: p,
-        varied_probability: vp,
     };
 
     let mut moves: Vec<BookMoveInfo> = Vec::with_capacity(legal.len());
-    for (i, entry) in owned.iter().enumerate() {
+    for entry in &owned {
         if legal.iter().any(|m| *m == entry.mv) {
-            moves.push(info_of(
-                entry.mv,
-                Some(entry.weight),
-                default_p.get(i).copied(),
-                varied_p.get(i).copied(),
-            ));
+            moves.push(info_of(entry.mv, Some(entry.weight)));
         }
     }
     for m in &legal {
         if !owned.iter().any(|e| e.mv == *m) {
-            moves.push(info_of(*m, None, None, None));
+            moves.push(info_of(*m, None));
         }
     }
 
