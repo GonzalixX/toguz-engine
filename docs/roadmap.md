@@ -18,8 +18,11 @@ the strongest at `movetime=100`, which is where almost every rung of
 **Where we are (2026-10-09).** Champion `fb311c-gen10` (407-wide input,
 margin loss, policy mask, result-valued terminals, `c_base = 2000`), no
 book, kazakh tablebases; +197.9 over the previous champion and ahead of
-every earlier net at every budget of the 1.11 panel. The final measurement
-batch is closed. Threads inside a game are measured (+120.1 at 100 ms,
+every earlier net at every budget of the 1.11 panel. Closed recently: the
+407-wide input (3.8), the margin loss (3.14), the result-scale MCTS terminal
+(1.14), the every-control panel (1.11), the book and clock portrait (1.12),
+the suite re-balance (1.13, not adopted); the final measurement batch is
+closed. Threads inside a game are measured (+120.1 at 100 ms,
 +65.0 at 1000 ms with 8 threads, 4.3) and the arena survives power cuts
 (PR #65). In flight: 4.8 (tree memory, adaptive engine) and 3.19 (the
 champion's campaign, gens 11-20).
