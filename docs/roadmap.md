@@ -381,6 +381,26 @@ below. They land here as follows:
 - **No action:** finding 9 (residual collinearity, harmless under weight
   decay once 2-4 are fixed).
 
+### 3.19 Continue the champion's campaign (P0, S; launched 2026-10-08)
+
+- **What.** `fb311c` gens 11-20 from `fb311c-gen10` with the unchanged
+  recipe (window 4, warm start, 18,000 games at 128 simulations, the
+  asymmetric `[-20, 0]` gate), now with 1.14's result-valued terminals and
+  4.7's `c_base = 2000` in the search. `experiments/fb311c-continue.sh`
+  waits for the batch's last clock step, runs gen 11 alone as the pilot,
+  then 12-20 (~30 min per generation, machine alone; fixed simulations).
+- **Why.** The campaign stopped at 10 generations by plan, not by a
+  plateau: every gate accepted, validation loss still falling (1.2626 at
+  gen 10), per-generation gate Elo +40, +65, +22, +7, +55, +19, +32, +23,
+  +20, +3 (SPRT bookkeeping, not publishable). It is the cheapest strength
+  left on the table. Only `selfplay-fb311c-gen10.tksp` survives on disk, so
+  gen 11 trains on a two-generation window that grows back to four by gen
+  13; the window mixes gen-10 data (margin-valued terminals) with
+  result-valued data until gen 14.
+- **Done when.** The last accepted net is decided against `fb311c-gen10` at
+  `movetime=100` (balanced suite, both with tablebases, 600 pairs, fixed
+  N, machine alone), as every champion decision; crowned if it wins.
+
 ### 3.17 Win/draw/loss value head (P2, M)
 
 - **What.** Replace the `tanh` + MSE value with three logits trained by
@@ -714,6 +734,8 @@ Order from here:
 3. **1.14** — done 2026-10-07 (`result` adopted, +22.0 [+7.8, +36.3]); self-play
    data from now on carries result-valued terminals, so any new campaign
    starts from it.
+3b. **3.19** — continue the champion's campaign (launched 2026-10-08
+   behind the batch; then its `movetime=100` decision).
 4. **1.13** — done 2026-10-08, not adopted (the old suite stays; §1.13).
    1.15 (P3) whenever the gate is next touched.
 5. **3.6's full sweep** (on 3.8's 407-wide input, re-checking the
