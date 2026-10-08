@@ -278,8 +278,10 @@ fn elo_fields(m: &MatchResult) -> (Json, Json, bool) {
 fn match_json(m: &MatchResult) -> Json {
     let pairs = m.pairs.len() as u64;
     let elapsed_s = m.elapsed.as_secs_f64();
+    // Only games played by this process count towards the rate.
+    let fresh = pairs.saturating_sub(m.resumed_pairs as u64);
     let games_per_s = if elapsed_s > 0.0 {
-        (2 * pairs) as f64 / elapsed_s
+        (2 * fresh) as f64 / elapsed_s
     } else {
         0.0
     };
@@ -324,6 +326,7 @@ fn match_json(m: &MatchResult) -> Json {
                 ("b", agent_totals_json(&m.totals_b)),
             ]),
         ),
+        ("resumed_pairs", Json::uint(m.resumed_pairs as u64)),
         ("elapsed_s", Json::Float(elapsed_s)),
         ("games_per_s", Json::Float(games_per_s)),
     ])
@@ -338,7 +341,7 @@ pub fn to_json(result: &TournamentResult, rc: &ReportConfig<'_>) -> String {
     let total_games: u64 = result
         .matches
         .iter()
-        .map(|m| 2 * m.pairs.len() as u64)
+        .map(|m| 2 * m.pairs.len().saturating_sub(m.resumed_pairs) as u64)
         .sum();
     let elapsed_s = result.elapsed.as_secs_f64();
     let games_per_s = if elapsed_s > 0.0 {
@@ -635,6 +638,7 @@ mod tests {
             threads: 1,
             sprt: None,
             event: "test-event".to_string(),
+            journal: None,
         };
         let t = Tournament::Match(
             AgentSpec::parse("random").unwrap(),
@@ -711,6 +715,7 @@ mod tests {
             forfeits_a: [0; 3],
             forfeits_b: [0; 3],
             sprt: None,
+            resumed_pairs: 0,
             elapsed: std::time::Duration::from_secs(1),
             nodes: 0,
             totals_a: AgentTotals::default(),
@@ -729,6 +734,7 @@ mod tests {
             threads: 1,
             sprt: None,
             event: "test".to_string(),
+            journal: None,
         };
         let t = Tournament::Match(
             AgentSpec::parse("random").unwrap(),

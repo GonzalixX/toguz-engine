@@ -364,7 +364,7 @@ Record: `experiments/log/2026-10-07-roadmap-1.12-book-and-portrait.md`.
   `movetime=1000` cell is ~200 games of ~2 minutes each at one arena thread,
   ~6.5 h, plus ~0.7 h for `m100-t8`, the sanity cell, the bench and `cap-t8`
   (~5 minutes). A killed arena cell
-  restarts from pair 0 (§7).
+  resumes from its journal (§7).
 - **Pilot** (`--bg`, ~40 min): 2 pairs per clock cell (`PILOT_PAIRS_43`, ~8
   minutes each), 2 pairs of `sanity` (and of its reference), the bench reduced
   to the 1 and 4 thread ids at 20k, and `cap-t8` on the start position only.
@@ -457,7 +457,7 @@ is skipped:
 
 | Step | What is skipped |
 | --- | --- |
-| arena matches (all) | a result JSON already in `experiments/results/` **whose agents, time control, pairs and seed are the requested ones** (else the launch refuses, naming the difference). An arena cell resumes from pair 0: its JSON is written at the end, so a killed long match (`c750k`) loses everything |
+| arena matches (all) | a result JSON already in `experiments/results/` **whose agents, time control, pairs and seed are the requested ones** (else the launch refuses, naming the difference). A killed arena cell resumes from its journal (`experiments/results/<name>.journal.<k>`, `k = 0` for a match, one block per finished pair, replayed when the identical command is rerun; deleted once the JSON and TKN are written), so a killed long match (`c750k`) loses at most the pairs in flight |
 | `panel-1.11` | finished matches (`panel.sh`); the joint rating is refit at the end |
 
 `batch.sh <step> full` refuses when the last full run of that step finished OK

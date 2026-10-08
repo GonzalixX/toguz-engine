@@ -238,6 +238,17 @@ any key of `tk_eval::Weights` directly (e.g. `ab:kazan=120`).
 - `report`: `to_json`/`to_tkn` (a homegrown serializer, ADR 0010 D3),
   `summary_table`. `to_json`'s output includes a `totals` object with
   `MatchResult::totals_a`/`totals_b`.
+- `journal` (2026-10-08): `MatchConfig::journal` names a file where
+  `run_match` appends and syncs every finished pair (`run` uses
+  `<path>.<k>` per pairing). On start it replays the complete blocks
+  (a torn last block is truncated) through the same in-index-order
+  accounting as fresh pairs, and workers skip those indices; a header
+  fingerprint (ruleset, tc, seed, SPRT, agents, openings hash, sha256 of
+  the executable and of every file an agent names) must match exactly,
+  else `ArenaError::Journal`. `MatchResult::resumed_pairs` and the JSON's
+  `resumed_pairs` count replayed pairs; `elapsed`/`games_per_s` cover only
+  fresh ones. `tk-arena-cli` journals whenever it writes reports and
+  deletes the journal after them.
 - `tk-arena-cli`: subcommands `match`, `round-robin`, `gauntlet` (same
   options, `CommonArgs`); `--sprt` is a flag, not a separate subcommand
   (`docs/history/fase-1.md` §Deviations). `--tc movetime=…|nodes=…|depth=…|clock=…`

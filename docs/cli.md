@@ -139,7 +139,19 @@ Output: a summary table on `stdout` always; if `--out` is given, also
 SPRT if requested: format in ADR 0010) and
 `experiments/results/<name>.tkn` (every game, multi-game format that
 `tk-tools tkn check` validates). Large `.tkn` files go into `.gitignore`;
-`.json` files are versioned. `experiments/ELO.md` is updated by hand with
+`.json` files are versioned.
+
+With `--out`, every finished pair is also appended (and synced) to
+`<results-dir>/<NAME>.journal.<k>` (`k` is the pairing index; `k = 0` for
+`match`). Re-running the identical command resumes from the
+journal (`resumed N pair(s) from ...` on stderr after the run); `--threads` may change,
+anything else fails with a fingerprint error, including a rebuilt
+`tk-arena-cli` or a changed net/book/engine file (the fingerprint hashes the
+executable and every file an agent names). The journal is deleted once the
+JSON and TKN are written. A fixed-node resumed match equals the uninterrupted
+one. Format: `crates/tk-arena/src/journal.rs`.
+
+`experiments/ELO.md` is updated by hand with
 every result that changes the ladder.
 
 **Phase 7 rule (ADR 0019 D3): the SPRT decides, a fixed-N match

@@ -198,6 +198,7 @@ fn tkp_vs_random_match_completes_without_forfeits() {
         threads: 1,
         sprt: None,
         event: "test".to_string(),
+        journal: None,
     };
     let tkp_spec = AgentSpec::parse(&format!("tkp:cmd={},Hash=16", engine_cmd())).unwrap();
     let random_spec = AgentSpec::parse("random").unwrap();
@@ -239,6 +240,7 @@ fn a_tkp_agent_losing_its_binary_mid_match_forfeits_but_the_match_continues() {
         threads: 1,
         sprt: None,
         event: "test".to_string(),
+        journal: None,
     };
     let tkp_spec = AgentSpec::parse(&format!("tkp:cmd={}", copy_path.display())).unwrap();
     let random_spec = AgentSpec::parse("random").unwrap();
@@ -307,6 +309,7 @@ fn a_tkp_agent_that_never_spawns_fails_the_match_before_any_pair_is_played() {
         threads: 1,
         sprt: None,
         event: "test".to_string(),
+        journal: None,
     };
     let tkp_spec = AgentSpec::parse("tkp:cmd=/no/existe/tk-engine-inexistente").unwrap();
     let random_spec = AgentSpec::parse("random").unwrap();
