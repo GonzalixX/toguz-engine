@@ -61,7 +61,7 @@ Cheap screening with SPRT at `--tc nodes=…`, decision at fixed N without `--sp
 - The only rules difference between `tk-core` and PlayStrategy's `togyzkumalak` is the 500 half-move cap (`max_plies`); their Bot API sends players as `p1`/`p2` although their own spec's example says `white`/`black` (ADR 0020).
 - **Arena `--threads T` (concurrent pairs) reproduces `--threads 1` exactly** and `tournament.rs` tests it; any difference is a bug. The shared evaluation queue that would relax this is parked (`docs/roadmap.md` §9, ADR 0010 addendum 2026-09-20); do not assume it exists.
 - `az:…,threads=N` / TKP `Threads=N` (roadmap 4.3, threads inside one game) reproduce 1 thread exactly at fixed nodes; under `movetime=`/`clock=` keep arena `--threads` × per-game threads ≤ cores (the arena only warns). With `tb=` each thread has its own probe (T× layer memory). Measured (roadmap 4.3, 2026-10-08): `threads=8` over `threads=1` is +120.1 at `movetime=100` and +65.0 at `movetime=1000`; at 1000 ms it forfeited 2 games on time (deadline overshoot, fixed in roadmap 4.8).
-- The 1 GiB tree cap binds at ≈4.5 s per move with 8 threads (≈14 s with 1); past it `nodes` still counts simulations that do no network call and add little, so long-control `nodes` figures overstate the search until roadmap 4.8.
+- The tree cap (`az` `tree_mb=`, default 1024 MiB) binds at ≈ 5.7 M simulations since roadmap 4.8 (≈ 15 s per move with 8 threads, before: ≈ 4.5 s); past it `nodes` still counts simulations that do no network call and add little, so give long searches more `tree_mb`.
 
 # Crates
 
