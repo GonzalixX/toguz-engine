@@ -5,6 +5,7 @@
 #![warn(missing_docs)]
 
 pub mod agents;
+pub mod journal;
 pub mod openings;
 pub mod referee;
 pub mod report;
