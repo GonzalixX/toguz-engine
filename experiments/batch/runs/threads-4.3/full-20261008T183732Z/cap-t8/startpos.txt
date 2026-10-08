@@ -1,0 +1,56 @@
+id name tk-engine 0.0.1
+id author toguz project
+option name Ruleset type combo default kazakh var kazakh var kyrgyz var kozdatu var bestemshi
+option name Hash type spin default 256 min 1 max 65536
+option name EvalFile type string default <empty>
+option name TbPath type string default <empty>
+option name NnueFile type string default <empty>
+option name NetFile type string default <empty>
+option name BookFile type string default <empty>
+option name BookSeed type spin default 0 min 0 max 9223372036854775807
+option name BookTemperature type spin default 25 min 1 max 10000
+option name Seed type spin default 0 min 0 max 9223372036854775807
+option name Threads type spin default 1 min 1 max 64
+option name RepetitionDraw type check default true
+tkpok
+readyok
+info nodes 28 pv 65
+info nodes 83 pv 65
+info nodes 202 pv 87
+info nodes 452 pv 76
+info nodes 957 pv 65
+info nodes 1975 pv 65
+info nodes 4011 pv 65
+info nodes 8095 pv 65
+info nodes 16277 pv 65
+info nodes 32658 pv 65
+info nodes 65420 pv 65
+info nodes 130947 pv 65
+info nodes 262006 pv 65
+info nodes 524141 pv 65
+info nodes 1048420 pv 65
+info nodes 2096990 pv 65
+info nodes 4194135 pv 65
+info nodes 7460098 pv 21
+info nodes 9807892 pv 54
+info nodes 11404311 pv 54
+info nodes 12517052 pv 54
+info nodes 13308809 pv 54
+info nodes 13854688 pv 54
+info nodes 14231224 pv 54
+info nodes 14483963 pv 54
+info nodes 14652190 pv 54
+info nodes 14760476 pv 54
+info nodes 14831067 pv 54
+info nodes 14876715 pv 54
+info nodes 14906850 pv 54
+info nodes 14927029 pv 54
+info nodes 14939555 pv 54
+info nodes 14947785 pv 54
+info nodes 14953006 pv 54
+info nodes 14955886 pv 54
+info nodes 14957667 pv 54
+info nodes 14958621 pv 54
+info nodes 14958950 pv 54
+info depth 0 nodes 14959051 time 10001 nps 1495755 score 760 policy 9 19 0 -2918940.5 415518 -0.7576115 21 0 -62526.543 3852761 -0.016227255 32 0 -429295.9 683778 -0.11142294 43 0 -146418.7 2139957 -0.038001567 54 1 180839.8 2352802 0.046938945 65 0 -121066.46 3342522 -0.031421717 76 0 -359656.13 1227110 -0.093348086 87 0 -758869.9 528316 -0.19696385 98 0 -945854.7 416186 -0.24549729 pv 54
+bestmove 54

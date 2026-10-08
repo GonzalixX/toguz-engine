@@ -1,0 +1,11 @@
+{
+  "step": "threads-4.3",
+  "mode": "full",
+  "start_utc": "2026-10-08T18:37:32Z",
+  "clock": true,
+  "kind": "arena-nodes,bench,arena-clock,tkp",
+  "pid": 4290,
+  "winpid": 2248,
+  "git_commit": "743c765",
+  "host": "GonzaloPC"
+}

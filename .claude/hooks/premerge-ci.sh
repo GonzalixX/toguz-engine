@@ -25,7 +25,10 @@ import json, re, sys
 d = json.load(sys.stdin)
 ti = d.get("tool_input", {})
 cmd = ti.get("command")
-print("no" if cmd is not None and not re.search(r"\bgh\s+pr\s+merge\b", cmd) else "yes")')
+# Only a `gh pr merge` in command position (start of the command or after a
+# `;`, `&`, `|`, `(` or newline) is a merge; one quoted inside a heredoc or a
+# message is text.
+print("no" if cmd is not None and not re.search(r"(?:^|[;&|(\n])\s*gh\s+pr\s+merge\b", cmd) else "yes")')
 [ "$is_merge" = "yes" ] || exit 0
 
 pr=$(printf '%s' "$input" | "$PY" -c '
@@ -51,6 +54,14 @@ if ! git -C "$main_root" fetch -q origin "+pull/$pr/head:$ref" 2>/dev/null; then
     git -C "$main_root" fetch -q origin "+pull/$pr/merge:$ref-merge" \
         && git -C "$main_root" update-ref "$ref" "$ref-merge^2" \
         || deny "premerge: could not fetch PR #$pr (neither pull/$pr/head nor pull/$pr/merge) from origin."
+fi
+
+# A PR that touches only Markdown cannot break the build (no crate includes a
+# `.md`): skip the local CI, which would load a machine that may be running a
+# clock-sensitive measurement. GitHub's required checks still gate the merge.
+changed=$(git -C "$main_root" diff --name-only "refs/remotes/origin/main...$ref")
+if [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -qv '\.md$'; then
+    exit 0
 fi
 
 if [ ! -d "$wt" ]; then

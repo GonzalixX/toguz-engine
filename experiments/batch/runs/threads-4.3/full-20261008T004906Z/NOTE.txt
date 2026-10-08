@@ -1,0 +1,1 @@
+killed by power cut 2026-10-08 09:30 local (unclean shutdown, event 41); m1000-t8 reconstructed from run.log, see experiments/log 4.3
