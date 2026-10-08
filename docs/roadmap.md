@@ -257,13 +257,6 @@ swept. Record: `experiments/log/2026-09-27-roadmap-3.7-ema.md`.
 - **Done when.** The 407-wide residual net is decided at one long control
   and, if it wins, `tk-engine` picks by budget. The full size sweep and the
   panel rating of every size are dropped.
-- **Teacher-student (2026-10-09, research note below).** Distillation is
-  part of this item, not a separate one: the larger net (and/or deeper
-  searches) labels the data and the small, fast net trains on those
-  targets, so short controls inherit part of the large net's strength
-  without its 2.4x per-node cost. The decision is the same pair of matches:
-  large net at a long control, distilled small net at `movetime=100`, each
-  against the champion.
 
 ---
 
@@ -339,8 +332,7 @@ would otherwise learn, and at about 12 us per CPU evaluation at batch 1-5
 an attention layer over 20 tokens likely costs more per node. Transformer
 gains in chess (Lc0 BT nets, Chessformer, arXiv 2409.12272) come at 64
 tokens, 10^8 parameters and GPUs. What decides here is strength per
-microsecond of inference, hence 3.6 (with distillation), 3.20 and 3.21
-first. A transformer stays a possible screening candidate, offline, only
+microsecond of inference, hence 3.6, 3.20 and 3.21 first. A transformer stays a possible screening candidate, offline, only
 if those stall.
 
 ---
@@ -566,8 +558,10 @@ Order from here:
    tests, no measurement.
 3. **3.19** (P0) - the campaign continuation, already running; one decision
    match at the end.
-4. **3.6**, reduced, with distillation: the larger net for long controls and a distilled small net for short ones, one
-   decision each, then `tk-engine` picks the net by budget.
+4. **3.6**, reduced: train the residual/larger net on 407-wide data, one
+   decision at a long control, then `tk-engine` picks the net by budget.
+   Distillation was considered and dropped (Gonza, 2026-10-09: complex, little
+   expected gain now).
 5. **3.20** and **3.21** (one decision each), 3.22 (one screen); then the
    champion's own book (end state, item 5).
 6. Opportunistic: 4.5 (a sensible default, no sweep), 4.4 (optional, no
