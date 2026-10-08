@@ -122,41 +122,31 @@ Record: `experiments/log/2026-10-07-roadmap-1.12-book-and-portrait.md`.
   [+575.1, +729.3] at 100 ms and +683.5 [+616.1, +792.4] at 20 ms; the line
   stays parked (§9).
 
-### 1.13 Re-balance the suite for today's champion (P2, S; after the final batch)
+### 1.13 Re-balance the suite for today's champion — done 2026-10-08, not adopted
 
-Found 2026-10-06 in the 1.12 portrait at `movetime=100` (200 pairs per
-rival): the champion `fb311c-gen10` lost 7 of 400 games to `ab-classic`
-and 2 to `ab-nnue`, every one in a pair it split 1-1 (pentanomial
-[0, 0, 7, 7, 186] and [0, 0, 2, 10, 188]: no pair lost). In each, the side
-that held the good half of the opening won, sometimes by a lot (102:60,
-44:118): the opening, not the rival, decided the game. Suite pairs vs
-`ab-classic` 10, 14, 151, 157, 168, 175, 191 and vs `ab-nnue` 36, 38
-(`[Pair]` indices of that run). The games file
-(`experiments/results/2026-10-05-fb-1.12-portrait-movetime100.tkn`) lives on
-the training machine and is not versioned (git ignores `.tkn`), so the
-openings, as in each game's `[Opening]` tag, are listed here:
+The same 30,000 candidates re-scored by `fb311c-gen10` at 50,000 nodes: no
+opening of the balanced suite is decided for the champion (28 of 600 above
+`|v| = 0.40`, none above 0.90), and the nine 1-1 pairs of the 1.12
+portrait sit at `|v|` 0.02-0.39 — a weak rival converting a mildly
+unbalanced opening, not decided ones. A suite re-balanced by the champion
+measured `fb311c-gen10` vs `fb38-new407` at `nodes=1000` with Elo/width
+2.85 against the old suite's 2.73 (600 pairs each): +4.4 %, inside the
+noise, not worth a new Elo scale. The old suite stays; revisit if a future
+champion sees `|v| > 0.9` openings in it. Record:
+`experiments/log/2026-10-08-roadmap-1.13-suite-rebalance.md`.
 
-| Rival | Pair | Opening |
-| --- | --- | --- |
-| `ab-classic` | 10 | 87 11 21 45 45 45 45 89 |
-| `ab-classic` | 14 | 76 87 88 23 12 57 36 |
-| `ab-classic` | 151 | 65 76 44 12 91 92 91 36x 81 58 |
-| `ab-classic` | 157 | 19 76 12 88 35 11x 58x 35 34 |
-| `ab-classic` | 168 | 19 19 66 67 91 13 45 37 24 |
-| `ab-classic` | 175 | 43 87 22 54 23 77 |
-| `ab-classic` | 191 | 43 98 56 87 69 56 47 81 73 |
-| `ab-nnue` | 36 | 76 33 65 12 91 56 54 |
-| `ab-nnue` | 38 | 19 87 56 99 69 45x 36x 13 |
+### 1.15 A conversion/defence diagnostic set (P3, S)
 
-The
-suite was balanced by `v34-gen60`'s value at 20,000 nodes; for a net
-~500 Elo stronger some ~3-4 % of those openings are already decided.
-Pairing cancels it, so no figure is wrong, but such an opening only adds
-a 1-1 pair and dilutes the signal. **Done when:** the suite's openings
-are re-scored with the current champion (deep search, both sides), the
-decided ones replaced, and the old and new suites compared like 1.10
-did (signal-to-noise). A new suite is a new Elo scale: never chained with
-the old one (ADR 0019 addendum 2026-09-28).
+Gonza, 2026-10-08: clearly unbalanced openings answer a different question
+from the balanced suite — does a net convert the good side and hold the bad
+one — and can catch a net that is "decent" on balanced play but collapses
+when behind. Never in a decision's Elo (pairs on decided openings carry no
+strength signal between two nets). **Done when:** a small file (say 100
+openings, `|v|` 0.40-0.80 by the champion, from the 1.13 re-scored pool
+`kazakh-candidates-fb311c-gen10.txt`, reproducible with the command in the
+1.13 record) is versioned, and the per-side score (good side / bad side)
+of a champion-vs-rival match on it is reported next to the gate or the
+panel. Cheap; pick it up with any change to the gate.
 
 ### 1.14 MCTS terminal value scale — done 2026-10-07
 
@@ -724,8 +714,8 @@ Order from here:
 3. **1.14** — done 2026-10-07 (`result` adopted, +22.0 [+7.8, +36.3]); self-play
    data from now on carries result-valued terminals, so any new campaign
    starts from it.
-4. **1.13** (P2, re-balance the suite once the batch is done; a new suite
-   is a new Elo scale, so it goes in before 3.6's full sweep).
+4. **1.13** — done 2026-10-08, not adopted (the old suite stays; §1.13).
+   1.15 (P3) whenever the gate is next touched.
 5. **3.6's full sweep** (on 3.8's 407-wide input, re-checking the
    screen's winner on it) and `tk-engine` choosing the network by budget.
 6. **3.17**, then the long controls: 4.3, 1.1's time anchors,
