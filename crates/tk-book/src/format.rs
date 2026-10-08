@@ -16,8 +16,10 @@ use tk_core::checksum::crc32;
 use tk_core::Move;
 
 /// Format version written by [`write_book`]. Bump on any incompatible change
-/// to the header or entry layout.
-pub const FORMAT_VERSION: u32 = 1;
+/// to the header or entry layout, or to the meaning of a field. Version 2:
+/// `weight` is completed Q times 10 000 (ADR 0018 addendum 2026-10-09), not a
+/// stone margin in hundredths of a stone.
+pub const FORMAT_VERSION: u32 = 2;
 
 /// Size in bytes of the fixed-length header written before the body:
 /// version (4) + ruleset tag (1) + max book ply (4) + entry count (8) +
@@ -107,26 +109,46 @@ pub struct Header {
     pub checksum: u32,
 }
 
+/// Converts a book `weight` into a [`tk_core::Score`] on the same scale the
+/// `az` search reports (`completed Q x total stones x PER_STONE`), so a book
+/// hit and a search are comparable.
+#[must_use]
+pub fn weight_to_score(weight: i16, rs: &tk_core::Ruleset) -> tk_core::Score {
+    let hundredths = f64::from(weight) / WEIGHT_SCALE
+        * f64::from(rs.total_stones())
+        * f64::from(tk_core::Score::PER_STONE);
+    tk_core::Score(
+        hundredths
+            .round()
+            .clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16,
+    )
+}
+
+/// Factor between a completed-Q value on the result scale `[-1, 1]` and an
+/// [`Entry::weight`] (ADR 0018 addendum 2026-10-09).
+pub const WEIGHT_SCALE: f64 = 10_000.0;
+
 /// One book entry: a position (identified by its Zobrist key), one of the
 /// moves recorded for it, and the weight used to choose among the several
 /// moves a position may have (ADR 0018 D1). Several entries may share the
 /// same `key`.
 ///
-/// `weight` is a signed margin, the same scale as `tk_core::Score` (higher is
-/// better for the side to move), not a probability: [`crate::Book::moves`]
-/// returns every entry for a position as found. Turning a group of weights
-/// into the odds of each move is [`crate::probabilities`] -- here rather than
-/// in the agent because the unit is this crate's own, and because the engine
-/// that plays the move and the explorer that tells a human how likely it was
-/// have to agree to the last decimal. Drawing one move from those odds still
-/// belongs to the querying agent, which is the half that needs an RNG.
+/// `weight` is the search's completed-Q value of the move for the side to
+/// move, on the result scale `[-1, 1]` multiplied by 10 000 (ADR 0018
+/// addendum 2026-10-09): a proven win is at least `10000` (one more when the
+/// chosen move had to be lifted above a tie), a proven loss `-10000`. The
+/// move the deep search chose always has the strictly highest weight of its
+/// position, so the book plays the entry with the highest weight
+/// ([`crate::Book::moves`] returns them best weight first). Before that
+/// addendum the weight was a stone margin in hundredths of a stone; those
+/// books are version 1 and are refused with a "rebuild" error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Entry {
     /// Zobrist key of the position this entry was recorded for.
     pub key: u64,
     /// The recorded move.
     pub mv: Move,
-    /// Weight/score used to choose among several moves recorded for `key`.
+    /// Completed-Q value times 10 000; the highest weight is the move to play.
     pub weight: i16,
 }
 
@@ -172,7 +194,10 @@ impl fmt::Display for BookError {
                 write!(f, "truncated book file: expected {expected} bytes, found {found}")
             }
             BookError::UnsupportedVersion(v) => {
-                write!(f, "unsupported book format version {v} (expected {FORMAT_VERSION})")
+                write!(
+                    f,
+                    "unsupported book format version {v} (expected {FORMAT_VERSION});                      books built before version 2 used another weight unit:                      rebuild the book with `tk-tools book build`"
+                )
             }
             BookError::UnknownRuleset(b) => {
                 write!(f, "unknown ruleset tag {b} in book header")

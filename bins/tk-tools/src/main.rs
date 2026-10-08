@@ -7,6 +7,7 @@ use std::time::Duration;
 use tk_core::{Ruleset, RULESET_NAMES};
 
 mod book;
+mod book_build;
 mod dataset;
 mod nnue_dataset;
 mod opening_suite;
@@ -271,44 +272,53 @@ enum OpeningSuiteCommand {
 
 #[derive(Subcommand)]
 enum BookCommand {
-    /// Best-first expansion of the game tree from the initial position, using
-    /// an agent specification (same syntax as `tk-arena-cli --agent`) to score
-    /// every candidate move.
+    /// Builds an opening book with one deep `az` search per book position,
+    /// expanding the position with the highest reach probability first until
+    /// the frontier is empty, a limit is hit or `<out>.stop` appears. The
+    /// output is rewritten atomically at most every 10 minutes and once on
+    /// exit; every wave is journalled (fsync) in `<out>.journal`, so
+    /// re-running the same command resumes. Each worker
+    /// holds one search tree, so `--workers` x tree size must fit in RAM.
     Build {
-        /// Agent specification, e.g. `az:net=data/nets/kazakh/az-gen7.safetensors`
-        /// or `ab:depth=8`.
+        /// `az` agent specification, same syntax as `tk-arena-cli --agent`,
+        /// e.g. `az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh`.
         #[arg(long)]
         agent: String,
         /// Rule set to build the book for.
         #[arg(long, default_value = "kazakh")]
         ruleset: String,
-        /// Search budget spent on every position evaluated, same syntax as
-        /// `tk-arena-cli --tc` (`movetime=<ms>`, `nodes=<n>`, `depth=<d>`).
-        #[arg(long = "tc", default_value = "movetime=200")]
-        tc: String,
-        /// Book depth ceiling, in half-moves (plies) from the root.
-        #[arg(long, default_value_t = 6)]
-        depth: u32,
-        /// Number of candidate moves **expanded** per position: how wide the
-        /// tree gets, and so most of what the build costs.
-        #[arg(long = "moves-per-position", default_value_t = 3)]
-        moves_per_position: usize,
-        /// Number of candidate moves **saved** per position, if more than are
-        /// expanded. Defaults to saving exactly what is expanded, which is
-        /// what this command has always done.
-        ///
-        /// Saving more is close to free: every legal move is searched anyway
-        /// to decide which ones to expand, so the extra entries are weights
-        /// that were computed and then thrown away. What it buys is being
-        /// able to ask the book later what the search thought of the moves it
-        /// did *not* pick -- which is a question about the engine's opening
-        /// judgement that cannot be answered from a book that only kept its
-        /// own favourites.
-        #[arg(long = "save-per-position")]
-        save_per_position: Option<usize>,
-        /// Seed for the agent (determinism: same seed, same book).
+        /// Nodes (simulations) of every position's search. Deterministic and
+        /// immune to machine load.
+        #[arg(long)]
+        nodes: u64,
+        /// Smallest reach probability worth expanding.
+        #[arg(long, default_value_t = 1e-4)]
+        min_reach: f64,
+        /// Positions searched per wave. Part of the book's identity: the
+        /// result is identical for any `--workers`, not for any `--wave`.
+        #[arg(long, default_value_t = 64)]
+        wave: usize,
+        /// Parallel searches. Defaults to the number of available cores.
+        #[arg(long)]
+        workers: Option<usize>,
+        /// Stop after this many positions searched (counting resumed ones).
+        #[arg(long)]
+        max_positions: Option<u64>,
+        /// Stop (between waves) after this many hours of this run.
+        #[arg(long)]
+        hours: Option<f64>,
+        /// Safety ceiling on the depth of the book, in plies. Default: none.
+        #[arg(long)]
+        max_ply: Option<u32>,
+        /// Seed of the agents; every search mixes it with the position key.
         #[arg(long, default_value_t = 1)]
         seed: u64,
+        /// Temperature of the softmax over the moves' completed-Q values
+        /// that gives the reach probability of each child. The search's own
+        /// improved policy is (near) one-hot at deep searches, which would
+        /// reduce the book to one line.
+        #[arg(long, default_value_t = book::DEFAULT_TAU)]
+        tau: f32,
         /// Where to write the book (`tk_book` format).
         #[arg(long)]
         out: PathBuf,
@@ -466,45 +476,34 @@ fn main() {
             BookCommand::Build {
                 agent,
                 ruleset,
-                tc,
-                depth,
-                moves_per_position,
-                save_per_position,
+                nodes,
+                min_reach,
+                wave,
+                workers,
+                max_positions,
+                hours,
+                max_ply,
                 seed,
+                tau,
                 out,
             } => {
                 let rs = ruleset_or_exit(&ruleset);
-                if depth == 0 {
-                    eprintln!("--depth must be at least 1");
-                    std::process::exit(2);
-                }
-                if moves_per_position == 0 {
-                    eprintln!("--moves-per-position must be at least 1");
-                    std::process::exit(2);
-                }
-                let save_per_position = save_per_position.unwrap_or(moves_per_position);
-                if save_per_position < moves_per_position {
-                    eprintln!(
-                        "--save-per-position ({save_per_position}) cannot be smaller than                          --moves-per-position ({moves_per_position}): a move that is expanded                          has to be in the book"
-                    );
-                    std::process::exit(2);
-                }
-                let tc = tc
-                    .parse::<tk_arena::referee::TimeControl>()
-                    .unwrap_or_else(|e| {
-                        eprintln!("{e}");
-                        std::process::exit(2);
-                    });
                 book::run_build(
                     &rs,
-                    &ruleset,
-                    &agent,
-                    tc,
-                    depth,
-                    moves_per_position,
-                    save_per_position,
-                    seed,
-                    &out,
+                    &book::BuildArgs {
+                        agent,
+                        ruleset_name: ruleset,
+                        nodes,
+                        min_reach,
+                        wave,
+                        workers,
+                        max_positions,
+                        hours,
+                        max_ply,
+                        seed,
+                        tau,
+                        out,
+                    },
                 );
             }
             BookCommand::Stat { path } => book::run_stat(&path),

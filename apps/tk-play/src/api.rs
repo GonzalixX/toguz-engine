@@ -470,7 +470,6 @@ pub(crate) fn parse_new_game_request(
     let level = RivalLevel::parse(get(form, "level")?)?;
     let file = form.get("file").filter(|s| !s.is_empty()).cloned();
     let book = form.get("book").filter(|s| !s.is_empty()).cloned();
-    let vary_openings = matches!(form.get("vary").map(String::as_str), Some("true" | "1"));
     let (tc, no_human_clock) = parse_tc(form)?;
 
     Ok(NewGameRequest {
@@ -479,7 +478,6 @@ pub(crate) fn parse_new_game_request(
         level,
         file,
         book,
-        vary_openings,
         tc,
         no_human_clock,
         external,
@@ -488,7 +486,7 @@ pub(crate) fn parse_new_game_request(
 
 /// Parses `/api/resume`'s form: `tkn` (the saved game's own file stem,
 /// required), plus everything a fresh game also needs -- `color`, `level`,
-/// `file`, `book`, `vary`, `tc`/`movetime_ms`/`base_ms`/`inc_ms` (see
+/// `file`, `book`, `tc`/`movetime_ms`/`base_ms`/`inc_ms` (see
 /// [`parse_tc`]) and `mode`/`rival`/`platform` (see [`parse_mode_and_color`])
 /// -- except `ruleset` (the saved file's own header decides that,
 /// [`ResumeGameRequest`]'s own doc comment).
@@ -504,7 +502,6 @@ pub(crate) fn parse_resume_game_request(
     let level = RivalLevel::parse(get(form, "level")?)?;
     let file = form.get("file").filter(|s| !s.is_empty()).cloned();
     let book = form.get("book").filter(|s| !s.is_empty()).cloned();
-    let vary_openings = matches!(form.get("vary").map(String::as_str), Some("true" | "1"));
     let (tc, no_human_clock) = parse_tc(form)?;
 
     Ok(ResumeGameRequest {
@@ -513,7 +510,6 @@ pub(crate) fn parse_resume_game_request(
         level,
         file,
         book,
-        vary_openings,
         tc,
         no_human_clock,
         external,
@@ -526,7 +522,7 @@ pub(crate) fn parse_resume_game_request(
 /// `moves` lists **every legal move**, not only the recorded ones, because
 /// "this move is legal and the book does not have it" is exactly the fact
 /// the explorer exists to make visible. A move the book does not record has
-/// `weight`, `probability` and `variedProbability` all `null` -- not a zero
+/// `weight` and `value` both `null` -- not a zero
 /// weight, which would read as a measured opinion, and not an invented one.
 #[must_use]
 pub(crate) fn book_view_json(v: &BookViewSnapshot) -> String {
@@ -536,19 +532,15 @@ pub(crate) fn book_view_json(v: &BookViewSnapshot) -> String {
         .map(|m| {
             format!(
                 "{{\"notation\":{},\"source\":{},\"declines\":{},\"weight\":{},\
-                 \"weightStones\":{},\"probability\":{},\"variedProbability\":{}}}",
+                 \"value\":{}}}",
                 json::string(&m.notation),
                 m.source,
                 m.declines,
                 m.weight.map_or("null".to_string(), |w| w.to_string()),
                 m.weight.map_or("null".to_string(), |w| format!(
-                    "{:.2}",
-                    f64::from(w) / f64::from(tk_core::Score::PER_STONE)
+                    "{:.4}",
+                    f64::from(w) / tk_book::WEIGHT_SCALE
                 )),
-                m.probability
-                    .map_or("null".to_string(), |p| format!("{p:.10}")),
-                m.varied_probability
-                    .map_or("null".to_string(), |p| format!("{p:.10}")),
             )
         })
         .collect();

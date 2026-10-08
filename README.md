@@ -219,7 +219,7 @@ can already pick "Neural network (Gumbel AlphaZero)" or "NNUE" in
 | `data/nets/kazakh/az-p7-gen1..az-p7-gen8.safetensors` | Second campaign's generational line (8 generations, including gated rejects) |
 | `data/nets/kazakh/*.train.json` | Raw training log for each run: resolved hyperparameters, dataset checksum, and per-epoch series |
 | `data/nets/kazakh/nnue-v3.safetensors` | The NNUE network used by the `ab-nnue` agent |
-| `data/books/kazakh-az-gen7-book-fixed.tkb` | The opening book, built on `az-gen7` |
+| `data/books/` | Opening books built by `tk-tools book build` (none versioned until the v1 champion's book) |
 
 The **self-play datasets** that produced those networks are not versioned:
 they run ~1.6 to ~2.5 GB per generation and are regenerated with

@@ -5,9 +5,6 @@ target/
 data/**
 !data/**/
 !data/**/.gitkeep
-# Excepcion: el libro de aperturas del campeon (12 KiB), medido en el cierre
-# de la Fase 6. Sin el, el nivel con libro no existe en un clon recien hecho.
-!data/books/kazakh-az-gen7-book-fixed.tkb
 # Redes entrenadas (Fases 4 y 5), regenerables. Se exceptuan la red campeona
 # de la primera campana (`az-gen7`, superseded por `az-p7-gen6` en la Fase 7
 # pero aun la red detras del libro de aperturas versionado) y la NNUE que usa
