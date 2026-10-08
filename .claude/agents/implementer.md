@@ -20,7 +20,7 @@ You are a senior engineer on the Toguz Korgool engine (vision in `README.md`). Y
 - Crate invariants go in `debug_assert!`: in the core, stone conservation and incremental Zobrist key equal to `compute_key()`; in the search, returned value inside the window and a legal PV; in the arena, the pair as the unit.
 - No `unwrap()` in library code outside tests; errors with their own types.
 - Hot paths (`legal_moves`, `make_move`, `unmake_move`, search loop, `evaluate`, MCTS simulation) allocate nothing, never `clone()` a `Position`, use the fixed-capacity `MoveList`.
-- **No backward compatibility** (ADR 0021 D7): when your change supersedes something, delete the old thing in the same change. No deprecated variants, no compatibility flags, no second implementation of the same idea. The two exceptions are on-disk formats (`.tkb`/`.tkds`/`.tbz`) and TKP; if the spec would break one of those, stop and report.
+- **No backward compatibility** (ADR 0021 D7): when your change supersedes something, delete the old thing in the same change. No deprecated variants, no compatibility flags, no second implementation of the same idea. The two exceptions are on-disk formats (`.tkb`/`.tkds`/`.tksp`/`.tbz`) and TKP; if the spec would break one of those, stop and report.
 - Python (`python/*`): `uv`, type hints, tests under `tests/`, `uv run --project python/<proj> pytest -q` green.
 - Follow the existing style: identifiers, comments and doc comments in English.
 
