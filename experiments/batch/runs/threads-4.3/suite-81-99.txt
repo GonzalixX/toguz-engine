@@ -1,0 +1,27 @@
+# C:\Users\gonza\Documents\Proyectos\toguz\.claude\worktrees\suite\target\release\tk-tools.exe opening-suite generate --net C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/v34-gen60.safetensors --nodes 20000 --candidates 30000 --seed 1048576 --threads 16 --out C:/Users/gonza/Documents/Proyectos/toguz/data/openings/kazakh-candidates-v34-gen60.txt
+# ruleset: kazakh
+# net: v34-gen60.safetensors sha256=e6c37d591eb4d9f8588c81a1b7389efeb20a050c35ae6d43c8fbc44090f49e81
+# nodes: 20000
+# seed: 1048576
+# date_unix: 1790553938
+# selected: min_abs=0.0000 max_abs=0.1000 count=600 source=C:/Users/gonza/Documents/Proyectos/toguz/data/openings/kazakh-candidates-v34-gen60.txt
+# subset: data lines 82-100 (pair indices 81-99) for the 4.3 m1000-t8 remainder after the 2026-10-08 power cut
+43 54 66 23 23x 45 67 81 24 ; 0.0870
+54 11 77 35 44 57x 81 72 ; 0.0741
+76 11 78 67 21 45 12 ; 0.0745
+98 11 54 56 67 91 79 ; -0.0186
+32 87 56 76 79 67 81 ; 0.0711
+98 33 91 67 66 79 24 ; -0.0168
+98 33 22 78 56 89 45 58 ; -0.0938
+21 87 23 43 12 77 ; -0.0372
+87 11 65 88x 55 89 ; 0.0816
+98 66 33 99 78 24 ; 0.0788
+43 98 99 34 22 13 12 89 61 57 ; 0.0208
+43 87 45 99 79 66 ; 0.0874
+32 32 77 88 56 78 69 67 ; -0.0655
+87 66 33 67 45 45 ; 0.0976
+76 55 22 33 23 56 45 91 ; 0.0121
+65 44 22 12 67 89 56 57 56 ; -0.0162
+43 43 88 23 66 69 34 ; -0.0662
+19 43 66 11x 91 58 45 48 57 45 ; 0.0717
+32 98 99 44 12 89 ; 0.0661
