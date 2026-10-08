@@ -239,3 +239,19 @@ own `play_game`) picks it up with no referee change needed, so an arena
 game can now also end with `Termination` written as `repetition` in the
 TKN header this ADR's "results format" section documents. `Result`
 becomes `1/2-1/2` for it, same as any other draw.
+
+## Addendum (2026-10-08) — resumable matches (pair journal)
+
+A power cut on 2026-10-08 killed an 8.7 h `movetime=1000` match at 81/100
+pairs; the report was only written at the end, so everything was lost.
+Every match `tk-arena-cli` reports now journals each finished pair
+(`<results-dir>/<name>.journal.<k>`, `crates/tk-arena/src/journal.rs`)
+and re-running the identical command resumes from it. The pair stays the
+unit: replayed pairs enter the pentanomial and the SPRT in index order
+exactly like fresh ones, so this ADR's identity claim extends to resumed
+runs — a fixed-node match resumed at any point, with any `--threads`,
+produces the same report and games as an uninterrupted one (tested). Under
+a clock, resumed pairs are independent samples like any other; the report
+says how many were replayed (`resumed_pairs`). The fingerprint includes
+the executable's and the agents' files' hashes, so a rebuilt binary or a
+changed net never mixes into a half-played match.

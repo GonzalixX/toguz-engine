@@ -3,6 +3,7 @@
 
 use std::error::Error;
 use std::fmt;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -12,6 +13,7 @@ use tk_agents::{AgentSpec, BuildError};
 use tk_core::{Color, Game, IllegalMoveError, Move, Ruleset, Winner};
 
 use crate::agents::build_agent;
+use crate::journal::Journal;
 use crate::referee::{play_game, Forfeit, GameRecord, GameSetup, TimeControl};
 use crate::stats::{Pentanomial, Sprt, SprtStatus};
 
@@ -34,6 +36,10 @@ pub struct MatchConfig {
     pub sprt: Option<Sprt>,
     /// The `Event` header written on every game.
     pub event: String,
+    /// The exact journal file [`run_match`] resumes from and appends every
+    /// finished pair to (see [`crate::journal`]); `None` keeps the match in
+    /// memory only. [`run`] appends `.<k>` to the file name for pairing `k`.
+    pub journal: Option<PathBuf>,
 }
 
 /// A set of pairings to play.
@@ -129,7 +135,9 @@ pub struct MatchResult {
     pub forfeits_b: [u64; 3],
     /// The SPRT status at the end of `pairs`, if a test was configured.
     pub sprt: Option<SprtStatus>,
-    /// Wall-clock time spent playing this match.
+    /// Number of pairs loaded from the journal and kept in `pairs`.
+    pub resumed_pairs: usize,
+    /// Wall-clock time spent playing this match in this process only.
     pub elapsed: Duration,
     /// Sum of [`GameRecord::nodes`] over every game in `pairs`.
     pub nodes: u64,
@@ -197,6 +205,9 @@ pub enum ArenaError {
         /// The underlying error.
         source: tk_core::BudgetError,
     },
+    /// The match journal could not be read, written or matched to this
+    /// match (see [`crate::journal`]). Carries the path and the reason.
+    Journal(String),
 }
 
 impl fmt::Display for ArenaError {
@@ -210,6 +221,7 @@ impl fmt::Display for ArenaError {
             ArenaError::Budget { agent, source } => {
                 write!(f, "agent {agent:?}: {source}")
             }
+            ArenaError::Journal(e) => write!(f, "journal {e}"),
         }
     }
 }
@@ -218,7 +230,7 @@ impl Error for ArenaError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             ArenaError::Build(e) => Some(e),
-            ArenaError::External(_) => None,
+            ArenaError::External(_) | ArenaError::Journal(_) => None,
             ArenaError::Opening { source, .. } => Some(source),
             ArenaError::Budget { source, .. } => Some(source),
         }
@@ -461,9 +473,21 @@ pub fn run_match(
     let threads = cfg.threads.max(1);
     let start = Instant::now();
 
+    // Resume: replay the pairs a previous run journaled (and fail on a
+    // journal that belongs to another match) before any worker starts.
+    let (journal, loaded) = match &cfg.journal {
+        Some(path) => {
+            let (j, pairs) = Journal::open(path, cfg, a, b)?;
+            (Some(j), pairs)
+        }
+        None => (None, Vec::new()),
+    };
+    let journal = Mutex::new(journal);
+    let mut was_loaded = vec![false; n];
+
     let next_index = AtomicUsize::new(0);
     let stop = AtomicBool::new(false);
-    let shared = Mutex::new(Shared {
+    let mut initial = Shared {
         slots: (0..n).map(|_| None).collect(),
         accounted: 0,
         pentanomial: Pentanomial::new(),
@@ -473,7 +497,25 @@ pub fn run_match(
         totals_a: AgentTotals::default(),
         totals_b: AgentTotals::default(),
         stop_index: None,
-    });
+    };
+    for pair in loaded {
+        let i = pair.index;
+        was_loaded[i] = true;
+        initial.slots[i] = Some(pair);
+    }
+    let mut replay_snapshots = Vec::new();
+    drain_ready(
+        &mut initial,
+        cfg,
+        n,
+        progress.is_some(),
+        &mut replay_snapshots,
+    );
+    if initial.stop_index.is_some() {
+        stop.store(true, Ordering::Relaxed);
+    }
+    emit_progress(progress, a, b, replay_snapshots);
+    let shared = Mutex::new(initial);
     let error: Mutex<Option<ArenaError>> = Mutex::new(None);
     // Hands `progress` deliveries over in accounting order: taken while
     // `shared` is still held and kept while the callback runs, so a thread
@@ -492,68 +534,41 @@ pub fn run_match(
                 if i >= n {
                     break;
                 }
+                if was_loaded[i] {
+                    continue;
+                }
 
                 match run_pair(cfg, a, b, i) {
                     Ok(pair) => {
+                        let journaled =
+                            match journal.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                                Some(j) => j.append(&pair),
+                                None => Ok(()),
+                            };
+                        if let Err(e) = journaled {
+                            let mut err = error.lock().unwrap_or_else(|e| e.into_inner());
+                            if err.is_none() {
+                                *err = Some(e);
+                            }
+                            stop.store(true, Ordering::Relaxed);
+                            break;
+                        }
                         // Snapshots for `progress` are collected while the
                         // lock is held and the callback is only invoked
                         // after it is released (review note: never call
                         // user code with `Shared`'s mutex taken).
-                        let mut snapshots: Vec<(usize, usize, Pentanomial, Option<SprtStatus>)> =
-                            Vec::new();
+                        let mut snapshots = Vec::new();
                         let _in_order = {
                             let mut sh = shared.lock().unwrap_or_else(|e| e.into_inner());
                             sh.slots[i] = Some(pair);
-                            while sh.stop_index.is_none() && sh.accounted < n {
-                                let next = sh.accounted;
-                                if sh.slots[next].is_none() {
-                                    break;
-                                }
-                                let Shared {
-                                    slots,
-                                    forfeits_a,
-                                    forfeits_b,
-                                    nodes,
-                                    totals_a,
-                                    totals_b,
-                                    pentanomial,
-                                    ..
-                                } = &mut *sh;
-                                let pair_ref = slots[next].as_ref().unwrap();
-                                accumulate_forfeits(pair_ref, forfeits_a, forfeits_b);
-                                accumulate_agent_totals(pair_ref, totals_a, totals_b);
-                                let (first, second) = pair_ref.points_for_a();
-                                *nodes += pair_ref.games[0].nodes + pair_ref.games[1].nodes;
-                                pentanomial.add_pair(first, second);
-                                sh.accounted += 1;
-
-                                let sprt_status = cfg.sprt.map(|s| s.status(&sh.pentanomial));
-                                if let Some(status) = sprt_status {
-                                    if status.decision != crate::stats::SprtDecision::Continue {
-                                        sh.stop_index = Some(sh.accounted - 1);
-                                        stop.store(true, Ordering::Relaxed);
-                                    }
-                                }
-                                if progress.is_some() {
-                                    snapshots.push((sh.accounted, n, sh.pentanomial, sprt_status));
-                                }
+                            drain_ready(&mut sh, cfg, n, progress.is_some(), &mut snapshots);
+                            if sh.stop_index.is_some() {
+                                stop.store(true, Ordering::Relaxed);
                             }
                             (!snapshots.is_empty())
                                 .then(|| progress_order.lock().unwrap_or_else(|e| e.into_inner()))
                         };
-                        if let Some(cb) = progress {
-                            for (pairs_done, pairs_total, pentanomial, sprt) in snapshots {
-                                let progress_snapshot = Progress {
-                                    a,
-                                    b,
-                                    pairs_done,
-                                    pairs_total,
-                                    pentanomial,
-                                    sprt,
-                                };
-                                cb(&progress_snapshot);
-                            }
-                        }
+                        emit_progress(progress, a, b, snapshots);
                     }
                     Err(e) => {
                         let mut err = error.lock().unwrap_or_else(|e| e.into_inner());
@@ -578,6 +593,7 @@ pub fn run_match(
         .iter_mut()
         .map(|slot| slot.take().expect("accounted slots are always filled"))
         .collect();
+    let resumed_pairs = was_loaded[..take_up_to].iter().filter(|&&l| l).count();
 
     let sprt = cfg.sprt.map(|s| s.status(&shared.pentanomial));
 
@@ -589,6 +605,7 @@ pub fn run_match(
         forfeits_a: shared.forfeits_a,
         forfeits_b: shared.forfeits_b,
         sprt,
+        resumed_pairs,
         elapsed: start.elapsed(),
         nodes: shared.nodes,
         totals_a: shared.totals_a,
@@ -596,7 +613,77 @@ pub fn run_match(
     })
 }
 
-/// Runs every pairing of `t` sequentially, using `cfg` for each.
+/// A progress snapshot taken under `Shared`'s lock: pairs done, total,
+/// running pentanomial and SPRT status.
+type Snapshot = (usize, usize, Pentanomial, Option<SprtStatus>);
+
+/// Accounts every consecutive filled slot from `sh.accounted` on, in index
+/// order, stopping at an SPRT decision (which sets `sh.stop_index`).
+fn drain_ready(
+    sh: &mut Shared,
+    cfg: &MatchConfig,
+    n: usize,
+    want_snapshots: bool,
+    snapshots: &mut Vec<Snapshot>,
+) {
+    while sh.stop_index.is_none() && sh.accounted < n {
+        let next = sh.accounted;
+        if sh.slots[next].is_none() {
+            break;
+        }
+        let Shared {
+            slots,
+            forfeits_a,
+            forfeits_b,
+            nodes,
+            totals_a,
+            totals_b,
+            pentanomial,
+            ..
+        } = &mut *sh;
+        let pair_ref = slots[next].as_ref().unwrap();
+        accumulate_forfeits(pair_ref, forfeits_a, forfeits_b);
+        accumulate_agent_totals(pair_ref, totals_a, totals_b);
+        let (first, second) = pair_ref.points_for_a();
+        *nodes += pair_ref.games[0].nodes + pair_ref.games[1].nodes;
+        pentanomial.add_pair(first, second);
+        sh.accounted += 1;
+
+        let sprt_status = cfg.sprt.map(|s| s.status(&sh.pentanomial));
+        if let Some(status) = sprt_status {
+            if status.decision != crate::stats::SprtDecision::Continue {
+                sh.stop_index = Some(sh.accounted - 1);
+            }
+        }
+        if want_snapshots {
+            snapshots.push((sh.accounted, n, sh.pentanomial, sprt_status));
+        }
+    }
+}
+
+/// Invokes `progress`, if any, once per snapshot.
+fn emit_progress(
+    progress: Option<ProgressFn<'_>>,
+    a: &AgentSpec,
+    b: &AgentSpec,
+    snapshots: Vec<Snapshot>,
+) {
+    if let Some(cb) = progress {
+        for (pairs_done, pairs_total, pentanomial, sprt) in snapshots {
+            cb(&Progress {
+                a,
+                b,
+                pairs_done,
+                pairs_total,
+                pentanomial,
+                sprt,
+            });
+        }
+    }
+}
+
+/// Runs every pairing of `t` sequentially, using `cfg` for each. With
+/// `cfg.journal` set, pairing `k` journals to that path with `.k` appended.
 ///
 /// # Errors
 ///
@@ -608,7 +695,20 @@ pub fn run(
 ) -> Result<TournamentResult, ArenaError> {
     let start = Instant::now();
     let mut matches = Vec::new();
-    for (a, b) in t.pairings() {
+    for (k, (a, b)) in t.pairings().into_iter().enumerate() {
+        let pairing_cfg;
+        let cfg = match &cfg.journal {
+            Some(path) => {
+                let mut name = path.clone().into_os_string();
+                name.push(format!(".{k}"));
+                pairing_cfg = MatchConfig {
+                    journal: Some(PathBuf::from(name)),
+                    ..cfg.clone()
+                };
+                &pairing_cfg
+            }
+            None => cfg,
+        };
         matches.push(run_match(cfg, &a, &b, progress)?);
     }
     Ok(TournamentResult {
@@ -862,6 +962,7 @@ mod tests {
             threads,
             sprt,
             event: "test".to_string(),
+            journal: None,
         }
     }
 

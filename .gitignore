@@ -42,6 +42,7 @@ data/**
 *.log
 .DS_Store
 experiments/results/*.tkn
+experiments/results/*.journal*
 
 # Final measurement batch (docs/plans/final-batch.md): a run directory under
 # experiments/batch/runs/ is tracked (command.txt, monitor.csv, summary.json,
