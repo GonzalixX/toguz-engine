@@ -1,0 +1,128 @@
+{
+  "step": "confirm-4.7",
+  "mode": "full",
+  "start_utc": "2026-10-07T04:39:59Z",
+  "end_utc": "2026-10-07T13:58:50Z",
+  "duration_s": 33531,
+  "exit_code": 143,
+  "state": "failed",
+  "units": [
+    {
+      "name": "c180k",
+      "unit": "pair",
+      "units_done": 150.0,
+      "seconds": 5281.6,
+      "seconds_per_unit": 35.2107
+    },
+    {
+      "name": "c750k",
+      "unit": "pair",
+      "units_done": 100.0,
+      "seconds": 28220.5,
+      "seconds_per_unit": 282.205
+    }
+  ],
+  "phases": [
+    {
+      "name": "c180k",
+      "kind": "arena-nodes",
+      "unit": "pair",
+      "units_done": 150.0,
+      "seconds": 5281.6,
+      "seconds_per_unit": 35.2107,
+      "full_units": 150.0,
+      "scale": 1.0,
+      "pilot_concurrency": 12.0,
+      "full_concurrency": 12.0,
+      "overhead_s": 0.0,
+      "projected_full_s": null,
+      "note": "",
+      "cpu_mean_pct": 16.74,
+      "cpu_max_pct": 69.0,
+      "ram_max_gb": 9.82,
+      "gpu_util_mean_pct": 0.0,
+      "gpu_mem_max_mb": 0.0,
+      "gpu_power_mean_w": 10.95,
+      "samples": 158
+    },
+    {
+      "name": "c750k",
+      "kind": "arena-nodes",
+      "unit": "pair",
+      "units_done": 100.0,
+      "seconds": 28220.5,
+      "seconds_per_unit": 282.205,
+      "full_units": 100.0,
+      "scale": 1.0,
+      "pilot_concurrency": 6.0,
+      "full_concurrency": 6.0,
+      "overhead_s": 0.0,
+      "projected_full_s": null,
+      "note": "",
+      "cpu_mean_pct": 35.48,
+      "cpu_max_pct": 100.0,
+      "ram_max_gb": 13.95,
+      "gpu_util_mean_pct": 0.0,
+      "gpu_mem_max_mb": 0.0,
+      "gpu_power_mean_w": 11.79,
+      "samples": 837
+    }
+  ],
+  "projected_full": null,
+  "results": [
+    {
+      "phase": "c180k",
+      "out": "2026-10-05-fb-4.7-cbase2000-vs-const-n180k",
+      "a": "az:net=data/nets/kazakh/fb311c-gen10.safetensors,c_base=2000",
+      "b": "az:net=data/nets/kazakh/fb311c-gen10.safetensors,c_base=1e12",
+      "tc": "nodes=180000",
+      "pairs": 150.0,
+      "elo": 68.03,
+      "lo": 32.72,
+      "hi": 104.78,
+      "elapsed_s": 5281.6,
+      "skipped": false
+    },
+    {
+      "phase": "c750k",
+      "out": "2026-10-05-fb-4.7-cbase2000-vs-const-n750k",
+      "a": "az:net=data/nets/kazakh/fb311c-gen10.safetensors,c_base=2000",
+      "b": "az:net=data/nets/kazakh/fb311c-gen10.safetensors,c_base=1e12",
+      "tc": "nodes=750000",
+      "pairs": 100.0,
+      "elo": 59.64,
+      "lo": 18.44,
+      "hi": 102.58,
+      "elapsed_s": 28220.5,
+      "skipped": false
+    }
+  ],
+  "resources": {
+    "samples": 995,
+    "cpu_mean_pct": 32.5,
+    "cpu_max_pct": 100.0,
+    "ram_mean_gb": 11.25,
+    "ram_max_gb": 13.95,
+    "ram_total_gb": 15.26,
+    "gpu_util_mean_pct": 0.0,
+    "gpu_util_max_pct": 0.0,
+    "gpu_mem_max_mb": 0.0,
+    "gpu_power_mean_w": 11.66,
+    "gpu_power_max_w": 14.74
+  },
+  "machine": {
+    "os": "Windows-11-10.0.26100-SP0",
+    "logical_cores": 16,
+    "cpu_model": "AMD Ryzen 7 8845HS w/ Radeon 780M Graphics",
+    "ram_gb": 15.3,
+    "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU, 8188",
+    "git_commit": "2ec4fb1"
+  },
+  "flags": [
+    "c180k: fixed-node arena at mean CPU 17 % (< 60 %): raise THREADS_ARENA (or THREADS_PANEL) in config.sh",
+    "c750k: long-tree arena at mean CPU 35 % (< 60 %): these cells are RAM-bound (two trees of up to 1 GiB per game); raise THREADS_ARENA_LONG only if peak RAM stays below ~12 GB, otherwise leave it",
+    "RAM peaked at 13.9 of 15.3 GB (> 90 %): lower the threads of the heaviest phase"
+  ],
+  "git_commit": "9072bd0",
+  "run_dir": "C:\\Users\\gonza\\Documents\\Proyectos\\toguz\\experiments\\batch\\runs\\confirm-4.7\\full-20261007T043959Z"
+}

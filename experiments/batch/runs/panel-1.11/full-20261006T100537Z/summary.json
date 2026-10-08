@@ -1,0 +1,37 @@
+{
+  "step": "panel-1.11",
+  "mode": "full",
+  "start_utc": "2026-10-06T10:05:41Z",
+  "end_utc": "2026-10-06T10:18:22Z",
+  "duration_s": 761,
+  "exit_code": 143,
+  "state": "failed",
+  "units": [],
+  "phases": [],
+  "projected_full": null,
+  "results": [],
+  "resources": {
+    "samples": 23,
+    "cpu_mean_pct": 25.48,
+    "cpu_max_pct": 56.0,
+    "ram_mean_gb": 5.93,
+    "ram_max_gb": 6.72,
+    "ram_total_gb": 15.26,
+    "gpu_util_mean_pct": 0.0,
+    "gpu_util_max_pct": 0.0,
+    "gpu_mem_max_mb": 93.0,
+    "gpu_power_mean_w": 10.76,
+    "gpu_power_max_w": 13.19
+  },
+  "machine": {
+    "os": "Windows-11-10.0.26100-SP0",
+    "logical_cores": 16,
+    "cpu_model": "AMD Ryzen 7 8845HS w/ Radeon 780M Graphics",
+    "ram_gb": 15.3,
+    "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU, 8188",
+    "git_commit": "7da367c"
+  },
+  "flags": [],
+  "git_commit": "ef4bcf3",
+  "run_dir": "C:\\Users\\gonza\\Documents\\Proyectos\\toguz\\experiments\\batch\\runs\\panel-1.11\\full-20261006T100537Z"
+}

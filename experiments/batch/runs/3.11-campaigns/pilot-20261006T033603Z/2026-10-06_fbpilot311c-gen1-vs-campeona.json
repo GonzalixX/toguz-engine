@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=data/nets/kazakh/fbpilot311c-gen1.safetensors",
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/fb38-new407.safetensors"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=1000",
+    "pairs": 20,
+    "opening_plies": null,
+    "openings_file": {
+      "path": "data/openings/kazakh-balanced-600.txt",
+      "sha256": "5b3866bee8dd369846b0f204d401fe7de4df8c02793bb6a83d46c4d5fbedb2bc"
+    },
+    "seed": 105906176,
+    "threads": 12,
+    "sprt": {
+      "elo0": -20,
+      "elo1": 0,
+      "alpha": 0.05,
+      "beta": 0.05,
+      "min_pairs": 10
+    },
+    "event": "fase7-puerta-gen1"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/fbpilot311c-gen1.safetensors",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/fb38-new407.safetensors",
+      "pairs": 20,
+      "games": 40,
+      "pentanomial": [
+        3,
+        2,
+        12,
+        1,
+        2
+      ],
+      "wins": 17,
+      "draws": 3,
+      "losses": 20,
+      "score": 0.4625,
+      "elo": -26.106692605036564,
+      "elo_ci95": [
+        -110.47995887346083,
+        55.2465329473948
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": -0.18869319631705192,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "continue"
+      },
+      "nodes": 5328964,
+      "totals": {
+        "a": {
+          "time_s": 22.1153416,
+          "nodes": 2667482,
+          "plies": 2723
+        },
+        "b": {
+          "time_s": 22.4700655,
+          "nodes": 2661482,
+          "plies": 2724
+        }
+      },
+      "elapsed_s": 4.7238565,
+      "games_per_s": 8.467657728383578
+    }
+  ],
+  "games_file": "2026-10-06_fbpilot311c-gen1-vs-campeona.tkn",
+  "elapsed_s": 4.7256111,
+  "games_per_s": 8.464513721833775
+}

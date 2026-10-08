@@ -1,0 +1,3 @@
+c180k	2026-10-05-fb-4.7-cbase2000-vs-const-n180k	az:net=data/nets/kazakh/fb311c-gen10.safetensors,c_base=2000	az:net=data/nets/kazakh/fb311c-gen10.safetensors,c_base=1e12	nodes=180000	12	136.97	2.61	332.16	483.9	
+c750k	2026-10-05-fb-4.7-cbase2000-vs-const-n750k	az:net=data/nets/kazakh/fb311c-gen10.safetensors,c_base=2000	az:net=data/nets/kazakh/fb311c-gen10.safetensors,c_base=1e12	nodes=750000	6	-0.0	-271.34	271.34	1886.5	
+cell11	2026-10-05-fb-1.1-az-n750k-vs-n1500k-cbase2000	az:net=data/nets/kazakh/az-p7-gen6.safetensors,tb=data/tablebases/kazakh,nodes=750000	az:net=data/nets/kazakh/az-p7-gen6.safetensors,tb=data/tablebases/kazakh	nodes=1500000	6	-58.4	-175.03	46.14	4375.5	

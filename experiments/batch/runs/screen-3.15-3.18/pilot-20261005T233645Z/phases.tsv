@@ -1,0 +1,5 @@
+train-base	train	row-epoch	1102145	12.647	44454872	1	1	1	12.2	2026-10-05T23:36:53Z	2026-10-05T23:37:18Z	device=cuda; gpu=NVIDIA GeForce RTX 4060 Laptop GPU; rows/epoch=1000000; val=153218; epochs_run=1
+train-latekeep	train	row-epoch	1102145	13.830	48223316	1	1	1	11.5	2026-10-05T23:37:25Z	2026-10-05T23:37:51Z	device=cuda; gpu=NVIDIA GeForce RTX 4060 Laptop GPU; rows/epoch=1000000; val=153218; epochs_run=1
+train-mask	train	row-epoch	1102145	15.072	44454872	1	1	1	11.0	2026-10-05T23:37:58Z	2026-10-05T23:38:24Z	device=cuda; gpu=NVIDIA GeForce RTX 4060 Laptop GPU; rows/epoch=1000000; val=153218; epochs_run=1
+match-latekeep	arena-nodes	pair	20	5.3	600	1	12	12	0	2026-10-05T23:38:24Z	2026-10-05T23:38:30Z	
+match-mask	arena-nodes	pair	20	4.9	600	1	12	12	0	2026-10-05T23:38:30Z	2026-10-05T23:38:35Z	

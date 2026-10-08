@@ -1,0 +1,68 @@
+{
+  "step": "build",
+  "mode": "full",
+  "start_utc": "2026-10-05T23:12:07Z",
+  "end_utc": "2026-10-05T23:12:41Z",
+  "duration_s": 34,
+  "exit_code": 0,
+  "state": "done",
+  "units": [
+    {
+      "name": "build",
+      "unit": "step",
+      "units_done": 1.0,
+      "seconds": 20.8,
+      "seconds_per_unit": 20.78
+    }
+  ],
+  "phases": [
+    {
+      "name": "build",
+      "kind": "build",
+      "unit": "step",
+      "units_done": 1.0,
+      "seconds": 20.8,
+      "seconds_per_unit": 20.78,
+      "full_units": 1.0,
+      "scale": 1.0,
+      "pilot_concurrency": 1.0,
+      "full_concurrency": 1.0,
+      "overhead_s": 0.0,
+      "projected_full_s": null,
+      "note": "",
+      "cpu_mean_pct": 54.0,
+      "cpu_max_pct": 54.0,
+      "ram_max_gb": 10.8,
+      "gpu_util_mean_pct": 0.0,
+      "gpu_mem_max_mb": 0.0,
+      "gpu_power_mean_w": 13.12,
+      "samples": 1
+    }
+  ],
+  "projected_full": null,
+  "results": [],
+  "resources": {
+    "samples": 1,
+    "cpu_mean_pct": 54.0,
+    "cpu_max_pct": 54.0,
+    "ram_mean_gb": 10.8,
+    "ram_max_gb": 10.8,
+    "ram_total_gb": 15.26,
+    "gpu_util_mean_pct": 0.0,
+    "gpu_util_max_pct": 0.0,
+    "gpu_mem_max_mb": 0.0,
+    "gpu_power_mean_w": 13.12,
+    "gpu_power_max_w": 13.12
+  },
+  "machine": {
+    "os": "Windows-11-10.0.26100-SP0",
+    "logical_cores": 16,
+    "cpu_model": "AMD Ryzen 7 8845HS w/ Radeon 780M Graphics",
+    "ram_gb": 15.3,
+    "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU, 8188",
+    "git_commit": "952a23f"
+  },
+  "flags": [],
+  "git_commit": "952a23f",
+  "run_dir": "experiments\\batch\\runs\\build\\full-20261005T231207Z"
+}

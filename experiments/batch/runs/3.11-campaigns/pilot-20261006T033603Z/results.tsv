@@ -1,0 +1,3 @@
+control-gate	2026-10-06_fbpilot311c-gen1-vs-campeona	az:net=data/nets/kazakh/fbpilot311c-gen1.safetensors	az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/fb38-new407.safetensors	nodes=1000	20	-26.11	-110.48	55.25	4.7	
+treatment-gate	2026-10-06_fbpilot311t-gen1-vs-campeona	az:net=data/nets/kazakh/fbpilot311t-gen1.safetensors	az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/fb38-new407.safetensors	nodes=1000	20	-34.85	-117.4	43.89	5.7	
+match-end-nets	2026-10-05-fb-3.11-treatment-vs-control-n1000	az:net=data/nets/kazakh/fbpilot311t-gen1.safetensors	az:net=data/nets/kazakh/fbpilot311c-gen1.safetensors	nodes=1000	20	-26.1	-97.83	43.44	4.6	

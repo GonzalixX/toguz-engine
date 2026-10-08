@@ -1,0 +1,126 @@
+{
+  "step": "3.8-match",
+  "mode": "full",
+  "start_utc": "2026-10-06T02:26:54Z",
+  "end_utc": "2026-10-06T02:59:41Z",
+  "duration_s": 1967,
+  "exit_code": 0,
+  "state": "done",
+  "units": [
+    {
+      "name": "match-n1000",
+      "unit": "pair",
+      "units_done": 600.0,
+      "seconds": 77.3,
+      "seconds_per_unit": 0.1288
+    },
+    {
+      "name": "match-movetime100",
+      "unit": "pair",
+      "units_done": 600.0,
+      "seconds": 1872.6,
+      "seconds_per_unit": 3.121
+    }
+  ],
+  "phases": [
+    {
+      "name": "match-n1000",
+      "kind": "arena-nodes",
+      "unit": "pair",
+      "units_done": 600.0,
+      "seconds": 77.3,
+      "seconds_per_unit": 0.1288,
+      "full_units": 600.0,
+      "scale": 1.0,
+      "pilot_concurrency": 12.0,
+      "full_concurrency": 12.0,
+      "overhead_s": 0.0,
+      "projected_full_s": null,
+      "note": "",
+      "cpu_mean_pct": 15.33,
+      "cpu_max_pct": 23.0,
+      "ram_max_gb": 6.04,
+      "gpu_util_mean_pct": 0.0,
+      "gpu_mem_max_mb": 0.0,
+      "gpu_power_mean_w": 10.65,
+      "samples": 3
+    },
+    {
+      "name": "match-movetime100",
+      "kind": "arena-clock",
+      "unit": "pair",
+      "units_done": 600.0,
+      "seconds": 1872.6,
+      "seconds_per_unit": 3.121,
+      "full_units": 600.0,
+      "scale": 1.0,
+      "pilot_concurrency": 8.0,
+      "full_concurrency": 8.0,
+      "overhead_s": 0.0,
+      "projected_full_s": null,
+      "note": "",
+      "cpu_mean_pct": 7.39,
+      "cpu_max_pct": 23.0,
+      "ram_max_gb": 6.65,
+      "gpu_util_mean_pct": 0.0,
+      "gpu_mem_max_mb": 0.0,
+      "gpu_power_mean_w": 9.9,
+      "samples": 56
+    }
+  ],
+  "projected_full": null,
+  "results": [
+    {
+      "phase": "match-n1000",
+      "out": "2026-10-05-fb-3.8-new407-vs-control237-n1000",
+      "a": "az:net=data/nets/kazakh/fb38-new407.safetensors",
+      "b": "az:net=data/nets/kazakh/fb38-control237.safetensors",
+      "tc": "nodes=1000",
+      "pairs": 600.0,
+      "elo": 167.31,
+      "lo": 145.88,
+      "hi": 190.0,
+      "elapsed_s": 77.3,
+      "skipped": false
+    },
+    {
+      "phase": "match-movetime100",
+      "out": "2026-10-05-fb-3.8-new407-vs-control237-movetime100",
+      "a": "az:net=data/nets/kazakh/fb38-new407.safetensors",
+      "b": "az:net=data/nets/kazakh/fb38-control237.safetensors",
+      "tc": "movetime=100",
+      "pairs": 600.0,
+      "elo": 182.83,
+      "lo": 161.99,
+      "hi": 204.96,
+      "elapsed_s": 1872.6,
+      "skipped": false
+    }
+  ],
+  "resources": {
+    "samples": 59,
+    "cpu_mean_pct": 7.8,
+    "cpu_max_pct": 23.0,
+    "ram_mean_gb": 6.0,
+    "ram_max_gb": 6.65,
+    "ram_total_gb": 15.26,
+    "gpu_util_mean_pct": 0.0,
+    "gpu_util_max_pct": 0.0,
+    "gpu_mem_max_mb": 0.0,
+    "gpu_power_mean_w": 9.94,
+    "gpu_power_max_w": 11.47
+  },
+  "machine": {
+    "os": "Windows-11-10.0.26100-SP0",
+    "logical_cores": 16,
+    "cpu_model": "AMD Ryzen 7 8845HS w/ Radeon 780M Graphics",
+    "ram_gb": 15.3,
+    "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU, 8188",
+    "git_commit": "42474b5"
+  },
+  "flags": [
+    "match-n1000: fixed-node arena at mean CPU 15 % (< 60 %): raise THREADS_ARENA (or THREADS_PANEL) in config.sh"
+  ],
+  "git_commit": "42474b5",
+  "run_dir": "experiments\\batch\\runs\\3.8-match\\full-20261006T022654Z"
+}

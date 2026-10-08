@@ -1,0 +1,1 @@
+./target/release/tk-selfplay --net data/nets/kazakh/v35b-gen75.safetensors --ruleset kazakh --games 200 --threads 12 --seed 20268837 --simulations 128 --opening-plies 4 --temperature 1.0 --temperature-plies 12 --stats --out data/pilot/3.8-data/selfplay-v38-gen1.tksp.part 

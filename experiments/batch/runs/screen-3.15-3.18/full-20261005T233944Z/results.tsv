@@ -1,0 +1,2 @@
+match-latekeep	2026-10-05-fb-3.15-latekeep-vs-base-n1000	az:net=data/nets/kazakh/fb315-latekeep.safetensors	az:net=data/nets/kazakh/fb315-base.safetensors	nodes=1000	600	0.58	-16.29	17.45	132.0	
+match-mask	2026-10-05-fb-3.18-mask-vs-base-n1000	az:net=data/nets/kazakh/fb318-mask.safetensors	az:net=data/nets/kazakh/fb315-base.safetensors	nodes=1000	600	-0.58	-16.68	15.52	129.7	

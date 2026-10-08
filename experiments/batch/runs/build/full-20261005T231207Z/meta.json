@@ -1,0 +1,11 @@
+{
+  "step": "build",
+  "mode": "full",
+  "start_utc": "2026-10-05T23:12:07Z",
+  "clock": false,
+  "kind": "build",
+  "pid": 1152,
+  "winpid": 23416,
+  "git_commit": "952a23f",
+  "host": "GonzaloPC"
+}

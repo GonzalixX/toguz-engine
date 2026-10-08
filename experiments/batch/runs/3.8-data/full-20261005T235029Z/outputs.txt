@@ -1,0 +1,4 @@
+data/datasets/kazakh/selfplay-v38-gen1.tksp
+data/datasets/kazakh/selfplay-v38-gen2.tksp
+data/datasets/kazakh/selfplay-v38-gen3.tksp
+data/datasets/kazakh/selfplay-v38-gen4.tksp

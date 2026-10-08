@@ -1,0 +1,5 @@
+data/nets/kazakh/fb315-base.safetensors
+data/nets/kazakh/fb315-latekeep.safetensors
+data/nets/kazakh/fb318-mask.safetensors
+experiments/results/2026-10-05-fb-3.15-latekeep-vs-base-n1000.json
+experiments/results/2026-10-05-fb-3.18-mask-vs-base-n1000.json

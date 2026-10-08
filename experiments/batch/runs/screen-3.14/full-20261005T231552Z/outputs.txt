@@ -1,0 +1,3 @@
+data/nets/kazakh/fb314-legacy.safetensors
+data/nets/kazakh/fb314-preset.safetensors
+experiments/results/2026-10-05-fb-3.14-preset-vs-legacy-n1000.json

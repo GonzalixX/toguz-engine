@@ -1,0 +1,1 @@
+cell-movetime1600	2026-10-05-fb-3.6-res3-vs-mlp256-movetime1600	az:net=data/nets/kazakh/v36-res3-w10.safetensors	az:net=data/nets/kazakh/v36-mlp256x2-w10.safetensors	movetime=1600	8	-43.66	-227.61	117.2	451.2	

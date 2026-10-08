@@ -1,0 +1,2 @@
+/c/Users/gonza/Documents/Proyectos/toguz/target/release/tk-arena-cli
+/c/Users/gonza/Documents/Proyectos/toguz/target/release/tk-selfplay

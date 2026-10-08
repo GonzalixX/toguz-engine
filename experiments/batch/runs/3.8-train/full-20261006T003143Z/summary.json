@@ -1,0 +1,101 @@
+{
+  "step": "3.8-train",
+  "mode": "full",
+  "start_utc": "2026-10-06T00:31:43Z",
+  "end_utc": "2026-10-06T02:21:26Z",
+  "duration_s": 6583,
+  "exit_code": 0,
+  "state": "done",
+  "units": [
+    {
+      "name": "train-new407",
+      "unit": "row-epoch",
+      "units_done": 178683264.0,
+      "seconds": 4791.4,
+      "seconds_per_unit": 0.0
+    },
+    {
+      "name": "train-control237",
+      "unit": "row-epoch",
+      "units_done": 177820320.0,
+      "seconds": 1714.6,
+      "seconds_per_unit": 0.0
+    }
+  ],
+  "phases": [
+    {
+      "name": "train-new407",
+      "kind": "train",
+      "unit": "row-epoch",
+      "units_done": 178683264.0,
+      "seconds": 4791.4,
+      "seconds_per_unit": 0.0,
+      "full_units": 178683128.0,
+      "scale": 1.0,
+      "pilot_concurrency": 1.0,
+      "full_concurrency": 1.0,
+      "overhead_s": 23.5,
+      "projected_full_s": null,
+      "note": "device=cuda; gpu=NVIDIA GeForce RTX 4060 Laptop GPU; rows/epoch=6931690; val=770169; epochs_run=24",
+      "cpu_mean_pct": 25.6,
+      "cpu_max_pct": 69.0,
+      "ram_max_gb": 15.19,
+      "gpu_util_mean_pct": 19.49,
+      "gpu_mem_max_mb": 155.0,
+      "gpu_power_mean_w": 3.47,
+      "samples": 148
+    },
+    {
+      "name": "train-control237",
+      "kind": "train",
+      "unit": "row-epoch",
+      "units_done": 177820320.0,
+      "seconds": 1714.6,
+      "seconds_per_unit": 0.0,
+      "full_units": 177819488.0,
+      "scale": 1.0,
+      "pilot_concurrency": 1.0,
+      "full_concurrency": 1.0,
+      "overhead_s": 10.9,
+      "projected_full_s": null,
+      "note": "device=cuda; gpu=NVIDIA GeForce RTX 4060 Laptop GPU; rows/epoch=6898274; val=766359; epochs_run=24",
+      "cpu_mean_pct": 56.78,
+      "cpu_max_pct": 88.0,
+      "ram_max_gb": 14.06,
+      "gpu_util_mean_pct": 32.46,
+      "gpu_mem_max_mb": 155.0,
+      "gpu_power_mean_w": 6.58,
+      "samples": 54
+    }
+  ],
+  "projected_full": null,
+  "results": [],
+  "resources": {
+    "samples": 204,
+    "cpu_mean_pct": 33.85,
+    "cpu_max_pct": 88.0,
+    "ram_mean_gb": 14.7,
+    "ram_max_gb": 15.19,
+    "ram_total_gb": 15.26,
+    "gpu_util_mean_pct": 22.73,
+    "gpu_util_max_pct": 44.0,
+    "gpu_mem_max_mb": 155.0,
+    "gpu_power_mean_w": 4.38,
+    "gpu_power_max_w": 13.0
+  },
+  "machine": {
+    "os": "Windows-11-10.0.26100-SP0",
+    "logical_cores": 16,
+    "cpu_model": "AMD Ryzen 7 8845HS w/ Radeon 780M Graphics",
+    "ram_gb": 15.3,
+    "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU, 8188",
+    "git_commit": "88c7412"
+  },
+  "flags": [
+    "train-new407: training at mean GPU util 19 % (< 50 %): data-loading bottleneck (disk or window cache); check run.log for the device and the dataset path, and that nothing else is reading the disk",
+    "train-control237: training at mean GPU util 32 % (< 50 %): data-loading bottleneck (disk or window cache); check run.log for the device and the dataset path, and that nothing else is reading the disk",
+    "RAM peaked at 15.2 of 15.3 GB (> 90 %): lower the threads of the heaviest phase"
+  ],
+  "git_commit": "88c7412",
+  "run_dir": "experiments\\batch\\runs\\3.8-train\\full-20261006T003143Z"
+}

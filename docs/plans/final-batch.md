@@ -228,6 +228,19 @@ Step numbers are kept so that citations hold.
 
 ### 7. `panel-1.11` (roadmap 1.11)
 
+- **Done 2026-10-08.** The step ran over five relaunches as nets were added
+  (`experiments/batch/runs/panel-1.11/`: pilot `pilot-20261005T231606Z`; full
+  `full-20261005T232057Z`, `full-20261006T033607Z`, `full-20261006T100537Z`
+  stopped by hand, exit 143; `full-20261007T092804Z` and
+  `full-20261007T143631Z` finished, exit 0, the last 35,461 s with all four
+  budgets). 72 result files `experiments/results/2026-10-05-panel-*.json`;
+  binary built at 952a23f (pre-#58, pre-1.14). Verdict: the same ranking at
+  every budget and the champion's lead over `v35c-gen115` holds (+187 / +202 /
+  +242 / +238 at 1k / 8k / 64k / 512k). Record:
+  `experiments/log/2026-10-08-roadmap-1.11-panel.md`; the joint rating tables
+  are `experiments/log/2026-10-05-panel.md`. The paragraphs below describe
+  the step as designed and cut.
+
 - **Measures.** `experiments/panel.sh` over `PANEL_NETS` + `PANEL_EXTRA_NETS`
   (`v34-gen60`, `v33-gen30`, `v31-mix075`, `az-p7-gen6`, `v35b-gen75`, plus the
   batch's winners: `v35c-gen115`, `fb38-new407` and `fb311c-gen10` are in
