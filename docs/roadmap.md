@@ -44,8 +44,7 @@ of this holds, and the roadmap then keeps only parked items:
    residual net trained on 407-wide data is decided once at a long control;
    if it wins there, `tk-engine` picks it for long budgets and the small net
    for short ones.
-4. **A sensible clock default** (4.5, no sweep), so that a game under a
-   real clock spends its time sensibly with no tuning.
+4. **A sensible clock default**: done, the current one is kept (4.5).
 5. **An opening book built by the final champion itself** (`tk-tools book
    build`, ADR 0018 addendum 2026-10-09: one deep search per position,
    expanded by reach probability, every core): **a 4-hour build
@@ -409,11 +408,14 @@ addendum 2026-10-08; record `experiments/log/2026-10-08-roadmap-4.3-threads.md`.
 
 `ponder`/`ponderhit` in TKP and `tk-engine`; ADR 0013 addendum.
 
-### 4.5 Time manager default (P3, S)
+### 4.5 Time manager default — done 2026-10-09, kept as is
 
-Set a sensible default without a sweep (adaptive vs trivial was to be one
-measurement at `clock=60000+600`). Steps 1-3 of `docs/plans/time-management.md`
-stay parked.
+The default stays `clock_budget_trivial` (`remaining/20 + inc/2`, 30 ms
+margin): it front-loads and then converges to spending the increment with
+10 increments in hand, so it cannot flag, and it lost no game on time in
+2,200 (`docs/plans/time-management.md` §1-2). The one alternative tried
+(stop early when decided) lost −11.4. No sweep (Gonza, 2026-10-08); the v1
+book (end state, item 5) saves the opening's clock on top.
 
 ---
 
@@ -571,7 +573,7 @@ Order from here:
    expected gain now).
 5. **3.20** and **3.21** (one decision each), 3.22 (one screen); then the
    champion's own book (end state, item 5: 4 hours).
-6. Opportunistic: 4.5 (a sensible default, no sweep), 4.4 (optional, no
+6. Opportunistic: 4.4 (optional, no
    measurement), section 5's round-sizing, sections 6 and 8.
 
 Parked as measurement-only (Gonza, 2026-10-08), in section 9: 1.1's time
