@@ -1,0 +1,5 @@
+cap-t8 startpos  nodes=14959051 time_ms=10001 est_tree=9.03 GiB (903 % of the 1 GiB cap)
+cap-t8 suite1    nodes=15929936 time_ms=10000 est_tree=9.61 GiB (961 % of the 1 GiB cap)
+cap-t8 suite2    nodes=23452880 time_ms=10000 est_tree=14.15 GiB (1415 % of the 1 GiB cap)
+cap-t8 suite3    nodes=24086301 time_ms=10000 est_tree=14.54 GiB (1454 % of the 1 GiB cap)
+cap-t8 suite4    nodes=18155158 time_ms=10000 est_tree=10.96 GiB (1096 % of the 1 GiB cap)

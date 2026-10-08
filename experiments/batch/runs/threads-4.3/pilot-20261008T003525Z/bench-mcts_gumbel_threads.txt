@@ -1,0 +1,60 @@
+    Finished `bench` profile [optimized] target(s) in 0.12s
+     Running mcts.rs (target/post63\release\deps\mcts-5319e257a24de847.exe)
+Gnuplot not found, using plotters backend
+mcts_gumbel_time_budget/startpos: 9 legal moves  [9,9,9,9,9,9,9,9,9/9,9,9,9,9,9,9,9,9 0 0 - - w 1]
+mcts_gumbel_time_budget/ply040: 9 legal moves  [2,2,3,7,1,2,13,3,1/0,1,4,4,1,0,1,0,1 62 54 8 - w 21]
+mcts_gumbel_time_budget/ply090: 7 legal moves  [1,0,1,0,3,1,8,2,3/0,0,0,2,2,3,1,1,2 73 59 1 2 w 46]
+mcts_gumbel_time_budget/ply130: 8 legal moves  [0,1,3,2,5,5,1,2,2/1,3,0,1,1,1,0,1,2 81 50 3 1 w 66]
+
+mcts_gumbel_time_budget summary (simulations/second vs budget):
+  position         budget   sims/search   ms/search    sims/s
+
+mcts_gumbel_breakdown (60000 nodes, native, median µs/simulation):
+  position  runs  batch    real  prof-enc  encode  forward  finish  tree(prof)  tree(memo)  lookup   zero
+Benchmarking mcts_gumbel_threads/startpos/1
+Benchmarking mcts_gumbel_threads/startpos/1: Warming up for 1.0000 ms
+
+Warning: Unable to complete 10 samples in 1.0ms. You may wish to increase target time to 761.4ms.
+Benchmarking mcts_gumbel_threads/startpos/1: Collecting 10 samples in estimated 761.38 ms (10 iterations)
+Benchmarking mcts_gumbel_threads/startpos/1: Analyzing
+mcts_gumbel_threads/startpos/1
+                        time:   [75.491 ms 75.741 ms 76.086 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking mcts_gumbel_threads/startpos/4
+Benchmarking mcts_gumbel_threads/startpos/4: Warming up for 1.0000 ms
+
+Warning: Unable to complete 10 samples in 1.0ms. You may wish to increase target time to 348.7ms.
+Benchmarking mcts_gumbel_threads/startpos/4: Collecting 10 samples in estimated 348.75 ms (10 iterations)
+Benchmarking mcts_gumbel_threads/startpos/4: Analyzing
+mcts_gumbel_threads/startpos/4
+                        time:   [33.573 ms 34.265 ms 35.316 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking mcts_gumbel_threads/startpos_reuse/1
+Benchmarking mcts_gumbel_threads/startpos_reuse/1: Warming up for 1.0000 ms
+
+Warning: Unable to complete 10 samples in 1.0ms. You may wish to increase target time to 1.5s.
+Benchmarking mcts_gumbel_threads/startpos_reuse/1: Collecting 10 samples in estimated 1.5284 s (10 iterations)
+Benchmarking mcts_gumbel_threads/startpos_reuse/1: Analyzing
+mcts_gumbel_threads/startpos_reuse/1
+                        time:   [149.95 ms 150.97 ms 152.06 ms]
+Benchmarking mcts_gumbel_threads/startpos_reuse/4
+Benchmarking mcts_gumbel_threads/startpos_reuse/4: Warming up for 1.0000 ms
+
+Warning: Unable to complete 10 samples in 1.0ms. You may wish to increase target time to 966.7ms.
+Benchmarking mcts_gumbel_threads/startpos_reuse/4: Collecting 10 samples in estimated 966.68 ms (10 iterations)
+Benchmarking mcts_gumbel_threads/startpos_reuse/4: Analyzing
+mcts_gumbel_threads/startpos_reuse/4
+                        time:   [92.730 ms 94.441 ms 95.938 ms]
+
+
+mcts_gumbel_threads summary (20000 simulations per search, native):
+  position          threads   ms/call    speedup    sims/s
+  startpos                1      75.7      1.00x    263961
+  startpos                4      34.3      2.21x    583329
+  startpos_reuse          1     151.1      1.00x    264571
+  startpos_reuse          4      94.6      1.60x    422504
+
+mcts_gumbel_threads_200k summary (200000 simulations per search, native):
+  position          threads   ms/call    speedup    sims/s

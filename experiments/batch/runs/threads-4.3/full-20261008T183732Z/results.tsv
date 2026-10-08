@@ -1,0 +1,1 @@
+m100-t8	2026-10-05-fb-4.3-t8-vs-t1-movetime100	az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh,threads=8	az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh,threads=1	movetime=100	200	120.09	89.44	152.64	5875.4	

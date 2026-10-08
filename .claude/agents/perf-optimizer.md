@@ -12,7 +12,7 @@ You optimise the Toguz Korgool engine without breaking correctness. Historical f
 - **Core**: make/unmake per second per core; perft(6) and perft(7) time in release.
 - **Search**: `benches/mcts.rs`, `mcts_gumbel_time_budget` — simulations per second at a fixed budget on fixed positions, with the terminal regime reported separately. The simulation rate varies by three orders of magnitude with the *position* (a simulation ending on an expanded terminal node skips the network and costs ~70 ns), so only fixed positions compare.
 - **Evaluation**: nanoseconds per call.
-- **Tablebases**: bytes per entry at the **RAM peak during generation**, not the file size on disk; they diverged once (2 vs ~230 bytes/entry, `docs/plans/fase-3.md` Step 2).
+- **Tablebases**: bytes per entry at the **RAM peak during generation**, not the file size on disk; they diverged once (2 vs ~230 bytes/entry, `docs/history/fase-3.md` Step 2).
 - **Not speed**: aggregate nodes/s from arena games, pairs per minute under `movetime=`, and any Elo figure. A speedup shows as Elo under `movetime=`/`clock=` and as wall-clock under `nodes=`, never both; what an SPRT at equal time measures is the nodes-to-Elo slope, not the speedup. Those matches belong to `experiment-runner`, after your bench.
 
 ## Method (not negotiable)
