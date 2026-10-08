@@ -1,5 +1,5 @@
 use super::*;
-use tk_core::{Budget, Move, MoveList, Position, Ruleset};
+use tk_core::{Budget, MoveList, Position, Ruleset};
 
 // ---- `search_gumbel_watched`'s `cancel` (Fase 7 Bloque 1+2) ------
 
@@ -889,7 +889,7 @@ fn assert_forests_match_exactly(a: &Forest, b: &Forest) {
 
 /// Compares every [`Node`] two mirrored arenas hold (see
 /// [`assert_forests_match_exactly`]).
-fn assert_node_arenas_match_exactly(a: &[Node], b: &[Node]) {
+fn assert_node_arenas_match_exactly(a: &Arena, b: &Arena) {
     assert_eq!(a.len(), b.len(), "node arenas have different sizes");
     for (i, (na, nb)) in a.iter().zip(b.iter()).enumerate() {
         assert_eq!(na.pos, nb.pos, "node {i}: position differs");
@@ -899,11 +899,6 @@ fn assert_node_arenas_match_exactly(a: &[Node], b: &[Node]) {
             na.value_sum.to_bits(),
             nb.value_sum.to_bits(),
             "node {i}: value_sum differs"
-        );
-        assert_eq!(
-            na.prior.to_bits(),
-            nb.prior.to_bits(),
-            "node {i}: prior differs"
         );
         assert_eq!(
             na.is_expanded(),
@@ -916,6 +911,22 @@ fn assert_node_arenas_match_exactly(a: &[Node], b: &[Node]) {
             node_children(b, i).iter().copied().collect::<Vec<_>>(),
             "node {i}: children differ"
         );
+    }
+    assert_eq!(
+        a.edges.len(),
+        b.edges.len(),
+        "edge arrays have different sizes"
+    );
+    for (i, (ea, eb)) in a.edges.iter().zip(b.edges.iter()).enumerate() {
+        assert_eq!(ea.mv, eb.mv, "edge {i}: move differs");
+        assert_eq!(
+            ea.prior.to_bits(),
+            eb.prior.to_bits(),
+            "edge {i}: prior differs"
+        );
+        assert_eq!(ea.child, eb.child, "edge {i}: child differs");
+        assert_eq!(ea.terminal(), eb.terminal(), "edge {i}: terminal differs");
+        assert_eq!(ea.proof(), eb.proof(), "edge {i}: proof differs");
     }
 }
 
@@ -976,10 +987,10 @@ fn run_batch_matches_evaluating_one_descent_at_a_time() {
     let seed = 7;
 
     let build_root = || {
-        let mut nodes = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
+        let mut nodes = Arena::new(Node::new(pos, NO_PARENT, &rs));
         let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(seed));
         searcher.expand(&mut nodes, 0, &rs);
-        (Forest::from_expanded_root(&nodes), searcher)
+        (Forest::from_expanded_root(nodes, &rs), searcher)
     };
 
     let (mut forest_batched, mut searcher_batched) = build_root();
@@ -1004,7 +1015,7 @@ fn run_batch_matches_evaluating_one_descent_at_a_time() {
     // total) push every candidate's own subtree to depth >= 2, so the
     // final round's descents actually call `best_child`.
     let sequential_round = |searcher: &mut MctsSearcher<UniformRollout>, forest: &mut Forest| {
-        let mut lanes = forest.lanes(&candidates, NODE_CAPACITY_CAP);
+        let mut lanes = forest.lanes(&candidates, ARENA_BYTE_CAP);
         let ctx = TreeContext {
             history: &[],
             repetition_draw: false,
@@ -1014,14 +1025,14 @@ fn run_batch_matches_evaluating_one_descent_at_a_time() {
         for lane in &mut lanes {
             let sub = &mut lane.sub;
             let descent = descend_with(
-                &sub.nodes,
+                &mut sub.nodes,
                 &rs,
                 Selection::Puct {
                     c_puct,
                     c_base: None,
                 },
                 Vec::new(),
-                lane.room.limit(),
+                &mut lane.room,
                 false,
             );
             let leaf_eval = match &descent.leaf {
@@ -1043,7 +1054,7 @@ fn run_batch_matches_evaluating_one_descent_at_a_time() {
     };
 
     for round in 0..4 {
-        let mut lanes = forest_batched.lanes(&candidates, NODE_CAPACITY_CAP);
+        let mut lanes = forest_batched.lanes(&candidates, ARENA_BYTE_CAP);
         let ctx = TreeContext {
             history: &[],
             repetition_draw: false,
@@ -1072,7 +1083,7 @@ fn run_batch_matches_evaluating_one_descent_at_a_time() {
                 forest_batched
                     .subs
                     .iter()
-                    .flat_map(|sub| &sub.nodes)
+                    .flat_map(|sub| sub.nodes.iter())
                     .any(|n| n.parent != NO_PARENT),
                 "warm-up did not reach depth >= 2; best_child was never exercised"
             );
@@ -1123,17 +1134,17 @@ fn run_gumbel_round_candidate_major<E: LeafEvaluator + Send>(
                 if round_simulated >= round_n {
                     break 'candidate_loop;
                 }
-                let mut lanes = forest.lanes(&[cand], NODE_CAPACITY_CAP);
+                let mut lanes = forest.lanes(&[cand], ARENA_BYTE_CAP);
                 let lane = &mut lanes[0];
                 let descent = descend_with(
-                    &lane.sub.nodes,
+                    &mut lane.sub.nodes,
                     rs,
                     Selection::Puct {
                         c_puct: opts.c_puct,
                         c_base: opts.c_base,
                     },
                     Vec::new(),
-                    lane.room.limit(),
+                    &mut lane.room,
                     false,
                 );
                 let leaf_eval = match &descent.leaf {
@@ -1214,17 +1225,17 @@ fn search_gumbel_reordering_does_not_change_a_deterministic_evaluators_output() 
     // hand, over a fresh tree/searcher, so the candidate-major reference
     // below starts from exactly the same state a real `search_gumbel`
     // call would.
-    let mut nodes_ref = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
+    let mut nodes_ref = Arena::new(Node::new(pos, NO_PARENT, &rs));
     let mut searcher_ref = MctsSearcher::for_gumbel(ConstEval { value: 0.3 });
     let v_root = searcher_ref.expand(&mut nodes_ref, 0, &rs);
-    let mut forest_ref = Forest::from_expanded_root(&nodes_ref);
+    let mut forest_ref = Forest::from_expanded_root(nodes_ref, &rs);
     let num_legal = forest_ref.num_children();
     let mut grng = Xorshift64::new(seed);
     let gumbel_noise: Vec<f32> = (0..num_legal).map(|_| grng.gumbel()).collect();
     let logits: Vec<f32> = forest_ref
         .subs
         .iter()
-        .map(|sub| sub.nodes[0].prior.max(1e-9).ln())
+        .map(|sub| sub.edge.prior.max(1e-9).ln())
         .collect();
     let m_initial = opts.m.min(num_legal).max(1);
     assert!(

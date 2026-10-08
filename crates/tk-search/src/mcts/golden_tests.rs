@@ -408,3 +408,189 @@ fn gumbel_reports_match_the_golden_hashes() {
         assert_eq!(*hash, exp_hash, "golden hash differs for {label}");
     }
 }
+
+// ---------------------------------------------------------------------------
+// Roadmap 4.8 (lazy children): extra identity cases, recorded on the eager-
+// children tree *before* the lazy-edge change. They add what `all_cases` does
+// not reach: larger budgets (up to 20,000 simulations), the plain UCT/PUCT
+// search, a three-move reuse chain at 20,000 simulations and the forced-win
+// fixture at 20,000.
+
+/// Hash of a plain search's [`MctsReport`], bit for bit.
+fn plain_report_hash(r: &MctsReport) -> u64 {
+    let mut h = Fnv::new();
+    h.word(u64::from(r.best_move.raw()));
+    h.word(u64::from(r.root_value.to_bits()));
+    h.word(r.visits.len() as u64);
+    for &(mv, v) in &r.visits {
+        h.word(u64::from(mv.raw()));
+        h.word(u64::from(v));
+    }
+    h.word(r.pv.len() as u64);
+    for mv in &r.pv {
+        h.word(u64::from(mv.raw()));
+    }
+    h.word(r.nodes);
+    h.word(u64::from(r.depth));
+    h.0
+}
+
+/// `steps` consecutive reuse searches of `nodes` simulations (the opponent
+/// answers randomly, so the next root is a depth-2 descendant), hashed.
+fn reuse_chain(rs: &Ruleset, nodes: u64, steps: u64, threads: usize) -> u64 {
+    let opts = gumbel_opts(64, 8);
+    let mut searcher = gumbel_searcher(threads, || HashEval);
+    let mut rng = Xorshift64::new(5);
+    let mut pos = playout(rs, 12, 30);
+    let mut session: Option<GumbelSession> = None;
+    let mut h = Fnv::new();
+    for step in 0..steps {
+        let (report, new_session) = searcher.search_gumbel_resumable(
+            &pos,
+            rs,
+            &[],
+            Budget::nodes(nodes),
+            &opts,
+            200 + step,
+            session.take(),
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
+        h.report(&report);
+        let new_session = new_session.expect("a non-terminal root returns a session");
+        h.word(new_session.node_count() as u64);
+        session = Some(new_session);
+        let _ = pos.make_move(rs, report.best_move);
+        if pos.is_terminal(rs).is_some() {
+            break;
+        }
+        let legal = pos.legal_move_list(rs);
+        let _ = pos.make_move(rs, legal[rng.below(legal.len() as u32) as usize]);
+        if pos.is_terminal(rs).is_some() {
+            break;
+        }
+    }
+    h.0
+}
+
+/// The extra identity cases, searched on `threads` threads (the plain search
+/// is single-threaded whatever `threads` says).
+pub(super) fn extra_cases(threads: usize) -> Vec<(String, u64)> {
+    let rs = Ruleset::kazakh();
+    let positions = [
+        ("start", Position::initial(&rs)),
+        ("ply40", playout(&rs, 12, 40)),
+        ("ply140", playout(&rs, 14, 140)),
+        ("ply400", playout(&rs, 15, 400)),
+    ];
+    let mut out = Vec::new();
+    for (label, pos) in &positions {
+        for nodes in [1000u64, 20_000] {
+            let mut searcher = gumbel_searcher(threads, || HashEval);
+            let report = searcher.search_gumbel(
+                pos,
+                &rs,
+                &[],
+                Budget::nodes(nodes),
+                &gumbel_opts(64, 8),
+                nodes + 1,
+            );
+            let mut h = Fnv::new();
+            h.report(&report);
+            out.push((format!("extra/gumbel/{label}/n{nodes}"), h.0));
+        }
+        for nodes in [64u64, 1000, 20_000] {
+            let mut searcher = MctsSearcher::new(
+                HashEval,
+                MctsOptions {
+                    selection: Selection::Puct {
+                        c_puct: 1.5,
+                        c_base: None,
+                    },
+                },
+            );
+            let report = searcher.search(pos, &rs, &[], Budget::nodes(nodes));
+            out.push((
+                format!("extra/plain/{label}/n{nodes}"),
+                plain_report_hash(&report),
+            ));
+        }
+    }
+    for nodes in [1000u64, 20_000] {
+        out.push((
+            format!("extra/reuse-chain/n{nodes}"),
+            reuse_chain(&rs, nodes, 3, threads),
+        ));
+    }
+    let fw_pits = [1, 0, 0, 1, 1, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+    let fw_pos = Position::from_parts(&rs, &fw_pits, [80, 75], [0, 0], Color::White, 2);
+    for nodes in [1000u64, 20_000] {
+        let mut searcher = gumbel_searcher(threads, || FixedVerdict { white_value: -0.99 });
+        let report = searcher.search_gumbel(
+            &fw_pos,
+            &rs,
+            &[],
+            Budget::nodes(nodes),
+            &gumbel_opts(64, 8),
+            1,
+        );
+        let mut h = Fnv::new();
+        h.report(&report);
+        out.push((format!("extra/proof/n{nodes}"), h.0));
+    }
+    out
+}
+
+/// The hashes of [`extra_cases`], recorded on the eager-children tree before
+/// roadmap 4.8. Never edit these to make a refactor pass.
+pub(super) const EXPECTED_EXTRA: &[(&str, u64)] = &[
+    ("extra/gumbel/start/n1000", 0x8172e61f60a59b7a),
+    ("extra/gumbel/start/n20000", 0xaf1c3430865cc624),
+    ("extra/plain/start/n64", 0x75f90b5df9ce473b),
+    ("extra/plain/start/n1000", 0x9f650056a8d111a2),
+    ("extra/plain/start/n20000", 0xa1293bb34e7f4e52),
+    ("extra/gumbel/ply40/n1000", 0x67b45faf2d5d4c96),
+    ("extra/gumbel/ply40/n20000", 0x51e26afd3c21ed18),
+    ("extra/plain/ply40/n64", 0xd89c9a161378d7a3),
+    ("extra/plain/ply40/n1000", 0xefe5d3022592d213),
+    ("extra/plain/ply40/n20000", 0x2dc7ff2147c33a88),
+    ("extra/gumbel/ply140/n1000", 0x001cfcb779dc03fd),
+    ("extra/gumbel/ply140/n20000", 0xf886ecaa4969bbf5),
+    ("extra/plain/ply140/n64", 0xcb59762213846ad8),
+    ("extra/plain/ply140/n1000", 0x94bd2dd63fdcd175),
+    ("extra/plain/ply140/n20000", 0x39eaac13776ac70e),
+    ("extra/gumbel/ply400/n1000", 0xe382b09925e77b54),
+    ("extra/gumbel/ply400/n20000", 0xfce38b65b9152222),
+    ("extra/plain/ply400/n64", 0x72dbfa06e4a9a920),
+    ("extra/plain/ply400/n1000", 0x0c73ba32d2fdca26),
+    ("extra/plain/ply400/n20000", 0x9524d5a4fe5563e5),
+    ("extra/reuse-chain/n1000", 0xd1f55c57826cfb53),
+    ("extra/reuse-chain/n20000", 0x328c321b506ffc42),
+    ("extra/proof/n1000", 0x41607ee389a31f07),
+    ("extra/proof/n20000", 0xb1627182abc981aa),
+];
+
+#[test]
+fn extra_cases_match_the_recorded_hashes_at_one_and_four_threads() {
+    for threads in [1, 4] {
+        let actual = extra_cases(threads);
+        if EXPECTED_EXTRA.is_empty() {
+            for (label, hash) in &actual {
+                eprintln!("    (\"{label}\", {hash:#018x}),");
+            }
+            panic!("record the hashes above");
+        }
+        assert_eq!(
+            actual.len(),
+            EXPECTED_EXTRA.len(),
+            "the set of cases changed"
+        );
+        for ((label, hash), &(exp_label, exp_hash)) in actual.iter().zip(EXPECTED_EXTRA) {
+            assert_eq!(label, exp_label, "the set of cases changed");
+            assert_eq!(
+                *hash, exp_hash,
+                "hash differs for {label} at {threads} threads"
+            );
+        }
+    }
+}

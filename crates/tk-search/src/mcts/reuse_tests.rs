@@ -94,7 +94,11 @@ fn pick_expanded_grandchild(forest: &Forest) -> Option<(usize, usize)> {
         if !sub.nodes[0].is_expanded() {
             continue;
         }
-        for &(_, c2) in &node_children(&sub.nodes, 0) {
+        for &(_, e2) in &node_children(&sub.nodes, 0) {
+            let c2 = match sub.nodes.edges[e2].child {
+                NO_CHILD => continue,
+                c => c as usize,
+            };
             if sub.nodes[c2].is_expanded() {
                 best = Some(match best {
                     Some((bs, bl)) if forest.subs[bs].nodes[bl].visits >= sub.nodes[c2].visits => {
@@ -112,18 +116,18 @@ fn pick_expanded_grandchild(forest: &Forest) -> Option<(usize, usize)> {
 /// hand.
 fn settle_budgets(forest: &mut Forest) {
     for sub in &mut forest.subs {
-        sub.budget = sub.nodes.len();
+        sub.budget = sub.nodes.bytes();
     }
 }
 
 /// A forest holding just a root and the given root children, for tests that
 /// build their trees by hand: `children` are `(position, move, prior)`.
 fn hand_built_forest(rs: &Ruleset, root: Position, children: &[(Position, Move, f32)]) -> Forest {
-    let mut nodes = vec![Node::new(root, NO_PARENT, Move::NONE, 1.0, rs)];
+    let mut nodes = Arena::new(Node::new(root, NO_PARENT, rs));
     for &(pos, mv, prior) in children {
-        attach_child(&mut nodes, 0, Node::new(pos, 0, mv, prior, rs));
+        attach_child(&mut nodes, 0, pos, mv, prior, rs);
     }
-    Forest::from_expanded_root(&nodes)
+    Forest::from_expanded_root(nodes, rs)
 }
 
 // ---- 1. `retain_forest` -------------------------------------------------
@@ -159,49 +163,76 @@ fn retain_forest_preserves_the_kept_subtree_exactly() {
         num_children: u8,
         mv_from_parent: Move,
     }
-    fn snapshot(n: &Node) -> Snap {
+    /// `n` as seen from its parent's `edge` (`None` for the forest root,
+    /// which has neither a move nor a prior).
+    fn snapshot(n: &Node, edge: Option<&Edge>) -> Snap {
         Snap {
             pos: n.pos,
             visits: n.visits,
             value_sum_bits: n.value_sum.to_bits(),
             proof: n.proof,
-            prior_bits: n.prior.to_bits(),
+            prior_bits: edge.map_or(1.0f32, |e| e.prior).to_bits(),
             num_children: n.num_children,
-            mv_from_parent: n.mv_from_parent,
+            mv_from_parent: edge.map_or(Move::NONE, |e| e.mv),
         }
+    }
+    /// One entry of the breadth-first walk below.
+    enum At {
+        /// The forest root.
+        Root,
+        /// Node `.1` of sub-arena `.0`.
+        Node(usize, usize),
+        /// A child nobody has visited: edge `.2` of node `.1` of sub-arena
+        /// `.0`, which a tree of eager children would hold as a fresh node.
+        Lazy(usize, usize, usize),
     }
     /// Breadth-first snapshot of the subtree under `start`, where a
     /// position is `(sub, local)` and `None` stands for the forest root,
-    /// whose children are the sub-arenas' own roots.
-    fn bfs_snapshot(forest: &Forest, start: Option<(usize, usize)>) -> Vec<Snap> {
+    /// whose children are the sub-arenas' own roots. Children nobody has
+    /// visited are listed too, as the fresh nodes they stand for.
+    fn bfs_snapshot(forest: &Forest, start: Option<(usize, usize)>, rs: &Ruleset) -> Vec<Snap> {
         let mut out = Vec::new();
         let mut queue = VecDeque::new();
-        queue.push_back(start);
+        queue.push_back(start.map_or(At::Root, |(s, i)| At::Node(s, i)));
         while let Some(at) = queue.pop_front() {
             match at {
-                None => {
-                    out.push(snapshot(&forest.root));
+                At::Root => {
+                    out.push(snapshot(&forest.root, None));
                     for s in 0..forest.num_children() {
-                        queue.push_back(Some((s, 0)));
+                        queue.push_back(At::Node(s, 0));
                     }
                 }
-                Some((s, idx)) => {
+                At::Node(s, idx) => {
                     let nodes = &forest.subs[s].nodes;
-                    out.push(snapshot(&nodes[idx]));
+                    let edge = if idx == 0 {
+                        Some(&forest.subs[s].edge)
+                    } else {
+                        nodes.edges.iter().find(|e| e.child as usize == idx)
+                    };
+                    out.push(snapshot(&nodes[idx], edge));
                     if nodes[idx].is_expanded() {
-                        for &(_, child) in &node_children(nodes, idx) {
-                            queue.push_back(Some((s, child)));
+                        for &(_, e) in &node_children(nodes, idx) {
+                            queue.push_back(match nodes.edges[e].child {
+                                NO_CHILD => At::Lazy(s, idx, e),
+                                c => At::Node(s, c as usize),
+                            });
                         }
                     }
+                }
+                At::Lazy(s, idx, e) => {
+                    let nodes = &forest.subs[s].nodes;
+                    let edge = &nodes.edges[e];
+                    let node = Node::from_edge(&nodes[idx].pos, edge, idx as u32, rs);
+                    out.push(snapshot(&node, Some(edge)));
                 }
             }
         }
         out
     }
 
-    let before = bfs_snapshot(&session.forest, Some((gs, gl)));
-    let forest = retain_forest(session.forest, gs, gl);
-    let after = bfs_snapshot(&forest, None);
+    let before = bfs_snapshot(&session.forest, Some((gs, gl)), &rs);
+    let forest = retain_forest(session.forest, gs, gl, &rs);
+    let after = bfs_snapshot(&forest, None, &rs);
 
     assert_eq!(after.len(), before.len());
     for (i, (b, a)) in before.iter().zip(after.iter()).enumerate() {
@@ -224,7 +255,7 @@ fn retain_forest_preserves_the_kept_subtree_exactly() {
     assert_eq!(forest.root.parent, NO_PARENT);
     assert!(forest_is_consistent(&forest));
     for sub in &forest.subs {
-        assert_eq!(sub.budget, sub.nodes.len());
+        assert_eq!(sub.budget, sub.nodes.bytes());
     }
 }
 
@@ -247,8 +278,7 @@ fn find_reuse_root_accepts_only_exact_expanded_positions_at_depth_one_or_two() {
     let mv2a = legal1[0];
     let mut pos2a = pos1;
     let _ = pos2a.make_move(&rs, mv2a);
-    let expanded_grandchild =
-        attach_child(nodes, child, Node::new(pos2a, child as u32, mv2a, 0.5, &rs));
+    let expanded_grandchild = attach_child(nodes, child, pos2a, mv2a, 0.5, &rs);
 
     // Both of `child`'s own children must be pushed contiguously, right
     // after one another (`attach_child`'s own contract), before either of
@@ -258,18 +288,13 @@ fn find_reuse_root_accepts_only_exact_expanded_positions_at_depth_one_or_two() {
     let mv2b = legal1[1.min(legal1.len() - 1)];
     let mut pos2b = pos1;
     let _ = pos2b.make_move(&rs, mv2b);
-    let unexpanded_grandchild =
-        attach_child(nodes, child, Node::new(pos2b, child as u32, mv2b, 0.5, &rs));
+    let unexpanded_grandchild = attach_child(nodes, child, pos2b, mv2b, 0.5, &rs);
 
     let legal2a = pos2a.legal_move_list(&rs);
     let mv3 = legal2a[0];
     let mut pos3 = pos2a;
     let _ = pos3.make_move(&rs, mv3);
-    attach_child(
-        nodes,
-        expanded_grandchild,
-        Node::new(pos3, expanded_grandchild as u32, mv3, 1.0, &rs),
-    );
+    attach_child(nodes, expanded_grandchild, pos3, mv3, 1.0, &rs);
     let unexpanded_pos = nodes[unexpanded_grandchild].pos;
     settle_budgets(&mut forest);
     assert!(forest_is_consistent(&forest));
@@ -352,12 +377,18 @@ fn find_reuse_root_tie_break_prefers_most_visits_then_lowest_position() {
     let grandchild_low = attach_child(
         &mut forest.subs[0].nodes,
         0,
-        Node::new(shared_pos, 0, mv_shared, 0.5, &rs),
+        shared_pos,
+        mv_shared,
+        0.5,
+        &rs,
     );
     let grandchild_high = attach_child(
         &mut forest.subs[1].nodes,
         0,
-        Node::new(shared_pos, 0, mv_shared, 0.5, &rs),
+        shared_pos,
+        mv_shared,
+        0.5,
+        &rs,
     );
 
     // Both must be expanded (`num_children > 0`) to be eligible candidates
@@ -370,7 +401,10 @@ fn find_reuse_root_tie_break_prefers_most_visits_then_lowest_position() {
         attach_child(
             &mut forest.subs[sub].nodes,
             grandchild,
-            Node::new(leaf_pos, grandchild as u32, mv_leaf, 1.0, &rs),
+            leaf_pos,
+            mv_leaf,
+            1.0,
+            &rs,
         );
     }
     settle_budgets(&mut forest);
@@ -515,7 +549,7 @@ fn reused_search_carries_the_old_subtree_visits() {
     let g_pos = g_nodes[gl].pos;
     let expected: Vec<(Move, u32)> = node_children(g_nodes, gl)
         .iter()
-        .map(|&(mv, child)| (mv, g_nodes[child].visits))
+        .map(|&(mv, edge)| (mv, g_nodes.edge_visits(edge)))
         .collect();
     let expected_total: u64 = expected.iter().map(|&(_, v)| u64::from(v)).sum();
 
@@ -582,7 +616,7 @@ fn reuse_keeps_proven_wins() {
     let fw_pits = [1, 0, 0, 1, 1, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1];
     let fw_pos = Position::from_parts(&rs, &fw_pits, [80, 75], [0, 0], Color::White, 2);
 
-    let mut sub_nodes = vec![Node::new(fw_pos, NO_PARENT, Move::NONE, 1.0, &rs)];
+    let mut sub_nodes = Arena::new(Node::new(fw_pos, NO_PARENT, &rs));
     let mut prover = MctsSearcher::new(
         FixedVerdict { white_value: -0.99 },
         MctsOptions {
@@ -611,26 +645,36 @@ fn reuse_keeps_proven_wins() {
     let mut forest = hand_built_forest(&rs, gp_pos, &[(mid_pos, mv_to_mid, 1.0)]);
     let mid_sub = &mut forest.subs[0];
     let base = mid_sub.nodes.len();
+    let edge_base = mid_sub.nodes.edges.len();
     for (offset, node) in sub_nodes.iter().enumerate() {
         let parent = if offset == 0 {
             0
         } else {
             node.parent + base as u32
         };
-        let first_child = if node.is_expanded() {
-            node.first_child + base as u32
+        // The mid node's own edge to the grafted root comes first.
+        let first_edge = if node.is_expanded() {
+            node.first_edge + edge_base as u32 + 1
         } else {
             0
         };
-        mid_sub.nodes.push(Node {
+        mid_sub.nodes.nodes.push(Node {
             parent,
-            first_child,
+            first_edge,
             ..*node
         });
     }
-    mid_sub.nodes[0].first_child = base as u32;
-    mid_sub.nodes[0].num_children = 1;
-    mid_sub.budget = mid_sub.nodes.len();
+    let mut graft = Edge::new(Move::new(0), 1.0, None, None);
+    graft.child = base as u32;
+    mid_sub.nodes.push_edge(0, graft);
+    for e in 0..sub_nodes.edges.len() {
+        let mut edge = sub_nodes.edges[e];
+        if edge.child != NO_CHILD {
+            edge.child += base as u32;
+        }
+        mid_sub.nodes.edges.push(edge);
+    }
+    mid_sub.budget = mid_sub.nodes.bytes();
     assert!(forest_is_consistent(&forest));
 
     let opts = gumbel_opts(64, 8);
@@ -682,10 +726,10 @@ fn reuse_keeps_proven_wins() {
 fn reuse_stays_within_a_tiny_node_cap() {
     let rs = Ruleset::kazakh();
     let pos = Position::initial(&rs);
-    const TINY_CAP: usize = 150;
+    const TINY_CAP: usize = 150 * NODE_BYTES;
     let opts = gumbel_opts(64, 8);
     let mut searcher =
-        MctsSearcher::for_gumbel(UniformRollout::new(1)).with_node_cap_for_test(TINY_CAP);
+        MctsSearcher::for_gumbel(UniformRollout::new(1)).with_byte_cap_for_test(TINY_CAP);
     let (_, session) = searcher.search_gumbel_resumable(
         &pos,
         &rs,
@@ -699,7 +743,7 @@ fn reuse_stays_within_a_tiny_node_cap() {
     );
     let session = session.expect("a non-terminal root always returns a session");
     assert!(session.forest.total_budget() <= TINY_CAP);
-    assert!(session.node_count() <= TINY_CAP);
+    assert!(session.forest.used_bytes() <= TINY_CAP);
 
     let (gs, gl) = pick_expanded_grandchild(&session.forest)
         .expect("this budget should reach an expanded grandchild");
@@ -718,16 +762,20 @@ fn reuse_stays_within_a_tiny_node_cap() {
     );
     let session2 = session2.expect("a non-terminal root always returns a session");
     assert!(session2.forest.total_budget() <= TINY_CAP);
-    assert!(session2.node_count() <= TINY_CAP);
+    assert!(session2.forest.used_bytes() <= TINY_CAP);
     let reserved: usize = session2
         .forest
         .subs
         .iter()
-        .map(|s| s.nodes.capacity())
+        .map(|s| s.nodes.capacity_bytes())
         .sum();
+    // The segments allocated beyond what the tree holds are at most one per
+    // sequence per sub-arena.
+    let one_segment_each = session2.forest.subs.len()
+        * ((NODE_BYTES << NODE_SEGMENT_SHIFT) + (EDGE_BYTES << EDGE_SEGMENT_SHIFT));
     assert!(
-        reserved < TINY_CAP,
-        "reserved memory ({reserved} nodes plus the root) must stay within the cap"
+        reserved <= TINY_CAP + one_segment_each,
+        "reserved memory ({reserved} bytes) must stay within the cap plus a segment per sequence"
     );
 }
 
@@ -875,11 +923,7 @@ fn tree_reuse_keeps_a_repetition_candidates_status_consistent() {
     // `C` is the root child, with one child of its own so it is an expanded
     // node tree reuse can re-root at.
     let mut forest = hand_built_forest(&rs, r_pos, &[(c_pos, Move::new(0), 1.0)]);
-    attach_child(
-        &mut forest.subs[0].nodes,
-        0,
-        Node::new(g_pos, 0, Move::new(1), 1.0, &rs),
-    );
+    attach_child(&mut forest.subs[0].nodes, 0, g_pos, Move::new(1), 1.0, &rs);
     let g_key = g_pos.zobrist();
     let g_sum = crate::repetition::kazan_sum(&g_pos);
 
@@ -900,11 +944,11 @@ fn tree_reuse_keeps_a_repetition_candidates_status_consistent() {
     // the next move extends `history1` with R's own key (no capture
     // happened moving from R to C in this synthetic setup, so it is still
     // within the capture-free window).
-    let forest = retain_forest(forest, 0, 0);
+    let forest = retain_forest(forest, 0, 0, &rs);
     let history2 = [h0, r_pos.zobrist()];
     // C is now the root, and expanding the root happens in a one-node arena
     // of its own, exactly as `search_gumbel_resumable` does for a fresh one.
-    let new_root = [forest.root];
+    let new_root = Arena::new(forest.root);
 
     assert!(
         is_repetition(&new_root, 0, &history2, g_key, g_sum),

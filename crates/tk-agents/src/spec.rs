@@ -11,7 +11,7 @@ use std::time::Duration;
 use tk_core::{Agent, Budget, BudgetError};
 use tk_eval::Weights;
 use tk_net::PolicyValueNet;
-use tk_search::mcts::{EarlyStopHeuristic, GumbelOptions};
+use tk_search::mcts::{EarlyStopHeuristic, GumbelOptions, TreeBytes};
 use tk_search::{Algo, Options};
 
 use crate::ab::AbAgent;
@@ -222,6 +222,9 @@ struct ParsedSpec {
     /// [`crate::az::AzAgent`] uses for one move
     /// ([`crate::az::AzAgent::with_threads`]).
     az_threads: usize,
+    /// `tree_mb=<MiB>` (default 1024): the byte cap of one search tree
+    /// ([`crate::az::AzAgent::with_tree_bytes`]).
+    az_tree_bytes: TreeBytes,
     /// `mix(spec_seed ^ seed)`: `spec_seed` is the spec's own `seed=`
     /// parameter (default `0`), `seed` is the caller-supplied one — the
     /// same combination every agent kind uses, computed exactly once here.
@@ -278,6 +281,7 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
     let mut az_movetime: Option<Duration> = None;
     let mut az_nodes: Option<u64> = None;
     let mut az_threads: usize = 1;
+    let mut az_tree_bytes = TreeBytes::default();
 
     for (key, value) in &spec.params {
         match key.as_str() {
@@ -414,6 +418,14 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
                 }
                 az_threads = n;
             }
+            "tree_mb" if is_az => {
+                let bad = || BuildError::BadValue {
+                    param: key.clone(),
+                    value: value.clone(),
+                };
+                let mib = value.parse::<usize>().map_err(|_| bad())?;
+                az_tree_bytes = TreeBytes::from_mib(mib).map_err(|_| bad())?;
+            }
             "eval" if is_ab => {
                 // Already handled above.
             }
@@ -510,6 +522,7 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
         az_movetime,
         az_nodes,
         az_threads,
+        az_tree_bytes,
         effective_seed: mix(spec_seed ^ seed),
     })
 }
@@ -648,6 +661,14 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
 /// other agent kind; `tkp:` external engines take the TKP option `Threads`
 /// instead.
 ///
+/// `tree_mb=<MiB>` (roadmap 4.8, default 1024) is the most memory, in
+/// mebibytes, one search tree of `az`/`gumbel-az` may hold
+/// ([`crate::az::AzAgent::with_tree_bytes`]). Below the cap it changes
+/// nothing; past it the search stops growing its tree. The default is fixed
+/// (not scaled to the machine) so a measurement reproduces. A size the 32-bit
+/// node and edge indices cannot address, or zero, is rejected. It is rejected
+/// for every other agent kind.
+///
 /// `az`/`gumbel-az` always keeps its tree between moves and resumes onto a
 /// subtree of it whenever the position it is asked to search from is exactly
 /// one covered by that subtree (roadmap 4.1, measured +15.9 Elo at fixed
@@ -760,7 +781,9 @@ fn construct_az(spec: &AgentSpec, p: ParsedSpec) -> Result<AzAgent, BuildError> 
     if let Some(cap) = p.az_nodes {
         agent = agent.with_nodes_cap(cap);
     }
-    agent = agent.with_threads(p.az_threads);
+    agent = agent
+        .with_threads(p.az_threads)
+        .with_tree_bytes(p.az_tree_bytes);
     if let Some(path) = p.tb_path {
         agent = agent.with_tablebase(path);
     }
@@ -1568,6 +1591,47 @@ mod tests {
                     value: bad.to_string(),
                 },
                 "threads={bad:?} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn az_accepts_tree_mb() {
+        let net = dummy_net_path();
+        for mb in ["1", "1024", "16384"] {
+            let spec = AgentSpec::parse(&format!("az:net={net},tree_mb={mb}")).unwrap();
+            assert_eq!(build(&spec, 0).unwrap().name(), "az");
+        }
+    }
+
+    #[test]
+    fn az_rejects_a_tree_the_indices_cannot_address_or_that_is_empty() {
+        let net = dummy_net_path();
+        // 0, not a number, negative, and sizes past what `u32` node and edge
+        // indices address (about 49,000 MiB), or past `usize`.
+        for bad in ["0", "x", "-1", "60000", "99999999999999999999"] {
+            let spec = AgentSpec::parse(&format!("az:net={net},tree_mb={bad}")).unwrap();
+            assert_eq!(
+                expect_build_err(&spec),
+                BuildError::BadValue {
+                    param: "tree_mb".to_string(),
+                    value: bad.to_string(),
+                },
+                "tree_mb={bad:?} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn tree_mb_is_rejected_for_other_agent_kinds() {
+        for name in ["random", "greedy-capture", "ab", "uct"] {
+            let spec = AgentSpec::parse(&format!("{name}:tree_mb=64")).unwrap();
+            assert_eq!(
+                expect_build_err(&spec),
+                BuildError::UnknownParam {
+                    agent: name.to_string(),
+                    param: "tree_mb".to_string(),
+                }
             );
         }
     }
