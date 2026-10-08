@@ -348,13 +348,40 @@ fn run() -> Result<(), String> {
         threads,
         sprt,
         event: common.event.clone(),
+        journal: None,
     };
+    // Reports are written, so the run is resumable: every finished pair goes
+    // to `<results-dir>/<name>.journal[.<k>]`, replayed when the identical
+    // command is run again, and deleted once the reports are on disk.
+    let mut cfg = cfg;
+    let mut journal_paths: Vec<PathBuf> = Vec::new();
+    if let Some(name) = &common.out {
+        let dir = PathBuf::from(&common.results_dir);
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| format!("cannot create directory {}: {e}", dir.display()))?;
+        let base = dir.join(format!("{name}.journal"));
+        for k in 0..tournament.pairings().len() {
+            let mut p = base.clone().into_os_string();
+            p.push(format!(".{k}"));
+            journal_paths.push(PathBuf::from(p));
+        }
+        cfg.journal = Some(base);
+    }
 
     let callback = progress_callback(common.quiet);
     let progress_fn: ProgressFn<'_> = &callback;
 
     let result = run_tournament(&cfg, &tournament, Some(progress_fn)).map_err(|e| e.to_string())?;
 
+    for (m, path) in result.matches.iter().zip(&journal_paths) {
+        if m.resumed_pairs > 0 {
+            eprintln!(
+                "resumed {} pair(s) from {}",
+                m.resumed_pairs,
+                path.display()
+            );
+        }
+    }
     print!("{}", summary_table(&result));
 
     if let Some(name) = &common.out {
@@ -390,6 +417,14 @@ fn run() -> Result<(), String> {
 
         println!("wrote {}", json_path.display());
         println!("wrote {}", tkn_path.display());
+
+        for p in &journal_paths {
+            if let Err(e) = std::fs::remove_file(p) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    eprintln!("warning: cannot delete {}: {e}", p.display());
+                }
+            }
+        }
     }
 
     Ok(())
