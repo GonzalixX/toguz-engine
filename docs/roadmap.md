@@ -56,6 +56,11 @@ of this holds, and the roadmap then keeps only parked items:
 6. **Deployed**: the PlayStrategy bot runs that engine; README, CLAUDE.md,
    `docs/architecture.md` and `experiments/ELO.md` describe it.
 
+**After v1: the paper** (Gonza, 2026-10-09): `docs/plans/paper.md` lists
+the evidence already on record, the data kept for it (every self-play
+dataset from 2026-10-09, `experiments/archive-datasets.sh`) and what is
+still missing (external validation, strength versus time, a training curve).
+
 Beyond v1, more strength needs a new recipe, not more of the same: the
 parked items in §9 (3.17 WDL head, 3.12 reanalyse, 3.13 auxiliary heads,
 parallelism inside a candidate for many-core or GPU machines). They resume
