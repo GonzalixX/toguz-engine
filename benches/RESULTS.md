@@ -2241,3 +2241,23 @@ two.
     `net_evaluate` at parity (0.99-1.05×) and simulations/s 1.07× at both
     `startpos` and `ply090`.
   - Within this run's noise either way, and never a loss.
+
+## 2026-10-08 - `mcts_gumbel_threads`: one game on several threads (roadmap 4.3)
+
+Bench `mcts_gumbel_threads`, champion `fb311c-gen10`, root-parallel search over
+the sequential-halving candidates. Binary: main `f540b72` (`target/post63`).
+Reference machine (Ryzen 7 8845HS, 8 cores / 16 threads), machine alone.
+Median ms per search. Record: `experiments/log/2026-10-08-roadmap-4.3-threads.md`.
+
+| Position | 1 | 2 | 4 | 8 | 16 | 8 vs 1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| startpos, 20k | 76.4 | 46.4 | 38.8 | 42.7 | 40.8 | 1.79x |
+| ply040, 20k | 71.9 | 64.6 | 46.5 | 41.0 | 38.9 | 1.76x |
+| ply090, 20k | 66.5 | 60.1 | 43.3 | 38.2 | 38.3 | 1.74x |
+| startpos, 200k | 861.6 | 715.0 | 525.1 | 443.2 | 428.1 | 1.94x |
+| ply040, 200k | 797.0 | 670.4 | 489.9 | 418.1 | 402.1 | 1.91x |
+| ply090, 200k | 709.1 | 607.5 | 437.9 | 391.1 | 391.1 | 1.81x |
+| startpos reuse, 200k | 1697.9 | 1382.6 | 1004.2 | 861.4 | 843.3 | 1.97x |
+
+About 2x at 8 threads, against the plan's ceiling of about 3.2x, and nothing
+past 8: the root has at most 9 live candidates, halving.
