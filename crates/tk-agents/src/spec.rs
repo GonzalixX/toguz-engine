@@ -700,13 +700,10 @@ pub fn build(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, BuildError> 
                 })?;
             }
             if let Some(path) = p.book_path {
-                agent =
-                    agent
-                        .with_book(&path, p.effective_seed)
-                        .map_err(|_| BuildError::BadValue {
-                            param: "book".to_string(),
-                            value: path.clone(),
-                        })?;
+                agent = agent.with_book(&path).map_err(|_| BuildError::BadValue {
+                    param: "book".to_string(),
+                    value: path.clone(),
+                })?;
             }
             Ok(Box::new(agent))
         }

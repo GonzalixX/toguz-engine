@@ -336,7 +336,7 @@ clock-budget formulas it re-exports, `tk-clock`. Three parts:
   exposes `RepetitionDraw` (`OptionKind::Check`, default `true`), applied to
   its own `Ruleset::repetition_draw` and reapplied on every `new_game` (a
   fresh `Ruleset::by_name` would otherwise reset it, the same pattern
-  `Seed`/`BookTemperature` already follow).
+  `Seed` already follows).
 - `client`: `ProcessAgent`, a `tk_core::Agent` that launches an external
   process and speaks TKP to it — this is how the arena plays against
   external engines (`tkp:cmd=...,args=...,timeout=...,Key=Value` in
@@ -1213,8 +1213,8 @@ integration into the TKP engine, and the play/analysis interface.
 ## `tk-book`, `bins/tk-tools book`, `bins/tk-engine` (`BookFile`), `ab`/`az` (`book=`) (ADR 0018)
 
 Opening book. Depends only on `tk-core` (same criterion as
-`tk-tablebase` and `tk-nnue`, ADR 0018 D1): the *best-first* construction with a
-real agent lives in `bins/tk-tools` (`book build`, below), which
+`tk-tablebase` and `tk-nnue`, ADR 0018 D1): the construction (per-position deep
+`az` searches, reach-ordered anytime waves) lives in `bins/tk-tools` (`book build`, below), which
 can depend on anything; this crate only knows how to store and query what that
 construction produced.
 
@@ -1235,83 +1235,64 @@ construction produced.
   not a linear scan of the whole book), `Book::entries()` (all
   content, in file order, used by `book stat` to summarize without
   re-deriving each position's bounds by hand).
-- `weight` is a signed margin, on the same scale as `tk_core::Score` (higher
-  is better for the mover), not a probability: `Book::moves` returns
-  all of a position's entries as they are, and turning them into a
-  weighted random choice is up to the caller — the same division of
-  responsibility as `tk-tablebase`/`tk-nnue`.
-- `choice`: `shares`/`probabilities(entries, temperature_stones) -> Vec<u32>`/
-  `Vec<f64>`, the arithmetic that turns weights into probabilities (*softmax* over
-  `Entry::weight`), and the two named temperatures,
-  `DEFAULT_TEMPERATURE_STONES = 0.25` (the measured one, the one that passed SPRT)
-  and `VARIED_TEMPERATURE_STONES` (for whoever wants explicit variety). Lives
-  here, not in `tk-agents` (ADR 0018): `apps/tk-play`'s book
-  explorer **can't depend on `tk-agents`** without dragging in
-  `tk-search`/`tk-net`, so the arithmetic that decides "how
-  likely was this move" lives where it can be read without duplicating it, by
-  both the agent that plays and the screen that explains it — an explainer with its
-  own copy of the formula could contradict what it explains.
+- `weight` is the search's completed-Q value of the move for the mover on the
+  result scale `[-1, 1]` times `WEIGHT_SCALE = 10000` (ADR 0018 addendum
+  2026-10-09), not a probability; the book plays the entry with the highest
+  weight, deterministically. `Book::moves` returns all of a position's
+  entries as they are, best weight first. There is no weight-to-probability
+  arithmetic any more (`choice`, `shares`, `probabilities` and the two
+  temperatures were deleted with the lottery).
 - Actual file location: `data/books/*.tkb` (not `experiments/books/`,
   which doesn't exist; extension `.tkb`, not `.tkbk`), not versioned by default
   (same criterion as tablebases and datasets — regenerated with `book
-  build`, not committed), with one exception: the champion's book,
-  `data/books/kazakh-az-gen7-book-fixed.tkb`, is versioned, so
-  a clone can use the book-equipped level without building one. They're not
+  build`, not committed); the former versioned book (`kazakh-az-gen7-book-fixed.tkb`,
+  format version 1) was deleted. They're not
   grouped by ruleset in the directory: a book isn't specific to
   a ruleset by path, even though its header does declare its own
   (`apps/tk-play/src/discovery.rs`).
-- `bins/tk-tools book build`: *best-first* expansion of the tree from the
-  starting position, with a real agent (same `AgentSpec` syntax as
-  `tk-arena-cli --agent`, typically `az:net=<path.safetensors>` or `ab:depth=N`) and
-  a fixed budget per position (`--tc`, same syntax as
-  `tk-arena-cli --tc`). Priority queue (`BinaryHeap`) ordered by each
-  position's evaluation from the point of view of whoever moves there: a
-  position strong for its own mover is a branch either
-  side would actually play, so it's explored first. For each non-terminal,
-  not-yet-visited position (by Zobrist key) with `ply < --depth`: each
-  legal move is scored by searching the resulting position (or, if that position
-  is already terminal, with exact `tk_eval::terminal_score`, without searching), the
-  best `--moves-per-position` are kept **expanded** (their resulting positions
-  go back into the queue if they don't exceed `--depth`); `--save-per-position`
-  (ADR 0018, defaults to `--moves-per-position`) decides how many of
-  each position's nine already-scored legal moves get **saved**
-  as book entries — saving more is nearly free (all of them were scored
-  equally to decide which to expand) and it lets you query afterward what
-  the engine thought of a move that wasn't its favorite, a question a book
-  that only saves its favorites can't answer. A book with
-  `--save-per-position` different from `--moves-per-position` spreads
-  probability over a different set of moves, so it's a statistically
-  distinct book, not a simple superset-equivalent one.
-  Writes with `tk_book::write_book`.
+- `bins/tk-tools book build` (`book.rs` = `az` scorer and CLI glue,
+  `book_build.rs` = the algorithm behind a `Scorer` trait): **one deep
+  `az` search per book position** (fixed `--nodes`, a fresh `new_game`, empty
+  history, agent seed mixed with the position key), read through
+  `AzAgent::choose_with_insight`: the best move and, for every legal move,
+  its completed Q (`policy_q`). Every legal move is saved with
+  `weight = round(Q * 10000)`; the search's best move is forced to be the
+  strict maximum (`max(others) + 1` if Q ties or a proven-win rule picked
+  another). Children that are terminal take the exact value of the outcome.
+  Expansion is **anytime and ordered by reach probability**: the root has
+  reach 1, a child gets `reach * pi(move)` where `pi` is a softmax over the
+  completed Q values at `--tau` (the search's improved policy is one-hot at
+  deep searches, which would reduce the book to one line), pushed if
+  `>= --min-reach` and not terminal nor already known (transpositions merge,
+  keeping the larger reach); the highest reach is expanded first, ties by
+  Zobrist key. Positions are processed in **waves** of `--wave`: pop the top
+  ones, search them on `--workers` threads (one agent each), merge in key
+  order. The book is identical for any `--workers`. After every wave the wave
+  is appended to `<out>.journal` (fsync); `<out>` is rewritten atomically
+  (`<out>.tmp`, `sync_all`, rename) when 10 minutes have passed since the
+  last rewrite and once on exit; re-running the same command resumes from the
+  journal (fingerprint: agent spec, SHA-256 of the net, nodes, min-reach,
+  wave, ruleset, seed, tau, max-ply, name and size of every file under `tb=`); a torn trailing wave is discarded.
+  Stops when the frontier is empty, at `--max-positions`, after `--hours`
+  or when `<out>.stop` appears. Memory: each worker holds one search tree.
 - `bins/tk-tools book stat`: count of distinct positions and total
   entries, max depth, and the recorded moves for the
-  ruleset's own starting position, with their weight.
-- `crates/tk-agents::book::pick`/`pick_with_temperature(entries, rng,
-  temperature_stones) -> Move`: the half of the weighted random choice that
-  needs an RNG (the weight-to-probability arithmetic is
-  `tk_book::shares`, see above) — the lowest weight in the group always
-  keeps a non-zero fraction of probability (never zero). Used by
-  `AbAgent`/`AzAgent` when a loaded book covers the
-  position they're asked to choose for.
+  ruleset's own starting position, with their weight and value.
+- `crates/tk-agents::book::pick(entries) -> Move`: the entry with the highest
+  weight (ties: first in file order). Used by `AbAgent`/`AzAgent` when a
+  loaded book covers the position they are asked to choose for.
 - `crates/tk-agents`: `ab`/`ab-classic`/`ab-nnue` and `az`/`gumbel-az` accept
   the optional parameter `book=<path>` (`AbAgent::with_book`/
   `AzAgent::with_book`), same fail-fast-at-build criterion as
   `tb=`/`nnue=`/`net=`: if the requested position is covered, the agent plays
-  a book move without searching at all. `AbAgent::with_book` also receives
-  its own seed for its book RNG (independent of the
-  search seed); `AzAgent::with_book` reuses the agent's own RNG. `Agent::new_game` resets that RNG from the
-  saved seed, so the same seed always reproduces the same sequence
-  of book choices in a new game.
+  the book move without searching at all. No seed is involved.
 - `bins/tk-engine` gains the TKP option `BookFile` (ADR 0018): it takes precedence over
   the two search paths (classic and `NetFile`, see below) — a
   position covered by the book is played directly, regardless
   of whether `NetFile` is active or not. Empty by default, with no
-  observable effect on behavior prior to this option. Two more options,
-  with defaults equal to what was measured by SPRT (ADR 0018):
-  `BookSeed` (a different setting plays a different opening) and
-  `BookTemperature` (widens the choice toward moves the engine
-  considers worse; defaults to `tk_book::DEFAULT_TEMPERATURE_STONES`). The
-  default doesn't change without a new measurement backing it (brief §7.1).
+  observable effect on behavior prior to this option. The former options
+  `BookSeed` and `BookTemperature` were removed with the weighted lottery
+  (ADR 0018 addendum 2026-10-09).
 - `Seed` (ADR 0010 addendum 2026-09-24) seeds the `az` agent behind
   `NetFile`, not the book; the arena sends each `tkp` seat its per-seat
   seed through it, tolerating only an unknown-option rejection

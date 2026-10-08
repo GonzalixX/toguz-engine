@@ -237,14 +237,12 @@ AlphaZero `.safetensors` network; when given a value, the engine plays with
 `az:net=<path>` instead of the classic `Searcher`, ADR 0017, Phase 6
 Step 1), `BookFile` (`string`, path to an opening book `.tkb`; a
 covered position is played directly without searching, with or without
-`NetFile`, ADR 0018, Phase 6 Step 4), `BookSeed` (`spin default 0 min 0
-max 9223372036854775807`, the book RNG's seed), `BookTemperature`
-(`spin default 25 min 1 max 10000`, in hundredths of a stone), and
+`NetFile`, ADR 0018, Phase 6 Step 4), and
 `Seed` (`spin default 0 min 0 max 9223372036854775807`, roadmap §5: the
 seed `NetFile`'s `az` agent is built with; rebuilds `net_agent` in place
 when one already exists). `Seed` drives `az`'s own search only -- the
-book keeps `BookSeed` as its only seed, entirely unaffected, with no
-change to its default behaviour from `Seed` existing. `Seed` carries a
+book is deterministic (ADR 0018 addendum 2026-10-09: the former `BookSeed` and
+`BookTemperature` options were removed). `Seed` carries a
 full `u64`; the `spin`'s `max` above (`i64::MAX`) is only the largest
 value the wire's `spin` metadata can describe, not an actual limit
 (`tk-engine` parses the value straight into a `u64`, no range check

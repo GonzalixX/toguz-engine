@@ -195,6 +195,17 @@ impl AzAgent {
         }
     }
 
+    /// Replaces the base seed and restarts the per-move generator from it, as
+    /// [`Agent::new_game`] would, dropping any held tree. Lets a caller that
+    /// searches many unrelated positions with one agent (`tk-tools book
+    /// build`) make every search a pure function of `(position, seed)`
+    /// without rebuilding the network each time.
+    pub fn reseed(&mut self, seed: u64) {
+        self.seed = seed;
+        self.rng = Rng::new(seed);
+        self.tree = None;
+    }
+
     /// Caps the wall-clock time every search this agent runs may spend on one
     /// move (roadmap 1.1, `tk_agents::spec` `movetime=<ms>`): lets an arena
     /// run a single common `--tc movetime=` for both agents while this one
@@ -289,10 +300,8 @@ impl AzAgent {
     /// eagerly if `<path>` does not load as a valid book, rather than
     /// degrading silently to always searching.
     ///
-    /// The weighted random choice among several moves recorded for the same
-    /// position ([`crate::book::pick`]) draws from this agent's own `rng`,
-    /// the same generator [`Agent::new_game`] already resets from `seed` --
-    /// no separate seed parameter needed here.
+    /// Among several moves recorded for the same position the one with the
+    /// highest weight is played ([`crate::book::pick`]), deterministically.
     ///
     /// # Errors
     /// See [`tk_book::BookError`].
@@ -438,7 +447,7 @@ impl AzAgent {
             return None;
         }
         let owned: Vec<tk_book::Entry> = hits.to_vec();
-        let mv = crate::book::pick(&owned, &mut self.rng);
+        let mv = crate::book::pick(&owned);
         // A book entry keyed by a Zobrist collision (or a stale book built
         // against a different ruleset instance) would otherwise be returned
         // as-is and played illegally: fall back to a real search instead of
@@ -450,7 +459,7 @@ impl AzAgent {
         let weight = owned.iter().find(|e| e.mv == mv).map_or(0, |e| e.weight);
         Some(AgentReport {
             best_move: mv,
-            score: Score(weight),
+            score: tk_book::weight_to_score(weight, &self.rs),
             pv: vec![mv],
             nodes: 0,
             depth: 0,
@@ -754,7 +763,10 @@ mod tests {
         let report = agent.choose(&pos, &[], Budget::nodes(32));
 
         assert_eq!(report.best_move, book_move);
-        assert_eq!(report.score, Score(55));
+        assert_eq!(
+            report.score,
+            tk_book::weight_to_score(55, &Ruleset::kazakh())
+        );
         assert_eq!(report.nodes, 0);
         std::fs::remove_file(&path).ok();
     }
