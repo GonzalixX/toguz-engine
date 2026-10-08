@@ -270,7 +270,8 @@ option name NnueFile type string default <empty>
 option name NetFile type string default <empty>
 option name BookFile type string default <empty>
 option name Seed type spin default 0 min 0 max 9223372036854775807
-option name Threads type spin default 1 min 1 max 64
+option name Threads type spin default 0 min 0 max 64
+option name TreeMB type spin default 0 min 0 max <largest addressable tree in MiB>
 option name RepetitionDraw type check default true
 tkpok
 info depth 1 nodes ... time ... nps ... score ... pv 76
@@ -301,14 +302,23 @@ know `Seed` (built before it existed) is not broken by this: the arena
 tolerates that one option being rejected as unknown, unlike every other
 `tkp:` option.
 
-`Threads` (roadmap 4.3, `spin`, default 1, 1..64) is the number of search
+`Threads` (roadmap 4.3, `spin`, default 0 = automatic, 0..64) is the number of search
 threads the `NetFile` agent (`az`) uses for one move, passed to it as
 `threads=`. It is handled like `Seed`: stored whenever set, and `net_agent` is
 rebuilt in place when one exists. It has no effect on the alpha-beta path.
 At fixed nodes (`go nodes N`) `Threads=N` plays exactly what `Threads=1`
 plays; under `movetime` or a clock it buys more search, so do not run more
-engines times `Threads` than the machine has cores. A value outside 1..64 is
-rejected. Defaults to 1.
+engines times `Threads` than the machine has cores. A value outside 0..64 is
+rejected. `0` (the default, roadmap 4.8) is `min(available cores, 8)`; the
+cap is where the root-parallel threads stop scaling
+(`experiments/log/2026-10-08-roadmap-4.3-threads.md`). `TreeMB` (`spin`,
+default 0 = automatic) is the byte cap in MiB of the search tree, passed to
+`az` as `tree_mb=`; automatic is half the RAM available at start (the other half is left for
+tablebase probes, the OS and the network), at least 256 MiB (1024 MiB if the
+memory cannot be read). The first `go` prints the
+resolved values as `info string config ...`. These adaptive defaults are the
+engine's; `az:` specs keep the fixed `threads=1`, `tree_mb=1024`, and the
+arena pins `Threads 1`/`TreeMB 1024` on `tkp:` agents that do not set them.
 
 `RepetitionDraw` (ADR 0023, `type check`, the first boolean option this
 protocol needed — `value true`/`value false`) sets the engine's own

@@ -15,7 +15,7 @@ use tk_core::{Agent, AgentReport, Budget, Position, Ruleset};
 use tk_eval::{Weights, WeightsError};
 use tk_protocol::message::{Info, OptionDesc, OptionKind, PolicyEntry};
 use tk_protocol::{serve, Engine};
-use tk_search::mcts::GumbelProgress;
+use tk_search::mcts::{GumbelProgress, TreeBytes, TreeBytesError};
 use tk_search::{Iteration, Options, Searcher};
 
 /// How often the watcher thread polls the server's stop flag.
@@ -92,12 +92,27 @@ struct TkEngine {
     /// [`build_net_agent`]'s previous hardcoded seed, so a session that never
     /// sends `Seed` behaves exactly as before this option existed.
     net_seed: u64,
-    /// `Threads` (roadmap 4.3, default 1): total search threads `az` uses for
+    /// `Threads` (roadmap 4.3, default automatic since 4.8): total search threads `az` uses for
     /// one move, passed to [`build_net_agent`] as `threads=`. Handled like
     /// `net_seed`: stored whenever set, and `net_agent` is rebuilt in place
     /// when one exists. Ignored by the alpha-beta path. At fixed nodes it
     /// changes nothing about the result; under a clock it buys more search.
-    net_threads: usize,
+    ///
+    /// `None` is `Threads 0` (automatic, roadmap 4.8): [`resolve_auto`]
+    /// decides at every build of `net_agent`.
+    net_threads: Option<usize>,
+    /// `TreeMB` (roadmap 4.8): byte cap of one search tree in MiB, `None`
+    /// being `TreeMB 0` (automatic, [`resolve_auto`]).
+    net_tree_mb: Option<usize>,
+    /// Logical cores of the machine, read once at start.
+    cores: usize,
+    /// Available physical RAM at engine start, `None` when it could not be
+    /// read (the automatic `TreeMB` then falls back to
+    /// [`FALLBACK_TREE_MIB`]).
+    available_bytes: Option<u64>,
+    /// Whether the resolved `az` configuration was already reported in an
+    /// `info string` (once per engine process, at the first `go` with a net).
+    config_reported: bool,
     /// The rule set of the last `new_game` (defaults to the server's own
     /// default, [`Ruleset::kazakh`]), replayed into a freshly rebuilt
     /// `net_agent` ([`build_net_agent`]) so a `TbPath`/`BookFile` that
@@ -121,16 +136,17 @@ struct TkEngine {
 ///
 /// `seed` is `TkEngine::net_seed` (`Seed`, roadmap §5), threaded through
 /// every call site so a rebuild triggered by `TbPath`/`BookFile`/`NetFile`
-/// itself never silently resets it back to `0`. `threads` is
-/// `TkEngine::net_threads` (`Threads`), threaded through the same way.
+/// itself never silently resets it back to `0`. `threads` and `tree_mb` are
+/// the already resolved `Threads`/`TreeMB` ([`TkEngine::build_agent`]).
 fn build_net_agent(
     net_path: &str,
     tb_path: &str,
     book_path: &str,
     seed: u64,
     threads: usize,
+    tree_mb: usize,
 ) -> Result<AzAgent, String> {
-    let mut text = format!("az:net={net_path},threads={threads}");
+    let mut text = format!("az:net={net_path},threads={threads},tree_mb={tree_mb}");
     if !tb_path.is_empty() {
         text.push_str(&format!(",tb={tb_path}"));
     }
@@ -148,7 +164,114 @@ fn build_net_agent(
     build_az(&spec, seed).map_err(|e| e.to_string())
 }
 
+/// Most `Threads` the automatic setting ever picks (roadmap 4.3,
+/// `experiments/log/2026-10-08-roadmap-4.3-threads.md`): root-parallel threads
+/// over at most 9 Gumbel candidates scale about 2x up to 8 and are flat beyond.
+const MAX_USEFUL_THREADS: usize = 8;
+
+/// Smallest tree cap the automatic `TreeMB` picks, in MiB.
+const MIN_AUTO_TREE_MIB: u64 = 256;
+
+/// Tree cap in MiB when the machine's available memory cannot be read.
+const FALLBACK_TREE_MIB: usize = 1024;
+
+/// Available physical RAM now, `None` if the platform does not report it.
+fn available_memory() -> Option<u64> {
+    let mut sys = sysinfo::System::new();
+    sys.refresh_memory();
+    let bytes = sys.available_memory();
+    (bytes > 0).then_some(bytes)
+}
+
+/// The largest `TreeMB` the search accepts ([`TreeBytes`]'s own limit).
+fn max_tree_mib() -> usize {
+    match TreeBytes::new(usize::MAX) {
+        Err(TreeBytesError::TooLarge { max, .. }) => max >> 20,
+        _ => usize::MAX >> 20,
+    }
+}
+
+/// Resolves the automatic `Threads`/`TreeMB` (roadmap 4.8, ADR 0016 addendum
+/// 2026-10-09). `threads`/`tree_mb` are the explicit settings (`None` = auto).
+///
+/// - Threads auto = `min(cores, MAX_USEFUL_THREADS)`, at least 1.
+/// - TreeMB auto = `clamp(available / 2, 256 MiB, max_mib)`; the other half
+///   is left to the tablebase probes (which load layer files lazily), the OS
+///   and the network. With `available_bytes == None` it is
+///   [`FALLBACK_TREE_MIB`] (itself clamped to `max_mib`).
+///
+/// Returns `(threads, tree_mib)`.
+fn resolve_auto(
+    threads: Option<usize>,
+    tree_mb: Option<usize>,
+    cores: usize,
+    available_bytes: Option<u64>,
+    max_mib: usize,
+) -> (usize, usize) {
+    let threads = threads.unwrap_or_else(|| cores.clamp(1, MAX_USEFUL_THREADS));
+    let tree_mib = tree_mb.unwrap_or_else(|| match available_bytes {
+        None => FALLBACK_TREE_MIB.min(max_mib),
+        Some(avail) => {
+            let mib = ((avail / 2) >> 20).clamp(MIN_AUTO_TREE_MIB, max_mib as u64);
+            usize::try_from(mib).unwrap_or(max_mib)
+        }
+    });
+    (threads, tree_mib)
+}
+
 impl TkEngine {
+    /// Resolves `Threads`/`TreeMB` ([`resolve_auto`]) against this machine and
+    /// builds the `az` agent for the given paths, already in `new_game` state.
+    fn build_agent(
+        &self,
+        net_path: &str,
+        tb_path: &str,
+        book_path: &str,
+    ) -> Result<AzAgent, String> {
+        let (threads, tree_mib) = resolve_auto(
+            self.net_threads,
+            self.net_tree_mb,
+            self.cores,
+            self.available_bytes,
+            max_tree_mib(),
+        );
+        let mut agent = build_net_agent(
+            net_path,
+            tb_path,
+            book_path,
+            self.net_seed,
+            threads,
+            tree_mib,
+        )?;
+        agent.new_game(&self.rs);
+        Ok(agent)
+    }
+
+    /// The resolved configuration, for the `info string` the first `go` with a
+    /// network prints.
+    fn config_line(&self) -> String {
+        let (threads, tree_mib) = resolve_auto(
+            self.net_threads,
+            self.net_tree_mb,
+            self.cores,
+            self.available_bytes,
+            max_tree_mib(),
+        );
+        format!(
+            "config Threads {threads} ({}) TreeMB {tree_mib} ({})",
+            if self.net_threads.is_none() {
+                "auto"
+            } else {
+                "set"
+            },
+            if self.net_tree_mb.is_none() {
+                "auto"
+            } else {
+                "set"
+            },
+        )
+    }
+
     fn new() -> Self {
         let weights = Weights::default();
         let hash_mb = 256;
@@ -168,7 +291,11 @@ impl TkEngine {
             book_path: String::new(),
             book: None,
             net_seed: 0,
-            net_threads: 1,
+            net_threads: None,
+            net_tree_mb: None,
+            cores: std::thread::available_parallelism().map_or(1, |n| n.get()),
+            available_bytes: available_memory(),
+            config_reported: false,
             rs: Ruleset::kazakh(),
             repetition_draw: true,
         }
@@ -244,9 +371,17 @@ impl Engine for TkEngine {
             OptionDesc {
                 name: "Threads".to_string(),
                 kind: OptionKind::Spin {
-                    default: 1,
-                    min: 1,
+                    default: 0,
+                    min: 0,
                     max: tk_agents::az::MAX_THREADS as i64,
+                },
+            },
+            OptionDesc {
+                name: "TreeMB".to_string(),
+                kind: OptionKind::Spin {
+                    default: 0,
+                    min: 0,
+                    max: max_tree_mib() as i64,
                 },
             },
             OptionDesc {
@@ -296,15 +431,8 @@ impl Engine for TkEngine {
                     // `net_agent` already exists: rebuild it so the new
                     // tablebase reaches it too, whether `NetFile` or
                     // `TbPath` was set first (struct doc comment above).
-                    let mut agent = build_net_agent(
-                        &self.net_path,
-                        value,
-                        &self.book_path,
-                        self.net_seed,
-                        self.net_threads,
-                    )?;
-                    agent.new_game(&self.rs);
-                    self.net_agent = Some(agent);
+                    self.net_agent =
+                        Some(self.build_agent(&self.net_path, value, &self.book_path)?);
                 }
                 self.searcher.load_tablebase(value);
                 self.tb_path = value.to_string();
@@ -328,15 +456,7 @@ impl Engine for TkEngine {
                 // engine silently playing alpha-beta. Combines whichever of
                 // `TbPath`/`BookFile` were already set (struct doc comment
                 // above), since `NetFile` may arrive after either of them.
-                let mut agent = build_net_agent(
-                    value,
-                    &self.tb_path,
-                    &self.book_path,
-                    self.net_seed,
-                    self.net_threads,
-                )?;
-                agent.new_game(&self.rs);
-                self.net_agent = Some(agent);
+                self.net_agent = Some(self.build_agent(value, &self.tb_path, &self.book_path)?);
                 self.net_path = value.to_string();
                 Ok(())
             }
@@ -345,30 +465,16 @@ impl Engine for TkEngine {
                     self.book_path.clear();
                     self.book = None;
                     if !self.net_path.is_empty() {
-                        let mut agent = build_net_agent(
-                            &self.net_path,
-                            &self.tb_path,
-                            "",
-                            self.net_seed,
-                            self.net_threads,
-                        )?;
-                        agent.new_game(&self.rs);
-                        self.net_agent = Some(agent);
+                        self.net_agent =
+                            Some(self.build_agent(&self.net_path, &self.tb_path, "")?);
                     }
                     return Ok(());
                 }
                 let book = tk_book::Book::load(value).map_err(|e| e.to_string())?;
                 self.book = Some(book);
                 if !self.net_path.is_empty() {
-                    let mut agent = build_net_agent(
-                        &self.net_path,
-                        &self.tb_path,
-                        value,
-                        self.net_seed,
-                        self.net_threads,
-                    )?;
-                    agent.new_game(&self.rs);
-                    self.net_agent = Some(agent);
+                    self.net_agent =
+                        Some(self.build_agent(&self.net_path, &self.tb_path, value)?);
                 }
                 self.book_path = value.to_string();
                 Ok(())
@@ -385,15 +491,8 @@ impl Engine for TkEngine {
                 // `net_seed` is stored regardless and reaches `net_agent`
                 // whenever it is eventually built.
                 if !self.net_path.is_empty() {
-                    let mut agent = build_net_agent(
-                        &self.net_path,
-                        &self.tb_path,
-                        &self.book_path,
-                        self.net_seed,
-                        self.net_threads,
-                    )?;
-                    agent.new_game(&self.rs);
-                    self.net_agent = Some(agent);
+                    self.net_agent =
+                        Some(self.build_agent(&self.net_path, &self.tb_path, &self.book_path)?);
                 }
                 Ok(())
             }
@@ -401,23 +500,30 @@ impl Engine for TkEngine {
                 let threads: usize = value
                     .parse()
                     .map_err(|_| format!("bad Threads value {value:?}"))?;
-                if !(1..=tk_agents::az::MAX_THREADS).contains(&threads) {
+                if threads > tk_agents::az::MAX_THREADS {
                     return Err(format!("Threads out of range: {threads}"));
                 }
-                self.net_threads = threads;
+                self.net_threads = (threads != 0).then_some(threads);
                 // Same pattern as `Seed`: rebuild `net_agent` in place when
                 // one exists; with none (or on the alpha-beta path) the
                 // value is stored and otherwise ignored.
                 if !self.net_path.is_empty() {
-                    let mut agent = build_net_agent(
-                        &self.net_path,
-                        &self.tb_path,
-                        &self.book_path,
-                        self.net_seed,
-                        self.net_threads,
-                    )?;
-                    agent.new_game(&self.rs);
-                    self.net_agent = Some(agent);
+                    self.net_agent =
+                        Some(self.build_agent(&self.net_path, &self.tb_path, &self.book_path)?);
+                }
+                Ok(())
+            }
+            "TreeMB" => {
+                let mb: usize = value
+                    .parse()
+                    .map_err(|_| format!("bad TreeMB value {value:?}"))?;
+                if mb > max_tree_mib() {
+                    return Err(format!("TreeMB out of range: {mb}"));
+                }
+                self.net_tree_mb = (mb != 0).then_some(mb);
+                if !self.net_path.is_empty() {
+                    self.net_agent =
+                        Some(self.build_agent(&self.net_path, &self.tb_path, &self.book_path)?);
                 }
                 Ok(())
             }
@@ -501,6 +607,13 @@ impl Engine for TkEngine {
             }
         }
 
+        if self.net_agent.is_some() && !self.config_reported {
+            self.config_reported = true;
+            info(Info {
+                string: Some(self.config_line()),
+                ..Info::default()
+            });
+        }
         if let Some(agent) = &mut self.net_agent {
             // Fase 7 Bloque 1+2: `choose_with_insight` gives this path what
             // `Agent::choose` alone cannot -- `stop` now has somewhere to
@@ -746,5 +859,49 @@ fn main() {
     if let Err(e) = serve(stdin().lock(), stdout(), Box::new(engine)) {
         eprintln!("tk-engine: {e}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GIB: u64 = 1 << 30;
+    const MAX: usize = 1_000_000;
+
+    #[test]
+    fn auto_threads_is_cores_capped_at_eight() {
+        assert_eq!(resolve_auto(None, Some(1), 4, None, MAX).0, 4);
+        assert_eq!(resolve_auto(None, Some(1), 8, None, MAX).0, 8);
+        assert_eq!(resolve_auto(None, Some(1), 32, None, MAX).0, 8);
+        assert_eq!(resolve_auto(None, Some(1), 0, None, MAX).0, 1);
+    }
+
+    #[test]
+    fn explicit_values_are_kept() {
+        assert_eq!(
+            resolve_auto(Some(1), Some(64), 32, Some(64 * GIB), MAX),
+            (1, 64)
+        );
+    }
+
+    #[test]
+    fn auto_tree_is_half_the_available_memory() {
+        // 16 GiB available: 8 GiB, the other half stays for probes, OS, net.
+        assert_eq!(resolve_auto(Some(4), None, 8, Some(16 * GIB), MAX).1, 8192);
+    }
+
+    #[test]
+    fn auto_tree_is_clamped_both_ways() {
+        // Tiny machine: the floor.
+        assert_eq!(resolve_auto(Some(1), None, 1, Some(GIB / 2), MAX).1, 256);
+        // Huge machine: the search's own limit.
+        assert_eq!(resolve_auto(Some(1), None, 1, Some(64 * GIB), 5000).1, 5000);
+    }
+
+    #[test]
+    fn auto_tree_falls_back_when_memory_is_unknown() {
+        assert_eq!(resolve_auto(Some(1), None, 1, None, MAX).1, 1024);
+        assert_eq!(resolve_auto(Some(1), None, 1, None, 512).1, 512);
     }
 }

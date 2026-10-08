@@ -1317,8 +1317,14 @@ arrive in (TKP guarantees none of them). If the network fails to load, the engin
 real error (`NetError`/`BuildError`) instead of silently degrading to alpha-beta —
 same criterion as `net=` in the `az` agent and as `tb=`/`nnue=`.
 
-`bins/tk-engine` also has the option `Threads` (spin, default 1, 1..64,
-roadmap 4.3): `build_net_agent` passes it to the `az` agent as `threads=`, and
+`bins/tk-engine` also has the options `Threads` (spin, default 0 = automatic,
+0..64, roadmap 4.3) and `TreeMB` (spin, default 0 = automatic, roadmap 4.8):
+automatic is resolved by the pure `resolve_auto` at every build of the agent
+(`Threads = min(cores, 8)`, `TreeMB = clamp(available RAM / 2,
+256 MiB, max)`, `sysinfo` reading the RAM once at start; ADR
+0016 addendum 2026-10-09), and the first `go` reports the result in an `info
+string config`. `build_net_agent` passes them to the `az` agent as
+`threads=`/`tree_mb=`, and
 it is stored and applied like `Seed` (rebuilds `net_agent` in place when one
 exists, ignored on the alpha-beta path). Fixed-node results do not depend on
 it; the engine test `bins/tk-engine/tests/engine.rs` compares `Threads 4` with

@@ -258,16 +258,29 @@ the match over it, unlike every other `tkp:` option; any other kind of
 rejection (the option is known but the value is bad, say) still fails
 loudly.
 
-`Threads` (`spin default 1 min 1 max 64`, roadmap 4.3) is the number of
-search threads `NetFile`'s `az` agent uses for one move (`az:...,threads=N`).
+`Threads` (`spin default 0 min 0 max 64`, roadmap 4.3; `0` = automatic since
+roadmap 4.8) is the number of search threads `NetFile`'s `az` agent uses for
+one move (`az:...,threads=N`). Automatic is `min(available cores, 8)`.
 It is handled like `Seed`: stored whenever set, and `net_agent` is rebuilt in
 place when one already exists; the alpha-beta path ignores it. A value
-outside 1..64, or one that is not a number, is rejected. At fixed nodes
+outside 0..64, or one that is not a number, is rejected. At fixed nodes
 (`go nodes N`) the result is exactly `Threads=1`'s, so the option matters
 only under a clock; the engine does not check it against the machine's
-cores. Additive: an arbiter that never sends it gets the old behaviour. The
-arena does not send it by itself (unlike `Seed`): a `tkp:` spec sets it
+cores. An arbiter that never sends it gets the automatic value, so a
+measuring arbiter must send it explicitly: the arena pins `Threads 1` (and
+`TreeMB 1024`) on every `tkp:` agent whose spec does not set them, tolerating
+an engine that does not know the option; a `tkp:` spec sets another value
 (`tkp:cmd=...,Threads=4`), and `tk-arena-cli` counts it when it warns about
 oversubscription.
+
+`TreeMB` (`spin default 0 min 0 max <largest addressable tree>`, roadmap 4.8;
+`0` = automatic) is the byte cap in MiB of one search tree of the `az` agent
+(`az:...,tree_mb=N`), handled like `Threads`. Automatic is
+`clamp(available RAM at engine start / 2, 256 MiB, max)`: the other half is
+left for tablebase probes (which load layer files lazily), the OS and the
+network; if the available memory cannot be read it is 1024 MiB. A value above
+the maximum is rejected. The first `go` with a network loaded reports the
+resolved values in `info string config Threads N (auto|set) TreeMB M
+(auto|set)`.
 
 See also: ADR 0013, `docs/notation.md`.
