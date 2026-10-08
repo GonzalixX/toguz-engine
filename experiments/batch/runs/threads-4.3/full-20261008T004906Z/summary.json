@@ -1,0 +1,156 @@
+{
+  "step": "threads-4.3",
+  "mode": "full",
+  "start_utc": "2026-10-08T00:49:07Z",
+  "end_utc": "2026-10-08T07:30:48Z",
+  "duration_s": 24101,
+  "exit_code": 143,
+  "state": "failed",
+  "units": [
+    {
+      "name": "sanity",
+      "unit": "pair",
+      "units_done": 20.0,
+      "seconds": 49.1,
+      "seconds_per_unit": 2.455
+    },
+    {
+      "name": "sanity-ref",
+      "unit": "pair",
+      "units_done": 20.0,
+      "seconds": 74.0,
+      "seconds_per_unit": 3.7
+    },
+    {
+      "name": "bench-threads",
+      "unit": "run",
+      "units_done": 1.0,
+      "seconds": 317.1,
+      "seconds_per_unit": 317.15
+    }
+  ],
+  "phases": [
+    {
+      "name": "sanity",
+      "kind": "arena-nodes",
+      "unit": "pair",
+      "units_done": 20.0,
+      "seconds": 49.1,
+      "seconds_per_unit": 2.455,
+      "full_units": 20.0,
+      "scale": 1.0,
+      "pilot_concurrency": 4.0,
+      "full_concurrency": 4.0,
+      "overhead_s": 0.0,
+      "projected_full_s": null,
+      "note": "",
+      "cpu_mean_pct": 8.5,
+      "cpu_max_pct": 15.0,
+      "ram_max_gb": 7.02,
+      "gpu_util_mean_pct": 0.0,
+      "gpu_mem_max_mb": 0.0,
+      "gpu_power_mean_w": 9.99,
+      "samples": 2
+    },
+    {
+      "name": "sanity-ref",
+      "kind": "arena-nodes",
+      "unit": "pair",
+      "units_done": 20.0,
+      "seconds": 74.0,
+      "seconds_per_unit": 3.7,
+      "full_units": 20.0,
+      "scale": 1.0,
+      "pilot_concurrency": 4.0,
+      "full_concurrency": 4.0,
+      "overhead_s": 0.0,
+      "projected_full_s": null,
+      "note": "",
+      "cpu_mean_pct": 3.0,
+      "cpu_max_pct": 4.0,
+      "ram_max_gb": 7.0,
+      "gpu_util_mean_pct": 0.0,
+      "gpu_mem_max_mb": 0.0,
+      "gpu_power_mean_w": 10.39,
+      "samples": 2
+    },
+    {
+      "name": "bench-threads",
+      "kind": "bench",
+      "unit": "run",
+      "units_done": 1.0,
+      "seconds": 317.1,
+      "seconds_per_unit": 317.15,
+      "full_units": 1.0,
+      "scale": 1.0,
+      "pilot_concurrency": 1.0,
+      "full_concurrency": 1.0,
+      "overhead_s": 0.0,
+      "projected_full_s": null,
+      "note": "",
+      "cpu_mean_pct": 3.8,
+      "cpu_max_pct": 11.0,
+      "ram_max_gb": 7.04,
+      "gpu_util_mean_pct": 0.0,
+      "gpu_mem_max_mb": 0.0,
+      "gpu_power_mean_w": 10.54,
+      "samples": 10
+    }
+  ],
+  "projected_full": null,
+  "results": [
+    {
+      "phase": "sanity",
+      "out": "2026-10-05-fb-4.3-sanity-t8-vs-t1-nodes8600",
+      "a": "az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh,threads=8",
+      "b": "az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh,threads=1",
+      "tc": "nodes=8600",
+      "pairs": 20.0,
+      "elo": 17.38,
+      "lo": -15.87,
+      "hi": 50.96,
+      "elapsed_s": 49.1,
+      "skipped": false
+    },
+    {
+      "phase": "sanity-ref",
+      "out": "2026-10-05-fb-4.3-sanity-t1-vs-t1-nodes8600",
+      "a": "az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh,threads=1",
+      "b": "az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh,threads=1",
+      "tc": "nodes=8600",
+      "pairs": 20.0,
+      "elo": 17.38,
+      "lo": -15.87,
+      "hi": 50.96,
+      "elapsed_s": 74.0,
+      "skipped": false
+    }
+  ],
+  "resources": {
+    "samples": 756,
+    "cpu_mean_pct": 2.83,
+    "cpu_max_pct": 49.0,
+    "ram_mean_gb": 7.5,
+    "ram_max_gb": 8.07,
+    "ram_total_gb": 15.26,
+    "gpu_util_mean_pct": 0.0,
+    "gpu_util_max_pct": 0.0,
+    "gpu_mem_max_mb": 8.0,
+    "gpu_power_mean_w": 10.64,
+    "gpu_power_max_w": 312.13
+  },
+  "machine": {
+    "os": "Windows-11-10.0.26100-SP0",
+    "logical_cores": 16,
+    "cpu_model": "AMD Ryzen 7 8845HS w/ Radeon 780M Graphics",
+    "ram_gb": 15.3,
+    "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU, 8188",
+    "git_commit": "743c765"
+  },
+  "flags": [
+    "sanity: fixed-node arena at mean CPU 8 % (< 60 %): raise THREADS_ARENA (or THREADS_PANEL) in config.sh",
+    "sanity-ref: fixed-node arena at mean CPU 3 % (< 60 %): raise THREADS_ARENA (or THREADS_PANEL) in config.sh"
+  ],
+  "git_commit": "f540b72",
+  "run_dir": "experiments\\batch\\runs\\threads-4.3\\full-20261008T004906Z"
+}

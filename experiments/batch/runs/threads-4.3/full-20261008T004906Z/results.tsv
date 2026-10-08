@@ -1,0 +1,2 @@
+sanity	2026-10-05-fb-4.3-sanity-t8-vs-t1-nodes8600	az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh,threads=8	az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh,threads=1	nodes=8600	20	17.38	-15.87	50.96	49.1	
+sanity-ref	2026-10-05-fb-4.3-sanity-t1-vs-t1-nodes8600	az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh,threads=1	az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh,threads=1	nodes=8600	20	17.38	-15.87	50.96	74.0	

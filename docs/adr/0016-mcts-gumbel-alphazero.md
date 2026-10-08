@@ -1502,3 +1502,28 @@ the result scale at terminals. Networks trained before 2026-10-07 learned root
 values pulled towards `margin / 162` near the end of the game (value target 75 %
 root value); the next campaign trains on result-scale targets, and datasets
 recorded earlier are not comparable with it.
+
+## Addendum 2026-10-08 - roadmap 4.3: threads measured, and the tree cap binds at long controls
+
+**Decision.** `threads=N` (root-parallel over the sequential-halving
+candidates, addendum 2026-10-06) is adopted as the engine's future default.
+Measured with `fb311c-gen10` and tablebases on both sides, balanced suite,
+fixed N, one game at a time: the fixed-node sanity is exact (`threads=8` and
+`threads=1` write identical TKN); `threads=8` over `threads=1` is **+120.1
+[+89.4, +152.6]** at `movetime=100` (200 pairs) and **+65.0 [+23.8, +108.1]**
+at `movetime=1000` (100 pairs, 81 reconstructed from `run.log` after a power
+cut). The bench gives about 2x at 8 threads and nothing past 8.
+
+**Deadline overshoot.** At `movetime=1000` `threads=8` lost 2 games on time
+(none at 100 ms, none for `threads=1`). A threaded search must not overshoot its
+deadline: fixed in roadmap 4.8 before threads become the default.
+
+**The 1 GiB cap binds.** `NODE_CAPACITY_CAP` (addendum 2026-09-26) is reached
+at about 4.5 s per move with 8 threads (about 14 s with 1). Past it the search
+keeps counting simulations in `nodes` but stops expanding (`CappedMean`), so
+about 85-90 % of them add little. At 100 ms and 1000 ms it does not bind.
+Memory-bound long controls and the fix (lazy children, freeing eliminated
+candidates, configurable tree memory) are roadmap 4.8.
+
+Records: `experiments/log/2026-10-08-roadmap-4.3-threads.md`; bench in
+`benches/RESULTS.md`.
