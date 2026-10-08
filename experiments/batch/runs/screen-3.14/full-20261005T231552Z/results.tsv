@@ -1,0 +1,1 @@
+match-n1000	2026-10-05-fb-3.14-preset-vs-legacy-n1000	az:net=data/nets/kazakh/fb314-preset.safetensors	az:net=data/nets/kazakh/fb314-legacy.safetensors	nodes=1000	600	17.68	-0.17	35.61	140.0	

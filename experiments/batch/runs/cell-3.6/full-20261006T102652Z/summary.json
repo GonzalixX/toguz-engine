@@ -1,0 +1,82 @@
+{
+  "step": "cell-3.6",
+  "mode": "full",
+  "start_utc": "2026-10-06T10:26:52Z",
+  "end_utc": "2026-10-06T14:59:14Z",
+  "duration_s": 16342,
+  "exit_code": 0,
+  "state": "done",
+  "units": [
+    {
+      "name": "cell-movetime1600",
+      "unit": "pair",
+      "units_done": 300.0,
+      "seconds": 16339.8,
+      "seconds_per_unit": 54.466
+    }
+  ],
+  "phases": [
+    {
+      "name": "cell-movetime1600",
+      "kind": "arena-clock",
+      "unit": "pair",
+      "units_done": 300.0,
+      "seconds": 16339.8,
+      "seconds_per_unit": 54.466,
+      "full_units": 300.0,
+      "scale": 1.0,
+      "pilot_concurrency": 8.0,
+      "full_concurrency": 8.0,
+      "overhead_s": 0.0,
+      "projected_full_s": null,
+      "note": "",
+      "cpu_mean_pct": 11.8,
+      "cpu_max_pct": 65.0,
+      "ram_max_gb": 9.42,
+      "gpu_util_mean_pct": 0.0,
+      "gpu_mem_max_mb": 0.0,
+      "gpu_power_mean_w": 11.23,
+      "samples": 489
+    }
+  ],
+  "projected_full": null,
+  "results": [
+    {
+      "phase": "cell-movetime1600",
+      "out": "2026-10-05-fb-3.6-res3-vs-mlp256-movetime1600",
+      "a": "az:net=data/nets/kazakh/v36-res3-w10.safetensors",
+      "b": "az:net=data/nets/kazakh/v36-mlp256x2-w10.safetensors",
+      "tc": "movetime=1600",
+      "pairs": 300.0,
+      "elo": 8.69,
+      "lo": -16.46,
+      "hi": 33.92,
+      "elapsed_s": 16339.8,
+      "skipped": false
+    }
+  ],
+  "resources": {
+    "samples": 489,
+    "cpu_mean_pct": 11.8,
+    "cpu_max_pct": 65.0,
+    "ram_mean_gb": 8.65,
+    "ram_max_gb": 9.42,
+    "ram_total_gb": 15.26,
+    "gpu_util_mean_pct": 0.0,
+    "gpu_util_max_pct": 0.0,
+    "gpu_mem_max_mb": 0.0,
+    "gpu_power_mean_w": 11.23,
+    "gpu_power_max_w": 15.48
+  },
+  "machine": {
+    "os": "Windows-11-10.0.26100-SP0",
+    "logical_cores": 16,
+    "cpu_model": "AMD Ryzen 7 8845HS w/ Radeon 780M Graphics",
+    "ram_gb": 15.3,
+    "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU, 8188",
+    "git_commit": "7da367c"
+  },
+  "flags": [],
+  "git_commit": "7da367c",
+  "run_dir": "experiments\\batch\\runs\\cell-3.6\\full-20261006T102652Z"
+}

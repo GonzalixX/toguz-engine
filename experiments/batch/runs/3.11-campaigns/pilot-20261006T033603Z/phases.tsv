@@ -1,0 +1,7 @@
+control-selfplay	selfplay	game	300	2	180000	1	1	1	0	2026-10-06T03:36:05Z	2026-10-06T03:36:07Z	
+control-train	train	row-epoch	201454	2.255	440800000	1	1	1	2.2	2026-10-06T03:36:07Z	2026-10-06T03:36:13Z	device=cuda; gpu=NVIDIA GeForce RTX 4060 Laptop GPU; rows/epoch=31225; val=3526; epochs_run=6
+control-gate	arena-nodes	pair	20	4.7	1200	1	12	12	0	2026-10-06T03:36:13Z	2026-10-06T03:36:19Z	
+treatment-selfplay	selfplay	game	300	3	180000	1	1	1	0	2026-10-06T03:36:20Z	2026-10-06T03:36:23Z	
+treatment-train	train	row-epoch	224961	3.095	122444444	1	1	1	2.2	2026-10-06T03:36:23Z	2026-10-06T03:36:31Z	device=cuda; gpu=NVIDIA GeForce RTX 4060 Laptop GPU; rows/epoch=31225; val=3526; epochs_run=7
+treatment-gate	arena-nodes	pair	20	5.7	1200	1	12	12	0	2026-10-06T03:36:31Z	2026-10-06T03:36:38Z	
+match-end-nets	arena-nodes	pair	20	4.6	600	1	12	12	0	2026-10-06T03:36:40Z	2026-10-06T03:36:45Z	

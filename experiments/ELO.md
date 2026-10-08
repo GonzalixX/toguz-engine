@@ -107,6 +107,31 @@ cap), whose closing criterion is this same cell re-run successfully at
 `--threads 12`. Detail: the log file's "N6400 does not fit in RAM"
 section.
 
+## Every-control panel (roadmap 1.11, 2026-10-08)
+
+Joint maximum-likelihood rating of eight networks at `nodes=1000`/`8000` and
+of the champion lineage at `nodes=64000`/`512000`: balanced suite, fixed N,
+no `--sprt`, no tablebases, `v34-gen60` pinned at 0 per budget, 600/300/150/50
+pairs per pairing, binary at 952a23f (pre-#58, pre-1.14). Suite scale,
+**never chained** across budgets or with the random-opening ladder.
+
+| net | 1000 | 8000 | 64000 | 512000 |
+| --- | ---: | ---: | ---: | ---: |
+| `fb311c-gen10` | +297.3 | +328.4 | +372.8 | +349.2 |
+| `fb38-new407` | +204.8 | +210.7 | — | — |
+| `v35c-gen115` | +109.9 | +126.2 | +130.7 | +111.7 |
+| `v35b-gen75` | +58.7 | +71.5 | +94.9 | +72.3 |
+| `v34-gen60` | 0 | 0 | 0 | 0 |
+| `v33-gen30` | −135.1 | −123.4 | — | — |
+| `v31-mix075` | −210.5 | −191.6 | — | — |
+| `az-p7-gen6` | −272.8 | −252.5 | — | — |
+
+Same order at every budget; the champion's lead over `v35c-gen115` holds
+(+187 to +242). Intervals are about ±12 at 1k, ±19 at 8k, ±38 at 64k and
+±63 at 512k; they and the caveats are in
+`experiments/log/2026-10-08-roadmap-1.11-panel.md`, the fit's own tables in
+`experiments/log/2026-10-05-panel.md`.
+
 ## Index
 
 Currency mark: `[current]` (the figure is still the correct reading),
@@ -159,6 +184,7 @@ text discards it). If a section carries no other mark, it is `[current]`.
 - [Roadmap 3.6, the residual network's `movetime=1600` cell, 2026-10-07](log/2026-10-07-roadmap-3.6-movetime1600.md) `[current]` (pre-#58 binary) — decision, balanced suite, machine alone, 300 pairs, fixed N, no `--sprt`: `v36-res3-w10` over `v36-mlp256x2-w10` **+8.7 [−16.5, +33.9]**, a tie; with the 2026-09-28 screen (−10.4 at `movetime=100`, +43.7 at `nodes=1000`) the gap narrows and turns positive with time; both nets 237 wide, 3.6's full sweep on the 407 input is pending
 - [Roadmap 4.7, `c_base = 2000` confirmed at 180k and 750k simulations, 2026-10-07](log/2026-10-07-roadmap-4.7-confirmation.md) `[current]` — decision, fixed N, balanced suite, `fb311c-gen10` vs itself: `c_base=2000` over the constant coefficient **+68.0 [+32.7, +104.8]** at `nodes=180000` (150 pairs) and **+59.6 [+18.4, +102.6]** at `nodes=750000` (100 pairs); binary built at 9072bd0 (post-#58)
 - [Roadmap 1.14, MCTS terminal value scale: result vs stone margin, 2026-10-07](log/2026-10-07-mcts-terminal-value-screen.md) `[current]` — **decision**, fixed N, no `--sprt`, balanced suite, 600 pairs, `fb311c-gen10` with tablebases vs itself, `--tc movetime=100`, machine alone (idle 7/2/6 %): valuing a terminal as the game result (+1/-1/0) over `margin / 162` **+22.0 [+7.8, +36.3]**, pentanomial [53, 31, 392, 35, 89], no forfeits; adopted, margin path and `terminal=` deleted. Screening at `nodes=1000` (shared machine): +13.9 [−0.1, +27.9], pentanomial [56, 32, 400, 32, 80]. Within-version A/B on the suite's scale, not a ladder row; self-play data from now on is result-scale at terminals
+- [Roadmap 1.11, the every-control panel and the joint rating, 2026-10-08](log/2026-10-08-roadmap-1.11-panel.md) `[current]` (pre-#58, pre-1.14 binary) — decision, balanced suite, fixed N, no `--sprt`, no tablebases: eight nets at `nodes=1000`/`8000`, the lineage at `64000`/`512000`; same ranking at every budget, `fb311c-gen10` over `v35c-gen115` +187/+202/+242/+238; suite scale, never chained
 - [2026-09-27 model review — quoted evidence from untracked v35/v36 logs](log/2026-09-27-model-review-evidence.md#2026-09-27--evidence-quoted-by-the-model-review-from-untracked-sources) `[current]` — not an ADR 0019 measurement, a citation record: pins the self-play inference/search split (52 %/48 %), the v36 per-phase validation loss and policy top-1, and the v35 campaign parameters that `docs/reviews/2026-09-27-model-review.md` and `docs/roadmap.md` cite from files that are not tracked
 
 ## Reference machine

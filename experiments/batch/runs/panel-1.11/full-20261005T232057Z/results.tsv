@@ -1,0 +1,15 @@
+panel-nodes1000	2026-10-05-panel-1000-az-p7-gen6-vs-v35b-gen75	az:net=data/nets/kazakh/az-p7-gen6.safetensors	az:net=data/nets/kazakh/v35b-gen75.safetensors	nodes=1000	600	-323.92	-354.15	-297.1	145.6	
+panel-nodes1000	2026-10-05-panel-1000-az-p7-gen6-vs-v35c-gen115	az:net=data/nets/kazakh/az-p7-gen6.safetensors	az:net=data/nets/kazakh/v35c-gen115.safetensors	nodes=1000	600	-389.89	-424.86	-359.82	224.6	
+panel-nodes1000	2026-10-05-panel-1000-v31-mix075-vs-az-p7-gen6	az:net=data/nets/kazakh/v31-mix075.safetensors	az:net=data/nets/kazakh/az-p7-gen6.safetensors	nodes=1000	600	80.14	61.56	99.19	128.7	
+panel-nodes1000	2026-10-05-panel-1000-v31-mix075-vs-v35b-gen75	az:net=data/nets/kazakh/v31-mix075.safetensors	az:net=data/nets/kazakh/v35b-gen75.safetensors	nodes=1000	600	-271.38	-298.01	-247.18	129.2	
+panel-nodes1000	2026-10-05-panel-1000-v31-mix075-vs-v35c-gen115	az:net=data/nets/kazakh/v31-mix075.safetensors	az:net=data/nets/kazakh/v35c-gen115.safetensors	nodes=1000	600	-318.37	-348.06	-291.96	132.4	
+panel-nodes1000	2026-10-05-panel-1000-v33-gen30-vs-az-p7-gen6	az:net=data/nets/kazakh/v33-gen30.safetensors	az:net=data/nets/kazakh/az-p7-gen6.safetensors	nodes=1000	600	129.95	110.42	150.29	186.8	
+panel-nodes1000	2026-10-05-panel-1000-v33-gen30-vs-v31-mix075	az:net=data/nets/kazakh/v33-gen30.safetensors	az:net=data/nets/kazakh/v31-mix075.safetensors	nodes=1000	600	100.58	80.33	121.52	180.0	
+panel-nodes1000	2026-10-05-panel-1000-v33-gen30-vs-v35b-gen75	az:net=data/nets/kazakh/v33-gen30.safetensors	az:net=data/nets/kazakh/v35b-gen75.safetensors	nodes=1000	600	-198.26	-220.67	-177.26	120.7	
+panel-nodes1000	2026-10-05-panel-1000-v33-gen30-vs-v35c-gen115	az:net=data/nets/kazakh/v33-gen30.safetensors	az:net=data/nets/kazakh/v35c-gen115.safetensors	nodes=1000	600	-247.23	-272.25	-224.24	121.5	
+panel-nodes1000	2026-10-05-panel-1000-v34-gen60-vs-az-p7-gen6	az:net=data/nets/kazakh/v34-gen60.safetensors	az:net=data/nets/kazakh/az-p7-gen6.safetensors	nodes=1000	600	270.37	246.7	296.36	123.1	
+panel-nodes1000	2026-10-05-panel-1000-v34-gen60-vs-v31-mix075	az:net=data/nets/kazakh/v34-gen60.safetensors	az:net=data/nets/kazakh/v31-mix075.safetensors	nodes=1000	600	220.29	198.08	244.22	122.8	
+panel-nodes1000	2026-10-05-panel-1000-v34-gen60-vs-v33-gen30	az:net=data/nets/kazakh/v34-gen60.safetensors	az:net=data/nets/kazakh/v33-gen30.safetensors	nodes=1000	600	152.39	132.23	173.57	117.9	
+panel-nodes1000	2026-10-05-panel-1000-v34-gen60-vs-v35b-gen75	az:net=data/nets/kazakh/v34-gen60.safetensors	az:net=data/nets/kazakh/v35b-gen75.safetensors	nodes=1000	600	-80.75	-99.5	-62.46	114.4	
+panel-nodes1000	2026-10-05-panel-1000-v34-gen60-vs-v35c-gen115	az:net=data/nets/kazakh/v34-gen60.safetensors	az:net=data/nets/kazakh/v35c-gen115.safetensors	nodes=1000	600	-110.09	-130.66	-90.24	118.0	
+panel-nodes1000	2026-10-05-panel-1000-v35b-gen75-vs-v35c-gen115	az:net=data/nets/kazakh/v35b-gen75.safetensors	az:net=data/nets/kazakh/v35c-gen115.safetensors	nodes=1000	600	-60.24	-78.53	-42.27	183.5	

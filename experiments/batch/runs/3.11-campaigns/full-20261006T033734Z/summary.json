@@ -1,0 +1,84 @@
+{
+  "step": "3.11-campaigns",
+  "mode": "full",
+  "start_utc": "2026-10-06T03:37:34Z",
+  "end_utc": "2026-10-06T09:24:56Z",
+  "duration_s": 20842,
+  "exit_code": 0,
+  "state": "done",
+  "units": [
+    {
+      "name": "match-end-nets",
+      "unit": "pair",
+      "units_done": 600.0,
+      "seconds": 127.5,
+      "seconds_per_unit": 0.2125
+    }
+  ],
+  "phases": [
+    {
+      "name": "match-end-nets",
+      "kind": "arena-nodes",
+      "unit": "pair",
+      "units_done": 600.0,
+      "seconds": 127.5,
+      "seconds_per_unit": 0.2125,
+      "full_units": 600.0,
+      "scale": 1.0,
+      "pilot_concurrency": 12.0,
+      "full_concurrency": 12.0,
+      "overhead_s": 0.0,
+      "projected_full_s": null,
+      "note": "",
+      "cpu_mean_pct": 100.0,
+      "cpu_max_pct": 100.0,
+      "ram_max_gb": 4.96,
+      "gpu_util_mean_pct": 0.0,
+      "gpu_mem_max_mb": 0.0,
+      "gpu_power_mean_w": 11.18,
+      "samples": 3
+    }
+  ],
+  "projected_full": null,
+  "results": [
+    {
+      "phase": "match-end-nets",
+      "out": "2026-10-05-fb-3.11-treatment-vs-control-n1000",
+      "a": "az:net=data/nets/kazakh/fb311t-gen10.safetensors",
+      "b": "az:net=data/nets/kazakh/fb311c-gen10.safetensors",
+      "tc": "nodes=1000",
+      "pairs": 600.0,
+      "elo": -31.65,
+      "lo": -49.48,
+      "hi": -13.97,
+      "elapsed_s": 127.5,
+      "skipped": false
+    }
+  ],
+  "resources": {
+    "samples": 626,
+    "cpu_mean_pct": 40.38,
+    "cpu_max_pct": 100.0,
+    "ram_mean_gb": 12.9,
+    "ram_max_gb": 15.19,
+    "ram_total_gb": 15.26,
+    "gpu_util_mean_pct": 13.75,
+    "gpu_util_max_pct": 45.0,
+    "gpu_mem_max_mb": 248.0,
+    "gpu_power_mean_w": 5.34,
+    "gpu_power_max_w": 15.89
+  },
+  "machine": {
+    "os": "Windows-11-10.0.26100-SP0",
+    "logical_cores": 16,
+    "cpu_model": "AMD Ryzen 7 8845HS w/ Radeon 780M Graphics",
+    "ram_gb": 15.3,
+    "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU, 8188",
+    "git_commit": "42474b5"
+  },
+  "flags": [
+    "RAM peaked at 15.2 of 15.3 GB (> 90 %): lower the threads of the heaviest phase"
+  ],
+  "git_commit": "42474b5",
+  "run_dir": "experiments\\batch\\runs\\3.11-campaigns\\full-20261006T033734Z"
+}

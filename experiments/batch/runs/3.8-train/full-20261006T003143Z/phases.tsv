@@ -1,0 +1,2 @@
+train-new407	train	row-epoch	178683264	4791.408	178683128	1	1	1	23.5	2026-10-06T00:31:52Z	2026-10-06T01:52:07Z	device=cuda; gpu=NVIDIA GeForce RTX 4060 Laptop GPU; rows/epoch=6931690; val=770169; epochs_run=24
+train-control237	train	row-epoch	177820320	1714.583	177819488	1	1	1	10.9	2026-10-06T01:52:15Z	2026-10-06T02:21:00Z	device=cuda; gpu=NVIDIA GeForce RTX 4060 Laptop GPU; rows/epoch=6898274; val=766359; epochs_run=24

@@ -1,0 +1,11 @@
+{
+  "step": "3.8-match",
+  "mode": "pilot",
+  "start_utc": "2026-10-06T02:24:43Z",
+  "clock": true,
+  "kind": "arena-nodes,arena-clock",
+  "pid": 438,
+  "winpid": 10940,
+  "git_commit": "42474b5",
+  "host": "GonzaloPC"
+}

@@ -1,0 +1,11 @@
+{
+  "step": "3.8-train",
+  "mode": "pilot",
+  "start_utc": "2026-10-06T00:21:33Z",
+  "clock": false,
+  "kind": "train",
+  "pid": 8456,
+  "winpid": 21496,
+  "git_commit": "280a8a7",
+  "host": "GonzaloPC"
+}

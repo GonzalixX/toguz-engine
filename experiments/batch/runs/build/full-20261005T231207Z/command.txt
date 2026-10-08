@@ -1,0 +1,5 @@
+cargo build --release -p tk-arena-cli -p tk-selfplay --message-format=short 
+uv sync --project python/az 
+uv sync --project python/plots 
+nvidia-smi -L 
+uv run --project python/az python -c import\ torch\;\ print\(\'torch\'\,\ torch.__version__\,\ \'cuda\ available:\'\,\ torch.cuda.is_available\(\)\,\ torch.cuda.get_device_name\(0\)\ if\ torch.cuda.is_available\(\)\ else\ \'-\'\) 

@@ -1,0 +1,6 @@
+experiments/results/2026-10-05-fb-1.12-book-vs-nobook-movetime100.json
+experiments/results/2026-10-05-fb-1.12-portrait-movetime100.json
+experiments/results/2026-10-05-fb-1.12-portrait-movetime1000.json
+experiments/results/2026-10-05-fb-1.12-portrait-movetime5000.json
+experiments/results/2026-10-05-fb-1.12-az-vs-abnnue-movetime100.json
+experiments/results/2026-10-05-fb-1.12-az-vs-abnnue-movetime20.json
