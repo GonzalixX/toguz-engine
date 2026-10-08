@@ -1,192 +1,249 @@
-//! `book` subcommand (Fase 6 Paso 4, ADR 0018): best-first construction of an
-//! opening book with the strongest available agent (`build`), and a summary
-//! report of an existing book file (`stat`).
+//! `book` subcommand (ADR 0018): `build` makes an opening book with the
+//! `az` agent's deep searches ([`crate::book_build`] holds the algorithm and
+//! this file the `az` scorer and the command line glue); `stat` summarises a
+//! book file.
 
-use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashSet};
-use std::path::Path;
-use std::time::Instant;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
-use tk_agents::AgentSpec;
-use tk_arena::referee::TimeControl;
-use tk_core::{Agent, Move, Position, Ruleset};
+use tk_agents::rng::mix;
+use tk_agents::{build_az, AgentSpec, AzAgent};
+use tk_core::checksum::{sha256, to_hex};
+use tk_core::{Agent, Budget, Position, Ruleset};
 
-/// One position waiting to be expanded, ordered by how promising it looks for
-/// whoever is about to move there (ADR 0018 D2: best-first expansion, not a
-/// full fixed-branching search to a fixed depth in a fixed order).
-struct Frontier {
-    /// The position's own evaluation, from the perspective of its side to
-    /// move -- used only to order the [`BinaryHeap`], never stored.
-    priority: i32,
-    /// Half-moves from the root.
-    ply: u32,
-    pos: Position,
-}
+use crate::book_build::{self, BuildConfig, MoveScore, Scorer, Searched};
 
-impl PartialEq for Frontier {
-    fn eq(&self, other: &Self) -> bool {
-        self.priority == other.priority
-    }
-}
-impl Eq for Frontier {}
-impl PartialOrd for Frontier {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-impl Ord for Frontier {
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.priority.cmp(&other.priority)
-    }
-}
+/// Default temperature of the softmax that turns completed-Q values into
+/// reach probabilities (`--tau`).
+pub const DEFAULT_TAU: f32 = 0.05;
 
-/// Runs `book build`: a best-first expansion of the game tree from the
-/// initial position of `rs`, using `agent_spec` (parsed the same way the
-/// arena parses `--agent`) to score every candidate move, one fresh agent
-/// built once for the whole run (its own internal RNG, if any, keeps
-/// advancing across calls -- deterministic given `seed` and the fixed
-/// expansion order the priority queue produces, same criterion as the rest
-/// of the project's `--seed` contracts).
-///
-/// At every position with `ply < depth` not already visited (by Zobrist key)
-/// and not terminal: every legal move is scored by searching the resulting
-/// position with `budget` (or, if that position is itself terminal, with the
-/// exact `tk_eval::terminal_score`, no search needed) and negating the
-/// result to the mover's own perspective (standard negamax convention). The
-/// best `save_per_position` (or fewer, if there are not that many legal
-/// moves) are written as book entries for this position, and the best
-/// `moves_per_position` of *those* have their resulting positions pushed
-/// back onto the frontier (unless doing so would exceed `depth`), each with
-/// its own (non-negated) evaluation as priority: a child ranked strong for
-/// its own mover is a branch either player would actually steer into, so it
-/// is explored first.
-///
-/// Saving more than is expanded costs almost nothing, which is the whole
-/// reason the two numbers are separate: every legal move has already been
-/// searched by the time either truncation happens, so the extra entries are
-/// weights that would otherwise be computed and discarded. Expanding more,
-/// on the other hand, is what makes the tree wide and the build long. The
-/// two used to be one number, and every book built before they were split
-/// behaves as `save_per_position == moves_per_position`.
-///
-/// Prints progress every 20 positions processed, since this can take a
-/// while. Exits the process with status 1 (after printing to stderr) if the
-/// resulting book cannot be written.
-#[allow(clippy::too_many_arguments)]
-pub fn run_build(
-    rs: &Ruleset,
-    ruleset_name: &str,
-    agent_spec: &str,
-    tc: TimeControl,
-    depth: u32,
-    moves_per_position: usize,
-    save_per_position: usize,
+/// Minimum time between two rewrites of the book file during a build (it is
+/// always rewritten once on exit; the journal is the durable record).
+const BOOK_REWRITE_INTERVAL: Duration = Duration::from_secs(600);
+
+/// [`Scorer`] backed by an `az` agent: one deep, fixed-node search per
+/// position, from a fresh game with empty history, seeded from the position's
+/// own Zobrist key.
+struct AzScorer {
+    agent: AzAgent,
+    rs: Ruleset,
+    budget: Budget,
     seed: u64,
-    out: &Path,
-) {
-    let tag = tk_book::RulesetTag::of(rs).unwrap_or_else(|| {
-        eprintln!(
-            "el libro solo admite los cuatro reglamentos con constructor canónico \
-             ({ruleset_name:?} no es uno de ellos)"
-        );
-        std::process::exit(2);
-    });
+    tau: f32,
+    cancel: AtomicBool,
+}
 
-    let spec = AgentSpec::parse(agent_spec).unwrap_or_else(|e| {
-        eprintln!("especificación de agente inválida {agent_spec:?}: {e}");
-        std::process::exit(2);
-    });
-    let mut agent = tk_agents::build(&spec, seed).unwrap_or_else(|e| {
-        eprintln!("no se pudo construir el agente {agent_spec:?}: {e}");
-        std::process::exit(2);
-    });
-    agent.new_game(rs);
-    let budget = tc.budget();
-
-    let mut frontier: BinaryHeap<Frontier> = BinaryHeap::new();
-    frontier.push(Frontier {
-        priority: 0,
-        ply: 0,
-        pos: Position::initial(rs),
-    });
-
-    let mut visited: HashSet<u64> = HashSet::new();
-    let mut entries: Vec<tk_book::Entry> = Vec::new();
-    let mut positions_done: u64 = 0;
-    let mut max_ply_reached: u32 = 0;
-    let start = Instant::now();
-
-    while let Some(node) = frontier.pop() {
-        let key = node.pos.zobrist();
-        if !visited.insert(key) {
-            continue;
+impl Scorer for AzScorer {
+    fn search(&mut self, pos: &Position) -> Searched {
+        self.agent.reseed(mix(self.seed ^ mix(pos.zobrist())));
+        self.agent.new_game(&self.rs);
+        let (report, insight) =
+            self.agent
+                .choose_with_insight(pos, &[], self.budget, &self.cancel, &mut |_| {});
+        let insight = insight.expect("no book is configured, so every call is a real search");
+        let q_max = insight
+            .policy_q
+            .iter()
+            .map(|&(_, q)| q)
+            .fold(f32::NEG_INFINITY, f32::max);
+        let weights: Vec<f64> = insight
+            .policy_q
+            .iter()
+            .map(|&(_, q)| (f64::from(q - q_max) / f64::from(self.tau)).exp())
+            .collect();
+        let total: f64 = weights.iter().sum();
+        Searched {
+            best: report.best_move,
+            moves: insight
+                .policy_q
+                .iter()
+                .zip(&weights)
+                .map(|(&(mv, value), w)| MoveScore {
+                    mv,
+                    value,
+                    prob: (w / total) as f32,
+                })
+                .collect(),
         }
-        debug_assert!(
-            node.ply < depth,
-            "a position beyond the book depth was pushed onto the frontier"
-        );
-        if node.pos.is_terminal(rs).is_some() {
-            continue;
-        }
+    }
+}
 
-        let legal = node.pos.legal_move_list(rs);
-        let mut candidates: Vec<(Move, i16, Position, i32)> = Vec::with_capacity(legal.len());
-        for &mv in legal.iter() {
-            let mut child = node.pos;
-            child.make_move(rs, mv);
-            let child_score = match child.is_terminal(rs) {
-                Some(outcome) => tk_eval::terminal_score(&outcome, child.side()),
-                // Empty history: this explores the opening tree breadth-first
-                // from the initial position, not a single played game, so
-                // there is no real move-by-move history to give the agent
-                // for a candidate reached this way (ADR 0023 D4's repetition
-                // heuristic simply does not apply here).
-                None => agent.choose(&child, &[], budget).score,
-            };
-            let weight_for_parent =
-                (-i32::from(child_score.0)).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
-            candidates.push((mv, weight_for_parent, child, i32::from(child_score.0)));
-        }
-        // Best (highest weight for the mover at `node`) first.
-        candidates.sort_by_key(|c| std::cmp::Reverse(c.1));
-        candidates.truncate(save_per_position);
-
-        for (rank, (mv, weight, child, child_priority)) in candidates.into_iter().enumerate() {
-            entries.push(tk_book::Entry { key, mv, weight });
-            // Only the best few are followed: the rest are recorded for what
-            // the search thought of them, not to be played on from.
-            if rank < moves_per_position && node.ply + 1 < depth {
-                frontier.push(Frontier {
-                    priority: child_priority,
-                    ply: node.ply + 1,
-                    pos: child,
-                });
+/// Sorted `relative/path:size` list of every file under `dir` (empty marker if
+/// unreadable), so the journal fingerprint notices a changed tablebase.
+fn describe_dir(dir: &Path) -> String {
+    fn walk(base: &Path, dir: &Path, out: &mut Vec<String>) {
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in rd.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(base, &path, out);
+            } else if let Ok(meta) = entry.metadata() {
+                let rel = path.strip_prefix(base).unwrap_or(&path);
+                out.push(format!(
+                    "{}:{}",
+                    rel.to_string_lossy()
+                        .replace(std::path::MAIN_SEPARATOR, "/"),
+                    meta.len()
+                ));
             }
         }
+    }
+    let mut files = Vec::new();
+    walk(dir, dir, &mut files);
+    files.sort();
+    format!("{} file(s) {}", files.len(), files.join(" "))
+}
 
-        positions_done += 1;
-        max_ply_reached = max_ply_reached.max(node.ply);
-        if positions_done.is_multiple_of(20) {
-            eprintln!(
-                "book build: {positions_done} posición(es) procesadas, {} entrada(s), \
-                 {} en cola, {:.1}s",
-                entries.len(),
-                frontier.len(),
-                start.elapsed().as_secs_f64()
+/// Everything `book build` takes from the command line.
+pub struct BuildArgs {
+    /// Agent specification (`az:net=...,tb=...`).
+    pub agent: String,
+    /// Ruleset name (for the header and the error messages).
+    pub ruleset_name: String,
+    /// Nodes of every position's search.
+    pub nodes: u64,
+    /// Smallest reach worth expanding.
+    pub min_reach: f64,
+    /// Positions per wave.
+    pub wave: usize,
+    /// Worker threads (`None`: available cores).
+    pub workers: Option<usize>,
+    /// Stop after this many positions.
+    pub max_positions: Option<u64>,
+    /// Stop after this many hours.
+    pub hours: Option<f64>,
+    /// Ply ceiling (`None`: no ceiling).
+    pub max_ply: Option<u32>,
+    /// Seed of the agents (mixed with every position key).
+    pub seed: u64,
+    /// Softmax temperature of the reach probabilities.
+    pub tau: f32,
+    /// Book file.
+    pub out: PathBuf,
+}
+
+/// Runs `book build`; exits the process with status 2 for a bad argument and
+/// 1 if the build fails.
+pub fn run_build(rs: &Ruleset, args: &BuildArgs) {
+    let fail = |code: i32, msg: String| -> ! {
+        eprintln!("{msg}");
+        std::process::exit(code);
+    };
+    let tag = tk_book::RulesetTag::of(rs).unwrap_or_else(|| {
+        fail(
+            2,
+            format!(
+                "the book only supports the four canonical rulesets ({:?} is not one)",
+                args.ruleset_name
+            ),
+        )
+    });
+    let spec = AgentSpec::parse(&args.agent).unwrap_or_else(|e| {
+        fail(
+            2,
+            format!("invalid agent specification {:?}: {e}", args.agent),
+        )
+    });
+    if spec.name != "az" && spec.name != "gumbel-az" {
+        fail(
+            2,
+            format!("book build needs an `az` agent, got {:?}", spec.name),
+        );
+    }
+    for (key, _) in &spec.params {
+        if key == "book" || key == "movetime" {
+            fail(
+                2,
+                format!(
+                    "`{key}=` makes the search depend on a book or the clock: not allowed here"
+                ),
             );
         }
     }
-
-    if let Err(err) = tk_book::write_book(out, tag, max_ply_reached, &entries) {
-        eprintln!("cannot write {}: {err}", out.display());
-        std::process::exit(1);
+    if args.nodes == 0 || args.wave == 0 || args.workers == Some(0) {
+        fail(
+            2,
+            "--nodes, --wave and --workers must be at least 1".to_string(),
+        );
     }
-    println!(
-        "{positions_done} posición(es), {} entrada(s), profundidad máxima {} escritas en {}",
-        entries.len(),
-        max_ply_reached,
-        out.display()
-    );
+    if !(args.min_reach > 0.0 && args.min_reach <= 1.0) {
+        fail(2, "--min-reach must be in (0, 1]".to_string());
+    }
+    if args.tau <= 0.0 || !args.tau.is_finite() {
+        fail(2, "--tau must be positive".to_string());
+    }
+    let workers = args.workers.unwrap_or_else(|| {
+        std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get)
+    });
+
+    let mut scorers: Vec<Box<dyn Scorer>> = Vec::with_capacity(workers);
+    for _ in 0..workers {
+        let mut agent = build_az(&spec, args.seed)
+            .unwrap_or_else(|e| fail(2, format!("cannot build the agent {:?}: {e}", args.agent)));
+        agent.new_game(rs);
+        scorers.push(Box::new(AzScorer {
+            agent,
+            rs: *rs,
+            budget: Budget::nodes(args.nodes),
+            seed: args.seed,
+            tau: args.tau,
+            cancel: AtomicBool::new(false),
+        }));
+    }
+
+    let mut fingerprint = vec![
+        format!("agent: {spec}"),
+        format!("nodes: {}", args.nodes),
+        format!("min-reach: {:e}", args.min_reach),
+        format!("wave: {}", args.wave),
+        format!("ruleset: {}", args.ruleset_name),
+        format!("seed: {}", args.seed),
+        format!("tau: {}", args.tau),
+        format!("max-ply: {:?}", args.max_ply),
+    ];
+    for (key, value) in &spec.params {
+        if key == "net" || key == "nnue" {
+            let bytes = std::fs::read(value)
+                .unwrap_or_else(|e| fail(2, format!("cannot read {key}={value}: {e}")));
+            fingerprint.push(format!("file {key}: {}", to_hex(&sha256(&bytes))));
+        }
+    }
+
+    for (key, value) in &spec.params {
+        if key == "tb" {
+            fingerprint.push(format!("dir tb: {}", describe_dir(Path::new(value))));
+        }
+    }
+
+    let cfg = BuildConfig {
+        rs: *rs,
+        tag,
+        min_reach: args.min_reach,
+        wave: args.wave,
+        max_positions: args.max_positions,
+        max_ply: args.max_ply,
+        time_limit: args.hours.map(|h| Duration::from_secs_f64(h * 3600.0)),
+        out: &args.out,
+        fingerprint,
+        rewrite_interval: BOOK_REWRITE_INTERVAL,
+        progress: true,
+    };
+    match book_build::build(&cfg, scorers) {
+        Ok(s) => println!(
+            "{} position(s), {} entr(ies), {} wave(s), max ply {}, {} left in the frontier ({:?}); book in {}",
+            s.positions,
+            s.entries,
+            s.waves,
+            s.max_ply,
+            s.frontier,
+            s.stop,
+            args.out.display()
+        ),
+        Err(e) => fail(1, format!("book build failed: {e}")),
+    }
 }
 
 /// The canonical [`Ruleset`] a [`tk_book::RulesetTag`] was tagged from
@@ -203,7 +260,7 @@ fn ruleset_for_tag(tag: tk_book::RulesetTag) -> Ruleset {
 }
 
 /// Runs `book stat`: prints the number of distinct positions, total entries,
-/// maximum depth, and the recorded moves (with weight) for the initial
+/// maximum depth, and the recorded moves (weight = completed Q x 10000) for the initial
 /// position of the book's own rule set. Exits the process with status 1 (to
 /// stderr) if `path` does not load as a valid book.
 pub fn run_stat(path: &Path) {
@@ -236,10 +293,68 @@ pub fn run_stat(path: &Path) {
         println!("posición inicial:");
         for e in initial_moves {
             println!(
-                "  {} peso {}",
+                "  {} peso {} (valor {:+.4})",
                 initial_pos.move_to_notation(&rs, e.mv),
-                e.weight
+                e.weight,
+                f64::from(e.weight) / tk_book::WEIGHT_SCALE
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::book_build::sibling;
+
+    fn out_path(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("tk-book-az-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        dir.join("book.tkb")
+    }
+
+    fn args(out: PathBuf, workers: usize) -> BuildArgs {
+        BuildArgs {
+            agent: format!(
+                "az:net={}",
+                concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../crates/tk-net/tests/fixtures/dummy.safetensors"
+                )
+            ),
+            ruleset_name: "kazakh".to_string(),
+            nodes: 24,
+            min_reach: 0.01,
+            wave: 3,
+            workers: Some(workers),
+            max_positions: Some(9),
+            hours: None,
+            max_ply: None,
+            seed: 3,
+            tau: DEFAULT_TAU,
+            out,
+        }
+    }
+
+    /// The real `az` scorer, through the whole pipeline: one worker and four
+    /// workers write byte-identical books and journals, and the book plays
+    /// the search's move at the root.
+    #[test]
+    fn az_books_are_identical_for_any_number_of_workers() {
+        let rs = Ruleset::kazakh();
+        let (a, b) = (out_path("w1"), out_path("w4"));
+        run_build(&rs, &args(a.clone(), 1));
+        run_build(&rs, &args(b.clone(), 4));
+        assert_eq!(std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap());
+        assert_eq!(
+            std::fs::read(sibling(&a, ".journal")).unwrap(),
+            std::fs::read(sibling(&b, ".journal")).unwrap()
+        );
+        let book = tk_book::Book::load(&a).expect("book loads");
+        let root = Position::initial(&rs);
+        let moves = book.moves(root.zobrist());
+        assert_eq!(moves.len(), root.legal_move_list(&rs).len());
+        assert!(moves.iter().skip(1).all(|e| e.weight < moves[0].weight));
     }
 }

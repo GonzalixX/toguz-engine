@@ -133,7 +133,6 @@ export const state = {
       file: '',
       bookEnabled: false,
       book: '',
-      varyOpenings: false,
       /// `'none'` (the default: no clock for the human player at all, see
       /// `newGameForm`'s own doc comment), `'movetime'` or `'clock'`.
       tcMode: 'none',
@@ -531,9 +530,6 @@ export function newGameForm() {
   if (fileSpec(f.ruleset, f.level).options.length > 0) form.file = f.file;
   if (f.bookEnabled) {
     form.book = f.book;
-    // Only ever sent when it was asked for: the default is what the book's
-    // strength was measured with.
-    if (f.varyOpenings) form.vary = 'true';
   }
   fillTcFields(form, f);
   return form;
@@ -574,7 +570,6 @@ export function resumeGameForm() {
   if (fileSpec(f.ruleset, f.level).options.length > 0) form.file = f.file;
   if (f.bookEnabled) {
     form.book = f.book;
-    if (f.varyOpenings) form.vary = 'true';
   }
   fillTcFields(form, f);
   return form;

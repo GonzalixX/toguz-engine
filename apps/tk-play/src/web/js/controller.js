@@ -328,7 +328,6 @@ function wireSetupForm() {
   field('f-color', 'color');
   field('f-book', 'book');
   field('f-book-enable', 'bookEnabled', 'checked');
-  field('f-vary', 'varyOpenings', 'checked');
   field('f-movetime', 'movetimeMs');
   $('f-rival').addEventListener('input', (ev) => model.setSetupField('rival', ev.target.value));
   $('f-platform').addEventListener('input', (ev) => model.setSetupField('platform', ev.target.value));

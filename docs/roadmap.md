@@ -46,9 +46,11 @@ of this holds, and the roadmap then keeps only parked items:
    for short ones.
 4. **A sensible clock default** (4.5, no sweep), so that a game under a
    real clock spends its time sensibly with no tuning.
-5. **An opening book built by the final champion itself** (deep search,
-   minutes per position, first ~6-8 half-moves): it replaces a short search
-   with a much deeper one of the same engine. The old `az-gen7` book lost
+5. **An opening book built by the final champion itself** (`tk-tools book
+   build`, ADR 0018 addendum 2026-10-09: one deep search per position,
+   expanded by reach probability, every core): **a 4-hour build
+   (`--hours 4`, Gonza 2026-10-09), all the machine, nothing else running**.
+   It replaces a short search with a much deeper one of the same engine. The old `az-gen7` book lost
    -292.9 because it imported a far weaker net's choices (1.12). Built last,
    since a book belongs to the net that made it.
 6. **Deployed**: the PlayStrategy bot runs that engine; README, CLAUDE.md,
@@ -563,7 +565,7 @@ Order from here:
    Distillation was considered and dropped (Gonza, 2026-10-09: complex, little
    expected gain now).
 5. **3.20** and **3.21** (one decision each), 3.22 (one screen); then the
-   champion's own book (end state, item 5).
+   champion's own book (end state, item 5: 4 hours).
 6. Opportunistic: 4.5 (a sensible default, no sweep), 4.4 (optional, no
    measurement), section 5's round-sizing, sections 6 and 8.
 

@@ -21,7 +21,7 @@ use crate::tournament::ArenaError;
 /// an explicit spec always wins over the arena's own default. On
 /// `bins/tk-engine`, the only engine `Seed` is defined for today, it drives
 /// `az`'s own search (`NetFile`'s agent) exclusively; the engine-level book
-/// keeps `BookSeed` as its only seed, entirely unaffected by `Seed`. The
+/// is deterministic and uses no seed. The
 /// automatic `Seed` is sent with [`ProcessAgent::try_set_option`], which
 /// tolerates the engine rejecting it as an unknown option, unlike every
 /// other option in `spec`'s parameters (those still fail the whole match,
