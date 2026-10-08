@@ -402,12 +402,12 @@ fn write_test_book(dir: &std::path::Path, name: &str) -> (String, String) {
             tk_book::Entry {
                 key: pos.zobrist(),
                 mv: best,
-                weight: 100,
+                weight: 2500,
             },
             tk_book::Entry {
                 key: pos.zobrist(),
                 mv: second,
-                weight: 75,
+                weight: 1000,
             },
         ],
     )
@@ -423,9 +423,9 @@ fn write_test_book(dir: &std::path::Path, name: &str) -> (String, String) {
 ///
 /// A book file holds a handful of moves per position, not all of them, so
 /// the explorer lists every legal move and marks the ones the book has no
-/// opinion about as exactly that: `null` weight and `null` probability, not
+/// opinion about as exactly that: `null` weight and `null` value, not
 /// a zero that would read as a measured judgement. The recorded ones carry
-/// the probability the engine's own lottery would play them with.
+/// their weight and value, and the engine plays the highest.
 #[test]
 fn the_book_explorer_reports_recorded_moves_and_marks_the_rest_as_absent() {
     let dir = std::env::temp_dir().join("tk-play-serve-book-explorer");
@@ -444,21 +444,16 @@ fn the_book_explorer_reports_recorded_moves_and_marks_the_rest_as_absent() {
     assert_eq!(body.matches("\"notation\":").count(), 9, "body: {body}");
     // Seven of them have nothing recorded, and say so with `null`.
     assert_eq!(body.matches("\"weight\":null").count(), 7, "body: {body}");
-    // The best-weighted move comes first and carries a real probability.
+    // The best-weighted move comes first and carries its value.
     let first = body
         .split("\"moves\":[")
         .nth(1)
         .expect("a moves array")
         .to_string();
     assert_eq!(field(&first, "notation"), best, "body: {body}");
-    assert_eq!(field(&first, "weight"), "100", "body: {body}");
-    // The fixture's two weights are exactly one temperature apart (0.25
-    // stone), so the softmax ratio is e:1 and the better move is played
-    // 73.1% of the time -- the arithmetic, not a guess.
-    assert!(
-        field(&first, "probability").starts_with("0.731"),
-        "one temperature of gap gives e:1, i.e. 73.1%: {body}"
-    );
+    assert_eq!(field(&first, "weight"), "2500", "body: {body}");
+    // The weight is completed Q times 10 000; `value` is the same on [-1, 1].
+    assert_eq!(field(&first, "value"), "0.2500", "body: {body}");
 
     // Walking down the line the book covers and then past it: one ply in,
     // this one-position book has nothing more to say, and says so rather
@@ -474,25 +469,21 @@ fn the_book_explorer_reports_recorded_moves_and_marks_the_rest_as_absent() {
     assert_eq!(status, 400);
 }
 
-/// A game started with a book asks the engine for a seed of its own, so that
-/// two games with the same settings are not condemned to the same opening,
-/// and only asks it to widen the choice when that was explicitly requested.
+/// A game started with a book is accepted.
 #[test]
-fn a_game_with_a_book_is_accepted_with_and_without_varied_openings() {
+fn a_game_with_a_book_is_accepted() {
     let dir = std::env::temp_dir().join("tk-play-serve-book-seed");
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::create_dir_all(&dir);
     write_test_book(&dir, "test-book");
     let server = TestServer::start(&dir);
 
-    for form in [
+    let (status, body) = server.post(
+        "/api/new",
         "ruleset=kazakh&color=white&level=classic&tc=movetime&movetime_ms=200&book=test-book",
-        "ruleset=kazakh&color=white&level=classic&tc=movetime&movetime_ms=200&book=test-book&vary=true",
-    ] {
-        let (status, body) = server.post("/api/new", form);
-        assert_eq!(status, 200, "body: {body}");
-        assert_eq!(field(&body, "rivalBook"), "test-book", "body: {body}");
-    }
+    );
+    assert_eq!(status, 200, "body: {body}");
+    assert_eq!(field(&body, "rivalBook"), "test-book", "body: {body}");
 }
 
 #[test]

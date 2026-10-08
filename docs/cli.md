@@ -224,7 +224,7 @@ same parameters `tk-arena-cli --agent` accepts:
 --agent ab:tb=data/tablebases/bestemshi,nnue=data/nets/kazakh/red.safetensors
 
 # with opening book (ADR 0018): book moves played without searching while it covers the position
---agent ab:book=data/books/kazakh-az-gen7-book-fixed.tkb
+--agent ab:book=data/books/<book>.tkb
 ```
 
 `ab` parameters: `depth` (depth ceiling, combined with the caller's
@@ -269,8 +269,6 @@ option name TbPath type string default <empty>
 option name NnueFile type string default <empty>
 option name NetFile type string default <empty>
 option name BookFile type string default <empty>
-option name BookSeed type spin default 0 min 0 max 9223372036854775807
-option name BookTemperature type spin default 25 min 1 max 10000
 option name Seed type spin default 0 min 0 max 9223372036854775807
 option name Threads type spin default 1 min 1 max 64
 option name RepetitionDraw type check default true
@@ -281,19 +279,14 @@ bestmove 76
 ```
 
 `Ruleset` is served by `crates/tk-protocol/src/server.rs` (the server,
-not the engine); the rest are announced by `bins/tk-engine`. `BookSeed`
-is the seed of the random generator the engine uses to pick among
-equally-weighted book moves; `BookTemperature` is in hundredths of a
-stone (the default value, `25`, is
-`tk_book::DEFAULT_TEMPERATURE_STONES * 100`).
+not the engine); the rest are announced by `bins/tk-engine`. The book
+is played deterministically (the highest-weight entry), so there are no book
+seed or temperature options.
 
 `Seed` (roadmap §5) is the seed the `NetFile` agent (`az`) is built
 with, mixed the same way an in-process `az` agent's own `seed=` spec
-parameter would be. It drives `az`'s own search only: the book keeps
-`BookSeed` as its only seed, entirely unaffected by `Seed`, with no
-change to its default behaviour from this option existing. `BookSeed`
-reseeds the book's own weighted choice every `new_game`; `Seed` instead
-seeds `az`'s search and only changes when set, never automatically at
+parameter would be. It drives `az`'s own search only (never the book,
+which is deterministic); it only changes when set, never automatically at
 `new_game`. Setting `Seed` rebuilds `net_agent` in place, the same way
 `TbPath`/`BookFile` already do. Defaults to `0`, so a session that
 never sends it behaves exactly as before this option existed. The
@@ -326,7 +319,7 @@ behaviour exactly, for a server or opponent that does not apply the rule
 (PlayStrategy, ADR 0020, sets this to `false`). Applied to `self.rs`
 immediately, and reapplied on every `new_game`/`Ruleset` `setoption` (a
 fresh `Ruleset::by_name` would otherwise silently reset it to `true`, the
-same pattern `Seed`/`BookTemperature` already follow). `position ...
+same pattern `Seed` already follows). `position ...
 moves ...` also feeds the engine's own repetition detection: `serve`
 rebuilds the key history from the position command via a `tk_core::Game`
 and passes `Game::history()` to `Engine::search`.
@@ -384,44 +377,58 @@ came in Phase 3, by retrograde analysis (`docs/history/fase-3.md` §Closing).
 
 ## `tk-tools book`: opening book
 
-Subcommands `book build` (best-first construction with a real agent,
-ADR 0018 D2) and `book stat` (inspecting an already-built book).
+Subcommands `book build` (one deep `az` search per book position, expanded
+by reach probability; ADR 0018 addendum 2026-10-09) and `book stat`
+(inspecting an already-built book).
 
 ```sh
-$ ./target/release/tk-tools book build --agent ab:depth=2 --ruleset kazakh \
-  --tc depth=2 --depth 2 --moves-per-position 2 --seed 1 \
-  --out data/books/prueba.tkb
-3 posición(es), 6 entrada(s), profundidad máxima 1 escritas en data/books/prueba.tkb
+$ ./target/release/tk-tools book build \
+  --agent "az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh" \
+  --nodes 200000 --min-reach 1e-4 --wave 64 --workers 8 \
+  --out data/books/kazakh-champion.tkb
 ```
 
 ```sh
-$ ./target/release/tk-tools book stat data/books/prueba.tkb
-fichero: data/books/prueba.tkb
+$ ./target/release/tk-tools book stat data/books/kazakh-champion.tkb
+fichero: data/books/kazakh-champion.tkb
 reglamento: Kazakh
-posiciones: 3
-entradas: 6
-profundidad máxima: 1
+posiciones: 130
+entradas: 1049
+profundidad máxima: 12
 posición inicial:
-  98 peso 216
-  87 peso 141
+  76 peso 3276 (valor +0.3276)
+  87 peso 3162 (valor +0.3162)
+  ...
 ```
 
-`book build` options: `--agent` (mandatory, same syntax as
-`tk-arena-cli --agent`, e.g. `az:net=data/nets/kazakh/az-gen7.safetensors`
-or `ab:depth=8`), `--ruleset` (`kazakh` by default), `--tc` (search
-budget per position evaluated, same syntax as `tk-arena-cli --tc`;
-`movetime=200` by default), `--depth` (book depth ceiling, in half-moves
-from the root; `6` by default), `--moves-per-position` (candidate moves
-kept per position and **expanded**; `3` by default),
-`--save-per-position` (moves per position **saved** as book entries, out
-of the ones already scored; equal to `--moves-per-position` by default,
-cannot be lower — ADR 0018 2026-09-18 addendum, this is how the
-`docs/opening-sources.md` table was built), `--seed` (agent seed,
-determinism: same seed, same book; `1` by default), `--out` (mandatory,
-output path in `tk_book` format, typically `data/books/*.tkb`, not
-versioned by default — exception: the champion's book,
-`data/books/kazakh-az-gen7-book-fixed.tkb`, is versioned). `book stat`
-only takes the file path.
+`book build` options:
+
+- `--agent` (mandatory): an `az` spec, same syntax as `tk-arena-cli --agent`
+  (`book=` and `movetime=` are rejected: they would make the search depend
+  on a book or the clock).
+- `--nodes` (mandatory): simulations of every position's search; fixed
+  nodes, so the book is deterministic and immune to machine load.
+- `--ruleset` (`kazakh`), `--seed` (`1`; mixed with every position key).
+- `--min-reach` (`1e-4`): smallest reach probability worth expanding.
+- `--tau` (`0.05`): temperature of the softmax over the completed-Q values
+  that gives each child's reach probability (the search's improved policy is
+  one-hot at deep searches).
+- `--wave` (`64`): positions per wave. Part of the book's identity; the
+  result is identical for any `--workers`, not for any `--wave`.
+- `--workers` (available cores): parallel searches; each holds one search
+  tree, so `--workers` times the tree size must fit in RAM.
+- `--max-positions`, `--hours` (checked between waves), `--max-ply` (safety
+  ceiling, none by default), and the stop file `<out>.stop`.
+- `--out` (mandatory): the book (`tk_book` format, typically
+  `data/books/*.tkb`). Next to it: `<out>.journal` (one block per wave,
+  fsynced), `<out>.tmp` (atomic rewrite, `sync_all` then rename, at most every
+  10 minutes and once on exit; the journal is the durable record). Re-running the same command resumes
+  from the journal; a journal from different flags, agent or network is an
+  error. Progress goes to stderr per wave.
+
+`weight` in the file is `round(completed Q * 10000)` for the mover; the search's
+chosen move always has the strictly highest weight of its position, and the
+engine plays the highest weight. `book stat` only takes the file path.
 
 The built book is queried from `bins/tk-engine` (`BookFile`, above) or
 from the `ab`/`az` agents (`book=<path>`, see

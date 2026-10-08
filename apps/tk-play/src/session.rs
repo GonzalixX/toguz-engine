@@ -111,16 +111,6 @@ pub(crate) struct NewGameRequest {
     /// (fixed in commit `092efa4`) had made a book built against it measure
     /// −272 Elo instead.
     pub book: Option<String>,
-    /// Widen the opening book's own weighted choice for this game
-    /// (`BookTemperature`), so that a repeated pairing is not certain to
-    /// replay the same opening.
-    ///
-    /// Off by default and deliberately never the default: the book's +372,2
-    /// Elo was measured at `tk_book::DEFAULT_TEMPERATURE_STONES`, so turning
-    /// this on is a decision about one human's own games, not about what the
-    /// engine is. What it buys is spread onto moves the search rated *worse*
-    /// -- see `tk_book::VARIED_TEMPERATURE_STONES`.
-    pub vary_openings: bool,
     /// Time control.
     pub tc: TimeControl,
     /// True for the web form's third time-control choice, "sin límite": `tc`
@@ -180,8 +170,6 @@ pub(crate) struct ResumeGameRequest {
     pub file: Option<String>,
     /// See [`NewGameRequest::book`].
     pub book: Option<String>,
-    /// See [`NewGameRequest::vary_openings`].
-    pub vary_openings: bool,
     /// Time control for the game going forward.
     pub tc: TimeControl,
     /// See [`NewGameRequest::no_human_clock`].
@@ -592,18 +580,6 @@ fn build_options(
     Ok(opts)
 }
 
-/// A seed no two games share, taken from the clock.
-///
-/// Not reproducible on purpose: reproducibility is what the arena needs and
-/// what `BookSeed`'s own default (0) still gives anyone who sets nothing.
-/// What a person sitting at the board needs is the opposite.
-fn fresh_book_seed() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos() as u64)
-        % (i64::MAX as u64)
-}
-
 fn rival_label(level: RivalLevel, file: Option<&str>, book: Option<&str>) -> String {
     let base = match (level, file) {
         (RivalLevel::Classic, _) => "clásico".to_string(),
@@ -931,7 +907,7 @@ impl Session {
             .for_ruleset(&req.ruleset)
             .cloned()
             .unwrap_or_default();
-        let mut options = build_options(
+        let options = build_options(
             &self.root,
             &req.ruleset,
             &files,
@@ -940,19 +916,6 @@ impl Session {
             req.book.as_deref(),
             &self.discovery,
         )?;
-        if req.book.is_some() {
-            // A seed of this game's own. Without it every game of every
-            // session starts from seed 0 and the book replays the same
-            // opening, which is exactly what made a human playing twice in a
-            // row conclude the variety was not there.
-            options.push(("BookSeed".to_string(), fresh_book_seed().to_string()));
-            if req.vary_openings {
-                options.push((
-                    "BookTemperature".to_string(),
-                    ((tk_book::VARIED_TEMPERATURE_STONES * 100.0).round() as i64).to_string(),
-                ));
-            }
-        }
         let opts_strings: Vec<String> = options.iter().map(|(k, v)| format!("{k}={v}")).collect();
 
         // Drop any previous game's engine process first (its `Drop` sends
@@ -1093,7 +1056,7 @@ impl Session {
             .for_ruleset(&ruleset)
             .cloned()
             .unwrap_or_default();
-        let mut options = build_options(
+        let options = build_options(
             &self.root,
             &ruleset,
             &files,
@@ -1102,15 +1065,6 @@ impl Session {
             req.book.as_deref(),
             &self.discovery,
         )?;
-        if req.book.is_some() {
-            options.push(("BookSeed".to_string(), fresh_book_seed().to_string()));
-            if req.vary_openings {
-                options.push((
-                    "BookTemperature".to_string(),
-                    ((tk_book::VARIED_TEMPERATURE_STONES * 100.0).round() as i64).to_string(),
-                ));
-            }
-        }
         let opts_strings: Vec<String> = options.iter().map(|(k, v)| format!("{k}={v}")).collect();
 
         self.active = None;

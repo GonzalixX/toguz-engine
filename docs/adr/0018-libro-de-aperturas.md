@@ -199,3 +199,70 @@ lost all 8 pairs. D1-D6 stand (the format and tool are unchanged), but the
 deployed book is out: the champion and the PlayStrategy bot play without one.
 A book is worth shipping only if rebuilt with the current champion and then
 measured. Record: `experiments/log/2026-10-07-roadmap-1.12-book-and-portrait.md`.
+
+## Addendum (2026-10-09) — a book made of the champion's own deep searches, played deterministically
+
+Why: the `az-gen7` book lost -292.9 Elo at `movetime=100` against the same
+agent without it (addendum 2026-10-07). It imported a weaker net's choices
+(each position scored by a shallow search per child) and then *drew* non-best
+moves from a softmax over those weights. Replaced, with the old algorithm
+deleted (ADR 0021 D7):
+
+1. **One deep search per book position**, with the `az` agent the book is
+   for: fixed `--nodes`, a fresh `new_game`, empty history, agent seed mixed
+   with the position key (so the result depends only on the position). Every
+   legal move is saved with `weight = round(completed Q * 10000)`, Q on the
+   result scale for the mover (`GumbelInsight::policy_q`); terminal children
+   take the exact outcome. The file layout does not change, only the meaning
+   of `weight` (before: stone margin in hundredths of a stone). The search's
+   chosen move is always the strict maximum of its position
+   (`max(others) + 1` when Q ties or MCTS-Solver's proven-win rule chose
+   another).
+2. **Anytime expansion by reach probability**, not best-first by child score
+   and not to a fixed depth: the root has reach 1; a child gets
+   `reach * pi(move)`; positions below `--min-reach` (default `1e-4`),
+   terminal or already known (transpositions merge, keeping the larger
+   reach) are not expanded; the highest reach goes first, ties by Zobrist
+   key. There is no depth ceiling (`--max-ply` is an optional safety).
+   `pi` is a softmax over the moves' completed Q at `--tau` (default 0.05):
+   the search's improved policy (`policy_target`) is (near) one-hot at deep
+   searches (`GumbelReport::policy_logits` documents the underflow), which
+   would make the reach of every non-best move zero and the book one line.
+3. **Waves**: the top `--wave` positions (default 64) are searched in
+   parallel on `--workers` threads and merged in key order, so the book is
+   identical for any `--workers` (but not for any `--wave`). Each worker holds
+   one search tree: `--workers` times the tree size must fit in RAM.
+4. **Stop and resume**: until the frontier is empty, `--max-positions`,
+   `--hours` (between waves) or the file `<out>.stop`. Every wave is
+   appended to `<out>.journal` (fsync; a torn trailing wave is discarded on
+   reopen). The book is rewritten atomically (`<out>.tmp`, `sync_all`,
+   rename) only when 10 minutes have passed since the last rewrite and once
+   on exit (stop file, `--hours`, `--max-positions`, frontier empty), so
+   `<out>` is always a valid book but may lag the journal during a run. Re-running the
+   same command resumes; the journal fingerprint covers the agent spec, the
+   SHA-256 of the net file, nodes, min-reach, wave, ruleset, seed, tau and
+   max-ply and, for `tb=`, the sorted names and sizes of the files under it.
+5. **Deterministic play**: `tk_agents::book::pick` returns the entry with the
+   highest weight (ties: first in file order). The temperature draw,
+   `pick_with_temperature`, `tk_book::{shares, probabilities,
+   DEFAULT_TEMPERATURE_STONES, VARIED_TEMPERATURE_STONES}`, the TKP options
+   `BookSeed` and `BookTemperature` and tk-play's "vary openings" setting and
+   probability columns are removed (approved by the coordinator;
+   `AbAgent::with_book` loses its seed). The measured +372.2 Elo of the old
+   book does not carry over to any book built this way: each new book must be
+   measured (roadmap 1.12 procedure) before it ships.
+
+Two reach approximations, accepted on purpose: (a) a transposition into a key
+already taken (searched, or popped in the same or an earlier wave) keeps the
+reach it was searched with and is not revisited, even if a later path reaches
+it with a higher one; (b) reach through transpositions is the **maximum over
+paths**, not their sum.
+
+Decisions of 2026-10-09, **confirmed by Gonza the same day**: (1) the TKP options `BookSeed` and `BookTemperature`
+are removed (breaks TKP: a client that sets them gets an unknown-option
+error); (2) `tk_book::FORMAT_VERSION` goes from 1 to 2 because `weight`
+changed meaning, so a version-1 book (every book built before this addendum)
+is refused with a "rebuild the book" error; (3) the versioned
+`data/books/kazakh-az-gen7-book-fixed.tkb` is deleted. A book hit now reports
+its `Score` on the search's scale (`tk_book::weight_to_score`: completed Q x
+total stones x 100), not the raw weight.
