@@ -1,0 +1,2 @@
+match-latekeep	2026-10-05-fb-3.15-latekeep-vs-base-n1000	az:net=data/pilot/screen-3.15-3.18/fb315-latekeep.safetensors	az:net=data/pilot/screen-3.15-3.18/fb315-base.safetensors	nodes=1000	20	-0.0	-77.4	77.4	5.3	
+match-mask	2026-10-05-fb-3.18-mask-vs-base-n1000	az:net=data/pilot/screen-3.15-3.18/fb318-mask.safetensors	az:net=data/pilot/screen-3.15-3.18/fb315-base.safetensors	nodes=1000	20	17.39	-62.79	99.49	4.9	

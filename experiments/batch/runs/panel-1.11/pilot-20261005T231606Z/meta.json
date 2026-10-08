@@ -1,0 +1,11 @@
+{
+  "step": "panel-1.11",
+  "mode": "pilot",
+  "start_utc": "2026-10-05T23:16:07Z",
+  "clock": false,
+  "kind": "arena-nodes",
+  "pid": 1142,
+  "winpid": 11676,
+  "git_commit": "952a23f",
+  "host": "GonzaloPC"
+}

@@ -1,0 +1,129 @@
+{
+  "step": "3.8-match",
+  "mode": "pilot",
+  "start_utc": "2026-10-06T02:24:43Z",
+  "end_utc": "2026-10-06T02:26:16Z",
+  "duration_s": 93,
+  "exit_code": 0,
+  "state": "done",
+  "units": [
+    {
+      "name": "match-n1000",
+      "unit": "pair",
+      "units_done": 20.0,
+      "seconds": 2.4,
+      "seconds_per_unit": 0.12
+    },
+    {
+      "name": "match-movetime100",
+      "unit": "pair",
+      "units_done": 20.0,
+      "seconds": 84.9,
+      "seconds_per_unit": 4.245
+    }
+  ],
+  "phases": [
+    {
+      "name": "match-n1000",
+      "kind": "arena-nodes",
+      "unit": "pair",
+      "units_done": 20.0,
+      "seconds": 2.4,
+      "seconds_per_unit": 0.12,
+      "full_units": 600.0,
+      "scale": 1.0,
+      "pilot_concurrency": 12.0,
+      "full_concurrency": 12.0,
+      "overhead_s": 0.0,
+      "projected_full_s": 72,
+      "note": "",
+      "cpu_mean_pct": null,
+      "cpu_max_pct": null,
+      "ram_max_gb": null,
+      "gpu_util_mean_pct": null,
+      "gpu_mem_max_mb": null,
+      "gpu_power_mean_w": null,
+      "samples": 0
+    },
+    {
+      "name": "match-movetime100",
+      "kind": "arena-clock",
+      "unit": "pair",
+      "units_done": 20.0,
+      "seconds": 84.9,
+      "seconds_per_unit": 4.245,
+      "full_units": 600.0,
+      "scale": 1.0,
+      "pilot_concurrency": 8.0,
+      "full_concurrency": 8.0,
+      "overhead_s": 0.0,
+      "projected_full_s": 2547,
+      "note": "",
+      "cpu_mean_pct": 10.29,
+      "cpu_max_pct": 29.0,
+      "ram_max_gb": 6.21,
+      "gpu_util_mean_pct": 0.0,
+      "gpu_mem_max_mb": 0.0,
+      "gpu_power_mean_w": 10.08,
+      "samples": 7
+    }
+  ],
+  "projected_full": {
+    "seconds": 2619,
+    "hours": 0.73,
+    "phases_without_projection": [],
+    "caveat": "per-phase full units / pilot units x pilot seconds; small pilots overestimate tail effects and underestimate long-tree costs"
+  },
+  "results": [
+    {
+      "phase": "match-n1000",
+      "out": "2026-10-05-fb-3.8-new407-vs-control237-n1000",
+      "a": "az:net=data/nets/kazakh/fb38-new407.safetensors",
+      "b": "az:net=data/nets/kazakh/fb38-control237.safetensors",
+      "tc": "nodes=1000",
+      "pairs": 20.0,
+      "elo": 254.64,
+      "lo": 150.1,
+      "hi": 427.46,
+      "elapsed_s": 2.4,
+      "skipped": false
+    },
+    {
+      "phase": "match-movetime100",
+      "out": "2026-10-05-fb-3.8-new407-vs-control237-movetime100",
+      "a": "az:net=data/nets/kazakh/fb38-new407.safetensors",
+      "b": "az:net=data/nets/kazakh/fb38-control237.safetensors",
+      "tc": "movetime=100",
+      "pairs": 20.0,
+      "elo": 88.74,
+      "lo": -13.87,
+      "hi": 209.85,
+      "elapsed_s": 84.9,
+      "skipped": false
+    }
+  ],
+  "resources": {
+    "samples": 7,
+    "cpu_mean_pct": 10.29,
+    "cpu_max_pct": 29.0,
+    "ram_mean_gb": 6.14,
+    "ram_max_gb": 6.21,
+    "ram_total_gb": 15.26,
+    "gpu_util_mean_pct": 0.0,
+    "gpu_util_max_pct": 0.0,
+    "gpu_mem_max_mb": 0.0,
+    "gpu_power_mean_w": 10.08,
+    "gpu_power_max_w": 11.02
+  },
+  "machine": {
+    "os": "Windows-11-10.0.26100-SP0",
+    "logical_cores": 16,
+    "cpu_model": "AMD Ryzen 7 8845HS w/ Radeon 780M Graphics",
+    "ram_gb": 15.3,
+    "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU, 8188",
+    "git_commit": "42474b5"
+  },
+  "flags": [],
+  "git_commit": "42474b5",
+  "run_dir": "experiments\\batch\\runs\\3.8-match\\pilot-20261006T022443Z"
+}

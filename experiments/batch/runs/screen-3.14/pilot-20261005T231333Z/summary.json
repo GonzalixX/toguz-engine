@@ -1,0 +1,149 @@
+{
+  "step": "screen-3.14",
+  "mode": "pilot",
+  "start_utc": "2026-10-05T23:13:33Z",
+  "end_utc": "2026-10-05T23:15:38Z",
+  "duration_s": 125,
+  "exit_code": 0,
+  "state": "done",
+  "units": [
+    {
+      "name": "train-legacy",
+      "unit": "row-epoch",
+      "units_done": 1102145.0,
+      "seconds": 75.0,
+      "seconds_per_unit": 0.0001
+    },
+    {
+      "name": "train-preset",
+      "unit": "row-epoch",
+      "units_done": 1102145.0,
+      "seconds": 7.5,
+      "seconds_per_unit": 0.0
+    },
+    {
+      "name": "match-n1000",
+      "unit": "pair",
+      "units_done": 20.0,
+      "seconds": 3.4,
+      "seconds_per_unit": 0.17
+    }
+  ],
+  "phases": [
+    {
+      "name": "train-legacy",
+      "kind": "train",
+      "unit": "row-epoch",
+      "units_done": 1102145.0,
+      "seconds": 75.0,
+      "seconds_per_unit": 0.0001,
+      "full_units": 44454872.0,
+      "scale": 1.0,
+      "pilot_concurrency": 1.0,
+      "full_concurrency": 1.0,
+      "overhead_s": 16.0,
+      "projected_full_s": 3042,
+      "note": "device=cuda; gpu=NVIDIA GeForce RTX 4060 Laptop GPU; rows/epoch=1000000; val=153218; epochs_run=1",
+      "cpu_mean_pct": 9.29,
+      "cpu_max_pct": 14.0,
+      "ram_max_gb": 15.01,
+      "gpu_util_mean_pct": 5.43,
+      "gpu_mem_max_mb": 153.0,
+      "gpu_power_mean_w": 46.95,
+      "samples": 7
+    },
+    {
+      "name": "train-preset",
+      "kind": "train",
+      "unit": "row-epoch",
+      "units_done": 1102145.0,
+      "seconds": 7.5,
+      "seconds_per_unit": 0.0,
+      "full_units": 44454872.0,
+      "scale": 1.0,
+      "pilot_concurrency": 1.0,
+      "full_concurrency": 1.0,
+      "overhead_s": 13.0,
+      "projected_full_s": 315,
+      "note": "device=cuda; gpu=NVIDIA GeForce RTX 4060 Laptop GPU; rows/epoch=1000000; val=153218; epochs_run=1",
+      "cpu_mean_pct": 34.5,
+      "cpu_max_pct": 61.0,
+      "ram_max_gb": 15.13,
+      "gpu_util_mean_pct": 0.0,
+      "gpu_mem_max_mb": 153.0,
+      "gpu_power_mean_w": 13.45,
+      "samples": 2
+    },
+    {
+      "name": "match-n1000",
+      "kind": "arena-nodes",
+      "unit": "pair",
+      "units_done": 20.0,
+      "seconds": 3.4,
+      "seconds_per_unit": 0.17,
+      "full_units": 600.0,
+      "scale": 1.0,
+      "pilot_concurrency": 12.0,
+      "full_concurrency": 12.0,
+      "overhead_s": 0.0,
+      "projected_full_s": 102,
+      "note": "",
+      "cpu_mean_pct": null,
+      "cpu_max_pct": null,
+      "ram_max_gb": null,
+      "gpu_util_mean_pct": null,
+      "gpu_mem_max_mb": null,
+      "gpu_power_mean_w": null,
+      "samples": 0
+    }
+  ],
+  "projected_full": {
+    "seconds": 3459,
+    "hours": 0.96,
+    "phases_without_projection": [],
+    "caveat": "per-phase full units / pilot units x pilot seconds; small pilots overestimate tail effects and underestimate long-tree costs"
+  },
+  "results": [
+    {
+      "phase": "match-n1000",
+      "out": "2026-10-05-fb-3.14-preset-vs-legacy-n1000",
+      "a": "az:net=data/pilot/screen-3.14/fb314-preset.safetensors",
+      "b": "az:net=data/pilot/screen-3.14/fb314-legacy.safetensors",
+      "tc": "nodes=1000",
+      "pairs": 20.0,
+      "elo": 52.51,
+      "lo": -38.45,
+      "hi": 151.43,
+      "elapsed_s": 3.4,
+      "skipped": false
+    }
+  ],
+  "resources": {
+    "samples": 10,
+    "cpu_mean_pct": 20.8,
+    "cpu_max_pct": 74.0,
+    "ram_mean_gb": 14.02,
+    "ram_max_gb": 15.13,
+    "ram_total_gb": 15.26,
+    "gpu_util_mean_pct": 3.8,
+    "gpu_util_max_pct": 11.0,
+    "gpu_mem_max_mb": 153.0,
+    "gpu_power_mean_w": 36.81,
+    "gpu_power_max_w": 312.13
+  },
+  "machine": {
+    "os": "Windows-11-10.0.26100-SP0",
+    "logical_cores": 16,
+    "cpu_model": "AMD Ryzen 7 8845HS w/ Radeon 780M Graphics",
+    "ram_gb": 15.3,
+    "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU, 8188",
+    "git_commit": "952a23f"
+  },
+  "flags": [
+    "train-legacy: training at mean GPU util 5 % (< 50 %): data-loading bottleneck (disk or window cache); check run.log for the device and the dataset path, and that nothing else is reading the disk",
+    "train-preset: training at mean GPU util 0 % (< 50 %): data-loading bottleneck (disk or window cache); check run.log for the device and the dataset path, and that nothing else is reading the disk",
+    "RAM peaked at 15.1 of 15.3 GB (> 90 %): lower the threads of the heaviest phase"
+  ],
+  "git_commit": "952a23f",
+  "run_dir": "experiments\\batch\\runs\\screen-3.14\\pilot-20261005T231333Z"
+}

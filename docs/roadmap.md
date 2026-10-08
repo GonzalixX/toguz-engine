@@ -71,43 +71,28 @@ is a different scale from random-opening Elo and is never chained (ADR
 `experiments/log/2026-09-28-roadmap-1.10-opening-suite.md`. The campaign
 gate (`experiments/az-campaign.sh`) plays the suite too.
 
-### 1.11 The every-control panel and a joint rating (P0, S)
+### 1.11 The every-control panel and a joint rating — done 2026-10-08
 
-- **Tooling done 2026-09-28.** `experiments/panel.sh` (round robin on
-  the suite at `nodes=1000/8000/64000/512000`, resumable) and
-  `python/plots/joint_rating.py` (joint maximum-likelihood rating per
-  opening set × control, per connected component, never chained across
-  them). The panel run itself is in the final measurement batch.
-- **What.** (a) A fixed panel of budgets, `nodes=1000/8000/64000/512000`,
-  as the cheap, load-immune proxy for "every control"; every new
-  champion is rated at all four, the clock only confirms. (b) A joint
-  maximum-likelihood rating over every network and pairing measured
-  (Python, in `python/plots` or a sibling), replacing chained sums in
-  `ELO.md`'s champion ladder.
-- **Why.** The ladder is measured at `movetime=100` only and chained;
-  the goal is every control.
-- **Cut 2026-10-07 (Gonza: shorten the remaining ~3 days of the batch
-  without losing quality).** With 8 nets a budget has 28 pairings, and a
-  512k pairing costs ~2 h, so the remainder was ~80 h, not the ~20 h
-  projected earlier. Budgets >= 64000 now play only the champion lineage
-  `v34-gen60`, `v35b-gen75`, `v35c-gen115`, `fb311c-gen10` (6 pairings per
-  budget); 1000 and 8000 keep all 8 nets. Resume skips
-  existing result files by name; the new seed formula equals the old one for a
-  fixed net list, but about half of the 1k/8k files carry seeds of the shorter
-  6- and 7-net lists they were played with (and at 1000 two pairings share
-  K=6106); the results stay valid as fixed-N matches (checked for `v34-gen60` vs
-  `v35b-gen75` and vs `v35c-gen115` at 64000). The 64000 results already
-  played outside the lineage (`v34-gen60` vs `az-p7-gen6`, `fb38-new407`,
-  `v31-mix075`, `v33-gen30`) stay on disk but out of the joint rating. Why:
-  the question is whether the ranking changes with the budget; the older
-  nets are rated at 1k and 8k. Knobs: `PANEL_LONG_FROM`, `PANEL_NETS_LONG`
-  (`experiments/batch/config.sh`).
-- **Done when.** `v34-gen60`, `v33-gen30`, `v31-mix075`, `az-p7-gen6`
-  rated jointly at 1000 and 8000 nodes, and the champion lineage at all four
-  budgets, on the 1.10 suite; `ELO.md` shows
-  that table. The joint rating is fit separately per opening set (the
-  1.10 suite vs `--opening-plies 8`): the two are different scales and
-  are never chained into one figure.
+Measured 2026-10-05 to 2026-10-08 (`experiments/panel.sh`, fixed N, no
+`--sprt`, balanced suite, no tablebases, `tk-arena-cli` built at 952a23f,
+pre-#58 search and pre-1.14 terminal value). Joint rating by
+`python/plots/joint_rating.py`, per opening set x budget, never chained.
+Record: `experiments/log/2026-10-08-roadmap-1.11-panel.md` (the fit's tables:
+`experiments/log/2026-10-05-panel.md`); the table is in `experiments/ELO.md`.
+
+- **Same ranking at every budget:** `fb311c-gen10` > `fb38-new407` >
+  `v35c-gen115` > `v35b-gen75` > `v34-gen60` > `v33-gen30` > `v31-mix075` >
+  `az-p7-gen6` at `nodes=1000` and `8000` (600/300 pairs per pairing); the
+  four lineage nets keep the order at `64000` and `512000` (150/50 pairs).
+- **The champion's lead over `v35c-gen115` holds:** +187 / +202 / +242 / +238
+  at 1k / 8k / 64k / 512k. The 512k interval is about ±63, so the gaps
+  between budgets are not resolved.
+- **Cut 2026-10-07:** budgets >= 64000 play only the lineage (6 pairings
+  instead of 28). Seed caveat: about half of the 1k/8k files carry seeds of
+  the shorter net lists they were played with, and two 1k pairings share
+  K=6106; valid as fixed-N matches, not independent in openings.
+- **Note:** a later champion must join `PANEL_NETS_LONG` to be rated at
+  64k/512k; the panel was not re-run on the post-#58 / post-1.14 binary.
 
 ### 1.12 Book and clock portrait of the champion — done 2026-10-07
 
@@ -655,6 +640,8 @@ their reasons, not deleted from memory:
 
 ## 10. Order
 
+Status 2026-10-08 (1.11 closed: the panel ranks the nets identically at
+`nodes=1000` to `512000`, §1.11; the batch's remaining step is `threads-4.3`).
 Status 2026-10-07 (1.12 and 3.6's `movetime=1600` cell closed: the book is
 out, `ab-nnue` stays parked, the residual net ties at 1600 ms; the batch's
 remaining steps are `panel-1.11`, `confirm-4.7` and `threads-4.3`). Status
@@ -674,8 +661,9 @@ confirming runs for one batch on the training machine (the only one with
 the GPU, the tablebases and a machine idle enough for clocks). It is,
 in full:
 
-- **1.11** the panel run (`experiments/panel.sh`) with the joint rating;
-  `v35b-gen75`, `v35c-gen115`, `fb38-new407` and `fb311c-gen10` join the
+- **1.11** the panel run (`experiments/panel.sh`) with the joint rating —
+  done 2026-10-08: same ranking at every budget, the champion's lead holds
+  (§1.11); `v35b-gen75`, `v35c-gen115`, `fb38-new407` and `fb311c-gen10` join the
   networks its "Done when" lists. Cut 2026-10-07: budgets >= 64000 play only
   the champion lineage (6 pairings per budget instead of 28).
 - **4.7** the `c_base` confirmation at 180k and 750k simulations with the

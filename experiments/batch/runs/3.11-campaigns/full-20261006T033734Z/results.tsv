@@ -1,0 +1,1 @@
+match-end-nets	2026-10-05-fb-3.11-treatment-vs-control-n1000	az:net=data/nets/kazakh/fb311t-gen10.safetensors	az:net=data/nets/kazakh/fb311c-gen10.safetensors	nodes=1000	600	-31.65	-49.48	-13.97	127.5	

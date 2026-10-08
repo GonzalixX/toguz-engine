@@ -1,0 +1,4 @@
+panel-nodes1000	arena-nodes	pair-knode	150	39.6	9000	1	8	8	0	2026-10-05T23:16:07Z	2026-10-05T23:16:49Z	
+panel-nodes8000	arena-nodes	pair-knode	600	201.7	36000	1	5	8	0	2026-10-05T23:16:49Z	2026-10-05T23:20:13Z	
+panel-nodes64000	arena-nodes	pair-knode	750	241.3	144000	1	5	8	0	2026-10-05T23:20:13Z	2026-10-05T23:20:13Z	extrapolated from the pilot budgets at equal cost per knode (RAM at this budget NOT exercised: ~2 trees x nodes x 9 x 72 B per game)
+panel-nodes512000	arena-nodes	pair-knode	750	241.3	384000	1	5	8	0	2026-10-05T23:20:13Z	2026-10-05T23:20:13Z	extrapolated from the pilot budgets at equal cost per knode (RAM at this budget NOT exercised: ~2 trees x nodes x 9 x 72 B per game)

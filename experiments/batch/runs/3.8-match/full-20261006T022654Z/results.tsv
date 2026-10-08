@@ -1,0 +1,2 @@
+match-n1000	2026-10-05-fb-3.8-new407-vs-control237-n1000	az:net=data/nets/kazakh/fb38-new407.safetensors	az:net=data/nets/kazakh/fb38-control237.safetensors	nodes=1000	600	167.31	145.88	190.0	77.3	
+match-movetime100	2026-10-05-fb-3.8-new407-vs-control237-movetime100	az:net=data/nets/kazakh/fb38-new407.safetensors	az:net=data/nets/kazakh/fb38-control237.safetensors	movetime=100	600	182.83	161.99	204.96	1872.6	

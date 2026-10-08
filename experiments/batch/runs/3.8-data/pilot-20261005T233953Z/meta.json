@@ -1,0 +1,11 @@
+{
+  "step": "3.8-data",
+  "mode": "pilot",
+  "start_utc": "2026-10-05T23:39:54Z",
+  "clock": false,
+  "kind": "selfplay",
+  "pid": 4056,
+  "winpid": 23424,
+  "git_commit": "952a23f",
+  "host": "GonzaloPC"
+}

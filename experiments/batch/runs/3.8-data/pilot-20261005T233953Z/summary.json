@@ -1,0 +1,73 @@
+{
+  "step": "3.8-data",
+  "mode": "pilot",
+  "start_utc": "2026-10-05T23:39:54Z",
+  "end_utc": "2026-10-05T23:40:08Z",
+  "duration_s": 14,
+  "exit_code": 0,
+  "state": "done",
+  "units": [
+    {
+      "name": "selfplay-pilot",
+      "unit": "game",
+      "units_done": 200.0,
+      "seconds": 2.9,
+      "seconds_per_unit": 0.0147
+    }
+  ],
+  "phases": [
+    {
+      "name": "selfplay-pilot",
+      "kind": "selfplay",
+      "unit": "game",
+      "units_done": 200.0,
+      "seconds": 2.9,
+      "seconds_per_unit": 0.0147,
+      "full_units": 72000.0,
+      "scale": 1.0,
+      "pilot_concurrency": 1.0,
+      "full_concurrency": 1.0,
+      "overhead_s": 0.0,
+      "projected_full_s": 1058,
+      "note": "",
+      "cpu_mean_pct": null,
+      "cpu_max_pct": null,
+      "ram_max_gb": null,
+      "gpu_util_mean_pct": null,
+      "gpu_mem_max_mb": null,
+      "gpu_power_mean_w": null,
+      "samples": 0
+    }
+  ],
+  "projected_full": {
+    "seconds": 1058,
+    "hours": 0.29,
+    "phases_without_projection": [],
+    "caveat": "per-phase full units / pilot units x pilot seconds; small pilots overestimate tail effects and underestimate long-tree costs"
+  },
+  "results": [],
+  "resources": {
+    "samples": 1,
+    "cpu_mean_pct": 100.0,
+    "cpu_max_pct": 100.0,
+    "ram_mean_gb": 11.88,
+    "ram_max_gb": 11.88,
+    "ram_total_gb": 15.26,
+    "gpu_util_mean_pct": 0.0,
+    "gpu_util_max_pct": 0.0,
+    "gpu_mem_max_mb": 8.0,
+    "gpu_power_mean_w": 12.73,
+    "gpu_power_max_w": 12.73
+  },
+  "machine": {
+    "os": "Windows-11-10.0.26100-SP0",
+    "logical_cores": 16,
+    "cpu_model": "AMD Ryzen 7 8845HS w/ Radeon 780M Graphics",
+    "ram_gb": 15.3,
+    "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU, 8188",
+    "git_commit": "952a23f"
+  },
+  "flags": [],
+  "git_commit": "952a23f",
+  "run_dir": "experiments\\batch\\runs\\3.8-data\\pilot-20261005T233953Z"
+}

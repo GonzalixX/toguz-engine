@@ -1,0 +1,87 @@
+{
+  "step": "cell-3.6",
+  "mode": "pilot",
+  "start_utc": "2026-10-06T10:18:42Z",
+  "end_utc": "2026-10-06T10:26:16Z",
+  "duration_s": 454,
+  "exit_code": 0,
+  "state": "done",
+  "units": [
+    {
+      "name": "cell-movetime1600",
+      "unit": "pair",
+      "units_done": 8.0,
+      "seconds": 451.2,
+      "seconds_per_unit": 56.4
+    }
+  ],
+  "phases": [
+    {
+      "name": "cell-movetime1600",
+      "kind": "arena-clock",
+      "unit": "pair",
+      "units_done": 8.0,
+      "seconds": 451.2,
+      "seconds_per_unit": 56.4,
+      "full_units": 300.0,
+      "scale": 1.0,
+      "pilot_concurrency": 8.0,
+      "full_concurrency": 8.0,
+      "overhead_s": 0.0,
+      "projected_full_s": 16920,
+      "note": "",
+      "cpu_mean_pct": 3.79,
+      "cpu_max_pct": 19.0,
+      "ram_max_gb": 7.49,
+      "gpu_util_mean_pct": 0.0,
+      "gpu_mem_max_mb": 0.0,
+      "gpu_power_mean_w": 10.41,
+      "samples": 34
+    }
+  ],
+  "projected_full": {
+    "seconds": 16920,
+    "hours": 4.7,
+    "phases_without_projection": [],
+    "caveat": "per-phase full units / pilot units x pilot seconds; small pilots overestimate tail effects and underestimate long-tree costs"
+  },
+  "results": [
+    {
+      "phase": "cell-movetime1600",
+      "out": "2026-10-05-fb-3.6-res3-vs-mlp256-movetime1600",
+      "a": "az:net=data/nets/kazakh/v36-res3-w10.safetensors",
+      "b": "az:net=data/nets/kazakh/v36-mlp256x2-w10.safetensors",
+      "tc": "movetime=1600",
+      "pairs": 8.0,
+      "elo": -43.66,
+      "lo": -227.61,
+      "hi": 117.2,
+      "elapsed_s": 451.2,
+      "skipped": false
+    }
+  ],
+  "resources": {
+    "samples": 34,
+    "cpu_mean_pct": 3.79,
+    "cpu_max_pct": 19.0,
+    "ram_mean_gb": 6.84,
+    "ram_max_gb": 7.49,
+    "ram_total_gb": 15.26,
+    "gpu_util_mean_pct": 0.0,
+    "gpu_util_max_pct": 0.0,
+    "gpu_mem_max_mb": 0.0,
+    "gpu_power_mean_w": 10.41,
+    "gpu_power_max_w": 12.54
+  },
+  "machine": {
+    "os": "Windows-11-10.0.26100-SP0",
+    "logical_cores": 16,
+    "cpu_model": "AMD Ryzen 7 8845HS w/ Radeon 780M Graphics",
+    "ram_gb": 15.3,
+    "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU, 8188",
+    "git_commit": "7da367c"
+  },
+  "flags": [],
+  "git_commit": "7da367c",
+  "run_dir": "experiments\\batch\\runs\\cell-3.6\\pilot-20261006T101842Z"
+}

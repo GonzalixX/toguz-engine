@@ -1,0 +1,16 @@
+book-100	2026-10-05-fb-1.12-book-vs-nobook-movetime100	az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh,book=data/books/kazakh-az-gen7-book-fixed.tkb	az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh	movetime=100	200	-292.95	-339.26	-253.83	629.3	1
+portrait-100	2026-10-05-fb-1.12-portrait-movetime100	az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh	az:net=data/nets/kazakh/fb311c-gen10.safetensors	movetime=100	200	22.62	-1.29	46.73	710.7	
+portrait-100	2026-10-05-fb-1.12-portrait-movetime100	az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh	ab-nnue:nnue=data/nets/kazakh/nnue-v3.safetensors	movetime=100	200	699.6	618.59	851.11	608.7	
+portrait-100	2026-10-05-fb-1.12-portrait-movetime100	az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh	ab-classic	movetime=100	200	627.65	550.74	762.95	614.8	
+portrait-100	2026-10-05-fb-1.12-portrait-movetime100	az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh	uct	movetime=100	200				512.0	
+portrait-100	2026-10-05-fb-1.12-portrait-movetime100	az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh	greedy-eval	movetime=100	200				197.6	
+portrait-100	2026-10-05-fb-1.12-portrait-movetime100	az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh	greedy-capture	movetime=100	200				191.4	
+portrait-100	2026-10-05-fb-1.12-portrait-movetime100	az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh	random	movetime=100	200				119.5	
+portrait-1000	2026-10-05-fb-1.12-portrait-movetime1000	az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh	az:net=data/nets/kazakh/fb311c-gen10.safetensors	movetime=1000	100	-1.74	-25.62	22.12	3733.3	
+portrait-1000	2026-10-05-fb-1.12-portrait-movetime1000	az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh	ab-nnue:nnue=data/nets/kazakh/nnue-v3.safetensors	movetime=1000	100	654.99	560.47	864.25	3116.4	
+portrait-1000	2026-10-05-fb-1.12-portrait-movetime1000	az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh	ab-classic	movetime=1000	100	636.26	540.21	852.49	3239.2	
+portrait-5000	2026-10-05-fb-1.12-portrait-movetime5000	az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh	az:net=data/nets/kazakh/fb311c-gen10.safetensors	movetime=5000	50	-6.95	-54.53	40.37	9066.4	
+portrait-5000	2026-10-05-fb-1.12-portrait-movetime5000	az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh	ab-nnue:nnue=data/nets/kazakh/nnue-v3.safetensors	movetime=5000	50				8037.0	
+portrait-5000	2026-10-05-fb-1.12-portrait-movetime5000	az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh	ab-classic	movetime=5000	50				7984.6	
+abnnue-100	2026-10-05-fb-1.12-az-vs-abnnue-movetime100	az:net=data/nets/kazakh/fb311c-gen10.safetensors	ab-nnue:nnue=data/nets/kazakh/nnue-v3.safetensors	movetime=100	300	636.37	575.1	729.26	906.5	
+abnnue-20	2026-10-05-fb-1.12-az-vs-abnnue-movetime20	az:net=data/nets/kazakh/fb311c-gen10.safetensors	ab-nnue:nnue=data/nets/kazakh/nnue-v3.safetensors	movetime=20	300	683.55	616.14	792.41	174.1	
