@@ -132,6 +132,26 @@ Same order at every budget; the champion's lead over `v35c-gen115` holds
 `experiments/log/2026-10-08-roadmap-1.11-panel.md`, the fit's own tables in
 `experiments/log/2026-10-05-panel.md`.
 
+## Threads for a single game (roadmap 4.3, 2026-10-08)
+
+`fb311c-gen10` with the kazakh tablebases on both sides, `az:...,threads=8`
+against `threads=1`, balanced suite, fixed N, no `--sprt`, arena `--threads 1`
+(one game at a time), machine alone. Binaries from main `f540b72` and
+`743c765` (same engine). Suite scale, **never chained**.
+
+| Cell | Pairs | Elo of `threads=8` over `threads=1` | 95% CI |
+| --- | ---: | ---: | --- |
+| `nodes=8600`, sanity | 20 | TKN identical to `threads=1` (**exact**) | - |
+| `movetime=100` | 200 | **+120.1** | [+89.4, +152.6] |
+| `movetime=1000` | 100 | **+65.0** | [+23.8, +108.1] |
+
+The `movetime=1000` cell has 81 pairs reconstructed from `run.log` after a
+power cut and 19 played afterwards (different per-pair seeds). `threads=8`
+lost 2 games on time in those 19 pairs (deadline overshoot, roadmap 4.8); none
+at 100 ms. Bench: about 2x at 8 threads, flat past 8 (`benches/RESULTS.md`).
+The 1 GiB tree cap binds at about 4.5 s per move with 8 threads (roadmap 4.8).
+Record: `experiments/log/2026-10-08-roadmap-4.3-threads.md`.
+
 ## Index
 
 Currency mark: `[current]` (the figure is still the correct reading),
@@ -186,6 +206,7 @@ text discards it). If a section carries no other mark, it is `[current]`.
 - [Roadmap 1.14, MCTS terminal value scale: result vs stone margin, 2026-10-07](log/2026-10-07-mcts-terminal-value-screen.md) `[current]` — **decision**, fixed N, no `--sprt`, balanced suite, 600 pairs, `fb311c-gen10` with tablebases vs itself, `--tc movetime=100`, machine alone (idle 7/2/6 %): valuing a terminal as the game result (+1/-1/0) over `margin / 162` **+22.0 [+7.8, +36.3]**, pentanomial [53, 31, 392, 35, 89], no forfeits; adopted, margin path and `terminal=` deleted. Screening at `nodes=1000` (shared machine): +13.9 [−0.1, +27.9], pentanomial [56, 32, 400, 32, 80]. Within-version A/B on the suite's scale, not a ladder row; self-play data from now on is result-scale at terminals
 - [Roadmap 1.11, the every-control panel and the joint rating, 2026-10-08](log/2026-10-08-roadmap-1.11-panel.md) `[current]` (pre-#58, pre-1.14 binary) — decision, balanced suite, fixed N, no `--sprt`, no tablebases: eight nets at `nodes=1000`/`8000`, the lineage at `64000`/`512000`; same ranking at every budget, `fb311c-gen10` over `v35c-gen115` +187/+202/+242/+238; suite scale, never chained
 - [Roadmap 1.13, re-balancing the suite for `fb311c-gen10`, 2026-10-08](log/2026-10-08-roadmap-1.13-suite-rebalance.md) `[current]` — not an Elo decision: suite signal-to-noise at `nodes=1000` (`fb311c-gen10` vs `fb38-new407`, 600 pairs each), old suite 2.73 vs champion-balanced suite 2.85 (+4.4 %, noise); no old-suite opening above `|v| = 0.9` for the champion; old suite kept.
+- [Roadmap 4.3, threads for a single game, 2026-10-08](log/2026-10-08-roadmap-4.3-threads.md) `[current]` - `threads=8` over `threads=1`, `fb311c-gen10` with tablebases, balanced suite, fixed N, one game at a time: fixed-node sanity exact (TKN identical); **+120.1 [+89.4, +152.6]** at `movetime=100` (200 pairs) and **+65.0 [+23.8, +108.1]** at `movetime=1000` (100 pairs, 81 reconstructed after a power cut); 2 time forfeits by `threads=8` at 1000 ms; bench about 2x at 8 threads; the 1 GiB tree cap binds at about 4.5 s per move (roadmap 4.8)
 - [2026-09-27 model review — quoted evidence from untracked v35/v36 logs](log/2026-09-27-model-review-evidence.md#2026-09-27--evidence-quoted-by-the-model-review-from-untracked-sources) `[current]` — not an ADR 0019 measurement, a citation record: pins the self-play inference/search split (52 %/48 %), the v36 per-phase validation loss and policy top-1, and the v35 campaign parameters that `docs/reviews/2026-09-27-model-review.md` and `docs/roadmap.md` cite from files that are not tracked
 
 ## Reference machine

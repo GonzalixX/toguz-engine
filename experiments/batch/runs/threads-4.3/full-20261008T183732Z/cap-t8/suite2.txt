@@ -1,0 +1,50 @@
+id name tk-engine 0.0.1
+id author toguz project
+option name Ruleset type combo default kazakh var kazakh var kyrgyz var kozdatu var bestemshi
+option name Hash type spin default 256 min 1 max 65536
+option name EvalFile type string default <empty>
+option name TbPath type string default <empty>
+option name NnueFile type string default <empty>
+option name NetFile type string default <empty>
+option name BookFile type string default <empty>
+option name BookSeed type spin default 0 min 0 max 9223372036854775807
+option name BookTemperature type spin default 25 min 1 max 10000
+option name Seed type spin default 0 min 0 max 9223372036854775807
+option name Threads type spin default 1 min 1 max 64
+option name RepetitionDraw type check default true
+tkpok
+readyok
+info nodes 26 pv 14
+info nodes 82 pv 14
+info nodes 204 pv 56
+info nodes 452 pv 14
+info nodes 958 pv 56
+info nodes 1974 pv 56
+info nodes 4016 pv 56
+info nodes 8104 pv 56
+info nodes 16290 pv 56
+info nodes 32666 pv 56
+info nodes 65428 pv 56
+info nodes 130956 pv 56
+info nodes 262022 pv 56
+info nodes 524158 pv 56
+info nodes 1048440 pv 56
+info nodes 2097008 pv 56
+info nodes 4194154 pv 56
+info nodes 8388450 pv 56
+info nodes 13597636 pv 56
+info nodes 17772110 pv 56
+info nodes 20481408 pv 56
+info nodes 21923888 pv 56
+info nodes 22675288 pv 56
+info nodes 23059128 pv 56
+info nodes 23259050 pv 56
+info nodes 23360834 pv 56
+info nodes 23410836 pv 56
+info nodes 23435374 pv 56
+info nodes 23446008 pv 56
+info nodes 23450520 pv 56
+info nodes 23452248 pv 56
+info nodes 23452880 pv 56
+info depth 0 nodes 23452880 time 10000 nps 2345288 score -5461 policy 8 14 0 -3475035.3 6840442 -0.50800943 25 0 -6457359 977196 -0.94398993 45 0 -6406801.5 977196 -0.936599 56 1 -2305722 6840442 -0.3370693 67 0 -6022605 2931509 -0.88043404 72 0 -6367827.5 1035891 -0.9309013 83 0 -6375924 1005967 -0.932085 94 0 -6264586 2844237 -0.91580904 pv 56
+bestmove 56
