@@ -589,52 +589,60 @@ Generic MCTS/PUCT tree engine, a new module in `tk-search` with no
 new crate dependency (still compiles and weighs the same for whoever doesn't
 use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
 
-- Arena tree (`Vec<Node>` indexed by position, no `Rc`/`RefCell`, no
+- Arena tree (`node::Arena`: a `Vec<Node>` of materialised nodes and a
+  `Vec<Edge>` of children, both addressed by index, no `Rc`/`RefCell`, no
   `unsafe`, `tk-search`'s `#![forbid(unsafe_code)]` intact). Each `Node`
   owns its own complete `Position` (33 bytes, `Copy`, ADR 0003) instead of
   sharing a single position mutated with `make_move`/`unmake_move`: MCTS
   explores a tree, not a line.
 - **Node layout (roadmap 4.2).** `Node` is 72 bytes (pinned by a
   `size_of::<Node>()` test), down from 232: a node no longer owns a
-  `Children` list of `(Move, child index)` pairs (152 bytes on its own,
-  `[(Move, usize); 9]` plus a length byte, sized for the worst case every
-  time regardless of how many children a node actually has). Instead every
-  node stores only `first_child: u32` and `num_children: u8`, since
-  `finish_expand` always pushes one node's children to the arena
-  contiguously; the move that produced a node from its parent moves with it
-  into `mv_from_parent: Move` instead of living in the parent's own list.
-  `parent: u32` (sentinel `NO_PARENT = u32::MAX` for the root) replaces
-  `Option<usize>`, and the terminal outcome is stored as a bare
-  `Option<i16>` stone margin rather than the full `Outcome` (`winner`/
-  `termination` are only ever needed once, at `Node::new`, to compute
-  `Proof::terminal`). `node_children` rebuilds a detached, `Copy` `(move,
-  child index)` list on demand for the few callers that still want one
-  (`fastest_proven_win`'s two in-tree callers in `MctsSearcher::search`).
-  Every hot, per-simulation reader (`best_child`, `combine_children_proof`,
-  `descend_with`, `finish_expand`) walks the compact `first_child ..
-  first_child + num_children` range directly. A node counts as "expanded"
-  exactly when `num_children > 0` (a real terminal node never gets children,
-  and a non-terminal one always has at least one legal move once expanded),
-  which removed the separate `expanded: bool` field this struct used to
-  carry.
-- **Node-arena memory cap (roadmap 4.2).** `NODE_CAPACITY_CAP` is a **hard**
-  ceiling now, derived from a fixed byte budget (`NODE_ARENA_BYTE_BUDGET =
-  1 GiB`) divided by `size_of::<Node>()`, not the reservation hint it used
-  to be: past this many `Node`s, a newly reached, non-terminal leaf is left
-  unexpanded (`MctsSearcher`'s cap-checked expansion path, everywhere except
-  the mandatory, unconditional root expansion) and its evaluator value is
-  simply returned to backpropagate, exactly as if evaluation were still
-  pending — later simulations that redescend into it still update its own
-  `visits`/`value_sum`, so the root's statistics keep improving, the tree
-  just stops growing past that point. The cap check happens before any
-  child is pushed, so the arena's `Vec<Node>` never needs to reallocate past
-  it either. `MctsSearcher::with_node_cap_for_test` overrides this per
-  searcher, test-only, so the policy is exercised without an actual 1 GiB
-  arena.
+  `Children` list of `(Move, child index)` pairs. It stores only
+  `first_edge: u32` and `num_children: u8`, since `finish_expand` always
+  pushes one node's edges contiguously. `parent: u32` (sentinel `NO_PARENT`
+  for the root), the terminal outcome as a bare `Option<i16>` stone margin
+  and the proof stay in the node. A node counts as "expanded" exactly when
+  `num_children > 0`.
+- **Lazy children (roadmap 4.8).** Expansion no longer builds a `Node` per
+  legal move. It pushes one 12-byte `Edge` per move (`size_of::<Edge>()`
+  pinned): the move, the prior, the child's terminal margin and its
+  creation-time proof, computed by applying the move exactly as `Node::new`
+  did. The child's `Node` (with its `Position`) is built by
+  `Arena::materialise` the first time `descend_with` selects it; until then
+  its statistics are the edge's (0 visits, `Q = 0`, the prior, the proof), and
+  `best_edge`, `combine_children_proof` and the report readers
+  (`Arena::edge_visits`/`edge_proof`) read them from there, in the same order
+  and with the same f32 arithmetic as before (golden hashes recorded on the
+  eager tree pin it). `node_children` yields `(move, edge index)`. A forest
+  sub-arena's root child keeps its own move and prior in `SubArena::edge`.
+  About 180 bytes per simulation (a node and nine edges) instead of 650.
+- **Byte cap (roadmap 4.2, in bytes since 4.8).** `ARENA_BYTE_CAP` (1 GiB) is
+  a **hard** ceiling on `nodes * size_of::<Node>() + edges *
+  size_of::<Edge>()` (`MctsSearcher::byte_cap`, `Arena::bytes`): past it, a
+  newly reached, non-terminal leaf is left unexpanded (the cap-checked
+  expansion path, everywhere except the root's mandatory expansion) and its
+  evaluator value is simply returned to backpropagate; a visited leaf that
+  cannot expand backs up its own mean (`CappedMean`). Materialising a child
+  needs room for one more node: when there is none, selection skips the
+  children without a node, and a node with none left ends the descent with its
+  own mean. The check happens before anything is pushed. The vectors are
+  `Chunked` (fixed segments of 1,024 nodes / 4,096 edges, appended when one
+  fills, `mcts/chunked.rs`): growing the tree never reallocates or copies what
+  it holds, so no growth copies a large block inside a batch the clock cannot
+  interrupt, and an element never changes address; the memory allocated
+  exceeds `Arena::bytes` by at most one segment per sequence per tree. The
+  logical budgets (`Room::claim`) are separate from memory. The cap is a runtime setting: `MctsSearcher::with_tree_bytes(TreeBytes)`
+  (default 1 GiB), `AzAgent::with_tree_bytes`, spec parameter `az:...,tree_mb=<MiB>`
+  (default 1024, fixed so measurements reproduce). `TreeBytes::new` rejects, with
+  a `TreeBytesError`, a size whose node and edge indices would overflow `u32`
+  (about 49,000 MiB for edges), or zero. `with_byte_cap_for_test` sets any
+  value, test-only. With every child visited a node costs 84 bytes per
+  child instead of 72, so a fully explored tree fits up to 14 % fewer positions
+  than before.
 - **Forest (roadmap 4.3, `docs/plans/single-game-threads.md` §2.2).** A
   Gumbel search does not grow one arena: `forest::Forest { root: Node, subs:
-  Vec<SubArena> }` holds the root and one `SubArena { nodes: Vec<Node>,
-  budget }` per legal move, local index 0 being the root child (its `parent`
+  Vec<SubArena> }` holds the root and one `SubArena { nodes: Arena,
+  budget, edge }` per legal move, local index 0 being the root child (its `parent`
   `NO_PARENT`). Sequential halving forces every simulation of a phase down one
   root child and nothing reads another root child's statistics, so the
   subtrees are disjoint by construction; the forest makes that structural.
@@ -649,25 +657,34 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
   `GumbelSession` holds the forest; `reuse::find_reuse_root` returns
   `(sub, local)` and `retain_forest` rebuilds the forest around that subtree
   (the root's children become the new sub-arenas).
-- **Cap accounting on the forest.** The invariant is `1 + Σ budget <=
-  node_cap`, where `budget` is each sub-arena's *logical* reservation (never
-  `Vec::capacity()`). At each halving phase start every live candidate gets
-  `allowance = (node_cap - 1 - Σ budget) / live candidates`; a leaf is expanded
-  iff `len + children <= budget + allowance_left` (`Room`), and the budget grows
-  to `min(max(2·budget, need), limit)`. This depends only on the phase-start
-  state, so it is the same for any number of threads. Near the cap a candidate
-  is limited to its share instead of the shared remainder (the only behaviour
-  change against the single arena; measured at a 20 000-node cap, a search
-  several times larger fills ≥ 99 % of it fresh and ≈ 93 % after a depth-1
-  reuse, with the best move's sub-arena above its schedule share).
+- **Cap accounting on the forest.** The invariant is `size_of::<Node>() + Σ
+  budget <= byte_cap`, where `budget` is each sub-arena's *logical*
+  reservation in bytes (never `Vec::capacity()`). At each halving phase start
+  every live candidate gets `allowance = (byte_cap - Σ budget - root) / live
+  candidates`; a leaf is expanded iff `bytes + edges <= budget +
+  allowance_left` (`Room`), and the budget grows to `min(max(2·budget, need),
+  limit)`. This depends only on the phase-start state, so it is the same for
+  any number of threads. **Eliminated candidates give their space back
+  (roadmap 4.8):** once the forest actually uses (nodes plus edges, not reservations) three
+  quarters of the cap, each halving
+  step that leaves more than one survivor frees the eliminated candidates'
+  subtrees (`Forest::release_eliminated`, `SubArena::shed_subtree`): the root
+  child keeps its `visits`/`value_sum`/`proof`/`terminal`, move and prior and
+  reads as unexpanded, its budget returns to the spare the next phase divides,
+  and a later descent re-expands it. A proven root child is never freed. Below
+  that pressure nothing is released, so fixed-node searches that do not reach
+  the cap are untouched. Near the cap a candidate is limited to its share
+  instead of the shared remainder.
   `Forest::reserve_for_call` reserves up to half of what the cap leaves free
   for the time-budget capacity hint, split in proportion to each candidate's
   share of the simulations under the halving schedule (`halving_weights`:
   the candidate at position `k` of `order` weighs `Σ 1/m_j` over the phases
-  with `k < m_j`; root children beyond `m_initial` get nothing), so the
-  finalists are not reallocated mid-search. Each sub-arena's physical capacity
-  is set once to its new budget (shrunk after reuse, reserved otherwise), and
-  that cost is charged to the call's clock.
+  with `k < m_j`; root children beyond `m_initial` get nothing). The
+  reservation is logical only (storage is chunked and never moves): it
+  pre-splits the spare cap along the halving schedule so the finalists get
+  their share of memory when the cap binds; the time-based hint is per thread
+  times `MctsSearcher::threads()`. The clock is charged for everything a call does before its
+  first simulation (previous forest, root expansion or reuse, reservation).
 - **Root-parallel threads (roadmap 4.3, `mcts/parallel.rs`,
   `docs/plans/single-game-threads.md` §2.4).** `MctsSearcher::with_helpers(Vec<E>)`
   gives a Gumbel search `1 + helpers` threads (`threads()`); plain `search`

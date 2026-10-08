@@ -38,7 +38,7 @@ Cheap screening with SPRT at `--tc nodes=…`, decision at fixed N without `--sp
 - **"Machine idle" is checked by load**, not by a list of process names. Eight orphaned `yes.exe` contaminated 18 hours of measurement without any check seeing them. `Get-Counter` fails on this Spanish Windows; read `(Get-CimInstance Win32_Processor).LoadPercentage` three times, and accept < 15 % because each `powershell` start itself spikes the reading.
 - **Fixed-node results are immune to load; wall-clock figures are not.** Compile, train and self-play alongside a `--tc nodes=` match freely; never alongside `movetime=`/`clock=` or a bench.
 - **A curve that will outlive an engine speedup is measured in nodes**, and converted to milliseconds with the bench of each version (roadmap 1.1).
-- **RAM bounds concurrency at long searches**: a Gumbel search holds ~9 nodes per simulation × `size_of::<Node>()`; 1.5M simulations asked for 3.7 GB, so twelve concurrent games did not fit in 16 GB (roadmap 4.2).
+- **RAM bounds concurrency at long searches**: since roadmap 4.8 a Gumbel search holds ~180 bytes per simulation (12-byte edges, a 72-byte node only when visited; before, ~600), capped by `az` `tree_mb=` (default 1024 MiB) per tree; an arena game between two `az` agents holds two trees, and `--threads T` up to 2T.
 - **`az` keeps its tree between moves** (roadmap 4.1, always on): an arena game between two `az` agents holds two trees (up to the 1 GiB cap each) at once, so `--threads T` can hold 2T.
 - **Negative SPRT bounds need `=`**: `--elo0=-20`, not `--elo0 -20` (clap reads `-20` as a flag).
 

@@ -1,13 +1,21 @@
 //! Generic Monte-Carlo tree search engine (`docs/history/project-brief.md` §5 Fase 5,
 //! ADR 0016 D1-D2).
 //!
-//! The tree is a [`Vec`] arena of nodes addressed by index: no
-//! `Rc`/`RefCell`, no `unsafe`. A plain UCT search keeps its whole tree in
-//! one arena; a Gumbel search keeps one arena per root child (`forest`), so
-//! the root children's subtrees are disjoint by construction. Each node owns
-//! a full [`tk_core::Position`] (33 bytes, `Copy`, ADR 0003) instead of
-//! sharing one mutated in place with `make_move`/`unmake_move`, because MCTS
-//! explores a tree, not a single line.
+//! The tree is an arena of nodes addressed by index (two [`Vec`]s, nodes and
+//! edges): no `Rc`/`RefCell`, no `unsafe`. A plain UCT search keeps its whole
+//! tree in one arena; a Gumbel search keeps one arena per root child
+//! (`forest`), so the root children's subtrees are disjoint by construction.
+//! Each node owns a full [`tk_core::Position`] (33 bytes, `Copy`, ADR 0003)
+//! instead of sharing one mutated in place with `make_move`/`unmake_move`,
+//! because MCTS explores a tree, not a single line.
+//!
+//! Expanding a node records its children as 12-byte edges (move, prior,
+//! terminal state and creation-time proof); a child's 72-byte node is only
+//! built the first time a simulation descends into it (roadmap 4.8), since
+//! most are never visited. About 180 bytes per simulation instead of 650: the
+//! 1 GiB byte cap (`node::ARENA_BYTE_CAP`) holds roughly 3.5 times the
+//! simulations, and once it closes in, sequential halving frees the subtrees
+//! of the candidates it eliminates.
 //!
 //! What a leaf evaluates to (policy priors and a value) is abstracted behind
 //! [`LeafEvaluator`], so the same engine drives both the network-free
@@ -21,6 +29,7 @@
 //! separate `impl` blocks on the same type, which is why several methods
 //! documented here as `MctsSearcher::foo` are not defined in this file.
 
+mod chunked;
 mod evaluator;
 mod forest;
 #[cfg(test)]
@@ -28,6 +37,8 @@ mod golden_tests;
 mod gumbel;
 #[cfg(test)]
 mod gumbel_tests;
+#[cfg(test)]
+mod memory_tests;
 mod node;
 mod options;
 mod parallel;
@@ -43,6 +54,7 @@ mod tests;
 
 pub use evaluator::{LeafEval, LeafEvaluator, UniformRollout};
 pub use gumbel::{GumbelProgress, GumbelReport};
+pub use node::{TreeBytes, TreeBytesError};
 pub use options::{EarlyStopHeuristic, GumbelOptions, MctsOptions, Selection};
 pub use searcher::{MctsReport, MctsSearcher};
 pub use session::GumbelSession;
@@ -63,8 +75,9 @@ use forest::{halving_weights, Forest};
 use gumbel::{gumbel_policy_snapshot, halve_candidates};
 #[cfg(test)]
 use node::{
-    attach_child, combine_children_proof, fastest_proven_win, is_repetition, node_children,
-    terminal_value, Node, Proof, RepetitionAncestors, NODE_CAPACITY_CAP, NO_PARENT,
+    attach_child, attach_node, combine_children_proof, fastest_proven_win, is_repetition,
+    node_children, terminal_value, Arena, Edge, Node, Proof, RepetitionAncestors, ARENA_BYTE_CAP,
+    EDGE_BYTES, EDGE_SEGMENT_SHIFT, NODE_BYTES, NODE_SEGMENT_SHIFT, NO_CHILD, NO_PARENT,
 };
 #[cfg(test)]
 use options::{QScale, Q_RANGE_EPSILON};
