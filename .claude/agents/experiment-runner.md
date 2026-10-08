@@ -19,7 +19,7 @@ The coordinator's brief states the claim being tested and which of the three qua
 
 - **Stage 1, screening**: `--sprt --elo0 0 --elo1 20 --alpha 0.05 --beta 0.05 --sprt-min-pairs 100 --pairs 600` (600 is the cap). Cheap, decides H0/H1, its Elo is biased by optional stopping and is **never** published as a figure.
 - **Stage 2, decision**: `--pairs 600`, **no `--sprt`**. Only candidates that passed stage 1 get here. Only this Elo enters `experiments/ELO.md`.
-- `--opening-plies 8` (ADR 0019 D6). Seeds `1048576*K` with a `K` not yet used for that pairing (D4); a base seed closer than the pair count to a used one replays the same pairs permuted.
+- Openings: the balanced suite, `--openings data/openings/kazakh-balanced-600.txt` (roadmap 1.10, ADR 0019 addendum), one opening per pair, so `--pairs 600` covers it once. Random `--opening-plies` openings only when the brief asks for them; their Elo is on a different scale and the log says which was used. Seeds `1048576*K` with a `K` not yet used for that pairing (D4); a base seed closer than the pair count to a used one replays the same pairs permuted.
 - In-process agents for agent, network and hyperparameter comparisons. A before/after **build** comparison cannot live in one process: it uses two `tkp:cmd=…` engines (the current `tk-engine` against a copy built from the previous commit) and inherits the caveat that a TKP engine cannot be given a seed, which the report states.
 - Never publish a number from a run that ended on an SPRT boundary. Never read aggregate nodes/s or pairs per minute as engine speed.
 
@@ -32,6 +32,7 @@ The coordinator's brief states the claim being tested and which of the three qua
 
 ## During
 
+- A match cut short (crash, reboot, killed session) resumes from its per-pair journal by re-running the **identical** command; never start it over under a new name.
 - Foreground if it will take under 10 minutes; otherwise an independent process (see "Long runs"), checking progress without dumping the log.
 - Do not read intermediate output beyond confirming it advances. The datum is the final table.
 
