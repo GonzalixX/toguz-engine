@@ -39,10 +39,9 @@ of this holds, and the roadmap then keeps only parked items:
 2. **The strongest network the current recipe produces**: done
    2026-10-09, `fb311c-gen20` (3.19: gens 11-20, plateau at the gate,
    +52.8 over `fb311c-gen10` in the decision match).
-3. **The right network for the budget** (3.6, reduced): the larger
-   residual net trained on 407-wide data is decided once at a long control;
-   if it wins there, `tk-engine` picks it for long budgets and the small net
-   for short ones.
+3. **The right network for the budget** (3.6): measured 2026-10-09, the
+   residual net ties at 1 s and loses at 100 ms, so the v1 ships one network
+   (`fb311c-gen20`); net-by-budget waits for the paper's strength-vs-time curve.
 4. **A sensible clock default**: done, the current one is kept (4.5).
 5. **An opening book built by the final champion itself** (`tk-tools book
    build`, ADR 0018 addendum 2026-10-09: one deep search per position,
@@ -248,26 +247,15 @@ swept. Record: `experiments/log/2026-09-27-roadmap-3.7-ema.md`.
   datasets at fixed seeds reproducible run to run; one v-campaign
   generation produced by it.
 
-### 3.6 A network per budget (P1, M-L), reduced 2026-10-08
+### 3.6 A network per budget — measured 2026-10-09, not adopted for the v1
 
-- **What.** Train the residual (256 + 3 blocks, branch `roadmap-3.6-residual`)
-  or larger net on 407-wide data, one decision at a long control against the
-  champion, then `tk-engine` picks the network by the budget it is given
-  (engine and time manager stay separate). Absorbs pre-2026-09-20 item 1.4.
-- **Why.** Training and test-time compute trade at a stable rate (Jones
-  2021). Screen, 2026-09-28 (237-wide, same data): residual +43.7 and 512x512
-  +37.8 over 256x256 at `nodes=1000`; at `movetime=100` -10.4 and -26.7
-  (about 2.4x slower per node). `movetime=1600`, 2026-10-06 (300 pairs):
-  residual **+8.7 [-16.5, +33.9]**, a tie. The gap narrows and turns positive
-  with time. Records:
-  `experiments/log/2026-09-28-roadmap-3.5-v35-and-size-screen.md`,
-  `experiments/log/2026-10-07-roadmap-3.6-movetime1600.md`. Model review
-  section 3.
-- **Done when.** The 407-wide residual net is decided at one long control
-  and, if it wins, `tk-engine` picks by budget. The full size sweep and the
-  panel rating of every size are dropped.
-
----
+`fb36-res3` (256 + 3 residual blocks, from scratch on fb311c gens 15-20)
+against `fb311c-gen20`: **+98.4** at `nodes=1000`, **−19.4 [−36.9, −2.0]** at
+`movetime=100`, **+8.7 [−14.6, +32.0]** at `movetime=1000`. Stronger per
+node, too slow per node to win at 1 s; the gap grows with time. The v1 ships
+one network; `fb36-res3` is kept as the long-control candidate, and the
+paper's strength-versus-time curve settles the crossover. Record:
+`experiments/log/2026-10-09-roadmap-3.6-res3.md`.
 
 ### From the 2026-10-05 network review (3.14-3.18)
 
@@ -554,10 +542,7 @@ Order from here:
 2. **4.8** (P0) - tree memory and a hardware-adaptive engine. Code and
    tests, no measurement.
 3. **3.19** - done 2026-10-09, `fb311c-gen20` crowned (section 3, Closed).
-4. **3.6**, reduced: train the residual/larger net on 407-wide data, one
-   decision at a long control, then `tk-engine` picks the net by budget.
-   Distillation was considered and dropped (Gonza, 2026-10-09: complex, little
-   expected gain now).
+4. **3.6** — measured 2026-10-09, not adopted for the v1 (section 3.6).
 5. **3.20** (one decision), 3.22 (one screen); 3.21 closed, not adopted; then the
    champion's own book (end state, item 5: 4 hours).
 6. Opportunistic: 4.4 (optional, no
