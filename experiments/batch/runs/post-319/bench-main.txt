@@ -1,0 +1,140 @@
+    Finished `bench` profile [optimized] target(s) in 0.16s
+     Running mcts.rs (C:/Users/gonza/Documents/Proyectos/toguz/target/bench-base\release\deps\mcts-5319e257a24de847.exe)
+Gnuplot not found, using plotters backend
+mcts_gumbel_time_budget/startpos: 9 legal moves  [9,9,9,9,9,9,9,9,9/9,9,9,9,9,9,9,9,9 0 0 - - w 1]
+mcts_gumbel_time_budget/ply040: 9 legal moves  [2,2,3,7,1,2,13,3,1/0,1,4,4,1,0,1,0,1 62 54 8 - w 21]
+mcts_gumbel_time_budget/ply090: 7 legal moves  [1,0,1,0,3,1,8,2,3/0,0,0,2,2,3,1,1,2 73 59 1 2 w 46]
+mcts_gumbel_time_budget/ply130: 8 legal moves  [0,1,3,2,5,5,1,2,2/1,3,0,1,1,1,0,1,2 81 50 3 1 w 66]
+
+mcts_gumbel_time_budget summary (simulations/second vs budget):
+  position         budget   sims/search   ms/search    sims/s
+
+mcts_gumbel_breakdown (60000 nodes, native, median µs/simulation):
+  position  runs  batch    real  prof-enc  encode  forward  finish  tree(prof)  tree(memo)  lookup   zero
+Benchmarking mcts_gumbel_threads/startpos/1
+Benchmarking mcts_gumbel_threads/startpos/1: Warming up for 1.0000 ms
+
+Warning: Unable to complete 10 samples in 1.0ms. You may wish to increase target time to 774.1ms.
+Benchmarking mcts_gumbel_threads/startpos/1: Collecting 10 samples in estimated 774.13 ms (10 iterations)
+Benchmarking mcts_gumbel_threads/startpos/1: Analyzing
+mcts_gumbel_threads/startpos/1
+                        time:   [75.508 ms 75.869 ms 76.310 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking mcts_gumbel_threads/startpos/8
+Benchmarking mcts_gumbel_threads/startpos/8: Warming up for 1.0000 ms
+
+Warning: Unable to complete 10 samples in 1.0ms. You may wish to increase target time to 315.6ms.
+Benchmarking mcts_gumbel_threads/startpos/8: Collecting 10 samples in estimated 315.61 ms (10 iterations)
+Benchmarking mcts_gumbel_threads/startpos/8: Analyzing
+mcts_gumbel_threads/startpos/8
+                        time:   [26.707 ms 27.499 ms 28.456 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high mild
+Benchmarking mcts_gumbel_threads/ply040/1
+Benchmarking mcts_gumbel_threads/ply040/1: Warming up for 1.0000 ms
+
+Warning: Unable to complete 10 samples in 1.0ms. You may wish to increase target time to 740.4ms.
+Benchmarking mcts_gumbel_threads/ply040/1: Collecting 10 samples in estimated 740.37 ms (10 iterations)
+Benchmarking mcts_gumbel_threads/ply040/1: Analyzing
+mcts_gumbel_threads/ply040/1
+                        time:   [72.232 ms 72.910 ms 73.659 ms]
+Benchmarking mcts_gumbel_threads/ply040/8
+Benchmarking mcts_gumbel_threads/ply040/8: Warming up for 1.0000 ms
+
+Warning: Unable to complete 10 samples in 1.0ms. You may wish to increase target time to 261.4ms.
+Benchmarking mcts_gumbel_threads/ply040/8: Collecting 10 samples in estimated 261.39 ms (10 iterations)
+Benchmarking mcts_gumbel_threads/ply040/8: Analyzing
+mcts_gumbel_threads/ply040/8
+                        time:   [25.315 ms 25.739 ms 26.204 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking mcts_gumbel_threads/ply090/1
+Benchmarking mcts_gumbel_threads/ply090/1: Warming up for 1.0000 ms
+
+Warning: Unable to complete 10 samples in 1.0ms. You may wish to increase target time to 768.3ms.
+Benchmarking mcts_gumbel_threads/ply090/1: Collecting 10 samples in estimated 768.32 ms (10 iterations)
+Benchmarking mcts_gumbel_threads/ply090/1: Analyzing
+mcts_gumbel_threads/ply090/1
+                        time:   [106.14 ms 112.54 ms 118.68 ms]
+Benchmarking mcts_gumbel_threads/ply090/8
+Benchmarking mcts_gumbel_threads/ply090/8: Warming up for 1.0000 ms
+
+Warning: Unable to complete 10 samples in 1.0ms. You may wish to increase target time to 266.4ms.
+Benchmarking mcts_gumbel_threads/ply090/8: Collecting 10 samples in estimated 266.36 ms (10 iterations)
+Benchmarking mcts_gumbel_threads/ply090/8: Analyzing
+mcts_gumbel_threads/ply090/8
+                        time:   [24.619 ms 25.584 ms 26.674 ms]
+
+
+mcts_gumbel_threads summary (20000 simulations per search, native):
+  position          threads   ms/call    speedup    sims/s
+  startpos                1      76.0      1.00x    263166
+  startpos                8      27.8      2.73x    719343
+  ply040                  1      73.0      1.00x    274027
+  ply040                  8      25.7      2.84x    776983
+  ply090                  1     109.3      1.00x    183003
+  ply090                  8      25.6      4.26x    779865
+Benchmarking mcts_gumbel_threads_200k/startpos/1
+Benchmarking mcts_gumbel_threads_200k/startpos/1: Warming up for 1.0000 ms
+
+Warning: Unable to complete 10 samples in 1.0ms. You may wish to increase target time to 9.0s.
+Benchmarking mcts_gumbel_threads_200k/startpos/1: Collecting 10 samples in estimated 9.0447 s (10 iterations)
+Benchmarking mcts_gumbel_threads_200k/startpos/1: Analyzing
+mcts_gumbel_threads_200k/startpos/1
+                        time:   [860.41 ms 884.26 ms 917.69 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking mcts_gumbel_threads_200k/startpos/8
+Benchmarking mcts_gumbel_threads_200k/startpos/8: Warming up for 1.0000 ms
+
+Warning: Unable to complete 10 samples in 1.0ms. You may wish to increase target time to 3.2s.
+Benchmarking mcts_gumbel_threads_200k/startpos/8: Collecting 10 samples in estimated 3.2350 s (10 iterations)
+Benchmarking mcts_gumbel_threads_200k/startpos/8: Analyzing
+mcts_gumbel_threads_200k/startpos/8
+                        time:   [291.08 ms 298.87 ms 307.08 ms]
+Benchmarking mcts_gumbel_threads_200k/ply040/1
+Benchmarking mcts_gumbel_threads_200k/ply040/1: Warming up for 1.0000 ms
+
+Warning: Unable to complete 10 samples in 1.0ms. You may wish to increase target time to 8.9s.
+Benchmarking mcts_gumbel_threads_200k/ply040/1: Collecting 10 samples in estimated 8.8936 s (10 iterations)
+Benchmarking mcts_gumbel_threads_200k/ply040/1: Analyzing
+mcts_gumbel_threads_200k/ply040/1
+                        time:   [806.89 ms 846.84 ms 897.78 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) high mild
+  1 (10.00%) high severe
+Benchmarking mcts_gumbel_threads_200k/ply040/8
+Benchmarking mcts_gumbel_threads_200k/ply040/8: Warming up for 1.0000 ms
+
+Warning: Unable to complete 10 samples in 1.0ms. You may wish to increase target time to 2.8s.
+Benchmarking mcts_gumbel_threads_200k/ply040/8: Collecting 10 samples in estimated 2.8023 s (10 iterations)
+Benchmarking mcts_gumbel_threads_200k/ply040/8: Analyzing
+mcts_gumbel_threads_200k/ply040/8
+                        time:   [261.49 ms 264.41 ms 267.32 ms]
+Benchmarking mcts_gumbel_threads_200k/ply090/1
+Benchmarking mcts_gumbel_threads_200k/ply090/1: Warming up for 1.0000 ms
+
+Warning: Unable to complete 10 samples in 1.0ms. You may wish to increase target time to 6.8s.
+Benchmarking mcts_gumbel_threads_200k/ply090/1: Collecting 10 samples in estimated 6.7784 s (10 iterations)
+Benchmarking mcts_gumbel_threads_200k/ply090/1: Analyzing
+mcts_gumbel_threads_200k/ply090/1
+                        time:   [677.63 ms 681.53 ms 685.71 ms]
+Benchmarking mcts_gumbel_threads_200k/ply090/8
+Benchmarking mcts_gumbel_threads_200k/ply090/8: Warming up for 1.0000 ms
+
+Warning: Unable to complete 10 samples in 1.0ms. You may wish to increase target time to 2.3s.
+Benchmarking mcts_gumbel_threads_200k/ply090/8: Collecting 10 samples in estimated 2.2842 s (10 iterations)
+Benchmarking mcts_gumbel_threads_200k/ply090/8: Analyzing
+mcts_gumbel_threads_200k/ply090/8
+                        time:   [226.17 ms 231.58 ms 237.82 ms]
+
+
+mcts_gumbel_threads_200k summary (200000 simulations per search, native):
+  position          threads   ms/call    speedup    sims/s
+  startpos                1     885.8      1.00x    225774
+  startpos                8     300.8      2.94x    664825
+  ply040                  1     850.5      1.00x    235159
+  ply040                  8     265.5      3.20x    753204
+  ply090                  1     681.0      1.00x    293669
+  ply090                  8     231.1      2.95x    865406

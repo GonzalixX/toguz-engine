@@ -58,6 +58,9 @@ All examples are run from the repo root.
     `--net ''` uses the classic searcher with no network; `--book PATH`
     sets a `BookFile`.
   - `--hash`: the engine's `Hash` option in MiB (`0` = engine default).
+  - The bot sets neither `Threads` nor `TreeMB`: it plays one game at a time, so
+    it takes the engine's automatic defaults (`min(cores, 8)` threads, half the
+    available RAM for the tree; roadmap 4.8). `--opt Threads=N` pins them.
   - `--opt Name=Value`: any other TKP option (repeatable).
   - `--min-initial` / `--min-increment`: minimum clock accepted on an
     incoming challenge (default 180 s / 0 s, ADR 0020 D3).

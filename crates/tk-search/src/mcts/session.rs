@@ -137,7 +137,7 @@ impl GumbelSession {
             return None;
         }
         let (sub, local) = find_reuse_root(&self.forest, pos)?;
-        Some(retain_forest(self.forest, sub, local))
+        Some(retain_forest(self.forest, sub, local, rs))
     }
 }
 

@@ -8,35 +8,58 @@ use tk_core::{Budget, Move, MoveList, Position, Ruleset};
 use super::evaluator::{LeafEval, LeafEvaluator};
 use super::forest::{Forest, Lane, Room};
 use super::node::{
-    attach_child, combine_children_proof, fastest_proven_win, node_children, q_from_parent,
-    terminal_value, time_budget_capacity_hint, Node, RepetitionAncestors, CHECK_EVERY,
-    NODE_CAPACITY_CAP, NO_PARENT,
+    combine_children_proof, fastest_proven_win, node_children, terminal_value, Arena, Edge, Node,
+    RepetitionAncestors, TreeBytes, ARENA_BYTE_CAP, CHECK_EVERY, EDGE_BYTES, NODE_BYTES, NO_CHILD,
+    NO_PARENT,
 };
 use super::options::{MctsOptions, Selection};
 use super::parallel::MIN_PARALLEL_PHASE_SIMS;
 use crate::repetition::kazan_sum;
 
-/// Picks the child of `parent` that maximises `selection`'s formula. Ties
-/// keep the first child encountered, i.e. the one from the lowest-indexed
-/// move (deterministic). Walks `nodes[parent]`'s compact `first_child
-/// .. first_child + num_children` range directly (`Node`'s own doc comment)
-/// instead of materialising a detached child list: this runs once per
-/// non-leaf ply of every simulation, the hottest reader of a node's
-/// children in the whole engine.
-pub(super) fn best_child(nodes: &[Node], parent: usize, selection: &Selection) -> usize {
-    let parent_node = &nodes[parent];
+/// Picks the edge of `parent` whose child maximises `selection`'s formula and
+/// returns its absolute edge index. Ties keep the first edge encountered,
+/// i.e. the one from the lowest-indexed move (deterministic). Walks
+/// `parent`'s edge run directly ([`Node`]'s own doc comment): this runs once
+/// per non-leaf ply of every simulation, the hottest reader of a node's
+/// children in the whole engine. A child nobody has visited yet has no node:
+/// its statistics are `visits == 0`, `Q == 0` and the edge's own prior,
+/// exactly what an unvisited node would hold.
+///
+/// With `allow_new == false` an edge whose child has no node yet is skipped
+/// (the arena has no room to build one, [`descend_with`]); the result is then
+/// `None` when no edge qualifies. With `true` the result is always `Some`.
+pub(super) fn best_edge(
+    arena: &Arena,
+    parent: usize,
+    selection: &Selection,
+    allow_new: bool,
+) -> Option<usize> {
+    let parent_node = &arena[parent];
     let parent_visits = parent_node.visits as f32;
     debug_assert!(
         parent_node.is_expanded(),
-        "best_child() requires an expanded parent"
+        "best_edge() requires an expanded parent"
     );
-    let start = parent_node.first_child as usize;
-    let end = start + parent_node.num_children as usize;
-    let mut best_idx = start;
+    let mut best_idx = None;
     let mut best_score = f32::NEG_INFINITY;
-    for child in start..end {
-        let q = q_from_parent(nodes, child);
-        let child_visits = nodes[child].visits as f32;
+    for e in arena.edge_range(parent) {
+        let edge = &arena.edges[e];
+        // One lookup of the child's node for both statistics: `Q` from the
+        // parent's side (the negation of the child's average value, `0.0`
+        // for an unvisited child) and the visit count.
+        let (q, child_visits) = match edge.child {
+            NO_CHILD if !allow_new => continue,
+            NO_CHILD => (0.0, 0.0),
+            child => {
+                let node = &arena.nodes[child as usize];
+                let q = if node.visits > 0 {
+                    -(node.value_sum / node.visits as f32)
+                } else {
+                    0.0
+                };
+                (q, node.visits as f32)
+            }
+        };
         let explore = match *selection {
             Selection::Uct { c } => c * ((parent_visits + 1.0).ln() / (child_visits + 1.0)).sqrt(),
             Selection::Puct { c_puct, c_base } => {
@@ -44,16 +67,27 @@ pub(super) fn best_child(nodes: &[Node], parent: usize, selection: &Selection) -
                     Some(c_base) => c_puct + ((1.0 + parent_visits + c_base) / c_base).ln(),
                     None => c_puct,
                 };
-                c * nodes[child].prior * parent_visits.sqrt() / (1.0 + child_visits)
+                c * edge.prior * parent_visits.sqrt() / (1.0 + child_visits)
             }
         };
         let score = q + explore;
+        if best_idx.is_none() {
+            best_idx = Some(e);
+        }
         if score > best_score {
             best_score = score;
-            best_idx = child;
+            best_idx = Some(e);
         }
     }
     best_idx
+}
+
+/// Test helper: the node index of the child [`best_edge`] picks, for an arena
+/// whose children are all materialised.
+#[cfg(test)]
+pub(super) fn best_child(arena: &Arena, parent: usize, selection: &Selection) -> usize {
+    let edge = best_edge(arena, parent, selection, true).expect("an unrestricted pick exists");
+    arena.edges[edge].child as usize
 }
 
 /// What [`MctsSearcher::search`] reports.
@@ -95,13 +129,13 @@ pub struct MctsSearcher<E: LeafEvaluator> {
     /// converges to that small size after the first few batches and is
     /// reused for the rest of the search.
     pub(super) descent_path_pool: Vec<Vec<usize>>,
-    /// Hard ceiling on the node arena's length for this searcher's calls
-    /// (roadmap 4.2, [`NODE_CAPACITY_CAP`]'s own doc comment): defaults to
-    /// [`NODE_CAPACITY_CAP`], overridable only in tests
-    /// ([`MctsSearcher::with_node_cap_for_test`]) so a test can exercise the
-    /// cap-hit policy without an actual 1 GiB arena. Read by
+    /// Hard ceiling, in bytes of nodes and edges, on the tree of this
+    /// searcher's calls (roadmap 4.2 and 4.8, [`ARENA_BYTE_CAP`]'s own doc
+    /// comment): defaults to [`ARENA_BYTE_CAP`], overridable only in tests
+    /// ([`MctsSearcher::with_byte_cap_for_test`]) so a test can exercise the
+    /// cap-hit policy without an actual 1 GiB tree. Read by
     /// [`super::gumbel`]'s own arena-sizing code too, not just this file's.
-    pub(super) node_cap: usize,
+    pub(super) byte_cap: usize,
     /// Game key history (`tk_core::Game::history`) for the search in
     /// progress (ADR 0023 D4): the keys of the positions before the search
     /// root that can still recur, oldest first. Set once per top-level call
@@ -130,7 +164,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             opts,
             path: Vec::new(),
             descent_path_pool: Vec::new(),
-            node_cap: NODE_CAPACITY_CAP,
+            byte_cap: ARENA_BYTE_CAP,
             history: Vec::new(),
             repetition_draw: false,
             helpers: Vec::new(),
@@ -187,12 +221,26 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         self.repetition_draw = repetition_draw;
     }
 
-    /// Overrides this searcher's node-arena cap, for tests that exercise
-    /// what happens once a search hits it without needing an actual
-    /// [`NODE_CAPACITY_CAP`]-sized (1 GiB) arena to do it.
+    /// Sets how many bytes of nodes and edges one search may hold, per tree
+    /// (default `ARENA_BYTE_CAP`, 1 GiB): the memory a search uses beyond
+    /// it is the evaluator's, never the tree's. Past the cap the search keeps
+    /// running but stops growing its tree (the policy of roadmap 4.2, in
+    /// bytes since roadmap 4.8), so a smaller cap changes what a long search
+    /// does; below it nothing changes. A gumbel search with
+    /// `threads=N` holds one tree per game, not per thread.
+    ///
+    #[must_use]
+    pub fn with_tree_bytes(mut self, bytes: TreeBytes) -> Self {
+        self.byte_cap = bytes.get();
+        self
+    }
+
+    /// Overrides this searcher's byte cap, for tests that exercise what
+    /// happens once a search hits it without needing an actual
+    /// [`ARENA_BYTE_CAP`]-sized (1 GiB) tree to do it.
     #[cfg(test)]
-    pub(super) fn with_node_cap_for_test(mut self, cap: usize) -> Self {
-        self.node_cap = cap;
+    pub(super) fn with_byte_cap_for_test(mut self, cap: usize) -> Self {
+        self.byte_cap = cap;
         self
     }
 
@@ -266,24 +314,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             None => u32::MAX,
         };
 
-        // A time-only budget sizes the arena from `budget.time` itself
-        // (`time_budget_capacity_hint`, `CHECK_EVERY`'s doc comment):
-        // `effective == u32::MAX` here is just a "run until the clock cuts
-        // it" marker, not a usable node-count estimate, and using it
-        // directly (as before Fase 6 Paso 2) saturated straight past
-        // `NODE_CAPACITY_CAP` regardless of how short `budget.time` was,
-        // which is what caused the arena's `Vec<Node>` reallocation spike
-        // in the first place.
-        let capacity_hint = match (budget.nodes, budget.time) {
-            (None, Some(limit)) => {
-                time_budget_capacity_hint(limit, rs.pits_per_side, self.node_cap)
-            }
-            _ => (effective as usize)
-                .saturating_mul(rs.pits_per_side as usize)
-                .clamp(1, self.node_cap),
-        };
-        let mut nodes = Vec::with_capacity(capacity_hint);
-        nodes.push(Node::new(*pos, NO_PARENT, Move::NONE, 1.0, rs));
+        let mut nodes = Arena::new(Node::new(*pos, NO_PARENT, rs));
 
         let start = Instant::now();
         let mut max_depth: u8 = 0;
@@ -304,8 +335,8 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
         let mut visits = Vec::with_capacity(root_children.len());
         let mut best_move = Move::NONE;
         let mut best_visits: i64 = -1;
-        for &(mv, child) in &root_children {
-            let v = nodes[child].visits;
+        for &(mv, edge) in &root_children {
+            let v = nodes.edge_visits(edge);
             visits.push((mv, v));
             if i64::from(v) > best_visits {
                 best_visits = i64::from(v);
@@ -330,18 +361,18 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
             }
             let children = node_children(&nodes, current);
             let mut best_mv = children[0].0;
-            let mut best_child_idx = children[0].1;
+            let mut best_edge_idx = children[0].1;
             let mut best_v: i64 = -1;
-            for &(mv, child) in &children {
-                let v = nodes[child].visits;
+            for &(mv, edge) in &children {
+                let v = nodes.edge_visits(edge);
                 if i64::from(v) > best_v {
                     best_v = i64::from(v);
                     best_mv = mv;
-                    best_child_idx = child;
+                    best_edge_idx = edge;
                 }
             }
             if let Some(i) = fastest_proven_win(&nodes, &children) {
-                (best_mv, best_child_idx) = children[i];
+                (best_mv, best_edge_idx) = children[i];
             } else if best_v <= 0 {
                 // The best next child has never been visited (the node was
                 // just expanded but no simulation has descended past it
@@ -350,7 +381,12 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                 break;
             }
             pv.push(best_mv);
-            current = best_child_idx;
+            // A proven win may be a child nobody has visited yet: it has no
+            // node, and so nothing to follow.
+            match nodes.edges[best_edge_idx].child {
+                NO_CHILD => break,
+                child => current = child as usize,
+            }
         }
 
         debug_assert!(
@@ -383,11 +419,11 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// runs across several simulations at once for
     /// [`MctsSearcher::search_gumbel`], there on a sub-arena instead of the
     /// whole tree.
-    pub(super) fn simulate(&mut self, nodes: &mut Vec<Node>, rs: &Ruleset) -> u8 {
+    pub(super) fn simulate(&mut self, nodes: &mut Arena, rs: &Ruleset) -> u8 {
         let selection = self.opts.selection;
-        let mut room = Room::plain(nodes.capacity(), self.node_cap);
+        let mut room = Room::plain(nodes.bytes(), self.byte_cap);
         let path = std::mem::take(&mut self.path);
-        let descent = descend_with(nodes, rs, selection, path, room.limit(), true);
+        let descent = descend_with(nodes, rs, selection, path, &mut room, true);
         let leaf_eval = match &descent.leaf {
             DescentLeaf::Terminal(_) | DescentLeaf::CappedMean(_) => None,
             DescentLeaf::Eval(pos, legal) => Some(self.evaluator.evaluate(rs, pos, legal)),
@@ -410,7 +446,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
     /// arena `nodes`: evaluates it with [`LeafEvaluator::evaluate`],
     /// normalises the priors, and creates one child per legal move. Returns
     /// the node's own value.
-    pub(super) fn expand(&mut self, nodes: &mut Vec<Node>, idx: usize, rs: &Ruleset) -> f32 {
+    pub(super) fn expand(&mut self, nodes: &mut Arena, idx: usize, rs: &Ruleset) -> f32 {
         let pos = nodes[idx].pos;
         let legal = pos.legal_move_list(rs);
         let leaf = self.evaluator.evaluate(rs, &pos, &legal);
@@ -461,7 +497,7 @@ impl<E: LeafEvaluator> MctsSearcher<E> {
                 *mv,
                 "reevaluate_root: the reused root's children must already be in legal_move_list order"
             );
-            forest.subs[i].nodes[0].prior = priors[i];
+            forest.subs[i].edge.prior = priors[i];
         }
         leaf.value
     }
@@ -506,14 +542,14 @@ pub(super) fn run_batch<E: LeafEvaluator>(
     );
     let selection = Selection::Puct { c_puct, c_base };
     let mut descents: Vec<Descent> = Vec::with_capacity(lanes.len());
-    for lane in lanes.iter() {
+    for lane in lanes.iter_mut() {
         let path = path_pool.pop().unwrap_or_default();
         descents.push(descend_with(
-            &lane.sub.nodes,
+            &mut lane.sub.nodes,
             rs,
             selection,
             path,
-            lane.room.limit(),
+            &mut lane.room,
             false,
         ));
     }
@@ -562,7 +598,7 @@ pub(super) struct TreeContext<'a> {
     pub(super) outer: Option<(u64, u16)>,
     /// Whether the arena's index `0` is the whole tree's root (a plain
     /// search) rather than a sub-arena's root child: the tree root is exempt
-    /// from the node cap (a search needs its children to report any move at
+    /// from the byte cap (a search needs its children to report any move at
     /// all), a root child is not.
     pub(super) root_is_tree_root: bool,
 }
@@ -591,7 +627,7 @@ pub(super) enum DescentLeaf {
     /// The leaf was already terminal: its value, from the terminal
     /// position's own point of view (`pos.side()` at that node).
     Terminal(f32),
-    /// The leaf is unexpanded, past the node cap, and has already been
+    /// The leaf is unexpanded, past the byte cap, and has already been
     /// visited at least once (roadmap 4.2): its own already-known mean
     /// value (`value_sum / visits`, the same convention as `Terminal`'s
     /// value and every other backpropagated value in this engine), backed
@@ -601,7 +637,9 @@ pub(super) enum DescentLeaf {
     /// revisit past the first would otherwise re-run a full evaluator call
     /// (a network, for any evaluator that is not free like
     /// [`super::UniformRollout`]) for a value this engine already has an
-    /// estimate of.
+    /// estimate of. Also the end of a descent through an expanded node whose
+    /// every child still lacks a node when the cap leaves no room for one
+    /// (roadmap 4.8): the node's own mean is backed up instead.
     CappedMean(f32),
     /// The leaf is unexpanded and needs evaluation: its position and legal
     /// moves, exactly what [`LeafEvaluator::evaluate`]/`evaluate_batch`
@@ -615,6 +653,11 @@ pub(super) enum DescentLeaf {
 /// backpropagation: see [`finish_simulation`] for the rest of what a full
 /// simulation does.
 ///
+/// Descending into a child nobody has visited yet builds its [`Node`]
+/// ([`Arena::materialise`], roadmap 4.8): the only mutation a descent makes,
+/// and one that touches nothing but its own arena (so lanes of a batch stay
+/// independent). It reserves room for it through `room` first.
+///
 /// `path` is caller-supplied (instead of allocated here) so a caller with
 /// several outstanding descents at once (roadmap 1.2's batch collection,
 /// [`run_batch`]) can hand each one its own buffer -- typically
@@ -622,20 +665,22 @@ pub(super) enum DescentLeaf {
 /// allocating afresh. It is cleared here regardless of what it held on
 /// entry.
 ///
-/// `limit` (the largest length the arena may reach, [`Room::limit`]) lets
-/// this avoid a wasted [`LeafEvaluator::evaluate`] call on a leaf it already
-/// knows [`expand_within_cap`] will refuse to expand: an unexpanded leaf
-/// with at least one visit already, reached again once expanding it would
-/// pass `limit`, backs up its own stored mean instead
-/// ([`DescentLeaf::CappedMean`]'s own doc comment). The arena's local root is
-/// exempt from this only when it is the whole tree's root
+/// `room.limit()` (the most bytes the arena may reach) lets this avoid a
+/// wasted [`LeafEvaluator::evaluate`] call on a leaf it already knows
+/// [`expand_within_cap`] will refuse to expand: an unexpanded leaf with at
+/// least one visit already, reached again once its edges would pass the
+/// limit, backs up its own stored mean instead ([`DescentLeaf::CappedMean`]'s
+/// own doc comment). When even one more node would pass it, selection skips
+/// the children that have none; if every child is such, the expanded node
+/// itself ends the descent with its own mean. The arena's local root is
+/// exempt from all of this only when it is the whole tree's root
 /// (`root_is_tree_root`).
 pub(super) fn descend_with(
-    nodes: &[Node],
+    nodes: &mut Arena,
     rs: &Ruleset,
     selection: Selection,
     mut path: Vec<usize>,
-    limit: usize,
+    room: &mut Room,
     root_is_tree_root: bool,
 ) -> Descent {
     path.clear();
@@ -646,17 +691,33 @@ pub(super) fn descend_with(
         if let Some(margin) = nodes[current].terminal {
             break DescentLeaf::Terminal(terminal_value(&nodes[current].pos, margin));
         }
+        let exempt = root_is_tree_root && current == 0;
         if !nodes[current].is_expanded() {
             let node = &nodes[current];
             let pos = node.pos;
             let legal = pos.legal_move_list(rs);
-            let exempt = root_is_tree_root && current == 0;
-            if !exempt && node.visits > 0 && nodes.len() + legal.len() > limit {
+            if !exempt && node.visits > 0 && nodes.bytes() + legal.len() * EDGE_BYTES > room.limit()
+            {
                 break DescentLeaf::CappedMean(node.value_sum / node.visits as f32);
             }
             break DescentLeaf::Eval(pos, legal);
         }
-        let child = best_child(nodes, current, &selection);
+        let allow_new = exempt || nodes.bytes() + NODE_BYTES <= room.limit();
+        let Some(edge) = best_edge(nodes, current, &selection, allow_new) else {
+            let node = &nodes[current];
+            let mean = if node.visits > 0 {
+                node.value_sum / node.visits as f32
+            } else {
+                0.0
+            };
+            break DescentLeaf::CappedMean(mean);
+        };
+        let child = if nodes.edges[edge].child == NO_CHILD {
+            room.claim(nodes.bytes() + NODE_BYTES, exempt);
+            nodes.materialise(current, edge, rs)
+        } else {
+            nodes.edges[edge].child as usize
+        };
         debug_assert_eq!(
             nodes[child].parent, current as u32,
             "child's parent pointer must match the tree structure"
@@ -699,15 +760,17 @@ fn normalised_priors(legal: &MoveList, leaf: &LeafEval) -> Vec<f32> {
     priors
 }
 
-/// Builds `idx`'s children from `leaf`'s priors (normalising them via
-/// [`normalised_priors`]) and marks `idx` expanded. Returns the node's own
-/// value.
+/// Builds `idx`'s children as edges from `leaf`'s priors (normalising them
+/// via [`normalised_priors`]) and marks `idx` expanded. Returns the node's
+/// own value. No child node is built here ([`Node`]'s own doc comment): each
+/// edge carries what [`Node::new`] used to compute for its child -- the
+/// terminal margin and the creation-time proof, from applying the move.
 ///
 /// Shared by [`MctsSearcher::expand`] (the single-leaf path `search` and
 /// `search_gumbel`'s own root expansion use) and [`finish_simulation`] (the
 /// batched path) so this logic exists in exactly one place.
 fn finish_expand(
-    nodes: &mut Vec<Node>,
+    nodes: &mut Arena,
     idx: usize,
     pos: &Position,
     legal: &MoveList,
@@ -725,9 +788,9 @@ fn finish_expand(
     for (i, mv) in legal.iter().enumerate() {
         let mut child_pos = *pos;
         let _ = child_pos.make_move(rs, *mv);
-        let mut child = Node::new(child_pos, idx as u32, *mv, priors[i], rs);
+        let mut edge = Edge::for_child(&child_pos, *mv, priors[i], rs);
         // ADR 0023 D4: a child whose own position is already a genuine
-        // terminal (`child.terminal.is_some()`) keeps that real outcome and
+        // terminal (`edge.terminal().is_some()`) keeps that real outcome and
         // its real proof -- the repetition heuristic never overrides the
         // rules engine's own answer. Otherwise, a repeated key is treated as
         // a drawn leaf that is never proven (`proof` stays `None`, already
@@ -736,16 +799,16 @@ fn finish_expand(
         // stops `descend_with` before expansion is even considered), so a
         // parent can still prove a win through another child but never a
         // loss through this one alone.
-        if child.terminal.is_none() {
+        if edge.terminal().is_none() {
             if let Some(ancestors) = &ancestors {
                 let child_key = child_pos.zobrist();
                 let child_sum = kazan_sum(&child_pos);
                 if ancestors.is_repetition(ctx.history, child_key, child_sum) {
-                    child.terminal = Some(0);
+                    edge.set_repetition_draw();
                 }
             }
         }
-        attach_child(nodes, idx, child);
+        nodes.push_edge(idx, edge);
     }
     nodes[idx].proof = combine_children_proof(nodes, idx);
     leaf.value
@@ -754,8 +817,8 @@ fn finish_expand(
 /// Cap-aware wrapper around [`finish_expand`] for a leaf reached mid-search
 /// (as opposed to [`MctsSearcher::expand`]'s unconditional root expansion,
 /// which must always succeed so the search has at least one candidate move):
-/// once the arena has reached the largest length `room` allows
-/// ([`NODE_CAPACITY_CAP`]'s own doc comment covers the policy this
+/// once the arena has reached the most bytes `room` allows
+/// ([`ARENA_BYTE_CAP`]'s own doc comment covers the policy this
 /// implements), a newly reached, non-terminal leaf is left unexpanded and its
 /// evaluator value is returned as-is, exactly as if its evaluation result
 /// belonged to a leaf that simply never gets to grow a subtree -- later
@@ -763,9 +826,9 @@ fn finish_expand(
 /// `visits`/`value_sum` (backpropagation does not distinguish an expanded
 /// node from one this stopped short of expanding), so the search keeps
 /// refining the root's statistics, it just never grows the tree past this
-/// point again. The length check happens before any child is pushed, so the
-/// arena's length never exceeds the limit even by the handful of children one
-/// expansion would otherwise add.
+/// point again. The check happens before any edge is pushed, so the arena
+/// never exceeds the limit even by the handful of edges one expansion would
+/// otherwise add.
 ///
 /// The arena's local root is exempt from the cap check when it is the whole
 /// tree's root (`ctx.root_is_tree_root`): reached only through
@@ -776,17 +839,16 @@ fn finish_expand(
 /// search needs the root's own children to report any move at all, so this
 /// exempts it exactly the way `search_gumbel`'s separate root expansion call
 /// already is; the root only ever adds up to
-/// [`tk_core::MAX_PITS_PER_SIDE`] nodes once, so this cannot itself blow the
-/// cap by more than that fixed, bounded amount.
+/// [`tk_core::MAX_PITS_PER_SIDE`] edges (and, in `descend_with`, as many
+/// nodes) once, so this cannot itself blow the cap by more than that fixed,
+/// bounded amount.
 ///
-/// Reserves capacity explicitly ([`Room::reserve`]: doubling, clamped to what
-/// the arena may still claim) whenever the new children would not fit in what
-/// is already reserved, instead of leaving it to [`Vec::push`]'s own default
-/// growth: unchecked, that growth doubles the arena's *entire current
-/// capacity* regardless of the cap.
+/// Claims budget explicitly ([`Room::claim`]: doubling the budget, clamped to
+/// what the arena may still claim) whenever the new edges would not fit in
+/// what it already holds.
 #[allow(clippy::too_many_arguments)]
 fn expand_within_cap(
-    nodes: &mut Vec<Node>,
+    nodes: &mut Arena,
     idx: usize,
     pos: &Position,
     legal: &MoveList,
@@ -795,12 +857,12 @@ fn expand_within_cap(
     room: &mut Room,
     ctx: &TreeContext,
 ) -> f32 {
-    let need = nodes.len() + legal.len();
+    let need = nodes.bytes() + legal.len() * EDGE_BYTES;
     let exempt = ctx.root_is_tree_root && idx == 0;
     if !exempt && need > room.limit() {
         return leaf.value;
     }
-    room.reserve(nodes, need, exempt);
+    room.claim(need, exempt);
     finish_expand(nodes, idx, pos, legal, leaf, rs, ctx)
 }
 
@@ -830,7 +892,7 @@ pub(super) struct Finished {
 /// `None`: every eval leaf collected by [`run_batch`] or
 /// [`MctsSearcher::simulate`] must be evaluated before this is called.
 pub(super) fn finish_simulation(
-    nodes: &mut Vec<Node>,
+    nodes: &mut Arena,
     rs: &Ruleset,
     descent: Descent,
     leaf_eval: Option<LeafEval>,

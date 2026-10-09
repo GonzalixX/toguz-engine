@@ -4,8 +4,8 @@
 //! Sequential halving forces every simulation of a phase down one root child
 //! and never reads another root child's statistics, so the root children's
 //! subtrees are disjoint by construction. The forest makes that disjointness
-//! structural: each root child owns its own [`SubArena`] (a `Vec<Node>` whose
-//! local index `0` is the root child, its [`Node::parent`] [`NO_PARENT`]),
+//! structural: each root child owns its own [`SubArena`] (an [`Arena`] whose
+//! local node `0` is the root child, its [`Node::parent`] [`NO_PARENT`]),
 //! and the root itself is a lone [`Node`] outside any arena. Nothing a
 //! simulation does reaches outside its own sub-arena, which is what lets
 //! a later change hand each sub-arena to its own thread by value.
@@ -15,60 +15,61 @@
 //! "an arena whose index 0 is its local root", which is a plain UCT search's
 //! whole tree and a sub-arena alike.
 
-use tk_core::Move;
+use tk_core::{Move, Ruleset};
 
-use super::node::{combine_proofs, fastest_win_index, Node, NO_PARENT};
+use super::node::{
+    combine_proofs, fastest_win_index, Arena, Edge, Node, NODE_BYTES, NO_CHILD, NO_PARENT,
+};
 use crate::repetition::kazan_sum;
 
 /// What one arena may still grow into during a phase: the logical `budget`
-/// it already holds (never `Vec::capacity()`, which is merely what the
-/// allocator handed back) and the `growth_left` it may still claim on top of
-/// it. Whether a leaf may be expanded depends only on this and the arena's
-/// own length, never on any other arena, which is what makes the node cap
-/// deterministic whatever the number of threads.
+/// it already holds (in bytes of nodes and edges, never `Vec::capacity()`,
+/// which is merely what the allocator handed back) and the `growth_left` it
+/// may still claim on top of it. Whether a leaf may be expanded depends only
+/// on this and the arena's own size, never on any other arena, which is what
+/// makes the byte cap deterministic whatever the number of threads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Room {
-    /// Logical size of the arena's reservation, in nodes (`>= len`).
+    /// Logical size of the arena's reservation, in bytes (`>= arena.bytes()`).
     pub(super) budget: usize,
-    /// How many more nodes of budget this arena may claim.
+    /// How many more bytes of budget this arena may claim.
     pub(super) growth_left: usize,
 }
 
 impl Room {
-    /// Largest length the arena may reach.
+    /// Largest size, in bytes, the arena may reach.
     pub(super) fn limit(&self) -> usize {
         self.budget.saturating_add(self.growth_left)
     }
 
-    /// The room of a plain, single-arena search: the whole `node_cap` is
-    /// available to the one arena, of which `nodes.capacity()` is already
+    /// The room of a plain, single-arena search: the whole `byte_cap` is
+    /// available to the one arena, of which `reserved` bytes are already
     /// reserved.
-    pub(super) fn plain(reserved: usize, node_cap: usize) -> Self {
-        let budget = reserved.min(node_cap);
+    pub(super) fn plain(reserved: usize, byte_cap: usize) -> Self {
+        let budget = reserved.min(byte_cap);
         Room {
             budget,
-            growth_left: node_cap - budget,
+            growth_left: byte_cap - budget,
         }
     }
 
-    /// Makes room for `need` nodes in total in `nodes` (a no-op when the
-    /// budget already covers it): grows the budget to the larger of double
-    /// itself and `need`, but never past `limit` (or `need` itself, when
-    /// `exempt` lets an expansion the cap must not refuse go through), and
-    /// reserves exactly that much in `nodes`.
-    pub(super) fn reserve(&mut self, nodes: &mut Vec<Node>, need: usize, exempt: bool) {
-        if need <= self.budget {
-            return;
+    /// Claims budget for an arena that needs `need` bytes in all (a no-op
+    /// when the budget already covers it): grows the budget to the larger of
+    /// double itself and `need`, but never past `limit` (or `need` itself,
+    /// when `exempt` lets an expansion the cap must not refuse go through).
+    /// Nothing is reserved in memory: the arena's segments are allocated as
+    /// they fill, never copied.
+    pub(super) fn claim(&mut self, need: usize, exempt: bool) {
+        if need > self.budget {
+            let ceiling = if exempt {
+                self.limit().max(need)
+            } else {
+                self.limit()
+            };
+            let grown = self.budget.saturating_mul(2).max(need).min(ceiling);
+            self.growth_left = self.growth_left.saturating_sub(grown - self.budget);
+            self.budget = grown;
         }
-        let ceiling = if exempt {
-            self.limit().max(need)
-        } else {
-            self.limit()
-        };
-        let grown = self.budget.saturating_mul(2).max(need).min(ceiling);
-        self.growth_left = self.growth_left.saturating_sub(grown - self.budget);
-        self.budget = grown;
-        nodes.reserve_exact(grown - nodes.len());
     }
 }
 
@@ -115,20 +116,65 @@ pub(super) fn halving_weights(m_initial: usize) -> Vec<f64> {
 }
 
 /// One root child's own tree.
-#[derive(Default)]
 pub(super) struct SubArena {
-    /// The nodes: local index `0` is the root child itself (its `parent` is
-    /// [`NO_PARENT`]), and every other node descends from it.
-    pub(super) nodes: Vec<Node>,
-    /// Logical reservation, in nodes (`>= nodes.len()`): what counts against
-    /// the search's node cap, never `Vec::capacity()`.
+    /// The nodes and edges: local node `0` is the root child itself (its
+    /// `parent` is [`NO_PARENT`]), and every other node descends from it.
+    pub(super) nodes: Arena,
+    /// Logical reservation, in bytes (`>= nodes.bytes()`): what counts
+    /// against the search's byte cap, never `Vec::capacity()`.
     pub(super) budget: usize,
+    /// The root child's own edge from the forest root: the move that leads to
+    /// it and its prior (a non-root node keeps these in its parent's edge,
+    /// and the forest root has no edge array of its own).
+    pub(super) edge: Edge,
+}
+
+impl Default for SubArena {
+    /// The empty placeholder that stands in for a sub-arena on loan to a
+    /// [`Lane`]: no nodes, zero budget.
+    fn default() -> Self {
+        SubArena {
+            nodes: Arena::default(),
+            budget: 0,
+            edge: Edge::new(Move::NONE, 1.0, None, None),
+        }
+    }
+}
+
+impl SubArena {
+    /// A sub-arena holding just `root`, the child reached by `edge`.
+    pub(super) fn new(root: Node, edge: Edge) -> Self {
+        SubArena {
+            nodes: Arena::new(root),
+            budget: NODE_BYTES,
+            edge,
+        }
+    }
+
+    /// Drops everything below the root child (roadmap 4.8): its nodes and
+    /// edges are freed and its budget shrinks to the root child alone, so the
+    /// surviving candidates can claim the space. The root child itself keeps
+    /// every statistic anybody reads (`visits`, `value_sum`, `proof`,
+    /// `terminal`, its edge's move and prior); it just reads as unexpanded,
+    /// and a later descent into it expands it afresh. A proven root child is
+    /// left alone: re-expanding it would recompute its proof from scratch.
+    pub(super) fn shed_subtree(&mut self) {
+        let root = &mut self.nodes.nodes[0];
+        if root.proof.is_some() || !root.is_expanded() {
+            return;
+        }
+        root.num_children = 0;
+        root.first_edge = 0;
+        self.nodes.nodes.truncate(1);
+        self.nodes.edges.truncate(0);
+        self.budget = NODE_BYTES;
+    }
 }
 
 /// A Gumbel search's tree: the root and one [`SubArena`] per legal move, in
 /// legal-move order.
 ///
-/// The root's own `first_child` is meaningless (its children live in
+/// The root's own `first_edge` is meaningless (its children live in
 /// `subs`); its `num_children` is the number of legal moves, so it still
 /// reads as expanded. Its `visits`, `value_sum` and `proof` are a faithful
 /// summary of the simulations that went through it, updated once per phase in
@@ -142,29 +188,33 @@ pub(super) struct Forest {
 }
 
 impl Forest {
-    /// Splits `nodes`, a tree holding just an expanded root and its children
+    /// Splits `arena`, a tree holding just an expanded root and its edges
     /// (the root expansion, done in a temporary arena by the same
     /// `finish_expand` every search uses so priors, terminal values and
     /// repetition flags are exactly those of a single arena), into the
-    /// forest: each child becomes the root of its own one-node sub-arena.
-    pub(super) fn from_expanded_root(nodes: &[Node]) -> Forest {
-        let mut root = nodes[0];
+    /// forest: each child becomes the root of its own one-node sub-arena,
+    /// built here from the root's edge, with the edge kept alongside.
+    pub(super) fn from_expanded_root(arena: Arena, rs: &Ruleset) -> Forest {
+        let mut root = arena.nodes[0];
         let num_children = root.num_children as usize;
-        debug_assert_eq!(
-            nodes.len(),
-            1 + num_children,
-            "from_expanded_root takes a root and its children and nothing else"
-        );
-        root.first_child = 0;
-        let subs = nodes[1..]
+        debug_assert_eq!(arena.edges.len(), num_children);
+        root.first_edge = 0;
+        let subs = arena
+            .edges
             .iter()
-            .map(|child| {
-                let mut node = *child;
-                node.parent = NO_PARENT;
-                SubArena {
-                    nodes: vec![node],
-                    budget: 1,
-                }
+            .map(|edge| {
+                // The root expansion builds no child nodes; one that exists
+                // anyway (a hand-built tree) is carried over as it is.
+                let node = if edge.child == NO_CHILD {
+                    Node::from_edge(&root.pos, edge, NO_PARENT, rs)
+                } else {
+                    let mut node = arena.nodes[edge.child as usize];
+                    node.parent = NO_PARENT;
+                    node
+                };
+                let mut edge = *edge;
+                edge.child = NO_CHILD;
+                SubArena::new(node, edge)
             })
             .collect();
         Forest { root, subs }
@@ -177,7 +227,13 @@ impl Forest {
 
     /// The move leading to root child `i`.
     pub(super) fn child_move(&self, i: usize) -> Move {
-        self.child(i).mv_from_parent
+        self.subs[i].edge.mv
+    }
+
+    /// The prior of root child `i`.
+    #[cfg(test)]
+    pub(super) fn child_prior(&self, i: usize) -> f32 {
+        self.subs[i].edge.prior
     }
 
     /// Number of root children (legal moves).
@@ -185,17 +241,27 @@ impl Forest {
         self.subs.len()
     }
 
-    /// Nodes in the whole forest, root included: what a single arena holding
-    /// the same tree would have as its length.
+    /// Nodes in the whole forest, root included, as a single eager arena
+    /// holding the same tree would count them: every materialised node plus
+    /// every child still only an edge ([`Arena::virtual_len`]).
     #[cfg(test)]
     pub(super) fn total_nodes(&self) -> usize {
-        1 + self.subs.iter().map(|s| s.nodes.len()).sum::<usize>()
+        1 + self
+            .subs
+            .iter()
+            .map(|s| s.nodes.virtual_len())
+            .sum::<usize>()
     }
 
-    /// The forest's logical size against the node cap: the root plus every
+    /// Bytes of nodes and edges the forest actually holds, root included.
+    pub(super) fn used_bytes(&self) -> usize {
+        NODE_BYTES + self.subs.iter().map(|s| s.nodes.bytes()).sum::<usize>()
+    }
+
+    /// The forest's logical size against the byte cap: the root plus every
     /// sub-arena's budget.
     pub(super) fn total_budget(&self) -> usize {
-        1 + self.subs.iter().map(|s| s.budget).sum::<usize>()
+        NODE_BYTES + self.subs.iter().map(|s| s.budget).sum::<usize>()
     }
 
     /// The root's `(zobrist key, kazan sum)`, the step beyond a sub-arena's
@@ -271,26 +337,21 @@ impl Forest {
         fastest_win_index(self.subs.iter().map(|s| s.nodes[0].proof))
     }
 
-    /// Reserves memory up front for a call about to spend `hint` nodes
-    /// (`time_budget_capacity_hint`, `CHECK_EVERY`'s doc comment: a
-    /// reallocation mid-search is a latency spike): at most half of what the
+    /// Reserves budget up front for a call about to spend `hint` bytes
+    /// (`time_budget_capacity_hint`): at most half of what the
     /// cap still leaves free, so the other half stays available to be
     /// claimed where the search actually grows. It is split in proportion to
     /// each candidate's share of the simulations under the halving schedule
     /// ([`halving_weights`]): the finalists, which grow the most, get the
     /// most; a root child outside the `m_initial` candidates gets none.
-    ///
-    /// Each sub-arena's physical capacity is set once to its new budget
-    /// (shrunk if reuse left it larger, reserved if smaller), so memory
-    /// never exceeds what the cap accounts for.
     pub(super) fn reserve_for_call(
         &mut self,
         hint: usize,
-        node_cap: usize,
+        byte_cap: usize,
         order: &[usize],
         m_initial: usize,
     ) {
-        let spare = node_cap.saturating_sub(self.total_budget());
+        let spare = byte_cap.saturating_sub(self.total_budget());
         let total = hint.min(spare / 2);
         let weights = halving_weights(m_initial);
         let weight_sum: f64 = weights.iter().sum();
@@ -302,27 +363,41 @@ impl Forest {
         }
         for (sub, share) in self.subs.iter_mut().zip(share) {
             sub.budget += share;
-            let capacity = sub.nodes.capacity();
-            if capacity > sub.budget {
-                sub.nodes.shrink_to(sub.budget);
-            } else if capacity < sub.budget {
-                sub.nodes.reserve_exact(sub.budget - sub.nodes.len());
-            }
         }
     }
 
-    /// Debug check of the cap invariant `1 + Σ budget <= node_cap` (and of
-    /// `len <= budget` per sub-arena). The root expansion is unconditional,
-    /// so a cap too small to hold the root and its children is allowed to be
-    /// exceeded by exactly that.
-    pub(super) fn debug_assert_within_cap(&self, node_cap: usize) {
+    /// Frees the subtrees of the candidates sequential halving just
+    /// eliminated, when the cap is closing in (roadmap 4.8): a tree that is
+    /// far from its cap keeps them, since a later round of the same call
+    /// resumes every candidate from where it stood. Pressure means the
+    /// forest *actually uses* three quarters of `byte_cap` (its nodes and
+    /// edges, [`Forest::used_bytes`]), not that it has reserved them: the
+    /// reservations of a time-budget call alone can be half the cap, and
+    /// freeing then would only make the next round grow the same subtrees
+    /// back. What goes
+    /// is [`SubArena::shed_subtree`]; the space returns to the spare the next
+    /// phase divides among the survivors.
+    pub(super) fn release_eliminated(&mut self, eliminated: &[usize], byte_cap: usize) {
+        if self.used_bytes() < byte_cap - byte_cap / 4 {
+            return;
+        }
+        for &cand in eliminated {
+            self.subs[cand].shed_subtree();
+        }
+    }
+
+    /// Debug check of the cap invariant `NODE_BYTES + Σ budget <= byte_cap`
+    /// (and of `bytes <= budget` per sub-arena). The root expansion is
+    /// unconditional, so a cap too small to hold the root and its children is
+    /// allowed to be exceeded by exactly that.
+    pub(super) fn debug_assert_within_cap(&self, byte_cap: usize) {
         debug_assert!(
-            self.total_budget() <= node_cap.max(1 + self.subs.len()),
-            "forest budget {} exceeds its node cap {node_cap}",
+            self.total_budget() <= byte_cap.max(NODE_BYTES * (1 + self.subs.len())),
+            "forest budget {} exceeds its byte cap {byte_cap}",
             self.total_budget()
         );
         debug_assert!(
-            self.subs.iter().all(|s| s.nodes.len() <= s.budget),
+            self.subs.iter().all(|s| s.nodes.bytes() <= s.budget),
             "a sub-arena outgrew its budget"
         );
     }

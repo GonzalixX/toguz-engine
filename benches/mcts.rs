@@ -227,7 +227,8 @@ fn bench_clock_overshoot(c: &mut Criterion) {
 /// Chosen to bracket `time_budget_capacity_hint`'s own saturation point on
 /// `kazakh`: with `ASSUMED_SIMS_PER_SEC = 200_000` and 9 pits per side, the
 /// pre-reserved arena stops growing with the budget at
-/// `NODE_CAPACITY_CAP / (200_000 * 9) = 1.11 s`, so the curve needs points
+/// `ARENA_BYTE_CAP / (200_000 * 180) = 29 ms` per thread (roadmap 4.8: 180
+/// bytes per simulation, a node and nine edges), so the curve needs points
 /// well below and well above that.
 const GUMBEL_BUDGETS_MS: [u64; 7] = [250, 500, 1000, 1500, 2000, 3000, 4000];
 
@@ -406,7 +407,7 @@ fn timed_gumbel(
 /// The question it was written to answer: `search_gumbel` preallocates its
 /// node arena from the requested budget
 /// (`tk_search::mcts`'s `time_budget_capacity_hint`), but that estimate is
-/// clamped to a fixed `NODE_CAPACITY_CAP`, so past a certain budget the
+/// clamped to a fixed `ARENA_BYTE_CAP`, so past a certain budget the
 /// arena stops being sized for the search and falls back to `Vec`'s
 /// amortised doubling, each doubling copying the entire arena. If that
 /// costs anything measurable it shows up here as a **knee**: throughput

@@ -1527,3 +1527,31 @@ candidates, configurable tree memory) are roadmap 4.8.
 
 Records: `experiments/log/2026-10-08-roadmap-4.3-threads.md`; bench in
 `benches/RESULTS.md`.
+
+## Addendum 2026-10-09 - roadmap 4.8: hardware-adaptive defaults
+
+Gonza's mandate (2026-10-08): the engine adapts to the machine, a modest
+machine gets the best that fits and a big one is used fully, while
+measurement contexts keep their resources explicit.
+
+- `tk-engine`'s `Threads` becomes `0` = automatic by default:
+  `min(available_parallelism, 8)`. The cap is the roadmap 4.3 bench
+  (`experiments/log/2026-10-08-roadmap-4.3-threads.md`): root-parallel threads
+  over at most 9 Gumbel candidates scale about 2x up to 8 and are flat
+  beyond. An explicit `Threads N` works as before.
+- New TKP option `TreeMB` (`0` = automatic, default), passed to `az` as
+  `tree_mb=`. Automatic is `clamp(available RAM at engine start x 0.5, 256
+  MiB, largest addressable tree)`; the other half is left for tablebase
+  probes (which load layer files lazily; the kazakh directory is 5.9 GB in
+  subdirectories, so a file-size estimate would be wrong either way), the OS
+  and the network. If the memory cannot be read it is 1024 MiB. Decision: the
+  `sysinfo` crate (`default-features = false`, feature `system`) in
+  `bins/tk-engine` only reads the available RAM.
+- The first `go` with a network reports the resolved values in an `info
+  string config ...` line.
+- Everything else stays explicit: `az:` specs keep `threads=1`,
+  `tree_mb=1024`; `tk-arena-cli`, `tk-selfplay` and the batch scripts do not
+  use the new defaults; the arena pins `Threads 1` and `TreeMB 1024` on a
+  `tkp:` agent whose spec does not set them (tolerating engines that do not
+  know the options). `tk-play` and `python/playstrategy-bot` set neither
+  option, so they get the automatic values.
