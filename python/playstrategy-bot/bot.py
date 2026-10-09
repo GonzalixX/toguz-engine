@@ -40,7 +40,7 @@ log = logging.getLogger("bot")
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 DEFAULT_ENGINE = REPO / "target" / "release" / ("tk-engine.exe" if os.name == "nt" else "tk-engine")
-DEFAULT_NET = REPO / "data" / "nets" / "kazakh" / "fb311c-gen10.safetensors"
+DEFAULT_NET = REPO / "data" / "nets" / "kazakh" / "fb311c-gen20.safetensors"
 DEFAULT_GAMES_DIR = REPO / "data" / "games" / "playstrategy"
 # Longest pause between reconnections to an event stream that keeps closing
 # empty. Bounded from above by how long a challenge waits to be answered.
