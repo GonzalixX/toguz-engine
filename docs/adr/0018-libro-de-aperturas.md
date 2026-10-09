@@ -266,3 +266,35 @@ is refused with a "rebuild the book" error; (3) the versioned
 `data/books/kazakh-az-gen7-book-fixed.tkb` is deleted. A book hit now reports
 its `Score` on the search's scale (`tk_book::weight_to_score`: completed Q x
 total stones x 100), not the raw weight.
+
+## Addendum (2026-10-10) — uniform first plies and reuse of earlier searches
+
+The v1 book (`kazakh-fb311c-gen20`, 12,073 positions) put 9,858 positions
+under the engine's favourite first move `65` and only 32 under `76`, the move
+humans play most, and 32 under `1.76`: a book serves both colours, so an
+opponent's move the engine rates poorly still needs coverage.
+
+1. `book build --uniform-plies N` (default 0 = the softmax rule everywhere):
+   at a position whose ply is below `N`, every legal non-terminal child
+   receives `reach x 1/(number of legal moves)`; from ply `N` on, the softmax
+   share. Recorded in the journal fingerprint only when non-zero, so journals
+   of earlier builds still resume with `0`.
+2. `book build --reuse <journal>` (repeatable): a popped position whose key is
+   in the read-only cache of the given journals takes the stored record (with
+   the current reach) instead of a search. A search is a pure function of the
+   position, the agent spec, the network, the tablebases, the nodes, the
+   per-position reseed from `seed` and the key, and `tau` (the stored
+   per-move probabilities are the softmax at that `tau`), so those lines of
+   the fingerprint must match (an error otherwise); `min-reach`, `wave`,
+   `max-ply` and `uniform-plies` only steer which positions are visited and
+   may differ. Child reach is always recomputed at expansion from the stored
+   probabilities (or `1/moves` under the uniform rule), never copied, and the
+   journal of the expansion is exactly that of a build without `--reuse`.
+   Reuse is **additive** (Gonza, 2026-10-10: a new build extends an earlier
+   one and never drops what was computed): every position stored in a reused
+   journal is in the output book with its stored entries, whatever its reach
+   under the new rule (deep lines that fell below `min-reach` under the
+   uniform rule are appended, ordered by key, whenever the book is written;
+   they are not journalled, so resuming reproduces them). New searches go
+   only to positions not in the cache. The summary reports positions reused,
+   newly searched and in the book.
