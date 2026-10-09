@@ -43,13 +43,10 @@ of this holds, and the roadmap then keeps only parked items:
    residual net ties at 1 s and loses at 100 ms, so the v1 ships one network
    (`fb311c-gen20`); net-by-budget waits for the paper's strength-vs-time curve.
 4. **A sensible clock default**: done, the current one is kept (4.5).
-5. **An opening book built by the final champion itself** (`tk-tools book
-   build`, ADR 0018 addendum 2026-10-09: one deep search per position,
-   expanded by reach probability, every core): **a 4-hour build
-   (`--hours 4`, Gonza 2026-10-09), all the machine, nothing else running**.
-   It replaces a short search with a much deeper one of the same engine. The old `az-gen7` book lost
-   -292.9 because it imported a far weaker net's choices (1.12). Built last,
-   since a book belongs to the net that made it.
+5. **An opening book built by the champion itself** — done 2026-10-10:
+   `data/books/kazakh-fb311c-gen20.tkb` (4 h, 12,073 positions), +285.2
+   [+204.8, +403.8] at `movetime=100` from the initial position
+   (`experiments/log/2026-10-10-book-fb311c-gen20.md`).
 6. **Deployed**: the PlayStrategy bot runs that engine; README, CLAUDE.md,
    `docs/architecture.md` and `experiments/ELO.md` describe it.
 
@@ -543,8 +540,7 @@ Order from here:
    tests, no measurement.
 3. **3.19** - done 2026-10-09, `fb311c-gen20` crowned (section 3, Closed).
 4. **3.6** — measured 2026-10-09, not adopted for the v1 (section 3.6).
-5. **The champion's own book** (end state, item 5): `fb311c-gen20`, 4 hours,
-   started 2026-10-09; then one match with and without it at `movetime=100`.
+5. **The champion's own book** — done 2026-10-10 (end state, item 5).
 6. **Deploy the v1** (end state, item 6): bot and docs.
 7. After the v1: the paper (`docs/plans/paper.md`), 3.20 (one decision),
    3.22 (one screen); 3.21 closed, not adopted.
