@@ -1152,7 +1152,7 @@ was not adopted and deleted (ADR 0016 addendum 2026-10-06).
 - **Input width: 407 only** (roadmap 3.8, ADR 0016 addendum 2026-10-06):
   `train_az.py` and `diagnose.py` reject a 237-wide window and a 237-wide
   `--init`. `tk-net` keeps both widths for inference (deferred deletion while
-  the panel nets and the bot net are 237; the champion `fb311c-gen10` is 407).
+  the panel nets and the bot net are 237; the champion `fb311c-gen20` is 407).
 - **GPU nuance different from `python/nnue`** (ADR 0016): `--device auto`
   without CUDA available warns visibly and **stays on CPU**, doesn't stop
   with an error like `python/nnue/train_nnue.py`. What neither of the two

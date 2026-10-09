@@ -3,7 +3,8 @@
 `uv` project for two unrelated tools that both consume `experiments/`
 records: `az_campaign.py` (the self-play campaign bell curve SVGs, Phase 5)
 and `joint_rating.py` (the every-control panel's joint Elo rating, roadmap
-1.11).
+1.11). `paper_stats.py` (below) produces the paper's game statistics and
+compute accounting.
 
 ## Installation
 
@@ -88,3 +89,31 @@ Not part of this `uv` project, but its main client: a round robin among N
 nets at a fixed list of node budgets on the balanced opening suite, calling
 `joint_rating.py` at the end over the whole panel. See its own header comment
 and `docs/cli.md`.
+
+## `paper_stats.py` — paper game statistics and compute accounting
+
+`docs/plans/paper.md` items 5 and 6. Depends on `tk-formats` (path
+dependency, `../tkformats`, same as `python/az`); reads `.tksp` files through
+`open_tksp_memmap` in 20k-record chunks (only `ply`, `result`, `margin`,
+`game_id` are copied), single-threaded and light on RAM.
+
+```
+uv run python paper_stats.py     --datasets-dir <repo>/data/archive/datasets/kazakh     --experiments-dir <repo>/experiments        # inputs; default: this checkout
+# --out-dir (default experiments/paper), --skip-selfplay, --skip-compute
+```
+
+Outputs in `experiments/paper/`:
+
+- `selfplay-stats.csv` / `.md`: one row per `.tksp` (games, positions, game
+  length mean/median/p90/max, white/draw/black rates, decisive rate, mean
+  |final margin|, `recorded_fraction`, sanity counters). The random opening
+  plies are not recorded; side to move is the parity of `ply`; the winner of a
+  game comes from its first record. The two pre-magic legacy files
+  (`selfplay-v1/v2.tksp`) are skipped and listed.
+- `compute.csv` / `.md`: per-campaign generations, wall-clock hours (CSV
+  `segundos`), games (from the config), positions, plus arena
+  `elapsed_s` summed by month, the hardware from `batch/runs/*/*/machine.json`
+  and the explicit list of what is not covered.
+
+`tests/test_paper_stats.py` covers the pure aggregation on a tiny synthetic
+record array.

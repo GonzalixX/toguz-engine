@@ -15,17 +15,17 @@ game at *every* time control — short, medium, long, and unlimited.** Not
 the strongest at `movetime=100`, which is where almost every rung of
 `experiments/ELO.md` happens to have been measured.
 
-**Where we are (2026-10-09).** Champion `fb311c-gen10` (407-wide input,
+**Where we are (2026-10-09).** Champion `fb311c-gen20` (407-wide input,
 margin loss, policy mask, result-valued terminals, `c_base = 2000`), no
-book, kazakh tablebases; +197.9 over the previous champion and ahead of
-every earlier net at every budget of the 1.11 panel. Closed recently: the
+book, kazakh tablebases; +52.8 [+35.9, +70.0] over `fb311c-gen10` at
+`movetime=100` (3.19), which was +197.9 over `v35c-gen115`. Closed recently: the
 407-wide input (3.8), the margin loss (3.14), the result-scale MCTS terminal
 (1.14), the every-control panel (1.11), the book and clock portrait (1.12),
 the suite re-balance (1.13, not adopted); the final measurement batch is
 closed. Threads inside a game are measured (+120.1 at 100 ms,
 +65.0 at 1000 ms with 8 threads, 4.3) and the arena survives power cuts
-(PR #65). In flight: 4.8 (tree memory, adaptive engine) and 3.19 (the
-champion's campaign, gens 11-20).
+(PR #65). In flight: 4.8 (tree memory, adaptive engine). 3.19 (the champion's
+campaign, gens 11-20) is closed: every gate accepted, gate Elo plateaued.
 
 **Where we are going: the end state.** The project's v1 is done when all
 of this holds, and the roadmap then keeps only parked items:
@@ -36,16 +36,14 @@ of this holds, and the roadmap then keeps only parked items:
    a deadline, and keeps searching usefully at any time per move (no tree
    cap stalling long controls). A modest machine gets the best play that
    fits; a big one is used fully. Measurement fixes resources explicitly.
-2. **The strongest network the current recipe produces**: the 3.19
-   campaign runs until its gates stop accepting, and its last net is
-   decided against `fb311c-gen10` (one match). If it wins, it is the
-   champion.
+2. **The strongest network the current recipe produces**: done
+   2026-10-09, `fb311c-gen20` (3.19: gens 11-20, plateau at the gate,
+   +52.8 over `fb311c-gen10` in the decision match).
 3. **The right network for the budget** (3.6, reduced): the larger
    residual net trained on 407-wide data is decided once at a long control;
    if it wins there, `tk-engine` picks it for long budgets and the small net
    for short ones.
-4. **A sensible clock default** (4.5, no sweep), so that a game under a
-   real clock spends its time sensibly with no tuning.
+4. **A sensible clock default**: done, the current one is kept (4.5).
 5. **An opening book built by the final champion itself** (`tk-tools book
    build`, ADR 0018 addendum 2026-10-09: one deep search per position,
    expanded by reach probability, every core): **a 4-hour build
@@ -55,6 +53,11 @@ of this holds, and the roadmap then keeps only parked items:
    since a book belongs to the net that made it.
 6. **Deployed**: the PlayStrategy bot runs that engine; README, CLAUDE.md,
    `docs/architecture.md` and `experiments/ELO.md` describe it.
+
+**After v1: the paper** (Gonza, 2026-10-09): `docs/plans/paper.md` lists
+the evidence already on record, the data kept for it (every self-play
+dataset from 2026-10-09, `experiments/archive-datasets.sh`) and what is
+still missing (external validation, strength versus time, a training curve).
 
 Beyond v1, more strength needs a new recipe, not more of the same: the
 parked items in §9 (3.17 WDL head, 3.12 reanalyse, 3.13 auxiliary heads,
@@ -190,6 +193,10 @@ Plan and sub-item detail for 3.1-3.6: `docs/plans/training-campaign.md`.
   `fb311c-gen10`, became the champion; `WINDOW=auto` and `TRAIN_FROM` deleted
   (`experiments/log/2026-10-06-roadmap-3.11-campaign-preset.md`,
   `experiments/log/2026-10-06-champion-fb311c-gen10.md`).
+- **3.19 Continue the champion's campaign** — done 2026-10-09: gens 11-20
+  all accepted, gate Elo plateau; `fb311c-gen20` crowned, +52.8 [+35.9,
+  +70.0] over `fb311c-gen10` at `movetime=100`
+  (`experiments/log/2026-10-09-champion-fb311c-gen20.md`).
 - **3.16 Replay ratio** — not adopted 2026-10-06, measured inside 3.11's
   treatment campaign; `--samples-per-new-row` deleted (ADR 0016 addendum
   2026-10-06).
@@ -279,26 +286,6 @@ below. They land here as follows:
 - **§6:** finding 10.
 - **No action:** finding 9 (residual collinearity, harmless under weight
   decay once 2-4 are fixed).
-
-### 3.19 Continue the champion's campaign (P0, S; launched 2026-10-08)
-
-- **What.** `fb311c` gens 11-20 from `fb311c-gen10` with the unchanged
-  recipe (window 4, warm start, 18,000 games at 128 simulations, the
-  asymmetric `[-20, 0]` gate), now with 1.14's result-valued terminals and
-  4.7's `c_base = 2000` in the search. `experiments/fb311c-continue.sh`
-  runs gen 11 alone as the pilot (after the batch's last clock step),
-  then 12-20 (~30 min per generation, machine alone; fixed simulations).
-- **Why.** The campaign stopped at 10 generations by plan, not by a
-  plateau: every gate accepted, validation loss still falling (1.2626 at
-  gen 10), per-generation gate Elo +40, +65, +22, +7, +55, +19, +32, +23,
-  +20, +3 (SPRT bookkeeping, not publishable). It is the cheapest strength
-  left on the table. Only `selfplay-fb311c-gen10.tksp` survives on disk, so
-  gen 11 trains on a two-generation window that grows back to four by gen
-  13; the window mixes gen-10 data (margin-valued terminals) with
-  result-valued data until gen 14.
-- **Done when.** The last accepted net is decided against `fb311c-gen10` at
-  `movetime=100` (balanced suite, both with tablebases, 600 pairs, fixed
-  N, machine alone), as every champion decision; crowned if it wins.
 
 ### 3.20 Randomised search budget in self-play (P2, S-M)
 
@@ -404,11 +391,14 @@ addendum 2026-10-08; record `experiments/log/2026-10-08-roadmap-4.3-threads.md`.
 
 `ponder`/`ponderhit` in TKP and `tk-engine`; ADR 0013 addendum.
 
-### 4.5 Time manager default (P3, S)
+### 4.5 Time manager default — done 2026-10-09, kept as is
 
-Set a sensible default without a sweep (adaptive vs trivial was to be one
-measurement at `clock=60000+600`). Steps 1-3 of `docs/plans/time-management.md`
-stay parked.
+The default stays `clock_budget_trivial` (`remaining/20 + inc/2`, 30 ms
+margin): it front-loads and then converges to spending the increment with
+10 increments in hand, so it cannot flag, and it lost no game on time in
+2,200 (`docs/plans/time-management.md` §1-2). The one alternative tried
+(stop early when decided) lost −11.4. No sweep (Gonza, 2026-10-08); the v1
+book (end state, item 5) saves the opening's clock on top.
 
 ---
 
@@ -558,15 +548,14 @@ Order from here:
 1. **4.3** - done 2026-10-08 (section 4.3).
 2. **4.8** (P0) - tree memory and a hardware-adaptive engine. Code and
    tests, no measurement.
-3. **3.19** (P0) - the campaign continuation, already running; one decision
-   match at the end.
+3. **3.19** - done 2026-10-09, `fb311c-gen20` crowned (section 3, Closed).
 4. **3.6**, reduced: train the residual/larger net on 407-wide data, one
    decision at a long control, then `tk-engine` picks the net by budget.
    Distillation was considered and dropped (Gonza, 2026-10-09: complex, little
    expected gain now).
 5. **3.20** and **3.21** (one decision each), 3.22 (one screen); then the
    champion's own book (end state, item 5: 4 hours).
-6. Opportunistic: 4.5 (a sensible default, no sweep), 4.4 (optional, no
+6. Opportunistic: 4.4 (optional, no
    measurement), section 5's round-sizing, sections 6 and 8.
 
 Parked as measurement-only (Gonza, 2026-10-08), in section 9: 1.1's time

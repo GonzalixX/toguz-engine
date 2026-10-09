@@ -19,7 +19,9 @@ Portrait of `az:net=az-p7-gen6.onnx` (+ tablebases + book), champion
 until 2026-09-26, against each rival; the 1 s and 5 s columns of the
 `ab-nnue` and `ab-classic` rows are the 2026-10-07 portrait of the current
 champion `fb311c-gen10` (net + tablebases, no book), see below. The current champion is
-`fb311c-gen10` (2026-10-06, 407 wide, **+197.9 [+177.1, +220.0]** over `v35c-gen115` at
+`fb311c-gen20` (2026-10-09, 407 wide, **+52.8 [+35.9, +70.0]** over `fb311c-gen10` at
+`movetime=100`, both with tablebases, balanced suite, 600 pairs, fixed N, decision; suite scale,
+not chained); before it `fb311c-gen10` (2026-10-06, 407 wide, **+197.9 [+177.1, +220.0]** over `v35c-gen115` at
 `movetime=100`, both with tablebases, balanced suite, 600 pairs, fixed N, decision; suite scale,
 not chained with the random-opening figures below); before it `v35c-gen115` (the same day,
 **+62.3 [+44.0, +81.0]** over `v35b-gen75`, same protocol); before that `v35b-gen75` (2026-09-28, +104.4 over `v34-gen60` on the
@@ -208,6 +210,7 @@ text discards it). If a section carries no other mark, it is `[current]`.
 - [Roadmap 1.13, re-balancing the suite for `fb311c-gen10`, 2026-10-08](log/2026-10-08-roadmap-1.13-suite-rebalance.md) `[current]` — not an Elo decision: suite signal-to-noise at `nodes=1000` (`fb311c-gen10` vs `fb38-new407`, 600 pairs each), old suite 2.73 vs champion-balanced suite 2.85 (+4.4 %, noise); no old-suite opening above `|v| = 0.9` for the champion; old suite kept.
 - [Roadmap 4.3, threads for a single game, 2026-10-08](log/2026-10-08-roadmap-4.3-threads.md) `[current]` - `threads=8` over `threads=1`, `fb311c-gen10` with tablebases, balanced suite, fixed N, one game at a time: fixed-node sanity exact (TKN identical); **+120.1 [+89.4, +152.6]** at `movetime=100` (200 pairs) and **+65.0 [+23.8, +108.1]** at `movetime=1000` (100 pairs, 81 reconstructed after a power cut); 2 time forfeits by `threads=8` at 1000 ms; bench about 2x at 8 threads; the 1 GiB tree cap binds at about 4.5 s per move (roadmap 4.8)
 - [2026-09-27 model review — quoted evidence from untracked v35/v36 logs](log/2026-09-27-model-review-evidence.md#2026-09-27--evidence-quoted-by-the-model-review-from-untracked-sources) `[current]` — not an ADR 0019 measurement, a citation record: pins the self-play inference/search split (52 %/48 %), the v36 per-phase validation loss and policy top-1, and the v35 campaign parameters that `docs/reviews/2026-09-27-model-review.md` and `docs/roadmap.md` cite from files that are not tracked
+- [Champion decision, `fb311c-gen20` vs `fb311c-gen10`, 2026-10-09](log/2026-10-09-champion-fb311c-gen20.md) `[current]` — **`fb311c-gen20` crowned: +52.8 [+35.9, +70.0] at `movetime=100`**, both with tablebases, balanced suite (600 pairs, fixed N, no `--sprt`, machine alone; suite scale, not chained with earlier figures); closes roadmap 3.19 (gens 11-20, every gate accepted, gate Elo plateau)
 
 ## Reference machine
 

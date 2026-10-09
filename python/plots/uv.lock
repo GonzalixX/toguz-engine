@@ -786,6 +786,21 @@ wheels = [
 ]
 
 [[package]]
+name = "tk-formats"
+version = "0.1.0"
+source = { editable = "../tkformats" }
+dependencies = [
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "numpy" }]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest" }]
+
+[[package]]
 name = "tk-plots"
 version = "0.1.0"
 source = { virtual = "." }
@@ -793,6 +808,7 @@ dependencies = [
     { name = "matplotlib" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "tk-formats" },
 ]
 
 [package.dev-dependencies]
@@ -804,6 +820,7 @@ dev = [
 requires-dist = [
     { name = "matplotlib", specifier = ">=3.8" },
     { name = "numpy", specifier = ">=1.26" },
+    { name = "tk-formats", editable = "../tkformats" },
 ]
 
 [package.metadata.requires-dev]

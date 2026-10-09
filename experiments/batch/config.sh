@@ -30,7 +30,7 @@ THREADS_CLOCK=${THREADS_CLOCK:-8}
 THREADS_PANEL=${THREADS_PANEL:-8}
 
 # --- Inputs -----------------------------------------------------------------
-NET_CHAMPION=${NET_CHAMPION:-data/nets/kazakh/fb311c-gen10.safetensors}
+NET_CHAMPION=${NET_CHAMPION:-data/nets/kazakh/fb311c-gen20.safetensors}
 SUITE=${SUITE:-data/openings/kazakh-balanced-600.txt}
 TB_DIR=${TB_DIR:-data/tablebases/kazakh}
 BOOK=${BOOK:-}  # the az-gen7 book was deleted 2026-10-09 (ADR 0018 addendum); step portrait-1.12 is history

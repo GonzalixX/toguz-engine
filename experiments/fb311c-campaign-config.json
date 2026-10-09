@@ -1,15 +1,15 @@
 {
-  "date": "2026-10-06T03:37:35.524159+00:00",
+  "date": "2026-10-08T22:23:47.404672+00:00",
   "generations": {
-    "first": 1,
-    "last": 10
+    "first": 12,
+    "last": 20
   },
-  "seed_net": "C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/fb38-new407.safetensors",
+  "seed_net": "C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/fb311c-gen11.safetensors",
   "ruleset": "kazakh",
   "selfplay": {
     "games": 18000,
     "simulations": 128,
-    "threads": 12,
+    "threads": 16,
     "window": 4,
     "opening_plies": 4,
     "temperature": 1.0,
@@ -21,7 +21,7 @@
     "tc": "nodes=1000",
     "openings": "data/openings/kazakh-balanced-600.txt",
     "min_pairs": 100,
-    "threads": 12,
+    "threads": 16,
     "elo0": -20.0,
     "elo1": 0.0,
     "alpha": 0.05,
@@ -30,7 +30,6 @@
     "seed_formula": "1048576 * (100 + gen)"
   },
   "warm_start": true,
-  "train_from": "champion",
   "train_args": [
     "--value-mix",
     "0.75",

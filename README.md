@@ -76,12 +76,12 @@ Eight phases (0–7) are closed; none is currently open. Per-phase criteria,
 figures, and reproduction commands: [`docs/history/`](docs/history) and
 [`experiments/ELO.md`](experiments/ELO.md).
 
-The current champion network is `data/nets/kazakh/fb311c-gen10.safetensors`
+The current champion network is `data/nets/kazakh/fb311c-gen20.safetensors`
 (407-wide input), run by the `az` agent. It beats the previous champion
-(`v35c-gen115`, crowned the same day) by **+197.9 Elo** [+177.1, +220.0] at 600
+(`fb311c-gen10`) by **+52.8 Elo** [+35.9, +70.0] at 600
 pairs, `movetime=100`, fixed pair count, no `--sprt`, both with tablebases, on
 the balanced opening suite (suite scale, not chained with the figures below).
-`v35c-gen115` had beaten `v35b-gen75` by +62.3 [+44.0, +81.0] and `v34-gen60` had beaten `v33-gen30`
+`fb311c-gen10` had beaten `v35c-gen115` by +197.9 [+177.1, +220.0], `v35c-gen115` had beaten `v35b-gen75` by +62.3 [+44.0, +81.0] and `v34-gen60` had beaten `v33-gen30`
 by +76.5 [+63.4, +89.8] under the same protocol — the measurement protocol used for every headline
 figure from this point on (ADR 0019: a cheap SPRT screening stage, then a
 fixed-N decision stage; only the second is published). `v34-gen60` measured
@@ -207,7 +207,7 @@ can already pick "Neural network (Gumbel AlphaZero)" or "NNUE" in
 
 | File | What it is |
 | --- | --- |
-| `data/nets/kazakh/fb311c-gen10.safetensors` | **Current champion network** (2026-10-06, 407 wide); +197.9 Elo [+177.1, +220.0] over `v35c-gen115` |
+| `data/nets/kazakh/fb311c-gen20.safetensors` | **Current champion network** (2026-10-09, 407 wide); +52.8 Elo [+35.9, +70.0] over `fb311c-gen10` |
 | `data/nets/kazakh/v35c-gen115.safetensors` | Champion earlier on 2026-10-06; +62.3 Elo [+44.0, +81.0] over `v35b-gen75` |
 | `data/nets/kazakh/v35b-gen75.safetensors` | Champion 2026-09-28; +104.4 Elo over `v34-gen60` (balanced suite) |
 | `data/nets/kazakh/v34-gen60.safetensors` | Champion 2026-09-27; beat `v33-gen30` by +76.5 Elo [+63.4, +89.8] |
