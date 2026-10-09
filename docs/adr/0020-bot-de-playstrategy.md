@@ -199,3 +199,10 @@ The bot's default is now `NetFile=fb311c-gen10.safetensors` (the champion) and
 `az-gen7` book costs the current champion −292.9 [−339.3, −253.8] at
 `movetime=100` (ADR 0018 addendum 2026-10-07, roadmap 1.12). `--book PATH` still
 sets one. Record: `experiments/log/2026-10-07-roadmap-1.12-book-and-portrait.md`.
+
+## Addendum (2026-10-09) — default net is `fb311c-gen20`
+
+The bot's default net is now `NetFile=fb311c-gen20.safetensors`, the new
+champion (+52.8 [+35.9, +70.0] over `fb311c-gen10` at `movetime=100`,
+`experiments/log/2026-10-09-champion-fb311c-gen20.md`). The no-book default is
+unchanged. No logic changed: `DEFAULT_NET` in `python/playstrategy-bot/bot.py`.

@@ -51,9 +51,9 @@ All examples are run from the repo root.
   - `--engine`: path to the `tk-engine` binary (default
     `target/release/tk-engine[.exe]`).
   - `--net` / `--book`: the engine's `NetFile`/`BookFile`; by default
-    `data/nets/kazakh/fb311c-gen10.safetensors` (the champion; 407 wide,
+    `data/nets/kazakh/fb311c-gen20.safetensors` (the champion; 407 wide,
     `tk-engine` picks the encoder by width) and no book: the az-gen7 book
-    costs this champion -292.9 at movetime=100 (roadmap 1.12, see
+    costs `fb311c-gen10` -292.9 at movetime=100 (roadmap 1.12, see
     `experiments/log/2026-10-07-roadmap-1.12-book-and-portrait.md`).
     `--net ''` uses the classic searcher with no network; `--book PATH`
     sets a `BookFile`.
