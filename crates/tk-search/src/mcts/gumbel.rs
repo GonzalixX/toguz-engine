@@ -8,7 +8,9 @@ use tk_core::{Budget, Move, Position, Ruleset};
 
 use super::evaluator::{LeafEvaluator, Xorshift64};
 use super::forest::Forest;
-use super::node::{terminal_value, time_budget_capacity_hint, Node, Proof, NO_PARENT};
+use super::node::{
+    bytes_per_simulation, terminal_value, time_budget_capacity_hint, Arena, Node, Proof, NO_PARENT,
+};
 use super::options::{GumbelOptions, QScale};
 use super::parallel::{run_phase, Clock, Env, Pool, Shared};
 use super::searcher::{MctsSearcher, TreeContext};
@@ -179,26 +181,29 @@ pub(super) fn gumbel_policy_snapshot(
             logit + sigma(scale.apply(q), max_n, opts.c_visit, opts.c_scale)
         })
         .collect();
-    let policy_logits: Vec<(Move, f32)> = children()
+    let moves = || forest.subs.iter().map(|sub| sub.edge.mv);
+    let policy_logits: Vec<(Move, f32)> = moves()
         .zip(target_logits.iter())
-        .map(|(child, &l)| (child.mv_from_parent, l))
+        .map(|(mv, &l)| (mv, l))
         .collect();
     let max_logit = target_logits
         .iter()
         .copied()
         .fold(f32::NEG_INFINITY, f32::max);
     let exp_sum: f32 = target_logits.iter().map(|&l| (l - max_logit).exp()).sum();
-    let policy_target: Vec<(Move, f32)> = children()
+    let policy_target: Vec<(Move, f32)> = moves()
         .zip(target_logits.iter())
-        .map(|(child, &l)| (child.mv_from_parent, (l - max_logit).exp() / exp_sum))
+        .map(|(mv, &l)| (mv, (l - max_logit).exp() / exp_sum))
         .collect();
-    let visits: Vec<(Move, u32)> = children()
-        .map(|child| (child.mv_from_parent, child.visits))
+    let visits: Vec<(Move, u32)> = moves()
+        .zip(children())
+        .map(|(mv, child)| (mv, child.visits))
         .collect();
-    let policy_q: Vec<(Move, f32)> = children()
-        .map(|child| {
+    let policy_q: Vec<(Move, f32)> = moves()
+        .zip(children())
+        .map(|(mv, child)| {
             let q = proven_win_value(child).unwrap_or_else(|| completed_q(child, v_root));
-            (child.mv_from_parent, q)
+            (mv, q)
         })
         .collect();
     let best = forest.child(best_idx);
@@ -615,18 +620,15 @@ impl<E: LeafEvaluator + Send> MctsSearcher<E> {
             );
         }
 
-        // Same arena-sizing rationale as `search` (`CHECK_EVERY`'s doc
-        // comment): without it the arenas started from capacity zero and grew
-        // by `Vec`'s own amortised doubling for every single call regardless
-        // of budget, which is worse than `search`'s pre-Fase-6 behaviour, not
-        // just as good. `Forest::reserve_for_call` spreads it over the
-        // sub-arenas.
+        // The budget this call expects to need, which
+        // `Forest::reserve_for_call` spreads over the sub-arenas (the memory
+        // itself is allocated segment by segment as it fills).
         let capacity_hint = match (budget.nodes, budget.time) {
             (Some(n), _) => (n.min(u64::from(u32::MAX)) as usize)
-                .saturating_mul(rs.pits_per_side as usize)
-                .clamp(1, self.node_cap),
+                .saturating_mul(bytes_per_simulation(rs.pits_per_side))
+                .clamp(1, self.byte_cap),
             (None, Some(limit)) => {
-                time_budget_capacity_hint(limit, rs.pits_per_side, self.node_cap)
+                time_budget_capacity_hint(limit, rs.pits_per_side, self.threads(), self.byte_cap)
             }
             // `budget.check(false)` above guarantees `nodes` or `time` is
             // set, so this arm is unreachable in practice; kept exhaustive
@@ -636,16 +638,15 @@ impl<E: LeafEvaluator + Send> MctsSearcher<E> {
         };
 
         let reused = previous.and_then(|s| s.into_reuse_forest(pos, rs));
-        let was_reused = reused.is_some();
         let (mut forest, v_root, carried_visits) = match reused {
             None => {
                 // Root expansion: same `expand` path `search` uses when it
                 // first reaches an unexpanded node, reused rather than
                 // duplicated, in a temporary one-node arena; the forest is
                 // then split off it.
-                let mut nodes = vec![Node::new(*pos, NO_PARENT, Move::NONE, 1.0, rs)];
+                let mut nodes = Arena::new(Node::new(*pos, NO_PARENT, rs));
                 let v_root = self.expand(&mut nodes, 0, rs);
-                (Forest::from_expanded_root(&nodes), v_root, 0u64)
+                (Forest::from_expanded_root(nodes, rs), v_root, 0u64)
             }
             Some(mut forest) => {
                 let v_root = self.reevaluate_root(&mut forest, rs);
@@ -664,7 +665,7 @@ impl<E: LeafEvaluator + Send> MctsSearcher<E> {
         let logits: Vec<f32> = forest
             .subs
             .iter()
-            .map(|sub| sub.nodes[0].prior.max(1e-9).ln())
+            .map(|sub| sub.edge.prior.max(1e-9).ln())
             .collect();
 
         let m_initial = opts.m.min(num_legal).max(1);
@@ -678,16 +679,16 @@ impl<E: LeafEvaluator + Send> MctsSearcher<E> {
         // Reserve this call's expected growth up front, fresh or reused
         // alike, weighted by each candidate's share of the halving schedule
         // (`Forest::reserve_for_call`).
-        forest.reserve_for_call(capacity_hint, self.node_cap, &order, m_initial);
-        forest.debug_assert_within_cap(self.node_cap);
-        // The compaction (`retain_forest`), the re-evaluation and the
-        // reservation all took real wall-clock time before a single new
-        // simulation could run; a time budget must not silently give this
-        // call more clock than it was asked for.
-        if was_reused {
-            if let Some(t) = budget.time {
-                budget.time = Some(t.saturating_sub(call_start.elapsed()));
-            }
+        forest.reserve_for_call(capacity_hint, self.byte_cap, &order, m_initial);
+        forest.debug_assert_within_cap(self.byte_cap);
+        // Everything since the call began (freeing the previous forest, the
+        // compaction `retain_forest`, the root expansion or the
+        // re-evaluation, the reservation) took real wall-clock time before a
+        // single new simulation could run; a time budget must not silently
+        // give this call more clock than it was asked for, reused tree or
+        // not.
+        if let Some(t) = budget.time {
+            budget.time = Some(t.saturating_sub(call_start.elapsed()));
         }
 
         // num_fases = max(1, ceil(log2(m_initial))), fixed for the whole
@@ -1240,10 +1241,10 @@ impl<E: LeafEvaluator + Send> MctsSearcher<E> {
             // What the cap still leaves free at the start of the phase,
             // split evenly over the live candidates: fixed here, from the
             // phase-start state alone, so that how far a candidate may grow
-            // never depends on what the others do meanwhile (the node cap
+            // never depends on what the others do meanwhile (the byte cap
             // stays deterministic whatever the number of threads,
             // `docs/plans/single-game-threads.md` §2.2).
-            let spare = self.node_cap.saturating_sub(forest.total_budget());
+            let spare = self.byte_cap.saturating_sub(forest.total_budget());
             let allowance = spare / current_m;
             let mut lanes = forest.lanes(&candidates, allowance);
 
@@ -1301,7 +1302,7 @@ impl<E: LeafEvaluator + Send> MctsSearcher<E> {
             time_cut |= outcome.cut;
 
             forest.fold_phase(lanes);
-            forest.debug_assert_within_cap(self.node_cap);
+            forest.debug_assert_within_cap(self.byte_cap);
 
             // Best-effort cutoff (ADR 0016 addendum "Paso 4"): once this
             // round's budget or the wall clock cuts it short, the surviving
@@ -1309,7 +1310,7 @@ impl<E: LeafEvaluator + Send> MctsSearcher<E> {
             // far the normal halving schedule would otherwise have gone.
             let cut_short = time_cut || round_budget_hit;
             let keep = if cut_short { 1 } else { current_m.div_ceil(2) };
-            candidates = halve_candidates(
+            let survivors = halve_candidates(
                 forest,
                 &candidates,
                 gumbel_noise,
@@ -1318,6 +1319,19 @@ impl<E: LeafEvaluator + Send> MctsSearcher<E> {
                 v_root,
                 keep,
             );
+            // What the eliminated candidates built below their root child
+            // goes back to the spare the next phase divides, once the cap is
+            // closing in (roadmap 4.8, `Forest::release_eliminated`); with a
+            // single survivor no phase follows to use it.
+            let eliminated: Vec<usize> = candidates
+                .iter()
+                .copied()
+                .filter(|c| !survivors.contains(c))
+                .collect();
+            if survivors.len() > 1 {
+                forest.release_eliminated(&eliminated, self.byte_cap);
+            }
+            candidates = survivors;
 
             if cut_short {
                 break;

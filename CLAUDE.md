@@ -38,7 +38,7 @@ Cheap screening with SPRT at `--tc nodes=…`, decision at fixed N without `--sp
 - **"Machine idle" is checked by load**, not by a list of process names. Eight orphaned `yes.exe` contaminated 18 hours of measurement without any check seeing them. `Get-Counter` fails on this Spanish Windows; read `(Get-CimInstance Win32_Processor).LoadPercentage` three times, and accept < 15 % because each `powershell` start itself spikes the reading.
 - **Fixed-node results are immune to load; wall-clock figures are not.** Compile, train and self-play alongside a `--tc nodes=` match freely; never alongside `movetime=`/`clock=` or a bench.
 - **A curve that will outlive an engine speedup is measured in nodes**, and converted to milliseconds with the bench of each version (roadmap 1.1).
-- **RAM bounds concurrency at long searches**: a Gumbel search holds ~9 nodes per simulation × `size_of::<Node>()`; 1.5M simulations asked for 3.7 GB, so twelve concurrent games did not fit in 16 GB (roadmap 4.2).
+- **RAM bounds concurrency at long searches**: since roadmap 4.8 a Gumbel search holds ~180 bytes per simulation (12-byte edges, a 72-byte node only when visited; before, ~600), capped by `az` `tree_mb=` (default 1024 MiB) per tree; an arena game between two `az` agents holds two trees, and `--threads T` up to 2T.
 - **`az` keeps its tree between moves** (roadmap 4.1, always on): an arena game between two `az` agents holds two trees (up to the 1 GiB cap each) at once, so `--threads T` can hold 2T.
 - **Negative SPRT bounds need `=`**: `--elo0=-20`, not `--elo0 -20` (clap reads `-20` as a flag).
 
@@ -60,8 +60,9 @@ Cheap screening with SPRT at `--tc nodes=…`, decision at fixed N without `--sp
 - `experiments/` holds records (measurements, campaigns, reviews); whatever a binary reads or writes (networks, datasets, tablebases, books, games) lives under `data/`.
 - The only rules difference between `tk-core` and PlayStrategy's `togyzkumalak` is the 500 half-move cap (`max_plies`); their Bot API sends players as `p1`/`p2` although their own spec's example says `white`/`black` (ADR 0020).
 - **Arena `--threads T` (concurrent pairs) reproduces `--threads 1` exactly** and `tournament.rs` tests it; any difference is a bug. The shared evaluation queue that would relax this is parked (`docs/roadmap.md` §9, ADR 0010 addendum 2026-09-20); do not assume it exists.
+- `tk-engine` defaults to automatic resources (roadmap 4.8: `Threads 0` = `min(cores, 8)`, `TreeMB 0` = half the available RAM, the rest left to tablebase probes, OS and network); the arena pins `Threads 1`/`TreeMB 1024` on `tkp:` agents and `az:` specs keep `threads=1`, `tree_mb=1024`, so measurement stays explicit.
 - `az:…,threads=N` / TKP `Threads=N` (roadmap 4.3, threads inside one game) reproduce 1 thread exactly at fixed nodes; under `movetime=`/`clock=` keep arena `--threads` × per-game threads ≤ cores (the arena only warns). With `tb=` each thread has its own probe (T× layer memory). Measured (roadmap 4.3, 2026-10-08): `threads=8` over `threads=1` is +120.1 at `movetime=100` and +65.0 at `movetime=1000`; at 1000 ms it forfeited 2 games on time (deadline overshoot, fixed in roadmap 4.8).
-- The 1 GiB tree cap binds at ≈4.5 s per move with 8 threads (≈14 s with 1); past it `nodes` still counts simulations that do no network call and add little, so long-control `nodes` figures overstate the search until roadmap 4.8.
+- The tree cap (`az` `tree_mb=`, default 1024 MiB) binds at ≈ 5.7 M simulations since roadmap 4.8 (≈ 15 s per move with 8 threads, before: ≈ 4.5 s); past it `nodes` still counts simulations that do no network call and add little, so give long searches more `tree_mb`.
 
 # Crates
 

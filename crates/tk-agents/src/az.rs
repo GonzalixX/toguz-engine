@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use tk_core::{Agent, AgentReport, Budget, Move, Position, Ruleset, Score};
 use tk_net::PolicyValueNet;
-use tk_search::mcts::{GumbelOptions, GumbelProgress, GumbelSession, MctsSearcher};
+use tk_search::mcts::{GumbelOptions, GumbelProgress, GumbelSession, MctsSearcher, TreeBytes};
 
 use crate::net_eval::NetworkEvaluator;
 use crate::rng::Rng;
@@ -156,6 +156,9 @@ pub struct AzAgent {
     /// Total search threads for one move, set by [`AzAgent::with_threads`]
     /// (default 1).
     threads: usize,
+    /// Bytes of nodes and edges one search tree may hold, set by
+    /// [`AzAgent::with_tree_bytes`] (default 1 GiB).
+    tree_bytes: TreeBytes,
     /// Wall-clock cap set by [`AzAgent::with_movetime_cap`] (roadmap 1.1).
     /// `None` when no cap was set: every search then uses the caller's own
     /// [`Budget::time`] unmodified, same as before this addendum.
@@ -186,6 +189,7 @@ impl AzAgent {
             tablebase_root: None,
             helper_tablebases: Vec::new(),
             threads: 1,
+            tree_bytes: TreeBytes::default(),
             movetime_cap: None,
             nodes_cap: None,
         }
@@ -267,6 +271,17 @@ impl AzAgent {
         );
         self.threads = threads;
         self.rebuild_helper_probes();
+        self
+    }
+
+    /// Sets how many bytes of nodes and edges one search tree may hold
+    /// (default 1 GiB, [`TreeBytes`]): past it the search keeps running but
+    /// stops growing its tree. Below it nothing changes, so it only matters
+    /// for long searches, and a measurement that must reproduce sets it
+    /// explicitly.
+    #[must_use]
+    pub fn with_tree_bytes(mut self, bytes: TreeBytes) -> Self {
+        self.tree_bytes = bytes;
         self
     }
 
@@ -495,7 +510,9 @@ impl AzAgent {
             None => NetworkEvaluator::new(&self.net),
         };
         let helpers = helper_evaluators(&self.net, &mut self.helper_tablebases, self.threads);
-        let mut searcher = MctsSearcher::for_gumbel(evaluator).with_helpers(helpers);
+        let mut searcher = MctsSearcher::for_gumbel(evaluator)
+            .with_helpers(helpers)
+            .with_tree_bytes(self.tree_bytes);
         let previous = self.tree.take();
         let move_seed = self.rng.next_u64();
         let (report, session) = searcher.search_gumbel_resumable(
@@ -568,7 +585,9 @@ impl AzAgent {
             None => NetworkEvaluator::new(&self.net),
         };
         let helpers = helper_evaluators(&self.net, &mut self.helper_tablebases, self.threads);
-        let mut searcher = MctsSearcher::for_gumbel(evaluator).with_helpers(helpers);
+        let mut searcher = MctsSearcher::for_gumbel(evaluator)
+            .with_helpers(helpers)
+            .with_tree_bytes(self.tree_bytes);
         let (report, session) =
             searcher.continue_gumbel_session(session, extra_budget, cancel, on_progress);
         let (agent_report, insight) = report_and_insight(&self.rs, report.into());
@@ -1369,9 +1388,16 @@ mod tests {
     /// returns everything each search reported, as text (the insight has no
     /// `PartialEq`, and `Debug` prints floats exactly).
     fn play_with_threads(threads: usize, plies: usize) -> Vec<String> {
-        let rs = Ruleset::kazakh();
         let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
-        let mut agent = AzAgent::new(net, default_opts(), 5).with_threads(threads);
+        play(
+            AzAgent::new(net, default_opts(), 5).with_threads(threads),
+            plies,
+        )
+    }
+
+    /// [`play_with_threads`] for any agent.
+    fn play(mut agent: AzAgent, plies: usize) -> Vec<String> {
+        let rs = Ruleset::kazakh();
         agent.new_game(&rs);
         let mut pos = Position::initial(&rs);
         let mut out = Vec::new();
@@ -1390,6 +1416,20 @@ mod tests {
             let _ = pos.make_move(&rs, report.best_move);
         }
         out
+    }
+
+    /// A smaller tree cap changes nothing a search does not reach: 2,000
+    /// simulations need well under 1 MiB.
+    #[test]
+    fn a_tree_cap_the_search_does_not_reach_changes_nothing() {
+        let net = || PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let default = play(AzAgent::new(net(), default_opts(), 5), 6);
+        let small = play(
+            AzAgent::new(net(), default_opts(), 5)
+                .with_tree_bytes(TreeBytes::from_mib(1).expect("1 MiB is addressable")),
+            6,
+        );
+        assert_eq!(default, small);
     }
 
     #[test]

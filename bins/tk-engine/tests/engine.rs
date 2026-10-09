@@ -1171,7 +1171,8 @@ fn threads_session(threads: usize) -> (String, String, String) {
     (option_line, stripped.join(" "), bestmove)
 }
 
-/// `Threads` (roadmap 4.3) is announced as a spin 1..64 defaulting to 1, and
+/// `Threads` (roadmap 4.3) is announced as a spin 0..64 (0 = automatic since
+/// roadmap 4.8) defaulting to 0, and
 /// at fixed nodes `Threads 4` gives the same `bestmove` and the same final
 /// `info` line (apart from its wall-clock fields) as `Threads 1`.
 #[test]
@@ -1180,7 +1181,7 @@ fn threads_option_is_listed_and_does_not_change_a_fixed_node_search() {
     let (_, info_4, best_4) = threads_session(4);
     assert_eq!(
         option_1,
-        "option name Threads type spin default 1 min 1 max 64"
+        "option name Threads type spin default 0 min 0 max 64"
     );
     assert!(
         best_1.starts_with("bestmove ") && info_1.contains("nodes"),
@@ -1190,7 +1191,7 @@ fn threads_option_is_listed_and_does_not_change_a_fixed_node_search() {
     assert_eq!(info_1, info_4);
 }
 
-/// `Threads` outside `1..=64` is rejected like any other bad spin value.
+/// `Threads` outside `0..=64` is rejected like any other bad spin value.
 #[test]
 fn threads_option_rejects_out_of_range_values() {
     let mut child = Command::new(engine_cmd())
@@ -1222,4 +1223,80 @@ fn threads_option_rejects_out_of_range_values() {
     assert!(saw_error, "Threads 65 should be rejected");
     writeln!(stdin, "quit").unwrap();
     let _ = child.wait();
+}
+
+/// Roadmap 4.8: with `Threads`/`TreeMB` left alone the engine resolves them
+/// automatically and says so in an `info string`; an explicit `Threads 1` is
+/// reported as set; `TreeMB 64` is accepted and an out-of-range value is not.
+#[test]
+fn automatic_threads_and_tree_are_reported_and_tree_mb_is_validated() {
+    let run = |setup: &[&str]| -> (Vec<String>, Vec<String>) {
+        let mut child = Command::new(engine_cmd())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .expect("spawn tk-engine");
+        let mut stdin = child.stdin.take().unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        writeln!(stdin, "tkp").unwrap();
+        let mut options = Vec::new();
+        for line in &mut lines {
+            let line = line.unwrap();
+            if line == "tkpok" {
+                break;
+            }
+            options.push(line);
+        }
+        writeln!(stdin, "setoption name NetFile value {}", dummy_net_path()).unwrap();
+        for cmd in setup {
+            writeln!(stdin, "{cmd}").unwrap();
+        }
+        writeln!(stdin, "isready").unwrap();
+        writeln!(stdin, "newgame").unwrap();
+        writeln!(stdin, "position startpos").unwrap();
+        writeln!(stdin, "go nodes 2000").unwrap();
+        let mut infos = Vec::new();
+        for line in &mut lines {
+            let line = line.unwrap();
+            let done = line.starts_with("bestmove");
+            if line.starts_with("info string") {
+                infos.push(line);
+            }
+            if done {
+                break;
+            }
+        }
+        writeln!(stdin, "quit").unwrap();
+        let _ = child.wait();
+        (options, infos)
+    };
+
+    let (options, infos) = run(&[]);
+    assert!(options
+        .iter()
+        .any(|l| l.starts_with("option name TreeMB type spin default 0 min 0 max ")));
+    assert!(
+        infos.iter().any(|l| l.contains("config Threads ")
+            && l.contains("(auto) TreeMB ")
+            && !l.contains("error")),
+        "{infos:?}"
+    );
+
+    let (_, infos) = run(&[
+        "setoption name Threads value 1",
+        "setoption name TreeMB value 64",
+    ]);
+    assert!(
+        infos
+            .iter()
+            .any(|l| l.contains("config Threads 1 (set) TreeMB 64 (set)")),
+        "{infos:?}"
+    );
+
+    let (_, infos) = run(&["setoption name TreeMB value 999999999999"]);
+    assert!(
+        infos.iter().any(|l| l.starts_with("info string error")),
+        "{infos:?}"
+    );
 }

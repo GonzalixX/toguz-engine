@@ -1,10 +1,14 @@
-//! Tree arena: [`Node`], the [`Children`] detached-snapshot helper and the
-//! sizing/cap helpers that keep the arena from growing unbounded.
+//! Tree arena: [`Node`], the compact [`Edge`] that stands for a child nobody
+//! has visited yet, the [`Arena`] holding both, the [`Children`]
+//! detached-snapshot helper and the sizing/cap helpers that keep the arena
+//! from growing unbounded.
 
+use std::ops::{Index, IndexMut};
 use std::time::Duration;
 
 use tk_core::{Color, Move, Outcome, Position, Ruleset, Winner, MAX_PITS_PER_SIDE};
 
+use super::chunked::Chunked;
 use crate::repetition::kazan_sum;
 
 /// Values a real terminal position `pos` whose stone `margin` is White's
@@ -113,10 +117,11 @@ pub(super) fn combine_proofs(children: impl Iterator<Item = Option<Proof>>) -> O
     })
 }
 
-/// `idx`'s [`Proof`] as implied by its children's ([`combine_proofs`]).
-pub(super) fn combine_children_proof(nodes: &[Node], idx: usize) -> Option<Proof> {
-    let (start, end) = children_range(nodes, idx);
-    combine_proofs(nodes[start..end].iter().map(|child| child.proof))
+/// `idx`'s [`Proof`] as implied by its children's ([`combine_proofs`]); a
+/// child nobody has visited yet counts with the proof its edge was created
+/// with ([`Arena::edge_proof`]).
+pub(super) fn combine_children_proof(arena: &Arena, idx: usize) -> Option<Proof> {
+    combine_proofs(arena.edge_range(idx).map(|e| arena.edge_proof(e)))
 }
 
 /// Position, in `children`'s order, of the child that gives the side to move
@@ -136,20 +141,20 @@ pub(super) fn fastest_win_index(children: impl Iterator<Item = Option<Proof>>) -
     best.map(|(i, _)| i)
 }
 
-/// [`fastest_win_index`] over `children`, `(move, node index)` pairs of
-/// `nodes`.
-pub(super) fn fastest_proven_win(nodes: &[Node], children: &[(Move, usize)]) -> Option<usize> {
-    fastest_win_index(children.iter().map(|&(_, child)| nodes[child].proof))
+/// [`fastest_win_index`] over `children`, `(move, edge index)` pairs of
+/// `arena`.
+pub(super) fn fastest_proven_win(arena: &Arena, children: &[(Move, usize)]) -> Option<usize> {
+    fastest_win_index(children.iter().map(|&(_, edge)| arena.edge_proof(edge)))
 }
 
-/// Fixed-capacity list of `(move, child node index)` pairs, capacity
+/// Fixed-capacity list of `(move, edge index)` pairs, capacity
 /// [`tk_core::MAX_PITS_PER_SIDE`] (one child per legal move; the same bound
 /// [`tk_core::MoveList`] already assumes for the same reason), stack-allocated
 /// instead of a heap-allocated `Vec`.
 ///
 /// This is **not** how [`Node`] itself stores its children any more (see
 /// [`Node`]'s own doc comment for why): it is a detached, `Copy` snapshot,
-/// built on demand by [`node_children`] from a live node's compact storage,
+/// built on demand by [`node_children`] from a live node's edges,
 /// for the few callers (the plain search's report, tests) that want a list --
 /// one instance per call, not one per node, so its 152-byte size here does
 /// not repeat the mistake [`Node`]'s doc comment describes.
@@ -207,27 +212,136 @@ impl<'a> IntoIterator for &'a Children {
 /// four bytes on this target anyway, but spells the "no parent" case out as
 /// an explicit, documented constant rather than relying on that not being
 /// guaranteed): the arena never holds anywhere near `u32::MAX` nodes (see
-/// [`NODE_CAPACITY_CAP`]), so this value can never collide with a real index.
+/// [`ARENA_BYTE_CAP`]), so this value can never collide with a real index.
 pub(super) const NO_PARENT: u32 = u32::MAX;
 
-/// One node of the search tree.
+/// Sentinel [`Edge::child`] value for a child that has no [`Node`] yet.
+pub(super) const NO_CHILD: u32 = u32::MAX;
+
+/// [`Edge::flags`] bit: the child is terminal.
+const EDGE_TERMINAL: u8 = 1;
+/// Shift of the creation-time proof kind inside [`Edge::flags`].
+const EDGE_PROOF_SHIFT: u8 = 1;
+/// Mask of the creation-time proof kind (after the shift).
+const EDGE_PROOF_MASK: u8 = 0b11;
+
+/// A parent's compact record of one child (roadmap 4.8): everything
+/// expansion has to decide about it, in 12 bytes, so that the child's full
+/// [`Node`] (a [`Position`] and the visit statistics, 72 bytes) is only built
+/// the first time a simulation descends into it. Most children of an
+/// expanded node never are.
 ///
-/// Children are **not** stored as a list owned by this node (that was
-/// [`Children`], 152 bytes on its own, dominating the 232-byte [`Node`] this
-/// replaces -- see roadmap 4.2; ADR 0016 addendum 2026-09-26):
-/// [`MctsSearcher::expand`]/`finish_expand` always
-/// push a node's children to the arena contiguously, immediately after one
-/// another (never interleaved with some other node's own children), so a
-/// node only needs to remember where its own run of children starts
-/// (`first_child`) and how many there are (`num_children`); the move that
-/// produced *this* node from its parent moves with it, into `mv_from_parent`,
-/// instead of living in the parent's own list. [`node_children`] rebuilds a
-/// `(move, child index)` list on demand (a [`Children`], detached and
-/// `Copy`) for the few callers that still want one (`fastest_proven_win`'s
-/// two in-tree callers); every hot, per-simulation reader
-/// (`best_child`/`combine_children_proof`/`descend_with`/`finish_expand`)
-/// walks `first_child..first_child + num_children` directly instead,
-/// touching no more memory than before.
+/// Until then the child's statistics are the edge's: `visits == 0`,
+/// `value_sum == 0`, the `prior` and the creation-time `terminal`/`proof`
+/// that [`Node::new`] used to compute eagerly (applying the move is cheap;
+/// keeping the resulting position is what costs).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Edge {
+    /// Prior probability assigned by the parent's evaluation; `1.0` for a
+    /// root.
+    pub(super) prior: f32,
+    /// Arena index of the child's [`Node`], [`NO_CHILD`] while nobody has
+    /// descended into it. Meaningless for a forest sub-arena's own root edge
+    /// ([`super::forest::SubArena::edge`]).
+    pub(super) child: u32,
+    /// The terminal margin ([`Edge::terminal`]), meaningful only when the
+    /// terminal flag is set.
+    margin: i16,
+    /// The move that leads to the child.
+    pub(super) mv: Move,
+    /// Bit 0: the child is terminal; bits 1-2: its creation-time proof kind
+    /// (0 none, 1 win, 2 draw, 3 loss, always at distance 0).
+    flags: u8,
+}
+
+impl Edge {
+    /// An edge for the child reached by `mv` with the given `prior`,
+    /// `terminal` margin and creation-time `proof` (which, being created
+    /// with the child, can only be a distance-0 proof of a real terminal).
+    pub(super) fn new(mv: Move, prior: f32, terminal: Option<i16>, proof: Option<Proof>) -> Self {
+        let kind = match proof {
+            None => 0,
+            Some(Proof::Win { distance }) => {
+                debug_assert_eq!(distance, 0);
+                1
+            }
+            Some(Proof::Draw { distance }) => {
+                debug_assert_eq!(distance, 0);
+                2
+            }
+            Some(Proof::Loss { distance }) => {
+                debug_assert_eq!(distance, 0);
+                3
+            }
+        };
+        Edge {
+            prior,
+            child: NO_CHILD,
+            margin: terminal.unwrap_or(0),
+            mv,
+            flags: (u8::from(terminal.is_some()) * EDGE_TERMINAL) | (kind << EDGE_PROOF_SHIFT),
+        }
+    }
+
+    /// The edge of the child `child_pos` that `mv` produces: its terminal
+    /// margin and proof are computed here exactly as [`Node::new`] computes
+    /// them.
+    pub(super) fn for_child(child_pos: &Position, mv: Move, prior: f32, rs: &Ruleset) -> Self {
+        let (terminal, proof) = terminal_info(child_pos, rs);
+        Edge::new(mv, prior, terminal, proof)
+    }
+
+    /// The child's stone margin if it is terminal ([`Node::terminal`]).
+    pub(super) fn terminal(&self) -> Option<i16> {
+        (self.flags & EDGE_TERMINAL != 0).then_some(self.margin)
+    }
+
+    /// Marks the child terminal with a zero margin (a repetition draw, ADR
+    /// 0023 D4). Its proof is left alone.
+    pub(super) fn set_repetition_draw(&mut self) {
+        self.flags |= EDGE_TERMINAL;
+        self.margin = 0;
+    }
+
+    /// The child's creation-time proof (a terminal's, at distance 0).
+    pub(super) fn proof(&self) -> Option<Proof> {
+        match (self.flags >> EDGE_PROOF_SHIFT) & EDGE_PROOF_MASK {
+            0 => None,
+            1 => Some(Proof::Win { distance: 0 }),
+            2 => Some(Proof::Draw { distance: 0 }),
+            _ => Some(Proof::Loss { distance: 0 }),
+        }
+    }
+}
+
+/// The terminal margin and creation-time proof of `pos`, as [`Node::new`]
+/// and [`Edge::for_child`] both set them.
+fn terminal_info(pos: &Position, rs: &Ruleset) -> (Option<i16>, Option<Proof>) {
+    let outcome = pos.is_terminal(rs);
+    let proof = outcome.as_ref().map(|o| Proof::terminal(pos, o));
+    let terminal = outcome.as_ref().map(Outcome::margin);
+    (terminal, proof)
+}
+
+/// One materialised node of the search tree.
+///
+/// A child is **not** a node until a simulation first descends into it
+/// (roadmap 4.8): expansion records it as an [`Edge`] (12 bytes) in the
+/// arena's edge array, and [`Arena::materialise`] builds the full node on
+/// first visit. Before that, expansion built one 72-byte node per legal
+/// move, nine per expansion, though most children are never visited.
+///
+/// Children are not a list owned by their parent either (a 152-byte
+/// [`Children`] once dominated a 232-byte node -- roadmap 4.2; ADR 0016
+/// addendum 2026-09-26): `finish_expand` always pushes a node's edges to the
+/// edge array contiguously, never interleaved with another node's, so a node
+/// only needs to remember where its run starts (`first_edge`) and how long
+/// it is (`num_children`). The move and prior that used to travel with the
+/// child live in its parent's edge. [`node_children`] rebuilds a
+/// `(move, edge index)` list on demand (a [`Children`], detached and `Copy`)
+/// for the few callers that want one; every hot reader
+/// (`best_edge`/`combine_children_proof`/`descend_with`/`finish_expand`)
+/// walks `first_edge..first_edge + num_children` directly.
 ///
 /// A node is "expanded" exactly when `num_children > 0`: a real terminal
 /// node (`terminal.is_some()`) never gets children (`descend_with` stops at
@@ -236,44 +350,39 @@ pub(super) const NO_PARENT: u32 = u32::MAX;
 /// [`tk_core::Ruleset`] with no legal move but stones still on the board is
 /// the `Atsyrau` terminal condition, already caught by `terminal`), so
 /// `num_children == 0` unambiguously means "not expanded" -- whether because
-/// no simulation has reached this node yet, or because it was reached after
-/// [`NODE_CAPACITY_CAP`] and the search chose to evaluate it as a leaf
-/// instead of growing the arena further (that doc comment covers the
-/// policy). This removed the separate `expanded: bool` field this struct
-/// used to carry.
+/// no simulation has reached this node yet, or because the byte cap
+/// ([`ARENA_BYTE_CAP`]) stopped the search from expanding it.
+///
+/// Dropping `prior` and `mv_from_parent` (now in the edge) leaves 65 bytes
+/// of fields, which the `Position`'s 8-byte alignment rounds back up to 72;
+/// one more byte saved would make it 64.
 #[derive(Clone, Copy)]
 pub(super) struct Node {
     /// Position this node stands for.
     pub(super) pos: Position,
-    /// Parent node index, [`NO_PARENT`] for the root. Read back only to
-    /// check tree consistency in debug builds (see
-    /// [`MctsSearcher::simulate`]).
+    /// Parent node index, [`NO_PARENT`] for the root. Read back to walk the
+    /// ancestor chain of a repetition check ([`RepetitionAncestors`]) and to
+    /// check tree consistency in debug builds.
     pub(super) parent: u32,
-    /// Absolute arena index of this node's first child, meaningful only when
-    /// `num_children > 0`.
-    pub(super) first_child: u32,
-    /// Number of children, `0` until the node is expanded (see this struct's
-    /// own doc comment for why that doubles as the "expanded" flag).
+    /// Absolute index in the arena's edge array of this node's first edge,
+    /// meaningful only when `num_children > 0`.
+    pub(super) first_edge: u32,
+    /// Number of children (edges), `0` until the node is expanded (see this
+    /// struct's own doc comment for why that doubles as the "expanded"
+    /// flag).
     pub(super) num_children: u8,
-    /// The move that produced this node from its parent; [`Move::NONE`] for
-    /// the root.
-    pub(super) mv_from_parent: Move,
     /// Number of times this node has been part of a simulation's path.
     pub(super) visits: u32,
     /// Sum of backpropagated values, from this node's own point of view
     /// (`pos.side()`).
     pub(super) value_sum: f32,
-    /// Prior probability assigned by the parent's evaluation; `1.0` for the
-    /// root.
-    pub(super) prior: f32,
     /// The stone margin (White's kazan minus Black's, [`Outcome::margin`]'s
     /// own convention) if this position is terminal, computed once at
-    /// creation; `None` otherwise. A bare margin, not the full [`Outcome`]
-    /// this used to store: every reader past [`Node::new`] only ever turns
-    /// this back into a value via [`terminal_value`] (`descend_with`), never
-    /// reads `winner`/`termination` again -- [`Proof::terminal`], the one
-    /// thing that does need the full `Outcome`, runs once, right here in
-    /// [`Node::new`], before it is thrown away.
+    /// creation; `None` otherwise. A bare margin, not the full [`Outcome`]:
+    /// every reader past creation only ever turns this back into a value via
+    /// [`terminal_value`] (`descend_with`), never reads `winner`/`termination`
+    /// again -- [`Proof::terminal`], the one thing that does need the full
+    /// `Outcome`, runs once, at creation, before it is thrown away.
     pub(super) terminal: Option<i16>,
     /// Proven result, set at creation for a terminal node and recomputed by
     /// [`combine_children_proof`] on expansion and on every backpropagation.
@@ -281,29 +390,37 @@ pub(super) struct Node {
 }
 
 impl Node {
-    pub(super) fn new(
-        pos: Position,
-        parent: u32,
-        mv_from_parent: Move,
-        prior: f32,
-        rs: &Ruleset,
-    ) -> Self {
-        let terminal_outcome = pos.is_terminal(rs);
-        let proof = terminal_outcome
-            .as_ref()
-            .map(|outcome| Proof::terminal(&pos, outcome));
-        let terminal = terminal_outcome.as_ref().map(Outcome::margin);
+    /// A fresh, unvisited node for `pos`, its terminal state and proof
+    /// computed from the rules.
+    pub(super) fn new(pos: Position, parent: u32, rs: &Ruleset) -> Self {
+        let (terminal, proof) = terminal_info(&pos, rs);
         Node {
             pos,
             parent,
-            first_child: 0,
+            first_edge: 0,
             num_children: 0,
-            mv_from_parent,
             visits: 0,
             value_sum: 0.0,
-            prior,
             terminal,
             proof,
+        }
+    }
+
+    /// The node of the child `edge` of a node standing for `parent_pos`: the
+    /// position is rebuilt by applying the move, the terminal state and proof
+    /// are the edge's own (so a repetition draw stays one).
+    pub(super) fn from_edge(parent_pos: &Position, edge: &Edge, parent: u32, rs: &Ruleset) -> Self {
+        let mut pos = *parent_pos;
+        let _ = pos.make_move(rs, edge.mv);
+        Node {
+            pos,
+            parent,
+            first_edge: 0,
+            num_children: 0,
+            visits: 0,
+            value_sum: 0.0,
+            terminal: edge.terminal(),
+            proof: edge.proof(),
         }
     }
 
@@ -312,6 +429,172 @@ impl Node {
     pub(super) fn is_expanded(&self) -> bool {
         self.num_children > 0
     }
+}
+
+/// Bytes one [`Node`] costs against the arena's byte cap.
+pub(super) const NODE_BYTES: usize = std::mem::size_of::<Node>();
+/// Bytes one [`Edge`] costs against the arena's byte cap.
+pub(super) const EDGE_BYTES: usize = std::mem::size_of::<Edge>();
+
+/// One tree's storage: the materialised [`Node`]s and the [`Edge`]s of every
+/// expanded node's children (roadmap 4.8). `arena[i]` is node `i` and index
+/// `0` is the arena's local root.
+///
+/// Both sequences only grow, by appending: a child's node is always created
+/// after its parent's (so a child's index is larger than its parent's), and
+/// one node's edges are always appended in one contiguous run (in index
+/// space: the run may straddle two segments). They are [`Chunked`], so
+/// growing never copies what is already there and an element never moves.
+#[derive(Default)]
+pub(super) struct Arena {
+    /// The materialised nodes; index `0` is the local root.
+    pub(super) nodes: Chunked<Node, NODE_SEGMENT_SHIFT>,
+    /// The edges, in runs of one expanded node's children each.
+    pub(super) edges: Chunked<Edge, EDGE_SEGMENT_SHIFT>,
+}
+
+/// Nodes per segment of [`Arena::nodes`], as a power of two: 1,024 nodes,
+/// 72 KiB.
+pub(super) const NODE_SEGMENT_SHIFT: u32 = 10;
+/// Edges per segment of [`Arena::edges`], as a power of two: 4,096 edges,
+/// 48 KiB.
+pub(super) const EDGE_SEGMENT_SHIFT: u32 = 12;
+
+impl Index<usize> for Arena {
+    type Output = Node;
+
+    fn index(&self, i: usize) -> &Node {
+        &self.nodes[i]
+    }
+}
+
+impl IndexMut<usize> for Arena {
+    fn index_mut(&mut self, i: usize) -> &mut Node {
+        &mut self.nodes[i]
+    }
+}
+
+impl Arena {
+    /// An arena holding just `root`.
+    pub(super) fn new(root: Node) -> Self {
+        let mut arena = Arena::default();
+        arena.nodes.push(root);
+        arena
+    }
+
+    /// Number of materialised nodes.
+    pub(super) fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
+    /// Whether there are no nodes.
+    #[cfg(any(test, debug_assertions))]
+    pub(super) fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
+
+    /// The materialised nodes, in index order.
+    pub(super) fn iter(&self) -> impl Iterator<Item = &Node> {
+        self.nodes.iter()
+    }
+
+    /// Bytes the arena's contents count for against the cap: its nodes and
+    /// its edges (never what the segments have allocated).
+    pub(super) fn bytes(&self) -> usize {
+        self.nodes.len() * NODE_BYTES + self.edges.len() * EDGE_BYTES
+    }
+
+    /// Bytes the allocated segments hold: at most one segment per sequence
+    /// more than [`Arena::bytes`].
+    #[cfg(test)]
+    pub(super) fn capacity_bytes(&self) -> usize {
+        self.nodes.capacity() * NODE_BYTES + self.edges.capacity() * EDGE_BYTES
+    }
+
+    /// The absolute edge indices of `idx`'s children: empty when unexpanded.
+    pub(super) fn edge_range(&self, idx: usize) -> std::ops::Range<usize> {
+        let node = &self.nodes[idx];
+        let start = node.first_edge as usize;
+        start..start + node.num_children as usize
+    }
+
+    /// Appends `edge` as one more child of `parent`, keeping
+    /// [`Node::first_edge`]/[`Node::num_children`] correct. Returns the
+    /// edge's index.
+    ///
+    /// # Panics
+    ///
+    /// Debug builds assert `parent`'s edges (if it already has any) sit
+    /// immediately before the new one: `finish_expand` pushes one node's
+    /// edges in one contiguous run.
+    pub(super) fn push_edge(&mut self, parent: usize, edge: Edge) -> usize {
+        let edge_idx = self.edges.len();
+        let p = &mut self.nodes[parent];
+        if p.num_children == 0 {
+            p.first_edge = edge_idx as u32;
+        } else {
+            debug_assert_eq!(
+                p.first_edge as usize + p.num_children as usize,
+                edge_idx,
+                "push_edge requires edges to be pushed contiguously, right after \
+                 their parent's already-attached edges"
+            );
+        }
+        p.num_children += 1;
+        self.edges.push(edge);
+        edge_idx
+    }
+
+    /// The node of edge `edge` (a child of `parent`), building it on first
+    /// use. Returns its index.
+    pub(super) fn materialise(&mut self, parent: usize, edge: usize, rs: &Ruleset) -> usize {
+        let existing = self.edges[edge].child;
+        if existing != NO_CHILD {
+            return existing as usize;
+        }
+        let node = Node::from_edge(
+            &self.nodes[parent].pos,
+            &self.edges[edge],
+            parent as u32,
+            rs,
+        );
+        let idx = self.nodes.len();
+        self.nodes.push(node);
+        self.edges[edge].child = idx as u32;
+        idx
+    }
+
+    /// The proof of the child behind `edge`: its node's if it has one, the
+    /// edge's creation-time proof otherwise.
+    pub(super) fn edge_proof(&self, edge: usize) -> Option<Proof> {
+        match self.edges[edge].child {
+            NO_CHILD => self.edges[edge].proof(),
+            child => self.nodes[child as usize].proof,
+        }
+    }
+
+    /// The visit count of the child behind `edge`: `0` for one nobody has
+    /// descended into.
+    pub(super) fn edge_visits(&self, edge: usize) -> u32 {
+        match self.edges[edge].child {
+            NO_CHILD => 0,
+            child => self.nodes[child as usize].visits,
+        }
+    }
+
+    /// Nodes a single eager arena holding the same tree would have: every
+    /// materialised node plus every child still only an edge. (For a forest
+    /// sub-arena, whose root has no edge in it, that is `1 + edges.len()`.)
+    #[cfg(test)]
+    pub(super) fn virtual_len(&self) -> usize {
+        1 + self.edges.len()
+    }
+}
+
+/// Bytes one simulation adds to the tree in the common case: the node of the
+/// leaf it reaches, and an edge per legal move once that leaf is expanded.
+pub(super) fn bytes_per_simulation(pits_per_side: u8) -> usize {
+    NODE_BYTES + usize::from(pits_per_side) * EDGE_BYTES
 }
 
 /// The same-side (ADR 0023 D4) ancestor chain of the prospective children of
@@ -356,7 +639,7 @@ impl RepetitionAncestors {
     /// is the forest root's `(zobrist key, kazan sum)`: the walk takes one
     /// more step back to it, so the chain is exactly the one the same node
     /// would have had in a single arena holding the forest root too.
-    pub(super) fn new(nodes: &[Node], idx: usize, outer: Option<(u64, u16)>) -> Self {
+    pub(super) fn new(nodes: &Arena, idx: usize, outer: Option<(u64, u16)>) -> Self {
         /// One step of the walk: a node of `nodes`, or the forest root.
         #[derive(Clone, Copy)]
         enum At {
@@ -431,7 +714,7 @@ impl RepetitionAncestors {
 
 #[cfg(test)]
 pub(super) fn is_repetition(
-    nodes: &[Node],
+    nodes: &Arena,
     parent: usize,
     history: &[u64],
     child_key: u64,
@@ -440,70 +723,16 @@ pub(super) fn is_repetition(
     RepetitionAncestors::new(nodes, parent, None).is_repetition(history, child_key, child_kazan_sum)
 }
 
-/// `(start, end)` absolute arena indices of `nodes[idx]`'s children: an empty
-/// range (`start == end`) when unexpanded.
-fn children_range(nodes: &[Node], idx: usize) -> (usize, usize) {
-    let node = &nodes[idx];
-    let start = node.first_child as usize;
-    (start, start + node.num_children as usize)
-}
-
-/// Rebuilds `nodes[idx]`'s children as a detached [`Children`] snapshot,
-/// pairing each child's own [`Node::mv_from_parent`] with its arena index --
-/// the same `(move, child index)` shape [`Node`] used to store directly, for
-/// the few callers that still want a list rather than walking the range
-/// themselves (`fastest_proven_win`'s two in-tree callers in
-/// `MctsSearcher::search`; [`super::gumbel`]'s own root-candidate list is
-/// built the same way, once, right after root expansion).
-#[allow(clippy::needless_range_loop)]
-pub(super) fn node_children(nodes: &[Node], idx: usize) -> Children {
-    let (start, end) = children_range(nodes, idx);
+/// Rebuilds `idx`'s children as a detached [`Children`] snapshot, pairing each
+/// edge's move with its absolute edge index, for the few callers that want a
+/// list rather than walking the range themselves (`MctsSearcher::search`'s
+/// report; [`super::gumbel`]'s root candidates are the forest's sub-arenas).
+pub(super) fn node_children(arena: &Arena, idx: usize) -> Children {
     let mut out = Children::new();
-    for child in start..end {
-        out.push((nodes[child].mv_from_parent, child));
+    for edge in arena.edge_range(idx) {
+        out.push((arena.edges[edge].mv, edge));
     }
     out
-}
-
-/// Appends `child` to the arena and attaches it as one more child of
-/// `parent`, keeping [`Node::first_child`]/[`Node::num_children`] correct.
-///
-/// # Panics
-///
-/// Debug builds assert `parent`'s children (if it already has any) sit
-/// immediately before the new one: every production caller
-/// (`finish_expand`) already pushes one node's children in one contiguous
-/// run, and every other node in the arena is unaffected by this node's
-/// insertion (unlike the old `Children::push`, this now depends on `nodes`'
-/// own append order, which is exactly what makes the compact
-/// `first_child`/`num_children` representation possible at all).
-pub(super) fn attach_child(nodes: &mut Vec<Node>, parent: usize, child: Node) -> usize {
-    let child_idx = nodes.len();
-    let p = &mut nodes[parent];
-    if p.num_children == 0 {
-        p.first_child = child_idx as u32;
-    } else {
-        debug_assert_eq!(
-            p.first_child as usize + p.num_children as usize,
-            child_idx,
-            "attach_child requires children to be pushed contiguously, right after \
-             their parent's already-attached children"
-        );
-    }
-    p.num_children += 1;
-    nodes.push(child);
-    child_idx
-}
-
-/// `Q` of `child`, as seen from its parent: the negation of `child`'s own
-/// average value (negamax), or `0.0` for an unvisited child.
-pub(super) fn q_from_parent(nodes: &[Node], child: usize) -> f32 {
-    let node = &nodes[child];
-    if node.visits > 0 {
-        -(node.value_sum / node.visits as f32)
-    } else {
-        0.0
-    }
 }
 
 /// Number of simulations between two wall-clock checks against
@@ -543,99 +772,218 @@ pub(super) fn q_from_parent(nodes: &[Node], child: usize) -> f32 {
 /// requested, so smaller chunks only mean paying that same O(length) cost
 /// more often (measured: worse, both a higher max latency and more
 /// occurrences over 1 ms). What actually removes the spike, measured in the
-/// same diagnostic, is avoiding the reallocation altogether by sizing the
+/// same diagnostic, was avoiding the reallocation altogether by sizing the
 /// arena's initial capacity from the requested [`tk_core::Budget::time`]
-/// itself (see [`NODE_CAPACITY_CAP`] and [`ASSUMED_SIMS_PER_SEC`]): max
-/// single-call latency dropped from ~13-19 ms to ~0.6 µs once the arena
-/// never needed to grow during the search at all. `CHECK_EVERY = 1` is kept
+/// itself: max single-call latency dropped from ~13-19 ms to ~0.6 µs once the
+/// arena never needed to grow during the search at all. Since roadmap 4.8 the
+/// arena is [`Chunked`], which grows without ever copying what it holds, so
+/// there is no capacity to size; the estimate ([`ASSUMED_SIMS_PER_SEC`]) now
+/// only sizes the budgets a call hands its candidates. `CHECK_EVERY = 1` is kept
 /// anyway: it is free (see the throughput numbers above) and removes one
 /// real, if now minor, remaining contributor for searches whose actual
 /// duration exceeds the capacity estimate's assumption.
 pub(super) const CHECK_EVERY: u32 = 1;
 
-/// One search's node arena is never allowed to exceed this many [`Node`]s
-/// (roadmap 4.2): past this point, [`MctsSearcher::expand`]'s cap-checked
-/// sibling (used everywhere except the mandatory, unconditional root
-/// expansion) leaves a newly reached leaf unexpanded and simply returns its
-/// evaluator's own value to backpropagate, exactly the way it already
-/// treats a leaf whose evaluation is still pending -- so a search that hits
-/// this ceiling keeps running and keeps improving the root's own visit
-/// statistics (later simulations still descend into whatever *was* expanded
-/// and still update `visits`/`value_sum` all the way up), it just stops
-/// growing the tree any further. This is a **hard** cap, not the reservation
-/// hint it used to be: the arena's `Vec<Node>` never needs to reallocate
-/// past it, because nothing ever pushes past it (`finish_simulation`'s own
-/// cap check happens *before* a leaf's children are pushed, all-or-nothing,
-/// so the arena's length never overshoots this value either).
+/// One search's tree is never allowed to exceed this many bytes of nodes and
+/// edges (roadmap 4.2, in bytes since roadmap 4.8): 1 GiB per concurrent
+/// search (so `--threads T` reserves up to `T` times this in the worst case),
+/// a round number comfortably above what any control this project plays has
+/// been measured to need, while still bounding a pathologically long or
+/// unbounded search (e.g. an analysis session with no time or node limit) to
+/// a fixed, known amount of memory instead of growing forever.
 ///
-/// Derived from a fixed byte budget ([`NODE_ARENA_BYTE_BUDGET`]) rather than
-/// picked directly, so that `Node` shrinking (this same roadmap item, 232 ->
-/// 72 bytes) raises this cap automatically instead of leaving an unrelated
-/// node-count constant stale. At `Node`'s current 72-byte size this comes out
-/// to roughly 14.9 million nodes -- comfortably above the ~2,000,000-node
-/// ceiling `benches/RESULTS.md` (2026-09-20) measured no real control this
-/// project plays ever reaching at the *old*, 232-byte `Node` size, but not
-/// something to assume stays "comfortably above" forever: at the ~85k-116k
-/// simulations/s (roughly 7 nodes/simulation) that same benchmark measured,
-/// 14.9 million nodes is reached after roughly **14 seconds** of search --
-/// well within `go infinite` or a long analysis session's reach, which is
-/// exactly the case this cap exists to bound, not a case it is assumed to
-/// never see.
-pub(super) const NODE_CAPACITY_CAP: usize = NODE_ARENA_BYTE_BUDGET / std::mem::size_of::<Node>();
-
-// `NO_PARENT` (`u32::MAX`) must never collide with a real arena index: this
-// holds as long as the arena never holds that many nodes, which the hard cap
-// above guarantees on its own, but pinning it as a compile-time assertion
-// means a future change to either constant that breaks the invariant fails
-// the build immediately instead of silently corrupting `parent` pointers.
-const _: () = assert!(NODE_CAPACITY_CAP < NO_PARENT as usize);
-
-/// Byte budget behind [`NODE_CAPACITY_CAP`]: 1 GiB per concurrent search (so
-/// `--threads T` reserves up to `T` times this in the worst case) -- a round
-/// number comfortably above what any control this project plays has ever
-/// been measured to need (see [`NODE_CAPACITY_CAP`]'s own doc comment),
-/// while still bounding a pathologically long or unbounded search (e.g. an
-/// analysis session with no time or node limit) to a fixed, known amount of
-/// memory instead of growing forever.
+/// Past this point, the cap-checked expansion (used everywhere except the
+/// mandatory, unconditional root expansion) leaves a newly reached leaf
+/// unexpanded and simply returns its evaluator's own value to backpropagate,
+/// and selection stops descending into children that still have no node (the
+/// last would not fit): the search keeps running and keeps improving the
+/// root's visit statistics, it just stops growing the tree. This is a
+/// **hard** cap: the check happens *before* anything is pushed,
+/// all-or-nothing.
 ///
-/// This is also the *upfront* reservation a long enough [`tk_core::Budget::time`]
-/// asks for (`time_budget_capacity_hint`, clamped to [`NODE_CAPACITY_CAP`]):
-/// at [`ASSUMED_SIMS_PER_SEC`] and `kazakh`'s 9 pits per side, any budget of
-/// roughly **8.3 seconds or more** (so `go infinite`'s real one-year budget
-/// included) saturates the hint straight to this cap and so reserves the
-/// full 1 GiB immediately, not just whatever the search goes on to actually
-/// use -- up from ~464 MB at the old, 232-byte `Node` and 2,000,000-node cap
-/// this replaced (`NODE_CAPACITY_CAP`'s own doc comment covers why the count
-/// grew along with `Node` shrinking). A real concern only under `--threads T`
-/// with `T` long-budget searches concurrent; still not raised past 1 GiB
-/// per search here (roadmap 4.2 sets the ceiling, not the reservation
-/// strategy below it).
-const NODE_ARENA_BYTE_BUDGET: usize = 1 << 30;
+/// What counts is `nodes * size_of::<Node>() + edges * size_of::<Edge>()`
+/// ([`NODE_BYTES`], [`EDGE_BYTES`]): a simulation that reaches an unvisited
+/// child builds its 72-byte node and, expanding it, `legal.len()` 12-byte
+/// edges -- about 180 bytes in `kazakh` where eager children cost 648 (nine
+/// 72-byte nodes), so the same gibibyte holds roughly 3.6 times as many
+/// simulations (~6 M instead of ~1.7 M). Memory is the one thing that can
+/// differ from a node-counting cap when *every* child of a node is visited:
+/// then it costs 84 bytes per child instead of 72.
+pub(super) const ARENA_BYTE_CAP: usize = 1 << 30;
 
-/// Conservative estimate of [`MctsSearcher::simulate`] calls per second,
-/// used only to size the node arena's initial capacity for a
-/// [`tk_core::Budget::time`]-only search ([`CHECK_EVERY`]'s doc comment
-/// explains why this matters): deliberately above the ~85k-116k/s measured
+/// Why a requested tree size ([`TreeBytes::new`]) was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TreeBytesError {
+    /// Zero bytes cannot hold even the root.
+    Zero,
+    /// More bytes than node and edge indices (`u32`) can address.
+    TooLarge {
+        /// The size asked for.
+        requested: usize,
+        /// The largest size that is accepted.
+        max: usize,
+    },
+}
+
+impl std::fmt::Display for TreeBytesError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TreeBytesError::Zero => write!(f, "the search tree needs at least one byte"),
+            TreeBytesError::TooLarge { requested, max } => write!(
+                f,
+                "a search tree of {requested} bytes would overflow its 32-bit node and edge \
+                 indices; the most that can be addressed is {max} bytes ({} MiB)",
+                max >> 20
+            ),
+        }
+    }
+}
+
+impl std::error::Error for TreeBytesError {}
+
+/// The largest tree size, in bytes, whose node and edge indices fit the
+/// `u32`s that store them without touching the [`NO_PARENT`] and [`NO_CHILD`]
+/// sentinels.
+pub(super) const MAX_TREE_BYTES: usize = {
+    let by_nodes = (NO_PARENT as usize - 1) * NODE_BYTES;
+    let by_edges = (NO_CHILD as usize - 1) * EDGE_BYTES;
+    if by_nodes < by_edges {
+        by_nodes
+    } else {
+        by_edges
+    }
+};
+
+/// How many bytes of nodes and edges one search tree may hold, checked to be
+/// addressable by the `u32` node and edge indices (the root's mandatory
+/// expansion may exceed the cap by a handful of nodes, which the margin
+/// `MAX_TREE_BYTES` leaves below the sentinels covers). The default is
+/// `ARENA_BYTE_CAP`, 1 GiB.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TreeBytes(usize);
+
+impl TreeBytes {
+    /// The largest accepted size.
+    fn max() -> usize {
+        MAX_TREE_BYTES - tk_core::MAX_PITS_PER_SIDE * (NODE_BYTES + EDGE_BYTES)
+    }
+
+    /// A tree size of `bytes`.
+    ///
+    /// # Errors
+    ///
+    /// [`TreeBytesError`] if `bytes` is zero or larger than the `u32` node
+    /// and edge indices can address.
+    pub fn new(bytes: usize) -> Result<Self, TreeBytesError> {
+        if bytes == 0 {
+            Err(TreeBytesError::Zero)
+        } else if bytes > Self::max() {
+            Err(TreeBytesError::TooLarge {
+                requested: bytes,
+                max: Self::max(),
+            })
+        } else {
+            Ok(TreeBytes(bytes))
+        }
+    }
+
+    /// A tree size of `mib` mebibytes.
+    ///
+    /// # Errors
+    ///
+    /// As [`TreeBytes::new`]; a size too large to even be expressed in bytes
+    /// is reported as too large.
+    pub fn from_mib(mib: usize) -> Result<Self, TreeBytesError> {
+        match mib.checked_mul(1 << 20) {
+            Some(bytes) => Self::new(bytes),
+            None => Err(TreeBytesError::TooLarge {
+                requested: usize::MAX,
+                max: Self::max(),
+            }),
+        }
+    }
+
+    /// The size in bytes.
+    #[must_use]
+    pub fn get(self) -> usize {
+        self.0
+    }
+}
+
+impl Default for TreeBytes {
+    fn default() -> Self {
+        TreeBytes(ARENA_BYTE_CAP)
+    }
+}
+
+/// Conservative estimate of [`MctsSearcher::simulate`] calls per second *per
+/// thread*, used only to size the budget a [`tk_core::Budget::time`]-only
+/// search reserves for its candidates up front ([`time_budget_capacity_hint`]): deliberately above the ~85k-116k/s measured
 /// for `UniformRollout` on `kazakh` (`benches/mcts.rs`), the cheapest
 /// evaluator and so the one that reaches the largest tree for a given
-/// amount of wall-clock time — a network-backed evaluator is slower per
+/// amount of wall-clock time -- a network-backed evaluator is slower per
 /// call and so needs less capacity for the same duration, not more.
-/// Over-estimating costs a larger upfront allocation (bounded by the search's
-/// own node cap regardless); under-estimating brings back the
-/// reallocation spike this constant exists to avoid.
+/// Over-estimating claims a larger share of the cap up front (bounded by the
+/// search's own cap regardless); under-estimating leaves the candidates to
+/// claim their growth as they go.
 const ASSUMED_SIMS_PER_SEC: u64 = 200_000;
 
-/// Estimates how many [`Node`] slots to reserve up front for a
-/// [`tk_core::Budget::time`]-only search of `limit`, so the arena does not
-/// need to grow mid-search (see [`CHECK_EVERY`]'s doc comment): converts
-/// [`ASSUMED_SIMS_PER_SEC`] and `limit` into an expected simulation count,
-/// then applies the same `simulations * pits_per_side` proxy for total node
-/// count that [`tk_core::Budget::nodes`] already uses, clamped to `cap`
-/// (the search's own node cap, [`NODE_CAPACITY_CAP`] by default, smaller
-/// only in a test that overrides it).
-pub(super) fn time_budget_capacity_hint(limit: Duration, pits_per_side: u8, cap: usize) -> usize {
-    let estimated_sims = (ASSUMED_SIMS_PER_SEC as f64 * limit.as_secs_f64()).max(1.0) as u64;
+/// Estimates how many bytes of budget to reserve up front for a
+/// [`tk_core::Budget::time`]-only search of `limit` on `threads` threads
+/// ([`super::forest::Forest::reserve_for_call`]): converts [`ASSUMED_SIMS_PER_SEC`] per thread and `limit` into an
+/// expected simulation count, then [`bytes_per_simulation`] for the total,
+/// clamped to `cap` (the search's own byte cap, [`ARENA_BYTE_CAP`] by
+/// default, smaller only in a test that overrides it). The thread count
+/// matters: the searches of all the threads share the one tree.
+pub(super) fn time_budget_capacity_hint(
+    limit: Duration,
+    pits_per_side: u8,
+    threads: usize,
+    cap: usize,
+) -> usize {
+    let estimated_sims =
+        (ASSUMED_SIMS_PER_SEC as f64 * limit.as_secs_f64() * threads.max(1) as f64).max(1.0) as u64;
     (estimated_sims as usize)
-        .saturating_mul(pits_per_side as usize)
+        .saturating_mul(bytes_per_simulation(pits_per_side))
         .clamp(1, cap)
+}
+
+/// Test helper: attaches a child of `parent` for `child_pos`, reached by `mv`
+/// with `prior`, materialised at once (the shape trees had before children
+/// became lazy, roadmap 4.8). Returns the child's node index.
+#[cfg(test)]
+pub(super) fn attach_child(
+    arena: &mut Arena,
+    parent: usize,
+    child_pos: Position,
+    mv: Move,
+    prior: f32,
+    rs: &Ruleset,
+) -> usize {
+    attach_node(
+        arena,
+        parent,
+        Node::new(child_pos, parent as u32, rs),
+        mv,
+        prior,
+    )
+}
+
+/// Test helper: like [`attach_child`] for a node the test has already built
+/// (and perhaps adjusted).
+#[cfg(test)]
+pub(super) fn attach_node(
+    arena: &mut Arena,
+    parent: usize,
+    mut child: Node,
+    mv: Move,
+    prior: f32,
+) -> usize {
+    let idx = arena.nodes.len();
+    child.parent = parent as u32;
+    let mut edge = Edge::new(mv, prior, child.terminal, None);
+    edge.child = idx as u32;
+    arena.push_edge(parent, edge);
+    arena.nodes.push(child);
+    idx
 }

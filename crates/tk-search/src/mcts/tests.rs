@@ -8,7 +8,7 @@ use tk_core::{Budget, Color, Move, MoveList, Position, Ruleset};
 /// pre-reserved capacity, to show the tail latency `Vec<Node>`'s own
 /// amortised (doubling) growth causes when the arena is left to grow
 /// unbounded — the effect a real, `Budget::time`-driven `search` call
-/// avoids by sizing its capacity up front (`NODE_CAPACITY_CAP`,
+/// avoids by sizing its capacity up front (`ARENA_BYTE_CAP`,
 /// `time_budget_capacity_hint`), which is why this test constructs the
 /// arena by hand instead of going through `search`. `#[ignore]`d: not
 /// deterministic (depends on this machine's allocator and clock), kept
@@ -24,7 +24,7 @@ fn diag_single_simulation_latency() {
             selection: Selection::Uct { c: 1.4 },
         },
     );
-    let mut nodes = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
+    let mut nodes = Arena::new(Node::new(pos, NO_PARENT, &rs));
     eprintln!(
         "diag: size_of::<Node> = {}, needs_drop::<Node> = {}",
         std::mem::size_of::<Node>(),
@@ -71,8 +71,7 @@ fn diag_arena_drop_cost() {
             selection: Selection::Uct { c: 1.4 },
         },
     );
-    let mut nodes = Vec::with_capacity(1_800_000);
-    nodes.push(Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs));
+    let mut nodes = Arena::new(Node::new(pos, NO_PARENT, &rs));
     let start = std::time::Instant::now();
     while start.elapsed() < Duration::from_millis(1000) {
         searcher.simulate(&mut nodes, &rs);
@@ -86,15 +85,15 @@ fn diag_arena_drop_cost() {
     eprintln!("diag: drop(nodes) took {:?}", t0.elapsed());
 }
 
-fn root_with_two_children(visits: [(u32, f32); 2], parent_visits: u32) -> Vec<Node> {
+fn root_with_two_children(visits: [(u32, f32); 2], parent_visits: u32) -> Arena {
     let rs = Ruleset::kazakh();
     let pos = Position::initial(&rs);
-    let mut nodes = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
+    let mut nodes = Arena::new(Node::new(pos, NO_PARENT, &rs));
     for (i, &(v, value_sum)) in visits.iter().enumerate() {
-        let mut child = Node::new(pos, 0, Move::new(i as u8), 0.5, &rs);
+        let mut child = Node::new(pos, 0, &rs);
         child.visits = v;
         child.value_sum = value_sum;
-        attach_child(&mut nodes, 0, child);
+        attach_node(&mut nodes, 0, child, Move::new(i as u8), 0.5);
     }
     nodes[0].visits = parent_visits;
     nodes
@@ -122,8 +121,8 @@ fn puct_selects_the_child_with_higher_formula_value() {
     // Both children unvisited: PUCT reduces to c_puct * prior *
     // sqrt(N_parent), so the higher-prior child wins.
     let mut nodes = root_with_two_children([(0, 0.0), (0, 0.0)], 4);
-    nodes[1].prior = 0.2;
-    nodes[2].prior = 0.8;
+    nodes.edges[0].prior = 0.2;
+    nodes.edges[1].prior = 0.8;
     let chosen = best_child(
         &nodes,
         0,
@@ -149,8 +148,8 @@ fn puct_needs_the_q_term_to_predict_the_winner_when_visited() {
     // (value_sum = 0.6) -> Q_from_parent = -(0.6 / 3.0) = -0.2, high
     // prior (0.6).
     let mut nodes = root_with_two_children([(3, -3.0), (3, 0.6)], 16);
-    nodes[1].prior = 0.2;
-    nodes[2].prior = 0.6;
+    nodes.edges[0].prior = 0.2;
+    nodes.edges[1].prior = 0.6;
 
     let c_puct = 1.0f32;
     let q1 = 1.0f32;
@@ -182,8 +181,8 @@ fn puct_c_base_grows_the_coefficient_with_parent_visits() {
     // exploration term alone), just with `c_base` set so the coefficient
     // is no longer the constant `c_puct`.
     let mut nodes = root_with_two_children([(0, 0.0), (0, 0.0)], 4);
-    nodes[1].prior = 0.2;
-    nodes[2].prior = 0.8;
+    nodes.edges[0].prior = 0.2;
+    nodes.edges[1].prior = 0.8;
     let c_puct = 1.0f32;
     let c_base = 2.0f32;
     let coefficient = c_puct + ((1.0 + 4.0 + c_base) / c_base).ln();
@@ -210,8 +209,8 @@ fn puct_huge_c_base_matches_the_constant_coefficient() {
     // `puct_needs_the_q_term_to_predict_the_winner_when_visited`, which
     // needs the `Q` term (not just the exploration term) to decide.
     let mut nodes = root_with_two_children([(3, -3.0), (3, 0.6)], 16);
-    nodes[1].prior = 0.2;
-    nodes[2].prior = 0.6;
+    nodes.edges[0].prior = 0.2;
+    nodes.edges[1].prior = 0.6;
     let c_puct = 1.0f32;
 
     let constant = best_child(
@@ -516,22 +515,22 @@ fn synthetic_root_children(rs: &Ruleset, pos: &Position, entries: &[(f32, u32)])
         entries.len() <= legal.len(),
         "synthetic_root_children needs at most as many entries as legal moves"
     );
-    let mut nodes = vec![Node::new(*pos, NO_PARENT, Move::NONE, 1.0, rs)];
+    let mut nodes = Arena::new(Node::new(*pos, NO_PARENT, rs));
     let uniform_prior = 1.0 / entries.len() as f32;
     for (i, &mv) in legal.iter().enumerate().take(entries.len()) {
         let (q, visits) = entries[i];
         let mut child_pos = *pos;
         let _ = child_pos.make_move(rs, mv);
-        let mut node = Node::new(child_pos, 0, mv, uniform_prior, rs);
+        let mut node = Node::new(child_pos, 0, rs);
         if visits > 0 {
             node.visits = visits;
             // completed_q(...) = -(value_sum / visits); solved for
             // value_sum so completed_q comes out to exactly `q`.
             node.value_sum = -q * visits as f32;
         }
-        attach_child(&mut nodes, 0, node);
+        attach_node(&mut nodes, 0, node, mv, uniform_prior);
     }
-    Forest::from_expanded_root(&nodes)
+    Forest::from_expanded_root(nodes, rs)
 }
 
 #[test]
@@ -1260,9 +1259,9 @@ fn search_gumbel_best_value_freezes_at_the_last_completed_round_not_a_later_one(
     // Seed 2, not 3: with result-valued rollouts (+1/-1/0) seed 3 happens to
     // return the same mean before and after the cut round.
     let mut searcher = MctsSearcher::for_gumbel(UniformRollout::new(2));
-    let mut nodes = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
+    let mut nodes = Arena::new(Node::new(pos, NO_PARENT, &rs));
     let v_root = searcher.expand(&mut nodes, 0, &rs);
-    let mut forest = Forest::from_expanded_root(&nodes);
+    let mut forest = Forest::from_expanded_root(nodes, &rs);
     let num_legal = forest.num_children();
 
     let mut grng = Xorshift64::new(11);
@@ -1270,7 +1269,7 @@ fn search_gumbel_best_value_freezes_at_the_last_completed_round_not_a_later_one(
     let logits: Vec<f32> = forest
         .subs
         .iter()
-        .map(|sub| sub.nodes[0].prior.max(1e-9).ln())
+        .map(|sub| sub.edge.prior.max(1e-9).ln())
         .collect();
     let m_initial = opts.m.min(num_legal).max(1);
     let mut order: Vec<usize> = (0..num_legal).collect();
@@ -1563,7 +1562,7 @@ fn tree_proofs_match_a_reference_solver_on_small_endgames() {
                 selection: Selection::Uct { c: 1.4 },
             },
         );
-        let mut nodes = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
+        let mut nodes = Arena::new(Node::new(pos, NO_PARENT, &rs));
         for _ in 0..20_000 {
             searcher.simulate(&mut nodes, &rs);
         }
@@ -1592,7 +1591,7 @@ fn tree_proofs_match_a_reference_solver_on_small_endgames() {
 #[test]
 fn tree_proofs_stay_correct_with_a_tiny_node_cap() {
     let rs = Ruleset::kazakh();
-    const TINY_CAP: usize = 300;
+    const TINY_CAP: usize = 300 * NODE_BYTES;
     for (pos, expected) in small_endgames(&rs, 24) {
         let mut searcher = MctsSearcher::new(
             UniformRollout::new(1),
@@ -1600,20 +1599,20 @@ fn tree_proofs_stay_correct_with_a_tiny_node_cap() {
                 selection: Selection::Uct { c: 1.4 },
             },
         )
-        .with_node_cap_for_test(TINY_CAP);
-        let mut nodes = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
+        .with_byte_cap_for_test(TINY_CAP);
+        let mut nodes = Arena::new(Node::new(pos, NO_PARENT, &rs));
         for _ in 0..20_000 {
             searcher.simulate(&mut nodes, &rs);
         }
         assert!(
-            nodes.len() <= TINY_CAP + tk_core::MAX_PITS_PER_SIDE,
-            "arena grew to {} past its {TINY_CAP}-node cap",
-            nodes.len()
+            nodes.bytes() <= TINY_CAP + tk_core::MAX_PITS_PER_SIDE * (NODE_BYTES + EDGE_BYTES),
+            "arena grew to {} bytes past its {TINY_CAP}-byte cap",
+            nodes.bytes()
         );
         if let Some(proof) = nodes[0].proof {
             assert_eq!(proof, expected, "{}", pos.to_tkfen(&rs));
         }
-        for node in &nodes {
+        for node in nodes.iter() {
             if node.terminal.is_none() && !node.is_expanded() {
                 assert!(
                     node.proof.is_none(),
@@ -1635,9 +1634,9 @@ fn tree_proofs_stay_correct_with_a_tiny_node_cap() {
 fn gumbel_session_stays_within_a_tiny_node_cap_across_a_continuation() {
     let rs = Ruleset::kazakh();
     let pos = Position::initial(&rs);
-    const TINY_CAP: usize = 150;
+    const TINY_CAP: usize = 150 * NODE_BYTES;
     let mut searcher =
-        MctsSearcher::for_gumbel(UniformRollout::new(1)).with_node_cap_for_test(TINY_CAP);
+        MctsSearcher::for_gumbel(UniformRollout::new(1)).with_byte_cap_for_test(TINY_CAP);
     let opts = gumbel_opts(64, 8);
     let (report, session) = searcher.search_gumbel_resumable(
         &pos,
@@ -1654,10 +1653,10 @@ fn gumbel_session_stays_within_a_tiny_node_cap_across_a_continuation() {
     let session = session.expect("a non-terminal root always returns a session");
     assert!(
         session.forest.total_budget() <= TINY_CAP,
-        "forest budget {} past its {TINY_CAP}-node cap after the first call",
+        "forest budget {} past its {TINY_CAP}-byte cap after the first call",
         session.forest.total_budget()
     );
-    assert!(session.node_count() <= session.forest.total_budget());
+    assert!(session.forest.used_bytes() <= session.forest.total_budget());
 
     let (report2, session2) = searcher.continue_gumbel_session(
         session,
@@ -1668,10 +1667,10 @@ fn gumbel_session_stays_within_a_tiny_node_cap_across_a_continuation() {
     assert!(pos.legal_move_list(&rs).contains(report2.best_move));
     assert!(
         session2.forest.total_budget() <= TINY_CAP,
-        "forest budget {} past its {TINY_CAP}-node cap after continue_gumbel_session",
+        "forest budget {} past its {TINY_CAP}-byte cap after continue_gumbel_session",
         session2.forest.total_budget()
     );
-    assert!(session2.node_count() <= session2.forest.total_budget());
+    assert!(session2.forest.used_bytes() <= session2.forest.total_budget());
 }
 
 /// The forest's cap invariant (`docs/plans/single-game-threads.md` §2.2): a
@@ -1683,9 +1682,9 @@ fn gumbel_session_stays_within_a_tiny_node_cap_across_a_continuation() {
 fn gumbel_forest_never_grows_past_its_node_cap_and_keeps_simulating() {
     let rs = Ruleset::kazakh();
     let pos = Position::initial(&rs);
-    const TINY_CAP: usize = 40;
+    const TINY_CAP: usize = 40 * NODE_BYTES;
     let mut searcher =
-        MctsSearcher::for_gumbel(UniformRollout::new(1)).with_node_cap_for_test(TINY_CAP);
+        MctsSearcher::for_gumbel(UniformRollout::new(1)).with_byte_cap_for_test(TINY_CAP);
     let (report, session) = searcher.search_gumbel_resumable(
         &pos,
         &rs,
@@ -1701,10 +1700,10 @@ fn gumbel_forest_never_grows_past_its_node_cap_and_keeps_simulating() {
     let forest = &session.forest;
     assert!(
         forest.total_budget() <= TINY_CAP,
-        "forest budget {} past its {TINY_CAP}-node cap",
+        "forest budget {} past its {TINY_CAP}-byte cap",
         forest.total_budget()
     );
-    assert!(forest.total_nodes() <= forest.total_budget());
+    assert!(forest.used_bytes() <= forest.total_budget());
     assert!(forest_is_consistent(forest));
     assert_eq!(
         u64::from(forest.root.visits),
@@ -1731,18 +1730,18 @@ fn assert_cap_is_well_used(
         forest.total_budget()
     );
     assert!(
-        forest.total_nodes() as f64 >= 0.85 * cap as f64,
-        "the cap {cap} should be at least 85 % used: {} nodes",
-        forest.total_nodes()
+        forest.used_bytes() as f64 >= 0.85 * cap as f64,
+        "the cap {cap} should be at least 85 % used: {} bytes",
+        forest.used_bytes()
     );
     let best = (0..forest.num_children())
         .find(|&i| forest.child_move(i) == best_move)
         .expect("best_move is a root move");
     let share = order_share(best) * cap as f64;
     assert!(
-        forest.subs[best].nodes.len() as f64 >= 0.75 * share,
-        "best move's sub-arena holds {} nodes, its schedule share is {share:.0}",
-        forest.subs[best].nodes.len()
+        forest.subs[best].nodes.bytes() as f64 >= 0.75 * share,
+        "best move's sub-arena holds {} bytes, its schedule share is {share:.0}",
+        forest.subs[best].nodes.bytes()
     );
 }
 
@@ -1750,9 +1749,12 @@ fn assert_cap_is_well_used(
 fn gumbel_forest_uses_most_of_a_moderate_cap_and_after_reuse_too() {
     let rs = Ruleset::kazakh();
     let pos = Position::initial(&rs);
-    const CAP: usize = 20_000;
+    // The old node-counting cap of 20,000 bound this 8,000-simulation search
+    // at about 3.6 times its demand; the same ratio in bytes is 5,000 nodes'
+    // worth.
+    const CAP: usize = 5_000 * NODE_BYTES;
     let opts = gumbel_opts(64, 8);
-    let mut searcher = MctsSearcher::for_gumbel(HashEval).with_node_cap_for_test(CAP);
+    let mut searcher = MctsSearcher::for_gumbel(HashEval).with_byte_cap_for_test(CAP);
 
     // Each candidate's share of the cap by its place in the halving schedule;
     // looked up by root child, so the test recomputes the order the search used.
@@ -1760,7 +1762,7 @@ fn gumbel_forest_uses_most_of_a_moderate_cap_and_after_reuse_too() {
         let n = forest.num_children();
         let mut grng = Xorshift64::new(seed);
         let noise: Vec<f32> = (0..n).map(|_| grng.gumbel()).collect();
-        let logit = |i: usize| forest.child(i).prior.max(1e-9).ln();
+        let logit = |i: usize| forest.child_prior(i).max(1e-9).ln();
         let mut order: Vec<usize> = (0..n).collect();
         order.sort_by(|&a, &b| {
             (noise[b] + logit(b))
@@ -1842,19 +1844,11 @@ fn a_sub_arena_node_repeats_the_forest_roots_position_only_through_outer() {
     let g_pos = pos_with(1, Color::White, 2);
     let h_pos = pos_with(2, Color::Black, 3);
 
-    let mut nodes = vec![Node::new(r_pos, NO_PARENT, Move::NONE, 1.0, &rs)];
-    attach_child(&mut nodes, 0, Node::new(c_pos, 0, Move::new(0), 1.0, &rs));
-    let mut forest = Forest::from_expanded_root(&nodes);
-    let g = attach_child(
-        &mut forest.subs[0].nodes,
-        0,
-        Node::new(g_pos, 0, Move::new(1), 1.0, &rs),
-    );
-    let h = attach_child(
-        &mut forest.subs[0].nodes,
-        g,
-        Node::new(h_pos, g as u32, Move::new(2), 1.0, &rs),
-    );
+    let mut nodes = Arena::new(Node::new(r_pos, NO_PARENT, &rs));
+    attach_child(&mut nodes, 0, c_pos, Move::new(0), 1.0, &rs);
+    let mut forest = Forest::from_expanded_root(nodes, &rs);
+    let g = attach_child(&mut forest.subs[0].nodes, 0, g_pos, Move::new(1), 1.0, &rs);
+    let h = attach_child(&mut forest.subs[0].nodes, g, h_pos, Move::new(2), 1.0, &rs);
     let r_key = r_pos.zobrist();
     let r_sum = crate::repetition::kazan_sum(&r_pos);
 
@@ -1913,7 +1907,7 @@ fn a_forced_win_three_plies_deep_is_proven_through_backpropagation() {
     let pits = [1, 0, 0, 1, 1, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1];
     let pos = Position::from_parts(&rs, &pits, [80, 75], [0, 0], Color::White, 0);
     let mut searcher = puct_searcher(-0.99);
-    let mut nodes = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
+    let mut nodes = Arena::new(Node::new(pos, NO_PARENT, &rs));
     for _ in 0..5_000 {
         searcher.simulate(&mut nodes, &rs);
     }
@@ -1928,11 +1922,11 @@ fn combine_children_proof_follows_the_mcts_solver_rules() {
     let rs = Ruleset::kazakh();
     let pos = Position::initial(&rs);
     let arena = |kids: &[Option<Proof>]| {
-        let mut nodes = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
+        let mut nodes = Arena::new(Node::new(pos, NO_PARENT, &rs));
         for (i, &proof) in kids.iter().enumerate() {
-            let mut child = Node::new(pos, 0, Move::new(i as u8), 1.0, &rs);
+            let mut child = Node::new(pos, 0, &rs);
             child.proof = proof;
-            attach_child(&mut nodes, 0, child);
+            attach_node(&mut nodes, 0, child, Move::new(i as u8), 1.0);
         }
         nodes
     };
@@ -1985,7 +1979,19 @@ fn node_size_is_pinned() {
         std::mem::size_of::<Node>(),
         72,
         "Node's size changed -- update this constant deliberately (and re-check \
-         NODE_CAPACITY_CAP's derived value) if the change is intentional"
+         ARENA_BYTE_CAP's accounting) if the change is intentional"
+    );
+}
+
+/// Roadmap 4.8: an unvisited child costs one [`Edge`], not a [`Node`]. Pinned
+/// like [`Node`] so a regression towards the eager layout is caught at once.
+#[test]
+fn edge_size_is_pinned() {
+    assert_eq!(
+        std::mem::size_of::<Edge>(),
+        12,
+        "Edge's size changed -- update this constant deliberately (and re-check \
+         ARENA_BYTE_CAP's accounting) if the change is intentional"
     );
 }
 
@@ -1994,7 +2000,7 @@ fn node_size_is_pinned() {
 /// the cap) but keeps *simulating* -- a leaf beyond the cap is evaluated and
 /// backpropagated exactly like one whose evaluation is still pending, so the
 /// root's own visit statistics keep improving instead of the search
-/// stalling. A tiny cap (`with_node_cap_for_test`), well below what even a
+/// stalling. A tiny cap (`with_byte_cap_for_test`), well below what even a
 /// short search would otherwise reach, exercises this deterministically
 /// without needing an actual 1 GiB arena.
 #[test]
@@ -2004,7 +2010,7 @@ fn search_never_grows_the_arena_past_its_node_cap() {
     // Small enough that plain UCT, given thousands of simulations, would
     // build a far larger tree without the cap; large enough to hold the
     // root plus a handful of expansions (kazakh has up to 9 legal moves).
-    const TINY_CAP: usize = 40;
+    const TINY_CAP: usize = 40 * NODE_BYTES;
     let mut searcher = MctsSearcher::new(
         UniformRollout::new(1),
         MctsOptions {
@@ -2013,37 +2019,36 @@ fn search_never_grows_the_arena_past_its_node_cap() {
             },
         },
     )
-    .with_node_cap_for_test(TINY_CAP);
+    .with_byte_cap_for_test(TINY_CAP);
 
-    let mut nodes = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, &rs)];
-    let mut max_len_seen = 0usize;
+    let mut nodes = Arena::new(Node::new(pos, NO_PARENT, &rs));
+    let mut max_bytes_seen = 0usize;
     for _ in 0..5_000 {
         searcher.simulate(&mut nodes, &rs);
-        max_len_seen = max_len_seen.max(nodes.len());
+        max_bytes_seen = max_bytes_seen.max(nodes.bytes());
         assert!(
-            nodes.len() <= TINY_CAP,
-            "arena grew to {} nodes, past its {TINY_CAP}-node cap",
-            nodes.len()
+            nodes.bytes() <= TINY_CAP,
+            "tree grew to {} bytes, past its {TINY_CAP}-byte cap",
+            nodes.bytes()
         );
     }
 
     assert!(
-        max_len_seen + tk_core::MAX_PITS_PER_SIDE > TINY_CAP,
-        "the arena should fill up close to its cap of {TINY_CAP} (within one \
-         more expansion's worth of children), not stop far short: reached \
-         {max_len_seen}"
+        max_bytes_seen + NODE_BYTES + tk_core::MAX_PITS_PER_SIDE * EDGE_BYTES > TINY_CAP,
+        "the tree should fill up close to its cap of {TINY_CAP} bytes (within \
+         one more expansion's worth), not stop far short: reached {max_bytes_seen}"
     );
     assert!(
-        nodes[0].visits as usize > TINY_CAP,
-        "root visits ({}) should keep growing well past the node cap ({TINY_CAP}), \
-         proving simulations past the cap still backpropagate instead of the \
-         search stalling once it can no longer expand",
+        nodes[0].visits as usize > 40,
+        "root visits ({}) should keep growing well past what the cap lets the \
+         tree hold, proving simulations past the cap still backpropagate \
+         instead of the search stalling once it can no longer expand",
         nodes[0].visits
     );
     let root_children = node_children(&nodes, 0);
     let best = root_children
         .iter()
-        .max_by_key(|&&(_, child)| nodes[child].visits)
+        .max_by_key(|&&(_, edge)| nodes.edge_visits(edge))
         .expect("root must have at least one child");
     assert!(pos.legal_move_list(&rs).contains(best.0));
 }
@@ -2104,27 +2109,34 @@ fn a_repetition_child_is_never_proven_and_blocks_a_proven_loss_of_its_parent() {
     );
     searcher.set_history(&[repeated_key], true);
 
-    let mut nodes = vec![Node::new(root_pos, NO_PARENT, Move::NONE, 1.0, &rs)];
+    let mut nodes = Arena::new(Node::new(root_pos, NO_PARENT, &rs));
     searcher.expand(&mut nodes, 0, &rs);
-    assert_eq!(nodes.len(), 3, "the root has exactly two legal moves");
+    assert_eq!(nodes.edges.len(), 2, "the root has exactly two legal moves");
 
-    let (win_child, rep_child) = if nodes[1].pos.zobrist() == repeated_key {
-        (2, 1)
+    // Edge indices: the children are still only edges after the expansion.
+    let child_key = |e: usize| {
+        let mut child = root_pos;
+        let _ = child.make_move(&rs, nodes.edges[e].mv);
+        child.zobrist()
+    };
+    let (win_child, rep_child) = if child_key(0) == repeated_key {
+        (1, 0)
     } else {
-        (1, 2)
+        (0, 1)
     };
     assert_eq!(
-        nodes[win_child].proof,
+        nodes.edge_proof(win_child),
         Some(Proof::Win { distance: 0 }),
         "pit 0 hands Black the win outright: a real, rules-engine proof"
     );
     assert_eq!(
-        nodes[rep_child].terminal,
+        nodes.edges[rep_child].terminal(),
         Some(0),
         "the repeated key must be treated as a draw leaf"
     );
     assert_eq!(
-        nodes[rep_child].proof, None,
+        nodes.edge_proof(rep_child),
+        None,
         "a repetition leaf must never be proven"
     );
     assert_eq!(
@@ -2140,10 +2152,13 @@ fn a_repetition_child_is_never_proven_and_blocks_a_proven_loss_of_its_parent() {
         searcher.simulate(&mut nodes, &rs);
     }
     assert!(
-        !nodes[rep_child].is_expanded(),
+        match nodes.edges[rep_child].child {
+            NO_CHILD => true,
+            child => !nodes[child as usize].is_expanded(),
+        },
         "a repetition leaf must never expand, however many times it is visited"
     );
-    assert_eq!(nodes[rep_child].proof, None);
+    assert_eq!(nodes.edge_proof(rep_child), None);
     assert_ne!(
         nodes[0].proof,
         Some(Proof::Loss { distance: 1 }),
@@ -2168,16 +2183,19 @@ fn repetition_draw_false_leaves_the_child_an_ordinary_unproven_leaf() {
     );
     searcher.set_history(&[repeated_key], false);
 
-    let mut nodes = vec![Node::new(root_pos, NO_PARENT, Move::NONE, 1.0, &rs)];
+    let mut nodes = Arena::new(Node::new(root_pos, NO_PARENT, &rs));
     searcher.expand(&mut nodes, 0, &rs);
 
-    let (_, rep_child) = if nodes[1].pos.zobrist() == repeated_key {
-        (2, 1)
-    } else {
-        (1, 2)
-    };
+    let rep_child = (0..nodes.edges.len())
+        .find(|&e| {
+            let mut child = root_pos;
+            let _ = child.make_move(&rs, nodes.edges[e].mv);
+            child.zobrist() == repeated_key
+        })
+        .expect("one of the two moves reaches the repeated position");
     assert_eq!(
-        nodes[rep_child].terminal, None,
+        nodes.edges[rep_child].terminal(),
+        None,
         "with repetition_draw = false the same position is an ordinary, \
          non-terminal leaf, exactly as before ADR 0023"
     );
@@ -2227,18 +2245,14 @@ fn forced_cycle_step(rs: &Ruleset, pos: &Position) -> (Move, Position) {
 /// Hand-built chain `root -> a1 -> ... -> a18` of the forced cycle, one real
 /// move per link, plus the repeated position: the one a child of `a18` would
 /// have, which is `a1` again. Returns `(arena, a1_index, a18_index)`.
-fn forced_cycle_chain(rs: &Ruleset) -> (Vec<Node>, usize, usize) {
+fn forced_cycle_chain(rs: &Ruleset) -> (Arena, usize, usize) {
     let mut pos = forced_cycle_root(rs);
-    let mut nodes = vec![Node::new(pos, NO_PARENT, Move::NONE, 1.0, rs)];
+    let mut nodes = Arena::new(Node::new(pos, NO_PARENT, rs));
     for ply in 0..=FORCED_CYCLE_PLIES {
         let (mv, next) = forced_cycle_step(rs, &pos);
         if ply < FORCED_CYCLE_PLIES {
             let parent = nodes.len() - 1;
-            attach_child(
-                &mut nodes,
-                parent,
-                Node::new(next, parent as u32, mv, 1.0, rs),
-            );
+            attach_child(&mut nodes, parent, next, mv, 1.0, rs);
         } else {
             assert_eq!(
                 next.zobrist(),
@@ -2316,13 +2330,9 @@ fn a_capture_between_ancestors_stops_the_repetition_walk() {
         pos_with(2, 155, Color::Black),
         pos_with(3, 155, Color::White),
     ];
-    let mut nodes = vec![Node::new(line[0], NO_PARENT, Move::NONE, 1.0, &rs)];
+    let mut nodes = Arena::new(Node::new(line[0], NO_PARENT, &rs));
     for (i, p) in line.iter().enumerate().skip(1) {
-        attach_child(
-            &mut nodes,
-            i - 1,
-            Node::new(*p, (i - 1) as u32, Move::new(0), 1.0, &rs),
-        );
+        attach_child(&mut nodes, i - 1, *p, Move::new(0), 1.0, &rs);
     }
     let ancestors = RepetitionAncestors::new(&nodes, 4, None);
     let n1_key = line[1].zobrist();
@@ -2361,13 +2371,9 @@ fn the_roots_kazan_sum_guards_the_hand_off_into_history() {
                 pos_with(i, sum, side)
             })
             .collect();
-        let mut nodes = vec![Node::new(line[0], NO_PARENT, Move::NONE, 1.0, &rs)];
+        let mut nodes = Arena::new(Node::new(line[0], NO_PARENT, &rs));
         for (i, p) in line.iter().enumerate().skip(1) {
-            attach_child(
-                &mut nodes,
-                i - 1,
-                Node::new(*p, (i - 1) as u32, Move::new(0), 1.0, &rs),
-            );
+            attach_child(&mut nodes, i - 1, *p, Move::new(0), 1.0, &rs);
         }
         nodes
     };
@@ -2383,7 +2389,7 @@ fn the_roots_kazan_sum_guards_the_hand_off_into_history() {
 }
 
 /// Deepest level (root = 0) of a plain arena.
-fn arena_depth(nodes: &[Node]) -> usize {
+fn arena_depth(nodes: &Arena) -> usize {
     (0..nodes.len())
         .map(|mut i| {
             let mut d = 0;
@@ -2411,7 +2417,7 @@ fn plain_search_stops_the_tree_at_a_repetition_deep_inside_it() {
     let a1_key = forced_cycle_step(&rs, &root).1.zobrist();
     let mut searcher = puct_searcher(0.0);
     searcher.set_history(&[], true);
-    let mut nodes = vec![Node::new(root, NO_PARENT, Move::NONE, 1.0, &rs)];
+    let mut nodes = Arena::new(Node::new(root, NO_PARENT, &rs));
     for _ in 0..400 {
         searcher.simulate(&mut nodes, &rs);
     }

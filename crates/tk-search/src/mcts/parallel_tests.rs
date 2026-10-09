@@ -101,7 +101,7 @@ fn forest_shape(session: &GumbelSession) -> (Vec<(usize, usize)>, u32, u32, Opti
         forest
             .subs
             .iter()
-            .map(|sub| (sub.nodes.len(), sub.budget))
+            .map(|sub| (sub.nodes.bytes(), sub.budget))
             .collect(),
         forest.root.visits,
         forest.root.value_sum.to_bits(),
@@ -114,12 +114,12 @@ fn a_binding_node_cap_gives_the_same_forest_at_any_number_of_threads() {
     let rs = Ruleset::kazakh();
     let pos = Position::initial(&rs);
     let opts = gumbel_opts(64, 8);
-    const CAP: usize = 300;
+    const CAP: usize = 300 * NODE_BYTES;
 
     // Two calls of one game: a fresh search, then the next move reusing the
     // first call's tree (depth-1 reuse, after the searcher's own move).
     let run = |threads: usize| {
-        let mut searcher = gumbel_searcher(threads, || HashEval).with_node_cap_for_test(CAP);
+        let mut searcher = gumbel_searcher(threads, || HashEval).with_byte_cap_for_test(CAP);
         let (first, session) = searcher.search_gumbel_resumable(
             &pos,
             &rs,
@@ -157,10 +157,10 @@ fn a_binding_node_cap_gives_the_same_forest_at_any_number_of_threads() {
 
     let reference = run(1);
     // The cap really binds: the first tree is as large as the cap lets it be.
-    let used: usize = reference.1 .0.iter().map(|&(len, _)| len).sum();
+    let used: usize = reference.1 .0.iter().map(|&(bytes, _)| bytes).sum();
     assert!(
         used * 10 >= CAP * 8,
-        "the cap {CAP} did not bind: only {used} nodes"
+        "the cap {CAP} did not bind: only {used} bytes"
     );
     for threads in [2, 4, 9] {
         assert_eq!(run(threads), reference, "{threads} threads");
@@ -243,7 +243,7 @@ fn cancelling_searcher<E: LeafEvaluator + Send>(
         after,
         flag: Arc::clone(flag),
     })
-    .with_node_cap_for_test(cap)
+    .with_byte_cap_for_test(cap)
 }
 
 /// Runs a four-thread search on a one-hour time budget (so its anytime
@@ -265,7 +265,7 @@ fn cancelled_four_thread_search<E: LeafEvaluator + Send>(
 ) -> (GumbelReport, GumbelSession) {
     // Room for far more expansions than the largest `after`, so the cap
     // never starves the evaluator of leaves to count.
-    const CAP: usize = 200_000;
+    const CAP: usize = 200_000 * NODE_BYTES;
     let rs = Ruleset::kazakh();
     let flag = Arc::new(AtomicBool::new(false));
     let mut searcher = cancelling_searcher(after, &flag, CAP, make);
@@ -319,7 +319,7 @@ fn cancelled_four_thread_search<E: LeafEvaluator + Send>(
 
     assert!(forest_is_consistent(forest), "after {after}");
     assert!(forest.total_budget() <= CAP, "after {after}");
-    assert!(forest.total_nodes() <= forest.total_budget());
+    assert!(forest.used_bytes() <= forest.total_budget());
     assert_eq!(
         forest.root.proof,
         combine_proofs(forest.subs.iter().map(|s| s.nodes[0].proof)),
