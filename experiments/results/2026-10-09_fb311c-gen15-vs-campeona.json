@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=data/nets/kazakh/fb311c-gen15.safetensors",
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/fb311c-gen14.safetensors"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=1000",
+    "pairs": 600,
+    "opening_plies": null,
+    "openings_file": {
+      "path": "data/openings/kazakh-balanced-600.txt",
+      "sha256": "5b3866bee8dd369846b0f204d401fe7de4df8c02793bb6a83d46c4d5fbedb2bc"
+    },
+    "seed": 120586240,
+    "threads": 16,
+    "sprt": {
+      "elo0": -20,
+      "elo1": 0,
+      "alpha": 0.05,
+      "beta": 0.05,
+      "min_pairs": 100
+    },
+    "event": "fase7-puerta-gen15"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/fb311c-gen15.safetensors",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/fb311c-gen14.safetensors",
+      "pairs": 517,
+      "games": 1034,
+      "pentanomial": [
+        96,
+        31,
+        260,
+        22,
+        108
+      ],
+      "wins": 497,
+      "draws": 55,
+      "losses": 482,
+      "score": 0.5072533849129593,
+      "elo": 5.0405216748525605,
+      "elo_ci95": [
+        -14.377380842728323,
+        24.48999527411345
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": {
+        "llr": 3.061786923446487,
+        "lower": -2.9444389791664403,
+        "upper": 2.9444389791664403,
+        "decision": "H1"
+      },
+      "nodes": 151193938,
+      "totals": {
+        "a": {
+          "time_s": 545.214486,
+          "nodes": 75592327,
+          "plies": 77087
+        },
+        "b": {
+          "time_s": 545.9881013,
+          "nodes": 75601611,
+          "plies": 77073
+        }
+      },
+      "resumed_pairs": 0,
+      "elapsed_s": 71.8354299,
+      "games_per_s": 14.39401144309154
+    }
+  ],
+  "games_file": "2026-10-09_fb311c-gen15-vs-campeona.tkn",
+  "elapsed_s": 71.838921,
+  "games_per_s": 14.393311948546666
+}

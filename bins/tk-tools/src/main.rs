@@ -281,7 +281,7 @@ enum BookCommand {
     /// holds one search tree, so `--workers` x tree size must fit in RAM.
     Build {
         /// `az` agent specification, same syntax as `tk-arena-cli --agent`,
-        /// e.g. `az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh`.
+        /// e.g. `az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh`.
         #[arg(long)]
         agent: String,
         /// Rule set to build the book for.

@@ -20,7 +20,7 @@ import { boardFromState } from './board.js';
 // REDES POR DEFECTO DEL PROYECTO -- cambia SOLO estas dos líneas cuando
 // haya una campeona nueva. Es lo único que decide qué fichero aparece
 // preseleccionado en el formulario de nueva partida.
-const DEFAULT_NET = 'fb311c-gen10'; // campeona actual (experiments/ELO.md)
+const DEFAULT_NET = 'fb311c-gen20'; // campeona actual (experiments/ELO.md)
 const DEFAULT_NNUE = 'nnue-v3';  // campeona de la Fase 4 (SPRT, +194,3 Elo sobre ab-classic)
 // =====================================================================
 
