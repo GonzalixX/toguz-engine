@@ -1,0 +1,383 @@
+    Finished `bench` profile [optimized] target(s) in 1.53s
+     Running mcts.rs (C:/Users/gonza/Documents/Proyectos/toguz/target/int8\release\deps\mcts-5319e257a24de847.exe)
+Gnuplot not found, using plotters backend
+Benchmarking net_evaluate/native/startpos
+Benchmarking net_evaluate/native/startpos: Warming up for 3.0000 s
+Benchmarking net_evaluate/native/startpos: Collecting 100 samples in estimated 5.0057 s (1.9M iterations)
+Benchmarking net_evaluate/native/startpos: Analyzing
+net_evaluate/native/startpos
+                        time:   [2.6629 µs 2.6769 µs 2.6909 µs]
+Found 10 outliers among 100 measurements (10.00%)
+  2 (2.00%) high mild
+  8 (8.00%) high severe
+Benchmarking net_evaluate/native_batch2/startpos
+Benchmarking net_evaluate/native_batch2/startpos: Warming up for 3.0000 s
+Benchmarking net_evaluate/native_batch2/startpos: Collecting 100 samples in estimated 5.0104 s (909k iterations)
+Benchmarking net_evaluate/native_batch2/startpos: Analyzing
+net_evaluate/native_batch2/startpos
+                        time:   [5.3255 µs 5.3508 µs 5.3742 µs]
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking net_evaluate/native_batch3/startpos
+Benchmarking net_evaluate/native_batch3/startpos: Warming up for 3.0000 s
+Benchmarking net_evaluate/native_batch3/startpos: Collecting 100 samples in estimated 5.0300 s (626k iterations)
+Benchmarking net_evaluate/native_batch3/startpos: Analyzing
+net_evaluate/native_batch3/startpos
+                        time:   [7.9852 µs 8.0063 µs 8.0258 µs]
+Found 9 outliers among 100 measurements (9.00%)
+  8 (8.00%) low mild
+  1 (1.00%) high mild
+Benchmarking net_evaluate/native_batch5/startpos
+Benchmarking net_evaluate/native_batch5/startpos: Warming up for 3.0000 s
+Benchmarking net_evaluate/native_batch5/startpos: Collecting 100 samples in estimated 5.0016 s (369k iterations)
+Benchmarking net_evaluate/native_batch5/startpos: Analyzing
+net_evaluate/native_batch5/startpos
+                        time:   [13.122 µs 13.205 µs 13.295 µs]
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking net_evaluate/native_batch9/startpos
+Benchmarking net_evaluate/native_batch9/startpos: Warming up for 3.0000 s
+Benchmarking net_evaluate/native_batch9/startpos: Collecting 100 samples in estimated 5.0326 s (212k iterations)
+Benchmarking net_evaluate/native_batch9/startpos: Analyzing
+net_evaluate/native_batch9/startpos
+                        time:   [23.565 µs 23.679 µs 23.814 µs]
+Found 8 outliers among 100 measurements (8.00%)
+  5 (5.00%) low mild
+  1 (1.00%) high mild
+  2 (2.00%) high severe
+Benchmarking net_evaluate/native_batch16/startpos
+Benchmarking net_evaluate/native_batch16/startpos: Warming up for 3.0000 s
+Benchmarking net_evaluate/native_batch16/startpos: Collecting 100 samples in estimated 5.0626 s (121k iterations)
+Benchmarking net_evaluate/native_batch16/startpos: Analyzing
+net_evaluate/native_batch16/startpos
+                        time:   [41.832 µs 41.944 µs 42.046 µs]
+Found 7 outliers among 100 measurements (7.00%)
+  3 (3.00%) low severe
+  4 (4.00%) low mild
+Benchmarking net_evaluate/native/ply040
+Benchmarking net_evaluate/native/ply040: Warming up for 3.0000 s
+Benchmarking net_evaluate/native/ply040: Collecting 100 samples in estimated 5.0019 s (2.1M iterations)
+Benchmarking net_evaluate/native/ply040: Analyzing
+net_evaluate/native/ply040
+                        time:   [2.3971 µs 2.4052 µs 2.4156 µs]
+Found 6 outliers among 100 measurements (6.00%)
+  4 (4.00%) low mild
+  2 (2.00%) high severe
+Benchmarking net_evaluate/native_batch2/ply040
+Benchmarking net_evaluate/native_batch2/ply040: Warming up for 3.0000 s
+Benchmarking net_evaluate/native_batch2/ply040: Collecting 100 samples in estimated 5.0027 s (1.0M iterations)
+Benchmarking net_evaluate/native_batch2/ply040: Analyzing
+net_evaluate/native_batch2/ply040
+                        time:   [4.8252 µs 4.8375 µs 4.8499 µs]
+Benchmarking net_evaluate/native_batch3/ply040
+Benchmarking net_evaluate/native_batch3/ply040: Warming up for 3.0000 s
+Benchmarking net_evaluate/native_batch3/ply040: Collecting 100 samples in estimated 5.0064 s (697k iterations)
+Benchmarking net_evaluate/native_batch3/ply040: Analyzing
+net_evaluate/native_batch3/ply040
+                        time:   [7.1738 µs 7.1900 µs 7.2050 µs]
+Found 16 outliers among 100 measurements (16.00%)
+  4 (4.00%) low severe
+  8 (8.00%) low mild
+  3 (3.00%) high mild
+  1 (1.00%) high severe
+Benchmarking net_evaluate/native_batch5/ply040
+Benchmarking net_evaluate/native_batch5/ply040: Warming up for 3.0000 s
+Benchmarking net_evaluate/native_batch5/ply040: Collecting 100 samples in estimated 5.0491 s (434k iterations)
+Benchmarking net_evaluate/native_batch5/ply040: Analyzing
+net_evaluate/native_batch5/ply040
+                        time:   [11.811 µs 11.836 µs 11.859 µs]
+Benchmarking net_evaluate/native_batch9/ply040
+Benchmarking net_evaluate/native_batch9/ply040: Warming up for 3.0000 s
+Benchmarking net_evaluate/native_batch9/ply040: Collecting 100 samples in estimated 5.0013 s (237k iterations)
+Benchmarking net_evaluate/native_batch9/ply040: Analyzing
+net_evaluate/native_batch9/ply040
+                        time:   [21.123 µs 21.170 µs 21.217 µs]
+Found 3 outliers among 100 measurements (3.00%)
+  1 (1.00%) low severe
+  2 (2.00%) low mild
+Benchmarking net_evaluate/native_batch16/ply040
+Benchmarking net_evaluate/native_batch16/ply040: Warming up for 3.0000 s
+Benchmarking net_evaluate/native_batch16/ply040: Collecting 100 samples in estimated 5.1351 s (136k iterations)
+Benchmarking net_evaluate/native_batch16/ply040: Analyzing
+net_evaluate/native_batch16/ply040
+                        time:   [37.468 µs 37.553 µs 37.629 µs]
+Found 7 outliers among 100 measurements (7.00%)
+  7 (7.00%) low mild
+Benchmarking net_evaluate/native/ply090
+Benchmarking net_evaluate/native/ply090: Warming up for 3.0000 s
+Benchmarking net_evaluate/native/ply090: Collecting 100 samples in estimated 5.0112 s (2.1M iterations)
+Benchmarking net_evaluate/native/ply090: Analyzing
+net_evaluate/native/ply090
+                        time:   [2.3876 µs 2.4005 µs 2.4155 µs]
+Found 4 outliers among 100 measurements (4.00%)
+  2 (2.00%) high mild
+  2 (2.00%) high severe
+Benchmarking net_evaluate/native_batch2/ply090
+Benchmarking net_evaluate/native_batch2/ply090: Warming up for 3.0000 s
+Benchmarking net_evaluate/native_batch2/ply090: Collecting 100 samples in estimated 5.0022 s (1.1M iterations)
+Benchmarking net_evaluate/native_batch2/ply090: Analyzing
+net_evaluate/native_batch2/ply090
+                        time:   [4.8304 µs 4.8553 µs 4.8818 µs]
+Found 6 outliers among 100 measurements (6.00%)
+  4 (4.00%) high mild
+  2 (2.00%) high severe
+Benchmarking net_evaluate/native_batch3/ply090
+Benchmarking net_evaluate/native_batch3/ply090: Warming up for 3.0000 s
+Benchmarking net_evaluate/native_batch3/ply090: Collecting 100 samples in estimated 5.0232 s (707k iterations)
+Benchmarking net_evaluate/native_batch3/ply090: Analyzing
+net_evaluate/native_batch3/ply090
+                        time:   [7.0999 µs 7.1340 µs 7.1688 µs]
+Found 5 outliers among 100 measurements (5.00%)
+  1 (1.00%) low mild
+  4 (4.00%) high mild
+Benchmarking net_evaluate/native_batch5/ply090
+Benchmarking net_evaluate/native_batch5/ply090: Warming up for 3.0000 s
+Benchmarking net_evaluate/native_batch5/ply090: Collecting 100 samples in estimated 5.0373 s (424k iterations)
+Benchmarking net_evaluate/native_batch5/ply090: Analyzing
+net_evaluate/native_batch5/ply090
+                        time:   [11.687 µs 11.725 µs 11.762 µs]
+Found 5 outliers among 100 measurements (5.00%)
+  1 (1.00%) low mild
+  2 (2.00%) high mild
+  2 (2.00%) high severe
+Benchmarking net_evaluate/native_batch9/ply090
+Benchmarking net_evaluate/native_batch9/ply090: Warming up for 3.0000 s
+Benchmarking net_evaluate/native_batch9/ply090: Collecting 100 samples in estimated 5.0200 s (222k iterations)
+Benchmarking net_evaluate/native_batch9/ply090: Analyzing
+net_evaluate/native_batch9/ply090
+                        time:   [21.563 µs 21.941 µs 22.466 µs]
+Found 9 outliers among 100 measurements (9.00%)
+  4 (4.00%) high mild
+  5 (5.00%) high severe
+Benchmarking net_evaluate/native_batch16/ply090
+Benchmarking net_evaluate/native_batch16/ply090: Warming up for 3.0000 s
+Benchmarking net_evaluate/native_batch16/ply090: Collecting 100 samples in estimated 5.0597 s (131k iterations)
+Benchmarking net_evaluate/native_batch16/ply090: Analyzing
+net_evaluate/native_batch16/ply090
+                        time:   [39.942 µs 41.464 µs 43.492 µs]
+Found 20 outliers among 100 measurements (20.00%)
+  6 (6.00%) high mild
+  14 (14.00%) high severe
+Benchmarking net_evaluate/native/ply130
+Benchmarking net_evaluate/native/ply130: Warming up for 3.0000 s
+Benchmarking net_evaluate/native/ply130: Collecting 100 samples in estimated 5.0074 s (2.0M iterations)
+Benchmarking net_evaluate/native/ply130: Analyzing
+net_evaluate/native/ply130
+                        time:   [2.3503 µs 2.3681 µs 2.3876 µs]
+Found 15 outliers among 100 measurements (15.00%)
+  4 (4.00%) high mild
+  11 (11.00%) high severe
+Benchmarking net_evaluate/native_batch2/ply130
+Benchmarking net_evaluate/native_batch2/ply130: Warming up for 3.0000 s
+Benchmarking net_evaluate/native_batch2/ply130: Collecting 100 samples in estimated 5.0182 s (1.1M iterations)
+Benchmarking net_evaluate/native_batch2/ply130: Analyzing
+net_evaluate/native_batch2/ply130
+                        time:   [4.4606 µs 4.4880 µs 4.5153 µs]
+Found 8 outliers among 100 measurements (8.00%)
+  7 (7.00%) high mild
+  1 (1.00%) high severe
+Benchmarking net_evaluate/native_batch3/ply130
+Benchmarking net_evaluate/native_batch3/ply130: Warming up for 3.0000 s
+Benchmarking net_evaluate/native_batch3/ply130: Collecting 100 samples in estimated 5.0242 s (752k iterations)
+Benchmarking net_evaluate/native_batch3/ply130: Analyzing
+net_evaluate/native_batch3/ply130
+                        time:   [6.9324 µs 7.1233 µs 7.3059 µs]
+Found 15 outliers among 100 measurements (15.00%)
+  2 (2.00%) high mild
+  13 (13.00%) high severe
+Benchmarking net_evaluate/native_batch5/ply130
+Benchmarking net_evaluate/native_batch5/ply130: Warming up for 3.0000 s
+Benchmarking net_evaluate/native_batch5/ply130: Collecting 100 samples in estimated 5.0253 s (424k iterations)
+Benchmarking net_evaluate/native_batch5/ply130: Analyzing
+net_evaluate/native_batch5/ply130
+                        time:   [11.188 µs 11.237 µs 11.290 µs]
+Found 20 outliers among 100 measurements (20.00%)
+  8 (8.00%) low severe
+  1 (1.00%) low mild
+  3 (3.00%) high mild
+  8 (8.00%) high severe
+Benchmarking net_evaluate/native_batch9/ply130
+Benchmarking net_evaluate/native_batch9/ply130: Warming up for 3.0000 s
+Benchmarking net_evaluate/native_batch9/ply130: Collecting 100 samples in estimated 5.0758 s (258k iterations)
+Benchmarking net_evaluate/native_batch9/ply130: Analyzing
+net_evaluate/native_batch9/ply130
+                        time:   [19.459 µs 19.520 µs 19.582 µs]
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking net_evaluate/native_batch16/ply130
+Benchmarking net_evaluate/native_batch16/ply130: Warming up for 3.0000 s
+Benchmarking net_evaluate/native_batch16/ply130: Collecting 100 samples in estimated 5.1622 s (146k iterations)
+Benchmarking net_evaluate/native_batch16/ply130: Analyzing
+net_evaluate/native_batch16/ply130
+                        time:   [34.794 µs 34.989 µs 35.197 µs]
+Found 3 outliers among 100 measurements (3.00%)
+  2 (2.00%) high mild
+  1 (1.00%) high severe
+Benchmarking net_evaluate/int8/startpos
+Benchmarking net_evaluate/int8/startpos: Warming up for 3.0000 s
+Benchmarking net_evaluate/int8/startpos: Collecting 100 samples in estimated 5.0135 s (1.8M iterations)
+Benchmarking net_evaluate/int8/startpos: Analyzing
+net_evaluate/int8/startpos
+                        time:   [2.8426 µs 2.8500 µs 2.8575 µs]
+Found 5 outliers among 100 measurements (5.00%)
+  3 (3.00%) low mild
+  2 (2.00%) high mild
+Benchmarking net_evaluate/int8_batch1/startpos
+Benchmarking net_evaluate/int8_batch1/startpos: Warming up for 3.0000 s
+Benchmarking net_evaluate/int8_batch1/startpos: Collecting 100 samples in estimated 5.0063 s (1.7M iterations)
+Benchmarking net_evaluate/int8_batch1/startpos: Analyzing
+net_evaluate/int8_batch1/startpos
+                        time:   [2.8838 µs 2.8905 µs 2.8970 µs]
+Found 5 outliers among 100 measurements (5.00%)
+  3 (3.00%) low mild
+  2 (2.00%) high mild
+Benchmarking net_evaluate/int8_batch3/startpos
+Benchmarking net_evaluate/int8_batch3/startpos: Warming up for 3.0000 s
+Benchmarking net_evaluate/int8_batch3/startpos: Collecting 100 samples in estimated 5.0312 s (601k iterations)
+Benchmarking net_evaluate/int8_batch3/startpos: Analyzing
+net_evaluate/int8_batch3/startpos
+                        time:   [8.3233 µs 8.3553 µs 8.3858 µs]
+Found 4 outliers among 100 measurements (4.00%)
+  2 (2.00%) low mild
+  2 (2.00%) high severe
+Benchmarking net_evaluate/int8_batch5/startpos
+Benchmarking net_evaluate/int8_batch5/startpos: Warming up for 3.0000 s
+Benchmarking net_evaluate/int8_batch5/startpos: Collecting 100 samples in estimated 5.0251 s (374k iterations)
+Benchmarking net_evaluate/int8_batch5/startpos: Analyzing
+net_evaluate/int8_batch5/startpos
+                        time:   [13.426 µs 13.464 µs 13.504 µs]
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) low mild
+Benchmarking net_evaluate/int8/ply040
+Benchmarking net_evaluate/int8/ply040: Warming up for 3.0000 s
+Benchmarking net_evaluate/int8/ply040: Collecting 100 samples in estimated 5.0022 s (1.9M iterations)
+Benchmarking net_evaluate/int8/ply040: Analyzing
+net_evaluate/int8/ply040
+                        time:   [2.5600 µs 2.5670 µs 2.5738 µs]
+Found 8 outliers among 100 measurements (8.00%)
+  3 (3.00%) low mild
+  2 (2.00%) high mild
+  3 (3.00%) high severe
+Benchmarking net_evaluate/int8_batch1/ply040
+Benchmarking net_evaluate/int8_batch1/ply040: Warming up for 3.0000 s
+Benchmarking net_evaluate/int8_batch1/ply040: Collecting 100 samples in estimated 5.0041 s (1.9M iterations)
+Benchmarking net_evaluate/int8_batch1/ply040: Analyzing
+net_evaluate/int8_batch1/ply040
+                        time:   [2.6094 µs 2.6169 µs 2.6239 µs]
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) low mild
+Benchmarking net_evaluate/int8_batch3/ply040
+Benchmarking net_evaluate/int8_batch3/ply040: Warming up for 3.0000 s
+Benchmarking net_evaluate/int8_batch3/ply040: Collecting 100 samples in estimated 5.0302 s (687k iterations)
+Benchmarking net_evaluate/int8_batch3/ply040: Analyzing
+net_evaluate/int8_batch3/ply040
+                        time:   [7.3032 µs 7.3324 µs 7.3625 µs]
+Found 10 outliers among 100 measurements (10.00%)
+  6 (6.00%) low mild
+  2 (2.00%) high mild
+  2 (2.00%) high severe
+Benchmarking net_evaluate/int8_batch5/ply040
+Benchmarking net_evaluate/int8_batch5/ply040: Warming up for 3.0000 s
+Benchmarking net_evaluate/int8_batch5/ply040: Collecting 100 samples in estimated 5.0488 s (419k iterations)
+Benchmarking net_evaluate/int8_batch5/ply040: Analyzing
+net_evaluate/int8_batch5/ply040
+                        time:   [12.017 µs 12.064 µs 12.108 µs]
+Found 10 outliers among 100 measurements (10.00%)
+  5 (5.00%) low mild
+  5 (5.00%) high mild
+Benchmarking net_evaluate/int8/ply090
+Benchmarking net_evaluate/int8/ply090: Warming up for 3.0000 s
+Benchmarking net_evaluate/int8/ply090: Collecting 100 samples in estimated 5.0018 s (2.0M iterations)
+Benchmarking net_evaluate/int8/ply090: Analyzing
+net_evaluate/int8/ply090
+                        time:   [2.5566 µs 2.5646 µs 2.5725 µs]
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) high mild
+Benchmarking net_evaluate/int8_batch1/ply090
+Benchmarking net_evaluate/int8_batch1/ply090: Warming up for 3.0000 s
+Benchmarking net_evaluate/int8_batch1/ply090: Collecting 100 samples in estimated 5.0119 s (1.9M iterations)
+Benchmarking net_evaluate/int8_batch1/ply090: Analyzing
+net_evaluate/int8_batch1/ply090
+                        time:   [2.5789 µs 2.5878 µs 2.5961 µs]
+Found 8 outliers among 100 measurements (8.00%)
+  3 (3.00%) low severe
+  3 (3.00%) low mild
+  2 (2.00%) high mild
+Benchmarking net_evaluate/int8_batch3/ply090
+Benchmarking net_evaluate/int8_batch3/ply090: Warming up for 3.0000 s
+Benchmarking net_evaluate/int8_batch3/ply090: Collecting 100 samples in estimated 5.0165 s (692k iterations)
+Benchmarking net_evaluate/int8_batch3/ply090: Analyzing
+net_evaluate/int8_batch3/ply090
+                        time:   [7.2348 µs 7.2599 µs 7.2845 µs]
+Found 9 outliers among 100 measurements (9.00%)
+  4 (4.00%) low mild
+  5 (5.00%) high mild
+Benchmarking net_evaluate/int8_batch5/ply090
+Benchmarking net_evaluate/int8_batch5/ply090: Warming up for 3.0000 s
+Benchmarking net_evaluate/int8_batch5/ply090: Collecting 100 samples in estimated 5.0495 s (424k iterations)
+Benchmarking net_evaluate/int8_batch5/ply090: Analyzing
+net_evaluate/int8_batch5/ply090
+                        time:   [11.857 µs 11.893 µs 11.927 µs]
+Found 8 outliers among 100 measurements (8.00%)
+  4 (4.00%) low mild
+  4 (4.00%) high mild
+Benchmarking net_evaluate/int8/ply130
+Benchmarking net_evaluate/int8/ply130: Warming up for 3.0000 s
+Benchmarking net_evaluate/int8/ply130: Collecting 100 samples in estimated 5.0027 s (2.1M iterations)
+Benchmarking net_evaluate/int8/ply130: Analyzing
+net_evaluate/int8/ply130
+                        time:   [2.3311 µs 2.3380 µs 2.3446 µs]
+Found 19 outliers among 100 measurements (19.00%)
+  4 (4.00%) low severe
+  9 (9.00%) low mild
+  2 (2.00%) high mild
+  4 (4.00%) high severe
+Benchmarking net_evaluate/int8_batch1/ply130
+Benchmarking net_evaluate/int8_batch1/ply130: Warming up for 3.0000 s
+Benchmarking net_evaluate/int8_batch1/ply130: Collecting 100 samples in estimated 5.0015 s (2.1M iterations)
+Benchmarking net_evaluate/int8_batch1/ply130: Analyzing
+net_evaluate/int8_batch1/ply130
+                        time:   [2.3945 µs 2.4012 µs 2.4075 µs]
+Found 9 outliers among 100 measurements (9.00%)
+  5 (5.00%) low severe
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+  2 (2.00%) high severe
+Benchmarking net_evaluate/int8_batch3/ply130
+Benchmarking net_evaluate/int8_batch3/ply130: Warming up for 3.0000 s
+Benchmarking net_evaluate/int8_batch3/ply130: Collecting 100 samples in estimated 5.0261 s (758k iterations)
+Benchmarking net_evaluate/int8_batch3/ply130: Analyzing
+net_evaluate/int8_batch3/ply130
+                        time:   [6.5848 µs 6.6013 µs 6.6163 µs]
+Found 13 outliers among 100 measurements (13.00%)
+  6 (6.00%) low severe
+  2 (2.00%) low mild
+  4 (4.00%) high mild
+  1 (1.00%) high severe
+Benchmarking net_evaluate/int8_batch5/ply130
+Benchmarking net_evaluate/int8_batch5/ply130: Warming up for 3.0000 s
+Benchmarking net_evaluate/int8_batch5/ply130: Collecting 100 samples in estimated 5.0413 s (465k iterations)
+Benchmarking net_evaluate/int8_batch5/ply130: Analyzing
+net_evaluate/int8_batch5/ply130
+                        time:   [10.788 µs 10.818 µs 10.848 µs]
+Found 25 outliers among 100 measurements (25.00%)
+  19 (19.00%) low mild
+  4 (4.00%) high mild
+  2 (2.00%) high severe
+
+mcts_gumbel_time_budget/startpos: 9 legal moves  [9,9,9,9,9,9,9,9,9/9,9,9,9,9,9,9,9,9 0 0 - - w 1]
+mcts_gumbel_time_budget/ply040: 9 legal moves  [2,2,3,7,1,2,13,3,1/0,1,4,4,1,0,1,0,1 62 54 8 - w 21]
+mcts_gumbel_time_budget/ply090: 7 legal moves  [1,0,1,0,3,1,8,2,3/0,0,0,2,2,3,1,1,2 73 59 1 2 w 46]
+mcts_gumbel_time_budget/ply130: 8 legal moves  [0,1,3,2,5,5,1,2,2/1,3,0,1,1,1,0,1,2 81 50 3 1 w 66]
+
+mcts_gumbel_time_budget summary (simulations/second vs budget):
+  position         budget   sims/search   ms/search    sims/s
+
+mcts_gumbel_breakdown (60000 nodes, native, median µs/simulation):
+  position  runs  batch    real  prof-enc  encode  forward  finish  tree(prof)  tree(memo)  lookup   zero
+
+mcts_gumbel_threads summary (20000 simulations per search, native):
+  position          threads   ms/call    speedup    sims/s
+
+mcts_gumbel_threads_200k summary (200000 simulations per search, native):
+  position          threads   ms/call    speedup    sims/s

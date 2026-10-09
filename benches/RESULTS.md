@@ -2261,3 +2261,28 @@ Median ms per search. Record: `experiments/log/2026-10-08-roadmap-4.3-threads.md
 
 About 2x at 8 threads, against the plan's ceiling of about 3.2x, and nothing
 past 8: the root has at most 9 live candidates, halving.
+
+## Roadmap 4.8: lazy MCTS edges and chunked tree storage (2026-10-09)
+
+`mcts_gumbel_threads`, ms per search (median, one run each, machine alone,
+`fb311c-gen10`), main `d21cfab` vs branch `feat-4.8-tree-memory` `01b6135`;
+raw output in `experiments/batch/runs/post-319/bench-{main,4.8}.txt`.
+
+| Search | main | 4.8 | change |
+| --- | ---: | ---: | ---: |
+| startpos 20k, 1 thread | 75.9 | 79.3 | +4.5 % |
+| startpos 20k, 8 threads | 27.5 | 28.2 | +2.5 % |
+| ply040 20k, 1 thread | 72.9 | 74.9 | +2.7 % |
+| ply040 20k, 8 threads | 25.7 | 26.4 | +2.5 % |
+| startpos 200k, 1 thread | 884.3 | 903.8 | +2.2 % |
+| startpos 200k, 8 threads | 298.9 | 311.6 | +4.3 % |
+| ply040 200k, 1 thread | 846.8 | 832.5 | −1.7 % |
+| ply040 200k, 8 threads | 264.4 | 278.9 | +5.5 % |
+| ply090 200k, 1 thread | 681.5 | 737.8 | +8.3 % |
+| ply090 200k, 8 threads | 231.6 | 243.5 | +5.1 % |
+
+About 2-5 % slower per simulation below the cap (one ply090 cell +8 %, the
+main ply090 20k/1 run was an outlier at 112.5 ms and is left out). Accepted:
+the same memory now holds about 3.5× the simulations, so long searches stop
+stalling at the cap, and in-search growth no longer copies the tree under a
+deadline (the 4.3 time forfeits). No Elo measurement (Gonza, 2026-10-08).
