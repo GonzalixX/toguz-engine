@@ -296,12 +296,17 @@ bottleneck. Can come out worse, so one decision: a campaign with it against
 the control at equal machine time (Elo per self-play hour). Source: Wu 2019,
 arXiv 1902.10565. After 3.19.
 
-### 3.21 Integer inference of the `az` network (P2, S-M)
+### 3.21 Integer inference of the `az` network — measured 2026-10-09, not adopted
 
-int8 (or f16) weights and activations for the 407 -> 256 -> 256 MLP on the
-CPU, as the NNUE path already quantises. Faster per node at every control.
-Changes outputs slightly, so it needs a fixed-node check that strength does
-not drop, then it is a speed gain cashed as Elo under a clock. After 3.19.
+int8 trunk weights (first layer kept f32; all-int8 agreed on the top move
+only 94.8 %) with i16 activations: 97.0 % top-1 agreement with f32, value
+MAE 0.008, but **not faster** (`net_evaluate` 2.85 vs 2.68 µs at batch 1,
+same at batch 3-5: the f32 net already exploits the sparse input and costs
+~2.5 µs) and **−7.2 [−22.6, +8.1]** against f32 at `movetime=100` (600
+pairs, `fb311c-gen10`, machine alone;
+`experiments/results/2026-10-09-3.21-int8-vs-f32-movetime100.json`,
+`experiments/batch/runs/post-319/`). Code deleted (branch `feat-3.21-int8`
+not merged).
 
 ### 3.22 More training per generation (P3, S)
 
@@ -553,7 +558,7 @@ Order from here:
    decision at a long control, then `tk-engine` picks the net by budget.
    Distillation was considered and dropped (Gonza, 2026-10-09: complex, little
    expected gain now).
-5. **3.20** and **3.21** (one decision each), 3.22 (one screen); then the
+5. **3.20** (one decision), 3.22 (one screen); 3.21 closed, not adopted; then the
    champion's own book (end state, item 5: 4 hours).
 6. Opportunistic: 4.4 (optional, no
    measurement), section 5's round-sizing, sections 6 and 8.
