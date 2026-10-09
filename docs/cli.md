@@ -423,6 +423,20 @@ posición inicial:
 - `--tau` (`0.05`): temperature of the softmax over the completed-Q values
   that gives each child's reach probability (the search's improved policy is
   one-hot at deep searches).
+- `--uniform-plies N` (`0`, off): at positions whose ply is below `N`, every
+  legal non-terminal child gets `reach / (number of legal moves)` instead of
+  the softmax share; from ply `N` on the softmax rule applies. Part of the
+  journal fingerprint when non-zero.
+- `--reuse <journal>` (repeatable): additive reuse of earlier builds. A
+  position found in the journal is taken from it instead of searched (its
+  children's reach is recomputed with this build's rule), and **every**
+  position of the journal is kept in the book with its stored entries, even
+  if this build's reach rule never reaches it (those are appended, ordered by
+  key). New searches go only to positions not in the journal. The journal's
+  agent spec, network sha256, tablebase listing, `--nodes`, `--seed`, `--tau`
+  and ruleset must equal this build's, else it is an error; `--min-reach`,
+  `--wave`, `--max-ply` and `--uniform-plies` may differ. Progress and the
+  final line report reused, newly searched and total positions.
 - `--wave` (`64`): positions per wave. Part of the book's identity; the
   result is identical for any `--workers`, not for any `--wave`.
 - `--workers` (available cores): parallel searches; each holds one search

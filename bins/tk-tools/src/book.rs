@@ -121,6 +121,10 @@ pub struct BuildArgs {
     pub seed: u64,
     /// Softmax temperature of the reach probabilities.
     pub tau: f32,
+    /// Plies below this spread reach uniformly over the legal moves (0: off).
+    pub uniform_plies: u32,
+    /// Journals of earlier builds whose records may stand in for searches.
+    pub reuse: Vec<PathBuf>,
     /// Book file.
     pub out: PathBuf,
 }
@@ -204,6 +208,9 @@ pub fn run_build(rs: &Ruleset, args: &BuildArgs) {
         format!("tau: {}", args.tau),
         format!("max-ply: {:?}", args.max_ply),
     ];
+    if args.uniform_plies > 0 {
+        fingerprint.push(format!("uniform-plies: {}", args.uniform_plies));
+    }
     for (key, value) in &spec.params {
         if key == "net" || key == "nnue" {
             let bytes = std::fs::read(value)
@@ -228,13 +235,17 @@ pub fn run_build(rs: &Ruleset, args: &BuildArgs) {
         time_limit: args.hours.map(|h| Duration::from_secs_f64(h * 3600.0)),
         out: &args.out,
         fingerprint,
+        uniform_plies: args.uniform_plies,
+        reuse: args.reuse.clone(),
         rewrite_interval: BOOK_REWRITE_INTERVAL,
         progress: true,
     };
     match book_build::build(&cfg, scorers) {
         Ok(s) => println!(
-            "{} position(s), {} entr(ies), {} wave(s), max ply {}, {} left in the frontier ({:?}); book in {}",
+            "{} position(s) in the book ({} reused, {} newly searched), {} entr(ies), {} wave(s), max ply {}, {} left in the frontier ({:?}); book in {}",
             s.positions,
+            s.reused,
+            s.searched,
             s.entries,
             s.waves,
             s.max_ply,
@@ -333,6 +344,8 @@ mod tests {
             max_ply: None,
             seed: 3,
             tau: DEFAULT_TAU,
+            uniform_plies: 0,
+            reuse: Vec::new(),
             out,
         }
     }
