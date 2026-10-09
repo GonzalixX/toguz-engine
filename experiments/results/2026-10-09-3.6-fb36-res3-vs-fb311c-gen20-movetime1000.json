@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=data/nets/kazakh/fb36-res3.safetensors,tb=data/tablebases/kazakh",
+      "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=1000",
+    "pairs": 300,
+    "opening_plies": null,
+    "openings_file": {
+      "path": "data/openings/kazakh-balanced-600.txt",
+      "sha256": "5b3866bee8dd369846b0f204d401fe7de4df8c02793bb6a83d46c4d5fbedb2bc"
+    },
+    "seed": 6608125952,
+    "threads": 8,
+    "sprt": null,
+    "event": "3.6-res3-vs-gen20-m1000"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/fb36-res3.safetensors,tb=data/tablebases/kazakh",
+      "b": "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh",
+      "pairs": 300,
+      "games": 600,
+      "pentanomial": [
+        43,
+        24,
+        158,
+        25,
+        50
+      ],
+      "wins": 279,
+      "draws": 57,
+      "losses": 264,
+      "score": 0.5125,
+      "elo": 8.687699877294483,
+      "elo_ci95": [
+        -14.589282318753874,
+        32.043035929079124
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 15429446478,
+      "totals": {
+        "a": {
+          "time_s": 44230.1246791,
+          "nodes": 6213154409,
+          "plies": 44787
+        },
+        "b": {
+          "time_s": 44087.731484,
+          "nodes": 9216292069,
+          "plies": 44771
+        }
+      },
+      "resumed_pairs": 0,
+      "elapsed_s": 11161.2974314,
+      "games_per_s": 0.05375719119463873
+    }
+  ],
+  "games_file": "2026-10-09-3.6-fb36-res3-vs-fb311c-gen20-movetime1000.tkn",
+  "elapsed_s": 11161.3005836,
+  "games_per_s": 0.053757176012410035
+}
