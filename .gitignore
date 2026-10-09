@@ -98,5 +98,10 @@ python/playstrategy-bot/state.json
 # Champion fb311c-gen10 (decided 2026-10-06): control campaign of roadmap 3.11, generation 10.
 !data/nets/kazakh/fb311c-gen10.safetensors
 !data/nets/kazakh/fb311c-gen10.train.json
+# The v1 opening book, built by fb311c-gen20 (2026-10-09, ADR 0018 addendum), ~1 MB.
+!data/books/kazakh-fb311c-gen20.tkb
+# The long-control candidate of roadmap 3.6 (2026-10-09), kept for the paper's time curve.
+!data/nets/kazakh/fb36-res3.safetensors
+!data/nets/kazakh/fb36-res3.train.json
 !data/nets/kazakh/fb38-new407.safetensors
 !data/nets/kazakh/fb38-new407.train.json

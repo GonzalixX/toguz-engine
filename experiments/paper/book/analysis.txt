@@ -1,0 +1,59 @@
+== Root, new book (value = completed Q, White's view)
+    65 +0.116
+    43 +0.021
+    21 -0.086
+    87 -0.179
+    32 -0.182
+    54 -0.202
+    76 -0.206
+    98 -0.267
+    19 -0.807
+== Root, old book (az-gen7, hundredths of a stone)
+    43 +20.82 stones
+    21 +17.68 stones
+    54 +11.13 stones
+    98 -14.19 stones
+    65 -18.55 stones
+    87 -25.24 stones
+    76 -28.40 stones
+    32 -33.70 stones
+    19 -47.21 stones
+== Main line (both sides best): 65 98 55 76 12 88 12 78 47 78 36 92 74 68 29 17 15 41 42 86 58 45 31 54 14 62 45 67 67 23 12 45 35 56 12 56 23 89 34 67 23 32 (42 plies)
+   values: +0.12 -0.10 +0.11 -0.09 +0.10 -0.10 +0.11 -0.11 +0.12 -0.11 +0.12 -0.11 +0.14 -0.10 +0.10 -0.09 +0.10 -0.09 +0.11 -0.10 +0.12 -0.09 +0.10 -0.09 +0.11 -0.10 +0.11 -0.10 +0.12 -0.11
+== Positions per ply (new): {0: 1, 1: 8, 2: 13, 3: 20, 4: 34, 5: 43, 6: 50, 7: 64, 8: 76, 9: 100, 10: 147, 11: 206, 12: 284, 13: 375, 14: 471, 15: 577, 16: 640, 17: 691, 18: 734, 19: 715, 20: 693, 21: 615, 22: 554, 23: 493, 24: 416, 25: 363, 26: 310, 27: 272, 28: 246, 29: 230, 30: 201, 31: 190, 32: 185, 33: 186, 34: 194, 35: 185, 36: 171, 37: 155, 38: 158, 39: 144, 40: 138, 41: 125, 42: 103, 43: 93, 44: 80, 45: 61, 46: 45, 47: 52, 48: 41, 49: 30, 50: 25, 51: 16, 52: 16, 53: 9, 54: 8, 55: 7, 56: 6, 57: 3, 58: 3, 59: 2}
+== Best reply of Black to each first move (new book):
+  1.65 (+0.116)  best reply 98 (-0.102 for Black), 8 replies, positions under: 9858
+  1.43 (+0.021)  best reply 98 (-0.066 for Black), 8 replies, positions under: 1736
+  1.21 (-0.086)  best reply 87 (+0.095 for Black), 8 replies, positions under: 287
+  1.87 (-0.179)  best reply 87 (+0.279 for Black), 8 replies, positions under: 59
+  1.32 (-0.182)  best reply 98 (+0.156 for Black), 8 replies, positions under: 58
+  1.54 (-0.202)  best reply 98 (+0.238 for Black), 8 replies, positions under: 32
+  1.76 (-0.206)  best reply 98 (+0.047 for Black), 8 replies, positions under: 32
+  1.98 (-0.267)  best reply 98 (+0.139 for Black), 8 replies, positions under: 10
+== Top 15 lines by reach:
+  1.000  (start)
+  0.850  65
+  0.703  65 98
+  0.702  65 98 55
+  0.645  65 98 55 76
+  0.342  65 98 55 76 12
+  0.303  65 98 55 76 34
+  0.302  65 98 55 76 34 91
+  0.302  65 98 55 76 34 91 46
+  0.302  65 98 55 76 34 91 46 36x
+  0.302  65 98 55 76 34 91 46 36x 24x
+  0.297  65 98 55 76 12 88
+  0.280  65 98 55 76 12 88 12
+  0.148  65 98 55 76 34 91 46 36x 24x 78
+  0.127  43
+  |best value| > 0.2: 5359 of 12073
+  |best value| > 0.5: 781 of 12073
+  |best value| > 0.9: 12 of 12073
+  |best value| > 0.999: 0 of 12073
+== Tuzdik moves on the main line (ply, move): []
+== Tuzdik-making best moves in the book, by landing pit (second digit): {'1': 81, '2': 35, '3': 22, '4': 15, '5': 17, '6': 22, '7': 17, '8': 32}
+== After 1.76, Black's moves: [('98', '+0.047'), ('76', '-0.435'), ('87', '-0.619'), ('55', '-0.885'), ('22', '-0.886'), ('11', '-0.905'), ('44', '-0.941'), ('33', '-0.945')]
+== Old vs new: 33 shared positions, best move agrees in 11
+== Spearman(new, old) on first moves: +0.53
+== Spearman(new, Shambayev listing) on first moves: +0.38
+== Spearman(old, Shambayev listing) on first moves: +0.27
