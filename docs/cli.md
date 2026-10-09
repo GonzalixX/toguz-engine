@@ -383,7 +383,7 @@ by reach probability; ADR 0018 addendum 2026-10-09) and `book stat`
 
 ```sh
 $ ./target/release/tk-tools book build \
-  --agent "az:net=data/nets/kazakh/fb311c-gen10.safetensors,tb=data/tablebases/kazakh" \
+  --agent "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh" \
   --nodes 200000 --min-reach 1e-4 --wave 64 --workers 8 \
   --out data/books/kazakh-champion.tkb
 ```
@@ -667,8 +667,8 @@ uv run --project python/playstrategy-bot python python/playstrategy-bot/bot.py p
 uv run --project python/playstrategy-bot python python/playstrategy-bot/bot.py play --matchmaking            # challenges connected humans (casual, 5+2)
 ```
 
-By default it uses `NetFile=fb311c-gen10.safetensors` (the champion) and no book
-(the `az-gen7` book lost −292.9 [−339.3, −253.8] for the champion at
+By default it uses `NetFile=fb311c-gen20.safetensors` (the champion) and no book
+(the `az-gen7` book lost −292.9 [−339.3, −253.8] for `fb311c-gen10` at
 `movetime=100`, roadmap 1.12; `--book PATH` still sets one), accepts only the `togyzkumalak` variant with a
 real clock of at least 180 s, one game at a time, and saves each game as
 `.tkn` in `python/playstrategy-bot/games/` (outside git), reviewable with

@@ -141,7 +141,7 @@ comparison and its training paths are gone. `tk-selfplay` writes 407-wide
   `TkspError`, and so is a window mixing widths (no slicing or padding);
 - `--init` needs a 407-wide checkpoint; a 237-wide one (the panel nets before
   `fb38-new407` are 237) is an error: the first layer cannot be carried
-  over. Warm starts come from the 407 champion `fb311c-gen10`;
+  over. Warm starts come from the 407 champion `fb311c-gen20`;
 - `export.py` still exports whatever width a checkpoint has (`tk-net` keeps
   237 inference for existing networks, picking the encoder by the first
   layer's width); `diagnose.py --net` needs a 407 net and 407 data, and its
