@@ -543,9 +543,12 @@ Order from here:
    tests, no measurement.
 3. **3.19** - done 2026-10-09, `fb311c-gen20` crowned (section 3, Closed).
 4. **3.6** — measured 2026-10-09, not adopted for the v1 (section 3.6).
-5. **3.20** (one decision), 3.22 (one screen); 3.21 closed, not adopted; then the
-   champion's own book (end state, item 5: 4 hours).
-6. Opportunistic: 4.4 (optional, no
+5. **The champion's own book** (end state, item 5): `fb311c-gen20`, 4 hours,
+   started 2026-10-09; then one match with and without it at `movetime=100`.
+6. **Deploy the v1** (end state, item 6): bot and docs.
+7. After the v1: the paper (`docs/plans/paper.md`), 3.20 (one decision),
+   3.22 (one screen); 3.21 closed, not adopted.
+8. Opportunistic: 4.4 (optional, no
    measurement), section 5's round-sizing, sections 6 and 8.
 
 Parked as measurement-only (Gonza, 2026-10-08), in section 9: 1.1's time
