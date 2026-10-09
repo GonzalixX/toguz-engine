@@ -319,6 +319,21 @@ enum BookCommand {
         /// reduce the book to one line.
         #[arg(long, default_value_t = book::DEFAULT_TAU)]
         tau: f32,
+        /// Plies below this spread reach uniformly (1 / number of legal
+        /// moves) over every legal child instead of by the softmax, so the
+        /// first moves and replies are all covered even where the engine
+        /// rates them poorly. 0 (default) keeps the softmax everywhere. Part
+        /// of the journal fingerprint when non-zero.
+        #[arg(long, default_value_t = 0)]
+        uniform_plies: u32,
+        /// Journal of an earlier build (repeatable): positions found there
+        /// are taken from it instead of searched, and every one of
+        /// them is kept in the book even if this build's reach rule never
+        /// reaches it (additive: a new build extends an earlier one). Its
+        /// agent, network, tablebases, nodes, seed, tau and ruleset must
+        /// equal this build's (an error otherwise).
+        #[arg(long)]
+        reuse: Vec<PathBuf>,
         /// Where to write the book (`tk_book` format).
         #[arg(long)]
         out: PathBuf,
@@ -485,6 +500,8 @@ fn main() {
                 max_ply,
                 seed,
                 tau,
+                uniform_plies,
+                reuse,
                 out,
             } => {
                 let rs = ruleset_or_exit(&ruleset);
@@ -502,6 +519,8 @@ fn main() {
                         max_ply,
                         seed,
                         tau,
+                        uniform_plies,
+                        reuse,
                         out,
                     },
                 );
