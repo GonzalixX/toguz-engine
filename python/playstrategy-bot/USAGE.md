@@ -52,11 +52,12 @@ All examples are run from the repo root.
     `target/release/tk-engine[.exe]`).
   - `--net` / `--book`: the engine's `NetFile`/`BookFile`; by default
     `data/nets/kazakh/fb311c-gen20.safetensors` (the champion; 407 wide,
-    `tk-engine` picks the encoder by width) and no book: the az-gen7 book
-    costs `fb311c-gen10` -292.9 at movetime=100 (roadmap 1.12, see
-    `experiments/log/2026-10-07-roadmap-1.12-book-and-portrait.md`).
+    `tk-engine` picks the encoder by width) and its own book
+    `data/books/kazakh-fb311c-gen20.tkb` (+285.2 [+204.8, +403.8] at
+    movetime=100 from the initial position,
+    `experiments/log/2026-10-10-book-fb311c-gen20.md`).
     `--net ''` uses the classic searcher with no network; `--book PATH`
-    sets a `BookFile`.
+    sets another `BookFile`, `--book ''` plays without one.
   - `--hash`: the engine's `Hash` option in MiB (`0` = engine default).
   - The bot sets neither `Threads` nor `TreeMB`: it plays one game at a time, so
     it takes the engine's automatic defaults (`min(cores, 8)` threads, half the

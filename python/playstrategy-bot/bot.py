@@ -5,8 +5,8 @@
 
 The token comes from ``PLAYSTRATEGY_TOKEN`` (scope ``bot:play``); nothing
 here reads or writes it anywhere else. Every game gets its own engine
-process (``NetFile`` by default: the current champion, no opening book;
-``--book`` still sets a ``BookFile``), its own thread and its own TKN file under
+process (``NetFile`` and ``BookFile`` by default: the current champion and
+its own opening book; ``--book ''`` plays without one), its own thread and its own TKN file under
 ``data/games/playstrategy/``.
 
 Rules stay in ``ps_moves``/``tkrules``: this module only turns PlayStrategy
@@ -41,6 +41,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 DEFAULT_ENGINE = REPO / "target" / "release" / ("tk-engine.exe" if os.name == "nt" else "tk-engine")
 DEFAULT_NET = REPO / "data" / "nets" / "kazakh" / "fb311c-gen20.safetensors"
+DEFAULT_BOOK = REPO / "data" / "books" / "kazakh-fb311c-gen20.tkb"
 DEFAULT_GAMES_DIR = REPO / "data" / "games" / "playstrategy"
 # Longest pause between reconnections to an event stream that keeps closing
 # empty. Bounded from above by how long a challenge waits to be answered.
@@ -549,7 +550,7 @@ def main(argv: list[str] | None = None) -> None:
     play = sub.add_parser("play", help="accept challenges and play")
     play.add_argument("--engine", default=str(DEFAULT_ENGINE))
     play.add_argument("--net", default=str(DEFAULT_NET), help="NetFile (.safetensors); '' for the classic searcher")
-    play.add_argument("--book", default="", help="BookFile (.tkb); empty (default) plays without a book")
+    play.add_argument("--book", default=str(DEFAULT_BOOK), help="BookFile (.tkb); default: the champion's own book; '' plays without a book")
     play.add_argument("--hash", type=int, default=0, help="Hash option in MiB (0 = engine default)")
     play.add_argument("--opt", action="append", metavar="Name=Value", help="extra setoption (repeatable)")
     play.add_argument("--min-initial", type=int, default=180, help="minimum initial clock in seconds (default 180)")
