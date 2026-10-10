@@ -64,6 +64,12 @@ Sabyrov), que no es ésta.
   ninguna fuente pública.** Que sean cuatro niveles y que el más alto se llame
   «difícil» es lo que dice Gonza desde la app, no algo documentado fuera de
   ella. Queda pendiente una captura del selector de niveles.
+  *Actualización 2026-10-10:* Gonza ha revisado las apps de Togyzqumalaq de
+  ambas tiendas y TogyzQumalaq Pro es la única cuyo bot tiene cuatro niveles
+  de dificultad. Por eso suponemos que es la app del artículo de Zhussupova
+  (§2.3), cuyo «level 4» no llegó a ganar su red. Sigue siendo una
+  observación propia, no una fuente pública, y el artículo no nombra la app;
+  el paper lo trata como supuesto explícito (`docs/paper/draft.md` §7.6).
 - No se pudieron leer las descargas ni las reseñas de Google Play.
 - **Sí se localizó un precedente público** de alguien que entrenó una
   arquitectura estilo AlphaZero para este juego y publicó un contraste de
@@ -160,8 +166,9 @@ abierto» (cita textual más arriba). El nuestro, con 129.547 parámetros, ganó
 una partida completa al nivel 4. Es coherente con la conclusión central de la
 Fase 7 — que la palanca fue la diversidad de los datos de autojuego y no el
 tamaño de la red (`docs/history/fase-7.md` §Closing) — pero **no es una prueba
-de ello**: son proyectos distintos, contra apps con toda probabilidad
-distintas, con metodologías distintas. Y, sobre todo, **no hemos jugado
+de ello**: son proyectos distintos, contra apps que el 2026-09-18 creíamos
+distintas (desde el 2026-10-10 suponemos que es la misma, ver §2.2), con
+metodologías distintas. Y, sobre todo, **no hemos jugado
 contra su agente**: que nuestro motor, jugando también en solitario, lograra
 lo que ellos reportan como reto abierto **no demuestra** que nuestro enfoque
 sea mejor que el suyo — son pruebas independientes, contra un tercero, sin

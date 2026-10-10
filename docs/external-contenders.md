@@ -384,6 +384,11 @@ the same pattern as Ludii: write a bridge to `tk-arena-cli` (or adapt
 theirs, if `alpha-zero-general` already exposes something reusable) and
 measure by SPRT before claiming anything about its real strength.
 
+**Update 2026-10-10.**
+- **No weights.** The repository publishes code, notebooks and images, but no trained model and no release (checked 2026-10-10). It is not automatable, and a direct match would mean retraining it (172 GPU hours by their account). It stays out of section 1's table.
+- **The application.** We now assume that their "Togyz Qumalaq mobile app" is TogyzQumalaq Pro (section 8.2). Gonza surveyed the Togyz Qumalaq applications in both stores, and that is the only one whose built-in opponent has four difficulty levels, which matches their "level 4". It remains an assumption: their text never names the application.
+- **The comparison.** Under that assumption, our `az-gen7` beat the level their network reports as unbeaten. That is an indirect comparison resting on one game, and the paper states it as such (`docs/paper/draft.md` §7.6).
+
 ### 8.2 New external anchor: won, but not automatable
 
 Phase 6 closed its manual external-anchor criterion **unmet**
