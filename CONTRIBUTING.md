@@ -1,62 +1,62 @@
-# Contribuir
+# Contributing
 
-Motor de IA para Toguz Korgool / Togyzkumalak. La visión del proyecto, las
-decisiones cerradas y el plan por fases están en `docs/history/project-brief.md`; la
-arquitectura por crate, en `docs/architecture.md`; las decisiones de diseño,
-en `docs/adr/` (empieza por `docs/adr/index.md`).
+AI engine for Toguz Korgool / Togyzkumalak. Where to read first:
 
-## Compilar
+- `README.md`: what the project is, how to build, test and run.
+- `CLAUDE.md`: the working workflow, the commands and the gotchas.
+- `docs/architecture.md`: per-crate architecture.
+- `docs/adr/index.md`: design decisions.
+- `docs/roadmap.md`: pending work, in order (§10).
+- `docs/history/project-brief.md`: the founding brief (historical).
 
-Requiere el toolchain de Rust fijado en `rust-toolchain.toml` (`rustup` lo
-instala solo la primera vez que se compila en este repositorio) y, para los
-proyectos de `python/`, [`uv`](https://docs.astral.sh/uv/).
+## Build
 
-```
-cargo build --release -p tk-tools -p tk-arena-cli -p tk-engine -p tk-tbgen -p tk-selfplay -p tk-play
-```
+You need the Rust toolchain pinned in `rust-toolchain.toml` (`rustup`
+installs it the first time you build here) and, for the `python/` projects,
+[`uv`](https://docs.astral.sh/uv/). The build and test commands are in the
+"Commands" section of `CLAUDE.md`.
 
-## Antes de cada commit
+## Before every commit
 
-Todo commit debe pasar los cinco comandos siguientes (son los que ejecuta la
-CI):
+Every commit must pass what CI runs: `cargo fmt`, `cargo clippy -D warnings`,
+`cargo test --workspace`, `cargo bench --no-run`, `cargo doc -D warnings`
+and `pytest` in every `python/` project that has tests. The exact steps are
+in `.github/workflows/ci.yml`; the main commands are in `CLAUDE.md`
+("Commands").
 
-```
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --message-format=short -- -D warnings
-cargo test --workspace --quiet
-cargo bench --workspace --no-run
-(cd python/az && uv run pytest -q) && (cd python/nnue && uv run pytest -q) && (cd python/tuning && uv run pytest -q) && (cd python/alphazero-bridge && uv run pytest -q -m "not local_tkn")
-```
+Tests marked `#[ignore]` (full-scale perft and invariants) are slow on
+purpose. Run them on demand (`cargo test --workspace -- --ignored`); CI runs
+them in its weekly scheduled job.
 
-Los tests marcados `#[ignore]` (perft e invariantes a escala completa) no son
-parte de este cribado: son lentos a propósito y se ejecutan bajo demanda
-(`cargo test --workspace -- --ignored`) o en la ejecución semanal de la CI.
+## Commit convention
 
-## Convención de commits
+Conventional commits, written in Spanish: `feat(core):`, `fix:`, `perf:`,
+`test:`, `docs:`, `chore:`, with the affected crate in parentheses when it
+applies (`feat(search):`, `fix(tablebase):`, ...). The body explains why, not
+only what.
 
-Commits convencionales en español: `feat(core):`, `fix:`, `perf:`, `test:`,
-`docs:`, `chore:`, con el nombre del crate afectado entre paréntesis cuando
-aplica (`feat(search):`, `fix(tablebase):`, …). El cuerpo del mensaje explica
-el porqué, no solo el qué.
+## Design decisions
 
-## Decisiones de diseño
+A relevant design decision goes into a new ADR (`docs/adr/`, same format as
+the existing ones). Closed ADRs are **never rewritten**: a decision that
+changes is recorded as a dated addendum at the end of the same ADR. Do not
+reopen a decision of an ADR without discussing it first.
 
-Una decisión de diseño relevante entra en un ADR nuevo (`docs/adr/`, sigue el
-formato de los existentes). Los ADR ya cerrados **no se reescriben**: una
-decisión que cambia se documenta como un addendum fechado al final del mismo
-ADR, nunca borrando lo anterior. No reabras una decisión del brief (§1) ni de
-un ADR existente sin discutirlo primero.
+## Language
 
-## Documentación y código
+Project documentation (`docs/`, `README.md`, this file) is in **English**
+(ADR 0021 D1). Code and doc comments (`///`, `//!`) are in English too.
+Commit messages are in Spanish. A document is never split across two
+languages; the few files still in Spanish are listed in `docs/roadmap.md`
+§8.1.
 
-Documentación de proyecto (`docs/`, `README.md`, mensajes de commit) en
-español; código y comentarios de documentación (`///`, `//!`) en inglés,
-incluso dentro de este mismo repositorio bilingüe.
+## Changes to playing strength
 
-## Cambios de fuerza de juego
-
-Ninguna mejora que afecte a la fuerza de juego (búsqueda, evaluación, redes,
-libro de aperturas, gestión de tiempo) se acepta sin una medición por SPRT
-registrada en `experiments/ELO.md`. Una mejora "obviamente buena" sin medir
-no entra: el historial del proyecto tiene más de un caso de una idea
-razonable que midió peor de lo esperado.
+No change that can affect playing strength (search, evaluation, networks,
+opening book, time management) is accepted without a measurement recorded in
+`experiments/log/YYYY-MM-DD-*.md` and indexed from `experiments/ELO.md`.
+How to measure (screening with SPRT, decision at fixed N, seeds, openings,
+what enters the ladder) is ADR 0019 and its addenda, summarised in the
+"Measuring" section of `CLAUDE.md`. An "obviously good" change without a
+measurement does not go in: the project has more than one case of a
+reasonable idea that measured worse than expected.

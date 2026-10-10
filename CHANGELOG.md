@@ -1,9 +1,10 @@
 # Changelog
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-This project is organized by closed phases (`docs/history/fase-N.md`), not
-semantic versions — each entry summarizes a phase's closing, with the
-reference to its plan and to the figures in `experiments/ELO.md`.
+The single release is 1.0.0 (the v1, 2026-10-10). Before it the project was
+organized by closed phases (`docs/history/fase-N.md`): each phase entry
+below summarizes a phase's closing, with the reference to its plan and to
+the figures in `experiments/ELO.md`.
 
 ## [1.0.0] - 2026-10-10
 
@@ -30,23 +31,21 @@ data is present (ADR 0013 addendum 2026-10-10).
   `--uniform-plies` coverage of the first half-moves and additive `--reuse`
   (`.tkb` format version 2, deterministic play).
 - **Arena journal and resume** for long matches.
+- **Changes made before the v1** (previously listed as unreleased):
+  - `tk-play serve` limits body size (1 MiB) and headers (64, 8 KiB per
+    line) and rejects `POST` requests with a foreign `Origin` with 403.
+  - The `.session.json`'s `gonzaColor` key and the `.tkn`'s
+    `[White "Gonza"]` header become `humanColor`, without backward
+    compatibility: the old keys and headers are no longer read, and the two
+    versioned files from the match against TogyzQumalaq Pro
+    (`experiments/results/manual/2026-09-18_vs-togyzqumalaq-pro.session.json`
+    and the corresponding `.tkn`) were migrated to the new format.
+  - `tk-play play --name` defaults to `Jugador` (it was `Gonza`).
+  - The `release` profile no longer carries `debug = 1` (there is a
+    `profiling` profile for that); `rust-toolchain.toml` pins 1.98.1.
+  - CRC-32 and `splitmix64` now live in `tk_core::checksum` and
+    `tk_core::rng`.
 - Figures: `experiments/ELO.md` and the logs it indexes.
-
-## [Unreleased]
-
-`tk-play serve`'s server now
-limits body size (1 MiB), headers (64, 8 KiB per line) and rejects
-`POST` requests with a foreign `Origin` with 403; the `.session.json`'s
-`gonzaColor` key and the `.tkn`'s `[White "Gonza"]` header become
-`humanColor` — without backward compatibility: the old keys and headers
-are no longer read, and the two versioned files from the match against
-TogyzQumalaq Pro
-(`experiments/results/manual/2026-09-18_vs-togyzqumalaq-pro.session.json`
-and the corresponding `.tkn`) were migrated to the new format on this
-same branch; `tk-play play --name`'s default name is `Jugador` (it was `Gonza`); the `release` profile no longer carries `debug = 1` (there
-is a `profiling` profile for that); `rust-toolchain.toml` pins 1.98.1;
-CRC-32 and `splitmix64` now live in `tk_core::checksum` and
-`tk_core::rng`.
 
 ## Repository layout — 2026-09-20
 

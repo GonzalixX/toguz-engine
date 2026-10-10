@@ -11,7 +11,7 @@ protocol's **stage-1** gate (`--tc nodes=1000`, SPRT `[0, 20]`, `α = β =
 0.05`, `--opening-plies 8`, cap 600 pairs) against the current champion:
 it's only accepted and replaces the champion if it wins. Full log in
 `experiments/az-p7-campaign-kazakh.csv`; exact parameters in
-`experiments/az-p7-campaign-config.json`. Gate seeds `1048576 * (100 +
+`experiments/batch/runs/legacy-scripts/az-p7-campaign-config.json`. Gate seeds `1048576 * (100 +
 gen)`, disjoint from Blocks A and B's.
 
 Stage-1 screening, same as Block B: no figure here is publishable Elo
@@ -80,7 +80,7 @@ moves to Block E for stage-2 measurement. No figure here enters the Elo
 ladder (C8).
 
 Files: `experiments/az-p7-campaign-kazakh.csv`,
-`experiments/az-p7-campaign-config.json`,
+`experiments/batch/runs/legacy-scripts/az-p7-campaign-config.json`,
 `experiments/results/2026-09-18_fase7-D-gen{1..8}-vs-campeona.json` (and
 their `.tkn`), `experiments/nets/kazakh/az-p7-gen{1..8}.{onnx,train.json}`.
 

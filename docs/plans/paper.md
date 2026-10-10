@@ -1,6 +1,6 @@
 # Plan: a paper on the engine and its training process
 
-**Status 2026-10-10: revision 1 merged; the TEXT items of `docs/paper/review-2.md` are applied in the draft (`docs/paper/review-2-response.md`); the DATA items wait on the queues of the training machine.** The draft is `docs/paper/draft.md` (`docs/paper/README.md` explains how to build it). §"Revision 2" below lists every pending item, where it runs, what each result must show, and what was decided not to do.
+**Status 2026-10-10: revision 1 merged; the TEXT items of `docs/paper/review-2.md` are applied in the draft (`docs/paper/review-2-response.md`); the DATA items wait on the queues of the training machine.** The draft is `docs/paper/draft.md` (`docs/paper/README.md` explains how to build it). §"Revision 2" below gives the next steps in order, every pending item, where it runs, what each result must show, and what was decided not to do.
 
 Gonza, 2026-10-09: write up the model and the process for a serious
 peer-reviewed venue, and keep every piece of data that needs. This plan
@@ -10,9 +10,7 @@ missing, and how the missing data is collected without slowing the v1
 
 ## Candidate venues
 
-IEEE Transactions on Games; ICGA Journal; Entertainment Computing; a
-Computers and Games / Advances in Computer Games conference paper. An arXiv
-preprint first. Choice deferred until the v1 numbers exist.
+**Chosen 2026-10-10: the ICGA Journal, with an arXiv preprint first.** Both critical reviews (`docs/paper/review-1.md`, `review-2.md`) judge it the better fit once the generality claim was withdrawn; IEEE Transactions on Games would want more novelty. Others considered: Entertainment Computing; a Computers and Games / Advances in Computer Games conference paper.
 
 ## Candidate contributions
 
@@ -43,7 +41,7 @@ preprint first. Choice deferred until the v1 numbers exist.
 | Old opening book | −292.9 | 2026-10-07 roadmap 1.12 |
 | Versus classical engines | `ab-classic` +627.6, `ab-nnue` +699.6 (100 ms) | 2026-10-07 roadmap 1.12 |
 | Joint rating of 8 nets at 1k-512k nodes | same ranking at every budget | 2026-10-08 roadmap 1.11 |
-| Negative results | 3.11 campaign preset −31.6; 3.15; 1.13 | §3 Closed, 1.13 |
+| Negative results | 3.11 campaign preset −31.6; 3.15; 1.13 | roadmap §3 list, 1.13 |
 | Champion lineage | v34 → v35b → v35c → fb311c (+197.9) → 3.19 | champion logs |
 
 Every net of every campaign is kept in `data/nets/kazakh/` (`.safetensors`,
@@ -64,14 +62,38 @@ config in `experiments/`.
 
 ## Revision 2: state of every pending item (2026-10-10)
 
-Revision 1 is merged (`docs/paper/draft.md`, #87; the indirect external comparison, #88). It answers `docs/paper/review-1.md`, and every measurement it still lacks is marked `TODO(data)` in the draft. Gonza, 2026-10-10: **keep going until the paper is final**; do not stop at revision 2.
+**Where the paper stands.**
+- Revision 1 is merged (#87, with the indirect comparison in #88).
+- The text of revision 2 is merged (#90). It answers `docs/paper/review-2.md` in `docs/paper/review-2-response.md` and fixes everything `docs/paper/audit-rev2.md` found. The bibliography is fully verified, so no `TODO(ref)` is left.
+- The remaining `TODO(data)` markers (18) are the queues of the training machine described below.
+- Gonza, 2026-10-10: **keep going until the paper is final.**
+- Target venue: ICGA Journal, preceded by an arXiv preprint. Both reviews judge IEEE ToG a weaker fit once the generality claim is withdrawn.
 
-**How the next session picks this up.**
-1. On the training machine, read the queue logs (table below) to see what has finished. Each finished cell leaves its JSON in `experiments/results/`.
-2. Record what finished: log, `ELO.md` row, and the paper section named in the table.
-3. Write revision 2 of `docs/paper/draft.md`, folding everything in.
-4. Run a new critical review (`docs/paper/review-2.md`) and answer it, as revision 1 did.
-5. Repeat until no `TODO(data)` remains, or each remaining one is declined in the text with its reason.
+**Next steps, in order.** Each is done by whoever is available. A step on the training machine needs a session there, since a cloud session cannot reach it.
+
+**Not on the training machine** (for example a cloud session): only text work is possible, steps 3 and 4 on the existing text. The state of the queues is unknown until their JSONs are committed, so step 2 cannot start.
+
+1. **On the training machine: collect.**
+   - Read `experiments/batch/runs/paper-todo/*.log` and `paper-curves/chain.log`.
+   - If a queue died (the laptop slept or rebooted), relaunch its script with `nohup`. Every script skips cells whose JSON exists. Check the chain order below and confirm with `tasklist` that nothing is already running.
+   - When everything has finished, commit what "What the training machine must commit or deposit" lists, and do not edit the paper. Record each finished cell as a dated log in `experiments/log/` with its `ELO.md` row.
+2. **Anywhere: integrate (revision 2 data).**
+   - Fill every `TODO(data)` of `docs/paper/draft.md` to the specification of "What each running result must show".
+   - Regenerate the figures with `python/plots/paper_figures.py`; Fig. 3 and Fig. 4 change.
+   - Recompute Holm's procedure in Appendix H.
+   - Update `docs/paper/README.md`.
+3. **Anywhere: review 3.**
+   - An independent referee review (`docs/paper/review-3.md`) and an audit of the new numbers against their JSONs, as in `audit-rev2.md`.
+   - Answer them in `review-3-response.md`, and repeat until the referee recommends minor revision or acceptance.
+4. **Anywhere: condense.** The main text is about 11,400 words. Cut it towards the venue's norm, moving detail to the appendices, and keep the abstract at 250 words or fewer.
+5. **Gonza (optional, strengthens §7.6):**
+   - Check whether the Android app `kz.enu` has difficulty levels and how many.
+   - Play 5 to 10 games of the v1 against TogyzQumalaq Pro's top level, transcribed as on 2026-09-18.
+   - E-mail Zhussupova asking which application and level she used.
+6. **Submission:**
+   - Gonza's author data and affiliation.
+   - The Zenodo deposit with Gonza's account (code tag, nets, suite, book, final training window), whose DOI goes into Appendix A.
+   - A LaTeX version in the venue's template, the arXiv preprint, then the journal.
 
 ### Provisional figures (result files on the training machine, not yet in git)
 
@@ -115,6 +137,7 @@ Commit the scripts and these two files with the records, so the queue is reprodu
 - The queue scripts and logs of `experiments/batch/runs/paper-todo/` (`fixed.sh`, `train.sh`, `train237.sh`, `bot.sh`, `clock.sh` and their logs, `book-diverse-300.txt`) and `paper-curves/chain.log`.
 - `training-hours.txt` (49.1 GPU hours) and `training_hours.py`, so Appendix D can cite the figure.
 - The result JSONs and the log of the 300 ms and 3 s cells, and of every other finished cell.
+- The second opening suite: `data/openings/kazakh-balanced-600-fb311c.txt` and the candidate pool `data/openings/kazakh-candidates-fb311c-gen10.txt` it was selected from (both are untracked until committed; `.gitignore` now has an exception for each). Without them the §6 and §7.3 second-suite results cannot be reproduced.
 - The trainer commit of each arm of the input ablation (`88c7412` for the 237-wide arms, the current one for the 407-wide second seed).
 
 ### What each running result must show
@@ -144,23 +167,4 @@ Taken from `review-2.md`; the draft's `TODO(data)` slots are filled to these spe
     - Re-running tree reuse, the solver and `c_base` on the champion: established techniques already measured with intervals, and `c_base` only shows above 180k simulations (about a day).
     - A binary hash per table: first declined on the ground that each record names its commit, which `review-2.md` showed false for several records. Revision 2 instead adds a binary-commit column to Appendix A ("unrecorded" where a log names none) and reconciles tag `v1.0` with the measured build `f7f3205`; a build field in every result JSON is a code change for later.
 
-### Verified references (researcher, 2026-10-10)
-
-These replace the `TODO(ref)` entries of the draft. Caveats are kept inline.
-
-1. I. Danihelka, A. Guez, J. Schrittwieser, D. Silver, "Policy improvement by planning with Gumbel," ICLR 2022 (poster), OpenReview `bERaNdoegnO`. No DOI.
-2. M. H. M. Winands, Y. Björnsson, J.-T. Saito, "Monte-Carlo Tree Search Solver," Computers and Games 2008, LNCS 5131, pp. 25-36, doi:10.1007/978-3-540-87608-3_3.
-3. J. W. Romein, H. E. Bal, "Solving awari with parallel retrograde analysis," Computer 36(10):26-33, 2003, doi:10.1109/MC.2003.1236468.
-4. G. Irving, J. Donkers, J. Uiterwijk, "Solving Kalah," ICGA Journal 23(3):139-147, 2000, doi:10.3233/ICG-2000-23303.
-5. O. Neumann, C. Gros: "Scaling laws for a multi-agent reinforcement learning model," arXiv:2210.00849, 2022 (ICLR 2023 poster, probable); and "AlphaZero neural scaling and Zipf's law: a tale of board games and power laws," arXiv:2412.11979, 2024 (NeurIPS 2025 poster, unconfirmed).
-6. D. J. Wu, "Accelerating self-play learning in Go," arXiv:1902.10565, 2019 (AAAI-20 RLG workshop). Its §4.2 covers the game-specific features: liberties, ladders, pass-alive, komi parity.
-7. A. L. Jones, "Scaling scaling laws with board games," arXiv:2104.03113, 2021.
-8. D. Silver et al., Science 362(6419):1140-1144, 2018, doi:10.1126/science.aar6404.
-9. D. Silver et al., Nature 550(7676):354-359, 2017, doi:10.1038/nature24270.
-10. D. Silver et al., Nature 529(7587):484-489, 2016, doi:10.1038/nature16961. The input features detail (Extended Data Table 2) is unverified.
-11. D. Zhussupova, "Applying self-play reinforcement learning to Kazakh national board games: a case study on Togyzkumalak," JPCSIT 4(2):3-13, 2026, doi:10.26577/jpcsit4220261. Mismatch: the journal pages also list it as vol. 3 no. 4, 2025.
-12. A. Wald, "Sequential tests of statistical hypotheses," Ann. Math. Statist. 16(2):117-186, 1945, doi:10.1214/aoms/1177731118.
-13. Fishtest, `https://github.com/official-stockfish/fishtest`; M. Van den Bergh, "Normalized Elo," `http://hardy.uhasselt.be/Fishtest/normalized_elo.pdf` (pentanomial; fetch before printing).
-14. Y. Nasu, "Efficiently updatable neural-network-based evaluation functions for computer shogi," Ziosoft Computer Shogi Club, 2018, `https://github.com/ynasu87/nnue/blob/master/docs/nnue.pdf`.
-15. Leela Chess Zero, `https://lczero.org/` and `https://github.com/LeelaChessZero/lc0` (cite through its `CITATION.cff`).
-16. S. Pohl, "UHO 2024 (Unbalanced Human Openings)," `https://www.sp-cc.de/uho_2024.htm`. No source was found that fishtest adopted UHO, so soften that claim in §3 and §6.
+The verified bibliography (researcher, 2026-10-10, completed and re-checked against Crossref, PMLR and the sources in revision 2) now lives only in the draft's References. The fishtest claim is sourced from fishtest's own code: its default book is `UHO_Lichess_4852_v1.epd`.
