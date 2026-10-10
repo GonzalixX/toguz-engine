@@ -112,7 +112,7 @@ Also define:
 ## 3. Repository structure
 
 The repository's actual structure, by crate and directory, is in
-[`docs/architecture.md`](docs/architecture.md); it is not duplicated here to avoid
+[`docs/architecture.md`](../architecture.md); it is not duplicated here to avoid
 having two sources of truth.
 
 ---

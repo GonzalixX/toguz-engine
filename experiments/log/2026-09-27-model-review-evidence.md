@@ -6,7 +6,7 @@ re-ordered `docs/roadmap.md` quote lines from files that live in the main
 checkout (`C:/Users/gonza/Documents/Proyectos/toguz`) and are gitignored:
 `experiments/log/v35-sims.log`, `experiments/log/v36-res3-train.log`, and
 the parameter files of the running v35 campaign
-(`experiments/v35a-campaign-config.json`, `experiments/v35-sims.sh`).
+(`experiments/v35a-campaign-config.json`, `experiments/batch/runs/legacy-scripts/v35-sims.sh`).
 Since those files are not tracked, this file pins the exact lines used so
 the review's and roadmap's citations survive the source files rotating or
 being cleaned up. Nothing below was generated for this file; every line
@@ -88,7 +88,7 @@ Quoted for the self-play/gate setup roadmap 3.5's running campaign uses:
 }
 ```
 
-## `experiments/v35-sims.sh` — the two branches being compared
+## `experiments/batch/runs/legacy-scripts/v35-sims.sh` — the two branches being compared
 
 ```sh
 #!/bin/bash

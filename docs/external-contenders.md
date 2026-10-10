@@ -359,8 +359,9 @@ What **couldn't** be checked, with the same frankness as the rest of
 this document:
 
 - **Whether the repository publishes usable trained weights**, or only
-  the training code. Unverified. Without weights, it isn't automatable
-  as an anchor even if the code is complete.
+  the training code. **Resolved 2026-10-10: no weights, see the update
+  below.** Without weights, it isn't automatable as an anchor even if the
+  code is complete.
 - **Whether it has, or can be given, a TKP-like interface** to plug into
   `tk-arena-cli`. Not investigated.
 - **Exactly what it measured against.** The article doesn't identify the

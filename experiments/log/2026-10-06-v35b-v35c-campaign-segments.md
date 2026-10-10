@@ -6,7 +6,7 @@ before the session ended.
 
 ## What ran
 
-- **v35b, generations 76-95** (`experiments/v35b-continue2.sh`): v35b's
+- **v35b, generations 76-95** (`experiments/batch/runs/legacy-scripts/v35b-continue2.sh`): v35b's
   recipe (128 self-play simulations, warm start, window 4, gate
   `elo0 = −20, elo1 = 0` accept unless H0, 600 pairs) plus EMA (3.7) and
   the balanced-suite gate (1.10), from `v35b-gen75`. All 20 generations
@@ -15,7 +15,7 @@ before the session ended.
   on 2026-10-06 from the gate JSONs
   (`experiments/results/2026-09-28_fase7-D-gen*-vs-campeona.json`) and
   each net's `.train.json`; the `segundos` column is `n/d` for them.
-- **v35c, generations 96-115** (`experiments/v35c-311.sh`): the same
+- **v35c, generations 96-115** (`experiments/batch/runs/legacy-scripts/v35c-311.sh`): the same
   recipe with a **catastrophe-only gate** (`GATE_PAIRS=200
   GATE_MIN_PAIRS=50 GATE_ELO0=-50 GATE_ELO1=-10`, accept unless H0) and a
   window growing to **8** generations, from `v35b-gen95`. All 20
