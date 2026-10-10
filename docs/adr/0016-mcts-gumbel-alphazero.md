@@ -1555,3 +1555,18 @@ measurement contexts keep their resources explicit.
   `tkp:` agent whose spec does not set them (tolerating engines that do not
   know the options). `tk-play` and `python/playstrategy-bot` set neither
   option, so they get the automatic values.
+
+## Addendum (2026-10-10) — tree memory (roadmap 4.8)
+
+The tree stores a 12-byte edge per legal move (prior, child index, terminal
+margin, move, flags) and materialises a 72-byte `Node` only on the first
+descent into it: about 172 bytes per simulation instead of about 601, so the
+same memory holds about 3.5× the simulations. The cap is a byte budget
+(`TreeBytes`, `az` `tree_mb=`, default 1024 MiB; `tk-engine` `TreeMB` auto =
+half the free RAM). Storage is a sequence of fixed segments (`Chunked`), so
+growing never copies the tree during a search (the cause of the 4.3 time
+forfeits). A candidate eliminated by sequential halving releases its subtree
+only when the bytes in use approach the cap. Below the cap the search is
+bit-for-bit identical to before (goldens recorded from the previous code, 1
+to 16 threads). Cost: 2-5 % per simulation (`benches/RESULTS.md`, roadmap
+4.8); no Elo measurement (Gonza, 2026-10-08: better by construction).

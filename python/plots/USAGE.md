@@ -90,7 +90,7 @@ nets at a fixed list of node budgets on the balanced opening suite, calling
 `joint_rating.py` at the end over the whole panel. See its own header comment
 and `docs/cli.md`.
 
-## `paper_stats.py` — paper game statistics and compute accounting
+## `paper_stats.py` â€” paper game statistics and compute accounting
 
 `docs/plans/paper.md` items 5 and 6. Depends on `tk-formats` (path
 dependency, `../tkformats`, same as `python/az`); reads `.tksp` files through
@@ -98,7 +98,7 @@ dependency, `../tkformats`, same as `python/az`); reads `.tksp` files through
 `game_id` are copied), single-threaded and light on RAM.
 
 ```
-uv run python paper_stats.py     --datasets-dir <repo>/data/archive/datasets/kazakh     --experiments-dir <repo>/experiments        # inputs; default: this checkout
+uv run python paper_stats.py --datasets-dir <repo>/data/archive/datasets/kazakh --experiments-dir <repo>/experiments   # inputs; default: this checkout
 # --out-dir (default experiments/paper), --skip-selfplay, --skip-compute
 ```
 

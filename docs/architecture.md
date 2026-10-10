@@ -9,35 +9,43 @@ Three tiers, workspace members `["crates/*", "bins/*", "apps/*", "tests", "bench
 - **`crates/`**: libraries. No `main.rs`, no CLI parsing, no process
   lifecycle. Depended on by binaries, apps, other crates and (through
   `python/tkformats`) by Python.
-- **`bins/`**: thin CLIs over the crates — argument parsing and dispatch,
-  no state beyond one invocation (`tk-tools`, `tk-arena-cli`, `tk-engine`,
+- **`bins/`**: thin CLIs over the crates, argument parsing and dispatch, no
+  state beyond one invocation (`tk-tools`, `tk-arena-cli`, `tk-engine`,
   `tk-tbgen`, `tk-selfplay`).
-- **`apps/`**: applications with their own UI or long-lived state. Today
-  only `tk-play` (interactive play, analysis, a served web board); it
-  moved here from `bins/` on 2026-09-20 once it reached 8,700 lines of
-  Rust plus a 4,100-line frontend — well past what "thin" describes.
+- **`apps/`**: applications with their own UI or long-lived state. Only
+  `tk-play` (interactive play, analysis, a web board served locally).
 
-**A module past ~1,500 lines becomes a directory** (ADR 0022 D7): applied
-2026-09-20 to `crates/tk-search/src/mcts.rs` (5,194 lines → `mcts/{mod,
-node, evaluator, options, searcher, gumbel, session, tests,
-gumbel_tests}.rs`, public API unchanged) and to `bins/tk-tools/src/main.rs`
-(1,887 → 457 lines, one file per subcommand: `perft`, `tkfen`, `tkn`,
-`solve`, `dataset`, `tablebase_stats`, `nnue_dataset`, `book`).
+**A module past ~1,500 lines becomes a directory** (ADR 0022 D7). Two cases
+so far: `crates/tk-search/src/mcts/` (`mod`, `node`, `chunked`, `forest`,
+`reuse`, `parallel`, `evaluator`, `options`, `searcher`, `gumbel`, `session`
+and their test modules) and `bins/tk-tools/src/` (one file per subcommand:
+`perft`, `tkfen`, `tkn`, `solve`, `dataset`, `tablebase_stats`,
+`nnue_dataset`, `book` with its algorithm in `book_build`, `opening_suite`).
 
 **`data/` holds everything a binary reads or writes**: trained networks
 (`data/nets/`), datasets (`data/datasets/`), tablebases
-(`data/tablebases/`), opening books (`data/books/`), the evaluation weight
-sets (`data/eval/`), the reference corpus (`data/corpus/`) and recorded
-bot games (`data/games/playstrategy/`). **`experiments/` holds only
-records**: dated measurement logs (`experiments/log/`), the champion
-ladder and index (`experiments/ELO.md`), and narrative accounts
-(`experiments/az-training.md`, `experiments/az-p7-campaign-kazakh.csv`).
-Moved from `experiments/{nets,datasets,tablebases,corpus,configs}` on
-2026-09-20; the two directories used to mix data and records. Closed
-phase plans live in `docs/history/`; only live plans stay in
-`docs/plans/`. `third_party/MANIFEST.md` pins the commit of the external
-anchor (`python/alphazero-bridge`'s upstream), previously unrecorded
-anywhere.
+(`data/tablebases/`), opening books (`data/books/`), opening suites
+(`data/openings/`), the evaluation weight sets (`data/eval/`), the reference
+corpus (`data/corpus/`) and recorded bot games (`data/games/playstrategy/`).
+**`experiments/` holds only records**: dated measurement logs
+(`experiments/log/`), the champion ladder and index (`experiments/ELO.md`),
+campaign CSVs and scripts, the paper's data (`experiments/paper/`) and
+narrative accounts (`experiments/az-training.md`). Closed-phase plans live in
+`docs/history/`; only live plans stay in `docs/plans/`.
+`third_party/MANIFEST.md` pins the commit of the external anchor
+(`python/alphazero-bridge`'s upstream).
+
+**Shipped configuration (v1, 2026-10-10).** `tk-engine` with
+`NetFile=data/nets/kazakh/fb311c-gen20.safetensors` (407-wide `az` network),
+`BookFile=data/books/kazakh-fb311c-gen20.tkb`, `TbPath=data/tablebases/kazakh`
+(`s = 0..7`, not versioned) and `Threads`/`TreeMB` automatic. A bare
+engine binary plays this configuration when it finds those files (working
+directory, then the repository root above the executable), else it is the
+classic alpha-beta searcher; `tk-arena` pins the three file options empty for
+`tkp:` agents. `python/playstrategy-bot` defaults
+`NetFile` and `BookFile` to the two files above and sets `RepetitionDraw` to
+`false`; it sets no `TbPath` (pass `--opt TbPath=...`). Ladder and figures:
+`experiments/ELO.md`.
 
 ## `tk-core`
 
@@ -168,27 +176,26 @@ are no "quiet" moves to skip).
 
 ## `tk-agents`
 
-`RandomAgent`, `GreedyCapture`, `GreedyEval` and `AbAgent` (names
-`ab`/`ab-classic`/`ab-nnue`, built on `tk-search` + `tk-eval`) — all four
-implement `tk_core::Agent`. Its own deterministic RNG (`rng::{Rng, mix}`,
-no external dependency). `AgentSpec::parse("name:key=value,...")` and
-`build(&AgentSpec, seed) -> Result<Box<dyn Agent>, BuildError>`; the `seed`
-from the spec is combined with the caller's seed via `mix`. The `ab`
-agent accepts its own parameters (`hash`, `depth`, `algo`, `tt_move`,
-`history`, `aspiration`, `window`, `extend`, `eval=<path>`) and, in addition,
-any key of `tk_eval::Weights` directly (e.g. `ab:kazan=120`).
+Agent factory and the agents themselves, all implementing `tk_core::Agent`:
+`RandomAgent`, `GreedyCapture`, `GreedyEval`, `AbAgent` (`ab`/`ab-classic`/
+`ab-nnue`, `tk-search` + `tk-eval`), `MctsAgent` (`uct`) and `AzAgent` (`az`),
+the last two below. Its own deterministic RNG (`rng::{Rng, mix}`, no external
+dependency). `AgentSpec::parse("name:key=value,...")` and `build(&AgentSpec,
+seed) -> Result<Box<dyn Agent>, BuildError>` (`spec.rs`); the spec's `seed`
+is combined with the caller's via `mix`. `ab` accepts `hash`, `depth`, `algo`,
+`tt_move`, `history`, `aspiration`, `window`, `extend`, `eval=<path>` and any
+key of `tk_eval::Weights` directly (e.g. `ab:kazan=120`); `ab` and `az` also
+take `tb=`, `book=` (and `nnue=` for `ab`). The agents' defaults are
+explicit opt-ins: none of `az`, `ab-nnue`, `uct`, the tablebase probe or a
+book is the default of any binary.
 
 ## `tk-arena`, `tk-arena-cli` (ADR 0010, ADR 0013)
 
 - `referee`: `play_game(setup) -> GameRecord`; time controls
   `TimeControl::{MoveTime{per_move, grace}, Nodes(u64), Depth(u8),
   Clock{base, inc, grace, white_manager, black_manager}}` (no `Unlimited`
-  variant: removed by roadmap §5, "unlimited" is now a rejected `--tc`
-  value) —
-  `TimeControl` and `ClockManager` themselves live in `tk-clock` (below,
-  moved there 2026-09-20); `referee` re-exports both under their original
-  names, so this section still describes the API a caller of `tk-arena`
-  sees. `Clock` is a Fischer-style clock (base + increment per move, ADR 0013).
+  variant: "unlimited" is a rejected `--tc` value) — `TimeControl` and
+  `ClockManager` live in `tk-clock` (below); `referee` re-exports both. `Clock` is a Fischer-style clock (base + increment per move, ADR 0013).
   Each side carries its own `ClockManager::{Trivial, Adaptive}` (not one
   shared by both colors, ADR 0017 D5), and the budget that side's agent
   receives is computed with the manager set for it and delivered
@@ -252,7 +259,7 @@ any key of `tk_eval::Weights` directly (e.g. `ab:kazan=120`).
 - `tk-arena-cli`: subcommands `match`, `round-robin`, `gauntlet` (same
   options, `CommonArgs`); `--sprt` is a flag, not a separate subcommand
   (`docs/history/fase-1.md` §Deviations). `--tc movetime=…|nodes=…|depth=…|clock=…`
-  (`unlimited` rejected, roadmap §5), `--threads N`. `--openings <file>`
+  (`unlimited` rejected), `--threads N`. `--openings <file>`
   (roadmap 1.10, mutually exclusive with `--opening-plies`) reads a fixed
   suite via `parse_opening_suite` instead of drawing random openings;
   `--pairs` then defaults to the suite's own opening count instead of 100,
@@ -306,11 +313,7 @@ clock-budget formulas it re-exports, `tk-clock`. Three parts:
   front in the line's text (`policy N mv target logit ...`) so it can
   coexist with `pv` on the same line without ambiguity about where one
   list ends and the other begins. Empty for the classical path (PVS/MTD(f)), which
-  never has this to report. **`Info`/`Response` lose `Eq`** (they
-  remain `PartialEq`): `f32` has no total order, and `Info::policy`
-  introduces it into the type. Nothing in the workspace specifically depended on `Eq`
-  (`assert_eq!` only requires `PartialEq + Debug`), but it's a contract
-  change all the same. `message` re-exports the two clock-budget formulas
+  never has this to report. `Info`/`Response` are `PartialEq` only (`f32` has no total order). `message` re-exports the two clock-budget formulas
   from `tk-clock` (ADR 0013/ADR 0017 D5): `clock_budget_trivial` (the
   trivial one, the default) and `clock_budget` (the adaptive one,
   opt-in) — see `docs/tkp-protocol.md` for their formulas and
@@ -704,8 +707,9 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
   (stateful RNG) does not meet it above 1 thread; it lives only in tests and
   in self-play's rollout cold start, which stays at 1 thread. The ceiling is
   sequential halving's load balance, about 1.72x / 2.55x / 3.19x at 2 / 4 / 8
-  threads with 9 legal moves (plan §2.5). Not yet measured: bench and Elo, in
-  batch step `threads-4.3`.
+  threads with 9 legal moves (plan §2.5). Measured: about 2x on the bench at 8
+  threads and flat past 8; +120.1 at `movetime=100`, +65.0 at 1000 ms
+  (`experiments/log/2026-10-08-roadmap-4.3-threads.md`).
 - `trait LeafEvaluator { fn evaluate(&mut self, rs: &Ruleset, pos: &Position, legal: &MoveList) -> LeafEval }`,
   with `LeafEval { priors: Vec<(Move, f32)>, value: f32 }` (value in
   `[-1, 1]`, from the mover's point of view). The tree normalizes the
@@ -724,19 +728,17 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
   (below). `Puct` (`Q + c(N_parent)·P(s,a)·√(N_parent)/(1+n_child)`) is used by
   `search_gumbel` at every non-root node (no Gumbel noise there, that's
   a root-only thing); `c(N_parent)` is the constant `c_puct` when `c_base =
-  None` (bit-identical to before this field existed) or AlphaZero's own
-  growing-exploration schedule `c_puct + ln((1 + N_parent + c_base) /
-  c_base)` when `c_base = Some(_)` (roadmap 4.7, a measured-experiment
-  switch: `None` stays the default until an SPRT picks a winner).
+  None` or AlphaZero's growing-exploration schedule `c_puct + ln((1 + N_parent
+  + c_base) / c_base)` when `c_base = Some(_)`. The `az` agent defaults to
+  `Some(2000)` (roadmap 4.7); self-play keeps `None`.
 - `MctsSearcher::search_gumbel(&Position, &Ruleset, Budget, &GumbelOptions, seed) -> GumbelReport`
   (ADR 0016 D7): Gumbel top-*k* + *sequential halving* at the root.
-  `GumbelOptions { root_simulations, m, c_visit, c_scale, c_puct, c_base }`
+  `GumbelOptions { root_simulations, m, c_visit, c_scale, c_puct, c_base, ... }`
   (`root_simulations` only sizes the *first* round under a time-only
-  `Budget`, roadmap §5; a `Budget::nodes` overrides it outright, and
-  `Budget`s that set neither are rejected before ever reaching this
-  function) —
-  starting values from the paper not yet swept via SPRT (`m = 16`,
-  `c_visit = 50.0`, `c_scale = 1.0`, `c_puct = 1.5`). `GumbelReport {
+  `Budget`; a `Budget::nodes` overrides it outright, and `Budget`s that set
+  neither are rejected before ever reaching this function). `az` defaults:
+  `m = 16`, `c_visit = 50.0`, `c_scale = 1.0`, `c_puct = 1.5` (the paper's
+  values; kept). `GumbelReport {
   best_move, policy_target, root_value, visits, nodes, depth }`:
   `policy_target` is `softmax(logit_a + σ(completedQ(a)))` over **all**
   legal root moves, not just the `m` sampled candidates —
@@ -772,15 +774,14 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
   has progress to send over TKP while it thinks (see `Info::policy`
   below). `search_gumbel` (without *watched*) remains the path used by
   `bins/tk-selfplay` and the arena, without this extra checking overhead.
-- `GumbelOptions::normalise_q` (opt-in, defaults to `false`): rescales `q` to
-  the position's actual range (`den`, instead of the theoretical `[-1, 1]`
-  range) before computing `σ(completedQ)` in the two `sigma` calls made by
-  `search_gumbel`/`search_gumbel_watched` (the ranking for each
-  *sequential halving* phase and the saved `policy_target`/`policy_logits`).
-  With `normalise_q = false` (default), the behavior is
-  bit-for-bit identical to before this option existed (test
-  `normalise_q_false_reproduces_the_pre_fase_7_target`). Measured via SPRT and
-  disabled by default (no decisive gain measured; ADR 0016).
+- `GumbelOptions::normalise_q` (opt-in, `false`): rescales `q` to the
+  position's actual range instead of `[-1, 1]` before computing
+  `σ(completedQ)` (halving ranking and the saved `policy_target`/
+  `policy_logits`). Measured, no decisive gain, off (ADR 0016).
+- `GumbelOptions::early_stop` (`EarlyStopHeuristic`, `None`; spec parameters
+  `early_stop_rounds=`/`early_stop_saturation=`): stop once the completed Q
+  saturates. Tried and lost (−11.4, `docs/plans/time-management.md`); kept
+  only until roadmap 8.2 deletes it.
 - `MctsSearcher<E: LeafEvaluator>::search(&Position, &Ruleset, Budget) -> MctsReport`.
   `budget.depth` is always ignored (MCTS's depth is emergent, not
   a search parameter), so a depth-only (or fully empty) `Budget` is rejected
@@ -829,8 +830,7 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
   sign as a value).
 - Tests: stone conservation and rollout termination across all four
   rulesets, always-legal move, determinism with a fixed seed,
-  agreement with exhaustive minimax (not with `tk-tablebase`, deliberate —
-  `tk-search` doesn't depend on `tk-tablebase` from here) in nearly
+  agreement with exhaustive minimax (no tablebase probe involved) in nearly
   terminal Bestemshi positions with white and black to move, and unit tests
   of `best_child` for `Uct` and `Puct` (including a case where the
   exploration term alone isn't enough to predict the winner, so that a `Q` with
@@ -853,22 +853,14 @@ had requested.
 
 ### `crates/tk-net` (ADR 0016 D3-D4, native backend adopted by roadmap item 2.1)
 
-Depends only on `tk-core`, `tk-nnue` (only for `encoding::encode` and
-`az_encoding::encode_az`, ADR 0016 D4 — the network's input is the
-already-verified 237-value encoding, or the 407-value `encode_az` with the
-per-move features, roadmap 3.8, without duplicating either) and
-`safetensors`; it doesn't depend on `tk-search`
-or `tk-agents` (ADR 0016 D3). Runs inference in-process (`mlp.rs`, plain
-`f32` arithmetic over `Vec<f32>`), no external runtime, no GPU: ONNX Runtime
-(`ort`) was the original backend and was removed once benchmarks showed the
-native forward pass ahead in simulations/s at the batch sizes the search
-sends. That 1.3-1.4x figure is chained from two `benches/RESULTS.md`
-sections, not one direct measurement: "2026-09-25 — in-process Rust
-inference vs ONNX Runtime" found the first native kernel only at parity to
-+13% against `ort` end to end, and "2026-09-26 — native kernel shape" then
-measured the output-stationary kernel that replaced it at 1.31-1.38x that
-first native kernel's simulations/s, with `ort` unchanged as its own
-control in the same run.
+Depends only on `tk-core`, `tk-nnue` (for `encoding::encode` and
+`az_encoding::encode_az`, ADR 0016 D4: the input is the 237-value NNUE
+encoding or the 407-value `encode_az`, never duplicated here) and
+`safetensors`; not on `tk-search` or `tk-agents` (ADR 0016 D3). Runs
+inference in-process (`mlp.rs`, plain `f32` arithmetic over `Vec<f32>`): no
+external runtime, no GPU. The encoder is inferred from the first layer's
+width; 237-wide nets still play (deferred deletion, ADR 0016 addendum
+2026-10-06). Benchmarks: `benches/RESULTS.md`.
 
 - `PolicyValueNet::load(path) -> Result<Self, NetError>`: only accepts a
   `.safetensors` extension; `NetError::UnknownExtension` for anything else.
@@ -907,29 +899,22 @@ control in the same run.
   `evaluate_batch` take `&self` with no lock at all, unlike the removed ONNX
   Runtime backend, whose session required `&mut Session` and therefore a
   `Mutex` serializing concurrent callers.
-- There are real trained networks (`python/az`, below) in
-  `data/nets/kazakh/az-*.safetensors`. `az-gen4.safetensors` through
-  `az-gen15.safetensors` and `az-p7-gen1.safetensors` through
-  `az-p7-gen8.safetensors` (with their `.train.json`) are versioned — an
-  explicit exception to `.gitignore`, so a clone can play and reproduce the
-  Elo curve without training —; the rest of the networks under
-  `data/nets/`, such as the campaign's starting network
-  (`az-v3rm-sims64.safetensors`), and the datasets remain outside. **That
-  doesn't change this crate's tests**: they still use the same minimal
-  network with random weights, built by
-  `crates/tk-net/tests/fixtures/gen_equivalence.py`
-  (`dummy.safetensors`), and check the shape
-  and finiteness of the outputs, agreement between `evaluate` and `evaluate_batch`
-  row by row, and `load`'s rejections (missing file, garbage bytes,
-  wrong shape/type/dtype, malformed trunk, unexpected tensor) — not whether
-  the network plays well, which is what `bins/tk-selfplay`/`tk-arena-cli`
-  measure against a real network, not this crate. `tests/native_backend.rs`
-  additionally checks numerical agreement against the PyTorch reference
-  implementation on the real architecture (`equiv_net.safetensors`/
-  `equiv_cases.safetensors`) and, separately, on the champion's trunk with
-  two residual blocks appended (`equiv_res_net.safetensors`/
-  `equiv_res_cases.safetensors`, ADR 0016 D3 addendum 2026-09-27), including
-  `evaluate_batch`'s bit-identity to `evaluate` across both architectures.
+- Trained networks (`python/az`, below) are versioned in
+  `data/nets/kazakh/` (an explicit exception to `.gitignore`, so a clone can
+  play and reproduce the ladder without training): the `az-*` series, the
+  `v3x`/`v35x` campaigns, `fb38-new407`, `fb311c-gen10`, the champion
+  `fb311c-gen20` (407 wide, 256+256 trunk) and `fb36-res3` (trunk plus three
+  residual blocks, the long-control candidate, not adopted). Datasets stay
+  outside git. **The crate's tests do not depend on them**: they use a
+  minimal random-weights network built by
+  `crates/tk-net/tests/fixtures/gen_equivalence.py` (`dummy.safetensors`) and
+  check shape and finiteness, `evaluate`/`evaluate_batch` agreement row by
+  row, and `load`'s rejections (missing file, garbage, wrong shape/type/dtype,
+  malformed trunk, unexpected tensor). `tests/native_backend.rs` checks
+  numerical agreement with the PyTorch reference on the real architecture
+  (`equiv_net.safetensors`/`equiv_cases.safetensors`) and on a trunk with two
+  residual blocks (`equiv_res_*`). Whether a network plays well is what
+  `tk-selfplay` and `tk-arena-cli` measure.
 
 ### `crates/tk-agents::net_eval` — `NetworkEvaluator` (ADR 0016 D3)
 
@@ -1006,9 +991,9 @@ whenever `go continue` does not itself apply; `go continue`'s own semantics
 - Optional parameters `simulations` (→ `GumbelOptions::root_simulations`,
   default `DEFAULT_ROOT_SIMULATIONS = 32`), `m` (default
   `DEFAULT_M = 16`), `c_visit` (`50.0`), `c_scale` (`1.0`), `c_puct` (`1.5`)
-  — the same D7 starting values not yet swept via SPRT — and `c_base`
-  (default `DEFAULT_C_BASE = None`, roadmap 4.7: AlphaZero's growing-exploration
-  schedule, off by default until an SPRT picks a winner).
+  and `c_base` (default `DEFAULT_C_BASE = Some(2000.0)`, roadmap 4.7). Also
+  `normalise_q`, `early_stop_rounds`/`early_stop_saturation` (opt-in, above),
+  `threads` and `tree_mb`.
   **Rejects `m < 2` and `simulations = 0`** at build time
   (`BuildError::BadValue`): outside D7's specification and they would silently
   produce an agent that searches nothing (`m_initial = 1` runs no
@@ -1106,24 +1091,24 @@ game, and writing its own training dataset.
   the games in Python) + `game_id: u32` (train/validation
   split by whole game, not by loose position) +
   `root_value: i16` quantized to `ROOT_VALUE_SCALE = 10_000.0` (holds
-  `GumbelReport::best_value` despite the name — the field's doc comment
-  in the code is the source of truth, not its name) + `flags: u8` (always
-  `0` today; bit 0 reserved for *playout cap randomization*). The Rust writer and
+  `GumbelReport::best_value` despite the name; since roadmap 1.14 it is on
+  the result scale, so data before 2026-10-07 is not comparable) + `flags: u8`
+  (always `0` today; bit 0 reserved for *playout cap randomization*, roadmap
+  3.20). The Rust writer and
   test reader understand only version 2; the `python/az/dataset.py`
   reader understands both 1 and 2, with a frozen fixture per
   version in `python/az/tests/fixtures/` to test backward
   compatibility against a real artifact. The diversity options' default
   values leave the dataset bit-for-bit the same as without them
   (verified by test).
-- `--stats` measures the simulation/network time split before optimizing
-  anything (brief §6). Batched inference against GPU remains **deferred**:
-  with a minimal network, 94.5-98.2% of the time goes to the network but self-play is
-  cheap in absolute terms; with a real trained network, 31.3 µs/evaluation,
-  77% of the time in the network, and a full generation (18,000 games,
-  ~2.2 M positions, plus training and arena) takes 642-741 s — it easily fits.
-  The natural batching axis would be between games, not within a Gumbel
-  search (which evaluates one leaf at a time); exploiting it requires the
-  tree to be suspendable at the leaves, a redesign not yet undertaken.
+- `--stats` measures the simulation/network time split before optimising
+  anything (brief §6). Self-play evaluates one leaf at a time per game, so
+  the network sees ~3.5 leaves per `evaluate_batch`; batching across games on
+  a GPU is parked (`docs/roadmap.md` §9, item 3.9). Self-play never reuses
+  the tree between moves and keeps the constant PUCT coefficient (`c_base =
+  None`). Campaign values (128 simulations, window of 4 generations) live in
+  `experiments/*-campaign-config.json`, not in these defaults (32
+  simulations).
 - The Python reader (`python/tkformats/src/tkformats/selfplay_dataset.py`,
   below) is a dedicated module now, not code duplicated inside
   `python/az`; `python/az/dataset.py` (below) imports it and adds only
@@ -1139,20 +1124,19 @@ disk-backed via `numpy.memmap`, windowing across generations with a
 train/validation split **per file before concatenating** so that each
 generation's validation doesn't fall entirely into the most recent dataset
 in the window, and no cap on window size from decoding it into RAM), `model.py`
-(`PolicyValueMarginNet`, an MLP trunk with two hidden layers of 256, measured
-against 128 with no clear gain), `train_az.py` (weighted mixed loss over
+(`PolicyValueMarginNet`, an MLP trunk of two 256-wide layers by default,
+`--hidden`, plus optional `--res-blocks`, roadmap 3.6), `train_az.py` (weighted mixed loss over
 the three heads, structured logging in `<out>.train.json` with loss
 broken down by head and by `ply` bucket), `export.py` (to `.safetensors`,
 roadmap item 2.1: the raw `PolicyValueMarginNet` state dict, `trunk.{2k}.
 {weight,bias}` plus the three heads, `f32` and contiguous, the exact
 contract `tk_net::PolicyValueNet::load`'s native backend validates). The replay window of `experiments/az-campaign.sh` is a fixed
-number of newest generation files (`WINDOW`); the growing window of roadmap 3.11
-was not adopted and deleted (ADR 0016 addendum 2026-10-06).
+number of newest generation files (`WINDOW`).
 
 - **Input width: 407 only** (roadmap 3.8, ADR 0016 addendum 2026-10-06):
   `train_az.py` and `diagnose.py` reject a 237-wide window and a 237-wide
   `--init`. `tk-net` keeps both widths for inference (deferred deletion while
-  the panel nets and the bot net are 237; the champion `fb311c-gen20` is 407).
+  the older panel nets are 237; the champion `fb311c-gen20` is 407).
 - **GPU nuance different from `python/nnue`** (ADR 0016): `--device auto`
   without CUDA available warns visibly and **stays on CPU**, doesn't stop
   with an error like `python/nnue/train_nnue.py`. What neither of the two
@@ -1163,11 +1147,14 @@ was not adopted and deleted (ADR 0016 addendum 2026-10-06).
   margin as the target, that head received 0.04% of the gradient. The
   type contract (`[-1, 1]`, mover's perspective) doesn't change; what
   changes is what the number represents.
-- Campaign decisions fixed for whoever resumes training (not
-  repeated here in detail, see `experiments/az-training.md`): 64
-  self-play simulations per position, 256×256 trunk, a repetition
-  window of 2 generations (a memory limit, not a design one),
-  `--epochs 16` with early stopping.
+- Loss (fixed): policy cross-entropy with the illegal-pit mask, value on the
+  game result mixed with the root value (`--value-mix`), margin head with
+  Huber at scale 12 and `w_margin` 0.2, EMA of the weights (`--ema-decay`,
+  0.9995), selection on policy+value (ADR 0016 addendum 2026-10-06). The
+  champion's recipe (`experiments/fb311c-campaign-config.json`): 128
+  self-play simulations, a window of 4 generations, warm start, 6 epochs,
+  `--lr 3e-4` cosine, gate at `nodes=1000` on the balanced suite. The
+  campaign narrative is `experiments/az-training.md`.
 - This directory's `USAGE.md` documents installation, dataset generation,
   training, export and use with the `az` agent; not
   repeated here.
@@ -1206,9 +1193,9 @@ duplicating.
 
 ## Competitive consolidation (ADR 0017, ADR 0018)
 
-The following three sections (`tk-book`, `tk-engine`'s `NetFile`
-option, `apps/tk-play`) cover the opening book, the network's
-integration into the TKP engine, and the play/analysis interface.
+The next three sections (`tk-book`, `tk-engine`'s network options,
+`apps/tk-play`) cover the opening book, the network's integration into the
+TKP engine, and the play/analysis interface.
 
 ## `tk-book`, `bins/tk-tools book`, `bins/tk-engine` (`BookFile`), `ab`/`az` (`book=`) (ADR 0018)
 
@@ -1242,14 +1229,12 @@ construction produced.
   entries as they are, best weight first. There is no weight-to-probability
   arithmetic any more (`choice`, `shares`, `probabilities` and the two
   temperatures were deleted with the lottery).
-- Actual file location: `data/books/*.tkb` (not `experiments/books/`,
-  which doesn't exist; extension `.tkb`, not `.tkbk`), not versioned by default
-  (same criterion as tablebases and datasets — regenerated with `book
-  build`, not committed); the former versioned book (`kazakh-az-gen7-book-fixed.tkb`,
-  format version 1) was deleted. They're not
-  grouped by ruleset in the directory: a book isn't specific to
-  a ruleset by path, even though its header does declare its own
-  (`apps/tk-play/src/discovery.rs`).
+- File location: `data/books/*.tkb`, not grouped by ruleset (the header
+  declares its own). Books are not versioned except the champion's,
+  `data/books/kazakh-fb311c-gen20.tkb` (format version 2, 17,626 positions after the additive v1.1 build,
+  +285.2 over no book at `movetime=100`,
+  `experiments/log/2026-10-10-book-fb311c-gen20.md`); the rest is regenerated
+  with `book build`. `apps/tk-play` lists them (`discovery.rs`).
 - `bins/tk-tools book build` (`book.rs` = `az` scorer and CLI glue,
   `book_build.rs` = the algorithm behind a `Scorer` trait): **one deep
   `az` search per book position** (fixed `--nodes`, a fresh `new_game`, empty
@@ -1275,6 +1260,18 @@ construction produced.
   wave, ruleset, seed, tau, max-ply, name and size of every file under `tb=`); a torn trailing wave is discarded.
   Stops when the frontier is empty, at `--max-positions`, after `--hours`
   or when `<out>.stop` appears. Memory: each worker holds one search tree.
+  Two options shape coverage (ADR 0018 addendum 2026-10-10):
+  `--uniform-plies N` gives every non-terminal child of a position below ply
+  `N` reach `r / legal moves` instead of `r * pi`, so the first plies are all
+  covered whatever the engine rates poorly (part of the fingerprint when
+  non-zero); `--reuse <journal>` (repeatable) takes the record of a position
+  from an earlier build's journal instead of searching it, and keeps every
+  position of that journal in the book even if this build's reach rule never
+  gets to it (additive). A reuse journal must have the same agent, network,
+  tablebases, nodes, seed, tau and ruleset, so a search is a pure function of
+  its inputs and the expansion equals that of a build without `--reuse`.
+  The champion book: `--nodes 1000000 --workers 16 --hours 4`, `tau 0.05`,
+  `min-reach 1e-4`.
 - `bins/tk-tools book stat`: count of distinct positions and total
   entries, max depth, and the recorded moves for the
   ruleset's own starting position, with their weight and value.
@@ -1298,7 +1295,9 @@ construction produced.
   seed through it, tolerating only an unknown-option rejection
   (`ProcessAgent::try_set_option`).
 
-## `bins/tk-engine`: `NetFile` option (ADR 0017)
+## `bins/tk-engine`: `NetFile`, `Threads`, `TreeMB` (ADR 0017)
+
+Since 2026-10-10 (ADR 0013 addendum) a bare `tk-engine` resolves the champion's `NetFile`/`BookFile`/`TbPath` at start (`resolve_default`: working directory, then the repository root above the executable) and falls back to the classical searcher when the network is not found; an empty `setoption` value clears each option.
 
 `bins/tk-engine` gains the TKP option `NetFile` (string, empty by default):
 with a value, the engine builds and plays with `tk-agents`'s Gumbel AlphaZero agent
@@ -1317,25 +1316,25 @@ arrive in (TKP guarantees none of them). If the network fails to load, the engin
 real error (`NetError`/`BuildError`) instead of silently degrading to alpha-beta —
 same criterion as `net=` in the `az` agent and as `tb=`/`nnue=`.
 
-`bins/tk-engine` also has the options `Threads` (spin, default 0 = automatic,
-0..64, roadmap 4.3) and `TreeMB` (spin, default 0 = automatic, roadmap 4.8):
-automatic is resolved by the pure `resolve_auto` at every build of the agent
-(`Threads = min(cores, 8)`, `TreeMB = clamp(available RAM / 2,
-256 MiB, max)`, `sysinfo` reading the RAM once at start; ADR
-0016 addendum 2026-10-09), and the first `go` reports the result in an `info
-string config`. `build_net_agent` passes them to the `az` agent as
-`threads=`/`tree_mb=`, and
-it is stored and applied like `Seed` (rebuilds `net_agent` in place when one
-exists, ignored on the alpha-beta path). Fixed-node results do not depend on
-it; the engine test `bins/tk-engine/tests/engine.rs` compares `Threads 4` with
-`Threads 1`.
+**Hardware-adaptive defaults (roadmap 4.3, 4.8).** `Threads` (spin, default
+0 = automatic, 0..64) and `TreeMB` (spin, default 0 = automatic) are resolved
+by the pure `resolve_auto` every time the `az` agent is built:
+`Threads = min(cores, 8)` (the root has at most 9 live candidates, so more
+threads do not scale), `TreeMB = clamp(available RAM / 2, 256 MiB, max)`
+(`sysinfo` reads the RAM once at start; 1024 MiB if it cannot be read; the
+other half is left to tablebase layers, the OS and the network). The first
+`go` with a net reports the result in an `info string config Threads N (...)
+TreeMB M (...)`. `build_net_agent` passes them to `az` as `threads=`/
+`tree_mb=`; they are stored and applied like `Seed` (rebuild in place when a
+net agent exists, ignored on the alpha-beta path). Fixed-node results do not
+depend on `Threads` (`bins/tk-engine/tests/engine.rs` compares 4 and 1). A
+measurement context must fix both: the arena pins `Threads 1` and `TreeMB 1024`
+on any `tkp:` seat that does not set them (`tk-arena/src/agents.rs`), the
+defaults of an `az:` spec, so a match never depends on the machine.
 
-Accepted consequence of this option (ADR 0017 D3): `bins/tk-engine` becomes
-dependent on `tk-agents` as a regular dependency, not just a dev one, and
-thus transitively drags `tk-net` into the engine binary -- a cheap
-consequence since roadmap item 2.1, since `tk-net` is now pure Rust with no
-external inference runtime to link. With `NetFile` empty, the engine's
-behavior doesn't change.
+Consequence of the option (ADR 0017 D3): `bins/tk-engine` depends on
+`tk-agents` (and through it `tk-net`, pure Rust, no runtime to link). With
+`NetFile` empty the engine behaves as the classic searcher.
 
 ## `apps/tk-play`
 
@@ -1355,11 +1354,8 @@ book explorer can read and display a `.tkb` without dragging in
 formula `tk-arena` and `tk-protocol` use (see `tk-clock` above), behind
 `tc.rs`'s `ClockState` (per-side remaining time).
 
-It moved from `bins/tk-play` to `apps/tk-play` on 2026-09-20 (ADR 0022
-D1): 8,700 lines of Rust and 4,100 of frontend make it an application, not
-a thin CLI. `lib.rs` declares the modules; `main.rs` is 221 lines of
-`clap` and dispatch. Only what `main.rs` calls is `pub`; everything else
-is `pub(crate)`.
+`lib.rs` declares the modules; `main.rs` is `clap` and dispatch. Only what
+`main.rs` calls is `pub`; everything else is `pub(crate)`.
 
 - `play`: a full game between Gonza (via `stdin`/`stdout`) and a TKP engine,
   with clock control (`--tc movetime=<ms>[+<grace>]` or
