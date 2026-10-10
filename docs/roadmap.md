@@ -546,14 +546,16 @@ The v1 steps are all done (header: end state):
 
 Order from here:
 
-1. The paper (`docs/plans/paper.md`).
-2. **3.20** (one decision), then **3.22** (one screen).
+1. The paper (`docs/plans/paper.md`). Revision 1 is merged (#87, #88). Revision 2 waits on the queues running on the training machine (`experiments/batch/runs/paper-todo/`); the paper plan's "Revision 2" section lists every cell, the decisions, and how to resume. Gonza, 2026-10-10: keep going until the paper is final.
+2. **3.20** (one decision), then **3.22** (one screen; it runs inside the paper queue as `fb311c-gen20-e12`).
 3. Deeper or wider books if needed: v1.1 already covers every first move and
    reply (at least 33 positions under each) (`experiments/log/2026-10-10-book-fb311c-gen20.md`,
    follow-up).
 4. The long-control net-by-budget question: `fb36-res3` against
    `fb311c-gen20` at the long controls, settled with the paper's
-   strength-versus-time curve (section 3.6).
+   strength-versus-time curve (section 3.6). Provisional, 100 pairs each,
+   result files not yet committed: +19.1 [−28.8, +67.8] at 300 ms and
+   +45.4 [+2.7, +89.5] at 3 s for the residual net (`docs/plans/paper.md`).
 5. Opportunistic: 4.4 (optional, no measurement), section 5's round-sizing,
    sections 6 and 8.
 
