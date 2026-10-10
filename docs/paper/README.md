@@ -1,6 +1,6 @@
 # Paper draft
 
-`draft.md` is the working copy of a paper on this engine and its training process: a small-network AlphaZero for Toguz Korgool, trained and measured on one laptop (revision 2 in progress, 2026-10-10). Plan, venues and evidence inventory: [`docs/plans/paper.md`](../plans/paper.md). The draft is in English, academic register, aimed at IEEE Transactions on Games or the ICGA Journal. Reviews and responses: `review-1.md` / `review-1-response.md`, `review-2.md` / `review-2-response.md`; `audit-rev2.md` is the numerical audit of revision 1.
+`draft.md` is the working copy of a paper on this engine and its training process: a small-network AlphaZero for Toguz Korgool, trained and measured on one laptop (revision 2 in progress, 2026-10-10). Plan, venues and evidence inventory: [`docs/plans/paper.md`](../plans/paper.md). The draft is in English, academic register, aimed at IEEE Transactions on Games or the ICGA Journal. The review cycle is: draft, then `review-N.md` (an internal referee-style review of the draft), then `review-N-response.md` (what was changed or declined), then revision N+1. Files: `review-1.md` / `review-1-response.md` and `review-2.md` / `review-2-response.md`. `audit-rev2.md` is the number-by-number audit of revision 1 that fed revision 2.
 
 ## Rules of the draft
 
@@ -32,13 +32,7 @@ The parameter count (173,067) is computed from the tensor shapes in the header o
 
 ## What is still missing
 
-In the order `docs/plans/paper.md` lists them:
-
-1. **Strength versus time** (Section 7.5): the 300 ms and 3 s cells exist on the training machine but their result files are not in git, so they stay `TODO(data)`. Commit them with their log and fill Table 5, Fig. 3 and the pre-specified trend fit.
-2. **Input controls** (Section 7.3), **core re-runs** (Section 7.4), **second suite** (Section 6), **champion in the joint panel** (Section 7.2), **book from diverse positions and the two-ply opening matches** (Section 7.7), **12 epochs** (Section 7.1): queued on the training machine; what each must show is in `docs/plans/paper.md` §"Revision 2".
-3. **External validation** (Section 7.6, 9): games against the application's top level and a rated series; the single 2026-09-18 game stays an anecdote.
-4. **Reproducibility package** (Appendix A): the networks that are not in git, the queue scripts and `training-hours.txt`, and a long-term archive with a DOI.
-5. **Compute** (Appendix D): the GPU-hours record and the tablebase generation time.
+The pending state of the paper (data to collect, number audit, condensing, submission) lives only in [`docs/plans/paper.md`](../plans/paper.md), §"Revision 2". Do not list it here.
 
 ## Figures
 

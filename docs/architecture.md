@@ -910,7 +910,7 @@ width; 237-wide nets still play (deferred deletion, ADR 0016 addendum
   `crates/tk-net/tests/fixtures/gen_equivalence.py` (`dummy.safetensors`) and
   check shape and finiteness, `evaluate`/`evaluate_batch` agreement row by
   row, and `load`'s rejections (missing file, garbage, wrong shape/type/dtype,
-  malformed trunk, unexpected tensor). `tests/native_backend.rs` checks
+  malformed trunk, unexpected tensor). `crates/tk-net/tests/native_backend.rs` checks
   numerical agreement with the PyTorch reference on the real architecture
   (`equiv_net.safetensors`/`equiv_cases.safetensors`) and on a trunk with two
   residual blocks (`equiv_res_*`). Whether a network plays well is what

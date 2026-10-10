@@ -1,5 +1,10 @@
 # Training diary for the Phase 5 network (`az`)
 
+**Status: the diary ends on 2026-09-26** and names `az-p7-gen6` as champion,
+which it was then. The later campaigns (3.3 onward: v33 to v35c, `fb38`,
+`fb311c`) are recorded in `experiments/log/`, indexed from
+`experiments/ELO.md`; the current champion is `fb311c-gen20`.
+
 Lab notebook for the policy/value/margin network of the Gumbel AlphaZero
 agent (Phase 5, Steps 6-7; ADR 0016). One entry per round, always with the
 same criterion: **hypothesis → configuration → observation → decision**.

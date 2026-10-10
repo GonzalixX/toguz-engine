@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-One decision per file, numbered `NNNN-titulo.md`. Format: context, options, decision, consequences. Short (half a page). An ADR is never edited to change the decision: a new one is written that replaces it and the old one is marked *Replaced by NNNN*. Dated addenda with what was learned while applying it are welcome; the *Addenda* column counts them.
+One decision per file, numbered `NNNN-title.md`. Format: context, options, decision, consequences. Short (half a page). An ADR is never edited to change the decision: a new one is written that replaces it and the old one is marked *Replaced by NNNN*. Dated addenda with what was learned while applying it are welcome; the *Addenda* column counts them.
 
 **The v1 (2026-10-10)** is the sum of these decisions as shipped: `tk-engine` with the `fb311c-gen20` network, Gumbel MCTS with MCTS-Solver (0016: result-valued terminals, `c_base = 2000`, tree reuse, the lazy-edge chunked tree with a configurable byte cap, threads in one game), kazakh tablebases (0014), the champion's own opening book (0018) and the default clock manager (0017). Status and figures: `docs/roadmap.md`, `experiments/ELO.md`; per-crate view: `docs/architecture.md`.
 
@@ -27,5 +27,5 @@ One decision per file, numbered `NNNN-titulo.md`. Format: context, options, deci
 | [0019](0019-protocolo-de-medicion-y-seleccion-de-modelo.md) | Measurement protocol and model selection | Accepted | 8 | 7 |
 | [0020](0020-bot-de-playstrategy.md) | PlayStrategy bot: dedicated TKP bridge, challenge management, and game saving | Accepted | 5 | post-7 / exploitation |
 | [0021](0021-convenciones-de-documentacion-y-repositorio.md) | Documentation and repository conventions | Accepted | 2 | post-7 / repository health |
-| [0022](0022-repository-layout.md) | Repository layout: `crates`/`bins`/`apps`, `data` vs `experiments`, `tk-clock`, `tk-formats` | Accepted | 2 | post-7 / repository health |
+| [0022](0022-repository-layout.md) | Repository layout: `crates`/`bins`/`apps`, `data` vs `experiments`, `tk-clock`, `tk-formats` | Accepted | 3 | post-7 / repository health |
 | [0023](0023-repetition-draw.md) | Draw by threefold repetition: the rule, `Ruleset::repetition_draw`, the agent contract's `history`, and the search-side heuristic | Accepted | 2 | post-7 |

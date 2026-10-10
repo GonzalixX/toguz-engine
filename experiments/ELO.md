@@ -2,7 +2,7 @@
 
 Reference = `random`, pinned at Elo 0. `random` is chosen as the reference,
 and not `greedy-capture`, because it is the only agent with no tunable
-parameters and no evaluation: any future agent (including those from Phase 2)
+parameters and no evaluation: any agent, present or future,
 can be anchored against it without depending on `greedy-capture`/
 `greedy-eval` staying unchanged. Each agent's Elo is relative to the stated
 pairing, not a single common absolute scale (there isn't yet one tournament
@@ -13,22 +13,36 @@ Methodology across all results: `tk-arena-cli`, pairs with swapped colors
 in each row with the command in the corresponding section, now filed under
 `experiments/log/`.
 
-## Champion ladder (one screen)
+## Current champion: `fb311c-gen20` (one screen)
 
-Portrait of `az:net=az-p7-gen6.onnx` (+ tablebases + book), champion
-until 2026-09-26, against each rival; the 1 s and 5 s columns of the
-`ab-nnue` and `ab-classic` rows are the 2026-10-07 portrait of the current
-champion `fb311c-gen10` (net + tablebases, no book), see below. The current champion is
-`fb311c-gen20` (2026-10-09, 407 wide, **+52.8 [+35.9, +70.0]** over `fb311c-gen10` at
-`movetime=100`, both with tablebases, balanced suite, 600 pairs, fixed N, decision; suite scale,
-not chained); before it `fb311c-gen10` (2026-10-06, 407 wide, **+197.9 [+177.1, +220.0]** over `v35c-gen115` at
-`movetime=100`, both with tablebases, balanced suite, 600 pairs, fixed N, decision; suite scale,
-not chained with the random-opening figures below); before it `v35c-gen115` (the same day,
-**+62.3 [+44.0, +81.0]** over `v35b-gen75`, same protocol); before that `v35b-gen75` (2026-09-28, +104.4 over `v34-gen60` on the
-balanced suite at `movetime=100`); before that `v34-gen60` (+99.0 [+73.7, +125.4] over `az-p7-gen6` in a round robin
-at `movetime=100`, 200 pairs; +76.5 [+63.4, +89.8] over `v33-gen30`,
-600 pairs, fixed N, decision; see the index); its own portrait against
-this panel below is not measured yet. Figures are the strongest existing
+`fb311c-gen20` (crowned 2026-10-09, 407 wide) plays with the kazakh
+tablebases and its own opening book (`data/books/kazakh-fb311c-gen20.tkb`).
+All figures are on the balanced suite (suite scale), fixed N, no `--sprt`,
+machine alone, and are **not chained** with each other or with the
+random-opening ladder further down.
+
+| Comparison | Control | Elo [95 % CI] | Pairs | Record |
+| --- | --- | --- | ---: | --- |
+| `fb311c-gen20` over `fb311c-gen10` (both with tablebases) | `movetime=100` | **+52.8 [+35.9, +70.0]** | 600 | `log/2026-10-09-champion-fb311c-gen20.md` |
+| `fb311c-gen10` over `v35c-gen115` (both with tablebases) | `movetime=100` | **+197.9 [+177.1, +220.0]** | 600 | `log/2026-10-06-champion-fb311c-gen10.md` |
+| `fb311c-gen10` over `ab-nnue` | `movetime=100` / 1 s | +699.6 [+618.6, +851.1] / +655.0 [+560.5, +864.3] | 200 / 100 | `log/2026-10-07-roadmap-1.12-book-and-portrait.md` |
+| `fb311c-gen10` over `ab-classic` | `movetime=100` / 1 s | +627.6 [+550.7, +763.0] / +636.3 [+540.2, +852.5] | 200 / 100 | same |
+| `fb311c-gen20` with its book over without it | `movetime=100`, initial position | +285.2 [+204.8, +403.8] | 37 | `log/2026-10-10-book-fb311c-gen20.md` (stopped early, not a fixed-N decision) |
+
+The classical-engine rows are the last portrait taken, with the previous
+champion (`fb311c-gen10`, tablebases, no book); `fb311c-gen20` has not been
+re-measured against them. At 5 s `fb311c-gen10` loses no game to `ab-nnue`
+and 2 to `ab-classic`, with no finite estimate (footnote 2 below).
+The chain of earlier champions is in the index (`v35c-gen115`, `v35b-gen75`,
+`v34-gen60`, ...). Measurements still to come for the paper (strength
+versus time, external validation) are in `docs/plans/paper.md`.
+
+## Historical portrait (`az-p7-gen6`, 2026-09-18)
+
+Portrait of `az:net=az-p7-gen6.onnx` (+ tablebases + book), champion until
+2026-09-26, against each rival; the 1 s and 5 s columns of the `ab-nnue` and
+`ab-classic` rows are the 2026-10-07 portrait of `fb311c-gen10` (net +
+tablebases, no book), see below. Figures are the strongest existing
 measurement per rival, not one unified run: the `ab-nnue` row is Block E's
 coronation figure (bare `az-p7-gen6`, no tablebase/book, fixed N, the
 project's own publication criterion, ADR 0019 D3); the other six rows are
@@ -74,9 +88,8 @@ Numbers copied, never recomputed. Sources:
 Data paths in the reproduction commands below and throughout
 `experiments/log/` are historical: on 2026-09-20
 `experiments/nets|datasets|tablebases|corpus|configs` moved to
-`data/nets|datasets|tablebases|corpus|eval` (in progress by a separate
-agent as this ladder is written); the commands in `experiments/log/` are
-kept as run, not rewritten.
+`data/nets|datasets|tablebases|corpus|eval`; the commands in
+`experiments/log/` are kept as run, not rewritten.
 
 ## Roadmap 1.1 — `az` node-doubling curve (fixed nodes)
 
@@ -98,16 +111,16 @@ pilot's smaller-sample K=1,2,3,5). Commit `f4967fe`. Record:
 | 180000 (1600 ms) | 200 | **+28.7** | [+10.8, +46.8] | none |
 | 750000 (6400 ms) | 50 | **−13.9** | [−53.8, +25.7] | none |
 
-N6400 was attempted twice at `--threads 12` (seed `1048576*14`) and
-crashed both times with a Rust allocator panic
-(`memory allocation of 3712000000 bytes failed`) before any game
-completed — twelve concurrent 1.5M-node searches ask for well over the
-machine's 16 GB RAM. No result exists to report; this is a process
-crash, not a game outcome, and is never a source of a published number.
-Deferred to roadmap 4.2 (smaller node footprint / policy at the memory
-cap), whose closing criterion is this same cell re-run successfully at
-`--threads 12`. Detail: the log file's "N6400 does not fit in RAM"
-section.
+The N6400 cell (50 pairs) is the 2026-09-27 re-run with the 72-byte node of
+roadmap 4.2 (branch `roadmap-4.2-small-node`, `az-p7-gen6` through the native
+forward pass, `--tc nodes=1500000` against `nodes=750000`, seed 14680064,
+`--threads 6`, under 1 GB per game, no forfeits): 2N over N is −13.9
+[−53.8, +25.7]. The first two attempts at `--threads 12` crashed on a
+memory allocation before any game completed (the old node needed 3.7 GB per
+game); they are a process crash, never a source of a number. 4.2 is closed
+and its criterion (this cell re-run) is met. Provenance and the 50-pair
+caveat: `experiments/log/2026-09-25-roadmap-1.1-az-node-scaling.md`, sections
+"N6400 does not fit in RAM" and "N6400 re-run with the 72-byte node".
 
 ## Every-control panel (roadmap 1.11, 2026-10-08)
 
@@ -181,7 +194,7 @@ text discards it). If a section carries no other mark, it is `[current]`.
 - [Phase 7 — Block D: generational loop with a gate (2026-09-18)](log/2026-09-18-phase7-blockD-generational-loop-gate.md#phase-7--block-d-generational-loop-with-a-gate-2026-09-18) `[current]`
 - [Phase 7 — Block E: the three publishable measurements (2026-09-18)](log/2026-09-18-phase7-blockE-three-publishable-measurements.md#phase-7--block-e-the-three-publishable-measurements-2026-09-18) `[current]`
 - [Phase 7 — F: the saturation stop, measured under clock (2026-09-18)](log/2026-09-18-phase7-f-saturation-stop.md#phase-7--f-the-saturation-stop-measured-under-clock-2026-09-18) `[current]`
-- [Roadmap 1.1 — `az` node-doubling curve (fixed nodes), 2026-09-25](log/2026-09-25-roadmap-1.1-az-node-scaling.md#roadmap-11--az-node-doubling-curve-fixed-nodes-2026-09-25) `[current; N6400 deferred to roadmap 4.2]`
+- [Roadmap 1.1 — `az` node-doubling curve (fixed nodes), 2026-09-25](log/2026-09-25-roadmap-1.1-az-node-scaling.md#roadmap-11--az-node-doubling-curve-fixed-nodes-2026-09-25) `[current; N6400 re-run in roadmap 4.2, 50 pairs]`
 - [Closing roadmap item 2.1 — the `+62.0` Elo anomaly doesn't reproduce, 2026-09-19](log/2026-09-19-closing-roadmap-2.1-anomaly.md#closing-roadmap-item-21--the-620-elo-anomaly-doesnt-reproduce-2026-09-19) `[current]`
 - [Roadmap item 1.6, Step 0: adaptive clock manager at a long control, 2026-09-19](log/2026-09-19-roadmap-1.6-step0-adaptive-clock-long-control.md#roadmap-item-16-step-0-adaptive-clock-manager-at-a-long-control-2026-09-19) `[current]`
 - [Roadmap item 1.2, closing measurement: batched inference at equal time, and the nodes→Elo slope, 2026-09-20](log/2026-09-20-roadmap-1.2-closing-batched-inference.md#roadmap-item-12-closing-measurement-batched-inference-at-equal-time-and-the-nodeselo-slope-2026-09-20) `[current]`
@@ -191,13 +204,19 @@ text discards it). If a section carries no other mark, it is `[current]`.
 - [MCTS-Solver: the tree proves wins and plays the shortest one, 2026-09-24](log/2026-09-24-mcts-solver-proven-wins.md#mcts-solver-the-tree-proves-wins-and-plays-the-shortest-one-2026-09-24) `[current]`
 - [Roadmap 2.1, equal-time check: native (`.safetensors`) forward pass vs ONNX Runtime, 2026-09-26](log/2026-09-26-roadmap-2.1-native-vs-ort-equal-time.md#roadmap-21-equal-time-check-native-safetensors-forward-pass-vs-onnx-runtime-2026-09-26) `[current]` — native backend ahead of ORT at equal time, `movetime=100` +22.0 [+5.7, +38.4] (300 pairs) and `movetime=1000` +52.5 [+27.4, +78.2] (100 pairs), same champion network both sides
 - [Roadmap 3.1, stage 2 decision: `v31-mix075`/`v31-mix05` vs champion at `movetime=100`, 2026-09-26](log/2026-09-25-roadmap-3.1-value-mix.md#gate-stage-2-decision---tc-movetime100-2026-09-26) `[current]` — both candidates beat the champion (`v31-mix075` +26.1 [+12.1, +40.2]; `v31-mix05` +18.3 [+5.3, +31.2], 600 pairs each, zero inside CI in both cases); `v31-mix075` was crowned 2026-09-26
+- [Roadmap 3.2, recording the opening, 2026-09-26](log/2026-09-26-roadmap-3.2-record-opening.md) `[current]` — screening only, no stage-2 decision, nothing enters the ladder: `v32-open05-mix075` (half the self-play games recorded from ply 0) gate (a) against the champion +18.1 [+3.6, +32.7] (SPRT, H1, 600 pairs), gate (b) against `v31-mix075` +0.0 [−16.0, +16.0] (SPRT, H0, 446 pairs), both at `nodes=1000`; not adopted
 - [Roadmap 3.3, the v33 campaign and its stage 2 decision at `movetime=100`, 2026-09-27](log/2026-09-27-roadmap-3.3-v33-campaign.md#stage-2-decision---tc-movetime100-fixed-n-no---sprt) `[current]` — `v33-gen30` crowned: +24.4 [+11.5, +37.3] over `v31-mix075` and +54.9 [+41.4, +68.6] over `az-p7-gen6` (600 pairs each); `gen20` +30.8 and `gen10` +25.5 over `v31-mix075` (300 pairs): no measurable gain after generation 10; `v33-gen30` was crowned 2026-09-27, then superseded the same day by `v34-gen60`
 - [Roadmap 3.4, campaign v34 (warm start, window 4) and its stage-2 decision at `movetime=100`, 2026-09-27](log/2026-09-27-roadmap-3.4-v34-warm-start-campaign.md#stage-2-decision---tc-movetime100-fixed-n-no---sprt) `[current]` — `v34-gen60` crowned: +76.5 [+63.4, +89.8] over `v33-gen30` (600 pairs, fixed N, decision); round robin at `movetime=100` (200 pairs) gives +99.0 [+73.7, +125.4] over `az-p7-gen6`, +97.1 [+71.4, +124.0] over `v31-mix075`, +67.7 [+45.4, +90.6] over `v33-gen30`; warm start with a four-generation window broke v33's plateau (v33 gained nothing measurable in its last 20 generations, v34 gained ≈+77 in 30)
+- [Roadmap 3.7, exponential moving average of the weights, 2026-09-27](log/2026-09-27-roadmap-3.7-ema.md) `[current]` — screening at `nodes=1000`, fixed N, no `--sprt`, 600 pairs, `--opening-plies 8`: EMA over raw weights **+14.5 [+3.6, +25.4]**; adopted, always on (`--ema-decay` 0.9995, not swept)
+- [Roadmap 3.8 step 0, does the input encoding degrade on pits above 6 stones?, 2026-09-27](log/2026-09-27-roadmap-3.8-step0-encoding-diagnostic.md) `[current]` — not an Elo measurement, an offline diagnostic on `v34-gen60`'s validation split (187,584 records): policy loss and top-1 are clearly worse in positions with large pits in the middlegame and endgame; step 0 passes, the 407-wide input followed (3.8)
 - [Roadmap 4.1, tree reuse between moves, 2026-09-27](log/2026-09-27-roadmap-4.1-tree-reuse.md) `[current]` — reuse vs fresh search, champion both sides: +15.9 [+6.1, +25.8] at `nodes=8600` (600 pairs, fixed N); +8.3 at `movetime=100` (400 pairs) and +5.2 at `movetime=1600` (100 pairs); adopted, always on
+- [Roadmap 1.10, a balanced opening suite, 2026-09-28](log/2026-09-28-roadmap-1.10-opening-suite.md) `[current]` — `v34-gen60` vs `v33-gen30` at `nodes=1000`, 600 pairs each, fixed N: random 8-ply openings +62.6 (Elo/width 2.33), balanced suite +150.3 [+130.5, +171.1] (3.70), moderate suite +128.6 (3.43); the balanced suite (`data/openings/kazakh-balanced-600.txt`) becomes the opening set of every decision; different Elo scale, never chained
+- [Roadmap 4.7, PUCT exploration that grows with visits, 2026-09-28](log/2026-09-28-roadmap-4.7-puct-growth.md) `[current]` — screening, `v35b-gen75` vs the constant coefficient, balanced suite, fixed N: `c_base=2000` **+41.9 [+7.0, +77.6]** at `nodes=64000` (150 pairs), −2.6 at 1k and −9.8 at 8k; `c_base=2000` adopted as the `az` default; confirmed at 180k and 750k in the 2026-10-07 entry below
 - [Roadmap 3.5, campaign v35 (128 simulations) and the 3.6 size screen, 2026-09-28](log/2026-09-28-roadmap-3.5-v35-and-size-screen.md) `[current]` — **`v35b-gen75` crowned: +104.4 [+85.4, +124.0] over `v34-gen60` at `movetime=100`, balanced suite** (600 pairs, fixed N, decision; suite scale, not chained with random-opening figures); residual and 512×512 nets +43.7/+37.8 at `nodes=1000` but −10.4/−26.7 at `movetime=100`
 - [Roadmap 3.10, how often self-play reaches the tablebases, 2026-10-05](log/2026-10-05-roadmap-3.10-tablebase-reach.md) `[current]` — not an Elo measurement, a count at fixed nodes: 45 of 32,349 non-terminal positions (0.14 %) of champion self-play have `s ≤ 7` (300 games, `nodes=128`); 3.10 closed without being built
 - [Roadmap 3.14, margin-loss preset vs the v35b loss, 2026-10-06](log/2026-10-06-roadmap-3.14-margin-loss.md) `[current]` — screening at `nodes=1000` on the balanced suite, fixed N, no `--sprt`: one generation warm-started from `v35b-gen75` with margin scale 12, Huber, `w_margin` 0.2 and selection on policy+value beats the v35b loss by +18.3 [+5.7, +30.9] (1,200 pairs, 600 planned + 600 extension); adopted, now the only loss of `train_az.py`
 - [Roadmap 3.8, the 407-wide `az` input vs the 237-wide NNUE input, 2026-10-06](log/2026-10-06-roadmap-3.8-move-features.md) `[current]` — decision, two networks trained cold on equal data budgets, balanced suite, fixed N, no `--sprt`, 600 pairs each: the 407 input wins by +167.3 [+145.9, +190.0] at `nodes=1000` and +182.8 [+162.0, +205.0] at `movetime=100` (machine alone); adopted, `python/az` trains 407 only
+- [Campaign segments v35b 76-95 and v35c 96-115, 2026-09-28 / 2026-10-06](log/2026-10-06-v35b-v35c-campaign-segments.md) `[current]` — screening at `nodes=1000`, balanced suite, 600 pairs, fixed N, no tablebases: `v35b-gen95` over `v35b-gen75` +18.3 [−0.2, +36.8]; `v35c-gen115` over `v35b-gen95` +35.2 [+16.9, +53.6] and over `v35b-gen75` +59.3 [+40.6, +78.4]; the candidate crowned in the next entry
 - [Champion decision, `v35c-gen115` vs `v35b-gen75`, 2026-10-06](log/2026-10-06-champion-v35c-gen115.md) `[current]` — **`v35c-gen115` crowned: +62.3 [+44.0, +81.0] at `movetime=100`**, both with tablebases, balanced suite (600 pairs, fixed N, no `--sprt`, machine alone; suite scale, not chained with random-opening figures); screened +59.3 at `nodes=1000`
 - [Roadmap 3.11 and 3.16, the campaign preset vs the current recipe, 2026-10-06](log/2026-10-06-roadmap-3.11-campaign-preset.md) `[current]` — screening at `nodes=1000` on the balanced suite, fixed N, no `--sprt`, 600 pairs each, ten generations from `fb38-new407`: preset (growing window, `TRAIN_FROM=latest`, catastrophe gate, 3.16 replay ratio) −31.6 [−49.5, −14.0] at equal generations and −4.6 [−21.9, +12.6] at equal machine time vs the control; not adopted, `window.py`/`TRAIN_FROM`/`--samples-per-new-row` deleted; the control's `fb311c-gen10` screens +204.2 over `v35c-gen115`
 - [Champion decision, `fb311c-gen10` vs `v35c-gen115`, 2026-10-06](log/2026-10-06-champion-fb311c-gen10.md) `[current]` — **`fb311c-gen10` crowned: +197.9 [+177.1, +220.0] at `movetime=100`**, both with tablebases, balanced suite (600 pairs, fixed N, no `--sprt`, machine alone; suite scale, not chained with random-opening figures); first 407-wide champion, supersedes `v35c-gen115` crowned the same day
@@ -211,6 +230,8 @@ text discards it). If a section carries no other mark, it is `[current]`.
 - [Roadmap 4.3, threads for a single game, 2026-10-08](log/2026-10-08-roadmap-4.3-threads.md) `[current]` - `threads=8` over `threads=1`, `fb311c-gen10` with tablebases, balanced suite, fixed N, one game at a time: fixed-node sanity exact (TKN identical); **+120.1 [+89.4, +152.6]** at `movetime=100` (200 pairs) and **+65.0 [+23.8, +108.1]** at `movetime=1000` (100 pairs, 81 reconstructed after a power cut); 2 time forfeits by `threads=8` at 1000 ms; bench about 2x at 8 threads; the 1 GiB tree cap binds at about 4.5 s per move (roadmap 4.8)
 - [2026-09-27 model review — quoted evidence from untracked v35/v36 logs](log/2026-09-27-model-review-evidence.md#2026-09-27--evidence-quoted-by-the-model-review-from-untracked-sources) `[current]` — not an ADR 0019 measurement, a citation record: pins the self-play inference/search split (52 %/48 %), the v36 per-phase validation loss and policy top-1, and the v35 campaign parameters that `docs/reviews/2026-09-27-model-review.md` and `docs/roadmap.md` cite from files that are not tracked
 - [Champion decision, `fb311c-gen20` vs `fb311c-gen10`, 2026-10-09](log/2026-10-09-champion-fb311c-gen20.md) `[current]` — **`fb311c-gen20` crowned: +52.8 [+35.9, +70.0] at `movetime=100`**, both with tablebases, balanced suite (600 pairs, fixed N, no `--sprt`, machine alone; suite scale, not chained with earlier figures); closes roadmap 3.19 (gens 11-20, every gate accepted, gate Elo plateau)
+- [Roadmap 3.6, the residual network `fb36-res3` on 407-wide data, 2026-10-09](log/2026-10-09-roadmap-3.6-res3.md) `[current]` — against `fb311c-gen20`, balanced suite, 600/600/300 pairs: **+98.4 [+79.7, +117.7]** at `nodes=1000` (screening), **−19.4 [−36.9, −2.0]** at `movetime=100` and **+8.7 [−14.6, +32.0]** at `movetime=1000` (decisions, both with tablebases, machine alone); not adopted for the v1, kept as the long-control candidate
+- [Roadmap 3.21, int8 inference of the `az` network, 2026-10-09](log/2026-10-09-roadmap-3.21-int8.md) `[current]` — decision, `fb311c-gen10` with tablebases, int8 vs f32, `movetime=100`, balanced suite, 600 pairs, machine alone: **−7.2 [−22.6, +8.1]**; `net_evaluate` 2.850 vs 2.677 µs at batch 1 (not faster); not adopted, code deleted
 - [The v1 opening book, built by `fb311c-gen20`, 2026-10-10](log/2026-10-10-book-fb311c-gen20.md) `[current]` — **+285.2 [+204.8, +403.8]** with the book vs without it at `movetime=100` from the initial position (37 pairs, stopped early, not a fixed-N decision); analysis vs the old book and the literature (`19` worst as in the literature; best first move `65`, not the human favourite `76`).
 
 ## Reference machine
