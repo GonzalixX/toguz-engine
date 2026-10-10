@@ -1,6 +1,6 @@
 # Plan: a paper on the engine and its training process
 
-**Status 2026-10-10: revision 1 merged; revision 2 waits on the queues of the training machine.** The draft is `docs/paper/draft.md` (`docs/paper/README.md` explains how to build it). §"Revision 2" below lists every pending item, where it runs, and what was decided not to do.
+**Status 2026-10-10: revision 1 merged; the TEXT items of `docs/paper/review-2.md` are applied in the draft (`docs/paper/review-2-response.md`); the DATA items wait on the queues of the training machine.** The draft is `docs/paper/draft.md` (`docs/paper/README.md` explains how to build it). §"Revision 2" below lists every pending item, where it runs, what each result must show, and what was decided not to do.
 
 Gonza, 2026-10-09: write up the model and the process for a serious
 peer-reviewed venue, and keep every piece of data that needs. This plan
@@ -82,7 +82,7 @@ Strength versus time, residual network `fb36-res3` against the champion `fb311c-
 | 300 ms | +19.1 [−28.8, +67.8] | `experiments/results/2026-10-10-paper-time-fb36-res3-vs-fb311c-gen20-movetime300.json` |
 | 3 s | +45.4 [+2.7, +89.5] | `experiments/results/2026-10-10-paper-time-fb36-res3-vs-fb311c-gen20-movetime3000.json` |
 
-With the 100 ms (−19.4) and 1 s (+8.7) points already in the draft, the reading is: the small network is right for fast clocks, and from about 3 s per move the large one is better. Commit both JSONs together with the log before the figures enter the paper.
+With the 100 ms (−19.4) and 1 s (+8.7) points already in the draft, no reading is drawn from the cells one by one: `review-2.md` showed that "from about 3 s the large one is better" rests on one 100-pair cell at z ≈ 2.05 and would not survive the paper's multiplicity rule. The draft (§7.5) fixes the analysis in advance: a weighted linear fit of Elo against log(time) over the four clock cells, with the slope and the zero crossing each with a 95 % interval. Commit both JSONs together with the log before the figures enter the paper, and do not put these provisional numbers in the draft until then.
 
 ### Queues left running on the training machine
 
@@ -110,9 +110,31 @@ Also done there, but not in git:
 
 Commit the scripts and these two files with the records, so the queue is reproducible.
 
+**What the training machine must commit or deposit** (the paper's Appendix A says these are not in git):
+- The networks that are not versioned: curve generations 2, 4, 6, 8, 12, 14, 16 and 18 (`fb311c-genN`), `fb38-control237`, and every new network of the queues (`fb38-new407-s1`, `fb38-control237-s1`, `fb38-control237-w344`, `fb311c-gen20-e12`), each with its `.train.json`. About 0.7 MB each: commit them, or deposit them with the archive.
+- The queue scripts and logs of `experiments/batch/runs/paper-todo/` (`fixed.sh`, `train.sh`, `train237.sh`, `bot.sh`, `clock.sh` and their logs, `book-diverse-300.txt`) and `paper-curves/chain.log`.
+- `training-hours.txt` (49.1 GPU hours) and `training_hours.py`, so Appendix D can cite the figure.
+- The result JSONs and the log of the 300 ms and 3 s cells, and of every other finished cell.
+- The trainer commit of each arm of the input ablation (`88c7412` for the 237-wide arms, the current one for the 407-wide second seed).
+
+### What each running result must show
+
+Taken from `review-2.md`; the draft's `TODO(data)` slots are filled to these specifications.
+
+1. **300 ms and 3 s cells.** Pentanomial, forfeits and the per-cell interval of each, and the pre-specified fit (slope per decade of time and the zero crossing, each with a 95 % interval, the residual chi-square). No statement about a crossover from a single cell.
+2. **Input controls.** The seed-to-seed head-to-head of each arm (`fb38-new407` against `-s1`, `fb38-control237` against `-s1`); the cross-arm effect at the second seed reported next to the first, not pooled; 407 against the 344-unit control at 1,000 nodes (and at 100 ms only if a clock claim is made), with the control's cost per evaluation; the trainer commit per arm and a statement that loss and recipe are identical. The claim stands as written if the second-seed effect falls inside the first seed's interval and the seed spread is small next to +167.
+3. **Core re-runs.** Name the binary (`bf1117f` for terminals). The terminal re-run is at 1,000 nodes, where the historical effect was smallest: say so. Report the 200-pair tablebase and threads re-runs as intervals; a null is given as an upper bound ("no effect above about X Elo"), not as "no effect".
+4. **Second suite.** The overlap with the original suite (same 30,000 candidates), its signal-to-noise ratio, the difference between suites with its interval for both comparisons, and the caveat that the selector (generation 10) plays in the generation 10 to 20 comparison.
+5. **Joint panel with the champion.** Either every pairing re-run on one binary at 1,000 and 8,000 nodes, or the binary mix stated plus one existing pairing re-run on the new binary as a check.
+6. **Two-ply `65`/`76` matches.** White's per-game score from each first move with a bootstrap-over-pairs interval and a pre-stated decision rule; say the budget is 8,000 nodes, not "a long control".
+7. **Book from 300 in-book positions.** Both controls with their pentanomials; how the 300 positions were drawn (uniform over the book's positions at those plies, or reach-weighted); the result framed as the practical value of precomputation at that control, not as book quality.
+8. **12 epochs.** A one-generation result (it shows whether the lever exists, not what a 12-epoch campaign would gain), with the opening subset paired with its comparison point.
+9. **PlayStrategy window.** Game count, time control and opponents' ratings whatever the outcome, and no rating claim beyond what the count supports.
+10. **Multiplicity.** Add every new comparison to the family of the draft's Appendix H and recompute Holm's procedure.
+
 ### Decisions on the remaining items (Gonza and the coordinator, 2026-10-10)
 
-- **The 41-million-parameter AlphaZero (Zhussupova 2026)** publishes no weights, so it gets no direct match. Retraining it would take 172 GPU hours, which is not worth it. The paper compares indirectly through the four-level mobile application, assuming it is the same application (§7.6, done in #88). Pending: a few games of the champion against the application's top level, transcribed by hand like the 2026-09-18 game. Gonza plays them; 5 to 10 games would make the point solid.
+- **The 41-million-parameter AlphaZero (Zhussupova 2026)** publishes no weights, so it gets no direct match. Retraining it would take 172 GPU hours, which is not worth it. The paper keeps one indirect comparison through the four-level mobile application, stated conditionally and as an anecdote, with the contrary evidence disclosed (their README links `kz.enu`, `playok.com` and `iggamecenter.com`, not `com.togyzqumalaq.mobile`); it is out of the abstract (§7.6, revision 2). Pending: a few games of the champion against the application's top level, transcribed by hand like the 2026-09-18 game, reported with W-D-L by colour, time per move, application version, device and a legality replay. Gonza plays them; 5 to 10 games would make the point solid. Asking Zhussupova which application, level and number of games she used would turn the assumption into a fact.
 - **Zenodo.** Deposit the code, nets, suite, book and final training window right before submission, with Gonza's account, to get a DOI for Appendix A. It is not needed earlier.
 - **PlayStrategy:** try the bot for a while (`bot.sh`), without spending resources if nobody plays.
 - **Old code is not an excuse.** Removed options come back from git history. Each item is judged on its value to the paper:
@@ -120,7 +142,7 @@ Commit the scripts and these two files with the records, so the queue is reprodu
   - *Declined, with the reason stated in the paper:*
     - Kozdatu ablation: a new campaign for a generality claim the paper does not need, so the claim is removed.
     - Re-running tree reuse, the solver and `c_base` on the champion: established techniques already measured with intervals, and `c_base` only shows above 180k simulations (about a day).
-    - A binary hash per table: each record already names its commit.
+    - A binary hash per table: first declined on the ground that each record names its commit, which `review-2.md` showed false for several records. Revision 2 instead adds a binary-commit column to Appendix A ("unrecorded" where a log names none) and reconciles tag `v1.0` with the measured build `f7f3205`; a build field in every result JSON is a code change for later.
 
 ### Verified references (researcher, 2026-10-10)
 
