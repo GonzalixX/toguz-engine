@@ -117,3 +117,24 @@ Outputs in `experiments/paper/`:
 
 `tests/test_paper_stats.py` covers the pure aggregation on a tiny synthetic
 record array.
+
+## `paper_figures.py` — the paper's figures
+
+Regenerates the five figures of `docs/paper/draft.md` (SVG and PDF) into
+`docs/paper/figures/`: board schematic (`fig1`), training curve (`fig2`),
+strength versus search budget (`fig3`), ablation forest plot (`fig4`) and the
+book's first moves (`fig5`).
+
+```
+cd python/plots
+uv run python paper_figures.py --out ../../docs/paper/figures
+```
+
+Data come from `experiments/results/*.json` (`matches[0]`: `elo`,
+`elo_ci95`) and `experiments/paper/book/`. Optional result files that do not
+exist yet (`2026-10-10-paper-time-fb36-res3-vs-fb311c-gen20-movetime{300,3000}.json`)
+are skipped, so re-run the script when they land. The ablation table is the
+`ABLATIONS` list in the script: each row names its result JSON (read at run
+time) or, for rows that no single JSON holds (margin loss, two legs; 8 threads
+at 1000 ms, resumed run), a literal copied from the cited log. Pure loading
+functions are tested in `tests/test_paper_figures.py`.
