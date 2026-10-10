@@ -1,6 +1,6 @@
 # Plan: a paper on the engine and its training process
 
-**Status 2026-10-10: live.** The v1 is reached (`docs/roadmap.md` header), so the collection below can start. Items 5 and 6 already have a first pass in `experiments/paper/` (`selfplay-stats.md`, `compute.md`).
+**Status 2026-10-10: revision 1 merged; revision 2 waits on the queues of the training machine.** The draft is `docs/paper/draft.md` (`docs/paper/README.md` explains how to build it). §"Revision 2" below lists every pending item, where it runs, and what was decided not to do.
 
 Gonza, 2026-10-09: write up the model and the process for a serious
 peer-reviewed venue, and keep every piece of data that needs. This plan
@@ -62,35 +62,83 @@ config in `experiments/`.
 - **Hardware and compute.** Per-generation seconds are in the campaign CSVs;
   the batch `machine.json`/`monitor.csv` files record CPU, RAM and GPU use.
 
-## What is missing (collected after the v1, not before)
+## Revision 2: state of every pending item (2026-10-10)
 
-1. **External validation.**
-   - Head-to-head against the published Togyz AlphaZero
-     (`zhus-dika/togyz-qumalaq-agent`), wrapped as a `tkp:` engine; a few
-     hundred pairs at equal time. The strongest single result a reviewer
-     can check.
-   - Rated games against humans on PlayStrategy (bot `Priapo`, ADR 0020):
-     a rating with a game count, not an Elo claim.
-2. **Strength versus time**: a few points (e.g. 100 ms to 10 s per move) of
-   the v1 engine against a fixed anchor (roadmap 1.1, parked for the v1,
-   needed for the paper).
-3. **Training curve**: Elo versus generation and versus compute for the
-   champion lineage, from a fixed-N gauntlet of selected generations
-   against one anchor at fixed nodes (the gate figures are SPRT
-   bookkeeping, not publishable). Fixed nodes: shares the machine.
-4. **One ablation table under one protocol**: today's figures mix random
-   openings and the suite, nodes and clocks. Either present them with
-   their protocols, or re-run the key ones with the final net at
-   `nodes=1000` on the suite (fixed nodes: shares the machine).
-5. **Game statistics**: game length, draw rate, first-player advantage,
-   tuzdik frequency, from the archived datasets.
-6. **Total compute** for the whole project (CPU-hours, GPU-hours),
-   reconstructed from the CSVs and run logs.
-7. **Reproducibility package**: a tagged commit, the configs and seeds, the
-   final nets, and the final training window (Zenodo-sized).
+Revision 1 is merged (`docs/paper/draft.md`, #87; the indirect external comparison, #88). It answers `docs/paper/review-1.md`, and every measurement it still lacks is marked `TODO(data)` in the draft. Gonza, 2026-10-10: **keep going until the paper is final**; do not stop at revision 2.
 
-## Order
+**How the next session picks this up.**
+1. On the training machine, read the queue logs (table below) to see what has finished. Each finished cell leaves its JSON in `experiments/results/`.
+2. Record what finished: log, `ELO.md` row, and the paper section named in the table.
+3. Write revision 2 of `docs/paper/draft.md`, folding everything in.
+4. Run a new critical review (`docs/paper/review-2.md`) and answer it, as revision 1 did.
+5. Repeat until no `TODO(data)` remains, or each remaining one is declined in the text with its reason.
 
-After the v1 end state (roadmap header): items 3, 4, 5 and 6 at fixed
-nodes or offline (can share the machine); items 1 and 2 under a clock
-(machine alone). Then the draft.
+### Provisional figures (result files on the training machine, not yet in git)
+
+Strength versus time, residual network `fb36-res3` against the champion `fb311c-gen20`. Balanced suite, 100 pairs, tablebases on both sides, machine alone. These figures fill Table 5 (§7.5) and settle roadmap §10 item 4.
+
+| Time per move | Elo of the residual net | Result file |
+| --- | --- | --- |
+| 300 ms | +19.1 [−28.8, +67.8] | `experiments/results/2026-10-10-paper-time-fb36-res3-vs-fb311c-gen20-movetime300.json` |
+| 3 s | +45.4 [+2.7, +89.5] | `experiments/results/2026-10-10-paper-time-fb36-res3-vs-fb311c-gen20-movetime3000.json` |
+
+With the 100 ms (−19.4) and 1 s (+8.7) points already in the draft, the reading is: the small network is right for fast clocks, and from about 3 s per move the large one is better. Commit both JSONs together with the log before the figures enter the paper.
+
+### Queues left running on the training machine
+
+The other session (2026-10-10, cut off) launched them as independent processes. They live in `experiments/batch/runs/paper-todo/` (not in git: scripts, logs and inputs). Each script skips a cell whose JSON already exists, so relaunching one resumes it. The dependency chain is:
+
+- `paper-curves/chain.log` (the 3 s match) gates `fixed.sh`, `train.sh` and `bot.sh`.
+- `train.sh` gates `train237.sh`.
+- All of them gate `clock.sh`, which also waits for `bot.done` and an idle machine.
+
+| Script (log) | Kind | Cells, result name `2026-10-10-paper-…` | Paper section |
+| --- | --- | --- | --- |
+| `fixed.sh` (`fixed.log`) | fixed nodes, shares the machine | `terminal-result-vs-margin-gen20-n1000`: result-valued vs margin terminals on the champion. It uses the old binary of commit `bf1117f`, built into `target/oldterm` from a worktree `../toguz-oldterm`, because the option was later removed. 600 pairs, seed K 7200. | §7.4, Table 3 |
+| | | `suite2-…-n1000`: a second suite, `data/openings/kazakh-balanced-600-fb311c.txt`, selected by the champion's generation 10 from `kazakh-candidates-fb311c-gen10.txt`. On it, the input ablation (`fb38-new407` vs `fb38-control237`, K 7201) and the generation 10 to 20 step (K 7202). | §6, §7.1, §7.3 |
+| | | `opening65-` / `opening76-gen20-selfplay-n8000`: champion self-play, with tablebases, from each first move, 200 pairs each (K 7203, 7204). The White score comes from the TKN. | §7.7 (`65` vs `76`) |
+| | | Joint panel with the champion added, 1k/8k/64k nodes, `DATE=2026-10-05`, log `panel.log` | §7.2 |
+| `train.sh` (`train.log`) | GPU training, then fixed nodes | T1, roadmap 3.22: generation 20 retrained with 12 epochs (`fb311c-gen20-e12`), against generation 20 (K 7210) | §7.1 (epochs per generation) |
+| | | T2: a second seed of the 407-wide arm (`fb38-new407-s1`), against both arms (K 7211) | §7.3 |
+| `train237.sh` (`train237.log`) | GPU training with the trainer of commit `88c7412` (worktree `../toguz-old237`), then fixed nodes | A second seed of the 237-wide arm (`fb38-control237-s1`), and an equal-parameter control (`fb38-control237-w344`, first layer 344, about the 407 net's size). Four matches, K 7230 to 7233. | §7.3 (seed variance; capacity vs features) |
+| `bot.sh` (`bot-runner.log`, `bot.log`) | PlayStrategy | Two hours of rated matchmaking at 5+2 with the v1 engine, then `bot.done` | §7.6 (rated series, if any game is played) |
+| `clock.sh` (`clock.log`) | under a clock, machine alone | `threads8-vs-1-gen20-movetime100` (K 7220) and `tb-on-vs-off-gen20-movetime100` (K 7221) on the champion. Then `book-diverse-gen20-movetime100` / `-movetime1000` (K 7222, 7223) from `book-diverse-300.txt`: 300 in-book positions at plies 4 to 8 of the v1.1 book. | §7.4, §7.7 |
+
+Also done there, but not in git:
+- `references-verified.md`: the verified bibliography, also copied below.
+- `training-hours.txt`: 49.1 GPU hours of training, summed from every net's `.train.json` by `training_hours.py`.
+
+Commit the scripts and these two files with the records, so the queue is reproducible.
+
+### Decisions on the remaining items (Gonza and the coordinator, 2026-10-10)
+
+- **The 41-million-parameter AlphaZero (Zhussupova 2026)** publishes no weights, so it gets no direct match. Retraining it would take 172 GPU hours, which is not worth it. The paper compares indirectly through the four-level mobile application, assuming it is the same application (§7.6, done in #88). Pending: a few games of the champion against the application's top level, transcribed by hand like the 2026-09-18 game. Gonza plays them; 5 to 10 games would make the point solid.
+- **Zenodo.** Deposit the code, nets, suite, book and final training window right before submission, with Gonza's account, to get a DOI for Appendix A. It is not needed earlier.
+- **PlayStrategy:** try the bot for a while (`bot.sh`), without spending resources if nobody plays.
+- **Old code is not an excuse.** Removed options come back from git history. Each item is judged on its value to the paper:
+  - *Worth doing:* the 237-wide arm's second seed and the equal-parameter control. Together they answer the reviewer's central objection, capacity against features (`train237.sh`).
+  - *Declined, with the reason stated in the paper:*
+    - Kozdatu ablation: a new campaign for a generality claim the paper does not need, so the claim is removed.
+    - Re-running tree reuse, the solver and `c_base` on the champion: established techniques already measured with intervals, and `c_base` only shows above 180k simulations (about a day).
+    - A binary hash per table: each record already names its commit.
+
+### Verified references (researcher, 2026-10-10)
+
+These replace the `TODO(ref)` entries of the draft. Caveats are kept inline.
+
+1. I. Danihelka, A. Guez, J. Schrittwieser, D. Silver, "Policy improvement by planning with Gumbel," ICLR 2022 (poster), OpenReview `bERaNdoegnO`. No DOI.
+2. M. H. M. Winands, Y. Björnsson, J.-T. Saito, "Monte-Carlo Tree Search Solver," Computers and Games 2008, LNCS 5131, pp. 25-36, doi:10.1007/978-3-540-87608-3_3.
+3. J. W. Romein, H. E. Bal, "Solving awari with parallel retrograde analysis," Computer 36(10):26-33, 2003, doi:10.1109/MC.2003.1236468.
+4. G. Irving, J. Donkers, J. Uiterwijk, "Solving Kalah," ICGA Journal 23(3):139-147, 2000, doi:10.3233/ICG-2000-23303.
+5. O. Neumann, C. Gros: "Scaling laws for a multi-agent reinforcement learning model," arXiv:2210.00849, 2022 (ICLR 2023 poster, probable); and "AlphaZero neural scaling and Zipf's law: a tale of board games and power laws," arXiv:2412.11979, 2024 (NeurIPS 2025 poster, unconfirmed).
+6. D. J. Wu, "Accelerating self-play learning in Go," arXiv:1902.10565, 2019 (AAAI-20 RLG workshop). Its §4.2 covers the game-specific features: liberties, ladders, pass-alive, komi parity.
+7. A. L. Jones, "Scaling scaling laws with board games," arXiv:2104.03113, 2021.
+8. D. Silver et al., Science 362(6419):1140-1144, 2018, doi:10.1126/science.aar6404.
+9. D. Silver et al., Nature 550(7676):354-359, 2017, doi:10.1038/nature24270.
+10. D. Silver et al., Nature 529(7587):484-489, 2016, doi:10.1038/nature16961. The input features detail (Extended Data Table 2) is unverified.
+11. D. Zhussupova, "Applying self-play reinforcement learning to Kazakh national board games: a case study on Togyzkumalak," JPCSIT 4(2):3-13, 2026, doi:10.26577/jpcsit4220261. Mismatch: the journal pages also list it as vol. 3 no. 4, 2025.
+12. A. Wald, "Sequential tests of statistical hypotheses," Ann. Math. Statist. 16(2):117-186, 1945, doi:10.1214/aoms/1177731118.
+13. Fishtest, `https://github.com/official-stockfish/fishtest`; M. Van den Bergh, "Normalized Elo," `http://hardy.uhasselt.be/Fishtest/normalized_elo.pdf` (pentanomial; fetch before printing).
+14. Y. Nasu, "Efficiently updatable neural-network-based evaluation functions for computer shogi," Ziosoft Computer Shogi Club, 2018, `https://github.com/ynasu87/nnue/blob/master/docs/nnue.pdf`.
+15. Leela Chess Zero, `https://lczero.org/` and `https://github.com/LeelaChessZero/lc0` (cite through its `CITATION.cff`).
+16. S. Pohl, "UHO 2024 (Unbalanced Human Openings)," `https://www.sp-cc.de/uho_2024.htm`. No source was found that fishtest adopted UHO, so soften that claim in §3 and §6.
