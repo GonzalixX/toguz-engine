@@ -1,14 +1,20 @@
 # Roadmap: the strongest engine at every time control
 
-Pending work only. Anything finished is removed from this file; its record
-lives in the ADRs, `experiments/ELO.md` and git history.
+Pending work and the order to do it in (§10). Finished items keep their number
+as a one-line stub (status and record); their full text is in
+[`docs/history/roadmap-closed.md`](history/roadmap-closed.md). Each
+measurement lives dated in `experiments/log/`, indexed from
+`experiments/ELO.md`; decisions live in the ADRs.
 
-**Re-ordered on 2026-09-27 from the model review,
-`docs/reviews/2026-09-27-model-review.md`**, which holds the argument for
-the new items and the new order; the 2026-09-20 engine review
+**History of the order.** Re-ordered on 2026-09-27 from the model review,
+`docs/reviews/2026-09-27-model-review.md`, which holds the argument for the
+new items and the new order; the 2026-09-20 engine review
 (`docs/reviews/2026-09-20-engine-review.md`) holds the argument for the
-items that predate it. Item numbers are stable: new items take new
-numbers inside their section, nothing was renumbered.
+items that predate it; the 2026-10-05 network review
+(`docs/reviews/2026-10-05-network-and-training-review.md`) added 3.14-3.18.
+The order in force is §10 (set 2026-10-08, updated 2026-10-10). Item numbers
+are stable: new items take new numbers inside their section, nothing was
+renumbered.
 
 **The goal, stated by Gonza on 2026-09-20: the strongest engine for this
 game at *every* time control — short, medium, long, and unlimited.** Not
@@ -18,11 +24,9 @@ the strongest at `movetime=100`, which is where almost every rung of
 **The v1 was reached on 2026-10-10.** Champion `fb311c-gen20` (407-wide
 input, margin loss, policy mask, result-valued terminals, `c_base = 2000`),
 the champion's own opening book, kazakh tablebases (`s = 0..7`), tree reuse,
-threads in one game and a hardware-adaptive `tk-engine`. Figures live in
-`experiments/ELO.md` and the logs it indexes; the headline ones: +52.8
-[+35.9, +70.0] over `fb311c-gen10` at `movetime=100` (3.19), which was
-+197.9 over `v35c-gen115`; +285.2 [+204.8, +403.8] for the book at
-`movetime=100` from the initial position.
+threads in one game and a hardware-adaptive `tk-engine`. Its figures (the
+champion over `fb311c-gen10`, over the previous lineage, and the book) live
+in `experiments/ELO.md` and the logs it indexes.
 
 **The end state, and where each part is recorded:**
 
@@ -45,9 +49,8 @@ threads in one game and a hardware-adaptive `tk-engine`. Figures live in
    `experiments/log/2026-10-10-book-fb311c-gen20.md`, ADR 0018 addenda
    2026-10-09 and 2026-10-10).
 6. **Deployed** - done 2026-10-10: `python/playstrategy-bot` defaults to the
-   champion network and its book (`DEFAULT_NET`, `DEFAULT_BOOK` in `bot.py`;
-   ADR 0020 addendum 2026-10-09 records the net, the book default has no
-   addendum yet; it sets no `TbPath`);
+   champion network, its book and the tablebases (`DEFAULT_NET`,
+   `DEFAULT_BOOK` in `bot.py`; ADR 0020 addenda 2026-10-09 and 2026-10-10);
    `README.md`, `CLAUDE.md`, `docs/architecture.md` and `experiments/ELO.md`
    describe it.
 
@@ -80,201 +83,79 @@ and follow-ups; **P3** = opportunistic. **Effort:** **S** = one session,
 
 ## 1. Measure first
 
-### 1.1 The time-scaling curve of `az` — measured at fixed nodes 2026-09-27
+Full text of the done items: `docs/history/roadmap-closed.md`.
 
-2N vs N: +42.5 [+25.2, +60.0] at 8.6k simulations (≈100 ms), +53.7
-[+36.3, +71.4] at 38k (≈400 ms), +28.7 [+10.8, +46.8] at 180k (≈1.6 s),
-−13.9 [−53.8, +25.7] at 750k (≈6.4 s, 50 pairs). The last cell is 50
-pairs and does **not** establish a plateau; 4.7 re-opens it. The time
-anchors under a clock and the champion's re-measured curve are parked (§9).
-Record: `experiments/log/2026-09-25-roadmap-1.1-az-node-scaling.md`.
-
-### 1.10 A balanced opening suite for measurement — done 2026-09-28
-
-`data/openings/kazakh-balanced-600.txt` (600 openings with `|value| ≤ 0.10`
-by `v34-gen60`) and `tk-arena-cli --openings`: signal-to-noise 3.70 vs 2.33
-for random openings. Suite Elo is a different scale and is never chained
-(ADR 0019 addendum 2026-09-28). Record:
-`experiments/log/2026-09-28-roadmap-1.10-opening-suite.md`.
-
-### 1.11 The every-control panel and a joint rating — done 2026-10-08
-
-`experiments/panel.sh` with `python/plots/joint_rating.py`: the nets rank
-the same at `nodes=1000` to `512000`, and `fb311c-gen10` leads `v35c-gen115`
-by +187 / +202 / +242 / +238 at 1k / 8k / 64k / 512k. Record:
-`experiments/log/2026-10-08-roadmap-1.11-panel.md`; table in
-`experiments/ELO.md`. Follow-up: a later champion must join
-`PANEL_NETS_LONG` to be rated at 64k/512k; the panel was not re-run on the
-post-#58 / post-1.14 binary.
-
-### 1.12 Book and clock portrait of the champion — done 2026-10-07
-
-The `az-gen7` book is harmful for `fb311c-gen10`: −292.9 [−339.3, −253.8]
-at `movetime=100`; the champion plays without it (a new book would have to
-be built with it, not scheduled). `ab-nnue` is +636 to +684 Elo behind, so
-the §9 trigger did not fire. The 5 s rows carry 7 timeouts (RAM) and are not
-clean. Record: `experiments/log/2026-10-07-roadmap-1.12-book-and-portrait.md`.
-
-### 1.13 Re-balance the suite for today's champion — done 2026-10-08, not adopted
-
-Re-scored by `fb311c-gen10` at 50,000 nodes, the suite measured Elo/width
-2.85 against the old one's 2.73 (+4.4 %, noise). The old suite stays;
-revisit (re-run the `generate` of the record and count) if a future
-champion sees decided openings (`|v| > 0.9`) in it. Record:
-`experiments/log/2026-10-08-roadmap-1.13-suite-rebalance.md`.
-
-### 1.14 MCTS terminal value scale — done 2026-10-07
-
-A real MCTS terminal was valued `margin / 162` while network and tablebase
-leaves are in result scale. `terminal=result` won **+22.0 [+7.8, +36.3]**
-at `movetime=100` (600 pairs, balanced suite) and is the only path now
-(`terminal_value`, `crates/tk-search/src/mcts/node.rs`); plain MCTS/UCT and
-`UniformRollout` changed too, unmeasured. Datasets and nets from before
-2026-10-07 are on the margin scale and not comparable. Record:
-`experiments/log/2026-10-07-mcts-terminal-value-screen.md`; ADR 0016 addendum
-2026-10-07.
+- **1.1 Time-scaling curve of `az`** - measured at fixed nodes 2026-09-27.
+  The time anchors under a clock and the champion's re-measured curve are
+  parked (§9). Record: `experiments/log/2026-09-25-roadmap-1.1-az-node-scaling.md`.
+- **1.10 Balanced opening suite** - done 2026-09-28:
+  `data/openings/kazakh-balanced-600.txt` and `tk-arena-cli --openings`. Suite
+  Elo is a different scale and is never chained (ADR 0019 addendum
+  2026-09-28). Record: `experiments/log/2026-09-28-roadmap-1.10-opening-suite.md`.
+- **1.11 Every-control panel and joint rating** - done 2026-10-08
+  (`experiments/panel.sh`, `python/plots/joint_rating.py`). Still open: a
+  later champion must join `PANEL_NETS_LONG` to be rated at 64k/512k, and the
+  panel was not re-run on the post-#58 / post-1.14 binary. Record:
+  `experiments/log/2026-10-08-roadmap-1.11-panel.md`.
+- **1.12 Book and clock portrait of the champion** - done 2026-10-07: the
+  `az-gen7` book was harmful for `fb311c-gen10`, the `ab-nnue` revival trigger
+  (§9) did not fire, the 5 s rows are not clean. Record:
+  `experiments/log/2026-10-07-roadmap-1.12-book-and-portrait.md`.
+- **1.13 Re-balance the suite for today's champion** - done 2026-10-08, not
+  adopted; revisit if a future champion sees decided openings (`|v| > 0.9`)
+  in the suite. Record: `experiments/log/2026-10-08-roadmap-1.13-suite-rebalance.md`.
+- **1.14 MCTS terminal value scale** - done 2026-10-07: terminals are valued
+  by the game result, the only path now (`terminal_value`); data and nets from
+  before 2026-10-07 are on the margin scale and not comparable. ADR 0016
+  addendum 2026-10-07; record: `experiments/log/2026-10-07-mcts-terminal-value-screen.md`.
+- **1.15 Conversion/defence diagnostic set** - parked, §9.
 
 ---
 
 ## 2. Speed of the neural evaluation
 
-### 2.1 In-process inference — done 2026-09-26
-
-`tk-net` runs the network in safe Rust from `.safetensors`: +22.0 at
-`movetime=100`, +52.5 at `movetime=1000` over ORT. Records:
-`experiments/log/2026-09-26-roadmap-2.1-native-vs-ort-equal-time.md`, ADR 0016
-addendum 2026-09-26 (D3). `i16`/`i8` weights only if 3.6 makes the forward
-pass the bottleneck at play time.
-
-### 2.2 Vectorised NNUE and 2.3 `ab-nnue` vs `az` — parked 2026-09-27
-
-Moved to §9. Revival trigger: `ab-nnue` within ~30 Elo of `az` at
-`movetime=20`. **Not fired** by 1.12 (2026-10-07): `az` +636.4 at 100 ms,
-+683.5 at 20 ms. Design stays decided on record (ADR 0015 addendum
-2026-09-20).
+- **2.1 In-process inference** - done 2026-09-26 (`tk-net`, safe Rust from
+  `.safetensors`). ADR 0016 addendum 2026-09-26 (D3); record:
+  `experiments/log/2026-09-26-roadmap-2.1-native-vs-ort-equal-time.md`. Integer
+  weights were tried in 3.21 and not adopted.
+- **2.2 Vectorised NNUE and 2.3 `ab-nnue` vs `az`** - parked 2026-09-27,
+  §9. Revival trigger: `ab-nnue` within ~30 Elo of `az` at `movetime=20`.
+  Not fired by 1.12 (2026-10-07). Design stays decided on record (ADR 0015
+  addendum 2026-09-20).
 
 ---
 
 ## 3. Training
 
 Plan and sub-item detail for 3.1-3.6: `docs/plans/training-campaign.md`.
+Full text of the done items: `docs/history/roadmap-closed.md`.
 
-### Closed
+**Done, measured or closed**
 
-- **3.1 Value mix** — done 2026-09-26, `--value-mix 0.75`
-  (`experiments/log/2026-09-25-roadmap-3.1-value-mix.md`).
-- **3.2 Record the opening** — measured 2026-09-26, not adopted
-  (`experiments/log/2026-09-26-roadmap-3.2-record-opening.md`).
-- **3.3 Long campaign (v33)** — done 2026-09-27; plateau after gen 10
-  (`experiments/log/2026-09-27-roadmap-3.3-v33-campaign.md`).
-- **3.4 Warm start and a four-generation window (v34)** — done 2026-09-27;
-  `v34-gen60` +76.5 [+63.4, +89.8] over `v33-gen30`
-  (`experiments/log/2026-09-27-roadmap-3.4-v34-warm-start-campaign.md`).
-- **3.10 Tablebases in self-play** — closed 2026-10-05 without being built:
-  0.14 % of champion self-play positions are non-terminal with `s ≤ 7`
-  (`experiments/log/2026-10-05-roadmap-3.10-tablebase-reach.md`).
-- **3.8 Move-consequence input features** — done 2026-10-06: the 407-wide
-  `az` input (`docs/az-encoding.md`) beat the 237-wide one by +167.3
-  [+145.9, +190.0] at `nodes=1000` (600 pairs). `python/az` trains 407 only;
-  `tk-net`'s 237 inference stays while 237 nets are in use (deferred
-  deletion)
-  (`experiments/log/2026-10-06-roadmap-3.8-move-features.md`).
-- **3.14 Margin loss** — done 2026-10-06: scale 12, Huber, `w_margin` 0.2,
-  +18.3 [+5.7, +30.9] over the v35b loss; now the only loss
-  (`experiments/log/2026-10-06-roadmap-3.14-margin-loss.md`).
-- **3.15 Phase balance** — not adopted 2026-10-06: `--late-keep 0.5` ties,
-  +0.6 [−16.3, +17.4]; switch deleted
-  (`experiments/log/2026-10-06-roadmap-3.15-3.18-screens.md`).
-- **3.18 Mask illegal pits in the policy loss** — done 2026-10-06, always on
-  (same log).
-- **3.11 Continuous training without a filtering gate** — not adopted
-  2026-10-06: −31.6 [−49.5, −14.0] against the control at equal
-  generations, tie at equal machine time. The control's last net,
-  `fb311c-gen10`, became the champion; `WINDOW=auto` and `TRAIN_FROM` deleted
-  (`experiments/log/2026-10-06-roadmap-3.11-campaign-preset.md`,
-  `experiments/log/2026-10-06-champion-fb311c-gen10.md`).
-- **3.19 Continue the champion's campaign** — done 2026-10-09: gens 11-20
-  all accepted, gate Elo plateau; `fb311c-gen20` crowned, +52.8 [+35.9,
-  +70.0] over `fb311c-gen10` at `movetime=100`
-  (`experiments/log/2026-10-09-champion-fb311c-gen20.md`).
-- **3.16 Replay ratio** — not adopted 2026-10-06, measured inside 3.11's
-  treatment campaign; `--samples-per-new-row` deleted (ADR 0016 addendum
-  2026-10-06).
+- **3.1 Value mix** - done 2026-09-26 (`--value-mix 0.75`). `experiments/log/2026-09-25-roadmap-3.1-value-mix.md`.
+- **3.2 Record the opening** - measured 2026-09-26, not adopted. `experiments/log/2026-09-26-roadmap-3.2-record-opening.md`.
+- **3.3 Long campaign (v33)** - done 2026-09-27. `experiments/log/2026-09-27-roadmap-3.3-v33-campaign.md`.
+- **3.4 Warm start and a four-generation window (v34)** - done 2026-09-27. `experiments/log/2026-09-27-roadmap-3.4-v34-warm-start-campaign.md`.
+- **3.5 Self-play simulations and campaign v35** - done 2026-09-28 (128 simulations). `experiments/log/2026-09-28-roadmap-3.5-v35-and-size-screen.md`. Playout-cap randomisation is 3.20.
+- **3.6 A network per budget** - measured 2026-10-09, not adopted for the v1: `fb36-res3` is stronger per node and loses at 100 ms; it stays as the long-control candidate, settled by the paper's strength-versus-time curve (§10 item 4). `experiments/log/2026-10-09-roadmap-3.6-res3.md`.
+- **3.7 Weight averaging (EMA)** - done 2026-09-27, always on. `experiments/log/2026-09-27-roadmap-3.7-ema.md`.
+- **3.8 Move-consequence input features** - done 2026-10-06: the 407-wide `az` input (`docs/az-encoding.md`); `python/az` trains 407 only, `tk-net`'s 237 inference stays while 237 nets are in use (deferred deletion). `experiments/log/2026-10-06-roadmap-3.8-move-features.md`.
+- **3.9 Lockstep self-play on the GPU** - parked, §9.
+- **3.10 Tablebases in self-play** - closed 2026-10-05 without being built. `experiments/log/2026-10-05-roadmap-3.10-tablebase-reach.md`.
+- **3.11 Continuous training without a filtering gate** - not adopted 2026-10-06; its control's last net became `fb311c-gen10`. `experiments/log/2026-10-06-roadmap-3.11-campaign-preset.md`, `experiments/log/2026-10-06-champion-fb311c-gen10.md`.
+- **3.12 Reanalyse, 3.13 Auxiliary heads, 3.17 Win/draw/loss head** - parked, §9.
+- **3.14 Margin loss** - done 2026-10-06, the only loss now. `experiments/log/2026-10-06-roadmap-3.14-margin-loss.md`.
+- **3.15 Phase balance** - not adopted 2026-10-06, switch deleted. `experiments/log/2026-10-06-roadmap-3.15-3.18-screens.md`.
+- **3.16 Replay ratio** - not adopted 2026-10-06 (measured inside 3.11's campaign), `--samples-per-new-row` deleted. ADR 0016 addendum 2026-10-06.
+- **3.18 Mask illegal pits in the policy loss** - done 2026-10-06, always on. Same log as 3.15.
+- **3.19 Continue the champion's campaign** - done 2026-10-09: `fb311c-gen20` crowned. `experiments/log/2026-10-09-champion-fb311c-gen20.md`.
+- **3.21 Integer inference of the `az` network** - measured 2026-10-09, not adopted (no faster, and −7.2 [−22.6, +8.1] at `movetime=100`; code deleted). `experiments/log/2026-10-09-roadmap-3.21-int8.md`.
 
-### 3.5 Self-play simulations and campaign v35 — done 2026-09-28
+The ten findings of `docs/reviews/2026-10-05-network-and-training-review.md`
+all landed: 3.14, 3.8, 3.15, 3.16 and 3.18 closed, 3.17 parked in §9, finding
+10 in §6, finding 9 needs no action.
 
-128 self-play simulations beat 64; `v35b-gen75` was **+104.4 [+85.4,
-+124.0] over `v34-gen60`** at `movetime=100` (600 pairs, balanced suite).
-Playout-cap randomisation: not pursued (cut 2026-09-28, §9). Record:
-`experiments/log/2026-09-28-roadmap-3.5-v35-and-size-screen.md`.
-
-### 3.7 Weight averaging — done 2026-09-27
-
-EMA of the weights (`--ema-decay`, default 0.9995), always on: +14.5
-[+3.6, +25.4] over the raw weights at `nodes=1000` (600 pairs). Decay not
-swept. Record: `experiments/log/2026-09-27-roadmap-3.7-ema.md`.
-
-### 3.9 Lockstep self-play on the GPU (P1, M-L, own plan, conditional on 3.6's screening)
-
-- **What.** K games (1,000-4,000) advance one simulation step together;
-  their leaves go to the GPU as one batch in a fixed game order, so the
-  games stay deterministic (GPU kernel determinism pinned and checked).
-  Play-time inference stays on the CPU (`tk-net`). Needs a plan in
-  `docs/plans/` choosing the bridge (a Rust CUDA/Torch binding, or Rust
-  search driving a Python inference server over shared memory); a heavy
-  new dependency is **asked** before adding.
-- **Why, and the Amdahl ceiling.** Self-play spends ~3.5 leaves per
-  `evaluate_batch` call (roadmap 2.1, `benches/RESULTS.md`); of the
-  self-play wall clock, 52 % is CPU inference and 48 % is search, with
-  12 self-play threads on 8 cores / 16 hardware threads (4 spare, not
-  measured as saturated)
-  (`experiments/log/2026-09-27-model-review-evidence.md`, excerpting
-  `experiments/log/v35-sims.log`; reference machine, `experiments/ELO.md`).
-  The Amdahl bound below assumes that 12-thread figure and ignores
-  whatever ≤ SMT-sized gain the spare hardware threads could still add,
-  which would only loosen the ceiling, not tighten it. Even
-  with inference cost driven to zero, Amdahl caps the speedup at
-  1 / (1 − 0.52) ≈ **2.1× with today's network** — not the ">10×" first
-  estimated in the model review. Its real value is different: it makes a
-  bigger network affordable in self-play, since a bigger network's
-  inference share would otherwise dominate self-play time and pay its
-  cost twice (once at play time, once generating data). Full argument:
-  model review §2 (verdict revised to match this ceiling).
-- **Order.** Not scheduled on its own: it is worth building only if 3.6's
-  fixed-node size screen (237-wide input, v34/v35 data; 3.8 is closed and
-  407 is now the input, §3 Closed) shows a larger network winning. If
-  no size wins, this item stays parked.
-- **Done when.** Positions/hour before and after at 64 simulations;
-  datasets at fixed seeds reproducible run to run; one v-campaign
-  generation produced by it.
-
-### 3.6 A network per budget — measured 2026-10-09, not adopted for the v1
-
-`fb36-res3` (256 + 3 residual blocks, from scratch on fb311c gens 15-20)
-against `fb311c-gen20`: **+98.4** at `nodes=1000`, **−19.4 [−36.9, −2.0]** at
-`movetime=100`, **+8.7 [−14.6, +32.0]** at `movetime=1000`. Stronger per
-node, too slow per node to win at 1 s; the gap grows with time. The v1 ships
-one network; `fb36-res3` is kept as the long-control candidate, and the
-paper's strength-versus-time curve settles the crossover. Record:
-`experiments/log/2026-10-09-roadmap-3.6-res3.md`.
-
-### From the 2026-10-05 network review (3.14-3.18)
-
-`docs/reviews/2026-10-05-network-and-training-review.md` ranks ten
-findings on `v35b-gen75`, its input and its training recipe, numbered 1-10
-below. They land here as follows:
-
-- **3.14:** finding 1 (closed 2026-10-06, see §3 Closed).
-- **3.8:** findings 2-4 (dead inputs, count representation, scaling;
-  closed 2026-10-06, see §3 Closed). The 407-wide input carries them, so
-  they cost no second format break.
-- **3.15 and 3.16:** findings 5 and 6 (both closed 2026-10-06, see §3
-  Closed).
-- **3.17 and 3.18:** findings 7 and 8 (3.18 closed 2026-10-06, see §3
-  Closed; 3.17 parked in §9).
-- **§6:** finding 10.
-- **No action:** finding 9 (residual collinearity, harmless under weight
-  decay once 2-4 are fixed).
+**Pending**
 
 ### 3.20 Randomised search budget in self-play (P2, S-M)
 
@@ -283,19 +164,7 @@ that trains only value and margin; a minority get the full search and also
 train policy. More games per machine hour, and self-play is the loop's
 bottleneck. Can come out worse, so one decision: a campaign with it against
 the control at equal machine time (Elo per self-play hour). Source: Wu 2019,
-arXiv 1902.10565. After 3.19.
-
-### 3.21 Integer inference of the `az` network — measured 2026-10-09, not adopted
-
-int8 trunk weights (first layer kept f32; all-int8 agreed on the top move
-only 94.8 %) with i16 activations: 97.0 % top-1 agreement with f32, value
-MAE 0.008, but **not faster** (`net_evaluate` 2.85 vs 2.68 µs at batch 1,
-same at batch 3-5: the f32 net already exploits the sparse input and costs
-~2.5 µs) and **−7.2 [−22.6, +8.1]** against f32 at `movetime=100` (600
-pairs, `fb311c-gen10`, machine alone;
-`experiments/results/2026-10-09-3.21-int8-vs-f32-movetime100.json`,
-`experiments/batch/runs/post-319/`). Code deleted (branch `feat-3.21-int8`
-not merged).
+arXiv 1902.10565.
 
 ### 3.22 More training per generation (P3, S)
 
@@ -318,78 +187,21 @@ tokens, 10^8 parameters and GPUs. What decides here is strength per
 microsecond of inference, hence 3.6, 3.20 and 3.21 first. A transformer stays a possible screening candidate, offline, only
 if those stall.
 
+
 ---
 
 ## 4. Long time controls
 
-### 4.7 PUCT exploration that grows with visits — done 2026-10-07
+Full text of the done items: `docs/history/roadmap-closed.md`.
 
-`c(N) = c_init + log((1 + N + c_base) / c_base)` with `c_base = 2000` is the
-`az` default (adopted 2026-09-28). Champion vs itself, balanced suite, fixed N:
-**+41.9 [+7.0, +77.6]** at `nodes=64000` (150 pairs); confirmed with
-`fb311c-gen10` against the constant coefficient, +68.0 [+32.7, +104.8] at
-180k and +59.6 [+18.4, +102.6] at 750k. Records:
-`experiments/log/2026-09-28-roadmap-4.7-puct-growth.md`,
-`experiments/log/2026-10-07-roadmap-4.7-confirmation.md`.
-
-### 4.1 Reuse the tree between moves — done 2026-09-27
-
-Always on for `az` and `tk-engine` (not self-play): +15.9 [+6.1, +25.8] at
-`nodes=8600` (600 pairs). ADR 0016 addendum 2026-09-27; record
-`experiments/log/2026-09-27-roadmap-4.1-tree-reuse.md`. Still open (P2): the
-effective visits per move at two controls (`tree_reuse_visits` example,
-clock-bound, machine alone), and whether self-play should reuse too (it
-changes the training targets; measure as a campaign variant).
-
-### 4.2 Smaller node and memory cap — done 2026-09-27
-
-`Node` 232 → 72 bytes, 1 GiB cap per search (ADR 0016 addendum
-2026-09-26).
-
-### 4.3 Threads for a single game - done 2026-10-08
-
-`az:...,threads=N` / TKP `Threads=N`, root-parallel over the sequential-halving
-candidates (plan `docs/plans/single-game-threads.md`). Fixed-node sanity
-**exact** (`threads=8` and `threads=1` write identical TKN). `threads=8` vs
-`threads=1`, champion with tablebases, balanced suite, fixed N: **+120.1
-[+89.4, +152.6]** at `movetime=100` (200 pairs) and **+65.0 [+23.8, +108.1]**
-at `movetime=1000` (100 pairs, 81 of them reconstructed after a power cut).
-Bench: about 2x at 8 threads, flat past 8 (the root has at most 9 live
-candidates). At 1000 ms `threads=8` lost 2 games on time (deadline overshoot,
-fixed in 4.8). The 1 GiB tree cap binds at about 4.5 s per move with 8
-threads (4.8). Threads became the engine's default with 4.8. ADR 0016
-addendum 2026-10-08; record `experiments/log/2026-10-08-roadmap-4.3-threads.md`.
-
-### 4.8 Tree memory and a hardware-adaptive engine - done 2026-10-09
-
-The 1 GiB tree cap bound at about 4.5 s per move with 8 threads (about 14 s
-with 1); past it the search kept counting simulations but stopped expanding.
-Now: children are compact 12-byte edges and a node exists only once visited
-(about 180 bytes per simulation instead of 650), storage is chunked (growth
-never copies the tree under a deadline), a halving-eliminated candidate's
-subtree is freed under memory pressure, the byte cap is configurable
-(`TreeMB` TKP option, `az` `tree_mb=`), and `tk-engine` resolves `Threads`
-(`min(cores, 8)`) and `TreeMB` (half the free RAM) automatically. The
-threaded deadline overshoot is fixed. No Elo measurement (Gonza,
-2026-10-08): it is better by construction; the search plays identically at
-fixed nodes (tests) and costs 2-5 % per simulation below the cap. Records:
-ADR 0016 addendum 2026-10-09, `benches/RESULTS.md` ("Roadmap 4.8"),
-`docs/architecture.md`. **Later, not now:** beyond about 8-9 threads, more
-cores need parallelism inside a candidate (virtual loss, or bigger batches
-for a GPU), §9.
-
-### 4.4 Pondering (P3, S-M, optional, no measurement)
-
-`ponder`/`ponderhit` in TKP and `tk-engine`; ADR 0013 addendum.
-
-### 4.5 Time manager default — done 2026-10-09, kept as is
-
-The default stays `clock_budget_trivial` (`remaining/20 + inc/2`, 30 ms
-margin): it front-loads and then converges to spending the increment with
-10 increments in hand, so it cannot flag, and it lost no game on time in
-2,200 (`docs/plans/time-management.md` §1-2). The one alternative tried
-(stop early when decided) lost −11.4. No sweep (Gonza, 2026-10-08); the v1
-book (end state, item 5) saves the opening's clock on top.
+- **4.1 Reuse the tree between moves** - done 2026-09-27, always on for `az` and `tk-engine` (not self-play). ADR 0016 addendum 2026-09-27; `experiments/log/2026-09-27-roadmap-4.1-tree-reuse.md`. Two follow-ups are parked in §9.
+- **4.2 Smaller node and memory cap** - done 2026-09-27 (`Node` 232 to 72 bytes, 1 GiB cap). ADR 0016 addendum 2026-09-26.
+- **4.3 Threads for a single game** - done 2026-10-08; threads became the engine default with 4.8. Plan `docs/plans/single-game-threads.md`; ADR 0016 addendum 2026-10-08; `experiments/log/2026-10-08-roadmap-4.3-threads.md`.
+- **4.4 Pondering** - parked, §9.
+- **4.5 Time manager default** - done 2026-10-09, kept as is (`clock_budget_trivial`). `docs/plans/time-management.md`.
+- **4.6 Long-control pipeline** - parked, §9.
+- **4.7 PUCT exploration that grows with visits** - done 2026-10-07, `c_base = 2000` is the `az` default. `experiments/log/2026-09-28-roadmap-4.7-puct-growth.md`, `experiments/log/2026-10-07-roadmap-4.7-confirmation.md`.
+- **4.8 Tree memory and a hardware-adaptive engine** - done 2026-10-09 (lazy 12-byte edges, chunked storage, `TreeMB`, automatic `Threads`/`TreeMB`). ADR 0016 addendum 2026-10-09, `benches/RESULTS.md` ("Roadmap 4.8"), `docs/architecture.md`. Later, not now: beyond about 8-9 threads, more cores need parallelism inside a candidate (virtual loss, or bigger batches for a GPU), §9.
 
 ---
 
@@ -414,7 +226,6 @@ tablebases was cut the same day (§9).
   2026-10-05 reach count (3.10's closing) already bounds it: 0.14 % of
   self-play positions.
 
-
 ---
 
 ## 7. Waiting on Gonza
@@ -423,7 +234,6 @@ tablebases was cut the same day (§9).
   `experiments/results/manual/master-pro-protocolo.md`; needs an Android
   device.
 - **PlayStrategy.** Running the bot passively so opponents challenge it.
-- **3.9's bridge dependency**, when its plan is written.
 
 ---
 
@@ -431,13 +241,30 @@ tablebases was cut the same day (§9).
 
 ### 8.1 Finish the English migration
 
-`experiments/log/*.md`, `experiments/results/`, dangling citations in
-Rust and Python comments, and what the binaries print. `git mv` and
-translation in one commit; never two language copies.
+Documents still in Spanish (ADR 0021 D1: `git mv` and translate in one commit,
+never two language copies of one document, then `rg` for citations of the old
+headings):
+
+- `THIRD_PARTY_NOTICES.md`.
+- `benches/RESULTS.md` (split: the live table and the dated history).
+- `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/bug.md` and
+  `.github/ISSUE_TEMPLATE/feature.md`.
+- `experiments/results/manual/`: `master-pro-protocolo.md`,
+  `adquisicion-datos-humanos.md`,
+  `2026-09-18_victoria-vs-togyzqumalaq-pro.md`,
+  `2026-09-18_ancla-externa-toguz-arena.md`.
+- `crates/tk-nnue/tests/fixtures/NOTES.md` and `python/az/tests/fixtures/NOTES.md`.
+- The comments in `.gitignore`.
+- Dangling citations in Rust and Python comments, and what the binaries print.
+
+`CONTRIBUTING.md` was migrated on 2026-10-10. The dated logs in
+`experiments/log/` are already in English.
 
 ### 8.2 Delete what was measured and not adopted
 
-- **`ClockManager::Adaptive`** — entangled with 4.5.
+- **`ClockManager::Adaptive`** - unblocked by 4.5 (closed 2026-10-09, the
+  trivial manager stays): the variant and its option are pending deletion, no
+  longer entangled with anything.
 - **`EarlyStopHeuristic`** — run as a throughput experiment (test-bench
   wall-clock saved at `movetime=`), then delete or adopt.
 
@@ -451,18 +278,22 @@ Kept so nothing is silently forgotten; none of it is scheduled:
 finish faster; the coordinator chose by Elo per effort). Parked with
 their reasons, not deleted from memory:
 
-- **3.9 lockstep GPU self-play** (M-L): larger networks lose at
-  `movetime=100` (3.6 screen); self-play throughput is not the bottleneck
-  at the current size.
+- **3.9 lockstep GPU self-play** (M-L): 3.6 measured a larger network
+  (`fb36-res3`, 407 wide): stronger per node (+98.4 at `nodes=1000`) but not
+  at play time (−19.4 at `movetime=100`, +8.7 at 1 s), so no larger network
+  is in the loop, and self-play throughput is not the bottleneck at the
+  current size. Resume only if a larger network is adopted. Design and the
+  Amdahl ceiling (about 2.1× with today's network): the 3.9 section of
+  `docs/history/roadmap-closed.md`.
 - **3.12 reanalyse, 3.13 auxiliary heads** (P2): no measured motive yet (see the 2026-10-08 list below).
-- **4.4 pondering** (P3): only pays against a human or a clocked
-  opponent over TKP; no such opponent is scheduled.
+- **4.4 pondering** (P3, S-M, optional, no measurement): `ponder`/`ponderhit`
+  in TKP and `tk-engine` (ADR 0013 addendum). Only pays against a human or a
+  clocked opponent over TKP; no such opponent is scheduled.
 - **Distance in the tablebases** (§5, L, `.tbz` break authorised):
   proofs at tablebase leaves buy conversion speed, not results; the
   repetition rule (ADR 0023) already stops cycling in won positions.
-- **Playout-cap randomisation** (3.5 follow-up), **§6** (YAML
-  reproducibility, tablebase hit-rate) and **8.1** (English migration of
-  the per-measurement logs).
+- **Playout-cap randomisation** (3.5 follow-up; superseded by 3.20, raised
+  again on 2026-10-09) and **§6** (YAML reproducibility, tablebase hit-rate).
 
 **Parked 2026-10-08 as measurement-only (Gonza: measure only what decides
 what ships and could come out worse):**
@@ -481,6 +312,10 @@ what ships and could come out worse):**
   the per-side score of a champion-vs-rival match on it. Never in a
   decision's Elo (decided openings carry no strength signal between two
   nets).
+- **4.1 follow-ups (P2):** the effective visits per move at two controls
+  (the `tree_reuse_visits` example, clock-bound, machine alone), and whether
+  self-play should reuse the tree too (it changes the training targets;
+  measure as a campaign variant).
 - **3.17 Win/draw/loss value head (P2, M):** three logits with
   cross-entropy instead of `tanh` + MSE; the search reads `P(win) - P(loss)`;
   changes `tk-net`'s output contract (ADR 0016 D3 addendum). Resume if the
@@ -524,74 +359,33 @@ Lean order (Gonza, 2026-10-08): measure only what decides what ships and
 could come out worse; no Elo for improvements that are monotone by
 construction.
 
-**The final measurement batch is closed (2026-10-08, every step done).**
-Records: panel `experiments/log/2026-10-08-roadmap-1.11-panel.md`, book and
-portrait `experiments/log/2026-10-07-roadmap-1.12-book-and-portrait.md`,
-`c_base` `experiments/log/2026-10-07-roadmap-4.7-confirmation.md`, terminal
-value `experiments/log/2026-10-07-mcts-terminal-value-screen.md`, champion
-`experiments/log/2026-10-06-champion-fb311c-gen10.md`, suite
-`experiments/log/2026-10-08-roadmap-1.13-suite-rebalance.md`, threads
-`experiments/log/2026-10-08-roadmap-4.3-threads.md`. Runbook (history):
-`docs/plans/final-batch.md`, driven by `experiments/batch/batch.sh`.
-
-The v1 steps are all done (header: end state):
-
-1. **4.3** - done 2026-10-08 (section 4.3).
-2. **4.8** - done 2026-10-09 (section 4.8).
-3. **3.19** - done 2026-10-09, `fb311c-gen20` crowned (section 3, Closed).
-4. **3.6** - measured 2026-10-09, not adopted for the v1 (section 3.6).
-5. **The champion's book** - done 2026-10-10 (v1.1, even coverage of the first
-   two plies; end state, item 5).
-6. **Deploy** - done 2026-10-10 (end state, item 6).
+The final measurement batch closed on 2026-10-08 and the v1 steps are all
+done (end state in the header); the runbook is `docs/plans/final-batch.md`
+and the records are indexed from `experiments/ELO.md`.
 
 Order from here:
 
-1. The paper (`docs/plans/paper.md`). Revision 1 is merged (#87, #88). Revision 2 waits on the queues running on the training machine (`experiments/batch/runs/paper-todo/`); the paper plan's "Revision 2" section lists every cell, the decisions, and how to resume. Gonza, 2026-10-10: keep going until the paper is final.
+1. **The paper (P0).** Gonza, 2026-10-10: keep going until it is final. Target: ICGA Journal, after an arXiv preprint. The full checklist with commands and specifications is `docs/plans/paper.md` §"Revision 2"; in short:
+   - **Done:** revision 1 (#87, #88) and the text of revision 2 (#90: `docs/paper/review-2.md` answered, `audit-rev2.md` applied, bibliography verified).
+   - **(a) Training machine only.** Collect the queues of `experiments/batch/runs/paper-todo/` (relaunch any that died) and commit their results, logs, scripts and the unversioned nets. Do not edit the paper in that session.
+   - **(b) Integrate (anywhere).** Fill the 18 `TODO(data)` of `docs/paper/draft.md`, regenerate the figures, and recompute Appendix H.
+   - **(c) Review 3 (anywhere).** Repeat the referee review and the number audit until minor revision or acceptance.
+   - **(d) Condense** the main text, about 11,400 words, towards the venue's norm.
+   - **(e) Gonza.** Check whether `kz.enu` has four levels; optionally play 5 to 10 games against TogyzQumalaq Pro; optionally e-mail Zhussupova; author data; the Zenodo deposit.
+   - **(f) Submit.** LaTeX in the venue's template, arXiv, then the journal.
 2. **3.20** (one decision), then **3.22** (one screen; it runs inside the paper queue as `fb311c-gen20-e12`).
 3. Deeper or wider books if needed: v1.1 already covers every first move and
    reply (at least 33 positions under each) (`experiments/log/2026-10-10-book-fb311c-gen20.md`,
    follow-up).
 4. The long-control net-by-budget question: `fb36-res3` against
    `fb311c-gen20` at the long controls, settled with the paper's
-   strength-versus-time curve (section 3.6). Provisional, 100 pairs each,
-   result files not yet committed: +19.1 [−28.8, +67.8] at 300 ms and
-   +45.4 [+2.7, +89.5] at 3 s for the residual net (`docs/plans/paper.md`).
-5. Opportunistic: 4.4 (optional, no measurement), section 5's round-sizing,
-   sections 6 and 8.
-
-3.21 is closed, not adopted.
+   strength-versus-time curve (section 3.6), whose pre-specified fit decides
+   it; the 300 ms and 3 s cells are measured but not yet committed
+   (`docs/plans/paper.md`).
+5. Opportunistic: section 5's round-sizing, sections 6 and 8.
 
 Parked as measurement-only (Gonza, 2026-10-08), in section 9: 1.1's time
-anchors, 4.6, 1.15, 3.17 (resume if the campaign plateaus), 3.12, 3.13.
-
-Former 2.2/2.3 (Vectorised NNUE, `ab-nnue` vs `az`) parked 2026-09-27 are
-in §9; trigger in §2/1.12. Other 2026-09-27 moves, and where they went:
-
-| Old (until 2026-09-27) | Item | Now |
-| --- | --- | --- |
-| §7 | Q5, repetition/draw rule | §5 (Gonza decided; §10 step 5) |
-| §7 | Distance in the tablebases | §5 |
-| §7 | Discounted value target | 3.13 (as an auxiliary target) |
-| §2 (2.2/2.3) | Vectorised NNUE / `ab-nnue` vs `az` | §9 |
-
-Old numbers cited in ADRs, plans and code comments (the pre-2026-09-20
-roadmap), and where they went:
-
-| Old | Item | Now |
-| --- | --- | --- |
-| 1.1 | Threads for `search_gumbel` | 4.3 |
-| 1.2 | Batched inference | done; record in `ELO.md` and `benches/RESULTS.md` |
-| 1.3 | Gumbel constants | done; nothing changed |
-| 1.4 | Bigger network and training at scale | 3.6 (and 3.1-3.13) |
-| 1.5 | Pondering | 4.4 |
-| 1.6 | Time management default | 4.5 |
-| 1.7 | Clock into search / explicit budget | done |
-| 1.8 | Cross-game evaluation queue | §9, parked |
-| 1.9 | Per-move evaluations, adjudication | §9, parked |
-| 2.1 | TKP seed | done |
-| 2.2 | Long time controls | 4.6, parked in §9 |
-| 2.3 | YAML reproducibility | §6 |
-| 2.4 | Tablebase hit-rate | §6 |
-| 3 | Waiting on Gonza | §7 |
-| 4.1 / 4.2 | English migration / delete what lost | 8.1 / 8.2 |
-| 5 | Out of scope | §9 |
+anchors, 4.6, 1.15, the 4.1 follow-ups, 3.17 (resume if the campaign
+plateaus), 3.12, 3.13. Pondering (4.4) and the other 2026-09-28 cuts are in
+section 9 too. Old numbers cited in ADRs, plans and code comments, and where
+they went: `docs/history/roadmap-closed.md` ("Old numbering").

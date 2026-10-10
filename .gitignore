@@ -36,6 +36,8 @@ data/**
 # documentacion.
 !data/openings/README.md
 !data/openings/kazakh-balanced-600.txt
+!data/openings/kazakh-balanced-600-fb311c.txt
+!data/openings/kazakh-candidates-fb311c-gen10.txt
 *.log
 .DS_Store
 experiments/results/*.tkn

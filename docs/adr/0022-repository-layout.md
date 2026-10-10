@@ -158,3 +158,33 @@ budget of `base`). `tk-play` implements only the trivial clock manager,
 so a `,manager=` naming anything other than `trivial` is rejected at
 argument parsing in both `play` and `analyse`. Every `--tc` string the
 old parser accepted parses to the same value.
+
+## Addendum (2026-10-10) — closed plans stay in `docs/plans/`; old-to-new path map
+
+**D5 clarified: closed plans stay where they are.** D5 says `docs/plans/`
+holds only open plans. Six closed plans remain there (`evaluation-queue.md`,
+`final-batch.md`, `search-speed.md`, `single-game-threads.md`,
+`time-management.md`, `training-campaign.md`) because code, ADRs and logs
+cite them by path (`search-speed`, `single-game-threads` and `final-batch`
+from code comments). The convention from now on: a closed plan stays in
+`docs/plans/` with a status line at the top, and **only `paper.md` is live**.
+Closed-phase plans (`fase-N.md`) and the founding brief stay in
+`docs/history/` (`docs/history/README.md`).
+
+**Path map for paths that ADRs cite.** Older ADRs and their addenda are not
+rewritten, so a path they cite may predate a move. Where it points today:
+
+| Cited in older ADRs | Now |
+| --- | --- |
+| `bins/tk-play` | `apps/tk-play` |
+| `crates/tk-search/src/mcts.rs` | `crates/tk-search/src/mcts/` (a module directory) |
+| `experiments/configs/*.yaml` | `data/eval/` |
+| `experiments/nets`, `datasets`, `tablebases`, `corpus` | `data/nets`, `datasets`, `tablebases`, `corpus` |
+| `python/nnue/README.md` | `python/nnue/USAGE.md` |
+| `python/playstrategy-bot/games` | `data/games/playstrategy/` |
+| `experiments/{v35-sims,v35b-continue,v35b-continue2,v35c-311,fb311c-continue,night-2026-09-28,sweep-4.7}.sh`, `experiments/az-p7-campaign-config.json` | `experiments/batch/runs/legacy-scripts/` |
+
+Deleted, not moved: `crates/tk-net/tests/fixtures/dummy.onnx` (ONNX Runtime
+was removed, ADR 0016 addendum 2026-09-26) and the `az-gen7` opening book
+`data/books/kazakh-az-gen7-book-fixed.tkb` (harmful for the current champion,
+roadmap 1.12; replaced by `data/books/kazakh-fb311c-gen20.tkb`).

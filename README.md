@@ -57,7 +57,8 @@ Reading notes:
   M. Hu fork, checkpoint 4800), the project's external anchor, lost 46 of 48
   games to an earlier champion ([`docs/external-contenders.md`](docs/external-contenders.md),
   `python/alphazero-bridge/`). The separately published 41M-parameter Togyz
-  AlphaZero has not been played yet (paper plan, `docs/plans/paper.md`).
+  AlphaZero publishes no weights; it is compared only indirectly (paper §7.6,
+  `docs/plans/paper.md`).
 - Human play: one hand-played win against a strong commercial app (same
   file); the PlayStrategy bot plays humans on its own account.
 
@@ -126,7 +127,7 @@ apps/      tk-play (play, analyse, browser board)
 python/    az (network training), nnue, tkformats (dataset readers), plots, tuning,
            alphazero-bridge (external anchor), playstrategy-bot
 data/      everything a binary reads or writes: nets, books, openings, eval weights; datasets and tablebases stay local
-experiments/  records only: ELO.md (ladder), log/ (dated measurements), paper/ (statistics for the paper)
+experiments/  records only: ELO.md (ladder), log/ (dated measurements), results/ (raw match JSON), batch/ (run scripts and logs), campaign CSVs and configs, paper/ (statistics for the paper)
 docs/      ADRs, architecture, roadmap, rules, plans, reviews
 ```
 
@@ -219,7 +220,8 @@ rules difference with PlayStrategy's implementation is the 500 half-move cap
 The paper on the model and the process (`docs/plans/paper.md`: the evidence on
 record, the data kept for it, what is still missing: external validation,
 strength versus time, a training curve) and the parked ideas in
-[`docs/roadmap.md`](docs/roadmap.md) §9, which holds only pending work.
+[`docs/roadmap.md`](docs/roadmap.md): §10 is the pending order and §9 the parked
+ideas.
 
 ## Where things are documented
 
@@ -234,7 +236,7 @@ strength versus time, a training curve) and the parked ideas in
 | [`docs/tablebase-format.md`](docs/tablebase-format.md), [`docs/az-encoding.md`](docs/az-encoding.md), [`docs/nnue-encoding.md`](docs/nnue-encoding.md), [`docs/evaluation-features.md`](docs/evaluation-features.md) | File formats and encodings |
 | [`docs/opening-sources.md`](docs/opening-sources.md) | The opening book against public sources |
 | [`docs/external-contenders.md`](docs/external-contenders.md), [`docs/external-engine-practice.md`](docs/external-engine-practice.md) | Rival engines; how chess and Go engines solve the same problems |
-| [`docs/plans/`](docs/plans), [`docs/reviews/`](docs/reviews), [`docs/history/`](docs/history) | Live plans, status reviews, closed phases (and the founding brief) |
+| [`docs/plans/`](docs/plans), [`docs/reviews/`](docs/reviews), [`docs/history/`](docs/history) | One live plan (`paper.md`) and the closed plans, status reviews, closed phases (and the founding brief) |
 | [`CLAUDE.md`](CLAUDE.md), [`CONTRIBUTING.md`](CONTRIBUTING.md) | Working workflow and conventions |
 
 Documentation is in English since ADR 0021; a few older documents are still

@@ -1,5 +1,9 @@
 # Index of `experiments/results/`
 
+**Status: this index covers the files up to 2026-09-20.** Newer results are
+indexed through `experiments/ELO.md` and the logs in `experiments/log/`,
+which name the result file of each measurement.
+
 One file per `tk-arena-cli` run (or other project measurement tool), raw,
 exactly as the tool wrote it. This index doesn't substitute for
 `experiments/ELO.md` or `experiments/az-training.md`: the interpretation
