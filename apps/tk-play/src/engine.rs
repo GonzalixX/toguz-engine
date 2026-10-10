@@ -37,3 +37,33 @@ pub fn spawn(
     }
     ProcessAgent::from_params(&params).map_err(|e| e.to_string())
 }
+
+/// [`spawn`] for the page's rival levels: every file option the level did not
+/// name is cleared when the engine advertised a non-empty default for it (a
+/// bare `tk-engine` plays the v1 when the repository's data is present, ADR
+/// 0013 addendum 2026-10-10), so "classical" and "NNUE" stay what they say.
+/// An engine that advertised no such default is sent nothing.
+///
+/// # Errors
+///
+/// As [`spawn`], plus the engine rejecting the clearing.
+pub fn spawn_explicit(
+    cmd: &str,
+    args: &[String],
+    opts: &[String],
+    timeout_ms: Option<u64>,
+) -> Result<ProcessAgent, String> {
+    let mut agent = spawn(cmd, args, opts, timeout_ms)?;
+    let unset: Vec<&str> = ["NetFile", "BookFile", "TbPath"]
+        .into_iter()
+        .filter(|name| {
+            !opts
+                .iter()
+                .any(|o| o.split_once('=').is_some_and(|(k, _)| k == *name))
+        })
+        .collect();
+    agent
+        .clear_advertised_defaults(&unset)
+        .map_err(|e| e.to_string())?;
+    Ok(agent)
+}

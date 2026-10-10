@@ -5,10 +5,36 @@ This project is organized by closed phases (`docs/history/fase-N.md`), not
 semantic versions — each entry summarizes a phase's closing, with the
 reference to its plan and to the figures in `experiments/ELO.md`.
 
+## [1.0.0] - 2026-10-10
+
+The v1: the engine as shipped, selected by default when the repository's
+data is present (ADR 0013 addendum 2026-10-10).
+
+- **Champion**: `az` with `data/nets/kazakh/fb311c-gen20.safetensors` (407
+  wide), Gumbel MCTS with MCTS-Solver (result-valued terminals,
+  `c_base = 2000`), the champion's own opening book
+  (`data/books/kazakh-fb311c-gen20.tkb`) and the real-game tablebases
+  (`kazakh`, `s = 0..7`, not versioned). A bare `tk-engine` plays this
+  configuration when it finds those files (working directory, then the
+  repository root above the executable) and is the classical alpha-beta
+  searcher otherwise; `NetFile`/`BookFile`/`TbPath` override it and an empty
+  value clears it. `tk-arena` pins them empty for `tkp:` agents and
+  `tk-play serve` sends them for every rival level, so no earlier
+  measurement changes.
+- **Hardware-adaptive defaults** (roadmap 4.8): `Threads` automatic
+  (`min(cores, 8)`) and `TreeMB` automatic (half the free RAM); the tree
+  uses lazy 12-byte edges (about 180 bytes per simulation).
+- **Threads inside one game** (roadmap 4.3): `az:...,threads=N` and the TKP
+  option `Threads`, identical to one thread at fixed nodes.
+- **Book builder**: `tk-tools book build` with fixed-node searches,
+  `--uniform-plies` coverage of the first half-moves and additive `--reuse`
+  (`.tkb` format version 2, deterministic play).
+- **Arena journal and resume** for long matches.
+- Figures: `experiments/ELO.md` and the logs it indexes.
+
 ## [Unreleased]
 
-Removal of `tk-engine`'s TKP `Threads` option (a `setoption name
-Threads` now responds "unknown option"); `tk-play serve`'s server now
+`tk-play serve`'s server now
 limits body size (1 MiB), headers (64, 8 KiB per line) and rejects
 `POST` requests with a foreign `Origin` with 403; the `.session.json`'s
 `gonzaColor` key and the `.tkn`'s `[White "Gonza"]` header become
@@ -17,8 +43,7 @@ are no longer read, and the two versioned files from the match against
 TogyzQumalaq Pro
 (`experiments/results/manual/2026-09-18_vs-togyzqumalaq-pro.session.json`
 and the corresponding `.tkn`) were migrated to the new format on this
-same branch; `tk-play play --name`'s default name changes from `Gonza`
-to `Jugador`; the `release` profile no longer carries `debug = 1` (there
+same branch; `tk-play play --name`'s default name is `Jugador` (it was `Gonza`); the `release` profile no longer carries `debug = 1` (there
 is a `profiling` profile for that); `rust-toolchain.toml` pins 1.98.1;
 CRC-32 and `splitmix64` now live in `tk_core::checksum` and
 `tk_core::rng`.

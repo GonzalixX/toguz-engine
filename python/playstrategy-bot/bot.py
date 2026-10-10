@@ -42,6 +42,7 @@ REPO = HERE.parents[1]
 DEFAULT_ENGINE = REPO / "target" / "release" / ("tk-engine.exe" if os.name == "nt" else "tk-engine")
 DEFAULT_NET = REPO / "data" / "nets" / "kazakh" / "fb311c-gen20.safetensors"
 DEFAULT_BOOK = REPO / "data" / "books" / "kazakh-fb311c-gen20.tkb"
+DEFAULT_TB = REPO / "data" / "tablebases" / "kazakh"
 DEFAULT_GAMES_DIR = REPO / "data" / "games" / "playstrategy"
 # Longest pause between reconnections to an event stream that keeps closing
 # empty. Bounded from above by how long a challenge waits to be answered.
@@ -513,10 +514,12 @@ def build_config(args: argparse.Namespace) -> Config:
         # `--opt RepetitionDraw=true` still overrides this, applied below.
         "RepetitionDraw": "false",
     }
-    if args.net:
-        options["NetFile"] = str(Path(args.net).resolve())
-    if args.book:
-        options["BookFile"] = str(Path(args.book).resolve())
+    # A bare tk-engine defaults to the v1 files (ADR 0013 addendum
+    # 2026-10-10), so an empty flag must be sent as an empty value to turn the
+    # file off.
+    options["NetFile"] = str(Path(args.net).resolve()) if args.net else ""
+    options["BookFile"] = str(Path(args.book).resolve()) if args.book else ""
+    options["TbPath"] = str(Path(args.tb).resolve()) if args.tb else ""
     if args.hash:
         options["Hash"] = str(args.hash)
     for item in args.opt or []:
@@ -552,6 +555,11 @@ def main(argv: list[str] | None = None) -> None:
     play.add_argument("--net", default=str(DEFAULT_NET), help="NetFile (.safetensors); '' for the classic searcher")
     play.add_argument("--book", default=str(DEFAULT_BOOK), help="BookFile (.tkb); default: the champion's own book; '' plays without a book")
     play.add_argument("--hash", type=int, default=0, help="Hash option in MiB (0 = engine default)")
+    play.add_argument(
+        "--tb",
+        default=str(DEFAULT_TB) if DEFAULT_TB.is_dir() else "",
+        help="TbPath (tablebase root); default: data/tablebases/kazakh when present; '' plays without tablebases",
+    )
     play.add_argument("--opt", action="append", metavar="Name=Value", help="extra setoption (repeatable)")
     play.add_argument("--min-initial", type=int, default=180, help="minimum initial clock in seconds (default 180)")
     play.add_argument("--min-increment", type=int, default=0, help="minimum increment in seconds")

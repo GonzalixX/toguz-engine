@@ -206,3 +206,14 @@ The bot's default net is now `NetFile=fb311c-gen20.safetensors`, the new
 champion (+52.8 [+35.9, +70.0] over `fb311c-gen10` at `movetime=100`,
 `experiments/log/2026-10-09-champion-fb311c-gen20.md`). The no-book default is
 unchanged. No logic changed: `DEFAULT_NET` in `python/playstrategy-bot/bot.py`.
+
+## Addendum (2026-10-10) — the bot plays the v1 engine
+
+`python/playstrategy-bot` defaults to the v1 configuration: `NetFile` =
+`fb311c-gen20`, `BookFile` = the champion's own book in `data/books/`
+(`experiments/log/2026-10-10-book-fb311c-gen20.md`; `--book ''` turns it off),
+and `TbPath` = `data/tablebases/kazakh` when that directory exists (`--tb ''`
+turns it off; before this addendum the bot played without tablebases unless
+`--opt TbPath=…` was given). It sets neither `Threads` nor `TreeMB`, so the
+engine's hardware-adaptive defaults apply (ADR 0016 addendum 2026-10-09).
+This supersedes the 2026-10-09 note that the bot plays without a book.

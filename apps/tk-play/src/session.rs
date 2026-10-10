@@ -678,7 +678,7 @@ enum ThinkingOutcome {
     /// The engine, its report, and how long the call actually took
     /// (measured around the call itself, not around however long a later
     /// poll took to notice it was done).
-    Done(ProcessAgent, AgentReport, Duration),
+    Done(Box<ProcessAgent>, AgentReport, Duration),
     /// The worker thread's call into the engine panicked; the [`ProcessAgent`]
     /// is gone (dropped at the panic boundary, which still runs its own
     /// `Drop` -- sends `quit` -- same as before).
@@ -779,7 +779,7 @@ fn spawn_thinking_worker(
         }));
         let mut guard = lock_slot(&slot);
         guard.finished = Some(match outcome {
-            Ok(report) => ThinkingOutcome::Done(engine, report, start.elapsed()),
+            Ok(report) => ThinkingOutcome::Done(Box::new(engine), report, start.elapsed()),
             Err(_) => ThinkingOutcome::Crashed,
         });
     });
@@ -923,7 +923,7 @@ impl Session {
         self.active = None;
 
         let mut agent =
-            engine::spawn(&self.engine_cmd, &[], &opts_strings, self.engine_timeout_ms)?;
+            engine::spawn_explicit(&self.engine_cmd, &[], &opts_strings, self.engine_timeout_ms)?;
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| agent.new_game(&rs)))
             .map_err(|_| "el motor no respondió al iniciar la partida".to_string())?;
         let engine_name = agent.name().to_string();
@@ -1070,7 +1070,7 @@ impl Session {
         self.active = None;
 
         let mut agent =
-            engine::spawn(&self.engine_cmd, &[], &opts_strings, self.engine_timeout_ms)?;
+            engine::spawn_explicit(&self.engine_cmd, &[], &opts_strings, self.engine_timeout_ms)?;
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| agent.new_game(&rs)))
             .map_err(|_| "el motor no respondió al iniciar la partida".to_string())?;
         let engine_name = agent.name().to_string();
@@ -1284,7 +1284,7 @@ impl Session {
                     "el motor ha fallado o no responde; empieza una partida nueva".to_string(),
                 );
             }
-            ThinkingOutcome::Done(engine, report, elapsed) => (engine, report, elapsed),
+            ThinkingOutcome::Done(engine, report, elapsed) => (*engine, report, elapsed),
         };
         // The engine's own *final* info line is itself one more progress
         // report -- the one `ThinkingProgress::policy`'s own doc comment

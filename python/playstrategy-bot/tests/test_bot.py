@@ -543,7 +543,8 @@ def _play_args(**overrides):
     defaults = dict(
         engine=str(b.DEFAULT_ENGINE),
         net=str(b.DEFAULT_NET),
-        book="",
+        book=str(b.DEFAULT_BOOK),
+        tb="",
         hash=0,
         opt=None,
         min_initial=180,
@@ -571,3 +572,19 @@ def test_build_config_defaults_repetition_draw_to_false():
 def test_build_config_lets_opt_override_repetition_draw():
     cfg = b.build_config(_play_args(opt=["RepetitionDraw=true"]))
     assert cfg.options["RepetitionDraw"] == "true"
+
+
+def test_build_config_sends_empty_values_to_turn_files_off():
+    # `--net '' --book '' --tb ''` must switch the engine's own v1 defaults off.
+    cfg = b.build_config(_play_args(net="", book="", tb=""))
+    assert cfg.options["NetFile"] == ""
+    assert cfg.options["BookFile"] == ""
+    assert cfg.options["TbPath"] == ""
+
+
+def test_build_config_passes_book_and_tablebases(tmp_path):
+    tb = tmp_path / "tb"
+    book = tmp_path / "book.tkb"
+    config = b.build_config(_play_args(tb=str(tb), book=str(book)))
+    assert config.options["TbPath"] == str(tb.resolve())
+    assert config.options["BookFile"] == str(book.resolve())

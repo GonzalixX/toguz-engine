@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use tk_core::{Agent, AgentReport, Budget, Move, Position, Ruleset, Score};
 
-use crate::message::{Info, Response};
+use crate::message::{Info, OptionDesc, OptionKind, Response};
 use crate::{ruleset_name, ProtocolError};
 
 /// A "forever" wait used when no timeout applies; short enough that adding
@@ -78,6 +78,9 @@ pub struct ProcessAgent {
     stdin: ChildStdin,
     lines: Receiver<String>,
     timeout: Option<Duration>,
+    /// Names of the `string` options the engine advertised in its handshake
+    /// with a non-empty `default`.
+    nonempty_defaults: Box<[String]>,
 }
 
 impl ProcessAgent {
@@ -142,11 +145,13 @@ impl ProcessAgent {
             stdin,
             lines: rx,
             timeout,
+            nonempty_defaults: Box::new([]),
         };
 
         agent.send("tkp")?;
         let wait = agent.timeout.unwrap_or(DEFAULT_HANDSHAKE_TIMEOUT);
         let mut found_name: Option<String> = None;
+        let mut nonempty_defaults: Vec<String> = Vec::new();
         agent.wait_for(wait, |resp| match resp {
             Response::Id { key, value } if key == "name" => {
                 if !value.is_empty() {
@@ -154,9 +159,19 @@ impl ProcessAgent {
                 }
                 false
             }
+            Response::Option(OptionDesc {
+                name,
+                kind: OptionKind::Str { default },
+            }) => {
+                if !default.is_empty() {
+                    nonempty_defaults.push(name);
+                }
+                false
+            }
             Response::TkpOk => true,
             _ => false,
         })?;
+        agent.nonempty_defaults = nonempty_defaults.into_boxed_slice();
         if let Some(n) = found_name {
             agent.name = n;
         }
@@ -243,6 +258,23 @@ impl ProcessAgent {
             Err(ProtocolError::Engine(msg)) if msg.starts_with(UNKNOWN_OPTION_PREFIX) => Ok(()),
             other => other,
         }
+    }
+
+    /// Sets each of `names` to the empty string, but only those the engine
+    /// advertised as a `string` option with a non-empty default in its
+    /// handshake: the engine's own defaults are switched off, and an engine
+    /// that never advertised them (third-party, older) is sent nothing.
+    ///
+    /// # Errors
+    ///
+    /// As [`ProcessAgent::try_set_option`].
+    pub fn clear_advertised_defaults(&mut self, names: &[&str]) -> Result<(), ProtocolError> {
+        for name in names {
+            if self.nonempty_defaults.iter().any(|n| n == name) {
+                self.try_set_option(name, "")?;
+            }
+        }
+        Ok(())
     }
 
     /// Writes one line to the engine's stdin.
