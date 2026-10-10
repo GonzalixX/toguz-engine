@@ -34,7 +34,7 @@ The committed `experiments/paper/compute.md` reports 44.9 h of campaigns and 99.
 
 In the order `docs/plans/paper.md` lists them, with the draft section that has a placeholder:
 
-1. **External validation** (7.3, 9): head-to-head against the published Togyz AlphaZero (`zhus-dika/togyz-qumalaq-agent`; whether it ships usable weights is unverified), and rated games on the public platform.
+1. **External validation** (7.6, 9): the published Togyz AlphaZero (`zhus-dika/togyz-qumalaq-agent`) ships no weights (checked 2026-10-10), so the paper compares indirectly through the mobile application both have played (Section 7.6, assuming it is the same four-level application). Pending: a series of the champion against the application's top level, and rated games on the public platform.
 2. **Strength versus time** (7.4): the champion, and the residual network `fb36-res3`, at 100 ms to 10 s per move against a fixed anchor; the node-doubling curve for the 407-wide champion (the existing curve is of the 237-wide `az-p7-gen6`).
 3. **Training curve** (7.5): a fixed-N gauntlet of selected generations against one anchor; the gate figures are bookkeeping only. `fb311c-gen20` is also not in the 1.11 panel.
 4. **One ablation table under one protocol** (7.2, 8): the key ablations re-run with the final net at `nodes=1000` on the suite.
