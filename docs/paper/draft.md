@@ -47,11 +47,11 @@ Eight of nine open questions about the rules have no federation ruling; each is 
 
 **Hand-crafted move-level inputs.** AlphaGo's inputs included features that report the result of acting on a point (capture size, liberties after the move, ladder capture and ladder escape), and KataGo added ladder features and pass-alive area (Silver et al. 2016; Wu 2019). The general lesson, that giving the network the outcome of a computation it would otherwise have to learn helps at small scale, predates our work. We apply it to a game where the missing computation is modular sowing arithmetic, and we do not claim it as a new principle; our claim is the measured size of the effect for this game and the proposal that any sowing-game engine should expose move outcomes (Section 8).
 
-**Mancala games.** Awari was solved by parallel retrograde analysis (Romein and Bal 2003) and Kalah by MTD(f) with endgame databases (Irving et al. 2000); our tablebases follow the Awari layering by stones in play. Neumann and Gros study AlphaZero in mancala games (TODO(ref)), and Jones (2021) shows that training and test-time compute trade at a stable rate, so the best network size depends on the search budget; Section 7.5 measures one instance.
+**Mancala games.** Awari was solved by parallel retrograde analysis (Romein and Bal 2003) and Kalah by MTD(f) with endgame databases (Irving et al. 2000); our tablebases follow the Awari layering by stones in play. Neumann and Gros study how AlphaZero's strength scales with network size and compute in board games (Neumann and Gros 2022, 2024), and Jones (2021) shows that training and test-time compute trade at a stable rate, so the best network size depends on the search budget; Section 7.5 measures one instance.
 
 **Toguz Korgool programs.** The strongest known program (Y. Shambayev's, a Pardubice world-championship winner) is not public. Zhussupova (2026) trains an AlphaZero with a 30-block residual network of 41 million parameters (172 GPU hours) and reports that it beats levels 1 to 3 of an unnamed "Togyz Qumalaq mobile app" while "level 4 remains an open challenge", without game counts. Its repository publishes code but no trained weights (checked 2026-10-10), so a direct match would require retraining it; Section 7.6 gives an indirect comparison through the application instead. A weaker open-source AlphaZero for the game is our only third-party opponent (Section 7.6).
 
-**Engine testing methodology.** Sequential probability ratio tests (Wald 1945) and the pentanomial pair model are standard in computer-chess testing (the Stockfish *fishtest* framework; TODO(ref)). Fishtest moved from balanced books to *unbalanced* human opening books to reduce draws between strong engines. Toguz Korgool has the opposite problem, few draws and openings that hand the pair to one colour, and we find that a *balanced* book is better here (Section 6).
+**Engine testing methodology.** Sequential probability ratio tests (Wald 1945) and the pentanomial pair model are standard in computer-chess testing (the Stockfish *fishtest* framework; Van den Bergh for the normalized-Elo and pentanomial statistics). Fishtest moved from balanced books to *unbalanced* human opening books to reduce draws between strong engines: its default book is now `UHO_Lichess_4852_v1.epd` (fishtest source, `server/fishtest/views.py`, checked 2026-10-10; Pohl's UHO collections). Toguz Korgool has the opposite problem, few draws and openings that hand the pair to one colour, and we find that a *balanced* book is better here (Section 6).
 
 ---
 
@@ -196,24 +196,24 @@ Two networks were trained cold on equal data budgets, one with the 407-value inp
 
 The gain at the clock exceeds the gain at fixed nodes, so the extra cost of building the move features is repaid. Validation metrics on each arm's own held-out rows: policy top-1 0.666 against 0.636, value MAE 0.103 against 0.112, margin MAE 8.33 against 8.73 stones.
 
-**Limits of the evidence.** (i) One training run per arm, so the interval contains match variance but not training variance. (ii) The arms' data came from *different* self-play networks: the 407 arm trained on data played by previous champion B (generation 75), the 237 control on data played by later generations (92 to 95) of the same campaign. If later generations are stronger, as the lineage suggests but we did not measure for these generations, the control had the better data and the confound works *against* the 407 arm; we cannot exclude that it also changes the data's distribution in other ways. (iii) The 407-wide input also has more raw dimensions, so capacity and information are not separated. `TODO(data)`: a second training seed per arm; a 237-wide 512x512 control at fixed nodes (capacity versus features); the same ablation on the Kozdatu ruleset, where the encoder already works, to test whether the idea is specific to the Kazakh game.
+**Limits of the evidence.** (i) One training run per arm, so the interval contains match variance but not training variance. (ii) The arms' data came from *different* self-play networks: the 407 arm trained on data played by previous champion B (generation 75), the 237 control on data played by later generations (92 to 95) of the same campaign. If later generations are stronger, as the lineage suggests but we did not measure for these generations, the control had the better data and the confound works *against* the 407 arm; we cannot exclude that it also changes the data's distribution in other ways. (iii) The 407-wide input also has more raw dimensions, so capacity and information are not separated. `TODO(data)`: a second training seed per arm, and a 237-wide control whose first hidden layer is widened to 344 units, about the 407-wide network's parameter count, which separates capacity from features (both at fixed nodes). We did not repeat the ablation on another ruleset, so we make no claim that the effect carries beyond the Kazakh rules.
 
 The step from the last 237-wide champion to the first 407-wide champion measured +197.9 [+177.1, +220.0] (suite, 100 ms, tablebases), which includes the margin loss and policy-mask changes made at the same time.
 
 ### 7.4 Component ablations
 
-We split the components by what can be toggled at play time. The **core block** is the search side, which can be re-run on the champion under one protocol (champion against itself with one toggle, suite, 600 pairs, 1,000 nodes and 100 ms, tablebases off; 180,000 nodes for `c_base`). The re-runs are not done; the historical figures are what we have (`TODO(data)` in each row of Table 3).
+We split the components by what can be toggled at play time. The **core block** is the search side, where a component can be toggled on the champion playing itself on the balanced suite. Three rows are re-run that way (`TODO(data)`): the terminal convention at 1,000 nodes (600 pairs, no tablebases), and threads and tablebases at 100 ms (200 pairs, machine alone). The other three are not. The exploration schedule, tree reuse and the solver are established techniques (AlphaZero's visit-dependent coefficient, tree reuse as in Lc0 and KataGo, Winands et al.'s solver), already measured here with their intervals under the stated protocols. The `c_base` effect only appears above about 180,000 simulations, so re-running it would cost about a day of machine time for a figure that would not change the paper's argument.
 
 | Component | Historical figure, Elo [95 % CI] | Historical protocol | Re-run on champion |
 | --- | --- | --- | --- |
 | Result-valued terminals vs margin/162 | +22.0 [+7.8, +36.3]; +13.9 [-0.1, +27.9] (screen) | generation-10 net vs itself, suite; 100 ms, 600 pairs, TB; 1,000 nodes, no TB | TODO(data) |
-| `c_base = 2000` vs constant coefficient | +68.0 [+32.7, +104.8]; +59.6 [+18.4, +102.6] | generation-10 net vs itself, suite, 180,000 nodes (150 pairs); 750,000 nodes (100 pairs) | TODO(data) |
-| Tree reuse between moves | +15.9 [+6.1, +25.8] (screen) | 8,600 nodes, 600 pairs, random 8-ply openings, TB, older net | TODO(data) |
+| `c_base = 2000` vs constant coefficient | +68.0 [+32.7, +104.8]; +59.6 [+18.4, +102.6] | generation-10 net vs itself, suite, 180,000 nodes (150 pairs); 750,000 nodes (100 pairs) | Not re-run (established; see text) |
+| Tree reuse between moves | +15.9 [+6.1, +25.8] (screen) | 8,600 nodes, 600 pairs, random 8-ply openings, TB, older net | Not re-run (established; see text) |
 | 8 threads vs 1, one game | +120.1 [+89.4, +152.6]; +65.0 [+23.8, +108.1] | generation-10 net, suite, TB; 100 ms (200 pairs); 1 s (100 pairs, 81 reconstructed from a run log after an interruption) | TODO(data) |
-| MCTS-Solver on/off | +4.6 [-0.9, +10.2] (screen) | 2,000 nodes, 150 pairs, random 4-ply, TB | TODO(data) |
+| MCTS-Solver on/off | +4.6 [-0.9, +10.2] (screen) | 2,000 nodes, 150 pairs, random 4-ply, TB | Not re-run (established; see text) |
 | Tablebases on/off | +22.6 [-1.3, +46.7]; -1.7 [-25.6, +22.1] | generation-10 net, suite; 100 ms (200 pairs); 1 s (100 pairs) | TODO(data) |
 
-*Table 3. Core block: search-side components, historical figures and the pending re-run.*
+*Table 3. Core block: search-side components, historical figures and the re-run on the champion where it is made.*
 
 Reading notes. The exploration schedule is AlphaZero's own: a constant coefficient had been used in the project's first search, and restoring the schedule recovers about +60 to +68 at long budgets and nothing measurable at 1,000 and 8,000 nodes (Appendix F); it is a reproduction of a known technique, not a discovery. At 1,000 nodes few searches reach a terminal, hence the smaller terminal screen. Eight threads are root-parallel over at most nine candidates; at fixed nodes they reproduce the one-thread game records exactly. For the solver the independent evidence is the missed-win count: before the solver, 679 half-moves in 134 of 200 self-play games at 1,000 nodes had an immediate win available and played something else, against none after; in a separate 150-pair match at 2,000 nodes the old engine missed 648 in 113 games and the new one none (A:R, solver record); a clock comparison failed as an instrument because external engine processes lost games on time. Tablebases give no measurable Elo, consistent with their 0.14 % reach in self-play.
 
@@ -301,7 +301,7 @@ Spearman rank correlations over the nine moves are +0.53 (book against older boo
 
 ## 8. Discussion
 
-**What the evidence supports.** The largest effect we measured is the move-outcome input (+167 to +183 against a 237-value input, one seed per arm), followed by the exploration schedule at long budgets, threads at short clocks, and value and terminal conventions of order 20 Elo. The ablations are not a decomposition of the champion's strength: protocols differ, effects are not additive across them, and several are screens. The core block of Table 3 will, once re-run on the champion, give the first comparable ranking.
+**What the evidence supports.** The largest effect we measured is the move-outcome input (+167 to +183 against a 237-value input, one seed per arm), followed by the exploration schedule at long budgets, threads at short clocks, and value and terminal conventions of order 20 Elo. The ablations are not a decomposition of the champion's strength: protocols differ, effects are not additive across them, and several are screens. The rows of Table 3 re-run on the champion are comparable with each other; the rest keep their historical protocols.
 
 **Why the input helps, and what we do not know.** Where a sowing ends depends on the exact stone count modulo 18, which a small perceptron on one-hot counts learns poorly; the diagnostic of Section 5.1 is consistent with that account. Two alternatives remain open: that a larger 237-wide network would close the gap, and that the effect is specific to this ruleset. Section 7.3 lists the controls that would separate them. We propose the outcome input as a default for sowing-game engines, shown here on one ruleset.
 
@@ -313,7 +313,7 @@ Spearman rank correlations over the nine moves are +0.53 (book against older boo
 
 1. **Self-play Elo only.** Every number compares our agents with each other or with our own classical engines. There is no head-to-head with any strong third-party program and no rated human games. The comparison with the 41-million-parameter AlphaZero is indirect, rests on one game, and assumes that both papers' applications are the same (Section 7.6).
 2. **Single training seed.** The input ablation, the training curve and every training-side ablation come from one run.
-3. **Mixed protocols and multiplicity.** The ablation intervals do not correct for multiplicity, and the core re-run is pending.
+3. **Mixed protocols and multiplicity.** The ablation intervals do not correct for multiplicity, and three of the six core rows keep their historical protocols (Section 7.4).
 4. **Selector circularity.** One suite, selected by one network.
 5. **Rules.** Eight of nine rules questions are open; two of them would force redoing perft, tablebases, network and book if closed the other way. Perft agrees with the single external source, which does not exercise all of them.
 6. **Data.** Datasets before 2026-10-09 were deleted; the networks that made them are kept, so they could be regenerated with fixed seeds.
@@ -325,7 +325,7 @@ Spearman rank correlations over the nine moves are +0.53 (book against older boo
 ## 9. Future work
 
 1. **External validation:** a series of games of the champion against the commercial application's top level, to turn the single game of Section 7.6 into a rate; a head-to-head with the 41-million-parameter AlphaZero only if its authors publish weights; a rated series on the public platform with a game count.
-2. **The pending data of this revision:** the core re-run (Table 3), the second seed and capacity control for the input, the 300 ms and 3 s points, the second suite, the book from diverse positions and the two-ply opening matches.
+2. **The pending data of this revision:** three core rows on the champion (Table 3), the second seed and capacity control for the input, the 300 ms and 3 s points, the second suite, the book from diverse positions and the two-ply opening matches.
 3. **Training:** randomised search budget per move in self-play (KataGo's playout cap randomisation), more epochs per generation, reanalysis.
 4. **A book with a broader opponent prior**, so human openings such as `1.76` have replies.
 5. **Exact knowledge:** tablebases beyond seven stones are RAM-bound and showed no measurable Elo.
@@ -334,21 +334,21 @@ Spearman rank correlations over the nine moves are +0.53 (book against older boo
 
 ## References
 
-1. Danihelka, I., Guez, A., Schrittwieser, J., Silver, D. Policy improvement by planning with Gumbel. ICLR 2022. (TODO(ref): DOI)
-2. Winands, M. H. M., Björnsson, Y., Saito, J.-T. Monte-Carlo Tree Search Solver. Computers and Games 2008. (TODO(ref): pages)
-3. Romein, J. W., Bal, H. E. Solving the game of Awari using parallel retrograde analysis. IEEE Computer 36(10), 2003.
-4. Irving, G., Donkers, J., Uiterwijk, J. Solving Kalah. ICGA Journal 23(3), 2000.
-5. Neumann, N., Gros, C. arXiv:2210.00849; arXiv:2412.11979. (TODO(ref): titles, venues)
+1. Danihelka, I., Guez, A., Schrittwieser, J., Silver, D. Policy improvement by planning with Gumbel. International Conference on Learning Representations (ICLR), 2022. OpenReview bERaNdoegnO.
+2. Winands, M. H. M., Björnsson, Y., Saito, J.-T. Monte-Carlo Tree Search Solver. Computers and Games (CG 2008), LNCS 5131, Springer, 2008, pp. 25-36. doi:10.1007/978-3-540-87608-3_3.
+3. Romein, J. W., Bal, H. E. Solving awari with parallel retrograde analysis. Computer 36(10), 26-33, 2003. doi:10.1109/MC.2003.1236468.
+4. Irving, G., Donkers, J., Uiterwijk, J. Solving Kalah. ICGA Journal 23(3), 139-147, 2000. doi:10.3233/ICG-2000-23303.
+5. Neumann, O., Gros, C. Scaling laws for a multi-agent reinforcement learning model. arXiv:2210.00849, 2022 (ICLR 2023); AlphaZero neural scaling and Zipf's law: a tale of board games and power laws. arXiv:2412.11979, 2024.
 6. Wu, D. J. Accelerating self-play learning in Go. arXiv:1902.10565, 2019.
-7. Jones, A. L. Scaling scaling laws with board games. 2021. (TODO(ref): arXiv identifier)
-8. Silver, D. et al. A general reinforcement learning algorithm that masters chess, shogi, and Go through self-play. Science 362, 2018.
-9. Silver, D. et al. Mastering the game of Go without human knowledge. Nature 550, 2017.
-10. Silver, D. et al. Mastering the game of Go with deep neural networks and tree search. Nature 529, 2016.
+7. Jones, A. L. Scaling scaling laws with board games. arXiv:2104.03113, 2021.
+8. Silver, D. et al. A general reinforcement learning algorithm that masters chess, shogi, and Go through self-play. Science 362(6419), 1140-1144, 2018. doi:10.1126/science.aar6404.
+9. Silver, D. et al. Mastering the game of Go without human knowledge. Nature 550(7676), 354-359, 2017. doi:10.1038/nature24270.
+10. Silver, D. et al. Mastering the game of Go with deep neural networks and tree search. Nature 529(7587), 484-489, 2016. doi:10.1038/nature16961.
 11. Zhussupova, D. Applying self-play reinforcement learning to Kazakh national board games: a case study on Togyzkumalak. Journal of Problems in Computer Science and Information Technologies 4(2), 3-13, 2026. doi:10.26577/jpcsit4220261.
 12. Shambayev, Y. Opening article on togyzkumalak, habr.com/ru/articles/800993, 2024.
-13. Wald, A. Sequential tests of statistical hypotheses. Annals of Mathematical Statistics 16(2), 1945.
-14. Stockfish fishtest testing framework: SPRT and pentanomial statistics, unbalanced human opening books. (TODO(ref): citation form)
-15. Nasu, Y. Efficiently updatable neural-network-based evaluation function for computer shogi (NNUE), 2018. (TODO(ref))
+13. Wald, A. Sequential tests of statistical hypotheses. Annals of Mathematical Statistics 16(2), 117-186, 1945. doi:10.1214/aoms/1177731118.
+14. Stockfish fishtest, https://github.com/official-stockfish/fishtest; Van den Bergh, M. Normalized Elo, http://hardy.uhasselt.be/Fishtest/normalized_elo.pdf; Pohl, S. UHO (Unbalanced Human Openings), https://www.sp-cc.de/uho_2024.htm.
+15. Nasu, Y. Efficiently updatable neural-network-based evaluation functions for computer shogi. Ziosoft Computer Shogi Club, 2018. https://github.com/ynasu87/nnue/blob/master/docs/nnue.pdf.
 16. Eraly-ml, `alpha_zero_toguz_Qumalaq`, fork of M. Hu's AlphaZero code, MIT.
 
 ---
@@ -394,7 +394,7 @@ This appendix is the only place where repository names, internal identifiers and
 
 Other records used: margin loss (`2026-10-06-roadmap-3.14-margin-loss`), policy mask and late-keep (`2026-10-06-roadmap-3.15-3.18-screens`), averaging (`2026-09-27-roadmap-3.7-ema`), value mix (`2026-09-25-roadmap-3.1-value-mix`), terminals (`2026-10-07-mcts-terminal-value-screen`), `c_base` (`2026-09-28-roadmap-4.7-puct-growth`, `2026-10-07-roadmap-4.7-confirmation`), tree reuse (`2026-09-27-roadmap-4.1-tree-reuse`), threads (`2026-10-08-roadmap-4.3-threads`), solver (`2026-09-24-mcts-solver-proven-wins`), warm start (`2026-09-27-roadmap-3.4-v34-warm-start-campaign`), preset (`2026-10-06-roadmap-3.11-campaign-preset`), int8 (roadmap item 3.21 and `experiments/results/2026-10-09-3.21-int8-vs-f32-movetime100.json`), `normalise_q` (`2026-09-18-phase7-blockE-three-publishable-measurements`), node doubling (`2026-09-25-roadmap-1.1-az-node-scaling`), `c_puct` grid (`2026-09-20-roadmap-1.3-closing-gumbel-sweep`), external anchor (`2026-09-14-criterion5-alphazero-external-anchor`, `2026-09-18-phase6-closing-final-strength-portrait`).
 
-**Code and licence.** GPL-3.0-only; Rust 1.98.1 (pinned), Python 3 with `uv`, PyTorch with CUDA for training. The engine described here is the repository tag `v1.0` (commit `9b0e98c`); the figures are rebuilt from the result files by `python/plots/paper_figures.py` and the statistics by `python/plots/paper_stats.py`. `TODO(data)`: the binary hash behind each table. `docs/paper/README.md` lists the regeneration commands per table.
+**Code and licence.** GPL-3.0-only; Rust 1.98.1 (pinned), Python 3 with `uv`, PyTorch with CUDA for training. The engine described here is the repository tag `v1.0` (commit `9b0e98c`); the figures are rebuilt from the result files by `python/plots/paper_figures.py` and the statistics by `python/plots/paper_stats.py`. Every record names the commit of the binary that produced it; we do not list binary hashes separately. `docs/paper/README.md` lists the regeneration commands per table.
 
 **Models, suite, book.** All networks are in `data/nets/kazakh/` (`.safetensors` and `.train.json`); the champion is versioned in git. The balanced suite is `data/openings/kazakh-balanced-600.txt` (SHA-256 `5b3866be...`, recorded in each result file) and the book is `data/books/kazakh-fb311c-gen20.tkb`. `TODO(data)`: deposit the final training window and the net files in a long-term archive with a DOI.
 
