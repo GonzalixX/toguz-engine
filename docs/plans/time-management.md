@@ -4,7 +4,9 @@ Written 2026-09-19 after `Priapo`'s first live game on PlayStrategy
 (`gwb76iHJ`, 300+2, won by resignation), where a single move cost 16 s.
 This is a **plan, not a change**: nothing in the engine has been touched.
 
-**Status:** `docs/roadmap.md` 4.5. Step 2's "stop early when decided" idea
+**Status 2026-10-10: history.** Roadmap 4.5 closed on 2026-10-09 keeping `clock_budget_trivial` as the default; steps 1-3 below were not pursued. See `docs/roadmap.md` 4.5.
+
+**Earlier note:** Step 2's "stop early when decided" idea
 was already tried and failed (`early_stop_rounds=3`, H0, −11.4 Elo
 [−34.4, +11.5]), plausibly because `search_gumbel` is sequential halving
 and a cut round is exactly the one that could still flip the winner

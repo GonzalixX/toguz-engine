@@ -5,6 +5,20 @@ compared against master knowledge and, if it disagrees, **the discrepancy
 is documented and investigated, not patched by hand into the book**.
 Investigated on 2026-09-18.
 
+**Current status (2026-10-10).** The comparison below is dated 2026-09-18 and
+concerns the `az-gen7` book (364 positions, stone margins), which no longer
+ships: it cost the champion -292.9 Elo (roadmap 1.12) and was replaced by the
+champion's own book in `data/books/`. The engine's current view of the nine
+first moves, the main line, Black's replies and the comparison with
+Shambayev and the coaching literature are in
+`experiments/log/2026-10-10-book-fb311c-gen20.md` (analysis in
+`experiments/paper/book/analysis.txt`). In short: `19` is the worst move for
+every source; the champion's best first move is `65` (Shambayev lists it among
+the weak ones) and `76` is only 7th; the Spearman correlation of the nine
+first moves with Shambayev's listing is +0.38 (+0.27 for the old book). The
+open questions at the end of this document are unchanged: no second source
+exists.
+
 ## Summary
 
 1. **There is no notation mismatch.** That was the most likely hypothesis
@@ -88,6 +102,9 @@ capture and tuzdik semantics are the same.
 **Conclusion: the discrepancy is real, not a notation artifact.**
 
 ## Contrast with our book
+
+The table is the `az-gen7` book of 2026-09-18, kept as the record of that
+comparison; for the v1 book see the status note at the top.
 
 | Move | Shambayev | `az-gen7`, value | rank |
 | --- | --- | ---: | --- |

@@ -43,15 +43,21 @@ pub fn build_agent(spec: &AgentSpec, seed: u64) -> Result<Box<dyn Agent>, ArenaE
                 .try_set_option(name, &value)
                 .map_err(|e| ArenaError::External(e.to_string()))?;
         }
-        // Measurement keeps resources explicit (roadmap 4.8): `tk-engine`
-        // defaults to automatic `Threads`/`TreeMB`, so the arena pins the
-        // values an `az:` spec has (1 thread, 1024 MiB) unless the spec
-        // names them. Tolerated when the engine does not know the option.
-        for (name, value) in pinned_resource_options(spec) {
+        // Measurement keeps its configuration explicit: `tk-engine` defaults
+        // to automatic `Threads`/`TreeMB` (roadmap 4.8) and, with the repo's
+        // data present, to the v1 network, book and tablebases, so the arena
+        // pins 1 thread and 1024 MiB unless the spec names them (tolerated
+        // when the engine does not know the option), and clears the file
+        // options the spec leaves unset, but only those the engine
+        // advertised with a non-empty default.
+        for (name, value) in pinned_options(spec) {
             agent
                 .try_set_option(name, value)
                 .map_err(|e| ArenaError::External(e.to_string()))?;
         }
+        agent
+            .clear_advertised_defaults(&unset_file_options(spec))
+            .map_err(|e| ArenaError::External(e.to_string()))?;
         Ok(Box::new(agent))
     } else {
         tk_agents::build(spec, seed).map_err(ArenaError::Build)
@@ -75,11 +81,21 @@ fn automatic_seed_option(spec: &AgentSpec, seed: u64) -> Option<(&'static str, S
     }
 }
 
+/// The file options `spec` leaves unset: [`build_agent`] clears those the
+/// engine advertised with a non-empty default, so an arena match never
+/// inherits `tk-engine`'s v1 files (ADR 0013 addendum 2026-10-10).
+fn unset_file_options(spec: &AgentSpec) -> Vec<&'static str> {
+    ["NetFile", "BookFile", "TbPath"]
+        .into_iter()
+        .filter(|name| !spec.params.iter().any(|(key, _)| key == name))
+        .collect()
+}
+
 /// The resource options [`build_agent`] pins on a `tkp` agent whose `spec`
 /// does not set them: `Threads 1` and `TreeMB 1024`, the defaults of an `az:`
 /// spec, so an arena match never inherits `tk-engine`'s hardware-adaptive
 /// defaults (roadmap 4.8).
-fn pinned_resource_options(spec: &AgentSpec) -> Vec<(&'static str, &'static str)> {
+fn pinned_options(spec: &AgentSpec) -> Vec<(&'static str, &'static str)> {
     [("Threads", "1"), ("TreeMB", "1024")]
         .into_iter()
         .filter(|(name, _)| !spec.params.iter().any(|(key, _)| key == name))
@@ -109,15 +125,21 @@ mod tests {
         assert_eq!(automatic_seed_option(&spec, 42), None);
     }
 
-    /// Unset `Threads`/`TreeMB` are pinned; explicit ones are left alone.
+    /// Unset resource options are pinned and unset file options listed for
+    /// clearing; explicit ones are left alone.
     #[test]
-    fn resource_options_are_pinned_unless_the_spec_sets_them() {
+    fn options_are_pinned_unless_the_spec_sets_them() {
         let spec = AgentSpec::parse("tkp:cmd=tk-engine").unwrap();
         assert_eq!(
-            pinned_resource_options(&spec),
+            pinned_options(&spec),
             vec![("Threads", "1"), ("TreeMB", "1024")]
         );
-        let spec = AgentSpec::parse("tkp:cmd=tk-engine,Threads=4").unwrap();
-        assert_eq!(pinned_resource_options(&spec), vec![("TreeMB", "1024")]);
+        assert_eq!(
+            unset_file_options(&spec),
+            vec!["NetFile", "BookFile", "TbPath"]
+        );
+        let spec = AgentSpec::parse("tkp:cmd=tk-engine,Threads=4,NetFile=x.safetensors").unwrap();
+        assert_eq!(pinned_options(&spec), vec![("TreeMB", "1024")]);
+        assert_eq!(unset_file_options(&spec), vec!["BookFile", "TbPath"]);
     }
 }

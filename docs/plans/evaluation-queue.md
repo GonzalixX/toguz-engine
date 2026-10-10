@@ -1,5 +1,7 @@
 # Plan: one evaluation service, one queue (roadmap item 1.8)
 
+**Status 2026-10-10: history (parked).** Not implemented; parked in `docs/roadmap.md` §9.
+
 Closing criteria for collapsing the per-game ONNX sessions into a single
 evaluation service with a central batching queue, so that batches come from
 *concurrent games* instead of from within one search.

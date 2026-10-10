@@ -7,6 +7,11 @@ then optionally by SPSA playing head-to-head games with
 `tk-arena-cli`. See `docs/history/fase-2.md` §Step 9b for the full plan and
 `docs/adr/` (ADR 0012) for the evaluation's design decisions.
 
+Status: this tunes the classical `ab-classic` evaluation. It is kept as a
+reproducible tool; the v1 engine plays with the `az` network, which does not
+use these weights. `data/corpus/` (the `tk-tools dataset` CSVs) is not
+versioned: regenerate it before a run.
+
 ## Installation
 
 ```
@@ -68,7 +73,7 @@ tree (the same criterion `python/alphazero-bridge` already follows).
   ```
 
   `--threads` (optional, default all available cores) is forwarded
-  to `tk-arena-cli match` (`spsa.py:169`) so as not to compete with other
+  to `tk-arena-cli match` so as not to compete with other
   processes on the same machine.
 
   **It was actually run on the Texel weights from Step 9b** (commit
