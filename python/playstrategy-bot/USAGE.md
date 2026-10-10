@@ -58,6 +58,10 @@ All examples are run from the repo root.
     `experiments/log/2026-10-10-book-fb311c-gen20.md`).
     `--net ''` uses the classic searcher with no network; `--book PATH`
     sets another `BookFile`, `--book ''` plays without one.
+  - `--tb`: the engine's `TbPath` (kazakh tablebases); by default
+    `data/tablebases/kazakh` when that directory exists (they are not
+    versioned: generate them with `tk-tbgen`, see the README), `--tb ''` plays
+    without them.
   - `--hash`: the engine's `Hash` option in MiB (`0` = engine default).
   - The bot sets neither `Threads` nor `TreeMB`: it plays one game at a time, so
     it takes the engine's automatic defaults (`min(cores, 8)` threads, half the

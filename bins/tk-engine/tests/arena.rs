@@ -10,7 +10,7 @@ use tk_arena::{
     build_agent, play_game, random_openings, ArenaError, Forfeit, GameSetup, MatchConfig, Progress,
     ProgressFn, TimeControl, Tournament,
 };
-use tk_core::Ruleset;
+use tk_core::{Agent, Ruleset};
 
 fn engine_cmd() -> String {
     env!("CARGO_BIN_EXE_tk-engine").to_string()
@@ -64,6 +64,32 @@ fn tkp_engine_matches_the_internal_ab_agent_move_for_move() {
     let internal = play_game(&setup_internal, ab_white.as_mut(), ab_black2.as_mut()).unwrap();
 
     assert_eq!(mixed.game.moves(), internal.game.moves());
+}
+
+/// The arena clears the file options only when the engine advertised a
+/// non-empty default: a copy of the engine away from any `data/` advertises
+/// none, is sent nothing, and plays the classical searcher all the same. (The
+/// test above covers the other case whenever the repository's data exists:
+/// the engine then advertises the v1 files and the arena must clear them to
+/// get a depth-limited classical search.)
+#[test]
+fn tkp_engine_without_advertised_defaults_is_sent_no_file_options() {
+    let dir = std::env::temp_dir().join(format!("tk-arena-bare-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut bare = dir.join("tk-engine");
+    if let Some(ext) = PathBuf::from(engine_cmd()).extension() {
+        bare.set_extension(ext);
+    }
+    std::fs::copy(engine_cmd(), &bare).unwrap();
+    let spec = AgentSpec::parse(&format!("tkp:cmd={},Hash=16", bare.display())).unwrap();
+    let mut agent = build_agent(&spec, 0).expect("spawn bare tk-engine as tkp agent");
+    let rs = Ruleset::kazakh();
+    agent.new_game(&rs);
+    let pos = tk_core::Position::initial(&rs);
+    let report = agent.choose(&pos, &[], tk_core::Budget::depth(3));
+    assert_eq!(report.depth, 3);
+    drop(agent);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Path to the champion network (`data/nets/kazakh/az-gen7.safetensors`),

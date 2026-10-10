@@ -125,10 +125,10 @@ _tkp_go() { # <moves or empty> <ms> <out>
     [ -n "$1" ] && pos="$pos moves $1"
     max=$(($2 / 500 + 240))   # polls of 0.5 s: the search plus a minute of slack
     : > "$3"
-    quote_cmd "$bin" "<TKP: NetFile=$NET_CHAMPION TbPath=$TB_DIR Threads=$CAP_43_THREADS; $pos; go movetime $2>" >> "$COMMAND_TXT"
+    quote_cmd "$bin" "<TKP: NetFile=$NET_CHAMPION TbPath=$TB_DIR BookFile= Threads=$CAP_43_THREADS; $pos; go movetime $2>" >> "$COMMAND_TXT"
     log "+ tk-engine: $pos; go movetime $2 (Threads $CAP_43_THREADS) -> $3"
     {
-        printf 'tkp\nsetoption name NetFile value %s\nsetoption name TbPath value %s\nsetoption name Threads value %s\n' \
+        printf 'tkp\nsetoption name NetFile value %s\nsetoption name TbPath value %s\nsetoption name BookFile value\nsetoption name Threads value %s\n' \
             "$NET_CHAMPION" "$TB_DIR" "$CAP_43_THREADS"
         printf 'isready\nnewgame\n%s\ngo movetime %s\n' "$pos" "$2"
         while ! grep -q '^bestmove' "$3" 2> /dev/null && [ "$i" -lt "$max" ]; do sleep 0.5; i=$((i + 1)); done

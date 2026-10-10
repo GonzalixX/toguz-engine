@@ -1,11 +1,16 @@
 //! `tk-engine`: the classical searcher (`tk-search` + `tk-eval`) behind the
-//! TKP protocol (ADR 0013), with an opt-in `NetFile` option (Fase 6 Paso 1,
-//! ADR 0017) that switches to the Gumbel AlphaZero agent (`tk-agents`,
-//! `tk-net`) instead, and an opt-in `BookFile` option (Fase 6 Paso 4, ADR
-//! 0018) that plays straight from an opening book when it covers the
-//! position, regardless of which of the two search paths is active.
+//! TKP protocol (ADR 0013), with a `NetFile` option (Fase 6 Paso 1, ADR 0017)
+//! that switches to the Gumbel AlphaZero agent (`tk-agents`, `tk-net`)
+//! instead, and a `BookFile` option (Fase 6 Paso 4, ADR 0018) that plays
+//! straight from an opening book when it covers the position, regardless of
+//! which of the two search paths is active.
+//!
+//! A bare engine plays the v1 configuration (the champion's network, book and
+//! tablebases) whenever those files are found ([`DEFAULT_NET`] and friends,
+//! resolved by [`resolve_default`]); otherwise it is the classical searcher.
 
 use std::io::{stdin, stdout};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -17,6 +22,91 @@ use tk_protocol::message::{Info, OptionDesc, OptionKind, PolicyEntry};
 use tk_protocol::{serve, Engine};
 use tk_search::mcts::{GumbelProgress, TreeBytes, TreeBytesError};
 use tk_search::{Iteration, Options, Searcher};
+
+/// The champion's network, relative to the repository root. Crowning a new
+/// champion updates these three constants (and nothing else in this crate).
+const DEFAULT_NET: &str = "data/nets/kazakh/fb311c-gen20.safetensors";
+
+/// The champion's opening book, relative to the repository root (see
+/// [`DEFAULT_NET`]).
+const DEFAULT_BOOK: &str = "data/books/kazakh-fb311c-gen20.tkb";
+
+/// The real-game tablebase directory, relative to the repository root (see
+/// [`DEFAULT_NET`]).
+const DEFAULT_TB: &str = "data/tablebases/kazakh";
+
+/// Directory every repository root contains; walking up from the executable
+/// stops at the first ancestor that has it.
+const ROOT_MARKER: &str = "data/nets/kazakh";
+
+/// Parent directories of the executable searched for the repository root.
+const ROOT_SEARCH_LEVELS: usize = 4;
+
+/// Finds `rel` (a path relative to the repository root): first relative to
+/// `cwd`, then relative to the repository root inferred from `exe_dir` (the
+/// executable's directory and at most [`ROOT_SEARCH_LEVELS`] ancestors, the
+/// first one containing [`ROOT_MARKER`]). `exists` is the filesystem
+/// predicate, injected so the lookup is testable without a filesystem.
+fn resolve_default(
+    rel: &str,
+    cwd: Option<&Path>,
+    exe_dir: Option<&Path>,
+    exists: &dyn Fn(&Path) -> bool,
+) -> Option<PathBuf> {
+    if let Some(cwd) = cwd {
+        let candidate = cwd.join(rel);
+        if exists(&candidate) {
+            return Some(candidate);
+        }
+    }
+    let root = exe_dir?
+        .ancestors()
+        .take(ROOT_SEARCH_LEVELS + 1)
+        .find(|dir| exists(&dir.join(ROOT_MARKER)))?;
+    let candidate = root.join(rel);
+    exists(&candidate).then_some(candidate)
+}
+
+/// The three default paths found on this machine, each independently.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+struct DefaultPaths {
+    net: Option<String>,
+    book: Option<String>,
+    tb: Option<String>,
+}
+
+impl DefaultPaths {
+    /// Resolves the three defaults ([`resolve_default`]).
+    fn find(
+        cwd: Option<&Path>,
+        exe_dir: Option<&Path>,
+        exists: &dyn Fn(&Path) -> bool,
+    ) -> DefaultPaths {
+        let one =
+            |rel: &str| resolve_default(rel, cwd, exe_dir, exists).map(|p| p.display().to_string());
+        DefaultPaths {
+            net: one(DEFAULT_NET),
+            book: one(DEFAULT_BOOK),
+            tb: one(DEFAULT_TB),
+        }
+    }
+
+    /// [`DefaultPaths::find`] against the real filesystem, the process's
+    /// working directory and the running executable.
+    fn from_environment() -> DefaultPaths {
+        let cwd = std::env::current_dir().ok();
+        let exe = std::env::current_exe().ok();
+        DefaultPaths::find(
+            cwd.as_deref(),
+            exe.as_deref().and_then(Path::parent),
+            &|p| p.exists(),
+        )
+    }
+}
+
+/// The first-`go` notice when no default network exists.
+const NO_DEFAULT_NET: &str =
+    "no default network found; playing the classical searcher (set NetFile)";
 
 /// How often the watcher thread polls the server's stop flag.
 const POLL_INTERVAL: Duration = Duration::from_millis(1);
@@ -125,6 +215,14 @@ struct TkEngine {
     /// `true`), so this option survives a rule-set switch mid-session the
     /// same way `Seed` already does.
     repetition_draw: bool,
+    /// The defaults applied at start (what the `option` lines advertise); all
+    /// `None` when no network was found, since the book and the tablebase
+    /// only belong to the v1 (network) configuration.
+    defaults: DefaultPaths,
+    /// Why the engine started classical (no default network, or the default
+    /// set failed to load) while `NetFile` was never set: the first `go`
+    /// says so, once.
+    startup_warning: Option<String>,
 }
 
 /// Builds the `az` agent behind `NetFile`, combining `tb_path`/`book_path`
@@ -257,8 +355,9 @@ impl TkEngine {
             self.available_bytes,
             max_tree_mib(),
         );
+        let shown = |p: &str| if p.is_empty() { "none" } else { p }.to_string();
         format!(
-            "config Threads {threads} ({}) TreeMB {tree_mib} ({})",
+            "config Threads {threads} ({}) TreeMB {tree_mib} ({}) NetFile {} BookFile {} TbPath {}",
             if self.net_threads.is_none() {
                 "auto"
             } else {
@@ -269,9 +368,13 @@ impl TkEngine {
             } else {
                 "set"
             },
+            shown(&self.net_path),
+            shown(&self.book_path),
+            shown(&self.tb_path),
         )
     }
 
+    /// The classical searcher with every optional file unset.
     fn new() -> Self {
         let weights = Weights::default();
         let hash_mb = 256;
@@ -298,7 +401,60 @@ impl TkEngine {
             config_reported: false,
             rs: Ruleset::kazakh(),
             repetition_draw: true,
+            defaults: DefaultPaths::default(),
+            startup_warning: None,
         }
+    }
+
+    /// An engine playing the v1 configuration found in `found` (the network,
+    /// with the book and tablebase beside it). Without a network, or if the
+    /// set does not load, it is the classical searcher and the first `go`
+    /// says so.
+    fn with_defaults(found: &DefaultPaths) -> Self {
+        let mut engine = TkEngine::new();
+        let Some(net) = &found.net else {
+            engine.startup_warning = Some(NO_DEFAULT_NET.to_string());
+            return engine;
+        };
+        let apply = |engine: &mut TkEngine| -> Result<(), String> {
+            if let Some(tb) = &found.tb {
+                engine.set_option("TbPath", tb)?;
+            }
+            if let Some(book) = &found.book {
+                engine.set_option("BookFile", book)?;
+            }
+            engine.set_option("NetFile", net)
+        };
+        match apply(&mut engine) {
+            Ok(()) => engine.defaults = found.clone(),
+            Err(e) => {
+                eprintln!("tk-engine: default configuration not loaded: {e}");
+                engine = TkEngine::new();
+                engine.startup_warning = Some(format!(
+                    "default configuration failed to load: {e}; playing the classical searcher"
+                ));
+            }
+        }
+        engine
+    }
+
+    /// Rebuilds the classical searcher with the current `Hash`, weights,
+    /// tablebase and NNUE.
+    fn rebuild_searcher(&mut self) -> Result<(), String> {
+        let opts = Options {
+            hash_mb: self.hash_mb,
+            ..*self.searcher.options()
+        };
+        self.searcher = Searcher::new(self.weights, opts);
+        if !self.tb_path.is_empty() {
+            self.searcher.load_tablebase(self.tb_path.clone());
+        }
+        if !self.nnue_path.is_empty() {
+            self.searcher
+                .load_nnue(self.nnue_path.clone())
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 }
 
@@ -339,7 +495,7 @@ impl Engine for TkEngine {
             OptionDesc {
                 name: "TbPath".to_string(),
                 kind: OptionKind::Str {
-                    default: String::new(),
+                    default: self.defaults.tb.clone().unwrap_or_default(),
                 },
             },
             OptionDesc {
@@ -351,13 +507,13 @@ impl Engine for TkEngine {
             OptionDesc {
                 name: "NetFile".to_string(),
                 kind: OptionKind::Str {
-                    default: String::new(),
+                    default: self.defaults.net.clone().unwrap_or_default(),
                 },
             },
             OptionDesc {
                 name: "BookFile".to_string(),
                 kind: OptionKind::Str {
-                    default: String::new(),
+                    default: self.defaults.book.clone().unwrap_or_default(),
                 },
             },
             OptionDesc {
@@ -401,20 +557,7 @@ impl Engine for TkEngine {
                     return Err(format!("Hash out of range: {mb}"));
                 }
                 self.hash_mb = mb;
-                let opts = Options {
-                    hash_mb: mb,
-                    ..*self.searcher.options()
-                };
-                self.searcher = Searcher::new(self.weights, opts);
-                if !self.tb_path.is_empty() {
-                    self.searcher.load_tablebase(self.tb_path.clone());
-                }
-                if !self.nnue_path.is_empty() {
-                    self.searcher
-                        .load_nnue(self.nnue_path.clone())
-                        .map_err(|e| e.to_string())?;
-                }
-                Ok(())
+                self.rebuild_searcher()
             }
             "EvalFile" => {
                 let weights = Weights::load(value).map_err(|e: WeightsError| e.to_string())?;
@@ -422,6 +565,13 @@ impl Engine for TkEngine {
                 self.searcher.set_weights(weights);
                 self.eval_file = value.to_string();
                 Ok(())
+            }
+            "TbPath" if value.is_empty() => {
+                self.tb_path.clear();
+                if !self.net_path.is_empty() {
+                    self.net_agent = Some(self.build_agent(&self.net_path, "", &self.book_path)?);
+                }
+                self.rebuild_searcher()
             }
             "TbPath" => {
                 if !std::path::Path::new(value).is_dir() {
@@ -444,6 +594,7 @@ impl Engine for TkEngine {
                 Ok(())
             }
             "NetFile" => {
+                self.startup_warning = None;
                 if value.is_empty() {
                     self.net_path.clear();
                     self.net_agent = None;
@@ -607,6 +758,12 @@ impl Engine for TkEngine {
             }
         }
 
+        if let Some(warning) = self.startup_warning.take() {
+            info(Info {
+                string: Some(warning),
+                ..Info::default()
+            });
+        }
         if self.net_agent.is_some() && !self.config_reported {
             self.config_reported = true;
             info(Info {
@@ -855,7 +1012,7 @@ fn policy_entries(
 }
 
 fn main() {
-    let engine = TkEngine::new();
+    let engine = TkEngine::with_defaults(&DefaultPaths::from_environment());
     if let Err(e) = serve(stdin().lock(), stdout(), Box::new(engine)) {
         eprintln!("tk-engine: {e}");
         std::process::exit(1);
@@ -865,6 +1022,59 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use std::collections::HashSet;
+
+    fn fs(paths: &[&str]) -> HashSet<PathBuf> {
+        paths.iter().map(PathBuf::from).collect()
+    }
+
+    #[test]
+    fn default_is_found_relative_to_the_working_directory_first() {
+        let files = fs(&[
+            "/cwd/data/nets/kazakh/fb311c-gen20.safetensors",
+            "/repo/data/nets/kazakh",
+            "/repo/data/nets/kazakh/fb311c-gen20.safetensors",
+        ]);
+        let found = resolve_default(
+            DEFAULT_NET,
+            Some(Path::new("/cwd")),
+            Some(Path::new("/repo/target/release")),
+            &|p| files.contains(p),
+        );
+        assert_eq!(found, Some(PathBuf::from("/cwd").join(DEFAULT_NET)));
+    }
+
+    #[test]
+    fn default_falls_back_to_the_root_above_the_executable() {
+        let files = fs(&[
+            "/repo/data/nets/kazakh",
+            "/repo/data/nets/kazakh/fb311c-gen20.safetensors",
+            "/repo/data/books/kazakh-fb311c-gen20.tkb",
+        ]);
+        let exists = |p: &Path| files.contains(p);
+        let exe = Some(Path::new("/repo/target/release"));
+        let found = DefaultPaths::find(Some(Path::new("/elsewhere")), exe, &exists);
+        assert!(found.net.is_some());
+        assert!(found.book.is_some());
+        // Independent per option: the tablebase directory is absent.
+        assert_eq!(found.tb, None);
+    }
+
+    #[test]
+    fn default_search_is_bounded_and_none_when_absent() {
+        let files = fs(&[
+            "/repo/data/nets/kazakh",
+            "/repo/data/nets/kazakh/fb311c-gen20.safetensors",
+        ]);
+        let exists = |p: &Path| files.contains(p);
+        // Five levels below the root: out of reach.
+        let deep = Some(Path::new("/repo/a/b/c/d/e"));
+        assert_eq!(resolve_default(DEFAULT_NET, None, deep, &exists), None);
+        let ok = Some(Path::new("/repo/a/b/c/d"));
+        assert!(resolve_default(DEFAULT_NET, None, ok, &exists).is_some());
+        assert_eq!(resolve_default(DEFAULT_NET, None, None, &exists), None);
+    }
 
     const GIB: u64 = 1 << 30;
     const MAX: usize = 1_000_000;

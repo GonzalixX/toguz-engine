@@ -1,5 +1,7 @@
 # Plan: search speed for `az` (roadmap items 1.1 and 1.2)
 
+**Status 2026-10-10: history.** Step 1 (batched inference, 1.2) is done and step 2 (threads) moved to `single-game-threads.md`; nothing here is pending. The file stays because code cites its §2 and §4.
+
 Step 1, batched inference (roadmap 1.2), is **done**: implemented,
 reviewed, measured (+59.6 Elo [+39.1, +80.6] at `movetime=100`) and
 merged. Record: ADR 0016 addendum 2026-09-20 ("batched inference in
