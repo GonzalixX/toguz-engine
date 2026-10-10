@@ -44,3 +44,13 @@ In the order `docs/plans/paper.md` lists them, with the draft section that has a
 8. **References**: completed bibliographic details for the items marked `TODO(ref)`.
 
 The first three need the machine alone (clock) or fixed nodes; see `docs/plans/paper.md` §Order.
+
+## Figures
+
+`docs/paper/figures/` holds `fig1-board` to `fig5-first-moves` (SVG and PDF), generated from the repository records by `python/plots/paper_figures.py`:
+
+```
+cd python/plots && uv run python paper_figures.py --out ../../docs/paper/figures
+```
+
+Re-run it when new result files land (the 300 ms and 3000 ms points of `fig3` are read from `experiments/results/2026-10-10-paper-time-fb36-res3-vs-fb311c-gen20-movetime{300,3000}.json` when present). The ablation rows of `fig4` and their sources are listed in the `ABLATIONS` table of the script.
