@@ -43,10 +43,15 @@ tk-selfplay`) and any `.safetensors` network to play the self-play games
 previous round for iterative *bootstrap*):
 
 ```
-tk-selfplay --ruleset bestemshi --net crates/tk-net/tests/fixtures/dummy.safetensors \
+tk-selfplay --ruleset kazakh --net crates/tk-net/tests/fixtures/dummy.safetensors \
     --games 2000 --threads 4 --seed 1 \
-    --out data/datasets/bestemshi/selfplay-az-v1.tksp
+    --out data/datasets/kazakh/selfplay-az-v1.tksp
 ```
+
+The v1 champion is not trained from one such file: it is the product of
+generational campaigns (self-play with the best accepted net, training, an SPRT
+gate) driven by `experiments/az-campaign.sh`; the notebook is
+`experiments/az-training.md` and the plan `docs/plans/training-campaign.md`.
 
 Exact format of the resulting file: `tkformats.selfplay_dataset` (29-byte
 header with magic `TKSP`; format version 2 records of 997 bytes with the
@@ -59,8 +64,8 @@ the trainer takes the 407-wide ones) — the source of truth is
 
 ```
 uv run python train_az.py \
-    --dataset ../../data/datasets/bestemshi/selfplay-az-v1.tksp \
-    --out ../../data/nets/bestemshi/az-v1
+    --dataset ../../data/datasets/kazakh/selfplay-az-v1.tksp \
+    --out ../../data/nets/kazakh/az-v1
 ```
 
 Trains `PolicyValueMarginNet` (`model.py`, MLP trunk with two hidden layers
@@ -336,9 +341,9 @@ latest one:
 
 ```
 uv run python train_az.py \
-    --dataset ../../data/datasets/bestemshi/selfplay-az-gen1.tksp \
-              ../../data/datasets/bestemshi/selfplay-az-gen2.tksp \
-    --out ../../data/nets/bestemshi/az-gen2
+    --dataset ../../data/datasets/kazakh/selfplay-az-gen1.tksp \
+              ../../data/datasets/kazakh/selfplay-az-gen2.tksp \
+    --out ../../data/nets/kazakh/az-gen2
 ```
 
 `train()` opens each file with `numpy.memmap`
@@ -460,8 +465,8 @@ The resulting `.safetensors` carries the raw `state_dict` tensor names
 ## 4. Use the network with the agent
 
 ```
-./target/release/tk-arena-cli match --agent "az:net=data/nets/bestemshi/az-v1.safetensors" \
-    --agent ab-nnue --pairs 200 --seed 1 --out az-vs-ab-nnue
+./target/release/tk-arena-cli match --agent "az:net=data/nets/kazakh/az-v1.safetensors" \
+    --agent ab-nnue --pairs 200 --seed 1 --tc movetime=100 --out az-vs-ab-nnue
 ```
 
 ## Tests

@@ -1,12 +1,6 @@
 # Plan: threads for a single game (roadmap 4.3)
 
-**Status 2026-10-08: measured and closed** (`experiments/log/2026-10-08-roadmap-4.3-threads.md`). The follow-up on the 1 GiB tree cap, the deadline overshoot and threads by default is roadmap 4.8.
-
-**Status 2026-10-06:** tasks 1-3 (§6) have landed, so the code is complete. What is
-pending is the measurement of §5 (bench and Elo), in batch step `threads-4.3`
-(`docs/plans/final-batch.md`), including its `cap-t8` cell: the `movetime=10000`
-run of `tk-engine` at 8 threads that records whether and when the cap is hit
-(§5, option E).
+**Status 2026-10-10: history.** Implemented (roadmap 4.3) and measured on 2026-10-08 (`experiments/log/2026-10-08-roadmap-4.3-threads.md`); the tree cap, the deadline overshoot and threads by default were then closed by roadmap 4.8 (ADR 0016 addendum 2026-10-09). Nothing here is pending. The file stays because code cites its sections.
 
 Written 2026-10-05 from a read of the code at `718100d`. File:line
 citations are to that commit. This plan replaces the old

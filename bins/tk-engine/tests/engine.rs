@@ -9,8 +9,43 @@ use tk_agents::{build_az, AgentSpec};
 use tk_core::{Agent, Budget, Color, Position, Ruleset};
 use tk_protocol::{ProcessAgent, Response};
 
-fn engine_cmd() -> String {
+/// The real binary, inside the build directory: from here a bare engine finds
+/// the repository's `data/` (the v1 defaults) when it exists.
+fn real_engine_cmd() -> String {
     env!("CARGO_BIN_EXE_tk-engine").to_string()
+}
+
+/// A private copy of the binary in a temp directory with no `data/` anywhere
+/// above it, so a bare engine is the classical searcher whatever the
+/// repository holds. Every test that does not exercise the v1 defaults runs
+/// this one.
+fn engine_cmd() -> String {
+    static COPY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    COPY.get_or_init(|| {
+        // Best effort: copies left by earlier runs (a static cannot clean up
+        // after itself when the process exits).
+        if let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) {
+            for entry in entries.flatten() {
+                if entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("tk-engine-bare-")
+                {
+                    let _ = std::fs::remove_dir_all(entry.path());
+                }
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("tk-engine-bare-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create temp dir for the engine copy");
+        let dest = dir.join(if cfg!(windows) {
+            "tk-engine.exe"
+        } else {
+            "tk-engine"
+        });
+        std::fs::copy(real_engine_cmd(), &dest).expect("copy tk-engine binary");
+        dest.display().to_string()
+    })
+    .clone()
 }
 
 /// Path to the minimal untrained network fixture already used by `tk-net`'s
@@ -1299,4 +1334,146 @@ fn automatic_threads_and_tree_are_reported_and_tree_mb_is_validated() {
         infos.iter().any(|l| l.starts_with("info string error")),
         "{infos:?}"
     );
+}
+
+/// Runs `script` (TKP lines) against `cmd` from `cwd` and returns every
+/// output line up to `bestmove`.
+fn run_script(cmd: &str, cwd: &std::path::Path, script: &str) -> Vec<String> {
+    let mut child = Command::new(cmd)
+        .current_dir(cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .expect("spawn tk-engine");
+    let mut stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    write!(stdin, "{script}").unwrap();
+    let mut out = Vec::new();
+    for line in BufReader::new(stdout).lines() {
+        let line = line.unwrap();
+        let done = line.starts_with("bestmove");
+        out.push(line);
+        if done {
+            break;
+        }
+    }
+    writeln!(stdin, "quit").unwrap();
+    let _ = child.wait();
+    out
+}
+
+/// With no `data/` around, a bare engine advertises empty defaults, says so
+/// at the first `go` and plays the classical searcher (a depth-only budget is
+/// accepted).
+#[test]
+fn bare_engine_without_data_is_classical_and_says_so() {
+    let dir = std::env::temp_dir().join(format!("tk-engine-cwd-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = run_script(
+        &engine_cmd(),
+        &dir,
+        "tkp
+newgame
+position startpos
+go depth 3
+",
+    );
+    for name in ["NetFile", "BookFile", "TbPath"] {
+        let want = format!("option name {name} type string default <empty>");
+        assert!(out.contains(&want), "missing {want:?} in {out:?}");
+    }
+    assert!(
+        out.iter()
+            .any(|l| l.contains("no default network found; playing the classical searcher")),
+        "{out:?}"
+    );
+    assert!(out.last().unwrap().starts_with("bestmove"), "{out:?}");
+}
+
+/// With the repository's data present, a bare engine plays the v1
+/// configuration and an explicit empty `NetFile` brings the classical
+/// searcher back.
+#[test]
+fn bare_engine_with_repo_data_is_v1_and_empty_netfile_is_classical() {
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    if !repo
+        .join("data/nets/kazakh/fb311c-gen20.safetensors")
+        .is_file()
+    {
+        eprintln!("skipped: the champion network is not in this checkout");
+        return;
+    }
+    let tmp = std::env::temp_dir();
+    let v1 = run_script(
+        &real_engine_cmd(),
+        &tmp,
+        "tkp
+setoption name BookFile value
+setoption name Threads value 1
+newgame
+position startpos
+go nodes 50
+",
+    );
+    assert!(
+        v1.iter().any(|l| l.starts_with("info string config ")
+            && l.contains(" NetFile ")
+            && !l.contains(" NetFile none")),
+        "{v1:?}"
+    );
+    assert!(
+        v1.iter().any(
+            |l| l.starts_with("option name NetFile type string default ")
+                && !l.ends_with("<empty>")
+        ),
+        "{v1:?}"
+    );
+    let classical = run_script(
+        &real_engine_cmd(),
+        &tmp,
+        "tkp
+setoption name NetFile value
+setoption name BookFile value
+setoption name TbPath value
+newgame
+position startpos
+go depth 3
+",
+    );
+    assert!(
+        !classical.iter().any(|l| l.contains("info string error")),
+        "{classical:?}"
+    );
+    assert!(
+        classical.last().unwrap().starts_with("bestmove"),
+        "{classical:?}"
+    );
+}
+
+/// A default network that exists but does not load: classical play, and the
+/// warning says it failed to load (not that nothing was found).
+#[test]
+fn garbage_default_network_falls_back_with_a_load_failure_warning() {
+    let dir = std::env::temp_dir().join(format!("tk-engine-garbage-{}", std::process::id()));
+    let nets = dir.join("data/nets/kazakh");
+    std::fs::create_dir_all(&nets).unwrap();
+    std::fs::write(nets.join("fb311c-gen20.safetensors"), b"not a network").unwrap();
+    let out = run_script(
+        &engine_cmd(),
+        &dir,
+        "tkp
+newgame
+position startpos
+go depth 3
+",
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        out.iter()
+            .any(|l| l.contains("default configuration failed to load:")
+                && l.contains("playing the classical searcher")),
+        "{out:?}"
+    );
+    assert!(out.last().unwrap().starts_with("bestmove"), "{out:?}");
 }

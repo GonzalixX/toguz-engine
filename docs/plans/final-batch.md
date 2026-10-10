@@ -1,6 +1,6 @@
 # Plan: the final measurement batch on the training machine
 
-**Status 2026-10-08: the batch is closed, every step done.** Records are listed in `docs/roadmap.md` §10; this file stays as the runbook's history.
+**Status 2026-10-10: history.** The batch closed on 2026-10-08, every step done. Records are listed in `docs/roadmap.md` §10; this file stays as the runbook's history.
 
 Written 2026-10-05. The batch is the list at the top of `docs/roadmap.md` §10
 ("The final measurement batch"): the confirming runs that several closings left

@@ -1,5 +1,7 @@
 # Plan: a paper on the engine and its training process
 
+**Status 2026-10-10: live.** The v1 is reached (`docs/roadmap.md` header), so the collection below can start. Items 5 and 6 already have a first pass in `experiments/paper/` (`selfplay-stats.md`, `compute.md`).
+
 Gonza, 2026-10-09: write up the model and the process for a serious
 peer-reviewed venue, and keep every piece of data that needs. This plan
 says what the paper would claim, what evidence already exists, what is
