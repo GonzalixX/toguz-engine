@@ -227,7 +227,22 @@ it.
 
 The reference engine: `tk-search` + `tk-eval` behind `tk-protocol`, with
 `tk-agents`' Gumbel AlphaZero agent as an alternative path since Phase 6
-(`NetFile`). Options: `Ruleset` (served by the server, not the engine),
+(`NetFile`). **The v1 configuration is that alternative path, and a bare engine plays
+it**: at start the engine looks for the champion's files
+(`data/nets/kazakh/fb311c-gen20.safetensors`,
+`data/books/kazakh-fb311c-gen20.tkb`, `data/tablebases/kazakh`; the tablebases
+are not versioned) relative to its working directory and then relative to the
+repository root above its executable (at most four levels up), each file
+independently. The `option` lines advertise what was found as their
+`default` (`<empty>` when nothing). Without the network the engine is the
+classical alpha-beta searcher and says so in an `info string` at the first
+`go`; the book and tablebases are only applied together with the network. An
+explicit `setoption name NetFile value` with an empty value (likewise
+`BookFile`, `TbPath`) clears the option, which makes the engine classical
+again. `Threads` and `TreeMB` adapt to the machine (below). The first `go`
+prints `info string config Threads ... TreeMB ... NetFile ... BookFile ... TbPath ...`
+(`none` for an unset file). The PlayStrategy bot sends its own files.
+Options: `Ruleset` (served by the server, not the engine),
 `Hash` (MB, `spin default 256 min 1 max 65536`), `EvalFile` (`string`,
 path to a `Weights::load` weights file), `TbPath` (`string`, path to a
 tablebase layer directory — same pattern as `EvalFile`, Phase 3 Step 4,
@@ -248,6 +263,12 @@ value the wire's `spin` metadata can describe, not an actual limit
 (`tk-engine` parses the value straight into a `u64`, no range check
 against that metadata). All strings are empty by default, with no
 effect on behavior prior to their existence until given a value.
+
+`RepetitionDraw` (`check default true`, ADR 0023) sets the engine's own
+`Ruleset::repetition_draw`: `true` draws a game on the third occurrence of the
+same Zobrist key (and enables the search-side repetition heuristic); `false`
+is for a server that does not apply the rule (PlayStrategy, ADR 0020). It
+survives `newgame` and `Ruleset` changes. Any other value is rejected.
 
 `tk-arena`'s `build_agent` (`crates/tk-arena/src/agents.rs`) sends its
 own per-seat `seed` to a `tkp:` agent as `Seed` automatically, unless

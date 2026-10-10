@@ -359,3 +359,32 @@ Approved by Gonza on 2026-10-05, changing the wire format of the "Bloque 2"
   `target` is nearly one-hot (the sigma transform dwarfs the prior), so on its
   own it says little about how the search ranked the alternatives; visits and
   Q do.
+
+## Addendum 2026-10-10: a bare `tk-engine` plays the v1
+
+TKP is untouched (same options, same grammar); only the engine's defaults
+change, for the v1 end state.
+
+- **Defaults.** At start `tk-engine` looks for the champion's `NetFile`
+  (`data/nets/kazakh/fb311c-gen20.safetensors`), `BookFile`
+  (`data/books/kazakh-fb311c-gen20.tkb`) and `TbPath` (`data/tablebases/kazakh`)
+  relative to the working directory, then relative to the repository root found
+  by walking up at most four directories from the executable (the first one
+  containing `data/nets/kazakh`). The three relative paths are one constant
+  block in `bins/tk-engine/src/main.rs`; crowning a new champion edits it.
+- **Fallback.** Without the network the engine is the classical searcher (the
+  book and tablebases are only applied together with the network) and prints
+  `info string no default network found; playing the classical searcher (set
+  NetFile)` at its first `go`. A default set that fails to load falls back the
+  same way, with the error on stderr.
+- **Advertised and clearable.** The `option` lines show the resolved paths as
+  `default` (`<empty>` when none). `setoption name NetFile|BookFile|TbPath value`
+  with an empty value clears the option (`TbPath` accepts it now); an empty
+  `NetFile` selects the classical searcher.
+- **Measurements stay explicit.** `tk-arena` pins `NetFile`, `BookFile` and
+  `TbPath` empty on every `tkp:` agent whose spec does not set them, but only
+  those the engine advertised with a non-empty default (`ProcessAgent::clear_advertised_defaults`; third-party engines are sent nothing) (next to
+  `Threads 1`/`TreeMB 1024`, roadmap 4.8), and `tk-play serve` sends all three
+  for every rival level. No existing measurement changes.
+- **Config line.** The first-`go` `info string config` also reports
+  `NetFile`/`BookFile`/`TbPath` (`none` when unset).

@@ -3,11 +3,16 @@
 Manual for the workspace binaries: subcommands, options and real examples.
 For what each binary is and which phase it came out of, see
 `docs/architecture.md` and `CLAUDE.md` §Crates. To build them, see
-`README.md` §Getting started.
+`README.md` §Quick start.
+
+All examples run from the repository root (the binaries find `data/` by
+relative path). Release builds are in `target/release/` (on Windows with
+`.exe`).
 
 - [`tk-tools`](#tk-tools)
 - [`tk-arena-cli`](#tk-arena-cli)
 - [`tk-selfplay`](#tk-selfplay)
+- [`tk-tbgen`](#tk-tbgen)
 - [The search engine (`ab`, Phase 2)](#the-search-engine-ab-phase-2)
 - [`tk-engine` and the TKP protocol](#tk-engine-and-the-tkp-protocol)
 - [`tk-tools solve`](#tk-tools-solve)
@@ -102,6 +107,10 @@ cargo build --release -p tk-arena-cli
 ./target/release/tk-arena-cli gauntlet --agent greedy-capture \
   --agent random --agent greedy-eval --pairs 500 --seed 1
 
+# The champion (network + tablebases, no book) against the NNUE baseline,
+# on the balanced suite, fixed pair count (a decision under ADR 0019)
+./target/release/tk-arena-cli match   --agent "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh"   --agent "ab:nnue=data/nets/kazakh/nnue-v3.safetensors"   --openings data/openings/kazakh-balanced-600.txt --pairs 200   --tc movetime=100 --seed 1048576 --out champion-vs-ab-nnue
+
 # An external TKP engine against the internal searcher (ADR 0013)
 ./target/release/tk-arena-cli match \
   --agent "tkp:cmd=target/release/tk-engine.exe,Hash=16" --agent ab:depth=6 \
@@ -195,6 +204,45 @@ flags of its own:
   search time and leaf-evaluation time), unrelated to Phase 7 —
   documented here only because it shares a CLI row with the flags above.
 
+All options (`tk-selfplay --help`; defaults from `bins/tk-selfplay/src/main.rs`):
+
+| Option | Meaning | Default |
+| --- | --- | --- |
+| `--net PATH` / `--rollout` | Leaf evaluator: a `.safetensors` network, or uniform random rollouts for a network-free cold start. Exactly one is required | — |
+| `--out PATH` | Output `.tksp` (required) | — |
+| `--ruleset` | Rule set | `kazakh` |
+| `--games` | Games to play | 100 |
+| `--threads` | Worker threads (the dataset is identical for any number) | 1 |
+| `--seed` | Base seed | 1 |
+| `--simulations`, `--m`, `--c-visit`, `--c-scale`, `--c-puct` | Gumbel search | 32, 16, 50, 1, 1.5 |
+| `--opening-plies` | Uniformly random half-moves before the search starts, not recorded (at most 40) | 0 |
+| `--temperature`, `--temperature-plies` | Sample the move from `softmax(policy / T)` below that ply; `0` is argmax | 0, 0 |
+| `--normalise-q`, `--stats` | See above | off |
+
+The campaigns' real settings (simulations, opening plies, temperature) are in
+`experiments/*-campaign-config.json` and `experiments/az-training.md`.
+
+## `tk-tbgen`
+
+Offline endgame-tablebase generator (`bins/tk-tbgen`, ADR 0014). The champion
+plays with the kazakh tablebases for `s = 0..7` (`s` = stones left on the
+board); they are not versioned and are regenerated locally:
+
+```sh
+./target/release/tk-tbgen --ruleset kazakh --from-layer 0 --to-layer 7
+```
+
+Options: `--ruleset` (**default `bestemshi`**, not `kazakh`: always pass it),
+`--from-layer` (default 0), `--to-layer` (default: every layer of the rule
+set), `--out-dir` (default `data/tablebases`, files go under
+`<out-dir>/<ruleset>/`). `kazakh` `s = 0..7` takes 5.75 GiB on disk and about
+7.65 GiB of peak RAM (`docs/tablebase-format.md`). Run `tk-tools
+tablebase-stats` first to see whether a layer fits the machine. For a tuzdik
+ruleset a run cannot be resumed from a later `--from-layer` once the lower
+layers are on disk (the generator needs the whole range from layer 0 in one
+invocation; header of `bins/tk-tbgen/src/main.rs`). The agents read the result
+with `tb=data/tablebases/kazakh` or the engine option `TbPath`.
+
 ## The search engine (`ab`, Phase 2)
 
 `crates/tk-search` implements fail-soft PVS with iterative deepening,
@@ -221,7 +269,7 @@ same parameters `tk-arena-cli --agent` accepts:
 --agent ab:eval=data/eval/eval-tuzdik-uniform.yaml,algo=mtdf
 
 # with endgame tablebase probe and NNUE network loaded
---agent ab:tb=data/tablebases/bestemshi,nnue=data/nets/kazakh/red.safetensors
+--agent ab:tb=data/tablebases/bestemshi,nnue=data/nets/kazakh/nnue-v3.safetensors
 
 # with opening book (ADR 0018): book moves played without searching while it covers the position
 --agent ab:book=data/books/<book>.tkb
@@ -246,9 +294,33 @@ values.
 
 `bins/tk-engine` speaks TKP (brief §4.3, ADR 0013, full spec in
 [`docs/tkp-protocol.md`](tkp-protocol.md)) over its standard
-input/output: it's `tk-search` + `tk-eval` behind a line-by-line text
-session, meant so that any external arbiter (or `tk-arena-cli` via
-`tkp:cmd=...`) can drive it like a UCI engine. The search runs on a
+input/output: a line-by-line text session, meant so that any external
+arbiter (or `tk-arena-cli` via `tkp:cmd=...`) can drive it like a UCI
+engine.
+
+**The v1 configuration** is the Gumbel AlphaZero agent with the champion
+network, the kazakh tablebases and the opening book. **A bare `tk-engine`
+plays it** when the repository's `data/` is present (looked up relative to
+the working directory, then to the repository root above the executable;
+each file independently); otherwise it is the classical alpha-beta searcher
+(`tk-search` + `tk-eval`) and prints `info string no default network found`
+at the first `go`. The three options override or clear it:
+
+```
+setoption name NetFile value data/nets/kazakh/fb311c-gen20.safetensors
+setoption name TbPath value data/tablebases/kazakh
+setoption name BookFile value <the .tkb in data/books/>
+setoption name NetFile value          # empty: back to the classical searcher
+```
+
+`tk-arena-cli` pins `NetFile`/`BookFile`/`TbPath` to empty on every `tkp:`
+agent whose spec does not set them (as it does `Threads 1`/`TreeMB 1024`),
+and `tk-play serve` sends them explicitly for every rival level, so
+measurements and the page's levels stay what they say.
+
+`Threads` and `TreeMB` stay at their automatic values (below), so the engine
+uses the cores and RAM of the machine it runs on. The PlayStrategy bot and
+`tk-play serve` start it this way. The search runs on a
 separate thread, so the engine keeps responding to `isready`/`readyok`
 while it's thinking, and `stop` cuts the search short, returning the
 best move from the last completed iteration.
@@ -265,10 +337,10 @@ id author toguz project
 option name Ruleset type combo default kazakh var kazakh var kyrgyz var kozdatu var bestemshi
 option name Hash type spin default 256 min 1 max 65536
 option name EvalFile type string default <empty>
-option name TbPath type string default <empty>
+option name TbPath type string default <found path, or <empty>>
 option name NnueFile type string default <empty>
-option name NetFile type string default <empty>
-option name BookFile type string default <empty>
+option name NetFile type string default <found path, or <empty>>
+option name BookFile type string default <found path, or <empty>>
 option name Seed type spin default 0 min 0 max 9223372036854775807
 option name Threads type spin default 0 min 0 max 64
 option name TreeMB type spin default 0 min 0 max <largest addressable tree in MiB>
@@ -355,17 +427,18 @@ the three `setoption` calls arrive (`build_net_agent`,
 `bins/tk-engine/src/main.rs`). `BookFile` (Phase 6 Step 4, ADR 0018)
 also takes precedence over both search paths: a position covered by the
 book is played directly, with or without `NetFile` active. All three are
-empty by default, with no effect on behavior predating their existence:
+empty by default only when the repository's data is not found (a bare engine
+otherwise defaults them to the v1 files). Explicitly:
 
 ```sh
-(printf 'tkp\nnewgame\nposition startpos\nsetoption name NetFile value data/nets/kazakh/v34-gen60.safetensors\ngo movetime 500\n'; sleep 1; printf 'quit\n') \
+(printf 'tkp\nnewgame\nsetoption name NetFile value data/nets/kazakh/fb311c-gen20.safetensors\nposition startpos\ngo movetime 500\n'; sleep 3; printf 'quit\n') \
   | ./target/release/tk-engine
 ```
 
 `quit` (and end of input) stops a running search at once (ADR 0013), so
 piping `go …` and `quit` in one `printf` cancels the search before its first
-simulation and prints a 0-node move; wait for `bestmove` (here, `sleep`)
-before sending `quit`.
+simulation and prints a 0-node move; wait for `bestmove` (here, `sleep`,
+longer than the `movetime`) before sending `quit`.
 
 ## `tk-tools solve`
 
@@ -393,23 +466,29 @@ by reach probability; ADR 0018 addendum 2026-10-09) and `book stat`
 
 ```sh
 $ ./target/release/tk-tools book build \
-  --agent "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh" \
-  --nodes 200000 --min-reach 1e-4 --wave 64 --workers 8 \
+  --agent "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh,tree_mb=256" \
+  --nodes 1000000 --min-reach 1e-4 --workers 16 --hours 4 \
   --out data/books/kazakh-champion.tkb
 ```
 
+That is the command that built the shipped v1 book (4 h on the training
+machine; record `experiments/log/2026-10-10-book-fb311c-gen20.md`).
+
 ```sh
-$ ./target/release/tk-tools book stat data/books/kazakh-champion.tkb
-fichero: data/books/kazakh-champion.tkb
+$ ./target/release/tk-tools book stat data/books/<book>.tkb
+fichero: data/books/<book>.tkb
 reglamento: Kazakh
-posiciones: 130
-entradas: 1049
-profundidad máxima: 12
+posiciones: 12073
+entradas: 90480
+profundidad máxima: 59
 posición inicial:
-  76 peso 3276 (valor +0.3276)
-  87 peso 3162 (valor +0.3162)
+  65 peso 1158 (valor +0.1158)
+  43 peso 206 (valor +0.0206)
   ...
 ```
+
+(The labels of `book stat` are in Spanish; the figures are the shipped v1
+book's.)
 
 `book build` options:
 
@@ -570,7 +649,7 @@ cargo build --release -p tk-play -p tk-engine
 Options common to `play`/`analyse` (`EngineArgs`): `--engine` (path or
 command of the TKP binary, mandatory), `--engine-arg` (extra argument
 for the engine process, repeatable), `--opt Name=Value` (engine option
-via `setoption`, e.g. `--opt NetFile=experimentos/nets/kazakh/az-gen7.safetensors`,
+via `setoption`, e.g. `--opt NetFile=data/nets/kazakh/fb311c-gen20.safetensors`,
 `--opt Hash=256`, `--opt TbPath=...`, repeatable), `--timeout-ms` (margin
 beyond each move's budget, and for the initial handshake).
 
@@ -578,8 +657,8 @@ beyond each move's budget, and for the initial handshake).
 (`movetime=<ms>[+<grace_ms>]` or `clock=<base_ms>[+<inc_ms>]` —
 `nodes=`/`depth=` are rejected, a real-game clock doesn't make sense with
 them; a `,manager=` naming any manager other than `trivial`, on either side, is
-rejected too, `tk-play` only implements the trivial manager), `--color` (`white`/`black`, which side Gonza plays; `white` by
-default), `--name` (Gonza's name in the `.tkn` headers; `Gonza` by
+rejected too, `tk-play` only implements the trivial manager), `--color` (`white`/`black`, which side the human plays; `white` by
+default), `--name` (the human player's name in the `.tkn` headers; `Jugador` by
 default), `--out` (mandatory, where the finished game is saved, in TKN).
 During the game, type `resign` or `quit` to resign.
 
@@ -612,7 +691,7 @@ new game, mandatory), `--port` (port to listen on, only on `127.0.0.1`;
 `--timeout-ms` (same meaning as in `play`/`analyse`).
 
 On startup it prints the URL to open on `stdout`
-(`tk-play serve: abre http://127.0.0.1:<puerto> en tu navegador`). It
+(`tk-play serve: abre http://127.0.0.1:<port> en tu navegador`, the message is in Spanish). It
 only listens on `127.0.0.1` (never on `0.0.0.0`): it's a single-user
 tool, not an exposed service. It must be launched **from the repository
 root**: discovering which networks/NNUE/tablebases/books are available
@@ -691,9 +770,12 @@ uv run --project python/playstrategy-bot python python/playstrategy-bot/bot.py p
 uv run --project python/playstrategy-bot python python/playstrategy-bot/bot.py play --matchmaking            # challenges connected humans (casual, 5+2)
 ```
 
-By default it uses `NetFile=fb311c-gen20.safetensors` (the champion) and no book
-(the `az-gen7` book lost −292.9 [−339.3, −253.8] for `fb311c-gen10` at
-`movetime=100`, roadmap 1.12; `--book PATH` still sets one), accepts only the `togyzkumalak` variant with a
-real clock of at least 180 s, one game at a time, and saves each game as
-`.tkn` in `python/playstrategy-bot/games/` (outside git), reviewable with
-`tk-play analyse`.
+By default it sends `NetFile=fb311c-gen20.safetensors` (the champion) and
+`BookFile` (the champion's own book in `data/books/`; `--book ''` plays
+without it), accepts only the `togyzkumalak` variant with a real clock of at
+least 180 s, one game at a time, and saves each game as `.tkn` in
+`data/games/playstrategy/` (outside git), reviewable with `tk-play analyse`.
+It sets `RepetitionDraw false` (PlayStrategy does not apply the rule, ADR 0020)
+and leaves `Threads`/`TreeMB` automatic. `TbPath` is sent when
+`data/tablebases/kazakh` exists (`--tb PATH` sets another, `--tb ''` plays
+without tablebases).

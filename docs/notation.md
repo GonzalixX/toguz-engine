@@ -24,7 +24,7 @@ sowing ends (which can be its own, if the sowing wraps around).
 From the initial position of the kazakh ruleset:
 
 ```
-1. 76      -- pit 7, the strongest opening
+1. 76      -- pit 7, the most played opening among humans
 1. 19      -- pit 1, the only one that captures nothing
 ```
 
@@ -284,7 +284,7 @@ moves were checked against the engine so the example is valid (test
 [Ruleset "kazakh"]
 [Result "*"]
 
-1. 76 (10) {the strongest opening, per the brief} 76 (10) ; both sides captured a full pit
+1. 76 (10) {the most played opening, per the human literature} 76 (10) ; both sides captured a full pit
 2. 43 {comments attach to the move right before them}
 *
 ```
@@ -349,6 +349,6 @@ adjudicate.
 
 - `tk-tools tkfen <string> [--ruleset R]`: prints the board (`Display`)
   and the list of legal moves with their notation.
-- `tk-tools tkn check <file>`: parses and validates a `.tkn`, reprints
-  it in canonical form on `stdout`, and exits with code 1 if it isn't
-  valid.
+- `tk-tools tkn check <file> [--quiet]`: parses and validates a `.tkn`,
+  reprints it in canonical form on `stdout` (`--quiet` only reports how many
+  games were read), and exits with code 1 if it isn't valid.

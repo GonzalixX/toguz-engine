@@ -1,5 +1,7 @@
 # Plan: the next training campaign (roadmap §3, formerly item 1.4)
 
+**Status 2026-10-10: history.** Every sub-item here is closed or parked, and the champion is `fb311c-gen20` (roadmap §3, `experiments/log/2026-10-09-champion-fb311c-gen20.md`). The text below describes the 2026-09-20 situation (237-wide input, `ort`) and is not current.
+
 Written 2026-09-20. Status and current item numbers: `docs/roadmap.md` §3
 (3.1 value target, 3.2 record the opening, 3.3 long unattended campaign,
 3.4 replay window, 3.5 self-play simulations, 3.6 bigger network); the

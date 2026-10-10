@@ -15,47 +15,51 @@ game at *every* time control — short, medium, long, and unlimited.** Not
 the strongest at `movetime=100`, which is where almost every rung of
 `experiments/ELO.md` happens to have been measured.
 
-**Where we are (2026-10-09).** Champion `fb311c-gen20` (407-wide input,
-margin loss, policy mask, result-valued terminals, `c_base = 2000`), no
-book, kazakh tablebases; +52.8 [+35.9, +70.0] over `fb311c-gen10` at
-`movetime=100` (3.19), which was +197.9 over `v35c-gen115`. Closed recently: the
-407-wide input (3.8), the margin loss (3.14), the result-scale MCTS terminal
-(1.14), the every-control panel (1.11), the book and clock portrait (1.12),
-the suite re-balance (1.13, not adopted); the final measurement batch is
-closed. Threads inside a game are measured (+120.1 at 100 ms,
-+65.0 at 1000 ms with 8 threads, 4.3) and the arena survives power cuts
-(PR #65). In flight: 4.8 (tree memory, adaptive engine). 3.19 (the champion's
-campaign, gens 11-20) is closed: every gate accepted, gate Elo plateaued.
+**The v1 was reached on 2026-10-10.** Champion `fb311c-gen20` (407-wide
+input, margin loss, policy mask, result-valued terminals, `c_base = 2000`),
+the champion's own opening book, kazakh tablebases (`s = 0..7`), tree reuse,
+threads in one game and a hardware-adaptive `tk-engine`. Figures live in
+`experiments/ELO.md` and the logs it indexes; the headline ones: +52.8
+[+35.9, +70.0] over `fb311c-gen10` at `movetime=100` (3.19), which was
++197.9 over `v35c-gen115`; +285.2 [+204.8, +403.8] for the book at
+`movetime=100` from the initial position.
 
-**Where we are going: the end state.** The project's v1 is done when all
-of this holds, and the roadmap then keeps only parked items:
+**The end state, and where each part is recorded:**
 
-1. **The engine ships one configuration that adapts to the machine**
-   (Gonza, 2026-10-08): `tk-engine` with no options set uses the cores and
-   RAM it finds (threads and tree memory automatic, 4.8), never overshoots
-   a deadline, and keeps searching usefully at any time per move (no tree
-   cap stalling long controls). A modest machine gets the best play that
-   fits; a big one is used fully. Measurement fixes resources explicitly.
-2. **The strongest network the current recipe produces**: done
-   2026-10-09, `fb311c-gen20` (3.19: gens 11-20, plateau at the gate,
-   +52.8 over `fb311c-gen10` in the decision match).
-3. **The right network for the budget** (3.6): measured 2026-10-09, the
-   residual net ties at 1 s and loses at 100 ms, so the v1 ships one network
-   (`fb311c-gen20`); net-by-budget waits for the paper's strength-vs-time curve.
-4. **A sensible clock default**: done, the current one is kept (4.5).
-5. **An opening book built by the champion itself** — done 2026-10-10:
-   `data/books/kazakh-fb311c-gen20.tkb` (4 h, 12,073 positions), +285.2
-   [+204.8, +403.8] at `movetime=100` from the initial position
-   (`experiments/log/2026-10-10-book-fb311c-gen20.md`).
-6. **Deployed**: the PlayStrategy bot runs that engine; README, CLAUDE.md,
-   `docs/architecture.md` and `experiments/ELO.md` describe it.
+1. **One configuration that adapts to the machine** (Gonza, 2026-10-08) -
+   done 2026-10-09 (4.8). `tk-engine` with no `Threads`/`TreeMB` set uses
+   the cores and RAM it finds, never overshoots a deadline and keeps
+   searching usefully at any time per move (lazy edges, chunked storage, a
+   configurable byte cap). Measurement contexts fix resources explicitly.
+   Records: ADR 0016 addendum 2026-10-09, `benches/RESULTS.md` ("Roadmap
+   4.8"), `docs/architecture.md`.
+2. **The strongest network the current recipe produces** - done
+   2026-10-09, `fb311c-gen20` (3.19:
+   `experiments/log/2026-10-09-champion-fb311c-gen20.md`).
+3. **The right network for the budget** (3.6) - measured 2026-10-09, not
+   adopted: the residual net ties at 1 s and loses at 100 ms, so the v1 ships
+   one network (`experiments/log/2026-10-09-roadmap-3.6-res3.md`).
+4. **A sensible clock default** - done, the current one is kept (4.5).
+5. **An opening book built by the champion itself** - done 2026-10-10:
+   `data/books/kazakh-fb311c-gen20.tkb` (v1.1: 4 h + 2 h additive, 17,626 positions, every first move and reply covered;
+   `experiments/log/2026-10-10-book-fb311c-gen20.md`, ADR 0018 addenda
+   2026-10-09 and 2026-10-10).
+6. **Deployed** - done 2026-10-10: `python/playstrategy-bot` defaults to the
+   champion network and its book (`DEFAULT_NET`, `DEFAULT_BOOK` in `bot.py`;
+   ADR 0020 addendum 2026-10-09 records the net, the book default has no
+   addendum yet; it sets no `TbPath`);
+   `README.md`, `CLAUDE.md`, `docs/architecture.md` and `experiments/ELO.md`
+   describe it.
 
-**After v1: the paper** (Gonza, 2026-10-09): `docs/plans/paper.md` lists
-the evidence already on record, the data kept for it (every self-play
-dataset from 2026-10-09, `experiments/archive-datasets.sh`) and what is
-still missing (external validation, strength versus time, a training curve).
+**After the v1 (order in §10):** the paper (`docs/plans/paper.md` lists the
+evidence on record, the data kept for it - every self-play dataset from
+2026-10-09, `experiments/archive-datasets.sh` - and what is missing:
+external validation, strength versus time, a training curve), then 3.20,
+3.22, a second book with a broader opponent prior if the first one's
+coverage hurts, and the net-by-budget question for long controls (3.6's
+`fb36-res3`).
 
-Beyond v1, more strength needs a new recipe, not more of the same: the
+Beyond that, more strength needs a new recipe, not more of the same: the
 parked items in §9 (3.17 WDL head, 3.12 reanalyse, 3.13 auxiliary heads,
 parallelism inside a candidate for many-core or GPU machines). They resume
 only if Gonza asks or the campaign plateaus well below expectations.
@@ -353,29 +357,26 @@ at `movetime=1000` (100 pairs, 81 of them reconstructed after a power cut).
 Bench: about 2x at 8 threads, flat past 8 (the root has at most 9 live
 candidates). At 1000 ms `threads=8` lost 2 games on time (deadline overshoot,
 fixed in 4.8). The 1 GiB tree cap binds at about 4.5 s per move with 8
-threads (4.8). Threads become the engine's default after 4.8. ADR 0016
+threads (4.8). Threads became the engine's default with 4.8. ADR 0016
 addendum 2026-10-08; record `experiments/log/2026-10-08-roadmap-4.3-threads.md`.
 
-### 4.8 Tree memory and a hardware-adaptive engine (P0, M)
+### 4.8 Tree memory and a hardware-adaptive engine - done 2026-10-09
 
-- **Finding.** The 1 GiB tree cap (`NODE_CAPACITY_CAP`, 14.9 M nodes of 72
-  bytes) binds at about 4.5 s per move with 8 threads (about 14 s with 1).
-  Past it the search keeps counting simulations but stops expanding
-  (`CappedMean`): about 85-90 % of them add little.
-- **Work.**
-  - Children allocated lazily: compact edges, a node only when visited.
-  - Free a candidate's sub-arena when sequential halving eliminates it.
-  - Tree memory configurable (`TreeMB` TKP option, `az` `tree_mb=`), with an
-    automatic default from the machine's RAM in `tk-engine`.
-  - Threads automatic by default in `tk-engine`, capped where the
-    root-parallel search stops scaling.
-  - The threaded deadline overshoot fixed.
-- **No Elo measurement (Gonza, 2026-10-08):** it is better by construction.
-  **Done when** tests prove the search plays identically at fixed nodes with
-  less memory and the engine never overshoots a deadline. Measurement
-  contexts (arena, gate, batch) keep resources explicit.
-- **Later, not now.** Beyond about 8-9 threads, more cores need parallelism
-  inside a candidate (virtual loss, or bigger batches for a GPU).
+The 1 GiB tree cap bound at about 4.5 s per move with 8 threads (about 14 s
+with 1); past it the search kept counting simulations but stopped expanding.
+Now: children are compact 12-byte edges and a node exists only once visited
+(about 180 bytes per simulation instead of 650), storage is chunked (growth
+never copies the tree under a deadline), a halving-eliminated candidate's
+subtree is freed under memory pressure, the byte cap is configurable
+(`TreeMB` TKP option, `az` `tree_mb=`), and `tk-engine` resolves `Threads`
+(`min(cores, 8)`) and `TreeMB` (half the free RAM) automatically. The
+threaded deadline overshoot is fixed. No Elo measurement (Gonza,
+2026-10-08): it is better by construction; the search plays identically at
+fixed nodes (tests) and costs 2-5 % per simulation below the cap. Records:
+ADR 0016 addendum 2026-10-09, `benches/RESULTS.md` ("Roadmap 4.8"),
+`docs/architecture.md`. **Later, not now:** beyond about 8-9 threads, more
+cores need parallelism inside a candidate (virtual loss, or bigger batches
+for a GPU), §9.
 
 ### 4.4 Pondering (P3, S-M, optional, no measurement)
 
@@ -533,19 +534,30 @@ value `experiments/log/2026-10-07-mcts-terminal-value-screen.md`, champion
 `experiments/log/2026-10-08-roadmap-4.3-threads.md`. Runbook (history):
 `docs/plans/final-batch.md`, driven by `experiments/batch/batch.sh`.
 
-Order from here:
+The v1 steps are all done (header: end state):
 
 1. **4.3** - done 2026-10-08 (section 4.3).
-2. **4.8** (P0) - tree memory and a hardware-adaptive engine. Code and
-   tests, no measurement.
+2. **4.8** - done 2026-10-09 (section 4.8).
 3. **3.19** - done 2026-10-09, `fb311c-gen20` crowned (section 3, Closed).
-4. **3.6** — measured 2026-10-09, not adopted for the v1 (section 3.6).
-5. **The champion's own book** — done 2026-10-10 (end state, item 5).
-6. **Deploy the v1** (end state, item 6): bot and docs.
-7. After the v1: the paper (`docs/plans/paper.md`), 3.20 (one decision),
-   3.22 (one screen); 3.21 closed, not adopted.
-8. Opportunistic: 4.4 (optional, no
-   measurement), section 5's round-sizing, sections 6 and 8.
+4. **3.6** - measured 2026-10-09, not adopted for the v1 (section 3.6).
+5. **The champion's book** - done 2026-10-10 (v1.1, even coverage of the first
+   two plies; end state, item 5).
+6. **Deploy** - done 2026-10-10 (end state, item 6).
+
+Order from here:
+
+1. The paper (`docs/plans/paper.md`).
+2. **3.20** (one decision), then **3.22** (one screen).
+3. Deeper or wider books if needed: v1.1 already covers every first move and
+   reply (at least 33 positions under each) (`experiments/log/2026-10-10-book-fb311c-gen20.md`,
+   follow-up).
+4. The long-control net-by-budget question: `fb36-res3` against
+   `fb311c-gen20` at the long controls, settled with the paper's
+   strength-versus-time curve (section 3.6).
+5. Opportunistic: 4.4 (optional, no measurement), section 5's round-sizing,
+   sections 6 and 8.
+
+3.21 is closed, not adopted.
 
 Parked as measurement-only (Gonza, 2026-10-08), in section 9: 1.1's time
 anchors, 4.6, 1.15, 3.17 (resume if the campaign plateaus), 3.12, 3.13.
