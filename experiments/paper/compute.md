@@ -14,7 +14,7 @@ One laptop; every campaign ran on it (self-play on the CPU with the in-process R
 |---|---:|---:|---:|---:|---:|---:|---:|
 | az | 4-15 (12) | 7.98 |  | 26104764 |  |  | 0 |
 | az-p7 | 1-8 (8) | 3.75 | 120000 | 15250648 | 64 | 9 | 0 |
-| fb311c | 1-14 (14) | 5.71 | 252000 | 29019997 | 128 | 16 | 0 |
+| fb311c | 1-20 (20) | 8.37 | 360000 | 41807755 | 128 | 16 | 0 |
 | fb311t | 1-10 (10) | 1.91 | 180000 | 20680840 | 128 | 12 | 0 |
 | v33 | 1-30 (30) | 6.71 | 540000 | 55180124 | 64 | 8 | 0 |
 | v34 | 31-60 (30) | 3.98 | 540000 | 55770357 | 64 | 12 | 0 |
@@ -22,16 +22,16 @@ One laptop; every campaign ran on it (self-play on the CPU with the in-process R
 | v35b | 61-95 (35) | 4.36 | 630000 | 66930955 | 128 | 12 | 20 |
 | v35c | 96-115 (20) | 9.20 | 360000 | 38300114 | 128 | 12 | 0 |
 
-**Totals:** 164 generations, 44.9 h wall-clock (1.9 days) recorded; 50.7 h if the generations without `segundos` cost their campaign's mean; 2712000 games, 316525954 positions.
+**Totals:** 170 generations, 47.6 h wall-clock (2.0 days) recorded; 53.4 h if the generations without `segundos` cost their campaign's mean; 2820000 games, 329313712 positions.
 
 ## Measurement compute (arena matches, `experiments/results/*.json`)
 
 | month | result files | wall h (sum of elapsed_s) |
 |---|---:|---:|
 | 2026-09 | 245 | 43.70 |
-| 2026-10 | 128 | 54.22 |
+| 2026-10 | 139 | 59.36 |
 | undated | 44 | 1.52 |
-| **total** | 417 | 99.44 |
+| **total** | 428 | 104.58 |
 
 ## Caveats and what is NOT covered
 
