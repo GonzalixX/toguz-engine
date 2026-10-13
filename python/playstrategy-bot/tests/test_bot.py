@@ -348,6 +348,25 @@ def test_matchmaker_challenges_one_online_idle_human_and_respects_declines(tmp_p
     assert mm.tick() == "PS-Greedy-Two-Move"
 
 
+def test_matchmaker_cools_down_a_user_who_leaves_a_challenge_unanswered(tmp_path):
+    client = FakeClient()
+    client.status = [{"id": "mbappe29", "online": True, "playing": False}]
+    clock = {"t": 1000.0}
+    cfg = MatchmakingConfig(interval_s=300, challenge_timeout_s=60, state_path=tmp_path / "state.json", use_past_opponents=False)
+    mm = Matchmaker(client, cfg, ME, lambda: 0, now=lambda: clock["t"])
+    assert mm.tick() == "mbappe29"
+    clock["t"] += 61
+    assert mm.tick() is None
+    assert client.cancelled == ["ch-1"]
+    # The only candidate is not asked again within 24 h, and the cooldown is persisted.
+    clock["t"] += 400
+    assert mm.tick() is None
+    assert len(client.challenges) == 1
+    assert "mbappe29" in json.loads((tmp_path / "state.json").read_text())["cooldown"]
+    clock["t"] += 24 * 3600
+    assert mm.tick() == "mbappe29"
+
+
 def test_matchmaker_never_challenges_while_a_game_is_on_or_in_dry_run(tmp_path):
     client = FakeClient()
     client.status = [{"id": "mbappe29", "online": True, "playing": False}]
