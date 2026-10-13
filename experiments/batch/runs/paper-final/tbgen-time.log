@@ -1,0 +1,17 @@
+load 7
+load 3
+load 7
+start 2026-10-13T20:23:52Z
+s=0: 11899 sub-graph(s) total, 11899 generated (11826 trivial by threshold), 5.89s
+s=1: 11826 sub-graph(s) total, 11826 generated (11680 trivial by threshold), 5.61s
+s=2: 11753 sub-graph(s) total, 11753 generated (11534 trivial by threshold), 6.06s
+s=3: 11680 sub-graph(s) total, 11680 generated (11388 trivial by threshold), 6.58s
+s=4: 11607 sub-graph(s) total, 11607 generated (11242 trivial by threshold), 8.23s
+s=5: 11534 sub-graph(s) total, 11534 generated (11096 trivial by threshold), 20.41s
+s=6: 11461 sub-graph(s) total, 11461 generated (10950 trivial by threshold), 60.18s
+s=7: 11388 sub-graph(s) total, 11388 generated (10804 trivial by threshold), 230.23s
+tk-tbgen: done, layers 0..=7 in 343.20s total
+end 2026-10-13T20:29:38Z
+elapsed_s 346
+bytes 6179408708
+all done 2026-10-13T20:34:29Z

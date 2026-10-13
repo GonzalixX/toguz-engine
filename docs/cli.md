@@ -236,7 +236,9 @@ Options: `--ruleset` (**default `bestemshi`**, not `kazakh`: always pass it),
 `--from-layer` (default 0), `--to-layer` (default: every layer of the rule
 set), `--out-dir` (default `data/tablebases`, files go under
 `<out-dir>/<ruleset>/`). `kazakh` `s = 0..7` takes 5.75 GiB on disk and about
-7.65 GiB of peak RAM (`docs/tablebase-format.md`). Run `tk-tools
+7.65 GiB of peak RAM (`docs/tablebase-format.md`). A from-scratch run of
+`s = 0..7` took 343 s (about 6 minutes) on the paper's laptop (Ryzen 7 8845HS;
+layer 7 alone is 230 s; `experiments/log/2026-10-13-paper-final-data.md`). Run `tk-tools
 tablebase-stats` first to see whether a layer fits the machine. For a tuzdik
 ruleset a run cannot be resumed from a later `--from-layer` once the lower
 layers are on disk (the generator needs the whole range from layer 0 in one

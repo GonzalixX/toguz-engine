@@ -14,8 +14,8 @@ Status of every message: **not sent** (2026-10-13).
 | 1 | Czech mancala federation (Hana Kotinová) | runs the program championship; reaches Pavel Noga | `federace@mankala.cz`, +420 732 142 964 | mankala.cz/kontakt.php |
 | 2 | AVE CHESS z.s. (Czech Open) | festival organiser, 2027 dates | `office@avechess.cz` | czechopen.net |
 | 3 | Yernar Shambayev | Master Pro, champion 2015/17/19/23 | `yernar@rambler.ru` | Google Play developer contact |
-| 4 | 9qum.com (Eldar Shaimagambet) | AlphaZero, strongest playable rival | WhatsApp support +7 707 768 0127; Instagram @shaimaganbet_eldar; site support form | 9qum.com |
-| 5 | 9Qumalaqv2 (nurkal022) | open engine close to ours | GitHub issue on `nurkal022/9Qumalaqv2` (commit email `nurkal022@gmail.com`, not advertised) | github.com |
+| 4 | 9qum.com (Eldar Shaimagambet, Ademi Yesenshorayeva) | AlphaZero, strongest playable rival; ask for levels MS/MSMK/ZMS or `ai/think` with high `n_sims`, permission for automated play and publication, API docs (write in Russian with an English copy) | order of contact: (1) the site's own contact (support form; WhatsApp +7 707 768 0127; Instagram @shaimaganbet_eldar); (2) Kalzhanov (#5), who seems to know the founder; (3) Telegram channel t.me/altynqortogyz; (4) the Kazakhstan federation (Rishat Askarbekuly, press) | 9qum.com |
+| 5 | 9Qumalaqv2 (Kalzhanov, nurkal022) | open engine close to ours; also ask for his strong weights (private on Hugging Face) and whether he can introduce us to the 9qum founder | GitHub issue on `nurkal022/9Qumalaqv2` (commit email `nurkal022@gmail.com`, not advertised) | github.com |
 | 6 | Temir Dyussebayev | TogyzQumalaq Pro | `timwin47@gmail.com` | Google Play developer contact |
 | 7 | Talgat Sabyrov | TogyzQumalaq Online / Nine Pits | `sabyrov.talgat@gmail.com` | Google Play developer contact |
 | 8 | Vladislav Baltasar | Toguzkumalak Arena | `nitro.mir@gmail.com`; t.me/toguzkumalak_arena | Google Play developer contact |

@@ -537,3 +537,58 @@ ones to ask (`docs/external-contacts.md`).
 and that a weaker AlphaZero is the only third-party opponent; 9.2 and 9.3
 are now related work it should cite, and 9.2 is a candidate external
 anchor.
+
+## 10. Integration notes (2026-10-13)
+
+Operational details for playing the rivals of section 9 (Gonza, 2026-10-13/14:
+play them before publication; `docs/roadmap.md` §10, "External opponents").
+Everything here is unverified until the adapter pilots exist.
+
+### 10.1 9Qumalaqv2 (first to integrate)
+
+- **Use it locally; never copy it into this repository** (no licence stated).
+- Build: `cargo build --release -p togyzkumalaq-engine`. Weights and book are
+  in its git. Tablebase: `egtb-gen 4 egtb.bin`.
+- Run from its `engine/` directory (otherwise it does not load the weights)
+  and set `ENGINE_THREADS`.
+- `serve` protocol: wait for `ready`, then send
+  `go time <ms> pos <pos> nobook`; the reply is `bestmove <0..8>`.
+- Position string: `w0..w8/b0..b8/kw,kb/tw,tb/side`; initial position
+  `9,9,9,9,9,9,9,9,9/9,9,9,9,9,9,9,9,9/0,0/-1,-1/0`.
+- Movetime only, so it is measured under a clock. Always `nobook`: its book
+  costs it 76 Elo in its own protocol.
+- Rules differences: no move cap, no repetition rule; and **it ends the game
+  as soon as any row is empty** (each side keeps its stones), while `tk-core`
+  ends it when the side to move has no move. Our referee's rules decide. If a
+  player empties their own row the engine answers `terminal` and we continue;
+  games where the difference arises are counted separately.
+- Task: a Python TKP-to-`serve` adapter under `python/`, usable as
+  `tkp:cmd=...`; a pilot; then ADR 0019 on `kazakh-balanced-600`.
+
+### 10.2 ansarzeinulla/9Q
+
+C++, MIT. `--uci`, move list, `go depth|movetime`, `bestmove 1..9`. Its perft
+at depth 2 gives 73 where ours gives 81: **verify its rules before measuring**
+and record the cause (a rules bug on their side, or a genuine convention
+difference that belongs in `docs/rules-open-questions.md`).
+
+### 10.3 9qum.com
+
+API as in `tools/9qum/match.py` of 9Qumalaqv2 (unverified): `POST /api/guest`
+gives a token; `game/new {human_player, ai_level}` (Bearer); `game/move
+{game_id, hole}` and `ai/think {game_id, n_sims}` returns visits (no token);
+play the most-visited move. Limit about 0.7 requests/s. Developers: Eldar
+Shaimagambet and Ademi Yesenshorayeva. Before any automated play, write to
+them in Russian with an English copy (`docs/external-contacts.md`): ask for
+the levels MS/MSMK/ZMS (320/640/1280 simulations) or `ai/think` with a high
+`n_sims`, permission for automated play and for publishing the results, and
+the API documentation. The strong levels are probably paid.
+
+### 10.4 PlayOK and alternatives
+
+- **PlayOK**: low priority, no API, owner Marek Futrega. Options: an internal
+  message to the owner of account `mcts` (about 2508), or ask the admin for a
+  bot account.
+- **Alternatives**: PlayStrategy (our BOT account exists, ADR 0020),
+  iggamecenter.com, and the Hugging Face Space "Togyz Kumalak Alphazero" by
+  Eraly-ml (unverified).
