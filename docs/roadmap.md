@@ -306,7 +306,10 @@ what ships and could come out worse):**
 - **1.1 time anchors (P2):** two points under a clock (400 vs 800 ms, 3200
   vs 6400 ms), and re-measuring the node-doubling curve with the current
   champion (`fb311c-gen10`, 407 wide; the 750k `cell11` with `az-p7-gen6`
-  was dropped 2026-10-07).
+  was dropped 2026-10-07). The champion's doubling curve (2N over N, suite,
+  fixed N) was measured 2026-10-13 at 1k/8k/64k: +119.8, +118.5, +110.1
+  (`experiments/log/2026-10-13-paper-final-data.md`); only the clock anchors
+  remain here.
 - **4.6 long-control pipeline (P2):** the champion (network + tablebases; no
   book) at `clock=420000+0`, then a small series at `clock=3600000` for
   forfeits and memory, against `ab-nnue` and `ab-classic`. The 1000 and 5000
@@ -373,8 +376,9 @@ Order from here:
 1. **The paper (P0).** Gonza, 2026-10-10: keep going until it is final. Target: ICGA Journal, after an arXiv preprint. The full checklist with commands and specifications is `docs/plans/paper.md` §"Revision 2"; in short:
    - **Done:** revision 1 (#87, #88) and the text of revision 2 (#90: `docs/paper/review-2.md` answered, `audit-rev2.md` applied, bibliography verified).
    - **(a) Training machine only.** Done 2026-10-13: every queue of `experiments/batch/runs/paper-todo/` is collected (`experiments/log/2026-10-10-paper-todo-measurements.md`, `experiments/log/2026-10-13-paper-queues-part2.md`), including the clock cells and the panel binary check.
-   - **(b) Integrate (anywhere).** Done 2026-10-13: `docs/paper/draft.md` is filled, Appendix H recomputed (46 comparisons, 18 survive), Fig. 3 regenerated. Left in the draft: `TODO(data)` for the champion's node-doubling curve, the games against the mobile application (Gonza), the Zenodo DOI, the tuzdik frequency (Appendix C) and the tablebase generation time (Appendix D).
+   - **(b) Integrate (anywhere).** Done 2026-10-13: `docs/paper/draft.md` is filled, Appendix H recomputed (49 comparisons after the champion's doubling cells, 21 survive), Fig. 3 regenerated. The champion's node-doubling curve, the tuzdik frequency and the tablebase generation time were filled the same day (`experiments/log/2026-10-13-paper-final-data.md`). Left in the draft: `TODO(data)` for the games against the mobile application (Gonza), the external-opponent matches (c2 below) and the Zenodo DOI.
    - **(c) Review 3 (anywhere).** Repeat the referee review and the number audit until minor revision or acceptance.
+   - **(c2) External opponents before publication (P0, Gonza, 2026-10-13/14).** Play third-party programs under ADR 0019 on `kazakh-balanced-600` before the paper is submitted; the draft's §7.6.1 carries the `TODO(data)`. Order: (1) a Python TKP-to-`serve` adapter for 9Qumalaqv2 (usable as `tkp:cmd=...`), a pilot, then the match under a clock, always without its book, counting separately the games where its row-empty termination differs from ours; (2) ansarzeinulla/9Q after a rules check (its perft at depth 2 is 73, ours 81); (3) 9qum.com once its owners have been contacted and agree (`docs/external-contacts.md`). Operational notes: `docs/external-contenders.md` §10.
    - **(d) Condense** the main text, about 11,400 words, towards the venue's norm.
    - **(e) Gonza.** (The author data are filled: Gonzalo Bobillo Rincón, independent researcher.) Check whether `kz.enu` has four levels; optionally play 5 to 10 games against TogyzQumalaq Pro; optionally e-mail Zhussupova; the Zenodo deposit.
    - **(f) Submit.** LaTeX in the venue's template, arXiv, then the journal.
