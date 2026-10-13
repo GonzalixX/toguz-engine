@@ -217,3 +217,17 @@ turns it off; before this addendum the bot played without tablebases unless
 `--opt TbPath=…` was given). It sets neither `Threads` nor `TreeMB`, so the
 engine's hardware-adaptive defaults apply (ADR 0016 addendum 2026-10-09).
 This supersedes the 2026-10-09 note that the bot plays without a book.
+
+## Addendum (2026-10-13) — an unanswered challenge cools the user down
+
+A two-hour rated window (2026-10-13, 5+2, `--mm-interval 300`) played no game:
+of 22 challenges, 21 went to the same user, the only suitable one online, who
+never answered. An unanswered challenge was cancelled after its timeout and the
+same user was asked again five minutes later. Now a challenge left unanswered
+until it is cancelled puts that user on the same 24 h cooldown as a decline
+(`matchmaking.py`, persisted in `state.json`). Gonza, 2026-10-13: the bot stays
+connected for several days, rated 5+2, with `--mm-interval 3600` (one challenge
+an hour at most), launched by `experiments/batch/runs/bot-long/bot-long.sh`.
+While it runs, a game can start at any moment, so no `movetime=`/`clock=`
+measurement or bench is valid until it is stopped (stop it first, or check that
+no game is in progress and none can start).
