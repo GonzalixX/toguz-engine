@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh",
+      "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=8000",
+    "pairs": 200,
+    "opening_plies": null,
+    "openings_file": {
+      "path": "experiments/batch/runs/paper-todo/opening-76.txt",
+      "sha256": "34ad16e923d7a9f6b0ac54c3af48a7230bc2982c0c59605ca1743f20ce689fa6"
+    },
+    "seed": 7553941504,
+    "threads": 16,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh",
+      "b": "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        0,
+        0,
+        200,
+        0,
+        0
+      ],
+      "wins": 200,
+      "draws": 0,
+      "losses": 200,
+      "score": 0.49999999999999994,
+      "elo": -0.00000000000007714619732426294,
+      "elo_ci95": [
+        -0.1702413225285607,
+        0.17024132252851787
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 382400304,
+      "totals": {
+        "a": {
+          "time_s": 1535.5820534,
+          "nodes": 191084358,
+          "plies": 24870
+        },
+        "b": {
+          "time_s": 1533.9963706,
+          "nodes": 191315946,
+          "plies": 24870
+        }
+      },
+      "resumed_pairs": 0,
+      "elapsed_s": 197.7826696,
+      "games_per_s": 2.022421887665733
+    }
+  ],
+  "games_file": "2026-10-10-paper-opening76-gen20-selfplay-n8000.tkn",
+  "elapsed_s": 197.7856688,
+  "games_per_s": 2.0223912198839757
+}

@@ -1,0 +1,31 @@
+curve fb311c-gen2 start 2026-10-10T12:22:38Z
+wrote experiments/results\2026-10-10-paper-curve-fb311c-gen2-vs-fb38-new407-n1000.tkn
+curve fb311c-gen4 start 2026-10-10T12:23:14Z
+wrote experiments/results\2026-10-10-paper-curve-fb311c-gen4-vs-fb38-new407-n1000.tkn
+curve fb311c-gen6 start 2026-10-10T12:23:53Z
+wrote experiments/results\2026-10-10-paper-curve-fb311c-gen6-vs-fb38-new407-n1000.tkn
+curve fb311c-gen8 start 2026-10-10T12:24:31Z
+wrote experiments/results\2026-10-10-paper-curve-fb311c-gen8-vs-fb38-new407-n1000.tkn
+curve fb311c-gen10 start 2026-10-10T12:25:11Z
+wrote experiments/results\2026-10-10-paper-curve-fb311c-gen10-vs-fb38-new407-n1000.tkn
+curve fb311c-gen12 start 2026-10-10T12:25:50Z
+wrote experiments/results\2026-10-10-paper-curve-fb311c-gen12-vs-fb38-new407-n1000.tkn
+curve fb311c-gen14 start 2026-10-10T12:26:30Z
+wrote experiments/results\2026-10-10-paper-curve-fb311c-gen14-vs-fb38-new407-n1000.tkn
+curve fb311c-gen16 start 2026-10-10T12:27:09Z
+wrote experiments/results\2026-10-10-paper-curve-fb311c-gen16-vs-fb38-new407-n1000.tkn
+curve fb311c-gen18 start 2026-10-10T12:27:49Z
+wrote experiments/results\2026-10-10-paper-curve-fb311c-gen18-vs-fb38-new407-n1000.tkn
+curve fb311c-gen20 start 2026-10-10T12:28:29Z
+wrote experiments/results\2026-10-10-paper-curve-fb311c-gen20-vs-fb38-new407-n1000.tkn
+curve v34-gen60 start 2026-10-10T12:29:08Z
+wrote experiments/results\2026-10-10-paper-curve-v34-gen60-vs-fb38-new407-n1000.tkn
+curve v35b-gen75 start 2026-10-10T12:29:48Z
+wrote experiments/results\2026-10-10-paper-curve-v35b-gen75-vs-fb38-new407-n1000.tkn
+curve v35c-gen115 start 2026-10-10T12:30:26Z
+wrote experiments/results\2026-10-10-paper-curve-v35c-gen115-vs-fb38-new407-n1000.tkn
+time 300 start 2026-10-10T12:31:22Z
+wrote experiments/results\2026-10-10-paper-time-fb36-res3-vs-fb311c-gen20-movetime300.tkn
+time 3000 start 2026-10-10T13:12:13Z
+wrote experiments/results\2026-10-10-paper-time-fb36-res3-vs-fb311c-gen20-movetime3000.tkn
+all done 2026-10-10T16:19:02Z
