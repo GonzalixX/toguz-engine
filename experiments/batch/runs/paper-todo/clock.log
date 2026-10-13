@@ -1,0 +1,11 @@
+2026-10-10-paper-threads8-vs-1-gen20-movetime100 start 2026-10-13T15:44:55Z
+2026-10-10-paper-threads8-vs-1-gen20-movetime100 start 2026-10-13T16:49:17Z
+resumed 129 pair(s) from experiments/results\2026-10-10-paper-threads8-vs-1-gen20-movetime100.journal.0
+wrote experiments/results\2026-10-10-paper-threads8-vs-1-gen20-movetime100.tkn
+2026-10-10-paper-tb-on-vs-off-gen20-movetime100 start 2026-10-13T17:43:17Z
+wrote experiments/results\2026-10-10-paper-tb-on-vs-off-gen20-movetime100.tkn
+2026-10-10-paper-book-diverse-gen20-movetime100 start 2026-10-13T18:18:22Z
+wrote experiments/results\2026-10-10-paper-book-diverse-gen20-movetime100.tkn
+2026-10-10-paper-book-diverse-gen20-movetime1000 start 2026-10-13T18:34:54Z
+wrote experiments/results\2026-10-10-paper-book-diverse-gen20-movetime1000.tkn
+all done 2026-10-13T19:25:07Z

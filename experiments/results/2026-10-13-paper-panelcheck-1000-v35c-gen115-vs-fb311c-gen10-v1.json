@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=data/nets/kazakh/v35c-gen115.safetensors",
+      "az:net=data/nets/kazakh/fb311c-gen10.safetensors"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=1000",
+    "pairs": 600,
+    "opening_plies": null,
+    "openings_file": {
+      "path": "data/openings/kazakh-balanced-600.txt",
+      "sha256": "5b3866bee8dd369846b0f204d401fe7de4df8c02793bb6a83d46c4d5fbedb2bc"
+    },
+    "seed": 6423576576,
+    "threads": 8,
+    "sprt": null,
+    "event": "panel-1000"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/v35c-gen115.safetensors",
+      "b": "az:net=data/nets/kazakh/fb311c-gen10.safetensors",
+      "pairs": 600,
+      "games": 1200,
+      "pentanomial": [
+        313,
+        36,
+        210,
+        13,
+        28
+      ],
+      "wins": 278,
+      "draws": 51,
+      "losses": 871,
+      "score": 0.2529166666666667,
+      "elo": -188.1566393947701,
+      "elo_ci95": [
+        -210.46235260852896,
+        -167.18343766860593
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 157636720,
+      "totals": {
+        "a": {
+          "time_s": 409.6801339,
+          "nodes": 78375257,
+          "plies": 80217
+        },
+        "b": {
+          "time_s": 401.2051767,
+          "nodes": 79261463,
+          "plies": 80487
+        }
+      },
+      "resumed_pairs": 0,
+      "elapsed_s": 102.2188063,
+      "games_per_s": 11.73952273007516
+    }
+  ],
+  "games_file": "2026-10-13-paper-panelcheck-1000-v35c-gen115-vs-fb311c-gen10-v1.tkn",
+  "elapsed_s": 102.2228956,
+  "games_per_s": 11.739053105046263
+}

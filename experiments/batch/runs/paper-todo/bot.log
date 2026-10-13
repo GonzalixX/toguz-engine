@@ -1,0 +1,921 @@
+13:19:58 I bot: engine tk-engine.exe with RepetitionDraw=false, NetFile=fb311c-gen20.safetensors, BookFile=kazakh-fb311c-gen20.tkb, TbPath=kazakh
+13:19:59 I bot: listening for events as priapo
+13:20:00 I matchmaking: challenged monkftw (300+2, rated): https://playstrategy.org/jm85KL9g
+13:21:00 I matchmaking: challenge to monkftw unanswered: cancelling
+13:25:18 E matchmaking: matchmaking tick failed
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 793, in urlopen
+    response = self._make_request(
+        conn,
+    ...<10 lines>...
+        **response_kw,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 540, in _make_request
+    response = conn.getresponse()
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connection.py", line 638, in getresponse
+    httplib_response = super().getresponse()
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 1450, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 336, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 305, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+                             " response")
+http.client.RemoteDisconnected: Remote end closed connection without response
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\adapters.py", line 696, in send
+    resp = conn.urlopen(
+        method=request.method,
+    ...<9 lines>...
+        chunked=chunked,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 847, in urlopen
+    retries = retries.increment(
+        method, url, error=new_e, _pool=self, _stacktrace=sys.exc_info()[2]
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\util\retry.py", line 510, in increment
+    raise reraise(type(error), error, _stacktrace)
+          ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\util\util.py", line 38, in reraise
+    raise value.with_traceback(tb)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 793, in urlopen
+    response = self._make_request(
+        conn,
+    ...<10 lines>...
+        **response_kw,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 540, in _make_request
+    response = conn.getresponse()
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connection.py", line 638, in getresponse
+    httplib_response = super().getresponse()
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 1450, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 336, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 305, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+                             " response")
+urllib3.exceptions.ProtocolError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 297, in run_forever
+    self.tick()
+    ~~~~~~~~~^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 236, in tick
+    user = self.pick()
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 169, in pick
+    statuses = self.client.users_status(names)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 176, in users_status
+    out.extend(self.get_json("/api/users/status", ids=",".join(chunk)))
+               ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 75, in get_json
+    return self._request("GET", path, params=params or None, headers={"Accept": "application/json"}).json()
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 61, in _request
+    resp = self.session.request(method, url, stream=stream, **kw)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\sessions.py", line 651, in request
+    resp = self.send(prep, **send_kwargs)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\sessions.py", line 784, in send
+    r = adapter.send(request, **kwargs)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\adapters.py", line 711, in send
+    raise ConnectionError(err, request=request)
+requests.exceptions.ConnectionError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))
+13:26:19 I matchmaking: challenged monkftw (300+2, rated): https://playstrategy.org/ecBZVl2D
+13:27:19 I matchmaking: challenge to monkftw unanswered: cancelling
+13:31:38 I matchmaking: challenged monkftw (300+2, rated): https://playstrategy.org/21rxZdNj
+13:32:38 I matchmaking: challenge to monkftw unanswered: cancelling
+13:33:53 E matchmaking: matchmaking tick failed
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 793, in urlopen
+    response = self._make_request(
+        conn,
+    ...<10 lines>...
+        **response_kw,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 540, in _make_request
+    response = conn.getresponse()
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connection.py", line 638, in getresponse
+    httplib_response = super().getresponse()
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 1450, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 336, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 305, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+                             " response")
+http.client.RemoteDisconnected: Remote end closed connection without response
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\adapters.py", line 696, in send
+    resp = conn.urlopen(
+        method=request.method,
+    ...<9 lines>...
+        chunked=chunked,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 847, in urlopen
+    retries = retries.increment(
+        method, url, error=new_e, _pool=self, _stacktrace=sys.exc_info()[2]
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\util\retry.py", line 510, in increment
+    raise reraise(type(error), error, _stacktrace)
+          ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\util\util.py", line 38, in reraise
+    raise value.with_traceback(tb)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 793, in urlopen
+    response = self._make_request(
+        conn,
+    ...<10 lines>...
+        **response_kw,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 540, in _make_request
+    response = conn.getresponse()
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connection.py", line 638, in getresponse
+    httplib_response = super().getresponse()
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 1450, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 336, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 305, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+                             " response")
+urllib3.exceptions.ProtocolError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 297, in run_forever
+    self.tick()
+    ~~~~~~~~~^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 236, in tick
+    user = self.pick()
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 169, in pick
+    statuses = self.client.users_status(names)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 176, in users_status
+    out.extend(self.get_json("/api/users/status", ids=",".join(chunk)))
+               ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 75, in get_json
+    return self._request("GET", path, params=params or None, headers={"Accept": "application/json"}).json()
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 61, in _request
+    resp = self.session.request(method, url, stream=stream, **kw)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\sessions.py", line 651, in request
+    resp = self.send(prep, **send_kwargs)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\sessions.py", line 784, in send
+    r = adapter.send(request, **kwargs)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\adapters.py", line 711, in send
+    raise ConnectionError(err, request=request)
+requests.exceptions.ConnectionError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))
+13:36:56 I matchmaking: challenged monkftw (300+2, rated): https://playstrategy.org/wLLZjpDY
+13:37:56 I matchmaking: challenge to monkftw unanswered: cancelling
+13:42:17 I matchmaking: challenged monkftw (300+2, rated): https://playstrategy.org/iG63bBsr
+13:43:17 I matchmaking: challenge to monkftw unanswered: cancelling
+13:47:37 I matchmaking: challenged monkftw (300+2, rated): https://playstrategy.org/3w9cAvlF
+13:48:37 I matchmaking: challenge to monkftw unanswered: cancelling
+13:52:55 I matchmaking: challenged monkftw (300+2, rated): https://playstrategy.org/bWrWiSa1
+13:53:56 I matchmaking: challenge to monkftw unanswered: cancelling
+13:55:11 W bot: event stream error: ("Connection broken: ConnectionResetError(10054, 'Se ha forzado la interrupción de una conexión existente por el host remoto', None, 10054, None)", ConnectionResetError(10054, 'Se ha forzado la interrupción de una conexión existente por el host remoto', None, 10054, None)) (retry in 1 s)
+13:55:12 I bot: listening for events as priapo
+13:55:12 E matchmaking: matchmaking tick failed
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connection.py", line 239, in _new_conn
+    sock = connection.create_connection(
+        (self._dns_host, self.port),
+    ...<2 lines>...
+        socket_options=self.socket_options,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\util\connection.py", line 60, in create_connection
+    for res in socket.getaddrinfo(host, port, family, socket.SOCK_STREAM):
+               ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\socket.py", line 983, in getaddrinfo
+    for res in _socket.getaddrinfo(host, port, family, type, proto, flags):
+               ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+socket.gaierror: [Errno 11001] getaddrinfo failed
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 793, in urlopen
+    response = self._make_request(
+        conn,
+    ...<10 lines>...
+        **response_kw,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 494, in _make_request
+    raise new_e
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 470, in _make_request
+    self._validate_conn(conn)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 1125, in _validate_conn
+    conn.connect()
+    ~~~~~~~~~~~~^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connection.py", line 827, in connect
+    self.sock = sock = self._new_conn()
+                       ~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connection.py", line 246, in _new_conn
+    raise NameResolutionError(self.host, self, e) from e
+urllib3.exceptions.NameResolutionError: HTTPSConnection(host='playstrategy.org', port=443): Failed to resolve 'playstrategy.org' ([Errno 11001] getaddrinfo failed)
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\adapters.py", line 696, in send
+    resp = conn.urlopen(
+        method=request.method,
+    ...<9 lines>...
+        chunked=chunked,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 847, in urlopen
+    retries = retries.increment(
+        method, url, error=new_e, _pool=self, _stacktrace=sys.exc_info()[2]
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\util\retry.py", line 555, in increment
+    raise MaxRetryError(_pool, url, reason) from reason  # type: ignore[arg-type]
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+urllib3.exceptions.MaxRetryError: HTTPSConnectionPool(host='playstrategy.org', port=443): Max retries exceeded with url: /api/users/status?ids=Serik%2CEr17%2CNadir2007%2Ctemirnurbekov%2Celdani45%2Crahmanov%2CNorb1t%2CCOACH%2CKuban89%2Cmwgzgx%2CKundyz%2Charrison01%2Cpaulie%2Calumno5%2Cbelgisiz%2Ctnt9%2Cmdlog%2Cttamerlane1997%2CEkibastuz%2Ctomirisd%2Cmbappe29%2CRadka%2CAlumno8%2CAi9at%2CKNB707%2CCr1stofer_502%2CAybuke%2CAiganym%2Csbstnmntlf%2CReetz24%2CZheti7gen%2CDiegoCoteaux%2CBig30%2CSadyl_1%2CSantiago_Chilito-21%2Calumno12%2Csoftisop%2CCaliman%2Cmankalacz%2Ctoguzusa%2CAluashka23%2Ch3333%2Calumno9%2Candrei2838%2Cgermancali%2Cbonny7777%2Cedesio1984%2CMesut%2Cnaimbelgin%2Cjoseadan (Caused by NameResolutionError("HTTPSConnection(host='playstrategy.org', port=443): Failed to resolve 'playstrategy.org' ([Errno 11001] getaddrinfo failed)"))
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 297, in run_forever
+    self.tick()
+    ~~~~~~~~~^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 236, in tick
+    user = self.pick()
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 169, in pick
+    statuses = self.client.users_status(names)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 176, in users_status
+    out.extend(self.get_json("/api/users/status", ids=",".join(chunk)))
+               ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 75, in get_json
+    return self._request("GET", path, params=params or None, headers={"Accept": "application/json"}).json()
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 61, in _request
+    resp = self.session.request(method, url, stream=stream, **kw)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\sessions.py", line 651, in request
+    resp = self.send(prep, **send_kwargs)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\sessions.py", line 784, in send
+    r = adapter.send(request, **kwargs)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\adapters.py", line 729, in send
+    raise ConnectionError(e, request=request)
+requests.exceptions.ConnectionError: HTTPSConnectionPool(host='playstrategy.org', port=443): Max retries exceeded with url: /api/users/status?ids=Serik%2CEr17%2CNadir2007%2Ctemirnurbekov%2Celdani45%2Crahmanov%2CNorb1t%2CCOACH%2CKuban89%2Cmwgzgx%2CKundyz%2Charrison01%2Cpaulie%2Calumno5%2Cbelgisiz%2Ctnt9%2Cmdlog%2Cttamerlane1997%2CEkibastuz%2Ctomirisd%2Cmbappe29%2CRadka%2CAlumno8%2CAi9at%2CKNB707%2CCr1stofer_502%2CAybuke%2CAiganym%2Csbstnmntlf%2CReetz24%2CZheti7gen%2CDiegoCoteaux%2CBig30%2CSadyl_1%2CSantiago_Chilito-21%2Calumno12%2Csoftisop%2CCaliman%2Cmankalacz%2Ctoguzusa%2CAluashka23%2Ch3333%2Calumno9%2Candrei2838%2Cgermancali%2Cbonny7777%2Cedesio1984%2CMesut%2Cnaimbelgin%2Cjoseadan (Caused by NameResolutionError("HTTPSConnection(host='playstrategy.org', port=443): Failed to resolve 'playstrategy.org' ([Errno 11001] getaddrinfo failed)"))
+13:55:12 W bot: event stream error: HTTPSConnectionPool(host='playstrategy.org', port=443): Max retries exceeded with url: /api/stream/event (Caused by NameResolutionError("HTTPSConnection(host='playstrategy.org', port=443): Failed to resolve 'playstrategy.org' ([Errno 11001] getaddrinfo failed)")) (retry in 2 s)
+13:55:14 I bot: listening for events as priapo
+13:55:14 W bot: event stream error: HTTPSConnectionPool(host='playstrategy.org', port=443): Max retries exceeded with url: /api/stream/event (Caused by NameResolutionError("HTTPSConnection(host='playstrategy.org', port=443): Failed to resolve 'playstrategy.org' ([Errno 11001] getaddrinfo failed)")) (retry in 4 s)
+13:55:18 I bot: listening for events as priapo
+13:55:38 W bot: event stream error: ("Connection broken: ConnectionResetError(10054, 'Se ha forzado la interrupción de una conexión existente por el host remoto', None, 10054, None)", ConnectionResetError(10054, 'Se ha forzado la interrupción de una conexión existente por el host remoto', None, 10054, None)) (retry in 8 s)
+13:55:46 I bot: listening for events as priapo
+13:58:20 I matchmaking: challenged monkftw (300+2, rated): https://playstrategy.org/XwQMRw6t
+13:59:20 I matchmaking: challenge to monkftw unanswered: cancelling
+14:03:39 I matchmaking: challenged monkftw (300+2, rated): https://playstrategy.org/DHk7sioE
+14:04:39 I matchmaking: challenge to monkftw unanswered: cancelling
+14:08:59 I matchmaking: challenged monkftw (300+2, rated): https://playstrategy.org/ed7h2WjK
+14:09:59 I matchmaking: challenge to monkftw unanswered: cancelling
+14:14:22 I matchmaking: challenged monkftw (300+2, rated): https://playstrategy.org/8eyS1HRu
+14:15:22 I matchmaking: challenge to monkftw unanswered: cancelling
+14:19:40 I matchmaking: challenged kj (300+2, rated): https://playstrategy.org/V7COcGzY
+14:20:40 I matchmaking: challenge to kj unanswered: cancelling
+14:20:40 E matchmaking: matchmaking tick failed
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 793, in urlopen
+    response = self._make_request(
+        conn,
+    ...<10 lines>...
+        **response_kw,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 540, in _make_request
+    response = conn.getresponse()
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connection.py", line 638, in getresponse
+    httplib_response = super().getresponse()
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 1450, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 336, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 305, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+                             " response")
+http.client.RemoteDisconnected: Remote end closed connection without response
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\adapters.py", line 696, in send
+    resp = conn.urlopen(
+        method=request.method,
+    ...<9 lines>...
+        chunked=chunked,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 847, in urlopen
+    retries = retries.increment(
+        method, url, error=new_e, _pool=self, _stacktrace=sys.exc_info()[2]
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\util\retry.py", line 510, in increment
+    raise reraise(type(error), error, _stacktrace)
+          ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\util\util.py", line 38, in reraise
+    raise value.with_traceback(tb)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 793, in urlopen
+    response = self._make_request(
+        conn,
+    ...<10 lines>...
+        **response_kw,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 540, in _make_request
+    response = conn.getresponse()
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connection.py", line 638, in getresponse
+    httplib_response = super().getresponse()
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 1450, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 336, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 305, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+                             " response")
+urllib3.exceptions.ProtocolError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 297, in run_forever
+    self.tick()
+    ~~~~~~~~~^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 223, in tick
+    self.client.cancel_challenge(self.pending.challenge_id)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 134, in cancel_challenge
+    return self.post(f"/api/challenge/{challenge_id}/cancel")
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 78, in post
+    resp = self._request("POST", path, data=data, headers={"Accept": "application/json"})
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 61, in _request
+    resp = self.session.request(method, url, stream=stream, **kw)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\sessions.py", line 651, in request
+    resp = self.send(prep, **send_kwargs)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\sessions.py", line 784, in send
+    r = adapter.send(request, **kwargs)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\adapters.py", line 711, in send
+    raise ConnectionError(err, request=request)
+requests.exceptions.ConnectionError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))
+14:20:55 I matchmaking: challenge to kj unanswered: cancelling
+14:23:12 E matchmaking: matchmaking tick failed
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 793, in urlopen
+    response = self._make_request(
+        conn,
+    ...<10 lines>...
+        **response_kw,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 540, in _make_request
+    response = conn.getresponse()
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connection.py", line 638, in getresponse
+    httplib_response = super().getresponse()
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 1450, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 336, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 305, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+                             " response")
+http.client.RemoteDisconnected: Remote end closed connection without response
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\adapters.py", line 696, in send
+    resp = conn.urlopen(
+        method=request.method,
+    ...<9 lines>...
+        chunked=chunked,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 847, in urlopen
+    retries = retries.increment(
+        method, url, error=new_e, _pool=self, _stacktrace=sys.exc_info()[2]
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\util\retry.py", line 510, in increment
+    raise reraise(type(error), error, _stacktrace)
+          ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\util\util.py", line 38, in reraise
+    raise value.with_traceback(tb)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 793, in urlopen
+    response = self._make_request(
+        conn,
+    ...<10 lines>...
+        **response_kw,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 540, in _make_request
+    response = conn.getresponse()
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connection.py", line 638, in getresponse
+    httplib_response = super().getresponse()
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 1450, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 336, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 305, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+                             " response")
+urllib3.exceptions.ProtocolError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 297, in run_forever
+    self.tick()
+    ~~~~~~~~~^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 236, in tick
+    user = self.pick()
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 169, in pick
+    statuses = self.client.users_status(names)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 176, in users_status
+    out.extend(self.get_json("/api/users/status", ids=",".join(chunk)))
+               ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 75, in get_json
+    return self._request("GET", path, params=params or None, headers={"Accept": "application/json"}).json()
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 61, in _request
+    resp = self.session.request(method, url, stream=stream, **kw)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\sessions.py", line 651, in request
+    resp = self.send(prep, **send_kwargs)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\sessions.py", line 784, in send
+    r = adapter.send(request, **kwargs)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\adapters.py", line 711, in send
+    raise ConnectionError(err, request=request)
+requests.exceptions.ConnectionError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))
+14:25:14 I matchmaking: challenged monkftw (300+2, rated): https://playstrategy.org/RSIU1DGg
+14:26:14 I matchmaking: challenge to monkftw unanswered: cancelling
+14:30:33 I matchmaking: challenged monkftw (300+2, rated): https://playstrategy.org/wmGmUmok
+14:31:33 I matchmaking: challenge to monkftw unanswered: cancelling
+14:31:33 E matchmaking: matchmaking tick failed
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 793, in urlopen
+    response = self._make_request(
+        conn,
+    ...<10 lines>...
+        **response_kw,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 540, in _make_request
+    response = conn.getresponse()
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connection.py", line 638, in getresponse
+    httplib_response = super().getresponse()
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 1450, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 336, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 305, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+                             " response")
+http.client.RemoteDisconnected: Remote end closed connection without response
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\adapters.py", line 696, in send
+    resp = conn.urlopen(
+        method=request.method,
+    ...<9 lines>...
+        chunked=chunked,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 847, in urlopen
+    retries = retries.increment(
+        method, url, error=new_e, _pool=self, _stacktrace=sys.exc_info()[2]
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\util\retry.py", line 510, in increment
+    raise reraise(type(error), error, _stacktrace)
+          ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\util\util.py", line 38, in reraise
+    raise value.with_traceback(tb)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 793, in urlopen
+    response = self._make_request(
+        conn,
+    ...<10 lines>...
+        **response_kw,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 540, in _make_request
+    response = conn.getresponse()
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connection.py", line 638, in getresponse
+    httplib_response = super().getresponse()
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 1450, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 336, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 305, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+                             " response")
+urllib3.exceptions.ProtocolError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 297, in run_forever
+    self.tick()
+    ~~~~~~~~~^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 223, in tick
+    self.client.cancel_challenge(self.pending.challenge_id)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 134, in cancel_challenge
+    return self.post(f"/api/challenge/{challenge_id}/cancel")
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 78, in post
+    resp = self._request("POST", path, data=data, headers={"Accept": "application/json"})
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 61, in _request
+    resp = self.session.request(method, url, stream=stream, **kw)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\sessions.py", line 651, in request
+    resp = self.send(prep, **send_kwargs)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\sessions.py", line 784, in send
+    r = adapter.send(request, **kwargs)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\adapters.py", line 711, in send
+    raise ConnectionError(err, request=request)
+requests.exceptions.ConnectionError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))
+14:31:48 I matchmaking: challenge to monkftw unanswered: cancelling
+14:36:06 I matchmaking: challenged monkftw (300+2, rated): https://playstrategy.org/rHwNgA8m
+14:37:06 I matchmaking: challenge to monkftw unanswered: cancelling
+14:37:06 E matchmaking: matchmaking tick failed
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 793, in urlopen
+    response = self._make_request(
+        conn,
+    ...<10 lines>...
+        **response_kw,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 540, in _make_request
+    response = conn.getresponse()
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connection.py", line 638, in getresponse
+    httplib_response = super().getresponse()
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 1450, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 336, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 305, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+                             " response")
+http.client.RemoteDisconnected: Remote end closed connection without response
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\adapters.py", line 696, in send
+    resp = conn.urlopen(
+        method=request.method,
+    ...<9 lines>...
+        chunked=chunked,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 847, in urlopen
+    retries = retries.increment(
+        method, url, error=new_e, _pool=self, _stacktrace=sys.exc_info()[2]
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\util\retry.py", line 510, in increment
+    raise reraise(type(error), error, _stacktrace)
+          ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\util\util.py", line 38, in reraise
+    raise value.with_traceback(tb)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 793, in urlopen
+    response = self._make_request(
+        conn,
+    ...<10 lines>...
+        **response_kw,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 540, in _make_request
+    response = conn.getresponse()
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connection.py", line 638, in getresponse
+    httplib_response = super().getresponse()
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 1450, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 336, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 305, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+                             " response")
+urllib3.exceptions.ProtocolError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 297, in run_forever
+    self.tick()
+    ~~~~~~~~~^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 223, in tick
+    self.client.cancel_challenge(self.pending.challenge_id)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 134, in cancel_challenge
+    return self.post(f"/api/challenge/{challenge_id}/cancel")
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 78, in post
+    resp = self._request("POST", path, data=data, headers={"Accept": "application/json"})
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 61, in _request
+    resp = self.session.request(method, url, stream=stream, **kw)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\sessions.py", line 651, in request
+    resp = self.send(prep, **send_kwargs)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\sessions.py", line 784, in send
+    r = adapter.send(request, **kwargs)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\adapters.py", line 711, in send
+    raise ConnectionError(err, request=request)
+requests.exceptions.ConnectionError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))
+14:37:21 I matchmaking: challenge to monkftw unanswered: cancelling
+14:41:41 I matchmaking: challenged monkftw (300+2, rated): https://playstrategy.org/rT4kcOju
+14:42:41 I matchmaking: challenge to monkftw unanswered: cancelling
+14:47:00 I matchmaking: challenged monkftw (300+2, rated): https://playstrategy.org/VemUtyPm
+14:48:00 I matchmaking: challenge to monkftw unanswered: cancelling
+14:48:00 E matchmaking: matchmaking tick failed
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 793, in urlopen
+    response = self._make_request(
+        conn,
+    ...<10 lines>...
+        **response_kw,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 540, in _make_request
+    response = conn.getresponse()
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connection.py", line 638, in getresponse
+    httplib_response = super().getresponse()
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 1450, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 336, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 305, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+                             " response")
+http.client.RemoteDisconnected: Remote end closed connection without response
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\adapters.py", line 696, in send
+    resp = conn.urlopen(
+        method=request.method,
+    ...<9 lines>...
+        chunked=chunked,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 847, in urlopen
+    retries = retries.increment(
+        method, url, error=new_e, _pool=self, _stacktrace=sys.exc_info()[2]
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\util\retry.py", line 510, in increment
+    raise reraise(type(error), error, _stacktrace)
+          ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\util\util.py", line 38, in reraise
+    raise value.with_traceback(tb)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 793, in urlopen
+    response = self._make_request(
+        conn,
+    ...<10 lines>...
+        **response_kw,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 540, in _make_request
+    response = conn.getresponse()
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connection.py", line 638, in getresponse
+    httplib_response = super().getresponse()
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 1450, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 336, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 305, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+                             " response")
+urllib3.exceptions.ProtocolError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 297, in run_forever
+    self.tick()
+    ~~~~~~~~~^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 223, in tick
+    self.client.cancel_challenge(self.pending.challenge_id)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 134, in cancel_challenge
+    return self.post(f"/api/challenge/{challenge_id}/cancel")
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 78, in post
+    resp = self._request("POST", path, data=data, headers={"Accept": "application/json"})
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 61, in _request
+    resp = self.session.request(method, url, stream=stream, **kw)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\sessions.py", line 651, in request
+    resp = self.send(prep, **send_kwargs)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\sessions.py", line 784, in send
+    r = adapter.send(request, **kwargs)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\adapters.py", line 711, in send
+    raise ConnectionError(err, request=request)
+requests.exceptions.ConnectionError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))
+14:48:15 I matchmaking: challenge to monkftw unanswered: cancelling
+14:52:35 I matchmaking: challenged monkftw (300+2, rated): https://playstrategy.org/ISgyBsgh
+14:53:35 I matchmaking: challenge to monkftw unanswered: cancelling
+14:55:21 W bot: event stream error: ("Connection broken: ConnectionResetError(10054, 'Se ha forzado la interrupción de una conexión existente por el host remoto', None, 10054, None)", ConnectionResetError(10054, 'Se ha forzado la interrupción de una conexión existente por el host remoto', None, 10054, None)) (retry in 1 s)
+14:55:22 I bot: listening for events as priapo
+14:55:22 W bot: event stream error: HTTPSConnectionPool(host='playstrategy.org', port=443): Max retries exceeded with url: /api/stream/event (Caused by NameResolutionError("HTTPSConnection(host='playstrategy.org', port=443): Failed to resolve 'playstrategy.org' ([Errno 11001] getaddrinfo failed)")) (retry in 2 s)
+14:55:24 I bot: listening for events as priapo
+14:57:53 E matchmaking: matchmaking tick failed
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 793, in urlopen
+    response = self._make_request(
+        conn,
+    ...<10 lines>...
+        **response_kw,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 540, in _make_request
+    response = conn.getresponse()
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connection.py", line 638, in getresponse
+    httplib_response = super().getresponse()
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 1450, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 336, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 305, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+                             " response")
+http.client.RemoteDisconnected: Remote end closed connection without response
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\adapters.py", line 696, in send
+    resp = conn.urlopen(
+        method=request.method,
+    ...<9 lines>...
+        chunked=chunked,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 847, in urlopen
+    retries = retries.increment(
+        method, url, error=new_e, _pool=self, _stacktrace=sys.exc_info()[2]
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\util\retry.py", line 510, in increment
+    raise reraise(type(error), error, _stacktrace)
+          ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\util\util.py", line 38, in reraise
+    raise value.with_traceback(tb)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 793, in urlopen
+    response = self._make_request(
+        conn,
+    ...<10 lines>...
+        **response_kw,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 540, in _make_request
+    response = conn.getresponse()
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connection.py", line 638, in getresponse
+    httplib_response = super().getresponse()
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 1450, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 336, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 305, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+                             " response")
+urllib3.exceptions.ProtocolError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 297, in run_forever
+    self.tick()
+    ~~~~~~~~~^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 236, in tick
+    user = self.pick()
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 169, in pick
+    statuses = self.client.users_status(names)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 176, in users_status
+    out.extend(self.get_json("/api/users/status", ids=",".join(chunk)))
+               ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 75, in get_json
+    return self._request("GET", path, params=params or None, headers={"Accept": "application/json"}).json()
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 61, in _request
+    resp = self.session.request(method, url, stream=stream, **kw)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\sessions.py", line 651, in request
+    resp = self.send(prep, **send_kwargs)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\sessions.py", line 784, in send
+    r = adapter.send(request, **kwargs)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\adapters.py", line 711, in send
+    raise ConnectionError(err, request=request)
+requests.exceptions.ConnectionError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))
+14:58:54 I matchmaking: challenged monkftw (300+2, rated): https://playstrategy.org/rovmzkfR
+14:59:54 I matchmaking: challenge to monkftw unanswered: cancelling
+15:04:13 I matchmaking: challenged monkftw (300+2, rated): https://playstrategy.org/1WA5ercu
+15:05:13 I matchmaking: challenge to monkftw unanswered: cancelling
+15:09:31 E matchmaking: matchmaking tick failed
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 793, in urlopen
+    response = self._make_request(
+        conn,
+    ...<10 lines>...
+        **response_kw,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 540, in _make_request
+    response = conn.getresponse()
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connection.py", line 638, in getresponse
+    httplib_response = super().getresponse()
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 1450, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 336, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 305, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+                             " response")
+http.client.RemoteDisconnected: Remote end closed connection without response
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\adapters.py", line 696, in send
+    resp = conn.urlopen(
+        method=request.method,
+    ...<9 lines>...
+        chunked=chunked,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 847, in urlopen
+    retries = retries.increment(
+        method, url, error=new_e, _pool=self, _stacktrace=sys.exc_info()[2]
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\util\retry.py", line 510, in increment
+    raise reraise(type(error), error, _stacktrace)
+          ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\util\util.py", line 38, in reraise
+    raise value.with_traceback(tb)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 793, in urlopen
+    response = self._make_request(
+        conn,
+    ...<10 lines>...
+        **response_kw,
+    )
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connectionpool.py", line 540, in _make_request
+    response = conn.getresponse()
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\urllib3\connection.py", line 638, in getresponse
+    httplib_response = super().getresponse()
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 1450, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 336, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\gonza\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\http\client.py", line 305, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+                             " response")
+urllib3.exceptions.ProtocolError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 297, in run_forever
+    self.tick()
+    ~~~~~~~~~^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 236, in tick
+    user = self.pick()
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\matchmaking.py", line 169, in pick
+    statuses = self.client.users_status(names)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 176, in users_status
+    out.extend(self.get_json("/api/users/status", ids=",".join(chunk)))
+               ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 75, in get_json
+    return self._request("GET", path, params=params or None, headers={"Accept": "application/json"}).json()
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\ps_client.py", line 61, in _request
+    resp = self.session.request(method, url, stream=stream, **kw)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\sessions.py", line 651, in request
+    resp = self.send(prep, **send_kwargs)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\sessions.py", line 784, in send
+    r = adapter.send(request, **kwargs)
+  File "C:\Users\gonza\Documents\Proyectos\toguz\python\playstrategy-bot\.venv\Lib\site-packages\requests\adapters.py", line 711, in send
+    raise ConnectionError(err, request=request)
+requests.exceptions.ConnectionError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))
+15:10:32 I matchmaking: challenged monkftw (300+2, rated): https://playstrategy.org/sMLCYRUd
+15:11:32 I matchmaking: challenge to monkftw unanswered: cancelling
+15:15:51 I matchmaking: challenged monkftw (300+2, rated): https://playstrategy.org/JUAOvTN9
+15:16:51 I matchmaking: challenge to monkftw unanswered: cancelling
+bot stop 2026-10-13T13:20:03Z

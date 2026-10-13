@@ -1,0 +1,294 @@
+dispositivo: cuda
+dataset: 4 fichero(s), 7701859 registros, ruleset_tag=0, total_stones=162.0
+split: 6931690 entrenamiento, 770169 validación (corte contiguo por fichero, ventana en disco vía numpy.memmap)
+época   1/24  train_loss=1.4761  val_loss=1.3834  (272.3s)
+    cabezas (val): policy=1.2404  value=0.0577  margin=0.4271
+    métricas (val): policy_top1=0.607  value_mae=0.1333  margin_mae=9.10 piedras
+    apertura (ply < 10): n=43194  val_loss=1.5906
+    medio juego (10 <= ply < 30): n=143336  val_loss=1.7595
+    final (ply >= 30): n=583639  val_loss=1.2757
+    val_loss (ema, decay=0.9995)=1.3900
+    reparto (val): policy=0.897  value=0.042  margin=0.062  entropía objetivo política=0.616 nats
+    reparto (val ema): policy=0.899  value=0.039  margin=0.062  entropía objetivo política=0.616 nats
+    selección (policy-value, ema)=1.3044
+    cabezas (val ema): policy=1.2497  value=0.0547  margin=0.4279
+    métricas (val ema): policy_top1=0.609  value_mae=0.1388  margin_mae=9.16 piedras
+época   2/24  train_loss=1.3454  val_loss=1.3429  (281.4s)
+    cabezas (val): policy=1.2046  value=0.0546  margin=0.4185
+    métricas (val): policy_top1=0.625  value_mae=0.1290  margin_mae=8.97 piedras
+    apertura (ply < 10): n=43194  val_loss=1.5091
+    medio juego (10 <= ply < 30): n=143336  val_loss=1.7070
+    final (ply >= 30): n=583639  val_loss=1.2412
+    val_loss (ema, decay=0.9995)=1.3176
+    reparto (val): policy=0.897  value=0.041  margin=0.062  entropía objetivo política=0.616 nats
+    reparto (val ema): policy=0.906  value=0.033  margin=0.061  entropía objetivo política=0.616 nats
+    selección (policy-value, ema)=1.2371
+    cabezas (val ema): policy=1.1941  value=0.0429  margin=0.4027
+    métricas (val ema): policy_top1=0.635  value_mae=0.1152  margin_mae=8.68 piedras
+época   3/24  train_loss=1.3130  val_loss=1.3189  (229.5s)
+    cabezas (val): policy=1.1893  value=0.0476  margin=0.4103
+    métricas (val): policy_top1=0.632  value_mae=0.1196  margin_mae=8.82 piedras
+    apertura (ply < 10): n=43194  val_loss=1.4670
+    medio juego (10 <= ply < 30): n=143336  val_loss=1.6832
+    final (ply >= 30): n=583639  val_loss=1.2185
+    val_loss (ema, decay=0.9995)=1.2932
+    reparto (val): policy=0.902  value=0.036  margin=0.062  entropía objetivo política=0.616 nats
+    reparto (val ema): policy=0.907  value=0.031  margin=0.061  entropía objetivo política=0.616 nats
+    selección (policy-value, ema)=1.2138
+    cabezas (val ema): policy=1.1735  value=0.0403  margin=0.3968
+    métricas (val ema): policy_top1=0.645  value_mae=0.1108  margin_mae=8.56 piedras
+época   4/24  train_loss=1.2968  val_loss=1.3098  (257.6s)
+    cabezas (val): policy=1.1796  value=0.0483  margin=0.4093
+    métricas (val): policy_top1=0.637  value_mae=0.1194  margin_mae=8.78 piedras
+    apertura (ply < 10): n=43194  val_loss=1.4301
+    medio juego (10 <= ply < 30): n=143336  val_loss=1.6684
+    final (ply >= 30): n=583639  val_loss=1.2128
+    val_loss (ema, decay=0.9995)=1.2807
+    reparto (val): policy=0.901  value=0.037  margin=0.063  entropía objetivo política=0.616 nats
+    reparto (val ema): policy=0.908  value=0.030  margin=0.062  entropía objetivo política=0.616 nats
+    selección (policy-value, ema)=1.2018
+    cabezas (val ema): policy=1.1628  value=0.0390  margin=0.3942
+    métricas (val ema): policy_top1=0.651  value_mae=0.1089  margin_mae=8.50 piedras
+época   5/24  train_loss=1.2860  val_loss=1.2990  (258.0s)
+    cabezas (val): policy=1.1716  value=0.0457  margin=0.4086
+    métricas (val): policy_top1=0.640  value_mae=0.1179  margin_mae=8.74 piedras
+    apertura (ply < 10): n=43194  val_loss=1.4132
+    medio juego (10 <= ply < 30): n=143336  val_loss=1.6613
+    final (ply >= 30): n=583639  val_loss=1.2016
+    val_loss (ema, decay=0.9995)=1.2726
+    reparto (val): policy=0.902  value=0.035  margin=0.063  entropía objetivo política=0.616 nats
+    reparto (val ema): policy=0.908  value=0.030  margin=0.062  entropía objetivo política=0.616 nats
+    selección (policy-value, ema)=1.1941
+    cabezas (val ema): policy=1.1559  value=0.0382  margin=0.3925
+    métricas (val ema): policy_top1=0.654  value_mae=0.1076  margin_mae=8.46 piedras
+época   6/24  train_loss=1.2786  val_loss=1.2928  (259.5s)
+    cabezas (val): policy=1.1674  value=0.0447  margin=0.4032
+    métricas (val): policy_top1=0.645  value_mae=0.1158  margin_mae=8.64 piedras
+    apertura (ply < 10): n=43194  val_loss=1.3767
+    medio juego (10 <= ply < 30): n=143336  val_loss=1.6518
+    final (ply >= 30): n=583639  val_loss=1.1984
+    val_loss (ema, decay=0.9995)=1.2671
+    reparto (val): policy=0.903  value=0.035  margin=0.062  entropía objetivo política=0.616 nats
+    reparto (val ema): policy=0.908  value=0.030  margin=0.062  entropía objetivo política=0.616 nats
+    selección (policy-value, ema)=1.1888
+    cabezas (val ema): policy=1.1510  value=0.0378  margin=0.3916
+    métricas (val ema): policy_top1=0.656  value_mae=0.1067  margin_mae=8.44 piedras
+época   7/24  train_loss=1.2721  val_loss=1.2871  (216.1s)
+    cabezas (val): policy=1.1612  value=0.0454  margin=0.4024
+    métricas (val): policy_top1=0.648  value_mae=0.1164  margin_mae=8.64 piedras
+    apertura (ply < 10): n=43194  val_loss=1.3589
+    medio juego (10 <= ply < 30): n=143336  val_loss=1.6427
+    final (ply >= 30): n=583639  val_loss=1.1945
+    val_loss (ema, decay=0.9995)=1.2628
+    reparto (val): policy=0.902  value=0.035  margin=0.063  entropía objetivo política=0.616 nats
+    reparto (val ema): policy=0.908  value=0.030  margin=0.062  entropía objetivo política=0.616 nats
+    selección (policy-value, ema)=1.1847
+    cabezas (val ema): policy=1.1472  value=0.0374  margin=0.3906
+    métricas (val ema): policy_top1=0.658  value_mae=0.1059  margin_mae=8.42 piedras
+época   8/24  train_loss=1.2670  val_loss=1.2834  (192.9s)
+    cabezas (val): policy=1.1600  value=0.0432  margin=0.4013
+    métricas (val): policy_top1=0.648  value_mae=0.1152  margin_mae=8.62 piedras
+    apertura (ply < 10): n=43194  val_loss=1.3406
+    medio juego (10 <= ply < 30): n=143336  val_loss=1.6407
+    final (ply >= 30): n=583639  val_loss=1.1914
+    val_loss (ema, decay=0.9995)=1.2594
+    reparto (val): policy=0.904  value=0.034  margin=0.063  entropía objetivo política=0.616 nats
+    reparto (val ema): policy=0.909  value=0.030  margin=0.062  entropía objetivo política=0.616 nats
+    selección (policy-value, ema)=1.1814
+    cabezas (val ema): policy=1.1442  value=0.0372  margin=0.3899
+    métricas (val ema): policy_top1=0.660  value_mae=0.1058  margin_mae=8.40 piedras
+época   9/24  train_loss=1.2624  val_loss=1.2782  (187.9s)
+    cabezas (val): policy=1.1559  value=0.0423  margin=0.4000
+    métricas (val): policy_top1=0.650  value_mae=0.1126  margin_mae=8.59 piedras
+    apertura (ply < 10): n=43194  val_loss=1.3231
+    medio juego (10 <= ply < 30): n=143336  val_loss=1.6343
+    final (ply >= 30): n=583639  val_loss=1.1874
+    val_loss (ema, decay=0.9995)=1.2567
+    reparto (val): policy=0.904  value=0.033  margin=0.063  entropía objetivo política=0.616 nats
+    reparto (val ema): policy=0.909  value=0.029  margin=0.062  entropía objetivo política=0.616 nats
+    selección (policy-value, ema)=1.1788
+    cabezas (val ema): policy=1.1419  value=0.0369  margin=0.3895
+    métricas (val ema): policy_top1=0.661  value_mae=0.1052  margin_mae=8.39 piedras
+época  10/24  train_loss=1.2583  val_loss=1.2735  (195.0s)
+    cabezas (val): policy=1.1525  value=0.0416  margin=0.3968
+    métricas (val): policy_top1=0.652  value_mae=0.1106  margin_mae=8.53 piedras
+    apertura (ply < 10): n=43194  val_loss=1.3131
+    medio juego (10 <= ply < 30): n=143336  val_loss=1.6268
+    final (ply >= 30): n=583639  val_loss=1.1837
+    val_loss (ema, decay=0.9995)=1.2545
+    reparto (val): policy=0.905  value=0.033  margin=0.062  entropía objetivo política=0.616 nats
+    reparto (val ema): policy=0.909  value=0.029  margin=0.062  entropía objetivo política=0.616 nats
+    selección (policy-value, ema)=1.1767
+    cabezas (val ema): policy=1.1399  value=0.0368  margin=0.3891
+    métricas (val ema): policy_top1=0.662  value_mae=0.1052  margin_mae=8.38 piedras
+época  11/24  train_loss=1.2542  val_loss=1.2722  (183.2s)
+    cabezas (val): policy=1.1507  value=0.0419  margin=0.3983
+    métricas (val): policy_top1=0.653  value_mae=0.1097  margin_mae=8.57 piedras
+    apertura (ply < 10): n=43194  val_loss=1.2970
+    medio juego (10 <= ply < 30): n=143336  val_loss=1.6265
+    final (ply >= 30): n=583639  val_loss=1.1834
+    val_loss (ema, decay=0.9995)=1.2527
+    reparto (val): policy=0.904  value=0.033  margin=0.063  entropía objetivo política=0.616 nats
+    reparto (val ema): policy=0.909  value=0.029  margin=0.062  entropía objetivo política=0.616 nats
+    selección (policy-value, ema)=1.1749
+    cabezas (val ema): policy=1.1382  value=0.0367  margin=0.3890
+    métricas (val ema): policy_top1=0.662  value_mae=0.1049  margin_mae=8.38 piedras
+época  12/24  train_loss=1.2510  val_loss=1.2693  (198.6s)
+    cabezas (val): policy=1.1477  value=0.0421  margin=0.3972
+    métricas (val): policy_top1=0.655  value_mae=0.1111  margin_mae=8.54 piedras
+    apertura (ply < 10): n=43194  val_loss=1.2866
+    medio juego (10 <= ply < 30): n=143336  val_loss=1.6191
+    final (ply >= 30): n=583639  val_loss=1.1821
+    val_loss (ema, decay=0.9995)=1.2509
+    reparto (val): policy=0.904  value=0.033  margin=0.063  entropía objetivo política=0.616 nats
+    reparto (val ema): policy=0.909  value=0.029  margin=0.062  entropía objetivo política=0.616 nats
+    selección (policy-value, ema)=1.1732
+    cabezas (val ema): policy=1.1367  value=0.0365  margin=0.3883
+    métricas (val ema): policy_top1=0.663  value_mae=0.1045  margin_mae=8.37 piedras
+época  13/24  train_loss=1.2477  val_loss=1.2682  (171.7s)
+    cabezas (val): policy=1.1472  value=0.0417  margin=0.3967
+    métricas (val): policy_top1=0.655  value_mae=0.1136  margin_mae=8.54 piedras
+    apertura (ply < 10): n=43194  val_loss=1.2777
+    medio juego (10 <= ply < 30): n=143336  val_loss=1.6181
+    final (ply >= 30): n=583639  val_loss=1.1816
+    val_loss (ema, decay=0.9995)=1.2496
+    reparto (val): policy=0.905  value=0.033  margin=0.063  entropía objetivo política=0.616 nats
+    reparto (val ema): policy=0.909  value=0.029  margin=0.062  entropía objetivo política=0.616 nats
+    selección (policy-value, ema)=1.1719
+    cabezas (val ema): policy=1.1355  value=0.0364  margin=0.3883
+    métricas (val ema): policy_top1=0.664  value_mae=0.1044  margin_mae=8.37 piedras
+época  14/24  train_loss=1.2444  val_loss=1.2627  (196.3s)
+    cabezas (val): policy=1.1444  value=0.0392  margin=0.3955
+    métricas (val): policy_top1=0.658  value_mae=0.1071  margin_mae=8.52 piedras
+    apertura (ply < 10): n=43194  val_loss=1.2635
+    medio juego (10 <= ply < 30): n=143336  val_loss=1.6140
+    final (ply >= 30): n=583639  val_loss=1.1764
+    val_loss (ema, decay=0.9995)=1.2484
+    reparto (val): policy=0.906  value=0.031  margin=0.063  entropía objetivo política=0.616 nats
+    reparto (val ema): policy=0.909  value=0.029  margin=0.062  entropía objetivo política=0.616 nats
+    selección (policy-value, ema)=1.1708
+    cabezas (val ema): policy=1.1345  value=0.0363  margin=0.3880
+    métricas (val ema): policy_top1=0.665  value_mae=0.1040  margin_mae=8.36 piedras
+época  15/24  train_loss=1.2415  val_loss=1.2614  (203.8s)
+    cabezas (val): policy=1.1424  value=0.0399  margin=0.3956
+    métricas (val): policy_top1=0.658  value_mae=0.1081  margin_mae=8.51 piedras
+    apertura (ply < 10): n=43194  val_loss=1.2583
+    medio juego (10 <= ply < 30): n=143336  val_loss=1.6138
+    final (ply >= 30): n=583639  val_loss=1.1750
+    val_loss (ema, decay=0.9995)=1.2474
+    reparto (val): policy=0.906  value=0.032  margin=0.063  entropía objetivo política=0.616 nats
+    reparto (val ema): policy=0.909  value=0.029  margin=0.062  entropía objetivo política=0.616 nats
+    selección (policy-value, ema)=1.1698
+    cabezas (val ema): policy=1.1336  value=0.0362  margin=0.3877
+    métricas (val ema): policy_top1=0.665  value_mae=0.1035  margin_mae=8.35 piedras
+época  16/24  train_loss=1.2385  val_loss=1.2562  (168.0s)
+    cabezas (val): policy=1.1387  value=0.0392  margin=0.3915
+    métricas (val): policy_top1=0.660  value_mae=0.1075  margin_mae=8.44 piedras
+    apertura (ply < 10): n=43194  val_loss=1.2428
+    medio juego (10 <= ply < 30): n=143336  val_loss=1.6082
+    final (ply >= 30): n=583639  val_loss=1.1708
+    val_loss (ema, decay=0.9995)=1.2465
+    reparto (val): policy=0.906  value=0.031  margin=0.062  entropía objetivo política=0.616 nats
+    reparto (val ema): policy=0.909  value=0.029  margin=0.062  entropía objetivo política=0.616 nats
+    selección (policy-value, ema)=1.1690
+    cabezas (val ema): policy=1.1329  value=0.0361  margin=0.3876
+    métricas (val ema): policy_top1=0.665  value_mae=0.1036  margin_mae=8.35 piedras
+época  17/24  train_loss=1.2359  val_loss=1.2527  (179.0s)
+    cabezas (val): policy=1.1368  value=0.0377  margin=0.3910
+    métricas (val): policy_top1=0.662  value_mae=0.1054  margin_mae=8.42 piedras
+    apertura (ply < 10): n=43194  val_loss=1.2306
+    medio juego (10 <= ply < 30): n=143336  val_loss=1.6039
+    final (ply >= 30): n=583639  val_loss=1.1680
+    val_loss (ema, decay=0.9995)=1.2458
+    reparto (val): policy=0.907  value=0.030  margin=0.062  entropía objetivo política=0.616 nats
+    reparto (val ema): policy=0.909  value=0.029  margin=0.062  entropía objetivo política=0.616 nats
+    selección (policy-value, ema)=1.1683
+    cabezas (val ema): policy=1.1323  value=0.0361  margin=0.3875
+    métricas (val ema): policy_top1=0.665  value_mae=0.1036  margin_mae=8.35 piedras
+época  18/24  train_loss=1.2334  val_loss=1.2519  (174.1s)
+    cabezas (val): policy=1.1356  value=0.0381  margin=0.3911
+    métricas (val): policy_top1=0.663  value_mae=0.1059  margin_mae=8.41 piedras
+    apertura (ply < 10): n=43194  val_loss=1.2270
+    medio juego (10 <= ply < 30): n=143336  val_loss=1.6020
+    final (ply >= 30): n=583639  val_loss=1.1678
+    val_loss (ema, decay=0.9995)=1.2453
+    reparto (val): policy=0.907  value=0.030  margin=0.062  entropía objetivo política=0.616 nats
+    reparto (val ema): policy=0.909  value=0.029  margin=0.062  entropía objetivo política=0.616 nats
+    selección (policy-value, ema)=1.1678
+    cabezas (val ema): policy=1.1319  value=0.0360  margin=0.3873
+    métricas (val ema): policy_top1=0.666  value_mae=0.1033  margin_mae=8.34 piedras
+época  19/24  train_loss=1.2311  val_loss=1.2501  (157.5s)
+    cabezas (val): policy=1.1346  value=0.0375  margin=0.3901
+    métricas (val): policy_top1=0.664  value_mae=0.1054  margin_mae=8.41 piedras
+    apertura (ply < 10): n=43194  val_loss=1.2193
+    medio juego (10 <= ply < 30): n=143336  val_loss=1.6007
+    final (ply >= 30): n=583639  val_loss=1.1663
+    val_loss (ema, decay=0.9995)=1.2449
+    reparto (val): policy=0.908  value=0.030  margin=0.062  entropía objetivo política=0.616 nats
+    reparto (val ema): policy=0.909  value=0.029  margin=0.062  entropía objetivo política=0.616 nats
+    selección (policy-value, ema)=1.1674
+    cabezas (val ema): policy=1.1315  value=0.0359  margin=0.3873
+    métricas (val ema): policy_top1=0.666  value_mae=0.1032  margin_mae=8.34 piedras
+época  20/24  train_loss=1.2291  val_loss=1.2479  (138.4s)
+    cabezas (val): policy=1.1332  value=0.0369  margin=0.3891
+    métricas (val): policy_top1=0.665  value_mae=0.1049  margin_mae=8.39 piedras
+    apertura (ply < 10): n=43194  val_loss=1.2113
+    medio juego (10 <= ply < 30): n=143336  val_loss=1.5982
+    final (ply >= 30): n=583639  val_loss=1.1645
+    val_loss (ema, decay=0.9995)=1.2446
+    reparto (val): policy=0.908  value=0.030  margin=0.062  entropía objetivo política=0.616 nats
+    reparto (val ema): policy=0.909  value=0.029  margin=0.062  entropía objetivo política=0.616 nats
+    selección (policy-value, ema)=1.1671
+    cabezas (val ema): policy=1.1312  value=0.0359  margin=0.3872
+    métricas (val ema): policy_top1=0.666  value_mae=0.1030  margin_mae=8.34 piedras
+época  21/24  train_loss=1.2275  val_loss=1.2467  (145.9s)
+    cabezas (val): policy=1.1323  value=0.0367  margin=0.3883
+    métricas (val): policy_top1=0.665  value_mae=0.1040  margin_mae=8.36 piedras
+    apertura (ply < 10): n=43194  val_loss=1.2074
+    medio juego (10 <= ply < 30): n=143336  val_loss=1.5968
+    final (ply >= 30): n=583639  val_loss=1.1636
+    val_loss (ema, decay=0.9995)=1.2443
+    reparto (val): policy=0.908  value=0.029  margin=0.062  entropía objetivo política=0.616 nats
+    reparto (val ema): policy=0.909  value=0.029  margin=0.062  entropía objetivo política=0.616 nats
+    selección (policy-value, ema)=1.1669
+    cabezas (val ema): policy=1.1310  value=0.0359  margin=0.3871
+    métricas (val ema): policy_top1=0.666  value_mae=0.1030  margin_mae=8.34 piedras
+época  22/24  train_loss=1.2262  val_loss=1.2452  (138.6s)
+    cabezas (val): policy=1.1315  value=0.0363  margin=0.3874
+    métricas (val): policy_top1=0.665  value_mae=0.1036  margin_mae=8.35 piedras
+    apertura (ply < 10): n=43194  val_loss=1.2043
+    medio juego (10 <= ply < 30): n=143336  val_loss=1.5956
+    final (ply >= 30): n=583639  val_loss=1.1622
+    val_loss (ema, decay=0.9995)=1.2442
+    reparto (val): policy=0.909  value=0.029  margin=0.062  entropía objetivo política=0.616 nats
+    reparto (val ema): policy=0.909  value=0.029  margin=0.062  entropía objetivo política=0.616 nats
+    selección (policy-value, ema)=1.1668
+    cabezas (val ema): policy=1.1310  value=0.0358  margin=0.3870
+    métricas (val ema): policy_top1=0.666  value_mae=0.1030  margin_mae=8.34 piedras
+época  23/24  train_loss=1.2252  val_loss=1.2447  (133.0s)
+    cabezas (val): policy=1.1311  value=0.0361  margin=0.3877
+    métricas (val): policy_top1=0.666  value_mae=0.1032  margin_mae=8.35 piedras
+    apertura (ply < 10): n=43194  val_loss=1.2029
+    medio juego (10 <= ply < 30): n=143336  val_loss=1.5948
+    final (ply >= 30): n=583639  val_loss=1.1619
+    val_loss (ema, decay=0.9995)=1.2441
+    reparto (val): policy=0.909  value=0.029  margin=0.062  entropía objetivo política=0.616 nats
+    reparto (val ema): policy=0.909  value=0.029  margin=0.062  entropía objetivo política=0.616 nats
+    selección (policy-value, ema)=1.1667
+    cabezas (val ema): policy=1.1309  value=0.0358  margin=0.3870
+    métricas (val ema): policy_top1=0.666  value_mae=0.1031  margin_mae=8.34 piedras
+época  24/24  train_loss=1.2246  val_loss=1.2441  (147.2s)
+    cabezas (val): policy=1.1309  value=0.0358  margin=0.3870
+    métricas (val): policy_top1=0.666  value_mae=0.1033  margin_mae=8.34 piedras
+    apertura (ply < 10): n=43194  val_loss=1.2021
+    medio juego (10 <= ply < 30): n=143336  val_loss=1.5945
+    final (ply >= 30): n=583639  val_loss=1.1612
+    val_loss (ema, decay=0.9995)=1.2440
+    reparto (val): policy=0.909  value=0.029  margin=0.062  entropía objetivo política=0.616 nats
+    reparto (val ema): policy=0.909  value=0.029  margin=0.062  entropía objetivo política=0.616 nats
+    selección (policy-value, ema)=1.1666
+    cabezas (val ema): policy=1.1308  value=0.0358  margin=0.3870
+    métricas (val ema): policy_top1=0.666  value_mae=0.1030  margin_mae=8.34 piedras
+escrito ..\..\data\nets\kazakh\fb38-new407-s1.pt (mejor val_loss=1.2441, raw)
+escrito ..\..\data\nets\kazakh\fb38-new407-s1.safetensors (media móvil exponencial, decay=0.9995)
+escrito ..\..\data\nets\kazakh\fb38-new407-s1.train.json
