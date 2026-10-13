@@ -232,8 +232,10 @@ tablebases was cut the same day (§9).
   `experiments/results/manual/master-pro-protocolo.md`; needs an Android
   device.
 - **PlayStrategy.** Running the bot passively so opponents challenge it.
-- **Outreach to other program authors (Gonza, 2026-10-13).** Send the
-  messages in `docs/external-contacts.md` (none sent yet), starting with the
+- **Outreach to other program authors (Gonza, 2026-10-13).** Started on
+  LinkedIn on 2026-10-14 (Nurske, Noga, Kotinová); next steps and triggers
+  in `docs/external-contacts.md` §"Next steps". Send the remaining
+  messages there, starting with the
   Czech federation and AVE CHESS (the program championship, next Czech Open
   expected July 2027), then Shambayev, 9qum.com and 9Qumalaqv2. Once anyone
   agrees, open a roadmap item to bridge their program to the arena; 9qum's
