@@ -367,7 +367,7 @@ Order from here:
 
 1. **The paper (P0).** Gonza, 2026-10-10: keep going until it is final. Target: ICGA Journal, after an arXiv preprint. The full checklist with commands and specifications is `docs/plans/paper.md` §"Revision 2"; in short:
    - **Done:** revision 1 (#87, #88) and the text of revision 2 (#90: `docs/paper/review-2.md` answered, `audit-rev2.md` applied, bibliography verified).
-   - **(a) Training machine only.** Collect the queues of `experiments/batch/runs/paper-todo/` (relaunch any that died) and commit their results, logs, scripts and the unversioned nets. Do not edit the paper in that session.
+   - **(a) Training machine only.** Collect the queues of `experiments/batch/runs/paper-todo/` (relaunch any that died) and commit their results, logs, scripts and the unversioned nets. The same session may then integrate them (b) (Gonza, 2026-10-13).
    - **(b) Integrate (anywhere).** Fill the 18 `TODO(data)` of `docs/paper/draft.md`, regenerate the figures, and recompute Appendix H.
    - **(c) Review 3 (anywhere).** Repeat the referee review and the number audit until minor revision or acceptance.
    - **(d) Condense** the main text, about 11,400 words, towards the venue's norm.
