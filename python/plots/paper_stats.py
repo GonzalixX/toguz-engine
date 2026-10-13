@@ -40,7 +40,16 @@ STATS_COLUMNS = [
     "len_mean", "len_median", "len_p90", "len_max", "recorded_fraction",
     "white_win", "draw", "black_win", "decisive_rate", "mean_abs_margin",
     "sign_mismatch_games", "split_game_ids",
+    "tz_white", "tz_black", "tz_both", "tz_none",
+    "tz_white_ply_q1", "tz_white_ply_median", "tz_white_ply_q3",
+    "tz_black_ply_q1", "tz_black_ply_median", "tz_black_ply_q3",
 ]
+
+AZ_INPUT_LEN = 407
+# 407-wide layout (docs/az-encoding.md): one-hot of the side to move's own tuzdik
+# at 180..189, of the rival's at 189..198; all zero when there is none.
+OWN_TZ = slice(180, 189)
+RIVAL_TZ = slice(189, 198)
 
 
 # --------------------------------------------------------------------------- pure functions
@@ -107,6 +116,64 @@ def aggregate_games(
     }
 
 
+def tuzdik_colours(
+    ply: np.ndarray, own: np.ndarray, rival: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Map side-to-move-relative tuzdik flags to ``(white, black)`` flags.
+
+    White moves on even plies: there ``own`` is White's and ``rival`` Black's;
+    on odd plies the roles are swapped.
+    """
+    white_moves = (ply % 2) == 0
+    return np.where(white_moves, own, rival), np.where(white_moves, rival, own)
+
+
+def tuzdik_first_plies(
+    starts: np.ndarray, ply: np.ndarray, white_tz: np.ndarray, black_tz: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Per game, the ply of the first recorded position in which White (Black)
+    owns a tuzdik; ``-1`` when the side never has one.
+
+    ``white_tz``/``black_tz`` are per-record booleans already mapped from the
+    side-to-move-relative encoding. A record at ply ``p`` shows the position
+    *before* move ``p``, so the value is the ply at which the tuzdik is first
+    visible (creation move ply + 1); a tuzdik already present in a game's first
+    recorded position (made during the unrecorded opening) reports that first ply.
+    """
+    if len(starts) == 0:
+        return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64)
+    big = np.iinfo(np.int64).max
+    out = []
+    for flag in (white_tz, black_tz):
+        first = np.minimum.reduceat(np.where(flag, ply.astype(np.int64), big), starts)
+        out.append(np.where(first == big, -1, first))
+    return out[0], out[1]
+
+
+def _quartiles(plies: np.ndarray) -> tuple:
+    if len(plies) == 0:
+        return "", "", ""
+    q = np.percentile(plies, [25, 50, 75])
+    return float(q[0]), float(q[1]), float(q[2])
+
+
+def summarise_tuzdik(white_first: np.ndarray, black_first: np.ndarray) -> dict:
+    """Shares of games with a White/Black/both/no tuzdik and the quartiles of the
+    first-appearance ply of each side (over the games where it appears)."""
+    if len(white_first) == 0:
+        return {}
+    w = white_first >= 0
+    b = black_first >= 0
+    wq = _quartiles(white_first[w])
+    bq = _quartiles(black_first[b])
+    return {
+        "tz_white": float(w.mean()), "tz_black": float(b.mean()),
+        "tz_both": float((w & b).mean()), "tz_none": float((~w & ~b).mean()),
+        "tz_white_ply_q1": wq[0], "tz_white_ply_median": wq[1], "tz_white_ply_q3": wq[2],
+        "tz_black_ply_q1": bq[0], "tz_black_ply_median": bq[1], "tz_black_ply_q3": bq[2],
+    }
+
+
 def summarise_games(g: dict[str, np.ndarray]) -> dict[str, float | int]:
     """Headline statistics of the per-game arrays of ``aggregate_games``."""
     n = len(g["length"])
@@ -135,7 +202,8 @@ def summarise_games(g: dict[str, np.ndarray]) -> dict[str, float | int]:
 
 
 def read_columns(path: Path) -> tuple[dict[str, np.ndarray], object]:
-    """Copy the four needed columns of a ``.tksp`` file in chunks."""
+    """Copy the needed columns of a ``.tksp`` file in chunks. For 407-wide files
+    also ``own_tz``/``rival_tz``: per-record booleans, side-to-move-relative."""
     from tkformats.selfplay_dataset import open_tksp_memmap
 
     mm = open_tksp_memmap(path)
@@ -144,6 +212,9 @@ def read_columns(path: Path) -> tuple[dict[str, np.ndarray], object]:
     ply = np.empty(n, dtype=np.int64)
     res = np.empty(n, dtype=np.int16)
     mar = np.empty(n, dtype=np.int16)
+    wide = mm.input_len == AZ_INPUT_LEN
+    own = np.zeros(n, dtype=bool)
+    rival = np.zeros(n, dtype=bool)
     for i in range(0, n, CHUNK):
         rows = mm.records[i : i + CHUNK]
         j = i + len(rows)
@@ -151,7 +222,14 @@ def read_columns(path: Path) -> tuple[dict[str, np.ndarray], object]:
         res[i:j] = rows["result"]
         mar[i:j] = rows["margin"]
         gid[i:j] = rows["game_id"] if mm.has_game_id else -1
-    return {"game_id": gid, "ply": ply, "result": res, "margin": mar}, mm
+        if wide:
+            inp = rows["input"]
+            own[i:j] = inp[:, OWN_TZ].any(axis=1)
+            rival[i:j] = inp[:, RIVAL_TZ].any(axis=1)
+    cols = {"game_id": gid, "ply": ply, "result": res, "margin": mar}
+    if wide:
+        cols.update(own_tz=own, rival_tz=rival)
+    return cols, mm
 
 
 def dataset_row(path: Path) -> dict:
@@ -160,6 +238,10 @@ def dataset_row(path: Path) -> dict:
     g = aggregate_games(cols["game_id"], cols["ply"], cols["result"], cols["margin"], mm.has_game_id)
     campaign, gen = parse_dataset_name(path.name)
     row = summarise_games(g)
+    if "own_tz" in cols:
+        white_tz, black_tz = tuzdik_colours(cols["ply"], cols["own_tz"], cols["rival_tz"])
+        starts = game_boundaries(cols["game_id"], cols["ply"], mm.has_game_id)
+        row.update(summarise_tuzdik(*tuzdik_first_plies(starts, cols["ply"], white_tz, black_tz)))
     split = 0
     if mm.has_game_id:
         split = int(len(g["length"]) - len(np.unique(cols["game_id"])))
@@ -191,6 +273,23 @@ def stats_markdown(rows: list[dict], skipped: list[str] | None = None) -> str:
                 f"{fmt(r,'len_median','.0f')} | {fmt(r,'len_p90','.0f')} | {fmt(r,'white_win','.3f')} | "
                 f"{fmt(r,'draw','.3f')} | {fmt(r,'black_win','.3f')} | {fmt(r,'decisive_rate','.3f')} | "
                 f"{fmt(r,'mean_abs_margin','.1f')} |"
+            )
+        return out
+
+    def tz_table(sel: list[dict]) -> list[str]:
+        out = [
+            "| file | white | black | both | none | white ply q1/med/q3 | black ply q1/med/q3 |",
+            "|---|---:|---:|---:|---:|---:|---:|",
+        ]
+        for r in sel:
+            if "tz_white" not in r:
+                out.append(f"| {r['file']} | n/a (input {r['input_len']} wide) | | | | | |")
+                continue
+            wp = "/".join(fmt(r, f"tz_white_ply_{k}", ".0f") for k in ("q1", "median", "q3"))
+            bp = "/".join(fmt(r, f"tz_black_ply_{k}", ".0f") for k in ("q1", "median", "q3"))
+            out.append(
+                f"| {r['file']} | {fmt(r,'tz_white','.3f')} | {fmt(r,'tz_black','.3f')} | "
+                f"{fmt(r,'tz_both','.3f')} | {fmt(r,'tz_none','.3f')} | {wp} | {bp} |"
             )
         return out
 
@@ -231,21 +330,36 @@ def stats_markdown(rows: list[dict], skipped: list[str] | None = None) -> str:
         "",
         *table(lineage),
         "",
+        "## Tuzdik frequency and time of creation (407-wide datasets only)",
+        "",
+        "Share of games in which White / Black owns a tuzdik at some recorded position, "
+        "and quartiles of the ply at which it is first visible (creation move ply + 1; "
+        "over the games that have one). 237-wide datasets are skipped (n/a): their encoding "
+        "is not read here. The side-to-move-relative slots (`docs/az-encoding.md`, "
+        "`180..198`) are mapped to colours by ply parity. A tuzdik made during the "
+        "unrecorded random opening shows at the game's first recorded ply.",
+        "",
+        *tz_table(lineage),
+        "",
         "## All files",
         "",
         *table(rows),
+        "",
+        "## Tuzdik, all files",
+        "",
+        *tz_table(rows),
         "",
     ]
     return "\n".join(lines)
 
 
-def run_selfplay(datasets_dir: Path, out_dir: Path) -> list[dict]:
+def run_selfplay(datasets_dir: Path, out_dir: Path, pattern: str = "*.tksp") -> list[dict]:
     """Compute and write the self-play statistics."""
     from tkformats.selfplay_dataset import TkspError
 
     rows: list[dict] = []
     skipped: list[str] = []
-    for p in sorted(datasets_dir.glob("*.tksp")):
+    for p in sorted(datasets_dir.glob(pattern)):
         print(f"[stats] {p.name}", flush=True)
         try:
             rows.append(dataset_row(p))
@@ -430,6 +544,7 @@ def main() -> None:
     ap.add_argument("--datasets-dir", type=Path, default=REPO_ROOT / "data/archive/datasets/kazakh")
     ap.add_argument("--experiments-dir", type=Path, default=REPO_ROOT / "experiments")
     ap.add_argument("--out-dir", type=Path, default=REPO_ROOT / "experiments/paper")
+    ap.add_argument("--glob", default="*.tksp", help="dataset file glob inside --datasets-dir")
     ap.add_argument("--skip-selfplay", action="store_true")
     ap.add_argument("--skip-compute", action="store_true")
     a = ap.parse_args()
@@ -441,7 +556,7 @@ def main() -> None:
             f"measurement hours {sum(m['wall_hours'] for m in meas):.1f}"
         )
     if not a.skip_selfplay:
-        rows = run_selfplay(a.datasets_dir, a.out_dir)
+        rows = run_selfplay(a.datasets_dir, a.out_dir, a.glob)
         print(f"{sum(r['games'] for r in rows)} games, {sum(r['positions'] for r in rows)} positions")
 
 

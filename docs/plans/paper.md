@@ -65,7 +65,7 @@ config in `experiments/`.
 **Where the paper stands.**
 - Revision 1 is merged (#87, with the indirect comparison in #88).
 - The text of revision 2 is merged (#90). It answers `docs/paper/review-2.md` in `docs/paper/review-2-response.md` and fixes everything `docs/paper/audit-rev2.md` found. The bibliography is fully verified, so no `TODO(ref)` is left.
-- Data integrated 2026-10-13 (steps 1 and 2 below), clock cells and panel check included. Appendix H: 46 comparisons, 18 survive. `TODO(data)` markers left in the draft: the champion's node-doubling curve (§7.5, on no queue), the games against the mobile application (§7.6, Gonza), the Zenodo DOI (Appendix A), the tuzdik frequency (Appendix C) and the tablebase generation time (Appendix D).
+- Data integrated 2026-10-13 (steps 1 and 2 below), clock cells and panel check included. Appendix H: 49 comparisons, 21 survive (the champion's doubling cells, tuzdik frequency and tablebase generation time were filled later on 2026-10-13: `experiments/log/2026-10-13-paper-final-data.md`). `TODO(data)` markers left in the draft: the games against the mobile application (§7.6, Gonza), the matches against external programs (§7.6.1, step 3b) and the Zenodo DOI (Appendix A).
 - Gonza, 2026-10-10: **keep going until the paper is final.**
 - Target venue: ICGA Journal, preceded by an arXiv preprint. Both reviews judge IEEE ToG a weaker fit once the generality claim is withdrawn.
 
@@ -85,6 +85,9 @@ config in `experiments/`.
 3. **Anywhere: review 3.**
    - An independent referee review (`docs/paper/review-3.md`) and an audit of the new numbers against their JSONs, as in `audit-rev2.md`.
    - Answer them in `review-3-response.md`, and repeat until the referee recommends minor revision or acceptance.
+3b. **External opponents (Gonza, 2026-10-13/14): submission waits for these matches.**
+   - Matches against 9Qumalaqv2 (adapter first), ansarzeinulla/9Q (after a rules check) and 9qum.com (after contacting its owners), under ADR 0019 on `kazakh-balanced-600`; the draft's §7.6.1 holds the `TODO(data)`.
+   - Details: `docs/roadmap.md` §10 (c2), `docs/external-contenders.md` §10, `docs/external-contacts.md`.
 4. **Anywhere: condense.** The main text is about 11,400 words. Cut it towards the venue's norm, moving detail to the appendices, and keep the abstract at 250 words or fewer.
 5. **Gonza (optional, strengthens §7.6):**
    - Check whether the Android app `kz.enu` has difficulty levels and how many.
@@ -97,7 +100,7 @@ config in `experiments/`.
 
 ### Provisional figures (integrated 2026-10-13): strength versus time, the cells and the fit
 
-Status 2026-10-13: both result JSONs are committed with `experiments/log/2026-10-10-paper-todo-measurements.md` and the draft carries them (Table 5, §7.5). The pre-specified fit gave +35.2 Elo per decade of time [+11.5, +58.9], zero crossing 345 ms (delta method 148 to 802 ms, Fieller 125 ms to 1.25 s), residual chi-square 1.46 on 2 degrees of freedom; the slope's adjusted p in Appendix H is 0.089 in the final family of 46 (it does not survive). Figure 3 is regenerated (four clock points).
+Status 2026-10-13: both result JSONs are committed with `experiments/log/2026-10-10-paper-todo-measurements.md` and the draft carries them (Table 5, §7.5). The pre-specified fit gave +35.2 Elo per decade of time [+11.5, +58.9], zero crossing 345 ms (delta method 148 to 802 ms, Fieller 125 ms to 1.25 s), residual chi-square 1.46 on 2 degrees of freedom; the slope's adjusted p in Appendix H is 0.089 in the final family of 49 (it does not survive). Figure 3 is regenerated (four clock points).
 
 Strength versus time, residual network `fb36-res3` against the champion `fb311c-gen20`. Balanced suite, 100 pairs, tablebases on both sides, machine alone. These figures fill Table 5 (§7.5) and settle roadmap §10 item 4.
 
