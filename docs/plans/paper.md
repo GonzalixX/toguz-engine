@@ -1,6 +1,6 @@
 # Plan: a paper on the engine and its training process
 
-**Status 2026-10-10: revision 1 merged; the TEXT items of `docs/paper/review-2.md` are applied in the draft (`docs/paper/review-2-response.md`); the DATA items wait on the queues of the training machine.** The draft is `docs/paper/draft.md` (`docs/paper/README.md` explains how to build it). §"Revision 2" below gives the next steps in order, every pending item, where it runs, what each result must show, and what was decided not to do.
+**Status 2026-10-13: revision 1 merged; the TEXT items of `docs/paper/review-2.md` are applied in the draft (`docs/paper/review-2-response.md`); the DATA items are integrated (`experiments/log/2026-10-10-paper-todo-measurements.md`, `experiments/log/2026-10-13-paper-queues-part2.md`) including the clock cells and the panel check (2026-10-13, `experiments/log/2026-10-13-paper-queues-part2.md`). Next: review 3, condense, Gonza's items.** The draft is `docs/paper/draft.md` (`docs/paper/README.md` explains how to build it). §"Revision 2" below gives the next steps in order, every pending item, where it runs, what each result must show, and what was decided not to do.
 
 Gonza, 2026-10-09: write up the model and the process for a serious
 peer-reviewed venue, and keep every piece of data that needs. This plan
@@ -65,7 +65,7 @@ config in `experiments/`.
 **Where the paper stands.**
 - Revision 1 is merged (#87, with the indirect comparison in #88).
 - The text of revision 2 is merged (#90). It answers `docs/paper/review-2.md` in `docs/paper/review-2-response.md` and fixes everything `docs/paper/audit-rev2.md` found. The bibliography is fully verified, so no `TODO(ref)` is left.
-- The remaining `TODO(data)` markers (18) are the queues of the training machine described below.
+- Data integrated 2026-10-13 (steps 1 and 2 below), clock cells and panel check included. Appendix H: 46 comparisons, 18 survive. `TODO(data)` markers left in the draft: the champion's node-doubling curve (§7.5, on no queue), the games against the mobile application (§7.6, Gonza), the Zenodo DOI (Appendix A), the tuzdik frequency (Appendix C) and the tablebase generation time (Appendix D).
 - Gonza, 2026-10-10: **keep going until the paper is final.**
 - Target venue: ICGA Journal, preceded by an arXiv preprint. Both reviews judge IEEE ToG a weaker fit once the generality claim is withdrawn.
 
@@ -73,11 +73,11 @@ config in `experiments/`.
 
 **Not on the training machine** (for example a cloud session): only text work on the existing text, steps 3 and 4, since the queue results are not reachable until committed.
 
-1. **On the training machine: collect.**
+1. **On the training machine: collect.** Done 2026-10-13, clock cells included.
    - Read `experiments/batch/runs/paper-todo/*.log` and `paper-curves/chain.log`.
    - If a queue died (the laptop slept or rebooted), relaunch its script with `nohup`. Every script skips cells whose JSON exists. Check the chain order below and confirm with `tasklist` that nothing is already running.
    - When everything has finished, commit what "What the training machine must commit or deposit" lists; integrating them into the paper (step 2) may follow in the same session (Gonza, 2026-10-13: the earlier "do not edit the paper there" came from a cloud session and is withdrawn). Record each finished cell as a dated log in `experiments/log/` with its `ELO.md` row.
-2. **Anywhere: integrate (revision 2 data).**
+2. **Anywhere: integrate (revision 2 data).** Done 2026-10-13 (Appendix H recomputed, Fig. 3 regenerated; Fig. 2, 4 and 5 are unchanged because their data did not change; the fit line is not drawn in Fig. 3, which would need a change in `paper_figures.py`).
    - Fill every `TODO(data)` of `docs/paper/draft.md` to the specification of "What each running result must show".
    - Regenerate the figures with `python/plots/paper_figures.py`; Fig. 3 and Fig. 4 change.
    - Recompute Holm's procedure in Appendix H.
@@ -91,13 +91,13 @@ config in `experiments/`.
    - Play 5 to 10 games of the v1 against TogyzQumalaq Pro's top level, transcribed as on 2026-09-18.
    - E-mail Zhussupova asking which application and level she used.
 6. **Submission:**
-   - Gonza's author data and affiliation.
+   - Author: Gonzalo Bobillo Rincón (Gonza, 2026-10-13), sole author, independent researcher (personal project), contact gonzalobobillo@gmail.com.
    - The Zenodo deposit with Gonza's account (code tag, nets, suite, book, final training window), whose DOI goes into Appendix A.
    - A LaTeX version in the venue's template, the arXiv preprint, then the journal.
 
-### Provisional figures
+### Provisional figures (integrated 2026-10-13): strength versus time, the cells and the fit
 
-Status 2026-10-13: both result JSONs below are committed with `experiments/log/2026-10-10-paper-todo-measurements.md`; the figures stay out of the draft until integration.
+Status 2026-10-13: both result JSONs are committed with `experiments/log/2026-10-10-paper-todo-measurements.md` and the draft carries them (Table 5, §7.5). The pre-specified fit gave +35.2 Elo per decade of time [+11.5, +58.9], zero crossing 345 ms (delta method 148 to 802 ms, Fieller 125 ms to 1.25 s), residual chi-square 1.46 on 2 degrees of freedom; the slope's adjusted p in Appendix H is 0.089 in the final family of 46 (it does not survive). Figure 3 is regenerated (four clock points).
 
 Strength versus time, residual network `fb36-res3` against the champion `fb311c-gen20`. Balanced suite, 100 pairs, tablebases on both sides, machine alone. These figures fill Table 5 (§7.5) and settle roadmap §10 item 4.
 
@@ -106,11 +106,11 @@ Strength versus time, residual network `fb36-res3` against the champion `fb311c-
 | 300 ms | +19.1 [−28.8, +67.8] | `experiments/results/2026-10-10-paper-time-fb36-res3-vs-fb311c-gen20-movetime300.json` |
 | 3 s | +45.4 [+2.7, +89.5] | `experiments/results/2026-10-10-paper-time-fb36-res3-vs-fb311c-gen20-movetime3000.json` |
 
-With the 100 ms (−19.4) and 1 s (+8.7) points already in the draft, no reading is drawn from the cells one by one: `review-2.md` showed that "from about 3 s the large one is better" rests on one 100-pair cell at z ≈ 2.05 and would not survive the paper's multiplicity rule. The draft (§7.5) fixes the analysis in advance: a weighted linear fit of Elo against log(time) over the four clock cells, with the slope and the zero crossing each with a 95 % interval. Commit both JSONs together with the log before the figures enter the paper, and do not put these provisional numbers in the draft until then.
+With the 100 ms (−19.4) and 1 s (+8.7) points already in the draft, no reading was drawn from the cells one by one: `review-2.md` showed that "from about 3 s the large one is better" rests on one 100-pair cell at z ≈ 2.05 and would not survive the paper's multiplicity rule. The draft (§7.5) fixes the analysis in advance: a weighted linear fit of Elo against log(time) over the four clock cells, with the slope and the zero crossing each with a 95 % interval. 
 
-### Queues left running on the training machine
+### Queues on the training machine (state 2026-10-13)
 
-The other session (2026-10-10, cut off) launched them as independent processes. They live in `experiments/batch/runs/paper-todo/` (not in git: scripts, logs and inputs). Each script skips a cell whose JSON already exists, so relaunching one resumes it. The dependency chain is:
+All cells below are collected and integrated (2026-10-13). The clock cells ran from 17:44 to 21:25 local, machine alone: `clock.sh` was stopped at 18:48 before the 1 s book cell and relaunched as `clock2.sh` (the threads match resumed from its journal; the 1 s cell uses `book-diverse-100-strat.txt`, every third line of the 300, because the first 100 lines of the sorted file are plies 4 and 5 only). `panelcheck.sh` re-ran one 2026-10-05 panel pairing on `target/v1`: -188.2 against -184.3 on `952a23f`. Results: threads +140.0 [+109.2, +173.0]; tablebases -7.8 [-32.9, +17.1] with 3 time forfeits by the tablebase side (roadmap 4.9); book +9.3 [-5.1, +23.6] at 100 ms and +17.4 [+0.3, +34.5] at 1 s. The other session (2026-10-10, cut off) launched them as independent processes. They live in `experiments/batch/runs/paper-todo/` (not in git: scripts, logs and inputs). Each script skips a cell whose JSON already exists, so relaunching one resumes it. The dependency chain is:
 
 - `paper-curves/chain.log` (the 3 s match) gates `fixed.sh`, `train.sh` and `bot.sh`.
 - `train.sh` gates `train237.sh`.
@@ -126,7 +126,12 @@ The other session (2026-10-10, cut off) launched them as independent processes. 
 | | | T2: a second seed of the 407-wide arm (`fb38-new407-s1`), against both arms (K 7211) | §7.3 |
 | `train237.sh` (`train237.log`) | GPU training with the trainer of commit `88c7412` (worktree `../toguz-old237`), then fixed nodes | A second seed of the 237-wide arm (`fb38-control237-s1`), and an equal-parameter control (`fb38-control237-w344`, first layer 344, about the 407 net's size). Four matches, K 7230 to 7233. | §7.3 (seed variance; capacity vs features) |
 | `bot.sh` (`bot-runner.log`, `bot.log`) | PlayStrategy | Two hours of rated matchmaking at 5+2 with the v1 engine, then `bot.done` | §7.6 (rated series, if any game is played) |
-| `clock.sh` (`clock.log`) | under a clock, machine alone | `threads8-vs-1-gen20-movetime100` (K 7220) and `tb-on-vs-off-gen20-movetime100` (K 7221) on the champion. Then `book-diverse-gen20-movetime100` / `-movetime1000` (K 7222, 7223) from `book-diverse-300.txt`: 300 in-book positions at plies 4 to 8 of the v1.1 book. | §7.4, §7.7 |
+| `clock.sh`, then `clock2.sh` (`clock.log`) | under a clock, machine alone | `threads8-vs-1-gen20-movetime100` (K 7220) and `tb-on-vs-off-gen20-movetime100` (K 7221) on the champion. Then `book-diverse-gen20-movetime100` / `-movetime1000` (K 7222, 7223) from `book-diverse-300.txt` (300 in-book positions at plies 4 to 8 of the v1.1 book; the 1 s cell, `clock2.sh`, from `book-diverse-100-strat.txt`, every third line). | §7.4, §7.7 |
+
+Changes of 2026-10-13:
+- `train-par.sh` replaced `train.sh` and `train237.sh` (same cells and commands, a memory-aware order: the four-generation window of T1 is 14.3 GB memory-mapped and thrashed on the 15.3 GB machine, so the two 237-wide trainings ran in parallel on their shared window first).
+- `firstmove.sh` replaced the one-ply `65`/`76` self-play (uninformative) with a rerun from every v1.1 book position at plies 4 to 6; it was not a valid test either (§7.7 of the draft). No further first-move test is planned.
+- `bot.sh` ran 2 hours at 5+2 on 2026-10-13: 22 challenges, 0 games.
 
 Also done there, but not in git:
 - `references-verified.md`: the verified bibliography, also copied below.
@@ -134,7 +139,7 @@ Also done there, but not in git:
 
 Commit the scripts and these two files with the records, so the queue is reproducible.
 
-**What the training machine must commit or deposit** (the paper's Appendix A says these are not in git). Status 2026-10-13: branch `data-paper-queues-1` commits the nets of curve generations 2 to 18 and `fb38-control237`, both suites and the candidate pool, `fixed.sh`/`train.sh`/`train237.sh`/`bot.sh`/`clock.sh`, `book-diverse-300.txt`, `chain.log`, `training-hours.txt`, `training_hours.py`, and the finished cells (300 ms, 3 s, terminals, second suite and its disjoint re-run, `65`/`76`). Waiting for the queues: the new nets (`fb38-new407-s1`, `fb38-control237-s1`, `fb38-control237-w344`, `fb311c-gen20-e12`), the logs of the running scripts, and the results of the joint panel, `train.sh`, `train237.sh`, `bot.sh` and `clock.sh`.
+**What the training machine must commit or deposit** (the paper's Appendix A says these are not in git). Status 2026-10-13: branch `data-paper-queues-1` committed the nets of curve generations 2 to 18 and `fb38-control237`, both suites and the candidate pool, `fixed.sh`/`train.sh`/`train237.sh`/`bot.sh`/`clock.sh`, `book-diverse-300.txt`, `chain.log`, `training-hours.txt`, `training_hours.py`, and the finished cells (300 ms, 3 s, terminals, second suite and its disjoint re-run, `65`/`76`). The branch of 2026-10-13 (`docs-paper-int2`) commits the rest: the new nets (`fb38-new407-s1`, `fb38-control237-s1`, `fb38-control237-w344`, `fb311c-gen20-e12`), the logs and scripts (`train-par.sh`, `firstmove.sh`, `panel.log`, `bot.log`), the book-position files, and the results of the joint panel, the trainings, the first-move rerun and the PlayStrategy window. The clock cells and the panel check were committed afterwards.
 - The networks that are not versioned: curve generations 2, 4, 6, 8, 12, 14, 16 and 18 (`fb311c-genN`), `fb38-control237`, and every new network of the queues (`fb38-new407-s1`, `fb38-control237-s1`, `fb38-control237-w344`, `fb311c-gen20-e12`), each with its `.train.json`. About 0.7 MB each: commit them, or deposit them with the archive.
 - The queue scripts and logs of `experiments/batch/runs/paper-todo/` (`fixed.sh`, `train.sh`, `train237.sh`, `bot.sh`, `clock.sh` and their logs, `book-diverse-300.txt`) and `paper-curves/chain.log`.
 - `training-hours.txt` (49.1 GPU hours) and `training_hours.py`, so Appendix D can cite the figure.

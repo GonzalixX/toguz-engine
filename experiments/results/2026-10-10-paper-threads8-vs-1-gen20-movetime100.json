@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh,threads=8",
+      "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=100",
+    "pairs": 200,
+    "opening_plies": null,
+    "openings_file": {
+      "path": "data/openings/kazakh-balanced-600.txt",
+      "sha256": "5b3866bee8dd369846b0f204d401fe7de4df8c02793bb6a83d46c4d5fbedb2bc"
+    },
+    "seed": 7570718720,
+    "threads": 1,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh,threads=8",
+      "b": "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh",
+      "pairs": 200,
+      "games": 400,
+      "pentanomial": [
+        9,
+        7,
+        81,
+        28,
+        75
+      ],
+      "wins": 259,
+      "draws": 35,
+      "losses": 106,
+      "score": 0.69125,
+      "elo": 140.011271218013,
+      "elo_ci95": [
+        109.22575892939652,
+        173.04206990745027
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 3500547588,
+      "totals": {
+        "a": {
+          "time_s": 2974.4388292,
+          "nodes": 2256049603,
+          "plies": 29952
+        },
+        "b": {
+          "time_s": 2931.6894521,
+          "nodes": 1244497985,
+          "plies": 29886
+        }
+      },
+      "resumed_pairs": 129,
+      "elapsed_s": 2088.9923097,
+      "games_per_s": 0.06797535794681436
+    }
+  ],
+  "games_file": "2026-10-10-paper-threads8-vs-1-gen20-movetime100.tkn",
+  "elapsed_s": 2088.9942992,
+  "games_per_s": 0.06797529320897631
+}

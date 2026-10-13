@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh,book=data/books/kazakh-fb311c-gen20.tkb",
+      "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=1000",
+    "pairs": 100,
+    "opening_plies": null,
+    "openings_file": {
+      "path": "experiments/batch/runs/paper-todo/book-diverse-100-strat.txt",
+      "sha256": "e2335619638eb57af781dcf2a12353e0f7f840eebe8d0c20f45996e1884f0dee"
+    },
+    "seed": 7573864448,
+    "threads": 8,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh,book=data/books/kazakh-fb311c-gen20.tkb",
+      "b": "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh",
+      "pairs": 100,
+      "games": 200,
+      "pentanomial": [
+        1,
+        1,
+        89,
+        5,
+        4
+      ],
+      "wins": 102,
+      "draws": 6,
+      "losses": 92,
+      "score": 0.525,
+      "elo": 17.386277512436145,
+      "elo_ci95": [
+        0.3474357013345597,
+        34.509160577771006
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 1,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 5166796132,
+      "totals": {
+        "a": {
+          "time_s": 11256.5118829,
+          "nodes": 2652493992,
+          "plies": 11766
+        },
+        "b": {
+          "time_s": 11628.5184783,
+          "nodes": 2514302140,
+          "plies": 11764
+        }
+      },
+      "resumed_pairs": 0,
+      "elapsed_s": 3012.5424309,
+      "games_per_s": 0.06638910640679335
+    }
+  ],
+  "games_file": "2026-10-10-paper-book-diverse-gen20-movetime1000.tkn",
+  "elapsed_s": 3012.5479191,
+  "games_per_s": 0.06638898546043712
+}
