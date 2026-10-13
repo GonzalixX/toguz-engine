@@ -420,3 +420,104 @@ automatable), but it does change the document's overall balance: as of
 2026-09-19, the project already has at least one verified win against a
 non-trivial commercial external rival, something that didn't exist when
 the body of this document was written the day before.
+
+## 9. Update 2026-10-13: the program championship continued, and two strong rivals exist
+
+Searched on 2026-10-13 (Czech, Russian, Kazakh, Kyrgyz, Polish, French,
+English; festival archives, store listings, GitHub). It qualifies summary
+points 1, 3, 4 and 5 and sections 3.1 and 3.2. Who to write to, with the
+addresses and the outreach drafts: `docs/external-contacts.md`.
+
+### 9.1 World championship of programs (Czech Open, Pardubice)
+
+The Czech mancala federation (`mankala.cz`) states that it has run a world
+championship of togyzkumalak *programs* in 2013-2019 and 2023. Results
+read from the festival's history pages (`old.czechopen.net/en/history-of-festival/year-YYYY/`,
+broken TLS certificate, read with `curl -k`) and the 2023 results sheet
+(Google Sheets linked from the 2023 page, tab "Toguz počítače"):
+
+| Year | Entries | Standings |
+| --- | --- | --- |
+| 2015 | 4 | 1 Kazakhstan (6), 2 Kyrgyzstan (4), 3 Czech Rep. 1 (2), 4 Czech Rep. 2 (0) |
+| 2016 | 4 | 1 Czech Rep. 1, 2 Kyrgyzstan, 3 Czech Rep. 2, 4 Kazakhstan |
+| 2017 | 3 | 1 KAZ, 2 CZE, 3 FRA |
+| 2018 | 4 | 1 Pavel Noga (CZE), 2 Yernar Shambayev (KAZ), 3 Hana Kotinová (CZE) |
+| 2019 | 5 | 1 KAZ, 2 CZE, 3 POL, 4 CZE 2, 5 POL 2 |
+| 2023 | 3 | 1 KAZ (author Yernar Shambayev, 2), 2 CZE 1 (Pavel Noga, 1), 3 CZE 2 (Hana Kotinová, 0) |
+| 2024 | ? | in the programme (15 July, "Toguz pro počítače"); results not found |
+| 2025-2026 | ? | not found |
+
+The 2015 row resolves the 2014-or-2015 doubt of section 3.1: it is 2015.
+2024 format: round robin, 30 s per move counted from the moment the
+opponent's move is entered, a program or a phone app, each move replayed
+on a physical board, any number of programs per country. In 2019 Pavel
+Noga received a cup for a program that in 2018 beat the new Kazakh phone
+app (`mankala.cz/reportaze/tur19.php`). The authors of the Kyrgyz, French
+and Polish entries are unknown; the 2015-2019 result archives
+(`old.czechopen.net/en/history-of-festival/uploads/history/results/vyslYYYY.zip`)
+were not downloaded.
+
+### 9.2 9qum.com: AlphaZero, publicly playable
+
+Launched July 2026 by the World Togyzqumalaq Association; developers Eldar
+Shaimagambet and Ademi Yesenshorayeva (elordainfo.kz, dalanews.kz,
+2026-07-20/22). Its public endpoints report (read 2026-10-13): an
+AlphaZero loop on a Hetzner AX102, net version 409, 272,537 self-play and
+350,086 human games, last report 2026-08-12 marked stale. AI ladder
+(`/api/ai/levels`), simulations mapped to *claimed* ratings, not measured
+Elo: III 40 sims (2000), II 60 (2100), I 90 (2200), KMS 160 (2350), MS 320
+(2500), MSMK 640 (2700), ZMS 1280 (top). It is the strongest rival with
+external evidence (9.3) and the only strong one anyone can play against.
+Automating games against it is technically possible (9.3 does it); its
+terms of use were not checked.
+
+### 9.3 9Qumalaqv2: an open engine close to this one
+
+`github.com/nurkal022/9Qumalaqv2` (created 2026-02, active 2026-09):
+rules in Rust, an alpha-beta engine with NNUE, endgame tablebase (board
+stones ≤ ~4, one byte per position), Texel tuning and opening book, plus
+an AlphaZero/Gumbel engine on ONNX; bots on PlayOK and 9qum.com; data and
+weights in a private Hugging Face dataset. Its own measurement protocol
+reports its engines scoring 8-31 % against 9qum's AI (at least partly
+level I) depending on suite and window. Summary point 5 no longer holds:
+it also has a (small) tablebase.
+
+### 9.4 Other rivals
+
+- **PlayOK account `mcts`**: togyzkumalak ranking 2508, 1098 games,
+  registered 2024-02-12, last seen 2026-07-15; 9Qumalaqv2 calls it a rival
+  at Elo ~2520. Owner unknown.
+- **Abylai Nurske's AI** (3.3): informburo.kz describes him as a young
+  backend developer; still no public name, site or contact. Shown at
+  Almaty schools (2026-02) and Kyzylorda (2026-03).
+- **Toguz Kumalak Master Pro** (3.2): the developer contact now exists
+  (Google Play listing), `steveking.ru` is still down.
+- **Apps with a built-in AI** (store listings): TogyzQumalaq Pro (Temir
+  Dyussebayev, `com.togyzqumalaq.mobile`), TogyzQumalaq Online / Nine Pits
+  (Talgat Sabyrov), Toguzkumalak Arena (Vladislav Baltasar, toguzkumalak.com),
+  TogyzQumalaq (omrvamir, togyzqumalaq.kz), Mancala: Togyzqumalaq
+  (boo1ean), Toguz Korgool – Strategy Game, Toguz Kumalak: Nine Stones
+  (iOS, onlinemangala.com), ToqyzQumalaq (Zhanat Nurbekova, iOS).
+- **GitHub engines**: `Artur21344/toguz_kumalak_ai` (PVS, alpha-beta, TT),
+  `ansarzeinulla/9Q`, `davidsuragan/9qumalaqAI`,
+  `san-fran-cesco/togyzkumalak-ai-game` (MCTS); academic: Nurtay et al.
+  2025 (Karaganda, Q-learning/DQN vs minimax).
+
+### 9.5 Future competitions
+
+| When | What | Engines? |
+| --- | --- | --- |
+| Always | 9qum.com AI ladder and online tournaments; PlayOK; PlayStrategy (ADR 0020) | yes (bots; check each site's terms) |
+| March 2027 (inferred, annual) | "Champion" international rating tournament, Kyzylorda; AI exhibition in 2026 | exhibition only |
+| July 2027 (inferred: 2024 12-16 Jul, 2026 17-21 Jul) | Czech Open mancala festival, Pardubice; computer category if held | **yes**: the program championship |
+| 9-15 Nov 2026 | World Youth Championship U-19, Amasya (Turkey) | no (humans) |
+
+No 2027 date is announced yet; the Czech federation and AVE CHESS are the
+ones to ask (`docs/external-contacts.md`).
+
+### 9.6 Consequence for the paper
+
+`docs/paper/draft.md` §2 says the strongest known program is not public
+and that a weaker AlphaZero is the only third-party opponent; 9.2 and 9.3
+are now related work it should cite, and 9.2 is a candidate external
+anchor.
