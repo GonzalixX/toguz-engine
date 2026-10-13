@@ -1,0 +1,19 @@
+['duration_seconds', 'epoch', 'lr', 'train', 'train_records', 'val', 'val_ema']
+v36          nets=  4 train_h= 10.86
+az           nets= 29 train_h=  8.35
+v35c         nets= 20 train_h=  7.95
+fb311c       nets= 20 train_h=  6.88
+v35b         nets= 35 train_h=  4.31
+fb36         nets=  1 train_h=  3.52
+fb38         nets=  2 train_h=  1.81
+fb311t       nets= 10 train_h=  1.18
+v35a         nets=  5 train_h=  1.10
+v31          nets=  3 train_h=  0.79
+v33          nets=  3 train_h=  0.50
+fb315        nets=  2 train_h=  0.45
+v37          nets=  1 train_h=  0.40
+v34          nets=  5 train_h=  0.39
+v32          nets=  1 train_h=  0.29
+fb314        nets=  2 train_h=  0.25
+fb318        nets=  1 train_h=  0.12
+TOTAL train h 49.14 nets 144

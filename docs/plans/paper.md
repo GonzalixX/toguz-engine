@@ -69,14 +69,14 @@ config in `experiments/`.
 - Gonza, 2026-10-10: **keep going until the paper is final.**
 - Target venue: ICGA Journal, preceded by an arXiv preprint. Both reviews judge IEEE ToG a weaker fit once the generality claim is withdrawn.
 
-**Next steps, in order.** Each is done by whoever is available. A step on the training machine needs a session there, since a cloud session cannot reach it.
+**Next steps, in order.** Each is done by whoever is available. Steps 1 and 2 need the training machine (the queues and their result files live there); the paper text can be edited there too (Gonza, 2026-10-13).
 
-**Not on the training machine** (for example a cloud session): only text work is possible, steps 3 and 4 on the existing text. The state of the queues is unknown until their JSONs are committed, so step 2 cannot start.
+**Not on the training machine** (for example a cloud session): only text work on the existing text, steps 3 and 4, since the queue results are not reachable until committed.
 
 1. **On the training machine: collect.**
    - Read `experiments/batch/runs/paper-todo/*.log` and `paper-curves/chain.log`.
    - If a queue died (the laptop slept or rebooted), relaunch its script with `nohup`. Every script skips cells whose JSON exists. Check the chain order below and confirm with `tasklist` that nothing is already running.
-   - When everything has finished, commit what "What the training machine must commit or deposit" lists, and do not edit the paper. Record each finished cell as a dated log in `experiments/log/` with its `ELO.md` row.
+   - When everything has finished, commit what "What the training machine must commit or deposit" lists; integrating them into the paper (step 2) may follow in the same session (Gonza, 2026-10-13: the earlier "do not edit the paper there" came from a cloud session and is withdrawn). Record each finished cell as a dated log in `experiments/log/` with its `ELO.md` row.
 2. **Anywhere: integrate (revision 2 data).**
    - Fill every `TODO(data)` of `docs/paper/draft.md` to the specification of "What each running result must show".
    - Regenerate the figures with `python/plots/paper_figures.py`; Fig. 3 and Fig. 4 change.
@@ -95,7 +95,9 @@ config in `experiments/`.
    - The Zenodo deposit with Gonza's account (code tag, nets, suite, book, final training window), whose DOI goes into Appendix A.
    - A LaTeX version in the venue's template, the arXiv preprint, then the journal.
 
-### Provisional figures (result files on the training machine, not yet in git)
+### Provisional figures
+
+Status 2026-10-13: both result JSONs below are committed with `experiments/log/2026-10-10-paper-todo-measurements.md`; the figures stay out of the draft until integration.
 
 Strength versus time, residual network `fb36-res3` against the champion `fb311c-gen20`. Balanced suite, 100 pairs, tablebases on both sides, machine alone. These figures fill Table 5 (§7.5) and settle roadmap §10 item 4.
 
@@ -132,7 +134,7 @@ Also done there, but not in git:
 
 Commit the scripts and these two files with the records, so the queue is reproducible.
 
-**What the training machine must commit or deposit** (the paper's Appendix A says these are not in git):
+**What the training machine must commit or deposit** (the paper's Appendix A says these are not in git). Status 2026-10-13: branch `data-paper-queues-1` commits the nets of curve generations 2 to 18 and `fb38-control237`, both suites and the candidate pool, `fixed.sh`/`train.sh`/`train237.sh`/`bot.sh`/`clock.sh`, `book-diverse-300.txt`, `chain.log`, `training-hours.txt`, `training_hours.py`, and the finished cells (300 ms, 3 s, terminals, second suite and its disjoint re-run, `65`/`76`). Waiting for the queues: the new nets (`fb38-new407-s1`, `fb38-control237-s1`, `fb38-control237-w344`, `fb311c-gen20-e12`), the logs of the running scripts, and the results of the joint panel, `train.sh`, `train237.sh`, `bot.sh` and `clock.sh`.
 - The networks that are not versioned: curve generations 2, 4, 6, 8, 12, 14, 16 and 18 (`fb311c-genN`), `fb38-control237`, and every new network of the queues (`fb38-new407-s1`, `fb38-control237-s1`, `fb38-control237-w344`, `fb311c-gen20-e12`), each with its `.train.json`. About 0.7 MB each: commit them, or deposit them with the archive.
 - The queue scripts and logs of `experiments/batch/runs/paper-todo/` (`fixed.sh`, `train.sh`, `train237.sh`, `bot.sh`, `clock.sh` and their logs, `book-diverse-300.txt`) and `paper-curves/chain.log`.
 - `training-hours.txt` (49.1 GPU hours) and `training_hours.py`, so Appendix D can cite the figure.
