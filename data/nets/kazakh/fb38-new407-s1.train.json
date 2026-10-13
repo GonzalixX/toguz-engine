@@ -1,0 +1,3556 @@
+{
+  "metadata": {
+    "start_time": "2026-10-13T16:20:08.912030+02:00",
+    "duration_seconds": 4729.062800168991,
+    "args": {
+      "dataset": [
+        "C:/Users/gonza/Documents/Proyectos/toguz/data/archive/datasets/kazakh/selfplay-v38-gen1.tksp",
+        "C:/Users/gonza/Documents/Proyectos/toguz/data/archive/datasets/kazakh/selfplay-v38-gen2.tksp",
+        "C:/Users/gonza/Documents/Proyectos/toguz/data/archive/datasets/kazakh/selfplay-v38-gen3.tksp",
+        "C:/Users/gonza/Documents/Proyectos/toguz/data/archive/datasets/kazakh/selfplay-v38-gen4.tksp"
+      ],
+      "out": "../../data/nets/kazakh/fb38-new407-s1",
+      "stats": null,
+      "val_fraction": 0.1,
+      "epochs": 24,
+      "batch_size": 1024,
+      "lr": 0.001,
+      "patience": 5,
+      "hidden": null,
+      "res_blocks": null,
+      "w_policy": 1.0,
+      "w_value": 1.0,
+      "w_margin": 0.2,
+      "w_result": 1.0,
+      "value_mix": 0.75,
+      "weight_decay": 0.01,
+      "lr_schedule": "cosine",
+      "ema_decay": 0.9995,
+      "init": null,
+      "window_max_records": null,
+      "seed": 1,
+      "device": "auto"
+    },
+    "device": "cuda",
+    "cuda_fallback": false,
+    "gpu_name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+    "dataset": {
+      "files": [
+        {
+          "path": "C:/Users/gonza/Documents/Proyectos/toguz/data/archive/datasets/kazakh/selfplay-v38-gen1.tksp",
+          "record_count": 1924626,
+          "checksum": 588170249
+        },
+        {
+          "path": "C:/Users/gonza/Documents/Proyectos/toguz/data/archive/datasets/kazakh/selfplay-v38-gen2.tksp",
+          "record_count": 1926292,
+          "checksum": 35021630
+        },
+        {
+          "path": "C:/Users/gonza/Documents/Proyectos/toguz/data/archive/datasets/kazakh/selfplay-v38-gen3.tksp",
+          "record_count": 1929426,
+          "checksum": 1691004057
+        },
+        {
+          "path": "C:/Users/gonza/Documents/Proyectos/toguz/data/archive/datasets/kazakh/selfplay-v38-gen4.tksp",
+          "record_count": 1921515,
+          "checksum": 3474890983
+        }
+      ],
+      "record_count": 7701859,
+      "ruleset_tag": 0,
+      "ruleset_name": "kazakh",
+      "input_len": 407,
+      "policy_len": 9
+    },
+    "split": {
+      "n_train": 6931690,
+      "n_val": 770169,
+      "n_train_available": 6931690,
+      "window_max_records": null,
+      "val_fraction": 0.1,
+      "seed": 1
+    },
+    "model": {
+      "hidden": [
+        256,
+        256
+      ],
+      "res_blocks": 0,
+      "input_len": 407,
+      "policy_len": 9,
+      "num_parameters": 173067
+    },
+    "init": null,
+    "git_commit": "5348cc0123d1eb7b2f29bc097771a07ed358649e"
+  },
+  "epochs": [
+    {
+      "epoch": 1,
+      "duration_seconds": 272.30977177619934,
+      "lr": 0.001,
+      "train_records": {
+        "total": 6931690,
+        "samples_trained": 6931690
+      },
+      "train": {
+        "loss": 1.4761125824040693,
+        "policy_loss": 1.3050836365881353,
+        "value_loss": 0.08004813239711288,
+        "margin_loss": 0.4549040676306746,
+        "policy_target_mass_on_illegal": 0
+      },
+      "val": {
+        "total": {
+          "n": 770169,
+          "loss": 1.3834225581825426,
+          "policy_loss": 1.2403569921308972,
+          "value_loss": 0.05765196091518886,
+          "margin_loss": 0.42706802410473144,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.607288789863004,
+          "value_mae": 0.13326400789605417,
+          "margin_mae_stones": 9.100290864545258,
+          "policy_share": 0.896585779084305,
+          "value_share": 0.041673428392644214,
+          "margin_share": 0.06174079359825909,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.5906376732595155,
+            "policy_loss": 1.3252443571457648,
+            "value_loss": 0.07801526954628094,
+            "margin_loss": 0.9368901997770144,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.529587442700375,
+            "value_mae": 0.1982274778301464,
+            "margin_mae_stones": 16.25675152312629,
+            "policy_share": 0.8331528791406594,
+            "value_share": 0.04904653703216584,
+            "margin_share": 0.11780058173577238,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.7594704626660038,
+            "policy_loss": 1.5573576412982306,
+            "value_loss": 0.05955578078434064,
+            "margin_loss": 0.7127852192256788,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.46122397722833064,
+            "value_mae": 0.158976987901244,
+            "margin_mae_stones": 13.320285901471348,
+            "policy_share": 0.8851286079213141,
+            "value_share": 0.0338486959844156,
+            "margin_share": 0.0810226992261998,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.275733297651619,
+            "policy_loss": 1.1562223991499967,
+            "value_loss": 0.05567735234463669,
+            "margin_loss": 0.31916773359706657,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6489113989983535,
+            "value_mae": 0.12214133110780451,
+            "margin_mae_stones": 7.534265738496052,
+            "policy_share": 0.906319840736603,
+            "value_share": 0.04364341077177185,
+            "margin_share": 0.05003674965463062,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      },
+      "val_ema": {
+        "total": {
+          "n": 770169,
+          "loss": 1.3900217758784985,
+          "policy_loss": 1.2497013240271397,
+          "value_loss": 0.05473249555701325,
+          "margin_loss": 0.4279397951480696,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6091844776925583,
+          "value_mae": 0.1387508107839826,
+          "margin_mae_stones": 9.16382882853021,
+          "policy_share": 0.8990516161067507,
+          "value_share": 0.0393752792271345,
+          "margin_share": 0.06157310776173206,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.6017372839460882,
+            "policy_loss": 1.344917517357051,
+            "value_loss": 0.07196147400804231,
+            "margin_loss": 0.9242914344291088,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5281983608834561,
+            "value_mae": 0.2030751281876517,
+            "margin_mae_stones": 16.127749695857155,
+            "policy_share": 0.8396617415583107,
+            "value_share": 0.0449271392564178,
+            "margin_share": 0.11541111722380562,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.7637009549341864,
+            "policy_loss": 1.5654390334763644,
+            "value_loss": 0.05623867441006281,
+            "margin_loss": 0.7101162204157863,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.46389602053915274,
+            "value_mae": 0.1649181966070998,
+            "margin_mae_stones": 13.316276496080919,
+            "policy_share": 0.8875875635814802,
+            "value_share": 0.0318867403528516,
+            "margin_share": 0.08052569589642519,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.2825811875721096,
+            "policy_loss": 1.165112477234153,
+            "value_loss": 0.053087509257347024,
+            "margin_loss": 0.32190600945867,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6508595210395467,
+            "value_mae": 0.12756383887406564,
+            "margin_mae_stones": 7.628642114428942,
+            "policy_share": 0.9084122615580216,
+            "value_share": 0.04139114916993302,
+            "margin_share": 0.05019659079272889,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      }
+    },
+    {
+      "epoch": 2,
+      "duration_seconds": 281.3683171272278,
+      "lr": 0.0009957224306869053,
+      "train_records": {
+        "total": 6931690,
+        "samples_trained": 6931690
+      },
+      "train": {
+        "loss": 1.3454334886642805,
+        "policy_loss": 1.2163547031619764,
+        "value_loss": 0.04795735638266924,
+        "margin_loss": 0.40560714618262206,
+        "policy_target_mass_on_illegal": 0
+      },
+      "val": {
+        "total": {
+          "n": 770169,
+          "loss": 1.34294460653732,
+          "policy_loss": 1.2046146440346925,
+          "value_loss": 0.05463807813163469,
+          "margin_loss": 0.41845944365773735,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6245772031852749,
+          "value_mae": 0.1290047127902954,
+          "margin_mae_stones": 8.973091341590516,
+          "policy_share": 0.8969950347696763,
+          "value_share": 0.04068528058838912,
+          "margin_share": 0.062319689283895884,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.5090762214671243,
+            "policy_loss": 1.2491274657843152,
+            "value_loss": 0.07462379562009974,
+            "margin_loss": 0.9266247763417687,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5597999722183636,
+            "value_mae": 0.19664891119019193,
+            "margin_mae_stones": 16.120608142411736,
+            "policy_share": 0.8277431239158438,
+            "value_share": 0.049449984406719015,
+            "margin_share": 0.12280689064380021,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.7069708667589483,
+            "policy_loss": 1.5075925280354934,
+            "value_loss": 0.05813114641054636,
+            "margin_loss": 0.7062359266284588,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.4809747725623709,
+            "value_mae": 0.15756643137315984,
+            "margin_mae_stones": 13.213854416344072,
+            "policy_share": 0.8831975737804959,
+            "value_share": 0.03405514853391778,
+            "margin_share": 0.08274727489176747,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.2412482589164782,
+            "policy_loss": 1.126911939022684,
+            "value_loss": 0.05230111043059774,
+            "margin_loss": 0.31017603128875554,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6646385865235188,
+            "value_mae": 0.11698401868344885,
+            "margin_mae_stones": 7.402627617244774,
+            "policy_share": 0.9078860179078102,
+            "value_share": 0.0421358983224298,
+            "margin_share": 0.04997808200080975,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      },
+      "val_ema": {
+        "total": {
+          "n": 770169,
+          "loss": 1.3175872200322774,
+          "policy_loss": 1.194129327359444,
+          "value_loss": 0.04292221531079249,
+          "margin_loss": 0.4026783777123521,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6349009113584161,
+          "value_mae": 0.11522915134390381,
+          "margin_mae_stones": 8.676454437891001,
+          "policy_share": 0.9063000226506379,
+          "value_share": 0.03257637495128482,
+          "margin_share": 0.061123602270029706,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.4914342073421212,
+            "policy_loss": 1.2418543740368035,
+            "value_loss": 0.06705251652825876,
+            "margin_loss": 0.9126365561180216,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5666527758484975,
+            "value_mae": 0.18797315339824197,
+            "margin_mae_stones": 15.948003834318484,
+            "policy_share": 0.8326578322552406,
+            "value_share": 0.044958413987133086,
+            "margin_share": 0.12238375202072685,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.6871948484904187,
+            "policy_loss": 1.4971474309368658,
+            "value_loss": 0.051407348324814035,
+            "margin_loss": 0.6932003329903937,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.48892113635095164,
+            "value_mae": 0.1503985657844718,
+            "margin_mae_stones": 13.045953799339985,
+            "policy_share": 0.887358939174338,
+            "value_share": 0.03046912356969893,
+            "margin_share": 0.08217193717163271,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.213949140022838,
+            "policy_loss": 1.116179021964045,
+            "value_loss": 0.03905251284536119,
+            "margin_loss": 0.2935880183133534,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6758030220735763,
+            "value_mae": 0.10120824514318197,
+            "margin_mae_stones": 7.065194936207222,
+            "policy_share": 0.9194611085132005,
+            "value_share": 0.03216980972088048,
+            "margin_share": 0.048369081399798376,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      }
+    },
+    {
+      "epoch": 3,
+      "duration_seconds": 229.48004031181335,
+      "lr": 0.0009829629131445341,
+      "train_records": {
+        "total": 6931690,
+        "samples_trained": 6931690
+      },
+      "train": {
+        "loss": 1.3129741562361454,
+        "policy_loss": 1.1900592900432931,
+        "value_loss": 0.043595496903858916,
+        "margin_loss": 0.39659684737350615,
+        "policy_target_mass_on_illegal": 0
+      },
+      "val": {
+        "total": {
+          "n": 770169,
+          "loss": 1.3189322472333131,
+          "policy_loss": 1.1893167852633033,
+          "value_loss": 0.04755570763828967,
+          "margin_loss": 0.41029875454576037,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6317003151256413,
+          "value_mae": 0.11956020155091057,
+          "margin_mae_stones": 8.819670378130127,
+          "policy_share": 0.9017269747995771,
+          "value_share": 0.036056217245461944,
+          "margin_share": 0.062216806606786766,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.4669631151224158,
+            "policy_loss": 1.2099412164186036,
+            "value_loss": 0.07168197286922733,
+            "margin_loss": 0.926699629783542,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.57815900356531,
+            "value_mae": 0.19274150660928105,
+            "margin_mae_stones": 16.127713542870584,
+            "policy_share": 0.8247932098262989,
+            "value_share": 0.04886419578671246,
+            "margin_share": 0.12634259654512175,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.6832001448249807,
+            "policy_loss": 1.4874844400985316,
+            "value_loss": 0.05472805287190276,
+            "margin_loss": 0.7049382417810252,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.48861416531785457,
+            "value_mae": 0.15346836454477294,
+            "margin_mae_stones": 13.208451508397854,
+            "policy_share": 0.8837240447440673,
+            "value_share": 0.03251428716909562,
+            "margin_share": 0.08376166720067563,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.2185161477809596,
+            "policy_loss": 1.1145633635293046,
+            "value_loss": 0.044008711746936435,
+            "margin_loss": 0.29972035873839836,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6708033561842166,
+            "value_mae": 0.10581668249867396,
+            "margin_mae_stones": 7.200974668591459,
+            "policy_share": 0.9146890384333738,
+            "value_share": 0.03611664221855469,
+            "margin_share": 0.04919431967024355,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      },
+      "val_ema": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2931505313955507,
+          "policy_loss": 1.1734935244056799,
+          "value_loss": 0.04029220834901136,
+          "margin_loss": 0.39682399188910383,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6449935014263103,
+          "value_mae": 0.11080422421630537,
+          "margin_mae_stones": 8.558070861049513,
+          "policy_share": 0.90746861708301,
+          "value_share": 0.031158173291340296,
+          "margin_share": 0.06137321061803864,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.4305914630215162,
+            "policy_loss": 1.1828318224652263,
+            "value_loss": 0.06559401359078773,
+            "margin_loss": 0.910828099720742,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5924433949159605,
+            "value_mae": 0.18538549666620655,
+            "margin_mae_stones": 15.919755540104074,
+            "policy_share": 0.8268131420042149,
+            "value_share": 0.0458509751290199,
+            "margin_share": 0.12733587998602852,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.6562877891252248,
+            "policy_loss": 1.4680890405977145,
+            "value_loss": 0.050061145527570565,
+            "margin_loss": 0.6906880051922225,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.50034185410504,
+            "value_mae": 0.14773772701121218,
+            "margin_mae_stones": 13.011362724221165,
+            "policy_share": 0.8863731594453714,
+            "value_share": 0.03022490768588626,
+            "margin_share": 0.08340193345314705,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1937958534299038,
+            "policy_loss": 1.1004526505569927,
+            "value_loss": 0.03602051544725083,
+            "margin_loss": 0.28661342393976563,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.684407656102488,
+            "value_mae": 0.09621410225475227,
+            "margin_mae_stones": 6.919562028926251,
+            "policy_share": 0.9218097444343385,
+            "value_share": 0.030173094791508967,
+            "margin_share": 0.048017159529954216,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      }
+    },
+    {
+      "epoch": 4,
+      "duration_seconds": 257.5630030632019,
+      "lr": 0.0009619397662556433,
+      "train_records": {
+        "total": 6931690,
+        "samples_trained": 6931690
+      },
+      "train": {
+        "loss": 1.2968288559878545,
+        "policy_loss": 1.1766747408090454,
+        "value_loss": 0.041647654771073905,
+        "margin_loss": 0.39253229904063086,
+        "policy_target_mass_on_illegal": 0
+      },
+      "val": {
+        "total": {
+          "n": 770169,
+          "loss": 1.309762958384612,
+          "policy_loss": 1.1796241464526196,
+          "value_loss": 0.04827549396723312,
+          "margin_loss": 0.4093165917486809,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6368290595960108,
+          "value_mae": 0.11936961186320835,
+          "margin_mae_stones": 8.783624066673877,
+          "policy_share": 0.9006394163929493,
+          "value_share": 0.03685819152098591,
+          "margin_share": 0.06250239347369402,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.4301121489131883,
+            "policy_loss": 1.1737165972994075,
+            "value_loss": 0.07112369857717787,
+            "margin_loss": 0.9263592309649191,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5949668935500301,
+            "value_mae": 0.1846977193394088,
+            "margin_mae_stones": 16.120245022823863,
+            "policy_share": 0.8207164719154172,
+            "value_share": 0.04973295180467366,
+            "margin_share": 0.12955057394000358,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.6683611856372107,
+            "policy_loss": 1.4741135933785499,
+            "value_loss": 0.05382785738271218,
+            "margin_loss": 0.7020986493571486,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.4954442708042641,
+            "value_mae": 0.14927754754850014,
+            "margin_mae_stones": 13.168216035376304,
+            "policy_share": 0.8835698205335133,
+            "value_share": 0.03226391134372577,
+            "margin_share": 0.08416626686665118,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.2127879500419123,
+            "policy_loss": 1.1077376353882014,
+            "value_loss": 0.045220936651641744,
+            "margin_loss": 0.2991468649572347,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6746499120175314,
+            "value_mae": 0.10718970987757277,
+            "margin_mae_stones": 7.163842192502373,
+            "policy_share": 0.913381135877809,
+            "value_share": 0.037286762826163444,
+            "margin_share": 0.049332098024901905,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      },
+      "val_ema": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2806681436890133,
+          "policy_loss": 1.162827615179494,
+          "value_loss": 0.039010093500300116,
+          "margin_loss": 0.39415217674964065,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6505429327848823,
+          "value_mae": 0.10892246431072362,
+          "margin_mae_stones": 8.496655252293856,
+          "policy_share": 0.907985117697958,
+          "value_share": 0.030460735431374168,
+          "margin_share": 0.06155414843449298,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.3896476343151993,
+            "policy_loss": 1.1430798333436465,
+            "value_loss": 0.06460091265821179,
+            "margin_loss": 0.9098343983421603,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6108718803537528,
+            "value_mae": 0.18373863621404304,
+            "margin_mae_stones": 15.90484422877215,
+            "policy_share": 0.822568113755644,
+            "value_share": 0.0464872612761625,
+            "margin_share": 0.13094462114499522,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.640899455699696,
+            "policy_loss": 1.4535576700931376,
+            "value_loss": 0.049459028104756796,
+            "margin_loss": 0.6894137846095864,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5065091812245354,
+            "value_mae": 0.14692043957507936,
+            "margin_mae_stones": 12.993612037610148,
+            "policy_share": 0.8858298203733184,
+            "value_share": 0.03014141295065941,
+            "margin_share": 0.08402876761606422,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1841335127575767,
+            "policy_loss": 1.0928886671892228,
+            "value_loss": 0.034550010753877404,
+            "margin_loss": 0.28347418101346944,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6888521843125631,
+            "value_mae": 0.09405353429732151,
+            "margin_mae_stones": 6.843981084408422,
+            "policy_share": 0.922943785827102,
+            "value_share": 0.029177462154093007,
+            "margin_share": 0.04787875396863729,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      }
+    },
+    {
+      "epoch": 5,
+      "duration_seconds": 257.9744894504547,
+      "lr": 0.0009330127018922194,
+      "train_records": {
+        "total": 6931690,
+        "samples_trained": 6931690
+      },
+      "train": {
+        "loss": 1.2860263639503435,
+        "policy_loss": 1.1677982357348833,
+        "value_loss": 0.04029649427557601,
+        "margin_loss": 0.38965816107208034,
+        "policy_target_mass_on_illegal": 0
+      },
+      "val": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2990329980411564,
+          "policy_loss": 1.171593056590844,
+          "value_loss": 0.04572718759584201,
+          "margin_loss": 0.4085637569683192,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6398284012989357,
+          "value_mae": 0.11788849769649018,
+          "margin_mae_stones": 8.739600422200736,
+          "policy_share": 0.9018963016008967,
+          "value_share": 0.03520094382882895,
+          "margin_share": 0.06290275385631132,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.4131681304974386,
+            "policy_loss": 1.1443026735091886,
+            "value_loss": 0.07895468016477925,
+            "margin_loss": 0.9495538424500581,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6047367689956938,
+            "value_mae": 0.19981950569766624,
+            "margin_mae_stones": 16.414581212014046,
+            "policy_share": 0.8097427679085796,
+            "value_share": 0.05587069115193463,
+            "margin_share": 0.13438653796745037,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.6612638643944697,
+            "policy_loss": 1.4621109202643048,
+            "value_loss": 0.05696435087902747,
+            "margin_loss": 0.7109429639814394,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5008441703410169,
+            "value_mae": 0.15632774810428204,
+            "margin_mae_stones": 13.288353123435712,
+            "policy_share": 0.8801196195266933,
+            "value_share": 0.03428976702613764,
+            "margin_share": 0.08559061482369608,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.2016257343456715,
+            "policy_loss": 1.102264431774455,
+            "value_loss": 0.040508348016595634,
+            "margin_loss": 0.2942647617606674,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6765586261370471,
+            "value_mae": 0.10238463941553387,
+            "margin_mae_stones": 7.054460892214856,
+            "policy_share": 0.9173109398948397,
+            "value_share": 0.03371128535180206,
+            "margin_share": 0.048977773676708025,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      },
+      "val_ema": {
+        "total": {
+          "n": 770169,
+          "loss": 1.272627471874971,
+          "policy_loss": 1.1559085066805346,
+          "value_loss": 0.03822297769236553,
+          "margin_loss": 0.39247991516769704,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6540733267633467,
+          "value_mae": 0.10760195420783118,
+          "margin_mae_stones": 8.461612984330147,
+          "policy_share": 0.9082850498092159,
+          "value_share": 0.030034694784681452,
+          "margin_share": 0.06168025316601387,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.3582701015158893,
+            "policy_loss": 1.1126984880495696,
+            "value_loss": 0.0639778757617502,
+            "margin_loss": 0.9079686693087183,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6236514330694077,
+            "value_mae": 0.18272603310611163,
+            "margin_mae_stones": 15.879639445165022,
+            "policy_share": 0.8192026658083316,
+            "value_share": 0.04710246930293766,
+            "margin_share": 0.13369486458547092,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.6307128202424834,
+            "policy_loss": 1.4441081841369754,
+            "value_loss": 0.04893667246601516,
+            "margin_loss": 0.6883398386931362,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5111556064073226,
+            "value_mae": 0.14570786264701274,
+            "margin_mae_stones": 12.977108861277356,
+            "policy_share": 0.8855686704678263,
+            "value_share": 0.030009374954652272,
+            "margin_share": 0.08442195867832371,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.178346982782933,
+            "policy_loss": 1.088327394676565,
+            "value_loss": 0.03368572898221363,
+            "margin_loss": 0.2816692959651402,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.691423979549002,
+            "value_mae": 0.09268372905602225,
+            "margin_mae_stones": 6.803657747441206,
+            "policy_share": 0.9236051948860035,
+            "value_share": 0.02858727477933296,
+            "margin_share": 0.04780753117327052,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      }
+    },
+    {
+      "epoch": 6,
+      "duration_seconds": 259.4876992702484,
+      "lr": 0.0008966766701456175,
+      "train_records": {
+        "total": 6931690,
+        "samples_trained": 6931690
+      },
+      "train": {
+        "loss": 1.2785536721499136,
+        "policy_loss": 1.161333685157809,
+        "value_loss": 0.039545863950808315,
+        "margin_loss": 0.38837061658945304,
+        "policy_target_mass_on_illegal": 0
+      },
+      "val": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2927823593216063,
+          "policy_loss": 1.1674086217854902,
+          "value_loss": 0.044742147713332445,
+          "margin_loss": 0.4031579198106567,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6445390557137459,
+          "value_mae": 0.11575003754353082,
+          "margin_mae_stones": 8.643869010007679,
+          "policy_share": 0.9030202287089478,
+          "value_share": 0.03460918799728293,
+          "margin_share": 0.0623705799358552,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.3766798553805928,
+            "policy_loss": 1.1242379462514183,
+            "value_loss": 0.06831882726515798,
+            "margin_loss": 0.9206154094359972,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6175163217113488,
+            "value_mae": 0.1889742936252659,
+            "margin_mae_stones": 16.057372242807045,
+            "policy_share": 0.8166299098933315,
+            "value_share": 0.04962579135457078,
+            "margin_share": 0.13374430068226711,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.6517959478318363,
+            "policy_loss": 1.4581228147003076,
+            "value_loss": 0.05373088481318354,
+            "margin_loss": 0.69971124104261,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.502867388513702,
+            "value_mae": 0.1521668189085208,
+            "margin_mae_stones": 13.132385051269752,
+            "policy_share": 0.8827499647364156,
+            "value_share": 0.03252876657296032,
+            "margin_share": 0.08472127014516906,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1984030521161557,
+            "policy_loss": 1.0992070550452182,
+            "value_loss": 0.04078973743799661,
+            "margin_loss": 0.2920313070386259,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6813321248237352,
+            "value_mae": 0.10138724741478264,
+            "margin_mae_stones": 6.9928744834219145,
+            "policy_share": 0.9172265149894471,
+            "value_share": 0.034036743619744264,
+            "margin_share": 0.04873674361534727,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      },
+      "val_ema": {
+        "total": {
+          "n": 770169,
+          "loss": 1.267149744872256,
+          "policy_loss": 1.1510247599730026,
+          "value_loss": 0.037809298001764975,
+          "margin_loss": 0.39157843111966706,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6564572191298274,
+          "value_mae": 0.10671329429195756,
+          "margin_mae_stones": 8.440761774433547,
+          "policy_share": 0.9083573307975845,
+          "value_share": 0.029838066222849305,
+          "margin_share": 0.061804603557827825,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.3338250951722368,
+            "policy_loss": 1.0886911870362765,
+            "value_loss": 0.06358135845871796,
+            "margin_loss": 0.907762736722364,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6343936657869148,
+            "value_mae": 0.18164378187002536,
+            "margin_mae_stones": 15.879659018428447,
+            "policy_share": 0.8162173518677828,
+            "value_share": 0.047668437705100826,
+            "margin_share": 0.13611421049332859,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.6238857925340733,
+            "policy_loss": 1.4375170496496537,
+            "value_loss": 0.048768813747526646,
+            "margin_loss": 0.687999635457447,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5134857956131049,
+            "value_mae": 0.14542304136209563,
+            "margin_mae_stones": 12.972538635561348,
+            "policy_share": 0.8852328508930476,
+            "value_share": 0.03003216973246802,
+            "margin_share": 0.0847349797997391,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1746043655887985,
+            "policy_loss": 1.0852782611951795,
+            "value_loss": 0.03321040821047988,
+            "margin_loss": 0.28057848954798836,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6932024761881916,
+            "value_mae": 0.09166109948956815,
+            "margin_mae_stones": 6.777263501348563,
+            "policy_share": 0.9239521774220187,
+            "value_share": 0.02827369724088533,
+            "margin_share": 0.04777412773486278,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      }
+    },
+    {
+      "epoch": 7,
+      "duration_seconds": 216.06817889213562,
+      "lr": 0.0008535533905932737,
+      "train_records": {
+        "total": 6931690,
+        "samples_trained": 6931690
+      },
+      "train": {
+        "loss": 1.2720903905039949,
+        "policy_loss": 1.1560406802825733,
+        "value_loss": 0.03869048666959303,
+        "margin_loss": 0.38679611167245614,
+        "policy_target_mass_on_illegal": 0
+      },
+      "val": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2870938303002024,
+          "policy_loss": 1.1612296992299045,
+          "value_loss": 0.04539125268352634,
+          "margin_loss": 0.402364384936415,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6477902901830637,
+          "value_mae": 0.11639033557964175,
+          "margin_mae_stones": 8.643184217798174,
+          "policy_share": 0.9022106018168533,
+          "value_share": 0.03526646745943865,
+          "margin_share": 0.06252293087138482,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.358947139937287,
+            "policy_loss": 1.105672550763323,
+            "value_loss": 0.0693222523658768,
+            "margin_loss": 0.9197616464573846,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6260591748854007,
+            "value_mae": 0.1901217420553672,
+            "margin_mae_stones": 16.04368029728352,
+            "policy_share": 0.8136243995585788,
+            "value_share": 0.0510117357243755,
+            "margin_share": 0.13536386181542692,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.6426527316917456,
+            "policy_loss": 1.4490593833942502,
+            "value_loss": 0.05433258866829565,
+            "margin_loss": 0.696303764177585,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5076812524418151,
+            "value_mae": 0.15143637841265603,
+            "margin_mae_stones": 13.093475395210515,
+            "policy_share": 0.8821459067017066,
+            "value_share": 0.03307612596384828,
+            "margin_share": 0.08477796463246531,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.19445433650977,
+            "policy_loss": 1.0946532363424797,
+            "value_loss": 0.04142426139779503,
+            "margin_loss": 0.2918841871945879,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6838079703378287,
+            "value_mae": 0.1023266522003664,
+            "margin_mae_stones": 7.002540003702541,
+            "policy_share": 0.9164462825268717,
+            "value_share": 0.034680489769778826,
+            "margin_share": 0.04887322739931139,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      },
+      "val_ema": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2627973531418897,
+          "policy_loss": 1.1472448805763267,
+          "value_loss": 0.037435772171108966,
+          "margin_loss": 0.3905835124579097,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6577374576229373,
+          "value_mae": 0.10587678655662719,
+          "margin_mae_stones": 8.415519672759627,
+          "policy_share": 0.9084948410146221,
+          "value_share": 0.02964511453715617,
+          "margin_share": 0.06186004716992761,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.3138483399599026,
+            "policy_loss": 1.0691029796800375,
+            "value_loss": 0.06318637064807353,
+            "margin_loss": 0.9077949205997085,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6443487521415011,
+            "value_mae": 0.1811793718773187,
+            "margin_mae_stones": 15.883565452257042,
+            "policy_share": 0.8137187125514546,
+            "value_share": 0.04809259084652185,
+            "margin_share": 0.13818869468720388,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.618550919738606,
+            "policy_loss": 1.4322613016824648,
+            "value_loss": 0.04871161521736318,
+            "margin_loss": 0.6878899969657484,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5153904113411844,
+            "value_mae": 0.14496900284453987,
+            "margin_mae_stones": 12.97156530348206,
+            "policy_share": 0.8849034554401125,
+            "value_share": 0.03009581881132912,
+            "margin_share": 0.08500072521393927,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1716495940648584,
+            "policy_loss": 1.0830307813515985,
+            "value_loss": 0.032760783720187314,
+            "margin_loss": 0.27929014035969013,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6936873649636162,
+            "value_mae": 0.09070312322598365,
+            "margin_mae_stones": 6.743903970093945,
+            "policy_share": 0.9243640648516673,
+            "value_share": 0.02796124701970732,
+            "margin_share": 0.0476746882194504,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      }
+    },
+    {
+      "epoch": 8,
+      "duration_seconds": 192.85805249214172,
+      "lr": 0.0008043807145043603,
+      "train_records": {
+        "total": 6931690,
+        "samples_trained": 6931690
+      },
+      "train": {
+        "loss": 1.266995994443156,
+        "policy_loss": 1.1517385669252687,
+        "value_loss": 0.03813388149800316,
+        "margin_loss": 0.38561773131234217,
+        "policy_target_mass_on_illegal": 0
+      },
+      "val": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2833896288064026,
+          "policy_loss": 1.159964414486384,
+          "value_loss": 0.04317463129639381,
+          "margin_loss": 0.4012529153280093,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.647966874802803,
+          "value_mae": 0.11519588898631658,
+          "margin_mae_stones": 8.617150866535475,
+          "policy_share": 0.9038287270290565,
+          "value_share": 0.03364109412084601,
+          "margin_share": 0.06253018015950669,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.3406093733815312,
+            "policy_loss": 1.0897188159598903,
+            "value_loss": 0.06725142282452048,
+            "margin_loss": 0.9181956635496487,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6350187526045284,
+            "value_mae": 0.1881783468988685,
+            "margin_mae_stones": 16.024468871285013,
+            "policy_share": 0.8128533468412215,
+            "value_share": 0.05016481620957684,
+            "margin_share": 0.136981837772408,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.6407166194415435,
+            "policy_loss": 1.4494101848560779,
+            "value_loss": 0.052064462460536115,
+            "margin_loss": 0.6962098643893129,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5061812803482726,
+            "value_mae": 0.15203940099367322,
+            "margin_mae_stones": 13.095053631299812,
+            "policy_share": 0.8834006846041571,
+            "value_share": 0.031732757408319226,
+            "margin_share": 0.08486656019587571,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1913989121266444,
+            "policy_loss": 1.0940781245017956,
+            "value_loss": 0.0392094991238982,
+            "margin_loss": 0.290556450333314,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6837462883734637,
+            "value_mae": 0.10074619335115546,
+            "margin_mae_stones": 6.969220646970552,
+            "policy_share": 0.9183138521999056,
+            "value_share": 0.03291047081276021,
+            "margin_share": 0.04877567922700798,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      },
+      "val_ema": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2593579792550755,
+          "policy_loss": 1.1441898548304743,
+          "value_loss": 0.0371890019507969,
+          "margin_loss": 0.3898956204239439,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6595059006529735,
+          "value_mae": 0.10576198436022596,
+          "margin_mae_stones": 8.402984413132737,
+          "policy_share": 0.9085501292549681,
+          "value_share": 0.02953012770268436,
+          "margin_share": 0.06191974556881365,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2968996243106605,
+            "policy_loss": 1.0526518347075997,
+            "value_loss": 0.06287439409642549,
+            "margin_loss": 0.9068669656937325,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6544658980413947,
+            "value_mae": 0.18088507705409973,
+            "margin_mae_stones": 15.872063867150619,
+            "policy_share": 0.8116679309450139,
+            "value_share": 0.04848053998769954,
+            "margin_share": 0.1398515293993942,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.6139883525590981,
+            "policy_loss": 1.4280329293396188,
+            "value_loss": 0.04856340667190663,
+            "margin_loss": 0.6869600607546843,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5176019981023608,
+            "value_mae": 0.1449097134491033,
+            "margin_mae_stones": 12.959784716402652,
+            "policy_share": 0.8847851516867311,
+            "value_share": 0.030089068855364262,
+            "margin_share": 0.08512577841039405,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1694858634013696,
+            "policy_loss": 1.0812553407761751,
+            "value_loss": 0.032494633477331544,
+            "margin_loss": 0.2786794603227871,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6947291048062244,
+            "value_mae": 0.09058797106909258,
+            "margin_mae_stones": 6.731106852820227,
+            "policy_share": 0.9245561443824708,
+            "value_share": 0.027785400828038338,
+            "margin_share": 0.047658458075198126,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      }
+    },
+    {
+      "epoch": 9,
+      "duration_seconds": 187.87390398979187,
+      "lr": 0.00075,
+      "train_records": {
+        "total": 6931690,
+        "samples_trained": 6931690
+      },
+      "train": {
+        "loss": 1.2624462256181435,
+        "policy_loss": 1.1477917965214521,
+        "value_loss": 0.037662551793740104,
+        "margin_loss": 0.384959378350515,
+        "policy_target_mass_on_illegal": 0
+      },
+      "val": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2782221778354144,
+          "policy_loss": 1.155904254216508,
+          "value_loss": 0.04231393534613925,
+          "margin_loss": 0.4000199252177712,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6498521753017844,
+          "value_mae": 0.11264097441489532,
+          "margin_mae_stones": 8.594619668696243,
+          "policy_share": 0.904306210813801,
+          "value_share": 0.03310374055455299,
+          "margin_share": 0.06259004715552678,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.3231395074171661,
+            "policy_loss": 1.0724401775596264,
+            "value_loss": 0.06683987675896783,
+            "margin_loss": 0.9192972398675824,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6408528962355883,
+            "value_mae": 0.18746548929705512,
+            "margin_mae_stones": 16.038255743237013,
+            "policy_share": 0.8105269108418376,
+            "value_share": 0.05051612198432694,
+            "margin_share": 0.1389569662266033,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.634338052649247,
+            "policy_loss": 1.4425635700573938,
+            "value_loss": 0.05234390632298016,
+            "margin_loss": 0.6971528804191769,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5103114360663057,
+            "value_mae": 0.15020779580070803,
+            "margin_mae_stones": 13.089800831834712,
+            "policy_share": 0.8826592318027543,
+            "value_share": 0.032027588318176384,
+            "margin_share": 0.08531318135433595,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1874393717132443,
+            "policy_loss": 1.0916805611097857,
+            "value_loss": 0.03803555540424704,
+            "margin_loss": 0.2886162762164456,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6847880282160719,
+            "value_mae": 0.09787731388435687,
+            "margin_mae_stones": 6.9397581708444545,
+            "policy_share": 0.9193568843306102,
+            "value_share": 0.03203157677799509,
+            "margin_share": 0.048611539815777774,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      },
+      "val_ema": {
+        "total": {
+          "n": 770169,
+          "loss": 1.256704140932632,
+          "policy_loss": 1.1418536467320808,
+          "value_loss": 0.03694278603822613,
+          "margin_loss": 0.3895385147451912,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6607861391460835,
+          "value_mae": 0.10521104652722267,
+          "margin_mae_stones": 8.39344434303441,
+          "policy_share": 0.9086097590835359,
+          "value_share": 0.02939656585424311,
+          "margin_share": 0.061993672304409865,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2831895243002704,
+            "policy_loss": 1.0389102195243942,
+            "value_loss": 0.06271140332168886,
+            "margin_loss": 0.9078394954049289,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6600685280363013,
+            "value_mae": 0.18059221597828842,
+            "margin_mae_stones": 15.888510984927795,
+            "policy_share": 0.8096311572453937,
+            "value_share": 0.048871505053694766,
+            "margin_share": 0.14149733834211262,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.6105614404443611,
+            "policy_loss": 1.4246143479029727,
+            "value_loss": 0.0484820732901253,
+            "margin_loss": 0.6873250740553283,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5195694033599375,
+            "value_mae": 0.14466407428642014,
+            "margin_mae_stones": 12.965295192844975,
+            "policy_share": 0.8845451729614955,
+            "value_share": 0.030102591601068554,
+            "margin_share": 0.0853522344086345,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.167840129252043,
+            "policy_loss": 1.0800290448002303,
+            "value_loss": 0.03220176468658772,
+            "margin_loss": 0.27804660500382194,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6955206900155747,
+            "value_mae": 0.08994295555821646,
+            "margin_mae_stones": 6.715947278527698,
+            "policy_share": 0.9248089851921321,
+            "value_share": 0.027573778191036916,
+            "margin_share": 0.04761723858206138,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      }
+    },
+    {
+      "epoch": 10,
+      "duration_seconds": 194.9922161102295,
+      "lr": 0.000691341716182545,
+      "train_records": {
+        "total": 6931690,
+        "samples_trained": 6931690
+      },
+      "train": {
+        "loss": 1.2583145455222005,
+        "policy_loss": 1.1443304388049294,
+        "value_loss": 0.03715888413945025,
+        "margin_loss": 0.38412610489835325,
+        "policy_target_mass_on_illegal": 0
+      },
+      "val": {
+        "total": {
+          "n": 770169,
+          "loss": 1.273456934827293,
+          "policy_loss": 1.1525369214048287,
+          "value_loss": 0.04156142606233843,
+          "margin_loss": 0.39679292732789223,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6523191663128483,
+          "value_mae": 0.11060395213312754,
+          "margin_mae_stones": 8.527723934842015,
+          "policy_share": 0.9050458557996989,
+          "value_share": 0.03263669538065299,
+          "margin_share": 0.06231744862882134,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.3130666663946198,
+            "policy_loss": 1.0625623406903326,
+            "value_loss": 0.06753823786922895,
+            "margin_loss": 0.9148303914062954,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6454831689586517,
+            "value_mae": 0.1836759897439067,
+            "margin_mae_stones": 15.973955575639453,
+            "policy_share": 0.8092219290037157,
+            "value_share": 0.0514354979817388,
+            "margin_share": 0.13934256769425998,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.6267930186805484,
+            "policy_loss": 1.4372725776844395,
+            "value_loss": 0.05106328235453238,
+            "margin_loss": 0.6922857766019658,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5135067254562706,
+            "value_mae": 0.14699796119119238,
+            "margin_mae_stones": 13.034843016131193,
+            "policy_share": 0.8835005813156093,
+            "value_share": 0.03138892395539571,
+            "margin_share": 0.08511049397407326,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1837496268732877,
+            "policy_loss": 1.0892674896958208,
+            "value_loss": 0.03730536969093229,
+            "margin_loss": 0.2858838337228487,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6869160559866629,
+            "value_mae": 0.0962580203337613,
+            "margin_mae_stones": 6.869738495205131,
+            "policy_share": 0.9201840194644635,
+            "value_share": 0.0315145777823553,
+            "margin_share": 0.04830140295437034,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      },
+      "val_ema": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2544851326095192,
+          "policy_loss": 1.139872156052753,
+          "value_loss": 0.03680252294794411,
+          "margin_loss": 0.3890522784604064,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.661893688268419,
+          "value_mae": 0.10515111378769418,
+          "margin_mae_stones": 8.384149698901313,
+          "policy_share": 0.9086374373219125,
+          "value_share": 0.02933675496925921,
+          "margin_share": 0.062025810379843345,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2704760970332785,
+            "policy_loss": 1.026280192880215,
+            "value_loss": 0.06265262824112316,
+            "margin_loss": 0.9077163450249136,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6659721257582072,
+            "value_mae": 0.18096408527935248,
+            "margin_mae_stones": 15.886509700765785,
+            "policy_share": 0.8077918154278607,
+            "value_share": 0.049314291223128824,
+            "margin_share": 0.1428938909302881,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.6077256921133825,
+            "policy_loss": 1.4218461515515313,
+            "value_loss": 0.04847157069261463,
+            "margin_loss": 0.6870397984188948,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5216693642908969,
+            "value_mae": 0.14493163058963307,
+            "margin_mae_stones": 12.962430168530195,
+            "policy_share": 0.8843835478442162,
+            "value_share": 0.03014915475344425,
+            "margin_share": 0.0854672925262977,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1665492685449594,
+            "policy_loss": 1.0790288358295481,
+            "value_loss": 0.03202360318986123,
+            "margin_loss": 0.2774841430792672,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6960295662215856,
+            "value_mae": 0.08977063784766358,
+            "margin_mae_stones": 6.704533799317059,
+            "policy_share": 0.9249749366997798,
+            "value_share": 0.027451565101750373,
+            "margin_share": 0.04757349819943282,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      }
+    },
+    {
+      "epoch": 11,
+      "duration_seconds": 183.17502546310425,
+      "lr": 0.0006294095225512604,
+      "train_records": {
+        "total": 6931690,
+        "samples_trained": 6931690
+      },
+      "train": {
+        "loss": 1.2542011679779792,
+        "policy_loss": 1.1409229129596394,
+        "value_loss": 0.036676499256291704,
+        "margin_loss": 0.3830087742853132,
+        "policy_target_mass_on_illegal": 0
+      },
+      "val": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2722077870116693,
+          "policy_loss": 1.150692085288927,
+          "value_loss": 0.04185712950482149,
+          "margin_loss": 0.39829284837725154,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6526061163199246,
+          "value_mae": 0.10965599922615085,
+          "margin_mae_stones": 8.567280613092558,
+          "policy_share": 0.9044843908649747,
+          "value_share": 0.03290117379578463,
+          "margin_share": 0.06261443437017812,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2969552415242023,
+            "policy_loss": 1.0453126597538056,
+            "value_loss": 0.0680236035535588,
+            "margin_loss": 0.9180948834756063,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6517571884984026,
+            "value_mae": 0.18248344905046246,
+            "margin_mae_stones": 16.02161349367973,
+            "policy_share": 0.8059743515322377,
+            "value_share": 0.052448690113327576,
+            "margin_share": 0.14157695950166643,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.626515332573445,
+            "policy_loss": 1.435630845845248,
+            "value_loss": 0.05169935922877338,
+            "margin_loss": 0.6959255988236456,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5131858011943964,
+            "value_mae": 0.14500632407521605,
+            "margin_mae_stones": 13.082021382289213,
+            "policy_share": 0.8826420612794452,
+            "value_share": 0.031785350063055065,
+            "margin_share": 0.08557258551795884,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1833618210546932,
+            "policy_loss": 1.08851285044574,
+            "value_loss": 0.0375034441829087,
+            "margin_loss": 0.28672762095989773,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6869092024350669,
+            "value_mae": 0.09558448786699905,
+            "margin_mae_stones": 6.906823847584418,
+            "policy_share": 0.9198478699233197,
+            "value_share": 0.03169228845788101,
+            "margin_share": 0.048459840469091006,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      },
+      "val_ema": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2526990740724715,
+          "policy_loss": 1.138218771825662,
+          "value_loss": 0.03668489534268022,
+          "margin_loss": 0.388977045843044,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.662446813621426,
+          "value_mae": 0.10486139992318673,
+          "margin_mae_stones": 8.380488564646162,
+          "policy_share": 0.908613086242142,
+          "value_share": 0.029284683051149053,
+          "margin_share": 0.06210223372546099,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2595249962606887,
+            "policy_loss": 1.0155462115849865,
+            "value_loss": 0.06253763534818285,
+            "margin_loss": 0.9072057389493242,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6719914802981896,
+            "value_mae": 0.18064751412469204,
+            "margin_mae_stones": 15.881097094562367,
+            "policy_share": 0.8062930188761374,
+            "value_share": 0.04965176200063218,
+            "margin_share": 0.14405522008228655,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.6054015447566863,
+            "policy_loss": 1.4195972095478218,
+            "value_loss": 0.04841341338112968,
+            "margin_loss": 0.6869545851264367,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5221019143829883,
+            "value_mae": 0.14482501226606703,
+            "margin_mae_stones": 12.95891394569664,
+            "policy_share": 0.8842630145612418,
+            "value_share": 0.030156575804508264,
+            "margin_share": 0.08558040823755647,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.165573642491866,
+            "policy_loss": 1.0781937519378517,
+            "value_loss": 0.03189117500742261,
+            "margin_loss": 0.2774435825727024,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6962077585630844,
+            "value_mae": 0.08943794538447307,
+            "margin_mae_stones": 6.700966733401006,
+            "policy_share": 0.9250327157645692,
+            "value_share": 0.027360926710081446,
+            "margin_share": 0.04760635930453165,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      }
+    },
+    {
+      "epoch": 12,
+      "duration_seconds": 198.58070755004883,
+      "lr": 0.000565263096110026,
+      "train_records": {
+        "total": 6931690,
+        "samples_trained": 6931690
+      },
+      "train": {
+        "loss": 1.2509923433382109,
+        "policy_loss": 1.138135558465929,
+        "value_loss": 0.036327378697624806,
+        "margin_loss": 0.3826470294425724,
+        "policy_target_mass_on_illegal": 0
+      },
+      "val": {
+        "total": {
+          "n": 770169,
+          "loss": 1.269267304474488,
+          "policy_loss": 1.1477088059900797,
+          "value_loss": 0.04211592458766079,
+          "margin_loss": 0.39721286791671173,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.65515490755925,
+          "value_mae": 0.111077989947664,
+          "margin_mae_stones": 8.537480208058687,
+          "policy_share": 0.9042293943475233,
+          "value_share": 0.033181288479732764,
+          "margin_share": 0.06258931805667652,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2866098173581908,
+            "policy_loss": 1.037689905020464,
+            "value_loss": 0.06567651335968129,
+            "margin_loss": 0.9162169919642618,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6574061212205399,
+            "value_mae": 0.18455317993735243,
+            "margin_mae_stones": 16.000324227188717,
+            "policy_share": 0.8065303800892514,
+            "value_share": 0.05104617769397683,
+            "margin_share": 0.1424234440013292,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.6191427931626168,
+            "policy_loss": 1.429577546147102,
+            "value_loss": 0.05089726540561344,
+            "margin_loss": 0.6933398804437997,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5159485404922699,
+            "value_mae": 0.14711737362082106,
+            "margin_mae_stones": 13.042933888644813,
+            "policy_share": 0.882922465012957,
+            "value_share": 0.031434698422242016,
+            "margin_share": 0.08564283490053375,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1820578409404403,
+            "policy_loss": 1.0866269022071358,
+            "value_loss": 0.038215639794900974,
+            "margin_loss": 0.28607648758650833,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6891760146254791,
+            "value_mae": 0.09678931398353112,
+            "margin_mae_stones": 6.878674363225327,
+            "policy_share": 0.9192671158482565,
+            "value_share": 0.03232975449365216,
+            "margin_share": 0.04840312922386163,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      },
+      "val_ema": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2508814811326394,
+          "policy_loss": 1.136724580995997,
+          "value_loss": 0.036488990734940864,
+          "margin_loss": 0.3883395498079192,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6633115588916199,
+          "value_mae": 0.10454713885828222,
+          "margin_mae_stones": 8.370016078004648,
+          "policy_share": 0.9087388358861332,
+          "value_share": 0.029170621905682915,
+          "margin_share": 0.06209054398037916,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2495167049295446,
+            "policy_loss": 1.005672495116866,
+            "value_loss": 0.06245130854494269,
+            "margin_loss": 0.9069644938586028,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6758577580219475,
+            "value_mae": 0.18038722851621158,
+            "margin_mae_stones": 15.878861833116591,
+            "policy_share": 0.8048491798063413,
+            "value_share": 0.04998037104951236,
+            "margin_share": 0.14517044964166506,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.6029561930564509,
+            "policy_loss": 1.4174131396732712,
+            "value_loss": 0.0482448348639059,
+            "margin_loss": 0.6864910657955958,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5235390969470335,
+            "value_mae": 0.14432923506872392,
+            "margin_mae_stones": 12.955459152806542,
+            "policy_share": 0.8842494547343843,
+            "value_share": 0.030097413187514892,
+            "margin_share": 0.08565313059955368,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.164516396522759,
+            "policy_loss": 1.077489142001324,
+            "value_loss": 0.031680449662822595,
+            "margin_loss": 0.27673403536146407,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6967097812174992,
+            "value_mae": 0.08916426785121032,
+            "margin_mae_stones": 6.688161116221584,
+            "policy_share": 0.9252674717322161,
+            "value_share": 0.02720481202104177,
+            "margin_share": 0.04752771906570988,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      }
+    },
+    {
+      "epoch": 13,
+      "duration_seconds": 171.69397282600403,
+      "lr": 0.0005,
+      "train_records": {
+        "total": 6931690,
+        "samples_trained": 6931690
+      },
+      "train": {
+        "loss": 1.2476938797773933,
+        "policy_loss": 1.135280260167307,
+        "value_loss": 0.03601199804150654,
+        "margin_loss": 0.3820080965069848,
+        "policy_target_mass_on_illegal": 0
+      },
+      "val": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2682367350394348,
+          "policy_loss": 1.1471775698963849,
+          "value_loss": 0.041720503661434136,
+          "margin_loss": 0.39669331772779026,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6552003521305064,
+          "value_mae": 0.11357043771029827,
+          "margin_mae_stones": 8.5366955015879,
+          "policy_share": 0.9045452936361399,
+          "value_share": 0.032896463656004155,
+          "margin_share": 0.0625582451542691,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2777024709047387,
+            "policy_loss": 1.0294981328691604,
+            "value_loss": 0.06586453227796571,
+            "margin_loss": 0.9116990087763349,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6617817289438348,
+            "value_mae": 0.18749698741671034,
+            "margin_mae_stones": 15.94675520713083,
+            "policy_share": 0.8057416779824921,
+            "value_share": 0.051549193789479926,
+            "margin_share": 0.14270912741370198,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.618133148112028,
+            "policy_loss": 1.4289030929212425,
+            "value_loss": 0.05074809930528644,
+            "margin_loss": 0.6924097727778974,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5176578110174694,
+            "value_mae": 0.150278864876779,
+            "margin_mae_stones": 13.035130669790274,
+            "policy_share": 0.8830565609439672,
+            "value_share": 0.031362128242967684,
+            "margin_share": 0.08558131172220357,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1816050793776849,
+            "policy_loss": 1.0866977793697834,
+            "value_loss": 0.03771656190502059,
+            "margin_loss": 0.28595368053098646,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6884923728537675,
+            "value_mae": 0.09908404690506993,
+            "margin_mae_stones": 6.883519784778284,
+            "policy_share": 0.9196793398536455,
+            "value_share": 0.03191976961108253,
+            "margin_share": 0.04840088977710993,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      },
+      "val_ema": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2495960228517773,
+          "policy_loss": 1.1355239174873621,
+          "value_loss": 0.03640932734475291,
+          "margin_loss": 0.3883138843948566,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6637452299430385,
+          "value_mae": 0.10435952045557086,
+          "margin_mae_stones": 8.365783316479027,
+          "policy_share": 0.908712813358605,
+          "value_share": 0.029136878382231904,
+          "margin_share": 0.0621503085959566,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.241424054168201,
+            "policy_loss": 0.9975623025791277,
+            "value_loss": 0.062369285312900334,
+            "margin_loss": 0.9074623241738412,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6785201648377089,
+            "value_mae": 0.18021391229413805,
+            "margin_mae_stones": 15.886275170936448,
+            "policy_share": 0.8035628915274488,
+            "value_share": 0.050240113443500184,
+            "margin_share": 0.14619699646283643,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.6012395683487006,
+            "policy_loss": 1.4156826936207945,
+            "value_loss": 0.04823364368131264,
+            "margin_loss": 0.6866161398622462,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5244251269743818,
+            "value_mae": 0.14422857902934524,
+            "margin_mae_stones": 12.95608307896511,
+            "policy_share": 0.8841167315648688,
+            "value_share": 0.030122690342366584,
+            "margin_share": 0.08576057776017271,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1638406145415572,
+            "policy_loss": 1.0769299498234102,
+            "value_loss": 0.03158414489516763,
+            "margin_loss": 0.276632605765538,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6968674129042096,
+            "value_mae": 0.08895423428953175,
+            "margin_mae_stones": 6.681873706147426,
+            "policy_share": 0.9253242552010599,
+            "value_share": 0.027137861061506938,
+            "margin_share": 0.04753788555647042,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      }
+    },
+    {
+      "epoch": 14,
+      "duration_seconds": 196.32090044021606,
+      "lr": 0.00043473690388997423,
+      "train_records": {
+        "total": 6931690,
+        "samples_trained": 6931690
+      },
+      "train": {
+        "loss": 1.2444476675746234,
+        "policy_loss": 1.1325311864043697,
+        "value_loss": 0.03563756984766502,
+        "margin_loss": 0.3813945497879244,
+        "policy_target_mass_on_illegal": 0
+      },
+      "val": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2627269365136398,
+          "policy_loss": 1.1444427217855413,
+          "value_loss": 0.03918139742908798,
+          "margin_loss": 0.3955140831895001,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.657527114178836,
+          "value_mae": 0.10714736962370149,
+          "margin_mae_stones": 8.515877713826104,
+          "policy_share": 0.9063263708821494,
+          "value_share": 0.03102919269091299,
+          "margin_share": 0.06264443713176451,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2635319823329414,
+            "policy_loss": 1.0162093423773704,
+            "value_loss": 0.06465995775841615,
+            "margin_loss": 0.9133134005524778,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6673843589387415,
+            "value_mae": 0.1817670868420847,
+            "margin_mae_stones": 15.958303001526744,
+            "policy_share": 0.8042608787005746,
+            "value_share": 0.051173977914694545,
+            "margin_share": 0.14456514401351908,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.6139639749546673,
+            "policy_loss": 1.4248360109268012,
+            "value_loss": 0.05002161490156512,
+            "margin_loss": 0.6955317530901416,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5198414913210917,
+            "value_mae": 0.14530927548868525,
+            "margin_mae_stones": 13.073164003664623,
+            "policy_share": 0.8828177289191488,
+            "value_share": 0.030993018232002435,
+            "margin_share": 0.08618925569830224,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1764069871771956,
+            "policy_loss": 1.0850711901524148,
+            "value_loss": 0.034633527089216444,
+            "margin_loss": 0.2835113623900429,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6906118336848635,
+            "value_mae": 0.09225271899950835,
+            "margin_mae_stones": 6.84585341005504,
+            "policy_share": 0.922360375260995,
+            "value_share": 0.0294400895835548,
+            "margin_share": 0.048199538177191414,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      },
+      "val_ema": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2483885997266713,
+          "policy_loss": 1.1344612445324278,
+          "value_loss": 0.03631738602925704,
+          "margin_loss": 0.3880498322162302,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6645814100541569,
+          "value_mae": 0.10399305543511352,
+          "margin_mae_stones": 8.359651249246538,
+          "policy_share": 0.9087404713410654,
+          "value_share": 0.029091411149708164,
+          "margin_share": 0.062168116811306615,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2340903624387871,
+            "policy_loss": 0.9904096048176441,
+            "value_loss": 0.06229357448306774,
+            "margin_loss": 0.9069358902741578,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6832893457424642,
+            "value_mae": 0.1797035653933268,
+            "margin_mae_stones": 15.879918829613263,
+            "policy_share": 0.8025422083844934,
+            "value_share": 0.05047732028306607,
+            "margin_share": 0.14698046997050357,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.5996591968049878,
+            "policy_loss": 1.414187424216292,
+            "value_loss": 0.04820475985986934,
+            "margin_loss": 0.686335029109099,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5255344086621644,
+            "value_mae": 0.14398013523434092,
+            "margin_mae_stones": 12.95232829532899,
+            "policy_share": 0.8840554457104738,
+            "value_share": 0.030134393598429652,
+            "margin_share": 0.08581015759357616,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1631781798013692,
+            "policy_loss": 1.0764242294736708,
+            "value_loss": 0.03147551637386078,
+            "margin_loss": 0.2763921627092267,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.697345448128038,
+            "value_mae": 0.08856943237452454,
+            "margin_mae_stones": 6.675174356534079,
+            "policy_share": 0.9254164565376277,
+            "value_share": 0.02705992677685521,
+            "margin_share": 0.047523616225450316,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      }
+    },
+    {
+      "epoch": 15,
+      "duration_seconds": 203.82577323913574,
+      "lr": 0.0003705904774487397,
+      "train_records": {
+        "total": 6931690,
+        "samples_trained": 6931690
+      },
+      "train": {
+        "loss": 1.2414542453831507,
+        "policy_loss": 1.1299454434927447,
+        "value_loss": 0.03532828005294906,
+        "margin_loss": 0.3809026074931023,
+        "policy_target_mass_on_illegal": 0
+      },
+      "val": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2613729853750482,
+          "policy_loss": 1.1423781249230651,
+          "value_loss": 0.03987528809925689,
+          "margin_loss": 0.3955978687808861,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6584178277754623,
+          "value_mae": 0.10805201998552161,
+          "margin_mae_stones": 8.514779643998805,
+          "policy_share": 0.9056624314681974,
+          "value_share": 0.03161260670839612,
+          "margin_share": 0.06272496415999212,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2583339184960067,
+            "policy_loss": 1.0092079773784683,
+            "value_loss": 0.06636948063372793,
+            "margin_loss": 0.9137822832380417,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6701393712089642,
+            "value_mae": 0.18392974180347715,
+            "margin_mae_stones": 15.97590123215566,
+            "policy_share": 0.8020192117086853,
+            "value_share": 0.05274393359201066,
+            "margin_share": 0.1452368541921119,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.61383429154851,
+            "policy_loss": 1.4240928778206856,
+            "value_loss": 0.05106574756629703,
+            "margin_loss": 0.6933783460062264,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5194508009153318,
+            "value_mae": 0.1466403515050838,
+            "margin_mae_stones": 13.052162508829607,
+            "policy_share": 0.8824281930793755,
+            "value_share": 0.03164249751893567,
+            "margin_share": 0.08592931267791382,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1750368735476109,
+            "policy_loss": 1.0830474185687553,
+            "value_loss": 0.03516623723776928,
+            "margin_loss": 0.28411607930229354,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.691679274345957,
+            "value_mae": 0.09295954090083303,
+            "margin_mae_stones": 6.848259814495667,
+            "policy_share": 0.9217135589106019,
+            "value_share": 0.029927773357100857,
+            "margin_share": 0.048358666968158937,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      },
+      "val_ema": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2473805936432902,
+          "policy_loss": 1.1336019408284332,
+          "value_loss": 0.03622910987179733,
+          "margin_loss": 0.3877477068693337,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6652384087128929,
+          "value_mae": 0.10351254606880507,
+          "margin_mae_stones": 8.35375177014942,
+          "policy_share": 0.9087859363896806,
+          "value_share": 0.029044150643694932,
+          "margin_share": 0.062169913059069014,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2272341681027923,
+            "policy_loss": 0.9835762343881593,
+            "value_loss": 0.062232853449670986,
+            "margin_loss": 0.9071253599883528,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6872482289206834,
+            "value_mae": 0.17909518178869255,
+            "margin_mae_stones": 15.884566211201458,
+            "policy_share": 0.80145766794343,
+            "value_share": 0.05070984419043522,
+            "margin_share": 0.14783248377970495,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.5983359211023587,
+            "policy_loss": 1.4128300732598078,
+            "value_loss": 0.048252453060448834,
+            "margin_loss": 0.6862669716856173,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5265041580621755,
+            "value_mae": 0.14343235911472424,
+            "margin_mae_stones": 12.95039517867377,
+            "policy_share": 0.8839381350357133,
+            "value_share": 0.030189181400096125,
+            "margin_share": 0.08587268478272805,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1626804150999388,
+            "policy_loss": 1.0761293758897905,
+            "value_loss": 0.03135180773781967,
+            "margin_loss": 0.27599617170706114,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6976812721562473,
+            "value_mae": 0.08811490674819274,
+            "margin_mae_stones": 6.667520265227143,
+            "policy_share": 0.9255590460748332,
+            "value_share": 0.026965112107031414,
+            "margin_share": 0.047475844992373895,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      }
+    },
+    {
+      "epoch": 16,
+      "duration_seconds": 167.97134017944336,
+      "lr": 0.0003086582838174552,
+      "train_records": {
+        "total": 6931690,
+        "samples_trained": 6931690
+      },
+      "train": {
+        "loss": 1.2384636549330947,
+        "policy_loss": 1.127358683079034,
+        "value_loss": 0.03500681649604842,
+        "margin_loss": 0.3804907681669853,
+        "policy_target_mass_on_illegal": 0
+      },
+      "val": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2562236744703934,
+          "policy_loss": 1.1387135248893272,
+          "value_loss": 0.03920080669113505,
+          "margin_loss": 0.39154670901057115,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.659903216047387,
+          "value_mae": 0.10748632933640087,
+          "margin_mae_stones": 8.436607186898101,
+          "policy_share": 0.906457622182127,
+          "value_share": 0.031205276168403344,
+          "margin_share": 0.0623371018878871,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2428470476030138,
+            "policy_loss": 0.9941434219280161,
+            "value_loss": 0.06605811904286678,
+            "margin_loss": 0.9132275166201382,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6798166412001667,
+            "value_mae": 0.18392083068415485,
+            "margin_mae_stones": 15.965057893092364,
+            "policy_share": 0.799892009113548,
+            "value_share": 0.0531506424465248,
+            "margin_share": 0.14695734828740029,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.6082330810216652,
+            "policy_loss": 1.4194800347936416,
+            "value_loss": 0.05077015141779361,
+            "margin_loss": 0.6899144375426379,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5214461126304627,
+            "value_mae": 0.14662763417489016,
+            "margin_mae_stones": 13.006199438696882,
+            "policy_share": 0.8826332771938044,
+            "value_share": 0.0315689013097161,
+            "margin_share": 0.08579781798142488,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1707636039953904,
+            "policy_loss": 1.0804593871544919,
+            "value_loss": 0.03437183122080189,
+            "margin_loss": 0.2796619351700449,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6924331650215287,
+            "value_mae": 0.09221683925482065,
+            "margin_mae_stones": 6.757194063231486,
+            "policy_share": 0.9228672496029744,
+            "value_share": 0.029358472627183944,
+            "margin_share": 0.04777427980683993,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      },
+      "val_ema": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2465056333992859,
+          "policy_loss": 1.1328924352209067,
+          "value_loss": 0.036090079978041444,
+          "margin_loss": 0.387615599999242,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6652994342800087,
+          "value_mae": 0.10364182839774921,
+          "margin_mae_stones": 8.350651989437672,
+          "policy_share": 0.9088546452304831,
+          "value_share": 0.02895300190471014,
+          "margin_share": 0.06219235549493114,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2215740634439367,
+            "policy_loss": 0.9779483778430239,
+            "value_loss": 0.06221781128804187,
+            "margin_loss": 0.907039355000379,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6901884520998287,
+            "value_mae": 0.1797316259350794,
+            "margin_mae_stones": 15.884099338189007,
+            "policy_share": 0.8005641304186926,
+            "value_share": 0.05093249206080358,
+            "margin_share": 0.14850337709237346,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.5973934086131458,
+            "policy_loss": 1.411930996292356,
+            "value_loss": 0.04819473668242051,
+            "margin_loss": 0.6863383956612398,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5268041524808841,
+            "value_mae": 0.14382199680380386,
+            "margin_mae_stones": 12.951910626191662,
+            "policy_share": 0.8838968463743644,
+            "value_share": 0.030170862370255486,
+            "margin_share": 0.08593229503668087,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1621761896508138,
+            "policy_loss": 1.0758304202378646,
+            "value_loss": 0.031183632213727094,
+            "margin_loss": 0.2758106645616254,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.697470525444667,
+            "value_mae": 0.08814271440228019,
+            "margin_mae_stones": 6.663092157890766,
+            "policy_share": 0.9257033742543869,
+            "value_share": 0.02683210385087694,
+            "margin_share": 0.04746451908582163,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      }
+    },
+    {
+      "epoch": 17,
+      "duration_seconds": 179.03014540672302,
+      "lr": 0.0002500000000000001,
+      "train_records": {
+        "total": 6931690,
+        "samples_trained": 6931690
+      },
+      "train": {
+        "loss": 1.2359059546837041,
+        "policy_loss": 1.1251351566344718,
+        "value_loss": 0.034733159510415855,
+        "margin_loss": 0.3801881883251723,
+        "policy_target_mass_on_illegal": 0
+      },
+      "val": {
+        "total": {
+          "n": 770169,
+          "loss": 1.252665385403325,
+          "policy_loss": 1.1367725223182614,
+          "value_loss": 0.03768604958707602,
+          "margin_loss": 0.391034071043917,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6623611181441995,
+          "value_mae": 0.10538214432274862,
+          "margin_mae_stones": 8.422401393026176,
+          "policy_share": 0.9074829843344404,
+          "value_share": 0.0300846898351407,
+          "margin_share": 0.06243232775281442,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.230618462715126,
+            "policy_loss": 0.9850994732808575,
+            "value_loss": 0.06359941107285416,
+            "margin_loss": 0.9095978750538737,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6855581793767653,
+            "value_mae": 0.1820030383485917,
+            "margin_mae_stones": 15.920340500534996,
+            "policy_share": 0.8004913814696251,
+            "value_share": 0.051680852351698135,
+            "margin_share": 0.14782776585012727,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.6038969679124162,
+            "policy_loss": 1.4166894853797056,
+            "value_loss": 0.04942350865231993,
+            "margin_loss": 0.6889198850159395,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.524390243902439,
+            "value_mae": 0.14532664798255437,
+            "margin_mae_stones": 12.986000056404377,
+            "policy_share": 0.883279608180584,
+            "value_share": 0.030814640616627687,
+            "margin_share": 0.08590575456443665,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.168038012900576,
+            "policy_loss": 1.0792526982881059,
+            "value_loss": 0.032885647087393055,
+            "margin_loss": 0.27949833486471837,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6945286384220383,
+            "value_mae": 0.08990160183383679,
+            "margin_mae_stones": 6.7467183423216035,
+            "policy_share": 0.9239876496895931,
+            "value_share": 0.02815460346682424,
+            "margin_share": 0.04785774716463911,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      },
+      "val_ema": {
+        "total": {
+          "n": 770169,
+          "loss": 1.245823701317465,
+          "policy_loss": 1.1322545659339334,
+          "value_loss": 0.0360641039071822,
+          "margin_loss": 0.3875251336869027,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6654915998956074,
+          "value_mae": 0.10361458691624696,
+          "margin_mae_stones": 8.348242023185033,
+          "policy_share": 0.9088401229937817,
+          "value_share": 0.028947999519550176,
+          "margin_share": 0.06221187493275515,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2161454473727664,
+            "policy_loss": 0.9727814481860814,
+            "value_loss": 0.0620825801336385,
+            "margin_loss": 0.906407082413266,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.692040561189054,
+            "value_mae": 0.1795262829895433,
+            "margin_mae_stones": 15.876136503622764,
+            "policy_share": 0.7998890677817992,
+            "value_share": 0.05104864740295268,
+            "margin_share": 0.14906228559306717,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.5964526727062893,
+            "policy_loss": 1.4109623946069427,
+            "value_loss": 0.048203464029843886,
+            "margin_loss": 0.686434043395973,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5275087905341296,
+            "value_mae": 0.14380886263780684,
+            "margin_mae_stones": 12.953956421221209,
+            "policy_share": 0.8838109758775965,
+            "value_share": 0.030194107757751377,
+            "margin_share": 0.08599491473244043,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1619091048543633,
+            "policy_loss": 1.075608963989156,
+            "value_loss": 0.031157219104116476,
+            "margin_loss": 0.2757145899013414,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6974139836439991,
+            "value_mae": 0.08812518950046372,
+            "margin_mae_stones": 6.65999883708816,
+            "policy_share": 0.9257255662214435,
+            "value_share": 0.02681553916218068,
+            "margin_share": 0.04745889238955871,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      }
+    },
+    {
+      "epoch": 18,
+      "duration_seconds": 174.0622935295105,
+      "lr": 0.00019561928549563967,
+      "train_records": {
+        "total": 6931690,
+        "samples_trained": 6931690
+      },
+      "train": {
+        "loss": 1.233386396416603,
+        "policy_loss": 1.1229589178611388,
+        "value_loss": 0.034471877510654135,
+        "margin_loss": 0.3797779999464124,
+        "policy_target_mass_on_illegal": 0
+      },
+      "val": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2519194946680552,
+          "policy_loss": 1.1356445373640636,
+          "value_loss": 0.038059512087066566,
+          "margin_loss": 0.3910772252856339,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6630220120519003,
+          "value_mae": 0.10593490795959594,
+          "margin_mae_stones": 8.412695605452013,
+          "policy_share": 0.9071226562097575,
+          "value_share": 0.030400926137153884,
+          "margin_share": 0.06247641854141881,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2270237921884657,
+            "policy_loss": 0.9813296963739446,
+            "value_loss": 0.06360513855653455,
+            "margin_loss": 0.9104447595600221,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6864379311941473,
+            "value_mae": 0.1819021520145117,
+            "margin_mae_stones": 15.93061611829778,
+            "policy_share": 0.7997641957892992,
+            "value_share": 0.05183692358816549,
+            "margin_share": 0.14839887846974184,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.6019883820765344,
+            "policy_loss": 1.4147895871112541,
+            "value_loss": 0.04933593157277454,
+            "margin_loss": 0.6893143112264773,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.525332086844896,
+            "value_mae": 0.14437664445039916,
+            "margin_mae_stones": 12.988285396170548,
+            "policy_share": 0.8831459721807539,
+            "value_share": 0.030796684997692784,
+            "margin_share": 0.08605734340457848,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1677884998727324,
+            "policy_loss": 1.0785098018341235,
+            "value_loss": 0.03339955159658536,
+            "margin_loss": 0.27939573545935464,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6951043367561113,
+            "value_mae": 0.09087180568179001,
+            "margin_mae_stones": 6.732588877038226,
+            "policy_share": 0.9235489148520142,
+            "value_share": 0.02860068548390851,
+            "margin_share": 0.047850401226938705,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      },
+      "val_ema": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2452889638524554,
+          "policy_loss": 1.131858610849344,
+          "value_loss": 0.03596048969304293,
+          "margin_loss": 0.3873493095211684,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6657824451516485,
+          "value_mae": 0.10326621705144282,
+          "margin_mae_stones": 8.343924434276206,
+          "policy_share": 0.9089124241074132,
+          "value_share": 0.02887722507537102,
+          "margin_share": 0.062210350789311517,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.212155938932298,
+            "policy_loss": 0.9688007372774757,
+            "value_loss": 0.062053863294986675,
+            "margin_loss": 0.9065066765399257,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6960920498217344,
+            "value_mae": 0.17932053177551124,
+            "margin_mae_stones": 15.87924105905684,
+            "policy_share": 0.7992377103979075,
+            "value_share": 0.051192970559254536,
+            "margin_share": 0.14956931959340083,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.5958978980887766,
+            "policy_loss": 1.4103822845722567,
+            "value_loss": 0.04822194102111235,
+            "margin_loss": 0.6864683558271287,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5281715689010437,
+            "value_mae": 0.14351778237824128,
+            "margin_mae_stones": 12.95302769929801,
+            "policy_share": 0.8837547102864847,
+            "value_share": 0.030216181798887153,
+            "margin_share": 0.0860291086429623,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1616349625813651,
+            "policy_loss": 1.0755235284935094,
+            "value_loss": 0.031018077399773865,
+            "margin_loss": 0.2754667730482845,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6973351678006439,
+            "value_mae": 0.08775219529357922,
+            "margin_mae_stones": 6.654299698628538,
+            "policy_share": 0.9258704869759597,
+            "value_share": 0.026702086626977917,
+            "margin_share": 0.04742742544124349,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      }
+    },
+    {
+      "epoch": 19,
+      "duration_seconds": 157.4826271533966,
+      "lr": 0.00014644660940672628,
+      "train_records": {
+        "total": 6931690,
+        "samples_trained": 6931690
+      },
+      "train": {
+        "loss": 1.23113045304759,
+        "policy_loss": 1.1209733930320511,
+        "value_loss": 0.03424061959916576,
+        "margin_loss": 0.37958219877570687,
+        "policy_target_mass_on_illegal": 0
+      },
+      "val": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2501163821034664,
+          "policy_loss": 1.1345781529386954,
+          "value_loss": 0.0375102724638523,
+          "margin_loss": 0.39013978116891385,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6637010837881037,
+          "value_mae": 0.1054428817663474,
+          "margin_mae_stones": 8.409870446964323,
+          "policy_share": 0.9075780216795779,
+          "value_share": 0.030005424295565904,
+          "margin_share": 0.062416554934525706,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.219319877886367,
+            "policy_loss": 0.9743974996550345,
+            "value_loss": 0.06291527853820807,
+            "margin_loss": 0.9100354762830938,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6916932907348243,
+            "value_mae": 0.18061468832447677,
+            "margin_mae_stones": 15.926175127030744,
+            "policy_share": 0.7991319729356879,
+            "value_share": 0.05159866551775462,
+            "margin_share": 0.14926936019231288,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.6006666434598287,
+            "policy_loss": 1.4140138955176684,
+            "value_loss": 0.04909889812249558,
+            "margin_loss": 0.6877692600738898,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5252623207010102,
+            "value_mae": 0.1443305573286725,
+            "margin_mae_stones": 12.97278801003105,
+            "policy_share": 0.8833906180872791,
+            "value_share": 0.030674030925245423,
+            "margin_share": 0.0859353537171796,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1663038720559897,
+            "policy_loss": 1.0778061449068685,
+            "value_loss": 0.03278404433071057,
+            "margin_loss": 0.2785684271884713,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6956286334532134,
+            "value_mae": 0.09032913022638725,
+            "margin_mae_stones": 6.732995494763646,
+            "policy_share": 0.924121209515394,
+            "value_share": 0.028109350501356076,
+            "margin_share": 0.04776944302801476,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      },
+      "val_ema": {
+        "total": {
+          "n": 770169,
+          "loss": 1.24487413092266,
+          "policy_loss": 1.131488514450136,
+          "value_loss": 0.035922035152219214,
+          "margin_loss": 0.3873178915859973,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6659447471918502,
+          "value_mae": 0.10317356744220713,
+          "margin_mae_stones": 8.343375369723413,
+          "policy_share": 0.9089180073261814,
+          "value_share": 0.02885595761042522,
+          "margin_share": 0.06222603381082751,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2089460740052103,
+            "policy_loss": 0.9656239789012583,
+            "value_loss": 0.062014099657252665,
+            "margin_loss": 0.9065399676742126,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6975042830022689,
+            "value_mae": 0.17924879984998723,
+            "margin_mae_stones": 15.879425361641426,
+            "policy_share": 0.7987320523753126,
+            "value_share": 0.051296001526189995,
+            "margin_share": 0.1499719472072551,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.5954310379437107,
+            "policy_loss": 1.4099406214798842,
+            "value_loss": 0.048185909339583104,
+            "margin_loss": 0.6865225551927396,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5287436512809064,
+            "value_mae": 0.14348513327038714,
+            "margin_mae_stones": 12.952889934876618,
+            "policy_share": 0.8837364874743204,
+            "value_share": 0.030202439462183248,
+            "margin_share": 0.08606107693240594,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1614397682062005,
+            "policy_loss": 1.0753787350459052,
+            "value_loss": 0.030979124641488064,
+            "margin_loss": 0.27540954065854667,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6973043268184614,
+            "value_mae": 0.0876432607659708,
+            "margin_mae_stones": 6.653595324042319,
+            "policy_share": 0.9259014238050302,
+            "value_share": 0.026673035907263744,
+            "margin_share": 0.04742554081933342,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      }
+    },
+    {
+      "epoch": 20,
+      "duration_seconds": 138.39141082763672,
+      "lr": 0.00010332332985438248,
+      "train_records": {
+        "total": 6931690,
+        "samples_trained": 6931690
+      },
+      "train": {
+        "loss": 1.229090069040555,
+        "policy_loss": 1.1192199547656505,
+        "value_loss": 0.03401129664876902,
+        "margin_loss": 0.37929408578346335,
+        "policy_target_mass_on_illegal": 0
+      },
+      "val": {
+        "total": {
+          "n": 770169,
+          "loss": 1.247877568087351,
+          "policy_loss": 1.1331590742728004,
+          "value_loss": 0.036889426924939704,
+          "margin_loss": 0.3891453286537426,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.664524279736006,
+          "value_mae": 0.10485213415231318,
+          "margin_mae_stones": 8.386438491980243,
+          "policy_share": 0.908069111306823,
+          "value_share": 0.029561735757043,
+          "margin_share": 0.062369153276492194,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2113382410118854,
+            "policy_loss": 0.9672140791476113,
+            "value_loss": 0.0625502522345709,
+            "margin_loss": 0.9078695548625602,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6961615039125805,
+            "value_mae": 0.1801401047970005,
+            "margin_mae_stones": 15.89635871762329,
+            "policy_share": 0.7984673862352878,
+            "value_share": 0.051637313276199276,
+            "margin_share": 0.14989530455081856,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.598208379285067,
+            "policy_loss": 1.4118223017584888,
+            "value_loss": 0.048761189587896846,
+            "margin_loss": 0.6881244269496942,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5273343751744154,
+            "value_mae": 0.14428264557485262,
+            "margin_mae_stones": 12.971439896986116,
+            "policy_share": 0.8833781126776753,
+            "value_share": 0.03050990735620432,
+            "margin_share": 0.08611198027976372,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.164543971123961,
+            "policy_loss": 1.0770033961005703,
+            "value_loss": 0.03207473031839773,
+            "margin_loss": 0.2773292188071573,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6958753613106732,
+            "value_mae": 0.08959647035397526,
+            "margin_mae_stones": 6.704612484491581,
+            "policy_share": 0.9248284502826453,
+            "value_share": 0.027542738714658208,
+            "margin_share": 0.04762881107951829,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      },
+      "val_ema": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2445697411334193,
+          "policy_loss": 1.1312320280723986,
+          "value_loss": 0.03590077569542293,
+          "margin_loss": 0.387184675454048,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6659901917631066,
+          "value_mae": 0.10295586803382376,
+          "margin_mae_stones": 8.338492347451197,
+          "policy_share": 0.9089342209478716,
+          "value_share": 0.02884593326423668,
+          "margin_share": 0.06221984515175499,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2062948906251103,
+            "policy_loss": 0.9630355716507849,
+            "value_loss": 0.0619805056063418,
+            "margin_loss": 0.9063940438116657,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6981293698198824,
+            "value_mae": 0.17894646592309543,
+            "margin_mae_stones": 15.877655824886547,
+            "policy_share": 0.7983417480544358,
+            "value_share": 0.05138089043403233,
+            "margin_share": 0.15027736042807785,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.5950513604350367,
+            "policy_loss": 1.40955030236146,
+            "value_loss": 0.048205895786533705,
+            "margin_loss": 0.686475811174068,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5286110956075236,
+            "value_mae": 0.1433031381859859,
+            "margin_mae_stones": 12.952924509496103,
+            "policy_share": 0.8837021410878062,
+            "value_share": 0.030222158973856467,
+            "margin_share": 0.08607570120288921,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1613275492466584,
+            "policy_loss": 1.075327695375723,
+            "value_loss": 0.03094864868629616,
+            "margin_loss": 0.27525602913617875,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6973505882917351,
+            "value_mae": 0.08742305720470861,
+            "margin_mae_stones": 6.647274182977255,
+            "policy_share": 0.9259469441444641,
+            "value_share": 0.026649370977526742,
+            "margin_share": 0.04740368602657928,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      }
+    },
+    {
+      "epoch": 21,
+      "duration_seconds": 145.85512232780457,
+      "lr": 6.698729810778065e-05,
+      "train_records": {
+        "total": 6931690,
+        "samples_trained": 6931690
+      },
+      "train": {
+        "loss": 1.2274513883217535,
+        "policy_loss": 1.1177111864905482,
+        "value_loss": 0.033895862445379565,
+        "margin_loss": 0.3792216973471023,
+        "policy_target_mass_on_illegal": 0
+      },
+      "val": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2466650049386545,
+          "policy_loss": 1.1323063326075065,
+          "value_loss": 0.03668947693819824,
+          "margin_loss": 0.38834600654135837,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.664621660960127,
+          "value_mae": 0.1040263161872885,
+          "margin_mae_stones": 8.362935588497866,
+          "policy_share": 0.9082683223816206,
+          "value_share": 0.029430100943600032,
+          "margin_share": 0.062301582484499136,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2073907153211314,
+            "policy_loss": 0.9635866745239045,
+            "value_loss": 0.06237473628972423,
+            "margin_loss": 0.9071465162674619,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6969718016391165,
+            "value_mae": 0.1793700756008616,
+            "margin_mae_stones": 15.883748439427254,
+            "policy_share": 0.7980736163501291,
+            "value_share": 0.051660771859699396,
+            "margin_share": 0.1502656132803724,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.5967796595759136,
+            "policy_loss": 1.4107999867903784,
+            "value_loss": 0.04859778717254412,
+            "margin_loss": 0.6869094426520017,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5276832058938439,
+            "value_mae": 0.14405083471096514,
+            "margin_mae_stones": 12.95786200252609,
+            "policy_share": 0.8835282803922182,
+            "value_share": 0.030434873641521174,
+            "margin_share": 0.08603684962387324,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1635869073918534,
+            "policy_loss": 1.0763976433986704,
+            "value_loss": 0.031863996441793434,
+            "margin_loss": 0.276626333132892,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6958582274316829,
+            "value_mae": 0.08862064075992365,
+            "margin_mae_stones": 6.677865901077197,
+            "policy_share": 0.9250685415594654,
+            "value_share": 0.027384285814297846,
+            "margin_share": 0.04754717274367061,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      },
+      "val_ema": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2443121499645846,
+          "policy_loss": 1.1310406177893355,
+          "value_loss": 0.03585388343128265,
+          "margin_loss": 0.38708824318025753,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.665965521852996,
+          "value_mae": 0.10298208117169444,
+          "margin_mae_stones": 8.339579195217752,
+          "policy_share": 0.9089685556968379,
+          "value_share": 0.028814219512606314,
+          "margin_share": 0.06221722571883601,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.204105455494426,
+            "policy_loss": 0.9608607092913574,
+            "value_loss": 0.06197738410613407,
+            "margin_loss": 0.9063367986574754,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6997731166365699,
+            "value_mae": 0.17909983040453323,
+            "margin_mae_stones": 15.876755011204786,
+            "policy_share": 0.7979871737204378,
+            "value_share": 0.05147172436045904,
+            "margin_share": 0.15054110283978692,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.5947850718857248,
+            "policy_loss": 1.4093303896922142,
+            "value_loss": 0.04820678339040857,
+            "margin_loss": 0.6862394494775045,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5286320254506893,
+            "value_mae": 0.14331146525002328,
+            "margin_mae_stones": 12.949519260936851,
+            "policy_share": 0.8837118020083904,
+            "value_share": 0.030227761872267417,
+            "margin_share": 0.08606043219681346,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1612150636160263,
+            "policy_loss": 1.075290070895394,
+            "value_loss": 0.03088678253352047,
+            "margin_loss": 0.2751910599069084,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6971912432171257,
+            "value_mae": 0.08744425300075169,
+            "margin_mae_stones": 6.649611336073053,
+            "policy_share": 0.9260042386523462,
+            "value_share": 0.026598675388638998,
+            "margin_share": 0.047397088239227815,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      }
+    },
+    {
+      "epoch": 22,
+      "duration_seconds": 138.5967972278595,
+      "lr": 3.806023374435663e-05,
+      "train_records": {
+        "total": 6931690,
+        "samples_trained": 6931690
+      },
+      "train": {
+        "loss": 1.2261632242753073,
+        "policy_loss": 1.1165094132462055,
+        "value_loss": 0.03378473034978085,
+        "margin_loss": 0.37934539613379953,
+        "policy_target_mass_on_illegal": 0
+      },
+      "val": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2452209566229557,
+          "policy_loss": 1.1314730985498458,
+          "value_loss": 0.03626054193357476,
+          "margin_loss": 0.387436583124214,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6654877046466425,
+          "value_mae": 0.1036094759163803,
+          "margin_mae_stones": 8.351982382748162,
+          "policy_share": 0.9086524704968068,
+          "value_share": 0.029119765243843545,
+          "margin_share": 0.06222776580703227,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2043303507436462,
+            "policy_loss": 0.9609105207194011,
+            "value_loss": 0.062128629055048915,
+            "margin_loss": 0.9064559742201863,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6981525211834977,
+            "value_mae": 0.1798807729221734,
+            "margin_mae_stones": 15.87794436194993,
+            "policy_share": 0.7978795187932123,
+            "value_share": 0.051587696861318755,
+            "margin_share": 0.15053278237239118,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.595603490904412,
+            "policy_loss": 1.4097389094217578,
+            "value_loss": 0.048518972486092674,
+            "margin_loss": 0.6867280544333375,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5282901713456494,
+            "value_mae": 0.14417912765880803,
+            "margin_mae_stones": 12.955934730525954,
+            "policy_share": 0.883514555751377,
+            "value_share": 0.030407913220715878,
+            "margin_share": 0.08607753398307243,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1621966879646988,
+            "policy_loss": 1.0757567650291342,
+            "value_loss": 0.03133554450184609,
+            "margin_loss": 0.27552191233998474,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.696764609630268,
+            "value_mae": 0.08800127641066346,
+            "margin_mae_stones": 6.664314971011551,
+            "policy_share": 0.9256236712505671,
+            "value_share": 0.026962341939489244,
+            "margin_share": 0.04741399104797753,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      },
+      "val_ema": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2442039440443282,
+          "policy_loss": 1.1309634449523231,
+          "value_loss": 0.035835180891151126,
+          "margin_loss": 0.38702658871502477,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.665914883616453,
+          "value_mae": 0.10299727583837497,
+          "margin_mae_stones": 8.33791064612162,
+          "policy_share": 0.9089855809941312,
+          "value_share": 0.02880169369554289,
+          "margin_share": 0.06221272614501099,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2029778004940082,
+            "policy_loss": 0.9598231212062935,
+            "value_loss": 0.061922521511488735,
+            "margin_loss": 0.9061607659958731,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6998425707274158,
+            "value_mae": 0.17917991771755182,
+            "margin_mae_stones": 15.874971557260746,
+            "policy_share": 0.7978726796222988,
+            "value_share": 0.05147436759519583,
+            "margin_share": 0.15065295214099295,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.5946450672585057,
+            "policy_loss": 1.4091953238173043,
+            "value_loss": 0.04819810482759997,
+            "margin_loss": 0.6862581777362716,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.528457610090975,
+            "value_mae": 0.14345675349658027,
+            "margin_mae_stones": 12.94911212168508,
+            "policy_share": 0.8837046893701402,
+            "value_share": 0.030224973454727178,
+            "margin_share": 0.08607033688862574,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1611901177381685,
+            "policy_loss": 1.0752981980367442,
+            "value_loss": 0.03086829449899948,
+            "margin_loss": 0.2751181296946815,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6971621156228422,
+            "value_mae": 0.08742269583596908,
+            "margin_mae_stones": 6.647641484494937,
+            "policy_share": 0.9260311310014164,
+            "value_share": 0.026583325182896394,
+            "margin_share": 0.047385545291476684,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      }
+    },
+    {
+      "epoch": 23,
+      "duration_seconds": 132.96505546569824,
+      "lr": 1.70370868554659e-05,
+      "train_records": {
+        "total": 6931690,
+        "samples_trained": 6931690
+      },
+      "train": {
+        "loss": 1.225181310772637,
+        "policy_loss": 1.1155775188117285,
+        "value_loss": 0.033731532295702873,
+        "margin_loss": 0.3793612922633489,
+        "policy_target_mass_on_illegal": 0
+      },
+      "val": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2447341349323002,
+          "policy_loss": 1.1310542620970805,
+          "value_loss": 0.036139562244238484,
+          "margin_loss": 0.3877015511035438,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6658019213964728,
+          "value_mae": 0.10317368100608584,
+          "margin_mae_stones": 8.349104768486752,
+          "policy_share": 0.9086713623054913,
+          "value_share": 0.029033960931909426,
+          "margin_share": 0.062294677840655815,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2028944060035993,
+            "policy_loss": 0.9596501680393487,
+            "value_loss": 0.06197919238398582,
+            "margin_loss": 0.9063252119003592,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.7011853498171042,
+            "value_mae": 0.1792360217285779,
+            "margin_mae_stones": 15.877124796754018,
+            "policy_share": 0.7977842138510014,
+            "value_share": 0.05152504831234569,
+            "margin_share": 0.15069073759273513,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.5947762436118118,
+            "policy_loss": 1.409129820371929,
+            "value_loss": 0.04830869716820221,
+            "margin_loss": 0.6866886431540823,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.528345984260758,
+            "value_mae": 0.14340059866648125,
+            "margin_mae_stones": 12.952870856945806,
+            "policy_share": 0.8835909275777553,
+            "value_share": 0.03029183395583684,
+            "margin_share": 0.08611724149206647,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.16186371066345,
+            "policy_loss": 1.075446924490766,
+            "value_loss": 0.031238601055602364,
+            "margin_loss": 0.27589092252857594,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6969410885838677,
+            "value_mae": 0.08766511815632182,
+            "margin_mae_stones": 6.661330788934386,
+            "policy_share": 0.9256222693078708,
+            "value_share": 0.026886631167578535,
+            "margin_share": 0.047491099772072276,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      },
+      "val_ema": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2440955033091572,
+          "policy_loss": 1.1308761301595875,
+          "value_loss": 0.03582001165319773,
+          "margin_loss": 0.3869968091801422,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6660096680079307,
+          "value_mae": 0.10305795157049626,
+          "margin_mae_stones": 8.336716567346631,
+          "policy_share": 0.9089946287496269,
+          "value_share": 0.0287920111903953,
+          "margin_share": 0.06221336168905888,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2021721526142093,
+            "policy_loss": 0.9590165367577757,
+            "value_loss": 0.06192875193575055,
+            "margin_loss": 0.9061343004006713,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6999814789091078,
+            "value_mae": 0.17919226196864615,
+            "margin_mae_stones": 15.874061781062833,
+            "policy_share": 0.7977364428816003,
+            "value_share": 0.05151404630450144,
+            "margin_share": 0.15074951099210399,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.5944991178555687,
+            "policy_loss": 1.4090315786504237,
+            "value_loss": 0.04820937627652067,
+            "margin_loss": 0.6862907935961646,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.528701791594575,
+            "value_mae": 0.14357608981609757,
+            "margin_mae_stones": 12.94934460988646,
+            "policy_share": 0.883682883779466,
+            "value_share": 0.03023480899842525,
+            "margin_share": 0.08608230638445713,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1611424903206677,
+            "policy_loss": 1.0752828865147808,
+            "value_loss": 0.030845047968366655,
+            "margin_loss": 0.27507278145918745,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6972169440356111,
+            "value_mae": 0.08747254142261811,
+            "margin_mae_stones": 6.646076101194821,
+            "policy_share": 0.9260559280866765,
+            "value_share": 0.026564395175865375,
+            "margin_share": 0.04737967808146674,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      }
+    },
+    {
+      "epoch": 24,
+      "duration_seconds": 147.18284034729004,
+      "lr": 4.277569313094809e-06,
+      "train_records": {
+        "total": 6931690,
+        "samples_trained": 6931690
+      },
+      "train": {
+        "loss": 1.224607217880433,
+        "policy_loss": 1.1149936430397869,
+        "value_loss": 0.03371617654724984,
+        "margin_loss": 0.37948699510161704,
+        "policy_target_mass_on_illegal": 0
+      },
+      "val": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2441091045648596,
+          "policy_loss": 1.1308942631430379,
+          "value_loss": 0.03581325500825595,
+          "margin_loss": 0.387007938039058,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6659291661959907,
+          "value_mae": 0.10334656978602666,
+          "margin_mae_stones": 8.338153742997099,
+          "policy_share": 0.9089992662167522,
+          "value_share": 0.028786265510678036,
+          "margin_share": 0.0622144702445773,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.202113598580989,
+            "policy_loss": 0.9589694772886281,
+            "value_loss": 0.06189354764350301,
+            "margin_loss": 0.906252843118373,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.7006528684539519,
+            "value_mae": 0.17934255639827928,
+            "margin_mae_stones": 15.875639513586883,
+            "policy_share": 0.7977361527401607,
+            "value_share": 0.051487270185250386,
+            "margin_share": 0.1507765754914653,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.594503532464918,
+            "policy_loss": 1.4090516192642795,
+            "value_loss": 0.04819686529864134,
+            "margin_loss": 0.6862752309596425,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5285971423787464,
+            "value_mae": 0.1437351683255231,
+            "margin_mae_stones": 12.949143941603236,
+            "policy_share": 0.8836930057383119,
+            "value_share": 0.030226878973503783,
+            "margin_share": 0.0860801157304438,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1611636874827465,
+            "policy_loss": 1.0753053721688215,
+            "value_loss": 0.030841809733175712,
+            "margin_loss": 0.2750825154580746,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.697086726555285,
+            "value_mae": 0.08780321019946166,
+            "margin_mae_stones": 6.647905072553645,
+            "policy_share": 0.9260583875990345,
+            "value_share": 0.02656112145569828,
+            "margin_share": 0.04738048957199532,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      },
+      "val_ema": {
+        "total": {
+          "n": 770169,
+          "loss": 1.2440339692801812,
+          "policy_loss": 1.130842942175989,
+          "value_loss": 0.035792323544520145,
+          "margin_loss": 0.38699353523562624,
+          "policy_target_mass_on_illegal": 0,
+          "policy_top1_acc": 0.6659382551102421,
+          "value_mae": 0.10300202195212028,
+          "margin_mae_stones": 8.336029644645478,
+          "policy_share": 0.9090129129113038,
+          "value_share": 0.028771178624029198,
+          "margin_share": 0.06221591237408244,
+          "policy_target_entropy": 0.6162755820539165
+        },
+        "bins": {
+          "apertura (ply < 10)": {
+            "n": 43194,
+            "loss": 1.2019251914809699,
+            "policy_loss": 0.9588237061414221,
+            "value_loss": 0.06187581912220565,
+            "margin_loss": 0.9061282980098169,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6996805111821086,
+            "value_mae": 0.1792672383317176,
+            "margin_mae_stones": 15.874491570508882,
+            "policy_share": 0.7977399200361158,
+            "value_share": 0.051480590939245105,
+            "margin_share": 0.15077948555336249,
+            "policy_target_entropy": 0.2543236477281637
+          },
+          "medio juego (10 <= ply < 30)": {
+            "n": 143336,
+            "loss": 1.5944687907914135,
+            "policy_loss": 1.4090167884748948,
+            "value_loss": 0.04818734598984939,
+            "margin_loss": 0.6863232797668031,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.5288064408104035,
+            "value_mae": 0.14354275437657732,
+            "margin_mae_stones": 12.950123004590772,
+            "policy_share": 0.8836904156496724,
+            "value_share": 0.030221567376010932,
+            "margin_share": 0.08608801828956732,
+            "policy_target_entropy": 0.5256629739348202
+          },
+          "final (ply >= 30)": {
+            "n": 583639,
+            "loss": 1.1610870149037023,
+            "policy_loss": 1.075256989104799,
+            "value_loss": 0.030817838404572126,
+            "margin_loss": 0.27506092779401153,
+            "policy_target_mass_on_illegal": 0,
+            "policy_top1_acc": 0.6971192809253666,
+            "value_mae": 0.0874013749153014,
+            "margin_mae_stones": 6.644946601569645,
+            "policy_share": 0.9260778695332995,
+            "value_share": 0.026542229832040697,
+            "margin_share": 0.04737989985676693,
+            "policy_target_entropy": 0.6653165157690978
+          }
+        }
+      }
+    }
+  ],
+  "best_epoch": {
+    "epoch": 24,
+    "val_loss": 1.2441091045648596,
+    "ema_val_loss": 1.2440339692801812,
+    "selection_loss": 1.166635265720509
+  },
+  "outputs": {
+    "checkpoint": "..\\..\\data\\nets\\kazakh\\fb38-new407-s1.pt",
+    "safetensors": "..\\..\\data\\nets\\kazakh\\fb38-new407-s1.safetensors",
+    "stats": "..\\..\\data\\nets\\kazakh\\fb38-new407-s1.train.json"
+  }
+}

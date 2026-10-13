@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh",
+      "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=8000",
+    "pairs": 202,
+    "opening_plies": null,
+    "openings_file": {
+      "path": "experiments/batch/runs/paper-todo/book-under-65-plies4-6.txt",
+      "sha256": "14aedde500e6c0aa6e54861dda7d6dd55de3b16719c4c5001b9578efa479e5dd"
+    },
+    "seed": 7602176000,
+    "threads": 16,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh",
+      "b": "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh",
+      "pairs": 202,
+      "games": 404,
+      "pentanomial": [
+        0,
+        1,
+        201,
+        0,
+        0
+      ],
+      "wins": 197,
+      "draws": 9,
+      "losses": 198,
+      "score": 0.498762406871117,
+      "elo": -0.8599695429618921,
+      "elo_ci95": [
+        -2.5498216469158375,
+        0.8298418741536393
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 352794403,
+      "totals": {
+        "a": {
+          "time_s": 4164.0243559,
+          "nodes": 176297490,
+          "plies": 22383
+        },
+        "b": {
+          "time_s": 4171.8131089,
+          "nodes": 176496913,
+          "plies": 22390
+        }
+      },
+      "resumed_pairs": 0,
+      "elapsed_s": 547.1240952,
+      "games_per_s": 0.7384065215631175
+    }
+  ],
+  "games_file": "2026-10-13-paper-firstmove65-book4-6-gen20-selfplay-n8000.tkn",
+  "elapsed_s": 547.1285284,
+  "games_per_s": 0.7384005385013295
+}

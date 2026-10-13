@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/fb38-control237-w344.safetensors",
+      "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/fb38-control237.safetensors"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "nodes=1000",
+    "pairs": 600,
+    "opening_plies": null,
+    "openings_file": {
+      "path": "data/openings/kazakh-balanced-600.txt",
+      "sha256": "5b3866bee8dd369846b0f204d401fe7de4df8c02793bb6a83d46c4d5fbedb2bc"
+    },
+    "seed": 7584350208,
+    "threads": 16,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/fb38-control237-w344.safetensors",
+      "b": "az:net=C:/Users/gonza/Documents/Proyectos/toguz/data/nets/kazakh/fb38-control237.safetensors",
+      "pairs": 600,
+      "games": 1200,
+      "pentanomial": [
+        108,
+        29,
+        285,
+        29,
+        149
+      ],
+      "wins": 610,
+      "draws": 62,
+      "losses": 528,
+      "score": 0.5341666666666667,
+      "elo": 23.77848865295766,
+      "elo_ci95": [
+        5.137580148225721,
+        42.557226454806504
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 156830065,
+      "totals": {
+        "a": {
+          "time_s": 722.2061913,
+          "nodes": 78494560,
+          "plies": 80103
+        },
+        "b": {
+          "time_s": 627.2705771,
+          "nodes": 78335505,
+          "plies": 80054
+        }
+      },
+      "resumed_pairs": 0,
+      "elapsed_s": 85.880107,
+      "games_per_s": 13.972968151984254
+    }
+  ],
+  "games_file": "2026-10-10-paper-capacity-fb38-control237-w344-vs-fb38-control237-n1000.tkn",
+  "elapsed_s": 85.8846762,
+  "games_per_s": 13.97222476807801
+}

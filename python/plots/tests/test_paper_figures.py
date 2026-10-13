@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -68,3 +69,21 @@ def test_repo_records_consistent() -> None:
     e = pf.ablation_value(next(a for a in pf.ABLATIONS if a.label.startswith("Result-valued")))
     if e is not None:
         assert e.elo == pytest.approx(22.0, abs=0.05)
+
+
+def test_time_fit_recovers_a_line_and_weights_by_interval():
+    clock = {ms: pf.Elo(10 + 30 * math.log10(ms / 1000), 0, 0, 100) for ms in (100, 300, 1000, 3000)}
+    clock = {ms: pf.Elo(e.elo, e.elo - 20, e.elo + 20, 100) for ms, e in clock.items()}
+    a, b = pf.time_fit(clock)
+    assert abs(a - 10) < 1e-9 and abs(b - 30) < 1e-9
+
+
+def test_time_fit_weights_points_by_their_interval():
+    # Three exact points on y = 30 x plus one off-line point with a wide interval:
+    # the weighted slope stays near 30, an unweighted fit would not.
+    clock = {ms: pf.Elo(30 * math.log10(ms / 1000), 30 * math.log10(ms / 1000) - 5, 30 * math.log10(ms / 1000) + 5, 100) for ms in (100, 1000, 3000)}
+    clock[300] = pf.Elo(200.0, 0.0, 400.0, 100)
+    a, b = pf.time_fit(clock)
+    assert abs(b - 30) < 3
+    unweighted = pf.time_fit({ms: pf.Elo(e.elo, e.elo - 5, e.elo + 5, 100) for ms, e in clock.items()})[1]
+    assert abs(unweighted - 30) > 10
