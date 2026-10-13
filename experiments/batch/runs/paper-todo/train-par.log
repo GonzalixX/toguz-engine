@@ -1,0 +1,8 @@
+A (237 s1 + w344 in parallel) start 2026-10-13T12:33:18Z
+A done 2026-10-13T13:13:32Z
+T1 train start 2026-10-13T13:13:32Z
+T2 train start 2026-10-13T14:19:59Z
+wrote experiments/results\2026-10-10-paper-seed1-fb38-new407-s1-vs-fb38-control237-n1000.tkn
+wrote experiments/results\2026-10-10-paper-seed1-fb38-new407-s1-vs-fb38-new407-n1000.tkn
+wrote experiments/results\2026-10-10-paper-seed1-fb38-new407-s1-vs-fb38-control237-s1-n1000.tkn
+all done 2026-10-13T15:42:39Z

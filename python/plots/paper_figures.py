@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -212,6 +213,20 @@ def fig_training_curve(out: Path, results: Path = RESULTS) -> None:
     save(fig, out, "fig2-training-curve.svg")
 
 
+def time_fit(clock: dict[int, Elo]) -> tuple[float, float]:
+    """Pre-specified fit of Section 7.5: weighted least squares of Elo on
+    log10(seconds), weights 1/SE^2 with SE = CI width / (2 * 1.96).
+    Returns (intercept at 1 s, slope per decade)."""
+    xs = [math.log10(ms / 1000) for ms in clock]
+    ys = [clock[ms].elo for ms in clock]
+    ws = [(2 * 1.96 / (clock[ms].hi - clock[ms].lo)) ** 2 for ms in clock]
+    sw = sum(ws)
+    mx = sum(w * x for w, x in zip(ws, xs)) / sw
+    my = sum(w * y for w, y in zip(ws, ys)) / sw
+    slope = sum(w * (x - mx) * (y - my) for w, x, y in zip(ws, xs, ys)) / sum(w * (x - mx) ** 2 for w, x in zip(ws, xs))
+    return my - slope * mx, slope
+
+
 def fig_strength_vs_budget(out: Path, results: Path = RESULTS) -> None:
     """Figure 3: residual network vs champion across search budgets."""
     nodes, clock = budget_points(results)
@@ -228,7 +243,13 @@ def fig_strength_vs_budget(out: Path, results: Path = RESULTS) -> None:
     if ms:
         a1.errorbar(ms, [clock[m].elo for m in ms],
                     yerr=[[clock[m].err[0] for m in ms], [clock[m].err[1] for m in ms]],
-                    fmt="o-", color=BLUE, capsize=3, lw=1.4, ms=5)
+                    fmt="o", color=BLUE, capsize=3, ms=5)
+    if len(ms) >= 3:
+        a, b = time_fit(clock)
+        grid = [70, 4500]
+        a1.plot(grid, [a + b * math.log10(t / 1000) for t in grid], "--", color=BLUE, lw=1.0,
+                label=f"weighted fit: {b:+.1f} Elo per decade")
+        a1.legend(loc="upper left", frameon=False, fontsize=8)
     a1.axhline(0, color="black", lw=0.6)
     a1.set_xscale("log")
     a1.set_xticks([100, 300, 1000, 3000], ["100", "300", "1000", "3000"])

@@ -42,7 +42,8 @@ in `experiments/ELO.md` and the logs it indexes.
    `experiments/log/2026-10-09-champion-fb311c-gen20.md`).
 3. **The right network for the budget** (3.6) - measured 2026-10-09, not
    adopted: the residual net ties at 1 s and loses at 100 ms, so the v1 ships
-   one network (`experiments/log/2026-10-09-roadmap-3.6-res3.md`).
+   one network (`experiments/log/2026-10-09-roadmap-3.6-res3.md`); the paper's
+   time fit puts the crossing near 345 ms (slope does not survive Holm, adjusted p 0.089 in the family of 46; §10 item 4).
 4. **A sensible clock default** - done, the current one is kept (4.5).
 5. **An opening book built by the champion itself** - done 2026-10-10:
    `data/books/kazakh-fb311c-gen20.tkb` (v1.1: 4 h + 2 h additive, 17,626 positions, every first move and reply covered;
@@ -57,8 +58,8 @@ in `experiments/ELO.md` and the logs it indexes.
 **After the v1 (order in §10):** the paper (`docs/plans/paper.md` lists the
 evidence on record, the data kept for it - every self-play dataset from
 2026-10-09, `experiments/archive-datasets.sh` - and what is missing:
-external validation, strength versus time, a training curve), then 3.20,
-3.22, a second book with a broader opponent prior if the first one's
+external validation, the remaining clock cells), then 3.20, a second book
+with a broader opponent prior if the first one's
 coverage hurts, and the net-by-budget question for long controls (3.6's
 `fb36-res3`).
 
@@ -150,6 +151,7 @@ Full text of the done items: `docs/history/roadmap-closed.md`.
 - **3.18 Mask illegal pits in the policy loss** - done 2026-10-06, always on. Same log as 3.15.
 - **3.19 Continue the champion's campaign** - done 2026-10-09: `fb311c-gen20` crowned. `experiments/log/2026-10-09-champion-fb311c-gen20.md`.
 - **3.21 Integer inference of the `az` network** - measured 2026-10-09, not adopted (no faster, and −7.2 [−22.6, +8.1] at `movetime=100`; code deleted). `experiments/log/2026-10-09-roadmap-3.21-int8.md`.
+- **3.22 More training per generation** - measured 2026-10-13 at generation 20 only, not adopted: 12 epochs against 6 on the same window and warm start (`fb311c-gen20-e12`), 0.0 [−16.7, +16.7] at `nodes=1000` (600 pairs, suite, fixed N); an effect above about 17 Elo is excluded at this generation. It is one generation, so it does not say what a 12-epoch campaign would gain. `experiments/log/2026-10-13-paper-queues-part2.md`.
 
 The ten findings of `docs/reviews/2026-10-05-network-and-training-review.md`
 all landed: 3.14, 3.8, 3.15, 3.16 and 3.18 closed, 3.17 parked in §9, finding
@@ -165,14 +167,6 @@ train policy. More games per machine hour, and self-play is the loop's
 bottleneck. Can come out worse, so one decision: a campaign with it against
 the control at equal machine time (Elo per self-play hour). Source: Wu 2019,
 arXiv 1902.10565.
-
-### 3.22 More training per generation (P3, S)
-
-In all ten `fb311c` generations the best epoch was the last of 6
-(`experiments/fb311c-campaign-kazakh.csv`): training may stop early. Try
-more epochs (or a higher peak lr) on one generation's window, offline on
-the GPU; one fixed-node screen against the same generation trained as
-today.
 
 ### Architecture note (2026-10-09): why not a transformer now
 
@@ -196,12 +190,16 @@ Full text of the done items: `docs/history/roadmap-closed.md`.
 
 - **4.1 Reuse the tree between moves** - done 2026-09-27, always on for `az` and `tk-engine` (not self-play). ADR 0016 addendum 2026-09-27; `experiments/log/2026-09-27-roadmap-4.1-tree-reuse.md`. Two follow-ups are parked in §9.
 - **4.2 Smaller node and memory cap** - done 2026-09-27 (`Node` 232 to 72 bytes, 1 GiB cap). ADR 0016 addendum 2026-09-26.
-- **4.3 Threads for a single game** - done 2026-10-08; threads became the engine default with 4.8. Plan `docs/plans/single-game-threads.md`; ADR 0016 addendum 2026-10-08; `experiments/log/2026-10-08-roadmap-4.3-threads.md`.
+- **4.3 Threads for a single game** - done 2026-10-08; threads became the engine default with 4.8. Plan `docs/plans/single-game-threads.md`; ADR 0016 addendum 2026-10-08; `experiments/log/2026-10-08-roadmap-4.3-threads.md`. Confirmed on the champion 2026-10-13 for the paper: `threads=8` over `threads=1` at `movetime=100`, +140.0 [+109.2, +173.0] (200 pairs, `experiments/log/2026-10-13-paper-queues-part2.md`).
 - **4.4 Pondering** - parked, §9.
 - **4.5 Time manager default** - done 2026-10-09, kept as is (`clock_budget_trivial`). `docs/plans/time-management.md`.
 - **4.6 Long-control pipeline** - parked, §9.
 - **4.7 PUCT exploration that grows with visits** - done 2026-10-07, `c_base = 2000` is the `az` default. `experiments/log/2026-09-28-roadmap-4.7-puct-growth.md`, `experiments/log/2026-10-07-roadmap-4.7-confirmation.md`.
 - **4.8 Tree memory and a hardware-adaptive engine** - done 2026-10-09 (lazy 12-byte edges, chunked storage, `TreeMB`, automatic `Threads`/`TreeMB`). ADR 0016 addendum 2026-10-09, `benches/RESULTS.md` ("Roadmap 4.8"), `docs/architecture.md`. Later, not now: beyond about 8-9 threads, more cores need parallelism inside a candidate (virtual loss, or bigger batches for a GPU), §9.
+
+**Pending**
+
+- **4.9 Tablebase probe latency at short clocks (P2, S).** The paper's re-run of tablebases on over off at `movetime=100` (champion, 200 pairs, machine alone, `experiments/log/2026-10-13-paper-queues-part2.md` §9) measured -7.8 [-32.9, +17.1] and included **3 losses on time by the tablebase side** (none by the other); the 5 s cells of 2026-10-07 had six more, four on the tablebase side (Appendix F of the paper). Likely cause: the first access to a layer file (disk or page cache) inside a search under a 100 ms clock. To do: instrument the probe (time of the first and later probes per layer, with cold and warm page cache), find whether the three timeouts are first accesses, and if so warm the layers at start-up or bound the probe's time; then re-check with the same cell (200 pairs, `movetime=100`, K 7221) that forfeits drop to 0. A fix is a speed matter (bench first), not an Elo claim.
 
 ---
 
@@ -367,21 +365,27 @@ Order from here:
 
 1. **The paper (P0).** Gonza, 2026-10-10: keep going until it is final. Target: ICGA Journal, after an arXiv preprint. The full checklist with commands and specifications is `docs/plans/paper.md` §"Revision 2"; in short:
    - **Done:** revision 1 (#87, #88) and the text of revision 2 (#90: `docs/paper/review-2.md` answered, `audit-rev2.md` applied, bibliography verified).
-   - **(a) Training machine only.** Collect the queues of `experiments/batch/runs/paper-todo/` (relaunch any that died) and commit their results, logs, scripts and the unversioned nets. The same session may then integrate them (b) (Gonza, 2026-10-13).
-   - **(b) Integrate (anywhere).** Fill the 18 `TODO(data)` of `docs/paper/draft.md`, regenerate the figures, and recompute Appendix H.
+   - **(a) Training machine only.** Done 2026-10-13: every queue of `experiments/batch/runs/paper-todo/` is collected (`experiments/log/2026-10-10-paper-todo-measurements.md`, `experiments/log/2026-10-13-paper-queues-part2.md`), including the clock cells and the panel binary check.
+   - **(b) Integrate (anywhere).** Done 2026-10-13: `docs/paper/draft.md` is filled, Appendix H recomputed (46 comparisons, 18 survive), Fig. 3 regenerated. Left in the draft: `TODO(data)` for the champion's node-doubling curve, the games against the mobile application (Gonza), the Zenodo DOI, the tuzdik frequency (Appendix C) and the tablebase generation time (Appendix D).
    - **(c) Review 3 (anywhere).** Repeat the referee review and the number audit until minor revision or acceptance.
    - **(d) Condense** the main text, about 11,400 words, towards the venue's norm.
-   - **(e) Gonza.** Check whether `kz.enu` has four levels; optionally play 5 to 10 games against TogyzQumalaq Pro; optionally e-mail Zhussupova; author data; the Zenodo deposit.
+   - **(e) Gonza.** (The author data are filled: Gonzalo Bobillo Rincón, independent researcher.) Check whether `kz.enu` has four levels; optionally play 5 to 10 games against TogyzQumalaq Pro; optionally e-mail Zhussupova; the Zenodo deposit.
    - **(f) Submit.** LaTeX in the venue's template, arXiv, then the journal.
-2. **3.20** (one decision), then **3.22** (one screen; it runs inside the paper queue as `fb311c-gen20-e12`).
+2. **3.20** (one decision), then **4.9** (probe latency). 3.22 is closed (2026-10-13: 12 epochs against 6 at generation 20, 0.0 [−16.7, +16.7]).
 3. Deeper or wider books if needed: v1.1 already covers every first move and
    reply (at least 33 positions under each) (`experiments/log/2026-10-10-book-fb311c-gen20.md`,
    follow-up).
 4. The long-control net-by-budget question: `fb36-res3` against
    `fb311c-gen20` at the long controls, settled with the paper's
    strength-versus-time curve (section 3.6), whose pre-specified fit decides
-   it; the 300 ms and 3 s cells are measured but not yet committed
-   (`docs/plans/paper.md`).
+   it. The 300 ms and 3 s cells are measured and the fit is done
+   (2026-10-13, `experiments/log/2026-10-13-paper-queues-part2.md`): +35.2 Elo
+   per decade of time [+11.5, +58.9], zero crossing at 345 ms (148 to 802 ms,
+   delta method), residual chi-square 1.46 on 2 degrees of freedom. The slope
+   does not survive Holm's correction in the paper's family of 46
+   comparisons (adjusted p = 0.089), and the residual network is confounded
+   with its training data and recipe. Whether it changes the network per
+   budget for the long controls is the coordinator's call.
 5. Opportunistic: section 5's round-sizing, sections 6 and 8.
 
 Parked as measurement-only (Gonza, 2026-10-08), in section 9: 1.1's time
