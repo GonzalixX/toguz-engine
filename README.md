@@ -61,6 +61,10 @@ Reading notes:
   `docs/plans/paper.md`).
 - Human play: one hand-played win against a strong commercial app (same
   file); the PlayStrategy bot plays humans on its own account.
+- Not played yet (2026-10-13): the AlphaZero of 9qum.com, the open engine
+  9Qumalaqv2 and the Pardubice program championship, which was still run in
+  2023. Evidence in `docs/external-contenders.md` §9; who to ask in
+  `docs/external-contacts.md`.
 
 ## Quick start
 
@@ -235,7 +239,7 @@ ideas.
 | [`docs/tkp-protocol.md`](docs/tkp-protocol.md), [`docs/notation.md`](docs/notation.md) | The engine protocol; move, TK-FEN and TKN notation |
 | [`docs/tablebase-format.md`](docs/tablebase-format.md), [`docs/az-encoding.md`](docs/az-encoding.md), [`docs/nnue-encoding.md`](docs/nnue-encoding.md), [`docs/evaluation-features.md`](docs/evaluation-features.md) | File formats and encodings |
 | [`docs/opening-sources.md`](docs/opening-sources.md) | The opening book against public sources |
-| [`docs/external-contenders.md`](docs/external-contenders.md), [`docs/external-engine-practice.md`](docs/external-engine-practice.md) | Rival engines; how chess and Go engines solve the same problems |
+| [`docs/external-contenders.md`](docs/external-contenders.md), [`docs/external-contacts.md`](docs/external-contacts.md), [`docs/external-engine-practice.md`](docs/external-engine-practice.md) | Rival engines and competitions; who to contact and the drafts (private repo only); how chess and Go engines solve the same problems |
 | [`docs/plans/`](docs/plans), [`docs/reviews/`](docs/reviews), [`docs/history/`](docs/history) | One live plan (`paper.md`) and the closed plans, status reviews, closed phases (and the founding brief) |
 | [`CLAUDE.md`](CLAUDE.md), [`CONTRIBUTING.md`](CONTRIBUTING.md) | Working workflow and conventions |
 
