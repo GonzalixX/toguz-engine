@@ -84,7 +84,7 @@ All examples are run from the repo root.
     `5+2`), `--mm-rated` (casual by default), `--mm-interval`
     (seconds between challenges, default 300), `--mm-no-leaderboard` (do not read
     the top 200 in Togyzqumalaq), `--mm-bots` (also challenge other bots),
-    `--state` (file with who has declined, default `state.json`),
+    `--state` (file with who has declined or left a challenge unanswered, both on a 24 h cooldown, default `state.json`),
     `--dry-run` (only log who it would challenge, does not send anything).
 
 ## Recommended first run

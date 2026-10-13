@@ -13,8 +13,9 @@ Manners, enforced here and not negotiable from the command line:
 - one outgoing challenge at a time, cancelled if unanswered;
 - never while a game is being played;
 - a user who declines with ``noBot``/``onlyBot``/``variant`` is never asked
-  again; any other decline puts them on a 24 h cooldown, and a finished game
-  on a shorter one — nobody gets pestered;
+  again; any other decline, and a challenge left unanswered until it is
+  cancelled, puts them on a 24 h cooldown, and a finished game on a shorter
+  one — nobody gets pestered;
 - at least ``interval_s`` between challenges (default five minutes).
 """
 
@@ -218,11 +219,13 @@ class Matchmaker:
         with self._lock:
             if self.pending is not None:
                 if self.now() - self.pending.since > self.cfg.challenge_timeout_s:
-                    log.info("challenge to %s unanswered: cancelling", self.pending.user)
+                    log.info("challenge to %s unanswered: cancelling, cooling down 24 h", self.pending.user)
                     try:
                         self.client.cancel_challenge(self.pending.challenge_id)
                     except ApiError as exc:
                         log.debug("cancel failed: %s", exc)
+                    self.cooldown[self.pending.user.lower()] = self.now() + DECLINE_COOLDOWN_S
+                    self._save_state()
                     self.pending = None
                 return None
             if self.games_in_progress() > 0:
