@@ -43,6 +43,16 @@ up below exactly as they are.
    complete game against the top-level bot of the commercial app
    TogyzQumalaq Pro. It doesn't replace an SPRT-capable anchor: it's a
    single loose game, with no Elo or interval. See section 8.2.
+7. **Update 2026-10-13 (section 9), which supersedes points 3-5 where they
+   differ.** The world championship of programs kept being played at the
+   Czech Open: results exist for 2015-2019 and 2023 (Kazakhstan won 2015,
+   2017, 2019 and 2023; Czech programs 2016 and 2018), the category was in
+   the 2024 programme, and 2025-2026 are unknown. Two strong rivals exist
+   that the earlier inventory missed: the AlphaZero of 9qum.com (July 2026,
+   publicly playable, ladder of claimed ratings up to ~2700+) and the open
+   engine 9Qumalaqv2 (alpha-beta + NNUE + a small tablebase + AlphaZero).
+   Neither has been played yet. Contacts and drafts:
+   `docs/external-contacts.md`.
 
 ## 1. What's automatable today
 
@@ -51,6 +61,9 @@ up below exactly as they are.
 | `alpha_zero_toguz_Qumalaq` | TKP bridge already written | exhausted (2/48) | historical anchor, no longer discriminates |
 | Ludii | headless Java API | unmeasured, presumably low | floor of "general AI without domain knowledge" + third rules source |
 | playstrategy.org | HTTP Bot API (OAuth), own bridge (`python/playstrategy-bot/`, ADR 0020) | official bots are weak, 1114-1839 internal Elo | games against humans, not a strength ceiling |
+| 9qum.com AI (section 9.2) | public web app and API; a bot account is the likely route, terms unchecked | claimed ratings 2000-2700+ (simulation counts, not measured Elo); the strongest playable rival | candidate external anchor, to be piloted |
+| 9Qumalaqv2 (section 9.3) | open repository (Rust engine with a `serve` mode); needs a bridge | measured only by its authors against 9qum | open engine to match, if the authors agree |
+| Pardubice program championship (section 9.1) | physical board, a person replays the moves, 30 s per move | the title-holders: Shambayev (KAZ), Noga (CZE) | the only tournament of programs; needs a registration |
 
 ### Ludii — the second anchor with the best cost/value ratio
 
@@ -148,6 +161,9 @@ The hypothesis that some fork did implement it was expressly
 investigated. It's ruled out. ADR 0013's conclusion stands.
 
 ## 3. What has demonstrated strength but isn't measurable
+
+(Section 9, 2026-10-13, updates this one: 3.1's dates and the later
+editions, and that Master Pro's author now has a contact.)
 
 ### 3.1 The world program championship (Pardubice)
 
