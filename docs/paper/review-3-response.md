@@ -53,7 +53,7 @@ Accepted. The family of 49 (and the "21 survive" narrative) is removed everywher
 | Q2 | Training curve: generation 20 and 10 over the seed network, generation 20 over 10 (decision match) | 3 | All rejected, adjusted p < 0.0001 |
 | Q3 | Search components on the champion: threads, tablebases, terminals (Table 3 re-runs) | 3 | Threads rejected; tablebases (p = 0.54) and terminals (p = 1.0) not, reported as excluded effects (above about +17 and +14 Elo) |
 | Q4 | Second suite: input effect and generation step, on the suite and on the 398 disjoint openings | 4 | All rejected; weakest the disjoint step, adjusted p = 0.0020 |
-| Q5 | External match against 9Qumalaqv2 | 1 | Pending |
+| Q5 | External match against 9Qumalaqv2 | 1 | Rejected (Section 7.6.1) |
 
 Notes:
 
