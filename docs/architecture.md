@@ -369,6 +369,10 @@ clock-budget formulas it re-exports, `tk-clock`. Three parts:
 (`bins/tk-engine/tests/engine.rs`, `bins/tk-engine/tests/arena.rs`).
 `python/alphazero-bridge/tkp_bridge.py` is a third-party TKP engine (not
 Rust) used as an external measurement anchor (brief §5).
+`python/tkp-9qumalaqv2/tkp_9qumalaqv2.py` is the same kind of adapter for the
+external engine 9Qumalaqv2: it speaks TKP to the arena and that engine's
+`serve` protocol (`go time <ms> pos <pos> nobook`) to the process, translating
+positions and moves with `kazakh_rules` (`docs/external-contenders.md`).
 `python/playstrategy-bot/` is the other TKP client in Python, on the
 opposite side: it consumes `tk-engine` as a subprocess (`tkp_engine.py::TkpEngine`)
 rather than acting as an engine itself (ADR 0020).

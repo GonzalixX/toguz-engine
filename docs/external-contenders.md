@@ -62,7 +62,7 @@ up below exactly as they are.
 | Ludii | headless Java API | unmeasured, presumably low | floor of "general AI without domain knowledge" + third rules source |
 | playstrategy.org | HTTP Bot API (OAuth), own bridge (`python/playstrategy-bot/`, ADR 0020) | official bots are weak, 1114-1839 internal Elo | games against humans, not a strength ceiling |
 | 9qum.com AI (section 9.2) | public web app and API; a bot account is the likely route, terms unchecked | claimed ratings 2000-2700+ (simulation counts, not measured Elo); the strongest playable rival | candidate external anchor, to be piloted |
-| 9Qumalaqv2 (section 9.3) | open repository (Rust engine with a `serve` mode); needs a bridge | measured only by its authors against 9qum | open engine to match, if the authors agree |
+| 9Qumalaqv2 (section 9.3) | open repository (Rust engine with a `serve` mode); TKP adapter written (`python/tkp-9qumalaqv2`) | measured only by its authors against 9qum | open engine to match, if the authors agree |
 | Pardubice program championship (section 9.1) | physical board, a person replays the moves, 30 s per move | the title-holders: Shambayev (KAZ), Noga (CZE) | the only tournament of programs; needs a registration |
 
 ### Ludii — the second anchor with the best cost/value ratio
