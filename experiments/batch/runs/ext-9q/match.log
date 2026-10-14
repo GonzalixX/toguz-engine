@@ -1,0 +1,59 @@
+load 9
+load 5
+load 
+load 2
+load 1
+load 65
+load 0
+load 2
+load 1
+pilot start 2026-10-14T19:18:36Z
+wrote experiments/results\2026-10-14-ext-9q-pilot-n10-movetime1000.json
+wrote experiments/results\2026-10-14-ext-9q-pilot-n10-movetime1000.tkn
+load 4
+load 0
+load 4
+match start 2026-10-14T19:47:32Z
+fixed-N match stopped by amendment 2026-10-14T20:14:54Z
+load 4
+load 0
+load 3
+pilot start 2026-10-14T20:16:40Z
+load 
+load 2
+load 0
+load 3
+match start 2026-10-14T20:18:05Z
+200-pair run stopped for amendment 2 (25 pairs) 2026-10-14T20:22:32Z
+load 3
+load 1
+load 2
+pilot start 2026-10-14T20:24:08Z
+load 0
+load 0
+load 
+load 6
+load 1
+load 0
+match start 2026-10-14T20:25:48Z
+all done 2026-10-14T20:25:48Z
+load 2
+load 3
+load 3
+pilot start 2026-10-14T20:31:24Z
+load 3
+load 4
+load 6
+match start 2026-10-14T20:31:47Z
+all done 2026-10-14T20:31:48Z
+load 1
+load 4
+load 0
+pilot start 2026-10-14T20:33:48Z
+load 2
+load 2
+load 2
+match start 2026-10-14T20:34:11Z
+wrote experiments/results\2026-10-14-ext-9q-champion-vs-9qumalaqv2-movetime1000.json
+wrote experiments/results\2026-10-14-ext-9q-champion-vs-9qumalaqv2-movetime1000.tkn
+all done 2026-10-14T21:18:47Z
