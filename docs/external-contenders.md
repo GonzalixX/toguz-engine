@@ -562,15 +562,38 @@ Everything here is unverified until the adapter pilots exist.
   ends it when the side to move has no move. Our referee's rules decide. If a
   player empties their own row the engine answers `terminal` and we continue;
   games where the difference arises are counted separately.
+- Protocol (paper 7.6.1, fixed 2026-10-14 before playing): commit `a5d3f35`,
+  `serve` mode (the alpha-beta + NNUE engine of its `engine/` crate, not its
+  AlphaZero code), `nobook`, endgame table from its own `egtb-gen 4 egtb.bin`
+  (67.6 MB), run from `engine/`. Theirs `ENGINE_THREADS=1`, `TT_SIZE_MB=1024`;
+  ours champion with tablebases, no book, `Threads 1`, `tree_mb 1024`. One
+  pair at a time (arena `--threads 1`), machine idle with the PlayStrategy bot
+  stopped. `--tc movetime=1000`; the adapter sends `go time 950`. A move over
+  limit + grace is a forfeit, reported, for either side. 200 pairs on the
+  first 200 lines of `kazakh-balanced-600`; a 10-pair pilot at 1,000 ms, not a
+  decision. Our referee's rules decide (repetition and the 500-half-move cap
+  apply to both); games ended by repetition, cap or a row-empty position are
+  reported separately. When it answers `terminal` where our rules continue,
+  the adapter plays the lowest-numbered legal pit, logs
+  `info string external-terminal` and flags the game; in a blocked-pit
+  (atsyrau) position it answers `bestmove none`. Analysis: primary = score
+  under our rules (pentanomial Elo, H0 Elo = 0, two-sided 0.05, family Q5,
+  m = 1); sensitivity 1 = games that reached a row-empty position stopped
+  there and scored by their rule (from the legality replay); sensitivity 2 =
+  excluding pairs containing such a game (selection caveat). Every game is
+  replayed through `tk-core`.
 - Task: a Python TKP-to-`serve` adapter under `python/`, usable as
   `tkp:cmd=...`; a pilot; then ADR 0019 on `kazakh-balanced-600`.
 
 ### 10.2 ansarzeinulla/9Q
 
 C++, MIT. `--uci`, move list, `go depth|movetime`, `bestmove 1..9`. Its perft
-at depth 2 gives 73 where ours gives 81: **verify its rules before measuring**
-and record the cause (a rules bug on their side, or a genuine convention
-difference that belongs in `docs/rules-open-questions.md`).
+at depth 2 gives 73, which **agrees** with ours (73 leaves, paper Appendix B:
+eight of White's nine first moves capture a ten-stone pit and leave Black
+eight replies, pit 1 captures nothing and leaves nine, 8 x 8 + 9 = 73). An
+earlier version of this note said ours gives 81; that was wrong (corrected
+2026-10-14, paper review 3, M5). Deeper depths are unverified: compare its
+perft with the table before relying on its rules.
 
 ### 10.3 9qum.com
 
