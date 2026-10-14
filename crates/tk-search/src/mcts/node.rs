@@ -482,7 +482,8 @@ impl Arena {
         arena
     }
 
-    /// Number of materialised nodes.
+    /// Number of materialised nodes (used by the debug/test consistency check).
+    #[cfg(any(test, debug_assertions))]
     pub(super) fn len(&self) -> usize {
         self.nodes.len()
     }
@@ -493,7 +494,8 @@ impl Arena {
         self.nodes.is_empty()
     }
 
-    /// The materialised nodes, in index order.
+    /// The materialised nodes, in index order (used by the debug/test consistency check).
+    #[cfg(any(test, debug_assertions))]
     pub(super) fn iter(&self) -> impl Iterator<Item = &Node> {
         self.nodes.iter()
     }
