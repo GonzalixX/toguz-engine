@@ -1,6 +1,6 @@
 # 2026-10-13: paper final data (champion's node-doubling curve, tuzdik frequency, tablebase generation time)
 
-Data record for `docs/paper/draft.md` (§7.5 Table 5b, Appendices C, D, F, H). Paper data, not ladder entries. Record A:R37.
+Data record for `docs/paper/draft.md` (§7.5 Table 4b, formerly 5b, Appendices C, D, F, H). Paper data, not ladder entries. Record A:R37.
 
 Conventions: Elo is first-named over second, 95 % pentanomial interval; pentanomial order is 0, 0.5, 1, 1.5, 2 points per pair
 of the first-named side. Seed is `1048576*K`. Machine: the paper's laptop (AMD Ryzen 7 8845HS, 8 cores, 15.3 GB RAM). Driver

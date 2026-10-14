@@ -43,7 +43,7 @@ in `experiments/ELO.md` and the logs it indexes.
 3. **The right network for the budget** (3.6) - measured 2026-10-09, not
    adopted: the residual net ties at 1 s and loses at 100 ms, so the v1 ships
    one network (`experiments/log/2026-10-09-roadmap-3.6-res3.md`); the paper's
-   time fit puts the crossing near 345 ms (slope does not survive Holm, adjusted p 0.089 in the family of 46; §10 item 4).
+   time fit puts the crossing near 345 ms (slope does not survive Holm, adjusted p 0.089 in revision 2's family of 46, which revision 3 replaced by declared families; §10 item 4).
 4. **A sensible clock default** - done, the current one is kept (4.5).
 5. **An opening book built by the champion itself** - done 2026-10-10:
    `data/books/kazakh-fb311c-gen20.tkb` (v1.1: 4 h + 2 h additive, 17,626 positions, every first move and reply covered;
@@ -379,9 +379,9 @@ Order from here:
    - **Done:** revision 1 (#87, #88) and the text of revision 2 (#90: `docs/paper/review-2.md` answered, `audit-rev2.md` applied, bibliography verified).
    - **(a) Training machine only.** Done 2026-10-13: every queue of `experiments/batch/runs/paper-todo/` is collected (`experiments/log/2026-10-10-paper-todo-measurements.md`, `experiments/log/2026-10-13-paper-queues-part2.md`), including the clock cells and the panel binary check.
    - **(b) Integrate (anywhere).** Done 2026-10-13: `docs/paper/draft.md` is filled, Appendix H recomputed (49 comparisons after the champion's doubling cells, 21 survive), Fig. 3 regenerated. The champion's node-doubling curve, the tuzdik frequency and the tablebase generation time were filled the same day (`experiments/log/2026-10-13-paper-final-data.md`). Left in the draft: `TODO(data)` for the games against the mobile application (Gonza), the external-opponent matches (c2 below) and the Zenodo DOI.
-   - **(c) Review 3 (anywhere).** Repeat the referee review and the number audit until minor revision or acceptance.
-   - **(c2) External opponents before publication (P0, Gonza, 2026-10-13/14).** Play third-party programs under ADR 0019 on `kazakh-balanced-600` before the paper is submitted; the draft's §7.6.1 carries the `TODO(data)`. Order: (1) a Python TKP-to-`serve` adapter for 9Qumalaqv2 (usable as `tkp:cmd=...`), a pilot, then the match under a clock, always without its book, counting separately the games where its row-empty termination differs from ours; (2) ansarzeinulla/9Q after a rules check (its perft at depth 2 is 73, ours 81); (3) 9qum.com once its owners have been contacted and agree (`docs/external-contacts.md`). Operational notes: `docs/external-contenders.md` §10.
-   - **(d) Condense** the main text, about 11,400 words, towards the venue's norm.
+   - **(c) Review 3 (anywhere).** Review 3 is answered (#100, `docs/paper/review-3-response.md`; the audit is `docs/paper/audit-rev3.md`); the response is pending its own re-review. Repeat the referee review and the number audit until minor revision or acceptance.
+   - **(c2) External opponents before publication (P0, Gonza, 2026-10-13/14).** Play third-party programs under ADR 0019 on `kazakh-balanced-600` before the paper is submitted; the draft's §7.6.1 carries the `TODO(data)`. Order: (1) a Python TKP-to-`serve` adapter for 9Qumalaqv2 (usable as `tkp:cmd=...`), a pilot, then the match under a clock, always without its book, counting separately the games where its row-empty termination differs from ours; (2) ansarzeinulla/9Q after a rules check (its perft at depth 2, 73, agrees with ours; deeper depths unverified); (3) 9qum.com once its owners have been contacted and agree (`docs/external-contacts.md`). Operational notes: `docs/external-contenders.md` §10.
+   - **(d) Condense** the main text towards the venue's norm. First pass done 2026-10-14 (branch `docs-paper-condense`): about 8,200 words of prose (10,503 counting tables and captions; the 7,500 target is not met, excess in Sections 5, 6, 7.7 and 8, `docs/paper/review-3-response.md` M7); the abstract is 248 words. Provenance, side-tests and anecdotes moved to Appendices A, F, G, H, I, J, K, L and M (`docs/paper/README.md`).
    - **(e) Gonza.** (The author data are filled: Gonzalo Bobillo Rincón, independent researcher.) Check whether `kz.enu` has four levels; optionally play 5 to 10 games against TogyzQumalaq Pro; optionally e-mail Zhussupova; the Zenodo deposit.
    - **(f) Submit.** LaTeX in the venue's template, arXiv, then the journal.
 2. **3.20** (one decision), then **4.9** (probe latency). 3.22 is closed (2026-10-13: 12 epochs against 6 at generation 20, 0.0 [−16.7, +16.7]).
@@ -390,14 +390,15 @@ Order from here:
    follow-up).
 4. The long-control net-by-budget question: `fb36-res3` against
    `fb311c-gen20` at the long controls, settled with the paper's
-   strength-versus-time curve (section 3.6), whose pre-specified fit decides
-   it. The 300 ms and 3 s cells are measured and the fit is done
+   strength-versus-time curve (section 3.6). The 300 ms and 3 s cells are
+   measured and the post hoc fit (paper §7.5, revision 3) suggests the answer
    (2026-10-13, `experiments/log/2026-10-13-paper-queues-part2.md`): +35.2 Elo
    per decade of time [+11.5, +58.9], zero crossing at 345 ms (148 to 802 ms,
-   delta method), residual chi-square 1.46 on 2 degrees of freedom. The slope
-   does not survive Holm's correction in the paper's family of 46
-   comparisons (adjusted p = 0.089), and the residual network is confounded
-   with its training data and recipe. Whether it changes the network per
+   delta method), residual chi-square 1.46 on 2 degrees of freedom. The fit
+   was chosen after the data were seen and lies outside every confirmatory
+   family of paper Appendix H (the single family of 46 comparisons, where
+   its slope had adjusted p = 0.089, was replaced in revision 3), and the
+   residual network is confounded with its training data and recipe. Whether it changes the network per
    budget for the long controls is the coordinator's call.
 5. Opportunistic: section 5's round-sizing, sections 6 and 8.
 
