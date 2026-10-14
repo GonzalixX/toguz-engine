@@ -2286,3 +2286,97 @@ main ply090 20k/1 run was an outlier at 112.5 ms and is left out). Accepted:
 the same memory now holds about 3.5× the simulations, so long searches stop
 stalling at the cap, and in-search growth no longer copies the tree under a
 deadline (the 4.3 time forfeits). No Elo measurement (Gonza, 2026-10-08).
+
+## 2026-10-14 - cost per evaluation of the 237 and 407 network inputs (`net_inputs`)
+
+New bench `benches/net_inputs.rs` (paper, referee question): the cost of one
+`az` leaf evaluation (encode plus forward pass) with the 237-wide NNUE `encode`
+against the 407-wide `encode_az` (roadmap 3.8), at batch 1 to 5, where a Gumbel
+search lives (about 3.5 leaves per `evaluate_batch` on kazakh). Corpus: 240
+positions, which are the end positions of `data/openings/kazakh-balanced-600.txt`
+and each of them played on by 10, 30 and 60 seeded random plies (seed
+`1048576`, terminals skipped, first 240 in file order). Every iteration
+evaluates all 240 positions in consecutive batches of `n`, so the work is the
+same at every batch size. The figures are criterion **medians divided by
+240**, in ns per evaluation. Forward at batch `n` is `total - encode` (a batch
+runs the same per-input kernel with one shared scratch buffer). Forward at
+batch 1 is also measured directly (`evaluate_input` on inputs encoded
+beforehand), as a cross-check.
+
+| Data | Value |
+| --- | --- |
+| CPU | AMD Ryzen 7 8845HS (8 cores / 16 threads), Windows 11 Pro 10.0.26100 |
+| Toolchain | `rustc 1.98.1 (48a229cea 2026-09-01)`, `target-cpu=x86-64-v3`, profile `bench` |
+| Code | `origin/main` `be9ea06` plus the new bench (branch `bench-encode-forward`) |
+| Run | 2026-10-14 00:39-00:46, one run. The machine was alone: `LoadPercentage` read 5 / 9 / 12 % before the run. The PlayStrategy bot was connected and did not play during the run: its log shows no game between 00:35 and 03:34. Raw criterion output is in `target/criterion/net_inputs_*` |
+
+Networks (all have a 256-wide second layer and three heads):
+
+| Net | Input | First layer | Parameters |
+| --- | ---: | ---: | ---: |
+| `fb38-control237` | 237 | 256 | 129,547 |
+| `fb38-control237-w344` | 237 | 344 | 173,019 |
+| `fb38-new407` | 407 | 256 | 173,067 |
+| `fb311c-gen20` (champion) | 407 | 256 | 173,067 |
+
+Encoding alone, ns per position:
+
+| Batch | `encode` 237 | `encode_az` 407 | 407/237 |
+| ---: | ---: | ---: | ---: |
+| 1 | 99.3 | 306.0 | 3.08 |
+| 2 | 89.0 | 296.5 | 3.33 |
+| 3 | 90.0 | 295.4 | 3.28 |
+| 4 | 90.2 | 294.3 | 3.26 |
+| 5 | 86.0 | 290.0 | 3.37 |
+
+Total (`evaluate_batch`, encode plus forward), ns per evaluation:
+
+| Batch | control237 | control237-w344 | new407 | gen20 | new407/control237 | gen20/control237 | new407/w344 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 2565.9 | 2991.8 | 2638.7 | 2783.6 | 1.028 | 1.085 | 0.882 |
+| 2 | 2491.3 | 2895.3 | 2535.9 | 2651.0 | 1.018 | 1.064 | 0.876 |
+| 3 | 2449.1 | 2877.6 | 2508.8 | 2614.3 | 1.024 | 1.067 | 0.872 |
+| 4 | 2433.3 | 2858.3 | 2493.7 | 2574.5 | 1.025 | 1.058 | 0.872 |
+| 5 | 2436.7 | 2853.6 | 2488.9 | 2593.4 | 1.021 | 1.064 | 0.872 |
+
+Forward pass (`total - encode`), ns per evaluation:
+
+| Batch | control237 | control237-w344 | new407 | gen20 | new407/control237 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 2466.6 | 2892.5 | 2332.7 | 2477.6 | 0.946 |
+| 2 | 2402.3 | 2806.3 | 2239.4 | 2354.5 | 0.932 |
+| 3 | 2359.1 | 2787.6 | 2213.4 | 2318.9 | 0.938 |
+| 4 | 2343.1 | 2768.1 | 2199.4 | 2280.2 | 0.939 |
+| 5 | 2350.7 | 2767.6 | 2198.9 | 2303.4 | 0.935 |
+| 1, measured directly | 2392.8 | 2833.7 | 2238.4 | 2350.2 | 0.935 |
+
+All 95 % confidence intervals of the medians are within ±0.8 % of the median.
+The direct batch-1 forward is 2-5 % below `total - encode` at batch 1
+(3.0 / 2.0 / 4.0 / 5.1 % for control237 / w344 / new407 / gen20). The cause
+was not measured: both paths allocate an input buffer and a scratch buffer,
+so possible contributors are the result `Vec` that only `evaluate_batch`
+allocates and run-to-run noise between the two groups.
+
+Reading:
+
+- The 407 input costs 2-3 % more per evaluation than the 237 input at equal
+  layer widths (new407 against control237, batch 1-5). The encoding is 3.1-3.4×
+  dearer (about +200 ns), and that is the whole difference. The forward pass of
+  new407 is 5-7 % *cheaper* than control237's, even though its first layer
+  reads 170 more inputs.
+- The forward pass does not depend on the input width alone. The kernel skips
+  zero inputs and zero hidden activations, so trained weights change the cost.
+  new407 and gen20 have the same shape, and gen20's forward is 5 % slower. This
+  is as large as the gap between the two inputs, so input width is not what
+  decides the forward cost. That the reason is how many hidden units are active
+  is an inference from the kernel; it was not measured.
+- Against the equal-parameter control (`control237-w344`, 344-wide first
+  layer), the 407 nets are 12-13 % cheaper (new407) and 7-10 % cheaper (gen20),
+  presumably because of its 344-wide hidden layer feeding the second layer
+  (not measured; the kernel skips zero hidden activations, so that layer is
+  not dense).
+- At equal net, batch 5 against batch 1 saves 5-7 % per evaluation
+  (4.6-6.8 %); that the saving is one scratch buffer and one allocation shared
+  across the batch is inferred from the code, not measured. Encoding is 3-4 %
+  of the total with the 237 input (3.5-3.9 % for control237, 3.0-3.3 % for
+  w344) and 11-12 % with the 407 input.
