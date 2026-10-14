@@ -61,9 +61,11 @@ Reading notes:
   `docs/plans/paper.md`).
 - Human play: one hand-played win against a strong commercial app (same
   file); the PlayStrategy bot plays humans on its own account.
-- Not played yet (2026-10-13): the AlphaZero of 9qum.com, the open engine
-  9Qumalaqv2 and the Pardubice program championship, which was still run in
-  2023. Evidence in `docs/external-contenders.md` §9; who to ask in
+- Third-party engine played (2026-10-14): the open engine 9Qumalaqv2, 25 pairs
+  at 1,000 ms, champion 49-0-1
+  (`experiments/log/2026-10-14-ext-9qumalaqv2-match.md`).
+- Not played yet (2026-10-14): the AlphaZero of 9qum.com and the Pardubice
+  program championship, which was still run in 2023. Evidence in `docs/external-contenders.md` §9; who to ask in
   `docs/external-contacts.md`.
 
 ## Quick start

@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh,threads=1,tree_mb=1024",
+      "tkp:cmd=uv,args=run;--project;C:/Users/gonza/Documents/Proyectos/toguz/python/tkp-9qumalaqv2;python;C:/Users/gonza/Documents/Proyectos/toguz/python/tkp-9qumalaqv2/tkp_9qumalaqv2.py;--engine;C:/Users/gonza/Documents/Proyectos/ext/9Qumalaqv2/target/release/togyzkumalaq-engine.exe;--cwd;C:/Users/gonza/Documents/Proyectos/ext/9Qumalaqv2/engine;--margin-ms;50,Threads=1,Hash=1024,timeout=15000"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=1000",
+    "pairs": 10,
+    "opening_plies": null,
+    "openings_file": {
+      "path": "experiments/batch/runs/ext-9q/pilot-openings.txt",
+      "sha256": "2ce5cab987d659bdada962f5b93eed2be6713c4a01193d69ec0f5bdc4220b21f"
+    },
+    "seed": 7653556224,
+    "threads": 1,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh,threads=1,tree_mb=1024",
+      "b": "tkp:cmd=uv,args=run;--project;C:/Users/gonza/Documents/Proyectos/toguz/python/tkp-9qumalaqv2;python;C:/Users/gonza/Documents/Proyectos/toguz/python/tkp-9qumalaqv2/tkp_9qumalaqv2.py;--engine;C:/Users/gonza/Documents/Proyectos/ext/9Qumalaqv2/target/release/togyzkumalaq-engine.exe;--cwd;C:/Users/gonza/Documents/Proyectos/ext/9Qumalaqv2/engine;--margin-ms;50,Threads=1,Hash=1024,timeout=15000",
+      "pairs": 10,
+      "games": 20,
+      "pentanomial": [
+        0,
+        0,
+        0,
+        0,
+        10
+      ],
+      "wins": 20,
+      "draws": 0,
+      "losses": 0,
+      "score": 0.9997501249375312,
+      "elo": null,
+      "elo_ci95": null,
+      "elo_infinite": true,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 540721670,
+      "totals": {
+        "a": {
+          "time_s": 1169.9377731,
+          "nodes": 339545942,
+          "plies": 1170
+        },
+        "b": {
+          "time_s": 528.5313367,
+          "nodes": 201175728,
+          "plies": 1160
+        }
+      },
+      "resumed_pairs": 0,
+      "elapsed_s": 1712.0389537,
+      "games_per_s": 0.011681977186778773
+    }
+  ],
+  "games_file": "2026-10-14-ext-9q-pilot-n10-movetime1000.tkn",
+  "elapsed_s": 1713.4863442,
+  "games_per_s": 0.01167210936211907
+}

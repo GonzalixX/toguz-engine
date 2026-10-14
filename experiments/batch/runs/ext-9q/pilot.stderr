@@ -1,0 +1,115 @@
+NNUE loaded: 40 → 256 → 32 → 1 (18753 params)
+NNUE loaded from nnue_weights.bin
+EGTB loaded: 3979064 entries, max 4 stones
+Opening book loaded: 21016 positions
+info string 9q-summary terminals=0 fallbacks=0
+NNUE loaded: 40 → 256 → 32 → 1 (18753 params)
+NNUE loaded from nnue_weights.bin
+EGTB loaded: 3979064 entries, max 4 stones
+Opening book loaded: 21016 positions
+info string 9q-summary terminals=0 fallbacks=0
+NNUE loaded: 40 → 256 → 32 → 1 (18753 params)
+NNUE loaded from nnue_weights.bin
+EGTB loaded: 3979064 entries, max 4 stones
+Opening book loaded: 21016 positions
+info string 9q-summary terminals=0 fallbacks=0
+az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh,threads=1,tree_mb=1024 vs tkp:cmd=uv,args=run;--project;C:/Users/gonza/Documents/Proyectos/toguz/python/tkp-9qumalaqv2;python;C:/Users/gonza/Documents/Proyectos/toguz/python/tkp-9qumalaqv2/tkp_9qumalaqv2.py;--engine;C:/Users/gonza/Documents/Proyectos/ext/9Qumalaqv2/target/release/togyzkumalaq-engine.exe;--cwd;C:/Users/gonza/Documents/Proyectos/ext/9Qumalaqv2/engine;--margin-ms;50,Threads=1,Hash=1024,timeout=15000: 1/10 pairs  score 0.998  elo +1041.3 [+408.4, +inf]
+NNUE loaded: 40 → 256 → 32 → 1 (18753 params)
+NNUE loaded from nnue_weights.bin
+EGTB loaded: 3979064 entries, max 4 stones
+Opening book loaded: 21016 positions
+info string 9q-summary terminals=0 fallbacks=0
+NNUE loaded: 40 → 256 → 32 → 1 (18753 params)
+NNUE loaded from nnue_weights.bin
+EGTB loaded: 3979064 entries, max 4 stones
+Opening book loaded: 21016 positions
+info string 9q-summary terminals=0 fallbacks=0
+az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh,threads=1,tree_mb=1024 vs tkp:cmd=uv,args=run;--project;C:/Users/gonza/Documents/Proyectos/toguz/python/tkp-9qumalaqv2;python;C:/Users/gonza/Documents/Proyectos/toguz/python/tkp-9qumalaqv2/tkp_9qumalaqv2.py;--engine;C:/Users/gonza/Documents/Proyectos/ext/9Qumalaqv2/target/release/togyzkumalaq-engine.exe;--cwd;C:/Users/gonza/Documents/Proyectos/ext/9Qumalaqv2/engine;--margin-ms;50,Threads=1,Hash=1024,timeout=15000: 2/10 pairs  score 0.999  elo +1161.5 [+536.5, +inf]
+NNUE loaded: 40 → 256 → 32 → 1 (18753 params)
+NNUE loaded from nnue_weights.bin
+EGTB loaded: 3979064 entries, max 4 stones
+Opening book loaded: 21016 positions
+info string 9q-summary terminals=0 fallbacks=0
+NNUE loaded: 40 → 256 → 32 → 1 (18753 params)
+NNUE loaded from nnue_weights.bin
+EGTB loaded: 3979064 entries, max 4 stones
+Opening book loaded: 21016 positions
+info string 9q-summary terminals=0 fallbacks=0
+az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh,threads=1,tree_mb=1024 vs tkp:cmd=uv,args=run;--project;C:/Users/gonza/Documents/Proyectos/toguz/python/tkp-9qumalaqv2;python;C:/Users/gonza/Documents/Proyectos/toguz/python/tkp-9qumalaqv2/tkp_9qumalaqv2.py;--engine;C:/Users/gonza/Documents/Proyectos/ext/9Qumalaqv2/target/release/togyzkumalaq-engine.exe;--cwd;C:/Users/gonza/Documents/Proyectos/ext/9Qumalaqv2/engine;--margin-ms;50,Threads=1,Hash=1024,timeout=15000: 3/10 pairs  score 0.999  elo +1231.8 [+609.4, +inf]
+NNUE loaded: 40 → 256 → 32 → 1 (18753 params)
+NNUE loaded from nnue_weights.bin
+EGTB loaded: 3979064 entries, max 4 stones
+Opening book loaded: 21016 positions
+info string 9q-summary terminals=0 fallbacks=0
+NNUE loaded: 40 → 256 → 32 → 1 (18753 params)
+NNUE loaded from nnue_weights.bin
+EGTB loaded: 3979064 entries, max 4 stones
+Opening book loaded: 21016 positions
+info string 9q-summary terminals=0 fallbacks=0
+az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh,threads=1,tree_mb=1024 vs tkp:cmd=uv,args=run;--project;C:/Users/gonza/Documents/Proyectos/toguz/python/tkp-9qumalaqv2;python;C:/Users/gonza/Documents/Proyectos/toguz/python/tkp-9qumalaqv2/tkp_9qumalaqv2.py;--engine;C:/Users/gonza/Documents/Proyectos/ext/9Qumalaqv2/target/release/togyzkumalaq-engine.exe;--cwd;C:/Users/gonza/Documents/Proyectos/ext/9Qumalaqv2/engine;--margin-ms;50,Threads=1,Hash=1024,timeout=15000: 4/10 pairs  score 0.999  elo +1281.8 [+660.6, +inf]
+NNUE loaded: 40 → 256 → 32 → 1 (18753 params)
+NNUE loaded from nnue_weights.bin
+EGTB loaded: 3979064 entries, max 4 stones
+Opening book loaded: 21016 positions
+info string 9q-summary terminals=0 fallbacks=0
+NNUE loaded: 40 → 256 → 32 → 1 (18753 params)
+NNUE loaded from nnue_weights.bin
+EGTB loaded: 3979064 entries, max 4 stones
+Opening book loaded: 21016 positions
+info string 9q-summary terminals=0 fallbacks=0
+az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh,threads=1,tree_mb=1024 vs tkp:cmd=uv,args=run;--project;C:/Users/gonza/Documents/Proyectos/toguz/python/tkp-9qumalaqv2;python;C:/Users/gonza/Documents/Proyectos/toguz/python/tkp-9qumalaqv2/tkp_9qumalaqv2.py;--engine;C:/Users/gonza/Documents/Proyectos/ext/9Qumalaqv2/target/release/togyzkumalaq-engine.exe;--cwd;C:/Users/gonza/Documents/Proyectos/ext/9Qumalaqv2/engine;--margin-ms;50,Threads=1,Hash=1024,timeout=15000: 5/10 pairs  score 1.000  elo +1320.5 [+700.1, +inf]
+NNUE loaded: 40 → 256 → 32 → 1 (18753 params)
+NNUE loaded from nnue_weights.bin
+EGTB loaded: 3979064 entries, max 4 stones
+Opening book loaded: 21016 positions
+info string 9q-summary terminals=0 fallbacks=0
+NNUE loaded: 40 → 256 → 32 → 1 (18753 params)
+NNUE loaded from nnue_weights.bin
+EGTB loaded: 3979064 entries, max 4 stones
+Opening book loaded: 21016 positions
+info string 9q-summary terminals=0 fallbacks=0
+az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh,threads=1,tree_mb=1024 vs tkp:cmd=uv,args=run;--project;C:/Users/gonza/Documents/Proyectos/toguz/python/tkp-9qumalaqv2;python;C:/Users/gonza/Documents/Proyectos/toguz/python/tkp-9qumalaqv2/tkp_9qumalaqv2.py;--engine;C:/Users/gonza/Documents/Proyectos/ext/9Qumalaqv2/target/release/togyzkumalaq-engine.exe;--cwd;C:/Users/gonza/Documents/Proyectos/ext/9Qumalaqv2/engine;--margin-ms;50,Threads=1,Hash=1024,timeout=15000: 6/10 pairs  score 1.000  elo +1352.2 [+732.3, +inf]
+NNUE loaded: 40 → 256 → 32 → 1 (18753 params)
+NNUE loaded from nnue_weights.bin
+EGTB loaded: 3979064 entries, max 4 stones
+Opening book loaded: 21016 positions
+info string 9q-summary terminals=0 fallbacks=0
+NNUE loaded: 40 → 256 → 32 → 1 (18753 params)
+NNUE loaded from nnue_weights.bin
+EGTB loaded: 3979064 entries, max 4 stones
+Opening book loaded: 21016 positions
+info string 9q-summary terminals=0 fallbacks=0
+az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh,threads=1,tree_mb=1024 vs tkp:cmd=uv,args=run;--project;C:/Users/gonza/Documents/Proyectos/toguz/python/tkp-9qumalaqv2;python;C:/Users/gonza/Documents/Proyectos/toguz/python/tkp-9qumalaqv2/tkp_9qumalaqv2.py;--engine;C:/Users/gonza/Documents/Proyectos/ext/9Qumalaqv2/target/release/togyzkumalaq-engine.exe;--cwd;C:/Users/gonza/Documents/Proyectos/ext/9Qumalaqv2/engine;--margin-ms;50,Threads=1,Hash=1024,timeout=15000: 7/10 pairs  score 1.000  elo +1378.9 [+759.4, +inf]
+NNUE loaded: 40 → 256 → 32 → 1 (18753 params)
+NNUE loaded from nnue_weights.bin
+EGTB loaded: 3979064 entries, max 4 stones
+Opening book loaded: 21016 positions
+info string 9q-summary terminals=0 fallbacks=0
+NNUE loaded: 40 → 256 → 32 → 1 (18753 params)
+NNUE loaded from nnue_weights.bin
+EGTB loaded: 3979064 entries, max 4 stones
+Opening book loaded: 21016 positions
+info string 9q-summary terminals=0 fallbacks=0
+az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh,threads=1,tree_mb=1024 vs tkp:cmd=uv,args=run;--project;C:/Users/gonza/Documents/Proyectos/toguz/python/tkp-9qumalaqv2;python;C:/Users/gonza/Documents/Proyectos/toguz/python/tkp-9qumalaqv2/tkp_9qumalaqv2.py;--engine;C:/Users/gonza/Documents/Proyectos/ext/9Qumalaqv2/target/release/togyzkumalaq-engine.exe;--cwd;C:/Users/gonza/Documents/Proyectos/ext/9Qumalaqv2/engine;--margin-ms;50,Threads=1,Hash=1024,timeout=15000: 8/10 pairs  score 1.000  elo +1402.1 [+782.9, +inf]
+NNUE loaded: 40 → 256 → 32 → 1 (18753 params)
+NNUE loaded from nnue_weights.bin
+EGTB loaded: 3979064 entries, max 4 stones
+Opening book loaded: 21016 positions
+info string 9q-summary terminals=0 fallbacks=0
+NNUE loaded: 40 → 256 → 32 → 1 (18753 params)
+NNUE loaded from nnue_weights.bin
+EGTB loaded: 3979064 entries, max 4 stones
+Opening book loaded: 21016 positions
+info string 9q-summary terminals=0 fallbacks=0
+az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh,threads=1,tree_mb=1024 vs tkp:cmd=uv,args=run;--project;C:/Users/gonza/Documents/Proyectos/toguz/python/tkp-9qumalaqv2;python;C:/Users/gonza/Documents/Proyectos/toguz/python/tkp-9qumalaqv2/tkp_9qumalaqv2.py;--engine;C:/Users/gonza/Documents/Proyectos/ext/9Qumalaqv2/target/release/togyzkumalaq-engine.exe;--cwd;C:/Users/gonza/Documents/Proyectos/ext/9Qumalaqv2/engine;--margin-ms;50,Threads=1,Hash=1024,timeout=15000: 9/10 pairs  score 1.000  elo +1422.6 [+803.5, +inf]
+NNUE loaded: 40 → 256 → 32 → 1 (18753 params)
+NNUE loaded from nnue_weights.bin
+EGTB loaded: 3979064 entries, max 4 stones
+Opening book loaded: 21016 positions
+info string 9q-summary terminals=0 fallbacks=0
+NNUE loaded: 40 → 256 → 32 → 1 (18753 params)
+NNUE loaded from nnue_weights.bin
+EGTB loaded: 3979064 entries, max 4 stones
+Opening book loaded: 21016 positions
+info string 9q-summary terminals=0 fallbacks=0
+az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh,threads=1,tree_mb=1024 vs tkp:cmd=uv,args=run;--project;C:/Users/gonza/Documents/Proyectos/toguz/python/tkp-9qumalaqv2;python;C:/Users/gonza/Documents/Proyectos/toguz/python/tkp-9qumalaqv2/tkp_9qumalaqv2.py;--engine;C:/Users/gonza/Documents/Proyectos/ext/9Qumalaqv2/target/release/togyzkumalaq-engine.exe;--cwd;C:/Users/gonza/Documents/Proyectos/ext/9Qumalaqv2/engine;--margin-ms;50,Threads=1,Hash=1024,timeout=15000: 10/10 pairs  score 1.000  elo +1440.9 [+822.0, +inf]

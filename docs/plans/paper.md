@@ -86,7 +86,7 @@ config in `experiments/`.
    - An independent referee review (`docs/paper/review-3.md`) and an audit of the new numbers against their JSONs, as in `audit-rev2.md`.
    - Answer them in `review-3-response.md`, and repeat until the referee recommends minor revision or acceptance.
 3b. **External opponents (Gonza, 2026-10-13/14): submission waits for these matches.**
-   - Matches against 9Qumalaqv2 (adapter first), ansarzeinulla/9Q (after a rules check) and 9qum.com (after contacting its owners), under ADR 0019 on `kazakh-balanced-600`; the draft's §7.6.1 holds the `TODO(data)`.
+   - 9Qumalaqv2: done 2026-10-14, champion 49-0-1 in 25 pairs at `movetime=1000` (`experiments/log/2026-10-14-ext-9qumalaqv2-match.md`, draft §7.6.1). Pending: ansarzeinulla/9Q (after a rules check) and 9qum.com (next rival, after contacting its owners), under ADR 0019 on `kazakh-balanced-600`; the draft's §7.6.1 holds the `TODO(data)`.
    - Details: `docs/roadmap.md` §10 (c2), `docs/external-contenders.md` §10, `docs/external-contacts.md`.
 4. **Anywhere: condense.** First pass done 2026-10-14 (branch `docs-paper-condense`, plan `docs/paper/review-3.md` §4, response M7): main text 8,239 prose words (10,503 counting tables and captions; the 7,500 target is not met) by the script of `docs/paper/README.md`, abstract 248; detail moved to Appendices A, F, G, H, I, J, K, L and M; Tables 3 and 4 merged, Fig. 4 and Fig. 5 dropped from the text (files kept).
 5. **Gonza (optional, strengthens §7.6):**
