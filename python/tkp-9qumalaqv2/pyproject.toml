@@ -1,0 +1,17 @@
+[project]
+name = "tk-tkp-9qumalaqv2"
+version = "0.1.0"
+description = "Adaptador TKP para enfrentar el motor externo 9Qumalaqv2 (modo serve) en tk-arena"
+requires-python = ">=3.13"
+license = "GPL-3.0-only"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = [".", "tests", "../alphazero-bridge"]
+testpaths = ["tests"]
