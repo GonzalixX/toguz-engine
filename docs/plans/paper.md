@@ -102,7 +102,7 @@ config in `experiments/`.
 
 Status 2026-10-13: both result JSONs are committed with `experiments/log/2026-10-10-paper-todo-measurements.md` and the draft carries them (Table 4, §7.5; Table 5 before the 2026-10-14 condensation). The post hoc fit (revision 3) gave +35.2 Elo per decade of time [+11.5, +58.9], zero crossing 345 ms (delta method 148 to 802 ms, Fieller 125 ms to 1.25 s), residual chi-square 1.46 on 2 degrees of freedom; in the single family of 49 of revision 2 the slope's adjusted p was 0.089; revision 3 replaced that family and the fit is descriptive. Figure 3 is regenerated (four clock points).
 
-Strength versus time, residual network `fb36-res3` against the champion `fb311c-gen20`. Balanced suite, 100 pairs, tablebases on both sides, machine alone. These figures fill Table 4 (§7.5) and inform roadmap §10 item 4.
+Strength versus time, residual network `fb36-res3` against the champion `fb311c-gen20`. Balanced suite, 100 pairs, tablebases on both sides, machine alone. These figures fill Table 4 (§7.5) and inform roadmap §10 item 5.
 
 | Time per move | Elo of the residual net | Result file |
 | --- | --- | --- |

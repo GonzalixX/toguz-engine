@@ -43,7 +43,7 @@ in `experiments/ELO.md` and the logs it indexes.
 3. **The right network for the budget** (3.6) - measured 2026-10-09, not
    adopted: the residual net ties at 1 s and loses at 100 ms, so the v1 ships
    one network (`experiments/log/2026-10-09-roadmap-3.6-res3.md`); the paper's
-   time fit puts the crossing near 345 ms (slope does not survive Holm, adjusted p 0.089 in revision 2's family of 46, which revision 3 replaced by declared families; §10 item 4).
+   time fit puts the crossing near 345 ms (slope does not survive Holm, adjusted p 0.089 in revision 2's family of 46, which revision 3 replaced by declared families; §10 item 5).
 4. **A sensible clock default** - done, the current one is kept (4.5).
 5. **An opening book built by the champion itself** - done 2026-10-10:
    `data/books/kazakh-fb311c-gen20.tkb` (v1.1: 4 h + 2 h additive, 17,626 positions, every first move and reply covered;
@@ -138,7 +138,7 @@ Full text of the done items: `docs/history/roadmap-closed.md`.
 - **3.3 Long campaign (v33)** - done 2026-09-27. `experiments/log/2026-09-27-roadmap-3.3-v33-campaign.md`.
 - **3.4 Warm start and a four-generation window (v34)** - done 2026-09-27. `experiments/log/2026-09-27-roadmap-3.4-v34-warm-start-campaign.md`.
 - **3.5 Self-play simulations and campaign v35** - done 2026-09-28 (128 simulations). `experiments/log/2026-09-28-roadmap-3.5-v35-and-size-screen.md`. Playout-cap randomisation is 3.20.
-- **3.6 A network per budget** - measured 2026-10-09, not adopted for the v1: `fb36-res3` is stronger per node and loses at 100 ms; it stays as the long-control candidate, settled by the paper's strength-versus-time curve (§10 item 4). `experiments/log/2026-10-09-roadmap-3.6-res3.md`.
+- **3.6 A network per budget** - measured 2026-10-09, not adopted for the v1: `fb36-res3` is stronger per node and loses at 100 ms; it stays as the long-control candidate, settled by the paper's strength-versus-time curve (§10 item 5). `experiments/log/2026-10-09-roadmap-3.6-res3.md`.
 - **3.7 Weight averaging (EMA)** - done 2026-09-27, always on. `experiments/log/2026-09-27-roadmap-3.7-ema.md`.
 - **3.8 Move-consequence input features** - done 2026-10-06: the 407-wide `az` input (`docs/az-encoding.md`); `python/az` trains 407 only, `tk-net`'s 237 inference stays while 237 nets are in use (deferred deletion). `experiments/log/2026-10-06-roadmap-3.8-move-features.md`.
 - **3.9 Lockstep self-play on the GPU** - parked, §9.
@@ -159,7 +159,7 @@ all landed: 3.14, 3.8, 3.15, 3.16 and 3.18 closed, 3.17 parked in §9, finding
 
 **Pending**
 
-### 3.20 Randomised search budget in self-play (P2, S-M)
+### 3.20 Randomised search budget in self-play (P2, S-M) — deferred to the future (Gonza, 2026-10-14)
 
 KataGo's playout cap randomization: most self-play moves get a cheap search
 that trains only value and margin; a minority get the full search and also
@@ -229,7 +229,7 @@ tablebases was cut the same day (§9).
 ## 7. Waiting on Gonza
 
 - **Master Pro.** Manual protocol ready in
-  `experiments/results/manual/master-pro-protocolo.md`; needs an Android
+  `experiments/results/manual/master-pro-protocol.md`; needs an Android
   device.
 - **PlayStrategy.** Running the bot passively so opponents challenge it.
 - **Outreach to other program authors (Gonza, 2026-10-13).** Started on
@@ -237,7 +237,8 @@ tablebases was cut the same day (§9).
   in `docs/external-contacts.md` §"Next steps". Send the remaining
   messages there, starting with the
   Czech federation and AVE CHESS (the program championship, next Czech Open
-  expected July 2027), then Shambayev, 9qum.com and 9Qumalaqv2. Once anyone
+  expected July 2027), then Shambayev and 9Qumalaqv2. 9qum.com only if the research in
+  `docs/reviews/2026-10-14-9qum-access.md` shows contact is needed. Once anyone
   agrees, open a roadmap item to bridge their program to the arena; 9qum's
   AI is also a candidate anchor to pilot by hand first
   (`docs/external-contenders.md` §9.2).
@@ -248,30 +249,23 @@ tablebases was cut the same day (§9).
 
 ### 8.1 Finish the English migration
 
-Documents still in Spanish (ADR 0021 D1: `git mv` and translate in one commit,
-never two language copies of one document, then `rg` for citations of the old
-headings):
+Documents done 2026-10-14 (branch `docs-english-migration`): `THIRD_PARTY_NOTICES.md`, `benches/RESULTS.md`
+(translated; not split), the `.github` templates, the four files of `experiments/results/manual/` (renamed to
+`master-pro-protocol.md`, `human-data-acquisition.md`, `2026-09-18_win-vs-togyzqumalaq-pro.md`,
+`2026-09-18_external-anchor-toguz-arena.md`), the two fixture `NOTES.md` and the `.gitignore` comments.
 
-- `THIRD_PARTY_NOTICES.md`.
-- `benches/RESULTS.md` (split: the live table and the dated history).
-- `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/bug.md` and
-  `.github/ISSUE_TEMPLATE/feature.md`.
-- `experiments/results/manual/`: `master-pro-protocolo.md`,
-  `adquisicion-datos-humanos.md`,
-  `2026-09-18_victoria-vs-togyzqumalaq-pro.md`,
-  `2026-09-18_ancla-externa-toguz-arena.md`.
-- `crates/tk-nnue/tests/fixtures/NOTES.md` and `python/az/tests/fixtures/NOTES.md`.
-- The comments in `.gitignore`.
-- Dangling citations in Rust and Python comments, and what the binaries print.
+Still in Spanish (ADR 0021 D1):
 
-`CONTRIBUTING.md` was migrated on 2026-10-10. The dated logs in
-`experiments/log/` are already in English.
+- Comments and printed strings in code: about 350 lines with accents, mostly `python/az/train_az.py` (138),
+  `apps/tk-play/src/session.rs` (44), `python/az/tests/test_train_stats.py` (20), `python/nnue/train_nnue.py` (13),
+  `bins/tk-selfplay/src/main.rs` (12); the rest are a few lines per file in `apps/tk-play`, `bins/`, `crates/`.
+- The comment block of `.gitattributes`.
+- Optional: split `benches/RESULTS.md` into a live table and the dated history (needs deciding which figures are
+  current; not mechanical).
 
 ### 8.2 Delete what was measured and not adopted
 
-- **`ClockManager::Adaptive`** - unblocked by 4.5 (closed 2026-10-09, the
-  trivial manager stays): the variant and its option are pending deletion, no
-  longer entangled with anything.
+- **Kept on purpose:** `ClockManager::Adaptive` (Gonza, 2026-10-14), an explicit exception to ADR 0021 D7 (addendum 2026-10-14).
 - **`EarlyStopHeuristic`** — run as a throughput experiment (test-bench
   wall-clock saved at `movetime=`), then delete or adopt.
 
@@ -375,32 +369,17 @@ and the records are indexed from `experiments/ELO.md`.
 
 Order from here:
 
-1. **The paper (P0).** Gonza, 2026-10-10: keep going until it is final. Target: ICGA Journal, after an arXiv preprint. The full checklist with commands and specifications is `docs/plans/paper.md` §"Revision 2"; in short:
-   - **Done:** revision 1 (#87, #88) and the text of revision 2 (#90: `docs/paper/review-2.md` answered, `audit-rev2.md` applied, bibliography verified).
-   - **(a) Training machine only.** Done 2026-10-13: every queue of `experiments/batch/runs/paper-todo/` is collected (`experiments/log/2026-10-10-paper-todo-measurements.md`, `experiments/log/2026-10-13-paper-queues-part2.md`), including the clock cells and the panel binary check.
-   - **(b) Integrate (anywhere).** Done 2026-10-13: `docs/paper/draft.md` is filled, Appendix H recomputed (49 comparisons after the champion's doubling cells, 21 survive), Fig. 3 regenerated. The champion's node-doubling curve, the tuzdik frequency and the tablebase generation time were filled the same day (`experiments/log/2026-10-13-paper-final-data.md`). Left in the draft: `TODO(data)` for the games against the mobile application (Gonza), the external-opponent matches (c2 below) and the Zenodo DOI.
-   - **(c) Review 3 (anywhere).** Review 3 is answered (#100, `docs/paper/review-3-response.md`; the audit is `docs/paper/audit-rev3.md`); the response is pending its own re-review. Repeat the referee review and the number audit until minor revision or acceptance.
-   - **(c2) External opponents before publication (P0, Gonza, 2026-10-13/14).** Play third-party programs under ADR 0019 on `kazakh-balanced-600` before the paper is submitted; the draft's §7.6.1 carries the `TODO(data)`. Order: (1) a Python TKP-to-`serve` adapter for 9Qumalaqv2 (usable as `tkp:cmd=...`), a pilot, then the match under a clock, always without its book, counting separately the games where its row-empty termination differs from ours; (2) ansarzeinulla/9Q after a rules check (its perft at depth 2, 73, agrees with ours; deeper depths unverified); (3) 9qum.com once its owners have been contacted and agree (`docs/external-contacts.md`). Operational notes: `docs/external-contenders.md` §10. **Status 2026-10-14:** adapter merged (#101); 9Qumalaqv2 pilot 20-0 (not a result); the match runs, cut by Gonza from 200 to 25 pairs after 9 pairs (amendment and full record: `experiments/log/2026-10-14-ext-9qumalaqv2-match.md`). 9qum.com waits for contact (Gonza); 9Q optional.
-   - **(d) Condense** the main text towards the venue's norm. First pass done 2026-10-14 (branch `docs-paper-condense`): about 8,200 words of prose (10,503 counting tables and captions; the 7,500 target is not met, excess in Sections 5, 6, 7.7 and 8, `docs/paper/review-3-response.md` M7); the abstract is 248 words. Provenance, side-tests and anecdotes moved to Appendices A, F, G, H, I, J, K, L and M (`docs/paper/README.md`).
-   - **(e) Gonza.** (The author data are filled: Gonzalo Bobillo Rincón, independent researcher.) Check whether `kz.enu` has four levels; optionally play 5 to 10 games against TogyzQumalaq Pro; optionally e-mail Zhussupova; the Zenodo deposit.
-   - **(f) Submit.** LaTeX in the venue's template, arXiv, then the journal.
-2. **3.20** (one decision), then **4.9** (probe latency). 3.22 is closed (2026-10-13: 12 epochs against 6 at generation 20, 0.0 [−16.7, +16.7]).
-3. Deeper or wider books if needed: v1.1 already covers every first move and
-   reply (at least 33 positions under each) (`experiments/log/2026-10-10-book-fb311c-gen20.md`,
-   follow-up).
-4. The long-control net-by-budget question: `fb36-res3` against
-   `fb311c-gen20` at the long controls, settled with the paper's
-   strength-versus-time curve (section 3.6). The 300 ms and 3 s cells are
-   measured and the post hoc fit (paper §7.5, revision 3) suggests the answer
-   (2026-10-13, `experiments/log/2026-10-13-paper-queues-part2.md`): +35.2 Elo
-   per decade of time [+11.5, +58.9], zero crossing at 345 ms (148 to 802 ms,
-   delta method), residual chi-square 1.46 on 2 degrees of freedom. The fit
-   was chosen after the data were seen and lies outside every confirmatory
-   family of paper Appendix H (the single family of 46 comparisons, where
-   its slope had adjusted p = 0.089, was replaced in revision 3), and the
-   residual network is confounded with its training data and recipe. Whether it changes the network per
-   budget for the long controls is the coordinator's call.
-5. Opportunistic: section 5's round-sizing, sections 6 and 8.
+1. **External opponents (c2, P0, Gonza, 2026-10-13/14).** Play third-party programs under ADR 0019 on `kazakh-balanced-600`; the paper's §7.6.1 carries the `TODO(data)`. Operational notes: `docs/external-contenders.md` §10.
+   - **9Qumalaqv2:** adapter merged (#101); pilot 20-0 (not a result); match of 25 pairs at `movetime=1000`, result pending (`experiments/log/2026-10-14-ext-9qumalaqv2-match.md`). Always without its book; games where its row-empty termination differs from ours are counted separately.
+   - **9qum.com:** being researched (`docs/reviews/2026-10-14-9qum-access.md`, in progress). Goal: play its strongest AI. Contact with its owners only if the research shows it is needed.
+   - **ansarzeinulla/9Q:** optional, after a rules check (perft at depth 2, 73, agrees with ours; deeper depths unverified).
+2. **The paper (P0).** Target: ICGA Journal, after an arXiv preprint. Checklist: `docs/plans/paper.md` §"Revision 2". It is not submitted until at least one more external rival is measured (target: the strong AI of 9qum.com). If none is reachable within about 2-3 weeks (by 2026-11-04), submit with 9Qumalaqv2 and leave further rivals for a v2.
+   - **Done:** revisions 1 and 2 (#87, #88, #90); training-machine queues and integration (`experiments/log/2026-10-13-paper-final-data.md`); review 3 answered (#100, `docs/paper/review-3-response.md`, audit `docs/paper/audit-rev3.md`); main text condensed (#102; about 8,200 words of prose against the 7,500 target, `docs/paper/README.md`).
+   - **Remaining:** (1) Q5 integration, after the 9Qumalaqv2 match; (2) a quick review 4; (3) Gonza's items: the Zenodo deposit, the contacts, optionally games against TogyzQumalaq Pro, checking whether `kz.enu` has four levels; (4) submission: LaTeX in the venue's template, arXiv, then the journal.
+3. **4.9** (tablebase probe latency at short clocks), next after the external matches (P2). 3.20 is deferred to the future (Gonza, 2026-10-14). 3.22 is closed (2026-10-13: 12 epochs against 6 at generation 20, 0.0 [-16.7, +16.7]).
+4. Deeper or wider books if needed: v1.1 already covers every first move and reply (at least 33 positions under each) (`experiments/log/2026-10-10-book-fb311c-gen20.md`, follow-up).
+5. **Network by time budget (status, no decision to switch).** `fb36-res3` against `fb311c-gen20` (`experiments/log/2026-10-13-paper-queues-part2.md`): the residual net loses at 100 ms (-19.4), ties at 300 ms and 1 s, wins at 3 s (+45.4 [+2.7, +89.5], 100 pairs). The post hoc fit (paper §7.5) puts the crossover near 0.35 s, but it does not survive multiplicity correction (paper Appendix H), and the residual net differs in training recipe and data. The engine keeps one network. A firm answer would need re-runs at 3 s and 10 s with more pairs (a few hours, machine alone) and ideally a residual net trained with the champion's recipe. Option, not scheduled.
+6. Opportunistic: section 5's round-sizing, sections 6 and 8.
 
 Parked as measurement-only (Gonza, 2026-10-08), in section 9: 1.1's time
 anchors, 4.6, 1.15, the 4.1 follow-ups, 3.17 (resume if the campaign
