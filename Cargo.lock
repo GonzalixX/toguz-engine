@@ -808,6 +808,7 @@ dependencies = [
  "criterion",
  "rand",
  "tk-agents",
+ "tk-arena",
  "tk-core",
  "tk-eval",
  "tk-net",
