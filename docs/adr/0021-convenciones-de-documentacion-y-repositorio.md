@@ -193,3 +193,9 @@ The branch rule this codifies — work happens on a worktree branch, pushed
 with a draft PR, and `main` is Gonza's to merge — was already how the
 background jobs of 2026-09-19/20 operated; it is written down now so it is
 a rule and not a habit.
+
+## Addendum (2026-10-14) — D7 exception: `ClockManager::Adaptive` is kept
+
+Gonza, 2026-10-14: `ClockManager::Adaptive` stays in the code on purpose, because it may be useful to return to. It is
+an explicit exception to D7 (no variant that was measured and not adopted). It is not on the deletion list of
+`docs/roadmap.md` §8.2. `EarlyStopHeuristic` is not covered by this exception.

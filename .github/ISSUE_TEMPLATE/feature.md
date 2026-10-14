@@ -1,25 +1,25 @@
 ---
-name: Propuesta
-about: Una mejora, nueva funcionalidad o cambio de diseño
+name: Proposal
+about: An improvement, new feature or design change
 title: ""
 labels: enhancement
 ---
 
-## Qué se propone
+## What is proposed
 
-Descripción breve.
+Short description.
 
-## Por qué
+## Why
 
-Motivación; qué problema resuelve o qué mide mejor.
+Motivation; what problem it solves or what it measures better.
 
-## Impacto en el diseño existente
+## Impact on the existing design
 
-¿Toca un contrato público de `tk-core`, añade una dependencia pesada, o
-reabre una decisión de un ADR existente? Si es así, dilo aquí explícitamente
-— esas decisiones se discuten antes de implementar (`CONTRIBUTING.md`).
+Does it touch a public contract of `tk-core`, add a heavy dependency, or
+reopen a decision of an existing ADR? If so, say it here explicitly: those
+decisions are discussed before implementing (`CONTRIBUTING.md`).
 
-## Si cambia la fuerza de juego
+## If it changes playing strength
 
-¿Cómo se piensa medir por SPRT (`experiments/ELO.md`)? Ninguna mejora de
-fuerza entra sin esa medición.
+How will it be measured by SPRT (`experiments/ELO.md`)? No strength
+improvement lands without that measurement.

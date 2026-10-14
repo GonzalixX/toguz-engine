@@ -61,7 +61,7 @@ Audited 2026-10-10. Read-only except this file. Sources: `experiments/results/*.
 | R28 | §5.5, §7.7 | `2026-10-10-book-fb311c-gen20`, `experiments/paper/book/` | yes |
 | R29 | none | `experiments/paper/compute.md` | yes |
 | R30 | none | `experiments/paper/selfplay-stats.md` | yes |
-| R31 | §7.6 | `experiments/results/manual/2026-09-18_victoria-vs-togyzqumalaq-pro.md`, `.tkn`, `docs/external-contenders.md` §8.1-8.2 | yes |
+| R31 | §7.6 | `experiments/results/manual/2026-09-18_win-vs-togyzqumalaq-pro.md`, `.tkn`, `docs/external-contenders.md` §8.1-8.2 | yes |
 | Other records (24 logs, int8 JSON) | Appendix A | all 24 `experiments/log/*.md` and `2026-10-09-3.21-int8-vs-f32-movetime100.json` | yes, all |
 | Code and data | Appendix A | `python/plots/paper_figures.py`, `paper_stats.py`, `docs/paper/README.md`, `data/openings/kazakh-balanced-600.txt` (tracked), `data/books/kazakh-fb311c-gen20.tkb` (tracked), all Table A1 nets with `.train.json` (tracked), tag `v1.0` → `9b0e98c` (matches), `rust-toolchain.toml` 1.98.1 (matches), GPL-3.0-only (matches) | yes |
 

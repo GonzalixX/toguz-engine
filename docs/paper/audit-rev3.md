@@ -230,7 +230,7 @@ Method as stated in the appendix: `s(e) = 1/(1 + 10^(-e/400))`, `SE = (s(hi) - s
 | Engine: early network 1 (237), trivial clock manager remaining/20 + increment/2 | | same: `az-p7-gen6` (Table A1: early network 1), `clock_budget_trivial` | checks |
 | "with **its** older book" | | the book was `kazakh-az-gen7-book-fixed.tkb`, the book of `az-gen7`, not of early network 1 (Appendix A R36 says it correctly: "`az-p7-gen6` with the `az-gen7` book") | **minor wording discrepancy**: "with the older `az-gen7` book" |
 | (not stated) inference path | | the game ran the ONNX export `az-p7-gen6.onnx` (Appendix F: native vs ONNX is +22 at 100 ms) | note only |
-| R31: 2026-09-18, `az-gen7`, its book, 10 s per move, no tablebases, White, 91 to 71, 135 plies | | `experiments/results/manual/2026-09-18_victoria-vs-togyzqumalaq-pro.md` (Score 91:71, 135 half-moves, White, 10 s, no endgame tables) | checks |
+| R31: 2026-09-18, `az-gen7`, its book, 10 s per move, no tablebases, White, 91 to 71, 135 plies | | `experiments/results/manual/2026-09-18_win-vs-togyzqumalaq-pro.md` (Score 91:71, 135 half-moves, White, 10 s, no endgame tables) | checks |
 | "eight crownings older than the champion" | | Appendix E: 8 crownings after `az-gen7` | checks |
 | Wilson [0.911, 0.997] for 59-0-1 | | recomputed in `audit-rev2.md` | checks (the rev 2 audit's correction is applied) |
 
@@ -257,7 +257,7 @@ Method as stated in the appendix: `s(e) = 1/(1 + 10^(-e/400))`, `SE = (s(hi) - s
 
 | Item | Stated | Source | Status |
 | --- | --- | --- | --- |
-| R31-R37: every named file and script | | all 27 paths exist and are tracked in git (`2026-09-18_victoria-vs-togyzqumalaq-pro.md`/`.tkn`, `2026-09-24-mcts-solver-proven-wins`, `2026-09-27-roadmap-3.4-…`, part-1/part-2/final-data logs, `fixed.sh`, `chain.sh`, `train-par.sh`, `firstmove.sh`, `bot.sh`, `clock.sh`, `clock2.sh`, `panelcheck.sh`, `panel.log`, `clock.log`, `playstrategy-games.md`, `playstrategy-gwb76iHJ.tkn`, `doubling.sh/.log`, `tbgen-time.sh/.log`, `tuzdik-fb311c/selfplay-stats.{md,csv}`, `training-hours.txt`) | checks |
+| R31-R37: every named file and script | | all 27 paths exist and are tracked in git (`2026-09-18_win-vs-togyzqumalaq-pro.md`/`.tkn`, `2026-09-24-mcts-solver-proven-wins`, `2026-09-27-roadmap-3.4-…`, part-1/part-2/final-data logs, `fixed.sh`, `chain.sh`, `train-par.sh`, `firstmove.sh`, `bot.sh`, `clock.sh`, `clock2.sh`, `panelcheck.sh`, `panel.log`, `clock.log`, `playstrategy-games.md`, `playstrategy-gwb76iHJ.tkn`, `doubling.sh/.log`, `tbgen-time.sh/.log`, `tuzdik-fb311c/selfplay-stats.{md,csv}`, `training-hours.txt`) | checks |
 | R34 binary: terminals `bf1117f` | | part-1 log §3 | checks |
 | R35 trainer commits `88c7412`, `5348cc0`, `a4530fc` | | part-2 log §2-3 | checks |
 | R37: doubling on `target/v1`, `tk-tbgen` from main `d7d8fcc` | | final-data log §1-2 | checks |

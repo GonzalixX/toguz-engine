@@ -24,7 +24,7 @@ The session model is the **coordinator**: it picks the item, designs, writes clo
 
 - **Decide, don't ask** (2026-09-24/26): pick by the repo's goals and record the decision where it belongs (PR body, ADR addendum, roadmap entry). Ask only for what §2 above lists (rules doubts).
 - **Pilot before any multi-hour run**: ~10 minutes of the real command to check it works (caps applied, no forfeits, RAM) and to estimate the full cost per cell; only then launch the whole thing.
-- **Launch long runs as independent processes** (`nohup … &` with the log in a file), not as a subagent's foreground wait: agents die with rate limits and sessions. Before launching, check with `tasklist` that the same run is not already going; when a wait loop is no longer needed, kill it. Orphaned watchers accumulate.
+- **Launch long runs as independent processes** (PowerShell `Start-Process`, hidden window, `bash -lc "…"` with the log in a file; processes started from the app's shell die when the desktop app closes; template: the driver scripts in `experiments/batch/runs/ext-9q/`), not as a subagent's foreground wait: agents die with rate limits and sessions. Before launching, check with `tasklist` that the same run is not already going; when a wait loop is no longer needed, kill it. Orphaned watchers accumulate.
 - **Use the machine fully, honestly**: work that is deterministic (fixed nodes, fixed simulations, fixed seeds, GPU training) may share the machine; anything under a clock, and benches, get it alone. Say which was which in every record.
 - **Every number with its evidence**: say when a figure is chained, loaded, screening or decision; never round a failure into a success.
 
@@ -43,6 +43,8 @@ Cheap screening with SPRT at `--tc nodes=…`, decision at fixed N without `--sp
 
 # Gotchas not obvious from the code
 
+- Killing processes by a CommandLine pattern from the app's shell also matches the shell's own command line (it contains the pattern) and kills it: put the kill in a `.ps1` file and run it with `powershell -File`.
+- The arena journal's header is a fingerprint of the run (pair count, hash of the selected openings, binary hash, nets); resuming with any change is refused.
 - `Agent::choose` takes the calling game's key history (`history: &[u64]`, `Game::history()`) as its second argument since ADR 0023: a threefold repetition of the same Zobrist key is an automatic draw (`Termination::Repetition`), checked by `Game::outcome`, not by `Position::is_terminal` (which knows no history, ADR 0003). `Ruleset::repetition_draw` (`true` by default) gates both the rule and the search-side heuristic; `tk-engine`'s TKP option `RepetitionDraw` exposes it, and `python/playstrategy-bot` sets it to `false` (PlayStrategy does not apply the rule, ADR 0020).
 - `train_az.py`'s loss is fixed since 2026-10-06: margin head (3.14: scale 12, Huber, `w_margin` 0.2, selection on policy+value) and the illegal-pit policy mask always on (3.18). A net trained before that date used an older loss.
 - `az`, `ab-nnue`, `uct` and the tablebase probe are **not the default agent** of any binary except `tk-engine`: a bare engine with the repo's `data/` found is az + book + tablebases (ADR 0013 addendum 2026-10-10); everywhere else (arena specs, `tk-agents`) they are explicit opt-in via `net=`/`nnue=`/`tb=`.
