@@ -88,7 +88,7 @@ config in `experiments/`.
 3b. **External opponents (Gonza, 2026-10-13/14): submission waits for these matches.**
    - Matches against 9Qumalaqv2 (adapter first), ansarzeinulla/9Q (after a rules check) and 9qum.com (after contacting its owners), under ADR 0019 on `kazakh-balanced-600`; the draft's §7.6.1 holds the `TODO(data)`.
    - Details: `docs/roadmap.md` §10 (c2), `docs/external-contenders.md` §10, `docs/external-contacts.md`.
-4. **Anywhere: condense.** The main text is about 11,400 words. Cut it towards the venue's norm, moving detail to the appendices, and keep the abstract at 250 words or fewer.
+4. **Anywhere: condense.** First pass done 2026-10-14 (branch `docs-paper-condense`, plan `docs/paper/review-3.md` §4, response M7): main text 8,239 prose words (10,503 counting tables and captions; the 7,500 target is not met) by the script of `docs/paper/README.md`, abstract 248; detail moved to Appendices A, F, G, H, I, J, K, L and M; Tables 3 and 4 merged, Fig. 4 and Fig. 5 dropped from the text (files kept).
 5. **Gonza (optional, strengthens §7.6):**
    - Check whether the Android app `kz.enu` has difficulty levels and how many.
    - Play 5 to 10 games of the v1 against TogyzQumalaq Pro's top level, transcribed as on 2026-09-18.
@@ -100,9 +100,9 @@ config in `experiments/`.
 
 ### Provisional figures (integrated 2026-10-13): strength versus time, the cells and the fit
 
-Status 2026-10-13: both result JSONs are committed with `experiments/log/2026-10-10-paper-todo-measurements.md` and the draft carries them (Table 5, §7.5). The pre-specified fit gave +35.2 Elo per decade of time [+11.5, +58.9], zero crossing 345 ms (delta method 148 to 802 ms, Fieller 125 ms to 1.25 s), residual chi-square 1.46 on 2 degrees of freedom; the slope's adjusted p in Appendix H is 0.089 in the final family of 49 (it does not survive). Figure 3 is regenerated (four clock points).
+Status 2026-10-13: both result JSONs are committed with `experiments/log/2026-10-10-paper-todo-measurements.md` and the draft carries them (Table 4, §7.5; Table 5 before the 2026-10-14 condensation). The post hoc fit (revision 3) gave +35.2 Elo per decade of time [+11.5, +58.9], zero crossing 345 ms (delta method 148 to 802 ms, Fieller 125 ms to 1.25 s), residual chi-square 1.46 on 2 degrees of freedom; in the single family of 49 of revision 2 the slope's adjusted p was 0.089; revision 3 replaced that family and the fit is descriptive. Figure 3 is regenerated (four clock points).
 
-Strength versus time, residual network `fb36-res3` against the champion `fb311c-gen20`. Balanced suite, 100 pairs, tablebases on both sides, machine alone. These figures fill Table 5 (§7.5) and settle roadmap §10 item 4.
+Strength versus time, residual network `fb36-res3` against the champion `fb311c-gen20`. Balanced suite, 100 pairs, tablebases on both sides, machine alone. These figures fill Table 4 (§7.5) and inform roadmap §10 item 4.
 
 | Time per move | Elo of the residual net | Result file |
 | --- | --- | --- |
