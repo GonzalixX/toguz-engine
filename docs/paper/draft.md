@@ -437,7 +437,7 @@ This appendix is the only place where repository names, internal identifiers and
 | R28 | Opening book | `2026-10-10-book-fb311c-gen20`; `experiments/paper/book/` | `f7f3205` (`target/v1`); the check's journal also records the executable's SHA-256 (`330a4d31...`) |
 | R29 | Compute | `experiments/paper/compute.md` (regenerated at `1b5791a` by `python/plots/paper_stats.py`) | not applicable (a table of records) |
 | R30 | Self-play statistics | `experiments/paper/selfplay-stats.md` (same tool and commit; needs the archived datasets, which are not in git) | not applicable |
-| R31 | Game against the mobile application | `experiments/results/manual/2026-09-18_victoria-vs-togyzqumalaq-pro.md` and its `.tkn`; `docs/external-contenders.md` §8.1-8.2 | unrecorded |
+| R31 | Game against the mobile application | `experiments/results/manual/2026-09-18_win-vs-togyzqumalaq-pro.md` and its `.tkn`; `docs/external-contenders.md` §8.1-8.2 | unrecorded |
 | R32 | MCTS-Solver | `2026-09-24-mcts-solver-proven-wins` | old `a9e3d74`, new `9f181b6` |
 | R33 | Warm-start campaign and its decision | `2026-09-27-roadmap-3.4-v34-warm-start-campaign` | campaign built from `e11ff28`; the decision matches name a branch only |
 | R34 | Paper data cells, part 1: 300 ms and 3 s clock rows, terminals on the champion, second suite and its disjoint subset, one-ply `65`/`76` | `2026-10-10-paper-todo-measurements` (drivers `fixed.sh`, `chain.sh`) | `target/v1` (modification time 2026-10-09 16:04; the log calls it the build of tag `v1.0`, which is dated later; Appendix A text below); terminals `bf1117f` |
