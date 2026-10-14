@@ -43,11 +43,16 @@ top level of one commercial app (`docs/external-contenders.md` §8.2).
 
 **4. 9qum.com** — Subject: Engine vs engine games on 9qum
 
-> Hello Eldar, congratulations on 9qum.com. I'm developing a togyzkumalak engine and would like to play a series of games between it and your AI. Is that allowed on the platform (as a bot account), or would you prefer another setup? Happy to share the results. Best, Gonza
+> Hello Eldar, congratulations on 9qum.com. I'm developing a togyzkumalak engine (an AlphaZero-style search with a small network and endgame tablebases, for a research paper) and would like to play a series of games between it and your strongest AI. A few questions:
+> 1. Would you allow automated games against the MS, MSMK and ZMS levels from a bot account (one game at a time, at a rate you set), or do you prefer another setup, e.g. a private endpoint?
+> 2. What do the strong levels cost, and can a bot account use them?
+> 3. May we publish the results, citing 9qum.com with the network version and the simulations per level?
+> 4. Is there API documentation we should follow (our client would respect `robots.txt` and any rate limit you give)?
+> Happy to share every game. Best, Gonza
 
 **5. 9Qumalaqv2** (GitHub issue) — Title: Engine match proposal
 
-> Hi, I'm working on a togyzkumalak engine too (MCTS with a trained network, tablebases). Would you be interested in a match between our engines under fixed conditions (time per move, balanced openings, colours swapped)? I can run it and share every game. Gonza
+> Hi, I'm working on a togyzkumalak engine too (MCTS with a trained network, tablebases). I played a match against 9Qumalaqv2 (your engine run locally from commit a5d3f35, its `serve` mode with `nobook`, 1 thread, 1 s per move, balanced openings, colours swapped) and can share every game and the exact setup. Would you like to check the setup, or try it with your stronger private weights? I would also be grateful for an introduction to the 9qum.com team: I'd like to ask them about playing their strongest levels. Gonza
 
 **6-8. App developers** (Temir, Talgat, Vladislav) — Subject: Testing my engine against your app's AI
 

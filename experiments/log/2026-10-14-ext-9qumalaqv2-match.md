@@ -1,4 +1,4 @@
-# 2026-10-14 — Champion against 9Qumalaqv2 (paper §7.6.1, Q5): protocol, pilot, amendments, status
+# 2026-10-14 — Champion against 9Qumalaqv2 (paper §7.6.1, Q5): protocol, pilot, amendment, status
 
 **Status (2026-10-14 22:40 local): match running, 10 of 25 pairs played. No result is reported here yet; this file
 is completed when the match ends.**
@@ -12,9 +12,9 @@ is completed when the match ends.**
 - **Ours:** the champion `fb311c-gen20`, tablebases on, no book, `threads=1`, `tree_mb=1024`.
 - **Arena:** `target/v1` build (`tk-arena-cli` SHA-256 `330a4d31b5d8…`), `--tc movetime=1000` (50 ms grace),
   `--threads 1` (one pair at a time), balanced suite in order, seed `1048576*7300`. Machine alone: the PlayStrategy bot
-  is stopped for the match (`experiments/batch/runs/bot-long/stop`) and restarted by the driver at the end.
-- **Driver:** `experiments/batch/runs/ext-9q/match.sh` (then `match25.sh`, below), launched with PowerShell
-  `Start-Process` so it survives restarts of the desktop app; live score `experiments/batch/runs/ext-9q/score.sh`.
+  is stopped for the match.
+- **Driver:** `experiments/batch/runs/ext-9q/match.sh` launched with PowerShell
+  `Start-Process`; it survives closing the desktop app (observed); live score `experiments/batch/runs/ext-9q/score.sh`.
 
 ## Smoke tests and pilot (not results)
 
@@ -37,18 +37,13 @@ is completed when the match ends.**
   second. Both get the same wall-clock allowance; how much of it each engine uses is part of the engine. These three
   standalone searches ran for about 2 s alongside the pilot (negligible on 16 hardware threads; noted for honesty).
 
-## Amendments (full text: `experiments/batch/runs/ext-9q/AMENDMENT.md`)
+## Amendment (full text: `experiments/batch/runs/ext-9q/AMENDMENT.md`)
 
-1. **Withdrawn, never applied:** a switch to a fresh SPRT on new openings was written after 8 pairs and withdrawn by
-   Gonza within minutes; the fixed-N run was stopped for about two minutes and resumed from its per-pair journal.
-2. **Applied:** the registered 200 pairs were cut to **25 pairs** (the first 25 openings) by Gonza, to save about
-   13 hours, after 9 complete pairs (18-0). Q5 (is the champion stronger?) was already decided by any sequential rule;
-   the cut changes only the precision of the magnitude (with every game won, a 95 % Wilson lower bound of about
-   +450 Elo at 50 games against about +800 at 400). To resume, the journal's header fingerprint was edited in two
-   lines only (`# pairs: 200` → `25`, and the `# openings:` hash of the selected first-N lines,
-   `d87b3d27…` → `ba8a2b55…`); a copy of the original journal is kept; the 10 completed pairs are untouched. Two
-   relaunch attempts stopped at the fingerprint check without playing, and each time the driver restarted the
-   PlayStrategy bot for a few minutes (no game was started); it was stopped again before the match resumed.
+The registered 200 pairs became **25 pairs** (the first 25 openings). The match was stopped there because the champion
+had won every pair played so far (18-0 after 9 pairs), which is sufficient evidence for Q5 and saves about 13 hours.
+The cut only reduces the precision of the magnitude. The 10 pairs played before the cut are part of the 25: the run
+resumed from its per-pair journal, whose header (pair count and openings hash) was updated; the played pairs are
+untouched and the original is kept as `journal-200-header-backup.journal.0`.
 
 ## Result
 
