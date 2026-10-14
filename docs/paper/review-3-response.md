@@ -1,6 +1,6 @@
 # Response to Review 3
 
-Response of 2026-10-14 to `review-3.md` and to `audit-rev3.md`, covering revision 3 of `draft.md` (not yet condensed). Section numbers refer to the revised draft. "Pending" means the text has a `TODO(data)` or `TODO(ref)` slot. No measurement was run for this revision; the only computation is the per-family Holm procedure (Appendix H), done from the intervals printed in the paper. Where the reviewer and the coordinator's decisions differ, the decision is stated.
+Response of 2026-10-14 to `review-3.md` and to `audit-rev3.md`, covering revision 3 of `draft.md` (not yet condensed; the condensation pass of 2026-10-14 is recorded under M7, and the section and table numbers below are those of the uncondensed draft). Section numbers refer to the revised draft. "Pending" means the text has a `TODO(data)` or `TODO(ref)` slot. No measurement was run for this revision; the only computation is the per-family Holm procedure (Appendix H), done from the intervals printed in the paper. Where the reviewer and the coordinator's decisions differ, the decision is stated.
 
 ## 1. Summary of the response
 
@@ -11,10 +11,10 @@ We accept the recommendation (major revision). In substance:
 - The single Holm family of 49 is withdrawn. Five confirmatory questions, each its own family, replace it; everything else is descriptive.
 - The time-curve fit is called post hoc, is out of the abstract, and Section 7.5's clock part is one paragraph plus Table 5 and Fig. 3.
 - The perft error is fixed (73 is correct), in the paper and in `docs/external-contenders.md`.
-- Reproducibility: the code will be public at submission with a DOI archive; a re-run on the tagged build is pending; the deleted datasets are stated not to have been regenerated.
+- Reproducibility: the code will be public at submission with a DOI archive; a re-run on the tagged build is pending (done 2026-10-14 for the first-seed input-ablation row, +159.4 [+138.6, +181.4] against +167.3 [+145.9, +190.0]; Appendix A, A:R40; the Table 1 row is still pending); the deleted datasets are stated not to have been regenerated.
 - All numerical discrepancies of the audit are applied (Section 5 below).
 
-Not done: the condensation to about 7,500 words (a separate pass; this revision added no length overall), new measurements (Section 6).
+Not done in this revision: the condensation to about 7,500 words (a separate pass, done 2026-10-14 and recorded under M7), new measurements (Section 6).
 
 ## 2. Major concerns
 
@@ -30,7 +30,7 @@ Not done: the condensation to about 7,500 words (a separate pass; this revision 
 | Legality replay, perft | Every game is replayed through `tk-core`; its perft is compared with Appendix B where it exposes one. | 7.6.1 |
 | 9qum.com | Contingent on permission (not obtained); 50 to 100 pairs at the 1,280-simulation level planned, descriptive; a refusal will be stated. | 7.6.1 |
 | 9Q | Optional, weak reference, one paragraph. | 7.6.1 |
-| Move the mobile-app anecdote and the PlayStrategy game to an appendix | Deferred to the condensation pass (M7). | |
+| Move the mobile-app anecdote and the PlayStrategy game to an appendix | Deferred to the condensation pass (M7); done 2026-10-14 (Appendix J). | |
 
 ### M2. The input ablation
 
@@ -85,6 +85,9 @@ The reviewer is right: 73 is correct (8 x 8 + 9, Appendix B). Section 7.6.1 now 
 
 Deferred by instruction to a separate pass. This revision does not lengthen the paper overall (the new protocol and definitions are offset by the shorter 7.5 clock part, the Spearman paragraph and the replaced Appendix H). The abstract is 304 words by `wc -w` (322 before), with one interval and rounded figures; the 250-word target is for the condensation pass.
 
+**Status 2026-10-14 (condensation pass, branch `docs-paper-condense`).** Done to the section plan of `review-3.md` §4, by moving, not deleting (table of moves in `docs/paper/README.md`, "Condensation"). Abstract: 248 words (304 before), the 9Qumalaqv2 `TODO(data)` sentence kept. Main text (Abstract through Section 9): 15,220 words by `wc -w` before, 10,503 after (prose without tables, captions and headings: 12,765 before, 8,239 after). **The target of about 7,500 is not met.** The referee's own per-section targets add up to about 8,500 of his count (which is about 10 % higher than the prose count above), so the plan itself did not reach 7,500; the remaining excess is in Section 6 (about 870 words of prose against 650), Section 5 (about 1,260 against 1,100), Section 7.7 (about 510 against 450) and Section 8 (about 540 against 500). It could not be cut further without weakening a kept claim: the definitions of both inputs and of the gate (Sections 5.1 and 5.3), the caveats that qualify the input effect (7.3, four limits), the protocol of 7.6.1 (pre-registered) and the per-family multiplicity summary of Section 6 each carry a caveat or a declared protocol. The edits to the kept text shortened wording only; no caveat was dropped. Moved to appendices: Appendix A (binary-mixing check, trainers and recipe, tagged-build re-run), F (further measurements), G (rules conventions), H (family composition), I (second suite), J (informal games), K (book: first-move tests), L (training notes), M (external-match rules and analysis). Fig. 4 and Fig. 5 are dropped from the text; Tables 3 and 4 are merged.
+
+
 ## 3. Minor concerns
 
 | Item | Response |
@@ -101,14 +104,14 @@ Deferred by instruction to a separate pass. This revision does not lengthen the 
 | 10. Gate wording | Accepted: "discarded only if the test accepts H0 (Elo = -20), kept otherwise". |
 | 11. "One of us" | Fixed: "the author". |
 | 12. Abstract numbers | Rounded; one interval. |
-| 13. Fig. 2 overlay | Deferred (figure regeneration, with the condensation pass). |
-| 14, 15, 17. Fig. 4, Fig. 5, Fig. 3 band | Deferred to the figure pass; Fig. 3's caption is corrected to "post hoc". |
-| 16. Table numbering, merge Tables 3 and 4 | Deferred to the condensation pass (cross-references). |
+| 13. Fig. 2 overlay | Deferred (figure regeneration, with the condensation pass); still not done on 2026-10-14 (figures were not regenerated). |
+| 14, 15, 17. Fig. 4, Fig. 5, Fig. 3 band | Deferred to the figure pass; Fig. 3's caption is corrected to "post hoc". Update 2026-10-14: Fig. 4 and Fig. 5 are no longer referenced in the text (files and code kept, not rebuilt); the Fig. 3 band is still not drawn. |
+| 16. Table numbering, merge Tables 3 and 4 | Deferred to the condensation pass (cross-references); done 2026-10-14: one Table 3, and Tables 5, 5b, 6, 7 became 4, 4b, 5, 6. |
 | 18. Table 1 caption | Done: shared 300 openings, correlation, odd generations not measured. |
 | 19. Missing prior art | Added with verified references: checkers ballot (Schaeffer et al. 2007; 2009), Othello XOT (Berg 2010), TD-Gammon (Tesauro 1995) and afterstates (Sutton and Barto 2018, §6.8; stated as "akin to"), KataGo playout cap (Wu 2019, §3.1). Still `TODO(ref)`: machine learning on Awari/Oware and Kalah. |
 | 20. Prior Toguz programs | Repository path removed from Section 3; `TODO(ref)` for the Pardubice results and `TODO(data)` for how prior work was searched (the author states the sources). |
 | 21. PUCT below the root | One clause: "for simplicity" (ADR 0016 D7); not ablated, as already said. |
-| 22, 23. Repetition, provenance in main text | Deferred to the condensation pass. |
+| 22, 23. Repetition, provenance in main text | Deferred to the condensation pass; done 2026-10-14 (Appendices G and A). |
 | 24. Header block, TODOs | At submission; the header now lists the open TODOs. |
 | 25. E-mail address | For the author to confirm; unchanged. |
 

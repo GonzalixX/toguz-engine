@@ -1,25 +1,23 @@
-# Avisos de terceros
+# Third-party notices
 
-Este proyecto (`toguz-engine`, GPL-3.0-only, ver [`LICENSE`](LICENSE)) no
-redistribuye código de terceros en el repositorio. El único componente
-externo que se usa —como ancla externa de fuerza para medir el motor por
-SPRT, no como dependencia del código propio— es un motor AlphaZero clonado
-aparte por quien reproduzca las mediciones, en
-`third_party/alpha_zero_toguz_Qumalaq/`. Ese directorio está fuera de
-control de versiones (ver `.gitignore`): no hay ficheros de terceros en
-este repositorio, solo el puente que lo invoca por el protocolo TKP
-(`python/alphazero-bridge/`).
+This project (`toguz-engine`, GPL-3.0-only, see [`LICENSE`](LICENSE)) does
+not redistribute third-party code in the repository. The only external
+component in use is an AlphaZero engine, cloned separately by whoever
+reproduces the measurements into `third_party/alpha_zero_toguz_Qumalaq/`.
+It serves as an external strength anchor to measure the engine by SPRT, not
+as a dependency of our own code. That directory is outside version control
+(see `.gitignore`): there are no third-party files in this repository, only
+the bridge that calls it over the TKP protocol (`python/alphazero-bridge/`).
 
 ## `alpha_zero_toguz_Qumalaq` (Eraly-ml)
 
-- **Repositorio original**: [`Eraly-ml/alpha_zero_toguz_Qumalaq`](https://github.com/Eraly-ml/alpha_zero_toguz_Qumalaq).
-- **Commit clonado y usado en las mediciones de este proyecto**:
+- **Original repository**: [`Eraly-ml/alpha_zero_toguz_Qumalaq`](https://github.com/Eraly-ml/alpha_zero_toguz_Qumalaq).
+- **Commit cloned and used in this project's measurements**:
   `1c4faac94d4d936dfb9b728d9c5021b50753825c` (2026-02-18).
-- **Licencia**: MIT.
+- **License**: MIT.
 - **Copyright**: (c) 2023 Michael Hu.
 
-Texto de la licencia MIT tal como aparece en el `LICENSE` de ese
-repositorio:
+MIT license text as it appears in that repository's `LICENSE`:
 
 ```
 MIT License
@@ -45,16 +43,16 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-Dónde se usa en este repositorio:
+Where it is used in this repository:
 
-- `python/alphazero-bridge/`: puente TKP (`docs/tkp-protocol.md`) que
-  importa los módulos de ese clon sin modificarlos, para enfrentar el motor
-  de terceros a los agentes de este proyecto en `tk-arena-cli`. Detalle en
+- `python/alphazero-bridge/`: TKP bridge (`docs/tkp-protocol.md`) that
+  imports the modules of that clone unmodified, to pit the third-party
+  engine against this project's agents in `tk-arena-cli`. Details in
   [`python/alphazero-bridge/USAGE.md`](python/alphazero-bridge/USAGE.md).
-- `docs/history/fase-2.md`, `docs/external-contenders.md` y
-  `experiments/ELO.md`: mediciones de Elo del motor de este proyecto contra
-  ese motor externo, usado como ancla de fuerza (brief §5, criterio de
-  ancla externa).
+- `docs/history/fase-2.md`, `docs/external-contenders.md` and
+  `experiments/ELO.md`: Elo measurements of this project's engine against
+  that external engine, used as a strength anchor (brief §5, external-anchor
+  criterion).
 
-El commit y el checkpoint concretos usados en cada medición quedan
-también fijados, en control de versiones, en `third_party/MANIFEST.md`.
+The exact commit and checkpoint used in each measurement are also pinned,
+under version control, in `third_party/MANIFEST.md`.

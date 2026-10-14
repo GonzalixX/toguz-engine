@@ -13,7 +13,7 @@ the world today and which of it is usable for measurement. Investigated on
 **This document proposes no decision and touches no code.** It's the
 material on which Gonza decides whether it's worth building a new anchor,
 and which one. Same criterion as
-`experiments/results/manual/adquisicion-datos-humanos.md`: "the source
+`experiments/results/manual/human-data-acquisition.md`: "the source
 doesn't say" and "I couldn't read it" are different answers, and both show
 up below exactly as they are.
 
@@ -201,7 +201,7 @@ this game.
 **Decided (2026-09-18): this is what we're measuring against**, by hand,
 with Gonza acting as the transport layer between `tk-play` and the app.
 Protocol, prior rules verification and results in
-`experiments/results/manual/master-pro-protocolo.md`.
+`experiments/results/manual/master-pro-protocol.md`.
 
 The winning author remains commercially active. He publishes under
 `com.yernar.*` on Google Play: `mastertk` and `master2` (Toguz Kumalak
@@ -409,12 +409,12 @@ measure by SPRT before claiming anything about its real strength.
 ### 8.2 New external anchor: won, but not automatable
 
 Phase 6 closed its manual external-anchor criterion **unmet**
-(`experiments/results/manual/2026-09-18_ancla-externa-toguz-arena.md`).
+(`experiments/results/manual/2026-09-18_external-anchor-toguz-arena.md`).
 On 2026-09-18, playing autonomously with the `az-gen7` network and the
 versioned book, the engine won a complete game against the top-level bot
 of the commercial app **TogyzQumalaq Pro** (`com.togyzqumalaq.mobile`,
 publisher Temir Dyussebayev, also on iOS). Full notation and detail in
-`experiments/results/manual/2026-09-18_victoria-vs-togyzqumalaq-pro.md`.
+`experiments/results/manual/2026-09-18_win-vs-togyzqumalaq-pro.md`.
 
 Assessed from both sides, same as the rest of this document's
 candidates:
