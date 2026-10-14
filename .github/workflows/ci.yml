@@ -79,10 +79,11 @@ jobs:
       - name: cargo build (tk-tools, para el fixture de dataset de tk-nnue-train)
         run: cargo build --locked -p tk-tools
 
-      # Brief §8 requires pytest in CI. Seven Python projects have tests
+      # Brief §8 requires pytest in CI. Eight Python projects have tests
       # (python/tkformats, python/az, python/nnue, python/tuning,
-      # python/alphazero-bridge, python/plots, python/playstrategy-bot); all
-      # seven run here, CPU-only, no GPU and no repo-external heavy
+      # python/alphazero-bridge, python/plots, python/playstrategy-bot,
+      # python/tkp-9qumalaqv2); all
+      # eight run here, CPU-only, no GPU and no repo-external heavy
       # artifacts:
       #   - tkformats (python/tkformats) is pure numpy, no torch, no
       #     binaries: the shared `.tkds` format readers `tk-az-train` and
@@ -173,6 +174,17 @@ jobs:
       - name: pytest tk-playstrategy-bot
         working-directory: python/playstrategy-bot
         run: uv run --locked pytest -q -m "not engine"
+
+      #   - tk-tkp-9qumalaqv2 (python/tkp-9qumalaqv2) has no dependencies
+      #     and tests against a fake `serve` engine: the external 9Qumalaqv2
+      #     binary is never needed.
+      - name: uv sync tk-tkp-9qumalaqv2
+        working-directory: python/tkp-9qumalaqv2
+        run: uv sync --locked
+
+      - name: pytest tk-tkp-9qumalaqv2
+        working-directory: python/tkp-9qumalaqv2
+        run: uv run --locked pytest -q
 
   # Perft e invariantes a escala completa, marcados `#[ignore]` porque tardan
   # minutos en vez de segundos. Solo corren bajo demanda o en el cron
