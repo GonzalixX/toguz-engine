@@ -285,6 +285,27 @@ impl AzAgent {
         self
     }
 
+    /// Sets every tablebase probe's load mode for one search (roadmap 4.9,
+    /// ADR 0014 addendum 2026-10-14): under a clock (`budget.time`) a cold
+    /// layer file loads in the background and its leaves are valued by the
+    /// network meanwhile, because a synchronous read can stall 27-38 ms and
+    /// overshoot a `movetime=100` deadline; without a clock (nodes/depth) it
+    /// reads blocking, which keeps fixed-node searches deterministic.
+    fn set_probe_load_mode(&mut self, budget: &Budget) {
+        let mode = if budget.time.is_some() {
+            tk_tablebase::LoadMode::NonBlocking
+        } else {
+            tk_tablebase::LoadMode::Blocking
+        };
+        for probe in self
+            .tablebase
+            .iter_mut()
+            .chain(self.helper_tablebases.iter_mut())
+        {
+            probe.set_load_mode(mode);
+        }
+    }
+
     /// Rebuilds `helper_tablebases` from `tablebase_root` and `threads`.
     fn rebuild_helper_probes(&mut self) {
         self.helper_tablebases = match &self.tablebase_root {
@@ -505,6 +526,7 @@ impl AzAgent {
         }
 
         let budget = self.effective_budget(budget);
+        self.set_probe_load_mode(&budget);
         let evaluator = match self.tablebase.as_mut() {
             Some(tb) => NetworkEvaluator::with_tablebase(&self.net, tb),
             None => NetworkEvaluator::new(&self.net),
@@ -580,6 +602,7 @@ impl AzAgent {
             .take()
             .expect("can_continue just checked this is Some");
         let extra_budget = self.effective_budget(extra_budget);
+        self.set_probe_load_mode(&extra_budget);
         let evaluator = match self.tablebase.as_mut() {
             Some(tb) => NetworkEvaluator::with_tablebase(&self.net, tb),
             None => NetworkEvaluator::new(&self.net),
@@ -1564,5 +1587,44 @@ mod tests {
         let three = run(3);
         std::fs::remove_dir_all(&root).ok();
         assert_eq!(one, three);
+    }
+
+    /// Roadmap 4.9: a time budget makes every probe (main and helpers)
+    /// non-blocking for that search, a nodes budget makes them blocking
+    /// again.
+    #[test]
+    fn a_clock_budget_switches_every_probe_to_non_blocking_loads() {
+        use tk_tablebase::LoadMode;
+
+        let rs = Ruleset::bestemshi();
+        let root = write_tiny_bestemshi_tablebase(2, "load-mode");
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let mut agent = AzAgent::new(net, default_opts(), 9)
+            .with_tablebase(&root)
+            .with_threads(2);
+        agent.new_game(&rs);
+        let pos = Position::initial(&rs);
+        let modes = |agent: &AzAgent| {
+            let mut all = vec![agent.tablebase.as_ref().expect("probe").load_mode()];
+            all.extend(agent.helper_tablebases.iter().map(|p| p.load_mode()));
+            all
+        };
+        let _ = agent.choose_with_insight(
+            &pos,
+            &[],
+            Budget::time(std::time::Duration::from_millis(20)),
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
+        assert_eq!(modes(&agent), vec![LoadMode::NonBlocking; 2]);
+        let _ = agent.choose_with_insight(
+            &pos,
+            &[],
+            Budget::nodes(20),
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
+        assert_eq!(modes(&agent), vec![LoadMode::Blocking; 2]);
+        std::fs::remove_dir_all(&root).ok();
     }
 }

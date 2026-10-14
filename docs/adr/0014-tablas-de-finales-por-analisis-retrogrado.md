@@ -1137,3 +1137,35 @@ wanted, there is nothing to gain.
 Note for anyone reading the code: `bins/tk-tbgen/src/main.rs`'s doc
 comment says it is not implemented. That is not a contradiction with
 the previous addendum, it is this addendum: decided yes, written no.
+
+## Addendum (2026-10-14) — non-blocking layer loads under a clock (roadmap 4.9)
+
+**Finding** (`benches/RESULTS.md`, 2026-10-14): `Probe` read a whole
+`(s, kazan_blanco, TuzdikKey)` file synchronously on the search thread at its
+first use. A page-cache hit costs 0.2-1.4 ms, but a miss after the drive has
+idled stalls 27-38 ms. In a 200-pair `movetime=100` replica, 838 sub-graph
+loads in 299 tablebase moves, and every one of the 11 moves over 120 ms
+contained a 27-38 ms load (the clock is checked per batch, so a move overshoots
+by the batch holding the load); the original run had 3 forfeits in 30770
+moves.
+
+**Decision.** `Probe` has a `LoadMode` (`set_load_mode`):
+
+- `Blocking` (the default): unchanged, the read happens on the calling thread.
+- `NonBlocking`: on a miss of a tuzdik-aware layer the probe queues the read on
+  a background thread (one per `Probe`, started on the first miss, joined on
+  drop) and answers `None`, so the leaf is valued by the network as for any
+  position outside the tablebase. A file is queued once; the loaded, validated
+  layer is moved into the cache by the next miss (`try_recv`), so a hit is the
+  same lock-free `HashMap` lookup as before. A failed load is cached as "not
+  covered", as before. Plain (Bestemshi) layers always load blocking.
+
+`AzAgent` sets `NonBlocking` on its probes (main and per-thread helpers) for a
+search whose effective budget has a time limit, and `Blocking` otherwise.
+**Fixed nodes or depth stay deterministic and bit-identical to before**; under a
+clock a cold layer is unknown for the move that first requests it (and for
+following ones until the read lands, normally within a few ms), and a clock
+search is not reproducible anyway. Self-play never builds `AzAgent` and stays
+blocking. The classical `ab` `tb=` stays `Blocking`: its probes feed a
+transposition table and cut-offs, so an "unknown" that later becomes exact
+would pollute the table, and it is not part of the measured problem.
