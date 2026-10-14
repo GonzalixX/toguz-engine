@@ -546,6 +546,8 @@ Everything here is unverified until the adapter pilots exist.
 
 ### 10.1 9Qumalaqv2 (first to integrate)
 
+- **Result (2026-10-14):** champion 49-0-1 in 25 pairs at `movetime=1000` (registered 200, stopped at 25), game score 0.98, Wilson 95 % lower bound 0.895; `experiments/log/2026-10-14-ext-9qumalaqv2-match.md`.
+
 - **Use it locally; never copy it into this repository** (no licence stated).
 - Build: `cargo build --release -p togyzkumalaq-engine`. Weights and book are
   in its git. Tablebase: `egtb-gen 4 egtb.bin`.
