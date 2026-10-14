@@ -1,39 +1,40 @@
 target/
-# Todo lo que un binario lee o escribe como datos vive bajo data/: libros,
-# partidas, redes entrenadas, datasets, tablas de finales, corpus de ajuste
-# y configuraciones de evaluacion. `experiments/` solo guarda registros.
+# Everything a binary reads or writes as data lives under data/: books,
+# games, trained networks, datasets, tablebases, tuning corpora and
+# evaluation configs. `experiments/` only keeps records.
 data/**
 !data/**/
 !data/**/.gitkeep
-# Redes entrenadas (Fases 4 y 5), regenerables. Se exceptuan la red campeona
-# de la primera campana (`az-gen7`, superseded por `az-p7-gen6` en la Fase 7
-# pero aun la red detras del libro de aperturas versionado) y la NNUE que usa
-# `ab-nnue`: son pequenas (~510 KiB cada una) y sin ellas un clon no puede
-# jugar al nivel medido en experiments/ELO.md.
+# Trained networks (Phases 4 and 5), regenerable. Exceptions: the champion of
+# the first campaign (`az-gen7`, superseded by `az-p7-gen6` in Phase 7 but
+# still the network behind the versioned opening book) and the NNUE used by
+# `ab-nnue`: they are small (~510 KiB each) and without them a clone cannot
+# play at the level measured in experiments/ELO.md.
 !data/nets/kazakh/az-gen7.safetensors
 !data/nets/kazakh/nnue-v3.safetensors
-# ...y la linea generacional completa de la campana (gen 4..15, ~510 KiB cada
-# una), que es la serie que dibuja docs/img/az-campana-elo-*.svg y la que
-# permite reproducir la curva de Elo sin volver a entrenar nada.
+# ...and the full generational line of the campaign (gen 4..15, ~510 KiB
+# each), which is the series drawn by docs/img/az-campana-elo-*.svg and the
+# one that lets the Elo curve be reproduced without retraining anything.
 !data/nets/kazakh/az-gen[4-9].safetensors
 !data/nets/kazakh/az-gen1[0-5].safetensors
 !data/nets/kazakh/az-gen[4-9].train.json
 !data/nets/kazakh/az-gen1[0-5].train.json
 
-# Fase 7. Las ocho redes de la campana con puerta del Bloque D, campeona o
-# no: son 4,8 MB entre todas, y guardar tambien las rechazadas es lo honesto
-# -- la curva incluye la generacion 8, que retrocedio 50 Elo, y esa fila es
-# tan parte del resultado como las que pasaron la puerta. Asi un clon puede
-# reproducir la campana entera y jugar con la campeona sin entrenar nada.
-# `az-p7-gen6` es la campeona de la fase (`experiments/ELO.md`, Bloque E).
+# Phase 7. The eight networks of the gated campaign of Block D, champion or
+# not: 4.8 MB in total, and keeping the rejected ones too is the honest
+# choice -- the curve includes generation 8, which regressed 50 Elo, and that
+# row is as much part of the result as the ones that passed the gate. This
+# way a clone can reproduce the whole campaign and play with the champion
+# without training anything.
+# `az-p7-gen6` is the phase's champion (`experiments/ELO.md`, Block E).
 !data/nets/kazakh/az-p7-gen[1-8].safetensors
 !data/nets/kazakh/az-p7-gen[1-8].train.json
-# Configuraciones de evaluacion (entrada de tk-eval): curadas a mano, no
-# regenerables, y antes vivian sin excepcion en experiments/configs/.
+# Evaluation configs (tk-eval input): hand-curated, not regenerable, and
+# they used to live unconditionally in experiments/configs/.
 !data/eval/**
-# Roadmap 1.10: el README del formato de las suites de apertura fijas; las
-# propias suites (generadas y seleccionadas) no se versionan, solo su
-# documentacion.
+# Roadmap 1.10: the README of the fixed opening-suite format; the suites
+# themselves (generated and selected) are not versioned, only their
+# documentation.
 !data/openings/README.md
 !data/openings/kazakh-balanced-600.txt
 !data/openings/kazakh-balanced-600-fb311c.txt
@@ -49,30 +50,30 @@ experiments/results/*.journal*
 # of the arena runs inside it are not.
 experiments/batch/runs/**/*.tkn
 
-# Código de terceros clonado a mano (rivales externos), no versionado.
-# Excepcion: MANIFEST.md, que deja constancia del commit y checkpoint usados
-# (ADR 0013) aunque el clon en si no se versione.
+# Third-party code cloned by hand (external rivals), not versioned.
+# Exception: MANIFEST.md, which records the commit and checkpoint used
+# (ADR 0013) even though the clone itself is not versioned.
 third_party/**
 !third_party/
 !third_party/MANIFEST.md
 
-# Configuracion local de Claude Code y worktrees de trabajo
+# Local Claude Code configuration and working worktrees
 .claude/settings.local.json
 .claude/worktrees/
-# Configuracion local del extension Kilo Code
+# Local configuration of the Kilo Code extension
 .kilo/
 
-# Comun a los cinco proyectos de python/ (antes cuatro .gitignore
-# identicos, uno por proyecto: python/az, python/nnue, python/tuning,
-# python/alphazero-bridge; python/playstrategy-bot llego despues)
+# Common to the five python/ projects (formerly four identical .gitignore
+# files, one per project: python/az, python/nnue, python/tuning,
+# python/alphazero-bridge; python/playstrategy-bot came later)
 .venv/
 __pycache__/
 .pytest_cache/
 
-# Bot de PlayStrategy (python/playstrategy-bot): partidas jugadas en vivo
-# (bajo data/games/playstrategy/, ya cubierto por el bloque data/** de
-# arriba), memoria de quien rechazo retos y cualquier fichero de secretos.
-# El token OAuth vive solo en la variable de entorno PLAYSTRATEGY_TOKEN.
+# PlayStrategy bot (python/playstrategy-bot): games played live (under
+# data/games/playstrategy/, already covered by the data/** block above),
+# memory of who declined challenges, and any secrets file.
+# The OAuth token lives only in the PLAYSTRATEGY_TOKEN environment variable.
 python/playstrategy-bot/state.json
 .env
 # Roadmap 3.1 (2026-09-26): champion after az-p7-gen6, value target mixed
