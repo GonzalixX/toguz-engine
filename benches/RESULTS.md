@@ -2377,3 +2377,39 @@ Reading:
   across the batch is inferred from the code, not measured. Encoding is 3-4 %
   of the total with the 237 input (3.5-3.9 % for control237, 3.0-3.3 % for
   w344) and 11-12 % with the 407 input.
+
+## 2026-10-14 - tablebase probe latency under a 100 ms clock (roadmap 4.9, measurement only)
+
+Machine: AMD Ryzen 7 8845HS (8C/16T), 15.3 GB RAM, KIOXIA KBG50ZNV1T02 NVMe, Windows 11, rustc 1.98.1, release
+(`x86-64-v3`). Idle by load (`LoadPercentage` 1-6 %) before every run; the PlayStrategy bot connected but not in a game.
+Instrumentation was a temporary `eprintln` trace (per sub-graph load in `Probe::tuzdik_layer`, per move in the referee),
+reverted after the run; nothing changed in the code.
+
+**Where the time goes.** `Probe` reads a whole `(s, kazan_blanco, TuzdikKey)` file synchronously on the search thread at
+its first probe in that agent's life (`read_to_end`, CRC-32 of the body, `i16` conversion; no mmap, no compression, no
+lock), and the arena builds agents per game, so every game starts cold. The clock is checked before each batch, so a move
+overshoots by at most the batch in which the load happens.
+
+| Cost of one load | s = 5 (33 KB) | s = 6 (118 KB) | s = 7 (378 KB) |
+| --- | ---: | ---: | ---: |
+| Page-cache hit, `read_tuzdik_layer` p50 / p99 | 0.21 / 0.42 ms | 0.68 / 1.29 ms | 1.43 / 2.87 ms |
+| of which bytewise CRC-32 p50 | 0.10 ms | 0.35 ms | 1.13 ms (~3 ns/byte) |
+| Page-cache miss, reads back to back (1000 files) | max 2.4 ms | - | max 6.1 ms |
+| Page-cache miss after the drive idled 200 ms / 1 s | - | 24/60 and 11/40 reads at 20-40 ms (max 35.5 ms) | - |
+
+The ~33-38 ms stall appears only on a page-cache miss after the storage has been idle (drive/link power-state exit);
+back-to-back cold reads and repeated reads never show it. A search under a clock is exactly that pattern: CPU-bound,
+then one sporadic read.
+
+**In real games.** Replica of the paper cell (az `fb311c-gen20` + `tb=` vs same without, `movetime=100`, 200 pairs,
+seed 1048576*7221, balanced suite, arena `--threads 8`, machine otherwise alone except one 5 s compile at minute ~10):
+
+| Side | Moves | p50 | p99.9 | Max | > 110 ms | > 120 ms | > 150 ms (forfeit) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| tb | 30226 | 99.9 ms | 103.4 ms | 140.1 ms | 21 | 11 | 0 |
+| no tb | 30220 | 99.9 ms | 101.1 ms | 121.6 ms | 3 | 1 | 0 |
+
+838 sub-graph loads in 299 tb moves (process RSS stayed < 80 MB). Loads are bimodal: p50 0.4-2 ms by `s`, and a cluster
+at 27-38 ms (p99 33-37 ms for every `s` from 3 to 7). Every one of the 11 tb moves over 120 ms contains a 27-38 ms load;
+none of the no-tb moves does (their tail is scheduler jitter). This run had no forfeit (the original had 3 of 30770 tb
+moves past 150 ms): the forfeit is the tail of stall + jitter + a second load in the same batch.

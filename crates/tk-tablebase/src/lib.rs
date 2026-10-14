@@ -97,5 +97,5 @@ pub use format::{
     write_tuzdik_layer, Header, RulesetTag, TablebaseError, TuzdikHeader, FORMAT_VERSION,
     TUZDIK_FORMAT_VERSION, TUZDIK_FORMAT_VERSION_SYMMETRIC,
 };
-pub use probe::Probe;
+pub use probe::{LoadMode, Probe};
 pub use solve::solve_layer;

@@ -392,6 +392,11 @@ cycles, same criterion as `tk-protocol`); `tk-search` imports `tk-tablebase` for
 `probe_tablebase`, which is optional (`Searcher` works without a loaded table, just
 like without `EvalFile`).
 
+- `probe`: `Probe`, the lazy per-layer cache. `LoadMode` (roadmap 4.9, ADR 0014
+  addendum 2026-10-14): `Blocking` (default) reads a missing tuzdik-aware layer
+  on the calling thread; `NonBlocking` queues it to a per-`Probe` background
+  thread and answers `None` until it lands (`AzAgent` uses it when the move's
+  budget has a time limit). `wait_for_pending_loads` is for warm-up and tests.
 - `canonical_index`: `index`/`decode`/`layer_len`, the canonical
   bijective index function over compositions of `s` stones across the pits of
   a layer, crossed with the turn. `index_with_kazan_blanco`/
