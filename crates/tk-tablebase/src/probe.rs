@@ -45,8 +45,10 @@
 //! practice for a `max_plies` in the hundreds and a covered layer this
 //! small, but not something this module checks for.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread::JoinHandle;
 
 use tk_core::{Color, Position, Ruleset, Score};
 
@@ -65,10 +67,114 @@ use crate::{tuzdik_key_index, TuzdikKey};
 /// found unavailable), keyed by `(s, kazan_blanco, TuzdikKey)`.
 type TuzdikCache = HashMap<(u32, u16, TuzdikKey), Option<(u32, Vec<i16>)>>;
 
+/// How a [`Probe`] reacts to a tuzdik-aware layer that is not cached yet
+/// (roadmap 4.9, ADR 0014 addendum 2026-10-14).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LoadMode {
+    /// Read the file on the calling thread and answer from it (the
+    /// behaviour of every search at fixed nodes or depth: deterministic).
+    #[default]
+    Blocking,
+    /// Hand the read to a background thread and answer `None` ("unknown")
+    /// until it lands in the cache, so a cold read (27-38 ms after the
+    /// drive idled) never stalls a search that runs under a clock. Only
+    /// tuzdik-aware layers (kazakh, kozdatu, kyrgyz) load this way; the
+    /// plain Bestemshi layers always read blocking.
+    NonBlocking,
+}
+
+/// Cache key of one tuzdik-aware sub-graph: `(s, kazan_blanco, TuzdikKey)`.
+type LayerKey = (u32, u16, TuzdikKey);
+
+/// One finished background load: the key and `(version, values)`, `None` if unavailable.
+type LoadResult = (LayerKey, Option<(u32, Vec<i16>)>);
+
+/// Everything the loader thread needs to read and validate one
+/// tuzdik-aware sub-graph.
+struct LoadRequest {
+    key: LayerKey,
+    path: PathBuf,
+    pits_per_side: u8,
+}
+
+/// Background loader of [`LoadMode::NonBlocking`]: one thread, fed through
+/// `requests`, answering on `results`. Dropping it closes the request
+/// channel, which ends the thread, which is then joined.
+struct Loader {
+    requests: Option<Sender<LoadRequest>>,
+    results: Option<Receiver<LoadResult>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Loader {
+    fn spawn() -> Self {
+        let (requests, request_rx) = mpsc::channel::<LoadRequest>();
+        let (result_tx, results) = mpsc::channel();
+        let thread = std::thread::Builder::new()
+            .name("tk-tablebase-loader".into())
+            .spawn(move || {
+                while let Ok(req) = request_rx.recv() {
+                    let loaded = load_tuzdik_layer(&req.path, req.key, req.pits_per_side);
+                    if result_tx.send((req.key, loaded)).is_err() {
+                        break;
+                    }
+                }
+            })
+            .ok();
+        Loader {
+            requests: Some(requests),
+            results: Some(results),
+            thread,
+        }
+    }
+}
+
+impl Drop for Loader {
+    fn drop(&mut self) {
+        // Closing both channels: the thread finishes the read in flight, its
+        // `send` then fails and it exits, without draining the backlog.
+        self.requests = None;
+        self.results = None;
+        if let Some(thread) = self.thread.take() {
+            thread.join().ok();
+        }
+    }
+}
+
+/// Reads and validates one `(s, kazan_blanco, TuzdikKey)` file against the
+/// fields the query expects (the header's own, not the path); `None` for a
+/// missing, unreadable, corrupt or mismatching file.
+fn load_tuzdik_layer(
+    path: &std::path::Path,
+    (s, kazan_blanco, tuzdik_key): LayerKey,
+    pits_per_side: u8,
+) -> Option<(u32, Vec<i16>)> {
+    let tuzdik_white = tuzdik_key.0.unwrap_or(0);
+    let tuzdik_black = tuzdik_key.1.unwrap_or(0);
+    read_tuzdik_layer(path)
+        .ok()
+        .filter(|(header, _)| {
+            header.s == s
+                && header.ruleset.pits_per_side() == pits_per_side
+                && header.kazan_blanco == kazan_blanco
+                && header.tuzdik_white == tuzdik_white
+                && header.tuzdik_black == tuzdik_black
+        })
+        .map(|(header, values)| (header.version, values))
+}
+
 /// Lazily loads and caches tablebase layers rooted at one ruleset
 /// directory, e.g. `data/tablebases/bestemshi`.
 pub struct Probe {
     root: PathBuf,
+    mode: LoadMode,
+    /// Background loader, started on the first [`LoadMode::NonBlocking`] miss.
+    loader: Option<Loader>,
+    /// Keys handed to the loader whose result has not been drained yet: a
+    /// file requested twice is queued once.
+    pending: HashSet<LayerKey>,
+    /// Number of loads ever queued to the loader (test observable).
+    queued_loads: usize,
     /// `!tuzdik_enabled` sub-graphs, keyed `(s, kazan_blanco)`
     /// ([`crate::layer_file_path`]).
     cache: HashMap<(u32, u16), Option<Vec<i16>>>,
@@ -101,9 +207,87 @@ impl Probe {
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Probe {
             root: root.into(),
+            mode: LoadMode::Blocking,
+            loader: None,
+            pending: HashSet::new(),
+            queued_loads: 0,
             cache: HashMap::new(),
             tuzdik_cache: HashMap::new(),
             max_s: None,
+        }
+    }
+
+    /// Sets how a cache miss on a tuzdik-aware layer is served (see
+    /// [`LoadMode`]; default [`LoadMode::Blocking`]). Takes effect on the
+    /// next probe; layers already cached or already being loaded stay so.
+    pub fn set_load_mode(&mut self, mode: LoadMode) {
+        self.mode = mode;
+    }
+
+    /// The current [`LoadMode`].
+    #[must_use]
+    pub fn load_mode(&self) -> LoadMode {
+        self.mode
+    }
+
+    /// Blocks until every load queued so far has landed in the cache
+    /// (immediately when none is pending). Meant for warm-up and tests; a
+    /// search never calls it.
+    pub fn wait_for_pending_loads(&mut self) {
+        while !self.pending.is_empty() {
+            let Some(loader) = self.loader.as_ref() else {
+                self.pending.clear();
+                return;
+            };
+            if let Some(Ok((key, loaded))) = loader.results.as_ref().map(Receiver::recv) {
+                self.pending.remove(&key);
+                self.tuzdik_cache.insert(key, loaded);
+            } else {
+                // The loader thread died: forget what it owed, so the keys
+                // are answered "unknown" instead of waiting forever.
+                self.pending.clear();
+                self.loader = None;
+            }
+        }
+    }
+
+    /// Moves every finished background load into the cache.
+    fn drain_loaded(&mut self) {
+        let Some(loader) = self.loader.as_ref() else {
+            return;
+        };
+        while let Some(Ok((key, loaded))) = loader.results.as_ref().map(Receiver::try_recv) {
+            self.pending.remove(&key);
+            self.tuzdik_cache.insert(key, loaded);
+        }
+    }
+
+    /// Queues `key`'s file on the background loader unless it is queued
+    /// already; starts the loader on first use.
+    fn queue_load(&mut self, key: LayerKey, ordinal: usize, pits_per_side: u8) {
+        if self.pending.contains(&key) {
+            return;
+        }
+        let path = layer_file_path_with_tuzdik_key(&self.root, key.0, key.1, ordinal);
+        let loader = self.loader.get_or_insert_with(Loader::spawn);
+        let sent = loader.requests.as_ref().is_some_and(|tx| {
+            tx.send(LoadRequest {
+                key,
+                path,
+                pits_per_side,
+            })
+            .is_ok()
+        });
+        if sent {
+            self.pending.insert(key);
+            self.queued_loads += 1;
+        } else {
+            // No loader thread (spawn failed or it died): nothing is cached,
+            // so the layer stays unknown for this call only; the dead loader
+            // is dropped and the next miss spawns a fresh one, and a later
+            // Blocking probe reads the file as a fresh agent would.
+            self.loader = None;
+            self.pending.clear();
         }
     }
 
@@ -317,21 +501,25 @@ impl Probe {
     ) -> Option<(u32, &[i16])> {
         let cache_key = (s, kazan_blanco, tuzdik_key);
         if !self.tuzdik_cache.contains_key(&cache_key) {
-            let path =
-                layer_file_path_with_tuzdik_key(&self.root, s, kazan_blanco, tuzdik_key_ordinal);
-            let tuzdik_white = tuzdik_key.0.unwrap_or(0);
-            let tuzdik_black = tuzdik_key.1.unwrap_or(0);
-            let loaded = read_tuzdik_layer(&path)
-                .ok()
-                .filter(|(header, _)| {
-                    header.s == s
-                        && header.ruleset.pits_per_side() == pits_per_side
-                        && header.kazan_blanco == kazan_blanco
-                        && header.tuzdik_white == tuzdik_white
-                        && header.tuzdik_black == tuzdik_black
-                })
-                .map(|(header, values)| (header.version, values));
-            self.tuzdik_cache.insert(cache_key, loaded);
+            match self.mode {
+                LoadMode::Blocking => {
+                    let path = layer_file_path_with_tuzdik_key(
+                        &self.root,
+                        s,
+                        kazan_blanco,
+                        tuzdik_key_ordinal,
+                    );
+                    let loaded = load_tuzdik_layer(&path, cache_key, pits_per_side);
+                    self.tuzdik_cache.insert(cache_key, loaded);
+                }
+                LoadMode::NonBlocking => {
+                    self.drain_loaded();
+                    if !self.tuzdik_cache.contains_key(&cache_key) {
+                        self.queue_load(cache_key, tuzdik_key_ordinal, pits_per_side);
+                        return None;
+                    }
+                }
+            }
         }
         self.tuzdik_cache
             .get(&cache_key)
@@ -661,6 +849,85 @@ mod tests {
         let rival = i32::from(pos.kazan(pos.side().opponent()));
         let expected = Score::from_stones(i16::try_from(own - rival + margin).expect("fits"));
         assert_eq!(score, Some(expected));
+
+        remove_dir(&root);
+    }
+
+    /// Roadmap 4.9: `NonBlocking` answers `None` on a miss and queues the
+    /// load once, the same query answers like `Blocking` after the load
+    /// lands, an unreadable file is "not covered" in both modes, and
+    /// dropping the probe joins the loader.
+    #[test]
+    fn non_blocking_probe_answers_unknown_until_the_background_load_lands() {
+        let rs = toy_tuzdik_ruleset();
+        let root = temp_dir("non-blocking");
+        let s = 1u32;
+        let kazan_blanco = 13u16;
+        let key = TuzdikKey(Some(3), None);
+        let ordinal = tuzdik_key_index(&rs, key).expect("valid key");
+        let layers = solve_lower_layers(&rs, 1);
+        let values = solve_layer(&rs, s, kazan_blanco, key, &layers);
+        let header = TuzdikHeader {
+            version: TUZDIK_FORMAT_VERSION,
+            ruleset: RulesetTag::Kozdatu,
+            s,
+            kazan_blanco,
+            tuzdik_white: 3,
+            tuzdik_black: 0,
+            entries: values.len() as u64,
+            checksum: 0,
+        };
+        let path = layer_file_path_with_tuzdik_key(&root, s, kazan_blanco, ordinal);
+        std::fs::create_dir_all(path.parent().expect("has a parent")).expect("mkdir");
+        write_tuzdik_layer(&path, &header, &values).expect("write");
+
+        let kazan_negro = rs.total_stones() - s as u16 - kazan_blanco;
+        let (hoyos, side) = decode_with_tuzdik_key(0, s, key, rs.pits_per_side);
+        let pos = Position::from_parts(
+            &rs,
+            &hoyos[..rs.total_pits()],
+            [kazan_blanco as u8, kazan_negro as u8],
+            [3, 0],
+            side,
+            0,
+        );
+
+        let blocking = Probe::new(&root).probe(&rs, &pos);
+        assert!(blocking.is_some());
+
+        let mut probe = Probe::new(&root);
+        probe.set_load_mode(LoadMode::NonBlocking);
+        assert_eq!(probe.probe(&rs, &pos), None, "a cold file is unknown");
+        // Asking again while (possibly) still loading queues nothing new.
+        let _ = probe.probe(&rs, &pos);
+        let _ = probe.probe(&rs, &pos);
+        probe.wait_for_pending_loads();
+        assert_eq!(probe.queued_loads, 1, "one file, one load");
+        assert_eq!(probe.probe(&rs, &pos), blocking, "loaded: same answer");
+        assert_eq!(probe.queued_loads, 1);
+        assert!(probe.pending.is_empty());
+
+        // A layer that does not exist: unknown, then cached as unknown.
+        let (hoyos2, side2) = decode_with_tuzdik_key(0, s, TuzdikKey(None, None), rs.pits_per_side);
+        let missing = Position::from_parts(
+            &rs,
+            &hoyos2[..rs.total_pits()],
+            [kazan_blanco as u8, kazan_negro as u8],
+            [0, 0],
+            side2,
+            0,
+        );
+        assert_eq!(probe.probe(&rs, &missing), None);
+        probe.wait_for_pending_loads();
+        assert_eq!(probe.probe(&rs, &missing), None);
+        assert_eq!(probe.queued_loads, 2, "the failed load is not retried");
+
+        let thread = probe
+            .loader
+            .as_ref()
+            .and_then(|l| l.thread.as_ref().map(|t| t.thread().id()));
+        assert!(thread.is_some(), "the loader thread was started");
+        drop(probe); // joins; would hang here if the thread did not stop
 
         remove_dir(&root);
     }
