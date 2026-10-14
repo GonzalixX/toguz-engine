@@ -1,648 +1,646 @@
-# Resultados de rendimiento de `tk-core`
+# `tk-core` performance results
 
-Registro histórico de las mediciones de `benches/movegen.rs`, `benches/eval.rs`, `benches/search.rs` y
-`benches/mcts.rs`. Cada entrada
-anota máquina, compilador y commit medido; sin esos tres datos las cifras no
-son comparables entre sí.
+Historical record of the measurements of `benches/movegen.rs`, `benches/eval.rs`, `benches/search.rs` and
+`benches/mcts.rs`. Each entry
+notes the machine, compiler and commit measured; without those three data the figures
+are not comparable with one another.
 
-Cómo reproducir:
+How to reproduce:
 
 ```
-cargo bench --workspace          # todas las mediciones
-cargo bench -p tk-benches --bench movegen -- make_unmake   # solo el criterio 7
+cargo bench --workspace          # all measurements
+cargo bench -p tk-benches --bench movegen -- make_unmake   # criterion 7 only
 ```
 
-Criterion es monohilo a propósito: el criterio 7 del brief se mide **por
-núcleo**. El corpus de posiciones se genera con semilla fija (`SEED` en
-`movegen.rs`), así que dos ejecuciones en máquinas distintas miden exactamente
-las mismas posiciones.
+Criterion is single-threaded on purpose: the brief's criterion 7 is measured **per
+core**. The position corpus is generated with a fixed seed (`SEED` in
+`movegen.rs`), so two runs on different machines measure exactly
+the same positions.
 
 ---
 
-## 2026-09-13 — línea base de la Fase 0
+## 2026-09-13 — Phase 0 baseline
 
-| Dato | Valor |
+| Item | Value |
 | --- | --- |
-| CPU | AMD Ryzen 7 8845HS w/ Radeon 780M (8 núcleos / 16 hilos, 3,80 GHz nominal) |
-| Sistema | Windows 11 Pro 10.0.26100 |
+| CPU | AMD Ryzen 7 8845HS w/ Radeon 780M (8 cores / 16 threads, 3.80 GHz nominal) |
+| System | Windows 11 Pro 10.0.26100 |
 | Toolchain | `rustc 1.98.1 (48a229cea 2026-09-01)`, host `x86_64-pc-windows-msvc`, LLVM 22.1.8 |
-| Perfil | `bench` (hereda `release`: `lto = "thin"`, `codegen-units = 1`; el perfil `profiling` añade `debug = 1`) |
-| Criterion | 0.5.1, 100 muestras, 3 s de calentamiento, ~5 s de medición por bench |
-| Commit de `tk-core` medido | `27fa69d` (`fix(core): atsyrau adjudication outside make_move…`) |
-| Estado del árbol | limpio salvo `crates/tk-core/src/notation.rs` (trabajo en curso de otro agente, fuera del camino caliente) |
+| Profile | `bench` (inherits `release`: `lto = "thin"`, `codegen-units = 1`; the `profiling` profile adds `debug = 1`) |
+| Criterion | 0.5.1, 100 samples, 3 s warm-up, ~5 s of measurement per bench |
+| `tk-core` commit measured | `27fa69d` (`fix(core): atsyrau adjudication outside make_move…`) |
+| Tree state | clean except `crates/tk-core/src/notation.rs` (work in progress by another agent, off the hot path) |
 
-Los intervalos son los que da criterion (bootstrap al 95 %). Se descartó una
-primera ejecución cuyos intervalos eran del ±8 % por contención con otro
-proceso en la misma máquina; las dos ejecuciones limpias posteriores coinciden
-dentro del 1 % y son las que se recogen aquí.
+The intervals are the ones criterion gives (95 % bootstrap). A first run whose
+intervals were ±8 % was discarded because of contention with another process on
+the same machine; the two clean runs that followed agree within 1 % and are the
+ones recorded here.
 
-### Corpus de posiciones
+### Position corpus
 
-64 posiciones por reglamento y fase, obtenidas jugando partidas aleatorias con
-semilla fija desde `Position::initial` y quedándose con la posición alcanzada
-en una semijugada concreta (las partidas que terminan antes se descartan). Las
-semijugadas se eligieron a partir de la longitud observada de las partidas
-aleatorias (mediana 119 semijugadas en kazakh, 71 en kozdatu, 57 en bestemshi):
+64 positions per ruleset and phase, obtained by playing random games with a
+fixed seed from `Position::initial` and keeping the position reached at a
+specific half-move (games that end earlier are discarded). The half-moves were
+chosen from the observed length of random games (median 119 half-moves in
+kazakh, 71 in kozdatu, 57 in bestemshi):
 
-| Reglamento | apertura | medio juego | final | Jugadas legales en el corpus |
+| Ruleset | opening | middlegame | endgame | Legal moves in the corpus |
 | --- | --- | --- | --- | --- |
-| kazakh (9×9, 162 piedras) | ply 4 | ply 40 | ply 100 | 538 / 498 / 402 |
-| kozdatu (7×7, 98 piedras) | ply 4 | ply 30 | ply 70 | 400 / 376 / 267 |
-| bestemshi (5×5, 50 piedras) | ply 4 | ply 20 | ply 45 | 279 / 265 / 222 |
+| kazakh (9×9, 162 stones) | ply 4 | ply 40 | ply 100 | 538 / 498 / 402 |
+| kozdatu (7×7, 98 stones) | ply 4 | ply 30 | ply 70 | 400 / 376 / 267 |
+| bestemshi (5×5, 50 stones) | ply 4 | ply 20 | ply 45 | 279 / 265 / 222 |
 
-La apertura se muestrea en la semijugada 4 y no en la 0 porque la posición
-inicial es una sola posición; el caso "desde la posición inicial" lo cubre el
-macro-benchmark `perft`. `kyrgyz` no se mide aparte: hoy es idéntica a
-`kazakh` salvo `capture_leaves_one`, que sigue en `false` (Q6).
+The opening is sampled at half-move 4 and not 0 because the initial position is
+a single position; the "from the initial position" case is covered by the
+`perft` macro-benchmark. `kyrgyz` is not measured separately: today it is
+identical to `kazakh` except for `capture_leaves_one`, which is still `false`
+(Q6).
 
-### `make_move` + `unmake_move` — criterio 7 del brief
+### `make_move` + `unmake_move` — brief criterion 7
 
-Rendimiento en **jugadas por segundo y por núcleo**. Cada nodo se copia una
-vez y sobre esa copia se juegan y se deshacen todas sus jugadas legales, que es
-exactamente el bucle interior de una búsqueda.
+Performance in **moves per second per core**. Each node is copied once and on
+that copy all its legal moves are played and unplayed, which is exactly the
+inner loop of a search.
 
-| Reglamento / fase | Tiempo por nodo (media) | Jugadas/s (media) | IC 95 % | ns por jugada |
+| Ruleset / phase | Time per node (mean) | Moves/s (mean) | 95 % CI | ns per move |
 | --- | --- | --- | --- | --- |
-| kazakh / apertura | 11,838 µs | **45,45 M** | 45,25 – 45,59 M | 22,0 |
-| kazakh / medio juego | 9,2290 µs | **53,96 M** | 53,88 – 54,03 M | 18,5 |
-| kazakh / final | 5,8638 µs | **68,56 M** | 68,42 – 68,67 M | 14,6 |
-| kozdatu / apertura | 7,6573 µs | 52,24 M | 52,05 – 52,39 M | 19,1 |
-| kozdatu / medio juego | 6,0535 µs | 62,11 M | 61,74 – 62,38 M | 16,1 |
-| kozdatu / final | 3,9102 µs | 68,28 M | 68,05 – 68,47 M | 14,6 |
-| bestemshi / apertura | 4,5135 µs | 61,82 M | 61,62 – 61,96 M | 16,2 |
-| bestemshi / medio juego | 3,7089 µs | 71,45 M | 71,35 – 71,55 M | 14,0 |
-| bestemshi / final | 2,8273 µs | 78,52 M | 78,19 – 78,81 M | 12,7 |
+| kazakh / opening | 11.838 µs | **45.45 M** | 45.25 – 45.59 M | 22.0 |
+| kazakh / middlegame | 9.2290 µs | **53.96 M** | 53.88 – 54.03 M | 18.5 |
+| kazakh / endgame | 5.8638 µs | **68.56 M** | 68.42 – 68.67 M | 14.6 |
+| kozdatu / opening | 7.6573 µs | 52.24 M | 52.05 – 52.39 M | 19.1 |
+| kozdatu / middlegame | 6.0535 µs | 62.11 M | 61.74 – 62.38 M | 16.1 |
+| kozdatu / endgame | 3.9102 µs | 68.28 M | 68.05 – 68.47 M | 14.6 |
+| bestemshi / opening | 4.5135 µs | 61.82 M | 61.62 – 61.96 M | 16.2 |
+| bestemshi / middlegame | 3.7089 µs | 71.45 M | 71.35 – 71.55 M | 14.0 |
+| bestemshi / endgame | 2.8273 µs | 78.52 M | 78.19 – 78.81 M | 12.7 |
 
-**Cifra clave: 45,4 M make+unmake por segundo y por núcleo en el peor caso
-medido (kazakh, apertura), 68,6 M en el mejor; ~54 M en el medio juego, que es
-donde pasará el tiempo la búsqueda.** El objetivo del brief es > 20 M, así que
-el criterio 7 se cumple con un margen de **2,3× en el peor caso y 2,7× en el
-caso representativo**. Esto confirma los ~50 M que midió la revisión previa.
+**Key figure: 45.4 M make+unmake per second per core in the worst case
+measured (kazakh, opening), 68.6 M in the best; ~54 M in the middlegame, which is
+where the search will spend its time.** The brief's target is > 20 M, so
+criterion 7 is met with a margin of **2.3× in the worst case and 2.7× in the
+representative case**. This confirms the ~50 M that the previous review measured.
 
-El coste por jugada baja según avanza la partida porque hay menos piedras en
-el tablero y las siembras son más cortas: en la apertura el hoyo de origen
-tiene 9 piedras (media vuelta al anillo de 18 hoyos) y en el final suele tener
-2 o 3.
+The cost per move drops as the game advances because there are fewer stones on
+the board and the sowings are shorter: in the opening the origin pit
+has 9 stones (half a lap of the 18-pit ring) and in the endgame it usually has
+2 or 3.
 
 ### `legal_moves`
 
-Rendimiento en posiciones por segundo (una llamada por posición, reutilizando
-la misma `MoveList`).
+Performance in positions per second (one call per position, reusing
+the same `MoveList`).
 
-| Reglamento / fase | Tiempo por 64 posiciones | Posiciones/s (media) | IC 95 % | ns por posición |
+| Ruleset / phase | Time per 64 positions | Positions/s (mean) | 95 % CI | ns per position |
 | --- | --- | --- | --- | --- |
-| kazakh / apertura | 577,59 ns | 110,81 M | 110,38 – 111,14 M | 9,03 |
-| kazakh / medio juego | 565,56 ns | 113,16 M | 112,80 – 113,45 M | 8,84 |
-| kazakh / final | 530,36 ns | 120,67 M | 119,77 – 121,42 M | 8,29 |
-| kozdatu / apertura | 460,62 ns | 138,94 M | 138,34 – 139,37 M | 7,20 |
-| kozdatu / medio juego | 457,36 ns | 139,93 M | 139,58 – 140,19 M | 7,15 |
-| kozdatu / final | 419,57 ns | 152,54 M | 152,22 – 152,80 M | 6,56 |
-| bestemshi / apertura | 367,54 ns | 174,13 M | 172,68 – 175,23 M | 5,74 |
-| bestemshi / medio juego | 359,47 ns | 178,04 M | 177,64 – 178,39 M | 5,62 |
-| bestemshi / final | 351,84 ns | 181,90 M | 181,11 – 182,42 M | 5,50 |
+| kazakh / opening | 577.59 ns | 110.81 M | 110.38 – 111.14 M | 9.03 |
+| kazakh / middlegame | 565.56 ns | 113.16 M | 112.80 – 113.45 M | 8.84 |
+| kazakh / endgame | 530.36 ns | 120.67 M | 119.77 – 121.42 M | 8.29 |
+| kozdatu / opening | 460.62 ns | 138.94 M | 138.34 – 139.37 M | 7.20 |
+| kozdatu / middlegame | 457.36 ns | 139.93 M | 139.58 – 140.19 M | 7.15 |
+| kozdatu / endgame | 419.57 ns | 152.54 M | 152.22 – 152.80 M | 6.56 |
+| bestemshi / opening | 367.54 ns | 174.13 M | 172.68 – 175.23 M | 5.74 |
+| bestemshi / middlegame | 359.47 ns | 178.04 M | 177.64 – 178.39 M | 5.62 |
+| bestemshi / endgame | 351.84 ns | 181.90 M | 181.11 – 182.42 M | 5.50 |
 
-Generar las jugadas de un nodo cuesta ~9 ns en kazakh, menos de la mitad de lo
-que cuesta una sola pareja make/unmake. Con `tuzdik_mandatory = true` (el
-valor por defecto de los cuatro reglamentos) el bucle no simula ninguna
-siembra; con tuzdik opcional (Q1) sería bastante más caro, porque cada hoyo
-candidato exigiría un `sow_preview`.
+Generating a node's moves costs ~9 ns in kazakh, less than half of what a
+single make/unmake pair costs. With `tuzdik_mandatory = true` (the default
+value of the four rulesets) the loop simulates no sowing; with optional
+tuzdik (Q1) it would be considerably more expensive, because each candidate
+pit would require a `sow_preview`.
 
-### `compute_key` (recálculo completo de Zobrist)
+### `compute_key` (full Zobrist recomputation)
 
-| Reglamento / fase | Tiempo por 64 claves | Claves/s (media) | ns por clave |
+| Ruleset / phase | Time per 64 keys | Keys/s (mean) | ns per key |
 | --- | --- | --- | --- |
-| kazakh / apertura | 373,80 ns | 171,22 M | 5,84 |
-| kazakh / medio juego | 377,19 ns | 169,68 M | 5,89 |
-| kazakh / final | 378,97 ns | 168,88 M | 5,92 |
-| kozdatu / apertura | 393,09 ns | 162,81 M | 6,14 |
-| kozdatu / medio juego | 379,52 ns | 168,63 M | 5,93 |
-| kozdatu / final | 375,11 ns | 170,62 M | 5,86 |
-| bestemshi / apertura | 392,99 ns | 162,86 M | 6,14 |
-| bestemshi / medio juego | 438,62 ns | 145,91 M | 6,85 |
-| bestemshi / final | 388,27 ns | 164,83 M | 6,09 |
+| kazakh / opening | 373.80 ns | 171.22 M | 5.84 |
+| kazakh / middlegame | 377.19 ns | 169.68 M | 5.89 |
+| kazakh / endgame | 378.97 ns | 168.88 M | 5.92 |
+| kozdatu / opening | 393.09 ns | 162.81 M | 6.14 |
+| kozdatu / middlegame | 379.52 ns | 168.63 M | 5.93 |
+| kozdatu / endgame | 375.11 ns | 170.62 M | 5.86 |
+| bestemshi / opening | 392.99 ns | 162.86 M | 6.14 |
+| bestemshi / middlegame | 438.62 ns | 145.91 M | 6.85 |
+| bestemshi / endgame | 388.27 ns | 164.83 M | 6.09 |
 
-El recálculo completo cuesta ~5,9 ns y es independiente del reglamento, como
-cabía esperar: `compute_key` recorre siempre los 18 hoyos de `MAX_PITS`, no
-solo los activos. Comparado con los 14–22 ns de una jugada completa, **el
-recálculo entero de la clave cuesta entre un 27 % y un 40 % de lo que cuesta
-una jugada**. Esto es la confirmación cuantitativa de lo que anticipa el
-ADR 0004: en este juego la actualización incremental no ahorra gran cosa
-frente al recálculo, porque una siembra toca casi todo el tablero. Ver la
-optimización candidata C3.
+The full recomputation costs ~5.9 ns and is independent of the ruleset, as
+expected: `compute_key` always walks the 18 pits of `MAX_PITS`, not
+only the active ones. Compared with the 14–22 ns of a complete move, **the
+whole key recomputation costs between 27 % and 40 % of what a move
+costs**. This is the quantitative confirmation of what ADR 0004 anticipates: in
+this game incremental update does not save much
+compared with recomputation, because a sowing touches almost the whole board. See
+candidate optimisation C3.
 
-### `perft(6)` desde la posición inicial kazakh — macro-benchmark
+### `perft(6)` from the kazakh initial position — macro-benchmark
 
-| Métrica | Valor |
+| Metric | Value |
 | --- | --- |
-| Tiempo | 2,0385 ms (IC 95 %: 2,0315 – 2,0466 ms) |
-| Nodos del árbol | 409 114 (= 1 + 9 + 73 + 613 + 5 199 + 43 184 + 360 035) |
-| **Nodos/s** | **200,7 M** (IC 95 %: 199,9 – 201,4 M) |
-| Hojas/s | 176,6 M |
-| make/unmake realmente ejecutados | 49 078 → **24,1 M/s de extremo a extremo** |
-| `legal_moves` ejecutados | 49 079 |
+| Time | 2.0385 ms (95 % CI: 2.0315 – 2.0466 ms) |
+| Tree nodes | 409,114 (= 1 + 9 + 73 + 613 + 5,199 + 43,184 + 360,035) |
+| **Nodes/s** | **200.7 M** (95 % CI: 199.9 – 201.4 M) |
+| Leaves/s | 176.6 M |
+| make/unmake actually executed | 49,078 → **24.1 M/s end to end** |
+| `legal_moves` executed | 49,079 |
 
-`perft` corta en profundidad 1 y devuelve `moves.len()` sin jugar las hojas,
-por eso los 409 114 nodos del árbol se enumeran con solo 49 078 parejas
-make/unmake.
+`perft` cuts at depth 1 and returns `moves.len()` without playing the leaves,
+which is why the tree's 409,114 nodes are enumerated with only 49,078 make/unmake
+pairs.
 
-Este número es el importante para calibrar expectativas: **de extremo a
-extremo, con recursión, detección de terminal, generación de jugadas y sin un
-corpus caliente en L1, salen 24,1 M make/unmake por segundo, frente a los
-45–69 M del microbenchmark.** El microbenchmark es optimista en un factor ~2
-porque sus 64 posiciones y las filas de la tabla Zobrist que tocan caben
-cómodamente en caché. Aun así, la cifra realista sigue por encima del objetivo
-de 20 M.
+This number is the important one for calibrating expectations: **end to
+end, with recursion, terminal detection, move generation and without a hot
+corpus in L1, the result is 24.1 M make/unmake per second, against the
+45–69 M of the microbenchmark.** The microbenchmark is optimistic by a factor of ~2
+because its 64 positions and the Zobrist table rows they touch fit
+comfortably in cache. Even so, the realistic figure remains above the 20 M
+target.
 
-Reparto aproximado del tiempo de `perft(6)`, con los costes unitarios medidos
-arriba:
+Approximate breakdown of `perft(6)` time, with the unit costs measured
+above:
 
-| Componente | Llamadas | Coste unitario | Tiempo | % |
+| Component | Calls | Unit cost | Time | % |
 | --- | --- | --- | --- | --- |
-| `make_move` + `unmake_move` | 49 078 | ~22 ns | ~1,08 ms | ~53 % |
-| `legal_moves` | 49 079 | ~9,0 ns | ~0,44 ms | ~22 % |
-| Resto (recursión, `is_terminal`, `MoveList::new`, fallos de caché) | — | — | ~0,52 ms | ~25 % |
+| `make_move` + `unmake_move` | 49,078 | ~22 ns | ~1.08 ms | ~53 % |
+| `legal_moves` | 49,079 | ~9.0 ns | ~0.44 ms | ~22 % |
+| Rest (recursion, `is_terminal`, `MoveList::new`, cache misses) | — | — | ~0.52 ms | ~25 % |
 
 ---
 
-## Arena (Fase 1)
+## Arena (Phase 1)
 
-Medida con `tk-arena-cli`, no con `criterion` (es un macro-benchmark de todo
-el sistema árbitro + agentes + escritura de resultados, no un camino
-caliente de `tk-core`). Misma máquina y toolchain que la línea base de
-arriba, 16 hilos lógicos, binario `--release`.
+Measured with `tk-arena-cli`, not with `criterion` (it is a macro-benchmark of the
+whole referee + agents + result-writing system, not a hot path of `tk-core`).
+Same machine and toolchain as the baseline above, 16 logical threads, `--release` binary.
 
-| Dato | Valor |
+| Item | Value |
 | --- | --- |
-| Comando | `./target/release/tk-arena-cli match --agent random --agent random --pairs 5000 --seed 3 --threads 8` |
-| Partidas | 5000 pares = 10.000 partidas, reglamento kazakh, `tc=depth=1`, aperturas aleatorias de 4 semijugadas |
-| Hilos | 8 |
-| Tiempo de juego (solo partidas) | 0,047 s → **≈ 212.000 partidas/s** |
-| Tiempo de proceso completo (incluye escribir ~15 MB de TKN) | 0,37 s |
-| Pico de memoria (10.000 partidas) | 168 MB |
-| Pico de memoria (100.000 partidas, misma configuración) | 963 MB |
-| Bloqueos observados | Ninguno |
+| Command | `./target/release/tk-arena-cli match --agent random --agent random --pairs 5000 --seed 3 --threads 8` |
+| Games | 5000 pairs = 10,000 games, kazakh ruleset, `tc=depth=1`, random openings of 4 half-moves |
+| Threads | 8 |
+| Playing time (games only) | 0.047 s → **≈ 212,000 games/s** |
+| Full process time (includes writing ~15 MB of TKN) | 0.37 s |
+| Peak memory (10,000 games) | 168 MB |
+| Peak memory (100,000 games, same configuration) | 963 MB |
+| Blockages observed | None |
 
-Cumple el criterio de aceptación 2 del brief (Fase 1): 10.000 partidas
-rápidas sin fugas de memoria ni bloqueos.
+Meets the brief's acceptance criterion 2 (Phase 1): 10,000 fast games
+without memory leaks or blockages.
 
-**Nota sobre retención en memoria:** el pico de memoria crece
-aproximadamente lineal con el número de partidas (~10 KB por
-`GameRecord`), porque `tk-arena::tournament` acumula todos los
-`GameRecord` de la ejecución en memoria hasta el final, para escribir de
-una vez el JSON y el TKN combinados (`report::to_json`/`to_tkn`). No es una
-fuga — la memoria se libera al terminar el proceso y es proporcional al
-número de partidas, no creciente sin límite dentro de una misma partida —,
-pero para tiradas masivas (cientos de miles o millones de partidas, propias
-de la Fase 5, entrenamiento) hará falta escribir las partidas en streaming
-en lugar de acumularlas. Queda anotado como pendiente, no se ha tocado el
-código de `tk-arena` en este cierre.
+**Note on memory retention:** peak memory grows
+roughly linearly with the number of games (~10 KB per
+`GameRecord`), because `tk-arena::tournament` accumulates all the
+`GameRecord`s of the run in memory until the end, to write the combined JSON and TKN
+in one go (`report::to_json`/`to_tkn`). It is not a
+leak — the memory is released when the process ends and is proportional to the
+number of games, not growing without bound within a single game —,
+but for massive runs (hundreds of thousands or millions of games, typical of
+Phase 5, training) the games will have to be written streaming
+instead of accumulated. Noted as pending; the `tk-arena` code was not touched in this closing.
 
-## Optimizaciones candidatas
+## Candidate optimisations
 
-Ninguna se ha aplicado. El criterio 7 ya se supera por 2,3× en el peor caso
-medido y por 1,2× en la medida realista de `perft`, y el `tk-core` de la
-Fase 0 lo está tocando otro agente; tocar el camino caliente ahora solo añade
-riesgo de regresión de corrección sin ninguna necesidad. Se dejan aquí
-documentadas con su evidencia para cuando la Fase 2 (búsqueda) las pida.
+None has been applied. Criterion 7 is already exceeded by 2.3× in the worst case
+measured and by 1.2× in the realistic `perft` measurement, and Phase 0's `tk-core`
+is being touched by another agent; touching the hot path now only adds
+risk of a correctness regression with no need. They are documented here
+with their evidence for when Phase 2 (search) asks for them.
 
-### C1 — `MoveList::new()` inicializa 18 bytes por nodo
+### C1 — `MoveList::new()` initialises 18 bytes per node
 
-`MoveList::new()` construye `[Move::NONE; MAX_PITS]`, es decir, escribe 18
-bytes que `legal_moves` va a sobrescribir parcialmente y que nadie lee más
-allá de `len`. `tk_core::perft::perft` y `perft_stats` crean una `MoveList`
-nueva en cada nodo interno.
+`MoveList::new()` builds `[Move::NONE; MAX_PITS]`, that is, it writes 18
+bytes that `legal_moves` will partially overwrite and that nobody reads
+beyond `len`. `tk_core::perft::perft` and `perft_stats` create a new `MoveList`
+at every internal node.
 
-- **Evidencia:** en `perft(6)` hay ~49 000 nodos internos; 18 bytes de `memset`
-  por nodo son ~0,9 MB de escrituras redundantes. Entra dentro del ~25 % de
-  "resto" de la tabla de arriba. LLVM elimina parte de la inicialización
-  cuando `legal_moves` está en línea, pero no toda.
-- **Ganancia estimada:** 1–3 % en `perft`. Inapreciable en el microbenchmark,
-  que reutiliza una sola `MoveList`.
-- **Arreglo sin `unsafe`:** no hace falta tocar `MoveList`. Basta con que el
-  llamador reutilice una `MoveList` por nivel de profundidad (`legal_moves` ya
-  hace `out.clear()` al entrar). La búsqueda de la Fase 2 tendrá de todos
-  modos un buffer de jugadas por ply, así que **esto se arregla solo** cuando
-  exista la búsqueda; en `perft` se arreglaría pasando un `&mut [MoveList]`
-  por la recursión, a costa de ensuciar una API que hoy es legible.
-- **¿Merece la pena ahora?** No.
+- **Evidence:** in `perft(6)` there are ~49,000 internal nodes; 18 bytes of `memset`
+  per node are ~0.9 MB of redundant writes. It falls within the ~25 % "rest" of
+  the table above. LLVM removes part of the initialisation
+  when `legal_moves` is inlined, but not all of it.
+- **Estimated gain:** 1–3 % on `perft`. Imperceptible in the microbenchmark,
+  which reuses a single `MoveList`.
+- **Fix without `unsafe`:** no need to touch `MoveList`. It is enough for the
+  caller to reuse one `MoveList` per depth level (`legal_moves` already
+  does `out.clear()` on entry). Phase 2's search will anyway have a move
+  buffer per ply, so **this fixes itself** once the search exists; in `perft` it
+  would be fixed by passing a `&mut [MoveList]`
+  through the recursion, at the cost of muddying an API that is readable today.
+- **Worth it now?** No.
 
-### C2 — `MoveList::push` usa `assert!` en vez de `debug_assert!`
+### C2 — `MoveList::push` uses `assert!` instead of `debug_assert!`
 
-`push` comprueba `assert!((self.len as usize) < Self::CAPACITY)` en cada
-jugada generada, es decir 8–9 veces por nodo en kazakh, con su rama de pánico
-en el camino caliente.
+`push` checks `assert!((self.len as usize) < Self::CAPACITY)` on every
+generated move, that is 8–9 times per node in kazakh, with its panic branch
+on the hot path.
 
-- **Evidencia:** `legal_moves` cuesta 9,0 ns por posición (≈1,07 ns por jugada
-  generada) para un bucle que solo lee un `u8`, compara y escribe un `u8`.
-  Hay margen, pero es poco margen absoluto: `legal_moves` es el 22 % del
-  tiempo de `perft`.
-- **Cuidado:** cambiarlo a `debug_assert!` a secas probablemente **no** mejore
-  nada. Hoy el `assert!` es justo lo que le demuestra a LLVM que
-  `self.moves[self.len as usize]` está dentro de rango; al quitarlo, el
-  indexado recupera su propia comprobación de límites y su propia rama de
-  pánico. La forma que sí elimina las dos es escribir por
-  `self.moves.get_mut(self.len as usize)` y tratar el `None` como
-  `debug_assert` fallido, o mantener `len` como un tipo que el compilador sepa
-  acotado.
-- **Ganancia estimada:** ≤ 2 % sobre `legal_moves`, ≤ 0,5 % sobre `perft`.
-  Podría ser 0 o negativa si se hace de la forma ingenua.
-- **¿Merece la pena ahora?** No. Si se hace alguna vez, con medición antes y
-  después, no "porque un `assert!` en el camino caliente se ve mal".
+- **Evidence:** `legal_moves` costs 9.0 ns per position (≈1.07 ns per generated
+  move) for a loop that only reads a `u8`, compares and writes a `u8`.
+  There is room, but little absolute room: `legal_moves` is 22 % of
+  `perft` time.
+- **Careful:** changing it to a plain `debug_assert!` probably will **not** improve
+  anything. Today the `assert!` is exactly what proves to LLVM that
+  `self.moves[self.len as usize]` is in range; when removed, the
+  indexing recovers its own bounds check and its own panic branch. The
+  form that does eliminate both is to write through
+  `self.moves.get_mut(self.len as usize)` and treat `None` as a failed
+  `debug_assert`, or keep `len` as a type the compiler knows to be
+  bounded.
+- **Estimated gain:** ≤ 2 % on `legal_moves`, ≤ 0.5 % on `perft`.
+  It could be 0 or negative if done the naive way.
+- **Worth it now?** No. If it is ever done, with measurement before and
+  after, not "because an `assert!` on the hot path looks bad".
 
-### C3 — Clave Zobrist: recalcular al final en vez de incrementalmente
+### C3 — Zobrist key: recompute at the end instead of incrementally
 
-`make_move` mantiene la clave incrementalmente: cada `set_pit` hace dos
-lecturas de `ZOBRIST.pit[i]` y dos XOR. Una siembra de una vuelta completa
-toca los 18 hoyos, o sea ~36 lecturas dispersas, más kazanes, tuzdik y turno.
+`make_move` maintains the key incrementally: each `set_pit` does two
+reads of `ZOBRIST.pit[i]` and two XORs. A full-lap sowing
+touches all 18 pits, that is ~36 scattered reads, plus kazans, tuzdik and turn.
 
-- **Evidencia:** `compute_key` recorre el tablero entero en 5,9 ns (18 + 4
-  lecturas dispersas), mientras que una jugada completa cuesta 14–22 ns.
-  Para siembras largas (medio juego y final, que es donde más nodos hay) el
-  camino incremental hace **más** trabajo de tabla que un recálculo entero.
-  Para siembras cortas (1–3 piedras) hace mucho menos.
-- **Ganancia estimada:** entre −5 % y +10 % según la fase; la variante
-  interesante no es "siempre recalcular" sino "recalcular cuando
-  `touched == ring`", que es cuando el incremental pierde. Estimación
-  optimista: 5 % en el medio juego. Hay que medirlo, no razonarlo.
-- **Coste:** se pierde la propiedad de "la clave nunca se desincroniza por
-  construcción" que el ADR 0004 valora explícitamente, y habría dos caminos
-  de actualización de clave que mantener sincronizados. No cambia el valor de
-  ninguna clave, así que no rompe formatos en disco.
-- **¿Merece la pena ahora?** No. Revisar en la Fase 2, cuando la tabla de
-  transposición dé una razón real para mirar el coste de la clave.
+- **Evidence:** `compute_key` walks the whole board in 5.9 ns (18 + 4
+  scattered reads), while a complete move costs 14–22 ns.
+  For long sowings (middlegame and endgame, where most nodes are) the
+  incremental path does **more** table work than a full recomputation.
+  For short sowings (1–3 stones) it does much less.
+- **Estimated gain:** between −5 % and +10 % depending on the phase; the interesting
+  variant is not "always recompute" but "recompute when
+  `touched == ring`", which is when the incremental one loses. Optimistic
+  estimate: 5 % in the middlegame. It has to be measured, not reasoned.
+- **Cost:** the property "the key never goes out of sync by
+  construction" that ADR 0004 explicitly values is lost, and there would be two key
+  update paths to keep in sync. It does not change the value of
+  any key, so it does not break on-disk formats.
+- **Worth it now?** No. Review in Phase 2, when the transposition table
+  gives a real reason to look at the key cost.
 
-### C4 — Tamaño de las tablas Zobrist frente a la caché L1
+### C4 — Size of the Zobrist tables against the L1 cache
 
-Las tablas ocupan `18 × 163 + 2 × 163 + 2 × 10 + 1 = 3 281` valores de 64
-bits = **26,2 KB**. La L1d de un núcleo Zen 4 es de 32 KB, así que las tablas
-por sí solas son el 82 % de la L1d.
+The tables take `18 × 163 + 2 × 163 + 2 × 10 + 1 = 3,281` 64-bit values
+= **26.2 KB**. A Zen 4 core's L1d is 32 KB, so the tables
+alone are 82 % of L1d.
 
-- **Evidencia:** en el microbenchmark, las 18 filas que toca `compute_key`
-  están calientes y cada lectura dispersa sale a ~0,33 ns, o sea, todas
-  aciertan en L1. Esa es precisamente la razón de que el microbenchmark dé
-  45–69 M/s y `perft` solo 24,1 M/s: en cuanto el árbol de búsqueda mete
-  presión de caché, las tablas dejan de estar todas residentes. Cada fila de
-  hoyo mide 163 × 8 = 1 304 B, así que dos hoyos consecutivos nunca comparten
-  línea de caché: una siembra de vuelta completa toca ~36 líneas distintas,
-  ~2,3 KB.
-- **Opción:** el propio ADR 0004 la contempla: reducir el rango de cantidades
-  hasheadas (p. ej. `0..=63` plegando por módulo) llevaría la tabla de hoyos
-  de 23,5 KB a 9,2 KB (total ~11,9 KB, un 2,2× menos), a costa de colisiones
-  entre posiciones que difieren en múltiplos de 64 piedras en un hoyo.
-- **Ganancia estimada:** 5–15 % en un contexto de búsqueda real (no se vería
-  en el microbenchmark, que ya acierta siempre en L1). Es la candidata con
-  más recorrido de las cuatro, y también la de mayor coste: cambia el valor de
-  todas las claves, y el ADR 0004 declara la semilla y el orden de las tablas
-  parte del formato de los ficheros en disco.
-- **¿Merece la pena ahora?** No, y menos aún antes de tener una búsqueda que
-  permita medir el efecto. En la Fase 2, con la tabla de transposición
-  compitiendo por la caché, es lo primero que hay que volver a medir.
+- **Evidence:** in the microbenchmark, the 18 rows that `compute_key` touches
+  are hot and each scattered read comes out at ~0.33 ns, that is, all
+  hit in L1. That is precisely the reason the microbenchmark gives
+  45–69 M/s and `perft` only 24.1 M/s: as soon as the search tree brings
+  cache pressure, the tables are no longer all resident. Each pit
+  row measures 163 × 8 = 1,304 B, so two consecutive pits never share a
+  cache line: a full-lap sowing touches ~36 distinct lines,
+  ~2.3 KB.
+- **Option:** ADR 0004 itself contemplates it: reducing the range of hashed
+  quantities (e.g. `0..=63` folding by modulo) would take the pit table
+  from 23.5 KB to 9.2 KB (total ~11.9 KB, 2.2× less), at the cost of collisions
+  between positions that differ by multiples of 64 stones in a pit.
+- **Estimated gain:** 5–15 % in a real search context (it would not show
+  in the microbenchmark, which already always hits in L1). It is the candidate with
+  the most headroom of the four, and also the most costly: it changes the value of
+  all keys, and ADR 0004 declares the seed and order of the tables
+  part of the on-disk file format.
+- **Worth it now?** No, and even less before having a search that
+  allows measuring the effect. In Phase 2, with the transposition table
+  competing for cache, it is the first thing to measure again.
 
-### C5 — `has_legal_move` en cada `make_move`
+### C5 — `has_legal_move` on every `make_move`
 
-Tras cada jugada, `make_move` comprueba el umbral de victoria y, si no se ha
-alcanzado, llama a `has_legal_move` para detectar el atsyrau: hasta 9 lecturas
-más un `tuzdik_index`, en una jugada que cuesta 14–22 ns en total.
+After each move, `make_move` checks the victory threshold and, if it has not been
+reached, calls `has_legal_move` to detect atsyrau: up to 9 more reads
+plus a `tuzdik_index`, in a move that costs 14–22 ns in total.
 
-- **Evidencia:** indirecta. No está aislado en ningún bench; entra en el coste
-  por jugada de la tabla del criterio 7.
-- **Opción:** mantener en `Position` un contador de piedras por fila, o un
-  bitset de hoyos no vacíos, y consultarlo en O(1).
-- **Ganancia estimada:** 5–8 % sobre `make_move`, pero **requiere ADR**:
-  cambia la representación de `Position` (ADR 0003) y el contenido de `Undo`,
-  y añade estado redundante que hay que mantener sincronizado en cada
-  `set_pit`, lo que se come parte de la ganancia.
-- **¿Merece la pena ahora?** No.
+- **Evidence:** indirect. It is not isolated in any bench; it is part of the cost
+  per move in the criterion 7 table.
+- **Option:** keep in `Position` a per-row stone counter, or a
+  bitset of non-empty pits, and query it in O(1).
+- **Estimated gain:** 5–8 % on `make_move`, but **requires an ADR**:
+  it changes the representation of `Position` (ADR 0003) and the contents of `Undo`,
+  and adds redundant state that has to be kept in sync on every
+  `set_pit`, which eats part of the gain.
+- **Worth it now?** No.
 
-## Recomendación
+## Recommendation
 
-**No aplicar ninguna optimización ahora.** El criterio 7 se cumple con 45,4 M
-make+unmake por segundo y por núcleo en el peor caso medido (2,3× el objetivo
-de 20 M) y con 24,1 M en la medida realista de extremo a extremo de `perft`;
-las cinco candidatas suman, siendo optimistas, un 15–25 % y tres de ellas
-(C3, C4, C5) tocan invariantes que el ADR 0004 o el ADR 0003 declaran
-estables.
+**Apply no optimisation now.** Criterion 7 is met with 45.4 M
+make+unmake per second per core in the worst case measured (2.3× the 20 M
+target) and with 24.1 M in the realistic end-to-end `perft` measurement;
+the five candidates add up, being optimistic, to 15–25 % and three of them
+(C3, C4, C5) touch invariants that ADR 0004 or ADR 0003 declare
+stable.
 
-**Posponer a la Fase 2**, y en este orden: C4 (tablas Zobrist frente a la
-caché) es la única con ganancia de dos cifras y solo se puede medir de verdad
-cuando la tabla de transposición compita por la L1; C3 y C5 se reevalúan
-entonces con el perfil de la búsqueda delante; C1 desaparece sola en cuanto la
-búsqueda tenga un buffer de jugadas por ply; C2 es ruido.
+**Postpone to Phase 2**, in this order: C4 (Zobrist tables against the
+cache) is the only one with a double-digit gain and can only be really measured
+when the transposition table competes for L1; C3 and C5 are re-evaluated
+then with the search profile in front; C1 disappears by itself as soon as the
+search has a move buffer per ply; C2 is noise.
 
 ---
 
-## Búsqueda (Fase 2)
+## Search (Phase 2)
 
-Medida con `benches/search.rs` (criterion) y, para los experimentos A/B,
-con un arnés externo que ejecuta las mismas diez posiciones y toma el mejor
-de 30 tiempos (profundidad 7) o de 3 (profundidad 9). Criterio de
-aceptación 4 del brief: **> 2 M nodos/s por núcleo** en el juego completo.
+Measured with `benches/search.rs` (criterion) and, for the A/B experiments,
+with an external harness that runs the same ten positions and takes the best
+of 30 timings (depth 7) or of 3 (depth 9). The brief's acceptance criterion 4:
+**> 2 M nodes/s per core** in full play.
 
-| Dato | Valor |
+| Item | Value |
 | --- | --- |
-| CPU | AMD Ryzen 7 8845HS (mismo equipo que la línea base de la Fase 0) |
-| Sistema | Windows 11 Pro 10.0.26100 |
+| CPU | AMD Ryzen 7 8845HS (same machine as the Phase 0 baseline) |
+| System | Windows 11 Pro 10.0.26100 |
 | Toolchain | `rustc 1.98.1 (48a229cea 2026-09-01)`, host `x86_64-pc-windows-msvc` |
-| Perfil | `bench` (hereda `release`: `lto = "thin"`, `codegen-units = 1`) |
-| Fecha | 2026-09-13 |
-| Commit medido | `7f26d9c` + este paso (Paso 4 de `docs/plans/fase-2.md`) |
-| Comando | `cargo bench -p tk-benches --bench search` |
-| Búsqueda | `Searcher::new(Weights::default(), Options { hash_mb: 16, ..Default })`, `Budget::depth(7)`, monohilo, `new_game()` antes de cada medición (tabla, killers e historial limpios, así cada repetición recorre el mismo árbol) |
+| Profile | `bench` (inherits `release`: `lto = "thin"`, `codegen-units = 1`) |
+| Date | 2026-09-13 |
+| Commit measured | `7f26d9c` + this step (Step 4 of `docs/plans/fase-2.md`) |
+| Command | `cargo bench -p tk-benches --bench search` |
+| Search | `Searcher::new(Weights::default(), Options { hash_mb: 16, ..Default })`, `Budget::depth(7)`, single thread, `new_game()` before each measurement (table, killers and history clean, so each repetition walks the same tree) |
 
 ### Corpus
 
-Diez posiciones kazakh: la inicial y nueve muestreadas de partidas
-aleatorias con semilla fija (`SEED = 0x7047_557A_0000_0003`) en las
-semijugadas 10, 20, …, 90. El bench imprime el TK-FEN de cada una.
+Ten kazakh positions: the initial one and nine sampled from random games with a
+fixed seed (`SEED = 0x7047_557A_0000_0003`) at half-moves 10, 20, …, 90. The
+bench prints each one's TK-FEN.
 
-### Nodos por segundo a profundidad 7 — criterio 4
+### Nodes per second at depth 7 — criterion 4
 
-Sin cambios en el camino caliente (ver §Experimentos): "antes" y "después"
-son la misma búsqueda; la segunda columna de tiempo es la segunda ejecución
-de criterion y da la escala del ruido (±10 % en búsquedas de 1–3 ms).
+No changes on the hot path (see §Experiments): "before" and "after"
+are the same search; the second time column is criterion's second run
+and gives the scale of the noise (±10 % in searches of 1–3 ms).
 
-| Posición | Nodos | Tiempo (1.ª ejec.) | Tiempo (2.ª ejec.) | M nodos/s (mediana criterion) |
+| Position | Nodes | Time (1st run) | Time (2nd run) | M nodes/s (criterion median) |
 | --- | --- | --- | --- | --- |
-| ply000 (inicial) | 25 325 | 3,25 ms | 3,09 ms | 7,8 – 8,2 |
-| ply010 | 9 515 | 1,22 ms | 1,11 ms | 7,8 – 8,6 |
-| ply020 | 15 109 | 1,74 ms | 1,63 ms | 8,7 – 9,2 |
-| ply030 | 9 206 | 1,03 ms | 1,04 ms | 8,9 |
-| ply040 | 637 | 58,6 µs | 57,7 µs | 10,9 – 11,0 |
-| ply050 | 12 342 | 1,39 ms | 1,32 ms | 8,9 – 9,3 |
-| ply060 | 4 470 | 470 µs | 470 µs | 9,5 |
-| ply070 | 4 593 | 469 µs | 377 µs | 9,8 – 12,2 |
-| ply080 | 6 048 | 588 µs | 579 µs | 10,3 – 10,5 |
-| ply090 | 5 943 | 578 µs | 499 µs | 10,3 – 11,9 |
-| **Total (arnés, mejor de 30)** | **93 188** | **8,6 ms** | | **≈ 10,8** |
+| ply000 (initial) | 25,325 | 3.25 ms | 3.09 ms | 7.8 – 8.2 |
+| ply010 | 9,515 | 1.22 ms | 1.11 ms | 7.8 – 8.6 |
+| ply020 | 15,109 | 1.74 ms | 1.63 ms | 8.7 – 9.2 |
+| ply030 | 9,206 | 1.03 ms | 1.04 ms | 8.9 |
+| ply040 | 637 | 58.6 µs | 57.7 µs | 10.9 – 11.0 |
+| ply050 | 12,342 | 1.39 ms | 1.32 ms | 8.9 – 9.3 |
+| ply060 | 4,470 | 470 µs | 470 µs | 9.5 |
+| ply070 | 4,593 | 469 µs | 377 µs | 9.8 – 12.2 |
+| ply080 | 6,048 | 588 µs | 579 µs | 10.3 – 10.5 |
+| ply090 | 5,943 | 578 µs | 499 µs | 10.3 – 11.9 |
+| **Total (harness, best of 30)** | **93,188** | **8.6 ms** | | **≈ 10.8** |
 
-A profundidad 9 (592 057 nodos en total) el arnés da 57–66 ms según el
-estado de la máquina, es decir **8,9 – 10,3 M nodos/s**. La cifra baja
-al crecer la profundidad porque la tabla de transposición de 16 MB deja
-de caber en caché (ver TT en §Experimentos).
+At depth 9 (592,057 nodes in total) the harness gives 57–66 ms depending on the
+state of the machine, that is **8.9 – 10.3 M nodes/s**. The figure drops
+as depth grows because the 16 MB transposition table stops
+fitting in cache (see TT in §Experiments).
 
-**El criterio 4 se cumple con 4–5× de margen**: la peor posición del
-corpus pasa de 7,8 M nodos/s. Ninguna optimización era necesaria para el
-objetivo y, según el método del brief §8, no se ha aplicado ninguna que no
-midiera mejora.
+**Criterion 4 is met with a 4–5× margin**: the worst position of the
+corpus exceeds 7.8 M nodes/s. No optimisation was needed for the
+target and, following the brief's §8 method, none has been applied that did not
+measure an improvement.
 
-### Componentes de ordenación — posición inicial, profundidad 8
+### Ordering components — initial position, depth 8
 
-**Registro histórico.** `killers` y `static_order`/`static_order_min_depth`
-se midieron aquí y en el Paso 5 (ver `experiments/ELO.md`), pero desde los
-commits `a3e662f` y `384276f` **se eliminaron del código**, no solo se
-desactivaron: no existen ni el campo ni las opciones `killers`/
-`static_order`/`static_min_depth` en `AgentSpec` ni en
-`crates/tk-search::Options`. Esta sección (y la siguiente, "Umbral de la
-previsualización estática") se conserva como registro de por qué se
-eliminaron, ya señalado en el addendum del ADR 0011 ("Estado vigente de la
-ordenación"); no describen opciones vigentes.
+**Historical record.** `killers` and `static_order`/`static_order_min_depth`
+were measured here and in Step 5 (see `experiments/ELO.md`), but since commits
+`a3e662f` and `384276f` they have been **removed from the code**, not just
+disabled: neither the field nor the options `killers`/
+`static_order`/`static_min_depth` exist in `AgentSpec` or in
+`crates/tk-search::Options`. This section (and the next one, "Static-preview
+threshold") is kept as a record of why they were removed, already noted in the
+addendum to ADR 0011 ("Estado vigente de la ordenación"); they do not describe
+current options.
 
-Lo que importa es el **tiempo a profundidad fija**, no los nodos/s: una
-heurística que ahorra nodos pero cuesta más de lo que ahorra pierde.
-Una sola posición: son indicios para el SPRT del Paso 5, no conclusiones.
+What matters is **time at fixed depth**, not nodes/s: a heuristic that saves
+nodes but costs more than it saves loses.
+A single position: these are hints for Step 5's SPRT, not conclusions.
 
-| Variante | Nodos | Tiempo (mediana criterion) | Nodos/s |
+| Variant | Nodes | Time (criterion median) | Nodes/s |
 | --- | --- | --- | --- |
-| Todo activado (defecto) | 74 428 | 8,9 – 10,3 ms | 5,7 – 8,4 M |
-| `static_order_min_depth: 3` | 64 621 | 6,8 ms | 6,5 – 9,5 M |
-| `static_order_min_depth: 4` | 69 414 | 7,2 ms | 6,8 – 9,6 M |
-| `static_order: false` | 71 139 | 6,3 – 7,5 ms | 8,4 – 11,3 M |
-| `killers: false` | 57 453 | 7,3 – 7,8 ms | 7,4 – 8,5 M |
-| `history: false` | 64 691 | 7,8 – 8,7 ms | 7,4 – 8,3 M |
-| `tt_move: false` | 104 704 | 13,9 – 16,1 ms | 6,5 – 7,5 M |
+| Everything on (default) | 74,428 | 8.9 – 10.3 ms | 5.7 – 8.4 M |
+| `static_order_min_depth: 3` | 64,621 | 6.8 ms | 6.5 – 9.5 M |
+| `static_order_min_depth: 4` | 69,414 | 7.2 ms | 6.8 – 9.6 M |
+| `static_order: false` | 71,139 | 6.3 – 7.5 ms | 8.4 – 11.3 M |
+| `killers: false` | 57,453 | 7.3 – 7.8 ms | 7.4 – 8.5 M |
+| `history: false` | 64,691 | 7.8 – 8.7 ms | 7.4 – 8.3 M |
+| `tt_move: false` | 104,704 | 13.9 – 16.1 ms | 6.5 – 7.5 M |
 
-Lecturas: (1) la jugada de la TT es el único componente claramente
-rentable (+40 % nodos y +60 % tiempo sin ella); (2) en esta posición los
-killers y el historial **aumentan** los nodos a profundidad fija, a
-comprobar por SPRT antes de tocarlos (plan §Paso 5, "los que no aporten
-se eliminan"); (3) la previsualización estática a profundidad 2 cuesta más
-de lo que ahorra, ver el experimento siguiente.
+Readings: (1) the TT move is the only clearly worthwhile component (+40 %
+nodes and +60 % time without it); (2) in this position killers and history
+**increase** the nodes at fixed depth, to be checked by SPRT before touching
+them (plan §Step 5, "those that contribute nothing are removed"); (3) static
+preview at depth 2 costs more than it saves, see the next experiment.
 
-### Umbral de la previsualización estática (`static_order_min_depth`)
+### Static-preview threshold (`static_order_min_depth`)
 
-`order_moves` juega cada hijo con `make_move` para medir la ganancia
-estática. Contadores temporales a profundidad 7 sobre el corpus:
-**91 528 `make/unmake` de previsualización frente a 92 739 reales**: la
-ordenación duplica el coste de `make_move` (≈ 2 ms de los 8,6 ms, un 23 %).
-Nodos interiores: 29 928, de ellos 18 201 a profundidad restante 1 (sin
-previsualización) y 11 727 a profundidad ≥ 2 (7,8 previsualizaciones
-de media).
+`order_moves` plays each child with `make_move` to measure the static
+gain. Temporary counters at depth 7 over the corpus:
+**91,528 preview `make/unmake` against 92,739 real ones**: the
+ordering doubles the cost of `make_move` (≈ 2 ms of the 8.6 ms, 23 %).
+Interior nodes: 29,928, of which 18,201 at remaining depth 1 (no
+preview) and 11,727 at depth ≥ 2 (7.8 previews
+on average).
 
-Arnés, 10 posiciones, tiempo total a profundidad fija (misma ventana de
-medición, ejecuciones consecutivas):
+Harness, 10 positions, total time at fixed depth (same measurement window,
+consecutive runs):
 
-| `static_order_min_depth` | Nodos prof. 7 | Tiempo prof. 7 | Nodos prof. 9 | Tiempo prof. 9 |
+| `static_order_min_depth` | Nodes depth 7 | Time depth 7 | Nodes depth 9 | Time depth 9 |
 | --- | --- | --- | --- | --- |
-| 2 (defecto, comportamiento previo) | 93 188 | 8,7 ms | 592 057 | 64 – 66 ms |
-| 3 | 98 164 | 7,8 ms | 608 913 | 57 – 59 ms |
-| 4 | 96 943 | 7,1 ms | 584 332 | 52 ms |
-| `static_order: false` | 101 990 | 7,2 ms | 617 979 | 48,6 ms |
+| 2 (default, previous behaviour) | 93,188 | 8.7 ms | 592,057 | 64 – 66 ms |
+| 3 | 98,164 | 7.8 ms | 608,913 | 57 – 59 ms |
+| 4 | 96,943 | 7.1 ms | 584,332 | 52 ms |
+| `static_order: false` | 101,990 | 7.2 ms | 617,979 | 48.6 ms |
 
-Con umbral 4 se buscan **menos nodos en menos tiempo** que con el
-umbral 2 a profundidad 9; sin previsualización el tiempo es el menor con
-un 4 % más de nodos. Como cambia el árbol (y por tanto potencialmente la
-jugada), **no se cambia el valor por defecto**: queda como opción
-`Options::static_order_min_depth` (parámetro `static_min_depth` de
-`AgentSpec` para `ab`) y se mide por SPRT a nodos fijos en el Paso 5 junto
-con killers e historial. Candidatos: `static_min_depth=4` y
+With threshold 4, **fewer nodes are searched in less time** than with
+threshold 2 at depth 9; without preview the time is the lowest with
+4 % more nodes. Since the tree changes (and therefore potentially the
+move), **the default value is not changed**: it stays as option
+`Options::static_order_min_depth` (parameter `static_min_depth` of
+`AgentSpec` for `ab`) and is measured by SPRT at fixed nodes in Step 5 together
+with killers and history. Candidates: `static_min_depth=4` and
 `static_order=0`.
 
-### Experimentos que conservan el árbol (todos revertidos)
+### Experiments that preserve the tree (all reverted)
 
-Cada uno con `report.nodes` idéntico (93 188 / 592 057) y A/B intercalado
-con binarios separados. Regla: sin mejora medible, se revierte.
+Each one with identical `report.nodes` (93,188 / 592,057) and interleaved A/B
+with separate binaries. Rule: without a measurable improvement, it is reverted.
 
-| Cambio | Prof. 7 (base → cambio) | Prof. 9 (base → cambio) | Decisión |
+| Change | Depth 7 (base → change) | Depth 9 (base → change) | Decision |
 | --- | --- | --- | --- |
-| TT de 1 MB en vez de 16 MB (solo diagnóstico: mide el coste de los fallos de caché) | 8,6 → 8,3 ms | 69 → 58 ms (−15 %) | No aplicable (16 MB es el tamaño del bench; una TT pequeña pierde entradas en búsquedas largas). Cuantifica el techo de un *prefetch*. |
-| "Prefetch" seguro: cargar el cubo de la TT del hijo durante la previsualización, resultado descartado con `black_box` | 8,7 → 9,0 ms | 69 → 76–80 ms (**peor**) | Revertido. `black_box` obliga a completar la carga: bloquea en vez de anticipar. Un `_mm_prefetch` real exige `unsafe`, ver §Propuestas. |
-| Reutilizar las posiciones hijas calculadas en la previsualización en vez de repetir `make_move` en el bucle principal | 8,7 → 8,6 ms | 64 → 64 ms | Revertido: dentro del ruido. Las dos matrices de 18 `Position` (≈ 1,2 KB) que hay que inicializar por nodo interior se comen el ahorro; evitarlo requeriría `MaybeUninit` (`unsafe`). |
-| Ordenación por inserción en tándem (claves + jugadas) sin la matriz de índices | 8,3 → 8,1 ms | 57,3 → 58,4 ms | Revertido: dentro del ruido (±3 %). Una primera medida daba −11 % pero era deriva de la máquina: la base repetida bajó igual. |
+| 1 MB TT instead of 16 MB (diagnostic only: measures the cost of cache misses) | 8.6 → 8.3 ms | 69 → 58 ms (−15 %) | Not applicable (16 MB is the bench size; a small TT loses entries in long searches). Quantifies the ceiling of a *prefetch*. |
+| Safe "prefetch": load the child's TT bucket during the preview, result discarded with `black_box` | 8.7 → 9.0 ms | 69 → 76–80 ms (**worse**) | Reverted. `black_box` forces the load to complete: it blocks instead of anticipating. A real `_mm_prefetch` requires `unsafe`, see §Proposals. |
+| Reuse the child positions computed in the preview instead of repeating `make_move` in the main loop | 8.7 → 8.6 ms | 64 → 64 ms | Reverted: within noise. The two matrices of 18 `Position` (≈ 1.2 KB) to initialise per interior node eat the saving; avoiding it would require `MaybeUninit` (`unsafe`). |
+| Tandem insertion sort (keys + moves) without the index matrix | 8.3 → 8.1 ms | 57.3 → 58.4 ms | Reverted: within noise (±3 %). A first measurement gave −11 % but it was machine drift: the repeated base dropped as much. |
 
-Descartados por razonamiento sin llegar a probar (coste estimado < 1 %):
-`Instant::now()` cada 1 024 nodos (≈ 90 llamadas en 93 k nodos);
-`update_pv` (solo al mejorar alfa, copia ≤ 128 bytes); `MoveList` devuelta
-por valor (19 bytes); doble recorrido `is_terminal` + `legal_moves` (el
-`has_legal_move` de `is_terminal` sale en la primera casilla no vacía);
-`evaluate` (≈ 22 ns, dos pasadas de 9 casillas ya ajustadas, ≈ 1,4 ms de
-los 8,6 ms, inherente al número de hojas).
+Discarded by reasoning without testing (estimated cost < 1 %):
+`Instant::now()` every 1,024 nodes (≈ 90 calls in 93 k nodes);
+`update_pv` (only when improving alpha, copies ≤ 128 bytes); `MoveList` returned
+by value (19 bytes); double traversal `is_terminal` + `legal_moves` (the
+`has_legal_move` of `is_terminal` exits at the first non-empty square);
+`evaluate` (≈ 22 ns, two passes of 9 squares already tight, ≈ 1.4 ms of
+the 8.6 ms, inherent to the number of leaves).
 
-### Atribución aproximada del tiempo (profundidad 7, 8,6 ms, 93 188 nodos)
+### Approximate time attribution (depth 7, 8.6 ms, 93,188 nodes)
 
-| Concepto | Cuenta | Coste unitario (§Fase 0) | Total | % |
+| Item | Count | Unit cost (§Phase 0) | Total | % |
 | --- | --- | --- | --- | --- |
-| `make_move` + `unmake_move` reales | 92 739 | ≈ 22 ns | ≈ 2,0 ms | 23 % |
-| `make_move` + `unmake_move` de previsualización | 91 528 | ≈ 22 ns | ≈ 2,0 ms | 23 % |
-| `evaluate` en hojas | 64 734 | ≈ 22 ns | ≈ 1,4 ms | 17 % |
-| TT: 36 099 sondeos + ≈ 30 k almacenados, mayoría con fallo de caché | — | — | ≈ 1 ms | 12 % |
-| `legal_moves` | 29 928 | ≈ 9 ns | ≈ 0,3 ms | 3 % |
-| Resto: recursión, `is_terminal`, ordenación, estadísticas | — | — | ≈ 2 ms | 22 % |
+| real `make_move` + `unmake_move` | 92,739 | ≈ 22 ns | ≈ 2.0 ms | 23 % |
+| preview `make_move` + `unmake_move` | 91,528 | ≈ 22 ns | ≈ 2.0 ms | 23 % |
+| `evaluate` at leaves | 64,734 | ≈ 22 ns | ≈ 1.4 ms | 17 % |
+| TT: 36,099 probes + ≈ 30 k stored, most with a cache miss | — | — | ≈ 1 ms | 12 % |
+| `legal_moves` | 29,928 | ≈ 9 ns | ≈ 0.3 ms | 3 % |
+| Rest: recursion, `is_terminal`, ordering, statistics | — | — | ≈ 2 ms | 22 % |
 
-### Propuestas que necesitan decisión del coordinador
+### Proposals that need the coordinator's decision
 
-1. **`_mm_prefetch` del cubo de la TT del hijo** desde `order_moves`
-   (donde ya se tiene la clave del hijo). Requiere `unsafe` en `tk-search`
-   (hoy `#![forbid(unsafe_code)]`). Techo medido: −15 % de tiempo a
-   profundidad 9 (diferencia TT 1 MB / 16 MB); la ganancia real será menor.
-   No se ha medido directamente porque exige quitar el `forbid`.
-2. **`Position::capture_preview(rs, m) -> (ganancia, crea_tuzdik)`** en
-   `tk-core`: aritmética pura sobre `sow_preview` + `tuzdik_created_by` +
-   piedras que caen en tuzdiks + barrido de atsyrau, sin mutar. Eliminaría
-   los 91 k `make/unmake` de previsualización (≈ 23 % del tiempo) con el
-   mismo árbol. Es API pública nueva de `tk-core` y duplica parte de la
-   lógica de `make_move` (riesgo de divergencia: habría que verificarla
-   contra `make_move` en todas las posiciones del corpus). Solo tiene
-   sentido si el SPRT del Paso 5 confirma que la ordenación estática aporta
-   fuerza; si `static_order=0` gana, sobra.
+1. **`_mm_prefetch` of the child's TT bucket** from `order_moves`
+   (where the child's key is already available). Requires `unsafe` in `tk-search`
+   (today `#![forbid(unsafe_code)]`). Measured ceiling: −15 % time at
+   depth 9 (TT 1 MB / 16 MB difference); the real gain will be smaller.
+   It was not measured directly because it requires removing the `forbid`.
+2. **`Position::capture_preview(rs, m) -> (gain, creates_tuzdik)`** in
+   `tk-core`: pure arithmetic over `sow_preview` + `tuzdik_created_by` +
+   stones that fall into tuzdiks + atsyrau sweep, without mutating. It would eliminate
+   the 91 k preview `make/unmake` (≈ 23 % of the time) with the
+   same tree. It is new public API of `tk-core` and duplicates part of the
+   logic of `make_move` (risk of divergence: it would have to be verified
+   against `make_move` on all positions of the corpus). It only makes
+   sense if Step 5's SPRT confirms that static ordering contributes
+   strength; if `static_order=0` wins, it is redundant.
 
-**Nota (2026-09-14):** el SPRT del Paso 5 (`docs/adr/0011-busqueda-pvs-tt-ordenacion.md`,
-addendum 2026-09-14; cifras en `experiments/ELO.md`) cerró en contra de la
-ordenación estática por ganancia (`static_order=0` y `static_min_depth=4`
-ganan Elo frente a tenerla siempre activa) y sin evidencia a favor de los
-killers; ambos mecanismos se eliminaron del código (commits `384276f` y
-`a3e662f`). La propuesta 2 de más arriba (`capture_preview` en `tk-core`
-para acelerar la previsualización estática) ya no aplica: no queda
-previsualización estática que acelerar. La propuesta 1 (`_mm_prefetch` del
-cubo de la TT del hijo "desde `order_moves`, donde ya se tiene la clave del
-hijo") también queda obsoleta en ese punto de apoyo: `order_moves` ya no
-calcula la clave del hijo (no hay previsualización), así que el prefetch
-tendría que buscar otro sitio desde el que anticipar la clave. Las medidas
-de esta sección (tablas de nodos/tiempo por componente) siguen siendo
-datos históricos válidos de por qué se llegó a esa decisión; no se
-reescriben.
+**Note (2026-09-14):** Step 5's SPRT (`docs/adr/0011-busqueda-pvs-tt-ordenacion.md`,
+addendum 2026-09-14; figures in `experiments/ELO.md`) closed against
+static ordering by gain (`static_order=0` and `static_min_depth=4`
+gain Elo over having it always on) and without evidence in favour of
+killers; both mechanisms were removed from the code (commits `384276f` and
+`a3e662f`). Proposal 2 above (`capture_preview` in `tk-core`
+to speed up the static preview) no longer applies: no static
+preview is left to speed up. Proposal 1 (`_mm_prefetch` of the
+child's TT bucket "from `order_moves`, where the child's key is already
+available") is also obsolete in that anchor point: `order_moves` no longer
+computes the child's key (there is no preview), so the prefetch
+would have to find another place from which to anticipate the key. The
+measurements of this section (node/time tables per component) remain
+valid historical data on why that decision was reached; they are not
+rewritten.
 
 ---
 
-## NNUE (Fase 4, Paso 6) — recálculo completo frente a actualización incremental
+## NNUE (Phase 4, Step 6) — full recomputation versus incremental update
 
-`[DECISIÓN A MEDIR]` del brief, con la metodología que fija el ADR 0015 D5:
-dos medidas, no una. (a) microbenchmark de una evaluación aislada
-(`benches/nnue.rs`, nuevo) y (b) nodos por segundo de una búsqueda real con
-la red cargada (`benches/search_nnue.rs`, nuevo). La variante ganadora es la
-que dé más nodos por segundo en (b); un empate dentro de ±5 % se resuelve a
-favor de la más simple (recálculo completo).
+The brief's `[DECISIÓN A MEDIR]` ("decision to measure") item, with the methodology fixed by ADR 0015 D5:
+two measurements, not one. (a) a microbenchmark of an isolated evaluation
+(`benches/nnue.rs`, new) and (b) nodes per second of a real search with
+the network loaded (`benches/search_nnue.rs`, new). The winning variant is the
+one that gives more nodes per second in (b); a tie within ±5 % is resolved in
+favour of the simpler one (full recomputation).
 
-| Dato | Valor |
+| Item | Value |
 | --- | --- |
-| CPU | AMD Ryzen 7 8845HS (mismo equipo que las secciones anteriores) |
-| Sistema | Windows 11 Pro 10.0.26100 |
+| CPU | AMD Ryzen 7 8845HS (same machine as the previous sections) |
+| System | Windows 11 Pro 10.0.26100 |
 | Toolchain | `rustc 1.98.1 (48a229cea 2026-09-01)`, host `x86_64-pc-windows-msvc` |
-| Perfil | `bench` (hereda `release`: `lto = "thin"`, `codegen-units = 1`) |
-| Fecha | 2026-09-16 |
-| Commit medido | `a862c08` (Paso 5 cerrado) + los dos benchmarks nuevos |
-| Comandos | `cargo bench -p tk-benches --bench nnue`, `--bench search_nnue`, `--bench eval` |
-| Red | `experiments/nets/kazakh/nnue-v1.safetensors` (juego completo, `input_len = 237`, `hidden = 512,32,32`), con `Ruleset::kazakh()` |
-| Implementación medida | `tk_nnue::quant::QuantizedNetwork`, recálculo completo en cada hoja; **no existe ninguna versión incremental**, la comparación de (a) y (b) es contra `tk_eval::evaluate` y contra el techo analítico de la incremental (más abajo) |
+| Profile | `bench` (inherits `release`: `lto = "thin"`, `codegen-units = 1`) |
+| Date | 2026-09-16 |
+| Commit measured | `a862c08` (Step 5 closed) + the two new benchmarks |
+| Commands | `cargo bench -p tk-benches --bench nnue`, `--bench search_nnue`, `--bench eval` |
+| Network | `experiments/nets/kazakh/nnue-v1.safetensors` (full game, `input_len = 237`, `hidden = 512,32,32`), with `Ruleset::kazakh()` |
+| Implementation measured | `tk_nnue::quant::QuantizedNetwork`, full recomputation at each leaf; **no incremental version exists**, the comparison in (a) and (b) is against `tk_eval::evaluate` and against the incremental version's analytic ceiling (below) |
 
-Las tres medidas de esta sección se tomaron en la misma sesión y son
-comparables entre sí. **No** lo son contra la línea base de la Fase 0: en
-esta sesión `evaluate` da ≈ 43 ns por llamada frente a los ≈ 22 ns
-registrados en 2026-09-13, sin ningún cambio en `tk-eval` — deriva del
-estado de la máquina (portátil, gestión térmica), el mismo efecto ya
-anotado en §Búsqueda. Todas las razones de esta sección se calculan con
-cifras de la misma sesión.
+The three measurements of this section were taken in the same session and are
+comparable with one another. They are **not** comparable with the Phase 0
+baseline: in this session `evaluate` gives ≈ 43 ns per call against the ≈ 22 ns
+recorded on 2026-09-13, with no change in `tk-eval` — drift from the machine's
+state (laptop, thermal management), the same effect already
+noted in §Search. All the ratios in this section are computed with
+figures from the same session.
 
-### (a) Una evaluación aislada — `benches/nnue.rs`
+### (a) An isolated evaluation — `benches/nnue.rs`
 
-Mismo corpus que `benches/eval.rs` (256 posiciones por fase, partidas
-aleatorias con semilla fija, `SEED = 0x7047_557A_0000_0004`), mismo
-`Throughput::Elements`. Tiempo por llamada = tiempo del grupo / 256.
+Same corpus as `benches/eval.rs` (256 positions per phase, random games
+with a fixed seed, `SEED = 0x7047_557A_0000_0004`), same
+`Throughput::Elements`. Time per call = group time / 256.
 
-| Fase | `evaluate` (clásica) | `encode` (NNUE) | NNUE completa | NNUE / clásica |
+| Phase | `evaluate` (classical) | `encode` (NNUE) | Full NNUE | NNUE / classical |
 | --- | --- | --- | --- | --- |
-| `opening` (ply 4) | 42,9 ns | 130,6 ns | **87,0 µs** (11,50 K eval/s) | 2 029× |
-| `midgame` (ply 40) | 46,4 ns | 119,2 ns | **90,1 µs** (11,10 K eval/s) | 1 941× |
-| `endgame` (ply 100) | 48,0 ns | 114,4 ns | **84,5 µs** (11,84 K eval/s) | 1 761× |
+| `opening` (ply 4) | 42.9 ns | 130.6 ns | **87.0 µs** (11.50 K eval/s) | 2,029× |
+| `midgame` (ply 40) | 46.4 ns | 119.2 ns | **90.1 µs** (11.10 K eval/s) | 1,941× |
+| `endgame` (ply 100) | 48.0 ns | 114.4 ns | **84.5 µs** (11.84 K eval/s) | 1,761× |
 
-La codificación de entrada es el 0,13 – 0,15 % del coste: **todo** el tiempo
-está en el paso hacia delante. La red hace 121 344 + 16 384 + 1 024 + 32 =
-**138 784 multiplicaciones-acumulaciones** por evaluación, luego 87 µs son
-0,63 ns por MAC, es decir ≈ 2,4 ciclos a 3,8 GHz: aritmética escalar, sin
-vectorizar (ver §Propuesta al coordinador).
+The input encoding is 0.13 – 0.15 % of the cost: **all** the time
+is in the forward pass. The network does 121,344 + 16,384 + 1,024 + 32 =
+**138,784 multiply-accumulates** per evaluation, so 87 µs is
+0.63 ns per MAC, that is ≈ 2.4 cycles at 3.8 GHz: scalar arithmetic, not
+vectorised (see §Proposal to the coordinator).
 
-### Cuánto invalida una jugada (el dato que decide D5)
+### How much a move invalidates (the datum that decides D5)
 
-`benches/nnue.rs` imprime, sobre todas las jugadas legales del corpus,
-cuántos hoyos cambian de contenido y cuántas de las 237 entradas de la red
-cambian de valor:
+`benches/nnue.rs` prints, over all the legal moves of the corpus,
+how many pits change content and how many of the network's 237 inputs
+change value:
 
-| Fase | Jugadas | Hoyos que cambian (media / máx. de 18) | Entradas que cambian (media / máx. de 237) |
+| Phase | Moves | Pits that change (mean / max of 18) | Inputs that change (mean / max of 237) |
 | --- | --- | --- | --- |
-| `opening` | 2 129 | 8,7 / 13 | 44,2 / 59 (18,6 %) |
-| `midgame` | 1 970 | 5,1 / 18 | 59,9 / 77 (25,3 %) |
-| `endgame` | 1 655 | 2,8 / 17 | 57,8 / 78 (24,4 %) |
+| `opening` | 2,129 | 8.7 / 13 | 44.2 / 59 (18.6 %) |
+| `midgame` | 1,970 | 5.1 / 18 | 59.9 / 77 (25.3 %) |
+| `endgame` | 1,655 | 2.8 / 17 | 57.8 / 78 (24.4 %) |
 
-El aviso del brief se confirma: una siembra llega a tocar los 18 hoyos, y
-aun en el caso medio invalida ≈ 23 % del vector de entrada (frente al ~1 %
-típico del ajedrez). Techo analítico de una actualización incremental
-perfecta, sin coste de mantenimiento: ahorraría el 77 % de `fc1` y nada de
-`fc2..fc4`, es decir 0,228 × 121 344 + 17 440 = 45 106 MAC, el **32,5 %** del
-trabajo actual → **3,1× como máximo**. Sobre los 20 K nodos/s de (b) eso
-daría ≈ 62 K nodos/s, todavía dos órdenes de magnitud por debajo de la
-búsqueda clásica.
+The brief's warning is confirmed: a sowing can touch all 18 pits, and
+even in the average case it invalidates ≈ 23 % of the input vector (against the ~1 %
+typical of chess). Analytic ceiling of a perfect incremental update,
+with no maintenance cost: it would save 77 % of `fc1` and nothing of
+`fc2..fc4`, that is 0.228 × 121,344 + 17,440 = 45,106 MAC, **32.5 %** of the
+current work → **3.1× at most**. On the 20 K nodes/s of (b) that
+would give ≈ 62 K nodes/s, still two orders of magnitude below
+classical search.
 
-### (b) Búsqueda real — `benches/search_nnue.rs`
+### (b) Real search — `benches/search_nnue.rs`
 
-Mismo corpus y protocolo que el grupo `search` de `benches/search.rs` (la
-posición inicial más nueve posiciones de partidas con semilla fija en las
-semijugadas 10…90, `new_game()` antes de cada medición, TT de 16 MB,
-monohilo). Profundidad **5**, no 7: con la hoja NNUE a 87 µs, la posición
-inicial a profundidad 7 no baja de varios minutos por repetición y el
-benchmark deja de ser ejecutable en la práctica; a profundidad 5 cada
-repetición está por debajo del segundo y el árbol sigue siendo real (TT,
-ordenación y profundización iterativa activas). Los dos motores **no
-recorren el mismo árbol** (distinta evaluación → distintos cortes), por eso
-se comparan nodos por segundo y se anota el número de nodos al lado.
+Same corpus and protocol as the `search` group of `benches/search.rs` (the
+initial position plus nine positions from fixed-seed games at half-moves
+10…90, `new_game()` before each measurement, 16 MB TT,
+single thread). Depth **5**, not 7: with the NNUE leaf at 87 µs, the initial
+position at depth 7 takes several minutes per repetition at least and the
+benchmark stops being runnable in practice; at depth 5 each
+repetition is under a second and the tree is still real (TT,
+ordering and iterative deepening active). The two engines **do not
+walk the same tree** (different evaluation → different cutoffs), which is why
+nodes per second are compared and the node count is noted beside them.
 
-| Posición | `classic` tiempo | nodos | Mnodos/s | `nnue` tiempo | nodos | Knodos/s | clásica / NNUE |
+| Position | `classic` time | nodes | Mnodes/s | `nnue` time | nodes | Knodes/s | classical / NNUE |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `ply000` | 613,1 µs | 4 688 | 7,65 | 234,9 ms | 4 479 | 19,07 | 401× |
-| `ply010` | 247,8 µs | 2 083 | 8,40 | 135,4 ms | 2 662 | 19,66 | 427× |
-| `ply020` | 455,5 µs | 3 592 | 7,89 | 220,4 ms | 4 338 | 19,69 | 401× |
-| `ply030` | 198,9 µs | 1 797 | 9,04 | 76,4 ms | 1 513 | 19,81 | 456× |
-| `ply040` | 23,5 µs | 166 | 7,05 | 4,29 ms | 166 | 38,70 | 182× |
-| `ply050` | 170,1 µs | 1 425 | 8,38 | 171,5 ms | 3 565 | 20,79 | 403× |
-| `ply060` | 131,8 µs | 1 190 | 9,03 | 54,7 ms | 1 142 | 20,89 | 432× |
-| `ply070` | 269,5 µs | 2 563 | 9,51 | 104,9 ms | 2 041 | 19,46 | 489× |
-| `ply080` | 153,6 µs | 1 547 | 10,07 | 77,1 ms | 1 768 | 22,95 | 439× |
-| `ply090` | 149,7 µs | 1 396 | 9,33 | 145,5 ms | 2 903 | 19,95 | 468× |
-| **Mediana** | — | — | **8,72** | — | — | **19,88** | **437×** |
+| `ply000` | 613.1 µs | 4,688 | 7.65 | 234.9 ms | 4,479 | 19.07 | 401× |
+| `ply010` | 247.8 µs | 2,083 | 8.40 | 135.4 ms | 2,662 | 19.66 | 427× |
+| `ply020` | 455.5 µs | 3,592 | 7.89 | 220.4 ms | 4,338 | 19.69 | 401× |
+| `ply030` | 198.9 µs | 1,797 | 9.04 | 76.4 ms | 1,513 | 19.81 | 456× |
+| `ply040` | 23.5 µs | 166 | 7.05 | 4.29 ms | 166 | 38.70 | 182× |
+| `ply050` | 170.1 µs | 1,425 | 8.38 | 171.5 ms | 3,565 | 20.79 | 403× |
+| `ply060` | 131.8 µs | 1,190 | 9.03 | 54.7 ms | 1,142 | 20.89 | 432× |
+| `ply070` | 269.5 µs | 2,563 | 9.51 | 104.9 ms | 2,041 | 19.46 | 489× |
+| `ply080` | 153.6 µs | 1,547 | 10.07 | 77.1 ms | 1,768 | 22.95 | 439× |
+| `ply090` | 149.7 µs | 1,396 | 9.33 | 145.5 ms | 2,903 | 19.95 | 468× |
+| **Median** | — | — | **8.72** | — | — | **19.88** | **437×** |
 
-(`ply040` es un árbol de 166 nodos, casi todo raíz y TT; su razón no es
-representativa.)
+(`ply040` is a tree of 166 nodes, almost all root and TT; its ratio is not
+representative.)
 
-Contra el criterio 4 del brief (**> 2 M nodos/s por núcleo**): la búsqueda
-clásica lo cumple con holgura (7,0 – 10,1 M nodos/s a profundidad 5);
-la búsqueda con NNUE da **0,020 M nodos/s**, unas **100 veces por debajo del
-objetivo** y **437 veces por debajo de la clásica** en la misma máquina, el
-mismo corpus y la misma profundidad.
+Against the brief's criterion 4 (**> 2 M nodes/s per core**): the classical
+search meets it with room to spare (7.0 – 10.1 M nodes/s at depth 5);
+the NNUE search gives **0.020 M nodes/s**, about **100 times below the
+target** and **437 times below the classical one** on the same machine, the
+same corpus and the same depth.
 
-### Decisión (ADR 0015 D5)
+### Decision (ADR 0015 D5)
 
-**No se implementa actualización incremental.** Las dos medidas coinciden y
-el margen no está ni cerca del ±5 % del criterio de desempate:
+**Incremental update is not implemented.** The two measurements agree and
+the margin is nowhere near the tie-break criterion's ±5 %:
 
-1. La incremental no puede ganar aquí. Su techo medido es 3,1× (arriba), y
-   ese techo supone coste cero de mantenimiento del acumulador, que además
-   habría que llevar en `make_move`/`unmake_move` de todos los nodos, no
-   solo de las hojas. Añadiría una segunda ruta de código completa, con su
-   riesgo de desincronización, para quedarse igualmente a dos órdenes de
-   magnitud de la búsqueda clásica. Es exactamente lo que anticipaba el
-   brief con "una siembra modifica hasta 18 hoyos", ahora con número:
-   **23 % del vector de entrada invalidado por jugada**.
-2. El problema real no es *recálculo vs. incremental*, es el coste absoluto
-   del paso hacia delante: 0,63 ns por MAC, ≈ 2,4 ciclos, sin vectorizar.
-   Ahí hay un factor potencial mucho mayor que 3,1× y no exige una segunda
-   ruta de código (ver la propuesta de más abajo).
+1. The incremental one cannot win here. Its measured ceiling is 3.1× (above), and
+   that ceiling assumes zero cost of maintaining the accumulator, which would also
+   have to be carried in `make_move`/`unmake_move` of all nodes, not
+   only the leaves. It would add a second full code path, with its
+   risk of desynchronisation, to end up equally two orders of
+   magnitude below classical search. It is exactly what the
+   brief anticipated with "a sowing modifies up to 18 pits", now with a number:
+   **23 % of the input vector invalidated per move**.
+2. The real problem is not *recomputation vs. incremental*, it is the absolute cost
+   of the forward pass: 0.63 ns per MAC, ≈ 2.4 cycles, not vectorised.
+   There is a potential factor there much greater than 3.1× and it does not require a second
+   code path (see the proposal below).
 
-### Propuesta al coordinador (fuera del alcance del Paso 6)
+### Proposal to the coordinator (outside the scope of Step 6)
 
-Con 0,020 M nodos/s, el SPRT del Paso 7 con presupuestos de tiempo reales
-(`movetime=100`) daría a `ab-nnue` unos 2 000 nodos por jugada frente a
-≈ 10⁶ de `ab-classic`: la comparación mediría la lentitud de la
-implementación, no la calidad de la red. Antes del Paso 7 conviene decidir
-qué hacer con `crates/tk-nnue/src/quant.rs` (no tocado en este paso, por
-especificación de la tarea). El diagnóstico medido apunta a
+At 0.020 M nodes/s, Step 7's SPRT with real time budgets
+(`movetime=100`) would give `ab-nnue` about 2,000 nodes per move against
+≈ 10⁶ for `ab-classic`: the comparison would measure the slowness of the
+implementation, not the quality of the network. Before Step 7 it is worth deciding
+what to do with `crates/tk-nnue/src/quant.rs` (not touched in this step, per
+the task's specification). The measured diagnosis points at
 `Layer::accumulate`:
 
 ```rust
@@ -652,891 +650,890 @@ for (&xi, &wi) in input.iter().zip(row.iter()) {
 }
 ```
 
-acumula en `i64` a partir de entradas `i16`, lo que impide que LLVM emita
-`pmaddwd` (`i16 × i16 → i32`, 8 MAC por instrucción con AVX2) y obliga a la
-expansión escalar a 64 bits; además cada capa asigna un `Vec` nuevo por
-llamada (cuatro asignaciones por evaluación). Un acumulador `i32` con
-*buffers* reutilizados debería permitir la autovectorización sin `unsafe` y
-sin cambiar ninguna API pública. Techo teórico por anchura de registro:
-8 – 16 MAC por ciclo frente a los ≈ 0,42 actuales; incluso una décima parte
-de eso deja la evaluación NNUE en el rango de los pocos microsegundos y el
-Paso 7 pasa a ser viable. Requiere decidir dos cosas: (i) que se acepta
-tocar la cuantización ya validada contra PyTorch en el Paso 4 (el test de
-correspondencia debe seguir pasando con la misma tolerancia; con 237
-entradas acotadas a `QSCALE = 256` el peor caso absoluto de un acumulador
-`i32` es 237 × 256 × 32 767 = 1,99 × 10⁹ frente a `i32::MAX` = 2,15 × 10⁹,
-margen estrecho que hay que acotar con los pesos reales, no suponer), y (ii) si además se recorta la
-arquitectura (512 neuronas ocultas sobre 237 entradas es lo que domina el
-coste: `fc1` son el 87 % de los MAC).
+it accumulates in `i64` from `i16` inputs, which prevents LLVM from emitting
+`pmaddwd` (`i16 × i16 → i32`, 8 MAC per instruction with AVX2) and forces
+scalar expansion to 64 bits; besides, each layer allocates a new `Vec` per
+call (four allocations per evaluation). An `i32` accumulator with reused
+*buffers* should allow autovectorisation without `unsafe` and
+without changing any public API. Theoretical ceiling by register width:
+8 – 16 MAC per cycle against the current ≈ 0.42; even a tenth
+of that leaves NNUE evaluation in the range of a few microseconds and
+Step 7 becomes viable. It requires deciding two things: (i) that touching the
+quantisation already validated against PyTorch in Step 4 is accepted (the
+correspondence test must keep passing with the same tolerance; with 237
+inputs bounded to `QSCALE = 256` the absolute worst case of an `i32`
+accumulator is 237 × 256 × 32,767 = 1.99 × 10⁹ against `i32::MAX` = 2.15 × 10⁹,
+a narrow margin that has to be bounded with the real weights, not assumed), and (ii) whether
+the architecture is also trimmed (512 hidden neurons over 237 inputs is what dominates the
+cost: `fc1` is 87 % of the MACs).
 
-## NNUE (Fase 4) — acumulador `i32` y activaciones en la pila
+## NNUE (Phase 4) — `i32` accumulator and activations on the stack
 
-Ejecución de la propuesta anterior, aprobada por el coordinador tras acotar
-el caso peor con los pesos reales (`experiments/nets/kazakh/nnue-v1.pt`):
-`237 × 256 × 268 ≈ 7,8 × 10⁷`, **27,6× por debajo** de `i32::MAX`, no el
-`1,99 × 10⁹` del caso absoluto. Dos cambios en
-`crates/tk-nnue/src/quant.rs`, ninguna API pública tocada, ningún `unsafe`,
-ninguna actualización incremental (D5 sigue cerrado: recálculo completo):
+Execution of the previous proposal, approved by the coordinator after bounding
+the worst case with the real weights (`experiments/nets/kazakh/nnue-v1.pt`):
+`237 × 256 × 268 ≈ 7.8 × 10⁷`, **27.6× below** `i32::MAX`, not the
+`1.99 × 10⁹` of the absolute case. Two changes in
+`crates/tk-nnue/src/quant.rs`, no public API touched, no `unsafe`,
+no incremental update (D5 stays closed: full recomputation):
 
-1. `Layer::accumulate`/`forward_clipped_relu` acumulan en `i32` (antes
-   `i64`), con `+`/`*` normales. Los `debug-assertions`/`overflow-checks`
-   que este workspace deja activos en `dev`/`test` son la red de seguridad:
-   un desbordamiento haría panicar `cargo test`, así que el camino caliente
-   no lleva `checked_`/`saturating_`. La división de reescalado sigue en
-   `i64` (una por neurona, no es el cuello de botella).
-2. `QuantizedNetwork::evaluate` usa arrays de tamaño fijo en la pila
-   (`[i16; 237]`, `[i16; 512]`, `[i16; 32]`, `[i16; 32]`, `[i32; 1]`) y las
-   capas escriben en el *buffer* del llamador: **cero asignaciones** por
-   hoja, frente a los cuatro `Vec` por evaluación de antes.
+1. `Layer::accumulate`/`forward_clipped_relu` accumulate in `i32` (formerly
+   `i64`), with plain `+`/`*`. The `debug-assertions`/`overflow-checks`
+   that this workspace leaves enabled in `dev`/`test` are the safety net:
+   an overflow would make `cargo test` panic, so the hot path
+   carries no `checked_`/`saturating_`. The rescaling division stays in
+   `i64` (one per neuron, not the bottleneck).
+2. `QuantizedNetwork::evaluate` uses fixed-size arrays on the stack
+   (`[i16; 237]`, `[i16; 512]`, `[i16; 32]`, `[i16; 32]`, `[i32; 1]`) and the
+   layers write into the caller's *buffer*: **zero allocations** per
+   leaf, against the four `Vec`s per evaluation before.
 
-| Dato | Valor |
+| Item | Value |
 | --- | --- |
-| CPU | AMD Ryzen 7 8845HS (mismo equipo que las secciones anteriores) |
-| Sistema | Windows 11 Pro 10.0.26100 |
+| CPU | AMD Ryzen 7 8845HS (same machine as the previous sections) |
+| System | Windows 11 Pro 10.0.26100 |
 | Toolchain | `rustc 1.98.1 (48a229cea 2026-09-01)`, host `x86_64-pc-windows-msvc` |
-| Perfil | `bench` (hereda `release`: `lto = "thin"`, `codegen-units = 1`), sin `target-cpu` (línea base `x86-64`, es decir SSE2) |
-| Fecha | 2026-09-16 |
-| Comandos | `cargo bench -p tk-benches --bench nnue`, `--bench search_nnue` |
-| Red y corpus | los mismos de la sección anterior (`kazakh/nnue-v1`, `Ruleset::kazakh()`, profundidad 5 en la búsqueda) |
+| Profile | `bench` (inherits `release`: `lto = "thin"`, `codegen-units = 1`), no `target-cpu` (`x86-64` baseline, i.e. SSE2) |
+| Date | 2026-09-16 |
+| Commands | `cargo bench -p tk-benches --bench nnue`, `--bench search_nnue` |
+| Network and corpus | the same as the previous section (`kazakh/nnue-v1`, `Ruleset::kazakh()`, depth 5 in the search) |
 
-**El «antes» de esta sección se volvió a medir en esta misma sesión**, no se
-copió de la anterior: la máquina ha derivado (`evaluate` de `tk-eval` y
-`encode`, código intacto, salen ≈ 10 % más rápidos que hace unas horas).
-Todas las cifras de más abajo son antes/después de la misma sesión, y donde
-la deriva puede inflar el factor se da además la razón frente a la búsqueda
-clásica medida en el mismo instante, que es inmune a ella.
+**This section's "before" was measured again in this very session**, not
+copied from the previous one: the machine has drifted (`tk-eval`'s `evaluate` and
+`encode`, code untouched, come out ≈ 10 % faster than a few hours ago).
+All the figures below are before/after from the same session, and where
+drift could inflate the factor the ratio against the classical search
+measured at the same moment is also given, which is immune to it.
 
-### (a) Una evaluación aislada — `benches/nnue.rs`
+### (a) An isolated evaluation — `benches/nnue.rs`
 
-Tiempo por evaluación = tiempo del grupo / 256 posiciones.
+Time per evaluation = group time / 256 positions.
 
-| Fase | Antes | Después | Factor | eval/s antes → después |
+| Phase | Before | After | Factor | eval/s before → after |
 | --- | --- | --- | --- | --- |
-| `opening` | 79,9 µs | **23,7 µs** | 3,37× | 12,5 K/s → **42,2 K/s** |
-| `midgame` | 80,5 µs | **24,1 µs** | 3,35× | 12,4 K/s → **41,6 K/s** |
-| `endgame` | 80,0 µs | **24,0 µs** | 3,34× | 12,5 K/s → **41,7 K/s** |
+| `opening` | 79.9 µs | **23.7 µs** | 3.37× | 12.5 K/s → **42.2 K/s** |
+| `midgame` | 80.5 µs | **24.1 µs** | 3.35× | 12.4 K/s → **41.6 K/s** |
+| `endgame` | 80.0 µs | **24.0 µs** | 3.34× | 12.5 K/s → **41.7 K/s** |
 
-Control de deriva: el grupo `nnue_encode` (código no tocado) bajó un 8 – 13 %
-entre las dos ejecuciones, así que la mejora atribuible al cambio es
-≈ **3,0×**, no 3,37×. En MAC: 138 784 MAC / 23,7 µs = 5,85 G MAC/s,
-≈ **1,54 MAC por ciclo** a 3,8 GHz frente a los 0,42 de antes.
+Drift control: the `nnue_encode` group (code untouched) dropped 8 – 13 %
+between the two runs, so the improvement attributable to the change is
+≈ **3.0×**, not 3.37×. In MAC: 138,784 MAC / 23.7 µs = 5.85 G MAC/s,
+≈ **1.54 MAC per cycle** at 3.8 GHz against the 0.42 before.
 
-### (b) Búsqueda real — `benches/search_nnue.rs`
+### (b) Real search — `benches/search_nnue.rs`
 
-Misma metodología, mismo corpus y misma profundidad 5 que la sección
-anterior. El número de nodos de cada posición es idéntico antes y después
-(el cambio es exacto, no altera ninguna evaluación), así que aquí la razón
-de tiempos y la de nodos/s coinciden.
+Same methodology, same corpus and same depth 5 as the previous
+section. The number of nodes of each position is identical before and after
+(the change is exact, it alters no evaluation), so here the time ratio
+and the nodes/s ratio coincide.
 
-| Posición | nodos | `nnue` antes | `nnue` después | Knodos/s antes → después | Factor |
+| Position | nodes | `nnue` before | `nnue` after | Knodes/s before → after | Factor |
 | --- | --- | --- | --- | --- | --- |
-| `ply000` | 4 479 | 231,0 ms | 72,5 ms | 19,4 → **61,8** | 3,18× |
-| `ply010` | 2 662 | 131,7 ms | 42,2 ms | 20,2 → **63,0** | 3,12× |
-| `ply020` | 4 338 | 216,0 ms | 56,6 ms | 20,1 → **76,7** | 3,82× |
-| `ply030` | 1 513 | 74,1 ms | 24,0 ms | 20,4 → **63,1** | 3,09× |
-| `ply040` | 166 | 4,18 ms | 1,10 ms | 39,7 → **150,5** | 3,79× |
-| `ply050` | 3 565 | 167,5 ms | 45,0 ms | 21,3 → **79,2** | 3,72× |
-| `ply060` | 1 142 | 54,4 ms | 16,9 ms | 21,0 → **67,6** | 3,22× |
-| `ply070` | 2 041 | 100,7 ms | 33,9 ms | 20,3 → **60,2** | 2,97× |
-| `ply080` | 1 768 | 76,6 ms | 18,6 ms | 23,1 → **94,9** | 4,11× |
-| `ply090` | 2 903 | 137,6 ms | 34,6 ms | 21,1 → **83,8** | 3,97× |
-| **Mediana** | — | — | — | 20,7 → **72,2** | **3,49×** |
+| `ply000` | 4,479 | 231.0 ms | 72.5 ms | 19.4 → **61.8** | 3.18× |
+| `ply010` | 2,662 | 131.7 ms | 42.2 ms | 20.2 → **63.0** | 3.12× |
+| `ply020` | 4,338 | 216.0 ms | 56.6 ms | 20.1 → **76.7** | 3.82× |
+| `ply030` | 1,513 | 74.1 ms | 24.0 ms | 20.4 → **63.1** | 3.09× |
+| `ply040` | 166 | 4.18 ms | 1.10 ms | 39.7 → **150.5** | 3.79× |
+| `ply050` | 3,565 | 167.5 ms | 45.0 ms | 21.3 → **79.2** | 3.72× |
+| `ply060` | 1,142 | 54.4 ms | 16.9 ms | 21.0 → **67.6** | 3.22× |
+| `ply070` | 2,041 | 100.7 ms | 33.9 ms | 20.3 → **60.2** | 2.97× |
+| `ply080` | 1,768 | 76.6 ms | 18.6 ms | 23.1 → **94.9** | 4.11× |
+| `ply090` | 2,903 | 137.6 ms | 34.6 ms | 21.1 → **83.8** | 3.97× |
+| **Median** | — | — | — | 20.7 → **72.2** | **3.49×** |
 
-La cifra inmune a la deriva es la razón contra la búsqueda clásica del mismo
-instante (mediana sobre las diez posiciones):
+The drift-immune figure is the ratio against the classical search of the same
+moment (median over the ten positions):
 
-| | Antes | Después |
+| | Before | After |
 | --- | --- | --- |
-| `classic` (mediana) | 8,98 M nodos/s | 10,0 M nodos/s |
-| `nnue` (mediana) | 0,0207 M nodos/s | **0,0722 M nodos/s** |
+| `classic` (median) | 8.98 M nodes/s | 10.0 M nodes/s |
+| `nnue` (median) | 0.0207 M nodes/s | **0.0722 M nodes/s** |
 | `classic` / `nnue` | **433×** | **145×** |
 
-Es decir: **3,0× de mejora real**, de 433× a 145× más lenta que la
-evaluación clásica. El criterio 4 del brief (> 2 M nodos/s) sigue sin
-cumplirse con NNUE por un factor de 28 (cumplirlo con una red no es el
-objetivo; ningún motor NNUE lo hace frente a su propia evaluación manual),
-pero 72 K nodos/s en vez de 21 K sí cambia el orden de magnitud de lo que
-`ab-nnue` ve en un `movetime=100`: ≈ 7 200 nodos por jugada en vez de
-≈ 2 000.
+That is: **a real 3.0× improvement**, from 433× to 145× slower than the
+classical evaluation. The brief's criterion 4 (> 2 M nodes/s) is still not
+met with NNUE, by a factor of 28 (meeting it with a network is not the
+goal; no NNUE engine does so against its own handcrafted evaluation),
+but 72 K nodes/s instead of 21 K does change the order of magnitude of what
+`ab-nnue` sees at `movetime=100`: ≈ 7,200 nodes per move instead of
+≈ 2,000.
 
-### Corrección: sin cambios
+### Correctness: no changes
 
-`cargo test -p tk-nnue --test correspondence` sigue dando **exactamente**
-`MAE = 0.1751 stones, max error = 1.1759 stones (case 205)`, bit a bit lo
-mismo que con el acumulador `i64`, como tenía que ser: la aritmética entera
-es exacta y el margen frente a `i32::MAX` es de 27×. El resto del workspace
-(perft incluido) sigue en verde, y la búsqueda con NNUE recorre los mismos
-nodos en las diez posiciones del corpus, lo que confirma que ninguna
-evaluación cambió de valor.
+`cargo test -p tk-nnue --test correspondence` still gives **exactly**
+`MAE = 0.1751 stones, max error = 1.1759 stones (case 205)`, bit for bit the
+same as with the `i64` accumulator, as it had to be: integer arithmetic
+is exact and the margin against `i32::MAX` is 27×. The rest of the workspace
+(perft included) stays green, and the NNUE search walks the same
+nodes on the ten corpus positions, which confirms that no
+evaluation changed value.
 
-### Experimento revertido
+### Reverted experiment
 
-**Acumulación por carriles en `Layer::dot`.** Sospechando que LLVM no
-vectorizaba bien un bucle de longitud desconocida, se probó la forma
-canónica de ayudarle: `chunks_exact(16)` con 16 acumuladores `i32`
-independientes y suma final de los carriles, más un bucle de resto.
-Resultado: 6,18 / 6,33 / 6,47 ms (opening/midgame/endgame) frente a
-6,07 / 6,16 / 6,14 ms del bucle simple, es decir entre un 2 % y un 5 % **peor**.
-Revertido. LLVM ya está sacando del bucle limpio todo lo que el conjunto de
-instrucciones permite.
+**Lane accumulation in `Layer::dot`.** Suspecting that LLVM did not
+vectorise a loop of unknown length well, the canonical way of helping it was
+tried: `chunks_exact(16)` with 16 independent `i32` accumulators
+and a final sum of the lanes, plus a remainder loop.
+Result: 6.18 / 6.33 / 6.47 ms (opening/midgame/endgame) against
+6.07 / 6.16 / 6.14 ms for the simple loop, that is between 2 % and 5 % **worse**.
+Reverted. LLVM is already getting out of the clean loop everything the
+instruction set allows.
 
-### Lo que queda sobre la mesa (decisión del coordinador)
+### What remains on the table (coordinator's decision)
 
-El techo no lo pone ya el código, lo pone el **conjunto de instrucciones
-que se le permite usar al compilador**: el workspace no fija `target-cpu`,
-así que se compila para `x86-64` genérico, es decir SSE2 (128 bits, sin
-AVX2 ni VNNI). Medición de control, solo informativa, sin tocar ninguna
-configuración del repositorio (`RUSTFLAGS="-C target-cpu=native"` y un
-`CARGO_TARGET_DIR` aparte):
+The ceiling is no longer set by the code, it is set by the **instruction set
+the compiler is allowed to use**: the workspace does not fix `target-cpu`,
+so it compiles for generic `x86-64`, i.e. SSE2 (128 bits, no
+AVX2 or VNNI). Control measurement, informative only, touching no
+repository configuration (`RUSTFLAGS="-C target-cpu=native"` and a separate
+`CARGO_TARGET_DIR`):
 
-| Fase | Hoy (`x86-64` genérico) | Con `target-cpu=native` | Factor extra |
+| Phase | Today (generic `x86-64`) | With `target-cpu=native` | Extra factor |
 | --- | --- | --- | --- |
-| `opening` | 23,7 µs | **10,8 µs** | 2,19× |
-| `midgame` | 24,1 µs | **11,5 µs** | 2,10× |
-| `endgame` | 24,0 µs | **14,0 µs** | 1,72× |
+| `opening` | 23.7 µs | **10.8 µs** | 2.19× |
+| `midgame` | 24.1 µs | **11.5 µs** | 2.10× |
+| `endgame` | 24.0 µs | **14.0 µs** | 1.72× |
 
-Con AVX2 la misma hoja costaría ≈ 11 µs, lo que dejaría la búsqueda NNUE
-en torno a 150 K nodos/s y la razón contra la clásica en ≈ 70×: otro 2×
-gratis, sin `unsafe` y sin tocar una línea de código, a cambio de un binario
-que ya no arranca en una máquina sin AVX2 (decisión de portabilidad y de CI,
-no de rendimiento; requeriría ADR). Las otras dos palancas siguen siendo
-las de la sección anterior y ambas son más caras: SIMD manual con `unsafe`
-y detección en tiempo de ejecución, o recortar la arquitectura (`fc1` es el
-87 % de los MAC, y 512 neuronas ocultas sobre 237 entradas es mucha red para
-este juego).
+With AVX2 the same leaf would cost ≈ 11 µs, which would put the NNUE search
+at around 150 K nodes/s and the ratio against the classical one at ≈ 70×: another 2×
+for free, without `unsafe` and without touching a line of code, in exchange for a binary
+that no longer starts on a machine without AVX2 (a portability and CI decision,
+not a performance one; it would require an ADR). The other two levers remain
+those of the previous section and both are more expensive: manual SIMD with `unsafe`
+and runtime detection, or trimming the architecture (`fc1` is
+87 % of the MACs, and 512 hidden neurons over 237 inputs is a lot of network for
+this game).
 
 ---
 
-## 2026-09-20 — `search_gumbel` bajo presupuesto de tiempo: `NODE_CAPACITY_CAP` no frena nada
+## 2026-09-20 — `search_gumbel` under a time budget: `NODE_CAPACITY_CAP` brakes nothing
 
-| Dato | Valor |
+| Item | Value |
 | --- | --- |
-| CPU | AMD Ryzen 7 8845HS w/ Radeon 780M (8 núcleos / 16 hilos, 3,80 GHz nominal) |
-| Sistema | Windows 11 Pro 10.0.26100 |
+| CPU | AMD Ryzen 7 8845HS w/ Radeon 780M (8 cores / 16 threads, 3.80 GHz nominal) |
+| System | Windows 11 Pro 10.0.26100 |
 | Toolchain | `rustc 1.98.1 (48a229cea 2026-09-01)`, host `x86_64-pc-windows-msvc` |
-| Perfil | `bench` (hereda `release`) |
-| Criterion | 0.5.1, muestreo **plano**, 10 muestras de una búsqueda por punto (más una de calentamiento) |
-| Red | `experiments/nets/kazakh/az-p7-gen6.onnx` (la campeona), `ort` con su configuración por defecto |
-| Reglamento | `kazakh` |
-| Commit medido | `fc5c3eb` (`docs(roadmap): corrige el mecanismo que explicaria el 32 % de nodos`) |
-| Estado de la máquina | sin ningún `tk-*`, `cargo`, `rustc`, `python` ni `uv` ajeno corriendo, comprobado antes de cada tanda |
+| Profile | `bench` (inherits `release`) |
+| Criterion | 0.5.1, **flat** sampling, 10 samples of one search per point (plus one warm-up) |
+| Network | `experiments/nets/kazakh/az-p7-gen6.onnx` (the champion), `ort` with its default configuration |
+| Ruleset | `kazakh` |
+| Commit measured | `fc5c3eb` (`docs(roadmap): corrige el mecanismo que explicaria el 32 % de nodos`) |
+| Machine state | no foreign `tk-*`, `cargo`, `rustc`, `python` or `uv` running, checked before each batch |
 
-Motivo: `docs/roadmap.md` (ítem 1.2, "loose end") anotó que el mismo agente con
-la misma red rendía 134 962 contra 104 541 nodos/s según el gestor de reloj, y
-propuso como candidato `time_budget_capacity_hint`, que satura en
-`NODE_CAPACITY_CAP` por encima de 1,11 s de presupuesto. Esta entrada mide esa
-hipótesis. **Resultado: falsa.** Lo que sí explica la cifra está en el punto 5.
+Reason: `docs/roadmap.md` (item 1.2, "loose end") noted that the same agent with
+the same network delivered 134,962 against 104,541 nodes/s depending on the clock manager, and
+proposed as a candidate `time_budget_capacity_hint`, which saturates at
+`NODE_CAPACITY_CAP` above 1.11 s of budget. This entry measures that
+hypothesis. **Result: false.** What does explain the figure is in point 5.
 
-Benchmark nuevo: grupo `mcts_gumbel_time_budget` en `benches/mcts.rs`, el
-primero que mide simulaciones por segundo de `search_gumbel` (hasta ahora no
-había ninguno; el hueco lo pedía el propio ítem 1.2). Para medir la red de
-verdad, `tk-benches` pasa a depender de `tk-net` y `tk-agents` en
-`dev-dependencies`: dónde muerde el tope depende del coste real por
-simulación, y un bucle de espera calibrado no puede situar ese umbral.
+New benchmark: group `mcts_gumbel_time_budget` in `benches/mcts.rs`, the
+first to measure simulations per second of `search_gumbel` (until now there
+was none; item 1.2 itself called for the gap to be filled). To measure the network
+for real, `tk-benches` now depends on `tk-net` and `tk-agents` in
+`dev-dependencies`: where the cap bites depends on the real cost per
+simulation, and a calibrated wait loop cannot locate that threshold.
 
-### 1. Curva base, con el tope actual (2 000 000)
+### 1. Baseline curve, with the current cap (2,000,000)
 
-Simulaciones por segundo, una búsqueda por muestra, 11 búsquedas por punto:
+Simulations per second, one search per sample, 11 searches per point:
 
-| Posición | 0,25 s | 0,5 s | 1,0 s | 1,5 s | 2,0 s | 3,0 s | 4,0 s |
+| Position | 0.25 s | 0.5 s | 1.0 s | 1.5 s | 2.0 s | 3.0 s | 4.0 s |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `startpos` | 53 651 | 42 276 | 42 202 | 42 060 | 42 012 | 41 688 | 41 685 |
-| `ply040` | 42 764 | 42 193 | 40 612 | 42 254 | 42 306 | 41 875 | 41 785 |
-| `ply090` | 42 974 | 42 817 | 42 925 | 41 509 | 42 492 | 41 188 | 41 387 |
-| `ply130` | 12 036 779 | 14 053 030 | 14 191 301 | 13 953 213 | 15 217 627 | 15 105 164 | 15 735 147 |
+| `startpos` | 53,651 | 42,276 | 42,202 | 42,060 | 42,012 | 41,688 | 41,685 |
+| `ply040` | 42,764 | 42,193 | 40,612 | 42,254 | 42,306 | 41,875 | 41,785 |
+| `ply090` | 42,974 | 42,817 | 42,925 | 41,509 | 42,492 | 41,188 | 41,387 |
+| `ply130` | 12,036,779 | 14,053,030 | 14,191,301 | 13,953,213 | 15,217,627 | 15,105,164 | 15,735,147 |
 
-**No hay rodilla, ni en 1,11 s ni en ningún otro sitio.** Las tres posiciones
-del régimen "una simulación es una llamada a la red" son planas dentro del 3 %
-entre 0,25 s y 4 s, y el número de simulaciones es lineal en el presupuesto
-(`startpos`: 42 318 / 63 251 / 84 264 / 125 358 / 167 130 a 1 / 1,5 / 2 / 3 / 4 s).
-El 53 651 de la primera celda es el único valor alto de la tabla y es el primer
-punto que ejecuta el binario, con la CPU todavía fría.
+**There is no knee, neither at 1.11 s nor anywhere else.** The three positions
+of the "one simulation is one network call" regime are flat within 3 %
+between 0.25 s and 4 s, and the number of simulations is linear in the budget
+(`startpos`: 42,318 / 63,251 / 84,264 / 125,358 / 167,130 at 1 / 1.5 / 2 / 3 / 4 s).
+The 53,651 of the first cell is the only high value in the table and is the first
+point the binary runs, with the CPU still cold.
 
-### 2. Instrumentación del arena: 0 realojos en 231 búsquedas
+### 2. Arena instrumentation: 0 reallocations in 231 searches
 
-Parche temporal en `search_gumbel_resumable` (retirado al terminar), tras la
-última ronda y antes de construir el informe: imprime `capacity_hint`,
-`nodes.len()` y `nodes.capacity()`. Sobre las 231 búsquedas de una curva
-completa:
+Temporary patch in `search_gumbel_resumable` (removed when finished), after the
+last round and before building the report: it prints `capacity_hint`,
+`nodes.len()` and `nodes.capacity()`. Over the 231 searches of a full
+curve:
 
-| `capacity_hint` | Búsquedas | `len` media | `len` máxima | Ocupación pico | Realojos |
+| `capacity_hint` | Searches | mean `len` | max `len` | Peak occupancy | Reallocations |
 | --- | --- | --- | --- | --- | --- |
-| 450 000 (0,25 s) | 33 | 92 814 | 106 759 | 23,7 % | **0** |
-| 900 000 (0,5 s) | 33 | 188 658 | 209 095 | 23,2 % | **0** |
-| 1 800 000 (1,0 s) | 33 | 364 419 | 416 998 | 23,2 % | **0** |
-| 2 000 000 (1,11 s o más, saturado) | 132 | 944 729 | **1 571 398** | 78,6 % | **0** |
+| 450,000 (0.25 s) | 33 | 92,814 | 106,759 | 23.7 % | **0** |
+| 900,000 (0.5 s) | 33 | 188,658 | 209,095 | 23.2 % | **0** |
+| 1,800,000 (1.0 s) | 33 | 364,419 | 416,998 | 23.2 % | **0** |
+| 2,000,000 (1.11 s or more, saturated) | 132 | 944,729 | **1,571,398** | 78.6 % | **0** |
 
-`nodes.capacity()` coincidió con `capacity_hint` en las 231 búsquedas: el
-`Vec` no creció **ni una sola vez**. La razón es aritmética: se miden 7,13
-nodos por simulación, así que el arena llega a 2 000 000 de nodos a las 280 641
-simulaciones, es decir, a unos **6,7 s** de presupuesto al ritmo medido
-(unos 5,6 s al ritmo de 50 k/s de una máquina fría). El presupuesto individual
-más grande del experimento que levantó la sospecha era de 3,3 s: el tope no
-llegaba ni a tocarse.
+`nodes.capacity()` matched `capacity_hint` in all 231 searches: the
+`Vec` did not grow **even once**. The reason is arithmetic: 7.13
+nodes per simulation are measured, so the arena reaches 2,000,000 nodes at 280,641
+simulations, that is, at about **6.7 s** of budget at the measured rate
+(about 5.6 s at the 50 k/s rate of a cold machine). The largest individual budget
+of the experiment that raised the suspicion was 3.3 s: the cap
+was not even touched.
 
-### 3. La misma curva con el tope subido a 32 000 000
+### 3. The same curve with the cap raised to 32,000,000
 
-Comparación intercalada con dos binarios separados (`2M`, `32M`) ejecutados en
-orden `2M, 32M, 2M, 32M` para que la deriva térmica afecte por igual a ambos.
-Media de las dos rondas, simulaciones por segundo:
+Interleaved comparison with two separate binaries (`2M`, `32M`) run in
+the order `2M, 32M, 2M, 32M` so that thermal drift affects both equally.
+Mean of the two rounds, simulations per second:
 
-| Punto | Tope 2 M (antes) | Tope 32 M (después) | Diferencia |
+| Point | Cap 2 M (before) | Cap 32 M (after) | Difference |
 | --- | --- | --- | --- |
-| `startpos` 1,0 s (control: mismo `hint` en ambos) | 44 674 | 44 957 | +0,6 % |
-| `startpos` 2,0 s | 41 484 | 41 625 | +0,3 % |
-| `startpos` 3,0 s | 41 296 | 41 659 | +0,9 % |
-| `startpos` 4,0 s | 41 218 | 41 577 | +0,9 % |
-| `ply090` 1,0 s (control) | 42 018 | 42 115 | +0,2 % |
-| `ply090` 2,0 s | 41 692 | 42 331 | +1,5 % |
-| `ply090` 3,0 s | 41 793 | 42 585 | +1,9 % |
-| `ply090` 4,0 s | 42 072 | 42 299 | +0,5 % |
+| `startpos` 1.0 s (control: same `hint` in both) | 44,674 | 44,957 | +0.6 % |
+| `startpos` 2.0 s | 41,484 | 41,625 | +0.3 % |
+| `startpos` 3.0 s | 41,296 | 41,659 | +0.9 % |
+| `startpos` 4.0 s | 41,218 | 41,577 | +0.9 % |
+| `ply090` 1.0 s (control) | 42,018 | 42,115 | +0.2 % |
+| `ply090` 2.0 s | 41,692 | 42,331 | +1.5 % |
+| `ply090` 3.0 s | 41,793 | 42,585 | +1.9 % |
+| `ply090` 4.0 s | 42,072 | 42,299 | +0.5 % |
 
-Todas las diferencias son menores que la dispersión del **mismo** binario entre
-sus dos rondas (hasta 3,7 %: `ply090` 3,0 s con tope 2 M dio 41 038 y 42 547).
-Y los dos puntos de control a 1,0 s, donde `time_budget_capacity_hint` devuelve
-1 800 000 en ambas compilaciones y el código ejecutado es idéntico, se mueven lo
-mismo que el resto: eso es exactamente la magnitud del ruido. **Subir el tope no
-cambia nada, porque no había nada que arreglar.**
+All the differences are smaller than the dispersion of the **same** binary between
+its two rounds (up to 3.7 %: `ply090` 3.0 s with cap 2 M gave 41,038 and 42,547).
+And the two control points at 1.0 s, where `time_budget_capacity_hint` returns
+1,800,000 in both builds and the code executed is identical, move as much
+as the rest: that is exactly the magnitude of the noise. **Raising the cap changes
+nothing, because there was nothing to fix.**
 
-### 4. Aviso de método: la máquina deriva un 20 % entre tandas
+### 4. Method warning: the machine drifts 20 % between batches
 
-Una primera curva completa, con la máquina fría, dio 49 800–53 900 sim/s en las
-posiciones ligadas a la red; una hora de carga sostenida después, el mismo
-binario en los mismos puntos daba 40 600–45 300. La deriva (en torno al 20 %) es
-mucho mayor que cualquier efecto que se estuviera buscando, y es la razón de que
-la comparación de tope se haya hecho intercalada y no como "curva A, luego curva
-B". Una primera ejecución de la curva con tope 32 M, medida sin intercalar,
-parecía mostrar una caída del 17 % que resultó ser esto: la caída afectaba
-también a puntos (`ply090` a 0,25 s) donde las dos compilaciones generan el
-mismo `capacity_hint` y ejecutan el mismo código. Descartada.
+A first full curve, with the machine cold, gave 49,800–53,900 sim/s in the
+network-bound positions; an hour of sustained load later, the same
+binary at the same points gave 40,600–45,300. The drift (around 20 %) is
+much larger than any effect being sought, and is the reason the
+cap comparison was made interleaved and not as "curve A, then curve
+B". A first run of the curve with cap 32 M, measured without interleaving,
+seemed to show a 17 % drop that turned out to be this: the drop also affected
+points (`ply090` at 0.25 s) where the two builds generate the
+same `capacity_hint` and run the same code. Discarded.
 
-### 5. Lo que sí explica el 32 %: el régimen terminal
+### 5. What does explain the 32 %: the terminal regime
 
-La tasa de simulación de `search_gumbel` no depende del presupuesto, pero
-depende brutalmente de la posición, y no por el factor de ramificación:
+`search_gumbel`'s simulation rate does not depend on the budget, but
+it depends brutally on the position, and not through the branching factor:
 
-| Posición | Piedras en juego | Simulaciones/s a 1 s | Nodos en el arena |
+| Position | Stones in play | Simulations/s at 1 s | Nodes in the arena |
 | --- | --- | --- | --- |
-| `startpos` | 162 | 42 202 | unos 390 000 |
-| `ply090` | 30 | 42 925 | unos 390 000 |
-| `ply110` | 25 | 44 221 | unos 390 000 |
-| `ply150` | 20 | 333 849 | 210 000 |
-| `ply130` | 31 | **14 191 301** | **70 342** |
+| `startpos` | 162 | 42,202 | about 390,000 |
+| `ply090` | 30 | 42,925 | about 390,000 |
+| `ply110` | 25 | 44,221 | about 390,000 |
+| `ply150` | 20 | 333,849 | 210,000 |
+| `ply130` | 31 | **14,191,301** | **70,342** |
 
-Tres órdenes de magnitud. El mecanismo es que una simulación que termina en un
-nodo ya expandido y terminal **no llama a la red**: cuesta un descenso por el
-árbol y nada más. En `ply130` el árbol se satura en 70 342 nodos y deja de
-crecer: a 4 s la búsqueda declara 62 963 527 simulaciones sobre un árbol que
-lleva segundos congelado en esos mismos 70 342 nodos.
+Three orders of magnitude. The mechanism is that a simulation that ends in an
+already expanded, terminal node **does not call the network**: it costs one descent through the
+tree and nothing else. At `ply130` the tree saturates at 70,342 nodes and stops
+growing: at 4 s the search reports 62,963,527 simulations over a tree that
+has been frozen for seconds at those same 70,342 nodes.
 
-Con eso, la anomalía del roadmap se cierra sin necesidad de ningún fallo:
+With that, the roadmap's anomaly is closed without needing any bug:
 
-- El torneo (`2026-09-19_roadmap-1.6-paso0_adaptive-vs-trivial-clock60000.json`)
-  declara 9 372 067 176 simulaciones en 6 778,23 s de reloj, es decir
-  **1,383 M simulaciones/s** de máquina. Medido aquí con 12 búsquedas `az`
-  concurrentes (lo que hace `--threads 12`), esta máquina da 18 900–23 900
-  sim/s por búsqueda, es decir **unos 260 000 sim/s agregados**: 5,3 veces
-  menos. En el régimen ligado a la red esa cifra del torneo es imposible.
-- Es alcanzable, y de sobra, mezclando semijugadas del régimen terminal. La
-  media de nodos por semijugada de una partida está **dominada por completo**
-  por un puñado de finales saturados a 10^5–10^7 sim/s; las semijugadas de
-  apertura y medio juego, a 4·10^4, no pesan nada en ella.
-- Los dos gestores reparten su tiempo de forma distinta entre esos regímenes
-  (A: 2100 a 975 ms, factor 2,2; B: 3300 a 600 ms, factor 5,5). B vuelca su
-  tiempo en la apertura cara y estrangula el final barato; A hace lo contrario.
-  Mismo tiempo total, recuentos de simulaciones muy distintos. El 32 % no es
-  rendimiento: es composición de la media.
+- The tournament (`2026-09-19_roadmap-1.6-paso0_adaptive-vs-trivial-clock60000.json`)
+  reports 9,372,067,176 simulations in 6,778.23 s of clock, that is
+  **1.383 M simulations/s** of machine. Measured here with 12 concurrent `az`
+  searches (what `--threads 12` does), this machine gives 18,900–23,900
+  sim/s per search, that is **about 260,000 sim/s aggregate**: 5.3 times
+  less. In the network-bound regime that tournament figure is impossible.
+- It is reachable, and then some, by mixing half-moves from the terminal regime. The
+  mean of nodes per half-move of a game is **entirely dominated**
+  by a handful of saturated endgames at 10^5–10^7 sim/s; the opening
+  and middlegame half-moves, at 4·10^4, weigh nothing in it.
+- The two managers distribute their time differently between those regimes
+  (A: 2100 to 975 ms, factor 2.2; B: 3300 to 600 ms, factor 5.5). B pours its
+  time into the expensive opening and chokes the cheap endgame; A does the opposite.
+  Same total time, very different simulation counts. The 32 % is not
+  performance: it is the composition of the mean.
 
-Consecuencia de método, más importante que el número: **"nodos/s" agregado
-sobre una partida no es una métrica de rendimiento de este motor** y no debería
-usarse para comparar dos configuraciones. La métrica utilizable es la de esta
-entrada: simulaciones por segundo a presupuesto fijo sobre posiciones fijas,
-separando los regímenes.
+A methodological consequence, more important than the number: **aggregate "nodes/s"
+over a game is not a performance metric of this engine** and should not
+be used to compare two configurations. The usable metric is the one in this
+entry: simulations per second at a fixed budget over fixed positions,
+separating the regimes.
 
-### 6. Hallazgo colateral: `size_of::<Node>` son 232 B, no 104
+### 6. Collateral finding: `size_of::<Node>` is 232 B, not 104
 
 `cargo test -p tk-search --release diag_single_simulation_latency -- --ignored`
-imprime `size_of::<Node> = 232`. Los comentarios de `CHECK_EVERY` y de
-`NODE_CAPACITY_CAP` en `crates/tk-search/src/mcts.rs` dicen 104 bytes por nodo y
-derivan de ahí el "~208 MiB" con el que se justifica el valor del tope. La
-reserva real en el caso saturado es de 2 000 000 × 232 = **442,5 MiB por
-búsqueda**, no 208; con `--threads 12` son 5,3 GiB de reserva simultánea (solo
-se tocan las páginas que se escriben: el pico real observado son 1 571 398 nodos
-= 348 MiB). Subir el tope a 32 M, como se probó aquí, pediría 7,1 GiB por
-búsqueda a 4 s. No es un fallo de comportamiento, pero sí una cifra equivocada
-justo en el sitio donde se decide cuánta memoria reservar.
+prints `size_of::<Node> = 232`. The comments of `CHECK_EVERY` and of
+`NODE_CAPACITY_CAP` in `crates/tk-search/src/mcts.rs` say 104 bytes per node and
+derive from that the "~208 MiB" that justifies the cap's value. The real
+reservation in the saturated case is 2,000,000 × 232 = **442.5 MiB per
+search**, not 208; with `--threads 12` that is 5.3 GiB of simultaneous reservation (only
+the pages that are written get touched: the real peak observed is 1,571,398 nodes
+= 348 MiB). Raising the cap to 32 M, as was tried here, would ask for 7.1 GiB per
+search at 4 s. It is not a behavioural bug, but it is a wrong figure
+right where it is decided how much memory to reserve.
 
-### Veredicto
+### Verdict
 
-El tope **no** explica la diferencia del 32 %, y la explicación sí está medida:
-es la mezcla de regímenes dentro de la media por partida. `NODE_CAPACITY_CAP` se
-deja en 2 000 000 tal cual estaba. No hay nada que optimizar aquí.
+The cap does **not** explain the 32 % difference, and the explanation is measured:
+it is the mix of regimes within the per-game mean. `NODE_CAPACITY_CAP` is
+left at 2,000,000 as it was. There is nothing to optimise here.
 
 ---
 
-## 2026-09-20 — inferencia por lotes en `search_gumbel` (ítem 1.2): 2,0–2,2× en el régimen ligado a la red
+## 2026-09-20 — batched inference in `search_gumbel` (item 1.2): 2.0–2.2× in the network-bound regime
 
-| Dato | Valor |
+| Item | Value |
 | --- | --- |
-| CPU | AMD Ryzen 7 8845HS w/ Radeon 780M (8 núcleos / 16 hilos, 3,80 GHz nominal) |
-| Sistema | Windows 11 Pro 10.0.26100 |
+| CPU | AMD Ryzen 7 8845HS w/ Radeon 780M (8 cores / 16 threads, 3.80 GHz nominal) |
+| System | Windows 11 Pro 10.0.26100 |
 | Toolchain | `rustc 1.98.1 (48a229cea 2026-09-01)`, host `x86_64-pc-windows-msvc` |
-| Perfil | `bench` (hereda `release`) |
-| Criterion | 0.5.1, muestreo **plano**, 10 muestras de una búsqueda por punto (más una de calentamiento) |
-| Red | `experiments/nets/kazakh/az-p7-gen6.onnx` (la campeona), fijada con `TK_BENCH_NET` para que las dos revisiones lean el mismo fichero |
-| Reglamento | `kazakh` |
-| Commit «después» | `4f7f6eb` (`perf(search): inferencia por lotes en search_gumbel (item 1.2)`) |
-| Commit «antes» | `4ea62ac`, el inmediatamente anterior, compilado en un `git worktree` aparte |
-| Estado de la máquina | sin ningún `cargo`, `rustc`, `tk-*`, `python` ni `uv` ajeno corriendo (comprobado con `tasklist` antes de empezar; los únicos procesos de desarrollo eran dos `node.exe` de la CLI, en reposo) |
+| Profile | `bench` (inherits `release`) |
+| Criterion | 0.5.1, **flat** sampling, 10 samples of one search per point (plus one warm-up) |
+| Network | `experiments/nets/kazakh/az-p7-gen6.onnx` (the champion), fixed with `TK_BENCH_NET` so both revisions read the same file |
+| Ruleset | `kazakh` |
+| "After" commit | `4f7f6eb` (`perf(search): inferencia por lotes en search_gumbel (item 1.2)`) |
+| "Before" commit | `4ea62ac`, the immediately preceding one, built in a separate `git worktree` |
+| Machine state | no foreign `cargo`, `rustc`, `tk-*`, `python` or `uv` running (checked with `tasklist` before starting; the only development processes were two idle `node.exe` of the CLI) |
 
-Ésta es la medición «antes y después» que pide `docs/plans/search-speed.md`
-§4.4 para cerrar el ítem 1.2. El benchmark es el grupo
-`mcts_gumbel_time_budget` de `benches/mcts.rs`, el de la entrada anterior, sin
-tocar: el único cambio que `4f7f6eb` hizo en ese fichero fue añadir
-`evaluate_batch` a `NetworkLikeEvaluator`, que pertenece al grupo
-`mcts_clock_overshoot`, así que **las dos revisiones ejecutan exactamente el
-mismo benchmark**.
+This is the "before and after" measurement that `docs/plans/search-speed.md`
+§4.4 asks for to close item 1.2. The benchmark is the group
+`mcts_gumbel_time_budget` of `benches/mcts.rs`, the one from the previous entry, untouched: the only change `4f7f6eb` made in that file was adding
+`evaluate_batch` to `NetworkLikeEvaluator`, which belongs to the group
+`mcts_clock_overshoot`, so **the two revisions run exactly the
+same benchmark**.
 
-Método: dos curvas completas **intercaladas** en orden `antes, después, antes,
-después` (la deriva térmica del 20 % documentada en la entrada anterior obliga a
-esto), más una tercera ronda de control en orden **invertido** (`después,
-antes`) sobre `startpos` y `ply130`, porque el orden fijo pone siempre al
-«después» en segundo lugar y eso lo penalizaría sistemáticamente.
+Method: two full **interleaved** curves in the order `before, after, before,
+after` (the 20 % thermal drift documented in the previous entry requires
+this), plus a third control round in **reversed** order (`after,
+before`) over `startpos` and `ply130`, because the fixed order always puts
+"after" second and that would systematically penalise it.
 
-### 1. Curva completa, simulaciones por segundo
+### 1. Full curve, simulations per second
 
-Media de las dos rondas intercaladas; entre paréntesis, las dos rondas
-individuales de `startpos`, para que se vea la dispersión.
+Mean of the two interleaved rounds; in parentheses, the two individual
+rounds of `startpos`, so the dispersion can be seen.
 
-**Régimen ligado a la red** (una simulación = una llamada a la red):
+**Network-bound regime** (one simulation = one network call):
 
-| Posición | Presupuesto | Antes | Después | Factor |
+| Position | Budget | Before | After | Factor |
 | --- | --- | --- | --- | --- |
-| `startpos` | 0,25 s | 54 128 (54 006 / 54 251) | 107 754 (107 163 / 108 346) | **1,99×** |
-| `startpos` | 0,5 s | 42 630 (42 187 / 43 074) | 90 132 (89 651 / 90 614) | **2,11×** |
-| `startpos` | 1,0 s | 42 188 (41 745 / 42 631) | 88 761 (88 183 / 89 339) | **2,10×** |
-| `startpos` | 1,5 s | 41 984 (41 955 / 42 012) | 84 644 (84 237 / 85 050) | **2,02×** |
-| `startpos` | 2,0 s | 42 030 (41 730 / 42 331) | 86 640 (86 071 / 87 209) | **2,06×** |
-| `startpos` | 3,0 s | 41 716 (41 647 / 41 785) | 83 810 (83 662 / 83 959) | **2,01×** |
-| `startpos` | 4,0 s | 41 730 (41 717 / 41 743) | 83 251 (82 609 / 83 893) | **1,99×** |
-| `ply040` | 0,25 s | 42 686 | 92 566 | **2,17×** |
-| `ply040` | 0,5 s | 42 524 | 90 772 | **2,13×** |
-| `ply040` | 1,0 s | 40 214 | 87 148 | **2,17×** |
-| `ply040` | 1,5 s | 42 356 | 85 434 | **2,02×** |
-| `ply040` | 2,0 s | 42 590 | 87 950 | **2,07×** |
-| `ply040` | 3,0 s | 42 229 | 84 534 | **2,00×** |
-| `ply040` | 4,0 s | 42 188 | 84 711 | **2,01×** |
-| `ply090` | 0,25 s | 43 921 | 90 469 | **2,06×** |
-| `ply090` | 0,5 s | 43 444 | 90 616 | **2,09×** |
-| `ply090` | 1,0 s | 42 766 | 88 940 | **2,08×** |
-| `ply090` | 1,5 s | 43 227 | 85 912 | **1,99×** |
-| `ply090` | 2,0 s | 42 446 | 86 960 | **2,05×** |
-| `ply090` | 3,0 s | 42 948 | 84 404 | **1,97×** |
-| `ply090` | 4,0 s | 42 763 | 84 703 | **1,98×** |
+| `startpos` | 0.25 s | 54,128 (54,006 / 54,251) | 107,754 (107,163 / 108,346) | **1.99×** |
+| `startpos` | 0.5 s | 42,630 (42,187 / 43,074) | 90,132 (89,651 / 90,614) | **2.11×** |
+| `startpos` | 1.0 s | 42,188 (41,745 / 42,631) | 88,761 (88,183 / 89,339) | **2.10×** |
+| `startpos` | 1.5 s | 41,984 (41,955 / 42,012) | 84,644 (84,237 / 85,050) | **2.02×** |
+| `startpos` | 2.0 s | 42,030 (41,730 / 42,331) | 86,640 (86,071 / 87,209) | **2.06×** |
+| `startpos` | 3.0 s | 41,716 (41,647 / 41,785) | 83,810 (83,662 / 83,959) | **2.01×** |
+| `startpos` | 4.0 s | 41,730 (41,717 / 41,743) | 83,251 (82,609 / 83,893) | **1.99×** |
+| `ply040` | 0.25 s | 42,686 | 92,566 | **2.17×** |
+| `ply040` | 0.5 s | 42,524 | 90,772 | **2.13×** |
+| `ply040` | 1.0 s | 40,214 | 87,148 | **2.17×** |
+| `ply040` | 1.5 s | 42,356 | 85,434 | **2.02×** |
+| `ply040` | 2.0 s | 42,590 | 87,950 | **2.07×** |
+| `ply040` | 3.0 s | 42,229 | 84,534 | **2.00×** |
+| `ply040` | 4.0 s | 42,188 | 84,711 | **2.01×** |
+| `ply090` | 0.25 s | 43,921 | 90,469 | **2.06×** |
+| `ply090` | 0.5 s | 43,444 | 90,616 | **2.09×** |
+| `ply090` | 1.0 s | 42,766 | 88,940 | **2.08×** |
+| `ply090` | 1.5 s | 43,227 | 85,912 | **1.99×** |
+| `ply090` | 2.0 s | 42,446 | 86,960 | **2.05×** |
+| `ply090` | 3.0 s | 42,948 | 84,404 | **1.97×** |
+| `ply090` | 4.0 s | 42,763 | 84,703 | **1.98×** |
 
-**Régimen terminal** (la mayoría de las simulaciones caen en un nodo ya
-expandido como terminal y no llaman a la red):
+**Terminal regime** (most simulations land on a node already
+expanded as terminal and do not call the network):
 
-| Posición | Presupuesto | Antes | Después | Factor |
+| Position | Budget | Before | After | Factor |
 | --- | --- | --- | --- | --- |
-| `ply130` | 0,25 s | 11 974 566 | 10 068 108 | 0,84× |
-| `ply130` | 0,5 s | 14 115 732 | 11 467 404 | 0,81× |
-| `ply130` | 1,0 s | 14 085 954 | 12 237 777 | 0,87× |
-| `ply130` | 1,5 s | 13 993 244 | 11 920 110 | 0,85× |
-| `ply130` | 2,0 s | 15 524 572 | 11 900 536 | 0,77× |
-| `ply130` | 3,0 s | 15 115 566 | 12 644 476 | 0,84× |
-| `ply130` | 4,0 s | 15 641 008 | 12 764 410 | 0,82× |
+| `ply130` | 0.25 s | 11,974,566 | 10,068,108 | 0.84× |
+| `ply130` | 0.5 s | 14,115,732 | 11,467,404 | 0.81× |
+| `ply130` | 1.0 s | 14,085,954 | 12,237,777 | 0.87× |
+| `ply130` | 1.5 s | 13,993,244 | 11,920,110 | 0.85× |
+| `ply130` | 2.0 s | 15,524,572 | 11,900,536 | 0.77× |
+| `ply130` | 3.0 s | 15,115,566 | 12,644,476 | 0.84× |
+| `ply130` | 4.0 s | 15,641,008 | 12,764,410 | 0.82× |
 
-Las dos rondas del **mismo** binario coinciden dentro del 2 % en los 28 puntos:
-esta vez la máquina no derivó, y la dispersión es un orden de magnitud menor que
-el efecto medido en las tres primeras posiciones.
+The two rounds of the **same** binary agree within 2 % at the 28 points:
+this time the machine did not drift, and the dispersion is an order of magnitude smaller than
+the effect measured in the first three positions.
 
-### 2. Control de orden invertido (`después` primero, `antes` después)
+### 2. Reversed-order control (`after` first, `before` second)
 
-Sobre `startpos` y `ply130`, para descartar que el factor venga del orden:
+Over `startpos` and `ply130`, to rule out that the factor comes from the order:
 
-| Posición | Presupuesto | Antes | Después | Factor |
+| Position | Budget | Before | After | Factor |
 | --- | --- | --- | --- | --- |
-| `startpos` | 0,25 s | 52 424 | 109 961 | **2,10×** |
-| `startpos` | 0,5 s | 42 515 | 91 509 | **2,15×** |
-| `startpos` | 1,0 s | 42 482 | 90 431 | **2,13×** |
-| `startpos` | 1,5 s | 42 335 | 85 154 | **2,01×** |
-| `startpos` | 2,0 s | 42 344 | 87 701 | **2,07×** |
-| `startpos` | 3,0 s | 42 121 | 84 183 | **2,00×** |
-| `startpos` | 4,0 s | 41 612 | 84 684 | **2,04×** |
-| `ply130` | 0,25 s | 14 554 001 | 9 923 112 | 0,68× |
-| `ply130` | 0,5 s | 17 139 096 | 11 459 927 | 0,67× |
-| `ply130` | 1,0 s | 17 170 132 | 12 291 497 | 0,72× |
-| `ply130` | 1,5 s | 16 662 323 | 12 198 389 | 0,73× |
-| `ply130` | 2,0 s | 18 352 457 | 11 972 424 | 0,65× |
-| `ply130` | 3,0 s | 17 660 643 | 12 566 048 | 0,71× |
-| `ply130` | 4,0 s | 18 349 960 | 12 628 368 | 0,69× |
+| `startpos` | 0.25 s | 52,424 | 109,961 | **2.10×** |
+| `startpos` | 0.5 s | 42,515 | 91,509 | **2.15×** |
+| `startpos` | 1.0 s | 42,482 | 90,431 | **2.13×** |
+| `startpos` | 1.5 s | 42,335 | 85,154 | **2.01×** |
+| `startpos` | 2.0 s | 42,344 | 87,701 | **2.07×** |
+| `startpos` | 3.0 s | 42,121 | 84,183 | **2.00×** |
+| `startpos` | 4.0 s | 41,612 | 84,684 | **2.04×** |
+| `ply130` | 0.25 s | 14,554,001 | 9,923,112 | 0.68× |
+| `ply130` | 0.5 s | 17,139,096 | 11,459,927 | 0.67× |
+| `ply130` | 1.0 s | 17,170,132 | 12,291,497 | 0.72× |
+| `ply130` | 1.5 s | 16,662,323 | 12,198,389 | 0.73× |
+| `ply130` | 2.0 s | 18,352,457 | 11,972,424 | 0.65× |
+| `ply130` | 3.0 s | 17,660,643 | 12,566,048 | 0.71× |
+| `ply130` | 4.0 s | 18,349,960 | 12,628,368 | 0.69× |
 
-El factor de `startpos` es el mismo con los dos órdenes (2,00–2,15× frente a
-1,99–2,11×): **el efecto no es deriva térmica**. En `ply130` la revisión «antes»
-sí se movió bastante entre tandas (14,1–15,6 M en las rondas intercaladas,
-17,1–18,4 M en ésta), mientras que la «después» dio prácticamente el mismo
-número en las tres tandas (9,9–12,8 M). El signo es el mismo en las tres, la
-magnitud no: la pérdida en el régimen terminal está entre el 13 % y el 35 %.
+The `startpos` factor is the same with both orders (2.00–2.15× against
+1.99–2.11×): **the effect is not thermal drift**. At `ply130` the "before" revision
+did move quite a bit between batches (14.1–15.6 M in the interleaved rounds,
+17.1–18.4 M in this one), while "after" gave practically the same
+number in all three batches (9.9–12.8 M). The sign is the same in all three, the
+magnitude is not: the loss in the terminal regime is between 13 % and 35 %.
 
-### 3. Desglose por régimen: lo esperado y lo que no
+### 3. Breakdown by regime: what was expected and what was not
 
-- **Ligado a la red (`startpos`, `ply040`, `ply090`): 2,0–2,2×, en los 21
-  puntos, en las tres tandas y con los dos órdenes.** Es donde el lote puede
-  actuar, y actúa. La ganancia es plana en el presupuesto, igual que lo era la
-  curva base: el lote ahorra coste fijo por llamada, y ese ahorro no depende de
-  cuánto dure la búsqueda.
-- **Terminal (`ply130`): no mejora, empeora.** Era la comprobación pedida —«si
-  `ply130` mejora mucho, algo va mal»— y sale al revés: entre un 13 % y un 35 %
-  **más lento**. No es un fallo de corrección, es coste añadido en el único
-  régimen donde el lote no tiene nada que ahorrar (punto 4).
+- **Network-bound (`startpos`, `ply040`, `ply090`): 2.0–2.2×, at all 21
+  points, in all three batches and with both orders.** It is where the batch can
+  act, and it does. The gain is flat in the budget, just as the base
+  curve was: the batch saves fixed cost per call, and that saving does not depend on
+  how long the search lasts.
+- **Terminal (`ply130`): it does not improve, it gets worse.** It was the requested check ("if
+  `ply130` improves a lot, something is wrong") and it comes out the other way round: between 13 % and 35 %
+  **slower**. It is not a correctness bug, it is cost added in the only
+  regime where the batch has nothing to save (point 4).
 
-El factor de 2,0–2,2× en tiempo se queda, como estaba previsto, por debajo del
-3,5× en *número de llamadas* que dan los tamaños de lote de `kazakh`
-(`[9, 5, 3, 3, 2, 2, 2, 2]`, 28 simulaciones en 8 llamadas): una llamada de lote
-9 cuesta más que una de lote 1, y lo único que se ahorra es el coste fijo.
+The 2.0–2.2× factor in time stays, as expected, below the
+3.5× in *number of calls* given by `kazakh`'s batch sizes
+(`[9, 5, 3, 3, 2, 2, 2, 2]`, 28 simulations in 8 calls): a batch-9 call
+costs more than a batch-1 call, and the only thing saved is the fixed cost.
 
-### 4. De dónde sale la pérdida del régimen terminal
+### 4. Where the terminal-regime loss comes from
 
-`MctsSearcher::run_batch` recoge los descensos antes de resolverlos, y para eso
-construye un `Vec<Descent>` por lote (`size_of::<Descent>` = 96 B, medido con un
-test temporal ya retirado). En el régimen ligado a la red eso es ruido frente a
-una llamada a ONNX. En el terminal, una simulación cuesta un descenso por el
-árbol y nada más —unos 65 ns a 15 M sim/s—, y entonces un `malloc`/`free` por
-lote más mover 96 B por simulación al `Vec` y sacarlos de él sí pesa. Encaja con
-la magnitud observada y con que los lotes de las rondas tardías sean de 2
-simulaciones, donde el coste fijo del `Vec` se reparte entre menos trabajo útil.
+`MctsSearcher::run_batch` collects the descents before resolving them, and for that
+it builds a `Vec<Descent>` per batch (`size_of::<Descent>` = 96 B, measured with a
+temporary test since removed). In the network-bound regime that is noise against
+an ONNX call. In the terminal one, a simulation costs one descent through the
+tree and nothing else (about 65 ns at 15 M sim/s), and then one `malloc`/`free` per
+batch plus moving 96 B per simulation into the `Vec` and out of it does weigh. It fits
+the observed magnitude and the fact that the batches of the late rounds are of 2
+simulations, where the `Vec`'s fixed cost is spread over less useful work.
 
-Detalle que descarta la sospecha obvia: `NetworkEvaluator::evaluate_batch`
-(`crates/tk-agents/src/net_eval.rs:193`) devuelve sin hacer nada cuando
-`items.is_empty()`, y `run_batch` filtra las hojas terminales antes de llamar,
-así que un lote todo-terminal **no** llega a ejecutar la red con un tensor
-vacío.
+A detail that rules out the obvious suspicion: `NetworkEvaluator::evaluate_batch`
+(`crates/tk-agents/src/net_eval.rs:193`) returns doing nothing when
+`items.is_empty()`, and `run_batch` filters the terminal leaves before calling,
+so an all-terminal batch does **not** end up running the network with an empty tensor.
 
-**Por qué esto no se traduce en pérdida de fuerza:** en `ply130` el árbol se
-satura en unos 70 000 nodos y deja de crecer (entrada anterior, punto 5); a 4 s
-la búsqueda declara decenas de millones de simulaciones sobre un árbol congelado
-desde hace segundos. Hacer 12,6 M sim/s en vez de 15,6 M es dar menos vueltas a
-una búsqueda que ya convergió: la jugada elegida es la misma. Es tiempo de CPU
-desperdiciado con el cambio y sin él.
+**Why this does not translate into a loss of strength:** at `ply130` the tree
+saturates at about 70,000 nodes and stops growing (previous entry, point 5); at 4 s
+the search reports tens of millions of simulations over a tree frozen
+for seconds. Doing 12.6 M sim/s instead of 15.6 M is circling less on
+a search that has already converged: the move chosen is the same. It is CPU time
+wasted with the change and without it.
 
-### 5. Reparto inferencia/búsqueda de `tk-selfplay --stats`
+### 5. Inference/search split from `tk-selfplay --stats`
 
-Lo que pide explícitamente `docs/plans/search-speed.md` §4.4. Corrida corta,
-intercalada igual que las curvas: 24 partidas, `--threads 1`, `--seed 7`,
-`--simulations 32`, la red campeona, `kazakh`.
+What `docs/plans/search-speed.md` §4.4 explicitly asks for. A short run,
+interleaved the same as the curves: 24 games, `--threads 1`, `--seed 7`,
+`--simulations 32`, the champion network, `kazakh`.
 
-| Revisión | Ronda | Posiciones/s | Reparto inferencia / búsqueda | ns por hoja (medio) |
+| Revision | Round | Positions/s | Inference / search split | ns per leaf (mean) |
 | --- | --- | --- | --- | --- |
-| Antes (`4ea62ac`) | 1 | 2 082,3 | 96,9 % / 3,1 % | 17 341 |
-| Antes (`4ea62ac`) | 2 | 2 144,0 | 96,8 % / 3,2 % | 16 820 |
-| Después (`4f7f6eb`) | 1 | 3 753,4 | 93,4 % / 6,6 % | 9 250 |
-| Después (`4f7f6eb`) | 2 | 3 904,9 | 93,3 % / 6,7 % | 8 876 |
+| Before (`4ea62ac`) | 1 | 2,082.3 | 96.9 % / 3.1 % | 17,341 |
+| Before (`4ea62ac`) | 2 | 2,144.0 | 96.8 % / 3.2 % | 16,820 |
+| After (`4f7f6eb`) | 1 | 3,753.4 | 93.4 % / 6.6 % | 9,250 |
+| After (`4f7f6eb`) | 2 | 3,904.9 | 93.3 % / 6.7 % | 8,876 |
 
-(La revisión «antes» no imprimía todavía el reparto en dos mitades, solo el
-porcentaje del evaluador de hojas; el complemento es el mismo número.)
+(The "before" revision did not yet print the two-way split, only the
+percentage of the leaf evaluator; the complement is the same number.)
 
-Autojuego **1,81× más rápido** (2 113 → 3 829 posiciones/s de media). El coste
-amortizado por hoja evaluada baja de unos 17,1 µs a unos 9,1 µs (1,89×), el
-mismo factor 2 de las curvas. La inferencia sigue dominando, pero baja del
-96,9 % al 93,3 %: el 3,1 % de «búsqueda» de antes son los mismos nanosegundos
-absolutos que ahora son el 6,6 %, solo que sobre un total que se ha reducido a
-la mitad. Confirma también que la corrección de revisión sobre
-`TimedEvaluator::evaluate_batch` hacía falta y funciona: sin ella el autojuego
-no habría visto nada de este cambio.
+Self-play **1.81× faster** (2,113 → 3,829 positions/s on average). The amortised
+cost per evaluated leaf drops from about 17.1 µs to about 9.1 µs (1.89×), the
+same factor of 2 as the curves. Inference still dominates, but drops from
+96.9 % to 93.3 %: the 3.1 % of "search" before is the same absolute
+nanoseconds that are now 6.6 %, only over a total that has halved.
+It also confirms that the review fix on
+`TimedEvaluator::evaluate_batch` was needed and works: without it self-play
+would have seen nothing of this change.
 
-### 6. Comprobación de corrección de propina: los datasets salen idénticos bit a bit
+### 6. Tip correctness check: the datasets come out bit-identical
 
-Las cuatro corridas de `tk-selfplay` de arriba —dos de cada revisión— produjeron
-el **mismo** fichero: 3 307 posiciones, 3 297 108 bytes y SHA-256
-`6f8e3abe…78cd` las cuatro, con el mismo recuento de hojas evaluadas (88 511).
-Con el evaluador de producción (determinista) el lote no cambia ni las partidas,
-ni las posiciones, ni los objetivos de política: es la versión de extremo a
-extremo, sobre 3 307 posiciones, de la igualdad que §4.4 pedía comprobar con un
+The four `tk-selfplay` runs above (two of each revision) produced the
+**same** file: 3,307 positions, 3,297,108 bytes and SHA-256
+`6f8e3abe…78cd` in all four, with the same count of evaluated leaves (88,511).
+With the production evaluator (deterministic) the batch changes neither the games,
+nor the positions, nor the policy targets: it is the end-to-end version, over 3,307 positions, of the equality that §4.4 asked to check with a
 test.
 
-### Veredicto
+### Verdict
 
-**La ganancia justifica el cambio, y con holgura.** 2,0–2,2× de simulaciones por
-segundo en apertura y medio juego —el régimen en el que se deciden las
-partidas—, reproducido en tres tandas independientes y con los dos órdenes de
-medición, y 1,81× en el autojuego, que es el cuello de botella del
-entrenamiento. Es la mejora de rendimiento más grande registrada en este
-fichero.
+**The gain justifies the change, and with room to spare.** 2.0–2.2× simulations per
+second in the opening and middlegame (the regime in which games
+are decided), reproduced in three independent batches and with both
+measurement orders, and 1.81× in self-play, which is the bottleneck of
+training. It is the largest performance improvement recorded in this
+file.
 
-La regresión del 13–35 % en el régimen terminal es real y hay que anotarla, pero
-no cambia el veredicto: cuesta simulaciones sobre un árbol que ya dejó de crecer
-y que devuelve la misma jugada. No se toca nada por ella ahora.
+The 13–35 % regression in the terminal regime is real and has to be noted, but
+it does not change the verdict: it costs simulations over a tree that has already stopped growing
+and that returns the same move. Nothing is touched for it now.
 
-Queda una optimización pequeña identificada y **no** aplicada, para que decida
-el coordinador: `run_batch` podría sacar su `Vec<Descent>` de un pool del
-`MctsSearcher`, exactamente como ya hace con `descent_path_pool` para las rutas
-de descenso. Recuperaría buena parte de ese 13–35 % y no debería tocar ni la API
-ni el resultado de la búsqueda. Es un cambio aparte, con su propia medición.
+One small optimisation remains identified and **not** applied, for the
+coordinator to decide: `run_batch` could take its `Vec<Descent>` from a pool in the
+`MctsSearcher`, exactly as it already does with `descent_path_pool` for the descent
+paths. It would recover a good part of that 13–35 % and should touch neither the API
+nor the search result. It is a separate change, with its own measurement.
 
-## 2026-09-20 — los hilos de ONNX Runtime: la configuración por defecto cuesta un 2,1× con 8–12 búsquedas concurrentes
+---
 
-| Dato | Valor |
+## 2026-09-20 — ONNX Runtime threads: the default configuration costs 2.1× with 8–12 concurrent searches
+
+| Item | Value |
 | --- | --- |
-| CPU | AMD Ryzen 7 8845HS w/ Radeon 780M (8 núcleos / 16 hilos, 3,80 GHz nominal) |
-| Sistema | Windows 11 Pro 10.0.26100 |
+| CPU | AMD Ryzen 7 8845HS w/ Radeon 780M (8 cores / 16 threads, 3.80 GHz nominal) |
+| System | Windows 11 Pro 10.0.26100 |
 | Toolchain | `rustc 1.98.1 (48a229cea 2026-09-01)`, host `x86_64-pc-windows-msvc` |
-| Perfil | `release` |
-| Arnés | `crates/tk-arena/examples/ort_thread_scaling.rs` (nuevo), presupuesto 500 ms, 3 repeticiones, mediana |
-| Red | `experiments/nets/kazakh/az-p7-gen6.onnx` (la campeona) |
-| Reglamento | `kazakh` |
-| Commit | `04078c0` más el arnés y `PolicyValueNet::load_with_threads` |
-| Estado de la máquina | se esperó a que terminara el match en curso; `tasklist` sin ningún `tk-*`, `cargo`, `rustc`, `python` ni `uv` durante toda la medición |
+| Profile | `release` |
+| Harness | `crates/tk-arena/examples/ort_thread_scaling.rs` (new), budget 500 ms, 3 repetitions, median |
+| Network | `experiments/nets/kazakh/az-p7-gen6.onnx` (the champion) |
+| Ruleset | `kazakh` |
+| Commit | `04078c0` plus the harness and `PolicyValueNet::load_with_threads` |
+| Machine state | waited for the running match to finish; `tasklist` with no `tk-*`, `cargo`, `rustc`, `python` or `uv` during the whole measurement |
 
-### La hipótesis
+### The hypothesis
 
-`PolicyValueNet::load` construye la sesión con `Session::builder()?.commit_from_file(path)?`,
-**sin tocar ninguna opción de hilos**, así que valen los defaults de ONNX
-Runtime: `intra_op_num_threads = 0` (un hilo de trabajo por núcleo físico **por
-sesión**) y `session.intra_op.allow_spinning = 1` (esos hilos giran esperando
-trabajo). Pero aquí hay **una sesión por agente y por partida**
-(`tk_arena::tournament`), así que un torneo con `--threads 12` tiene ~12
-sesiones, cada una convencida de que la máquina es suya, sobre 16 hilos
-lógicos. Para GEMMs de 237×256 y 256×256 —microsegundos de trabajo real—
-despertar y sincronizar ese pool puede costar más que la aritmética.
+`PolicyValueNet::load` builds the session with `Session::builder()?.commit_from_file(path)?`,
+**without touching any thread option**, so the ONNX
+Runtime defaults apply: `intra_op_num_threads = 0` (one worker thread per physical core **per
+session**) and `session.intra_op.allow_spinning = 1` (those threads spin waiting for
+work). But here there is **one session per agent and per game**
+(`tk_arena::tournament`), so a tournament with `--threads 12` has ~12
+sessions, each convinced the machine is its own, over 16 logical
+threads. For GEMMs of 237×256 and 256×256 (microseconds of real work),
+waking and synchronising that pool can cost more than the arithmetic.
 
-### Método
+### Method
 
-`ort_thread_scaling` lanza `K` `search_gumbel` concurrentes, **cada uno con su
-propia sesión**, todos con el mismo presupuesto de reloj, y reporta
-`simulaciones de todos / tiempo transcurrido`: una tasa agregada, comparable
-entre filas con distinta `K`. Las sesiones se cargan y se calientan con una
-inferencia *antes* de arrancar el cronómetro. Las configuraciones se miden
-**intercaladas** (la repetición es el bucle exterior), por la deriva del 20 %
-de esta máquina bajo carga sostenida.
+`ort_thread_scaling` launches `K` concurrent `search_gumbel`s, **each with its
+own session**, all with the same clock budget, and reports
+`simulations of all / elapsed time`: an aggregate rate, comparable
+between rows with different `K`. The sessions are loaded and warmed up with an
+inference *before* starting the stopwatch. The configurations are measured
+**interleaved** (the repetition is the outer loop), because of this machine's 20 %
+drift under sustained load.
 
-El grupo `mcts_gumbel_time_budget` de `benches/mcts.rs` **no** puede responder
-a esto: mide una búsqueda sola, y la contención entre sesiones sólo existe
-cuando hay más de una. De ahí el arnés aparte.
+The `mcts_gumbel_time_budget` group of `benches/mcts.rs` **cannot** answer
+this: it measures a single search, and contention between sessions only exists
+when there is more than one. Hence the separate harness.
 
-### 1. La rejilla completa: simulaciones/segundo agregadas
+### 1. The full grid: aggregate simulations/second
 
-Mediana de 3 repeticiones. Entre paréntesis, el factor frente a `default`.
+Median of 3 repetitions. In parentheses, the factor against `default`.
 
-| posición | K | `default` | `intra1` | `intra1-nospin` | `intra2` | `intra4` |
+| position | K | `default` | `intra1` | `intra1-nospin` | `intra2` | `intra4` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `startpos` | 1 | 101 176 | 146 397 (1,45×) | 150 370 (1,49×) | 123 143 (1,22×) | 113 856 (1,13×) |
-| `startpos` | 4 | 219 347 | 429 335 (1,96×) | 458 582 (2,09×) | 347 973 (1,59×) | 251 014 (1,14×) |
-| `startpos` | 8 | 321 762 | 678 723 (2,11×) | 681 250 (2,12×) | 509 781 (1,58×) | 379 692 (1,18×) |
-| `startpos` | 12 | 421 693 | 840 656 (1,99×) | 867 444 (2,06×) | 671 506 (1,59×) | 515 162 (1,22×) |
-| `ply040` | 1 | 99 135 | 153 920 (1,55×) | 152 195 (1,54×) | 139 183 (1,40×) | 118 673 (1,20×) |
-| `ply040` | 4 | 233 071 | 482 006 (2,07×) | 482 761 (2,07×) | 378 928 (1,63×) | 254 711 (1,09×) |
-| `ply040` | 8 | 325 984 | 701 143 (2,15×) | 688 370 (2,11×) | 517 489 (1,59×) | 382 770 (1,17×) |
-| `ply040` | 12 | 438 840 | 870 165 (1,98×) | 904 458 (2,06×) | 675 749 (1,54×) | 494 749 (1,13×) |
-| `ply090` | 1 | 105 513 | 153 116 (1,45×) | 146 395 (1,39×) | 133 756 (1,27×) | 122 736 (1,16×) |
-| `ply090` | 4 | 226 808 | 491 703 (2,17×) | 470 100 (2,07×) | 380 204 (1,68×) | 253 606 (1,12×) |
-| `ply090` | 8 | 310 829 | 664 556 (2,14×) | 688 431 (2,21×) | 521 269 (1,68×) | 370 476 (1,19×) |
-| `ply090` | 12 | 412 922 | 894 751 (2,17×) | 880 649 (2,13×) | 674 733 (1,63×) | 485 620 (1,18×) |
-| `ply130` | 1 | 15 582 158 | 16 198 823 (1,04×) | 16 167 943 (1,04×) | 15 558 591 (1,00×) | 15 530 945 (1,00×) |
-| `ply130` | 4 | 43 956 230 | 56 055 288 (1,28×) | 53 122 421 (1,21×) | 43 616 996 (0,99×) | 41 376 761 (0,94×) |
-| `ply130` | 8 | 62 450 156 | 69 372 464 (1,11×) | 69 395 017 (1,11×) | 61 445 667 (0,98×) | 59 814 287 (0,96×) |
-| `ply130` | 12 | 80 619 923 | 90 241 359 (1,12×) | 95 612 981 (1,19×) | 81 458 906 (1,01×) | 81 659 231 (1,01×) |
+| `startpos` | 1 | 101,176 | 146,397 (1.45×) | 150,370 (1.49×) | 123,143 (1.22×) | 113,856 (1.13×) |
+| `startpos` | 4 | 219,347 | 429,335 (1.96×) | 458,582 (2.09×) | 347,973 (1.59×) | 251,014 (1.14×) |
+| `startpos` | 8 | 321,762 | 678,723 (2.11×) | 681,250 (2.12×) | 509,781 (1.58×) | 379,692 (1.18×) |
+| `startpos` | 12 | 421,693 | 840,656 (1.99×) | 867,444 (2.06×) | 671,506 (1.59×) | 515,162 (1.22×) |
+| `ply040` | 1 | 99,135 | 153,920 (1.55×) | 152,195 (1.54×) | 139,183 (1.40×) | 118,673 (1.20×) |
+| `ply040` | 4 | 233,071 | 482,006 (2.07×) | 482,761 (2.07×) | 378,928 (1.63×) | 254,711 (1.09×) |
+| `ply040` | 8 | 325,984 | 701,143 (2.15×) | 688,370 (2.11×) | 517,489 (1.59×) | 382,770 (1.17×) |
+| `ply040` | 12 | 438,840 | 870,165 (1.98×) | 904,458 (2.06×) | 675,749 (1.54×) | 494,749 (1.13×) |
+| `ply090` | 1 | 105,513 | 153,116 (1.45×) | 146,395 (1.39×) | 133,756 (1.27×) | 122,736 (1.16×) |
+| `ply090` | 4 | 226,808 | 491,703 (2.17×) | 470,100 (2.07×) | 380,204 (1.68×) | 253,606 (1.12×) |
+| `ply090` | 8 | 310,829 | 664,556 (2.14×) | 688,431 (2.21×) | 521,269 (1.68×) | 370,476 (1.19×) |
+| `ply090` | 12 | 412,922 | 894,751 (2.17×) | 880,649 (2.13×) | 674,733 (1.63×) | 485,620 (1.18×) |
+| `ply130` | 1 | 15,582,158 | 16,198,823 (1.04×) | 16,167,943 (1.04×) | 15,558,591 (1.00×) | 15,530,945 (1.00×) |
+| `ply130` | 4 | 43,956,230 | 56,055,288 (1.28×) | 53,122,421 (1.21×) | 43,616,996 (0.99×) | 41,376,761 (0.94×) |
+| `ply130` | 8 | 62,450,156 | 69,372,464 (1.11×) | 69,395,017 (1.11×) | 61,445,667 (0.98×) | 59,814,287 (0.96×) |
+| `ply130` | 12 | 80,619,923 | 90,241,359 (1.12×) | 95,612,981 (1.19×) | 81,458,906 (1.01×) | 81,659,231 (1.01×) |
 
-`ply130` está tres órdenes de magnitud por encima porque es el régimen
-terminal: casi ninguna simulación llega a llamar a la red (entrada de este
-mismo fichero de hoy, §5 de la entrada del lote). Que ahí la mejora caiga a
-1,0–1,2× no es una anomalía, es la comprobación de que lo que se está midiendo
-es tiempo de red.
+`ply130` is three orders of magnitude higher because it is the terminal
+regime: almost no simulation ends up calling the network (entry of this
+same file for today, §5 of the batch entry). That the improvement drops there to
+1.0–1.2× is not an anomaly, it is the check that what is being measured
+is network time.
 
-### 2. El caso real (8–12 concurrentes): **2,1×**
+### 2. The real case (8–12 concurrent): **2.1×**
 
-En apertura y medio juego —el régimen en el que se deciden las partidas— y con
-la concurrencia con la que se corren los experimentos, `intra_op_num_threads = 1`
-da entre **1,98× y 2,17×** la tasa agregada de hoy. La ganancia ya está
-completa con `K = 4` y se mantiene plana hasta 12; con `K = 1` es menor pero
-sigue siendo real (1,45–1,55×).
+In the opening and middlegame (the regime in which games are decided) and with
+the concurrency with which the experiments are run, `intra_op_num_threads = 1`
+gives between **1.98× and 2.17×** today's aggregate rate. The gain is already
+complete at `K = 4` and stays flat up to 12; at `K = 1` it is smaller but
+still real (1.45–1.55×).
 
-Mirado al revés: hoy se está tirando **más de la mitad** del rendimiento de la
-red en arrancar y sincronizar pools de hilos que no hacen falta.
+Looked at the other way round: today **more than half** of the network's
+performance is being thrown away on starting and synchronising thread pools that are not needed.
 
-### 3. Control de orden invertido, y de dónde sale la ganancia
+### 3. Reversed-order control, and where the gain comes from
 
-El orden fijo pone siempre a `default` primero, así que se repitió la medición
-con `intra1` en primer lugar, añadiendo una configuración que aísla el
-mecanismo: `nospin` = los 16 hilos por sesión de siempre, pero sin *spinning*.
+The fixed order always puts `default` first, so the measurement was repeated
+with `intra1` first, adding a configuration that isolates the
+mechanism: `nospin` = the usual 16 threads per session, but without *spinning*.
 
-| posición | K | `intra1` | `nospin` | `default` |
+| position | K | `intra1` | `nospin` | `default` |
 | --- | ---: | ---: | ---: | ---: |
-| `startpos` | 1 | 130 317 | 106 610 (0,82×) | 99 114 (0,76×) |
-| `startpos` | 8 | 693 137 | 318 884 (0,46×) | 321 212 (0,46×) |
-| `startpos` | 12 | 905 267 | 447 589 (0,49×) | 423 799 (0,47×) |
-| `ply090` | 1 | 140 661 | 101 210 (0,72×) | 96 354 (0,69×) |
-| `ply090` | 8 | 701 935 | 317 859 (0,45×) | 306 828 (0,44×) |
-| `ply090` | 12 | 864 282 | 416 786 (0,48×) | 424 939 (0,49×) |
+| `startpos` | 1 | 130,317 | 106,610 (0.82×) | 99,114 (0.76×) |
+| `startpos` | 8 | 693,137 | 318,884 (0.46×) | 321,212 (0.46×) |
+| `startpos` | 12 | 905,267 | 447,589 (0.49×) | 423,799 (0.47×) |
+| `ply090` | 1 | 140,661 | 101,210 (0.72×) | 96,354 (0.69×) |
+| `ply090` | 8 | 701,935 | 317,859 (0.45×) | 306,828 (0.44×) |
+| `ply090` | 12 | 864,282 | 416,786 (0.48×) | 424,939 (0.49×) |
 
-Dos cosas. La primera: con el orden invertido la relación se mantiene
-(`intra1` ≈ 2,1× `default` con K = 8 y 12), así que no es un artefacto del
-orden de medición.
+Two things. The first: with the reversed order the relation holds
+(`intra1` ≈ 2.1× `default` with K = 8 and 12), so it is not an artefact of
+the measurement order.
 
-La segunda es la que explica el fenómeno: **`nospin` por sí solo no gana
-nada** (0,98–1,05× frente a `default`). El coste no está en que los hilos
-giren, sino en que existan: lo que se paga es repartir una GEMM de 237×256
-entre 16 hilos y volver a juntarlos, no el *busy-wait*. Coherente con que
-`intra1` e `intra1-nospin` salgan iguales en toda la rejilla del §1 — con un
-solo hilo no hay pool que gire y la opción de *spinning* es letra muerta.
+The second is the one that explains the phenomenon: **`nospin` on its own gains
+nothing** (0.98–1.05× against `default`). The cost is not in the threads
+spinning, but in their existing: what is paid for is splitting a 237×256 GEMM
+among 16 threads and joining them again, not the *busy-wait*. Consistent with
+`intra1` and `intra1-nospin` coming out equal across the whole grid of §1: with a
+single thread there is no pool to spin and the *spinning* option is a dead letter.
 
-### 4. La búsqueda no cambia de resultado
+### 4. The search result does not change
 
-El arnés compara, para cada configuración y cada una de las cuatro posiciones,
-una búsqueda de nodos fijos (256) contra la misma búsqueda con los defaults de
-ONNX Runtime: jugada elegida, `best_value`, `root_value` y simulaciones. Las
-16 combinaciones dan **el mismo resultado exacto**. Era la duda razonable
-—cambiar el número de hilos puede cambiar el orden de reducción en coma
-flotante— y no se materializa: MLAS particiona la GEMM por filas de salida, no
-por `K`, así que cada elemento se suma en el mismo orden con 1 hilo que con 16.
+For each configuration and each of the four positions, the harness compares
+a fixed-node search (256) against the same search with the ONNX Runtime
+defaults: chosen move, `best_value`, `root_value` and simulations. All 16
+combinations give **the exact same result**. It was the reasonable doubt
+(changing the number of threads can change the floating-point
+reduction order) and it does not materialise: MLAS partitions the GEMM by output rows, not
+by `K`, so each element is summed in the same order with 1 thread as with 16.
 
-### Veredicto
+### Verdict
 
-**La hipótesis es cierta, y es la mejora de rendimiento más barata que queda
-en el proyecto**: dos líneas en el constructor de la sesión por 2,1× de
-rendimiento agregado en el caso real.
+**The hypothesis is true, and it is the cheapest performance improvement left
+in the project**: two lines in the session constructor for 2.1× of
+aggregate performance in the real case.
 
-El óptimo es `intra_op_num_threads = 1` **en toda la rejilla**, incluida
-`K = 1`: no depende de la concurrencia, así que puede ser una constante y no
-hace falta convertirlo en un parámetro de la API. `intra2` e `intra4` quedan
-sistemáticamente por debajo, y el *spinning* es irrelevante.
+The optimum is `intra_op_num_threads = 1` **across the whole grid**, `K = 1`
+included: it does not depend on concurrency, so it can be a constant and there is
+no need to turn it into an API parameter. `intra2` and `intra4` stay
+systematically below, and *spinning* is irrelevant.
 
-Caveat honesto: esto se midió en una máquina de 8 núcleos físicos con la red
-campeona (237×256, 256×256). Con una red bastante más grande, o en una máquina
-con muchos más núcleos que sesiones simultáneas, el óptimo podría no ser 1; el
-arnés queda en el árbol precisamente para poder rehacer la rejilla ese día.
+An honest caveat: this was measured on a machine with 8 physical cores with the
+champion network (237×256, 256×256). With a considerably larger network, or on a machine
+with many more cores than simultaneous sessions, the optimum might not be 1; the
+harness stays in the tree precisely so the grid can be redone that day.
 
-Lo medido **no cambia ningún valor por defecto**: `PolicyValueNet::load` sigue
-haciendo exactamente lo de siempre. La decisión de qué configuración se queda
-es del coordinador.
+What was measured **changes no default value**: `PolicyValueNet::load` still
+does exactly what it always did. The decision on which configuration stays
+is the coordinator's.
 
-## 2026-09-20 — la ronda descartada de `search_gumbel` (ítem 1.7): **28 % del presupuesto de media, hasta el 50 %**
+## 2026-09-20 — `search_gumbel`'s discarded round (item 1.7): **28 % of the budget on average, up to 50 %**
 
-| Dato | Valor |
+| Item | Value |
 | --- | --- |
-| CPU | AMD Ryzen 7 8845HS w/ Radeon 780M (8 núcleos / 16 hilos, 3,80 GHz nominal) |
-| Sistema | Windows 11 Pro 10.0.26100 |
+| CPU | AMD Ryzen 7 8845HS w/ Radeon 780M (8 cores / 16 threads, 3.80 GHz nominal) |
+| System | Windows 11 Pro 10.0.26100 |
 | Toolchain | `rustc 1.98.1 (48a229cea 2026-09-01)`, host `x86_64-pc-windows-msvc` |
-| Perfil | `release` |
-| Arnés | `crates/tk-arena/examples/gumbel_round_waste.rs` (nuevo), 19 presupuestos de 100 a 4000 ms en pasos de √2, 5 repeticiones, mediana |
-| Red | `experiments/nets/kazakh/az-p7-gen6.onnx` (la campeona), una sesión, `intra_op = 1` (el default de hoy) |
-| Reglamento | `kazakh`, opciones Gumbel de `az` (`root_simulations = 32`, `m = 16`) |
-| Commit | `8c24e91` más el arnés |
-| Estado de la máquina | ver la nota de abajo: **había ocho `yes.exe` huérfanos comiéndose ocho núcleos**, se mataron antes de medir |
+| Profile | `release` |
+| Harness | `crates/tk-arena/examples/gumbel_round_waste.rs` (new), 19 budgets from 100 to 4000 ms in √2 steps, 5 repetitions, median |
+| Network | `experiments/nets/kazakh/az-p7-gen6.onnx` (the champion), one session, `intra_op = 1` (today's default) |
+| Ruleset | `kazakh`, `az` Gumbel options (`root_simulations = 32`, `m = 16`) |
+| Commit | `8c24e91` plus the harness |
+| Machine state | see the note below: **there were eight orphaned `yes.exe` eating eight cores**, killed before measuring |
 
-### Nota previa: la máquina no estaba libre, y las entradas de hoy lo notaron
+### Prior note: the machine was not free, and today's entries noticed
 
-Antes de medir aparecieron **ocho procesos `C:\Program Files\Git\usr\bin\yes.exe`**
-arrancados el 19/09 a la 1:44:56, con ~65 000 segundos de CPU cada uno: un
-generador de carga huérfano de alguna sesión anterior (sin redirección, sin
-padre vivo), quemando ocho hilos lógicos de forma continua durante ~18 horas.
-Se mataron; la carga de la máquina pasó de ~87 % a 3–18 %.
+Before measuring, **eight `C:\Program Files\Git\usr\bin\yes.exe` processes**
+appeared, started on 19/09 at 1:44:56, with ~65,000 seconds of CPU each: an orphaned
+load generator from some earlier session (no redirection, no live
+parent), burning eight logical threads continuously for ~18 hours.
+They were killed; the machine's load went from ~87 % to 3–18 %.
 
-Consecuencia: **las dos entradas de hoy se midieron con media máquina ocupada**.
-Su comprobación («`tasklist` sin ningún `tk-*`, `cargo`, `rustc`, `python` ni
-`uv`») era cierta y aun así insuficiente, porque el intruso no estaba en esa
-lista. El efecto se ve: una búsqueda sola en `startpos` daba 146 397 sims/s con
-`intra1` en la entrada de los hilos de ONNX, y aquí da **150 000–184 000
-sims/s**, un 1,15–1,25× más. Las *relaciones* de aquella entrada (`intra1` vs
-`default`, antes vs después del lote) siguen siendo válidas —se midieron
-intercaladas, bajo la misma carga— pero las **tasas absolutas de hoy están
-subestimadas en torno a un 20 %** y habría que rehacerlas si alguien las usa
-como referencia.
+Consequence: **today's two entries were measured with half the machine busy**.
+Their check ("`tasklist` with no `tk-*`, `cargo`, `rustc`, `python` or
+`uv`") was true and still insufficient, because the intruder was not on that
+list. The effect shows: a single search on `startpos` gave 146,397 sims/s with
+`intra1` in the ONNX threads entry, and here it gives **150,000–184,000
+sims/s**, 1.15–1.25× more. The *ratios* of that entry (`intra1` vs
+`default`, before vs after the batch) remain valid (they were measured
+interleaved, under the same load) but **today's absolute rates are
+underestimated by around 20 %** and would have to be redone if anyone uses them
+as a reference.
 
-### La pregunta
+### The question
 
-`run_anytime_rounds` (`crates/tk-search/src/mcts.rs`) programa rondas cuyo
-presupuesto de simulaciones **dobla**: 32, 64, 128, 256… Cuando el reloj corta
-una ronda a medias y ya había una ronda completa antes, esa ronda se
-**descarta entera** (ADR 0016, addendum «Paso 4 (corrección)»: una ronda a
-medias tiene un reparto de *sequential halving* sesgado y puede voltear al
-ganador injustamente). El árbol que construyó sobrevive, pero la respuesta que
-se devuelve es la de la ronda anterior, y el árbol se tira al acabar la jugada,
-porque `AzAgent::choose` arranca cada jugada con árbol y arena nuevos.
+`run_anytime_rounds` (`crates/tk-search/src/mcts.rs`) schedules rounds whose
+simulation budget **doubles**: 32, 64, 128, 256… When the clock cuts a
+round midway and there was already a complete round before, that round is
+**discarded entirely** (ADR 0016, addendum "Paso 4 (corrección)": a half-finished round has a biased
+*sequential halving* distribution and can unfairly flip the
+winner). The tree it built survives, but the answer returned
+is the previous round's, and the tree is thrown away at the end of the move,
+because `AzAgent::choose` starts each move with a fresh tree and arena.
 
-Como cada ronda cuesta tanto como todas las anteriores juntas, un presupuesto
-que caiga en un punto cualquiera de esa escalera desperdicia una fracción no
-trivial de la jugada. `docs/roadmap.md` §1.7 la situaba «en torno a un cuarto o
-un tercio» **por aritmética, sin medir**. Esto lo mide.
+Since each round costs as much as all the previous ones together, a budget
+that falls at any point of that ladder wastes a non-trivial fraction of the
+move. `docs/roadmap.md` §1.7 placed it "around a quarter or a
+third" **by arithmetic, unmeasured**. This measures it.
 
-### Método: cero instrumentación nueva en `tk-search`
+### Method: zero new instrumentation in `tk-search`
 
-No hizo falta tocar `GumbelReport` ni añadir contadores. La API pública ya
-daba todo lo necesario: `MctsSearcher::search_gumbel_watched` invoca su
-callback `on_progress` **exactamente una vez por ronda completada**, con el
-recuento acumulado de simulaciones, y `GumbelReport::nodes` trae el total
-*incluyendo* lo que alcanzara a correr la ronda descartada. Por tanto, para
-una búsqueda:
+There was no need to touch `GumbelReport` or add counters. The public API already
+gave everything necessary: `MctsSearcher::search_gumbel_watched` invokes its
+`on_progress` callback **exactly once per completed round**, with the cumulative
+simulation count, and `GumbelReport::nodes` carries the total
+*including* whatever the discarded round managed to run. Therefore, for
+one search:
 
-- rondas completas = número de callbacks;
-- simulaciones que llegaron a la respuesta = `nodes` del último callback;
-- simulaciones descartadas = `report.nodes` − las anteriores.
+- complete rounds = number of callbacks;
+- simulations that reached the answer = `nodes` of the last callback;
+- discarded simulations = `report.nodes` − the previous ones.
 
-**Comprobación de que la instrumentación mide lo que dice**: tras `r` rondas
-completas el calendario predice `32·(2^r − 1)` simulaciones acumuladas. En
-`startpos` a 1600 ms se midieron 12 rondas y 130 947 simulaciones conservadas,
-frente a 32·(2¹²−1) = **131 040** predichas (0,07 % de diferencia). En `ply130`
-a 4000 ms, 21 rondas y 67 108 686 conservadas frente a 32·(2²¹−1) =
-**67 108 832**. El pequeño exceso es el `max(1, …)` que redondea hacia arriba el
-tamaño de lote dentro de una ronda.
+**Check that the instrumentation measures what it says**: after `r` complete
+rounds the schedule predicts `32·(2^r − 1)` cumulative simulations. At
+`startpos` at 1600 ms, 12 rounds and 130,947 retained simulations were measured,
+against 32·(2¹²−1) = **131,040** predicted (0.07 % difference). At `ply130`
+at 4000 ms, 21 rounds and 67,108,686 retained against 32·(2²¹−1) =
+**67,108,832**. The small excess is the `max(1, …)` that rounds up the
+batch size within a round.
 
-La rejilla es de 19 presupuestos en pasos de √2 y no de los 6 que pedía el
-ítem: la fracción desperdiciada es casi **periódica en log2 del presupuesto**,
-con periodo de una octava, y seis puntos separados por octavas no pueden
-mostrar un periodo de una octava. Cada repetición usa una semilla Gumbel
-distinta (`GUMBEL_SEED + rep`), así que el rango cubre tanto el temblor del
-reloj como un sorteo de candidatos distinto.
+The grid is 19 budgets in √2 steps and not the 6 the item asked for: the
+wasted fraction is almost **periodic in log2 of the budget**,
+with a period of one octave, and six points separated by octaves cannot
+show a period of one octave. Each repetition uses a different Gumbel seed
+(`GUMBEL_SEED + rep`), so the range covers both the clock's jitter and a
+different draw of candidates.
 
-### 1. Régimen ligado a la red: `startpos`, `ply040`, `ply090`
+### 1. Network-bound regime: `startpos`, `ply040`, `ply090`
 
-Mediana de 5 repeticiones. «Desc.» = simulaciones de la ronda descartada.
+Median of 5 repetitions. "Disc." = simulations of the discarded round.
 
-| presup. | rondas | `startpos` sims | desc. | **%** | `ply040` sims | desc. | **%** | `ply090` sims | desc. | **%** |
+| budget | rounds | `startpos` sims | disc. | **%** | `ply040` sims | disc. | **%** | `ply090` sims | disc. | **%** |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 100 ms | 9 | 17 339 | 1 143 | 6,6 | 18 473 | 2 889 | 15,1 | 17 601 | 2 443 | 13,0 |
-| 141 ms | 9 | 26 198 | 9 921 | 37,9 | 25 787 | 9 510 | 36,9 | 23 526 | 7 220 | 30,7 |
-| 200 ms | 10 | 34 107 | 1 638 | 4,8 | 36 465 | 4 581 | 12,3 | 35 598 | 4 172 | 11,3 |
-| 250 ms | 10 | 45 683 | 13 025 | 28,5 | 46 348 | 13 690 | 29,5 | 45 014 | 12 328 | 27,4 |
-| 283 ms | 10 | 51 456 | 18 798 | 36,5 | 52 227 | 19 569 | 37,5 | 49 334 | 16 648 | 33,7 |
-| 400 ms | 11 | 68 615 | 3 537 | 5,1 | 70 352 | 4 932 | 7,0 | 68 108 | 3 255 | 4,7 |
-| 500 ms | 11 | 84 020 | 18 600 | 22,1 | 89 025 | 23 605 | 26,5 | 88 748 | 23 300 | 26,3 |
-| 566 ms | 11 | 99 686 | 34 266 | 34,4 | 102 191 | 36 771 | 36,0 | 98 524 | 33 076 | 33,6 |
-| 707 ms | 11 | 120 371 | 54 951 | 45,7 | 121 249 | 55 829 | 46,0 | 120 722 | 55 274 | 45,8 |
-| 800 ms | 12 | 132 648 | 1 701 | **1,3** | 132 540 | 3 510 | 2,6 | 133 496 | 4 977 | 3,7 |
-| 1000 ms | 12 | 171 627 | 40 680 | 23,7 | 167 812 | 36 865 | 22,0 | 174 159 | 43 183 | 24,8 |
-| 1131 ms | 12 | 189 207 | 58 260 | 30,8 | 196 613 | 65 666 | 33,4 | 194 315 | 63 339 | 32,6 |
-| 1414 ms | 12 | 233 948 | 103 001 | 44,0 | 238 668 | 107 721 | 45,1 | 234 167 | 103 191 | 44,1 |
-| 1600 ms | 12 | 258 120 | 127 173 | 49,3 | 257 918 | 126 971 | 49,2 | 260 301 | 129 325 | **49,7** |
-| 2000 ms | 13 | 317 095 | 55 089 | 17,4 | 324 538 | 62 532 | 19,3 | 331 320 | 69 279 | 20,9 |
-| 2263 ms | 13 | 367 995 | 105 989 | 28,8 | 363 170 | 101 164 | 27,9 | 370 122 | 108 081 | 29,2 |
-| 2828 ms | 13 | 452 767 | 190 761 | 42,1 | 457 366 | 195 360 | 42,7 | 454 848 | 192 807 | 42,4 |
-| 3200 ms | 13 | 492 297 | 230 291 | 46,8 | 497 277 | 235 271 | 47,3 | 501 856 | 239 815 | 47,8 |
-| 4000 ms | 14 | 603 323 | 79 182 | 13,1 | 606 977 | 82 836 | 13,6 | 637 078 | 112 896 | 17,7 |
+| 100 ms | 9 | 17,339 | 1,143 | 6.6 | 18,473 | 2,889 | 15.1 | 17,601 | 2,443 | 13.0 |
+| 141 ms | 9 | 26,198 | 9,921 | 37.9 | 25,787 | 9,510 | 36.9 | 23,526 | 7,220 | 30.7 |
+| 200 ms | 10 | 34,107 | 1,638 | 4.8 | 36,465 | 4,581 | 12.3 | 35,598 | 4,172 | 11.3 |
+| 250 ms | 10 | 45,683 | 13,025 | 28.5 | 46,348 | 13,690 | 29.5 | 45,014 | 12,328 | 27.4 |
+| 283 ms | 10 | 51,456 | 18,798 | 36.5 | 52,227 | 19,569 | 37.5 | 49,334 | 16,648 | 33.7 |
+| 400 ms | 11 | 68,615 | 3,537 | 5.1 | 70,352 | 4,932 | 7.0 | 68,108 | 3,255 | 4.7 |
+| 500 ms | 11 | 84,020 | 18,600 | 22.1 | 89,025 | 23,605 | 26.5 | 88,748 | 23,300 | 26.3 |
+| 566 ms | 11 | 99,686 | 34,266 | 34.4 | 102,191 | 36,771 | 36.0 | 98,524 | 33,076 | 33.6 |
+| 707 ms | 11 | 120,371 | 54,951 | 45.7 | 121,249 | 55,829 | 46.0 | 120,722 | 55,274 | 45.8 |
+| 800 ms | 12 | 132,648 | 1,701 | **1.3** | 132,540 | 3,510 | 2.6 | 133,496 | 4,977 | 3.7 |
+| 1000 ms | 12 | 171,627 | 40,680 | 23.7 | 167,812 | 36,865 | 22.0 | 174,159 | 43,183 | 24.8 |
+| 1131 ms | 12 | 189,207 | 58,260 | 30.8 | 196,613 | 65,666 | 33.4 | 194,315 | 63,339 | 32.6 |
+| 1414 ms | 12 | 233,948 | 103,001 | 44.0 | 238,668 | 107,721 | 45.1 | 234,167 | 103,191 | 44.1 |
+| 1600 ms | 12 | 258,120 | 127,173 | 49.3 | 257,918 | 126,971 | 49.2 | 260,301 | 129,325 | **49.7** |
+| 2000 ms | 13 | 317,095 | 55,089 | 17.4 | 324,538 | 62,532 | 19.3 | 331,320 | 69,279 | 20.9 |
+| 2263 ms | 13 | 367,995 | 105,989 | 28.8 | 363,170 | 101,164 | 27.9 | 370,122 | 108,081 | 29.2 |
+| 2828 ms | 13 | 452,767 | 190,761 | 42.1 | 457,366 | 195,360 | 42.7 | 454,848 | 192,807 | 42.4 |
+| 3200 ms | 13 | 492,297 | 230,291 | 46.8 | 497,277 | 235,271 | 47.3 | 501,856 | 239,815 | 47.8 |
+| 4000 ms | 14 | 603,323 | 79,182 | 13.1 | 606,977 | 82,836 | 13.6 | 637,078 | 112,896 | 17.7 |
 
-**Media sobre los 19 presupuestos: 27,3 % (`startpos`), 28,9 % (`ply040`),
-28,4 % (`ply090`) — 28,2 % en conjunto. Rango: 1,3 % a 49,7 %.**
+**Mean over the 19 budgets: 27.3 % (`startpos`), 28.9 % (`ply040`),
+28.4 % (`ply090`) — 28.2 % overall. Range: 1.3 % to 49.7 %.**
 
-La teoría, para un presupuesto distribuido log-uniformemente, predice
-`1 − 1/(2·ln 2) = 27,87 %`. Lo medido cae encima. La aritmética del roadmap era
-correcta.
+Theory, for a log-uniformly distributed budget, predicts
+`1 − 1/(2·ln 2) = 27.87 %`. What was measured lands right on top of it. The roadmap's arithmetic was
+correct.
 
-### 2. La periodicidad: es un diente de sierra en log2, no una constante
+### 2. The periodicity: a sawtooth in log2, not a constant
 
-Mirando la columna `startpos`, el dibujo es inequívoco:
+Looking at the `startpos` column, the pattern is unmistakable:
 
 ```
- 800 ms →  1,3 %   1000 → 23,7   1131 → 30,8   1414 → 44,0   1600 → 49,3
-2000 ms → 17,4 %   2263 → 28,8   2828 → 42,1   3200 → 46,8   4000 → 13,1
+ 800 ms →  1.3 %   1000 → 23.7   1131 → 30.8   1414 → 44.0   1600 → 49.3
+2000 ms → 17.4 %   2263 → 28.8   2828 → 42.1   3200 → 46.8   4000 → 13.1
 ```
 
-Sube de ~0 a ~50 % y se reinicia al cruzar el siguiente escalón, con periodo
-de **exactamente una octava** de presupuesto: el reinicio de 800 ms se repite
-entre 1600 y 2000 ms, y otra vez entre 3200 y 4000 ms. El número de rondas
-completas (9, 9, 10, 10, 10, 11, 11, 11, 11, 12, 12, 12, 12, 12, 13, 13, 13,
-13, 14) confirma que cada tramo de la sierra es un escalón del calendario.
+It rises from ~0 to ~50 % and resets on crossing the next step, with a period
+of **exactly one octave** of budget: the reset at 800 ms repeats
+between 1600 and 2000 ms, and again between 3200 and 4000 ms. The number of complete
+rounds (9, 9, 10, 10, 10, 11, 11, 11, 11, 12, 12, 12, 12, 12, 13, 13, 13,
+13, 14) confirms that each stretch of the sawtooth is a step of the schedule.
 
-Los diez presupuestos que caen en la mitad alta de un escalón (≥ 30 %
-desperdiciado) no son casos raros: son **la mitad del eje logarítmico**. Un
-control cualquiera tiene ~50 % de probabilidad de caer ahí.
+The ten budgets that fall in the upper half of a step (≥ 30 %
+wasted) are not rare cases: they are **half of the logarithmic axis**. Any
+control has ~50 % probability of landing there.
 
-Tres detalles de lectura:
+Three reading details:
 
-- **El máximo es 50 %, nunca más.** Es estructural: la ronda descartada, por
-  construcción, no puede ser más grande que todas las anteriores juntas.
-- **La fase deriva despacio** porque el calendario está en simulaciones y el
-  presupuesto en tiempo, y la tasa cae al profundizarse el árbol (172k sims/s
-  a 100 ms → 150k a 4000 ms en `startpos`). Por eso 100, 200, 400 y 800 ms —una
-  octava exacta de distancia— no dan todos el mismo porcentaje.
-- Las celdas con rango bimodal del tipo `[5,9–46,7]` son exactamente las que
-  caen sobre un escalón: el temblor de unos milisegundos decide si la ronda
-  siguiente cabe o no, y el desperdicio salta de un extremo al otro.
+- **The maximum is 50 %, never more.** It is structural: the discarded round, by
+  construction, cannot be larger than all the previous ones together.
+- **The phase drifts slowly** because the schedule is in simulations and the
+  budget in time, and the rate falls as the tree deepens (172k sims/s
+  at 100 ms → 150k at 4000 ms in `startpos`). That is why 100, 200, 400 and 800 ms (an
+  exact octave apart) do not all give the same percentage.
+- Cells with a bimodal range of the `[5.9–46.7]` type are exactly the ones that
+  fall on a step: a few milliseconds of jitter decide whether the next
+  round fits or not, and the waste jumps from one extreme to the other.
 
-**Aviso para quien mida esto con la rejilla corta del ítem (0,1 / 0,25 / 0,5 /
-1 / 2 / 4 s): esas seis dan una media de 20,4 %, no de 28 %.** Son seis puntos
-separados por octavas, así que muestrean casi la misma fase de la sierra y
-subestiman el promedio en 8 puntos. Es justamente el motivo de haber medido 19.
+**A warning to anyone measuring this with the item's short grid (0.1 / 0.25 / 0.5 /
+1 / 2 / 4 s): those six give a mean of 20.4 %, not 28 %.** They are six points
+separated by octaves, so they sample almost the same phase of the sawtooth and
+underestimate the average by 8 points. That is precisely why 19 were measured.
 
-### 3. Régimen terminal: `ply130`, aparte
+### 3. Terminal regime: `ply130`, separately
 
-Casi ninguna simulación llega a la red, el árbol se congela y la tasa es de
-~18 millones de simulaciones/segundo, tres órdenes de magnitud por encima.
-Las rondas son baratísimas y llegan hasta la 21.
+Almost no simulation reaches the network, the tree freezes and the rate is
+~18 million simulations/second, three orders of magnitude higher.
+The rounds are very cheap and go up to the 21st.
 
-| presup. | rondas | sims | descartadas | **%** |
+| budget | rounds | sims | discarded | **%** |
 | ---: | ---: | ---: | ---: | ---: |
-| 100 ms | 15 | 1 415 568 | 367 128 | 25,9 |
-| 141 ms | 15 | 2 071 570 | 408 484 | 28,0 |
-| 200 ms | 16 | 3 097 496 | 1 000 488 | 32,3 |
-| 250 ms | 17 | 4 194 522 | 132 696 | 3,1 |
-| 283 ms | 17 | 4 862 962 | 668 808 | 13,8 |
-| 400 ms | 17 | 7 339 358 | 3 145 204 | 42,9 |
-| 500 ms | 18 | 9 255 938 | 867 488 | 9,4 |
-| 566 ms | 18 | 10 491 922 | 2 103 472 | 20,0 |
-| 707 ms | 18 | 12 547 478 | 4 159 028 | 33,1 |
-| 800 ms | 18 | 14 023 690 | 5 635 240 | 40,2 |
-| 1000 ms | 19 | 18 032 596 | 1 255 544 | 7,0 |
-| 1131 ms | 19 | 20 108 484 | 3 331 432 | 16,6 |
-| 1414 ms | 19 | 24 963 120 | 8 186 068 | 32,8 |
-| 1600 ms | 19 | 28 892 460 | 12 115 408 | 41,9 |
-| 2000 ms | 20 | 36 746 204 | 3 191 944 | 8,7 |
-| 2263 ms | 20 | 41 418 652 | 7 864 392 | 19,0 |
-| 2828 ms | 20 | 52 289 536 | 18 735 276 | 35,8 |
-| 3200 ms | 20 | 58 166 106 | 24 611 846 | 42,3 |
-| 4000 ms | 21 | 73 966 718 | 6 858 032 | 9,3 |
+| 100 ms | 15 | 1,415,568 | 367,128 | 25.9 |
+| 141 ms | 15 | 2,071,570 | 408,484 | 28.0 |
+| 200 ms | 16 | 3,097,496 | 1,000,488 | 32.3 |
+| 250 ms | 17 | 4,194,522 | 132,696 | 3.1 |
+| 283 ms | 17 | 4,862,962 | 668,808 | 13.8 |
+| 400 ms | 17 | 7,339,358 | 3,145,204 | 42.9 |
+| 500 ms | 18 | 9,255,938 | 867,488 | 9.4 |
+| 566 ms | 18 | 10,491,922 | 2,103,472 | 20.0 |
+| 707 ms | 18 | 12,547,478 | 4,159,028 | 33.1 |
+| 800 ms | 18 | 14,023,690 | 5,635,240 | 40.2 |
+| 1000 ms | 19 | 18,032,596 | 1,255,544 | 7.0 |
+| 1131 ms | 19 | 20,108,484 | 3,331,432 | 16.6 |
+| 1414 ms | 19 | 24,963,120 | 8,186,068 | 32.8 |
+| 1600 ms | 19 | 28,892,460 | 12,115,408 | 41.9 |
+| 2000 ms | 20 | 36,746,204 | 3,191,944 | 8.7 |
+| 2263 ms | 20 | 41,418,652 | 7,864,392 | 19.0 |
+| 2828 ms | 20 | 52,289,536 | 18,735,276 | 35.8 |
+| 3200 ms | 20 | 58,166,106 | 24,611,846 | 42.3 |
+| 4000 ms | 21 | 73,966,718 | 6,858,032 | 9.3 |
 
-**Media: 24,3 %. Rango: 3,1 % a 42,9 %.** La misma sierra, con la fase
-desplazada (aquí la tasa es estable, así que el periodo es una octava limpia:
-los reinicios caen en 250, 500, 1000, 2000 y 4000 ms). Que el desperdicio
-relativo sea parecido al del régimen de red es lo esperado: la estructura de
-la sierra sólo depende del calendario, no del coste de una simulación.
+**Mean: 24.3 %. Range: 3.1 % to 42.9 %.** The same sawtooth, with the phase
+shifted (here the rate is stable, so the period is a clean octave:
+the resets fall at 250, 500, 1000, 2000 and 4000 ms). That the relative waste
+is similar to that of the network regime is expected: the sawtooth's structure
+only depends on the schedule, not on the cost of a simulation.
 
-La lectura práctica es distinta, eso sí: en régimen terminal esas simulaciones
-descartadas son descensos sobre un árbol congelado que ya no cambia de
-opinión, así que valen mucho menos de lo que valdrían en apertura.
+The practical reading is different, though: in the terminal regime those
+discarded simulations are descents over a frozen tree that no longer changes
+its mind, so they are worth much less than they would be in the opening.
 
-### 4. Qué recuperaría el arreglo
+### 4. What the fix would recover
 
-Si la última ronda se dimensionara al reloj que queda en vez de doblar a
-ciegas, esas simulaciones contarían para la respuesta en vez de tirarse. En
-simulaciones efectivas por jugada eso es un factor `1/(1 − desperdicio)`:
+If the last round were sized to the remaining clock instead of doubling
+blindly, those simulations would count towards the answer instead of being thrown away. In
+effective simulations per move that is a factor `1/(1 − waste)`:
 
-| desperdicio | caso | simulaciones efectivas |
+| waste | case | effective simulations |
 | ---: | --- | ---: |
-| 1,3 % | mejor celda medida (`startpos`, 800 ms) | 1,01× |
-| 24,3 % | media, régimen terminal | 1,32× |
-| **28,2 %** | **media, régimen de red** | **1,39×** |
-| 49,7 % | peor celda medida (`ply090`, 1600 ms) | **1,99×** |
+| 1.3 % | best cell measured (`startpos`, 800 ms) | 1.01× |
+| 24.3 % | mean, terminal regime | 1.32× |
+| **28.2 %** | **mean, network regime** | **1.39×** |
+| 49.7 % | worst cell measured (`ply090`, 1600 ms) | **1.99×** |
 
-Es decir: en la mitad mala de cada escalón el arreglo vale entre 1,4× y 2× de
-simulaciones útiles a igual reloj, y de media **1,39×**. Como referencia, la
-entrada de los hilos de ONNX de hoy pagó +59,6 Elo a igual tiempo por una
-aceleración de orden 1,45–2,1×.
+That is: in the bad half of each step the fix is worth between 1.4× and 2× of
+useful simulations at equal clock, and on average **1.39×**. For reference, today's
+ONNX threads entry paid +59.6 Elo at equal time for a
+speed-up of order 1.45–2.1×.
 
-Dos cautelas honestas antes de convertir 1,39× en Elo:
+Two honest cautions before turning 1.39× into Elo:
 
-- El arreglo **no recupera el 100 %**. Dimensionar la última ronda al reloj
-  restante exige estimar la tasa de simulación, y la tasa cae conforme el árbol
-  crece (un 13 % entre 100 ms y 4 s en `startpos`); habrá que dejar margen, y
-  el margen es desperdicio también. Un arreglo que recupere tres cuartas partes
-  ya sería ~1,28×.
-- Una ronda final de tamaño no potencia de dos cambia el reparto del
-  *sequential halving* respecto al de hoy, así que **cambia la jugada devuelta
-  a igual reloj**. Eso no es un bug aquí, pero es exactamente la clase de cosa
-  que ADR 0016 §«Paso 4 (corrección)» quiso acotar, y por eso la decisión es
-  del coordinador y no de esta medición.
+- The fix **does not recover 100 %**. Sizing the last round to the remaining clock
+  requires estimating the simulation rate, and the rate falls as the tree
+  grows (13 % between 100 ms and 4 s in `startpos`); a margin will have to be left, and
+  the margin is waste too. A fix that recovers three quarters
+  would already be ~1.28×.
+- A final round whose size is not a power of two changes the
+  *sequential halving* distribution relative to today's, so it **changes the move returned
+  at equal clock**. That is not a bug here, but it is exactly the kind of thing
+  that ADR 0016 §"Paso 4 (corrección)" wanted to bound, and that is why the decision
+  is the coordinator's and not this measurement's.
 
-### Veredicto
+### Verdict
 
-**El desperdicio es real y grande: 28,2 % de media en el régimen que decide
-las partidas, con la mitad de los controles posibles por encima del 30 % y un
-máximo estructural del 50 %.** No es el 5 % que habría enterrado el ítem. La
-aritmética de `docs/roadmap.md` §1.7 («un cuarto o un tercio») era correcta y
-ahora está verificada, incluida su forma: un diente de sierra periódico en
-log2 del presupuesto, no una constante.
+**The waste is real and large: 28.2 % on average in the regime that decides
+games, with half of the possible controls above 30 % and a structural
+maximum of 50 %.** It is not the 5 % that would have buried the item. The
+arithmetic of `docs/roadmap.md` §1.7 ("a quarter or a third") was correct and
+is now verified, including its shape: a periodic sawtooth in
+log2 of the budget, not a constant.
 
-Esta medición **no cambia ningún valor por defecto ni ninguna línea de
-`tk-search`**. El arnés se queda en el árbol para poder rehacer la rejilla el
-día que el calendario de rondas cambie.
+This measurement **changes no default value and no line of
+`tk-search`**. The harness stays in the tree so the grid can be redone the
+day the round schedule changes.
 
 ---
 

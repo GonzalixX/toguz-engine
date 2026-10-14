@@ -1,24 +1,24 @@
 ---
-name: Fallo
-about: Reglas incorrectas, un crash, un resultado que diverge de lo esperado
+name: Bug
+about: Wrong rules, a crash, a result that diverges from what is expected
 title: ""
 labels: bug
 ---
 
-## Qué pasó
+## What happened
 
-Descripción breve del fallo.
+Short description of the bug.
 
-## Cómo reproducirlo
+## How to reproduce
 
-Comando exacto (incluye `--ruleset`, semilla, TK-FEN/TKN de partida si aplica).
+Exact command (include `--ruleset`, seed, starting TK-FEN/TKN if applicable).
 
-## Qué esperabas
+## What you expected
 
-Comportamiento esperado, con referencia a `PROJECT_BRIEF.md`/ADR si aplica.
+Expected behaviour, with a reference to `PROJECT_BRIEF.md`/an ADR if applicable.
 
-## Entorno
+## Environment
 
-- Commit o versión:
-- Sistema operativo:
-- Salida relevante de `cargo test`/`clippy` (si hay un test rojo, pega el error literal, no lo parafrasees):
+- Commit or version:
+- Operating system:
+- Relevant output of `cargo test`/`clippy` (if a test is red, paste the literal error, do not paraphrase it):

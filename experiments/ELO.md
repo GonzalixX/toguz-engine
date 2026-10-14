@@ -242,7 +242,7 @@ text discards it). If a section carries no other mark, it is `[current]`.
 
 - **CPU**: AMD Ryzen 7 8845HS w/ Radeon 780M (8 cores / 16 threads, 3.80 GHz
   nominal). **OS**: Windows 11 Pro 10.0.26100. Source: `benches/RESULTS.md`
-  (table "2026-09-13 — línea base de la Fase 0").
+  (table "2026-09-13 — Phase 0 baseline").
 - **GPU**: RTX 4060 Laptop. **RAM**: 15.3 GB. Source: `experiments/az-training.md`
   (table "Real cost of each piece" and the note on the repetition window in
   "Campaign status and next steps").
