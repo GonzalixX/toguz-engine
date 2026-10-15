@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>tk-play</title>
+<title>Toguz Korgool: play the engine</title>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
@@ -19,82 +19,72 @@
   <section id="setup">
     <div class="group">
       <div class="row" style="margin-bottom:0">
-        <label class="inline"><input type="radio" name="f-mode" value="normal" checked> Partida normal</label>
-        <label class="inline"><input type="radio" name="f-mode" value="external"> Sesión externa (haces de mensajero de una partida real)</label>
-        <label class="inline"><input type="radio" name="f-mode" value="resume"> Reanudar partida guardada</label>
+        <label class="inline"><input type="radio" name="f-mode" value="normal" checked> Normal game</label>
+        <label class="inline"><input type="radio" name="f-mode" value="external"> External session (relay a game played elsewhere)</label>
+        <label class="inline"><input type="radio" name="f-mode" value="resume"> Resume a saved game</label>
       </div>
     </div>
     <div class="row" id="f-external-row" style="display:none">
       <div class="field">
-        <label for="f-rival">Rival externo</label>
-        <input list="rival-suggestions" id="f-rival" placeholder="p. ej. nombre del rival">
-        <datalist id="rival-suggestions">
-          <option value="Motor de Shambayev">
-          <option value="Toguz Arena">
-          <option value="Humano en PlayOK">
-        </datalist>
+        <label for="f-rival">External rival</label>
+        <input id="f-rival" placeholder="name of the rival (a person or an engine)">
       </div>
       <div class="field">
-        <label for="f-platform">Plataforma</label>
-        <input list="platform-suggestions" id="f-platform" placeholder="p. ej. app Android de Shambayev">
-        <datalist id="platform-suggestions">
-          <option value="App Android de Shambayev">
-          <option value="Toguz Arena (web)">
-          <option value="PlayOK (web)">
-        </datalist>
+        <label for="f-platform">Platform</label>
+        <input id="f-platform" placeholder="where the game is played (app, website...)">
       </div>
     </div>
     <div class="row" id="f-resume-row" style="display:none">
       <div class="field">
-        <label for="f-resume-tkn">Partida guardada</label>
+        <label for="f-resume-tkn">Saved game</label>
         <select id="f-resume-tkn"></select>
         <div class="under-field" id="f-resume-note"></div>
       </div>
       <div class="field">
-        <label class="inline"><input type="radio" name="f-resume-external" value="normal" checked> Partida normal</label>
-        <label class="inline"><input type="radio" name="f-resume-external" value="external"> Sesión externa</label>
+        <label class="inline"><input type="radio" name="f-resume-external" value="normal" checked> Normal game</label>
+        <label class="inline"><input type="radio" name="f-resume-external" value="external"> External session</label>
         <div class="under-field" id="f-resume-hint-note"></div>
       </div>
     </div>
     <div class="row">
       <div class="field">
-        <label for="f-ruleset">Reglamento</label>
+        <label for="f-ruleset">Ruleset</label>
         <select id="f-ruleset"></select>
         <div class="under-field" id="f-ruleset-note"></div>
       </div>
       <div class="field">
-        <label for="f-color" id="f-color-label">Tu color</label>
+        <label for="f-color" id="f-color-label">Your colour</label>
         <select id="f-color">
-          <option value="white">Blancas</option>
-          <option value="black">Negras</option>
+          <option value="white">White</option>
+          <option value="black">Black</option>
         </select>
         <div class="under-field" id="f-color-note"></div>
       </div>
     </div>
     <div class="row">
       <div class="field">
-        <label for="f-level">Nivel del rival</label>
+        <label for="f-level">Rival level</label>
         <select id="f-level"></select>
       </div>
       <div class="field" id="f-file-row">
-        <label for="f-file" id="f-file-label">Red</label>
+        <label for="f-file" id="f-file-label">Network</label>
         <select id="f-file"></select>
       </div>
     </div>
     <div class="row" id="f-book-row" style="display:none">
       <div class="field">
-        <label class="inline"><input type="checkbox" id="f-book-enable"> Libro de aperturas</label>
+        <label class="inline"><input type="checkbox" id="f-book-enable"> Opening book</label>
         <select id="f-book" disabled></select>
         <div class="under-field">
-          <button id="btn-book-open" class="secondary">Ver el libro</button>
+          <button id="btn-book-open" class="secondary">View the book</button>
         </div>
       </div>
     </div>
     <div class="group">
       <div class="row" style="margin-bottom:.4rem">
-        <label class="inline"><input type="radio" name="f-tc-mode" value="none" checked> Sin límite</label>
-        <label class="inline"><input type="radio" name="f-tc-mode" value="movetime"> Tiempo por jugada</label>
-        <label class="inline"><input type="radio" name="f-tc-mode" value="clock"> Reloj (base + incremento)</label>
+        <label class="inline"><input type="radio" name="f-tc-mode" value="none" checked> No limit</label>
+        <label class="inline"><input type="radio" name="f-tc-mode" value="movetime"> Time per move</label>
+        <label class="inline"><input type="radio" name="f-tc-mode" value="clock"> Clock (base + increment)</label>
       </div>
       <div class="row" id="f-movetime-row">
         <div class="field">
@@ -110,16 +100,16 @@
       </div>
       <div class="row" id="f-clock-row" style="display:none">
         <div class="field">
-          <label for="f-clock-base">Minutos por bando (20 por defecto: los 5 minutos que traía antes provocaron una derrota real por tiempo)</label>
+          <label for="f-clock-base">Minutes per side</label>
           <input type="number" id="f-clock-base" min="1" value="20">
         </div>
         <div class="field">
-          <label for="f-clock-inc">Incremento (segundos/jugada)</label>
+          <label for="f-clock-inc">Increment (seconds per move)</label>
           <input type="number" id="f-clock-inc" min="0" value="3">
         </div>
       </div>
     </div>
-    <button id="f-submit">Empezar partida</button>
+    <button id="f-submit">Start game</button>
   </section>
 
   <section id="book" style="display:none">
@@ -129,7 +119,7 @@
         <div class="book-facts" id="book-facts"></div>
       </div>
       <span class="spacer"></span>
-      <button id="btn-book-close" class="secondary">Volver</button>
+      <button id="btn-book-close" class="secondary">Back</button>
     </div>
     <div id="book-line"></div>
     <div class="book-body">
@@ -163,11 +153,11 @@
         </div>
 
         <div id="review-bar" style="display:none">
-          <button id="btn-review-prev" class="secondary" title="Jugada anterior (←)">◀</button>
+          <button id="btn-review-prev" class="secondary" title="Previous move (←)">◀</button>
           <span id="review-text"></span>
-          <button id="btn-review-next" class="secondary" title="Jugada siguiente (→)">▶</button>
+          <button id="btn-review-next" class="secondary" title="Next move (→)">▶</button>
           <span class="spacer"></span>
-          <button id="btn-review-exit" title="Volver a la posición actual (Esc)">Volver a la partida</button>
+          <button id="btn-review-exit" title="Back to the current position (Esc)">Back to the game</button>
         </div>
 
         <div class="board-and-eval">
@@ -188,7 +178,7 @@
             </div>
           </div>
         </div>
-        <div id="anim-hint">clic para saltar</div>
+        <div id="anim-hint">click to skip</div>
 
         <div class="player-card" id="card-bottom">
           <div class="pc-disc" id="pc-bottom-disc"></div>
@@ -205,23 +195,23 @@
         <div class="post-board">
           <div id="history-list"></div>
           <div class="controls-row">
-            <button id="btn-hint" class="secondary">Pista</button>
-            <button id="btn-undo" class="secondary" title="Deshace tu última jugada y la respuesta del motor">Deshacer</button>
-            <button id="btn-resign" class="quiet-danger">Rendirse</button>
-            <button id="btn-newgame" class="secondary">Nueva partida</button>
+            <button id="btn-hint" class="secondary">Hint</button>
+            <button id="btn-undo" class="secondary" title="Takes back your last move and the engine's reply">Undo</button>
+            <button id="btn-resign" class="quiet-danger">Resign</button>
+            <button id="btn-newgame" class="secondary">New game</button>
           </div>
         </div>
 
         <div id="external-save-row">
-          <label for="external-result">Resultado:</label>
+          <label for="external-result">Result:</label>
           <select id="external-result">
-            <option value="unfinished">Sin terminar</option>
-            <option value="win">Gané yo</option>
-            <option value="loss">Perdí yo</option>
-            <option value="draw">Tablas</option>
+            <option value="unfinished">Unfinished</option>
+            <option value="win">I won</option>
+            <option value="loss">I lost</option>
+            <option value="draw">Draw</option>
           </select>
-          <input type="text" id="external-name" placeholder="nombre para esta sesión (opcional)">
-          <button id="btn-save-external" class="secondary" disabled>Archivar y terminar</button>
+          <input type="text" id="external-name" placeholder="name for this session (optional)">
+          <button id="btn-save-external" class="secondary" disabled>Archive and finish</button>
         </div>
       </div>
 

@@ -25,8 +25,8 @@ function makePitCell(row, pit1, count, clickableMoves) {
     const mark = el('span', 'tuzdik-mark');
     mark.appendChild(el('span', `tuzdik-disc ${tuz.owner}`));
     mark.appendChild(document.createTextNode('tuzdik'));
-    mark.title = `tuzdik de las ${tuz.owner === 'white' ? 'blancas' : 'negras'}:`
-      + ' cada piedra que caiga aquí va a su kazán';
+    mark.title = `${tuz.owner === 'white' ? 'White' : 'Black'} tuzdik:`
+      + ' every stone that lands here goes to its kazan';
     cell.appendChild(mark);
     cell.classList.add('has-tuzdik');
   }
@@ -43,7 +43,7 @@ function makePitCell(row, pit1, count, clickableMoves) {
 function makeKazanCell(color) {
   const cell = el('div', 'kazan');
   cell.dataset.side = color;
-  cell.appendChild(el('span', 'label', 'kazán'));
+  cell.appendChild(el('span', 'label', 'kazan'));
   const stones = model.kazanOf(color);
   // The kazan fills from the bottom towards the stones that win the game,
   // so how far each side still has to go is read at a glance.
@@ -52,8 +52,8 @@ function makeKazanCell(color) {
   cell.appendChild(fill);
   cell.appendChild(el('span', 'count', stones));
   const left = model.winThreshold() - stones;
-  cell.appendChild(el('span', 'label kazan-goal', left > 0 ? `faltan ${left}` : 'ganada'));
-  cell.title = `${stones} de las ${model.winThreshold()} piedras que ganan la partida`;
+  cell.appendChild(el('span', 'label kazan-goal', left > 0 ? `${left} to go` : 'won'));
+  cell.title = `${stones} of the ${model.winThreshold()} stones that win the game`;
   if (left <= 0) cell.classList.add('won');
   return cell;
 }
@@ -95,7 +95,7 @@ export function renderBoard() {
     const cell = makePitCell(bottom, i, model.pitsOf(bottom)[i - 1], movesFor(bottom, i));
     if (bottom === s.humanColor && i === hintedPit) {
       cell.classList.add('hinted');
-      cell.title = `Pista: el motor jugaría ${hint.notation}`;
+      cell.title = `Hint: the engine would play ${hint.notation}`;
     }
     grid.appendChild(cell);
   }
@@ -132,7 +132,7 @@ export function paintCounts(board) {
     if (fill) fill.style.height = `${Math.min(100, (value / model.winThreshold()) * 100)}%`;
     const goal = cell.querySelector('.kazan-goal');
     const left = model.winThreshold() - value;
-    if (goal) goal.textContent = left > 0 ? `faltan ${left}` : 'ganada';
+    if (goal) goal.textContent = left > 0 ? `${left} to go` : 'won';
   });
 }
 

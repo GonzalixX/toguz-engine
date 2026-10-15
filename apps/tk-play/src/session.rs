@@ -20,8 +20,34 @@ use tk_protocol::{Info, PolicyEntry, ProcessAgent};
 
 use crate::discovery::{self, Discovery};
 use crate::engine;
+use crate::error::ApiError;
 use crate::session_meta;
 use crate::tc::ClockState;
+
+/// The error for "no game in progress".
+fn no_game() -> ApiError {
+    ApiError::new("no-game", "no game is in progress")
+}
+
+fn game_over() -> ApiError {
+    ApiError::new("game-over", "the game has already ended")
+}
+
+fn not_your_turn() -> ApiError {
+    ApiError::new("not-your-turn", "it is not your turn")
+}
+
+fn not_over() -> ApiError {
+    ApiError::new("not-over", "the game has not ended yet")
+}
+
+fn engine_failed(message: impl Into<String>) -> ApiError {
+    ApiError::new("engine-failed", message)
+}
+
+fn undo_unavailable(message: &str) -> ApiError {
+    ApiError::new("undo-unavailable", message)
+}
 
 /// The strength level a rival is chosen from, from weakest to strongest
 /// (the web UI's own menu order).
@@ -59,7 +85,7 @@ impl RivalLevel {
             "net" => Ok(RivalLevel::Net),
             "net_tb" => Ok(RivalLevel::NetTb),
             other => Err(format!(
-                "nivel de rival desconocido {other:?}, se esperaba \
+                "unknown rival level {other:?}, expected \
                  classic/nnue/net/net_tb"
             )),
         }
@@ -131,7 +157,7 @@ pub(crate) struct NewGameRequest {
     pub no_human_clock: bool,
     /// Set when this game is an external anchor session (brief §7.5): the human player
     /// is relaying moves to and from a real game played on another platform
-    /// (Shambayev's Android engine, Toguz Arena, a human on PlayOK...), not
+    /// (another engine, or a person on some platform), not
     /// playing against our own engine directly. `None` is an ordinary game.
     pub external: Option<ExternalMeta>,
 }
@@ -151,7 +177,7 @@ pub(crate) struct NewGameRequest {
 /// prompted by the human player's own real archived session being exactly this case).
 #[derive(Debug)]
 pub(crate) struct ResumeGameRequest {
-    /// File stem of the saved `.tkn` under `experiments/results/manual/`
+    /// File stem of the saved `.tkn` under `data/games/tk-play/` (`discovery::saved_games_dir`)
     /// (one of [`crate::discovery::Discovery::resumable_games`]).
     pub tkn_stem: String,
     /// Which colour's moves arrive over `/api/move` going forward.
@@ -237,19 +263,19 @@ impl ExternalResult {
             "draw" => Ok(ExternalResult::Draw),
             "unfinished" => Ok(ExternalResult::Unfinished),
             other => Err(format!(
-                "resultado desconocido {other:?}, se esperaba win/loss/draw/unfinished"
+                "unknown result {other:?}, expected win/loss/draw/unfinished"
             )),
         }
     }
 
-    /// A short Spanish label for the archived report.
+    /// A short label for the archived report.
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
-            ExternalResult::HumanWin => "ganaste tú",
-            ExternalResult::HumanLoss => "perdiste tú",
-            ExternalResult::Draw => "tablas",
-            ExternalResult::Unfinished => "partida sin terminar (interrumpida)",
+            ExternalResult::HumanWin => "you won",
+            ExternalResult::HumanLoss => "you lost",
+            ExternalResult::Draw => "draw",
+            ExternalResult::Unfinished => "unfinished game (interrupted)",
         }
     }
 }
@@ -418,7 +444,7 @@ pub(crate) struct StateSnapshot {
     /// ([`RivalLevel::NetTb`]).
     pub rival_has_tablebase: bool,
     /// A short, human-readable description of the time control in force
-    /// (e.g. `"500 ms por jugada"`, `"reloj de 300 s + 3 s de incremento"`).
+    /// (e.g. `"500 ms per move"`, `"clock of 300 s + 3 s increment"`).
     pub tc_label: String,
     /// Every stone in play for this rule set (`Ruleset::total_stones`):
     /// what the embedded page needs to read [`EngineMoveInfo::score_stones`]
@@ -457,6 +483,11 @@ pub(crate) struct StateSnapshot {
     /// live progress itself (that answer is per-poll, not part of a
     /// snapshot that many other routes also return).
     pub thinking: bool,
+    /// What the running search is for, when `thinking`: `"engineMove"` (the
+    /// engine's own turn: the page must follow it with
+    /// `POST /api/thinking/poll`), `"hint"` or `"thinkMore"`. `None` when no
+    /// search is running.
+    pub thinking_kind: Option<&'static str>,
 }
 
 /// Lower-case English name of `c`, for JSON responses.
@@ -516,11 +547,9 @@ fn build_options(
     let mut opts = Vec::new();
 
     let require_one_of = |file: Option<&str>, available: &[String], what: &str| {
-        let stem = file.ok_or_else(|| format!("falta el fichero para el nivel {what}"))?;
+        let stem = file.ok_or_else(|| format!("a file is needed for the {what} level"))?;
         if !available.iter().any(|s| s == stem) {
-            return Err(format!(
-                "{what} {stem:?} no está entre los ficheros detectados"
-            ));
+            return Err(format!("{what} {stem:?} is not among the detected files"));
         }
         Ok(stem.to_string())
     };
@@ -537,7 +566,7 @@ fn build_options(
             ));
         }
         RivalLevel::Net => {
-            let stem = require_one_of(file, &files.nets, "red neuronal")?;
+            let stem = require_one_of(file, &files.nets, "network")?;
             opts.push((
                 "NetFile".to_string(),
                 discovery::net_path(root, ruleset, &stem)
@@ -546,9 +575,9 @@ fn build_options(
             ));
         }
         RivalLevel::NetTb => {
-            let stem = require_one_of(file, &files.nets, "red neuronal")?;
+            let stem = require_one_of(file, &files.nets, "network")?;
             if !files.has_tablebase {
-                return Err("no hay tabla de finales detectada para este reglamento".to_string());
+                return Err("no endgame tablebase detected for this ruleset".to_string());
             }
             opts.push((
                 "NetFile".to_string(),
@@ -567,7 +596,7 @@ fn build_options(
 
     if let Some(stem) = book {
         if !catalog.books.iter().any(|b| b == stem) {
-            return Err(format!("libro {stem:?} no está entre los detectados"));
+            return Err(format!("book {stem:?} is not among the detected books"));
         }
         opts.push((
             "BookFile".to_string(),
@@ -582,14 +611,14 @@ fn build_options(
 
 fn rival_label(level: RivalLevel, file: Option<&str>, book: Option<&str>) -> String {
     let base = match (level, file) {
-        (RivalLevel::Classic, _) => "clásico".to_string(),
+        (RivalLevel::Classic, _) => "classic".to_string(),
         (RivalLevel::Nnue, Some(f)) => format!("NNUE ({f})"),
-        (RivalLevel::Net, Some(f)) => format!("red neuronal ({f})"),
-        (RivalLevel::NetTb, Some(f)) => format!("red neuronal + tablas ({f})"),
+        (RivalLevel::Net, Some(f)) => format!("network ({f})"),
+        (RivalLevel::NetTb, Some(f)) => format!("network + tablebases ({f})"),
         _ => "?".to_string(),
     };
     match book {
-        Some(b) => format!("{base} + libro ({b})"),
+        Some(b) => format!("{base} + book ({b})"),
         None => base,
     }
 }
@@ -605,7 +634,7 @@ pub(crate) enum ThinkingKind {
     /// The human player asked "what would you play here" without playing it:
     /// `Session::poll_thinking` only reports, the game is untouched.
     Hint,
-    /// "Pensar más" (Fase 7 Bloque 3): the same as [`ThinkingKind::Hint`] --
+    /// "Think more" (Fase 7 Bloque 3): the same as [`ThinkingKind::Hint`] --
     /// the game is untouched -- but with a larger budget
     /// (`Session::think_more_budget`) and `continue_thinking: true` on the
     /// `go` this sends, asking the engine to resume the previous search's
@@ -724,11 +753,23 @@ struct ThinkingJob {
     abandoned: bool,
     /// Best-effort request to the engine process itself, via TKP's own
     /// `stop`. See [`ProcessAgent::choose_watched`]'s doc comment for
-    /// exactly what this can and cannot guarantee -- in short, `bins/tk-engine`'s
-    /// `NetFile`/`az` path does not act on it yet (Fase 7 Bloque 1 finding),
-    /// so today this mostly matters for the classical search path.
+    /// exactly what this can and cannot guarantee. `bins/tk-engine` honours it on
+    /// every search path: the `NetFile`/`az` path forwards it to the searcher
+    /// (`search_gumbel_watched` watches the flag while it searches) and the
+    /// classical path honours it too, so the search returns early.
     cancel: Arc<AtomicBool>,
     slot: Arc<Mutex<ThinkingSlot>>,
+}
+
+/// Replacing or dropping a game while a search is running must not leave the
+/// engine process computing for nobody: every path that discards a job (a new
+/// game, a resume, a finished search being reclaimed) goes through this drop,
+/// which asks the search to stop. The flag belongs to this job alone, so
+/// raising it after the search already ended is harmless.
+impl Drop for ThinkingJob {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
 }
 
 /// `Active::engine`'s own state machine: idle and available, or lent to a
@@ -746,6 +787,19 @@ impl EngineHandle {
     /// Whether a [`ThinkingJob`] currently owns the engine.
     fn is_busy(&self) -> bool {
         matches!(self, EngineHandle::Busy(_))
+    }
+
+    /// The page-facing name of the running search's kind
+    /// ([`StateSnapshot::thinking_kind`]).
+    fn kind_str(&self) -> Option<&'static str> {
+        match self {
+            EngineHandle::Busy(job) => Some(match job.kind {
+                ThinkingKind::EngineMove => "engineMove",
+                ThinkingKind::Hint => "hint",
+                ThinkingKind::ThinkMore => "thinkMore",
+            }),
+            _ => None,
+        }
     }
 }
 
@@ -886,7 +940,7 @@ impl Session {
     /// A string error if `stem` is not one of the discovered books.
     pub fn book_path(&self, stem: &str) -> Result<std::path::PathBuf, String> {
         if !self.discovery.books.iter().any(|b| b == stem) {
-            return Err(format!("libro {stem:?} no está entre los detectados"));
+            return Err(format!("book {stem:?} is not among the detected books"));
         }
         Ok(discovery::book_path(&self.root, stem))
     }
@@ -899,9 +953,9 @@ impl Session {
     /// A string error if `req.ruleset` is unknown, if `req.file`/`req.book`
     /// does not name a discovered file, or if the engine process fails to
     /// spawn or handshake.
-    pub fn new_game(&mut self, req: NewGameRequest) -> Result<StateSnapshot, String> {
+    pub fn new_game(&mut self, req: NewGameRequest) -> Result<StateSnapshot, ApiError> {
         let rs = Ruleset::by_name(&req.ruleset)
-            .ok_or_else(|| format!("reglamento desconocido: {}", req.ruleset))?;
+            .ok_or_else(|| format!("unknown ruleset: {}", req.ruleset))?;
         let files = self
             .discovery
             .for_ruleset(&req.ruleset)
@@ -923,13 +977,14 @@ impl Session {
         self.active = None;
 
         let mut agent =
-            engine::spawn_explicit(&self.engine_cmd, &[], &opts_strings, self.engine_timeout_ms)?;
+            engine::spawn_explicit(&self.engine_cmd, &[], &opts_strings, self.engine_timeout_ms)
+                .map_err(|e| ApiError::new("engine-failed", e))?;
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| agent.new_game(&rs)))
-            .map_err(|_| "el motor no respondió al iniciar la partida".to_string())?;
+            .map_err(|_| engine_failed("the engine did not answer when the game started"))?;
         let engine_name = agent.name().to_string();
 
         let mut game = Game::new(rs);
-        let human_name = "Jugador".to_string();
+        let human_name = discovery::HUMAN_NAME.to_string();
         // In an external session `human_color` is the *rival's* colour (see
         // `ExternalMeta`'s own doc comment), so the TKN headers name the human player by
         // his real, declared colour (`human_color`), not by `human_color`.
@@ -953,7 +1008,7 @@ impl Session {
         };
         debug_assert!(
             !(req.no_human_clock && clock.is_some()),
-            "'sin límite' (no_human_clock) must never coexist with a real clock"
+            "'no limit' (no_human_clock) must never coexist with a real clock"
         );
 
         self.active = Some(Active {
@@ -986,7 +1041,7 @@ impl Session {
         Ok(self.snapshot())
     }
 
-    /// Resumes a previously saved game from `experiments/results/manual/`
+    /// Resumes a previously saved game from `data/games/tk-play/` (`discovery::saved_games_dir`)
     /// (`req.tkn_stem`, one of [`crate::discovery::Discovery::resumable_games`]):
     /// replays it internally with [`Game::from_tkn`] (the same reader
     /// [`Session::save_tkn`]'s output round-trips through) to reach the
@@ -1026,26 +1081,27 @@ impl Session {
     /// merely adjudicated), if `req.file`/`req.book` does not name a
     /// discovered file, or if the engine process fails to spawn or
     /// handshake.
-    pub fn resume_game(&mut self, req: ResumeGameRequest) -> Result<StateSnapshot, String> {
+    pub fn resume_game(&mut self, req: ResumeGameRequest) -> Result<StateSnapshot, ApiError> {
         if !self
             .discovery
             .resumable_games
             .iter()
             .any(|g| g.stem == req.tkn_stem)
         {
-            return Err(format!(
-                "la partida {:?} no está entre las partidas guardadas detectadas",
+            return Err(ApiError::from(format!(
+                "the game {:?} is not among the detected saved games",
                 req.tkn_stem
-            ));
+            )));
         }
-        let path = discovery::manual_game_path(&self.root, &req.tkn_stem);
+        let path = discovery::saved_game_path(&self.root, &req.tkn_stem);
         let text = std::fs::read_to_string(&path)
-            .map_err(|e| format!("no se pudo leer {}: {e}", path.display()))?;
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
         let mut saved = Game::from_tkn(&text).map_err(|e| e.to_string())?;
         if saved.outcome().is_some() {
-            return Err(
-                "esa partida ya terminó por las reglas del juego; no se puede reanudar".to_string(),
-            );
+            return Err(ApiError::new(
+                "game-over",
+                "that game already ended by the rules of the game; it cannot be resumed",
+            ));
         }
         saved.clear_adjudication();
 
@@ -1070,9 +1126,10 @@ impl Session {
         self.active = None;
 
         let mut agent =
-            engine::spawn_explicit(&self.engine_cmd, &[], &opts_strings, self.engine_timeout_ms)?;
+            engine::spawn_explicit(&self.engine_cmd, &[], &opts_strings, self.engine_timeout_ms)
+                .map_err(|e| ApiError::new("engine-failed", e))?;
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| agent.new_game(&rs)))
-            .map_err(|_| "el motor no respondió al iniciar la partida".to_string())?;
+            .map_err(|_| engine_failed("the engine did not answer when the game started"))?;
         let engine_name = agent.name().to_string();
 
         let clock = match req.tc {
@@ -1081,7 +1138,7 @@ impl Session {
         };
         debug_assert!(
             !(req.no_human_clock && clock.is_some()),
-            "'sin límite' (no_human_clock) must never coexist with a real clock"
+            "'no limit' (no_human_clock) must never coexist with a real clock"
         );
 
         let side_to_move = saved.position().side();
@@ -1109,16 +1166,20 @@ impl Session {
         Ok(self.snapshot())
     }
 
-    fn active_mut(&mut self) -> Result<&mut Active, String> {
-        self.active
-            .as_mut()
-            .ok_or_else(|| "no hay ninguna partida en curso".to_string())
+    /// Re-reads the saved-games folder: the list the setup screen offers to
+    /// resume is built once at startup, and a game saved during this run
+    /// must show up in it (and be accepted by [`Session::resume_game`]).
+    fn refresh_saved_games(&mut self) {
+        self.discovery.resumable_games =
+            discovery::list_resumable_games(&discovery::saved_games_dir(&self.root));
     }
 
-    fn active(&self) -> Result<&Active, String> {
-        self.active
-            .as_ref()
-            .ok_or_else(|| "no hay ninguna partida en curso".to_string())
+    fn active_mut(&mut self) -> Result<&mut Active, ApiError> {
+        self.active.as_mut().ok_or_else(no_game)
+    }
+
+    fn active(&self) -> Result<&Active, ApiError> {
+        self.active.as_ref().ok_or_else(no_game)
     }
 
     /// The budget for the engine's next call, whether it is about to play a
@@ -1186,23 +1247,26 @@ impl Session {
     /// over, it is not the right side's turn for `kind` (the engine's own
     /// for [`ThinkingKind::EngineMove`], the human player's for [`ThinkingKind::Hint`]),
     /// or a search is already running.
-    fn start_thinking(&mut self, kind: ThinkingKind) -> Result<(), String> {
+    fn start_thinking(&mut self, kind: ThinkingKind) -> Result<(), ApiError> {
         let active = self.active_mut()?;
         // `Game::winner` already covers `Game::outcome` (a real termination,
         // including a repetition draw, ADR 0023) and `Game::adjudication`, so
         // it alone is the right end-of-game check here; `Position::is_terminal`
         // on its own would miss a repetition (ADR 0003: it knows no history).
         if active.game.winner().is_some() {
-            return Err("la partida ya ha terminado".to_string());
+            return Err(game_over());
         }
         let pos = *active.game.position();
         let history = active.game.history().to_vec();
         match kind {
             ThinkingKind::EngineMove if pos.side() == active.human_color => {
-                return Err("no le toca mover al motor todavía".to_string());
+                return Err(ApiError::new(
+                    "not-engine-turn",
+                    "it is not the engine's turn yet",
+                ));
             }
             ThinkingKind::Hint | ThinkingKind::ThinkMore if pos.side() != active.human_color => {
-                return Err("no es tu turno".to_string());
+                return Err(not_your_turn());
             }
             ThinkingKind::EngineMove | ThinkingKind::Hint | ThinkingKind::ThinkMore => {}
         }
@@ -1211,7 +1275,10 @@ impl Session {
             EngineHandle::Idle(engine) => engine,
             busy @ EngineHandle::Busy(_) => {
                 active.engine = busy;
-                return Err("el motor sigue ocupado con una petición anterior".to_string());
+                return Err(ApiError::new(
+                    "engine-busy",
+                    "the engine is still busy with a previous request",
+                ));
             }
             EngineHandle::Taken => {
                 unreachable!("EngineHandle::Taken is never observed between calls")
@@ -1263,7 +1330,7 @@ impl Session {
     /// A string error if there is no game in progress, or if the search
     /// crashed (the game is abandoned, same as before Bloque 1: the caller
     /// must start a new one).
-    pub fn poll_thinking(&mut self) -> Result<ThinkingStatus, String> {
+    pub fn poll_thinking(&mut self) -> Result<ThinkingStatus, ApiError> {
         let active = self.active_mut()?;
         let (kind, pos, abandoned, slot) = match &active.engine {
             EngineHandle::Idle(_) => return Ok(ThinkingStatus::Idle),
@@ -1280,9 +1347,9 @@ impl Session {
         let (engine, report, elapsed) = match outcome {
             ThinkingOutcome::Crashed => {
                 self.active = None;
-                return Err(
-                    "el motor ha fallado o no responde; empieza una partida nueva".to_string(),
-                );
+                return Err(engine_failed(
+                    "the engine failed or is not responding; start a new game",
+                ));
             }
             ThinkingOutcome::Done(engine, report, elapsed) => (*engine, report, elapsed),
         };
@@ -1367,7 +1434,9 @@ impl Session {
 
                 let notation = pos.move_to_notation(&active.rs, report.best_move);
                 active.game.play(report.best_move).map_err(|e| {
-                    format!("el motor devolvió una jugada ilegal ({notation}): {e}")
+                    engine_failed(format!(
+                        "the engine returned an illegal move ({notation}): {e}"
+                    ))
                 })?;
                 let gains = crate::gains::of_move(
                     &active.rs,
@@ -1399,17 +1468,16 @@ impl Session {
     /// will report [`ThinkingStatus::Idle`] once it reclaims the engine,
     /// discarding whatever that search returns instead of applying or
     /// showing it. See [`ProcessAgent::choose_watched`]'s own doc comment
-    /// for exactly what the `stop` part can and cannot guarantee -- as of
-    /// Fase 7 Bloque 1, `bins/tk-engine`'s `NetFile`/`az` path does not act
-    /// on it, so cancelling a search on that path stops the *session* from
-    /// waiting on it, not necessarily the engine process from computing it
-    /// (bounded by its own budget regardless).
+    /// for exactly what the `stop` part can and cannot guarantee. The engine
+    /// honours `stop` on every search path (the `az` path via
+    /// `search_gumbel_watched`), so the search is cut short and the engine is
+    /// reclaimed quickly; the result of a cancelled search is discarded.
     ///
     /// # Errors
     ///
     /// A string error if there is no game in progress, or nothing is
     /// currently running.
-    pub fn cancel_thinking(&mut self) -> Result<(), String> {
+    pub fn cancel_thinking(&mut self) -> Result<(), ApiError> {
         let active = self.active_mut()?;
         match &mut active.engine {
             EngineHandle::Busy(job) => {
@@ -1417,7 +1485,7 @@ impl Session {
                 job.cancel.store(true, Ordering::Relaxed);
                 Ok(())
             }
-            EngineHandle::Idle(_) => Err("no hay ninguna búsqueda en curso".to_string()),
+            EngineHandle::Idle(_) => Err(ApiError::new("no-search", "no search is running")),
             EngineHandle::Taken => {
                 unreachable!("EngineHandle::Taken is never observed between calls")
             }
@@ -1453,7 +1521,7 @@ impl Session {
     ///
     /// A string error if there is no game in progress, it is not the human player's
     /// turn, or the move is illegal.
-    pub fn play_human_move(&mut self, source: u8, decline: bool) -> Result<MoveOutcome, String> {
+    pub fn play_human_move(&mut self, source: u8, decline: bool) -> Result<MoveOutcome, ApiError> {
         let mut timed_out = false;
         let mut mid = None;
         let mut human_gains = Vec::new();
@@ -1462,10 +1530,10 @@ impl Session {
             // See `Session::start_thinking`'s own comment: `Game::winner`
             // alone already covers a repetition draw (ADR 0023).
             if active.game.winner().is_some() {
-                return Err("la partida ya ha terminado".to_string());
+                return Err(game_over());
             }
             if active.game.position().side() != active.human_color {
-                return Err("no es tu turno".to_string());
+                return Err(not_your_turn());
             }
             let elapsed = active.human_turn_started.elapsed();
             if let (TimeControl::Clock { grace, .. }, Some(clock)) =
@@ -1484,7 +1552,7 @@ impl Session {
             }
             if !timed_out {
                 if source == 0 {
-                    return Err("hoyo de origen inválido".to_string());
+                    return Err(ApiError::from("invalid source pit".to_string()));
                 }
                 let m = if decline {
                     Move::declining(source - 1)
@@ -1495,7 +1563,7 @@ impl Session {
                 active
                     .game
                     .play(m)
-                    .map_err(|_| "jugada ilegal".to_string())?;
+                    .map_err(|_| ApiError::new("illegal-move", "illegal move"))?;
                 mid = Some(board_snapshot(&active.rs, active.game.position()));
                 human_gains = crate::gains::of_move(
                     &active.rs,
@@ -1529,7 +1597,7 @@ impl Session {
     /// A string error if there is no game in progress, or if it is not
     /// actually the engine's turn to move (the game is not terminal and the
     /// side to move is still the human player's own -- this was called out of order).
-    pub fn play_engine_reply(&mut self) -> Result<StateSnapshot, String> {
+    pub fn play_engine_reply(&mut self) -> Result<StateSnapshot, ApiError> {
         let terminal = {
             let active = self.active()?;
             active.game.winner().is_some()
@@ -1549,7 +1617,7 @@ impl Session {
     ///
     /// A string error if there is no game in progress, the game is over, it
     /// is not the human player's turn, or a search is already running.
-    pub fn hint(&mut self) -> Result<(), String> {
+    pub fn hint(&mut self) -> Result<(), ApiError> {
         self.start_thinking(ThinkingKind::Hint)
     }
 
@@ -1565,7 +1633,7 @@ impl Session {
     /// # Errors
     ///
     /// Same as [`Session::hint`].
-    pub fn think_more(&mut self) -> Result<(), String> {
+    pub fn think_more(&mut self) -> Result<(), ApiError> {
         self.start_thinking(ThinkingKind::ThinkMore)
     }
 
@@ -1586,22 +1654,24 @@ impl Session {
     /// A string error if there is no game, the engine is choosing its own
     /// move, the game has a clock or is external, it was adjudicated, or the
     /// human player has not moved yet.
-    pub fn undo(&mut self) -> Result<StateSnapshot, String> {
+    pub fn undo(&mut self) -> Result<StateSnapshot, ApiError> {
         let active = self.active_mut()?;
         if active.external.is_some() {
-            return Err("una sesión externa no deshace jugadas: se jugaron de verdad".to_string());
+            return Err(undo_unavailable(
+                "an external session cannot undo moves: they were really played",
+            ));
         }
         if active.clock.is_some() {
-            return Err("con reloj no se pueden deshacer jugadas".to_string());
+            return Err(undo_unavailable("moves cannot be undone under a clock"));
         }
         if active.game.adjudication().is_some() {
-            return Err(
-                "la partida terminó por rendición o tiempo: no se puede deshacer".to_string(),
-            );
+            return Err(undo_unavailable(
+                "the game ended by resignation or time: it cannot be undone",
+            ));
         }
         if let EngineHandle::Busy(job) = &mut active.engine {
             if matches!(job.kind, ThinkingKind::EngineMove) {
-                return Err("espera a que el motor juegue".to_string());
+                return Err(undo_unavailable("wait for the engine to move"));
             }
             job.abandoned = true;
             job.cancel.store(true, Ordering::Relaxed);
@@ -1613,7 +1683,7 @@ impl Session {
         let mut plies = 0;
         loop {
             if probe.undo().is_none() {
-                return Err("todavía no has movido".to_string());
+                return Err(undo_unavailable("you have not moved yet"));
             }
             plies += 1;
             if probe.position().side() == active.human_color {
@@ -1634,11 +1704,11 @@ impl Session {
     /// # Errors
     ///
     /// A string error if there is no game or `ply` is past its last move.
-    pub fn board_at(&self, ply: usize) -> Result<BoardSnapshot, String> {
+    pub fn board_at(&self, ply: usize) -> Result<BoardSnapshot, ApiError> {
         let active = self.active()?;
         let played = active.game.moves().len();
         if ply > played {
-            return Err(format!("la partida solo tiene {played} jugadas"));
+            return Err(ApiError::from(format!("the game only has {played} plies")));
         }
         let mut g = active.game.clone();
         for _ in ply..played {
@@ -1653,7 +1723,7 @@ impl Session {
     /// # Errors
     ///
     /// A string error if there is no game in progress.
-    pub fn resign(&mut self) -> Result<StateSnapshot, String> {
+    pub fn resign(&mut self) -> Result<StateSnapshot, ApiError> {
         let active = self.active_mut()?;
         active.game.set_adjudication(
             match active.human_color {
@@ -1678,16 +1748,16 @@ impl Session {
     /// A string error if there is no game in progress, or if the game's
     /// headers are somehow invalid for `to_tkn` (should not happen: this
     /// module always sets `Event`/`White`/`Black`).
-    pub fn save_tkn(&self) -> Result<String, String> {
+    pub fn save_tkn(&self) -> Result<String, ApiError> {
         let active = self.active()?;
         active
             .game
             .to_tkn(&tk_core::TknWriteOptions::default())
-            .map_err(|e| e.to_string())
+            .map_err(|e| ApiError::from(e.to_string()))
     }
 
     /// Saves the current **ordinary** (non-external) game as `.tkn` under
-    /// `experiments/results/games/`, once it is actually over (a real
+    /// `data/games/tk-play/` (`discovery::saved_games_dir`), once it is actually over (a real
     /// termination or an adjudication, e.g. resignation): the human player chooses the
     /// file's own name, sanitised for the filesystem but kept readable
     /// (`sanitize_name`); a name that would collide with an existing file is
@@ -1699,41 +1769,42 @@ impl Session {
     /// A string error if there is no game in progress, if it is an external
     /// anchor session (use [`Session::save_external`] instead), if the game
     /// is not over yet, or if the file cannot be written to disk.
-    pub fn save_game(&mut self, name: &str) -> Result<PathBuf, String> {
+    pub fn save_game(&mut self, name: &str) -> Result<PathBuf, ApiError> {
         let active = self.active()?;
         if active.external.is_some() {
-            return Err(
-                "esta partida es una sesión externa; guárdala como sesión externa".to_string(),
-            );
+            return Err(ApiError::new(
+                "external-session",
+                "this game is an external session; save it as an external session",
+            ));
         }
         if !game_is_over(active) {
-            return Err("la partida todavía no ha terminado".to_string());
+            return Err(not_over());
         }
         let tkn = active
             .game
             .to_tkn(&tk_core::TknWriteOptions::default())
             .map_err(|e| e.to_string())?;
 
-        let dir = self.root.join("experiments").join("results").join("games");
+        let dir = discovery::saved_games_dir(&self.root);
         std::fs::create_dir_all(&dir)
-            .map_err(|e| format!("no se pudo crear {}: {e}", dir.display()))?;
+            .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
         let sanitized = sanitize_name(name);
         let name_part = if sanitized.is_empty() {
-            "partida".to_string()
+            "game".to_string()
         } else {
             sanitized
         };
         let base = format!("{}_{name_part}", timestamp_prefix(SystemTime::now()));
         let path = unique_path(&dir, &base, "tkn");
-        std::fs::write(&path, tkn)
-            .map_err(|e| format!("no se pudo escribir {}: {e}", path.display()))?;
+        std::fs::write(&path, tkn).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
 
         self.active = None;
+        self.refresh_saved_games();
         Ok(path)
     }
 
     /// Archives the current external anchor session (brief §7.5) to
-    /// `experiments/results/manual/`: a human-readable Markdown report, the
+    /// `data/games/tk-play/` (`discovery::saved_games_dir`): a human-readable Markdown report, the
     /// same game as `.tkn`, and the [`session_meta`] companion file that
     /// records this session's own rival/platform/colour for a later resume
     /// to propose back ([`crate::discovery::ExternalHint`]) -- all three
@@ -1763,18 +1834,18 @@ impl Session {
         &mut self,
         result: ExternalResult,
         name: &str,
-    ) -> Result<SavedExternalSession, String> {
+    ) -> Result<SavedExternalSession, ApiError> {
         let active = self.active()?;
         let external = active
             .external
             .clone()
-            .ok_or_else(|| "esta partida no es una sesión externa".to_string())?;
+            .ok_or_else(|| ApiError::new("not-external", "this game is not an external session"))?;
         if result == ExternalResult::Unfinished && !game_is_over(active) {
-            return Err(
-                "solo puedes archivar una sesión sin terminar cuando ya ha terminado, o \
-                 declarando un resultado definitivo (gané/perdí/tablas)"
-                    .to_string(),
-            );
+            return Err(ApiError::new(
+                "not-over",
+                "an unfinished session can only be archived once it has ended, or by \
+                 declaring a definitive result (win/loss/draw)",
+            ));
         }
 
         let rs = active.rs;
@@ -1812,9 +1883,9 @@ impl Session {
             declared_result: result,
         };
 
-        let dir = self.root.join("experiments").join("results").join("manual");
+        let dir = discovery::saved_games_dir(&self.root);
         std::fs::create_dir_all(&dir)
-            .map_err(|e| format!("no se pudo crear {}: {e}", dir.display()))?;
+            .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
         let mut base = manual_session_base_name(report.now, &external.rival);
         let sanitized_name = sanitize_name(name);
         if !sanitized_name.is_empty() {
@@ -1825,9 +1896,9 @@ impl Session {
         let tkn_path = dir.join(format!("{base}.tkn"));
 
         std::fs::write(&md_path, report.render())
-            .map_err(|e| format!("no se pudo escribir {}: {e}", md_path.display()))?;
+            .map_err(|e| format!("cannot write {}: {e}", md_path.display()))?;
         std::fs::write(&tkn_path, tkn)
-            .map_err(|e| format!("no se pudo escribir {}: {e}", tkn_path.display()))?;
+            .map_err(|e| format!("cannot write {}: {e}", tkn_path.display()))?;
         session_meta::write(
             &dir,
             &base,
@@ -1840,6 +1911,7 @@ impl Session {
         let session_path = session_meta::path_for(&dir, &base);
 
         self.active = None;
+        self.refresh_saved_games();
         Ok(SavedExternalSession {
             md_path,
             tkn_path,
@@ -1882,6 +1954,7 @@ impl Session {
                 clock_ms: None,
                 external: None,
                 thinking: false,
+                thinking_kind: None,
             };
         };
 
@@ -1963,6 +2036,7 @@ impl Session {
             clock_ms,
             external: active.external.clone(),
             thinking: active.engine.is_busy(),
+            thinking_kind: active.engine.kind_str(),
         }
     }
 }
@@ -1977,34 +2051,34 @@ fn ruleset_name(rs: &Ruleset) -> String {
         .unwrap_or_else(|| "unknown".to_string())
 }
 
-/// A short Spanish description of `tc`, for both the state snapshot's own
+/// A short description of `tc`, for both the state snapshot's own
 /// `tcLabel` and the archived report (not a machine format: `tk_clock::TimeControl`'s
 /// `FromStr`/`Display` already cover that). When `no_human_clock` is set (the
-/// web form's "sin límite" choice, [`NewGameRequest::no_human_clock`]), the
+/// web form's "no limit" choice, [`NewGameRequest::no_human_clock`]), the
 /// label says so explicitly instead of reading like a real per-move deadline
 /// for the human player too -- the confusion the whole feature exists to remove.
 fn tc_label(tc: TimeControl, no_human_clock: bool) -> String {
     let base = match tc {
-        TimeControl::MoveTime { per_move, .. } => format!("{} ms por jugada", per_move.as_millis()),
+        TimeControl::MoveTime { per_move, .. } => format!("{} ms per move", per_move.as_millis()),
         TimeControl::Clock { base, inc, .. } => format!(
-            "reloj de {} s + {} s de incremento",
+            "clock of {} s + {} s increment",
             base.as_secs(),
             inc.as_secs()
         ),
-        TimeControl::Nodes(n) => format!("{n} nodos por jugada"),
-        TimeControl::Depth(d) => format!("profundidad {d}"),
+        TimeControl::Nodes(n) => format!("{n} nodes per move"),
+        TimeControl::Depth(d) => format!("depth {d}"),
     };
     if no_human_clock {
-        format!("sin límite para ti (el motor usa {base})")
+        format!("no limit for you (the engine uses {base})")
     } else {
         base
     }
 }
 
-fn color_label_es(c: Color) -> &'static str {
+fn color_label(c: Color) -> &'static str {
     match c {
-        Color::White => "blancas",
-        Color::Black => "negras",
+        Color::White => "White",
+        Color::Black => "Black",
     }
 }
 
@@ -2038,58 +2112,58 @@ impl ManualReport<'_> {
 
         let mut out = String::new();
         out.push_str(&format!(
-            "# Sesión externa: {} ({})\n\n",
+            "# External session: {} ({})\n\n",
             self.external.rival, self.external.platform
         ));
         out.push_str(&format!(
-            "Fecha: {year:04}-{month:02}-{day:02} {hour:02}:{minute:02} UTC. \
-             Reglamento: {}. Control de tiempo: {}.\n\n",
+            "Date: {year:04}-{month:02}-{day:02} {hour:02}:{minute:02} UTC. \
+             Ruleset: {}. Time control: {}.\n\n",
             self.ruleset, self.tc_label
         ));
         out.push_str(&format!(
-            "Jugaste con {} en la partida real, contra {} ({}), que llevó \
-             {}. Rival nuestro: {} (el motor reportó su nombre como «{}»).\n\n",
-            color_label_es(human_color),
+            "You played {} in the real game, against {} ({}), who played \
+             {}. Our rival: {} (the engine reported its name as \"{}\").\n\n",
+            color_label(human_color),
             self.external.rival,
             self.external.platform,
-            color_label_es(rival_color),
+            color_label(rival_color),
             self.engine_config,
             self.engine_name,
         ));
 
-        out.push_str("## Resultado\n\n");
+        out.push_str("## Result\n\n");
         out.push_str(&format!(
-            "Declarado por ti al archivar la sesión: {}.\n",
+            "Declared by you when archiving the session: {}.\n",
             self.declared_result.label()
         ));
         match &self.internal_outcome {
             Some((reason, winner)) => out.push_str(&format!(
-                "Nuestra propia copia de la partida también la daba por terminada: \
-                 gana(n) {winner} ({reason}).\n"
+                "Our own copy of the game also considered it finished: \
+                 winner {winner} ({reason}).\n"
             )),
             None => out.push_str(
-                "Nuestra propia copia de la partida seguía abierta cuando se archivó \
-                 (normal si se interrumpió, o si el resultado llegó por la plataforma \
-                 externa antes que por aquí).\n",
+                "Our own copy of the game was still open when it was archived \
+                 (normal if it was interrupted, or if the result came through the \
+                 external platform before reaching us).\n",
             ),
         }
         out.push_str(&format!(
-            "Marcador final en los kazanes: blancas {}, negras {}.\n\n",
+            "Final kazan score: White {}, Black {}.\n\n",
             self.score.0, self.score.1
         ));
 
-        out.push_str("## Partida\n\n");
+        out.push_str("## Game\n\n");
         if self.history.is_empty() {
-            out.push_str("(sin jugadas)\n\n");
+            out.push_str("(no moves)\n\n");
         } else {
             for (i, notation) in self.history.iter().enumerate() {
-                let mover = if i % 2 == 0 { "B" } else { "N" };
+                let mover = if i % 2 == 0 { "W" } else { "B" };
                 out.push_str(&format!("{}. {mover}: {notation}\n", i + 1));
             }
             out.push('\n');
         }
 
-        out.push_str("## Notas\n\n(espacio para tus propias notas)\n");
+        out.push_str("## Notes\n\n(space for your own notes)\n");
         out
     }
 }
@@ -2176,7 +2250,7 @@ fn manual_session_base_name(now: SystemTime, rival: &str) -> String {
 /// space or dot is trimmed, a Windows quirk). May return an empty string
 /// (e.g. for `""` or `"   "`); callers decide their own fallback for that
 /// case, since it means something different for [`Session::save_game`]
-/// (a name is mandatory, so falls back to `"partida"`) than for
+/// (a name is mandatory, so falls back to `"game"`) than for
 /// [`Session::save_external`] (a name is optional, so an empty one is left
 /// out of the file name entirely rather than replaced).
 #[must_use]
@@ -2366,7 +2440,7 @@ mod tests {
             &d,
         )
         .unwrap_err();
-        assert!(err.contains("no está entre los ficheros"), "{err}");
+        assert!(err.contains("not among the detected files"), "{err}");
     }
 
     #[test]
@@ -2403,6 +2477,21 @@ mod tests {
         .unwrap();
         assert!(opts.iter().any(|(k, _)| k == "NetFile"));
         assert!(opts.iter().any(|(k, _)| k == "TbPath"));
+    }
+
+    #[test]
+    fn dropping_a_thinking_job_cancels_its_search() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let job = ThinkingJob {
+            kind: ThinkingKind::EngineMove,
+            pos: Position::initial(&Ruleset::kazakh()),
+            abandoned: false,
+            cancel: Arc::clone(&cancel),
+            slot: Arc::new(Mutex::new(ThinkingSlot::default())),
+        };
+        assert!(!cancel.load(Ordering::Relaxed));
+        drop(job);
+        assert!(cancel.load(Ordering::Relaxed));
     }
 
     #[test]
@@ -2452,8 +2541,8 @@ mod tests {
 
     #[test]
     fn slugify_lowercases_and_collapses_separators() {
-        assert_eq!(slugify("Motor de Shambayev"), "motor-de-shambayev");
-        assert_eq!(slugify("Toguz Arena (web)"), "toguz-arena-web");
+        assert_eq!(slugify("Rival Engine"), "rival-engine");
+        assert_eq!(slugify("Example Site (web)"), "example-site-web");
         assert_eq!(slugify("   "), "rival");
         assert_eq!(slugify(""), "rival");
     }
@@ -2530,15 +2619,15 @@ mod tests {
     fn manual_session_base_name_embeds_date_time_and_slug() {
         let now = UNIX_EPOCH + std::time::Duration::from_secs(946_684_800);
         assert_eq!(
-            manual_session_base_name(now, "Motor de Shambayev"),
-            "2000-01-01_000000_vs-motor-de-shambayev"
+            manual_session_base_name(now, "Rival Engine"),
+            "2000-01-01_000000_vs-rival-engine"
         );
     }
 
     #[test]
     fn manual_report_renders_the_expected_sections() {
         let external = ExternalMeta {
-            rival: "Motor de Shambayev".to_string(),
+            rival: "Rival Engine".to_string(),
             platform: "Android".to_string(),
             human_color: Color::White,
         };
@@ -2546,8 +2635,8 @@ mod tests {
             now: UNIX_EPOCH + std::time::Duration::from_secs(946_684_800),
             external: &external,
             ruleset: "kazakh".to_string(),
-            tc_label: "1000 ms por jugada".to_string(),
-            engine_config: "red neuronal + tablas (az-gen7)".to_string(),
+            tc_label: "1000 ms per move".to_string(),
+            engine_config: "network + tablebases (az-gen7)".to_string(),
             engine_name: "tk-engine az-gen7".to_string(),
             history: &["76".to_string(), "34".to_string()],
             score: (5, 3),
@@ -2555,15 +2644,15 @@ mod tests {
             declared_result: ExternalResult::HumanWin,
         };
         let text = report.render();
-        assert!(text.starts_with("# Sesión externa: Motor de Shambayev (Android)\n"));
-        assert!(text.contains("Fecha: 2000-01-01 00:00 UTC"), "{text}");
-        assert!(text.contains("Reglamento: kazakh"), "{text}");
-        assert!(text.contains("1000 ms por jugada"), "{text}");
-        assert!(text.contains("Jugaste con blancas"), "{text}");
-        assert!(text.contains("red neuronal + tablas (az-gen7)"), "{text}");
-        assert!(text.contains("ganaste tú"), "{text}");
-        assert!(text.contains("blancas 5, negras 3"), "{text}");
-        assert!(text.contains("1. B: 76\n2. N: 34\n"), "{text}");
-        assert!(text.contains("## Notas"), "{text}");
+        assert!(text.starts_with("# External session: Rival Engine (Android)\n"));
+        assert!(text.contains("Date: 2000-01-01 00:00 UTC"), "{text}");
+        assert!(text.contains("Ruleset: kazakh"), "{text}");
+        assert!(text.contains("1000 ms per move"), "{text}");
+        assert!(text.contains("You played White"), "{text}");
+        assert!(text.contains("network + tablebases (az-gen7)"), "{text}");
+        assert!(text.contains("you won"), "{text}");
+        assert!(text.contains("White 5, Black 3"), "{text}");
+        assert!(text.contains("1. W: 76\n2. B: 34\n"), "{text}");
+        assert!(text.contains("## Notes"), "{text}");
     }
 }

@@ -10,6 +10,7 @@ use tk_protocol::PolicyEntry;
 
 use crate::book_view::BookViewSnapshot;
 use crate::discovery::{Discovery, ExternalHint};
+use crate::error::ApiError;
 use crate::json;
 use crate::session::{
     color_str, BoardSnapshot, EngineMoveInfo, ExternalMeta, ExternalResult, LegalMoveInfo,
@@ -17,10 +18,15 @@ use crate::session::{
     ThinkingDone, ThinkingProgress, ThinkingStatus,
 };
 
-/// `{"ok":false,"error":"..."}`.
+/// `{"ok":false,"code":"...","error":"..."}`: the code is the machine-readable
+/// part (see [`crate::error`]), the message is for the player.
 #[must_use]
-pub(crate) fn error_json(message: &str) -> String {
-    format!("{{\"ok\":false,\"error\":{}}}", json::string(message))
+pub(crate) fn error_json(e: &ApiError) -> String {
+    format!(
+        "{{\"ok\":false,\"code\":{},\"error\":{}}}",
+        json::string(e.code),
+        json::string(&e.message)
+    )
 }
 
 /// The full opponent catalogue, for the setup screen.
@@ -242,7 +248,7 @@ pub(crate) fn state_json(s: &StateSnapshot) -> String {
          \"rivalFile\":{},\"rivalBook\":{},\"rivalHasTablebase\":{},\"tcLabel\":{},\
          \"totalStones\":{},\"legalMoves\":[{}],\
          \"terminal\":{},\"termination\":{},\"winner\":{},\"score\":[{},{}],\"history\":{},\
-         \"lastEngineMove\":{},\"clockMs\":{},\"external\":{},\"thinking\":{}}}",
+         \"lastEngineMove\":{},\"clockMs\":{},\"external\":{},\"thinking\":{},\"thinkingKind\":{}}}",
         json::string(&s.ruleset),
         s.pits_per_side,
         json::u8_array(&s.white_pits),
@@ -272,6 +278,7 @@ pub(crate) fn state_json(s: &StateSnapshot) -> String {
         clock_ms,
         external,
         s.thinking,
+        json::opt_string(s.thinking_kind),
     )
 }
 
@@ -356,26 +363,24 @@ pub(crate) fn save_external_json(saved: &SavedExternalSession, state: &StateSnap
 fn get<'a>(form: &'a HashMap<String, String>, key: &str) -> Result<&'a str, String> {
     form.get(key)
         .map(String::as_str)
-        .ok_or_else(|| format!("falta el parámetro {key:?}"))
+        .ok_or_else(|| format!("missing parameter {key:?}"))
 }
 
 fn parse_color(s: &str) -> Result<Color, String> {
     match s {
         "white" => Ok(Color::White),
         "black" => Ok(Color::Black),
-        other => Err(format!(
-            "color desconocido {other:?}, se esperaba white/black"
-        )),
+        other => Err(format!("unknown colour {other:?}, expected white/black")),
     }
 }
 
 fn parse_ms(s: &str, what: &str) -> Result<u64, String> {
-    s.parse().map_err(|_| format!("{what} inválido: {s:?}"))
+    s.parse().map_err(|_| format!("invalid {what}: {s:?}"))
 }
 
 /// Parses the `tc`/`movetime_ms`/`base_ms`/`inc_ms` fields both `/api/new`
 /// and `/api/resume` accept: `tc` is `movetime`, `clock`, or `none` (the web
-/// form's "sin límite" choice -- still needs `movetime_ms`, since the engine
+/// form's "no limit" choice -- still needs `movetime_ms`, since the engine
 /// always needs a per-move budget, see
 /// [`crate::session::NewGameRequest::no_human_clock`]'s own doc comment).
 /// Returns the resulting [`TimeControl`] plus whether `none` was chosen.
@@ -401,7 +406,7 @@ fn parse_tc(form: &HashMap<String, String>) -> Result<(TimeControl, bool), Strin
             white_manager: ClockManager::Trivial,
             black_manager: ClockManager::Trivial,
         },
-        other => return Err(format!("control de tiempo desconocido {other:?}")),
+        other => return Err(format!("unknown time control {other:?}")),
     };
     Ok((tc, no_human_clock))
 }
@@ -447,9 +452,7 @@ fn parse_mode_and_color(
                 }),
             ))
         }
-        other => Err(format!(
-            "modo desconocido {other:?}, se esperaba normal/external"
-        )),
+        other => Err(format!("unknown mode {other:?}, expected normal/external")),
     }
 }
 
@@ -598,7 +601,7 @@ pub(crate) fn parse_book_request(
 pub(crate) fn parse_move_request(form: &HashMap<String, String>) -> Result<(u8, bool), String> {
     let source: u8 = get(form, "source")?
         .parse()
-        .map_err(|_| "'source' debe ser un número de hoyo".to_string())?;
+        .map_err(|_| "'source' must be a pit number".to_string())?;
     let decline = matches!(form.get("decline").map(String::as_str), Some("true" | "1"));
     Ok((source, decline))
 }
@@ -627,7 +630,7 @@ pub(crate) fn parse_from_ply(form: &HashMap<String, String>) -> Result<Option<u1
         Some(raw) => raw
             .parse()
             .map(Some)
-            .map_err(|_| "'from_ply' debe ser un número de jugadas".to_string()),
+            .map_err(|_| "'from_ply' must be a number of plies".to_string()),
     }
 }
 
@@ -640,7 +643,7 @@ pub(crate) fn parse_from_ply(form: &HashMap<String, String>) -> Result<Option<u1
 pub(crate) fn parse_ply(form: &HashMap<String, String>) -> Result<usize, String> {
     get(form, "ply")?
         .parse()
-        .map_err(|_| "'ply' debe ser un número de jugadas".to_string())
+        .map_err(|_| "'ply' must be a number of plies".to_string())
 }
 
 /// Parses `/api/external/save`'s form: `result`
@@ -670,7 +673,7 @@ pub(crate) fn parse_save_external_request(
 pub(crate) fn parse_save_game_request(form: &HashMap<String, String>) -> Result<String, String> {
     let name = get(form, "name")?;
     if name.trim().is_empty() {
-        return Err("hace falta un nombre para guardar la partida".to_string());
+        return Err("a name is needed to save the game".to_string());
     }
     Ok(name.to_string())
 }
@@ -709,7 +712,7 @@ mod tests {
         assert!(!req.no_human_clock);
     }
 
-    /// The "sin límite" time control (`tc=none`) still needs `movetime_ms`
+    /// The "no limit" time control (`tc=none`) still needs `movetime_ms`
     /// (the engine's own per-move budget), but flags `no_human_clock` so the
     /// session never checks the human player's own clock -- see
     /// [`crate::session::NewGameRequest::no_human_clock`]'s own doc comment.
@@ -784,8 +787,8 @@ mod tests {
     #[test]
     fn error_json_escapes_and_wraps() {
         assert_eq!(
-            error_json("bad \"thing\""),
-            "{\"ok\":false,\"error\":\"bad \\\"thing\\\"\"}"
+            error_json(&ApiError::new("bad-request", "bad \"thing\"")),
+            "{\"ok\":false,\"code\":\"bad-request\",\"error\":\"bad \\\"thing\\\"\"}"
         );
     }
 
@@ -821,6 +824,7 @@ mod tests {
             clock_ms: None,
             external: None,
             thinking: false,
+            thinking_kind: None,
         };
         assert_eq!(state_json(&s), "{\"ok\":true,\"hasGame\":false}");
     }
@@ -834,7 +838,7 @@ mod tests {
             ("tc", "movetime"),
             ("movetime_ms", "200"),
             ("mode", "external"),
-            ("rival", "Motor de Shambayev"),
+            ("rival", "Rival engine"),
             ("platform", "Android"),
         ]))
         .unwrap();
@@ -843,7 +847,7 @@ mod tests {
         assert_eq!(req.human_color, Color::Black);
         let external = req.external.expect("external metadata");
         assert_eq!(external.human_color, Color::White);
-        assert_eq!(external.rival, "Motor de Shambayev");
+        assert_eq!(external.rival, "Rival engine");
         assert_eq!(external.platform, "Android");
     }
 
@@ -927,17 +931,17 @@ mod tests {
     #[test]
     fn parses_a_save_external_request_with_a_name() {
         let (result, name) =
-            parse_save_external_request(&form(&[("result", "draw"), ("name", "mi sesión")]))
+            parse_save_external_request(&form(&[("result", "draw"), ("name", "my session")]))
                 .unwrap();
         assert!(matches!(result, ExternalResult::Draw));
-        assert_eq!(name, "mi sesión");
+        assert_eq!(name, "my session");
     }
 
     #[test]
     fn parses_a_save_game_request() {
         assert_eq!(
-            parse_save_game_request(&form(&[("name", "mi partida buena")])).unwrap(),
-            "mi partida buena"
+            parse_save_game_request(&form(&[("name", "my good game")])).unwrap(),
+            "my good game"
         );
     }
 

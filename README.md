@@ -101,7 +101,7 @@ Without them the engine still plays, a little weaker in the endgame.
 Open the printed URL (`http://127.0.0.1:8080`, local only; the server does not
 open the browser). The page offers the classical engine, the NNUE one, the
 network, and the network with tablebases (once generated), an optional opening
-book, clocks, hints and `.tkn` download. The page is in Spanish.
+book, clocks, hints and `.tkn` download. The page is in English; finished games are saved to `data/games/tk-play/`.
 `tk-play play` (terminal) and `tk-play analyse` (review a saved game) are in
 the CLI manual.
 

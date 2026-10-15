@@ -1,5 +1,5 @@
 [Event "tk-play serve"]
-[White "Jugador"]
+[White "Player"]
 [Black "hard bot"]
 [Ruleset "kazakh"]
 [Result "0-1"]

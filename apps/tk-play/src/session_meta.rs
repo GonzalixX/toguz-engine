@@ -1,5 +1,5 @@
 //! The companion file archived next to an external anchor session's own
-//! `.tkn` (and `.md`) under `experiments/results/manual/`
+//! `.tkn` (and `.md`) under `data/games/tk-play/`
 //! (`Session::save_external`, `<stem>.session.json`): who the human player was actually
 //! relaying moves for, on which platform, and which colour he played there.
 //!
@@ -40,7 +40,7 @@ pub(crate) struct SessionMeta {
 }
 
 /// The companion path for a saved game's own file stem `stem` under `dir`
-/// (`experiments/results/manual/`, normally): `<stem>.session.json`.
+/// (`data/games/tk-play/`, normally): `<stem>.session.json`.
 #[must_use]
 pub(crate) fn path_for(dir: &Path, stem: &str) -> PathBuf {
     dir.join(format!("{stem}.session.json"))
@@ -48,7 +48,7 @@ pub(crate) fn path_for(dir: &Path, stem: &str) -> PathBuf {
 
 /// Writes `meta` as `stem`'s own companion file under `dir`, overwriting any
 /// existing one for the same stem (there should never be one: every stem
-/// under `experiments/results/manual/` is already unique,
+/// under `data/games/tk-play/` is already unique,
 /// `crate::session::unique_shared_base`).
 ///
 /// # Errors
@@ -62,7 +62,7 @@ pub(crate) fn write(dir: &Path, stem: &str, meta: &SessionMeta) -> Result<(), St
         crate::json::string(color_token(meta.human_color)),
     );
     let path = path_for(dir, stem);
-    std::fs::write(&path, text).map_err(|e| format!("no se pudo escribir {}: {e}", path.display()))
+    std::fs::write(&path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
 
 /// Reads `stem`'s own companion file under `dir`, if it exists and parses.
@@ -172,7 +172,7 @@ mod tests {
     fn round_trips_quotes_and_backslashes_in_free_text() {
         let dir = temp_dir("escaping");
         let meta = SessionMeta {
-            rival: "el \"motor\" de Shambayev \\ v2".to_string(),
+            rival: "the \"engine\" of someone \\ v2".to_string(),
             platform: "línea 1\nlínea 2".to_string(),
             human_color: Color::Black,
         };

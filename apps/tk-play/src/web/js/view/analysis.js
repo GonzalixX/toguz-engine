@@ -24,10 +24,10 @@ import { engineMoveDetail } from './labels.js';
 function thinkingProgressDetail(progress) {
   if (!progress) return null;
   const parts = [];
-  if (progress.nodes !== null && progress.nodes !== undefined) parts.push(`${progress.nodes} nodos`);
-  if (progress.depth) parts.push(`profundidad ${progress.depth}`);
+  if (progress.nodes !== null && progress.nodes !== undefined) parts.push(`${progress.nodes} nodes`);
+  if (progress.depth) parts.push(`depth ${progress.depth}`);
   if (progress.scoreStones !== null && progress.scoreStones !== undefined) {
-    parts.push(`valor ${progress.scoreStones.toFixed(2)}`);
+    parts.push(`value ${progress.scoreStones.toFixed(2)}`);
   }
   return parts.length > 0 ? parts.join(' · ') : null;
 }
@@ -65,17 +65,17 @@ function policyTable(policy, who) {
   const sorted = [...policy].sort((a, b) => b.visits - a.visits || b.q - a.q);
   const maxVisits = Math.max(1, ...sorted.map((e) => e.visits));
   const table = el('details', 'an-policy');
-  table.appendChild(el('summary', '', 'Detalle de la búsqueda'));
+  table.appendChild(el('summary', '', 'Search detail'));
   table.open = policyOpen;
   table.addEventListener('toggle', () => { policyOpen = table.open; });
   const head = el('div', 'an-policy-row an-policy-head');
-  head.appendChild(el('span', 'an-policy-mv', 'jug.'));
-  head.appendChild(el('span', 'an-policy-visits', 'visitas'));
-  head.appendChild(el('span', 'an-policy-q', `valor ${who}`));
+  head.appendChild(el('span', 'an-policy-mv', 'move'));
+  head.appendChild(el('span', 'an-policy-visits', 'visits'));
+  head.appendChild(el('span', 'an-policy-q', `value ${who}`));
   table.appendChild(head);
   for (const entry of sorted) {
     const row = el('div', 'an-policy-row');
-    row.title = `objetivo ${entry.target.toFixed(3)} · logit mejorado ${entry.logit.toFixed(2)}`;
+    row.title = `target ${entry.target.toFixed(3)} · improved logit ${entry.logit.toFixed(2)}`;
     row.appendChild(el('span', 'an-policy-mv', entry.mv));
     const visits = el('span', 'an-policy-visits');
     const bar = el('span', 'an-policy-bar');
@@ -94,14 +94,14 @@ function policyTable(policy, who) {
 export function renderAnalysis() {
   const body = $('analysis-body');
   if (state.ui.thinking) {
-    const nodes = [el('span', 'thinking', 'El motor está pensando…')];
+    const nodes = [el('span', 'thinking', 'The engine is thinking…')];
     const detail = thinkingProgressDetail(state.ui.thinkingProgress);
     if (detail) nodes.push(el('span', 'thinking-progress', detail));
     // Only a hint can be abandoned (`model.js`'s own note on why the
     // engine's own real move does not offer this): the button only exists
     // while `state.ui.hintPending` is true.
     if (state.ui.hintPending) {
-      const cancel = el('button', 'thinking-cancel', 'Cancelar');
+      const cancel = el('button', 'thinking-cancel', 'Cancel');
       cancel.type = 'button';
       cancel.addEventListener('click', () => emit('cancelThinking'));
       nodes.push(cancel);
@@ -118,12 +118,12 @@ export function renderAnalysis() {
   const rows = [];
   if (s.lastEngineMove) {
     rows.push(analysisRow(
-      'Última del motor',
+      'Last engine move',
       { strong: s.lastEngineMove.notation },
       engineMoveDetail(s.lastEngineMove),
       s.lastEngineMove.policy,
       null,
-      'motor'));
+      'engine'));
   }
 
   // A hint belongs to the position it was computed for, so it is dropped as
@@ -137,24 +137,24 @@ export function renderAnalysis() {
     // a position, or one against an engine that ignores `continue`
     // entirely, is a fresh search like any other, and says so.
     if (hint.resumed) {
-      extra.push(el('div', 'an-detail', 'Continuación de la búsqueda anterior'));
+      extra.push(el('div', 'an-detail', 'Continuation of the previous search'));
     }
     // Only offered against `az` (`net`/`net_tb`): the classical path never
     // builds anything to resume, so the button would only ever restate the
     // same short search under a different label.
     if ((s.rivalLevel === 'net' || s.rivalLevel === 'net_tb') && !state.ui.busy) {
-      const thinkMore = el('button', 'think-more', 'Pensar más');
+      const thinkMore = el('button', 'think-more', 'Think more');
       thinkMore.type = 'button';
       thinkMore.addEventListener('click', () => emit('thinkMore'));
       extra.push(thinkMore);
     }
     rows.push(analysisRow(
-      'El motor jugaría',
+      'The engine would play',
       { strong: hint.notation, rest: `· ${model.hintValueText(hint)}` },
       engineMoveDetail(hint),
       hint.policy,
       extra,
-      'tuyo'));
+      'yours'));
   }
 
   replaceChildren(body, rows);

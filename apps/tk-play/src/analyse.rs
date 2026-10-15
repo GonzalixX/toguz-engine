@@ -75,14 +75,11 @@ pub struct AnalyseConfig {
 /// answering mid-analysis.
 pub fn run(cfg: &AnalyseConfig, engine: &mut ProcessAgent) -> Result<(), String> {
     let text = std::fs::read_to_string(&cfg.tkn_path)
-        .map_err(|e| format!("no se pudo leer {}: {e}", cfg.tkn_path.display()))?;
+        .map_err(|e| format!("cannot read {}: {e}", cfg.tkn_path.display()))?;
     let games = Game::from_tkn_all(&text)
-        .map_err(|e| format!("{} no es un TKN válido: {e}", cfg.tkn_path.display()))?;
+        .map_err(|e| format!("{} is not a valid TKN: {e}", cfg.tkn_path.display()))?;
     if games.is_empty() {
-        return Err(format!(
-            "{} no contiene ninguna partida",
-            cfg.tkn_path.display()
-        ));
+        return Err(format!("{} contains no game", cfg.tkn_path.display()));
     }
 
     let indices: Vec<usize> = if cfg.all_games {
@@ -91,7 +88,7 @@ pub fn run(cfg: &AnalyseConfig, engine: &mut ProcessAgent) -> Result<(), String>
         let idx = cfg.game_index.unwrap_or(1);
         if idx == 0 || idx > games.len() {
             return Err(format!(
-                "--game {idx} fuera de rango: el fichero tiene {} partida(s)",
+                "--game {idx} out of range: the file has {} game(s)",
                 games.len()
             ));
         }
@@ -103,7 +100,7 @@ pub fn run(cfg: &AnalyseConfig, engine: &mut ProcessAgent) -> Result<(), String>
     for &gi in &indices {
         let game = &games[gi];
         if games.len() > 1 {
-            let _ = writeln!(report, "== partida {} de {} ==", gi + 1, games.len());
+            let _ = writeln!(report, "== game {} of {} ==", gi + 1, games.len());
         }
         engine.new_game(game.ruleset());
         total_flagged += analyse_one_game(game, engine, cfg, &mut report)?;
@@ -112,10 +109,10 @@ pub fn run(cfg: &AnalyseConfig, engine: &mut ProcessAgent) -> Result<(), String>
     print!("{report}");
     if let Some(path) = &cfg.out {
         std::fs::write(path, &report)
-            .map_err(|e| format!("no se pudo escribir {}: {e}", path.display()))?;
+            .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     }
     if total_flagged > 0 {
-        eprintln!("{total_flagged} jugada(s) señalada(s) para revisar");
+        eprintln!("{total_flagged} move(s) flagged for review");
     }
     Ok(())
 }
@@ -144,22 +141,22 @@ fn analyse_one_game(
     let moves = game.moves();
     let total = moves.len();
     if total == 0 {
-        let _ = writeln!(report, "(la partida no tiene jugadas)");
+        let _ = writeln!(report, "(the game has no moves)");
         return Ok(0);
     }
 
     let from = cfg.from.unwrap_or(1);
     let to = cfg.to.unwrap_or(total);
     if from == 0 {
-        return Err("--from debe ser >= 1".to_string());
+        return Err("--from must be >= 1".to_string());
     }
     if to > total {
         return Err(format!(
-            "--to {to} está más allá del final de la partida ({total} jugadas)"
+            "--to {to} is past the end of the game ({total} plies)"
         ));
     }
     if from > to {
-        return Err(format!("--from {from} es mayor que --to {to}"));
+        return Err(format!("--from {from} is greater than --to {to}"));
     }
 
     // A bare `Position`, not a `Game`: `ProcessAgent::choose` drops its own
@@ -219,14 +216,14 @@ fn analyse_one_game(
         }
         let _ = writeln!(
             report,
-            "{:>4}. {:<5} juega {:<4} (motor prefiere {:<4} valor {:+.2}){}",
+            "{:>4}. {:<5} plays {:<4} (engine prefers {:<4} value {:+.2}){}",
             info.ply,
             info.mover,
             info.played_notation,
             info.preferred_notation,
             info.value,
             if flag {
-                format!("  <-- revisar (swing {swing:+.2})")
+                format!("  <-- review (swing {swing:+.2})")
             } else {
                 String::new()
             }
@@ -234,7 +231,7 @@ fn analyse_one_game(
     }
     let _ = writeln!(
         report,
-        "{flagged} de {} jugada(s) señalada(s) (umbral {:.2} piedras)",
+        "{flagged} of {} move(s) flagged (threshold {:.2} stones)",
         infos.len(),
         cfg.threshold
     );
@@ -264,8 +261,8 @@ fn choose(
             .cloned()
             .or_else(|| payload.downcast_ref::<&str>().map(|s| (*s).to_string()));
         match text {
-            Some(text) => format!("el motor ha fallado durante el análisis: {text}"),
-            None => "el motor ha fallado o no responde durante el análisis".to_string(),
+            Some(text) => format!("the engine failed during the analysis: {text}"),
+            None => "the engine failed or is not responding during the analysis".to_string(),
         }
     })
 }

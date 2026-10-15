@@ -198,8 +198,8 @@ export function renderLastMove() {
     label.textContent = `−${gain.stones}`;
     const title = el('title', {});
     title.textContent = gain.kind === 'tuzdik'
-      ? `${gain.stones} al kazán de las ${gain.into === 'white' ? 'blancas' : 'negras'} por su tuzdik`
-      : `captura: ${gain.stones} al kazán de las ${gain.into === 'white' ? 'blancas' : 'negras'}`;
+      ? `${gain.stones} to ${gain.into === 'white' ? 'White' : 'Black'}'s kazan through their tuzdik`
+      : `capture: ${gain.stones} to ${gain.into === 'white' ? 'White' : 'Black'}'s kazan`;
     label.appendChild(title);
     svg.appendChild(label);
   }
@@ -221,9 +221,9 @@ export function renderLastMove() {
     svg.appendChild(text);
   }
 
-  const laps = trace.laps > 0 ? ` (${trace.laps + 1} vueltas al tablero)` : '';
+  const laps = trace.laps > 0 ? ` (${trace.laps + 1} laps of the board)` : '';
   const title = el('title', {});
-  title.textContent = `Última jugada${trace.notation ? `: ${trace.notation}` : ''}${laps}`;
+  title.textContent = `Last move${trace.notation ? `: ${trace.notation}` : ''}${laps}`;
   svg.appendChild(title);
 
   wrap.appendChild(svg);

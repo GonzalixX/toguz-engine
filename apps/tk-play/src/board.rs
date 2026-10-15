@@ -11,10 +11,10 @@ use tk_core::{Color, Position, Ruleset};
 #[must_use]
 pub(crate) fn render(pos: &Position, rs: &Ruleset, human_color: Color) -> String {
     let label = match human_color {
-        Color::White => "blancas",
-        Color::Black => "negras",
+        Color::White => "White",
+        Color::Black => "Black",
     };
-    format!("Tú juegas con {label}.\n{}\n", pos.display(rs))
+    format!("You play {label}.\n{}\n", pos.display(rs))
 }
 
 #[cfg(test)]
@@ -26,7 +26,7 @@ mod tests {
         let rs = Ruleset::kazakh();
         let pos = Position::initial(&rs);
         let text = render(&pos, &rs, Color::White);
-        let expected = "Tú juegas con blancas.\n".to_string()
+        let expected = "You play White.\n".to_string()
             + "          9   8   7   6   5   4   3   2   1\n"
             + "black     9   9   9   9   9   9   9   9   9   kazan   0\n"
             + "white     9   9   9   9   9   9   9   9   9   kazan   0\n"
@@ -40,6 +40,6 @@ mod tests {
         let rs = Ruleset::kazakh();
         let pos = Position::initial(&rs);
         let text = render(&pos, &rs, Color::Black);
-        assert!(text.starts_with("Tú juegas con negras.\n"));
+        assert!(text.starts_with("You play Black.\n"));
     }
 }

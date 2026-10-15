@@ -660,7 +660,7 @@ beyond each move's budget, and for the initial handshake).
 `nodes=`/`depth=` are rejected, a real-game clock doesn't make sense with
 them; a `,manager=` naming any manager other than `trivial`, on either side, is
 rejected too, `tk-play` only implements the trivial manager), `--color` (`white`/`black`, which side the human plays; `white` by
-default), `--name` (the human player's name in the `.tkn` headers; `Jugador` by
+default), `--name` (the human player's name in the `.tkn` headers; `Player` by
 default), `--out` (mandatory, where the finished game is saved, in TKN).
 During the game, type `resign` or `quit` to resign.
 
@@ -693,7 +693,7 @@ new game, mandatory), `--port` (port to listen on, only on `127.0.0.1`;
 `--timeout-ms` (same meaning as in `play`/`analyse`).
 
 On startup it prints the URL to open on `stdout`
-(`tk-play serve: abre http://127.0.0.1:<port> en tu navegador`, the message is in Spanish). It
+(`tk-play serve: open http://127.0.0.1:<port> in your browser`). It
 only listens on `127.0.0.1` (never on `0.0.0.0`): it's a single-user
 tool, not an exposed service. It must be launched **from the repository
 root**: discovering which networks/NNUE/tablebases/books are available
@@ -701,6 +701,14 @@ to offer in the interface scans `data/nets/<ruleset>/`,
 `data/tablebases/<ruleset>/` and `data/books/*.tkb` from the
 current working directory (`std::env::current_dir()`); there is no
 option to point it at a different root.
+
+The UI and the CLI messages are in English. Finished games are saved to
+`data/games/tk-play/` (outside git), and "Resume" lists that folder. Every
+connection is served on its own thread with read and write timeouts, so an idle
+browser socket blocks nobody. API errors are
+`{"ok":false,"code":"...","error":"..."}`: `code` is stable and
+machine-readable (list in `apps/tk-play/src/error.rs`, e.g. `no-game`,
+`illegal-move`, `engine-busy`, `stale-position`); `error` is for humans.
 
 The setup form opens on the strongest rival available (the champion
 network, plus tablebases when present); the rule-set menu says which rule
@@ -724,7 +732,7 @@ equal time. Fairy-Stockfish does not implement `togyzkumalak`
 (thoroughly investigated in Phase 2 Step 7; see ADR 0013 addendum), so
 the real anchor is the third-party AlphaZero engine
 `third_party/alpha_zero_toguz_Qumalaq` (Eraly-ml, MIT; not committed,
-Gonza clones it by hand) wrapped in a homegrown TKP server,
+you clone it by hand) wrapped in a homegrown TKP server,
 `python/alphazero-bridge/tkp_bridge.py` (environment
 [uv](https://docs.astral.sh/uv/); full detail, options and rule
 differences from `Ruleset::kazakh()` in
