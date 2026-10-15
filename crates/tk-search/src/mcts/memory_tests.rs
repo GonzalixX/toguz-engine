@@ -426,7 +426,10 @@ fn growing_the_tree_through_many_segments_moves_nothing() {
         edge_addr(&nodes, 10),
     );
     let (nodes_then, edges_then) = (nodes.len(), nodes.edges.len());
-    for _ in 0..20_000 {
+    // Every simulation adds at most one node, so this is enough to fill
+    // more than three node segments (and the edges, about nine per node, more
+    // than three edge segments).
+    for _ in 0..4 << NODE_SEGMENT_SHIFT {
         searcher.simulate(&mut nodes, &rs);
     }
     assert!(

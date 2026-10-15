@@ -419,24 +419,23 @@ impl From<tk_search::mcts::GumbelReport> for GumbelReportOwned {
 }
 
 /// Share of a caller's time budget, in percent, that the search leaves
-/// unused ([`time_after_reserve`]).
-const TIME_RESERVE_PERCENT: u32 = 10;
+/// unused on top of [`TIME_RESERVE_FIXED`] ([`time_after_reserve`]).
+const TIME_RESERVE_PERCENT: u32 = 1;
 
-/// Smallest safety reserve taken from a caller's time budget
+/// Fixed part of the safety reserve taken from a caller's time budget
 /// ([`time_after_reserve`]).
-const TIME_RESERVE_MIN: Duration = Duration::from_millis(10);
+const TIME_RESERVE_FIXED: Duration = Duration::from_millis(10);
 
 /// The time a search aims at when its caller gave it `time` (ADR 0016
-/// addendum 2026-10-15): `time - max(TIME_RESERVE_MIN, 10 % of time)`,
-/// the reserve never more than half of `time`. A Gumbel search checks its
-/// deadline between batches and still returns some time past it (up to
-/// 717 ms at `movetime=10000` with eight concurrent games, 2026-10-15),
-/// while the arena forfeits a move only 50 ms past it; the reserve covers
-/// that overshoot in proportion to the budget.
+/// addendum 2026-10-15): `time - (TIME_RESERVE_FIXED + 1 % of time)`, the
+/// reserve never more than half of `time`. With the tree's segments above
+/// the heap's direct-allocation threshold, a search returned at most 1.8 ms
+/// past its deadline at `movetime=10000` with eight concurrent games
+/// (2026-10-15); the reserve keeps a margin for what that sample did not
+/// show (scheduler hiccups, a slower machine) well inside the arena's 50 ms
+/// grace, at a cost of about 1 % of the clock.
 fn time_after_reserve(time: Duration) -> Duration {
-    let reserve = (time * TIME_RESERVE_PERCENT / 100)
-        .max(TIME_RESERVE_MIN)
-        .min(time / 2);
+    let reserve = (TIME_RESERVE_FIXED + time * TIME_RESERVE_PERCENT / 100).min(time / 2);
     time - reserve
 }
 
@@ -911,7 +910,7 @@ mod tests {
         assert_eq!(
             agent.effective_budget(budget),
             Budget {
-                time: Some(Duration::from_millis(40)),
+                time: Some(Duration::from_micros(39_500)),
                 ..budget
             }
         );
@@ -948,21 +947,20 @@ mod tests {
     }
 
     #[test]
-    fn time_after_reserve_keeps_ten_percent_at_least_ten_ms_at_most_half() {
+    fn time_after_reserve_keeps_ten_ms_plus_one_percent_at_most_half() {
         let ms = Duration::from_millis;
-        // 10 % binds from 100 ms up.
-        assert_eq!(time_after_reserve(ms(10_000)), ms(9_000));
-        assert_eq!(time_after_reserve(ms(1_000)), ms(900));
-        assert_eq!(time_after_reserve(ms(100)), ms(90));
-        // Below 100 ms the 10 ms floor binds.
-        assert_eq!(time_after_reserve(ms(50)), ms(40));
+        assert_eq!(time_after_reserve(ms(10_000)), ms(9_890));
+        assert_eq!(time_after_reserve(ms(1_000)), ms(980));
+        assert_eq!(time_after_reserve(ms(100)), ms(89));
+        assert_eq!(time_after_reserve(ms(50)), Duration::from_micros(39_500));
+        // From about 20 ms down the reserve is half the budget, never all
+        // of it.
         assert_eq!(time_after_reserve(ms(20)), ms(10));
-        // Below 20 ms the reserve is half the budget, never all of it.
         assert_eq!(time_after_reserve(ms(8)), ms(4));
         assert_eq!(time_after_reserve(Duration::ZERO), Duration::ZERO);
         // A year-long `go infinite` budget does not overflow.
         let year = Duration::from_secs(365 * 24 * 3600);
-        assert_eq!(time_after_reserve(year), year - year / 10);
+        assert_eq!(time_after_reserve(year), year - ms(10) - year / 100);
     }
 
     #[test]
@@ -1061,7 +1059,7 @@ mod tests {
         let agent = AzAgent::new(net, default_opts(), 1).with_nodes_cap(16);
         let effective = agent.effective_budget(Budget::time(Duration::from_millis(50)));
         assert_eq!(effective.nodes, Some(16));
-        assert_eq!(effective.time, Some(Duration::from_millis(40)));
+        assert_eq!(effective.time, Some(Duration::from_micros(39_500)));
     }
 
     #[test]
