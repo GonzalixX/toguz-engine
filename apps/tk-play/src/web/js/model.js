@@ -17,11 +17,11 @@
 import { boardFromState } from './board.js';
 
 // =====================================================================
-// REDES POR DEFECTO DEL PROYECTO -- cambia SOLO estas dos líneas cuando
-// haya una campeona nueva. Es lo único que decide qué fichero aparece
-// preseleccionado en el formulario de nueva partida.
-const DEFAULT_NET = 'fb311c-gen20'; // campeona actual (experiments/ELO.md)
-const DEFAULT_NNUE = 'nnue-v3';  // campeona de la Fase 4 (SPRT, +194,3 Elo sobre ab-classic)
+// THE PROJECT'S DEFAULT NETWORKS -- change ONLY these two lines when
+// there is a new champion. They alone decide which file is
+// preselected in the new-game form.
+const DEFAULT_NET = 'fb311c-gen20'; // current champion (experiments/ELO.md)
+const DEFAULT_NNUE = 'nnue-v3';  // NNUE champion
 // =====================================================================
 
 const ERROR_MS = 6000;
@@ -326,7 +326,7 @@ export function evalPresentation() {
       stale: false,
       head: '',
       num: '—',
-      title: 'Sin evaluación todavía: pide una pista o deja que el motor mueva.',
+      title: 'No evaluation yet: ask for a hint or let the engine move.',
     };
   }
   const totalStones = s && s.totalStones ? s.totalStones : 162;
@@ -335,29 +335,29 @@ export function evalPresentation() {
   const bottomAdv = bottom === 'white' ? whiteAdv : -whiteAdv;
   const pct = Math.max(0, Math.min(100, Math.round((bottomAdv + 1) * 50)));
   const stale = !ev.fresh && !(s && s.terminal);
-  const leader = whiteAdv >= 0 ? 'blancas' : 'negras';
+  const leader = whiteAdv >= 0 ? 'White' : 'Black';
   const magnitude = Math.round(Math.abs(whiteAdv) * 100);
   const byNet = ev.level === 'net' || ev.level === 'net_tb';
 
   let basis;
   if (byNet) {
-    basis = `Resultado esperado por la red: ${magnitude} % a favor de las ${leader}.`;
+    basis = `Result expected by the network: ${magnitude} % in favour of ${leader}.`;
   } else {
     // The stone margin is shown White-relative, like a chess engine's own
     // score: `scoreStones` is relative to whoever moved, so a black-to-move
     // score has to be negated or its sign would contradict the heading.
     const whiteStones = ev.mover === 'white' ? ev.scoreStones : -ev.scoreStones;
     const sign = whiteStones >= 0 ? '+' : '';
-    basis = `Búsqueda clásica: ${magnitude} % a favor de las ${leader}`
-      + ` (${sign}${whiteStones.toFixed(1)} piedras en la escala de las blancas).`;
+    basis = `Classical search: ${magnitude} % in favour of ${leader}`
+      + ` (${sign}${whiteStones.toFixed(1)} stones on White's scale).`;
   }
   return {
     has: true,
     pct,
     stale,
-    head: `${leader} mejor`,
+    head: `${leader} better`,
     num: `${magnitude} %`,
-    title: stale ? `${basis} Obsoleta: es de antes de tu última jugada.` : basis,
+    title: stale ? `${basis} Out of date: it predates your last move.` : basis,
   };
 }
 
@@ -372,10 +372,10 @@ export function hintValueText(hint) {
   const level = s ? s.rivalLevel : 'classic';
   const adv = normalizedAdvantageForWhite(hint.scoreStones, 'white', level, totalStones);
   const pct = Math.round(Math.abs(adv) * 100);
-  if (pct === 0) return 'posición igualada';
-  const who = adv > 0 ? 'para ti' : 'para el rival';
+  if (pct === 0) return 'equal position';
+  const who = adv > 0 ? 'for you' : 'for the rival';
   const byNet = level === 'net' || level === 'net_tb';
-  const stones = byNet ? '' : ` (${adv > 0 ? '+' : '−'}${Math.abs(hint.scoreStones).toFixed(1)} piedras)`;
+  const stones = byNet ? '' : ` (${adv > 0 ? '+' : '−'}${Math.abs(hint.scoreStones).toFixed(1)} stones)`;
   return `${pct} % ${who}${stones}`;
 }
 
@@ -390,7 +390,7 @@ export function rulesetInfo(name) {
 // reads generation numbers.
 function naturalSort(names) {
   return names.slice().sort((a, b) =>
-    a.localeCompare(b, 'es', { numeric: true, sensitivity: 'base' }));
+    a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' }));
 }
 
 export function rulesetOptions() {
@@ -402,9 +402,9 @@ export function rulesetOptions() {
 /// rule set has the classic search, but only the ones with a trained network
 /// have the strong engine (ADR 0021 D6: training targets `kazakh` only).
 function rulesetStrength(r) {
-  if (r.nets.length > 0) return r.hasTablebase ? 'IA fuerte (red + tablas de finales)' : 'IA fuerte (red neuronal)';
-  if (r.nnue.length > 0) return 'IA media (NNUE)';
-  return 'solo IA clásica, sin red entrenada';
+  if (r.nets.length > 0) return r.hasTablebase ? 'strong AI (network + endgame tablebases)' : 'strong AI (neural network)';
+  if (r.nnue.length > 0) return 'medium AI (NNUE)';
+  return 'classical AI only, no trained network';
 }
 
 /// The line under the rule-set menu: a warning only when the chosen rule set
@@ -413,17 +413,17 @@ function rulesetStrength(r) {
 export function rulesetNote(name) {
   const r = rulesetInfo(name);
   if (!r || r.nets.length > 0) return '';
-  return 'Este reglamento no tiene red entrenada: jugarás contra el motor clásico (alfa-beta), mucho más flojo. La IA fuerte solo existe para kazakh.';
+  return 'This ruleset has no trained network: you will play the classical (alpha-beta) engine, which is much weaker. The strong AI only exists for kazakh.';
 }
 
 export function levelOptions(rulesetName) {
   const rs = rulesetInfo(rulesetName);
   if (!rs) return [];
-  const levels = [{ value: 'classic', label: 'Clásico (búsqueda alfa-beta)' }];
+  const levels = [{ value: 'classic', label: 'Classical (alpha-beta search)' }];
   if (rs.nnue.length > 0) levels.push({ value: 'nnue', label: 'NNUE' });
-  if (rs.nets.length > 0) levels.push({ value: 'net', label: 'Red neuronal (Gumbel AlphaZero)' });
+  if (rs.nets.length > 0) levels.push({ value: 'net', label: 'Neural network (Gumbel AlphaZero)' });
   if (rs.nets.length > 0 && rs.hasTablebase) {
-    levels.push({ value: 'net_tb', label: 'Red neuronal + tablas de finales' });
+    levels.push({ value: 'net_tb', label: 'Neural network + endgame tablebases' });
   }
   return levels;
 }
@@ -437,19 +437,19 @@ export function levelOptions(rulesetName) {
 /// sentence saying so again told nobody anything.
 export function fileSpec(rulesetName, level) {
   const rs = rulesetInfo(rulesetName);
-  const empty = { options: [], files: [], champion: '', label: 'Fichero' };
+  const empty = { options: [], files: [], champion: '', label: 'File' };
   if (!rs) return empty;
   let files = [];
   let champion = '';
-  let label = 'Fichero';
+  let label = 'File';
   if (level === 'nnue') {
     files = rs.nnue;
     champion = DEFAULT_NNUE;
-    label = 'Red NNUE';
+    label = 'NNUE network';
   } else if (level === 'net' || level === 'net_tb') {
     files = rs.nets;
     champion = DEFAULT_NET;
-    label = 'Red neuronal';
+    label = 'Neural network';
   }
   if (files.length === 0) return empty;
   return {
@@ -458,7 +458,7 @@ export function fileSpec(rulesetName, level) {
     label,
     options: naturalSort(files).map((f) => ({
       value: f,
-      label: `${f}${f === champion ? ' — campeona' : ''}`,
+      label: `${f}${f === champion ? ' — champion' : ''}`,
     })),
   };
 }
@@ -493,15 +493,15 @@ function strongestLevel(rulesetName) {
 /// [`newGameForm`] and [`resumeGameForm`] since both send the very same
 /// fields to the very same server-side parser (`api::parse_tc`).
 ///
-/// `'none'` -- the default, "sin límite" -- still sends `movetime_ms`: the
+/// `'none'` -- the default, "no limit" -- still sends `movetime_ms`: the
 /// engine always needs a per-move budget to answer at all, only the human player's own
 /// clock stops existing under this mode
 /// (`session::NewGameRequest::no_human_clock`'s own doc comment).
 function fillTcFields(form, f) {
   if (f.tcMode === 'clock') {
     form.tc = 'clock';
-    form.base_ms = String(Number(f.clockBaseMin) * 60 * 1000);
-    form.inc_ms = String(Number(f.clockIncSec) * 1000);
+    form.base_ms = String(Math.round(Number(f.clockBaseMin) * 60 * 1000));
+    form.inc_ms = String(Math.round(Number(f.clockIncSec) * 1000));
   } else {
     form.tc = f.tcMode === 'none' ? 'none' : 'movetime';
     form.movetime_ms = f.movetimeMs;
@@ -584,6 +584,15 @@ export function setDiscovery(discovery) {
   f.level = strongestLevel(f.ruleset);
   f.file = defaultFileFor(f.ruleset, f.level);
   f.book = discovery.books.length > 0 ? discovery.books[0] : '';
+  notify();
+}
+
+/// Replaces only the list of saved games in the catalogue (a fresh
+/// `/api/opponents` answer), leaving the setup form's choices alone: games
+/// saved during this run show up in "Resume" without resetting the form.
+export function refreshResumableGames(discovery) {
+  if (!state.discovery) return;
+  state.discovery.resumableGames = discovery.resumableGames || [];
   notify();
 }
 
@@ -740,7 +749,7 @@ export function checkLowTime() {
   const remaining = live[s.humanColor];
   if (remaining < LOW_TIME_MS && !state.ui.lowTimeWarned) {
     state.ui.lowTimeWarned = true;
-    showNotice('Atención: te quedan menos de 30 segundos en el reloj.');
+    showNotice('Warning: less than 30 seconds left on your clock.');
   } else if (remaining >= LOW_TIME_MS && state.ui.lowTimeWarned) {
     // Credited back over the threshold (an increment): a later dip is worth
     // warning about again.
@@ -846,6 +855,22 @@ export function beginMove(trace) {
   state.ui.skipRequested = false;
   state.lastMove = trace;
   if (state.evaluation) state.evaluation.fresh = false;
+  notify();
+  return token;
+}
+
+/// The page is about to wait for an engine move it did not provoke itself (a
+/// new or resumed game with the engine to move, or a reloaded page): the same
+/// state as [`beginMove`] minus the human's own move. Returns the ticket the
+/// answer must show.
+export function beginEngineWait() {
+  const token = nextRequest();
+  state.ui.busy = true;
+  state.ui.thinking = true;
+  state.ui.thinkingProgress = null;
+  state.ui.hintPending = false;
+  state.ui.animating = true;
+  state.ui.skipRequested = false;
   notify();
   return token;
 }

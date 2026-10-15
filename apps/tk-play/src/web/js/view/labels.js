@@ -3,17 +3,18 @@
 //! reinvented (or reworded) twice.
 
 export function colorLabel(c) {
-  return c === 'white' ? 'blancas' : 'negras';
+  return c === 'white' ? 'White' : 'Black';
 }
 
 export function terminationLabel(t) {
   const known = {
-    threshold: 'umbral de piedras alcanzado',
-    'board-empty': 'tablero vacío',
+    threshold: 'stone threshold reached',
+    'board-empty': 'empty board',
     atsyrau: 'atsyrau',
-    'max-plies': 'límite de jugadas',
-    resign: 'rendición',
-    timeout: 'tiempo agotado',
+    'max-plies': 'move limit',
+    repetition: 'threefold repetition',
+    resign: 'resignation',
+    timeout: 'out of time',
   };
   return known[t] || t;
 }
@@ -22,8 +23,8 @@ export function terminationLabel(t) {
 // is a tree of simulations, not an iterative deepening), so it always
 // says 0: a meaningless number that is simply left out rather than shown.
 export function engineMoveDetail(m) {
-  const parts = [`${m.nodes} nodos`];
-  if (m.depth > 0) parts.push(`profundidad ${m.depth}`);
+  const parts = [`${m.nodes} nodes`];
+  if (m.depth > 0) parts.push(`depth ${m.depth}`);
   parts.push(`${m.timeMs} ms`);
   return parts.join(' · ');
 }

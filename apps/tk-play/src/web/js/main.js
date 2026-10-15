@@ -41,7 +41,9 @@ window.setInterval(() => {
     // under the human player's nose: do not pop the save dialog at him on boot.
     if (s.terminal) model.markSaveOffered();
     model.applyServerState(s);
+    // A reloaded page may find the engine mid-search (or on move): follow it.
+    await controller.followEngineTurn();
   } catch (e) {
-    model.showError('no se pudo contactar con el servidor: ' + (e.message || String(e)));
+    model.showError('could not reach the server: ' + (e.message || String(e)));
   }
 })();

@@ -40,7 +40,7 @@ function renderBoard(view) {
   const cell = (value, idx) => {
     const c = el('div', 'book-pit', value);
     const t = tuzdikAt(idx);
-    if (t) c.appendChild(el('span', 'tuzdik-mark', t.owner === 'white' ? 'T·b' : 'T·n'));
+    if (t) c.appendChild(el('span', 'tuzdik-mark', t.owner === 'white' ? 'T·w' : 'T·b'));
     return c;
   };
   const nodes = [];
@@ -58,7 +58,7 @@ function renderBoard(view) {
 
 function renderLine(view) {
   const list = $('book-line');
-  const nodes = [el('button', 'crumb', 'inicio')];
+  const nodes = [el('button', 'crumb', 'start')];
   nodes[0].addEventListener('click', () => emit('bookGoto', 0));
   view.line.forEach((notation, i) => {
     const b = el('button', 'crumb', notation);
@@ -70,15 +70,15 @@ function renderLine(view) {
 
 function renderMoves(view) {
   const rows = [
-    el('div', 'bm-head', 'jugada'),
-    el('div', 'bm-head', 'valor'),
+    el('div', 'bm-head', 'move'),
+    el('div', 'bm-head', 'value'),
     el('div', 'bm-head', ''),
   ];
   for (const m of view.moves) {
     const notation = el('button', m.weight === null ? 'bm-move absent' : 'bm-move', m.notation);
     notation.title = m.weight === null
-      ? 'Legal, pero el libro no la guarda: jugarla sale del libro'
-      : 'Clic para seguir esta línea';
+      ? 'Legal, but the book does not have it: playing it leaves the book'
+      : 'Click to follow this line';
     notation.addEventListener('click', () => emit('bookPlay', m.notation));
     rows.push(notation);
     rows.push(el('div', 'bm-weight', m.weight === null ? '—' : m.value.toFixed(3)));
@@ -103,13 +103,13 @@ export function renderBook() {
     return;
   }
   if (!view) {
-    setText($('book-facts'), 'cargando…');
+    setText($('book-facts'), 'loading…');
     return;
   }
 
   setText($('book-facts'),
-    `${view.ruleset} · ${view.positions} posiciones · ${view.entries} jugadas guardadas`
-    + ` · llega hasta la semijugada ${view.maxPly}`);
+    `${view.ruleset} · ${view.positions} positions · ${view.entries} stored moves`
+    + ` · reaches ply ${view.maxPly}`);
 
   renderLine(view);
   renderBoard(view);
@@ -118,8 +118,8 @@ export function renderBook() {
   const total = view.moves.length;
   const missing = total - view.recorded;
   setText($('book-note'), view.inBook
-    ? `Juegan ${colorLabel(view.side)}. El libro guarda ${view.recorded} de las ${total} jugadas`
-      + ` legales de esta posición`
-      + (missing > 0 ? '; las demás son legales pero salen del libro.' : '.')
-    : 'El libro no llega hasta aquí: a partir de esta posición el motor busca por su cuenta.');
+    ? `${colorLabel(view.side)} to move. The book has ${view.recorded} of the ${total}`
+      + ` legal moves of this position`
+      + (missing > 0 ? '; the others are legal but leave the book.' : '.')
+    : 'The book does not reach this far: from this position the engine searches on its own.');
 }

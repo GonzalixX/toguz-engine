@@ -95,7 +95,14 @@ async function fetchAndAnimateEngineReply(
     endSession();
     return;
   }
+  await animateEngineReply(res2, mid, mover, humanNotation, humanGains, token);
+}
 
+/// Animates the engine's move from `mid` (the board it answered), applies the
+/// server's final state and ends the animation session. `mover` is the human
+/// player's colour: the engine plays the other one. Shared by the reply to a
+/// move the human just made and by [`followEngineTurn`].
+async function animateEngineReply(res2, mid, mover, humanNotation, humanGains, token) {
   if (res2.lastEngineMove) {
     const engineColor = mover === 'white' ? 'black' : 'white';
     const engineSource = parseSourcePit(res2.lastEngineMove.notation);
@@ -250,6 +257,72 @@ async function doMove(source, decline) {
   await finishHumanMove(before, mover, res1, token);
 }
 
+/// Brings the page in line with a game whose engine is to move, however the
+/// page came to know about it: a new game where the engine opens (the human
+/// plays Black, or an external session whose rival is Black), a resumed game
+/// with the engine to move, or a page reloaded while the engine was thinking.
+/// None of those went through `doMove`, so nothing else would ever ask for
+/// the engine's move, and the board would stay dead.
+///
+/// If the server is already searching (`state.thinkingKind === 'engineMove'`)
+/// this only polls; if it is the engine's turn with nothing running (the page
+/// died between the human's move and the request for the reply) it starts the
+/// reply first. A hint left running by a reloaded page is abandoned so the
+/// hint button works again. Call it after every load of server state that is
+/// not the result of a move.
+export async function followEngineTurn() {
+  const s = state.server;
+  if (!s || !s.hasGame || s.terminal) return;
+  if (s.side === s.humanColor) {
+    if (s.thinking) {
+      try {
+        await api.cancelThinking();
+      } catch (e) {
+        // Already finished by the time the cancel arrived: nothing to abandon.
+        if (e.code !== 'no-search') throw e;
+      }
+      await api.awaitEngineMove();
+      await resync();
+    }
+    return;
+  }
+  const before = state.board;
+  const human = s.humanColor;
+  const token = model.beginEngineWait();
+  let res;
+  try {
+    res = s.thinkingKind === 'engineMove'
+      ? await api.awaitEngineMove(model.setThinkingProgress)
+      : await api.engineMove(s.ply, model.setThinkingProgress);
+  } catch (e) {
+    model.setThinking(false);
+    if (!model.isCurrent(token)) {
+      endSession();
+      return;
+    }
+    if (!e.stale) {
+      model.setBusy(false);
+      await handleApiError(e);
+    } else {
+      await resync();
+    }
+    endSession();
+    return;
+  }
+  model.setThinking(false);
+  if (!model.isCurrent(token)) {
+    endSession();
+    return;
+  }
+  if (!res) {
+    // The search ended without a move (cancelled from elsewhere): re-read.
+    await resync();
+    endSession();
+    return;
+  }
+  await animateEngineReply(res, before, human, null, [], token);
+}
+
 async function onPitClick(moves) {
   if (state.ui.busy) return;
   let chosen = moves[0];
@@ -257,12 +330,12 @@ async function onPitClick(moves) {
     const acceptsTuzdik = moves.find((m) => !m.declines);
     const declines = moves.find((m) => m.declines);
     const answer = await openDialog({
-      title: 'Esta jugada puede crear un tuzdik',
-      body: 'Puedes quedarte el hoyo como tuzdik o declinarlo y capturar sin más.',
+      title: 'This move can create a tuzdik',
+      body: 'You can keep the pit as a tuzdik, or decline it and simply capture.',
       actions: [
-        { label: 'Aceptar el tuzdik', value: 'accept' },
-        { label: 'Declinarlo', value: 'decline', kind: 'secondary' },
-        { label: 'Cancelar', value: null, kind: 'secondary' },
+        { label: 'Accept the tuzdik', value: 'accept' },
+        { label: 'Decline it', value: 'decline', kind: 'secondary' },
+        { label: 'Cancel', value: null, kind: 'secondary' },
       ],
     });
     if (answer === null) return;
@@ -273,13 +346,24 @@ async function onPitClick(moves) {
 
 // ---- Archiving -------------------------------------------------------
 
+/// Re-reads which games can be resumed: the list is built by the server and a
+/// game saved (or an archive written) since the page loaded must be in it.
+/// Best effort: the setup screen still works with the old list if this fails.
+async function refreshSavedGames() {
+  try {
+    model.refreshResumableGames(await api.opponents());
+  } catch (e) {
+    // Nothing to do: the list is only a convenience.
+  }
+}
+
 function suggestedGameName() {
   const s = state.server;
   const now = new Date();
   const pad = (n) => String(n).padStart(2, '0');
   const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
-  const rival = (s && s.rivalFile) || (s && s.rivalLevel) || 'motor';
-  return `${s ? s.ruleset : 'partida'}-${rival}-${stamp}`;
+  const rival = (s && s.rivalFile) || (s && s.rivalLevel) || 'engine';
+  return `${s ? s.ruleset : 'game'}-${rival}-${stamp}`;
 }
 
 /// Asks for a name with the page's own dialog and saves, or does nothing at
@@ -290,26 +374,27 @@ async function offerSave() {
   const s = state.server;
   if (!s || !s.hasGame || !s.terminal || s.external) return;
   const name = await openDialog({
-    title: 'Partida terminada',
-    body: 'Puedes archivarla como .tkn con el nombre que quieras, o dejarlo para luego.',
-    input: { placeholder: 'nombre para esta partida', value: suggestedGameName() },
+    title: 'Game over',
+    body: 'You can save it as <date>_<name>.tkn in data/games/tk-play/ (the date is added for you), or leave it for later.',
+    input: { placeholder: 'name for this game', value: suggestedGameName() },
     actions: [
-      { label: 'Guardar partida', withInput: true },
-      { label: 'Ahora no', value: null, kind: 'secondary' },
+      { label: 'Save game', withInput: true },
+      { label: 'Not now', value: null, kind: 'secondary' },
     ],
     cancelValue: null,
   });
   if (name === null) return;
   if (!name.trim()) {
-    model.showError('hace falta un nombre para guardar la partida');
+    model.showError('a name is needed to save the game');
     return;
   }
   const token = model.nextRequest();
   model.setBusy(true);
   try {
     const res = await api.saveGame(name.trim());
-    model.showNotice(`Partida guardada en ${res.savedTkn}`);
+    model.showNotice(`Game saved to ${res.savedTkn}`);
     model.applyServerState(res.state, token);
+    refreshSavedGames();
   } catch (e) {
     model.setBusy(false);
     await handleApiError(e);
@@ -352,8 +437,8 @@ function wireSetupForm() {
       if (!form) {
         model.showError(
           f.resumeStem
-            ? 'faltan el rival externo o la plataforma'
-            : 'elige qué partida reanudar',
+            ? 'the external rival and the platform are required'
+            : 'choose which game to resume',
         );
         return;
       }
@@ -364,6 +449,7 @@ function wireSetupForm() {
         // animate from either way, so it is treated exactly like the fresh
         // game's own opening reply below.
         model.applyNewGame(await api.resumeGame(form));
+        followEngineTurn().catch((e) => model.showError(e.message || String(e)));
       } catch (e) {
         model.showError(e.message || String(e));
       } finally {
@@ -373,7 +459,7 @@ function wireSetupForm() {
     }
     const form = model.newGameForm();
     if (!form) {
-      model.showError('faltan el rival externo o la plataforma');
+      model.showError('the external rival and the platform are required');
       return;
     }
     model.setSubmitting(true);
@@ -383,6 +469,7 @@ function wireSetupForm() {
       // animate from, and building one just for this is not worth it for a
       // move the human player did not just make himself. Every later move is animated.
       model.applyNewGame(await api.newGame(form));
+      followEngineTurn().catch((e) => model.showError(e.message || String(e)));
     } catch (e) {
       model.showError(e.message || String(e));
     } finally {
@@ -495,7 +582,7 @@ function wireGameControls() {
       // Nothing to abandon (the search had already finished by the time the
       // click landed) is not worth bothering the human player about; anything else
       // still is.
-      if (!/en curso/.test(e.message || '')) await handleApiError(e);
+      if (e.code !== 'no-search') await handleApiError(e);
     }
   });
 
@@ -551,11 +638,11 @@ function wireGameControls() {
   $('btn-resign').addEventListener('click', async () => {
     if (state.ui.busy) return;
     const yes = await openDialog({
-      title: '¿Rendirte?',
-      body: 'La partida terminará ahora mismo y se anotará como rendición tuya.',
+      title: 'Resign?',
+      body: 'The game ends right now and is recorded as your resignation.',
       actions: [
-        { label: 'Sí, me rindo', value: true, kind: 'danger' },
-        { label: 'Seguir jugando', value: false, kind: 'secondary' },
+        { label: 'Yes, resign', value: true, kind: 'danger' },
+        { label: 'Keep playing', value: false, kind: 'secondary' },
       ],
       cancelValue: false,
     });
@@ -570,13 +657,29 @@ function wireGameControls() {
     }
   });
 
-  $('btn-newgame').addEventListener('click', () => {
+  $('btn-newgame').addEventListener('click', async () => {
+    const s = state.server;
+    // A game still in progress is abandoned by going back to the setup
+    // screen: ask first, like resigning does.
+    if (s && s.hasGame && !s.terminal) {
+      const yes = await openDialog({
+        title: 'Start a new game?',
+        body: 'The game in progress will be abandoned and cannot be resumed unless you saved it.',
+        actions: [
+          { label: 'Yes, new game', value: true, kind: 'danger' },
+          { label: 'Keep playing', value: false, kind: 'secondary' },
+        ],
+        cancelValue: false,
+      });
+      if (!yes) return;
+    }
     model.applyServerState({ hasGame: false, ok: true }, model.nextRequest());
+    refreshSavedGames();
   });
 
   // There is no "save" button any more: archiving is offered by the
   // end-of-game dialog and nothing else. Clicking the end banner asks again,
-  // so answering "Ahora no" is not a one-way door.
+  // so answering "Not now" is not a one-way door.
   $('end-banner').addEventListener('click', () => {
     if (state.ui.busy) return;
     offerSave();
@@ -587,11 +690,11 @@ function wireGameControls() {
   $('btn-save-external').addEventListener('click', async () => {
     if (state.ui.busy || model.externalSaveDisabled()) return;
     const yes = await openDialog({
-      title: '¿Archivar esta sesión externa?',
-      body: 'Se guardará el cuaderno .md y el .tkn, y la sesión se dará por terminada.',
+      title: 'Archive this external session?',
+      body: 'The .md notebook and the .tkn will be saved, and the session will be closed.',
       actions: [
-        { label: 'Archivar y terminar', value: true },
-        { label: 'Cancelar', value: false, kind: 'secondary' },
+        { label: 'Archive and finish', value: true },
+        { label: 'Cancel', value: false, kind: 'secondary' },
       ],
       cancelValue: false,
     });
@@ -600,8 +703,9 @@ function wireGameControls() {
     model.setBusy(true);
     try {
       const res = await api.saveExternal(state.ui.externalResult, externalNameValue());
-      model.showNotice(`Sesión guardada en ${res.savedMd} (y ${res.savedTkn})`);
+      model.showNotice(`Session saved to ${res.savedMd} (and ${res.savedTkn})`);
       model.applyServerState(res.state, token);
+      refreshSavedGames();
     } catch (e) {
       model.setBusy(false);
       await handleApiError(e);

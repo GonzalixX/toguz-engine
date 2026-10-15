@@ -497,6 +497,16 @@ fn starting_as_black_lets_the_engine_open_automatically() {
     // completion before reading the board.
     let body = new_classic_game(&server, "black");
     assert_eq!(field(&body, "thinking"), "true", "body: {body}");
+    // What a page needs to follow the engine's turn after a load (a reload
+    // mid-search, a resumed game): the state itself says the running search
+    // is the engine's own move.
+    assert_eq!(field(&body, "thinkingKind"), "engineMove", "body: {body}");
+    let (_, state) = server.get("/api/state");
+    assert_eq!(
+        field(&state, "thinkingKind"),
+        "engineMove",
+        "state: {state}"
+    );
     let (status, body) = poll_thinking_until_done(&server);
     assert_eq!(status, 200, "body: {body}");
     assert_eq!(field(&body, "status"), "done", "body: {body}");
@@ -637,7 +647,7 @@ fn external_session_with_human_white_makes_the_engine_open() {
     let _ = std::fs::create_dir_all(&dir);
     let server = TestServer::start(&dir);
 
-    let body = new_external_game(&server, "white", "Shambayev", "Android");
+    let body = new_external_game(&server, "white", "Rival", "Android");
     assert_eq!(field(&body, "hasGame"), "true", "body: {body}");
     assert_eq!(field(&body, "thinking"), "true", "body: {body}");
     // The engine (the human player's own declared colour) already moved -- `new_game`
@@ -651,7 +661,9 @@ fn external_session_with_human_white_makes_the_engine_open() {
     // opposite of what the human player declared.
     assert_eq!(field(&body, "humanColor"), "black", "body: {body}");
     assert!(
-        body.contains("\"external\":{\"rival\":\"Shambayev\",\"platform\":\"Android\",\"humanColor\":\"white\"}"),
+        body.contains(
+            "\"external\":{\"rival\":\"Rival\",\"platform\":\"Android\",\"humanColor\":\"white\"}"
+        ),
         "body: {body}"
     );
 }
@@ -665,7 +677,7 @@ fn external_session_with_human_black_waits_for_the_rivals_move() {
     let _ = std::fs::create_dir_all(&dir);
     let server = TestServer::start(&dir);
 
-    let body = new_external_game(&server, "black", "Shambayev", "Android");
+    let body = new_external_game(&server, "black", "Rival", "Android");
     assert_eq!(field(&body, "ply"), "0", "body: {body}");
     assert_eq!(field(&body, "lastEngineMove"), "null", "body: {body}");
     assert_eq!(field(&body, "humanColor"), "white", "body: {body}");
@@ -685,7 +697,7 @@ fn an_illegal_rival_move_is_rejected_without_breaking_the_external_session() {
     let server = TestServer::start(&dir);
     // The human player plays Black online, so White's opening move is the rival's,
     // entered manually.
-    new_external_game(&server, "black", "Shambayev", "Android");
+    new_external_game(&server, "black", "Rival", "Android");
 
     // No move creates a tuzdik from the initial position, so declining one
     // is illegal for every source pit.
@@ -701,7 +713,7 @@ fn an_illegal_rival_move_is_rejected_without_breaking_the_external_session() {
 }
 
 /// Saving an external session must write both the Markdown report and the
-/// `.tkn` under `experiments/results/manual/`, with the content the task
+/// `.tkn` under `data/games/tk-play/`, with the content the task
 /// requires: date, rival, platform, the human player's colour, ruleset, time control,
 /// our own engine's configuration, the full game and the declared result.
 /// Also checks that saving ends the session (the whole point of "closing
@@ -717,7 +729,7 @@ fn saving_an_external_session_writes_the_expected_report() {
     // the human player (as messenger) enters two of the rival's replies. `new_game`
     // only *starts* the engine's opening search (Fase 7 Bloque 1), so poll
     // it to completion before reading the position it left.
-    let started = new_external_game(&server, "white", "Motor+de+Shambayev", "Android");
+    let started = new_external_game(&server, "white", "Rival+Engine", "Android");
     assert_eq!(field(&started, "thinking"), "true", "started: {started}");
     let (status, mut body) = poll_thinking_until_done(&server);
     assert_eq!(status, 200, "body: {body}");
@@ -749,15 +761,15 @@ fn saving_an_external_session_writes_the_expected_report() {
 
     let md = std::fs::read_to_string(&md_path)
         .unwrap_or_else(|e| panic!("could not read {md_path} ({e}); saved response was: {saved}"));
-    assert!(md.contains("Motor de Shambayev"), "{md}");
+    assert!(md.contains("Rival Engine"), "{md}");
     assert!(md.contains("Android"), "{md}");
-    assert!(md.contains("Reglamento: kazakh"), "{md}");
-    assert!(md.contains("200 ms por jugada"), "{md}");
-    assert!(md.contains("Jugaste con blancas"), "{md}");
-    assert!(md.contains("ganaste tú"), "{md}");
-    assert!(md.contains("## Partida"), "{md}");
-    assert!(md.contains("1. B:"), "{md}");
-    assert!(md.contains("## Notas"), "{md}");
+    assert!(md.contains("Ruleset: kazakh"), "{md}");
+    assert!(md.contains("200 ms per move"), "{md}");
+    assert!(md.contains("You played White"), "{md}");
+    assert!(md.contains("you won"), "{md}");
+    assert!(md.contains("## Game"), "{md}");
+    assert!(md.contains("1. W:"), "{md}");
+    assert!(md.contains("## Notes"), "{md}");
 
     let tkn = std::fs::read_to_string(&tkn_path).unwrap();
     assert!(tkn.contains("Event"), "{tkn}");
@@ -770,7 +782,7 @@ fn saving_an_external_session_writes_the_expected_report() {
 }
 
 /// Trying to save an ordinary (non-external) game is rejected: the archive
-/// under `experiments/results/manual/` only ever holds real external
+/// under `data/games/tk-play/` only ever holds real external
 /// sessions.
 #[test]
 fn saving_an_ordinary_game_as_an_external_session_is_rejected() {
@@ -781,7 +793,7 @@ fn saving_an_ordinary_game_as_an_external_session_is_rejected() {
 
     let (status, body) = server.post("/api/external/save", "result=unfinished");
     assert_eq!(status, 400, "body: {body}");
-    assert!(body.contains("sesión externa"), "body: {body}");
+    assert!(body.contains("\"code\":\"not-external\""), "body: {body}");
 }
 
 /// The state a fresh game exposes must include the rival's own concrete
@@ -806,7 +818,7 @@ fn state_exposes_the_rivals_settings_for_the_opponent_card() {
     );
     assert_eq!(
         field(&state, "tcLabel"),
-        "200 ms por jugada",
+        "200 ms per move",
         "state: {state}"
     );
     assert_eq!(field(&state, "totalStones"), "162", "state: {state}");
@@ -859,11 +871,11 @@ fn saving_an_ordinary_game_is_rejected_before_it_is_over() {
 
     let (status, body) = server.post("/api/save", "name=mi+partida");
     assert_eq!(status, 400, "body: {body}");
-    assert!(body.contains("no ha terminado"), "body: {body}");
+    assert!(body.contains("\"code\":\"not-over\""), "body: {body}");
 }
 
 /// Once a game is over (here, by resignation), it can be saved under
-/// `experiments/results/games/`, with the human player's own chosen name -- spaces and
+/// `data/games/tk-play/`, with the human player's own chosen name -- spaces and
 /// case kept, per `sanitize_name` -- embedded in the file name, and the
 /// session ends. Saving again under the very same name later must not
 /// clobber the first file.
@@ -894,6 +906,28 @@ fn saving_a_resigned_game_writes_a_named_file_and_never_clobbers_one() {
         "saved: {saved}"
     );
 
+    // The game saved during this run is offered by "Resume" right away, and
+    // resuming it is accepted.
+    let stem = std::path::Path::new(&path)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .expect("file stem")
+        .to_string();
+    let (_, opponents) = server.get("/api/opponents");
+    assert!(
+        opponents.contains(&format!("\"stem\":\"{stem}\"")),
+        "opponents: {opponents}"
+    );
+    let (status, resumed) = server.post(
+        "/api/resume",
+        &format!(
+            "tkn={}&color=white&level=classic&tc=movetime&movetime_ms=100",
+            stem.replace(' ', "+")
+        ),
+    );
+    assert_eq!(status, 200, "resumed: {resumed}");
+    server.post("/api/resign", "");
+
     // A second game, resigned and saved under the very same name, must not
     // overwrite the first file: both must exist, at two different paths.
     new_classic_game(&server, "white");
@@ -918,7 +952,7 @@ fn external_save_with_a_name_embeds_it_in_the_filename() {
     let dir = std::env::temp_dir().join("tk-play-serve-external-save-name");
     let _ = std::fs::create_dir_all(&dir);
     let server = TestServer::start(&dir);
-    new_external_game(&server, "white", "Shambayev", "Android");
+    new_external_game(&server, "white", "Rival", "Android");
 
     let (status, saved) = server.post("/api/external/save", "result=win&name=Amistosa");
     assert_eq!(status, 200, "saved: {saved}");
@@ -937,11 +971,11 @@ fn external_save_of_an_unfinished_session_before_it_is_over_is_rejected() {
     let dir = std::env::temp_dir().join("tk-play-serve-external-save-unfinished");
     let _ = std::fs::create_dir_all(&dir);
     let server = TestServer::start(&dir);
-    new_external_game(&server, "white", "Shambayev", "Android");
+    new_external_game(&server, "white", "Rival", "Android");
 
     let (status, body) = server.post("/api/external/save", "result=unfinished");
     assert_eq!(status, 400, "body: {body}");
-    assert!(body.contains("terminado"), "body: {body}");
+    assert!(body.contains("\"code\":\"not-over\""), "body: {body}");
 
     // The session must still be intact (not accidentally ended).
     let (_, state) = server.get("/api/state");
@@ -973,10 +1007,7 @@ fn unlimited_time_control_never_adjudicates_the_human_on_time() {
         "ruleset=kazakh&color=white&level=classic&tc=none&movetime_ms=50",
     );
     assert_eq!(status, 200, "body: {body}");
-    assert!(
-        field(&body, "tcLabel").contains("sin límite") || body.contains("sin l\\u00edmite"),
-        "body: {body}"
-    );
+    assert!(field(&body, "tcLabel").contains("no limit"), "body: {body}");
 
     // The human player takes far longer than the engine's own 50 ms budget to answer;
     // under a real clock this would already be a timeout several times over.
@@ -991,7 +1022,7 @@ fn unlimited_time_control_never_adjudicates_the_human_on_time() {
 /// The real, interrupted game these resume tests replay.
 ///
 /// It lives in this crate's own `tests/fixtures/`, not under
-/// `experiments/results/manual/` where it was recorded. The first version of
+/// `data/games/tk-play/` where it was recorded. The first version of
 /// these tests reached across the repository for the recorded file directly,
 /// and that file was never committed -- so the whole suite passed on the
 /// machine that produced it and failed in CI, which is the one place where
@@ -1000,13 +1031,13 @@ fn interrupted_game_fixture() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/partida-interrumpida.tkn")
 }
 
-/// Copies the fixture `.tkn` at `src` into `dir/experiments/results/manual/`
+/// Copies the fixture `.tkn` at `src` into `dir/data/games/tk-play/`
 /// under the same file name, so [`crate::discovery`]'s scan finds it, and
 /// returns its file stem (the identifier `/api/resume`'s own `tkn` field
 /// takes).
 fn install_resumable_game(dir: &std::path::Path, src: &std::path::Path) -> String {
-    let manual = dir.join("experiments/results/manual");
-    std::fs::create_dir_all(&manual).expect("create experiments/results/manual");
+    let manual = dir.join("data/games/tk-play");
+    std::fs::create_dir_all(&manual).expect("create data/games/tk-play");
     let file_name = src.file_name().expect("fixture has a file name");
     std::fs::copy(src, manual.join(file_name)).expect("copy the fixture .tkn");
     src.file_stem()
@@ -1031,7 +1062,7 @@ fn a_timed_out_game_is_offered_and_resumes_playable() {
     let rs = tk_core::Ruleset::kazakh();
     let mut seed_game = tk_core::Game::new(rs);
     seed_game.set_header("Event", "e");
-    seed_game.set_header("White", "Jugador");
+    seed_game.set_header("White", "Player");
     seed_game.set_header("Black", "bot");
     let m1 = seed_game.position().legal_move_list(&rs)[0];
     seed_game.play(m1).unwrap();
@@ -1045,11 +1076,11 @@ fn a_timed_out_game_is_offered_and_resumes_playable() {
         .to_tkn(&tk_core::TknWriteOptions::default())
         .unwrap();
 
-    let manual = dir.join("experiments/results/manual");
+    let manual = dir.join("data/games/tk-play");
     std::fs::create_dir_all(&manual).unwrap();
     std::fs::write(manual.join("adjudicated.tkn"), tkn).unwrap();
 
-    // Discovery scans `experiments/results/manual/` once, at server startup:
+    // Discovery scans `data/games/tk-play/` once, at server startup:
     // the fixture must exist before the process is spawned.
     let server = TestServer::start(&dir);
 
@@ -1098,7 +1129,7 @@ fn resuming_a_game_already_terminal_by_the_rules_is_rejected() {
     let rs = tk_core::Ruleset::bestemshi();
     let mut game = tk_core::Game::new(rs);
     game.set_header("Event", "e");
-    game.set_header("White", "Jugador");
+    game.set_header("White", "Player");
     game.set_header("Black", "bot");
     loop {
         if game.outcome().is_some() {
@@ -1111,11 +1142,11 @@ fn resuming_a_game_already_terminal_by_the_rules_is_rejected() {
         .to_tkn(&tk_core::TknWriteOptions::default())
         .expect("a finished bestemshi game always has its mandatory headers");
 
-    let manual = dir.join("experiments/results/manual");
+    let manual = dir.join("data/games/tk-play");
     std::fs::create_dir_all(&manual).unwrap();
     std::fs::write(manual.join("finished.tkn"), tkn).unwrap();
 
-    // Discovery scans `experiments/results/manual/` once, at server startup.
+    // Discovery scans `data/games/tk-play/` once, at server startup.
     let server = TestServer::start(&dir);
 
     let (status, body) = server.post(
@@ -1124,7 +1155,7 @@ fn resuming_a_game_already_terminal_by_the_rules_is_rejected() {
     );
     assert_eq!(status, 400, "body: {body}");
     assert!(field(&body, "ok") == "false", "body: {body}");
-    assert!(body.contains("terminó"), "body: {body}");
+    assert!(body.contains("\"code\":\"game-over\""), "body: {body}");
 
     // Nothing was left in progress by the rejected attempt.
     let (_, state) = server.get("/api/state");
@@ -1167,7 +1198,7 @@ fn the_humans_own_saved_game_resumes_at_the_correct_score() {
     );
     let stem = install_resumable_game(&dir, &fixture);
 
-    // Discovery scans `experiments/results/manual/` once, at server startup.
+    // Discovery scans `data/games/tk-play/` once, at server startup.
     let server = TestServer::start(&dir);
 
     let (status, opponents) = server.get("/api/opponents");
@@ -1197,7 +1228,7 @@ fn the_humans_own_saved_game_resumes_at_the_correct_score() {
 /// `.session.json` companion file ([`crate::session_meta`]), so
 /// `/api/opponents` can only guess its external metadata from the `.tkn`'s
 /// own ordinary `White`/`Black` headers: the rival's name ("hard bot",
-/// `Black`, since `White` is the literal `"Jugador"`) is recoverable, the
+/// `Black`, since `White` is the literal `"Player"`) is recoverable, the
 /// platform is not and must read as `null` -- never invented, never silently
 /// dropped -- exactly what this task was written to fix.
 #[test]
@@ -1239,7 +1270,7 @@ fn the_humans_own_saved_game_without_a_companion_proposes_a_guessed_rival_only()
 /// 34 -- while also carrying the external metadata forward correctly.
 ///
 /// `color=black` here, not the `white` the real game actually was played as
-/// (`White "Jugador"` in the file): [`ResumeGameRequest::human_color`] is
+/// (`White "Player"` in the file): [`ResumeGameRequest::human_color`] is
 /// asked for again independently of the file by design (its own doc
 /// comment), and White is on move at ply 34 in this file, so declaring
 /// White here would make it *our own engine's* turn to suggest the human player's next
@@ -1306,12 +1337,12 @@ fn resuming_into_external_mode_inverts_the_colour_like_a_fresh_session() {
     let rs = tk_core::Ruleset::kazakh();
     let mut seed_game = tk_core::Game::new(rs);
     seed_game.set_header("Event", "e");
-    seed_game.set_header("White", "Jugador");
+    seed_game.set_header("White", "Player");
     seed_game.set_header("Black", "bot");
     let tkn = seed_game
         .to_tkn(&tk_core::TknWriteOptions::default())
         .unwrap();
-    let manual = dir.join("experiments/results/manual");
+    let manual = dir.join("data/games/tk-play");
     std::fs::create_dir_all(&manual).unwrap();
     std::fs::write(manual.join("fresh.tkn"), tkn).unwrap();
 
@@ -1324,14 +1355,16 @@ fn resuming_into_external_mode_inverts_the_colour_like_a_fresh_session() {
     let (status, body) = server.post(
         "/api/resume",
         "tkn=fresh&color=black&level=classic&tc=movetime&movetime_ms=200\
-         &mode=external&rival=Shambayev&platform=Android",
+         &mode=external&rival=Rival&platform=Android",
     );
     assert_eq!(status, 200, "body: {body}");
     assert_eq!(field(&body, "hasGame"), "true", "body: {body}");
     assert_eq!(field(&body, "ply"), "0", "body: {body}");
     assert_eq!(field(&body, "humanColor"), "white", "body: {body}");
     assert!(
-        body.contains("\"external\":{\"rival\":\"Shambayev\",\"platform\":\"Android\",\"humanColor\":\"black\"}"),
+        body.contains(
+            "\"external\":{\"rival\":\"Rival\",\"platform\":\"Android\",\"humanColor\":\"black\"}"
+        ),
         "body: {body}"
     );
 
@@ -1390,7 +1423,7 @@ fn archiving_an_external_session_writes_a_companion_file_and_resuming_recovers_i
         );
     }
 
-    // A fresh server: discovery only scans `experiments/results/manual/` at
+    // A fresh server: discovery only scans `data/games/tk-play/` at
     // startup, and the archived files above did not exist yet when the
     // first one started.
     let server = TestServer::start(&dir);
@@ -1608,4 +1641,113 @@ fn board_at_a_past_ply_replays_the_game_without_touching_it() {
 
     let (_, state) = server.get("/api/state");
     assert_eq!(field(&state, "ply"), "2", "state untouched: {state}");
+}
+
+// ---- Concurrency, timeouts and error codes -------------------------------
+
+/// A browser opens speculative connections it never uses. One of them must
+/// not block anybody else: while an idle socket is held open, a normal request
+/// is answered promptly.
+#[test]
+fn an_idle_connection_does_not_block_other_requests() {
+    let dir = std::env::temp_dir().join("tk-play-serve-idle-connection");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+
+    let idle = TcpStream::connect(("127.0.0.1", server.port)).expect("idle connection");
+    let started = std::time::Instant::now();
+    let (status, body) = server.get("/api/state");
+    assert_eq!(status, 200, "body: {body}");
+    let (status, page) = server.get("/");
+    assert_eq!(status, 200);
+    assert!(page.contains("<html"), "page: {page}");
+    let (status, js) = server.get("/js/main.js");
+    assert_eq!(status, 200);
+    assert!(js.contains("import"), "js: {js}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "requests behind an idle connection took {:?}",
+        started.elapsed()
+    );
+    drop(idle);
+}
+
+/// An idle connection is dropped by the server's read timeout instead of
+/// lingering: the server closes it without sending anything.
+#[test]
+fn an_idle_connection_is_closed_by_the_read_timeout() {
+    let dir = std::env::temp_dir().join("tk-play-serve-idle-timeout");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+
+    let mut idle = TcpStream::connect(("127.0.0.1", server.port)).expect("idle connection");
+    idle.set_read_timeout(Some(std::time::Duration::from_secs(15)))
+        .unwrap();
+    let started = std::time::Instant::now();
+    let mut buf = [0u8; 16];
+    let n = idle.read(&mut buf).expect("the server closes the socket");
+    assert_eq!(n, 0, "no response is expected on an idle connection");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(12),
+        "closed after {:?}",
+        started.elapsed()
+    );
+}
+
+/// Two requests at once are both answered, also while a third connection
+/// sends half a request and stalls.
+#[test]
+fn concurrent_requests_are_all_answered() {
+    let dir = std::env::temp_dir().join("tk-play-serve-concurrent");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+
+    let mut stalled = TcpStream::connect(("127.0.0.1", server.port)).expect("stalled connection");
+    stalled.write_all(b"GET /api/sta").unwrap();
+
+    let results: Vec<(u16, String)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = ["/api/state", "/api/opponents", "/js/model.js", "/app.css"]
+            .into_iter()
+            .map(|path| {
+                let server = &server;
+                scope.spawn(move || server.get(path))
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for (status, body) in &results {
+        assert_eq!(*status, 200, "body: {body}");
+    }
+    drop(stalled);
+}
+
+/// Errors carry a machine-readable `code` next to the message: the page
+/// decides on the code, never on the text.
+#[test]
+fn errors_carry_a_machine_readable_code() {
+    let dir = std::env::temp_dir().join("tk-play-serve-error-codes");
+    let _ = std::fs::create_dir_all(&dir);
+    let server = TestServer::start(&dir);
+
+    // No game yet.
+    let (status, body) = server.post("/api/thinking/poll", "");
+    assert_eq!(status, 400, "body: {body}");
+    assert_eq!(field(&body, "code"), "no-game", "body: {body}");
+
+    new_classic_game(&server, "white");
+
+    // Nothing is searching: cancelling is the one error the page ignores.
+    let (status, body) = server.post("/api/thinking/cancel", "");
+    assert_eq!(status, 400, "body: {body}");
+    assert_eq!(field(&body, "code"), "no-search", "body: {body}");
+
+    // A stale request is a 409 with its own code.
+    let (status, body) = server.post("/api/move", "source=1&from_ply=7");
+    assert_eq!(status, 409, "body: {body}");
+    assert_eq!(field(&body, "code"), "stale-position", "body: {body}");
+
+    // A missing parameter is a plain bad request.
+    let (status, body) = server.post("/api/move", "");
+    assert_eq!(status, 400, "body: {body}");
+    assert_eq!(field(&body, "code"), "bad-request", "body: {body}");
 }

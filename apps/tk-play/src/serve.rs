@@ -1,43 +1,50 @@
-//! `tk-play serve`: a graphical, browser-based version of `play` (Fase 6 web
-//! UI task).
+//! `tk-play serve`: a graphical, browser-based version of `play`.
 //!
-//! A bare `std::net::TcpListener` HTTP/1.1 server, no framework (the task's
-//! own dependency ban): one embedded page (`web/index.html` and the
-//! stylesheet and ES modules beside it, all `include_str!`) talks to a small
-//! JSON API over `application/x-www-form-urlencoded` requests. One game at a
-//! time, no sessions.
+//! A bare `std::net::TcpListener` HTTP/1.1 server, no framework: one embedded
+//! page (`web/index.html` and the stylesheet and ES modules beside it, all
+//! `include_str!`) talks to a small JSON API over
+//! `application/x-www-form-urlencoded` requests. One game at a time.
 //!
-//! **Request handling itself is still single-threaded and un-concurrent**,
-//! exactly as the Fase 6 task that wrote this file originally asked:
-//! requests are handled one connection after another on the same thread that
-//! accepts them, below, and that has not changed. What changed in Fase 7
-//! Bloque 1, as a **new** decision on top of that one (not a reopening of
-//! it -- approved explicitly under this framing): a `go` against the engine
-//! no longer runs *inside* a request at all. `crate::session::Session`
-//! hands it to a dedicated worker thread (`spawn_thinking_worker`) and
-//! returns immediately, so every request this loop handles -- including the
-//! one that starts a search -- is short again, the same "no concurrency in
-//! request handling" property the original design meant to protect. Before
-//! this change, one long `go` held the *entire* server hostage for its whole
-//! budget (up to 10s observed in practice): no other request, not even
-//! `GET /api/state`, could be answered until it returned. A short-lived
-//! `POST /api/thinking/poll`, called in a loop, is how the page now watches
-//! a search in flight and learns when it is done -- see
-//! `crate::session::Session::start_thinking`/`poll_thinking`/
-//! `cancel_thinking` for where the actual state lives. So the invariant this
-//! comment used to describe is not just preserved, it holds *better* than
-//! before: a busy engine can no longer starve every other request the way it
-//! used to.
+//! **Concurrency.** Every accepted connection is handled on its own thread, so
+//! an idle connection (browsers open speculative sockets they never use) can
+//! never block anybody else, and each stream carries a read and a write
+//! timeout so such sockets are dropped instead of lingering. The single
+//! `Session` lives behind an `Arc<Mutex<_>>`. The lock is held only while a
+//! request touches the session state: a request is read from the socket
+//! *before* locking, the response is computed under the lock into a
+//! `Response` value, and it is written to the socket *after* the lock is
+//! released. A search against the engine never runs inside a request at all:
+//! `crate::session::Session` hands it to a dedicated worker thread and the
+//! page watches it with short `POST /api/thinking/poll` calls, so the lock is
+//! never held across an engine search either. (Starting a game does spawn the
+//! engine process and wait for its handshake under the lock; that is the one
+//! long critical section, and it is the game being replaced anyway.)
 //!
-//! All game and engine logic is delegated to `crate::session`; this
-//! module only routes HTTP requests to it and serialises the result.
+//! All game and engine logic is delegated to `crate::session`; this module
+//! only routes HTTP requests to it and serialises the result.
 
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use crate::api;
+use crate::error::ApiError;
 use crate::http::{self, Request};
 use crate::session::Session;
+
+/// How long a connection may stay silent before the server drops it: an idle
+/// speculative socket from a browser must not hold a thread forever.
+const READ_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long writing a response may block on a client that stopped reading.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Most connections served at once; further ones are closed immediately. A
+/// local single-user page needs a handful, so this only bounds a runaway
+/// client.
+const MAX_CONNECTIONS: usize = 64;
 
 /// One embedded file: the path the page asks for it by, its media type, and
 /// its contents.
@@ -93,8 +100,8 @@ const ASSETS: &[Asset] = assets! {
 /// The page itself.
 const PAGE: &str = include_str!("web/index.html");
 
-/// Runs the server until the listener itself fails (accepting a broken
-/// individual connection never stops the loop).
+/// Runs the server until the listener itself fails (a broken individual
+/// connection never stops the loop).
 ///
 /// # Errors
 ///
@@ -103,153 +110,261 @@ const PAGE: &str = include_str!("web/index.html");
 /// the root for `crate::discovery`).
 pub fn run(engine: String, port: u16, timeout_ms: Option<u64>) -> Result<(), String> {
     let listener = TcpListener::bind(("127.0.0.1", port))
-        .map_err(|e| format!("no se pudo escuchar en 127.0.0.1:{port}: {e}"))?;
+        .map_err(|e| format!("cannot listen on 127.0.0.1:{port}: {e}"))?;
     let actual_port = listener
         .local_addr()
-        .map_err(|e| format!("no se pudo leer el puerto: {e}"))?
+        .map_err(|e| format!("cannot read the bound port: {e}"))?
         .port();
-    println!("tk-play serve: abre http://127.0.0.1:{actual_port} en tu navegador");
+    println!("tk-play serve: open http://127.0.0.1:{actual_port} in your browser");
 
-    let root: PathBuf = std::env::current_dir()
-        .map_err(|e| format!("no se pudo leer el directorio actual: {e}"))?;
-    let mut session = Session::new(root, engine, timeout_ms);
-    for stream in listener.incoming() {
-        match stream {
-            Ok(stream) => handle_connection(&mut session, &stream),
-            Err(e) => eprintln!("tk-play serve: conexión fallida: {e}"),
-        }
-    }
+    let root: PathBuf =
+        std::env::current_dir().map_err(|e| format!("cannot read the current directory: {e}"))?;
+    serve(listener, Session::new(root, engine, timeout_ms));
     Ok(())
 }
 
-/// Serves one embedded file. `no-store` because the only reason this server
-/// exists is to look at the page being worked on: a cached module from the
-/// previous build would be a lie, and there is nothing to save by caching a
-/// file that comes from memory over the loopback interface.
-fn reply_asset(stream: &TcpStream, content_type: &str, body: &str) {
-    if let Err(e) = http::write_response(
-        stream,
-        200,
-        "OK",
-        content_type,
-        &[("Cache-Control", "no-store")],
-        body.as_bytes(),
-    ) {
-        eprintln!("tk-play serve: error escribiendo la página: {e}");
+/// Accepts connections on `listener` forever, one thread per connection.
+fn serve(listener: TcpListener, session: Session) {
+    let session = Arc::new(Mutex::new(session));
+    let active = Arc::new(AtomicUsize::new(0));
+    for stream in listener.incoming() {
+        let stream = match stream {
+            Ok(stream) => stream,
+            Err(e) => {
+                eprintln!("tk-play serve: connection failed: {e}");
+                continue;
+            }
+        };
+        let guard = ConnectionGuard::enter(&active);
+        if guard.count > MAX_CONNECTIONS {
+            continue; // dropping the guard and the stream frees the slot
+        }
+        let session = Arc::clone(&session);
+        let spawned = std::thread::Builder::new()
+            .name("tk-play-conn".to_string())
+            .spawn(move || {
+                let _guard = guard; // released when the thread ends, panic included
+                handle_connection(&session, &stream);
+            });
+        if let Err(e) = spawned {
+            eprintln!("tk-play serve: cannot spawn a connection thread: {e}");
+        }
     }
 }
 
-fn reply_json(stream: &TcpStream, status: u16, reason: &str, body: &str) {
-    if let Err(e) = http::write_json(stream, status, reason, body) {
-        eprintln!("tk-play serve: error escribiendo la respuesta: {e}");
+/// One slot of the connection counter, released on drop so that a handler
+/// that panics (or a failed thread spawn) still frees it.
+struct ConnectionGuard {
+    counter: Arc<AtomicUsize>,
+    /// The number of connections including this one, at entry.
+    count: usize,
+}
+
+impl ConnectionGuard {
+    fn enter(counter: &Arc<AtomicUsize>) -> Self {
+        let count = counter.fetch_add(1, Ordering::SeqCst) + 1;
+        ConnectionGuard {
+            counter: Arc::clone(counter),
+            count,
+        }
     }
 }
 
-fn reply_ok_json(stream: &TcpStream, body: &str) {
-    reply_json(stream, 200, "OK", body);
+impl Drop for ConnectionGuard {
+    fn drop(&mut self) {
+        self.counter.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
-fn reply_error(stream: &TcpStream, message: &str) {
-    reply_json(stream, 400, "Bad Request", &api::error_json(message));
+/// Locks the session, recovering from poisoning: a handler that panicked
+/// must not turn every later request into a panic too.
+fn lock(session: &Mutex<Session>) -> MutexGuard<'_, Session> {
+    session.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Dispatches one already-read request to [`Session`] and writes the
-/// response. Never panics on a bad request: every error path from
-/// `session`/`api` becomes a `400` with `{"ok":false,"error":"..."}`
-/// instead (a crashed/unresponsive engine process is exactly such an error,
-/// per [`crate::session::Session`]'s own contract).
-fn handle_connection(session: &mut Session, stream: &TcpStream) {
+/// A fully computed HTTP response, written to the socket only after the
+/// session lock has been released.
+struct Response {
+    status: u16,
+    reason: &'static str,
+    content_type: &'static str,
+    headers: Vec<(&'static str, &'static str)>,
+    body: Vec<u8>,
+}
+
+impl Response {
+    fn new(status: u16, reason: &'static str, content_type: &'static str, body: Vec<u8>) -> Self {
+        Response {
+            status,
+            reason,
+            content_type,
+            headers: Vec::new(),
+            body,
+        }
+    }
+
+    /// An embedded file. `no-store` because the only reason this server
+    /// exists is to look at the page being worked on: a cached module from
+    /// the previous build would be a lie, and there is nothing to save by
+    /// caching a file that comes from memory over the loopback interface.
+    fn asset(content_type: &'static str, body: &str) -> Self {
+        let mut r = Response::new(200, "OK", content_type, body.as_bytes().to_vec());
+        r.headers.push(("Cache-Control", "no-store"));
+        r
+    }
+
+    fn json(status: u16, reason: &'static str, body: &str) -> Self {
+        Response::new(
+            status,
+            reason,
+            "application/json; charset=utf-8",
+            body.as_bytes().to_vec(),
+        )
+    }
+
+    fn ok_json(body: &str) -> Self {
+        Response::json(200, "OK", body)
+    }
+
+    fn text(status: u16, reason: &'static str) -> Self {
+        Response::new(
+            status,
+            reason,
+            "text/plain; charset=utf-8",
+            reason.as_bytes().to_vec(),
+        )
+    }
+
+    /// `Ok(body)` as a `200`; an error as its status (`409` for a stale
+    /// position, `400` otherwise) with its code.
+    fn from_result(result: Result<String, ApiError>) -> Self {
+        match result {
+            Ok(body) => Response::ok_json(&body),
+            Err(e) if e.code == "stale-position" => {
+                Response::json(409, "Conflict", &api::error_json(&e))
+            }
+            Err(e) => Response::json(400, "Bad Request", &api::error_json(&e)),
+        }
+    }
+
+    fn write(&self, stream: &TcpStream) {
+        if let Err(e) = http::write_response(
+            stream,
+            self.status,
+            self.reason,
+            self.content_type,
+            &self.headers,
+            &self.body,
+        ) {
+            eprintln!("tk-play serve: error writing the response: {e}");
+        }
+    }
+}
+
+/// Reads one request off `stream`, computes its response and writes it. The
+/// socket gets read and write timeouts first, and the session lock is only
+/// taken inside [`route`], never while this function waits on the socket.
+fn handle_connection(session: &Mutex<Session>, stream: &TcpStream) {
+    if stream.set_read_timeout(Some(READ_TIMEOUT)).is_err()
+        || stream.set_write_timeout(Some(WRITE_TIMEOUT)).is_err()
+    {
+        return;
+    }
     let request = match http::read_request(stream) {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("tk-play serve: petición ilegible: {e}");
+            eprintln!("tk-play serve: unreadable request: {e}");
             if let Some((status, reason)) = e.response {
-                let _ = http::write_response(
-                    stream,
-                    status,
-                    reason,
-                    "text/plain; charset=utf-8",
-                    &[],
-                    reason.as_bytes(),
-                );
+                Response::text(status, reason).write(stream);
             }
             return;
         }
     };
+    route(session, &request).write(stream);
+}
 
+/// Dispatches one already-read request to `Session`. Never panics on a bad
+/// request: every error path from `session`/`api` becomes a `400` with
+/// `{"ok":false,"code":"...","error":"..."}` instead (a crashed or
+/// unresponsive engine process is exactly such an error, per
+/// [`crate::session::Session`]'s own contract). A stale request (see
+/// [`ApiError`]'s `stale-position`) is a `409`.
+fn route(session: &Mutex<Session>, request: &Request) -> Response {
     if request.method == "POST" && !origin_is_allowed(request.origin.as_deref()) {
-        reply_forbidden(stream);
-        return;
+        return Response::text(403, "Forbidden");
     }
 
     match (request.method.as_str(), request.path.as_str()) {
-        ("GET", "/") => reply_asset(stream, "text/html; charset=utf-8", PAGE),
+        ("GET", "/") => Response::asset("text/html; charset=utf-8", PAGE),
         ("GET", "/api/opponents") => {
-            reply_ok_json(stream, &api::discovery_json(session.discovery()))
+            Response::ok_json(&api::discovery_json(lock(session).discovery()))
         }
-        ("GET", "/api/state") => reply_ok_json(stream, &api::state_json(&session.snapshot())),
-        ("POST", "/api/new") => dispatch(stream, request_new_game(session, &request)),
-        ("POST", "/api/resume") => dispatch(stream, request_resume_game(session, &request)),
-        ("POST", "/api/move") => dispatch_move(stream, request_move(session, &request)),
-        ("POST", "/api/engine-move") => {
-            dispatch_move(stream, request_engine_move(session, &request))
-        }
-        ("POST", "/api/hint") => dispatch_hint(stream, session),
-        ("POST", "/api/think-more") => dispatch_think_more(stream, session),
-        ("POST", "/api/thinking/poll") => dispatch(
-            stream,
-            session
-                .poll_thinking()
-                .map(|s| api::thinking_status_json(&s)),
-        ),
-        ("POST", "/api/thinking/cancel") => dispatch(
-            stream,
-            session
-                .cancel_thinking()
-                .map(|()| api::state_json(&session.snapshot())),
-        ),
-        ("POST", "/api/undo") => dispatch(stream, session.undo().map(|s| api::state_json(&s))),
-        ("POST", "/api/board") => dispatch(stream, request_board(session, &request)),
-        ("POST", "/api/resign") => dispatch(stream, session.resign().map(|s| api::state_json(&s))),
-        ("POST", "/api/save") => dispatch(stream, request_save_game(session, &request)),
-        ("POST", "/api/external/save") => {
-            dispatch(stream, request_save_external(session, &request))
-        }
-        ("POST", "/api/book") => dispatch(stream, request_book(session, &request)),
-        ("GET", "/api/tkn") => reply_tkn(stream, session),
+        ("GET", "/api/state") => Response::ok_json(&api::state_json(&lock(session).snapshot())),
+        ("GET", "/api/tkn") => reply_tkn(&lock(session)),
+        ("POST", path) => Response::from_result(route_post(session, path, request)),
         ("GET", path) => match ASSETS.iter().find(|(p, _, _)| *p == path) {
-            Some((_, content_type, body)) => reply_asset(stream, content_type, body),
-            None => reply_not_found(stream),
+            Some((_, content_type, body)) => Response::asset(content_type, body),
+            None => Response::text(404, "Not Found"),
         },
-        _ => reply_not_found(stream),
+        _ => Response::text(404, "Not Found"),
     }
 }
 
-fn reply_not_found(stream: &TcpStream) {
-    if let Err(e) = http::write_response(
-        stream,
-        404,
-        "Not Found",
-        "text/plain; charset=utf-8",
-        &[],
-        b"not found",
-    ) {
-        eprintln!("tk-play serve: error escribiendo 404: {e}");
-    }
-}
-
-/// Answers `403 Forbidden`, for a `POST` whose `Origin` header
-/// [`origin_is_allowed`] rejected, before any route runs.
-fn reply_forbidden(stream: &TcpStream) {
-    if let Err(e) = http::write_response(
-        stream,
-        403,
-        "Forbidden",
-        "text/plain; charset=utf-8",
-        &[],
-        b"forbidden",
-    ) {
-        eprintln!("tk-play serve: error escribiendo 403: {e}");
+/// Every `POST` route, as a body or an [`ApiError`].
+fn route_post(session: &Mutex<Session>, path: &str, request: &Request) -> Result<String, ApiError> {
+    let form = request.form();
+    match path {
+        "/api/new" => {
+            let req = api::parse_new_game_request(&form)?;
+            Ok(api::state_json(&lock(session).new_game(req)?))
+        }
+        "/api/resume" => {
+            let req = api::parse_resume_game_request(&form)?;
+            Ok(api::state_json(&lock(session).resume_game(req)?))
+        }
+        "/api/move" => request_move(session, &form),
+        "/api/engine-move" => request_engine_move(session, &form),
+        // Starting a search returns the current snapshot (`thinking: true`);
+        // the actual report comes later, from `POST /api/thinking/poll`.
+        "/api/hint" => {
+            let mut s = lock(session);
+            s.hint()?;
+            Ok(api::state_json(&s.snapshot()))
+        }
+        "/api/think-more" => {
+            let mut s = lock(session);
+            s.think_more()?;
+            Ok(api::state_json(&s.snapshot()))
+        }
+        "/api/thinking/poll" => Ok(api::thinking_status_json(&lock(session).poll_thinking()?)),
+        "/api/thinking/cancel" => {
+            let mut s = lock(session);
+            s.cancel_thinking()?;
+            Ok(api::state_json(&s.snapshot()))
+        }
+        "/api/undo" => Ok(api::state_json(&lock(session).undo()?)),
+        "/api/board" => {
+            let ply = api::parse_ply(&form)?;
+            Ok(format!(
+                "{{\"ok\":true,\"board\":{}}}",
+                api::board_snapshot_json(&lock(session).board_at(ply)?)
+            ))
+        }
+        "/api/resign" => Ok(api::state_json(&lock(session).resign()?)),
+        "/api/save" => {
+            let name = api::parse_save_game_request(&form)?;
+            let mut s = lock(session);
+            let path = s.save_game(&name)?;
+            Ok(api::save_game_json(&path, &s.snapshot()))
+        }
+        "/api/external/save" => {
+            let (result, name) = api::parse_save_external_request(&form)?;
+            let mut s = lock(session);
+            let saved = s.save_external(result, &name)?;
+            Ok(api::save_external_json(&saved, &s.snapshot()))
+        }
+        "/api/book" => request_book(session, &form),
+        _ => Err(ApiError::new("not-found", "unknown API route")),
     }
 }
 
@@ -279,171 +394,80 @@ fn origin_is_allowed(origin: Option<&str>) -> bool {
         || host_and_port.starts_with("localhost:")
 }
 
-fn request_new_game(session: &mut Session, request: &Request) -> Result<String, String> {
-    let form = request.form();
-    let req = api::parse_new_game_request(&form)?;
-    session.new_game(req).map(|s| api::state_json(&s))
+type Form = std::collections::HashMap<String, String>;
+
+/// The error a request guarded by `from_ply` gets when the game has moved on.
+/// Deliberately says nothing about whose fault it is: the same answer serves
+/// a duplicated request in an ordinary game and a page that has fallen behind
+/// an external session. The page tells it from a rejection by its code
+/// (`stale-position`, HTTP 409) and resyncs in silence.
+fn stale(what: &str, from_ply: u16, current: u16) -> ApiError {
+    ApiError::new(
+        "stale-position",
+        format!(
+            "this {what} was for a position that is no longer the current one \
+             (it was after {from_ply} plies and the game is at {current})"
+        ),
+    )
 }
 
-fn request_resume_game(session: &mut Session, request: &Request) -> Result<String, String> {
-    let form = request.form();
-    let req = api::parse_resume_game_request(&form)?;
-    session.resume_game(req).map(|s| api::state_json(&s))
-}
-
-/// Why an action against the current game was not applied, which is not the
-/// same question as what went wrong. "That move is not legal" and "that
-/// request was legal, but for a position that is no longer the current one"
-/// are different enough that the page has to be able to tell them apart
-/// without reading Spanish: the first is something to show the human player, the second
-/// is something to quietly resync from. They go out as `400` and `409`
-/// respectively.
-///
-/// Shared by `/api/move` and `/api/engine-move`: splitting the human player's own move
-/// from the engine's reply (`Session::play_human_move`'s own doc comment)
-/// still leaves both as one kind of request from the page's point of view --
-/// something that can be rejected outright or found to be stale -- so one
-/// error type and one `dispatch_move` serve both.
-enum MoveError {
-    Rejected(String),
-    Stale(String),
-}
-
-fn request_move(session: &mut Session, request: &Request) -> Result<String, MoveError> {
-    let form = request.form();
-    let (source, decline) = api::parse_move_request(&form).map_err(MoveError::Rejected)?;
-    if let Some(from_ply) = api::parse_from_ply(&form).map_err(MoveError::Rejected)? {
-        let current = session.snapshot().ply;
+/// `POST /api/move`: plays the human player's own move, guarded by `from_ply`
+/// (checked and applied under one lock, so a duplicate cannot slip between
+/// the two).
+fn request_move(session: &Mutex<Session>, form: &Form) -> Result<String, ApiError> {
+    let (source, decline) = api::parse_move_request(form)?;
+    let from_ply = api::parse_from_ply(form)?;
+    let mut s = lock(session);
+    if let Some(from_ply) = from_ply {
+        let current = s.snapshot().ply;
         if current != from_ply {
-            // Deliberately says nothing about whose fault it is: the same
-            // answer serves a duplicated request in an ordinary game and a
-            // page that has fallen behind an external session.
-            return Err(MoveError::Stale(format!(
-                "esta jugada iba para una posición que ya no es la actual \
-                 (iba tras {from_ply} jugadas y la partida va por {current})"
-            )));
+            return Err(stale("move", from_ply, current));
         }
     }
-    let (mid, gains, state) = session
-        .play_human_move(source, decline)
-        .map_err(MoveError::Rejected)?;
+    let (mid, gains, state) = s.play_human_move(source, decline)?;
     Ok(api::move_result_json(mid.as_ref(), &gains, &state))
 }
 
-/// Asks the engine to answer the move `/api/move` just confirmed
-/// (`Session::play_engine_reply`) -- a request of its own, so the page never
-/// has to wait for the engine to finish thinking before it can trust the
-/// board `/api/move` just handed it (`docs/history/fase-7.md`'s task for this
-/// file).
+/// `POST /api/engine-move`: starts the engine's answer to the move
+/// `/api/move` just confirmed (`Session::play_engine_reply`) -- a request of
+/// its own, so the page never has to wait for the engine to finish thinking
+/// before it can trust the board `/api/move` just handed it.
 ///
-/// `from_ply` guards this exactly like `/api/move`'s own does: the ply the
-/// page believed the position was at (the ply `/api/move` just reported,
-/// i.e. right after the human player's own move), so a duplicated request cannot make
-/// the engine answer twice.
-fn request_engine_move(session: &mut Session, request: &Request) -> Result<String, MoveError> {
-    let form = request.form();
-    if let Some(from_ply) = api::parse_from_ply(&form).map_err(MoveError::Rejected)? {
-        let current = session.snapshot().ply;
+/// `from_ply` guards this exactly like `/api/move`'s own does, so a
+/// duplicated request cannot make the engine answer twice.
+fn request_engine_move(session: &Mutex<Session>, form: &Form) -> Result<String, ApiError> {
+    let from_ply = api::parse_from_ply(form)?;
+    let mut s = lock(session);
+    if let Some(from_ply) = from_ply {
+        let current = s.snapshot().ply;
         if current != from_ply {
-            return Err(MoveError::Stale(format!(
-                "esta petición de respuesta del motor iba para una posición que ya no es la \
-                 actual (iba tras {from_ply} jugadas y la partida va por {current})"
-            )));
+            return Err(stale("engine-move request", from_ply, current));
         }
     }
-    let state = session.play_engine_reply().map_err(MoveError::Rejected)?;
-    Ok(api::state_json(&state))
-}
-
-fn dispatch_move(stream: &TcpStream, result: Result<String, MoveError>) {
-    match result {
-        Ok(body) => reply_ok_json(stream, &body),
-        Err(MoveError::Rejected(e)) => reply_error(stream, &e),
-        Err(MoveError::Stale(e)) => reply_json(stream, 409, "Conflict", &api::error_json(&e)),
-    }
+    Ok(api::state_json(&s.play_engine_reply()?))
 }
 
 /// The opening-book explorer (`POST /api/book`): read-only, and pointedly
 /// **not** about the game in progress. It takes a book and a line of moves,
 /// not a position from the session, so it can be opened and navigated with
 /// no game started at all -- which is how a reference tool has to work.
-fn request_book(session: &Session, request: &Request) -> Result<String, String> {
-    let form = request.form();
-    let (stem, line) = api::parse_book_request(&form)?;
-    let path = session.book_path(&stem)?;
+fn request_book(session: &Mutex<Session>, form: &Form) -> Result<String, ApiError> {
+    let (stem, line) = api::parse_book_request(form)?;
+    // Only the allow-listed path is taken under the lock; reading the book
+    // file happens after it is released.
+    let path = lock(session).book_path(&stem)?;
     let view = crate::book_view::view(&stem, &path, &line)?;
     Ok(api::book_view_json(&view))
 }
 
-fn request_board(session: &Session, request: &Request) -> Result<String, String> {
-    let ply = api::parse_ply(&request.form())?;
-    Ok(format!(
-        "{{\"ok\":true,\"board\":{}}}",
-        api::board_snapshot_json(&session.board_at(ply)?)
-    ))
-}
-
-fn request_save_game(session: &mut Session, request: &Request) -> Result<String, String> {
-    let form = request.form();
-    let name = api::parse_save_game_request(&form)?;
-    let path = session.save_game(&name)?;
-    let state = session.snapshot();
-    Ok(api::save_game_json(&path, &state))
-}
-
-fn request_save_external(session: &mut Session, request: &Request) -> Result<String, String> {
-    let form = request.form();
-    let (result, name) = api::parse_save_external_request(&form)?;
-    let saved = session.save_external(result, &name)?;
-    let state = session.snapshot();
-    Ok(api::save_external_json(&saved, &state))
-}
-
-fn dispatch(stream: &TcpStream, result: Result<String, String>) {
-    match result {
-        Ok(body) => reply_ok_json(stream, &body),
-        Err(e) => reply_error(stream, &e),
-    }
-}
-
-/// Starts a hint search and returns the current snapshot (`thinking: true`)
-/// -- the actual report comes later, from `POST /api/thinking/poll`
-/// (Fase 7 Bloque 1: `Session::hint` no longer waits for the engine).
-fn dispatch_hint(stream: &TcpStream, session: &mut Session) {
-    match session.hint() {
-        Ok(()) => reply_ok_json(stream, &api::state_json(&session.snapshot())),
-        Err(e) => reply_error(stream, &e),
-    }
-}
-
-/// Starts "pensar más" and returns the current snapshot (`thinking: true`)
-/// -- same pattern as [`dispatch_hint`], the actual (larger, possibly
-/// resumed) report comes later from `POST /api/thinking/poll` (Fase 7
-/// Bloque 3).
-fn dispatch_think_more(stream: &TcpStream, session: &mut Session) {
-    match session.think_more() {
-        Ok(()) => reply_ok_json(stream, &api::state_json(&session.snapshot())),
-        Err(e) => reply_error(stream, &e),
-    }
-}
-
-fn reply_tkn(stream: &TcpStream, session: &Session) {
+fn reply_tkn(session: &Session) -> Response {
     match session.save_tkn() {
         Ok(text) => {
-            if let Err(e) = http::write_response(
-                stream,
-                200,
-                "OK",
-                "text/plain; charset=utf-8",
-                &[(
-                    "Content-Disposition",
-                    "attachment; filename=\"partida.tkn\"",
-                )],
-                text.as_bytes(),
-            ) {
-                eprintln!("tk-play serve: error escribiendo el TKN: {e}");
-            }
+            let mut r = Response::new(200, "OK", "text/plain; charset=utf-8", text.into_bytes());
+            r.headers
+                .push(("Content-Disposition", "attachment; filename=\"game.tkn\""));
+            r
         }
-        Err(e) => reply_error(stream, &e),
+        Err(e) => Response::json(400, "Bad Request", &api::error_json(&e)),
     }
 }

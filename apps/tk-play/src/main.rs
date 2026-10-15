@@ -88,7 +88,7 @@ struct PlayArgs {
     #[arg(long, value_enum, default_value_t = HumanColor::White)]
     color: HumanColor,
     /// The human player's name, written to the `.tkn` headers.
-    #[arg(long, default_value = "Jugador")]
+    #[arg(long, default_value = tk_play::HUMAN_NAME)]
     name: String,
     /// Where the finished game is saved, in TKN.
     #[arg(long)]
@@ -183,8 +183,8 @@ fn parse_tc(text: &str) -> Result<TimeControl, String> {
     {
         if white_manager != ClockManager::Trivial || black_manager != ClockManager::Trivial {
             return Err(
-                "tk-play solo implementa el gestor de reloj trivial: quita el sufijo \
-                 ,manager=... de --tc"
+                "tk-play only implements the trivial clock manager: remove the \
+                 ,manager=... suffix from --tc"
                     .to_string(),
             );
         }
@@ -197,7 +197,7 @@ fn run_play(args: PlayArgs) -> Result<(), String> {
     let tc = parse_tc(&args.tc)?;
     if matches!(tc, TimeControl::Nodes(_) | TimeControl::Depth(_)) {
         return Err(
-            "play solo admite --tc movetime=... o clock=...; usa 'analyse' para nodes=/depth="
+            "play only accepts --tc movetime=... or clock=...; use 'analyse' for nodes=/depth="
                 .to_string(),
         );
     }
@@ -252,7 +252,7 @@ mod tests {
         assert!(parse_tc("clock=60000+1000").is_ok());
         assert!(parse_tc("clock=60000+1000,manager=trivial").is_ok());
         let err = parse_tc("clock=60000,manager=adaptive").unwrap_err();
-        assert!(err.contains("gestor de reloj trivial"), "{err}");
+        assert!(err.contains("trivial clock manager"), "{err}");
         assert!(parse_tc("clock=60000,manager=trivial:adaptive").is_err());
     }
 }
