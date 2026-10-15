@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "config": {
+    "tournament": "match",
+    "agents": [
+      "az:net=data/nets/kazakh/fb36-res3.safetensors,tb=data/tablebases/kazakh",
+      "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh"
+    ],
+    "ruleset": "kazakh",
+    "time_control": "movetime=10000",
+    "pairs": 30,
+    "opening_plies": null,
+    "openings_file": {
+      "path": "experiments/batch/runs/res3-10s/openings-21-50.txt",
+      "sha256": "3694b377f2ce5dd068e9dede1af171d4d64b7cf3d9acabd2852d8a33e011edbf"
+    },
+    "seed": 7760510976,
+    "threads": 8,
+    "sprt": null,
+    "event": "tk-arena"
+  },
+  "matches": [
+    {
+      "a": "az:net=data/nets/kazakh/fb36-res3.safetensors,tb=data/tablebases/kazakh",
+      "b": "az:net=data/nets/kazakh/fb311c-gen20.safetensors,tb=data/tablebases/kazakh",
+      "pairs": 30,
+      "games": 60,
+      "pentanomial": [
+        1,
+        4,
+        13,
+        4,
+        8
+      ],
+      "wins": 32,
+      "draws": 10,
+      "losses": 18,
+      "score": 0.6166666666666667,
+      "elo": 82.58955521976088,
+      "elo_ci95": [
+        11.60191815527308,
+        161.1875962150378
+      ],
+      "elo_infinite": false,
+      "forfeits": {
+        "a": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        },
+        "b": {
+          "illegal-move": 0,
+          "timeout": 0,
+          "crash": 0
+        }
+      },
+      "sprt": null,
+      "nodes": 12908187983,
+      "totals": {
+        "a": {
+          "time_s": 38705.9395814,
+          "nodes": 5490477842,
+          "plies": 4358
+        },
+        "b": {
+          "time_s": 38757.0946739,
+          "nodes": 7417710141,
+          "plies": 4355
+        }
+      },
+      "resumed_pairs": 0,
+      "elapsed_s": 10851.316685,
+      "games_per_s": 0.005529282919457991
+    }
+  ],
+  "games_file": "2026-10-15-res3-vs-gen20-movetime10000-reserve-p21-50.tkn",
+  "elapsed_s": 10851.3245999,
+  "games_per_s": 0.005529278886427647
+}
