@@ -85,6 +85,7 @@ config in `experiments/`.
 3. **Anywhere: review 3.**
    - An independent referee review (`docs/paper/review-3.md`) and an audit of the new numbers against their JSONs, as in `audit-rev2.md`.
    - Answer them in `review-3-response.md`, and repeat until the referee recommends minor revision or acceptance.
+   - Review 4 (`docs/paper/review-4.md`, 2026-10-15): minor revision; answered in `review-4-response.md`. Remaining: the two coordinator runs (idle re-run of pairs 20 to 25 of the 9Qumalaqv2 match; replay through `tk-core` and 9Qumalaqv2's perft), Gonza's items (public URL and DOI, Table 1 re-run on tag `v1.0`), and the 9qum.com contact.
 3b. **External opponents (Gonza, 2026-10-13/14): submission waits for these matches.**
    - 9Qumalaqv2: done 2026-10-14, champion 49-0-1 in 25 pairs at `movetime=1000` (`experiments/log/2026-10-14-ext-9qumalaqv2-match.md`, draft §7.6.1). Pending: ansarzeinulla/9Q (after a rules check) and 9qum.com (next rival, after contacting its owners), under ADR 0019 on `kazakh-balanced-600`; the draft's §7.6.1 holds the `TODO(data)`.
    - Details: `docs/roadmap.md` §10 (c2), `docs/external-contenders.md` §10, `docs/external-contacts.md`.
