@@ -20,6 +20,10 @@ use std::io::Read;
 use std::path::Path;
 use std::time::SystemTime;
 
+/// The name `tk-play` writes into a `.tkn`'s `White`/`Black` header for the
+/// human player (`serve` and `play` alike).
+pub const HUMAN_NAME: &str = "Player";
+
 /// One rule set's discovered opponent files.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct RulesetFiles {
@@ -34,7 +38,7 @@ pub(crate) struct RulesetFiles {
     pub has_tablebase: bool,
 }
 
-/// One `.tkn` file under `experiments/results/manual/` that actually parses
+/// One `.tkn` file under `data/games/tk-play/` (the folder `tk-play` saves into) that actually parses
 /// as a game ([`tk_core::Game::from_tkn`]) and can be offered to
 /// [`crate::session::Session::resume_game`]: its file stem plus the ruleset
 /// its own `[Ruleset ...]` header declares, so the web page can offer the
@@ -86,10 +90,11 @@ pub(crate) struct ExternalHint {
     /// only a guess.
     pub recorded: bool,
     /// The external rival's name: the real one when `recorded`, otherwise a
-    /// guess from `White`/`Black` (whichever header is not the literal
-    /// string `"Jugador"` -- the name [`crate::session::Session::new_game`]
-    /// always writes for the human player himself, in either mode). `None` when even
-    /// that guess is not possible (e.g. neither header is `"Jugador"`).
+    /// guess from `White`/`Black` (whichever header is not the human
+    /// player's own name, [`HUMAN_NAME`] -- the name
+    /// [`crate::session::Session::new_game`] writes for the human player in
+    /// either mode). `None` when even that guess is not possible (e.g.
+    /// neither header names the human player).
     pub rival: Option<String>,
     /// The platform description. Only ever `Some` when `recorded`.
     pub platform: Option<String>,
@@ -99,7 +104,7 @@ pub(crate) struct ExternalHint {
 }
 
 /// Recovers `game`'s own [`ExternalHint`]: `stem`'s own companion file under
-/// `manual_dir` (`experiments/results/manual/`) if there is one, otherwise a
+/// `manual_dir` (`data/games/tk-play/`) if there is one, otherwise a
 /// guess from `game`'s ordinary `White`/`Black` headers.
 #[must_use]
 fn external_hint(manual_dir: &Path, stem: &str, game: &tk_core::Game) -> ExternalHint {
@@ -117,8 +122,8 @@ fn external_hint(manual_dir: &Path, stem: &str, game: &tk_core::Game) -> Externa
     // already has -- exactly the human player's own real archived external session,
     // saved before this companion file existed.
     let guessed_rival = match (game.header("White"), game.header("Black")) {
-        (Some("Jugador"), Some(other)) => Some(other.to_string()),
-        (Some(other), Some("Jugador")) => Some(other.to_string()),
+        (Some(human), Some(other)) if human == HUMAN_NAME => Some(other.to_string()),
+        (Some(other), Some(human)) if human == HUMAN_NAME => Some(other.to_string()),
         _ => None,
     };
     ExternalHint {
@@ -136,7 +141,7 @@ pub(crate) struct Discovery {
     pub rulesets: Vec<(String, RulesetFiles)>,
     /// File stems of `.tkb` opening books under `data/books/`.
     pub books: Vec<String>,
-    /// Saved games under `experiments/results/manual/` that can be resumed,
+    /// Saved games under `data/games/tk-play/` that can be resumed,
     /// sorted by stem for a stable menu order.
     pub resumable_games: Vec<ResumableGame>,
 }
@@ -341,7 +346,7 @@ fn ruleset_name_of(rs: &tk_core::Ruleset) -> Option<String> {
 /// header) is silently skipped, the same treatment [`list_with_ext`] gives an
 /// unreadable directory.
 #[must_use]
-fn list_resumable_games(dir: &Path) -> Vec<ResumableGame> {
+pub(crate) fn list_resumable_games(dir: &Path) -> Vec<ResumableGame> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -409,8 +414,7 @@ pub(crate) fn discover(root: &Path) -> Discovery {
         rulesets.push((name.to_string(), files));
     }
     let books = list_books(&root.join("data").join("books"));
-    let resumable_games =
-        list_resumable_games(&root.join("experiments").join("results").join("manual"));
+    let resumable_games = list_resumable_games(&saved_games_dir(root));
     Discovery {
         rulesets,
         books,
@@ -448,13 +452,18 @@ pub(crate) fn book_path(root: &Path, stem: &str) -> std::path::PathBuf {
     root.join("data").join("books").join(format!("{stem}.tkb"))
 }
 
-/// Path to a resumable saved game under `experiments/results/manual/`.
+/// The folder every game `tk-play serve` saves goes into, and the one
+/// "Resume" lists: `data/games/tk-play/` (under `data/`, which holds whatever
+/// a binary reads or writes, and which git ignores).
 #[must_use]
-pub(crate) fn manual_game_path(root: &Path, stem: &str) -> std::path::PathBuf {
-    root.join("experiments")
-        .join("results")
-        .join("manual")
-        .join(format!("{stem}.tkn"))
+pub(crate) fn saved_games_dir(root: &Path) -> std::path::PathBuf {
+    root.join("data").join("games").join("tk-play")
+}
+
+/// Path to a resumable saved game under [`saved_games_dir`].
+#[must_use]
+pub(crate) fn saved_game_path(root: &Path, stem: &str) -> std::path::PathBuf {
+    saved_games_dir(root).join(format!("{stem}.tkn"))
 }
 
 #[cfg(test)]
@@ -702,7 +711,7 @@ mod tests {
     fn sample_tkn() -> String {
         let mut game = tk_core::Game::new(tk_core::Ruleset::kazakh());
         game.set_header("Event", "test");
-        game.set_header("White", "Jugador");
+        game.set_header("White", HUMAN_NAME);
         game.set_header("Black", "rival");
         let m = game.position().legal_move_list(game.ruleset())[0];
         game.play(m).unwrap();
@@ -717,7 +726,7 @@ mod tests {
             line!()
         ));
         let _ = std::fs::remove_dir_all(&dir);
-        let manual = dir.join("experiments/results/manual");
+        let manual = dir.join("data/games/tk-play");
         std::fs::create_dir_all(&manual).unwrap();
         std::fs::write(manual.join("my-game.tkn"), sample_tkn()).unwrap();
 
@@ -729,7 +738,7 @@ mod tests {
                 ruleset: "kazakh".to_string(),
                 // No dedicated headers here, so only the `Black` name is
                 // recoverable as a guessed rival (`White` is the literal
-                // `"Jugador"` `sample_tkn` always writes).
+                // `HUMAN_NAME` `sample_tkn` always writes).
                 external_hint: ExternalHint {
                     recorded: false,
                     rival: Some("rival".to_string()),
@@ -755,13 +764,13 @@ mod tests {
             line!()
         ));
         let _ = std::fs::remove_dir_all(&dir);
-        let manual = dir.join("experiments/results/manual");
+        let manual = dir.join("data/games/tk-play");
         std::fs::create_dir_all(&manual).unwrap();
 
         let mut game = tk_core::Game::new(tk_core::Ruleset::kazakh());
         game.set_header("Event", "test");
         game.set_header("White", "hard bot");
-        game.set_header("Black", "Jugador");
+        game.set_header("Black", HUMAN_NAME);
         let tkn = game.to_tkn(&tk_core::TknWriteOptions::default()).unwrap();
         std::fs::write(manual.join("ext-game.tkn"), tkn).unwrap();
         crate::session_meta::write(
@@ -801,7 +810,7 @@ mod tests {
             line!()
         ));
         let _ = std::fs::remove_dir_all(&dir);
-        let manual = dir.join("experiments/results/manual");
+        let manual = dir.join("data/games/tk-play");
         std::fs::create_dir_all(&manual).unwrap();
         std::fs::write(manual.join("broken.tkn"), b"not a game").unwrap();
 
@@ -812,10 +821,10 @@ mod tests {
     }
 
     #[test]
-    fn manual_game_path_builds_the_expected_location() {
+    fn saved_game_path_builds_the_expected_location() {
         assert_eq!(
-            manual_game_path(Path::new("/root"), "my-game"),
-            Path::new("/root/experiments/results/manual/my-game.tkn")
+            saved_game_path(Path::new("/root"), "my-game"),
+            Path::new("/root/data/games/tk-play/my-game.tkn")
         );
     }
 }

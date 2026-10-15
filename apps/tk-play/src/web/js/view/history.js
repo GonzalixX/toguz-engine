@@ -21,7 +21,7 @@ let lastKey = null;
 function moveSpan(notation, ply) {
   const span = el('span', 'hply', notation);
   span.dataset.ply = String(ply);
-  span.title = 'Ver la posición tras esta jugada';
+  span.title = 'Show the position after this move';
   span.addEventListener('click', () => emit('reviewPly', ply));
   return span;
 }
@@ -51,8 +51,8 @@ export function renderHistory() {
   setDisplay($('review-bar'), reviewed !== null, 'flex');
   if (reviewed !== null) {
     setText($('review-text'), reviewed === 0
-      ? 'Viendo la posición inicial'
-      : `Viendo la posición tras la jugada ${reviewed} de ${history.length}`);
+      ? 'Viewing the starting position'
+      : `Viewing the position after move ${reviewed} of ${history.length}`);
     $('btn-review-prev').disabled = reviewed <= 0;
     $('btn-review-next').disabled = reviewed >= history.length;
   }

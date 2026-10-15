@@ -31,24 +31,24 @@ export function renderPlayerCards() {
   // that suggests moves.
   setText($('pc-top-name'), s.external ? `${s.external.rival} (${s.external.platform})` : s.rivalLabel);
   const topBadges = [{ text: colorLabel(top) }];
-  if (s.external) topBadges.push({ text: `motor asistente: ${s.rivalLabel}` });
+  if (s.external) topBadges.push({ text: `assistant engine: ${s.rivalLabel}` });
   topBadges.push({ text: s.tcLabel });
   // In an external session the bottom line already says what to do about
-  // the rival's turn ("introduce la jugada del rival"), so saying "mueve"
+  // the rival's turn ("enter the rival's move"), so saying "to move"
   // up here as well would be the same fact twice.
-  if (!s.terminal && !s.external && s.side === top) topBadges.push({ text: 'mueve', kind: 'turn' });
+  if (!s.terminal && !s.external && s.side === top) topBadges.push({ text: 'to move', kind: 'turn' });
   badgeList($('pc-top-badges'), topBadges);
 
-  setText($('pc-bottom-name'), s.external ? 'Tú (jugando online)' : 'Tú');
+  setText($('pc-bottom-name'), s.external ? 'You (playing the real game)' : 'You');
   const bottomBadges = [{ text: colorLabel(humanColor), kind: 'you' }];
   if (!s.terminal) {
     const yourTurn = s.side === s.humanColor;
     if (s.external) {
       bottomBadges.push(yourTurn
-        ? { text: 'introduce la jugada del rival', kind: 'turn' }
-        : { text: 'calculando tu jugada online' });
+        ? { text: "enter the rival's move", kind: 'turn' }
+        : { text: 'working out your move for the real game' });
     } else if (yourTurn) {
-      bottomBadges.push({ text: 'te toca a ti', kind: 'turn' });
+      bottomBadges.push({ text: 'your turn', kind: 'turn' });
     }
   }
   badgeList($('pc-bottom-badges'), bottomBadges);
@@ -76,5 +76,5 @@ export function renderPlayerCards() {
   // The engine's last move is the analysis column's first row, in full, so
   // the only live figure left here is the one nothing else says: how much
   // material is sitting in your own row.
-  setText($('pc-bottom-live'), s.external ? '' : `${model.pitsOf(bottom).reduce((a, b) => a + b, 0)} piedras en tu fila`);
+  setText($('pc-bottom-live'), s.external ? '' : `${model.pitsOf(bottom).reduce((a, b) => a + b, 0)} stones in your row`);
 }

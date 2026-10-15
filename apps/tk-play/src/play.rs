@@ -64,7 +64,7 @@ fn winner_of(color: Color) -> Winner {
 }
 
 fn io_err(e: io::Error) -> String {
-    format!("error de E/S: {e}")
+    format!("I/O error: {e}")
 }
 
 /// Reads one line, trimmed. `None` on EOF (Ctrl-D/Ctrl-Z).
@@ -135,10 +135,10 @@ fn human_turn(
     output: &mut impl Write,
 ) -> Result<bool, String> {
     loop {
-        write!(output, "tu jugada (o 'resign')> ").map_err(io_err)?;
+        write!(output, "your move (or 'resign')> ").map_err(io_err)?;
         output.flush().map_err(io_err)?;
         let Some(line) = read_line(input)? else {
-            return Err("entrada terminada (EOF) antes de que acabara la partida".to_string());
+            return Err("input ended (EOF) before the game finished".to_string());
         };
         let pos = *game.position();
         let rs = *game.ruleset();
@@ -149,9 +149,9 @@ fn human_turn(
             }
             Ok(HumanInput::Move(m)) => match game.play(m) {
                 Ok(()) => return Ok(true),
-                Err(e) => writeln!(output, "jugada ilegal: {e}").map_err(io_err)?,
+                Err(e) => writeln!(output, "illegal move: {e}").map_err(io_err)?,
             },
-            Err(e) => writeln!(output, "no se entiende esa jugada: {e}").map_err(io_err)?,
+            Err(e) => writeln!(output, "cannot understand that move: {e}").map_err(io_err)?,
         }
     }
 }
@@ -194,7 +194,7 @@ fn engine_turn(
     }));
     let elapsed = start.elapsed();
     let report = outcome
-        .map_err(|_| "el motor ha fallado o no responde; abortando la partida".to_string())?;
+        .map_err(|_| "the engine failed or is not responding; aborting the game".to_string())?;
 
     let timed_out = match (tc, clock.as_mut()) {
         (TimeControl::MoveTime { per_move, grace }, _) => elapsed > per_move + grace,
@@ -209,7 +209,7 @@ fn engine_turn(
     let notation = pos.move_to_notation(&rs, report.best_move);
     writeln!(
         output,
-        "el motor juega {notation}  valor {}  nodos {}  profundidad {}  tiempo {} ms",
+        "engine plays {notation}  value {}  nodes {}  depth {}  time {} ms",
         report.score,
         report.nodes,
         report.depth,
@@ -218,26 +218,26 @@ fn engine_turn(
     .map_err(io_err)?;
 
     game.play(report.best_move)
-        .map_err(|e| format!("el motor devolvió una jugada ilegal ({notation}): {e}"))?;
+        .map_err(|e| format!("the engine returned an illegal move ({notation}): {e}"))?;
     Ok(true)
 }
 
 /// Prints the final result and saves the game to `cfg.out` as TKN.
 fn finish(game: &Game, cfg: &PlayConfig, output: &mut impl Write) -> Result<(), String> {
     match game.winner() {
-        Some(Winner::Draw) => writeln!(output, "partida terminada: empate").map_err(io_err)?,
+        Some(Winner::Draw) => writeln!(output, "game over: draw").map_err(io_err)?,
         Some(w) if winner_of(cfg.human_color) == w => {
-            writeln!(output, "partida terminada: ¡ganas tú!").map_err(io_err)?;
+            writeln!(output, "game over: you win!").map_err(io_err)?;
         }
-        Some(_) => writeln!(output, "partida terminada: gana el motor").map_err(io_err)?,
-        None => writeln!(output, "partida terminada sin resultado").map_err(io_err)?,
+        Some(_) => writeln!(output, "game over: the engine wins").map_err(io_err)?,
+        None => writeln!(output, "game over: no result").map_err(io_err)?,
     }
     let tkn = game
         .to_tkn(&TknWriteOptions::default())
         .map_err(|e| e.to_string())?;
     std::fs::write(&cfg.out, tkn)
-        .map_err(|e| format!("no se pudo escribir {}: {e}", cfg.out.display()))?;
-    writeln!(output, "partida guardada en {}", cfg.out.display()).map_err(io_err)?;
+        .map_err(|e| format!("cannot write {}: {e}", cfg.out.display()))?;
+    writeln!(output, "game saved to {}", cfg.out.display()).map_err(io_err)?;
     Ok(())
 }
 

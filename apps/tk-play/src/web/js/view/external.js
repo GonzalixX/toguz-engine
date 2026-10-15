@@ -1,7 +1,7 @@
 //! The permanent mode strip (every game), the external-session "play this
 //! online" banner above the board, and the archiving row under the
 //! controls. The latter two are hidden outright in an ordinary game, which
-//! is also when "Rendirse" exists at all.
+//! is also when "Resign" exists at all.
 
 import { $, setText, setValue, setDisplay, setClass } from '../dom.js';
 import { state } from '../model.js';
@@ -22,14 +22,14 @@ function renderModeBanner() {
   if (!s.external) {
     setText(
       banner,
-      `Partida normal — juegas con ${colorLabel(s.humanColor)} contra ${s.rivalLabel}.`,
+      `Normal game: you play ${colorLabel(s.humanColor)} against ${s.rivalLabel}.`,
     );
     return;
   }
   setText(
     banner,
-    `Sesión externa — transcribes a ${s.external.rival} (${s.external.platform}); tú juegas ` +
-      `con ${colorLabel(s.external.humanColor)} allí y el motor te aconseja.`,
+    `External session: you transcribe ${s.external.rival} (${s.external.platform}); you play ` +
+      `${colorLabel(s.external.humanColor)} there and the engine advises you.`,
   );
 }
 
@@ -55,18 +55,18 @@ export function renderExternal() {
   // already the two player lines right under this banner.
   if (s.lastEngineMove) {
     const m = s.lastEngineMove;
-    setText($('external-move'), `Juega esto online: ${m.notation}`);
-    setText($('external-move-detail'), `valor ${m.scoreStones.toFixed(2)} · ${engineMoveDetail(m)}`);
+    setText($('external-move'), `Play this in the real game: ${m.notation}`);
+    setText($('external-move-detail'), `value ${m.scoreStones.toFixed(2)} · ${engineMoveDetail(m)}`);
   } else {
-    setText($('external-move'), 'Esperando la jugada del rival');
+    setText($('external-move'), "Waiting for the rival's move");
     setText($('external-move-detail'), '');
   }
 
   setText($('external-input-hint'), s.terminal
-    ? 'Partida terminada: archiva la sesión abajo cuando quieras.'
+    ? 'Game over: archive the session below whenever you like.'
     : (s.side === s.humanColor
-      ? `Ahora introduce abajo la jugada que ${s.external.rival} acaba de jugar online.`
-      : 'Calculando tu próxima jugada online…'));
+      ? `Now enter the move ${s.external.rival} just played in the real game.`
+      : 'Working out your next move for the real game…'));
 
   setValue($('external-result'), state.ui.externalResult);
 }

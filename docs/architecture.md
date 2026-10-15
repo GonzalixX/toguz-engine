@@ -1392,7 +1392,7 @@ formula `tk-arena` and `tk-protocol` use (see `tk-clock` above), behind
   page embedded in the binary (`web/index.html` + `app.css` + ES modules in
   `web/js/`, all `include_str!`, no CDN or bundler: works without network) that
   talks to the process through a hand-written JSON API (`api.rs`/`json.rs`)
-  over `session::Session` (one game at a time, no concurrency). The
+  over `session::Session` (one game at a time; the session sits behind one lock). The
   page offers a playable board, an evaluation bar, move history, a
   hint (`/api/hint`), resign (`/api/resign`), undo of the human player's
   last move plus the engine's reply (`/api/undo`, `Session::undo`: not under
@@ -1409,11 +1409,12 @@ formula `tk-arena` and `tk-protocol` use (see `tk-clock` above), behind
   progress (including the network's policy via `Info::policy`, see the
   `tk-protocol` section above) and `POST /api/thinking/cancel` actually aborts
   the search — `search_gumbel_watched` genuinely cuts the ongoing
-  search, not just stops waiting for it. The connection-accepting loop
-  (`serve.rs`) is strictly sequential, one connection after another on
-  the same thread; since no request runs forever inside
-  a search (a long `go` runs on its own worker thread), the connection
-  queue never gets stuck behind it. Discovering which networks/NNUE/tables/
+  search, not just stops waiting for it. Each accepted connection
+  is handled on its own thread (`serve.rs`) with read and write timeouts, so
+  idle sockets block nobody; the session lock is never held across a search
+  or a socket write. API errors carry a stable machine-readable `code`
+  (`error.rs`). Games are saved to `data/games/tk-play/` (gitignored), the
+  folder "Resume" lists. Discovering which networks/NNUE/tables/
   books are available to offer in the interface (`discovery.rs`)
   scans `data/nets/<ruleset>/`, `data/tablebases/<ruleset>/`
   and `data/books/*.tkb` from `std::env::current_dir()` — no flag

@@ -175,28 +175,28 @@ pub(crate) fn read_request(stream: &TcpStream) -> Result<Request, ReadError> {
     (&mut reader)
         .take(MAX_HEADER_LINE_BYTES as u64)
         .read_line(&mut line)
-        .map_err(|e| ReadError::fatal(format!("error de E/S leyendo la petición: {e}")))?;
+        .map_err(|e| ReadError::fatal(format!("I/O error reading the request: {e}")))?;
     if line.is_empty() {
         return Err(ReadError::fatal(
-            "conexión cerrada antes de enviar una petición",
+            "connection closed before a request was sent",
         ));
     }
     if line.len() >= MAX_HEADER_LINE_BYTES && !line.ends_with('\n') {
         return Err(ReadError::rejected(
             431,
             "Request Header Fields Too Large",
-            format!("línea de petición de más de {MAX_HEADER_LINE_BYTES} bytes"),
+            format!("request line longer than {MAX_HEADER_LINE_BYTES} bytes"),
         ));
     }
     let mut parts = line.trim_end().splitn(3, ' ');
     let method = parts
         .next()
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| ReadError::fatal("línea de petición vacía"))?
+        .ok_or_else(|| ReadError::fatal("empty request line"))?
         .to_ascii_uppercase();
     let target = parts
         .next()
-        .ok_or_else(|| ReadError::fatal("línea de petición sin ruta"))?;
+        .ok_or_else(|| ReadError::fatal("request line without a path"))?;
     let path = strip_query(target);
 
     let mut content_length: usize = 0;
@@ -207,7 +207,7 @@ pub(crate) fn read_request(stream: &TcpStream) -> Result<Request, ReadError> {
             return Err(ReadError::rejected(
                 431,
                 "Request Header Fields Too Large",
-                format!("más de {MAX_HEADERS} cabeceras"),
+                format!("more than {MAX_HEADERS} headers"),
             ));
         }
         header_count += 1;
@@ -216,12 +216,12 @@ pub(crate) fn read_request(stream: &TcpStream) -> Result<Request, ReadError> {
         (&mut reader)
             .take(MAX_HEADER_LINE_BYTES as u64)
             .read_line(&mut header_line)
-            .map_err(|e| ReadError::fatal(format!("error de E/S leyendo cabeceras: {e}")))?;
+            .map_err(|e| ReadError::fatal(format!("I/O error reading headers: {e}")))?;
         if header_line.len() >= MAX_HEADER_LINE_BYTES && !header_line.ends_with('\n') {
             return Err(ReadError::rejected(
                 431,
                 "Request Header Fields Too Large",
-                format!("cabecera de más de {MAX_HEADER_LINE_BYTES} bytes"),
+                format!("header longer than {MAX_HEADER_LINE_BYTES} bytes"),
             ));
         }
         let trimmed = header_line.trim_end_matches(['\r', '\n']);
@@ -242,7 +242,7 @@ pub(crate) fn read_request(stream: &TcpStream) -> Result<Request, ReadError> {
         return Err(ReadError::rejected(
             413,
             "Payload Too Large",
-            format!("Content-Length {content_length} supera el máximo de {MAX_BODY_BYTES}"),
+            format!("Content-Length {content_length} exceeds the maximum of {MAX_BODY_BYTES}"),
         ));
     }
 
@@ -250,7 +250,7 @@ pub(crate) fn read_request(stream: &TcpStream) -> Result<Request, ReadError> {
     if content_length > 0 {
         reader
             .read_exact(&mut body)
-            .map_err(|e| ReadError::fatal(format!("error de E/S leyendo el cuerpo: {e}")))?;
+            .map_err(|e| ReadError::fatal(format!("I/O error reading the body: {e}")))?;
     }
 
     Ok(Request {
@@ -287,27 +287,6 @@ pub(crate) fn write_response(
     write!(w, "\r\n").map_err(|e| e.to_string())?;
     w.write_all(body).map_err(|e| e.to_string())?;
     w.flush().map_err(|e| e.to_string())
-}
-
-/// Writes a JSON body with `200 OK` (or another status, for errors).
-///
-/// # Errors
-///
-/// See [`write_response`].
-pub(crate) fn write_json(
-    stream: &TcpStream,
-    status: u16,
-    reason: &str,
-    body: &str,
-) -> Result<(), String> {
-    write_response(
-        stream,
-        status,
-        reason,
-        "application/json; charset=utf-8",
-        &[],
-        body.as_bytes(),
-    )
 }
 
 #[cfg(test)]

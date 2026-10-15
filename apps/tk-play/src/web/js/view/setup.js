@@ -43,25 +43,25 @@ export function renderSetup() {
     setText(
       $('f-resume-note'),
       games.length === 0
-        ? 'No se ha encontrado ninguna partida guardada en experiments/results/manual/.'
+        ? 'No saved games found in data/games/tk-play/. Games you save from the end-of-game dialog show up here.'
         : '',
     );
     setRadio('f-resume-external', f.resumeExternal ? 'external' : 'normal');
     setText(
       $('f-resume-hint-note'),
       f.resumeHintRecorded
-        ? 'Modo, rival, plataforma y color propuestos desde el fichero guardado de esta sesión.'
+        ? "Mode, rival, platform and colour proposed from this session's saved file."
         : (f.rival
-          ? `Esta partida no guarda su propio modo: se propone «${f.rival}» como rival (deducido de los nombres de la partida), pero la plataforma no se pudo recuperar del fichero -- escríbela si continúas en modo externo.`
-          : 'Esta partida no guarda su propio modo ni rival/plataforma; complétalos tú si continúas en modo externo.'),
+          ? `This game does not record its own mode: "${f.rival}" is proposed as the rival (guessed from the player names in the game), but the platform could not be recovered from the file; type it in if you continue as an external session.`
+          : 'This game does not record its own mode, rival or platform; fill them in if you continue as an external session.'),
     );
   }
-  setText($('f-color-label'), external ? 'Tu color en la partida real' : 'Tu color');
+  setText($('f-color-label'), external ? 'Your colour in the real game' : 'Your colour');
   setText(
     $('f-color-note'),
     external
-      ? 'El color con el que tú juegas online, directamente -- no el que aparece en el tablero de aquí, que es el del rival (tú lo transcribes).'
-      : 'El color con el que juegas tú en el tablero.',
+      ? "The colour you play in the real game, directly. It is not the one on the board here, which is the rival's (you transcribe their moves)."
+      : 'The colour you play on the board.',
   );
   setValue($('f-rival'), f.rival);
   setValue($('f-platform'), f.platform);
@@ -103,7 +103,7 @@ export function renderSetup() {
   setText(
     $('f-tc-note'),
     unlimited
-      ? 'El motor sigue usando este tiempo por jugada; tu propio reloj no existe, así que nunca puedes perder por tiempo.'
+      ? 'The engine still uses this time per move; you have no clock, so you can never lose on time.'
       : '',
   );
 

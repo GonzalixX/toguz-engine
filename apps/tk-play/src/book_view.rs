@@ -95,7 +95,7 @@ pub(crate) fn view(
     for text in line {
         let mv = pos
             .parse_move(&rs, text)
-            .map_err(|e| format!("jugada {text:?} inválida en esta línea: {e}"))?;
+            .map_err(|e| format!("move {text:?} is invalid in this line: {e}"))?;
         played.push(pos.move_to_notation(&rs, mv));
         pos.make_move(&rs, mv);
     }
