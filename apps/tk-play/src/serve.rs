@@ -9,10 +9,10 @@
 //! an idle connection (browsers open speculative sockets they never use) can
 //! never block anybody else, and each stream carries a read and a write
 //! timeout so such sockets are dropped instead of lingering. The single
-//! [`Session`] lives behind an `Arc<Mutex<_>>`. The lock is held only while a
+//! `Session` lives behind an `Arc<Mutex<_>>`. The lock is held only while a
 //! request touches the session state: a request is read from the socket
 //! *before* locking, the response is computed under the lock into a
-//! [`Response`] value, and it is written to the socket *after* the lock is
+//! `Response` value, and it is written to the socket *after* the lock is
 //! released. A search against the engine never runs inside a request at all:
 //! `crate::session::Session` hands it to a dedicated worker thread and the
 //! page watches it with short `POST /api/thinking/poll` calls, so the lock is
@@ -283,7 +283,7 @@ fn handle_connection(session: &Mutex<Session>, stream: &TcpStream) {
     route(session, &request).write(stream);
 }
 
-/// Dispatches one already-read request to [`Session`]. Never panics on a bad
+/// Dispatches one already-read request to `Session`. Never panics on a bad
 /// request: every error path from `session`/`api` becomes a `400` with
 /// `{"ok":false,"code":"...","error":"..."}` instead (a crashed or
 /// unresponsive engine process is exactly such an error, per
