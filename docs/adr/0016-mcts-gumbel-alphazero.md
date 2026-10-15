@@ -1570,3 +1570,51 @@ only when the bytes in use approach the cap. Below the cap the search is
 bit-for-bit identical to before (goldens recorded from the previous code, 1
 to 16 threads). Cost: 2-5 % per simulation (`benches/RESULTS.md`, roadmap
 4.8); no Elo measurement (Gonza, 2026-10-08: better by construction).
+
+## Addendum (2026-10-15) — a safety reserve on the `az` time budget
+
+`az` does not search its caller's whole time budget: `AzAgent::effective_budget`
+gives the search `t - max(10 ms, 10 % of t)` (at most half of `t`), the
+same rule for `movetime=` and for the per-move share of a `clock=` budget.
+A budget with no time (`nodes=`, `depth=`) is untouched, so every fixed-node
+result stays identical. The agent's own `movetime=` cap (roadmap 1.1) is not
+reserved: it is a smaller budget the agent chose, not the referee's deadline.
+
+Why: the search checks its deadline between batches and still returns past
+it. A 2026-10-15 match (`fb36-res3` vs `fb311c-gen20`, both with `tb=`,
+`--tc movetime=10000`, arena `--threads 8`) lost 34 of 40 games on time.
+Earlier clock matches lost a few games the same way at `movetime=1000` to
+`5000`, so the overshoot grows with the budget. Measured with the same
+agents and 8 pairs at `movetime=10000`, `--threads 8` (8 games at once),
+time past the search's own target per move:
+
+| reserve | moves | p50 | p95 | p99 | max | moves > 50 ms past the deadline |
+|---|---|---|---|---|---|---|
+| none (main 822afdd) | 125 | 0 ms | 99 ms | 132 ms | 544 ms | 12 |
+| 5 % (target 9500 ms) | 320 | 0 ms | 163 ms | 314 ms | 717 ms | 2 |
+| 10 % (target 9000 ms) | 415 | 0 ms | 124 ms | 321 ms | 937 ms | 0 |
+
+The 10 % row leaves out the first 70 moves of its run: the machine was
+unplugged and then went into modern standby on a lid close (event log,
+10:31:16 to 10:32:30), which froze all 8 games for 36 s. The other two runs
+saw no power events. At the start of the 10 % run, before the standby and
+while unplugged, four moves landed 460 to 606 ms past the target, still
+inside the reserve. The first two rows explain the original match: 12
+forfeits in 125 moves is 9.6 % per move, and over about 20 searched moves
+a game that predicts 87 % of games lost on time, against the 85 % (34/40)
+observed.
+
+The tail is heavy: a few moves stall hundreds of milliseconds past the
+target, and the largest value seen grew with the sample (544, 717, 937 ms).
+5 % plus the 50 ms grace (550 ms) did not cover it; 10 % (1050 ms) did in
+415 moves, with 113 ms to spare over the worst one, so it is a mitigation
+with a measured margin, not a guarantee. The 10 ms floor
+covers short budgets. The root cause of the overshoot itself was not
+diagnosed (Gonza, 2026-10-15: a buffer instead of a deep diagnosis). One
+lead for whoever takes it up: the overshoots come in clusters across the
+concurrent games (consecutive moves in the referee's order, games whose
+moves end at the same moment), which points to something shared by the
+process or the machine rather than to one search's arithmetic. The claim in
+roadmap 4.8 that the engine never overshoots a deadline does not hold
+without this reserve, and with it only up to the margin above. Cost: 10 % less search per move under a clock; its Elo
+was not measured.
