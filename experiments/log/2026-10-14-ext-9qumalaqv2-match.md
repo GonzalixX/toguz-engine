@@ -38,8 +38,11 @@
 ## Amendment (full text: `experiments/batch/runs/ext-9q/AMENDMENT.md`)
 
 The registered 200 pairs became **25 pairs** (the first 25 openings). The match was stopped there because the champion
-had won every pair played when the cut was decided (18-0 after 9 pairs), which is sufficient evidence for Q5 and saves compute.
-The cut only reduces the precision of the magnitude. The 10 pairs played before the cut are part of the 25: the run
+had won every pair played, which is sufficient evidence for Q5, and the cut saves compute (about 13 hours of the machine
+alone). It was decided after 9 complete pairs (18-0) and applied from pair 11. The cut only reduces the precision of the magnitude.
+The 15 pairs after the cut (pairs 11 to 25) are 14 pairs 2-0 and one 1-1 (29-0-1 in games): pair sign test 14-0, p = 1.2e-4 two-sided;
+Wilson 95 % lower bound for 29 of 30 games 0.833, Elo above +280. Pairs 20 to 25 ran with background builds using 6 of 16 threads
+(deviation from the registered idle machine; an idle re-run of those six openings is pending). The 10 pairs played before the cut are part of the 25: the run
 resumed from its per-pair journal, whose header (pair count and openings hash) was updated; the played pairs are
 untouched and the original is kept as `journal-200-header-backup.journal.0`.
 
