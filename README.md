@@ -84,7 +84,7 @@ GPU, no inference runtime to install. Full command manual:
 [`docs/cli.md`](docs/cli.md).
 
 **Endgame tablebases** are the one artifact you generate yourself
-(5.75 GiB on disk, ~7.65 GiB peak RAM, a few hours):
+(5.75 GiB on disk, ~7.65 GiB peak RAM, about 6 minutes: 343 s on the author's laptop):
 
 ```sh
 ./target/release/tk-tbgen --ruleset kazakh --from-layer 0 --to-layer 7
@@ -101,7 +101,7 @@ Without them the engine still plays, a little weaker in the endgame.
 Open the printed URL (`http://127.0.0.1:8080`, local only; the server does not
 open the browser). The page offers the classical engine, the NNUE one, the
 network, and the network with tablebases (once generated), an optional opening
-book, clocks, hints and `.tkn` download. The page is in Spanish.
+book, clocks and hints, and saves finished games to disk as `.tkn`. The page is in Spanish.
 `tk-play play` (terminal) and `tk-play analyse` (review a saved game) are in
 the CLI manual.
 
