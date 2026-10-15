@@ -161,7 +161,7 @@ pub struct AzAgent {
     tree_bytes: TreeBytes,
     /// Wall-clock cap set by [`AzAgent::with_movetime_cap`] (roadmap 1.1).
     /// `None` when no cap was set: every search then uses the caller's own
-    /// [`Budget::time`] unmodified, same as before this addendum.
+    /// [`Budget::time`], less only its safety reserve (`time_after_reserve`).
     movetime_cap: Option<Duration>,
     /// Node cap set by [`AzAgent::with_nodes_cap`] (roadmap 1.1, twin of
     /// `movetime_cap` for `--tc nodes=` runs). `None` when no cap was set:
@@ -418,6 +418,28 @@ impl From<tk_search::mcts::GumbelReport> for GumbelReportOwned {
     }
 }
 
+/// Share of a caller's time budget, in percent, that the search leaves
+/// unused ([`time_after_reserve`]).
+const TIME_RESERVE_PERCENT: u32 = 10;
+
+/// Smallest safety reserve taken from a caller's time budget
+/// ([`time_after_reserve`]).
+const TIME_RESERVE_MIN: Duration = Duration::from_millis(10);
+
+/// The time a search aims at when its caller gave it `time` (ADR 0016
+/// addendum 2026-10-15): `time - max(TIME_RESERVE_MIN, 10 % of time)`,
+/// the reserve never more than half of `time`. A Gumbel search checks its
+/// deadline between batches and still returns some time past it (up to
+/// 717 ms at `movetime=10000` with eight concurrent games, 2026-10-15),
+/// while the arena forfeits a move only 50 ms past it; the reserve covers
+/// that overshoot in proportion to the budget.
+fn time_after_reserve(time: Duration) -> Duration {
+    let reserve = (time * TIME_RESERVE_PERCENT / 100)
+        .max(TIME_RESERVE_MIN)
+        .min(time / 2);
+    time - reserve
+}
+
 impl AzAgent {
     /// Applies [`AzAgent::with_movetime_cap`]'s and [`AzAgent::with_nodes_cap`]'s
     /// caps, if any, to `budget`, independently of each other: with no cap
@@ -435,10 +457,18 @@ impl AzAgent {
     /// [`AzAgent::continue_thinking`], and transitively [`AzAgent::choose`]/
     /// [`AzAgent::choose_with_insight`]) applies both caps, so there is
     /// exactly one copy of this rule.
+    ///
+    /// Before the cap, a caller's [`Budget::time`] loses its safety reserve
+    /// ([`time_after_reserve`], ADR 0016 addendum 2026-10-15): the caller's
+    /// time is a deadline the referee enforces, while the cap is this
+    /// agent's own choice of a smaller budget, so only the former is
+    /// shortened. A budget with no time (nodes, depth) is untouched, so
+    /// fixed-node results do not change.
     fn effective_budget(&self, budget: Budget) -> Budget {
+        let caller_time = budget.time.map(time_after_reserve);
         let time = match self.movetime_cap {
-            None => budget.time,
-            Some(cap) => Some(budget.time.map_or(cap, |t| t.min(cap))),
+            None => caller_time,
+            Some(cap) => Some(caller_time.map_or(cap, |t| t.min(cap))),
         };
         let nodes = match self.nodes_cap {
             None => budget.nodes,
@@ -870,7 +900,7 @@ mod tests {
     // ---- `with_movetime_cap` / `effective_budget` (roadmap 1.1) ------
 
     #[test]
-    fn effective_budget_is_unchanged_with_no_cap_set() {
+    fn effective_budget_only_takes_the_time_reserve_with_no_cap_set() {
         let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
         let agent = AzAgent::new(net, default_opts(), 1);
         let budget = Budget {
@@ -878,7 +908,13 @@ mod tests {
             nodes: Some(10),
             depth: None,
         };
-        assert_eq!(agent.effective_budget(budget), budget);
+        assert_eq!(
+            agent.effective_budget(budget),
+            Budget {
+                time: Some(Duration::from_millis(40)),
+                ..budget
+            }
+        );
         assert_eq!(agent.effective_budget(Budget::nodes(10)), Budget::nodes(10));
     }
 
@@ -902,13 +938,31 @@ mod tests {
     }
 
     #[test]
-    fn effective_budget_leaves_a_smaller_time_budget_unchanged() {
+    fn effective_budget_leaves_a_smaller_time_budget_less_only_its_reserve() {
         let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
         let cap = Duration::from_millis(100);
         let agent = AzAgent::new(net, default_opts(), 1).with_movetime_cap(cap);
         let small = Duration::from_millis(20);
         let effective = agent.effective_budget(Budget::time(small));
-        assert_eq!(effective.time, Some(small));
+        assert_eq!(effective.time, Some(Duration::from_millis(10)));
+    }
+
+    #[test]
+    fn time_after_reserve_keeps_ten_percent_at_least_ten_ms_at_most_half() {
+        let ms = Duration::from_millis;
+        // 10 % binds from 100 ms up.
+        assert_eq!(time_after_reserve(ms(10_000)), ms(9_000));
+        assert_eq!(time_after_reserve(ms(1_000)), ms(900));
+        assert_eq!(time_after_reserve(ms(100)), ms(90));
+        // Below 100 ms the 10 ms floor binds.
+        assert_eq!(time_after_reserve(ms(50)), ms(40));
+        assert_eq!(time_after_reserve(ms(20)), ms(10));
+        // Below 20 ms the reserve is half the budget, never all of it.
+        assert_eq!(time_after_reserve(ms(8)), ms(4));
+        assert_eq!(time_after_reserve(Duration::ZERO), Duration::ZERO);
+        // A year-long `go infinite` budget does not overflow.
+        let year = Duration::from_secs(365 * 24 * 3600);
+        assert_eq!(time_after_reserve(year), year - year / 10);
     }
 
     #[test]
@@ -1007,7 +1061,7 @@ mod tests {
         let agent = AzAgent::new(net, default_opts(), 1).with_nodes_cap(16);
         let effective = agent.effective_budget(Budget::time(Duration::from_millis(50)));
         assert_eq!(effective.nodes, Some(16));
-        assert_eq!(effective.time, Some(Duration::from_millis(50)));
+        assert_eq!(effective.time, Some(Duration::from_millis(40)));
     }
 
     #[test]
