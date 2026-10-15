@@ -24,7 +24,7 @@ load 2
 load 0
 load 3
 match start 2026-10-14T20:18:05Z
-200-pair run stopped for amendment 2 (25 pairs) 2026-10-14T20:22:32Z
+200-pair run stopped for amendment 2 (25 pairs: champion had won every pair played, sufficient evidence, saves compute) 2026-10-14T20:22:32Z
 load 3
 load 1
 load 2
