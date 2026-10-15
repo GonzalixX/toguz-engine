@@ -638,11 +638,15 @@ use MCTS: PVS/MTD(f), classic `tk-engine`, existing benches).
   needs room for one more node: when there is none, selection skips the
   children without a node, and a node with none left ends the descent with its
   own mean. The check happens before anything is pushed. The vectors are
-  `Chunked` (fixed segments of 1,024 nodes / 4,096 edges, appended when one
-  fills, `mcts/chunked.rs`): growing the tree never reallocates or copies what
-  it holds, so no growth copies a large block inside a batch the clock cannot
-  interrupt, and an element never changes address; the memory allocated
-  exceeds `Arena::bytes` by at most one segment per sequence per tree. The
+  `Chunked` (fixed segments of 16,384 nodes / 131,072 edges, 1.125 / 1.5 MiB,
+  appended when one fills, `mcts/chunked.rs`): growing the tree never
+  reallocates or copies what it holds, so no growth copies a large block
+  inside a batch the clock cannot interrupt, and an element never changes
+  address; the memory allocated exceeds `Arena::bytes` by at most one segment
+  per sequence per sub-arena. Segments stay above the Windows heap's
+  direct-allocation threshold (about 1 MiB): smaller ones went through the
+  process heap's single lock and stalled every game of an arena process
+  together (ADR 0016 addendum 2026-10-15, root cause). The
   logical budgets (`Room::claim`) are separate from memory. The cap is a runtime setting: `MctsSearcher::with_tree_bytes(TreeBytes)`
   (default 1 GiB), `AzAgent::with_tree_bytes`, spec parameter `az:...,tree_mb=<MiB>`
   (default 1024, fixed so measurements reproduce). `TreeBytes::new` rejects, with
