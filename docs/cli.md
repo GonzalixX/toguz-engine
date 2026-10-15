@@ -712,7 +712,7 @@ the arrow keys, to look at the board after it), a hint (asks the engine
 for its preferred move without playing it, and outlines its pit; the
 search detail lists visits and value per move), undoing your last move
 and the engine's reply (not with a clock or in an external session),
-resigning, downloading the in-progress game as `.tkn`, a browser for the
+resigning, saving the finished game to disk as `.tkn` (a dialog at the end of the game writes it under `experiments/results/games/`; the page has no download link), a browser for the
 loaded opening book (which moves it records and with what weight at each
 position in the line) and an external-session mode to manually log a
 game played outside `tk-play` (e.g. on another platform).
@@ -724,7 +724,7 @@ equal time. Fairy-Stockfish does not implement `togyzkumalak`
 (thoroughly investigated in Phase 2 Step 7; see ADR 0013 addendum), so
 the real anchor is the third-party AlphaZero engine
 `third_party/alpha_zero_toguz_Qumalaq` (Eraly-ml, MIT; not committed,
-Gonza clones it by hand) wrapped in a homegrown TKP server,
+cloned by hand) wrapped in a homegrown TKP server,
 `python/alphazero-bridge/tkp_bridge.py` (environment
 [uv](https://docs.astral.sh/uv/); full detail, options and rule
 differences from `Ruleset::kazakh()` in

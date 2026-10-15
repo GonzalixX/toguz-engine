@@ -1370,7 +1370,7 @@ formula `tk-arena` and `tk-protocol` use (see `tk-clock` above), behind
 `lib.rs` declares the modules; `main.rs` is `clap` and dispatch. Only what
 `main.rs` calls is `pub`; everything else is `pub(crate)`.
 
-- `play`: a full game between Gonza (via `stdin`/`stdout`) and a TKP engine,
+- `play`: a full game between a human (via `stdin`/`stdout`) and a TKP engine,
   with clock control (`--tc movetime=<ms>[+<grace>]` or
   `--tc clock=<base_ms>[+<inc_ms>]`; `nodes=`/`depth=` are rejected here
   because a real game clock doesn't make sense with them, see
@@ -1398,8 +1398,9 @@ formula `tk-arena` and `tk-protocol` use (see `tk-clock` above), behind
   last move plus the engine's reply (`/api/undo`, `Session::undo`: not under
   a real clock, not in an external session, not after a resignation or a
   flag fall), a read-only look back at any earlier position from the move
-  list (`/api/board`, `Session::board_at`), download of the game as
-  `.tkn` (`/api/tkn`), an explorer for the loaded opening book
+  list (`/api/board`, `Session::board_at`), saving of the finished game to
+  disk as `.tkn` (`experiments/results/games/`, offered in a dialog at the end;
+  the raw `GET /api/tkn` exists but the page has no download link), an explorer for the loaded opening book
   (`book_view.rs`, `/api/book`) and an "external session" mode to record by
   hand a game played outside the engine (`session.rs`). **The search doesn't
   block the server while it thinks**: `Session::start_thinking` spawns a

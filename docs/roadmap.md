@@ -42,7 +42,8 @@ in `experiments/ELO.md` and the logs it indexes.
    `experiments/log/2026-10-09-champion-fb311c-gen20.md`).
 3. **The right network for the budget** (3.6) - measured 2026-10-09, not
    adopted: the residual net ties at 1 s and loses at 100 ms, so the v1 ships
-   one network (`experiments/log/2026-10-09-roadmap-3.6-res3.md`); the paper's
+   one network (`experiments/log/2026-10-09-roadmap-3.6-res3.md`); at 10 s it is ahead (+88.7 [+28.9, +154.2],
+   `experiments/log/2026-10-15-res3-vs-gen20-10s.md`) and the switch at long controls is pending (§10 item 5); the paper's
    time fit puts the crossing near 345 ms (slope does not survive Holm, adjusted p 0.089 in revision 2's family of 46, which revision 3 replaced by declared families; §10 item 5).
 4. **A sensible clock default** - done, the current one is kept (4.5).
 5. **An opening book built by the champion itself** - done 2026-10-10:
@@ -376,7 +377,7 @@ Order from here:
    - **Remaining:** (1) Q5 integration: done 2026-10-14 (9Qumalaqv2 in the draft); (2) a quick review 4; (3) Gonza's items: the Zenodo deposit, the contacts, optionally games against TogyzQumalaq Pro, checking whether `kz.enu` has four levels; (4) submission: LaTeX in the venue's template, arXiv, then the journal.
 3. 3.20 is deferred to the future (Gonza, 2026-10-14). 3.22 is closed (2026-10-13: 12 epochs against 6 at generation 20, 0.0 [-16.7, +16.7]).
 4. Deeper or wider books if needed: v1.1 already covers every first move and reply (at least 33 positions under each) (`experiments/log/2026-10-10-book-fb311c-gen20.md`, follow-up).
-5. **Network by time budget (status, no decision to switch).** `fb36-res3` against `fb311c-gen20` (`experiments/log/2026-10-13-paper-queues-part2.md`): the residual net loses at 100 ms (-19.4), ties at 300 ms and 1 s, wins at 3 s (+45.4 [+2.7, +89.5], 100 pairs). The post hoc fit (paper §7.5) puts the crossover near 0.35 s, but it does not survive multiplicity correction (paper Appendix H), and the residual net differs in training recipe and data. The engine keeps one network. A firm answer would need re-runs at 3 s and 10 s with more pairs (a few hours, machine alone) and ideally a residual net trained with the champion's recipe. Option, not scheduled.
+5. **Network by time budget (decision: switch at long controls; implementation pending).** `fb36-res3` against `fb311c-gen20` (`experiments/log/2026-10-13-paper-queues-part2.md`, `experiments/log/2026-10-15-res3-vs-gen20-10s.md`): -19.4 at 100 ms, +19.1 at 300 ms, +8.7 at 1 s, +45.4 at 3 s (100 pairs), **+88.7 [+28.9, +154.2] at 10 s** (50 pairs, machine alone, 0 forfeits). The residual net is ahead at 10 s with an interval clear of zero, and the curve supports switching to it at long time controls (five-cell post hoc fit: crossing near 0.32 s; it differs in training recipe and data). Next: implement network-by-budget in `tk-engine`, with the threshold set from the curve (around 1 s per move) and verified by a match at the chosen budgets. A residual net trained with the champion's recipe stays optional.
 6. Opportunistic: section 5's round-sizing, sections 6 and 8.
 
 Parked as measurement-only (Gonza, 2026-10-08), in section 9: 1.1's time
