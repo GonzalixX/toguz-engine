@@ -453,12 +453,17 @@ pub(super) struct Arena {
     pub(super) edges: Chunked<Edge, EDGE_SEGMENT_SHIFT>,
 }
 
-/// Nodes per segment of [`Arena::nodes`], as a power of two: 1,024 nodes,
-/// 72 KiB.
-pub(super) const NODE_SEGMENT_SHIFT: u32 = 10;
-/// Edges per segment of [`Arena::edges`], as a power of two: 4,096 edges,
-/// 48 KiB.
-pub(super) const EDGE_SEGMENT_SHIFT: u32 = 12;
+/// Nodes per segment of [`Arena::nodes`], as a power of two: 16,384 nodes,
+/// 1.125 MiB. A segment must be larger than the Windows heap's threshold for
+/// allocating a block straight from the OS (about 1 MiB on x64): smaller
+/// ones live inside the process heap, whose single lock stalled every game
+/// of a multi-game arena process together, for up to seconds, when trees of
+/// tens of thousands of segments were freed and grown at once (ADR 0016
+/// addendum 2026-10-15).
+pub(super) const NODE_SEGMENT_SHIFT: u32 = 14;
+/// Edges per segment of [`Arena::edges`], as a power of two: 131,072 edges,
+/// 1.5 MiB (above the same threshold, see [`NODE_SEGMENT_SHIFT`]).
+pub(super) const EDGE_SEGMENT_SHIFT: u32 = 17;
 
 impl Index<usize> for Arena {
     type Output = Node;
