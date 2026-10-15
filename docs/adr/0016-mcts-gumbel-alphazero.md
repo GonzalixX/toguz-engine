@@ -1618,3 +1618,46 @@ process or the machine rather than to one search's arithmetic. The claim in
 roadmap 4.8 that the engine never overshoots a deadline does not hold
 without this reserve, and with it only up to the margin above. Cost: 10 % less search per move under a clock; its Elo
 was not measured.
+
+## Addendum (2026-10-15, later) — root cause of the overshoot: the heap lock; the reserve shrinks to 10 ms + 1 %
+
+Supersedes the rule of the previous addendum (its 10 % reserve cost Gonza a
+second per move at 10 s). The search now gets `t - min(10 ms + 1 % of t,
+t/2)`: 9890 ms of 10 s, 980 ms of 1 s, 89 ms of 100 ms. Same scope as
+before: caller time budgets only, never `nodes=`/`depth=` or the agent's own
+`movetime=` cap.
+
+Root cause. Per-move timing of `az` (same agents, 8 pairs at
+`movetime=10000`, arena `--threads 8`, reserve 0) split each move into
+before the search loop, the loop past its deadline, and after it. All three
+had multi-second outliers in code that touches the tree: the tree-reuse
+rebuild (`into_reuse_forest`) took p50 142 ms, p95 1.0 s, max 4.7 s on trees
+of only 80 to 340 MB, and the few lines after the search (report, keeping
+the session, dropping the searcher) once took 2.4 s. The slow rebuilds came
+in groups: several games stalled for the same 0.8 to 4.7 s at the same
+moment, whatever their tree size. There was no paging (no hard faults, 1.4 GB
+in the arena process, 4 GB free), but about 10,000 demand-zero faults per
+second. The tree's `Chunked` segments were 72 KiB (nodes) and 48 KiB
+(edges): below the Windows heap's threshold for allocating straight from
+the OS (about 1 MiB on x64), so tens of thousands of them per tree were
+allocated and freed through the process heap's single lock, shared by every
+game of the process. Raising the segments to 2^14 nodes (1.125 MiB) and
+2^17 edges (1.5 MiB) and changing nothing else, with the same reserve 0:
+
+| segments | moves | overshoot p95 | p99 | max | reuse p50 | p95 | max |
+|---|---|---|---|---|---|---|---|
+| 72 / 48 KiB | 278 | 27 ms | 326 ms | 2442 ms | 142 ms | 1039 ms | 4694 ms |
+| 1.125 / 1.5 MiB | 280 | 0.6 ms | 1.4 ms | 1.8 ms | 55 ms | 163 ms | 327 ms |
+
+Simulations per move did not fall (810 k against 778 k, games diverging, so
+only a rough check). Storage layout only: fixed-node results are unchanged.
+A sub-arena now allocates at least one segment of each kind, about 2.6 MiB
+of address space per root child (untouched pages cost no physical memory (they still count against the Windows commit limit, RAM plus pagefile: about 26 MiB of commit per tree, about 420 MiB for an 8-pair `az` against `az` arena)).
+
+The reserve keeps a margin for what that sample did not show (scheduler
+hiccups, a slower machine), well inside the arena's 50 ms grace. Verification
+with this rule, same match setup, 8 games at once on an otherwise idle
+machine on mains power: 1447 moves, none past 10 000 ms (slowest 9890.4
+ms), time past the search's own target p95 0.1 ms, p99 0.2 ms, max 0.4 ms;
+no forfeit. The same setup had lost 34 of 40 games on time with the old
+segments and no reserve.
