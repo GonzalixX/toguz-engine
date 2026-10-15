@@ -18,15 +18,18 @@ async function call(method, path, form) {
   try {
     data = await res.json();
   } catch (e) {
-    throw new Error('el servidor no respondió con JSON válido');
+    throw new Error('the server did not answer with valid JSON');
   }
   if (!data.ok) {
-    const error = new Error(data.error || 'error desconocido');
+    const error = new Error(data.error || 'unknown error');
     // `409 Conflict` is the server saying the move was fine but the position
     // it was for is gone -- not something the human player did wrong, so the caller
     // resyncs in silence instead of showing him an error. Anything else is a
     // real rejection.
     error.stale = res.status === 409;
+    // The machine-readable reason (`src/error.rs`): what the page decides
+    // on. The message is only ever shown, never parsed.
+    error.code = data.code || null;
     throw error;
   }
   return data;
@@ -96,6 +99,11 @@ export const api = {
     // crashing.
     return res.state;
   },
+  /// Polls the engine-move search the server is already running (it started
+  /// one by itself: a new game with the engine to move, a resumed game, a
+  /// reloaded page) to completion. Resolves to the final state, or to
+  /// `undefined` if the search ended without a move.
+  awaitEngineMove: async (onProgress) => (await pollUntilDone(onProgress)).state,
   /// Since Fase 7 Bloque 1, starts the search and polls it to completion
   /// (`onProgress`, if given, sees live progress along the way), returning
   /// the same [`EngineMoveInfo`]-shaped object the single synchronous call

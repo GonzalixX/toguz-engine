@@ -62,24 +62,24 @@ fn analyse_produces_one_line_per_played_move() {
         String::from_utf8_lossy(&output.stderr)
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let ply_lines: Vec<&str> = stdout.lines().filter(|l| l.contains("juega")).collect();
+    let ply_lines: Vec<&str> = stdout.lines().filter(|l| l.contains("plays")).collect();
     assert_eq!(
         ply_lines.len(),
         8,
         "expected 8 per-ply lines, got:\n{stdout}"
     );
     for line in &ply_lines {
-        assert!(line.contains("juega"), "line missing 'juega': {line:?}");
+        assert!(line.contains("plays"), "line missing 'plays': {line:?}");
         assert!(
-            line.contains("motor prefiere"),
+            line.contains("engine prefers"),
             "line missing preferred move: {line:?}"
         );
-        assert!(line.contains("valor"), "line missing value: {line:?}");
+        assert!(line.contains("value"), "line missing value: {line:?}");
     }
     // `fake_engine` always plays the first legal move, exactly like the
     // fixture: every ply should match, so nothing should be flagged.
     assert!(
-        stdout.contains("0 de 8 jugada(s) señalada(s)"),
+        stdout.contains("0 of 8 move(s) flagged"),
         "unexpected mismatch against a fixture built from the same first-legal-move policy:\n{stdout}"
     );
 }
@@ -107,5 +107,5 @@ fn analyse_rejects_an_out_of_range_game_index() {
 
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("fuera de rango"), "stderr: {stderr}");
+    assert!(stderr.contains("out of range"), "stderr: {stderr}");
 }

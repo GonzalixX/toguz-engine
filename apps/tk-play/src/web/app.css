@@ -267,7 +267,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 /* The pit the last hint would play from, for the position on screen. */
 .pit.hinted { outline: 3px solid var(--accent-2); outline-offset: 1px; }
 .pit.hinted::after {
-  content: "pista";
+  content: "hint";
   position: absolute;
   bottom: 2px;
   font-size: .55rem;

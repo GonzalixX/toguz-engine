@@ -23,12 +23,18 @@ export function renderEndBanner() {
     setClass(banner, 'savable', false);
     return;
   }
-  const winnerText = s.winner === 'draw' ? 'Empate' : `Ganan las ${colorLabel(s.winner)}`;
+  // Plainly say how it went for the human: in an external session that is
+  // the colour played in the real game (`external.humanColor`).
+  const me = s.external ? s.external.humanColor : s.humanColor;
+  let winnerText;
+  if (s.winner === 'draw') winnerText = 'Draw';
+  else if (s.winner === me) winnerText = `You won — ${colorLabel(s.winner)} wins`;
+  else winnerText = `You lost — ${colorLabel(s.winner)} wins`;
   const savable = !s.external;
   setText(banner, `${winnerText} · ${terminationLabel(s.termination)} · ${s.score[0]}:${s.score[1]}`);
   setClass(banner, 'savable', savable);
   // The banner is the way back to the archive dialog after answering "Ahora
   // no", which is worth saying once it is hovered and not before.
-  banner.title = savable ? 'Clic para archivar esta partida' : '';
+  banner.title = savable ? 'Click to save this game' : '';
   setDisplay(banner, true, 'block');
 }
