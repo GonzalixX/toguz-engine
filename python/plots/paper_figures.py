@@ -66,6 +66,29 @@ def load_match(path: Path) -> Elo:
     return Elo(float(m["elo"]), float(lo), float(hi), int(m["pairs"]))
 
 
+def pentanomial_elo(penta: list[int]) -> Elo:
+    """Elo and 95 % interval from a pentanomial count, as the arena computes them
+    (normal approximation on the pair score, bounds mapped through the logistic)."""
+    n = sum(penta)
+    values = (0.0, 0.25, 0.5, 0.75, 1.0)
+    s = sum(c * v for c, v in zip(penta, values)) / n
+    se = math.sqrt(sum(c * (v - s) ** 2 for c, v in zip(penta, values)) / n / n)
+
+    def elo(x: float) -> float:
+        return -400 * math.log10(1 / x - 1)
+
+    return Elo(elo(s), elo(s - 1.96 * se), elo(s + 1.96 * se), n)
+
+
+def load_combined(paths: list[Path]) -> Elo:
+    """One match played in several resumed segments: sum the pentanomials."""
+    penta = [0] * 5
+    for path in paths:
+        m = json.loads(Path(path).read_text(encoding="utf-8"))["matches"][0]
+        penta = [a + b for a, b in zip(penta, m["pentanomial"])]
+    return pentanomial_elo(penta)
+
+
 def load_optional(path: Path) -> Elo | None:
     """Like :func:`load_match` but ``None`` when the file does not exist yet."""
     return load_match(path) if Path(path).is_file() else None
@@ -104,6 +127,9 @@ def budget_points(results: Path = RESULTS) -> tuple[Elo | None, dict[int, Elo]]:
             if e is not None:
                 clock[ms] = e
                 break
+    long = [Path(results) / f"2026-10-15-res3-vs-gen20-movetime10000-reserve-{part}.json" for part in ("p1-20", "p21-50")]
+    if all(p.is_file() for p in long):
+        clock[10000] = load_combined(long)
     return nodes, clock
 
 
@@ -176,14 +202,16 @@ def style() -> None:
         "axes.spines.top": False, "axes.spines.right": False,
         "axes.linewidth": 0.8, "svg.fonttype": "none", "pdf.fonttype": 42,
         "figure.dpi": 120, "savefig.bbox": "tight",
+        # Byte-stable output: re-running the script changes only what the data changes.
+        "svg.hashsalt": "toguz-paper",
     })
 
 
 def save(fig: plt.Figure, out: Path, name: str) -> None:
     """Write ``name`` as SVG and the same figure as PDF."""
     out.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out / name)
-    fig.savefig(out / Path(name).with_suffix(".pdf"))
+    fig.savefig(out / name, metadata={"Date": None})
+    fig.savefig(out / Path(name).with_suffix(".pdf"), metadata={"CreationDate": None})
     plt.close(fig)
 
 
@@ -240,21 +268,33 @@ def fig_strength_vs_budget(out: Path, results: Path = RESULTS) -> None:
     a0.axhline(0, color="black", lw=0.6)
     a0.set_ylabel("Elo of residual net vs champion (95 % CI)")
     ms = sorted(clock)
-    if ms:
-        a1.errorbar(ms, [clock[m].elo for m in ms],
-                    yerr=[[clock[m].err[0] for m in ms], [clock[m].err[1] for m in ms]],
+    # The 10 s cell was played later, on another build (time reserve, Table 4
+    # note): an open marker, and the fit is drawn with and without it.
+    main = [m for m in ms if m <= 3000]
+    if main:
+        a1.errorbar(main, [clock[m].elo for m in main],
+                    yerr=[[clock[m].err[0] for m in main], [clock[m].err[1] for m in main]],
                     fmt="o", color=BLUE, capsize=3, ms=5)
-    if len(ms) >= 3:
-        a, b = time_fit(clock)
-        grid = [70, 4500]
+    if 10000 in clock:
+        c = clock[10000]
+        a1.errorbar([10000], [c.elo], yerr=[[c.err[0]], [c.err[1]]],
+                    fmt="o", mfc="white", color=BLUE, capsize=3, ms=5)
+    grid = [70, 15000]
+    if len(main) >= 3:
+        a, b = time_fit({m: clock[m] for m in main})
         a1.plot(grid, [a + b * math.log10(t / 1000) for t in grid], "--", color=BLUE, lw=1.0,
-                label=f"weighted fit: {b:+.1f} Elo per decade")
+                label=f"fit, 100 ms-3 s: {b:+.1f} Elo per decade")
+    if len(main) >= 3 and 10000 in clock:
+        a, b = time_fit(clock)
+        a1.plot(grid, [a + b * math.log10(t / 1000) for t in grid], ":", color=BLUE, lw=1.0,
+                label=f"fit with 10 s: {b:+.1f} Elo per decade")
+    if len(main) >= 3:
         a1.legend(loc="upper left", frameon=False, fontsize=8)
     a1.axhline(0, color="black", lw=0.6)
     a1.set_xscale("log")
-    a1.set_xticks([100, 300, 1000, 3000], ["100", "300", "1000", "3000"])
+    a1.set_xticks([100, 300, 1000, 3000, 10000], ["100", "300", "1000", "3000", "10000"])
     a1.minorticks_off()
-    a1.set_xlim(70, 4500)
+    a1.set_xlim(70, 15000)
     a1.set_xlabel("Time per move (ms, log scale)")
     a1.tick_params(axis="y", left=False)
     a1.spines["left"].set_visible(False)
