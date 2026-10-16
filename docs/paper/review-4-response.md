@@ -36,3 +36,5 @@ We accept the recommendation. In substance:
 - `TODO(data)`: replay through `tk-core`, rejected-move count, 9Qumalaqv2's perft (coordinator).
 - `TODO(data)`: public URL and DOI; Table 1 re-run on tag `v1.0`; full SHA-256 hashes.
 - 9qum.com: contact pending.
+
+**Update 2026-10-16.** N5 done: the 50 games replay through `tk-core` (`tk-tools tkn check`) with no rejected move and no result mismatch, and 9Qumalaqv2's `perft` (depths 1 to 8) matches Appendix B; Section 7.6.1 says so. Fig. 3 now carries the 10 s cell and both fits. Still pending: N3 (idle re-run of pairs 20 to 25) and M6.

@@ -75,6 +75,9 @@ Champion `fb311c-gen20` over 9Qumalaqv2, `movetime=1000`, first 25 openings of t
   before the end; none in games 16 and 19). Sensitivity 1 (stopped there, scored by their rule) is 50-0-0;
   sensitivity 2 (pairs with such a game dropped) is empty, every pair containing one. No game needed an adapter
   fallback.
+- **Legality (2026-10-16):** `tk-tools tkn check` on the match `.tkn` (the `tk-core` replay, which also compares
+  each written result with the replayed outcome) accepts all 50 games. 9Qumalaqv2's own `perft` (depths 1-8) gives
+  9, 73, 613, 5,199, 43,184, 360,035, 3,003,052 and 25,166,174 leaves, the paper's Appendix B values.
 - **Stop:** p-values are nominal under this data-dependent stop; the 15 pairs played after the cut alone are 29-0-1.
 - **Load:** pairs 20-25 (1-based, the loss included) ran while cargo builds used 6 of 16 hardware threads in the
   background; the machine had spare cores.
