@@ -27,6 +27,7 @@ from tkrules import NotationError, Position  # noqa: E402  (path set up above)
 log = logging.getLogger("playok")
 
 # Table events (``i[1]`` = table number).
+OP_LOGIN_ACK = 18
 OP_TABLE_INFO = 73
 OP_TABLE_BROADCAST = 70
 OP_CLOCKS = 90
@@ -285,17 +286,22 @@ class GameTracker:
         events: list[str] = []
         now = time.monotonic() if now is None else now
         k = frame.table
+        if frame.op == OP_LOGIN_ACK and frame.s and not self.nick:
+            # The server's login acknowledgement names our own nick (a guest's is assigned here).
+            self.nick = frame.s[0]
+            events.append(f"logged in as {self.nick}")
         if frame.op in (OP_TABLE_INFO, OP_TABLE_BROADCAST) and k is not None and len(frame.s) >= 3:
             st = self._state(k)
             st.time_control = frame.s[0]
-            try:
-                st.tc = parse_time_control(frame.s[0])
-            except ProtocolError as exc:
-                st.tc = (st.tc[0], 0)
-                self.alerts.append(f"table {k}: {exc}; using no increment")
+            if frame.s[0]:  # lobby broadcasts may carry an empty time control
+                try:
+                    st.tc = parse_time_control(frame.s[0])
+                except ProtocolError as exc:
+                    st.tc = (st.tc[0], 0)
+                    self.alerts.append(f"table {k}: {exc}; using no increment")
             st.nicks = (frame.s[1], frame.s[2])
             lowered = [n.lower() for n in st.nicks]
-            if self.spectate is None and self.nick.lower() in lowered:
+            if self.spectate is None and self.nick and self.nick.lower() in lowered:
                 seat = lowered.index(self.nick.lower())
                 cur = self.state
                 if k != self.table and frame.op == OP_TABLE_BROADCAST:
