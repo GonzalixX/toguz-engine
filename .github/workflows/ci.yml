@@ -197,6 +197,16 @@ jobs:
         working-directory: python/playok-bot
         run: uv run --locked pytest -q
 
+      #   - tk-qum-match (python/qum-match) runs against a fake 9qum
+      #     transport and a fake engine: no network, no binary needed.
+      - name: uv sync tk-qum-match
+        working-directory: python/qum-match
+        run: uv sync --locked
+
+      - name: pytest tk-qum-match
+        working-directory: python/qum-match
+        run: uv run --locked pytest -q
+
   # Perft e invariantes a escala completa, marcados `#[ignore]` porque tardan
   # minutos en vez de segundos. Solo corren bajo demanda o en el cron
   # semanal, nunca en cada push/PR. Excluidos deliberadamente los `#[ignore]`
