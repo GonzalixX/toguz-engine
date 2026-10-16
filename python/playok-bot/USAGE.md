@@ -63,7 +63,7 @@ resignation gets the result named in the chat after the game closed (else
 
 ## Tests
 
-`uv run pytest -q` (pure logic, no browser or network).
+`uv run pytest -q` (pure logic, no browser or network). `tests/test_replay.py` replays anonymised real PlayOK frames (`tests/fixtures/*.jsonl`: a spectated 178-ply game, and the start of a live game) through `Session` with a fake page and engine (`tests/replay_harness.py`); it also feeds the written `.tkn` to `tk-tools tkn check` when `target/release/tk-tools` exists.
 
 ## Protocol notes (calibrated live 2026-10-16, client `/j/tg.js?264`)
 
@@ -76,6 +76,27 @@ resignation gets the result named in the chat after the game closed (else
 ## Notes from the first live tests (2026-10-16)
 
 - `--nick` is optional: the bot reads its own nick from the login frame (op 18), which also covers guests (`--guest`).
-- `--join K [--seat 0|1]` enters table K and takes a seat, as PlayOK's seat buttons do (`[72, K]`, then `[83, K, seat]`).
-- PlayOK will not seat two players connected from the same address at one table ("players connected from the same address"): a test game needs the opponent on another network (e.g. a phone on mobile data).
+- `--join K [--seat 0|1]` (default seat 1) enters table K and takes a seat, as PlayOK's seat buttons do (`[72, K]`, then `[83, K, seat]`).
+- An earlier "players connected from the same address" notice did not block on 2026-10-17: two connections from the same address could play each other.
+
+## Prepared match: `--create` (calibrated live 2026-10-17, table 101, game tgNNNNNNN, won 82-16)
+
+```
+uv run python playok_bot.py --guest --create --tc 10m+5s --invite NICK --games 3 [--seat 0|1] [--no-tc-wait] [--announce "text"]
+```
+
+The bot sends `[71]`, takes K from the 73 that follows, makes the table private, sets the time control (`--tc`, whole minutes and seconds), sits in `--seat` (default 0), repeats `[95, K, 0]` (`s: [NICK]`) every 60 s until NICK sits, and presses start (`[85, K]`) once they are seated; after each finished game it presses start again until `--games` were played (rematches at the same table, colours alternate). The chat announcement is sent only when `--announce` is given (with `--join-waiting` the default text is used). A missing echo of privacy prints `ALERT` and the flow goes on. If the time control is not confirmed within 5 s the bot prints `ALERT: time control not confirmed: set it to <tc> in PlayOK's table settings in the Chrome window` and waits, before sitting and inviting, until a 70/73 for K shows the requested time control (set it by hand in that window); `--no-tc-wait` sits and invites anyway. Start is pressed once per (game, opponent sitting): again after each finished game (a game closed before any move counts) and whenever the invitee leaves and sits again. It is never repeated on a timer, because `[85, K]` may toggle; if both are seated, start was pressed and no game began, the bot prints `ALERT ... press start in PlayOK's window` every 20 s. If the seat request is not answered in 5 s it is sent again. `--create` excludes `--join`, `--join-waiting`, `--spectate` and `--dry-run`; `--invite`, `--tc` and `--no-tc-wait` need `--create`; `--games` is at least 1.
+
+`--join K` sits, presses start, and with `--announce "text"` first says it in the table chat: meant for tables arranged in advance with the opponent's consent.
+
+A request for a move waits for the frames that complete the turn (the 91 history, the 90 clocks): at most 0.3 s, except for a game seen in progress with no history yet (clocks below the base time), where the 91 is waited for without limit. New requests are never started while frames are still queued.
+
+Live protocol facts:
+
+- Create a table: `[71]`; the server answers with 73/89 for the new table K and makes us its operator.
+- Make it private: `[82, K, 2]` with `s: ["ttype"]`; echo `{"i":[89,K,2],"s":["ttype"]}`, lobby status 2.
+- Invite: `[95, K, 0]` with `s: [nick]`. A private table needs the invitation before the invitee can sit.
+- Time control: the table settings frame 89 lists `["op:<nick>","ttype","gtype","tm","tg","ud","tch"]` with numeric values in `i[2:]` in the same order (e.g. `[89,102,0,2,1,2,5,0,1]` for "5m+2s"): `tg` = base MINUTES, `tm` = INCREMENT seconds. The client's selects send `V(a,key,value) = send([82,K,value],[key])`, so the bot sends `{"i":[82,K,<minutes>],"s":["tg"]}` and `{"i":[82,K,<seconds>],"s":["tm"]}`. **Unconfirmed live**: as operator of an empty private table, the variants tried (value as string or int, tg 10/7, tm 3) got no echo (no 89, no 70 change). The bot accepts as confirmation an 89 carrying the requested `tg`/`tm`, or a 70/73 for K whose time control equals `--tc`.
+- Start: the game begins only after both players send `[85, K]`.
+- The first 90 of a game carries `5, <mask>` for the side to move.
 - An open table can be taken by anyone in the lobby: make the table private in PlayOK's table settings before the game.
