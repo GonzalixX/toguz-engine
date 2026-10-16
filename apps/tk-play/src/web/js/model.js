@@ -17,10 +17,11 @@
 import { boardFromState } from './board.js';
 
 // =====================================================================
-// THE PROJECT'S DEFAULT NETWORKS -- change ONLY these two lines when
+// THE PROJECT'S DEFAULT NETWORKS -- change ONLY these lines when
 // there is a new champion. They alone decide which file is
 // preselected in the new-game form.
 const DEFAULT_NET = 'fb311c-gen20'; // current champion (experiments/ELO.md)
+const DEFAULT_LONG_NET = 'fb36-res3'; // its long-control partner (ADR 0016, 2026-10-16)
 const DEFAULT_NNUE = 'nnue-v3';  // NNUE champion
 // =====================================================================
 
@@ -131,6 +132,8 @@ export const state = {
       color: 'white',
       level: 'net',
       file: '',
+      /// Network for moves with a budget of 1 s or more; `''` is none.
+      longFile: '',
       bookEnabled: false,
       book: '',
       /// `'none'` (the default: no clock for the human player at all, see
@@ -463,6 +466,22 @@ export function fileSpec(rulesetName, level) {
   };
 }
 
+/// Whether `level` loads a network, hence may be paired with a long-control one.
+export function usesLongNet(level) {
+  return level === 'net' || level === 'net_tb';
+}
+
+/// The long-control network menu: the detected networks plus "none".
+export function longNetOptions(rulesetName, level) {
+  if (!usesLongNet(level)) return [];
+  const spec = fileSpec(rulesetName, level);
+  if (spec.files.length === 0) return [];
+  return [
+    { value: '', label: 'none' },
+    ...naturalSort(spec.files).map((f) => ({ value: f, label: f })),
+  ];
+}
+
 export function bookOptions() {
   if (!state.discovery) return [];
   return state.discovery.books.map((b) => ({ value: b, label: b }));
@@ -474,6 +493,19 @@ function defaultFileFor(rulesetName, level) {
   const spec = fileSpec(rulesetName, level);
   if (spec.files.length === 0) return '';
   return spec.files.indexOf(spec.champion) >= 0 ? spec.champion : spec.files[0];
+}
+
+// The engine's own pairing: the long-control network is preselected only
+// next to the champion, and only when it was detected.
+function defaultLongFor(rulesetName, level, file) {
+  if (!usesLongNet(level) || file !== DEFAULT_NET) return '';
+  return fileSpec(rulesetName, level).files.indexOf(DEFAULT_LONG_NET) >= 0 ? DEFAULT_LONG_NET : '';
+}
+
+// Resets the network choices of `f` to the defaults for its ruleset/level.
+function selectDefaultFiles(f) {
+  f.file = defaultFileFor(f.ruleset, f.level);
+  f.longFile = defaultLongFor(f.ruleset, f.level, f.file);
 }
 
 // The strongest rival buildable for a rule set, in the same order the level
@@ -528,6 +560,7 @@ export function newGameForm() {
     form.platform = platform;
   }
   if (fileSpec(f.ruleset, f.level).options.length > 0) form.file = f.file;
+  if (usesLongNet(f.level) && f.longFile) form.long_file = f.longFile;
   if (f.bookEnabled) {
     form.book = f.book;
   }
@@ -568,6 +601,7 @@ export function resumeGameForm() {
     form.platform = platform;
   }
   if (fileSpec(f.ruleset, f.level).options.length > 0) form.file = f.file;
+  if (usesLongNet(f.level) && f.longFile) form.long_file = f.longFile;
   if (f.bookEnabled) {
     form.book = f.book;
   }
@@ -582,7 +616,7 @@ export function setDiscovery(discovery) {
   const f = state.ui.setup;
   f.ruleset = discovery.rulesets.length > 0 ? discovery.rulesets[0].name : '';
   f.level = strongestLevel(f.ruleset);
-  f.file = defaultFileFor(f.ruleset, f.level);
+  selectDefaultFiles(f);
   f.book = discovery.books.length > 0 ? discovery.books[0] : '';
   notify();
 }
@@ -953,20 +987,29 @@ export function setSetupField(key, value) {
   notify();
 }
 
+/// The human player picked a network: the long-control one follows the
+/// engine's own pairing again.
+export function setSetupFile(file) {
+  const f = state.ui.setup;
+  f.file = file;
+  f.longFile = defaultLongFor(f.ruleset, f.level, file);
+  notify();
+}
+
 export function setSetupRuleset(name) {
   const f = state.ui.setup;
   f.ruleset = name;
   // The level menu is rebuilt for the new rule set and starts again from
   // its strongest entry: the engine at full strength is what the page is for.
   f.level = strongestLevel(name);
-  f.file = defaultFileFor(name, f.level);
+  selectDefaultFiles(f);
   notify();
 }
 
 export function setSetupLevel(level) {
   const f = state.ui.setup;
   f.level = level;
-  f.file = defaultFileFor(f.ruleset, level);
+  selectDefaultFiles(f);
   notify();
 }
 
@@ -996,7 +1039,7 @@ function syncToResumedGame(f, stem) {
   if (!g) return;
   f.ruleset = g.ruleset;
   f.level = strongestLevel(f.ruleset);
-  f.file = defaultFileFor(f.ruleset, f.level);
+  selectDefaultFiles(f);
 
   const hint = g.externalHint;
   if (hint && hint.recorded) {
@@ -1018,7 +1061,7 @@ export function setSetupMode(mode) {
   f.mode = mode;
   if (mode === 'external') {
     f.level = strongestLevel(f.ruleset);
-    f.file = defaultFileFor(f.ruleset, f.level);
+    selectDefaultFiles(f);
   } else if (mode === 'resume') {
     const games = state.discovery ? state.discovery.resumableGames || [] : [];
     syncToResumedGame(f, games.length > 0 ? games[0].stem : '');
