@@ -38,3 +38,5 @@ We accept the recommendation. In substance:
 - 9qum.com: contact pending.
 
 **Update 2026-10-16.** N5 done: the 50 games replay through `tk-core` (`tk-tools tkn check`) with no rejected move and no result mismatch, and 9Qumalaqv2's `perft` (depths 1 to 8) matches Appendix B; Section 7.6.1 says so. Fig. 3 now carries the 10 s cell and both fits. Still pending: N3 (idle re-run of pairs 20 to 25) and M6.
+
+**Update 2026-10-16, later.** N3 done: the idle re-run of the six openings of pairs 20 to 25 is 12-0-0 (0 forfeits); the opening of the loss was won by the champion as White, 88-74. Section 7.6.1 reports it as a check. Still pending: M6.
