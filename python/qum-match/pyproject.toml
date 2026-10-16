@@ -1,0 +1,17 @@
+[project]
+name = "tk-qum-match"
+version = "0.1.0"
+description = "Match runner of tk-engine against the 9qum.com AI through its public HTTP API"
+requires-python = ">=3.13"
+license = "GPL-3.0-only"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = [".", "tests", "../playstrategy-bot", "../alphazero-bridge"]
+testpaths = ["tests"]

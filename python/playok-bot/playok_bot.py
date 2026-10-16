@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import playok_logic as pl
+from tkp_options import build_options
 
 REPO = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
@@ -58,28 +59,6 @@ INIT_SCRIPT = """
   window.WebSocket = Wrapped;
 })();
 """
-
-
-def build_options(args: argparse.Namespace) -> dict[str, str]:
-    """TKP options, pinned explicitly like the PlayStrategy bot."""
-    options = {"RepetitionDraw": "true" if args.repetition_draw else "false"}
-    for name, value in (
-        ("NetFile", args.net),
-        ("BookFile", args.book),
-        ("TbPath", args.tb),
-        ("LongNetFile", args.long_net),
-    ):
-        options[name] = str(Path(value).resolve()) if value else ""
-    if args.threads:
-        options["Threads"] = str(args.threads)
-    if args.tree_mb:
-        options["TreeMB"] = str(args.tree_mb)
-    for item in args.opt or []:
-        name, _, value = item.partition("=")
-        if not value:
-            sys.exit(f"--opt expects Name=Value, got {item!r}")
-        options[name] = value
-    return options
 
 
 SEND_JS = (
