@@ -85,7 +85,7 @@ fn automatic_seed_option(spec: &AgentSpec, seed: u64) -> Option<(&'static str, S
 /// engine advertised with a non-empty default, so an arena match never
 /// inherits `tk-engine`'s v1 files (ADR 0013 addendum 2026-10-10).
 fn unset_file_options(spec: &AgentSpec) -> Vec<&'static str> {
-    ["NetFile", "BookFile", "TbPath"]
+    ["NetFile", "LongNetFile", "BookFile", "TbPath"]
         .into_iter()
         .filter(|name| !spec.params.iter().any(|(key, _)| key == name))
         .collect()
@@ -136,10 +136,13 @@ mod tests {
         );
         assert_eq!(
             unset_file_options(&spec),
-            vec!["NetFile", "BookFile", "TbPath"]
+            vec!["NetFile", "LongNetFile", "BookFile", "TbPath"]
         );
         let spec = AgentSpec::parse("tkp:cmd=tk-engine,Threads=4,NetFile=x.safetensors").unwrap();
         assert_eq!(pinned_options(&spec), vec![("TreeMB", "1024")]);
-        assert_eq!(unset_file_options(&spec), vec!["BookFile", "TbPath"]);
+        assert_eq!(
+            unset_file_options(&spec),
+            vec!["LongNetFile", "BookFile", "TbPath"]
+        );
     }
 }

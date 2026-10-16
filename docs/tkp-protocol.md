@@ -231,7 +231,8 @@ The reference engine: `tk-search` + `tk-eval` behind `tk-protocol`, with
 it**: at start the engine looks for the champion's files
 (`data/nets/kazakh/fb311c-gen20.safetensors`,
 `data/books/kazakh-fb311c-gen20.tkb`, `data/tablebases/kazakh`; the tablebases
-are not versioned) relative to its working directory and then relative to the
+are not versioned) and, optionally, the long-budget network
+`data/nets/kazakh/fb36-res3.safetensors` (`LongNetFile`) relative to its working directory and then relative to the
 repository root above its executable (at most four levels up), each file
 independently. The `option` lines advertise what was found as their
 `default` (`<empty>` when nothing). Without the network the engine is the
@@ -240,7 +241,7 @@ classical alpha-beta searcher and says so in an `info string` at the first
 explicit `setoption name NetFile value` with an empty value (likewise
 `BookFile`, `TbPath`) clears the option, which makes the engine classical
 again. `Threads` and `TreeMB` adapt to the machine (below). The first `go`
-prints `info string config Threads ... TreeMB ... NetFile ... BookFile ... TbPath ...`
+prints `info string config Threads ... TreeMB ... NetFile ... LongNetFile ... (from N ms) BookFile ... TbPath ...`
 (`none` for an unset file). The PlayStrategy bot sends its own files.
 Options: `Ruleset` (served by the server, not the engine),
 `Hash` (MB, `spin default 256 min 1 max 65536`), `EvalFile` (`string`,
@@ -252,7 +253,11 @@ AlphaZero `.safetensors` network; when given a value, the engine plays with
 `az:net=<path>` instead of the classic `Searcher`, ADR 0017, Phase 6
 Step 1), `BookFile` (`string`, path to an opening book `.tkb`; a
 covered position is played directly without searching, with or without
-`NetFile`, ADR 0018, Phase 6 Step 4), and
+`NetFile`, ADR 0018, Phase 6 Step 4), `LongNetFile` (`string`, path to a
+second `az` network that plays every move whose time budget is at least
+`LongNetMs`; no effect without `NetFile`; a search with no `go` time budget
+always uses `NetFile`'s network) and `LongNetMs` (`spin default 1000 min 1`,
+milliseconds), and
 `Seed` (`spin default 0 min 0 max 9223372036854775807`, roadmap §5: the
 seed `NetFile`'s `az` agent is built with; rebuilds `net_agent` in place
 when one already exists). `Seed` drives `az`'s own search only -- the
