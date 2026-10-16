@@ -262,6 +262,14 @@ Still in Spanish (ADR 0021 D1):
 - Optional: split `benches/RESULTS.md` into a live table and the dated history (needs deciding which figures are
   current; not mechanical).
 
+### 8.3 tk-play polish for the public (P3, Gonza 2026-10-16: low priority)
+
+P0 done 2026-10-15 (#114: concurrent server, engine-to-move flows, English UI with error codes, no personal content, saves in
+`data/games/tk-play/`). Remaining from the audit (`docs/reviews/2026-10-15-tk-play-audit.md`): keyboard play and labels (pits
+are `div`s), a "play against the engine" guide with screenshots (setup per OS, AVX2, rules, notation, troubleshooting), report
+what was found at startup and a `--root` option (started outside the repo it silently offers only the classical engine), a light
+theme, a download link for the finished game, and fixes in `play`/`analyse` (two-digit move input, own clock, analyse thresholds).
+
 ### 8.2 Delete what was measured and not adopted
 
 - **Kept on purpose:** `ClockManager::Adaptive` (Gonza, 2026-10-14), an explicit exception to ADR 0021 D7 (addendum 2026-10-14).
@@ -370,14 +378,16 @@ Order from here:
 
 1. **External opponents (c2, P0, Gonza, 2026-10-13/14).** Play third-party programs under ADR 0019 on `kazakh-balanced-600`; the paper's §7.6.1 carries the `TODO(data)` for 9Q and 9qum.com. Operational notes: `docs/external-contenders.md` §10.
    - **9Qumalaqv2: done 2026-10-14.** Champion 49-0-1 in 25 pairs at `movetime=1000` (registered 200, stopped at 25 after the champion won every pair played; game score 0.98, Wilson 95 % lower bound 0.895, Elo >= +372; 0 forfeits, no adapter fallback games; 48 of 50 games reach a row-empty position, sensitivity 1 = 50-0-0). Record: `experiments/log/2026-10-14-ext-9qumalaqv2-match.md`, paper §7.6.1. Next rival: 9qum.com (contact).
-   - **9qum.com:** being researched (`docs/reviews/2026-10-14-9qum-access.md`, in progress). Goal: play its strongest AI. Contact with its owners only if the research shows it is needed.
+   - **9qum.com:** researched (`docs/reviews/2026-10-14-9qum-access.md`): no legitimate automated path without the owners' permission (`robots.txt` disallows `/api/`, no terms, strong levels paid). Contact drafts 4-5 in `docs/external-contacts.md`; Gonza handles the outreach. Transitive context only: 9Qumalaqv2 lost 14-2-32 to 9qum level I.
+   - **Games Gonza plays himself against other programs (confirmed 2026-10-16, next days):** record each game as a `.tkn` (a hand-transcribed game like `experiments/results/manual/2026-09-18_win-vs-togyzqumalaq-pro.md`), check it with `tk-tools tkn check`, log it in `experiments/log/` and add it to the paper's external-validation section (§7.6/§7.6.1, descriptive: program, version/level, time per move, colours, W-D-L).
    - **ansarzeinulla/9Q:** optional, after a rules check (perft at depth 2, 73, agrees with ours; deeper depths unverified).
 2. **The paper (P0).** Target: ICGA Journal, after an arXiv preprint. Checklist: `docs/plans/paper.md` §"Revision 2". It is not submitted until at least one more external rival is measured (target: the strong AI of 9qum.com). If none is reachable within about 2-3 weeks (by 2026-11-04), submit with 9Qumalaqv2 and leave further rivals for a v2.
    - **Done:** revisions 1 and 2 (#87, #88, #90); training-machine queues and integration (`experiments/log/2026-10-13-paper-final-data.md`); review 3 answered (#100, `docs/paper/review-3-response.md`, audit `docs/paper/audit-rev3.md`); main text condensed (#102; about 8,200 words of prose against the 7,500 target, `docs/paper/README.md`).
-   - **Remaining:** (1) Q5 integration: done 2026-10-14 (9Qumalaqv2 in the draft); (2) a quick review 4; (3) Gonza's items: the Zenodo deposit, the contacts, optionally games against TogyzQumalaq Pro, checking whether `kz.enu` has four levels; (4) submission: LaTeX in the venue's template, arXiv, then the journal.
+   - **Remaining (2026-10-16):** review 4 = minor revision, answered (#110, `docs/paper/review-4-response.md`). Machine tasks left from review 4: (a) re-run the six openings of pairs 20-25 of the 9Qumalaqv2 match on an idle machine (same command as `experiments/batch/runs/ext-9q/match25.sh`, those openings only, ~30 min, bot stopped); (b) replay the 50 games through the Rust core (`tk-tools tkn check experiments/results/2026-10-14-ext-9q-champion-vs-9qumalaqv2-movetime1000.tkn`, the `.tkn` is local, gitignored) and report rejected moves; (c) 9Qumalaqv2's `perft` against Appendix B. Also: regenerate Fig. 3 with the 10 s point (`python/plots/paper_figures.py`; the 10 s cell is in Table 4 since #113), the external games of Gonza (item 1), then Gonza's items (Zenodo deposit, contacts) and submission (LaTeX, arXiv, journal).
 3. 3.20 is deferred to the future (Gonza, 2026-10-14). 3.22 is closed (2026-10-13: 12 epochs against 6 at generation 20, 0.0 [-16.7, +16.7]).
 4. Deeper or wider books if needed: v1.1 already covers every first move and reply (at least 33 positions under each) (`experiments/log/2026-10-10-book-fb311c-gen20.md`, follow-up).
 5. **Network by time budget (decision: switch at long controls; implementation pending).** `fb36-res3` against `fb311c-gen20` (`experiments/log/2026-10-13-paper-queues-part2.md`, `experiments/log/2026-10-15-res3-vs-gen20-10s.md`): -19.4 at 100 ms, +19.1 at 300 ms, +8.7 at 1 s, +45.4 at 3 s (100 pairs), **+88.7 [+28.9, +154.2] at 10 s** (50 pairs, machine alone, 0 forfeits). The residual net is ahead at 10 s with an interval clear of zero, and the curve supports switching to it at long time controls (five-cell post hoc fit: crossing near 0.32 s; it differs in training recipe and data). Next: implement network-by-budget in `tk-engine`, with the threshold set from the curve (around 1 s per move) and verified by a match at the chosen budgets. A residual net trained with the champion's recipe stays optional.
+   **Next step (2026-10-16):** implement it in `az`/`tk-engine`: a second network option used when the move's time budget is ≥ a threshold (start at ~1 s; the post hoc five-cell fit puts the crossing near 0.32 s, interval 0.14-0.70 s); clear the reused tree when the network changes; nodes/depth budgets keep one network (fixed-node results unchanged); the bot at 5+2 (~7-12 s per move) would use the residual net. Verify with one clock match (e.g. adaptive vs champion at 2-3 s, 100 pairs, machine alone) and record the decision in an ADR 0016 addendum.
 6. Opportunistic: section 5's round-sizing, sections 6 and 8.
 
 Parked as measurement-only (Gonza, 2026-10-08), in section 9: 1.1's time
