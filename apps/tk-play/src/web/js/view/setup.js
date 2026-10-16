@@ -82,6 +82,10 @@ export function renderSetup() {
     setOptions($('f-file'), spec.options, f.file);
   }
 
+  const longNets = model.longNetOptions(f.ruleset, f.level);
+  setDisplay($('f-long-file-row'), longNets.length > 0);
+  if (longNets.length > 0) setOptions($('f-long-file'), longNets, f.longFile);
+
   const books = model.bookOptions();
   setDisplay($('f-book-row'), books.length > 0);
   if (books.length > 0) {

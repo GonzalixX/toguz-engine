@@ -457,7 +457,7 @@ fn parse_mode_and_color(
 }
 
 /// Parses `/api/new`'s form: `ruleset`, `color` (`white`/`black`), `level`
-/// (`classic`/`nnue`/`net`/`net_tb`), `file` (optional), `book` (optional),
+/// (`classic`/`nnue`/`net`/`net_tb`), `file` (optional), `long_file` (optional, `net`/`net_tb` only), `book` (optional),
 /// `tc` (`movetime`, `clock` or `none`, see [`parse_tc`]), either
 /// `movetime_ms` or (`base_ms`, `inc_ms`), and `mode`/`rival`/`platform` (see
 /// [`parse_mode_and_color`]).
@@ -473,6 +473,7 @@ pub(crate) fn parse_new_game_request(
     let level = RivalLevel::parse(get(form, "level")?)?;
     let file = form.get("file").filter(|s| !s.is_empty()).cloned();
     let book = form.get("book").filter(|s| !s.is_empty()).cloned();
+    let long_file = form.get("long_file").filter(|s| !s.is_empty()).cloned();
     let (tc, no_human_clock) = parse_tc(form)?;
 
     Ok(NewGameRequest {
@@ -481,6 +482,7 @@ pub(crate) fn parse_new_game_request(
         level,
         file,
         book,
+        long_file,
         tc,
         no_human_clock,
         external,
@@ -489,7 +491,7 @@ pub(crate) fn parse_new_game_request(
 
 /// Parses `/api/resume`'s form: `tkn` (the saved game's own file stem,
 /// required), plus everything a fresh game also needs -- `color`, `level`,
-/// `file`, `book`, `tc`/`movetime_ms`/`base_ms`/`inc_ms` (see
+/// `file`, `long_file`, `book`, `tc`/`movetime_ms`/`base_ms`/`inc_ms` (see
 /// [`parse_tc`]) and `mode`/`rival`/`platform` (see [`parse_mode_and_color`])
 /// -- except `ruleset` (the saved file's own header decides that,
 /// [`ResumeGameRequest`]'s own doc comment).
@@ -505,6 +507,7 @@ pub(crate) fn parse_resume_game_request(
     let level = RivalLevel::parse(get(form, "level")?)?;
     let file = form.get("file").filter(|s| !s.is_empty()).cloned();
     let book = form.get("book").filter(|s| !s.is_empty()).cloned();
+    let long_file = form.get("long_file").filter(|s| !s.is_empty()).cloned();
     let (tc, no_human_clock) = parse_tc(form)?;
 
     Ok(ResumeGameRequest {
@@ -513,6 +516,7 @@ pub(crate) fn parse_resume_game_request(
         level,
         file,
         book,
+        long_file,
         tc,
         no_human_clock,
         external,
@@ -863,6 +867,46 @@ mod tests {
         ]))
         .unwrap_err();
         assert!(err.contains("rival"), "{err}");
+    }
+
+    #[test]
+    fn long_file_is_parsed_when_present_and_empty_means_none() {
+        let base = [
+            ("ruleset", "kazakh"),
+            ("color", "white"),
+            ("level", "net"),
+            ("file", "a"),
+            ("tc", "none"),
+            ("movetime_ms", "500"),
+        ];
+        let without = parse_new_game_request(&form(&base)).unwrap();
+        assert_eq!(without.long_file, None);
+        let mut with = base.to_vec();
+        with.push(("long_file", "b"));
+        assert_eq!(
+            parse_new_game_request(&form(&with))
+                .unwrap()
+                .long_file
+                .as_deref(),
+            Some("b")
+        );
+        with.pop();
+        with.push(("long_file", ""));
+        assert_eq!(
+            parse_new_game_request(&form(&with)).unwrap().long_file,
+            None
+        );
+
+        let resume = parse_resume_game_request(&form(&[
+            ("tkn", "g"),
+            ("color", "white"),
+            ("level", "net"),
+            ("long_file", "b"),
+            ("tc", "none"),
+            ("movetime_ms", "500"),
+        ]))
+        .unwrap();
+        assert_eq!(resume.long_file.as_deref(), Some("b"));
     }
 
     #[test]

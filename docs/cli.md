@@ -704,6 +704,13 @@ to offer in the interface scans `data/nets/<ruleset>/`,
 current working directory (`std::env::current_dir()`); there is no
 option to point it at a different root.
 
+The new-game and resume forms (`/api/new`, `/api/resume`) take `file` (a
+network stem), an optional `book` and, for the `net`/`net_tb` levels only, an
+optional `long_file`: a second network stem sent as the engine's `LongNetFile`
+(played on moves with a budget of 1 s or more, ADR 0016 addendum 2026-10-16).
+The page preselects `fb36-res3` there when it is detected and the chosen
+network is the champion, `fb311c-gen20`; otherwise "none".
+
 The UI and the CLI messages are in English. Finished games are saved to
 `data/games/tk-play/` (outside git), and "Resume" lists that folder. Every
 connection is served on its own thread with read and write timeouts, so an idle
