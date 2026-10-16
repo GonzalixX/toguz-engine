@@ -65,6 +65,10 @@ SEND_JS = (
     "(t) => { const ws = window.__tkws;"
     " if (ws && ws.readyState === 1) { ws.send(t); return true; } return false; }"
 )
+ANNOUNCE = (
+    "Hi! I am a computer program (a Togyzkumalak engine under test). "
+    "If you prefer a human opponent, feel free to leave."
+)
 RETRY_SEND_S = 0.25  # pause between resends of a move the socket refused
 ALERT_EVERY_S = 5.0
 STOP_REPEAT_S = 0.25  # repeat `stop` this often while an abandoned search still runs
@@ -111,6 +115,11 @@ class Session:
         self.need_newgame = False  # tell the engine `newgame` before the next search
         self.written: set[tuple[int, int]] = set()
         self.games = 0
+        self.lobby: dict[int, tuple[int, tuple[str, str], str]] = {}
+        self.tried: set[int] = set()
+        self.announced: set[str] = set()
+        self.chat_refused = False  # opponents already told we are a program
+        self.join_target: tuple[int, str, float] | None = None  # (table, stage, since) for --join-waiting
         self.tracker.on_reset = self._on_reset
         args.log_dir.mkdir(parents=True, exist_ok=True)
         stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -352,6 +361,80 @@ class Session:
 
     # ------------------------------------------------------------------ loop
 
+    def _note_lobby(self, frame) -> None:
+        """Keeps ``self.lobby`` = {table: (status, (nick0, nick1), time control)} from the
+        lobby snapshot (op 71: groups of four ints K, status, seat flags, and three
+        strings tc, nick0, nick1 per table) and table broadcasts (op 70/73)."""
+        if frame.op == 71:
+            ints, strs = frame.i[3:], frame.s
+            for n in range(min(len(ints) // 4, len(strs) // 3)):
+                k, status = ints[4 * n], ints[4 * n + 1]
+                self.lobby[k] = (status, (strs[3 * n + 1], strs[3 * n + 2]), strs[3 * n])
+        elif frame.op in (70, 73) and frame.table is not None and len(frame.s) >= 3 and len(frame.i) >= 3:
+            self.lobby[frame.table] = (frame.i[2], (frame.s[1], frame.s[2]), frame.s[0])
+
+    def _send_frame(self, ints: list, strs: list | None = None) -> bool:
+        msg = {"i": ints} if not strs else {"i": ints, "s": strs}
+        return bool(self.page.evaluate(SEND_JS, json.dumps(msg, separators=(",", ":"))))
+
+    def _announce(self, k: int) -> None:
+        """Tells the table we are a program, then presses start."""
+        st = self.tracker.state
+        if st is not None and st.nicks and self.tracker.seat is not None:
+            self.announced.add(st.nicks[1 - self.tracker.seat])
+        self._send_frame([81, k], [self.args.announce])
+        self._send_frame([85, k])
+        print(f"table {k}: announced that we are a program and pressed start", flush=True)
+
+    def _join_waiting(self) -> None:
+        """``--join-waiting``: take the free seat at a table where one player waits, tell
+        them in the table chat that we are a program, press start; give up on a table
+        after ``--wait-start`` seconds without a game and try another."""
+        if not self.args.join_waiting or self.tracker.spectate is not None:
+            return
+        now = time.monotonic()
+        tr = self.tracker
+        st = tr.state
+        if self.join_target is not None:
+            k, stage, since = self.join_target
+            if self.chat_refused and (st is None or not st.moves):
+                # Never play someone who cannot be told that we are a program.
+                print(f"ALERT: chat refused at table {k}; leaving and no longer joining tables", flush=True)
+                self._send_frame([73, k])
+                self.join_target = None
+                self.args.join_waiting = False
+                return
+            if stage == "entered" and now - since > 1.5:
+                status, nicks, _tc = self.lobby.get(k, (0, ("", ""), ""))
+                free = 0 if not nicks[0] else 1
+                self._send_frame([83, k, free])
+                self.join_target = (k, "sat", now)
+            elif stage == "sat" and tr.table == k and tr.seat is not None:
+                self._announce(k)
+                self.join_target = (k, "waiting", now)
+            elif stage == "waiting" and st is not None and st.nicks:
+                opponent = st.nicks[1 - tr.seat] if tr.seat is not None else ""
+                if opponent and opponent not in self.announced:
+                    self._announce(k)  # someone new sat down at our table
+            elif stage in ("sat", "waiting") and (st is None or not st.moves) and now - since > self.args.wait_start:
+                print(f"no game at table {k} after {self.args.wait_start:.0f} s; leaving", flush=True)
+                self._send_frame([73, k])
+                self.join_target = None
+            elif stage == "waiting" and st is not None and st.moves:
+                self.join_target = (k, "playing", now)
+            return
+        if not tr.nick or (st is not None and st.moves and not st.finished):
+            return
+        for k, (status, nicks, tc) in sorted(self.lobby.items()):
+            seated = [n for n in nicks if n]
+            if k in self.tried or status == 5 or len(seated) != 1 or not tc or tr.nick in nicks:
+                continue
+            self.tried.add(k)
+            print(f"joining table {k} ({tc}) where {seated[0]} waits", flush=True)
+            self._send_frame([72, k])
+            self.join_target = (k, "entered", now)
+            return
+
     def _process_frame(self, direction: str, ts: float, text: str) -> None:
         self._log_frame(direction, ts, text)
         if direction != "in":
@@ -359,6 +442,9 @@ class Session:
         frame = pl.decode_frame(text)
         if frame is None:
             return
+        self._note_lobby(frame)
+        if frame.op == 81 and any("cannot use chat" in t for t in frame.s):
+            self.chat_refused = True  # e.g. a guest: the opponent cannot be told we are a program
         arrived = time.monotonic() - max(0.0, time.time() - ts)  # monotonic arrival
         for ev in self.tracker.on_frame(frame, now=arrived):
             print(ev, flush=True)
@@ -378,6 +464,7 @@ class Session:
         self._safe(self._flush_outbox)
         self._safe(self._poll_request)  # the ply waits for a free engine, with fresh clocks
         self._safe(self._maybe_write_tkn)
+        self._safe(self._join_waiting)
 
     def pump(self) -> None:
         """Main loop: runs until Ctrl-C."""
@@ -395,6 +482,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--nick", default="", help="the logged-in PlayOK nick (its seat is the one we play); default: read from the login frame")
     p.add_argument("--join", type=int, metavar="K", help="enter table K and take a seat (as the seat buttons in PlayOK's UI do)")
     p.add_argument("--seat", type=int, choices=(0, 1), default=1, help="seat taken with --join (default 1)")
+    p.add_argument("--join-waiting", action="store_true", help="take the free seat at a table where one player waits, announce that we are a program, press start")
+    p.add_argument("--announce", default=ANNOUNCE, help="table-chat message sent on sitting down (--join-waiting)")
+    p.add_argument("--wait-start", type=float, default=120.0, help="seconds to wait for the game to start before trying another table")
     p.add_argument("--dry-run", action="store_true", help="compute and log moves, never send")
     p.add_argument("--spectate", type=int, metavar="K", help="observe table K without a seat (calibration)")
     p.add_argument("--guest", action="store_true", help="enter PlayOK as a guest (no login; for --spectate calibration)")
