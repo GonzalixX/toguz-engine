@@ -82,7 +82,7 @@ Full detail: `docs/architecture.md`. Usage of every binary: `docs/cli.md`.
 - `tk-formats`: on-disk dataset formats Rust writes (NNUE and self-play), read from Python via `python/tkformats`.
 - `bins/`: `tk-tools`, `tk-arena-cli`, `tk-engine`, `tk-tbgen`, `tk-selfplay`.
 - `apps/tk-play`: not a thin binary, an application (play, analysis, board served in the browser).
-- `python/`: `alphazero-bridge`, `nnue`, `az`, `tkformats`, `tuning`, `plots`, `playstrategy-bot` (ADR 0020; BOT account `Priapo`, plays `tk-engine` over TKP). All with `uv`; each has its own `USAGE.md`.
+- `python/`: `alphazero-bridge`, `nnue`, `az`, `tkformats`, `tuning`, `plots`, `playstrategy-bot` (ADR 0020; BOT account `Priapo`, plays `tk-engine` over TKP), `playok-bot` (PlayOK in a real browser via Playwright, `tk-engine` over TKP), `qum-match` (match of `tk-engine` against 9qum.com's AI through its HTTP API, resumable journal, and `tkp-9qumalaqv2` (TKP adapter for the external 9Qumalaqv2 engine). All with `uv`; each has its own `USAGE.md`.
 - Trained models are versioned in `data/nets/kazakh/`; the champion is `fb311c-gen20.safetensors` (407 wide). The champion's book is versioned in `data/books/`. Datasets and tablebases stay out of git.
 
 # Commands
@@ -101,7 +101,7 @@ cargo build --release -p tk-tools -p tk-arena-cli -p tk-engine -p tk-tbgen -p tk
 (cd python/<proj> && uv run pytest -q)                     # one Python project, from inside it; CI runs all of them
 ```
 
-CI runs fmt, clippy `-D warnings`, test, bench `--no-run`, `cargo doc -D warnings` and `pytest` in the seven `python/` projects that have tests; every commit must pass them.
+CI runs fmt, clippy `-D warnings`, test, bench `--no-run`, `cargo doc -D warnings` and `pytest` in the ten `python/` projects that have tests; every commit must pass them.
 
 # Non-negotiable invariants
 
