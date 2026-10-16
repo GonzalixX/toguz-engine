@@ -575,10 +575,16 @@ def test_request_carries_the_arrival_time_of_the_frame_that_began_the_ply():
     assert req is not None and req.turn_started == 160.0
 
 
-def test_70_never_switches_table():
+def test_70_switches_table_only_when_no_game_is_in_progress():
+    # Live 2026-10-16: after `[83, K, seat]` the only confirmation of our seat was a 70.
     tr = seated()
+    tr.on_frame(clocks(0))
+    tr.on_frame(fr([92, K, 6], ["76"]))
     tr.on_frame(fr([70, 202], ["3m", "Opp", "Me"]))
     assert tr.table == K and tr.seat == 0
+    tr.on_frame(over_90())
+    tr.on_frame(fr([70, 202], ["3m", "Opp", "Me"]))
+    assert tr.table == 202 and tr.seat == 1
 
 
 def test_73_switch_refused_while_current_game_is_live_then_allowed_when_finished():
@@ -600,3 +606,24 @@ def test_nick_is_read_from_the_login_frame_and_empty_tc_is_ignored():
     assert tr.alerts == []
     tr.on_frame(pl.decode_frame('{"i":[73,104,0,1,1],"s":["5m+2s","sdc8048g","ddg8028g"]}'))
     assert tr.table == 104 and tr.seat == 1
+
+
+def test_live_game_start_sequence_table_102():
+    # Frames of the first live game (2026-10-16): pre-game 90s with no side to move,
+    # then the start (90 with side 0, no moves), White's move, our turn with a mask.
+    tr = pl.GameTracker("ddg8028g")
+    for text in (
+        '{"i":[73,102,0,1,1],"s":["5m+5s","gachilord8","ddg8028g"]}',
+        '{"i":[90,102,4,-1,8,3,1,2,1,2,0,0,0,0]}',
+        '{"i":[90,102,7,-1,8,3,1,1,50,-3,2,1,2,0,0,0,0]}',
+        '{"i":[91,102]}',
+        '{"i":[90,102,7,0,8,3,1,1,1500,-1,2,1,2,0,300,0,300]}',
+        '{"i":[92,102,3],"s":["43(10)"]}',
+        '{"i":[90,102,9,1,8,3,0,1,1500,-1,5,507,2,1,2,10,305,0,300]}',
+    ):
+        tr.on_frame(pl.decode_frame(text))
+    assert tr.table == 102 and tr.seat == 1
+    st = tr.state
+    assert not st.finished and st.white_seat == 0 and st.moves == ["43"]
+    req = tr.next_request()
+    assert req is not None and req.ply == 1

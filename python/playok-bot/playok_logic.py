@@ -237,6 +237,7 @@ class TableState:
     clocks: Clocks | None = None
     clocks_after_ply: int = -1  # len(moves) when the last 90 arrived
     finished: bool = False
+    started: bool = False  # a 90 with a side to move was seen (the game began)
     white_seat: int | None = None  # seat holding White in the current game
     game_id: str | None = None  # PlayOK archive id (op 95), e.g. "tg2083841"
     final_kazans: tuple[int, int] | None = None  # by seat, from the closing 90
@@ -304,9 +305,9 @@ class GameTracker:
             if self.spectate is None and self.nick and self.nick.lower() in lowered:
                 seat = lowered.index(self.nick.lower())
                 cur = self.state
-                if k != self.table and frame.op == OP_TABLE_BROADCAST:
-                    pass  # lobby broadcasts never move us to another table
-                elif k != self.table and cur is not None and cur.moves and not cur.finished:
+                # A broadcast (70) is often the only confirmation of our own seat;
+                # any switch is refused while a game is in progress.
+                if k != self.table and cur is not None and cur.moves and not cur.finished:
                     self.alerts.append(f"refusing to switch to table {k}: game at table {self.table} is not finished")
                 elif k != self.table:
                     if self.table is not None and self.on_reset is not None:
@@ -371,10 +372,17 @@ class GameTracker:
             try:
                 st = self._state(k)
                 clocks = decode_clocks(frame)
-                over = clocks.turn == -1
-                if (not over and st.moves and clocks.kazan == (0, 0)
+                # Live 2026-10-16: a table with no game yet also sends 90s with no side
+                # to move; only a game with moves can be over. The game starts with a
+                # 90 whose side to move is 0/1, still with no moves.
+                over = clocks.turn == -1 and (bool(st.moves) or st.started)
+                if (clocks.turn != -1 and st.moves and clocks.kazan == (0, 0)
                         and (st.finished or self._terminal(st.moves))):
                     events.append(self._reset_table(k, f"fresh game at table {k} (90 after a finished game)"))
+                elif clocks.turn != -1 and not st.moves and st.finished:
+                    events.append(self._reset_table(k, f"game starts at table {k}"))
+                if clocks.turn != -1:
+                    st.started = True
                 st.clocks = clocks
                 st.clocks_after_ply = len(st.moves)
                 if over:
@@ -383,7 +391,7 @@ class GameTracker:
                     self.ply_time = now
                 if over:
                     pass
-                elif not st.moves and st.white_seat is None and clocks.turn in (0, 1):
+                elif not st.moves and clocks.turn in (0, 1):
                     st.white_seat = clocks.turn  # nobody has moved: side to move is White
             except ProtocolError as exc:
                 events.append(str(exc))
@@ -440,6 +448,7 @@ class GameTracker:
         st.clocks = None
         st.clocks_after_ply = -1
         st.finished = False
+        st.started = False
         st.game_id = None
         st.final_kazans = None
         if k == self.table:
