@@ -1687,3 +1687,8 @@ A bare `tk-engine` that finds the repo's `data/` loads
 `tk-play serve` pin `LongNetFile` empty like the other file options; the
 PlayStrategy bot pins it to its `--long-net` flag (empty by default) and
 sends it only to an engine that advertises the option.
+
+Verification (2026-10-16): the adaptive agent against the champion at
+`clock=120000+1000`, whose per-move budgets cross the threshold in every
+game, 100 pairs, machine alone: +34.9 [-1.6, +72.1], 0 forfeits
+(`experiments/log/2026-10-16-netbudget-verify.md`).
