@@ -790,6 +790,76 @@ fn seed_is_accepted_and_listed_in_the_options() {
     let _ = child.wait();
 }
 
+/// `LongNetFile` and `LongNetMs` (roadmap §10 item 5) are listed, accepted in
+/// either order relative to `NetFile`, and a missing long network is rejected
+/// naming the path.
+#[test]
+fn long_net_options_are_listed_and_accepted_in_any_order() {
+    let mut child = Command::new(engine_cmd())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .expect("spawn tk-engine");
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+
+    writeln!(stdin, "tkp").unwrap();
+    let (mut saw_file, mut saw_ms) = (false, false);
+    for line in &mut lines {
+        let line = line.unwrap();
+        saw_file |= line.starts_with("option name LongNetFile type string");
+        saw_ms |= line.starts_with("option name LongNetMs type spin default 1000 min 1");
+        if line == "tkpok" {
+            break;
+        }
+    }
+    assert!(saw_file, "LongNetFile missing from the option list");
+    assert!(saw_ms, "LongNetMs missing from the option list");
+
+    let bad_path = missing_path("long.safetensors");
+    writeln!(
+        stdin,
+        "setoption name LongNetFile value {}",
+        dummy_net_path()
+    )
+    .unwrap();
+    writeln!(stdin, "setoption name LongNetMs value 250").unwrap();
+    writeln!(stdin, "setoption name NetFile value {}", dummy_net_path()).unwrap();
+    writeln!(
+        stdin,
+        "setoption name LongNetFile value {}",
+        dummy_net_path()
+    )
+    .unwrap();
+    writeln!(stdin, "isready").unwrap();
+    for line in &mut lines {
+        let line = line.unwrap();
+        assert!(
+            !line.starts_with("info string error"),
+            "unexpected error: {line:?}"
+        );
+        if line == "readyok" {
+            break;
+        }
+    }
+
+    writeln!(stdin, "setoption name LongNetFile value {bad_path}").unwrap();
+    writeln!(stdin, "isready").unwrap();
+    let mut saw_error = false;
+    for line in &mut lines {
+        let line = line.unwrap();
+        saw_error |= line.starts_with("info string error");
+        if line == "readyok" {
+            break;
+        }
+    }
+    assert!(saw_error, "a missing long network must be rejected");
+
+    writeln!(stdin, "quit").unwrap();
+    let _ = child.wait();
+}
+
 /// `Seed` (roadmap §5) must actually reach `az`'s own search, not merely be
 /// accepted and ignored: `tk-engine` behind TKP with `NetFile`+`Seed=s` must
 /// play the exact same moves as the in-process `az:net=<path>` agent built
@@ -1379,7 +1449,7 @@ position startpos
 go depth 3
 ",
     );
-    for name in ["NetFile", "BookFile", "TbPath"] {
+    for name in ["NetFile", "LongNetFile", "BookFile", "TbPath"] {
         let want = format!("option name {name} type string default <empty>");
         assert!(out.contains(&want), "missing {want:?} in {out:?}");
     }

@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use tk_agents::az::DEFAULT_LONG_MS;
 use tk_agents::{build_az, AgentSpec, AzAgent};
 use tk_core::{Agent, AgentReport, Budget, Position, Ruleset};
 use tk_eval::{Weights, WeightsError};
@@ -26,6 +27,10 @@ use tk_search::{Iteration, Options, Searcher};
 /// The champion's network, relative to the repository root. Crowning a new
 /// champion updates these three constants (and nothing else in this crate).
 const DEFAULT_NET: &str = "data/nets/kazakh/fb311c-gen20.safetensors";
+
+/// The residual network for long time budgets (roadmap §10 item 5), relative
+/// to the repository root; optional, unlike [`DEFAULT_NET`].
+const DEFAULT_LONG_NET: &str = "data/nets/kazakh/fb36-res3.safetensors";
 
 /// The champion's opening book, relative to the repository root (see
 /// [`DEFAULT_NET`]).
@@ -67,16 +72,17 @@ fn resolve_default(
     exists(&candidate).then_some(candidate)
 }
 
-/// The three default paths found on this machine, each independently.
+/// The default paths found on this machine, each independently.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 struct DefaultPaths {
     net: Option<String>,
+    long_net: Option<String>,
     book: Option<String>,
     tb: Option<String>,
 }
 
 impl DefaultPaths {
-    /// Resolves the three defaults ([`resolve_default`]).
+    /// Resolves the defaults ([`resolve_default`]).
     fn find(
         cwd: Option<&Path>,
         exe_dir: Option<&Path>,
@@ -86,6 +92,7 @@ impl DefaultPaths {
             |rel: &str| resolve_default(rel, cwd, exe_dir, exists).map(|p| p.display().to_string());
         DefaultPaths {
             net: one(DEFAULT_NET),
+            long_net: one(DEFAULT_LONG_NET),
             book: one(DEFAULT_BOOK),
             tb: one(DEFAULT_TB),
         }
@@ -162,6 +169,14 @@ struct TkEngine {
     tb_path: String,
     nnue_path: String,
     net_path: String,
+    /// `LongNetFile` (roadmap §10 item 5): the network `net_agent` plays
+    /// moves with when their time budget is at least `long_net_ms`; empty is
+    /// none. Handled like `book_path`: stored whenever set, `net_agent` is
+    /// rebuilt when one exists, no effect on the classical searcher.
+    long_net_path: String,
+    /// `LongNetMs` (default [`DEFAULT_LONG_MS`]): the time budget in
+    /// milliseconds from which `long_net_path` plays.
+    long_net_ms: u64,
     /// Concrete [`AzAgent`], not a boxed [`Agent`] (Fase 7 Bloque 2): this is
     /// what lets [`TkEngine::search`] reach
     /// [`tk_agents::az::AzAgent::choose_with_insight`] for live progress and
@@ -243,8 +258,13 @@ fn build_net_agent(
     seed: u64,
     threads: usize,
     tree_mb: usize,
+    long_net: (&str, u64),
 ) -> Result<AzAgent, String> {
     let mut text = format!("az:net={net_path},threads={threads},tree_mb={tree_mb}");
+    let (long_net_path, long_ms) = long_net;
+    if !long_net_path.is_empty() {
+        text.push_str(&format!(",long_net={long_net_path},long_ms={long_ms}"));
+    }
     if !tb_path.is_empty() {
         text.push_str(&format!(",tb={tb_path}"));
     }
@@ -340,6 +360,7 @@ impl TkEngine {
             self.net_seed,
             threads,
             tree_mib,
+            (&self.long_net_path, self.long_net_ms),
         )?;
         agent.new_game(&self.rs);
         Ok(agent)
@@ -357,7 +378,7 @@ impl TkEngine {
         );
         let shown = |p: &str| if p.is_empty() { "none" } else { p }.to_string();
         format!(
-            "config Threads {threads} ({}) TreeMB {tree_mib} ({}) NetFile {} BookFile {} TbPath {}",
+            "config Threads {threads} ({}) TreeMB {tree_mib} ({}) NetFile {} LongNetFile {} (from {} ms) BookFile {} TbPath {}",
             if self.net_threads.is_none() {
                 "auto"
             } else {
@@ -369,6 +390,8 @@ impl TkEngine {
                 "set"
             },
             shown(&self.net_path),
+            shown(&self.long_net_path),
+            self.long_net_ms,
             shown(&self.book_path),
             shown(&self.tb_path),
         )
@@ -390,6 +413,8 @@ impl TkEngine {
             tb_path: String::new(),
             nnue_path: String::new(),
             net_path: String::new(),
+            long_net_path: String::new(),
+            long_net_ms: DEFAULT_LONG_MS,
             net_agent: None,
             book_path: String::new(),
             book: None,
@@ -426,7 +451,19 @@ impl TkEngine {
             engine.set_option("NetFile", net)
         };
         match apply(&mut engine) {
-            Ok(()) => engine.defaults = found.clone(),
+            Ok(()) => {
+                engine.defaults = found.clone();
+                // Optional: a long network that fails to load leaves the v1
+                // (net, book, tablebases) in place.
+                if let Some(long_net) = &found.long_net {
+                    if let Err(e) = engine.set_option("LongNetFile", long_net) {
+                        eprintln!("tk-engine: default long network not loaded: {e}");
+                        engine.startup_warning =
+                            Some(format!("default long network failed to load: {e}"));
+                        engine.defaults.long_net = None;
+                    }
+                }
+            }
             Err(e) => {
                 eprintln!("tk-engine: default configuration not loaded: {e}");
                 engine = TkEngine::new();
@@ -508,6 +545,20 @@ impl Engine for TkEngine {
                 name: "NetFile".to_string(),
                 kind: OptionKind::Str {
                     default: self.defaults.net.clone().unwrap_or_default(),
+                },
+            },
+            OptionDesc {
+                name: "LongNetFile".to_string(),
+                kind: OptionKind::Str {
+                    default: self.defaults.long_net.clone().unwrap_or_default(),
+                },
+            },
+            OptionDesc {
+                name: "LongNetMs".to_string(),
+                kind: OptionKind::Spin {
+                    default: DEFAULT_LONG_MS as i64,
+                    min: 1,
+                    max: i64::MAX,
                 },
             },
             OptionDesc {
@@ -628,6 +679,51 @@ impl Engine for TkEngine {
                         Some(self.build_agent(&self.net_path, &self.tb_path, value)?);
                 }
                 self.book_path = value.to_string();
+                Ok(())
+            }
+            "LongNetFile" => {
+                // Same fail-fast criterion as `NetFile` while an agent
+                // exists (its rebuild loads the network); with none, only
+                // the file's existence is checked, as for `BookFile`. A
+                // failure leaves the old value.
+                if !value.is_empty()
+                    && self.net_path.is_empty()
+                    && !std::path::Path::new(value).is_file()
+                {
+                    return Err(format!("no such long network file: {value:?}"));
+                }
+                let old = std::mem::replace(&mut self.long_net_path, value.to_string());
+                if self.net_path.is_empty() {
+                    return Ok(());
+                }
+                match self.build_agent(&self.net_path, &self.tb_path, &self.book_path) {
+                    Ok(agent) => {
+                        self.net_agent = Some(agent);
+                        Ok(())
+                    }
+                    Err(e) => {
+                        self.long_net_path = old;
+                        Err(e)
+                    }
+                }
+            }
+            "LongNetMs" => {
+                let ms: u64 = value
+                    .parse()
+                    .map_err(|_| format!("bad LongNetMs value {value:?}"))?;
+                if ms == 0 {
+                    return Err(format!("LongNetMs out of range: {ms}"));
+                }
+                let old = std::mem::replace(&mut self.long_net_ms, ms);
+                if !self.net_path.is_empty() {
+                    match self.build_agent(&self.net_path, &self.tb_path, &self.book_path) {
+                        Ok(agent) => self.net_agent = Some(agent),
+                        Err(e) => {
+                            self.long_net_ms = old;
+                            return Err(e);
+                        }
+                    }
+                }
                 Ok(())
             }
             "Seed" => {
@@ -1059,6 +1155,34 @@ mod tests {
         assert!(found.book.is_some());
         // Independent per option: the tablebase directory is absent.
         assert_eq!(found.tb, None);
+    }
+
+    #[test]
+    fn default_long_net_is_found_beside_the_net_and_is_optional() {
+        let files = fs(&[
+            "/repo/data/nets/kazakh",
+            "/repo/data/nets/kazakh/fb311c-gen20.safetensors",
+            "/repo/data/nets/kazakh/fb36-res3.safetensors",
+        ]);
+        let exe = Some(Path::new("/repo/target/release"));
+        let found = DefaultPaths::find(None, exe, &|p| files.contains(p));
+        assert!(found.net.is_some());
+        assert_eq!(
+            found.long_net,
+            Some(
+                PathBuf::from("/repo")
+                    .join(DEFAULT_LONG_NET)
+                    .display()
+                    .to_string()
+            )
+        );
+        let files = fs(&[
+            "/repo/data/nets/kazakh",
+            "/repo/data/nets/kazakh/fb311c-gen20.safetensors",
+        ]);
+        let found = DefaultPaths::find(None, exe, &|p| files.contains(p));
+        assert!(found.net.is_some());
+        assert_eq!(found.long_net, None);
     }
 
     #[test]

@@ -54,7 +54,7 @@ pub fn spawn_explicit(
     timeout_ms: Option<u64>,
 ) -> Result<ProcessAgent, String> {
     let mut agent = spawn(cmd, args, opts, timeout_ms)?;
-    let unset: Vec<&str> = ["NetFile", "BookFile", "TbPath"]
+    let unset: Vec<&str> = ["NetFile", "LongNetFile", "BookFile", "TbPath"]
         .into_iter()
         .filter(|name| {
             !opts

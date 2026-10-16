@@ -520,6 +520,7 @@ def build_config(args: argparse.Namespace) -> Config:
     options["NetFile"] = str(Path(args.net).resolve()) if args.net else ""
     options["BookFile"] = str(Path(args.book).resolve()) if args.book else ""
     options["TbPath"] = str(Path(args.tb).resolve()) if args.tb else ""
+    options["LongNetFile"] = str(Path(args.long_net).resolve()) if args.long_net else ""
     if args.hash:
         options["Hash"] = str(args.hash)
     for item in args.opt or []:
@@ -554,6 +555,7 @@ def main(argv: list[str] | None = None) -> None:
     play.add_argument("--engine", default=str(DEFAULT_ENGINE))
     play.add_argument("--net", default=str(DEFAULT_NET), help="NetFile (.safetensors); '' for the classic searcher")
     play.add_argument("--book", default=str(DEFAULT_BOOK), help="BookFile (.tkb); default: the champion's own book; '' plays without a book")
+    play.add_argument("--long-net", default="", help="LongNetFile (.safetensors) played at long time budgets; '' plays without one")
     play.add_argument("--hash", type=int, default=0, help="Hash option in MiB (0 = engine default)")
     play.add_argument(
         "--tb",

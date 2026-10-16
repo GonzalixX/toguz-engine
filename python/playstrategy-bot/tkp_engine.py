@@ -28,6 +28,11 @@ class EngineError(RuntimeError):
     """The engine died, timed out or answered something TKP does not allow."""
 
 
+# Options added after the first engines the bot may still run: sent only when
+# the engine advertises them.
+NEWER_OPTIONS = frozenset({"LongNetFile"})
+
+
 class TkpEngine:
     """One ``tk-engine`` process (or anything speaking TKP)."""
 
@@ -62,6 +67,11 @@ class TkpEngine:
         self._reader.start()
         self._handshake(startup_timeout)
         for name, value in (options or {}).items():
+            # An engine built before an option existed (`LongNetFile`) must
+            # not be sent it: it would only answer with an error line.
+            if name in NEWER_OPTIONS and name not in self.available_options:
+                log.info("engine does not advertise %s; not sending it", name)
+                continue
             self.set_option(name, value)
         self.wait_ready(startup_timeout)
 
