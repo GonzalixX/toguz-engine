@@ -54,7 +54,7 @@ python_job() {
     # tk-nnue-train's dataset fixture test calls the tk-tools binary.
     step "cargo build tk-tools" . cargo build --locked --quiet -p tk-tools
     local project marker
-    for spec in "tkformats|" "az|" "nnue|" "tuning|" "alphazero-bridge|not local_tkn" "plots|" "playstrategy-bot|not engine" "tkp-9qumalaqv2|" "playok-bot|"; do
+    for spec in "tkformats|" "az|" "nnue|" "tuning|" "alphazero-bridge|not local_tkn" "plots|" "playstrategy-bot|not engine" "tkp-9qumalaqv2|" "playok-bot|" "qum-match|"; do
         project="${spec%%|*}"
         marker="${spec#*|}"
         if [ -n "$marker" ]; then
