@@ -79,11 +79,11 @@ jobs:
       - name: cargo build (tk-tools, para el fixture de dataset de tk-nnue-train)
         run: cargo build --locked -p tk-tools
 
-      # Brief §8 requires pytest in CI. Eight Python projects have tests
+      # Brief §8 requires pytest in CI. Nine Python projects have tests
       # (python/tkformats, python/az, python/nnue, python/tuning,
       # python/alphazero-bridge, python/plots, python/playstrategy-bot,
-      # python/tkp-9qumalaqv2); all
-      # eight run here, CPU-only, no GPU and no repo-external heavy
+      # python/tkp-9qumalaqv2, python/playok-bot); all
+      # nine run here, CPU-only, no GPU and no repo-external heavy
       # artifacts:
       #   - tkformats (python/tkformats) is pure numpy, no torch, no
       #     binaries: the shared `.tkds` format readers `tk-az-train` and
@@ -184,6 +184,17 @@ jobs:
 
       - name: pytest tk-tkp-9qumalaqv2
         working-directory: python/tkp-9qumalaqv2
+        run: uv run --locked pytest -q
+
+      #   - tk-playok-bot (python/playok-bot) tests the pure protocol logic
+      #     only: Playwright is imported inside the browser layer, never at
+      #     module import, so no browser is needed.
+      - name: uv sync tk-playok-bot
+        working-directory: python/playok-bot
+        run: uv sync --locked
+
+      - name: pytest tk-playok-bot
+        working-directory: python/playok-bot
         run: uv run --locked pytest -q
 
   # Perft e invariantes a escala completa, marcados `#[ignore]` porque tardan
