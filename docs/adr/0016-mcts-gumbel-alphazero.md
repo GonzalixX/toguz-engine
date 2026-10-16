@@ -1662,7 +1662,7 @@ ms), time past the search's own target p95 0.1 ms, p99 0.2 ms, max 0.4 ms;
 no forfeit. The same setup had lost 34 of 40 games on time with the old
 segments and no reserve.
 
-## Addendum 2026-10-16: network by time budget
+## Addendum (2026-10-16) — network by time budget (roadmap §10 item 5)
 
 Decision: `az` takes an optional second network (`long_net=<path>`,
 `long_ms=<ms>`, default 1000; TKP `LongNetFile`/`LongNetMs`) used for a
