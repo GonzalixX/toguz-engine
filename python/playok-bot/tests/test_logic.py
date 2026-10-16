@@ -590,3 +590,13 @@ def test_73_switch_refused_while_current_game_is_live_then_allowed_when_finished
     tr.on_frame(over_90())
     tr.on_frame(fr([73, 202], ["3m", "Opp", "Me"]))
     assert tr.table == 202 and tr.seat == 1
+
+
+def test_nick_is_read_from_the_login_frame_and_empty_tc_is_ignored():
+    tr = pl.GameTracker("")
+    tr.on_frame(pl.decode_frame('{"i":[18,1,1],"s":["ddg8028g","en","+1","tg"]}'))
+    assert tr.nick == "ddg8028g"
+    tr.on_frame(pl.decode_frame('{"i":[70,103,0,0,0],"s":["","",""]}'))
+    assert tr.alerts == []
+    tr.on_frame(pl.decode_frame('{"i":[73,104,0,1,1],"s":["5m+2s","sdc8048g","ddg8028g"]}'))
+    assert tr.table == 104 and tr.seat == 1
