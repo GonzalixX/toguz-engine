@@ -37,6 +37,9 @@ OP_CHAT = 81
 OP_GAME_ID = 95
 
 MAX_THINK_DS = 32767
+# After a move or a history, the server's ``90`` with the fresh clocks follows within
+# milliseconds: a request waits this long for it before using older clocks.
+CLOCK_GRACE_S = 0.3
 
 
 class ProtocolError(ValueError):
@@ -239,8 +242,9 @@ class TableState:
     finished: bool = False
     started: bool = False  # a 90 with a side to move was seen (the game began)
     white_seat: int | None = None  # seat holding White in the current game
-    game_id: str | None = None  # PlayOK archive id (op 95), e.g. "tg2083841"
+    game_id: str | None = None  # PlayOK archive id (op 95), e.g. "tg0000002"
     final_kazans: tuple[int, int] | None = None  # by seat, from the closing 90
+    history_seen: bool = False  # a 91 arrived for the current game
 
 
 class GameTracker:
@@ -341,6 +345,7 @@ class GameTracker:
                 white_seat = None  # nobody has moved: wait for the 90
             same_game = moves == st.moves
             st.moves = moves
+            st.history_seen = True
             st.white_seat = white_seat
             st.finished = st.finished and same_game  # a resync keeps "over"
             if k == self.table:
@@ -396,8 +401,14 @@ class GameTracker:
             except ProtocolError as exc:
                 events.append(str(exc))
         elif frame.op == OP_GAME_ID and k is not None and frame.s:
-            self._state(k).game_id = frame.s[0]
-            events.append(f"game id table {k}: {frame.s[0]}")
+            st = self._state(k)
+            # PlayOK also names the *previous* game when we enter a table: only the id
+            # that follows the closing 90 belongs to this game.
+            if st.finished:
+                st.game_id = frame.s[0]
+                events.append(f"game id table {k}: {frame.s[0]}")
+            else:
+                events.append(f"ignored game id {frame.s[0]} at table {k} (game not closed)")
         elif frame.op == OP_CHAT:
             text = " ".join(frame.s)
             if re.search(r"won|wins|draw|resign|time|abandon", text, re.I):
@@ -451,6 +462,7 @@ class GameTracker:
         st.started = False
         st.game_id = None
         st.final_kazans = None
+        st.history_seen = False
         if k == self.table:
             self.ply_time = None
         return why
@@ -515,6 +527,31 @@ class GameTracker:
         except ProtocolError:
             return False
         return pos.is_terminal() is not None
+
+    def awaiting_sync(self, now: float | None = None) -> bool:
+        """Whether a request should wait a moment for the frames that complete the
+        picture of the current turn: the history (``91``, which may come after the
+        first ``90`` of a mid-game join) and the ``90`` with this turn's clocks (it
+        follows a ``92``/``91``). Gives up after ``CLOCK_GRACE_S`` so a missing frame
+        never costs more than that, except for a game seen in progress with no history
+        yet (clocks below the base time), where the 91 is waited for without limit."""
+        st = self.state
+        if st is None:
+            return False
+        if (
+            not st.history_seen
+            and not st.moves
+            and st.clocks is not None
+            and st.clocks.turn != -1
+            and min(st.clocks.seconds) < st.tc[0] // 1000
+        ):
+            return True  # a game already in progress (clocks below the base time): its 91 is coming
+        if self.ply_time is None:
+            return False
+        now = time.monotonic() if now is None else now
+        if now - self.ply_time >= CLOCK_GRACE_S:
+            return False
+        return not (st.history_seen and st.clocks_after_ply == len(st.moves))
 
     def next_request(self) -> MoveRequest | None:
         """The engine request for our turn, once per ply; else ``None``."""
