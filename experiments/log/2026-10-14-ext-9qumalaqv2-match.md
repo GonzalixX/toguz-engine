@@ -78,6 +78,12 @@ Champion `fb311c-gen20` over 9Qumalaqv2, `movetime=1000`, first 25 openings of t
 - **Legality (2026-10-16):** `tk-tools tkn check` on the match `.tkn` (the `tk-core` replay, which also compares
   each written result with the replayed outcome) accepts all 50 games. 9Qumalaqv2's own `perft` (depths 1-8) gives
   9, 73, 613, 5,199, 43,184, 360,035, 3,003,052 and 25,166,174 leaves, the paper's Appendix B values.
+- **Idle re-run of pairs 20-25 (2026-10-16, a check, not a replacement):** the six openings
+  (`experiments/batch/runs/ext-9q/rerun-20-25-openings.txt`, driver `rerun-20-25.sh`, same agents, `target/v1`
+  build and clock, seed 1048576*7301), machine idle (load < 15 %, bot stopped): 12-0-0, pentanomial
+  [0, 0, 0, 0, 6], 0 forfeits, 0 adapter terminals or fallbacks, 0.32 h. The opening of the loss
+  (`43 98 78 34 67 56 78`) went 88-74 to the champion as White and 90-72 as Black. Result files:
+  `experiments/results/2026-10-16-ext-9q-rerun-pairs20-25-movetime1000.{json,tkn}`.
 - **Stop:** p-values are nominal under this data-dependent stop; the 15 pairs played after the cut alone are 29-0-1.
 - **Load:** pairs 20-25 (1-based, the loss included) ran while cargo builds used 6 of 16 hardware threads in the
   background; the machine had spare cores.
