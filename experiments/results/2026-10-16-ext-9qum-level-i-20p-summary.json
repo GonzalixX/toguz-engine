@@ -1,0 +1,54 @@
+{
+  "wins": 40,
+  "draws": 0,
+  "losses": 0,
+  "void": 0,
+  "games": 40,
+  "pairs": 20,
+  "pentanomial": [
+    0,
+    0,
+    0,
+    0,
+    20
+  ],
+  "disagreements": 0,
+  "distinct_games": {
+    "games": 40,
+    "distinct": 40
+  },
+  "headline": {
+    "method": "wilson-game-score",
+    "games": 40,
+    "score": 1.0,
+    "score_low": 0.9123754607496077,
+    "score_high": 1.0,
+    "elo": Infinity,
+    "low": 407.01913944600426,
+    "high": Infinity
+  },
+  "pentanomial_elo": null,
+  "params": {
+    "level": "i",
+    "movetime": 1000,
+    "pairs": 20,
+    "repetition": true,
+    "engine_options": {
+      "RepetitionDraw": "true",
+      "NetFile": "C:\\Users\\gonza\\Documents\\Proyectos\\toguz\\data\\nets\\kazakh\\fb311c-gen20.safetensors",
+      "BookFile": "C:\\Users\\gonza\\Documents\\Proyectos\\toguz\\data\\books\\kazakh-fb311c-gen20.tkb",
+      "TbPath": "C:\\Users\\gonza\\Documents\\Proyectos\\toguz\\data\\tablebases\\kazakh",
+      "LongNetFile": "C:\\Users\\gonza\\Documents\\Proyectos\\toguz\\data\\nets\\kazakh\\fb36-res3.safetensors",
+      "Threads": "1",
+      "TreeMB": "1024"
+    },
+    "engine_sha256": "6ff18df2e5cc44ef415d24cccad57cc7430ab8ffb99e347bdd5675feecab3231",
+    "net_sha256": "8a0bc59498db76ca8e8f94db4ec84123bffba0aac7de2fdd64e21e3027e0f696",
+    "long_net_sha256": "de14d8d1b4e40f1f43e62660e2fb7c60304052e2eeb5a604f173742e03a504dd",
+    "book_sha256": "511c5469c031b73c264cf236a3dba361071d2567972809bca0d4b4fe7d42f4c8",
+    "tb_path": "C:\\Users\\gonza\\Documents\\Proyectos\\toguz\\data\\tablebases\\kazakh"
+  },
+  "ai": [
+    "i (90 sims, mix 0.5, drop 0.25, net 409)"
+  ]
+}
