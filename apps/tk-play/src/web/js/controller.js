@@ -409,7 +409,8 @@ function wireSetupForm() {
 
   $('f-ruleset').addEventListener('change', (ev) => model.setSetupRuleset(ev.target.value));
   $('f-level').addEventListener('change', (ev) => model.setSetupLevel(ev.target.value));
-  field('f-file', 'file');
+  $('f-file').addEventListener('change', (ev) => model.setSetupFile(ev.target.value));
+  field('f-long-file', 'longFile');
   field('f-color', 'color');
   field('f-book', 'book');
   field('f-book-enable', 'bookEnabled', 'checked');

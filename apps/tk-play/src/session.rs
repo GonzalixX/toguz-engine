@@ -137,6 +137,10 @@ pub(crate) struct NewGameRequest {
     /// (fixed in commit `092efa4`) had made a book built against it measure
     /// −272 Elo instead.
     pub book: Option<String>,
+    /// File stem of the second, long-control network (`LongNetFile`, used on
+    /// moves with a time budget of 1 s or more). Only valid for the `Net` and
+    /// `NetTb` levels.
+    pub long_file: Option<String>,
     /// Time control.
     pub tc: TimeControl,
     /// True for the web form's third time-control choice, "sin límite": `tc`
@@ -196,6 +200,8 @@ pub(crate) struct ResumeGameRequest {
     pub file: Option<String>,
     /// See [`NewGameRequest::book`].
     pub book: Option<String>,
+    /// See [`NewGameRequest::long_file`].
+    pub long_file: Option<String>,
     /// Time control for the game going forward.
     pub tc: TimeControl,
     /// See [`NewGameRequest::no_human_clock`].
@@ -531,6 +537,15 @@ fn history_notations(rs: &Ruleset, game: &Game) -> Vec<String> {
     out
 }
 
+/// The rival a request asks for, as [`build_options`] and [`rival_label`] read it.
+#[derive(Debug, Clone, Copy)]
+struct RivalChoice<'a> {
+    level: RivalLevel,
+    file: Option<&'a str>,
+    long_file: Option<&'a str>,
+    book: Option<&'a str>,
+}
+
 /// Builds the `setoption`-style parameters `bins/tk-engine` expects for
 /// `req`, validating that every referenced file actually exists in
 /// `discovery` first (defensive: the page should only ever submit an option
@@ -539,11 +554,20 @@ fn build_options(
     root: &Path,
     ruleset: &str,
     files: &discovery::RulesetFiles,
-    level: RivalLevel,
-    file: Option<&str>,
-    book: Option<&str>,
+    rival: &RivalChoice<'_>,
     catalog: &Discovery,
 ) -> Result<Vec<(String, String)>, String> {
+    let RivalChoice {
+        level,
+        file,
+        long_file,
+        book,
+    } = *rival;
+    if long_file.is_some() && !matches!(level, RivalLevel::Net | RivalLevel::NetTb) {
+        return Err(
+            "a long-control network needs the network or network + tablebases level".to_string(),
+        );
+    }
     let mut opts = Vec::new();
 
     let require_one_of = |file: Option<&str>, available: &[String], what: &str| {
@@ -594,6 +618,16 @@ fn build_options(
         }
     }
 
+    if let Some(stem) = long_file {
+        let stem = require_one_of(Some(stem), &files.nets, "long-control network")?;
+        opts.push((
+            "LongNetFile".to_string(),
+            discovery::net_path(root, ruleset, &stem)
+                .to_string_lossy()
+                .into_owned(),
+        ));
+    }
+
     if let Some(stem) = book {
         if !catalog.books.iter().any(|b| b == stem) {
             return Err(format!("book {stem:?} is not among the detected books"));
@@ -609,13 +643,23 @@ fn build_options(
     Ok(opts)
 }
 
-fn rival_label(level: RivalLevel, file: Option<&str>, book: Option<&str>) -> String {
+fn rival_label(rival: &RivalChoice<'_>) -> String {
+    let RivalChoice {
+        level,
+        file,
+        long_file,
+        book,
+    } = *rival;
     let base = match (level, file) {
         (RivalLevel::Classic, _) => "classic".to_string(),
         (RivalLevel::Nnue, Some(f)) => format!("NNUE ({f})"),
         (RivalLevel::Net, Some(f)) => format!("network ({f})"),
         (RivalLevel::NetTb, Some(f)) => format!("network + tablebases ({f})"),
         _ => "?".to_string(),
+    };
+    let base = match long_file {
+        Some(l) => format!("{base} + long-control network ({l})"),
+        None => base,
     };
     match book {
         Some(b) => format!("{base} + book ({b})"),
@@ -965,9 +1009,12 @@ impl Session {
             &self.root,
             &req.ruleset,
             &files,
-            req.level,
-            req.file.as_deref(),
-            req.book.as_deref(),
+            &RivalChoice {
+                level: req.level,
+                file: req.file.as_deref(),
+                long_file: req.long_file.as_deref(),
+                book: req.book.as_deref(),
+            },
             &self.discovery,
         )?;
         let opts_strings: Vec<String> = options.iter().map(|(k, v)| format!("{k}={v}")).collect();
@@ -1020,7 +1067,12 @@ impl Session {
             clock,
             engine: EngineHandle::Idle(agent),
             engine_name,
-            rival_label: rival_label(req.level, req.file.as_deref(), req.book.as_deref()),
+            rival_label: rival_label(&RivalChoice {
+                level: req.level,
+                file: req.file.as_deref(),
+                long_file: req.long_file.as_deref(),
+                book: req.book.as_deref(),
+            }),
             level: req.level,
             file: req.file.clone(),
             book: req.book.clone(),
@@ -1116,9 +1168,12 @@ impl Session {
             &self.root,
             &ruleset,
             &files,
-            req.level,
-            req.file.as_deref(),
-            req.book.as_deref(),
+            &RivalChoice {
+                level: req.level,
+                file: req.file.as_deref(),
+                long_file: req.long_file.as_deref(),
+                book: req.book.as_deref(),
+            },
             &self.discovery,
         )?;
         let opts_strings: Vec<String> = options.iter().map(|(k, v)| format!("{k}={v}")).collect();
@@ -1151,7 +1206,12 @@ impl Session {
             clock,
             engine: EngineHandle::Idle(agent),
             engine_name,
-            rival_label: rival_label(req.level, req.file.as_deref(), req.book.as_deref()),
+            rival_label: rival_label(&RivalChoice {
+                level: req.level,
+                file: req.file.as_deref(),
+                long_file: req.long_file.as_deref(),
+                book: req.book.as_deref(),
+            }),
             level: req.level,
             file: req.file.clone(),
             book: req.book.clone(),
@@ -2434,9 +2494,7 @@ mod tests {
             Path::new("."),
             "kazakh",
             &files,
-            RivalLevel::Net,
-            Some("does-not-exist"),
-            None,
+            &choice(RivalLevel::Net, Some("does-not-exist"), None, None),
             &d,
         )
         .unwrap_err();
@@ -2451,14 +2509,83 @@ mod tests {
             root.path(),
             "kazakh",
             &files,
-            RivalLevel::Net,
-            Some("az-test"),
-            Some("test-book"),
+            &choice(RivalLevel::Net, Some("az-test"), None, Some("test-book")),
             &d,
         )
         .unwrap();
         assert!(opts.iter().any(|(k, _)| k == "NetFile"));
         assert!(opts.iter().any(|(k, _)| k == "BookFile"));
+    }
+
+    fn choice<'a>(
+        level: RivalLevel,
+        file: Option<&'a str>,
+        long_file: Option<&'a str>,
+        book: Option<&'a str>,
+    ) -> RivalChoice<'a> {
+        RivalChoice {
+            level,
+            file,
+            long_file,
+            book,
+        }
+    }
+
+    #[test]
+    fn build_options_adds_the_long_control_network() {
+        let (root, d) = discovery_with_kazakh_net();
+        let files = d.for_ruleset("kazakh").unwrap().clone();
+        let opts = build_options(
+            root.path(),
+            "kazakh",
+            &files,
+            &choice(RivalLevel::Net, Some("az-test"), Some("az-test"), None),
+            &d,
+        )
+        .unwrap();
+        let long = opts.iter().find(|(k, _)| k == "LongNetFile").unwrap();
+        assert!(long.1.ends_with("az-test.safetensors"), "{long:?}");
+        let without = build_options(
+            root.path(),
+            "kazakh",
+            &files,
+            &choice(RivalLevel::Net, Some("az-test"), None, None),
+            &d,
+        )
+        .unwrap();
+        assert!(!without.iter().any(|(k, _)| k == "LongNetFile"));
+    }
+
+    #[test]
+    fn build_options_rejects_a_long_network_for_classic_and_nnue() {
+        let (root, d) = discovery_with_kazakh_net();
+        let files = d.for_ruleset("kazakh").unwrap().clone();
+        for level in [RivalLevel::Classic, RivalLevel::Nnue] {
+            let err = build_options(
+                root.path(),
+                "kazakh",
+                &files,
+                &choice(level, None, Some("az-test"), None),
+                &d,
+            )
+            .unwrap_err();
+            assert!(err.contains("long-control"), "{err}");
+        }
+    }
+
+    #[test]
+    fn build_options_rejects_an_unknown_long_network() {
+        let (root, d) = discovery_with_kazakh_net();
+        let files = d.for_ruleset("kazakh").unwrap().clone();
+        let err = build_options(
+            root.path(),
+            "kazakh",
+            &files,
+            &choice(RivalLevel::Net, Some("az-test"), Some("nope"), None),
+            &d,
+        )
+        .unwrap_err();
+        assert!(err.contains("not among the detected files"), "{err}");
     }
 
     #[test]
@@ -2469,9 +2596,7 @@ mod tests {
             root.path(),
             "kazakh",
             &files,
-            RivalLevel::NetTb,
-            Some("az-test"),
-            None,
+            &choice(RivalLevel::NetTb, Some("az-test"), None, None),
             &d,
         )
         .unwrap();
