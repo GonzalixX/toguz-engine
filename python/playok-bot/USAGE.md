@@ -72,3 +72,10 @@ resignation gets the result named in the chat after the game closed (else
 - `91`: the move history; a leading `"-"` (index -1) means seat 1 is White. Colours alternate between games at a table. Tuzdik is written `X`; a `(n)` suffix is the mover's kazan total after the capture.
 - `90`: `i[3]` = side to move (-1 = game over); the last four ints are kazan and clock (seconds) of seat 0, then seat 1. A clock is updated when its owner moves.
 - `73`/`70`: time control and seat nicks; `95`: PlayOK's game id (written as `PlayOKGame` in the `.tkn`).
+
+## Notes from the first live tests (2026-10-16)
+
+- `--nick` is optional: the bot reads its own nick from the login frame (op 18), which also covers guests (`--guest`).
+- `--join K [--seat 0|1]` enters table K and takes a seat, as PlayOK's seat buttons do (`[72, K]`, then `[83, K, seat]`).
+- PlayOK will not seat two players connected from the same address at one table ("players connected from the same address"): a test game needs the opponent on another network (e.g. a phone on mobile data).
+- An open table can be taken by anyone in the lobby: make the table private in PlayOK's table settings before the game.

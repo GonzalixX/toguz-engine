@@ -413,7 +413,9 @@ class Session:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Play Togyzkumalak on playok.com with tk-engine (consensual games only)")
-    p.add_argument("--nick", required=True, help="the logged-in PlayOK nick (its seat is the one we play)")
+    p.add_argument("--nick", default="", help="the logged-in PlayOK nick (its seat is the one we play); default: read from the login frame")
+    p.add_argument("--join", type=int, metavar="K", help="enter table K and take a seat (as the seat buttons in PlayOK's UI do)")
+    p.add_argument("--seat", type=int, choices=(0, 1), default=1, help="seat taken with --join (default 1)")
     p.add_argument("--dry-run", action="store_true", help="compute and log moves, never send")
     p.add_argument("--spectate", type=int, metavar="K", help="observe table K without a seat (calibration)")
     p.add_argument("--guest", action="store_true", help="enter PlayOK as a guest (no login; for --spectate calibration)")
@@ -459,14 +461,19 @@ def main(argv: list[str] | None = None) -> int:
                 for name, value in (("kguest", "1"), ("kbexp", "0"), ("kbeta", "tg"))
             ])
         page.goto(URL)
-        if args.spectate is not None:
+        table = args.spectate if args.spectate is not None else args.join
+        if table is not None:
             page.wait_for_function("window.__tkws && window.__tkws.readyState === 1", timeout=60_000)
             page.wait_for_timeout(2_000)
-            # Enter table K as an observer (the lobby's ">>" button sends the same frame).
-            page.evaluate("k => window.__tkws.send(JSON.stringify({i: [72, k]}))", args.spectate)
+            # Enter table K (the lobby's ">>" button sends the same frame).
+            page.evaluate("k => window.__tkws.send(JSON.stringify({i: [72, k]}))", table)
+            if args.join is not None:
+                page.wait_for_timeout(1_500)
+                # Take a seat (PlayOK's seat button: [83, K, pos]).
+                page.evaluate("a => window.__tkws.send(JSON.stringify({i: [83, a[0], a[1]]}))", [args.join, args.seat])
         print(
             "Chrome is open on PlayOK. If you are not logged in, log in in that window now "
-            f"(the bot never touches passwords). Playing as {args.nick!r}"
+            f"(the bot never touches passwords). Playing as {args.nick or '(nick from login)'!r}"
             + (f", spectating table {args.spectate}" if args.spectate is not None else "")
             + (" [dry run]" if args.dry_run else "")
             + ". Create/join the table and press start in PlayOK's UI. Ctrl-C to stop.",
