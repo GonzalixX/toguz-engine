@@ -30,11 +30,16 @@ def main() -> None:
         if cmd == "tkp":
             print("id name fake")
             print("option name Hash type spin default 16 min 1 max 64")
+            if os.environ.get("FAKE_TKP_LONG_NET"):
+                print("option name LongNetFile type string default <empty>")
             print("tkpok")
         elif cmd == "isready":
             print("readyok")
         elif cmd == "setoption":
-            pass
+            log_path = os.environ.get("FAKE_TKP_SETOPTION_LOG")
+            if log_path:
+                with open(log_path, "a", encoding="ascii") as log:
+                    log.write(line.split()[2] + "\n")
         elif cmd == "newgame":
             pass
         elif cmd == "position":

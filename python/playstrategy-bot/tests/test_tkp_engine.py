@@ -34,6 +34,22 @@ def test_handshake_exposes_the_engine_options_and_normal_bestmove():
         engine.quit()
 
 
+@pytest.mark.parametrize("advertised", [False, True])
+def test_long_net_file_is_sent_only_to_an_engine_that_advertises_it(tmp_path, monkeypatch, advertised):
+    sent = tmp_path / "sent.txt"
+    monkeypatch.setenv("FAKE_TKP_SETOPTION_LOG", str(sent))
+    if advertised:
+        monkeypatch.setenv("FAKE_TKP_LONG_NET", "1")
+    else:
+        monkeypatch.delenv("FAKE_TKP_LONG_NET", raising=False)
+    engine = make_engine("normal", options={"Hash": "16", "LongNetFile": ""})
+    try:
+        names = sent.read_text(encoding="ascii").split()
+        assert names == (["Hash", "LongNetFile"] if advertised else ["Hash"])
+    finally:
+        engine.quit()
+
+
 def test_hang_times_out_and_uses_the_white_clock_not_the_larger_one():
     engine = make_engine("hang", grace_s=0.3)
     try:

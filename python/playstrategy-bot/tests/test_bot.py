@@ -564,6 +564,7 @@ def _play_args(**overrides):
         net=str(b.DEFAULT_NET),
         book=str(b.DEFAULT_BOOK),
         tb="",
+        long_net="",
         hash=0,
         opt=None,
         min_initial=180,
@@ -599,6 +600,13 @@ def test_build_config_sends_empty_values_to_turn_files_off():
     assert cfg.options["NetFile"] == ""
     assert cfg.options["BookFile"] == ""
     assert cfg.options["TbPath"] == ""
+    assert cfg.options["LongNetFile"] == ""
+
+
+def test_build_config_passes_the_long_net(tmp_path):
+    long_net = tmp_path / "long.safetensors"
+    cfg = b.build_config(_play_args(long_net=str(long_net)))
+    assert cfg.options["LongNetFile"] == str(long_net.resolve())
 
 
 def test_build_config_passes_book_and_tablebases(tmp_path):

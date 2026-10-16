@@ -17,8 +17,8 @@ use tk_search::{Algo, Options};
 use crate::ab::AbAgent;
 use crate::az::{
     AzAgent, DEFAULT_C_BASE, DEFAULT_C_PUCT, DEFAULT_C_SCALE, DEFAULT_C_VISIT,
-    DEFAULT_EARLY_STOP_SATURATION, DEFAULT_M, DEFAULT_NORMALISE_Q, DEFAULT_ROOT_SIMULATIONS,
-    MAX_THREADS,
+    DEFAULT_EARLY_STOP_SATURATION, DEFAULT_LONG_MS, DEFAULT_M, DEFAULT_NORMALISE_Q,
+    DEFAULT_ROOT_SIMULATIONS, MAX_THREADS,
 };
 use crate::greedy::{GreedyCapture, GreedyEval};
 use crate::mcts::{MctsAgent, DEFAULT_C};
@@ -189,6 +189,13 @@ struct ParsedSpec {
     book_path: Option<String>,
     uct_c: f32,
     az_net_path: Option<String>,
+    /// `long_net=<path>`: the network for long time budgets
+    /// ([`crate::az::AzAgent::with_long_net`]).
+    az_long_net_path: Option<String>,
+    /// `long_ms=<ms>` (`> 0`): the time budget from which the long network
+    /// plays; `None` when not given (default [`DEFAULT_LONG_MS`]). Only
+    /// valid together with `long_net=`.
+    az_long_ms: Option<u64>,
     az_root_simulations: u32,
     az_m: usize,
     az_c_visit: f32,
@@ -269,6 +276,8 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
     let mut book_path: Option<String> = None;
     let mut uct_c = DEFAULT_C;
     let mut az_net_path: Option<String> = None;
+    let mut az_long_net_path: Option<String> = None;
+    let mut az_long_ms: Option<u64> = None;
     let mut az_root_simulations = DEFAULT_ROOT_SIMULATIONS;
     let mut az_m = DEFAULT_M;
     let mut az_c_visit = DEFAULT_C_VISIT;
@@ -378,6 +387,22 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
                         param: key.clone(),
                         value: value.clone(),
                     })?;
+            }
+            "long_net" if is_az => {
+                az_long_net_path = Some(value.clone());
+            }
+            "long_ms" if is_az => {
+                let ms = value.parse::<u64>().map_err(|_| BuildError::BadValue {
+                    param: key.clone(),
+                    value: value.clone(),
+                })?;
+                if ms == 0 {
+                    return Err(BuildError::BadValue {
+                        param: key.clone(),
+                        value: value.clone(),
+                    });
+                }
+                az_long_ms = Some(ms);
             }
             "movetime" if is_az => {
                 let ms = value.parse::<u64>().map_err(|_| BuildError::BadValue {
@@ -510,6 +535,8 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
         book_path,
         uct_c,
         az_net_path,
+        az_long_net_path,
+        az_long_ms,
         az_root_simulations,
         az_m,
         az_c_visit,
@@ -652,6 +679,14 @@ fn parse_params(spec: &AgentSpec, seed: u64) -> Result<ParsedSpec, BuildError> {
 /// (`movetime=`/`--tc movetime=`) it acts as a node cap under time, same as
 /// any other [`tk_core::Budget::nodes`] value would.
 ///
+/// `long_net=<path.safetensors>` (roadmap §10 item 5) gives `az` a second
+/// network, loaded eagerly with the same failure criterion as `net=`, that
+/// plays every move whose time budget is at least `long_ms=<ms>` (default
+/// [`DEFAULT_LONG_MS`], must be greater than `0`; an error without
+/// `long_net=`); see [`crate::az::AzAgent::with_long_net`]. Without a caller
+/// time budget (nodes or depth only) the main network plays, even with a
+/// `movetime=` cap.
+///
 /// `threads=<n>` (roadmap 4.3, `1..=64`, default 1) is the total number of
 /// search threads `az`/`gumbel-az` uses for one move
 /// ([`crate::az::AzAgent::with_threads`]). At fixed nodes the result is
@@ -756,6 +791,25 @@ fn construct_az(spec: &AgentSpec, p: ParsedSpec) -> Result<AzAgent, BuildError> 
         param: "net".to_string(),
         value: path.clone(),
     })?;
+    let long_net = match p.az_long_net_path {
+        Some(long_path) => {
+            Some(
+                PolicyValueNet::load(&long_path).map_err(|_| BuildError::BadValue {
+                    param: "long_net".to_string(),
+                    value: long_path.clone(),
+                })?,
+            )
+        }
+        None => {
+            if p.az_long_ms.is_some() {
+                return Err(BuildError::Syntax(format!(
+                    "agent {:?}: long_ms= requires long_net=<path.safetensors>",
+                    spec.name
+                )));
+            }
+            None
+        }
+    };
     let gumbel = GumbelOptions {
         root_simulations: p.az_root_simulations,
         m: p.az_m,
@@ -772,6 +826,10 @@ fn construct_az(spec: &AgentSpec, p: ParsedSpec) -> Result<AzAgent, BuildError> 
             }),
     };
     let mut agent = AzAgent::new(net, gumbel, p.effective_seed);
+    if let Some(long_net) = long_net {
+        let ms = p.az_long_ms.unwrap_or(DEFAULT_LONG_MS);
+        agent = agent.with_long_net(long_net, Duration::from_millis(ms));
+    }
     if let Some(cap) = p.az_movetime {
         agent = agent.with_movetime_cap(cap);
     }
@@ -1414,6 +1472,46 @@ mod tests {
             BuildError::BadValue {
                 param: "nodes".to_string(),
                 value: "abc".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn az_accepts_long_net_with_and_without_long_ms() {
+        let net = dummy_net_path();
+        for extra in ["", ",long_ms=250"] {
+            let spec = AgentSpec::parse(&format!("az:net={net},long_net={net}{extra}")).unwrap();
+            assert!(build(&spec, 0).is_ok(), "{extra}");
+        }
+    }
+
+    #[test]
+    fn az_rejects_long_ms_without_long_net() {
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},long_ms=250")).unwrap();
+        assert!(
+            matches!(expect_build_err(&spec), BuildError::Syntax(msg) if msg.contains("long_net"))
+        );
+    }
+
+    #[test]
+    fn az_rejects_a_bad_long_ms_or_a_missing_long_net_file() {
+        let net = dummy_net_path();
+        let spec = AgentSpec::parse(&format!("az:net={net},long_net={net},long_ms=0")).unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::BadValue {
+                param: "long_ms".to_string(),
+                value: "0".to_string(),
+            }
+        );
+        let missing = missing_path("long-net.safetensors");
+        let spec = AgentSpec::parse(&format!("az:net={net},long_net={missing}")).unwrap();
+        assert_eq!(
+            expect_build_err(&spec),
+            BuildError::BadValue {
+                param: "long_net".to_string(),
+                value: missing,
             }
         );
     }

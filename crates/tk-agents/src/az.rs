@@ -58,6 +58,10 @@ pub struct GumbelInsight {
 /// when the caller's [`Budget`] does not itself bound the search.
 pub const DEFAULT_ROOT_SIMULATIONS: u32 = 32;
 
+/// Default time budget, in milliseconds, from which the long-budget network
+/// plays ([`AzAgent::with_long_net`], `long_ms=` in an agent spec).
+pub const DEFAULT_LONG_MS: u64 = 1000;
+
 /// Default ceiling `m` on the number of Gumbel top-*k* root candidates.
 pub const DEFAULT_M: usize = 16;
 
@@ -168,6 +172,14 @@ pub struct AzAgent {
     /// every search then uses the caller's own [`Budget::nodes`] unmodified,
     /// same as before this addendum.
     nodes_cap: Option<u64>,
+    /// Second network for long time budgets and the budget from which it
+    /// plays, set by [`AzAgent::with_long_net`] (roadmap §10 item 5). `None`
+    /// when no long network was given: every search then uses `net`.
+    long: Option<(PolicyValueNet, Duration)>,
+    /// Whether the held `tree` was built by the long network: a search that
+    /// picks the other network drops the tree first, so values of two
+    /// networks are never mixed in one tree.
+    tree_long: bool,
 }
 
 impl AzAgent {
@@ -192,7 +204,20 @@ impl AzAgent {
             tree_bytes: TreeBytes::default(),
             movetime_cap: None,
             nodes_cap: None,
+            long: None,
+            tree_long: false,
         }
+    }
+
+    /// Gives the agent a second network, used instead of the main one for
+    /// every search whose time budget is at least `threshold` (see
+    /// `AzAgent::uses_long_net` for the exact rule). A search with no time
+    /// budget (nodes or depth only) always uses the main network. The helper
+    /// threads of a search use the same network as its main thread.
+    #[must_use]
+    pub fn with_long_net(mut self, net: PolicyValueNet, threshold: Duration) -> Self {
+        self.long = Some((net, threshold));
+        self
     }
 
     /// Replaces the base seed and restarts the per-move generator from it, as
@@ -440,6 +465,22 @@ fn time_after_reserve(time: Duration) -> Duration {
 }
 
 impl AzAgent {
+    /// Whether a search given `budget` plays with the long network: one was
+    /// set ([`AzAgent::with_long_net`]) and the search's time budget, the
+    /// caller's [`Budget::time`] capped by [`AzAgent::with_movetime_cap`],
+    /// taken *before* [`time_after_reserve`], is at least the threshold. No
+    /// caller time means the main network, even with a cap, so fixed-node
+    /// results do not change.
+    fn uses_long_net(&self, budget: &Budget) -> bool {
+        let Some((_, threshold)) = &self.long else {
+            return false;
+        };
+        let time = budget
+            .time
+            .map(|t| self.movetime_cap.map_or(t, |cap| t.min(cap)));
+        time.is_some_and(|t| t >= *threshold)
+    }
+
     /// Applies [`AzAgent::with_movetime_cap`]'s and [`AzAgent::with_nodes_cap`]'s
     /// caps, if any, to `budget`, independently of each other: with no cap
     /// set for a given dimension, that field of `budget` passes through
@@ -554,13 +595,19 @@ impl AzAgent {
             return (report, None);
         }
 
+        let use_long = self.uses_long_net(&budget);
+        if use_long != self.tree_long {
+            self.tree = None;
+        }
+        self.tree_long = use_long;
         let budget = self.effective_budget(budget);
         self.set_probe_load_mode(&budget);
+        let net = select_net(&self.net, self.long.as_ref(), use_long);
         let evaluator = match self.tablebase.as_mut() {
-            Some(tb) => NetworkEvaluator::with_tablebase(&self.net, tb),
-            None => NetworkEvaluator::new(&self.net),
+            Some(tb) => NetworkEvaluator::with_tablebase(net, tb),
+            None => NetworkEvaluator::new(net),
         };
-        let helpers = helper_evaluators(&self.net, &mut self.helper_tablebases, self.threads);
+        let helpers = helper_evaluators(net, &mut self.helper_tablebases, self.threads);
         let mut searcher = MctsSearcher::for_gumbel(evaluator)
             .with_helpers(helpers)
             .with_tree_bytes(self.tree_bytes);
@@ -632,11 +679,12 @@ impl AzAgent {
             .expect("can_continue just checked this is Some");
         let extra_budget = self.effective_budget(extra_budget);
         self.set_probe_load_mode(&extra_budget);
+        let net = select_net(&self.net, self.long.as_ref(), self.tree_long);
         let evaluator = match self.tablebase.as_mut() {
-            Some(tb) => NetworkEvaluator::with_tablebase(&self.net, tb),
-            None => NetworkEvaluator::new(&self.net),
+            Some(tb) => NetworkEvaluator::with_tablebase(net, tb),
+            None => NetworkEvaluator::new(net),
         };
-        let helpers = helper_evaluators(&self.net, &mut self.helper_tablebases, self.threads);
+        let helpers = helper_evaluators(net, &mut self.helper_tablebases, self.threads);
         let mut searcher = MctsSearcher::for_gumbel(evaluator)
             .with_helpers(helpers)
             .with_tree_bytes(self.tree_bytes);
@@ -660,6 +708,19 @@ impl AzAgent {
 
 /// Largest thread count [`AzAgent::with_threads`] accepts.
 pub const MAX_THREADS: usize = 64;
+
+/// The network one search runs on: the long one when `use_long` (which
+/// implies one was set), the main one otherwise.
+fn select_net<'a>(
+    main: &'a PolicyValueNet,
+    long: Option<&'a (PolicyValueNet, Duration)>,
+    use_long: bool,
+) -> &'a PolicyValueNet {
+    match long {
+        Some((net, _)) if use_long => net,
+        _ => main,
+    }
+}
 
 /// The `threads - 1` helper evaluators of one search: all over the same
 /// `net`, each with its own probe from `probes` when the agent has a
@@ -894,6 +955,84 @@ mod tests {
             "score must depend on the search budget: got {:?} at 8 nodes and {:?} at 4096 nodes",
             report_small.score, report_large.score
         );
+    }
+
+    // ---- `with_long_net` (roadmap §10 item 5) ------------------------
+
+    fn agent_with_long_net(threshold_ms: u64) -> AzAgent {
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let long = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        AzAgent::new(net, default_opts(), 1)
+            .with_long_net(long, Duration::from_millis(threshold_ms))
+    }
+
+    #[test]
+    fn a_nodes_only_budget_uses_the_main_net_and_matches_an_agent_without_one() {
+        let rs = Ruleset::kazakh();
+        let pos = Position::initial(&rs);
+        let mut with_long = agent_with_long_net(1);
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let mut plain = AzAgent::new(net, default_opts(), 1);
+        let a = with_long.choose(&pos, &[], Budget::nodes(32));
+        let b = plain.choose(&pos, &[], Budget::nodes(32));
+        assert!(!with_long.tree_long);
+        assert_eq!((a.best_move, a.nodes, a.pv), (b.best_move, b.nodes, b.pv));
+    }
+
+    #[test]
+    fn a_time_budget_at_or_above_the_threshold_selects_the_long_net() {
+        let ms = Duration::from_millis;
+        let agent = agent_with_long_net(1000);
+        assert!(agent.uses_long_net(&Budget::time(ms(1000))));
+        assert!(agent.uses_long_net(&Budget::time(ms(5000))));
+        assert!(!agent.uses_long_net(&Budget::time(ms(999))));
+        assert!(!agent.uses_long_net(&Budget::nodes(1 << 30)));
+        // The cap bounds the budget the rule looks at; without caller time
+        // the main net plays, cap or not.
+        let capped = agent_with_long_net(1000).with_movetime_cap(ms(500));
+        assert!(!capped.uses_long_net(&Budget::time(ms(5000))));
+        assert!(!capped.uses_long_net(&Budget::nodes(8)));
+        let capped = agent_with_long_net(1000).with_movetime_cap(ms(2000));
+        assert!(capped.uses_long_net(&Budget::time(ms(5000))));
+        assert!(!capped.uses_long_net(&Budget::nodes(8)));
+        assert!(!capped.uses_long_net(&Budget::time(ms(500))));
+        // No long net: never.
+        let net = PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let plain = AzAgent::new(net, default_opts(), 1);
+        assert!(!plain.uses_long_net(&Budget::time(ms(5000))));
+    }
+
+    #[test]
+    fn select_net_returns_the_long_net_only_when_asked() {
+        let load = || PolicyValueNet::load(fixture_path()).expect("fixture network should load");
+        let (main, long) = (load(), (load(), Duration::from_millis(1)));
+        assert!(std::ptr::eq(select_net(&main, Some(&long), true), &long.0));
+        assert!(std::ptr::eq(select_net(&main, Some(&long), false), &main));
+        assert!(std::ptr::eq(select_net(&main, None, true), &main));
+    }
+
+    #[test]
+    fn switching_net_between_moves_drops_the_retained_tree() {
+        let rs = Ruleset::kazakh();
+        let mut pos = Position::initial(&rs);
+        let mut agent = agent_with_long_net(30);
+        let first = agent.choose(&pos, &[], Budget::time(Duration::from_millis(60)));
+        assert!(agent.tree_long);
+        // Same net again: the long net still plays.
+        pos.make_move(&rs, first.best_move);
+        let reply = agent.choose(&pos, &[], Budget::time(Duration::from_millis(60)));
+        assert!(agent.tree_long);
+        pos.make_move(&rs, reply.best_move);
+        // Short budget: the main net takes over and the long tree is gone.
+        let (_, insight) = agent.choose_with_insight(
+            &pos,
+            &[],
+            Budget::time(Duration::from_millis(10)),
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
+        assert!(!agent.tree_long);
+        assert_eq!(insight.expect("real search").carried_visits, 0);
     }
 
     // ---- `with_movetime_cap` / `effective_budget` (roadmap 1.1) ------
