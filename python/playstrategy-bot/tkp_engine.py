@@ -50,6 +50,8 @@ class TkpEngine:
         self.available_options: list[str] = []
         self.last_info: str = ""
         self.dead = False
+        self._write_lock = threading.Lock()
+        self._stop_requested = threading.Event()
         try:
             self._proc = subprocess.Popen(
                 self.cmd,
@@ -88,8 +90,9 @@ class TkpEngine:
             raise EngineError(f"engine exited with code {self._proc.returncode}")
         log.debug(">> %s", text)
         try:
-            self._proc.stdin.write(text + "\n")
-            self._proc.stdin.flush()
+            with self._write_lock:
+                self._proc.stdin.write(text + "\n")
+                self._proc.stdin.flush()
         except (OSError, ValueError) as exc:
             raise EngineError(f"cannot write to the engine: {exc}") from exc
 
@@ -142,6 +145,19 @@ class TkpEngine:
         self._send("newgame")
         self.wait_ready()
 
+    def stop(self) -> None:
+        """Sends ``stop`` from another thread. If a search is running, the
+        engine answers ``bestmove`` from its last completed iteration, so
+        ``bestmove`` returns quickly (the caller discards the move). A ``stop``
+        to an idle engine is ignored, and one that lands before a ``bestmove``
+        call begins is cleared by that call: a caller that must be sure the
+        search ends calls ``stop`` again until ``bestmove`` has returned."""
+        self._stop_requested.set()
+        try:
+            self._send("stop")
+        except EngineError:
+            pass
+
     @property
     def alive(self) -> bool:
         """Whether the process is still usable (not dead, not exited)."""
@@ -169,6 +185,7 @@ class TkpEngine:
         it is late for the caller to use. A process that still does not
         answer is killed and marked ``dead``.
         """
+        self._stop_requested.clear()
         position = "position startpos"
         if moves:
             position += " moves " + " ".join(moves)
@@ -183,6 +200,8 @@ class TkpEngine:
             budget = wtime_ms if len(moves) % 2 == 0 else btime_ms
         self.last_info = ""
         self._send(go)
+        if self._stop_requested.is_set():
+            self._send("stop")  # stop() raced ahead of this go
         try:
             line = self._read_until("bestmove", budget / 1000.0 + self.grace_s)
         except EngineError:

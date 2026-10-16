@@ -78,3 +78,25 @@ def test_die_marks_the_engine_dead():
         assert engine.alive is False
     finally:
         engine.quit()
+
+
+def test_stop_from_another_thread_ends_a_long_search_quickly():
+    import threading
+
+    engine = make_engine("hang", grace_s=60.0)
+    try:
+        engine.new_game()
+        out = []
+        worker = threading.Thread(
+            target=lambda: out.append(engine.bestmove([], wtime_ms=600_000, btime_ms=600_000)), daemon=True
+        )
+        start = time.monotonic()
+        worker.start()
+        time.sleep(0.3)
+        engine.stop()
+        worker.join(5.0)
+        assert not worker.is_alive() and out == ["54"]
+        assert time.monotonic() - start < 4.0
+        assert engine.alive
+    finally:
+        engine.quit()

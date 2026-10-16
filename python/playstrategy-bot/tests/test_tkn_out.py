@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 
 import ps_moves as pm
-from tkn_out import game_to_tkn
+from tkn_out import game_to_tkn, ps_adjudication
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
@@ -18,15 +18,15 @@ FIXED_DATE = dt.date(2026, 1, 1)
 def blank_game(status: str, winner: str | None) -> str:
     pos, tkn = pm.replay([])
     return game_to_tkn(
-        game_id="g1",
+        event="PlayStrategy g1",
         white="Alice",
         black="Bob",
         tkn_moves=tkn,
         final=pos,
-        status=status,
-        winner=winner,
+        adjudication=ps_adjudication(status, winner),
         time_control="300+2",
         date=FIXED_DATE,
+        headers={"Site": "https://playstrategy.org/g1"},
     )
 
 
@@ -74,15 +74,17 @@ def test_real_game_matches_the_expected_tkn_byte_for_byte():
     created = fixture["createdAt"]
     date = dt.datetime.fromtimestamp(created / 1000, tz=dt.UTC).date()
     text = game_to_tkn(
-        game_id=fixture["id"],
+        event=f"PlayStrategy {fixture['id']}",
         white=players["p1"]["name"],
         black=players["p2"]["name"],
         tkn_moves=tkn,
         final=pos,
-        status=fixture["status"],
-        winner={"p1": "white", "p2": "black"}.get(fixture.get("winner") or ""),
+        adjudication=ps_adjudication(
+            fixture["status"], {"p1": "white", "p2": "black"}.get(fixture.get("winner") or "")
+        ),
         time_control=f"{clock['initial']}+{clock['increment']}",
         date=date,
+        headers={"Site": f"https://playstrategy.org/{fixture['id']}"},
     )
     expected = (HERE / "data" / "PBykA9XB.expected.tkn").read_text(encoding="utf-8")
     assert text == expected

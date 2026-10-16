@@ -1,0 +1,19 @@
+[project]
+name = "tk-playok-bot"
+version = "0.1.0"
+description = "PlayOK (Togyzkumalak) bot: drives a real browser and plays with tk-engine over TKP"
+requires-python = ">=3.13"
+license = "GPL-3.0-only"
+dependencies = [
+    "playwright>=1.47",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = [".", "tests", "../playstrategy-bot", "../alphazero-bridge"]
+testpaths = ["tests"]

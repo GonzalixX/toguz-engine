@@ -611,7 +611,7 @@ the API documentation. The strong levels are probably paid.
 
 ### 10.4 PlayOK and alternatives
 
-- **PlayOK**: low priority, no API, owner Marek Futrega. Options: an internal
+- **PlayOK**: no API, owner Marek Futrega, no published terms (contact playok@playok.com). Our client `python/playok-bot` (2026-10-16) plays consensual private games through a real browser; protocol notes in its `USAGE.md`. Options: an internal
   message to the owner of account `mcts` (about 2508), or ask the admin for a
   bot account.
 - **Alternatives**: PlayStrategy (our BOT account exists, ADR 0020),

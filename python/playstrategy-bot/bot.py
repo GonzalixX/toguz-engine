@@ -31,7 +31,7 @@ import requests
 import ps_moves as pm
 from matchmaking import Matchmaker, MatchmakingConfig
 from ps_client import ApiError, PlayStrategy
-from tkn_out import game_to_tkn
+from tkn_out import game_to_tkn, ps_adjudication
 from tkp_engine import EngineError, TkpEngine
 from tkrules import BLACK, WHITE, NotationError
 
@@ -317,15 +317,18 @@ class Game:
         created = self.full.get("createdAt")
         date = dt.datetime.fromtimestamp(created / 1000, tz=dt.UTC).date() if created else None
         return game_to_tkn(
-            game_id=self.id,
+            event=f"PlayStrategy {self.id}",
             white=player_name(self.full, WHITE),
             black=player_name(self.full, BLACK),
             tkn_moves=tkn,
             final=pos,
-            status=state.get("status", "unknownFinish"),
-            winner={"p1": "white", "p2": "black", "white": "white", "black": "black"}.get(state.get("winner") or ""),
+            adjudication=ps_adjudication(
+                state.get("status", "unknownFinish"),
+                {"p1": "white", "p2": "black", "white": "white", "black": "black"}.get(state.get("winner") or ""),
+            ),
             time_control=tc,
             date=date,
+            headers={"Site": f"https://playstrategy.org/{self.id}"},
         )
 
 
