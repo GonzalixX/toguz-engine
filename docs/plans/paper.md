@@ -1,5 +1,7 @@
 # Plan: a paper on the engine and its training process
 
+**Status 2026-10-16:** review 4 = minor revision, answered (#110). Before submission: the three machine tasks of review 4 (roadmap §10 item 2: idle re-run of the six openings of pairs 20-25, Rust-core replay of the 50 games, 9Qumalaqv2 perft), Fig. 3 with the 10 s point, the external games Gonza plays in the coming days (roadmap §10 item 1), 9qum.com if its owners agree (fallback date 2026-11-04), Zenodo, LaTeX. The 10 s cell (+88.7, 50 pairs) is in Table 4.
+
 **Status 2026-10-13: revision 1 merged; the TEXT items of `docs/paper/review-2.md` are applied in the draft (`docs/paper/review-2-response.md`); the DATA items are integrated (`experiments/log/2026-10-10-paper-todo-measurements.md`, `experiments/log/2026-10-13-paper-queues-part2.md`) including the clock cells and the panel check (2026-10-13, `experiments/log/2026-10-13-paper-queues-part2.md`). Next: review 3, condense, Gonza's items.** The draft is `docs/paper/draft.md` (`docs/paper/README.md` explains how to build it). §"Revision 2" below gives the next steps in order, every pending item, where it runs, what each result must show, and what was decided not to do.
 
 Gonza, 2026-10-09: write up the model and the process for a serious
