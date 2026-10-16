@@ -1337,7 +1337,7 @@ threads do not scale), `TreeMB = clamp(available RAM / 2, 256 MiB, max)`
 (`sysinfo` reads the RAM once at start; 1024 MiB if it cannot be read; the
 other half is left to tablebase layers, the OS and the network). The first
 `go` with a net reports the result in an `info string config Threads N (...)
-TreeMB M (...)`. `build_net_agent` passes them to `az` as `threads=`/
+TreeMB M (...) NetFile ... LongNetFile ... (from N ms) BookFile ... TbPath ...`. `build_net_agent` passes them to `az` as `threads=`/
 `tree_mb=`; they are stored and applied like `Seed` (rebuild in place when a
 net agent exists, ignored on the alpha-beta path). Fixed-node results do not
 depend on `Threads` (`bins/tk-engine/tests/engine.rs` compares 4 and 1). A

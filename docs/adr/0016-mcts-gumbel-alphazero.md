@@ -1661,3 +1661,29 @@ machine on mains power: 1447 moves, none past 10 000 ms (slowest 9890.4
 ms), time past the search's own target p95 0.1 ms, p99 0.2 ms, max 0.4 ms;
 no forfeit. The same setup had lost 34 of 40 games on time with the old
 segments and no reserve.
+
+## Addendum (2026-10-16) — network by time budget (roadmap §10 item 5)
+
+Decision: `az` takes an optional second network (`long_net=<path>`,
+`long_ms=<ms>`, default 1000; TKP `LongNetFile`/`LongNetMs`) used for a
+search whose time budget is at least the threshold: the caller's
+`Budget::time`, capped by the agent's own `movetime=`, before the safety
+reserve. A budget without caller time (nodes/depth) always uses the main
+network, so fixed-node results are unchanged. When the network chosen for a
+search differs from the one that built the held tree, the tree is dropped;
+`continue_thinking` keeps the tree's network; helper threads use the same
+network as the main thread.
+
+Evidence: `fb36-res3` against `fb311c-gen20` is -19.4 at 100 ms, +19.1 at
+300 ms, +8.7 at 1 s, +45.4 at 3 s and +88.7 [+28.9, +154.2] at 10 s
+(`experiments/log/2026-10-13-paper-queues-part2.md`,
+`experiments/log/2026-10-15-res3-vs-gen20-10s.md`); the post hoc five-cell
+fit crosses zero near 0.32 s. The threshold is set at 1 s, where the 1 s
+cell is level and every longer cell is positive.
+
+A bare `tk-engine` that finds the repo's `data/` loads
+`data/nets/kazakh/fb36-res3.safetensors` as the long network when present
+(optional: if it fails, the v1 stays loaded with a warning). The arena and
+`tk-play serve` pin `LongNetFile` empty like the other file options; the
+PlayStrategy bot pins it to its `--long-net` flag (empty by default) and
+sends it only to an engine that advertises the option.
