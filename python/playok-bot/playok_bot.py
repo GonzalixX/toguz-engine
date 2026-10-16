@@ -71,6 +71,9 @@ ANNOUNCE = (
 )
 RETRY_SEND_S = 0.25  # pause between resends of a move the socket refused
 ALERT_EVERY_S = 5.0
+CREATE_WAIT_S = 5.0  # --create: how long a step waits for the server's echo
+START_ALERT_S = 20.0  # --create: alert this often while start was pressed and no game began
+INVITE_EVERY_S = 60.0  # --create --invite: repeat the invitation until the nick sits
 STOP_REPEAT_S = 0.25  # repeat `stop` this often while an abandoned search still runs
 
 
@@ -120,6 +123,20 @@ class Session:
         self.announced: set[str] = set()
         self.chat_refused = False  # opponents already told we are a program
         self.join_target: tuple[int, str, float] | None = None  # (table, stage, since) for --join-waiting
+        # --create: stage machine start -> wait73 -> private -> sit -> play (table K from the server's 73)
+        self.create_stage = "start" if getattr(args, "create", False) else None
+        self.create_k: int | None = None
+        self.create_since = 0.0
+        self.create_echo: set[str] = set()
+        self.create_settings: dict[str, int] = {}  # keys of PlayOK's table settings frame (89)
+        self.last_invite: float | None = None
+        self.games_played = 0  # games seen to finish at the created table
+        self.was_finished = False
+        self.opp_seated = False
+        self.opp_epoch = 0  # counts the times the opponent sat down
+        self.pressed_key: tuple[int, int] | None = None  # (games played, opp_epoch) of the last start press
+        self.pressed_at = 0.0
+        self.announced_create = False
         self.tracker.on_reset = self._on_reset
         args.log_dir.mkdir(parents=True, exist_ok=True)
         stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -235,7 +252,7 @@ class Session:
         if eng is not None:
             eng.stop()
 
-    def _poll_request(self) -> None:
+    def _poll_request(self, allow_new: bool = True) -> None:
         """Starts the search for the current ply if the engine is free; abandons
         an obsolete one. A ply is never dropped: ``next_request`` only marks
         it requested at the moment it is handed out here."""
@@ -248,9 +265,11 @@ class Session:
                 # engine: repeat it until the search has returned.
                 self._stop_engine(job)
             return
-        if self.outbox is not None:
+        if self.outbox is not None or not allow_new:
             return
         tr = self.tracker
+        if tr.awaiting_sync(time.monotonic()):
+            return  # the history / this turn's clocks are about to arrive
         req = tr.would_play() if self.observer else tr.next_request()
         if req is None:
             return
@@ -382,7 +401,7 @@ class Session:
         st = self.tracker.state
         if st is not None and st.nicks and self.tracker.seat is not None:
             self.announced.add(st.nicks[1 - self.tracker.seat])
-        self._send_frame([81, k], [self.args.announce])
+        self._send_frame([81, k], [self.args.announce or ANNOUNCE])
         self._send_frame([85, k])
         print(f"table {k}: announced that we are a program and pressed start", flush=True)
 
@@ -435,6 +454,157 @@ class Session:
             self.join_target = (k, "entered", now)
             return
 
+    def _note_create_echo(self, frame) -> None:
+        """Takes our new table's number from the first 73 after ``[71]`` and records
+        the echoes that confirm privacy and time control."""
+        if frame.op == 73 and self.create_stage == "wait73" and self.create_k is None and frame.table is not None:
+            self.create_k = frame.table
+            return
+        if frame.table is None or frame.table != self.create_k:
+            return
+        if frame.op == 89:
+            # Settings frame: s names the keys, i[2:] their values in the same order
+            # (the first key may be "op:<nick>").
+            keys, vals = list(frame.s), frame.i[2:]
+            if keys and keys[0].startswith("op:"):
+                keys, vals = keys[1:], vals[1:]
+            self.create_settings.update(zip(keys, vals))
+            if self.create_settings.get("ttype") == 2:
+                self.create_echo.add("private")
+        want = self._want_tc()
+        if want is None:
+            return
+        shown = frame.op in (70, 73) and bool(frame.s) and self._tc_text_equals(frame.s[0], want)
+        if shown or (self.create_settings.get("tg"), self.create_settings.get("tm")) == (want[0], want[1]):
+            self.create_echo.add("tc")
+
+    def _want_tc(self) -> tuple[int, int] | None:
+        """``--tc`` as (base minutes, increment seconds), or ``None`` without ``--tc``."""
+        if not getattr(self.args, "tc", None):
+            return None
+        base_ms, inc_ms = pl.parse_time_control(self.args.tc)
+        return base_ms // 60_000, inc_ms // 1000
+
+    @staticmethod
+    def _tc_text_equals(text: str, want: tuple[int, int]) -> bool:
+        try:
+            base_ms, inc_ms = pl.parse_time_control(text)
+        except pl.ProtocolError:
+            return False
+        return (base_ms // 60_000, inc_ms // 1000) == want
+
+    def _seat(self) -> int:
+        return self.args.seat if self.args.seat is not None else 0
+
+    def _create_flow(self) -> None:
+        """``--create``: make a private table, set its time control, sit, invite the
+        opponent (``--invite``, repeated every ``INVITE_EVERY_S``) and press start once
+        they are seated, and again after each finished game while fewer than ``--games``
+        were played. PlayOK starts a game only when both players pressed start."""
+        a = self.args
+        tr = self.tracker
+        stage = self.create_stage
+        now = time.monotonic()
+        if stage is None or not tr.nick:
+            return
+        k = self.create_k
+        if stage == "start":
+            if self._send_frame([71]):
+                print("creating a table", flush=True)
+                self.create_stage, self.create_since = "wait73", now
+        elif stage == "wait73":
+            if k is not None:
+                self.create_stage, self.create_since = "private", now
+            elif now - self.create_since > CREATE_WAIT_S:
+                self.create_since = now
+                print("ALERT: no table frame (73) after creating a table", flush=True)
+        elif stage == "private" and k is not None:
+            if self._send_frame([82, k, 2], ["ttype"]):
+                self.create_stage, self.create_since = "private_wait", now
+        elif stage == "private_wait" and k is not None:
+            if "private" in self.create_echo or now - self.create_since > CREATE_WAIT_S:
+                if "private" not in self.create_echo:
+                    print(f"ALERT: no echo that table {k} is private", flush=True)
+                want = self._want_tc()
+                if want is not None:
+                    self.create_stage, self.create_since = "tg", now
+                elif self._send_frame([83, k, self._seat()]):
+                    self.create_stage, self.create_since = "sit", now
+        elif stage == "tg" and k is not None:
+            # The client's selects: V(a, key, value) = send([82, K, value], [key]); tg = base
+            # minutes, tm = increment seconds (not echoed live so far: confirmed below).
+            want = self._want_tc()
+            if self._send_frame([82, k, want[0]], ["tg"]) and self._send_frame([82, k, want[1]], ["tm"]):
+                self.create_stage, self.create_since = "tc_wait", now
+        elif stage == "tc_wait" and k is not None:
+            if "tc" in self.create_echo:
+                self.create_stage = "tc_done"
+            elif now - self.create_since > CREATE_WAIT_S:
+                print(
+                    f"ALERT: time control not confirmed: set it to {a.tc} in PlayOK's table settings "
+                    "in the Chrome window",
+                    flush=True,
+                )
+                self.create_stage = "tc_done" if a.no_tc_wait else "tc_manual"
+        elif stage == "tc_manual" and k is not None and "tc" in self.create_echo:
+            print(f"table {k}: time control {a.tc} confirmed", flush=True)
+            self.create_stage = "tc_done"
+        if self.create_stage == "tc_done" and k is not None:
+            if self._send_frame([83, k, self._seat()]):
+                self.create_stage, self.create_since = "sit", now
+        stage = self.create_stage
+        if stage == "sit" and k is not None:
+            if tr.table == k and tr.seat is not None:
+                self.create_stage = "play"
+            elif now - self.create_since > CREATE_WAIT_S:
+                print(f"ALERT: not seated at table {k} after {CREATE_WAIT_S:.0f} s; sending the seat request again", flush=True)
+                self._send_frame([83, k, self._seat()])
+                self.create_since = now
+        if self.create_stage == "play" and k is not None and tr.table == k:
+            self._create_play(k, now)
+
+    def _create_play(self, k: int, now: float) -> None:
+        a = self.args
+        tr = self.tracker
+        st = tr.state
+        if st is None or st.nicks is None or tr.seat is None:
+            return
+        opponent = st.nicks[1 - tr.seat]
+        invited = a.invite is not None and opponent.lower() == a.invite.lower()
+        if a.invite and not invited and (self.last_invite is None or now - self.last_invite >= INVITE_EVERY_S):
+            self.last_invite = now
+            self._send_frame([95, k, 0], [a.invite])
+            print(f"table {k}: invited {a.invite}", flush=True)
+        if st.finished and (st.moves or st.started) and not self.was_finished:
+            self.games_played += 1  # a game that ended before any move still counts
+        self.was_finished = st.finished
+        played = self.games_played
+        seated = bool(opponent) and (not a.invite or invited)
+        if seated and not self.opp_seated:
+            self.opp_epoch += 1  # the opponent (re)sat down: a new start press is due
+        self.opp_seated = seated
+        if not seated or played >= a.games:
+            return
+        key = (played, self.opp_epoch)
+        in_progress = not st.finished and (st.started or bool(st.moves))
+        if in_progress:
+            return
+        if self.pressed_key != key:
+            if a.announce and not self.announced_create:
+                self.announced_create = True
+                self._send_frame([81, k], [a.announce])
+            self._send_frame([85, k])
+            self.pressed_key, self.pressed_at = key, now
+            print(f"table {k}: pressed start (game {played + 1} of {a.games})", flush=True)
+        elif now - self.pressed_at >= START_ALERT_S:
+            # Never a blind repeat: [85, K] may toggle the press. Ask for a manual one.
+            self.pressed_at = now
+            print(
+                f"ALERT: table {k}: both seated and start pressed, but no game started: "
+                "press start in PlayOK's window",
+                flush=True,
+            )
+
     def _process_frame(self, direction: str, ts: float, text: str) -> None:
         self._log_frame(direction, ts, text)
         if direction != "in":
@@ -443,6 +613,8 @@ class Session:
         if frame is None:
             return
         self._note_lobby(frame)
+        if self.create_stage is not None:
+            self._note_create_echo(frame)
         if frame.op == 81 and any("cannot use chat" in t for t in frame.s):
             self.chat_refused = True  # e.g. a guest: the opponent cannot be told we are a program
         arrived = time.monotonic() - max(0.0, time.time() - ts)  # monotonic arrival
@@ -458,13 +630,16 @@ class Session:
             except queue.Empty:
                 break
             self._safe(self._process_frame, *item)
-            self._safe(self._poll_request)
+            # Only aborts here: a new request waits until the queue is drained, since a
+            # later queued frame (a 91, a 90) may change the position or the clocks.
+            self._safe(self._poll_request, False)
             self._safe(self._maybe_write_tkn)
         self._safe(self._drain_results)
         self._safe(self._flush_outbox)
         self._safe(self._poll_request)  # the ply waits for a free engine, with fresh clocks
         self._safe(self._maybe_write_tkn)
         self._safe(self._join_waiting)
+        self._safe(self._create_flow)
 
     def pump(self) -> None:
         """Main loop: runs until Ctrl-C."""
@@ -477,13 +652,55 @@ class Session:
             alerted = len(self.tracker.alerts)
 
 
+def enter_table(page, args: argparse.Namespace) -> None:
+    """``--spectate K`` / ``--join K``: enter the table (the lobby's ``>>`` button sends
+    ``[72, K]``); with ``--join`` also take the seat (``[83, K, seat]``), say ``--announce``
+    in the table chat when given (for tables arranged in advance with the opponent's
+    consent) and press start (``[85, K]``; both players must)."""
+    def send(ints: list, strs: list | None = None) -> None:
+        msg = {"i": ints} if not strs else {"i": ints, "s": strs}
+        page.evaluate(SEND_JS, json.dumps(msg, separators=(",", ":")))
+
+    if args.spectate is not None:
+        send([72, args.spectate])
+        return
+    send([72, args.join])
+    page.wait_for_timeout(1_500)
+    send([83, args.join, args.seat if args.seat is not None else 1])
+    page.wait_for_timeout(1_000)
+    if args.announce:
+        send([81, args.join], [args.announce])
+    send([85, args.join])
+
+
+def validate_args(p: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Rejects option combinations that make no sense (exits through ``p.error``)."""
+    if args.create:
+        for flag, bad in (("--join", args.join is not None), ("--join-waiting", args.join_waiting),
+                          ("--spectate", args.spectate is not None), ("--dry-run", args.dry_run)):
+            if bad:
+                p.error(f"--create cannot be combined with {flag}")
+    else:
+        for flag, bad in (("--invite", args.invite is not None), ("--tc", args.tc is not None),
+                          ("--no-tc-wait", args.no_tc_wait)):
+            if bad:
+                p.error(f"{flag} needs --create")
+    if args.games < 1:
+        p.error("--games must be at least 1")
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Play Togyzkumalak on playok.com with tk-engine (consensual games only)")
     p.add_argument("--nick", default="", help="the logged-in PlayOK nick (its seat is the one we play); default: read from the login frame")
     p.add_argument("--join", type=int, metavar="K", help="enter table K and take a seat (as the seat buttons in PlayOK's UI do)")
-    p.add_argument("--seat", type=int, choices=(0, 1), default=1, help="seat taken with --join (default 1)")
+    p.add_argument("--seat", type=int, choices=(0, 1), default=None, help="seat taken with --join (default 1) or --create (default 0)")
+    p.add_argument("--create", action="store_true", help="create a private table, set --tc, sit, invite --invite and press start when they sit")
+    p.add_argument("--tc", default=None, metavar="TC", help="time control of the created table, e.g. 10m+5s (--create)")
+    p.add_argument("--no-tc-wait", action="store_true", help="--create: do not wait for the time control to be confirmed before sitting")
+    p.add_argument("--invite", default=None, metavar="NICK", help="invite NICK to the created table every 60 s until they sit (--create)")
+    p.add_argument("--games", type=int, default=1, help="games to play at the created table; start is pressed again after each (--create)")
     p.add_argument("--join-waiting", action="store_true", help="take the free seat at a table where one player waits, announce that we are a program, press start")
-    p.add_argument("--announce", default=ANNOUNCE, help="table-chat message sent on sitting down (--join-waiting)")
+    p.add_argument("--announce", default=None, help="table-chat message: sent on sitting down with --join-waiting (default text), with --create only when given")
     p.add_argument("--wait-start", type=float, default=120.0, help="seconds to wait for the game to start before trying another table")
     p.add_argument("--dry-run", action="store_true", help="compute and log moves, never send")
     p.add_argument("--spectate", type=int, metavar="K", help="observe table K without a seat (calibration)")
@@ -502,6 +719,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--opt", action="append", metavar="Name=Value", help="extra TKP option")
     p.add_argument("-v", "--verbose", action="store_true")
     args = p.parse_args(argv)
+    validate_args(p, args)
+    if args.tc:
+        try:
+            base_ms, inc_ms = pl.parse_time_control(args.tc)
+        except pl.ProtocolError as exc:
+            p.error(str(exc))
+        if base_ms % 60_000 or inc_ms % 1000:
+            p.error("--tc needs whole minutes and whole seconds, e.g. 10m+5s")
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="%(asctime)s %(name)s %(message)s")
 
     from playwright.sync_api import sync_playwright  # browser layer only
@@ -530,16 +755,10 @@ def main(argv: list[str] | None = None) -> int:
                 for name, value in (("kguest", "1"), ("kbexp", "0"), ("kbeta", "tg"))
             ])
         page.goto(URL)
-        table = args.spectate if args.spectate is not None else args.join
-        if table is not None:
+        if args.spectate is not None or args.join is not None:
             page.wait_for_function("window.__tkws && window.__tkws.readyState === 1", timeout=60_000)
             page.wait_for_timeout(2_000)
-            # Enter table K (the lobby's ">>" button sends the same frame).
-            page.evaluate("k => window.__tkws.send(JSON.stringify({i: [72, k]}))", table)
-            if args.join is not None:
-                page.wait_for_timeout(1_500)
-                # Take a seat (PlayOK's seat button: [83, K, pos]).
-                page.evaluate("a => window.__tkws.send(JSON.stringify({i: [83, a[0], a[1]]}))", [args.join, args.seat])
+            enter_table(page, args)
         print(
             "Chrome is open on PlayOK. If you are not logged in, log in in that window now "
             f"(the bot never touches passwords). Playing as {args.nick or '(nick from login)'!r}"
