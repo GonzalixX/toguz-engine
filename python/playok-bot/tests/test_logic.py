@@ -425,8 +425,13 @@ def test_90_with_no_side_to_move_ends_the_game():
 def test_game_id_stored_and_reset_on_rematch():
     tr = pl.GameTracker("Me")
     tr.on_frame(fr([73, K], ["10m+2s", "Me", "Opp"]))
-    tr.on_frame(fr([95, K], ["tg2083841"]))
-    assert tr.state.game_id == "tg2083841"
+    tr.on_frame(clocks(0))
+    tr.on_frame(fr([95, K], ["tg0000001"]))  # on entering a table: the previous game's id
+    assert tr.state.game_id is None
+    tr.on_frame(fr([92, K, 6], ["76"]))
+    tr.on_frame(over_90())
+    tr.on_frame(fr([95, K], ["tg0000002"]))
+    assert tr.state.game_id == "tg0000002"
     tr.on_frame(fr([91, K, 6], ["76"]))
     tr.on_frame(fr([91, K], []))
     assert tr.state.game_id is None
@@ -459,8 +464,8 @@ def test_final_kazans_checked_against_terminal_replay():
 
 
 def test_tkn_game_id_playok_termination_and_header_order():
-    text = tkn_for(game_moves(4), game_id="tg2083841", ended=True, tc="2m+1s")
-    assert '[PlayOKGame "tg2083841"]' in text
+    text = tkn_for(game_moves(4), game_id="tg0000002", ended=True, tc="2m+1s")
+    assert '[PlayOKGame "tg0000002"]' in text
     assert '[Result "*"]' in text and '[Termination "playok"]' in text
     keys = [ln[1:].split(" ")[0] for ln in text.splitlines() if ln.startswith("[")]
     assert keys == ["Event", "White", "Black", "Ruleset", "Result", "Date", "Termination",
@@ -473,7 +478,7 @@ def test_tkn_game_id_playok_termination_and_header_order():
 @pytest.mark.skipif(_tk_tools() is None, reason="tk-tools not built")
 def test_tkn_with_game_id_checked_by_tk_tools(tmp_path):
     path = tmp_path / "g.tkn"
-    path.write_text(tkn_for(game_moves(20), game_id="tg2083841", ended=True), encoding="utf-8")
+    path.write_text(tkn_for(game_moves(20), game_id="tg0000002", ended=True), encoding="utf-8")
     r = subprocess.run([str(_tk_tools()), "tkn", "check", str(path)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
 
@@ -600,20 +605,20 @@ def test_73_switch_refused_while_current_game_is_live_then_allowed_when_finished
 
 def test_nick_is_read_from_the_login_frame_and_empty_tc_is_ignored():
     tr = pl.GameTracker("")
-    tr.on_frame(pl.decode_frame('{"i":[18,1,1],"s":["ddg8028g","en","+1","tg"]}'))
-    assert tr.nick == "ddg8028g"
+    tr.on_frame(pl.decode_frame('{"i":[18,1,1],"s":["me_guest","en","+1","tg"]}'))
+    assert tr.nick == "me_guest"
     tr.on_frame(pl.decode_frame('{"i":[70,103,0,0,0],"s":["","",""]}'))
     assert tr.alerts == []
-    tr.on_frame(pl.decode_frame('{"i":[73,104,0,1,1],"s":["5m+2s","sdc8048g","ddg8028g"]}'))
+    tr.on_frame(pl.decode_frame('{"i":[73,104,0,1,1],"s":["5m+2s","P_opp","me_guest"]}'))
     assert tr.table == 104 and tr.seat == 1
 
 
 def test_live_game_start_sequence_table_102():
     # Frames of the first live game (2026-10-16): pre-game 90s with no side to move,
     # then the start (90 with side 0, no moves), White's move, our turn with a mask.
-    tr = pl.GameTracker("ddg8028g")
+    tr = pl.GameTracker("me_guest")
     for text in (
-        '{"i":[73,102,0,1,1],"s":["5m+5s","gachilord8","ddg8028g"]}',
+        '{"i":[73,102,0,1,1],"s":["5m+5s","P1","me_guest"]}',
         '{"i":[90,102,4,-1,8,3,1,2,1,2,0,0,0,0]}',
         '{"i":[90,102,7,-1,8,3,1,1,50,-3,2,1,2,0,0,0,0]}',
         '{"i":[91,102]}',
