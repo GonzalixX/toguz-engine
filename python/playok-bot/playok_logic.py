@@ -542,9 +542,16 @@ class GameTracker:
         st = self.state
         if st is None or st.nicks is None or (k is not None and k != self.table):
             return
+        low = text.lower()
+        # Server notices ("+ ...") name the losing seat and arrive just BEFORE the closing
+        # 90: "+ player #2 resigns", "+ #2 exceeded time for game" (#1 = seat 0).
+        notice = re.match(r"\+ (?:player )?#([12]) (resigns|exceeded time)", low)
+        if notice and st.white_seat is not None:
+            loser = int(notice.group(1)) - 1
+            self.result_hint = "0-1" if loser == st.white_seat else "1-0"
+            return
         if not st.finished or "?" in text:
             return  # a draw offer or any chat during play is not a result
-        low = text.lower()
         if "draw" in low:
             self.result_hint = "1/2-1/2"
             return
