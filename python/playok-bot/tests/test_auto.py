@@ -176,6 +176,7 @@ def test_cycle_after_a_hosted_game_and_games_counts_the_session(monkeypatch, tmp
     rep.clock.advance(pb.AUTO_TKN_WAIT_S + 0.5)
     rep.settle()
     assert rep.session.auto_games == 2 and rep.session.auto_mode == "stopped"
+    assert rep.session.done  # pump() returns: the process exits instead of idling
     n = len(rep.page.sent)
     rep.clock.advance(1000)
     rep.settle()
