@@ -632,3 +632,20 @@ def test_live_game_start_sequence_table_102():
     assert not st.finished and st.white_seat == 0 and st.moves == ["43"]
     req = tr.next_request()
     assert req is not None and req.ply == 1
+
+
+def test_server_resign_and_timeout_notices_give_the_result_before_the_closing_90():
+    # Live 2026-10-17: "+ player #2 resigns" came before the closing 90 and was ignored.
+    for text, white_seat, expected in (
+        ("+ player #2 resigns", 0, "1-0"),
+        ("+ player #2 resigns", 1, "0-1"),
+        ("+ #2 exceeded time for game", 0, "1-0"),
+        ("+ player #1 resigns", 0, "0-1"),
+    ):
+        tr = pl.GameTracker("me")
+        tr.on_frame(pl.decode_frame('{"i":[73,102,0,1,1],"s":["5m+5s","me","P1"]}'))
+        st = tr.state
+        st.white_seat = white_seat
+        st.started = True
+        tr.on_frame(pl.decode_frame(json.dumps({"i": [81, 102], "s": [text]})))
+        assert tr.result_hint == expected, (text, white_seat, tr.result_hint)
