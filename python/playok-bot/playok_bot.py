@@ -72,6 +72,8 @@ ANNOUNCE = (
 RETRY_SEND_S = 0.25  # pause between resends of a move the socket refused
 ALERT_EVERY_S = 5.0
 CREATE_WAIT_S = 5.0  # --create: how long a step waits for the server's echo
+CHAT_GUARD_S = 1.5  # after a disclosure, wait this long for a "cannot use chat" answer before start
+AUTO_TKN_WAIT_S = 3.0  # --auto: how long to wait for the game's .tkn before leaving its table
 START_ALERT_S = 20.0  # --create: alert this often while start was pressed and no game began
 INVITE_EVERY_S = 60.0  # --create --invite: repeat the invitation until the nick sits
 STOP_REPEAT_S = 0.25  # repeat `stop` this often while an abandoned search still runs
@@ -137,11 +139,49 @@ class Session:
         self.pressed_key: tuple[int, int] | None = None  # (games played, opp_epoch) of the last start press
         self.pressed_at = 0.0
         self.announced_create = False
+        self.announced_key: tuple[int, int] | None = None  # public mode: sitting the disclosure was made for
+        self.announced_at = 0.0
+        self.chat_info_printed = False
+        # --auto: seek (join a waiting player) -> host (public table of our own) -> back to seek
+        self.auto_mode: str | None = None  # None until the login, then "seek" | "host" | "stopped"
+        self.auto_since = 0.0  # when the current seek began
+        self.host_since: float | None = None  # when we last saw our own table busy (or sat down)
+        self.auto_games = 0  # finished games over the whole session
+        self.auto_was_finished = False
+        self.auto_leave_pending = False
+        self.auto_finish_at = 0.0
+        self.start_due: int | None = None  # --join-waiting: table whose start press waits for the chat guard
         self.tracker.on_reset = self._on_reset
         args.log_dir.mkdir(parents=True, exist_ok=True)
         stamp = time.strftime("%Y%m%d-%H%M%S")
         self.stamp = stamp
         self.jsonl = open(args.log_dir / f"session-{stamp}.jsonl", "a", encoding="utf-8")
+
+    @property
+    def auto(self) -> bool:
+        """``--auto``: seek a waiting player, else host a public table, in a cycle."""
+        return bool(getattr(self.args, "auto", False))
+
+    @property
+    def public(self) -> bool:
+        """``--create --public`` (or ``--auto``): strangers may sit; the disclosure is
+        mandatory unless ``--disclosure-optional``."""
+        return bool(getattr(self.args, "public", False)) or self.auto
+
+    def _seeking(self) -> bool:
+        """Whether the ``--join-waiting`` machinery is active."""
+        return bool(getattr(self.args, "join_waiting", False)) or (self.auto and self.auto_mode == "seek")
+
+    @property
+    def strict_disclosure(self) -> bool:
+        """Default: a refused chat ends public play. ``--disclosure-optional`` lifts it."""
+        return not getattr(self.args, "disclosure_optional", False)
+
+    def _note_chat_refused(self) -> None:
+        """``--disclosure-optional``: say once that we play on without the disclosure."""
+        if not self.chat_info_printed:
+            self.chat_info_printed = True
+            print("chat refused for this account; playing without disclosure, as PlayOK's owners allow", flush=True)
 
     @property
     def observer(self) -> bool:
@@ -396,63 +436,195 @@ class Session:
         msg = {"i": ints} if not strs else {"i": ints, "s": strs}
         return bool(self.page.evaluate(SEND_JS, json.dumps(msg, separators=(",", ":"))))
 
-    def _announce(self, k: int) -> None:
-        """Tells the table we are a program, then presses start."""
+    def _announce(self, k: int) -> bool:
+        """Tells the table we are a program. The start press follows once the chat guard
+        passed with no "cannot use chat" answer (``--join-waiting``)."""
+        if self.chat_refused and not self.strict_disclosure:
+            self._note_chat_refused()  # the chat will refuse again: do not ask
+            self.announced_at = float("-inf")
+            self.start_due = k
+            return True
+        if not self._send_frame([81, k], [self.args.announce or ANNOUNCE]):
+            return False
         st = self.tracker.state
         if st is not None and st.nicks and self.tracker.seat is not None:
             self.announced.add(st.nicks[1 - self.tracker.seat])
-        self._send_frame([81, k], [self.args.announce or ANNOUNCE])
-        self._send_frame([85, k])
-        print(f"table {k}: announced that we are a program and pressed start", flush=True)
+        self.announced_at = time.monotonic()
+        self.start_due = k
+        print(f"table {k}: announced that we are a program", flush=True)
+        return True
+
+    def _chat_refused_stop(self, k: int | None, what: str) -> None:
+        """The account cannot chat, so strangers cannot be told this is a program: stand up,
+        leave the table and stop playing strangers."""
+        tr = self.tracker
+        print(
+            f"ALERT: {what}: this account cannot use chat, so opponents cannot be told that "
+            "it is a program. Standing up, leaving the table and not playing strangers.",
+            flush=True,
+        )
+        if k is not None:
+            if tr.seat is not None:
+                self._send_frame([84, k, tr.seat])
+            self._send_frame([73, k])
+        self.start_due = None
+        if self.auto:
+            self.auto_mode = "stopped"
 
     def _join_waiting(self) -> None:
         """``--join-waiting``: take the free seat at a table where one player waits, tell
         them in the table chat that we are a program, press start; give up on a table
         after ``--wait-start`` seconds without a game and try another."""
-        if not self.args.join_waiting or self.tracker.spectate is not None:
+        if not self._seeking() or self.tracker.spectate is not None:
             return
         now = time.monotonic()
         tr = self.tracker
         st = tr.state
         if self.join_target is not None:
             k, stage, since = self.join_target
-            if self.chat_refused and (st is None or not st.moves):
+            if self.chat_refused and not self.strict_disclosure:
+                self._note_chat_refused()
+            elif self.chat_refused and (st is None or not st.moves):
                 # Never play someone who cannot be told that we are a program.
-                print(f"ALERT: chat refused at table {k}; leaving and no longer joining tables", flush=True)
-                self._send_frame([73, k])
+                self._chat_refused_stop(k, f"chat refused at table {k}")
                 self.join_target = None
                 self.args.join_waiting = False
                 return
+            if self.start_due == k and time.monotonic() - self.announced_at >= CHAT_GUARD_S:
+                self._send_frame([85, k])
+                self.start_due = None
+                print(f"table {k}: pressed start", flush=True)
             if stage == "entered" and now - since > 1.5:
                 status, nicks, _tc = self.lobby.get(k, (0, ("", ""), ""))
                 free = 0 if not nicks[0] else 1
                 self._send_frame([83, k, free])
                 self.join_target = (k, "sat", now)
             elif stage == "sat" and tr.table == k and tr.seat is not None:
-                self._announce(k)
-                self.join_target = (k, "waiting", now)
-            elif stage == "waiting" and st is not None and st.nicks:
-                opponent = st.nicks[1 - tr.seat] if tr.seat is not None else ""
-                if opponent and opponent not in self.announced:
-                    self._announce(k)  # someone new sat down at our table
+                if self._announce(k):
+                    self.join_target = (k, "waiting", now)
             elif stage in ("sat", "waiting") and (st is None or not st.moves) and now - since > self.args.wait_start:
                 print(f"no game at table {k} after {self.args.wait_start:.0f} s; leaving", flush=True)
                 self._send_frame([73, k])
                 self.join_target = None
+            elif stage == "waiting" and st is not None and st.nicks:
+                opponent = st.nicks[1 - tr.seat] if tr.seat is not None else ""
+                if opponent and opponent not in self.announced:
+                    self._announce(k)  # someone new sat down at our table
             elif stage == "waiting" and st is not None and st.moves:
                 self.join_target = (k, "playing", now)
             return
         if not tr.nick or (st is not None and st.moves and not st.finished):
             return
-        for k, (status, nicks, tc) in sorted(self.lobby.items()):
-            seated = [n for n in nicks if n]
-            if k in self.tried or status == 5 or len(seated) != 1 or not tc or tr.nick in nicks:
-                continue
+        for k, waiting, tc in self._seek_candidates():
             self.tried.add(k)
-            print(f"joining table {k} ({tc}) where {seated[0]} waits", flush=True)
+            print(f"joining table {k} ({tc}) where {waiting} waits", flush=True)
             self._send_frame([72, k])
             self.join_target = (k, "entered", now)
             return
+
+    def _seek_candidates(self) -> list[tuple[int, str, str]]:
+        """Untried tables where exactly one player waits: ``(table, waiting nick, time control)``."""
+        out = []
+        for k, (status, nicks, tc) in sorted(self.lobby.items()):
+            seated = [n for n in nicks if n]
+            if k in self.tried or status == 5 or len(seated) != 1 or not tc or self.tracker.nick in nicks:
+                continue
+            out.append((k, seated[0], tc))
+        return out
+
+    # ------------------------------------------------------------------ --auto
+
+    def _reset_create_state(self) -> None:
+        self.create_stage = None
+        self.create_k = None
+        self.create_since = 0.0
+        self.create_echo.clear()
+        self.create_settings.clear()
+        self.last_invite = None
+        self.games_played = 0
+        self.was_finished = False
+        self.opp_seated = False
+        self.opp_epoch = 0
+        self.pressed_key = None
+        self.pressed_at = 0.0
+        self.announced_key = None
+        self.announced_at = 0.0
+        self.announced_create = False
+        self.host_since = None
+
+    def _auto_to_seek(self, now: float) -> None:
+        self._reset_create_state()
+        self.auto_mode = "seek"
+        self.auto_since = now
+        self.join_target = None
+        self.start_due = None
+        self.tried.clear()
+        print("auto: looking for a table where a player waits", flush=True)
+
+    def _auto_to_host(self, now: float) -> None:
+        self._reset_create_state()
+        self.auto_mode = "host"
+        self.join_target = None
+        self.start_due = None
+        self.create_stage = "start"
+        print("auto: no table to join; creating a public table and waiting for an opponent", flush=True)
+
+    def _auto_leave(self, k: int | None) -> None:
+        if k is not None:
+            self._send_frame([73, k])
+
+    def _auto_flow(self) -> None:
+        """``--auto``: look for an open table first (``--seek`` s, or until every candidate was
+        tried), then host a public table (``--host-wait`` s without an opponent), then seek
+        again. After each finished game the cycle restarts. ``--games`` counts games over the
+        whole session (0 = until Ctrl-C)."""
+        a = self.args
+        tr = self.tracker
+        if not self.auto or self.auto_mode == "stopped" or not tr.nick:
+            return
+        now = time.monotonic()
+        if self.auto_mode is None:
+            self._auto_to_seek(now)
+        st = tr.state
+        if st is not None and st.finished and (st.moves or st.started):
+            if not self.auto_was_finished:
+                self.auto_was_finished = True
+                self.auto_games += 1
+                self.auto_leave_pending = True
+                self.auto_finish_at = now
+                print(f"auto: game {self.auto_games} finished", flush=True)
+        elif st is None or not st.finished:
+            self.auto_was_finished = False
+        if self.auto_leave_pending and st is not None:
+            written = (tr.table, len(st.moves)) in self.written
+            if not written and now - self.auto_finish_at < AUTO_TKN_WAIT_S:
+                return  # let the .tkn (it needs PlayOK's game id, op 95) be written first
+            self.auto_leave_pending = False
+            self._auto_leave(tr.table)
+            if a.games and self.auto_games >= a.games:
+                self.auto_mode = "stopped"
+                self._reset_create_state()
+                self.join_target = None
+                print(f"auto: {self.auto_games} games played; stopping", flush=True)
+                return
+            self._auto_to_seek(now)
+            return
+        if self.auto_mode == "seek":
+            if self.join_target is None:
+                exhausted = bool(self.tried) and not self._seek_candidates()
+                if now - self.auto_since >= a.seek or exhausted:
+                    self._auto_to_host(now)
+        elif self.auto_mode == "host" and self.create_stage == "play" and tr.table == self.create_k:
+            if self.host_since is None:
+                self.host_since = now
+            opponent = bool(st and st.nicks and tr.seat is not None and st.nicks[1 - tr.seat])
+            in_game = bool(st and not st.finished and (st.started or st.moves))
+            if opponent or in_game:
+                self.host_since = now
+            elif now - self.host_since >= a.host_wait:
+                print(f"auto: nobody sat at table {self.create_k} in {a.host_wait:.0f} s; leaving it", flush=True)
+                self._auto_leave(self.create_k)
+                self._auto_to_seek(now)
 
     def _note_create_echo(self, frame) -> None:
         """Takes our new table's number from the first 73 after ``[71]`` and records
@@ -505,9 +677,17 @@ class Session:
         tr = self.tracker
         stage = self.create_stage
         now = time.monotonic()
-        if stage is None or not tr.nick:
+        if stage is None or stage == "stopped" or not tr.nick:
             return
         k = self.create_k
+        cur = tr.state
+        in_game = cur is not None and not cur.finished and (cur.started or bool(cur.moves))
+        if self.public and self.chat_refused and not self.strict_disclosure:
+            self._note_chat_refused()
+        elif self.public and self.chat_refused and not in_game:  # never stand up in the middle of a game
+            self._chat_refused_stop(k, "chat refused")
+            self.create_stage = "stopped"
+            return
         if stage == "start":
             if self._send_frame([71]):
                 print("creating a table", flush=True)
@@ -519,11 +699,13 @@ class Session:
                 self.create_since = now
                 print("ALERT: no table frame (73) after creating a table", flush=True)
         elif stage == "private" and k is not None:
-            if self._send_frame([82, k, 2], ["ttype"]):
+            if self.public:  # public table: no ttype frame, strangers may sit
+                self.create_stage, self.create_since = "private_wait", now
+            elif self._send_frame([82, k, 2], ["ttype"]):
                 self.create_stage, self.create_since = "private_wait", now
         elif stage == "private_wait" and k is not None:
-            if "private" in self.create_echo or now - self.create_since > CREATE_WAIT_S:
-                if "private" not in self.create_echo:
+            if self.public or "private" in self.create_echo or now - self.create_since > CREATE_WAIT_S:
+                if not self.public and "private" not in self.create_echo:
                     print(f"ALERT: no echo that table {k} is private", flush=True)
                 want = self._want_tc()
                 if want is not None:
@@ -569,6 +751,8 @@ class Session:
         st = tr.state
         if st is None or st.nicks is None or tr.seat is None:
             return
+        if self.auto and st.finished and (st.moves or st.started):
+            return  # --auto leaves the table after a game: no new start press
         opponent = st.nicks[1 - tr.seat]
         invited = a.invite is not None and opponent.lower() == a.invite.lower()
         if a.invite and not invited and (self.last_invite is None or now - self.last_invite >= INVITE_EVERY_S):
@@ -583,19 +767,32 @@ class Session:
         if seated and not self.opp_seated:
             self.opp_epoch += 1  # the opponent (re)sat down: a new start press is due
         self.opp_seated = seated
-        if not seated or played >= a.games:
+        limit = 0 if self.auto else a.games  # --auto counts games over the whole session
+        if not seated or (limit and played >= limit):
             return
         key = (played, self.opp_epoch)
         in_progress = not st.finished and (st.started or bool(st.moves))
         if in_progress:
             return
+        known_refused = self.chat_refused and not self.strict_disclosure
+        if self.public and self.announced_key != key and known_refused:
+            self.announced_key, self.announced_at = key, float("-inf")  # nothing to ask of a closed chat
+        if self.public and self.announced_key != key:
+            # The disclosure goes first, for every sitting and every game (mandatory unless
+            # --disclosure-optional and the chat is refused).
+            if self._send_frame([81, k], [a.announce or ANNOUNCE]):
+                self.announced_key, self.announced_at = key, now
+                print(f"table {k}: announced that we are a program", flush=True)
+            return
+        if self.public and not known_refused and now - self.announced_at < CHAT_GUARD_S:
+            return  # a "cannot use chat" answer may still be on its way
         if self.pressed_key != key:
-            if a.announce and not self.announced_create:
+            if not self.public and a.announce and not self.announced_create:
                 self.announced_create = True
                 self._send_frame([81, k], [a.announce])
             self._send_frame([85, k])
             self.pressed_key, self.pressed_at = key, now
-            print(f"table {k}: pressed start (game {played + 1} of {a.games})", flush=True)
+            print(f"table {k}: pressed start (game {played + 1} of {limit or 'unlimited'})", flush=True)
         elif now - self.pressed_at >= START_ALERT_S:
             # Never a blind repeat: [85, K] may toggle the press. Ask for a manual one.
             self.pressed_at = now
@@ -638,6 +835,7 @@ class Session:
         self._safe(self._flush_outbox)
         self._safe(self._poll_request)  # the ply waits for a free engine, with fresh clocks
         self._safe(self._maybe_write_tkn)
+        self._safe(self._auto_flow)
         self._safe(self._join_waiting)
         self._safe(self._create_flow)
 
@@ -675,7 +873,17 @@ def enter_table(page, args: argparse.Namespace) -> None:
 
 def validate_args(p: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     """Rejects option combinations that make no sense (exits through ``p.error``)."""
-    if args.create:
+    if args.auto:
+        for flag, bad in (("--create", args.create), ("--public", args.public), ("--join", args.join is not None),
+                          ("--join-waiting", args.join_waiting), ("--spectate", args.spectate is not None),
+                          ("--dry-run", args.dry_run), ("--invite", args.invite is not None)):
+            if bad:
+                p.error(f"--auto cannot be combined with {flag}")
+        if args.seek < 0 or args.host_wait <= 0:
+            p.error("--seek must be >= 0 and --host-wait > 0")
+        if args.games < 0:
+            p.error("--games must be at least 0 (0 = until Ctrl-C)")
+    elif args.create:
         for flag, bad in (("--join", args.join is not None), ("--join-waiting", args.join_waiting),
                           ("--spectate", args.spectate is not None), ("--dry-run", args.dry_run)):
             if bad:
@@ -684,9 +892,18 @@ def validate_args(p: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         for flag, bad in (("--invite", args.invite is not None), ("--tc", args.tc is not None),
                           ("--no-tc-wait", args.no_tc_wait)):
             if bad:
-                p.error(f"{flag} needs --create")
-    if args.games < 1:
-        p.error("--games must be at least 1")
+                p.error(f"{flag} needs --create or --auto")
+    if args.public and not args.create:
+        p.error("--public needs --create")
+    if args.public and args.invite is not None:
+        p.error("--public cannot be combined with --invite")
+    if args.disclosure_optional and not (args.public or args.join_waiting or args.auto):
+        p.error("--disclosure-optional needs --create --public, --join-waiting or --auto")
+    if (args.public or args.join_waiting or args.auto) and args.guest and not args.disclosure_optional:
+        p.error("--guest cannot chat, so it cannot be used with --public, --join-waiting or --auto unless "
+                "--disclosure-optional is given (PlayOK's owners allowed play without a disclosure)")
+    if not args.auto and args.games < (0 if args.public else 1):
+        p.error("--games must be at least 1 (0 = until Ctrl-C only with --public)")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -697,8 +914,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--create", action="store_true", help="create a private table, set --tc, sit, invite --invite and press start when they sit")
     p.add_argument("--tc", default=None, metavar="TC", help="time control of the created table, e.g. 10m+5s (--create)")
     p.add_argument("--no-tc-wait", action="store_true", help="--create: do not wait for the time control to be confirmed before sitting")
+    p.add_argument("--public", action="store_true", help="--create: leave the table public; any opponent may sit, is told in the chat that this is a program, then start is pressed")
+    p.add_argument("--disclosure-optional", action="store_true", help="PlayOK's owners allowed bot play without a chat disclosure (2026-10-17): announce if the chat works, play anyway if it is refused")
+    p.add_argument("--auto", action="store_true", help="seek an open table where one player waits (--seek s), else host a public table (--host-wait s), and repeat after each game")
+    p.add_argument("--seek", type=float, default=60.0, help="--auto: seconds to look for a table to join before hosting one")
+    p.add_argument("--host-wait", type=float, default=300.0, help="--auto: seconds to wait at our own table for an opponent before seeking again")
     p.add_argument("--invite", default=None, metavar="NICK", help="invite NICK to the created table every 60 s until they sit (--create)")
-    p.add_argument("--games", type=int, default=1, help="games to play at the created table; start is pressed again after each (--create)")
+    p.add_argument("--games", type=int, default=1, help="games to play (at the created table with --create; over the whole session with --auto); 0 = until Ctrl-C (--public and --auto only)")
     p.add_argument("--join-waiting", action="store_true", help="take the free seat at a table where one player waits, announce that we are a program, press start")
     p.add_argument("--announce", default=None, help="table-chat message: sent on sitting down with --join-waiting (default text), with --create only when given")
     p.add_argument("--wait-start", type=float, default=120.0, help="seconds to wait for the game to start before trying another table")
