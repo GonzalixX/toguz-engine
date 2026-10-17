@@ -89,6 +89,8 @@ The bot sends `[71]`, takes K from the 73 that follows, makes the table private,
 
 `--join K` sits, presses start, and with `--announce "text"` first says it in the table chat: meant for tables arranged in advance with the opponent's consent.
 
+**Foreign history on entering a table.** On entering a table PlayOK sends the history (`91`), the closing `90` and the archive id (`95`) of the *previous* game played there. A game is ours only if we were seated when we saw it begin (a `90` with a side to move and no moves) or when its history or first move arrived while seated; anything received before we sat is foreign: never counted (`--games`, `--auto` series), never written as `.tkn`, never played, and with no game-over side effects. The next game start discards it. Independently, no leave path (`--auto` leaving, `--wait-start`/`--host-wait` timeouts, the chat-refused stop) ever leaves a table while a game of ours is started and unfinished (an ALERT is printed instead).
+
 A request for a move waits for the frames that complete the turn (the 91 history, the 90 clocks): at most 0.3 s, except for a game seen in progress with no history yet (clocks below the base time), where the 91 is waited for without limit. New requests are never started while frames are still queued.
 
 Live protocol facts:
