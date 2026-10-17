@@ -100,3 +100,26 @@ Live protocol facts:
 - Start: the game begins only after both players send `[85, K]`.
 - The first 90 of a game carries `5, <mask>` for the side to move.
 - An open table can be taken by anyone in the lobby: make the table private in PlayOK's table settings before the game.
+
+## Public play (strangers)
+
+```
+uv run python playok_bot.py --create --public --tc 10m+5s [--games N | --games 0] [--seat 0|1] [--announce "text"] [--disclosure-optional]
+uv run python playok_bot.py --join-waiting [--disclosure-optional]
+```
+
+**Permission (2026-10-17):** PlayOK's owners, contacted by Gonza, allow this bot to play the public, guest accounts included; their users are used to bots, and a chat announcement should be attempted but is not required. That permission is only used through the explicit flag `--disclosure-optional`; the default stays strict.
+
+`--create --public` creates the table with `[71]` but leaves it public (no `ttype` frame, no invitation), sets the time control as `--create` does (same confirmation, manual fallback and `--no-tc-wait`), and sits in `--seat`. When any opponent sits down the bot first says in the table chat that it is a program (`--announce` text or the default), and only presses start once that frame was accepted by the socket and 1.5 s passed with no "cannot use chat" answer. A new opponent sitting later, and every game, is announced again before its start press; an opponent who stands up before the game starts is simply waited out. Finished games are written as `.tkn` as usual and the table stays open for a rematch or a new opponent while games remain. `--games N` stops after N games; `--games 0` (public only) plays until Ctrl-C. `--public` needs `--create` and excludes `--invite`.
+
+**Chat guard, default (strict)** (`--create --public` and `--join-waiting`): if PlayOK answers "cannot use chat", the bot never presses start, stands up (`[84, K, seat]`), leaves the table, prints an ALERT explaining that strangers cannot be told it is a program, and stops (no further tables; never in the middle of a game). Guests cannot chat, so `--guest` is rejected with both options. A newly registered account may also be blocked from chat for a while ("as a new user you cannot use chat yet").
+
+**`--disclosure-optional`** (needs `--create --public` or `--join-waiting`): the announcement is still sent on each new opponent sitting, but if the chat is refused the bot logs one info line (`chat refused for this account; playing without disclosure, as PlayOK's owners allow`, no ALERT), stops asking the chat, presses start at once and keeps playing and joining tables. It is also what allows `--guest` with `--create --public` or `--join-waiting`.
+
+### `--auto`: seek, host, repeat
+
+```
+uv run python playok_bot.py --auto [--tc 10m+5s] [--seek 60] [--host-wait 300] [--games N | --games 0] [--disclosure-optional] [--guest]
+```
+
+One cycle: (1) **seek**: look for an open table where one player waits and join it (`--join-waiting` logic: take the free seat, announce, press start; leave after `--wait-start` seconds without a game). If nothing suitable appears within `--seek` seconds (default 60), or every candidate was tried, (2) **host**: create a public table (`--create --public` logic; `--tc` sets the time control, otherwise PlayOK's default stays) and wait for an opponent. If nobody sits within `--host-wait` seconds (default 300; an opponent or a game in progress resets it), leave the table and go back to seeking. After each finished game the bot waits for the `.tkn` (up to 3 s), leaves the table, and the cycle restarts with a seek. `--games N` counts games over the whole session (0 = until Ctrl-C). The disclosure rules are those of public play: every new opponent is announced; the strict guard applies unless `--disclosure-optional`, and `--guest` is allowed only together with `--disclosure-optional`. `--auto` excludes `--create`, `--public`, `--join`, `--join-waiting`, `--spectate`, `--dry-run` and `--invite`.

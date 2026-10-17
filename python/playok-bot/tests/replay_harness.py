@@ -64,12 +64,15 @@ class RecordingPage:
 
     def __init__(self) -> None:
         self.sent: list[str] = []
+        self.refuse_ops: set[int] = set()  # frames with these opcodes are refused (socket not ready)
 
     def wait_for_timeout(self, ms: float) -> None:
         time.sleep(ms / 1000)
 
     def evaluate(self, js: str, arg: str | None = None) -> bool:
         assert js == pb.SEND_JS
+        if json.loads(arg)["i"][0] in self.refuse_ops:
+            return False
         self.sent.append(arg)
         return True
 
@@ -126,8 +129,10 @@ class Replay:
         monkeypatch.setattr(pl, "time", self.clock)
         self.page = RecordingPage()
         self.engine = ScriptedEngine(self.clock, script, think_s)
-        args = argparse.Namespace(nick=nick, spectate=None, latency_ms=latency_ms, log_dir=tmp_path,
-                                  dry_run=False, join_waiting=False, **extra)
+        opts = dict(nick=nick, spectate=None, latency_ms=latency_ms, log_dir=tmp_path,
+                    dry_run=False, join_waiting=False)
+        opts.update(extra)
+        args = argparse.Namespace(**opts)
         self.session = pb.Session(args, self.page, lambda: self.engine)
         self.latency_ms = latency_ms
         self.log_dir = tmp_path
