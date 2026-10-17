@@ -385,7 +385,7 @@ class Session:
     def _maybe_write_tkn(self) -> None:
         tr = self.tracker
         st = tr.state
-        if st is None or tr.table is None or not st.moves or tr.halted:
+        if st is None or tr.table is None or not st.moves or tr.halted or st.ours is not True:
             return
         key = (tr.table, len(st.moves))
         # Written once PlayOK closed the game (90 with no side to move) and its
@@ -397,7 +397,7 @@ class Session:
     def _write_if_new(self) -> None:
         """Write the current game unless already written."""
         st = self.tracker.state
-        if st is not None and self.tracker.table is not None and st.moves:
+        if st is not None and self.tracker.table is not None and st.moves and st.ours is True:
             if (self.tracker.table, len(st.moves)) not in self.written:
                 self.write_tkn()
 
@@ -406,6 +406,9 @@ class Session:
         tr = self.tracker
         st = tr.state
         if st is None or tr.table is None or not st.moves:
+            return None
+        if st.ours is not True:
+            print(f"ALERT: refusing to write table {tr.table}'s game as .tkn: it is not ours (seen before we sat down)", flush=True)
             return None
         try:
             text = pl.render_tkn(tr.table, st, tr.result_hint)
@@ -455,6 +458,20 @@ class Session:
         print(f"table {k}: announced that we are a program", flush=True)
         return True
 
+    def _leave_table(self, k: int | None, why: str, *, stand: bool = False) -> bool:
+        """The only way out of a table: refused (with an ALERT) while a game of ours is in
+        progress there, so a real game is never abandoned. ``stand`` also stands up first."""
+        tr = self.tracker
+        if k is None:
+            return False
+        if tr.in_progress(tr.tables.get(k)):
+            print(f"ALERT: not leaving table {k} ({why}): a game of ours is in progress", flush=True)
+            return False
+        if stand and tr.seat is not None:
+            self._send_frame([84, k, tr.seat])
+        self._send_frame([73, k])
+        return True
+
     def _chat_refused_stop(self, k: int | None, what: str) -> None:
         """The account cannot chat, so strangers cannot be told this is a program: stand up,
         leave the table and stop playing strangers."""
@@ -464,10 +481,8 @@ class Session:
             "it is a program. Standing up, leaving the table and not playing strangers.",
             flush=True,
         )
-        if k is not None:
-            if tr.seat is not None:
-                self._send_frame([84, k, tr.seat])
-            self._send_frame([73, k])
+        if k is not None and not self._leave_table(k, what, stand=True):
+            return
         self.start_due = None
         if self.auto:
             self.auto_mode = "stopped"
@@ -485,7 +500,7 @@ class Session:
             k, stage, since = self.join_target
             if self.chat_refused and not self.strict_disclosure:
                 self._note_chat_refused()
-            elif self.chat_refused and (st is None or not st.moves):
+            elif self.chat_refused and not tr.own_game_in_progress():
                 # Never play someone who cannot be told that we are a program.
                 self._chat_refused_stop(k, f"chat refused at table {k}")
                 self.join_target = None
@@ -503,18 +518,20 @@ class Session:
             elif stage == "sat" and tr.table == k and tr.seat is not None:
                 if self._announce(k):
                     self.join_target = (k, "waiting", now)
-            elif stage in ("sat", "waiting") and (st is None or not st.moves) and now - since > self.args.wait_start:
-                print(f"no game at table {k} after {self.args.wait_start:.0f} s; leaving", flush=True)
-                self._send_frame([73, k])
-                self.join_target = None
+            elif stage == "waiting" and tr.own_game_in_progress():
+                self.join_target = (k, "playing", now)
+            elif stage in ("sat", "waiting") and (st is None or st.ours is not True) and now - since > self.args.wait_start:
+                if self._leave_table(k, "wait-start timeout"):
+                    print(f"no game at table {k} after {self.args.wait_start:.0f} s; leaving", flush=True)
+                    self.join_target = None
+                else:
+                    self.join_target = (k, "playing", now)
             elif stage == "waiting" and st is not None and st.nicks:
                 opponent = st.nicks[1 - tr.seat] if tr.seat is not None else ""
                 if opponent and opponent not in self.announced:
                     self._announce(k)  # someone new sat down at our table
-            elif stage == "waiting" and st is not None and st.moves:
-                self.join_target = (k, "playing", now)
             return
-        if not tr.nick or (st is not None and st.moves and not st.finished):
+        if not tr.nick or tr.own_game_in_progress():
             return
         for k, waiting, tc in self._seek_candidates():
             self.tried.add(k)
@@ -570,9 +587,9 @@ class Session:
         self.create_stage = "start"
         print("auto: no table to join; creating a public table and waiting for an opponent", flush=True)
 
-    def _auto_leave(self, k: int | None) -> None:
-        if k is not None:
-            self._send_frame([73, k])
+    def _auto_leave(self, k: int | None, why: str) -> bool:
+        """Leaves table ``k`` unless a game of ours is in progress there."""
+        return self._leave_table(k, why)
 
     def _auto_flow(self) -> None:
         """``--auto``: look for an open table first (``--seek`` s, or until every candidate was
@@ -587,21 +604,22 @@ class Session:
         if self.auto_mode is None:
             self._auto_to_seek(now)
         st = tr.state
-        if st is not None and st.finished and (st.moves or st.started):
+        if st is not None and st.ours is True and st.finished and (st.moves or st.started):
             if not self.auto_was_finished:
                 self.auto_was_finished = True
                 self.auto_games += 1
                 self.auto_leave_pending = True
                 self.auto_finish_at = now
                 print(f"auto: game {self.auto_games} finished", flush=True)
-        elif st is None or not st.finished:
-            self.auto_was_finished = False
+        else:
+            self.auto_was_finished = False  # nothing finished, or only a foreign game's closing state
         if self.auto_leave_pending and st is not None:
             written = (tr.table, len(st.moves)) in self.written
             if not written and now - self.auto_finish_at < AUTO_TKN_WAIT_S:
                 return  # let the .tkn (it needs PlayOK's game id, op 95) be written first
             self.auto_leave_pending = False
-            self._auto_leave(tr.table)
+            if not self._auto_leave(tr.table, "game finished"):
+                return
             if a.games and self.auto_games >= a.games:
                 self.auto_mode = "stopped"
                 self._reset_create_state()
@@ -620,13 +638,15 @@ class Session:
             if self.host_since is None:
                 self.host_since = now
             opponent = bool(st and st.nicks and tr.seat is not None and st.nicks[1 - tr.seat])
-            in_game = bool(st and not st.finished and (st.started or st.moves))
+            in_game = tr.own_game_in_progress()
             if opponent or in_game:
                 self.host_since = now
             elif now - self.host_since >= a.host_wait:
-                print(f"auto: nobody sat at table {self.create_k} in {a.host_wait:.0f} s; leaving it", flush=True)
-                self._auto_leave(self.create_k)
-                self._auto_to_seek(now)
+                if self._auto_leave(self.create_k, "host-wait timeout"):
+                    print(f"auto: nobody sat at table {self.create_k} in {a.host_wait:.0f} s; left it", flush=True)
+                    self._auto_to_seek(now)
+                else:
+                    self.host_since = now
 
     def _note_create_echo(self, frame) -> None:
         """Takes our new table's number from the first 73 after ``[71]`` and records
@@ -683,7 +703,7 @@ class Session:
             return
         k = self.create_k
         cur = tr.state
-        in_game = cur is not None and not cur.finished and (cur.started or bool(cur.moves))
+        in_game = tr.in_progress(cur)
         if self.public and self.chat_refused and not self.strict_disclosure:
             self._note_chat_refused()
         elif self.public and self.chat_refused and not in_game:  # never stand up in the middle of a game
@@ -753,7 +773,7 @@ class Session:
         st = tr.state
         if st is None or st.nicks is None or tr.seat is None:
             return
-        if self.auto and st.finished and (st.moves or st.started):
+        if self.auto and st.ours is True and st.finished and (st.moves or st.started):
             return  # --auto leaves the table after a game: no new start press
         opponent = st.nicks[1 - tr.seat]
         invited = a.invite is not None and opponent.lower() == a.invite.lower()
@@ -761,9 +781,10 @@ class Session:
             self.last_invite = now
             self._send_frame([95, k, 0], [a.invite])
             print(f"table {k}: invited {a.invite}", flush=True)
-        if st.finished and (st.moves or st.started) and not self.was_finished:
+        own_finished = st.ours is True and st.finished and bool(st.moves or st.started)
+        if own_finished and not self.was_finished:
             self.games_played += 1  # a game that ended before any move still counts
-        self.was_finished = st.finished
+        self.was_finished = own_finished
         played = self.games_played
         seated = bool(opponent) and (not a.invite or invited)
         if seated and not self.opp_seated:
@@ -775,8 +796,7 @@ class Session:
         if not seated or (limit and played >= limit):
             return
         key = (played, self.opp_epoch)
-        in_progress = not st.finished and (st.started or bool(st.moves))
-        if in_progress:
+        if tr.in_progress(st):
             return
         known_refused = self.chat_refused and not self.strict_disclosure
         if self.public and self.announced_key != key and known_refused:

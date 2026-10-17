@@ -245,6 +245,12 @@ class TableState:
     game_id: str | None = None  # PlayOK archive id (op 95), e.g. "tg0000002"
     final_kazans: tuple[int, int] | None = None  # by seat, from the closing 90
     history_seen: bool = False  # a 91 arrived for the current game
+    # Whether the current game at this table is OURS: we were seated when we saw it
+    # begin (a 90 with a side to move and no moves) or when its history/first move
+    # arrived. ``None`` until a game is seen; ``False`` for a *foreign* game: the
+    # previous game's history and closing state PlayOK sends when we enter a table
+    # (incident 2026-10-17). A foreign game is never counted, written or acted on.
+    ours: bool | None = None
 
 
 class GameTracker:
@@ -275,6 +281,22 @@ class GameTracker:
     def state(self) -> TableState | None:
         """State of the tracked table, if one was selected."""
         return None if self.table is None else self.tables.get(self.table)
+
+    def _seated_at(self, k: int) -> bool:
+        """Whether a game state arriving now at table ``k`` is ours: we sit at ``k``
+        (the tracker's table with a seat), or we are only spectating (every game is
+        then the one observed)."""
+        return self.spectate is not None or (k == self.table and self.seat is not None)
+
+    @staticmethod
+    def in_progress(st: TableState | None) -> bool:
+        """Whether ``st`` is a game of ours that has started and not finished. Leaving
+        the table is never allowed while this holds."""
+        return st is not None and st.ours is True and not st.finished and (st.started or bool(st.moves))
+
+    def own_game_in_progress(self) -> bool:
+        """:meth:`in_progress` for the tracked table."""
+        return self.in_progress(self.state)
 
     def halt(self, reason: str) -> None:
         """Stops all sending for good and records the alert."""
@@ -311,7 +333,7 @@ class GameTracker:
                 cur = self.state
                 # A broadcast (70) is often the only confirmation of our own seat;
                 # any switch is refused while a game is in progress.
-                if k != self.table and cur is not None and cur.moves and not cur.finished:
+                if k != self.table and cur is not None and cur.ours is True and cur.moves and not cur.finished:
                     self.alerts.append(f"refusing to switch to table {k}: game at table {self.table} is not finished")
                 elif k != self.table:
                     if self.table is not None and self.on_reset is not None:
@@ -326,6 +348,12 @@ class GameTracker:
                 elif seat != self.seat:
                     events.append(f"seat changed at table {k}: {self.seat} -> {seat}")
                     self.seat = seat
+            elif (self.spectate is None and self.nick and k == self.table and self.seat is not None
+                    and not self.in_progress(self.state)):
+                # We stood up (or left): the seat is no longer ours, so what the table
+                # sends next (e.g. the previous game's history) is foreign.
+                events.append(f"no longer seated at table {k}")
+                self.seat = None
         elif frame.op == OP_HISTORY and k is not None:
             st = self._state(k)
             raw = list(frame.s)
@@ -345,6 +373,10 @@ class GameTracker:
                 white_seat = None  # nobody has moved: wait for the 90
             same_game = moves == st.moves
             st.moves = moves
+            if st.ours is None and moves:
+                st.ours = self._seated_at(k)
+                if not st.ours:
+                    events.append(f"foreign game history at table {k} ({len(moves)} moves): not ours, ignored")
             st.history_seen = True
             st.white_seat = white_seat
             st.finished = st.finished and same_game  # a resync keeps "over"
@@ -361,6 +393,8 @@ class GameTracker:
             raw = frame.s[0]
             move = strip_move(raw)
             ply = len(st.moves)
+            if st.ours is None:
+                st.ours = self._seated_at(k)
             if st.white_seat is None and ply == 0 and len(frame.i) > 2:
                 # First move of a game with no 90 yet: seat 0 indices are 0..8.
                 st.white_seat = 0 if frame.i[2] <= 8 else 1
@@ -386,6 +420,8 @@ class GameTracker:
                     events.append(self._reset_table(k, f"fresh game at table {k} (90 after a finished game)"))
                 elif clocks.turn != -1 and not st.moves and st.finished:
                     events.append(self._reset_table(k, f"game starts at table {k}"))
+                if clocks.turn != -1 and not st.moves and (st.ours is None or not st.started):
+                    st.ours = self._seated_at(k)  # the start of a game, seen while seated or not
                 if clocks.turn != -1:
                     st.started = True
                 st.clocks = clocks
@@ -421,6 +457,8 @@ class GameTracker:
         cross-checked (warning only) with our replay's score."""
         st.finished = True
         st.final_kazans = clocks.kazan
+        if st.ours is not True:
+            return f"closing state of a foreign game at table {k} (not ours): ignored"
         text = f"game over at table {k}: kazans {clocks.kazan}"
         if k == self.table and st.white_seat is not None:
             try:
@@ -463,6 +501,7 @@ class GameTracker:
         st.game_id = None
         st.final_kazans = None
         st.history_seen = False
+        st.ours = None
         if k == self.table:
             self.ply_time = None
         return why
@@ -569,8 +608,8 @@ class GameTracker:
         if self.halted or st is None:
             return None
         ply = len(st.moves)
-        if st.finished or ply <= self.requested_ply or self.game_over():
-            return None
+        if st.ours is not True or st.finished or ply <= self.requested_ply or self.game_over():
+            return None  # a foreign game is never played
         if st.white_seat is None:
             return None  # colours unknown: never request nor send
         side = seat_of_ply(ply, st.white_seat)
@@ -605,7 +644,7 @@ class GameTracker:
         st = self.state
         if self.halted or st is None:
             return None
-        if st.finished or tuple(st.moves) != req.moves or len(st.moves) != req.ply:
+        if st.ours is not True or st.finished or tuple(st.moves) != req.moves or len(st.moves) != req.ply:
             self.alerts.append(f"stale move for ply {req.ply} (now {len(st.moves)}); dropped")
             return None
         if st.white_seat is None or seat_of_ply(req.ply, st.white_seat) != self.seat:
