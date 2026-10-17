@@ -123,6 +123,7 @@ class Session:
         self.lobby: dict[int, tuple[int, tuple[str, str], str]] = {}
         self.tried: set[int] = set()
         self.announced: set[str] = set()
+        self.done = False  # --games reached: pump() returns
         self.chat_refused = False  # opponents already told we are a program
         self.join_target: tuple[int, str, float] | None = None  # (table, stage, since) for --join-waiting
         # --create: stage machine start -> wait73 -> private -> sit -> play (table K from the server's 73)
@@ -606,6 +607,7 @@ class Session:
                 self._reset_create_state()
                 self.join_target = None
                 print(f"auto: {self.auto_games} games played; stopping", flush=True)
+                self.done = True
                 return
             self._auto_to_seek(now)
             return
@@ -768,6 +770,8 @@ class Session:
             self.opp_epoch += 1  # the opponent (re)sat down: a new start press is due
         self.opp_seated = seated
         limit = 0 if self.auto else a.games  # --auto counts games over the whole session
+        if limit and played >= limit and (self.tracker.table, len(st.moves)) in self.written:
+            self.done = True  # --games reached: the session ends once the last .tkn is out
         if not seated or (limit and played >= limit):
             return
         key = (played, self.opp_epoch)
@@ -840,9 +844,9 @@ class Session:
         self._safe(self._create_flow)
 
     def pump(self) -> None:
-        """Main loop: runs until Ctrl-C."""
+        """Main loop: runs until Ctrl-C, or until ``--games`` games were played."""
         alerted = 0
-        while True:
+        while not (self.done and self.job is None and self.outbox is None):
             self.page.wait_for_timeout(50)
             self.step()
             for alert in self.tracker.alerts[alerted:]:
