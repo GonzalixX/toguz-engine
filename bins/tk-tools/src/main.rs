@@ -8,6 +8,7 @@ use tk_core::{Ruleset, RULESET_NAMES};
 
 mod book;
 mod book_build;
+mod book_patch;
 mod dataset;
 mod nnue_dataset;
 mod opening_suite;
@@ -345,6 +346,22 @@ enum BookCommand {
         /// Path to the book file.
         path: PathBuf,
     },
+    /// Rewrites the chosen move of selected book positions from a JSON-lines
+    /// corrections file (`{"moves": ["65", ...], "move": "34", "weight": 1234}`).
+    Patch {
+        /// Book to read.
+        #[arg(long)]
+        book: PathBuf,
+        /// Corrections file, one JSON object per line.
+        #[arg(long)]
+        corrections: PathBuf,
+        /// Where to write the patched book (atomically).
+        #[arg(long)]
+        out: PathBuf,
+        /// Print what would change and write nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -526,6 +543,12 @@ fn main() {
                 );
             }
             BookCommand::Stat { path } => book::run_stat(&path),
+            BookCommand::Patch {
+                book,
+                corrections,
+                out,
+                dry_run,
+            } => book_patch::run_patch(&book, &corrections, &out, dry_run),
         },
         Command::OpeningSuite { action } => match action {
             OpeningSuiteCommand::Generate {
