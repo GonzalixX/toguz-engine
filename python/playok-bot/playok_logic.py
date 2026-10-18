@@ -183,6 +183,46 @@ def replay(moves: list[str]) -> tuple[Position, list[str]]:
     return pos, out
 
 
+def parse_opening(text: str) -> list[str]:
+    """Reads an opening line agreed with the opponent: the moves of both sides
+    from the initial position, in order, separated by spaces or commas. Each
+    move is either a pit number 1-9 of the side to move (``"6 9 5"``) or
+    two-digit notation (``"65 98 55"``). Returns the canonical TKN moves;
+    raises ``ProtocolError`` on an empty line or any move our rules reject."""
+    pos = Position.initial()
+    out: list[str] = []
+    for n, tok in enumerate((t for t in re.split(r"[\s,]+", text.strip()) if t), 1):
+        try:
+            if len(tok) == 1 and tok in "123456789":
+                idx = int(tok) - 1
+                if idx not in pos.legal_moves():
+                    raise NotationError(f"pit {tok} cannot be played")
+            else:
+                idx = pos.parse_move(tok)
+        except NotationError as exc:
+            raise ProtocolError(f"opening move {n} {tok!r} rejected by our rules: {exc}") from exc
+        if pos.is_terminal() is not None:
+            raise ProtocolError(f"opening move {n} {tok!r}: the game is already over")
+        out.append(pos.move_to_notation(idx))
+        pos = pos.play(idx)
+    if not out:
+        raise ProtocolError("empty opening line")
+    return out
+
+
+def opening_move(opening: list[str], moves: tuple[str, ...] | list[str]) -> str | None:
+    """The agreed move for the ply after ``moves`` while the game still follows
+    ``opening`` (canonical TKN, from :func:`parse_opening`); ``None`` once the
+    line is exhausted or either side left it."""
+    if len(moves) >= len(opening):
+        return None
+    try:
+        _, played = replay(list(moves))
+    except ProtocolError:
+        return None
+    return opening[len(played)] if played == opening[: len(played)] else None
+
+
 # ----------------------------------------------------------------- tracker
 
 
