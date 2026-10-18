@@ -506,6 +506,19 @@ it also has a (small) tablebase.
 - **Abylai Nurske's AI** (3.3): informburo.kz describes him as a young
   backend developer; still no public name, site or contact. Shown at
   Almaty schools (2026-02) and Kyzylorda (2026-03).
+- **PlayOK `pkk1316g`** (2026-10-18): a guest-style nick (three letters,
+  four digits, `g`) that accepted private 5m+2s games against our bot
+  (`python/playok-bot`, v1). Identity unconfirmed; Gonza's working
+  hypothesis is Abylai Nurske's AI (roadmap §10 items 1 and 9). It plays like a
+  program: about 3.5 s per move from the first move to the last (median
+  3.48-3.52 s; 0.2-1.4 s over its last 16 moves of one game), finishing
+  with 211-270 s unused, and not deterministically
+  (two different moves from one identical position). **Our v1 lost all
+  three games played out** (73-89, 46-62 by resignation, 53-83), each
+  decided while our engine thought 2.5-3.5 times longer per move;
+  two further games it resigned at ply 3. Analysis:
+  `experiments/log/2026-10-18-playok-pkk1316g.md`. It is the strongest
+  opponent we have met.
 - **Toguz Kumalak Master Pro** (3.2): the developer contact now exists
   (Google Play listing), `steveking.ru` is still down.
 - **Apps with a built-in AI** (store listings): TogyzQumalaq Pro (Temir
