@@ -115,6 +115,8 @@ class Session:
         self.results: queue.Queue[tuple[Job, str | None, str | None]] = queue.Queue()
         self.engine_factory = engine_factory
         self.engine = None
+        # --opening: agreed line (canonical TKN) played without the engine while the game follows it.
+        self.opening: list[str] = getattr(args, "opening", None) or []
         self.job: Job | None = None  # the search in flight
         self.outbox: Outbox | None = None
         self.need_newgame = False  # tell the engine `newgame` before the next search
@@ -314,6 +316,12 @@ class Session:
         req = tr.would_play() if self.observer else tr.next_request()
         if req is None:
             return
+        agreed = pl.opening_move(self.opening, req.moves) if self.opening else None
+        if agreed is not None:
+            # Same gates as an engine move (approve_send, outbox), no search.
+            print(f"ply {req.ply}: agreed opening move {agreed}", flush=True)
+            self._handle_result(Job(req, req.turn_started or time.monotonic()), agreed, None)
+            return
         self.job = Job(req, req.turn_started or time.monotonic())
         threading.Thread(target=self._engine_job, args=(self.job,), daemon=True).start()
 
@@ -337,7 +345,7 @@ class Session:
             return
         tr = self.tracker
         if self.observer:
-            print(f"[{'spectate' if tr.spectate is not None else 'dry-run'}] ply {req.ply}: engine would play {move}", flush=True)
+            print(f"[{'spectate' if tr.spectate is not None else 'dry-run'}] ply {req.ply}: would play {move}", flush=True)
             return
         hole = tr.approve_send(req, move)
         if hole is None:
@@ -917,6 +925,8 @@ def validate_args(p: argparse.ArgumentParser, args: argparse.Namespace) -> None:
                           ("--no-tc-wait", args.no_tc_wait)):
             if bad:
                 p.error(f"{flag} needs --create or --auto")
+    if getattr(args, "opening", None) is not None and (args.auto or args.public or args.join_waiting):
+        p.error("--opening is a line agreed with the opponent: not with --auto, --public or --join-waiting (strangers)")
     if args.public and not args.create:
         p.error("--public needs --create")
     if args.public and args.invite is not None:
@@ -948,6 +958,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--join-waiting", action="store_true", help="take the free seat at a table where one player waits, announce that we are a program, press start")
     p.add_argument("--announce", default=None, help="table-chat message: sent on sitting down with --join-waiting (default text), with --create only when given")
     p.add_argument("--wait-start", type=float, default=120.0, help="seconds to wait for the game to start before trying another table")
+    p.add_argument("--opening", default=None, metavar="LINE",
+                   help="opening agreed with the opponent: both sides' moves from the start, e.g. '6 9 5' (pits) or "
+                        "'65 98 55'; our moves of the line are played without the engine in every game while the "
+                        "game follows it, then the engine takes over")
     p.add_argument("--dry-run", action="store_true", help="compute and log moves, never send")
     p.add_argument("--spectate", type=int, metavar="K", help="observe table K without a seat (calibration)")
     p.add_argument("--guest", action="store_true", help="enter PlayOK as a guest (no login; for --spectate calibration)")
@@ -966,6 +980,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-v", "--verbose", action="store_true")
     args = p.parse_args(argv)
     validate_args(p, args)
+    if args.opening is not None:
+        try:
+            args.opening = pl.parse_opening(args.opening)
+        except pl.ProtocolError as exc:
+            p.error(f"--opening: {exc}")
+        print(f"agreed opening: {' '.join(args.opening)}", flush=True)
     if args.tc:
         try:
             base_ms, inc_ms = pl.parse_time_control(args.tc)
@@ -994,13 +1014,17 @@ def main(argv: list[str] | None = None) -> int:
         session = Session(args, page, factory)
         page.expose_binding("__pyframe", session.on_binding)
         ctx.add_init_script(INIT_SCRIPT)
-        if args.guest:
-            # What the site's own "guest" button sets before reloading into the game client.
-            ctx.add_cookies([
-                {"name": name, "value": value, "domain": ".playok.com", "path": "/"}
-                for name, value in (("kguest", "1"), ("kbexp", "0"), ("kbeta", "tg"))
-            ])
+        # What the site's own start/guest buttons set before loading the game client. Without
+        # them the landing page's START opens the client in a new tab, which the bot never sees.
+        cookies = [("kbexp", "0"), ("kbeta", "tg")] + ([("kguest", "1")] if args.guest else [])
+        ctx.add_cookies([
+            {"name": name, "value": value, "domain": ".playok.com", "path": "/"}
+            for name, value in cookies
+        ])
         page.goto(URL)
+        # Still on the landing page: press START the way the site does, but in this tab
+        # (gstart reloads in place when window.name is the game id instead of opening a tab).
+        page.evaluate("() => { if (typeof gstart === 'function') { window.name = 'tg'; gstart('tg', 0); } }")
         if args.spectate is not None or args.join is not None:
             page.wait_for_function("window.__tkws && window.__tkws.readyState === 1", timeout=60_000)
             page.wait_for_timeout(2_000)

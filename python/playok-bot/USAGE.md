@@ -23,6 +23,13 @@ profile (`--profile`, default `%LOCALAPPDATA%/toguz-playok-profile`). Log in by
 hand in that window; the bot never sees or types a password. The session
 persists for later runs.
 
+The bot enters the game client in its own tab: it sets the cookies of the
+site's START button (`kbexp=0`, `kbeta=tg`) and calls the page's `gstart('tg', 0)`
+with `window.name = 'tg'`, which reloads in place. Pressing START by hand opens
+the client in a **new tab** (`window.open`) that the bot does not hook: it then
+sees no frames at all (2026-10-18). Do not open PlayOK in another tab of that
+window, and do not close the window while a game is on (the bot stops with it).
+
 ## Playing
 
 1. `uv run python playok_bot.py --nick YourNick` (use the exact logged-in nick).
@@ -38,6 +45,27 @@ play and checks every move against our rules: use it to calibrate), `--engine`,
 off), `--repetition-draw` (default off), `--threads`, `--tree-mb` (default: the
 engine's automatic resources), `--latency-ms` (default 300, taken off our own
 clock), `--opt Name=Value`.
+
+## Agreed opening: `--opening`
+
+```
+uv run python playok_bot.py --create --invite NICK --tc 5m+2s --games 3 --opening "6 9 5"
+```
+
+`--opening LINE` is a line agreed with the opponent: the moves of **both**
+sides from the initial position, in order, separated by spaces or commas. A
+move is a pit number 1-9 of the side to move (`"6 9 5"`) or two-digit notation
+(`"65 98 55"`); both may be mixed. The line is checked with our rules at start
+(an illegal move is a usage error, exit 2) and printed in canonical notation
+(`agreed opening: 65 98 55`). In every game, while the moves played so far are
+a prefix of the line, our next move of the line is sent without asking the
+engine (through the same gates as an engine move: our rules, the server's
+mask, one send per ply); the log says `ply N: agreed opening move M`. Once the
+line is exhausted, or either side leaves it, the engine plays. Since colours
+alternate between games, the same line serves both colours: as White the bot
+plays its odd moves, as Black its even ones. With `--dry-run`/`--spectate` the
+agreed move is printed as what would be played. Strangers agreed to no line:
+`--opening` is rejected with `--auto`, `--public` and `--join-waiting`.
 
 ## Logs
 
