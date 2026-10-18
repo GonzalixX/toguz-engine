@@ -537,6 +537,16 @@ book's.)
 chosen move always has the strictly highest weight of its position, and the
 engine plays the highest weight. `book stat` only takes the file path.
 
+`book patch --book in.tkb --corrections c.jsonl --out out.tkb [--dry-run]`
+rewrites the chosen move of selected positions. Each line of the corrections
+file is `{"moves": ["65","98"], "move": "34", "weight": 1234}`: the line from
+the initial position (two-digit notation, `x` suffix allowed; the position must
+be in the book), the move to play there and its weight (value x 10000, clamped
+to `i16`). The move is set to that weight, or added if it was not an entry; any
+other entry of the position with a weight >= it is lowered to `weight - 1`, so
+the book plays the corrected move. Nothing else changes; the header is kept and
+the output is written atomically. `--dry-run` only prints the changes.
+
 The built book is queried from `bins/tk-engine` (`BookFile`, above) or
 from the `ab`/`az` agents (`book=<path>`, see
 [The search engine](#the-search-engine-ab-phase-2)).

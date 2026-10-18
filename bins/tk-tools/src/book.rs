@@ -261,7 +261,7 @@ pub fn run_build(rs: &Ruleset, args: &BuildArgs) {
 /// (inverse of [`tk_book::RulesetTag::of`]; kept here rather than in
 /// `tk-book` since only tools that already depend on every ruleset
 /// constructor need it).
-fn ruleset_for_tag(tag: tk_book::RulesetTag) -> Ruleset {
+pub(crate) fn ruleset_for_tag(tag: tk_book::RulesetTag) -> Ruleset {
     match tag {
         tk_book::RulesetTag::Kazakh => Ruleset::kazakh(),
         tk_book::RulesetTag::Kyrgyz => Ruleset::kyrgyz(),
