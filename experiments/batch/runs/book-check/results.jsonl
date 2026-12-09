@@ -1,0 +1,344 @@
+{"moves": [], "ply": 0, "book_best": "65", "book_value": 0.1158, "live_best": "76", "live_score": 4071, "agree": false, "ref_book": -0.002037037037037037, "ref_live": 0.048518518518518516, "champ_book": 0.04530864197530864, "champ_live": 0.015185185185185185, "seconds": 92.3}
+{"moves": ["65"], "ply": 1, "book_best": "98", "book_value": -0.1016, "live_best": "98", "live_score": -66, "agree": true, "seconds": 9.2}
+{"moves": ["65", "98"], "ply": 2, "book_best": "55", "book_value": 0.1072, "live_best": "55", "live_score": 199, "agree": true, "seconds": 9.2}
+{"moves": ["65", "98", "55"], "ply": 3, "book_best": "76", "book_value": -0.0947, "live_best": "76", "live_score": -60, "agree": true, "seconds": 9.4}
+{"moves": ["65", "98", "55", "76"], "ply": 4, "book_best": "12", "book_value": 0.0993, "live_best": "34", "live_score": 216, "agree": false, "ref_book": 0.047407407407407405, "ref_live": -0.0015432098765432098, "champ_book": 0.12129629629629629, "champ_live": 0.04512345679012346, "seconds": 90.6}
+{"moves": ["65", "98", "55", "76", "12"], "ply": 5, "book_best": "88", "book_value": -0.0983, "live_best": "88", "live_score": 70, "agree": true, "seconds": 8.8}
+{"moves": ["65", "98", "55", "76", "12", "88"], "ply": 6, "book_best": "12", "book_value": 0.1062, "live_best": "12", "live_score": 1100, "agree": true, "seconds": 9.4}
+{"moves": ["65", "98", "55", "76", "12", "88", "12"], "ply": 7, "book_best": "78", "book_value": -0.1096, "live_best": "78", "live_score": -1502, "agree": true, "seconds": 9.0}
+{"moves": ["65", "98", "55", "76", "12", "88", "12", "78"], "ply": 8, "book_best": "47", "book_value": 0.1219, "live_best": "47", "live_score": 1637, "agree": true, "seconds": 8.8}
+{"moves": ["65", "98", "55", "76", "12", "88", "12", "78", "47"], "ply": 9, "book_best": "78", "book_value": -0.1123, "live_best": "78", "live_score": -1501, "agree": true, "seconds": 9.4}
+{"moves": ["65", "98", "55", "76", "12", "88", "12", "78", "47", "78"], "ply": 10, "book_best": "36", "book_value": 0.1239, "live_best": "36", "live_score": 1587, "agree": true, "seconds": 9.4}
+{"moves": ["65", "98", "55", "76", "12", "88", "12", "78", "47", "89"], "ply": 10, "book_best": "36", "book_value": 0.3477, "live_best": "36", "live_score": 6182, "agree": true, "seconds": 9.6}
+{"moves": ["65", "98", "55", "76", "12", "88", "12", "56"], "ply": 8, "book_best": "36", "book_value": 0.1208, "live_best": "36", "live_score": 1760, "agree": true, "seconds": 9.0}
+{"moves": ["65", "98", "55", "76", "12", "88", "12", "56", "36"], "ply": 9, "book_best": "92", "book_value": -0.1111, "live_best": "92", "live_score": -1758, "agree": true, "seconds": 9.5}
+{"moves": ["65", "98", "55", "76", "12", "88", "12", "56", "36", "92"], "ply": 10, "book_best": "48", "book_value": 0.1184, "live_best": "48", "live_score": 1882, "agree": true, "seconds": 9.4}
+{"moves": ["65", "98", "55", "76", "12", "88", "12", "56", "36", "89"], "ply": 10, "book_best": "26", "book_value": 0.2606, "live_best": "89", "live_score": 3907, "agree": false, "ref_book": 0.2025925925925926, "ref_live": 0.09259259259259259, "champ_book": 0.16648148148148148, "champ_live": 0.13098765432098766, "seconds": 92.9}
+{"moves": ["65", "98", "55", "76", "12", "88", "12", "56", "26"], "ply": 9, "book_best": "23", "book_value": 0.0776, "live_best": "92", "live_score": 745, "agree": false, "ref_book": -0.013148148148148148, "ref_live": -0.03271604938271605, "champ_book": 0.06777777777777778, "champ_live": 0.05487654320987655, "seconds": 91.0}
+{"moves": ["65", "98", "55", "76", "12", "88", "12", "56", "26", "23"], "ply": 10, "book_best": "89", "book_value": -0.0684, "live_best": "89", "live_score": 575, "agree": true, "seconds": 9.2}
+{"moves": ["65", "98", "55", "76", "12", "88", "12", "56", "26", "92"], "ply": 10, "book_best": "12", "book_value": -0.032, "live_best": "12", "live_score": -688, "agree": true, "seconds": 8.5}
+{"moves": ["65", "98", "55", "76", "12", "88", "25"], "ply": 7, "book_best": "92", "book_value": 0.0457, "live_best": "92", "live_score": 119, "agree": true, "seconds": 8.6}
+{"moves": ["65", "98", "55", "76", "12", "88", "25", "92"], "ply": 8, "book_best": "48", "book_value": 0.006, "live_best": "48", "live_score": -80, "agree": true, "seconds": 9.2}
+{"moves": ["65", "98", "55", "76", "12", "88", "25", "92", "48"], "ply": 9, "book_best": "15", "book_value": 0.0044, "live_best": "15", "live_score": 88, "agree": true, "seconds": 9.2}
+{"moves": ["65", "98", "55", "76", "12", "88", "25", "92", "48", "15"], "ply": 10, "book_best": "89", "book_value": 0.0568, "live_best": "38", "live_score": 31, "agree": false, "ref_book": -0.032469135802469136, "ref_live": 0.049012345679012345, "champ_book": 0.024074074074074074, "champ_live": 0.01154320987654321, "seconds": 88.7}
+{"moves": ["65", "98", "55", "76", "12", "88", "25", "92", "37"], "ply": 9, "book_best": "91", "book_value": 0.0369, "live_best": "15", "live_score": -24, "agree": false, "ref_book": -0.02728395061728395, "ref_live": -0.052098765432098765, "champ_book": 0.05339506172839506, "champ_live": -0.18679012345679014, "seconds": 90.0}
+{"moves": ["65", "98", "55", "76", "12", "88", "25", "92", "37", "91"], "ply": 10, "book_best": "49", "book_value": -0.0221, "live_best": "74", "live_score": 249, "agree": false, "ref_book": -0.0821604938271605, "ref_live": 0.024074074074074074, "champ_book": -0.08506172839506172, "champ_live": -0.05845679012345679, "seconds": 90.9}
+{"moves": ["65", "98", "55", "76", "12", "88", "25", "92", "37", "15"], "ply": 10, "book_best": "74", "book_value": 0.0604, "live_best": "74", "live_score": 154, "agree": true, "seconds": 9.4}
+{"moves": ["65", "98", "55", "76", "12", "65"], "ply": 6, "book_best": "47x", "book_value": 0.195, "live_best": "47x", "live_score": 3196, "agree": true, "seconds": 8.5}
+{"moves": ["65", "98", "55", "76", "12", "65", "47x"], "ply": 7, "book_best": "46x", "book_value": -0.1841, "live_best": "46x", "live_score": -3162, "agree": true, "seconds": 8.7}
+{"moves": ["65", "98", "55", "76", "12", "65", "47x", "46x"], "ply": 8, "book_best": "83", "book_value": 0.1885, "live_best": "83", "live_score": 3346, "agree": true, "seconds": 8.9}
+{"moves": ["65", "98", "55", "76", "12", "65", "47x", "46x", "83"], "ply": 9, "book_best": "15", "book_value": -0.1834, "live_best": "15", "live_score": -3238, "agree": true, "seconds": 8.4}
+{"moves": ["65", "98", "55", "76", "12", "65", "47x", "46x", "83", "15"], "ply": 10, "book_best": "39", "book_value": 0.1953, "live_best": "39", "live_score": 3351, "agree": true, "seconds": 8.5}
+{"moves": ["65", "98", "55", "76", "12", "65", "47x", "46x", "83", "36"], "ply": 10, "book_best": "39", "book_value": 0.2985, "live_best": "39", "live_score": 4802, "agree": true, "seconds": 8.3}
+{"moves": ["65", "98", "55", "76", "12", "65", "47x", "46x", "45"], "ply": 9, "book_best": "45", "book_value": -0.086, "live_best": "93", "live_score": -1515, "agree": false, "ref_book": -0.1815432098765432, "ref_live": -0.14790123456790125, "champ_book": -0.11018518518518519, "champ_live": -0.13703703703703704, "seconds": 84.6}
+{"moves": ["65", "98", "55", "76", "12", "65", "47x", "46x", "45", "45"], "ply": 10, "book_best": "45", "book_value": 0.0954, "live_best": "45", "live_score": 3656, "agree": true, "seconds": 8.1}
+{"moves": ["65", "98", "55", "76", "12", "65", "47x", "46x", "45", "93"], "ply": 10, "book_best": "27", "book_value": 0.1551, "live_best": "27", "live_score": 1690, "agree": true, "seconds": 8.5}
+{"moves": ["65", "98", "55", "76", "12", "65", "47x", "92"], "ply": 8, "book_best": "93", "book_value": 0.3435, "live_best": "93", "live_score": 6591, "agree": true, "seconds": 8.4}
+{"moves": ["65", "98", "55", "76", "12", "65", "47x", "92", "93"], "ply": 9, "book_best": "36x", "book_value": -0.3435, "live_best": "36x", "live_score": -6591, "agree": true, "seconds": 8.3}
+{"moves": ["65", "98", "55", "76", "12", "65", "47x", "92", "93", "36x"], "ply": 10, "book_best": "38", "book_value": 0.3467, "live_best": "38", "live_score": 6596, "agree": true, "seconds": 8.6}
+{"moves": ["65", "98", "55", "76", "34"], "ply": 5, "book_best": "91", "book_value": -0.0857, "live_best": "91", "live_score": -139, "agree": true, "seconds": 8.6}
+{"moves": ["65", "98", "55", "76", "34", "91"], "ply": 6, "book_best": "46", "book_value": 0.0917, "live_best": "46", "live_score": 296, "agree": true, "seconds": 8.6}
+{"moves": ["65", "98", "55", "76", "34", "91", "46"], "ply": 7, "book_best": "36x", "book_value": -0.0913, "live_best": "36x", "live_score": -272, "agree": true, "seconds": 8.5}
+{"moves": ["65", "98", "55", "76", "34", "91", "46", "36x"], "ply": 8, "book_best": "24x", "book_value": 0.094, "live_best": "24x", "live_score": 273, "agree": true, "seconds": 8.7}
+{"moves": ["65", "98", "55", "76", "34", "91", "46", "36x", "24x"], "ply": 9, "book_best": "78", "book_value": -0.0371, "live_best": "91", "live_score": -189, "agree": false, "ref_book": -0.13425925925925927, "ref_live": -0.0034567901234567903, "champ_book": -0.05814814814814815, "champ_live": 0.048518518518518516, "seconds": 87.6}
+{"moves": ["65", "98", "55", "76", "34", "91", "46", "36x", "24x", "78"], "ply": 10, "book_best": "23", "book_value": 0.0598, "live_best": "12", "live_score": 1844, "agree": false, "ref_book": 0.08, "ref_live": 0.08419753086419753, "champ_book": -0.01814814814814815, "champ_live": -0.01969135802469136, "seconds": 87.5}
+{"moves": ["65", "98", "55", "76", "34", "91", "46", "36x", "24x", "67"], "ply": 10, "book_best": "23", "book_value": 0.1081, "live_best": "23", "live_score": 1238, "agree": true, "seconds": 9.4}
+{"moves": ["65", "98", "55", "76", "34", "91", "92"], "ply": 7, "book_best": "36", "book_value": 0.2792, "live_best": "36", "live_score": 6518, "agree": true, "seconds": 8.7}
+{"moves": ["65", "98", "55", "76", "34", "91", "92", "36"], "ply": 8, "book_best": "91", "book_value": -0.2752, "live_best": "91", "live_score": -6423, "agree": true, "seconds": 9.8}
+{"moves": ["65", "98", "55", "76", "34", "91", "92", "36", "91"], "ply": 9, "book_best": "67", "book_value": 0.2834, "live_best": "67", "live_score": 6546, "agree": true, "seconds": 8.1}
+{"moves": ["65", "98", "55", "76", "34", "91", "92", "36", "91", "67"], "ply": 10, "book_best": "82", "book_value": -0.2758, "live_best": "82", "live_score": -6376, "agree": true, "seconds": 8.8}
+{"moves": ["65", "98", "55", "76", "34", "65"], "ply": 6, "book_best": "47x", "book_value": 0.4246, "live_best": "47x", "live_score": 6430, "agree": true, "seconds": 9.0}
+{"moves": ["65", "98", "55", "76", "34", "65", "47x"], "ply": 7, "book_best": "36x", "book_value": -0.4237, "live_best": "36x", "live_score": -6426, "agree": true, "seconds": 8.2}
+{"moves": ["65", "98", "55", "76", "34", "65", "47x", "36x"], "ply": 8, "book_best": "93", "book_value": 0.4292, "live_best": "93", "live_score": 6478, "agree": true, "seconds": 9.0}
+{"moves": ["65", "98", "55", "76", "34", "65", "47x", "36x", "93"], "ply": 9, "book_best": "34", "book_value": -0.3837, "live_best": "34", "live_score": -6339, "agree": true, "seconds": 8.5}
+{"moves": ["65", "98", "55", "76", "34", "65", "47x", "36x", "93", "34"], "ply": 10, "book_best": "83", "book_value": 0.3918, "live_best": "83", "live_score": 6417, "agree": true, "seconds": 8.4}
+{"moves": ["65", "98", "55", "65"], "ply": 4, "book_best": "34", "book_value": 0.2218, "live_best": "34", "live_score": 315, "agree": true, "seconds": 8.5}
+{"moves": ["65", "98", "55", "65", "34"], "ply": 5, "book_best": "88", "book_value": -0.2178, "live_best": "88", "live_score": -311, "agree": true, "seconds": 8.9}
+{"moves": ["65", "98", "55", "65", "34", "88"], "ply": 6, "book_best": "47", "book_value": 0.2219, "live_best": "47", "live_score": 311, "agree": true, "seconds": 9.4}
+{"moves": ["65", "98", "55", "65", "34", "88", "47"], "ply": 7, "book_best": "45", "book_value": -0.2139, "live_best": "45", "live_score": -311, "agree": true, "seconds": 9.3}
+{"moves": ["65", "98", "55", "65", "34", "88", "47", "45"], "ply": 8, "book_best": "62", "book_value": 0.2206, "live_best": "62", "live_score": 3641, "agree": true, "seconds": 9.4}
+{"moves": ["65", "98", "55", "65", "34", "88", "47", "45", "62"], "ply": 9, "book_best": "78x", "book_value": -0.2066, "live_best": "78x", "live_score": -3694, "agree": true, "seconds": 8.5}
+{"moves": ["65", "98", "55", "65", "34", "88", "47", "45", "62", "78x"], "ply": 10, "book_best": "14", "book_value": 0.2158, "live_best": "14", "live_score": 3815, "agree": true, "seconds": 9.4}
+{"moves": ["65", "98", "55", "65", "34", "88", "47", "45", "45"], "ply": 9, "book_best": "78", "book_value": 0.0026, "live_best": "14", "live_score": -619, "agree": false, "ref_book": -0.10104938271604938, "ref_live": -0.3323456790123457, "champ_book": -0.14598765432098765, "champ_live": -0.26512345679012345, "seconds": 92.0}
+{"moves": ["65", "98", "55", "65", "34", "88", "47", "45", "45", "78"], "ply": 10, "book_best": "14", "book_value": 0.0787, "live_best": "14", "live_score": 1260, "agree": true, "seconds": 8.7}
+{"moves": ["65", "98", "55", "65", "34", "88", "47", "45", "45", "14"], "ply": 10, "book_best": "62", "book_value": 0.2264, "live_best": "62", "live_score": 5065, "agree": true, "seconds": 9.0}
+{"moves": ["65", "98", "55", "65", "34", "88", "47", "56"], "ply": 8, "book_best": "73", "book_value": 0.5185, "live_best": "73", "live_score": 9037, "agree": true, "seconds": 9.7}
+{"moves": ["65", "98", "55", "65", "34", "88", "47", "56", "73"], "ply": 9, "book_best": "45", "book_value": -0.5157, "live_best": "45", "live_score": -8914, "agree": true, "seconds": 9.3}
+{"moves": ["65", "98", "55", "65", "34", "88", "47", "56", "73", "45"], "ply": 10, "book_best": "25", "book_value": 0.5262, "live_best": "25", "live_score": 9038, "agree": true, "seconds": 9.9}
+{"moves": ["65", "98", "55", "65", "34", "88", "24"], "ply": 7, "book_best": "92", "book_value": 0.0728, "live_best": "92", "live_score": 3375, "agree": true, "seconds": 9.2}
+{"moves": ["65", "98", "55", "65", "34", "88", "24", "92"], "ply": 8, "book_best": "73", "book_value": -0.0626, "live_best": "73", "live_score": -1156, "agree": true, "seconds": 8.7}
+{"moves": ["65", "98", "55", "65", "34", "88", "24", "92", "73"], "ply": 9, "book_best": "56", "book_value": 0.0742, "live_best": "56", "live_score": 1609, "agree": true, "seconds": 8.6}
+{"moves": ["65", "98", "55", "65", "34", "88", "24", "92", "73", "56"], "ply": 10, "book_best": "48x", "book_value": -0.0674, "live_best": "48x", "live_score": -1571, "agree": true, "seconds": 10.4}
+{"moves": ["65", "98", "55", "65", "34", "77"], "ply": 6, "book_best": "47", "book_value": 0.5313, "live_best": "47", "live_score": 6948, "agree": true, "seconds": 8.1}
+{"moves": ["65", "87"], "ply": 2, "book_best": "55", "book_value": 0.2267, "live_best": "55", "live_score": 5568, "agree": true, "seconds": 9.9}
+{"moves": ["65", "87", "55"], "ply": 3, "book_best": "76", "book_value": -0.1484, "live_best": "76", "live_score": -3034, "agree": true, "seconds": 8.7}
+{"moves": ["65", "87", "55", "76"], "ply": 4, "book_best": "23", "book_value": 0.2076, "live_best": "23", "live_score": 3229, "agree": true, "seconds": 9.1}
+{"moves": ["65", "87", "55", "76", "23"], "ply": 5, "book_best": "65", "book_value": -0.1996, "live_best": "65", "live_score": -3134, "agree": true, "seconds": 8.4}
+{"moves": ["65", "87", "55", "76", "23", "65"], "ply": 6, "book_best": "47x", "book_value": 0.2048, "live_best": "47x", "live_score": 3139, "agree": true, "seconds": 8.1}
+{"moves": ["65", "87", "55", "76", "23", "65", "47x"], "ply": 7, "book_best": "46x", "book_value": -0.2043, "live_best": "46x", "live_score": -3138, "agree": true, "seconds": 9.6}
+{"moves": ["65", "87", "55", "76", "23", "65", "47x", "46x"], "ply": 8, "book_best": "72", "book_value": 0.2142, "live_best": "72", "live_score": 3303, "agree": true, "seconds": 8.1}
+{"moves": ["65", "87", "55", "76", "23", "65", "47x", "46x", "72"], "ply": 9, "book_best": "45", "book_value": -0.2029, "live_best": "45", "live_score": -3192, "agree": true, "seconds": 9.7}
+{"moves": ["65", "87", "55", "76", "23", "65", "47x", "46x", "72", "45"], "ply": 10, "book_best": "78", "book_value": 0.2168, "live_best": "37", "live_score": 3363, "agree": false, "ref_book": 0.021358024691358026, "ref_live": 0.24160493827160495, "champ_book": 0.18030864197530863, "champ_live": 0.17858024691358024, "seconds": 85.9}
+{"moves": ["65", "87", "55", "76", "23", "65", "47x", "46x", "72", "34"], "ply": 10, "book_best": "94", "book_value": 0.2891, "live_best": "78", "live_score": 4686, "agree": false, "ref_book": 0.25907407407407407, "ref_live": 0.24753086419753087, "champ_book": 0.27530864197530863, "champ_live": 0.1756172839506173, "seconds": 83.9}
+{"moves": ["65", "87", "55", "76", "23", "65", "47x", "46x", "82"], "ply": 9, "book_best": "94", "book_value": -0.0453, "live_best": "94", "live_score": -1156, "agree": true, "seconds": 8.0}
+{"moves": ["65", "87", "55", "76", "23", "65", "47x", "46x", "82", "94"], "ply": 10, "book_best": "73", "book_value": 0.0561, "live_best": "73", "live_score": 1269, "agree": true, "seconds": 9.1}
+{"moves": ["65", "87", "55", "76", "12"], "ply": 5, "book_best": "65", "book_value": -0.1635, "live_best": "65", "live_score": -3071, "agree": true, "seconds": 8.4}
+{"moves": ["65", "87", "55", "76", "12", "65"], "ply": 6, "book_best": "47x", "book_value": 0.164, "live_best": "47x", "live_score": 3071, "agree": true, "seconds": 8.7}
+{"moves": ["65", "87", "55", "76", "12", "65", "47x"], "ply": 7, "book_best": "46x", "book_value": -0.1637, "live_best": "46x", "live_score": -3070, "agree": true, "seconds": 8.3}
+{"moves": ["65", "87", "55", "76", "12", "65", "47x", "46x"], "ply": 8, "book_best": "82", "book_value": 0.17, "live_best": "82", "live_score": 3077, "agree": true, "seconds": 7.8}
+{"moves": ["65", "87", "55", "76", "12", "65", "47x", "46x", "82"], "ply": 9, "book_best": "83", "book_value": -0.1608, "live_best": "58", "live_score": -2861, "agree": false, "ref_book": -0.2645679012345679, "ref_live": -0.17012345679012345, "champ_book": -0.22, "champ_live": -0.23222222222222222, "seconds": 85.7}
+{"moves": ["65", "87", "55", "76", "12", "65", "47x", "46x", "82", "83"], "ply": 10, "book_best": "94", "book_value": 0.1796, "live_best": "94", "live_score": 3605, "agree": true, "seconds": 8.6}
+{"moves": ["65", "87", "55", "76", "12", "65", "47x", "46x", "82", "15"], "ply": 10, "book_best": "15", "book_value": 0.171, "live_best": "15", "live_score": 3441, "agree": true, "seconds": 7.8}
+{"moves": ["65", "87", "55", "76", "12", "65", "47x", "46x", "45"], "ply": 9, "book_best": "14", "book_value": 0.0348, "live_best": "14", "live_score": 513, "agree": true, "seconds": 8.6}
+{"moves": ["65", "87", "55", "76", "12", "65", "47x", "46x", "45", "14"], "ply": 10, "book_best": "93", "book_value": -0.0246, "live_best": "93", "live_score": -444, "agree": true, "seconds": 8.7}
+{"moves": ["65", "87", "55", "76", "12", "13"], "ply": 6, "book_best": "25x", "book_value": 0.1712, "live_best": "25x", "live_score": 3344, "agree": true, "seconds": 8.4}
+{"moves": ["65", "87", "55", "76", "12", "13", "25x"], "ply": 7, "book_best": "66x", "book_value": -0.1646, "live_best": "66x", "live_score": -3210, "agree": true, "seconds": 9.2}
+{"moves": ["65", "87", "55", "76", "12", "13", "25x", "66x"], "ply": 8, "book_best": "23", "book_value": 0.1782, "live_best": "23", "live_score": 3365, "agree": true, "seconds": 8.2}
+{"moves": ["65", "87", "55", "76", "12", "13", "25x", "66x", "23"], "ply": 9, "book_best": "82", "book_value": -0.1685, "live_best": "82", "live_score": -3190, "agree": true, "seconds": 7.9}
+{"moves": ["65", "87", "55", "76", "12", "13", "25x", "66x", "23", "82"], "ply": 10, "book_best": "82", "book_value": 0.1932, "live_best": "14", "live_score": 3273, "agree": false, "ref_book": 0.14358024691358023, "ref_live": 0.16512345679012347, "champ_book": 0.19358024691358025, "champ_live": 0.12179012345679012, "seconds": 81.4}
+{"moves": ["65", "87", "55", "76", "12", "13", "25x", "66x", "13"], "ply": 9, "book_best": "82", "book_value": -0.1463, "live_best": "82", "live_score": -3057, "agree": true, "seconds": 7.8}
+{"moves": ["65", "87", "55", "76", "12", "13", "25x", "66x", "13", "82"], "ply": 10, "book_best": "82", "book_value": 0.1926, "live_best": "12", "live_score": 3281, "agree": false, "ref_book": 0.14358024691358023, "ref_live": 0.17314814814814813, "champ_book": 0.15024691358024692, "champ_live": 0.18493827160493828, "seconds": 82.1}
+{"moves": ["65", "87", "55", "76", "12", "13", "67"], "ply": 7, "book_best": "46", "book_value": -0.1547, "live_best": "46", "live_score": -1193, "agree": true, "seconds": 9.4}
+{"moves": ["65", "87", "55", "76", "12", "13", "67", "46"], "ply": 8, "book_best": "26", "book_value": 0.1621, "live_best": "92", "live_score": 1501, "agree": false, "ref_book": -0.013827160493827161, "ref_live": 0.065, "champ_book": 0.025246913580246912, "champ_live": 0.05506172839506173, "seconds": 86.3}
+{"moves": ["65", "87", "55", "76", "12", "13", "67", "46", "26"], "ply": 9, "book_best": "36x", "book_value": -0.1618, "live_best": "36x", "live_score": 1058, "agree": true, "seconds": 8.9}
+{"moves": ["65", "87", "55", "76", "12", "13", "67", "46", "26", "36x"], "ply": 10, "book_best": "51x", "book_value": 0.1625, "live_best": "51x", "live_score": -1054, "agree": true, "seconds": 7.8}
+{"moves": ["65", "87", "55", "76", "12", "13", "67", "46", "81"], "ply": 9, "book_best": "45", "book_value": -0.0765, "live_best": "45", "live_score": 980, "agree": true, "seconds": 8.9}
+{"moves": ["65", "87", "55", "76", "12", "13", "67", "46", "81", "45"], "ply": 10, "book_best": "89", "book_value": 0.0855, "live_best": "72", "live_score": 1720, "agree": false, "ref_book": -0.07018518518518518, "ref_live": 0.12191358024691358, "champ_book": -0.08358024691358025, "champ_live": 0.0817283950617284, "seconds": 89.2}
+{"moves": ["65", "87", "55", "99"], "ply": 4, "book_best": "34", "book_value": 0.2336, "live_best": "34", "live_score": 5572, "agree": true, "seconds": 8.3}
+{"moves": ["65", "87", "55", "99", "34"], "ply": 5, "book_best": "76", "book_value": -0.2254, "live_best": "76", "live_score": -5565, "agree": true, "seconds": 8.4}
+{"moves": ["65", "87", "55", "99", "34", "76"], "ply": 6, "book_best": "47", "book_value": 0.2278, "live_best": "47", "live_score": 5594, "agree": true, "seconds": 8.6}
+{"moves": ["65", "87", "55", "99", "34", "76", "47"], "ply": 7, "book_best": "91", "book_value": -0.2205, "live_best": "91", "live_score": -5446, "agree": true, "seconds": 8.0}
+{"moves": ["65", "87", "55", "99", "34", "76", "47", "91"], "ply": 8, "book_best": "73", "book_value": 0.2616, "live_best": "91", "live_score": 5489, "agree": false, "ref_book": 0.310679012345679, "ref_live": 0.35098765432098766, "champ_book": 0.2717283950617284, "champ_live": 0.25703703703703706, "seconds": 88.3}
+{"moves": ["65", "87", "55", "99", "34", "76", "47", "91", "73"], "ply": 9, "book_best": "67", "book_value": -0.254, "live_best": "67", "live_score": -4010, "agree": true, "seconds": 9.1}
+{"moves": ["65", "87", "55", "99", "34", "76", "47", "91", "73", "67"], "ply": 10, "book_best": "26", "book_value": 0.2576, "live_best": "26", "live_score": 4100, "agree": true, "seconds": 8.7}
+{"moves": ["65", "87", "55", "99", "34", "76", "47", "91", "73", "37"], "ply": 10, "book_best": "26", "book_value": 0.293, "live_best": "26", "live_score": 4550, "agree": true, "seconds": 8.1}
+{"moves": ["65", "87", "55", "99", "34", "76", "47", "91", "91"], "ply": 9, "book_best": "91", "book_value": -0.2168, "live_best": "91", "live_score": -5445, "agree": true, "seconds": 8.6}
+{"moves": ["65", "87", "55", "99", "34", "76", "47", "91", "91", "91"], "ply": 10, "book_best": "45", "book_value": 0.2242, "live_best": "45", "live_score": 5547, "agree": true, "seconds": 8.2}
+{"moves": ["43"], "ply": 1, "book_best": "98", "book_value": -0.0664, "live_best": "87", "live_score": 1123, "agree": false, "ref_book": -0.08518518518518518, "ref_live": -0.0661111111111111, "champ_book": -0.034074074074074076, "champ_live": -0.1706172839506173, "seconds": 88.8}
+{"moves": ["43", "98"], "ply": 2, "book_best": "99", "book_value": 0.0736, "live_best": "99", "live_score": 1768, "agree": true, "seconds": 8.5}
+{"moves": ["43", "98", "99"], "ply": 3, "book_best": "44x", "book_value": -0.0722, "live_best": "44x", "live_score": -1675, "agree": true, "seconds": 8.2}
+{"moves": ["43", "98", "99", "44x"], "ply": 4, "book_best": "12", "book_value": 0.08, "live_best": "12", "live_score": 1785, "agree": true, "seconds": 8.6}
+{"moves": ["43", "98", "99", "44x", "12"], "ply": 5, "book_best": "13", "book_value": -0.0384, "live_best": "13", "live_score": -1461, "agree": true, "seconds": 7.9}
+{"moves": ["43", "98", "99", "44x", "12", "13"], "ply": 6, "book_best": "81", "book_value": 0.032, "live_best": "91", "live_score": 1574, "agree": false, "ref_book": -0.0035185185185185185, "ref_live": 0.07592592592592592, "champ_book": 0.010246913580246913, "champ_live": 0.01919753086419753, "seconds": 86.3}
+{"moves": ["43", "98", "99", "44x", "12", "13", "81"], "ply": 7, "book_best": "69", "book_value": -0.0316, "live_best": "69", "live_score": 52, "agree": true, "seconds": 9.2}
+{"moves": ["43", "98", "99", "44x", "12", "13", "81", "69"], "ply": 8, "book_best": "89", "book_value": 0.0436, "live_best": "89", "live_score": 120, "agree": true, "seconds": 8.5}
+{"moves": ["43", "98", "99", "44x", "12", "13", "81", "69", "89"], "ply": 9, "book_best": "83", "book_value": -0.0375, "live_best": "83", "live_score": -51, "agree": true, "seconds": 8.7}
+{"moves": ["43", "98", "99", "44x", "12", "13", "81", "69", "89", "83"], "ply": 10, "book_best": "59", "book_value": 0.0453, "live_best": "59", "live_score": 124, "agree": true, "seconds": 8.2}
+{"moves": ["43", "98", "99", "44x", "12", "13", "81", "69", "89", "72"], "ply": 10, "book_best": "59", "book_value": 0.2362, "live_best": "59", "live_score": 3307, "agree": true, "seconds": 9.5}
+{"moves": ["43", "98", "99", "44x", "12", "13", "91"], "ply": 7, "book_best": "81", "book_value": -0.0083, "live_best": "81", "live_score": -1532, "agree": true, "seconds": 8.1}
+{"moves": ["43", "98", "99", "44x", "12", "13", "91", "81"], "ply": 8, "book_best": "82", "book_value": 0.0257, "live_best": "69", "live_score": 1603, "agree": false, "ref_book": -0.016234567901234568, "ref_live": 0.07845679012345678, "champ_book": 0.015679012345679012, "champ_live": 0.08290123456790123, "seconds": 87.6}
+{"moves": ["43", "98", "99", "44x", "12", "13", "91", "81", "82"], "ply": 9, "book_best": "69", "book_value": -0.0252, "live_best": "69", "live_score": -203, "agree": true, "seconds": 9.1}
+{"moves": ["43", "98", "99", "44x", "12", "13", "91", "81", "82", "69"], "ply": 10, "book_best": "59", "book_value": 0.0267, "live_best": "59", "live_score": 214, "agree": true, "seconds": 9.0}
+{"moves": ["43", "98", "99", "44x", "12", "13", "91", "81", "82", "71"], "ply": 10, "book_best": "59", "book_value": 0.1217, "live_best": "59", "live_score": 1574, "agree": true, "seconds": 8.1}
+{"moves": ["43", "98", "99", "44x", "12", "13", "91", "81", "69"], "ply": 9, "book_best": "69", "book_value": -0.0021, "live_best": "69", "live_score": -1603, "agree": true, "seconds": 8.2}
+{"moves": ["43", "98", "99", "44x", "12", "13", "91", "81", "69", "69"], "ply": 10, "book_best": "38", "book_value": 0.0069, "live_best": "38", "live_score": 1652, "agree": true, "seconds": 8.3}
+{"moves": ["43", "98", "99", "44x", "12", "56"], "ply": 6, "book_best": "91", "book_value": 0.1301, "live_best": "81", "live_score": 1827, "agree": false, "ref_book": 0.09277777777777778, "ref_live": 0.10271604938271604, "champ_book": 0.17746913580246915, "champ_live": 0.10740740740740741, "seconds": 89.9}
+{"moves": ["43", "98", "99", "44x", "12", "56", "91"], "ply": 7, "book_best": "81", "book_value": -0.1304, "live_best": "81", "live_score": -1771, "agree": true, "seconds": 8.3}
+{"moves": ["43", "98", "99", "44x", "12", "56", "91", "81"], "ply": 8, "book_best": "59", "book_value": 0.136, "live_best": "59", "live_score": 1860, "agree": true, "seconds": 8.1}
+{"moves": ["43", "98", "99", "44x", "12", "56", "91", "81", "59"], "ply": 9, "book_best": "69", "book_value": -0.1304, "live_best": "69", "live_score": -1713, "agree": true, "seconds": 8.3}
+{"moves": ["43", "98", "99", "44x", "12", "56", "91", "81", "59", "69"], "ply": 10, "book_best": "38", "book_value": 0.1355, "live_best": "38", "live_score": 1744, "agree": true, "seconds": 7.9}
+{"moves": ["43", "98", "99", "44x", "12", "56", "91", "81", "59", "23"], "ply": 10, "book_best": "37", "book_value": 0.2661, "live_best": "37", "live_score": 5464, "agree": true, "seconds": 7.8}
+{"moves": ["43", "98", "99", "44x", "12", "56", "91", "79"], "ply": 8, "book_best": "71", "book_value": 0.294, "live_best": "71", "live_score": 3173, "agree": true, "seconds": 8.3}
+{"moves": ["43", "98", "99", "44x", "12", "56", "91", "79", "71"], "ply": 9, "book_best": "93", "book_value": -0.2698, "live_best": "78", "live_score": -3036, "agree": false, "ref_book": -0.27925925925925926, "ref_live": -0.2571604938271605, "champ_book": -0.23493827160493827, "champ_live": -0.34598765432098766, "seconds": 87.2}
+{"moves": ["43", "98", "99", "44x", "12", "56", "91", "79", "71", "93"], "ply": 10, "book_best": "27x", "book_value": 0.2689, "live_best": "27x", "live_score": 4783, "agree": true, "seconds": 8.1}
+{"moves": ["43", "98", "99", "44x", "12", "56", "81"], "ply": 7, "book_best": "69", "book_value": -0.0728, "live_best": "69", "live_score": -1725, "agree": true, "seconds": 8.8}
+{"moves": ["43", "98", "99", "44x", "12", "56", "81", "69"], "ply": 8, "book_best": "89", "book_value": 0.0811, "live_best": "89", "live_score": 1725, "agree": true, "seconds": 9.1}
+{"moves": ["43", "98", "99", "44x", "12", "56", "81", "69", "89"], "ply": 9, "book_best": "83", "book_value": -0.0816, "live_best": "83", "live_score": -1591, "agree": true, "seconds": 8.3}
+{"moves": ["43", "98", "99", "44x", "12", "56", "81", "69", "89", "83"], "ply": 10, "book_best": "51", "book_value": 0.0882, "live_best": "51", "live_score": 1729, "agree": true, "seconds": 9.8}
+{"moves": ["43", "98", "99", "44x", "78"], "ply": 5, "book_best": "91", "book_value": 0.0569, "live_best": "91", "live_score": 2672, "agree": true, "seconds": 8.1}
+{"moves": ["43", "98", "99", "44x", "78", "91"], "ply": 6, "book_best": "91", "book_value": -0.0391, "live_best": "91", "live_score": -2, "agree": true, "seconds": 10.2}
+{"moves": ["43", "98", "99", "44x", "78", "91", "91"], "ply": 7, "book_best": "79", "book_value": 0.0456, "live_best": "79", "live_score": 20, "agree": true, "seconds": 8.8}
+{"moves": ["43", "98", "99", "44x", "78", "91", "91", "79"], "ply": 8, "book_best": "68", "book_value": -0.0389, "live_best": "68", "live_score": 131, "agree": true, "seconds": 11.2}
+{"moves": ["43", "98", "99", "44x", "78", "91", "91", "79", "68"], "ply": 9, "book_best": "25", "book_value": 0.0452, "live_best": "58", "live_score": 1583, "agree": false, "ref_book": 0.018271604938271607, "ref_live": 0.11395061728395062, "champ_book": 0.032407407407407406, "champ_live": 0.07395061728395062, "seconds": 90.0}
+{"moves": ["43", "98", "99", "44x", "78", "91", "91", "79", "68", "25"], "ply": 10, "book_best": "58", "book_value": -0.0285, "live_best": "58", "live_score": 48, "agree": true, "seconds": 9.2}
+{"moves": ["43", "98", "99", "44x", "78", "91", "91", "79", "68", "58"], "ply": 10, "book_best": "58", "book_value": -0.0088, "live_best": "58", "live_score": -1548, "agree": true, "seconds": 8.3}
+{"moves": ["43", "98", "99", "88"], "ply": 4, "book_best": "91", "book_value": 0.1633, "live_best": "91", "live_score": 3616, "agree": true, "seconds": 9.3}
+{"moves": ["43", "98", "99", "88", "91"], "ply": 5, "book_best": "91", "book_value": -0.1612, "live_best": "91", "live_score": -3617, "agree": true, "seconds": 9.0}
+{"moves": ["43", "98", "99", "88", "91", "91"], "ply": 6, "book_best": "68", "book_value": 0.1679, "live_best": "68", "live_score": 3880, "agree": true, "seconds": 10.0}
+{"moves": ["43", "98", "99", "88", "91", "91", "68"], "ply": 7, "book_best": "45", "book_value": -0.1568, "live_best": "45", "live_score": -3912, "agree": true, "seconds": 9.5}
+{"moves": ["43", "98", "99", "88", "91", "91", "68", "45"], "ply": 8, "book_best": "47", "book_value": 0.1869, "live_best": "67", "live_score": 4545, "agree": false, "ref_book": 0.2222222222222222, "ref_live": 0.31580246913580245, "champ_book": 0.05962962962962963, "champ_live": 0.1832098765432099, "seconds": 93.3}
+{"moves": ["43", "98", "99", "88", "91", "91", "68", "45", "47"], "ply": 9, "book_best": "89", "book_value": -0.1891, "live_best": "79", "live_score": -1375, "agree": false, "ref_book": -0.3165432098765432, "ref_live": -0.21561728395061727, "champ_book": -0.24635802469135804, "champ_live": -0.06345679012345679, "seconds": 90.9}
+{"moves": ["43", "98", "99", "88", "91", "91", "68", "45", "47", "89"], "ply": 10, "book_best": "91", "book_value": 0.2009, "live_best": "91", "live_score": 4755, "agree": true, "seconds": 8.3}
+{"moves": ["43", "98", "99", "88", "91", "91", "68", "45", "47", "79"], "ply": 10, "book_best": "51", "book_value": 0.0115, "live_best": "51", "live_score": 1427, "agree": true, "seconds": 9.7}
+{"moves": ["43", "98", "99", "88", "91", "91", "68", "45", "89"], "ply": 9, "book_best": "68", "book_value": -0.1608, "live_best": "68", "live_score": -4022, "agree": true, "seconds": 8.4}
+{"moves": ["43", "98", "99", "88", "91", "91", "68", "45", "89", "68"], "ply": 10, "book_best": "67", "book_value": 0.1725, "live_best": "67", "live_score": 4200, "agree": true, "seconds": 9.8}
+{"moves": ["43", "87"], "ply": 2, "book_best": "99", "book_value": 0.1409, "live_best": "99", "live_score": -1054, "agree": true, "seconds": 8.4}
+{"moves": ["43", "87", "99"], "ply": 3, "book_best": "44x", "book_value": -0.145, "live_best": "44x", "live_score": 1055, "agree": true, "seconds": 10.0}
+{"moves": ["43", "87", "99", "44x"], "ply": 4, "book_best": "88", "book_value": 0.1471, "live_best": "88", "live_score": -1085, "agree": true, "seconds": 8.1}
+{"moves": ["43", "87", "99", "44x", "88"], "ply": 5, "book_best": "13", "book_value": -0.1431, "live_best": "13", "live_score": 1086, "agree": true, "seconds": 9.7}
+{"moves": ["43", "87", "99", "44x", "88", "13"], "ply": 6, "book_best": "67", "book_value": 0.1463, "live_best": "67", "live_score": -1114, "agree": true, "seconds": 8.1}
+{"moves": ["43", "87", "99", "44x", "88", "13", "67"], "ply": 7, "book_best": "93", "book_value": -0.1402, "live_best": "93", "live_score": 1091, "agree": true, "seconds": 9.4}
+{"moves": ["43", "87", "99", "44x", "88", "13", "67", "93"], "ply": 8, "book_best": "93", "book_value": 0.1496, "live_best": "93", "live_score": -1444, "agree": true, "seconds": 8.1}
+{"moves": ["43", "87", "99", "44x", "88", "13", "67", "93", "93"], "ply": 9, "book_best": "91", "book_value": -0.1488, "live_best": "91", "live_score": 1429, "agree": true, "seconds": 9.4}
+{"moves": ["43", "87", "99", "44x", "88", "13", "67", "93", "93", "91"], "ply": 10, "book_best": "81", "book_value": 0.1596, "live_best": "81", "live_score": 1197, "agree": true, "seconds": 8.2}
+{"moves": ["43", "87", "99", "44x", "88", "13", "67", "61"], "ply": 8, "book_best": "67", "book_value": 0.362, "live_best": "81", "live_score": 6665, "agree": false, "ref_book": 0.3825925925925926, "ref_live": 0.351358024691358, "champ_book": 0.37919753086419755, "champ_live": 0.3385185185185185, "seconds": 90.3}
+{"moves": ["43", "87", "99", "66"], "ply": 4, "book_best": "12", "book_value": 0.155, "live_best": "12", "live_score": 3706, "agree": true, "seconds": 9.5}
+{"moves": ["43", "87", "99", "66", "12"], "ply": 5, "book_best": "78", "book_value": -0.1539, "live_best": "78", "live_score": -3705, "agree": true, "seconds": 8.3}
+{"moves": ["43", "87", "99", "66", "12", "78"], "ply": 6, "book_best": "59", "book_value": 0.1564, "live_best": "59", "live_score": 3707, "agree": true, "seconds": 9.4}
+{"moves": ["43", "87", "99", "66", "12", "78", "59"], "ply": 7, "book_best": "83", "book_value": -0.1523, "live_best": "83", "live_score": -3709, "agree": true, "seconds": 8.5}
+{"moves": ["43", "87", "99", "66", "12", "78", "59", "83"], "ply": 8, "book_best": "26x", "book_value": 0.1546, "live_best": "26x", "live_score": 3711, "agree": true, "seconds": 9.2}
+{"moves": ["43", "87", "99", "66", "12", "78", "59", "83", "26x"], "ply": 9, "book_best": "15x", "book_value": -0.1537, "live_best": "15x", "live_score": -3710, "agree": true, "seconds": 8.7}
+{"moves": ["43", "87", "99", "66", "12", "78", "59", "83", "26x", "15x"], "ply": 10, "book_best": "41", "book_value": 0.1625, "live_best": "41", "live_score": 3759, "agree": true, "seconds": 9.0}
+{"moves": ["43", "87", "99", "66", "12", "78", "59", "67"], "ply": 8, "book_best": "92", "book_value": 0.3203, "live_best": "89", "live_score": 7289, "agree": false, "ref_book": 0.4775308641975309, "ref_live": 0.4776543209876543, "champ_book": 0.39123456790123456, "champ_live": 0.32135802469135805, "seconds": 92.2}
+{"moves": ["43", "87", "99", "66", "12", "78", "59", "67", "92"], "ply": 9, "book_best": "83", "book_value": -0.3238, "live_best": "83", "live_score": -6842, "agree": true, "seconds": 9.6}
+{"moves": ["43", "87", "99", "66", "12", "78", "59", "67", "92", "83"], "ply": 10, "book_best": "26", "book_value": 0.3304, "live_best": "26", "live_score": 6954, "agree": true, "seconds": 8.7}
+{"moves": ["43", "87", "99", "66", "12", "78", "59", "67", "89"], "ply": 9, "book_best": "83", "book_value": -0.2772, "live_best": "83", "live_score": -7243, "agree": true, "seconds": 9.6}
+{"moves": ["43", "87", "99", "66", "12", "78", "59", "67", "89", "83"], "ply": 10, "book_best": "93x", "book_value": 0.2824, "live_best": "93x", "live_score": 7262, "agree": true, "seconds": 8.5}
+{"moves": ["43", "87", "99", "66", "78"], "ply": 5, "book_best": "92", "book_value": 0.0473, "live_best": "92", "live_score": -220, "agree": true, "seconds": 9.1}
+{"moves": ["43", "87", "99", "66", "78", "92"], "ply": 6, "book_best": "13x", "book_value": -0.0339, "live_best": "13x", "live_score": 339, "agree": true, "seconds": 9.2}
+{"moves": ["43", "87", "99", "66", "78", "92", "13x"], "ply": 7, "book_best": "56x", "book_value": 0.0465, "live_best": "56x", "live_score": -397, "agree": true, "seconds": 9.1}
+{"moves": ["43", "87", "99", "66", "78", "92", "13x", "56x"], "ply": 8, "book_best": "37", "book_value": -0.0445, "live_best": "37", "live_score": 397, "agree": true, "seconds": 8.6}
+{"moves": ["43", "87", "99", "66", "78", "92", "13x", "56x", "37"], "ply": 9, "book_best": "27", "book_value": 0.0576, "live_best": "27", "live_score": -417, "agree": true, "seconds": 9.2}
+{"moves": ["43", "87", "99", "66", "78", "92", "13x", "56x", "37", "27"], "ply": 10, "book_best": "94", "book_value": -0.0528, "live_best": "94", "live_score": 489, "agree": true, "seconds": 9.2}
+{"moves": ["43", "87", "67"], "ply": 3, "book_best": "44x", "book_value": -0.1075, "live_best": "44x", "live_score": 1161, "agree": true, "seconds": 10.0}
+{"moves": ["43", "87", "67", "44x"], "ply": 4, "book_best": "12", "book_value": 0.1108, "live_best": "12", "live_score": -1161, "agree": true, "seconds": 9.2}
+{"moves": ["43", "87", "67", "44x", "12"], "ply": 5, "book_best": "67", "book_value": -0.1087, "live_best": "67", "live_score": 1164, "agree": true, "seconds": 8.4}
+{"moves": ["43", "87", "67", "44x", "12", "67"], "ply": 6, "book_best": "25", "book_value": 0.12, "live_best": "25", "live_score": -1206, "agree": true, "seconds": 9.5}
+{"moves": ["43", "87", "67", "44x", "12", "67", "25"], "ply": 7, "book_best": "67", "book_value": -0.1112, "live_best": "67", "live_score": 1341, "agree": true, "seconds": 8.2}
+{"moves": ["43", "87", "67", "44x", "12", "67", "25", "67"], "ply": 8, "book_best": "82", "book_value": 0.1239, "live_best": "82", "live_score": 2262, "agree": true, "seconds": 9.5}
+{"moves": ["43", "87", "67", "44x", "12", "67", "25", "67", "82"], "ply": 9, "book_best": "71", "book_value": -0.0401, "live_best": "56", "live_score": -2017, "agree": false, "ref_book": -0.23462962962962963, "ref_live": -0.32481481481481483, "champ_book": -0.11179012345679012, "champ_live": -0.14814814814814814, "seconds": 90.4}
+{"moves": ["43", "87", "67", "44x", "12", "67", "25", "67", "82", "71"], "ply": 10, "book_best": "94", "book_value": 0.0546, "live_best": "69", "live_score": 3150, "agree": false, "ref_book": -0.3708641975308642, "ref_live": 0.2324074074074074, "champ_book": -0.0012345679012345679, "champ_live": 0.12598765432098766, "seconds": 93.4}
+{"moves": ["43", "87", "67", "44x", "12", "67", "25", "67", "82", "82"], "ply": 10, "book_best": "69", "book_value": 0.1986, "live_best": "69", "live_score": 4745, "agree": true, "seconds": 8.3}
+{"moves": ["43", "87", "67", "44x", "12", "67", "25", "78"], "ply": 8, "book_best": "82", "book_value": 0.1957, "live_best": "12", "live_score": 4144, "agree": false, "ref_book": 0.2915432098765432, "ref_live": 0.24808641975308643, "champ_book": 0.13962962962962963, "champ_live": 0.221358024691358, "seconds": 91.0}
+{"moves": ["43", "87", "67", "44x", "12", "67", "25", "78", "82"], "ply": 9, "book_best": "83", "book_value": -0.187, "live_best": "83", "live_score": -4024, "agree": true, "seconds": 10.3}
+{"moves": ["43", "87", "67", "44x", "12", "67", "25", "78", "82", "83"], "ply": 10, "book_best": "94", "book_value": 0.1843, "live_best": "69", "live_score": 4297, "agree": false, "ref_book": 0.0962962962962963, "ref_live": 0.36592592592592593, "champ_book": 0.1389506172839506, "champ_live": 0.23185185185185186, "seconds": 94.7}
+{"moves": ["43", "87", "67", "44x", "12", "67", "25", "78", "12"], "ply": 9, "book_best": "92", "book_value": -0.099, "live_best": "34", "live_score": -4223, "agree": false, "ref_book": -0.3052469135802469, "ref_live": -0.2898148148148148, "champ_book": -0.22567901234567903, "champ_live": -0.33024691358024694, "seconds": 88.9}
+{"moves": ["43", "87", "67", "44x", "12", "67", "25", "78", "12", "92"], "ply": 10, "book_best": "38", "book_value": 0.1095, "live_best": "38", "live_score": 4284, "agree": true, "seconds": 8.2}
+{"moves": ["43", "87", "67", "99"], "ply": 4, "book_best": "12", "book_value": 0.2073, "live_best": "12", "live_score": 4355, "agree": true, "seconds": 9.2}
+{"moves": ["43", "87", "67", "99", "12"], "ply": 5, "book_best": "66", "book_value": -0.2065, "live_best": "66", "live_score": -4362, "agree": true, "seconds": 8.7}
+{"moves": ["43", "87", "67", "99", "12", "66"], "ply": 6, "book_best": "36", "book_value": 0.2066, "live_best": "36", "live_score": 4353, "agree": true, "seconds": 9.2}
+{"moves": ["43", "87", "67", "99", "12", "66", "36"], "ply": 7, "book_best": "14", "book_value": -0.2029, "live_best": "14", "live_score": -4351, "agree": true, "seconds": 8.8}
+{"moves": ["43", "87", "67", "99", "12", "66", "36", "14"], "ply": 8, "book_best": "91", "book_value": 0.2159, "live_best": "91", "live_score": 4523, "agree": true, "seconds": 9.5}
+{"moves": ["43", "87", "67", "99", "12", "66", "36", "14", "91"], "ply": 9, "book_best": "81", "book_value": -0.202, "live_best": "81", "live_score": -4451, "agree": true, "seconds": 9.1}
+{"moves": ["43", "87", "67", "99", "12", "66", "36", "14", "91", "81"], "ply": 10, "book_best": "91", "book_value": 0.2104, "live_best": "67", "live_score": 4663, "agree": false, "ref_book": 0.06030864197530864, "ref_live": 0.3148148148148148, "champ_book": 0.20265432098765432, "champ_live": 0.1711111111111111, "seconds": 93.2}
+{"moves": ["21"], "ply": 1, "book_best": "87", "book_value": 0.0953, "live_best": "98", "live_score": 3375, "agree": false, "ref_book": -0.2706172839506173, "ref_live": 0.21469135802469136, "champ_book": 0.04506172839506173, "champ_live": 0.05487654320987655, "seconds": 97.9}
+{"moves": ["87"], "ply": 1, "book_best": "87", "book_value": 0.2785, "live_best": "87", "live_score": 3509, "agree": true, "seconds": 9.8}
+{"moves": ["32"], "ply": 1, "book_best": "98", "book_value": 0.1563, "live_best": "98", "live_score": 2017, "agree": true, "seconds": 10.4}
+{"moves": ["54"], "ply": 1, "book_best": "98", "book_value": 0.2385, "live_best": "98", "live_score": 3527, "agree": true, "seconds": 16.1}
+{"moves": ["76"], "ply": 1, "book_best": "98", "book_value": 0.0469, "live_best": "98", "live_score": -750, "agree": true, "seconds": 11.3}
+{"moves": ["98"], "ply": 1, "book_best": "98", "book_value": 0.1388, "live_best": "98", "live_score": 4259, "agree": true, "seconds": 13.2}
+{"moves": ["19"], "ply": 1, "book_best": "98", "book_value": 0.8308, "live_best": "98", "live_score": 12967, "agree": true, "seconds": 17.0}
+{"moves": ["65", "65"], "ply": 2, "book_best": "99", "book_value": 0.1076, "live_best": "99", "live_score": 3900, "agree": true, "seconds": 14.7}
+{"moves": ["65", "76"], "ply": 2, "book_best": "55", "book_value": 0.5315, "live_best": "55", "live_score": 10528, "agree": true, "seconds": 11.4}
+{"moves": ["65", "44"], "ply": 2, "book_best": "99", "book_value": 0.803, "live_best": "99", "live_score": 12753, "agree": true, "seconds": 8.5}
+{"moves": ["65", "33"], "ply": 2, "book_best": "99", "book_value": 0.9046, "live_best": "99", "live_score": 14642, "agree": true, "seconds": 10.4}
+{"moves": ["65", "11"], "ply": 2, "book_best": "99", "book_value": 0.9303, "live_best": "99", "live_score": 15154, "agree": true, "seconds": 10.2}
+{"moves": ["65", "22"], "ply": 2, "book_best": "99", "book_value": 0.9466, "live_best": "99", "live_score": 15501, "agree": true, "seconds": 12.7}
+{"moves": ["21", "87", "67"], "ply": 3, "book_best": "99", "book_value": 0.0847, "live_best": "99", "live_score": -3559, "agree": true, "seconds": 10.3}
+{"moves": ["21", "87", "99"], "ply": 3, "book_best": "77", "book_value": 0.2219, "live_best": "55", "live_score": -1016, "agree": false, "ref_book": -0.27469135802469136, "ref_live": -0.13148148148148148, "champ_book": 0.13117283950617284, "champ_live": 0.010864197530864197, "seconds": 101.7}
+{"moves": ["21", "87", "23"], "ply": 3, "book_best": "99", "book_value": 0.3115, "live_best": "99", "live_score": 7218, "agree": true, "seconds": 10.4}
+{"moves": ["21", "87", "56"], "ply": 3, "book_best": "99", "book_value": 0.2824, "live_best": "99", "live_score": 4390, "agree": true, "seconds": 11.1}
+{"moves": ["87", "87", "99"], "ply": 3, "book_best": "12", "book_value": 0.2888, "live_best": "12", "live_score": 3646, "agree": true, "seconds": 9.8}
+{"moves": ["32", "98", "78"], "ply": 3, "book_best": "91", "book_value": 0.2935, "live_best": "91", "live_score": 5211, "agree": true, "seconds": 8.4}
+{"moves": ["54", "98", "44"], "ply": 3, "book_best": "65", "book_value": 0.2659, "live_best": "65", "live_score": 4548, "agree": true, "seconds": 10.0}
+{"moves": ["54", "98", "78"], "ply": 3, "book_best": "55x", "book_value": 0.2662, "live_best": "55x", "live_score": 4171, "agree": true, "seconds": 9.2}
+{"moves": ["54", "98", "99"], "ply": 3, "book_best": "55x", "book_value": 0.333, "live_best": "55x", "live_score": 3346, "agree": true, "seconds": 8.9}
+{"moves": ["76", "98", "66"], "ply": 3, "book_best": "87", "book_value": 0.0199, "live_best": "87", "live_score": -670, "agree": true, "seconds": 9.5}
+{"moves": ["98", "98", "66"], "ply": 3, "book_best": "56", "book_value": 0.1128, "live_best": "56", "live_score": 1355, "agree": true, "seconds": 8.3}
+{"moves": ["19", "98", "78"], "ply": 3, "book_best": "91x", "book_value": 0.8537, "live_best": "66", "live_score": 13578, "agree": false, "ref_book": 0.7759876543209877, "ref_live": 0.8403086419753086, "champ_book": 0.8344444444444444, "champ_live": 0.8426543209876544, "seconds": 91.8}
+{"moves": ["19", "98", "67"], "ply": 3, "book_best": "66", "book_value": 0.8681, "live_best": "91x", "live_score": 14192, "agree": false, "ref_book": 0.8634567901234568, "ref_live": 0.8867901234567901, "champ_book": 0.8708024691358025, "champ_live": 0.8658641975308642, "seconds": 88.7}
+{"moves": ["19", "98", "45"], "ply": 3, "book_best": "76", "book_value": 0.8858, "live_best": "87", "live_score": 13915, "agree": false, "ref_book": 0.8593827160493828, "ref_live": 0.8591975308641975, "champ_book": 0.846358024691358, "champ_live": 0.8774074074074074, "seconds": 92.0}
+{"moves": ["19", "98", "56"], "ply": 3, "book_best": "44", "book_value": 0.8864, "live_best": "44", "live_score": 14756, "agree": true, "seconds": 8.8}
+{"moves": ["19", "98", "99"], "ply": 3, "book_best": "88", "book_value": 0.8968, "live_best": "88", "live_score": 14615, "agree": true, "seconds": 8.8}
+{"moves": ["19", "98", "34"], "ply": 3, "book_best": "22", "book_value": 0.9114, "live_best": "22", "live_score": 14018, "agree": true, "seconds": 8.5}
+{"moves": ["19", "98", "89"], "ply": 3, "book_best": "44", "book_value": 0.9036, "live_best": "44", "live_score": 14683, "agree": true, "seconds": 9.1}
+{"moves": ["19", "98", "23"], "ply": 3, "book_best": "76", "book_value": 0.9217, "live_best": "76", "live_score": 15146, "agree": true, "seconds": 8.2}
+{"moves": ["65", "98", "55", "87"], "ply": 4, "book_best": "34", "book_value": 0.4045, "live_best": "23", "live_score": 5765, "agree": false, "ref_book": 0.27882716049382716, "ref_live": 0.4012345679012346, "champ_book": 0.3471604938271605, "champ_live": 0.36574074074074076, "seconds": 90.2}
+{"moves": ["65", "65", "99", "89"], "ply": 4, "book_best": "56", "book_value": 0.0848, "live_best": "56", "live_score": 3957, "agree": true, "seconds": 8.9}
+{"moves": ["65", "65", "99", "91"], "ply": 4, "book_best": "91", "book_value": 0.3206, "live_best": "91", "live_score": 5519, "agree": true, "seconds": 9.4}
+{"moves": ["65", "76", "55", "45"], "ply": 4, "book_best": "12", "book_value": 0.5254, "live_best": "12", "live_score": 8007, "agree": true, "seconds": 8.2}
+{"moves": ["65", "76", "55", "23"], "ply": 4, "book_best": "78", "book_value": 0.6796, "live_best": "78", "live_score": 10808, "agree": true, "seconds": 8.7}
+{"moves": ["65", "76", "55", "99"], "ply": 4, "book_best": "12", "book_value": 0.6756, "live_best": "12", "live_score": 11018, "agree": true, "seconds": 8.5}
+{"moves": ["65", "76", "55", "56"], "ply": 4, "book_best": "44", "book_value": 0.6744, "live_best": "44", "live_score": 10665, "agree": true, "seconds": 8.6}
+{"moves": ["65", "76", "55", "34"], "ply": 4, "book_best": "45x", "book_value": 0.694, "live_best": "45x", "live_score": 11093, "agree": true, "seconds": 9.4}
+{"moves": ["65", "44", "99", "12"], "ply": 4, "book_best": "77", "book_value": 0.8053, "live_best": "77", "live_score": 13064, "agree": true, "seconds": 8.1}
+{"moves": ["65", "44", "99", "91"], "ply": 4, "book_best": "55x", "book_value": 0.8496, "live_best": "55x", "live_score": 14129, "agree": true, "seconds": 9.6}
+{"moves": ["65", "44", "99", "23"], "ply": 4, "book_best": "91", "book_value": 0.8985, "live_best": "91", "live_score": 14588, "agree": true, "seconds": 8.4}
+{"moves": ["65", "44", "99", "89"], "ply": 4, "book_best": "55x", "book_value": 0.9185, "live_best": "55x", "live_score": 15095, "agree": true, "seconds": 8.6}
+{"moves": ["65", "44", "99", "78"], "ply": 4, "book_best": "55x", "book_value": 0.9461, "live_best": "55x", "live_score": 15539, "agree": true, "seconds": 8.9}
+{"moves": ["65", "44", "99", "45"], "ply": 4, "book_best": "91", "book_value": 0.9582, "live_best": "91", "live_score": 15626, "agree": true, "seconds": 8.4}
+{"moves": ["65", "44", "99", "34"], "ply": 4, "book_best": "91", "book_value": 0.9603, "live_best": "91", "live_score": 15521, "agree": true, "seconds": 9.1}
+{"moves": ["65", "44", "99", "67"], "ply": 4, "book_best": "55x", "book_value": 0.9568, "live_best": "55x", "live_score": 15659, "agree": true, "seconds": 8.4}
+{"moves": ["65", "44", "99", "56"], "ply": 4, "book_best": "91", "book_value": 0.9763, "live_best": "91", "live_score": 15873, "agree": true, "seconds": 9.2}
+{"moves": ["65", "33", "99", "91"], "ply": 4, "book_best": "55x", "book_value": 0.8961, "live_best": "55x", "live_score": 14541, "agree": true, "seconds": 8.7}
+{"moves": ["65", "33", "99", "12"], "ply": 4, "book_best": "54", "book_value": 0.949, "live_best": "54", "live_score": 15390, "agree": true, "seconds": 9.2}
+{"moves": ["65", "33", "99", "46"], "ply": 4, "book_best": "91", "book_value": 0.95, "live_best": "91", "live_score": 15612, "agree": true, "seconds": 8.4}
+{"moves": ["65", "33", "99", "89"], "ply": 4, "book_best": "55x", "book_value": 0.9641, "live_best": "55x", "live_score": 15706, "agree": true, "seconds": 8.9}
+{"moves": ["65", "33", "99", "78"], "ply": 4, "book_best": "55x", "book_value": 0.9727, "live_best": "55x", "live_score": 15828, "agree": true, "seconds": 9.3}
+{"moves": ["65", "33", "99", "67"], "ply": 4, "book_best": "55x", "book_value": 0.981, "live_best": "55x", "live_score": 15931, "agree": true, "seconds": 9.4}
+{"moves": ["65", "33", "99", "56"], "ply": 4, "book_best": "91", "book_value": 0.9843, "live_best": "91", "live_score": 16006, "agree": true, "seconds": 8.5}
+{"moves": ["65", "33", "99", "23"], "ply": 4, "book_best": "91", "book_value": 0.9871, "live_best": "91", "live_score": 15968, "agree": true, "seconds": 9.5}
+{"moves": ["65", "33", "99", "34"], "ply": 4, "book_best": "91", "book_value": 0.9947, "live_best": "91", "live_score": 16076, "agree": true, "seconds": 8.2}
+{"moves": ["65", "11", "99", "46"], "ply": 4, "book_best": "77", "book_value": 0.9498, "live_best": "55", "live_score": 15175, "agree": false, "ref_book": 0.9405555555555556, "ref_live": 0.9430246913580247, "champ_book": 0.9504320987654321, "champ_live": 0.9419753086419753, "seconds": 90.7}
+{"moves": ["65", "11", "99", "35"], "ply": 4, "book_best": "91x", "book_value": 0.943, "live_best": "91x", "live_score": 15520, "agree": true, "seconds": 8.2}
+{"moves": ["65", "11", "99", "91"], "ply": 4, "book_best": "55x", "book_value": 0.9639, "live_best": "55x", "live_score": 15666, "agree": true, "seconds": 9.5}
+{"moves": ["65", "11", "99", "56"], "ply": 4, "book_best": "88", "book_value": 0.9738, "live_best": "88", "live_score": 15911, "agree": true, "seconds": 8.2}
+{"moves": ["65", "11", "99", "24"], "ply": 4, "book_best": "91x", "book_value": 0.9674, "live_best": "91x", "live_score": 15833, "agree": true, "seconds": 9.8}
+{"moves": ["65", "11", "99", "12"], "ply": 4, "book_best": "88", "book_value": 0.9782, "live_best": "88", "live_score": 15900, "agree": true, "seconds": 8.1}
+{"moves": ["65", "11", "99", "89"], "ply": 4, "book_best": "55x", "book_value": 0.9854, "live_best": "55x", "live_score": 16036, "agree": true, "seconds": 8.7}
+{"moves": ["65", "11", "99", "78"], "ply": 4, "book_best": "55x", "book_value": 0.985, "live_best": "55x", "live_score": 16049, "agree": true, "seconds": 8.5}
+{"moves": ["65", "11", "99", "67"], "ply": 4, "book_best": "55x", "book_value": 0.9886, "live_best": "55x", "live_score": 16063, "agree": true, "seconds": 9.4}
+{"moves": ["65", "22", "99", "91"], "ply": 4, "book_best": "55x", "book_value": 0.9465, "live_best": "55x", "live_score": 15465, "agree": true, "seconds": 9.4}
+{"moves": ["65", "22", "99", "89"], "ply": 4, "book_best": "55x", "book_value": 0.953, "live_best": "55x", "live_score": 15616, "agree": true, "seconds": 8.5}
+{"moves": ["65", "22", "99", "46"], "ply": 4, "book_best": "91", "book_value": 0.9645, "live_best": "91", "live_score": 15728, "agree": true, "seconds": 9.0}
+{"moves": ["65", "22", "99", "78"], "ply": 4, "book_best": "55x", "book_value": 0.9673, "live_best": "55x", "live_score": 15700, "agree": true, "seconds": 9.4}
+{"moves": ["65", "22", "99", "67"], "ply": 4, "book_best": "55x", "book_value": 0.9714, "live_best": "55x", "live_score": 15853, "agree": true, "seconds": 9.4}
+{"moves": ["65", "22", "99", "35"], "ply": 4, "book_best": "91", "book_value": 0.9708, "live_best": "91", "live_score": 15674, "agree": true, "seconds": 8.3}
+{"moves": ["65", "22", "99", "56"], "ply": 4, "book_best": "91", "book_value": 0.9748, "live_best": "91", "live_score": 15938, "agree": true, "seconds": 9.1}
+{"moves": ["65", "22", "99", "12"], "ply": 4, "book_best": "43", "book_value": 0.9822, "live_best": "43", "live_score": 15869, "agree": true, "seconds": 8.4}
+{"moves": ["65", "22", "99", "23"], "ply": 4, "book_best": "91", "book_value": 0.9869, "live_best": "91", "live_score": 16053, "agree": true, "seconds": 9.3}
+{"moves": ["21", "87", "67", "99", "12"], "ply": 5, "book_best": "23", "book_value": 0.0914, "live_best": "23", "live_score": 3070, "agree": true, "seconds": 8.4}
+{"moves": ["21", "87", "99", "77", "68"], "ply": 5, "book_best": "67", "book_value": 0.223, "live_best": "67", "live_score": 2829, "agree": true, "seconds": 8.9}
+{"moves": ["21", "87", "23", "99", "12"], "ply": 5, "book_best": "54", "book_value": 0.3131, "live_best": "54", "live_score": 7215, "agree": true, "seconds": 8.7}
+{"moves": ["21", "87", "56", "99", "69"], "ply": 5, "book_best": "89", "book_value": 0.2887, "live_best": "89", "live_score": 4391, "agree": true, "seconds": 8.9}
+{"moves": ["87", "87", "99", "12", "89"], "ply": 5, "book_best": "81", "book_value": 0.199, "live_best": "81", "live_score": 3558, "agree": true, "seconds": 9.3}
+{"moves": ["87", "87", "99", "12", "66"], "ply": 5, "book_best": "58x", "book_value": 0.3115, "live_best": "58x", "live_score": 4489, "agree": true, "seconds": 8.8}
+{"moves": ["32", "98", "78", "91", "91"], "ply": 5, "book_best": "34", "book_value": 0.3079, "live_best": "34", "live_score": 5148, "agree": true, "seconds": 9.7}
+{"moves": ["32", "98", "78", "91", "81"], "ply": 5, "book_best": "56", "book_value": 0.3708, "live_best": "56", "live_score": 6079, "agree": true, "seconds": 8.4}
+{"moves": ["54", "98", "44", "65", "12"], "ply": 5, "book_best": "77", "book_value": 0.2731, "live_best": "77", "live_score": 4520, "agree": true, "seconds": 9.3}
+{"moves": ["54", "98", "78", "55x", "23"], "ply": 5, "book_best": "78", "book_value": 0.2708, "live_best": "78", "live_score": 3953, "agree": true, "seconds": 8.3}
+{"moves": ["54", "98", "78", "55x", "67"], "ply": 5, "book_best": "13", "book_value": 0.3115, "live_best": "68", "live_score": 4407, "agree": false, "ref_book": 0.23746913580246914, "ref_live": 0.272037037037037, "champ_book": 0.3448148148148148, "champ_live": 0.16839506172839505, "seconds": 108.7}
+{"moves": ["54", "98", "99", "55x", "78"], "ply": 5, "book_best": "91", "book_value": 0.3584, "live_best": "91", "live_score": 5396, "agree": true, "seconds": 12.2}
+{"moves": ["54", "98", "99", "55x", "91"], "ply": 5, "book_best": "89", "book_value": 0.3751, "live_best": "89", "live_score": 6047, "agree": true, "seconds": 11.8}
+{"moves": ["76", "98", "66", "87", "12"], "ply": 5, "book_best": "76", "book_value": 0.0107, "live_best": "76", "live_score": -662, "agree": true, "seconds": 12.2}
+{"moves": ["98", "98", "66", "56", "89"], "ply": 5, "book_best": "91", "book_value": 0.1175, "live_best": "91", "live_score": 1340, "agree": true, "seconds": 13.0}
+{"moves": ["98", "98", "66", "56", "91"], "ply": 5, "book_best": "91", "book_value": 0.2182, "live_best": "91", "live_score": -33, "agree": true, "seconds": 12.4}
+{"moves": ["19", "98", "78", "91x", "34"], "ply": 5, "book_best": "66", "book_value": 0.8463, "live_best": "77", "live_score": 13594, "agree": false, "ref_book": 0.8412962962962963, "ref_live": 0.7685802469135803, "champ_book": 0.8386419753086419, "champ_live": 0.8123456790123457, "seconds": 118.9}
+{"moves": ["19", "98", "78", "91x", "56"], "ply": 5, "book_best": "23", "book_value": 0.8679, "live_best": "23", "live_score": 14304, "agree": true, "seconds": 12.6}
+{"moves": ["19", "98", "78", "91x", "91"], "ply": 5, "book_best": "34", "book_value": 0.8899, "live_best": "23", "live_score": 14687, "agree": false, "ref_book": 0.8963580246913581, "ref_live": 0.913395061728395, "champ_book": 0.8949382716049382, "champ_live": 0.8877160493827161, "seconds": 123.5}
+{"moves": ["19", "98", "67", "66", "81"], "ply": 5, "book_best": "56", "book_value": 0.8726, "live_best": "56", "live_score": 14112, "agree": true, "seconds": 12.9}
+{"moves": ["19", "98", "67", "66", "57"], "ply": 5, "book_best": "45", "book_value": 0.879, "live_best": "45", "live_score": 14719, "agree": true, "seconds": 12.0}
+{"moves": ["19", "98", "67", "66", "91"], "ply": 5, "book_best": "56", "book_value": 0.8851, "live_best": "56", "live_score": 14201, "agree": true, "seconds": 13.3}
+{"moves": ["19", "98", "45", "76", "69"], "ply": 5, "book_best": "66", "book_value": 0.8441, "live_best": "66", "live_score": 13800, "agree": true, "seconds": 12.9}
+{"moves": ["19", "98", "56", "44", "91"], "ply": 5, "book_best": "57", "book_value": 0.8892, "live_best": "57", "live_score": 14766, "agree": true, "seconds": 13.2}
+{"moves": ["19", "98", "99", "88", "79"], "ply": 5, "book_best": "67", "book_value": 0.9151, "live_best": "67", "live_score": 14475, "agree": true, "seconds": 12.3}
+{"moves": ["19", "98", "99", "88", "68"], "ply": 5, "book_best": "67", "book_value": 0.91, "live_best": "67", "live_score": 14961, "agree": true, "seconds": 12.1}
+{"moves": ["19", "98", "99", "88", "91"], "ply": 5, "book_best": "91", "book_value": 0.9261, "live_best": "91", "live_score": 15094, "agree": true, "seconds": 10.9}
+{"moves": ["19", "98", "89", "44", "78"], "ply": 5, "book_best": "68x", "book_value": 0.898, "live_best": "68x", "live_score": 14577, "agree": true, "seconds": 10.7}
+{"moves": ["65", "98", "55", "76", "12", "45"], "ply": 6, "book_best": "47x", "book_value": 0.3419, "live_best": "47x", "live_score": 6614, "agree": true, "seconds": 10.8}
+{"moves": ["65", "98", "55", "87", "34", "76"], "ply": 6, "book_best": "47", "book_value": 0.3984, "live_best": "47", "live_score": 3986, "agree": true, "seconds": 11.0}
+{"moves": ["65", "65", "99", "89", "56", "78"], "ply": 6, "book_best": "46x", "book_value": 0.0934, "live_best": "46x", "live_score": 3986, "agree": true, "seconds": 11.8}
+{"moves": ["65", "65", "99", "91", "91", "91"], "ply": 6, "book_best": "91", "book_value": 0.3225, "live_best": "91", "live_score": 5578, "agree": true, "seconds": 11.4}
+{"moves": ["65", "76", "55", "45", "12", "66x"], "ply": 6, "book_best": "25x", "book_value": 0.5253, "live_best": "25x", "live_score": 8005, "agree": true, "seconds": 10.7}
+{"moves": ["65", "76", "55", "23", "78", "13"], "ply": 6, "book_best": "44", "book_value": 0.6902, "live_best": "44", "live_score": 10847, "agree": true, "seconds": 10.8}
+{"moves": ["65", "76", "55", "99", "12", "88"], "ply": 6, "book_best": "36", "book_value": 0.678, "live_best": "36", "live_score": 11021, "agree": true, "seconds": 11.0}
+{"moves": ["65", "76", "55", "56", "44", "35x"], "ply": 6, "book_best": "92", "book_value": 0.6647, "live_best": "92", "live_score": 10504, "agree": true, "seconds": 10.9}
+{"moves": ["65", "76", "55", "34", "45x", "66x"], "ply": 6, "book_best": "24", "book_value": 0.6973, "live_best": "24", "live_score": 11091, "agree": true, "seconds": 10.5}
+{"moves": ["65", "44", "99", "12", "77", "25"], "ply": 6, "book_best": "34", "book_value": 0.8171, "live_best": "34", "live_score": 13493, "agree": true, "seconds": 10.4}
+{"moves": ["65", "44", "99", "12", "77", "81"], "ply": 6, "book_best": "13", "book_value": 0.8577, "live_best": "13", "live_score": 13774, "agree": true, "seconds": 11.0}
+{"moves": ["65", "44", "99", "12", "77", "92"], "ply": 6, "book_best": "13", "book_value": 0.8573, "live_best": "13", "live_score": 13562, "agree": true, "seconds": 11.2}
+{"moves": ["65", "44", "99", "12", "77", "36"], "ply": 6, "book_best": "55", "book_value": 0.9232, "live_best": "55", "live_score": 14927, "agree": true, "seconds": 10.5}
+{"moves": ["65", "44", "99", "12", "77", "12"], "ply": 6, "book_best": "67", "book_value": 0.9275, "live_best": "89", "live_score": 15166, "agree": false, "ref_book": 0.9360493827160494, "ref_live": 0.9288271604938272, "champ_book": 0.9404320987654321, "champ_live": 0.9407407407407408, "seconds": 108.0}
+{"moves": ["65", "44", "99", "12", "77", "69"], "ply": 6, "book_best": "13", "book_value": 0.9269, "live_best": "13", "live_score": 14867, "agree": true, "seconds": 11.1}
+{"moves": ["65", "44", "99", "91", "55x", "91"], "ply": 6, "book_best": "81", "book_value": 0.8525, "live_best": "81", "live_score": 14111, "agree": true, "seconds": 11.0}
+{"moves": ["65", "44", "99", "91", "55x", "89"], "ply": 6, "book_best": "71", "book_value": 0.9013, "live_best": "35", "live_score": 14506, "agree": false, "ref_book": 0.9003703703703704, "ref_live": 0.9105555555555556, "champ_book": 0.9032716049382716, "champ_live": 0.8972222222222223, "seconds": 107.9}
+{"moves": ["65", "44", "99", "23", "91", "92"], "ply": 6, "book_best": "35", "book_value": 0.9039, "live_best": "35", "live_score": 14656, "agree": true, "seconds": 10.9}
+{"moves": ["65", "33", "99", "91", "55x", "91"], "ply": 6, "book_best": "92", "book_value": 0.9012, "live_best": "92", "live_score": 14694, "agree": true, "seconds": 7.7}
+{"moves": ["65", "33", "99", "91", "55x", "89"], "ply": 6, "book_best": "24", "book_value": 0.9521, "live_best": "24", "live_score": 15480, "agree": true, "seconds": 7.6}
+{"moves": ["65", "33", "99", "91", "55x", "47"], "ply": 6, "book_best": "71", "book_value": 0.9773, "live_best": "81", "live_score": 15911, "agree": false, "ref_book": 0.9812962962962963, "ref_live": 0.9848765432098765, "champ_book": 0.9841975308641975, "champ_live": 0.9824691358024691, "seconds": 79.1}
+{"moves": ["65", "11", "99", "46", "77", "92"], "ply": 6, "book_best": "34x", "book_value": 0.95, "live_best": "34x", "live_score": 15561, "agree": true, "seconds": 7.9}
+{"moves": ["65", "11", "99", "46", "77", "13"], "ply": 6, "book_best": "89", "book_value": 0.9575, "live_best": "91", "live_score": 15364, "agree": false, "ref_book": 0.9480246913580247, "ref_live": 0.9479012345679012, "champ_book": 0.9561111111111111, "champ_live": 0.9401234567901234, "seconds": 78.0}
+{"moves": ["65", "98", "55", "76", "12", "88", "12", "78", "47", "78", "36"], "ply": 11, "book_best": "92", "book_value": -0.1148, "live_best": "92", "live_score": -1409, "agree": true, "seconds": 8.0}
+{"moves": ["65", "98", "55", "76", "12", "88", "12", "78", "47", "78", "26"], "ply": 11, "book_best": "92", "book_value": 0.1959, "live_best": "92", "live_score": 2095, "agree": true, "seconds": 7.9}
+{"moves": ["65", "98", "55", "76", "12", "88", "25", "92", "48", "15", "89"], "ply": 11, "book_best": "48", "book_value": -0.0656, "live_best": "48", "live_score": 519, "agree": true, "seconds": 7.9}
+{"moves": ["65", "98", "55", "76", "12", "88", "25", "92", "48", "15", "38"], "ply": 11, "book_best": "49", "book_value": -0.0041, "live_best": "49", "live_score": -43, "agree": true, "seconds": 7.6}
