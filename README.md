@@ -181,8 +181,7 @@ A bare `tk-engine` plays it when the repository's `data/` is present (override o
 
 ```mermaid
 flowchart LR
-  subgraph core["tk-core · rules, Zobrist, perft, notation (zero AI)"]
-  end
+  core["tk-core<br/>rules · Zobrist · perft · notation<br/>(zero AI)"]
   core --> eval["tk-eval<br/>linear features"]
   core --> nnue["tk-nnue<br/>NNUE + az encoding"]
   core --> tb["tk-tablebase<br/>retrograde, with tuzdik"]
